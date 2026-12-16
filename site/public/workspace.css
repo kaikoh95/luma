@@ -9,7 +9,8 @@
 *{box-sizing:border-box}
 [hidden],.workspace:has(#desk[hidden],#connect:not([hidden])) .linked,
 .workspace:has(#connect:not([hidden])) #desk,.workspace:has(#desk:not([hidden])):has(#connect[hidden]) .standalone,
-#account:has(#account-name:empty){display:none!important}
+#account:not(.guest):has(#account-name:empty),#account:not(.guest) .guest-only,
+#account.guest #account-panel>:not(.guest-only,.appearance,#account-install){display:none!important}
 html,body{margin:0;height:100%;overscroll-behavior:none}
 body,h1,h2,h3,p{margin:0}
 body{background:#fff}
@@ -84,7 +85,9 @@ label{font-size:13px;font-weight:540}
 @media(forced-colors:active){#account-button[data-update]:after{background:Highlight;border-color:Canvas;forced-color-adjust:none}}
 .appearance{display:grid;justify-items:center;gap:8px;color:var(--copy);font-size:13px;font-weight:540}
 .appearance:has(luma-appearance:empty){display:none}
-#signin .appearance{margin:36px auto 0}
+#account.guest #account-button{width:auto;min-height:40px;border-radius:22px;gap:6px;padding:0 15px 0 12px;text-transform:none}
+#account.guest #account-panel{width:min(268px,calc(100vw - 24px))}
+#account.guest #account-panel .appearance{border-bottom:0;padding-bottom:4px;margin-bottom:0}
 #account-panel #signout{color:#a23727}
 #workspace-update{margin:5px 1px;padding:12px 12px 4px;background:var(--mint);color:#124f43;border-radius:13px;line-height:1.4;font-size:13.5px}
 #update-hint{margin-top:4px;color:#395f55;line-height:1.45;font-size:13px}
@@ -190,8 +193,6 @@ label{font-size:13px;font-weight:540}
 #chat:has(#live-assist:not(:empty)) #controls{margin-bottom:0;padding-bottom:8px;position:static}
 #chat:has(.expanded){overflow:visible;isolation:auto}
 .chat-foot{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:9px}
-#chat-files{flex:none;color:#18665b;font-size:13px;min-height:40px;border-radius:13px;padding-inline:10px}
-#chat-files svg{width:16px;height:16px}
 #chat-usage{font-size:12px;font-weight:430;color:#757f79;min-width:0;line-height:1.4;font-variant-numeric:tabular-nums}
 #chat-meter{overflow-wrap:anywhere}
 #chat-usage svg{width:14px;height:14px}
@@ -549,7 +550,6 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   #transcript .message{gap:8px}
   .message img{width:26px;height:26px}
   .chat-foot{margin:0;gap:4px}
-  #chat-files{padding-inline:6px}
   #chat-usage{min-height:36px;padding:6px 5px;gap:5px}
   .usage-info{font-size:13px;padding:16px}
   #screen-dialog{padding:18px}
@@ -796,7 +796,6 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   #chat-file-dialog .file-options{gap:7px}
   #chat-file-sort{font-size:13px;padding:0 5px}
   #chat-file-list button{gap:8px;padding-inline:4px}
-  #chat-files{min-height:44px}
 }
 @media(max-height:440px){#chat-file-dialog[open]{display:block;overflow:auto}#chat-file-list{overflow:visible}}
 #agent-preview header,#agent-preview footer{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
@@ -929,7 +928,7 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   & :is(.picker,#chat-session button){color:var(--copy);background:var(--raised);border-color:var(--edge)}
   & :is(.picker,#chat-session button):hover{background:var(--hover);border-color:#55716b}
   & #ask:has(#text:placeholder-shown) #send{background:var(--ink)}
-  & :is(#chat-files,#live-machine,#model,#chat-file-refresh,#agent-log .agent-brief,#agent-log .agent-usage dd){color:var(--teal)}
+  & :is(#live-machine,#model,#chat-file-refresh,#agent-log .agent-brief,#agent-log .agent-usage dd){color:var(--teal)}
   & #model:hover{background:var(--hover)}
   & :is(#model.external,.agent-request){color:var(--warning);background:var(--amber-bg);border-color:#605035}
   & :is(#external-model,.agent-request>strong){color:var(--warning)}

@@ -1,6 +1,6 @@
 // This module is loaded only by the local coordinator dashboard. Discovery,
 // connector registration and every file read require a separate user action.
-import {fileList,previewTable,verifyFile,validFile,prepareImport,importRequest,verifyImport,agentChecks} from './agent-files.js'
+import {fileList,previewTable,verifyFile,validFile,prepareImport,importRequest,verifyImport,agentChecks,chatFileAccess} from './agent-files.js'
 import {agentRouting,agentRoutes,orderedProviders,fillProviders,providerAction,cliControls} from './agent-routing.js'
 const connector=tool=>tool.id.startsWith('mcp.')
 const welcomeKey='luma.agent.intro.v1'
@@ -195,9 +195,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       $('#agent-config')?.remove()
       settingsScope=undefined
     }
-    const button=$('#chat-files'),thread=fileChat()
-    if(button.hidden===!!thread) button.hidden=!thread
-    if(button.disabled===online()) button.disabled=!online()
+    chatFileAccess($('#chat-files'),!!fileChat(),!online())
     if(viewer && !viewer.live()){
       const showing=viewer.root?.isConnected && dialog.open
       const importing=viewer.importing

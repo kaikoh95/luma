@@ -16,7 +16,7 @@ const pages=[
 ]
 const footer=[['usage','Usage','Sparkles'],['settings','Settings','Settings']]
 const screens=[...pages,...footer,
-  ['pool','Machine pool',null,'machines'],['activity','History']]
+  ['pool','Machine pool',null,'machines'],['activity','History'],['install','Install Luma']]
 export const titles=Object.fromEntries(screens.map(([key,label])=>[key,label]))
 export const workspaceRoutes=Object.fromEntries(screens.map(([key,,,alias=key])=>[alias,key]))
 

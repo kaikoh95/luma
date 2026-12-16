@@ -154,6 +154,116 @@ export function previewTable(pre,name){
   }
 }
 
+// Retained files and new uploads have independent eligibility. Opening the
+// menu itself must never read files or send a request to a coordinator.
+const fileMenus=new WeakMap()
+export function chatFileAccess(opener,available,disabled=false){
+  if(opener.hidden===!available && opener.disabled===disabled) return
+  opener.hidden=!available
+  opener.disabled=disabled
+  fileMenus.get(opener)?.()
+}
+function fileMenu(trigger,library,choose){
+  const menu=document.createElement('div'),attach=document.createElement('button')
+  menu.id='chat-file-menu'
+  menu.hidden=true
+  menu.setAttribute('role','menu')
+  menu.setAttribute('aria-label','Files')
+  attach.type='button'
+  attach.append(trigger.firstElementChild.cloneNode(true),'Attach files')
+  attach.onclick=choose
+  const items=[attach,library]
+  for(const item of items){
+    item.tabIndex=-1
+    item.setAttribute('role','menuitem')
+  }
+  menu.append(...items)
+  document.body.append(menu)
+  let listeners,mode,key,enabled=false
+  function close(focus=false){
+    if(!listeners) return
+    listeners.abort()
+    listeners=null
+    menu.hidden=true
+    trigger.setAttribute('aria-expanded','false')
+    if(focus) trigger.focus({preventScroll:true})
+  }
+  function open(index){
+    if(listeners || mode!=='menu') return
+    listeners=new AbortController()
+    const {signal}=listeners,viewport=window.visualViewport
+    function place(){
+      const rect=trigger.getBoundingClientRect(),x=viewport?.offsetLeft||0,y=viewport?.offsetTop||0
+      const w=viewport?.width||innerWidth,h=viewport?.height||innerHeight
+      if(!rect.width) return close()
+      menu.style.maxHeight=Math.max(48,h-16)+'px'
+      menu.style.left=Math.max(x+8,Math.min(rect.left,x+w-menu.offsetWidth-8))+'px'
+      const above=rect.top-menu.offsetHeight-6
+      menu.style.top=Math.max(y+8,Math.min(above>=y+8?above:rect.bottom+6,y+h-menu.offsetHeight-8))+'px'
+    }
+    const outside=e=>{if(!menu.contains(e.target) && !trigger.contains(e.target)) close()}
+    for(const type of ['pointerdown','focusin']) document.addEventListener(type,outside,{capture:true,signal})
+    for(const source of [window,viewport]) for(const type of ['resize','scroll'])
+      source?.addEventListener(type,place,{signal})
+    document.addEventListener('visibilitychange',()=>{if(document.hidden) close()},{signal})
+    trigger.setAttribute('aria-expanded','true')
+    menu.hidden=false
+    place()
+    items[index].focus({preventScroll:true})
+  }
+  // Restore the invoker before the native file chooser or dialog captures it.
+  menu.addEventListener('click',e=>{if(e.target.closest('button')) close(true)},true)
+  menu.onkeydown=e=>{
+    if(e.key==='Tab') return close(true)
+    if(!['Escape','ArrowDown','ArrowUp','Home','End'].includes(e.key)) return
+    e.preventDefault()
+    e.stopPropagation()
+    if(e.key==='Escape') return close(true)
+    const index=e.key==='Home'?0:e.key==='End'?1:Number(e.target===attach)
+    items[index].focus()
+  }
+  trigger.onkeydown=e=>{
+    if(mode!=='menu' || !['ArrowDown','ArrowUp'].includes(e.key)) return
+    e.preventDefault()
+    open(e.key==='ArrowUp'?1:0)
+  }
+  trigger.onclick=()=>{
+    if(mode==='menu') return listeners?close(true):open(0)
+    if(enabled) return choose()
+    if(!library.hidden && !library.disabled){
+      trigger.focus({preventScroll:true})
+      library.click()
+    }
+  }
+  function update(){
+    const next=enabled?(!library.hidden && !library.disabled?'menu':'upload'):library.hidden?'hidden':'library'
+    if(next===mode && trigger.disabled===(next==='library' && library.disabled)) return
+    close()
+    mode=next
+    trigger.hidden=mode==='hidden'
+    trigger.disabled=mode==='library' && library.disabled
+    trigger.title=mode==='menu'?'Attach files or open chat files':enabled?'Attach text, Markdown, CSV or JSON files':'Chat files'
+    trigger.setAttribute('aria-label',mode==='menu'?'Files':enabled?'Attach files':'Chat files')
+    if(mode==='menu'){
+      trigger.setAttribute('aria-haspopup','menu')
+      trigger.setAttribute('aria-expanded','false')
+      trigger.setAttribute('aria-controls',menu.id)
+    }else{
+      trigger.removeAttribute('aria-expanded')
+      trigger.removeAttribute('aria-controls')
+      if(mode==='library') trigger.setAttribute('aria-haspopup','dialog')
+      else trigger.removeAttribute('aria-haspopup')
+    }
+  }
+  fileMenus.set(library,update)
+  return (active,chat)=>{
+    if(key!==chat) close()
+    key=chat
+    enabled=active
+    update()
+  }
+}
+
 // Keep chosen bytes in the draft in memory. A file selection never calls the
 // coordinator. A different chat or account invalidates a pending file read.
 export function composerFiles(field,host){
@@ -212,7 +322,8 @@ export function composerFiles(field,host){
       reading=false
     }
     enabled=!!active
-    if(add.hidden===enabled) add.hidden=!enabled
+    if(syncMenu) syncMenu(enabled,draftKey)
+    else if(add.hidden===enabled) add.hidden=!enabled
   }
   async function prepare(list){
     if(!list.length || !enabled || reading) return
@@ -235,11 +346,14 @@ export function composerFiles(field,host){
       if(token===revision) info.textContent=error.message
     }finally{if(token===revision) reading=false}
   }
-  add.onclick=()=>{
+  function selectFiles(){
     if(!enabled || reading) return
     picking=revision
     choose.click()
   }
+  const library=host.querySelector('#chat-files')
+  const syncMenu=library && fileMenu(add,library,selectFiles)
+  if(!syncMenu) add.onclick=selectFiles
   choose.onchange=()=>{
     const list=[...choose.files]
     choose.value=''
@@ -262,7 +376,7 @@ export function composerFiles(field,host){
   function fields({remote=false,allowed=enabled}={}){
     if(reading) throw Error('Wait for the files to finish loading.')
     if(!files.length) return {}
-    if(!enabled || !allowed) throw Error('Send these files in a Luma Agent chat or remove them first.')
+    if(!enabled || !allowed) throw Error('Send these files in a Luma chat or remove them first.')
     if(remote) throw Error('To attach files, choose the coordinator model or remove the files.')
     const attachments=files.map(({name,base64,sha256})=>({
       name,sha256,text:new TextDecoder('utf-8',{ignoreBOM:true}).decode(Uint8Array.from(atob(base64),c=>c.charCodeAt(0)))

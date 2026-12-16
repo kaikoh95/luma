@@ -18,6 +18,7 @@ await portalFixture(async({page,hub,web,desk,open,chatId,turnId,refresh,settled,
           if(state.scope!==window.snapshot?.scope) window.ref=null
           window.snapshot=state
         },
+        chatMood(){},
         tracking:()=>window.ref,
         receive:receipt=>window.replies.push(receipt)
       }
@@ -143,7 +144,7 @@ await portalFixture(async({page,hub,web,desk,open,chatId,turnId,refresh,settled,
   assert(!JSON.stringify(chats.messages(chatId)).includes('Keep this draft private'))
   assert.equal(asks.length,3)
 })
-console.log('Portal Luma Agent scope, drafts, exact receipts, delegated chats, navigation, follow-up and Stop passed.')
+console.log('Portal Luma scope, drafts, exact receipts, delegated chats, navigation, follow-up and Stop passed.')
 
 // The real panel must follow both immediate and background responses on a
 // phone, without interrupting another page or leaking replies on sign-out.
@@ -177,8 +178,8 @@ await portalFixture(async({page,hub,web,settled,refresh})=>{
   await page.setViewportSize({width:390,height:844})
   await page.goto(site+'/workspace')
   await settled()
-  const panel=page.getByRole('dialog',{name:'Luma Agent'})
-  const launcher=page.getByRole('button',{name:'Luma Agent',exact:true})
+  const panel=page.getByRole('dialog',{name:'Luma'})
+  const launcher=page.getByRole('button',{name:'Luma',exact:true})
   const audit=async include=>assert.deepEqual(await page.evaluate(async include=>{
     const result=await window.axe.run({include},{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})
     return result.violations.map(v=>[v.id,v.nodes.map(n=>n.target)])
@@ -216,9 +217,9 @@ await portalFixture(async({page,hub,web,settled,refresh})=>{
   }
   const ask=async text=>{
     await panel.getByRole('textbox').fill(text)
-    await panel.getByRole('button',{name:'Send to Luma Agent'}).click()
+    await panel.getByRole('button',{name:'Send to Luma'}).click()
   }
-  await page.getByRole('button',{name:'Luma Agent',exact:true}).click()
+  await page.getByRole('button',{name:'Luma',exact:true}).click()
   await ask('Show usage')
   await page.waitForURL(site+'/workspace#usage')
   await panel.getByText('Usage is here.').waitFor()
@@ -226,16 +227,16 @@ await portalFixture(async({page,hub,web,settled,refresh})=>{
   await settled()
   await ask('Find workflows')
   await panel.getByRole('button',{name:'Stop task',exact:true}).waitFor()
-  await panel.getByRole('button',{name:'Minimize Luma Agent'}).click()
+  await panel.getByRole('button',{name:'Minimize Luma'}).click()
   current.state='complete'
   reply={reply:'Workflows ready.',lumaAction:{page:'workflows'}}
   await refresh()
-  await page.getByRole('button',{name:'Luma Agent',exact:true}).click()
+  await page.getByRole('button',{name:'Luma',exact:true}).click()
   assert.equal(page.url(),site+'/workspace#usage')
   await panel.getByRole('button',{name:'Open Workflows'}).click()
   await page.waitForURL(site+'/workspace#workflows')
   await settled()
-  await page.getByRole('button',{name:'Luma Agent',exact:true}).click()
+  await page.getByRole('button',{name:'Luma',exact:true}).click()
   await ask('One more question')
   await panel.getByRole('button',{name:'Stop task',exact:true}).waitFor()
   current.state='complete'
@@ -247,4 +248,4 @@ await portalFixture(async({page,hub,web,settled,refresh})=>{
   assert(!(await page.locator('body').textContent()).includes('Must not be displayed.'))
   assert.equal(asks,3)
 },{hasTouch:true})
-console.log('Portal Luma Agent layout, contrast, keyboard, phone, immediate navigation, minimized result and revoked-session checks passed.')
+console.log('Portal Luma layout, contrast, keyboard, phone, immediate navigation, minimized result and revoked-session checks passed.')

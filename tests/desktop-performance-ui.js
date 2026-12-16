@@ -128,7 +128,7 @@ async function chatIndex(){
   await page.keyboard.press('Control+,')
   assert.equal(new URL(page.url()).pathname,'/settings')
   assert.deepEqual(await page.locator('#settings-links [data-do]').evaluateAll(nodes=>nodes.map(n=>n.dataset.do)),
-    ['pool','activity'])
+    ['pool','activity','install'])
   await page.locator('#settings-links [data-do=activity]').press('Enter')
   assert.equal(await page.innerText('#page'),'History')
   assert.equal(new URL(page.url()).pathname,'/activity')

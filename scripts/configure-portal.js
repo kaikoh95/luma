@@ -7,7 +7,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url'
 const root=fileURLToPath(new URL('../',import.meta.url))
 const upstream='luma.kaikoh.io',repository='https://github.com/kaikoh95/luma'
 const hosts=[
-  'hub/cloud.js','web/app.js','web/release.js','mac/Launcher/App.swift','windows/TaskRelay.cs',
+  'hub/cloud.js','web/app.js','web/release.js','mac/Launcher/Navigation.swift','windows/TaskRelay.cs',
   'site/server.js','site/lib/auth.js','site/client/auth-client.js',
   'site/public/index.html','site/public/privacy.html','site/public/robots.txt','site/public/sitemap.xml',
   'scripts/portal-macos.sh','scripts/portal-monitor.py',
@@ -15,7 +15,7 @@ const hosts=[
   'windows/README.md','tests/portal-account-ui.js','tests/portal-monitor.test.py','windows/tests/CloudChecks.cs'
 ]
 const downloads=['README.md','docs/install.md','web/release.js','web/index.html',
-  'mac/Launcher/App.swift','windows/Settings.cs','site/public/index.html',
+  'mac/Launcher/Navigation.swift','mac/Tests/NavigationTests.swift','windows/Settings.cs','site/public/index.html',
   'site/public/privacy.html','site/public/workspace.html','tests/portal-privacy-ui.js','tests/tailscale-setup-ui.js']
 const patterns=['tests/routing-ui.js','tests/tailscale-setup-ui.js']
 export const sources=[...new Set([...hosts,...downloads,...patterns])]

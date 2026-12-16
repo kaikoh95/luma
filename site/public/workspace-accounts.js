@@ -7,7 +7,7 @@ export function workspaceAccounts({host,send,link,computers,report}){
         <button id="wa-pool" type="button" class="minor">Link a pool</button></div>
     </section>
     <section class="wa-members"><h2>Pool members</h2><ul id="wa-list"></ul><p id="wa-guide"></p></section>
-    <a class="minor" href="/#downloads" target="_blank" rel="noopener noreferrer">Install on another device ↗</a>`
+    <a class="minor" href="#install">Install on another device</a>`
   const dialog=document.createElement('dialog')
   dialog.id='wa-dialog'
   dialog.setAttribute('aria-labelledby','wa-title')

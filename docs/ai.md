@@ -1,10 +1,12 @@
 # AI and background chats
 
-Start a **New chat** in the app or owner portal. Luma Agent can save notes, create workflows and delegate tasks to your machines. A supported [native agent](agent-cli.md#native-agents-on-mac) can work on local projects using its existing tools and permissions.
+Start a **New chat** in the app or owner portal. Luma can save notes, create workflows and delegate tasks to your machines. A supported [native agent](agent-cli.md#native-agents-on-mac) can work on local projects using its existing tools and permissions.
 
 **Run on** selects the destination. The coordinator runs the model by default. To use a provider installed on a paired machine, enable hosting there, then choose its provider in **Chat settings**. Model, effort and permission options depend on the installation. Overrides apply to that chat and machine in the current window. Reloading restores the defaults.
 
-Use **@** for references or draw a diagram. With a coordinator provider, attach UTF-8 text, Markdown, CSV or JSON files up to 16 KiB each and 32 KiB combined. Files stay in the draft until you send. The selected provider can then read them from Chat files.
+Select the header mascot to open Luma on any page. In the panel, **More actions** opens chat settings, files, diagrams and references. Choose **Start voice** to speak.
+
+Use **@** for references or draw a diagram. With a coordinator provider, attach UTF-8 text, Markdown, CSV or JSON files up to 16 KiB each and 32 KiB combined. Files stay in the draft until you send. The selected provider can then read them. Reopen them with the paperclip → **Chat files** in that conversation.
 
 ## Models by feature
 

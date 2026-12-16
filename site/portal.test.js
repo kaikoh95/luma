@@ -11,6 +11,30 @@ import {join} from 'node:path'
 import {portal} from './server.js'
 import {start} from '../hub/server.js'
 import {site,cloudExchange} from '../hub/cloud.js'
+import {releasePage} from '../web/release.js'
+import QRCode from 'qrcode'
+
+test('public installation QR matches the desktop release page exactly and accepts no parameters',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-release-qr-'))
+  const app=portal({clientId:'123456-offline.apps.googleusercontent.com',secret:randomBytes(32).toString('base64url'),dir})
+  t.after(()=>{app.close();app.closeAllConnections();rmSync(dir,{recursive:true,force:true})})
+  await new Promise(resolve=>app.listen(0,'127.0.0.1',resolve))
+  const get=path=>new Promise((resolve,reject)=>{
+    const req=request({host:'127.0.0.1',port:app.address().port,path,headers:{Host:new URL(site).host}},res=>{
+      const chunks=[]
+      res.on('data',chunk=>chunks.push(chunk))
+      res.on('end',()=>resolve({code:res.statusCode,headers:res.headers,body:Buffer.concat(chunks)}))
+    })
+    req.on('error',reject)
+    req.end()
+  })
+  const png=await get('/release-qr.png')
+  assert.equal(png.code,200)
+  assert.equal(png.headers['content-type'],'image/png')
+  assert.equal(png.headers['cache-control'],'public,max-age=86400')
+  assert.deepEqual(png.body,await QRCode.toBuffer(releasePage,{margin:2,width:500,errorCorrectionLevel:'M'}))
+  assert.equal((await get('/release-qr.png?url=https://example.org')).code,404)
+})
 
 test('portal versions appearance, usage charts and their shared assets together',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'luma-usage-site-'))
@@ -35,7 +59,7 @@ test('portal versions appearance, usage charts and their shared assets together'
     req.on('error',reject)
     req.end()
   })
-  const paths={'settings/history':'activity','settings/accounts':'machines','settings/machine-pool':'machines',history:'activity',
+  const paths={install:'install','settings/install':'install','settings/history':'activity','settings/accounts':'machines','settings/machine-pool':'machines',history:'activity',
     chat:'chat',home:'chat',chats:'chats',goals:'goals',schedules:'schedules',workflows:'workflows',
     accounts:'accounts',activity:'activity',notes:'organizer',clipboard:'clips',pool:'machines',advanced:'advanced',settings:'settings',usage:'usage'}
   for(const [path,panel] of Object.entries(paths))
@@ -44,7 +68,12 @@ test('portal versions appearance, usage charts and their shared assets together'
     assert.deepEqual(await nav('/workspace/'+path),[404,undefined])
   const page=await get('/workspace')
   const version=page.match(/src="\/workspace\.js(\?v=[a-f0-9]+)"/)[1]
-  for(const markup of [page,await get('/'),await get('/privacy')]){
+  const install=await get('/install')
+  assert.ok(install.includes('/install-page.js'+version) && install.includes('/install-page.css'+version))
+  assert.ok((await get('/workspace-view.js'+version)).includes('/install-page.js'+version))
+  assert.ok((await get('/install-page.js'+version)).includes('/release.js'+version))
+  assert.ok((await get('/release.js'+version)).includes('/builds.js'+version))
+  for(const markup of [page,await get('/'),await get('/privacy'),install]){
     assert.ok(markup.includes('/theme.css'+version))
     assert.ok(markup.includes('/theme.js'+version))
     assert.ok(markup.includes('<luma-appearance>'))

@@ -13,10 +13,10 @@ import {identity,publicSupabase} from './lib/auth.js'
 const origin='https://luma.kaikoh.io'
 // Page links are public navigation only. Drop the path on redirect and
 // never accept forwarded URLs, command names, account IDs or login parameters.
-const screens=new Map(['chat','chats','goals','schedules','workflows','activity','accounts','advanced','settings',
+const screens=new Map(['install','chat','chats','goals','schedules','workflows','activity','accounts','advanced','settings',
   'usage','machines','organizer','clips'].map(name=>['/workspace/'+name,name]))
 for(const [alias,page] of Object.entries({home:'chat',pool:'machines',clipboard:'clips',notes:'organizer',history:'activity',
-  'settings/machine-pool':'machines','settings/machines':'machines','settings/accounts':'machines','settings/history':'activity'}))
+  'settings/install':'install','settings/machine-pool':'machines','settings/machines':'machines','settings/accounts':'machines','settings/history':'activity'}))
   screens.set('/workspace/'+alias,page)
 const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',txt:'text/plain; charset=utf-8',xml:'application/xml',png:'image/png',webp:'image/webp',ico:'image/x-icon',woff2:'font/woff2',webmanifest:'application/manifest+json'}
 // Discover only the static imports of the workspace at startup. The
@@ -42,11 +42,11 @@ function assets(supabase){
     source.set(path,{type:'js',bytes,pdf:true})
     revision.update(path).update(bytes)
   }
-  const shared=['browser-review.js','browser-review.css','conductor.js','conductor.css','voice-session.js','diagram.js','sidebar.js','icons.js','lucide-LICENSE.txt','host-move.js','host-plan.js','host-move.css','workflows.js','workflows.css','theme.js','theme.css','chat-rich.js','chat-rich.css','work-preview.js','work-preview.css','tmux-card.js','note-source.js','note-source.css','note-passages.js','note-library.js','note-library.css','note-lines.js','note-rich.js','agent-routing.css','agent-routing.js','note-editor.js','note-editor.css','note-recorder.js','note-recorder.css','assist.js','session-view.js','session-view.css','run-stream.js','usage-chart.js','usage-chart.css','usage-search.js','agent-files.js','schedule-time.js','usage-report.js','table-data.js','table-preview.js','table-preview.css']
+  const shared=['install-page.js','install-page.css','install-public.html','builds.js','release.js','browser-review.js','browser-review.css','conductor.js','conductor.css','voice-session.js','diagram.js','sidebar.js','icons.js','lucide-LICENSE.txt','host-move.js','host-plan.js','host-move.css','workflows.js','workflows.css','theme.js','theme.css','chat-rich.js','chat-rich.css','work-preview.js','work-preview.css','tmux-card.js','note-source.js','note-source.css','note-passages.js','note-library.js','note-library.css','note-lines.js','note-rich.js','agent-routing.css','agent-routing.js','note-editor.js','note-editor.css','note-recorder.js','note-recorder.css','assist.js','session-view.js','session-view.css','run-stream.js','usage-chart.js','usage-chart.css','usage-search.js','agent-files.js','schedule-time.js','usage-report.js','table-data.js','table-preview.js','table-preview.css']
   for(const file of ['index.html','site.js','site.css','auth.css',...(supabase?['auth-client.js']:[]),'privacy.html','privacy.css','workspace.html','workspace.js','workspace-view.js','workspace-agent.js','workspace-progress.js','workspace-chat.js','workspace-pools.js','workspace.css',
     ...['automations','accounts','clips','organizer','agent-settings'].flatMap(part=>['workspace-'+part+'.js','workspace-'+part+'.css']),'orb.png','orb.webp','social.png','favicon.ico',
     'icon-96.png','icon-192.png','icon-512.png','apple-touch-icon.png','inter.woff2','manifest.webmanifest','robots.txt','sitemap.xml',...shared]){
-    const path=file==='index.html'?'/':file==='privacy.html'?'/privacy':file==='workspace.html'?'/workspace':'/'+file
+    const path=file==='install-public.html'?'/install':file==='index.html'?'/':file==='privacy.html'?'/privacy':file==='workspace.html'?'/workspace':'/'+file
     const type=file.split('.').at(-1)
     const local=new URL('./public/'+file,import.meta.url)
     const bytes=readFileSync(shared.includes(file)&&!existsSync(local)?new URL('../web/'+file,import.meta.url):local)
@@ -62,7 +62,8 @@ function assets(supabase){
     if(path==='/workspace'){
       bytes=Buffer.from(bytes.toString('utf8').replace('</head>',workspaceHints(source)+'\n</head>'))
     }
-    if(type==='html'||path==='/sidebar.js'||path==='/conductor.js'||path==='/voice-session.js'||path==='/workflows.js'||path==='/chat-rich.js'||path==='/host-move.js'||path==='/work-preview.js'||path==='/workspace-organizer.js'||path==='/note-editor.js'||path==='/note-rich.js'||path==='/workspace-agent-settings.js'||path==='/note-source.js'||path==='/note-library.js'||path==='/site.js'||path==='/workspace.js'||path==='/workspace-view.js'||path==='/workspace-agent.js'||path==='/workspace-automations.js'||path==='/usage-chart.js'||path==='/agent-files.js'||path==='/table-preview.js'){
+    if(path==='/release.js') bytes=Buffer.from(bytes.toString('utf8').replace("'./builds.js'","'/builds.js'"))
+    if(type==='html'||path==='/install-page.js'||path==='/release.js'||path==='/sidebar.js'||path==='/conductor.js'||path==='/voice-session.js'||path==='/workflows.js'||path==='/chat-rich.js'||path==='/host-move.js'||path==='/work-preview.js'||path==='/workspace-organizer.js'||path==='/note-editor.js'||path==='/note-rich.js'||path==='/workspace-agent-settings.js'||path==='/note-source.js'||path==='/note-library.js'||path==='/site.js'||path==='/workspace.js'||path==='/workspace-view.js'||path==='/workspace-agent.js'||path==='/workspace-automations.js'||path==='/usage-chart.js'||path==='/agent-files.js'||path==='/table-preview.js'){
       const text=bytes.toString('utf8').replace(/(["'])(\/[a-z-]+\.(?:js|css))\1/g,
         (original,quote,url)=>source.has(url)?quote+url+'?v='+version+quote:original)
       bytes=Buffer.from(text)
@@ -120,6 +121,11 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
   const settings={clientId,secret,dir,origin,keys,sync:true,supabase:project}
   const auth=identity(settings),inbox=tasks(settings)
   const {pages,version}=assets(supabase)
+  // Use the public installer links shipped by this portal, independent of
+  // the incoming origin, user, pool and any private pairing invitations.
+  const release=pages.get('/').files.identity.toString('utf8')
+    .match(/href="(https:\/\/github\.com\/[\w-]+\/[\w.-]+\/releases\/latest)\/download\//)?.[1]
+  let releaseQR
   const byIP=new Map()
   let reset=0
   const server=createServer({maxHeaderSize:16384,requestTimeout:18000,headersTimeout:12000},async(req,res)=>{
@@ -157,6 +163,14 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
         return await (path==='/api/session'?auth:inbox)(req,res)
       }
       if(!['GET','HEAD'].includes(req.method)) return fail(404)
+      if(req.url==='/release-qr.png' && release){
+        releaseQR??=import('qrcode').then(({default:qr})=>qr.toBuffer(release,{margin:2,width:500,errorCorrectionLevel:'M'}))
+        const png=await releaseQR
+        res.setHeader('Cache-Control','public,max-age=86400')
+        res.setHeader('Content-Type',mime.png)
+        res.setHeader('Content-Length',png.length)
+        return res.end(req.method==='HEAD'?undefined:png)
+      }
       if(path===req.url && screens.has(path)){
         res.setHeader('Cache-Control','no-store')
         res.setHeader('Location','/workspace#'+screens.get(path))

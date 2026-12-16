@@ -1,20 +1,31 @@
 // Public distribution never needs a profile, a coordinator’s address or a pairing code.
-// Keep the versioned asset paths separate from the private installer.
+// The app version describes this build. Installation links follow the latest public release.
 import {platforms,assistantSetup} from './builds.js'
 export const repository='https://github.com/kaikoh95/luma'
-export const releaseTag='v0.6.47'
-export const releasePage=repository+'/releases/tag/'+releaseTag
-export const assetRoot=repository+'/releases/download/'+releaseTag+'/'
+export const releaseTag='v0.6.48'
+export const releasePage=repository+'/releases/latest'
+export const assetRoot=releasePage+'/download/'
+export const macDiskImage='Luma-macOS-arm64.dmg'
 export const packages={macos:'Luma-macOS-arm64.zip',windows:'Luma-Windows-x64.zip','linux-x64':'Luma-Linux-x64.tar.gz','linux-arm64':'Luma-Linux-arm64.tar.gz'}
-export function releasePrompt(platform=''){
+const diskSteps=[
+  'Open the DMG, drag Luma to Applications and eject the disk image.',
+  platforms.macos.steps[1]
+]
+export function releasePrompt(platform='',{dmg=false}={}){
   if(platform && !Object.hasOwn(packages,platform)) return ''
-  const build=Object.hasOwn(packages,platform)?platforms[platform]:null
-  const steps=build?build.steps.slice(0,2):Object.entries(platforms).map(([key,p])=>p.title+' ('+p.requirements+') · '+assetRoot+packages[key]+'\n'+p.steps.slice(0,2).join(' '))
+  const build=platforms[platform]
+  const steps=(build?[platform]:Object.keys(packages)).map(key=>{
+    const item=platforms[key],disk=dmg && key==='macos'
+    const name=disk?macDiskImage:packages[key]
+    const sums=disk?'Luma-Extras-SHA256SUMS':'SHA256SUMS'
+    return item.title+' ('+item.requirements+') · '+name+' · '+sums+'\n'+
+      (disk?diskSteps:item.steps.slice(0,2)).join(' ')
+  })
   return [
-    'Help me install Luma '+releaseTag+(build?' for '+build.title:'')+' from its public GitHub Release. Confirm my platform and explain the steps. Ask before downloading or changing files, opening an app or replacing an existing installation.',
+    'Help me install the latest Luma release'+(build?' for '+build.title:'')+' from GitHub. Confirm my platform and explain the steps. Ask before downloading or changing files, opening an app or replacing an existing installation.',
     releasePage,
-    build?'Check compatibility ('+build.requirements+'). The release file is '+assetRoot+packages[platform]:'Use only the matching release asset. On Linux check the CPU architecture before choosing x64 or arm64.',
-    'Download '+assetRoot+'SHA256SUMS and compare the SHA-256 of the file with its exact entry before extracting, signing or opening it. Stop if an asset or checksum is missing, the digest differs or the OS blocks installation. Keep system protections enabled. These are development builds.',
+    'Open that link once and record the published tag. Check compatibility and download only the matching installer and checksum list from the Assets on that same tag.',
+    'Compare the file’s SHA-256 with the exact filename’s entry before extracting, signing or opening it. Stop if the tag, file or checksum is missing, the digest differs or the OS blocks installation. Keep system protections enabled. These are development builds.',
     ...steps,
     ...assistantSetup,
     'Verify the app opens. Downloads need no VPN or Luma account. Joining a coordinator is a separate step.',

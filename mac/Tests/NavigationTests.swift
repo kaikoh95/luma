@@ -143,6 +143,68 @@ struct NavigationTests {
         precondition(isolated as? String == "undefined")
     }
 
+    // Run the production listener against WebKit's real DOM in an isolated
+    // world. Synthetic records never navigate the view or launch a browser.
+    static func checkDashboardLinks(_ view: WKWebView) async throws {
+        let latest = "https://github.com/kaikoh95/luma/releases/latest"
+        let allowed = [latest] + [
+            "Luma-macOS-arm64.dmg", "Luma-Windows-x64.zip", "Luma-Linux-x64.tar.gz", "Luma-Linux-arm64.tar.gz"
+        ].map { latest + "/download/" + $0 }
+        precondition(Set(DashboardLink.releases) == Set(allowed))
+        precondition(allowed.allSatisfy { DashboardLink.accepts(URL(string: $0)!) })
+        precondition(!DashboardLink.accepts(DashboardLink.install))
+        let world = WKContentWorld.world(name: "LumaBrowserLink")
+        let result = try await view.callAsyncJavaScript("""
+            const dom = globalThis.document, host = dom.createElement('section')
+            host.innerHTML = '<div id="install-page"><a data-release><b>Download</b></a></div>' +
+                '<dialog id="dialog" open><div id="modal"><div class="modal-body"><a id="link-release">GitHub</a></div></div></dialog>' +
+                '<a href="/install" rel="noreferrer">Install the app</a><a data-release>Other link</a>'
+            dom.body.append(host)
+            const [install, dialog, localLink, other] = host.querySelectorAll('a')
+            let click, now = 0
+            const document = {hasFocus: () => true, addEventListener: (name, fn) => { if (name === 'click') click = fn }}
+            const performance = {now: () => now};
+            \(DashboardLink.gesture)
+            function expect(link, accepted, trusted = true) {
+                click({target:link.firstElementChild || link, isTrusted:trusted, button:0})
+                if (takeDashboardLink(link.href) !== accepted || takeDashboardLink(link.href))
+                    throw Error('Unexpected dashboard link decision: ' + link.href)
+            }
+            for (const link of [install, dialog, other]) {
+                link.target = '_blank'
+                link.rel = 'noopener noreferrer'
+                for (const href of allowed) {
+                    link.href = href
+                    expect(link, link !== other)
+                }
+                for (const href of [latest + '?x=1', latest + '#download', latest + '/', latest + '/download/Luma-macOS-arm64.zip',
+                                    latest.replace('latest','tag/v1.0.0'), latest.replace('github.com/','github.com/other/'), latest.replace('https:','http:')]) {
+                    link.href = href
+                    expect(link, false)
+                }
+            }
+            install.href = latest
+            expect(install, false, false)
+            install.rel = 'noopener'; expect(install, false); install.rel = 'noopener noreferrer'
+            install.target = '_self'; expect(install, false); install.target = '_blank'
+            click({target:install, isTrusted:true, button:0})
+            install.href = allowed[1]
+            if (takeDashboardLink(install.href)) throw Error('Accepted a changed download')
+            click({target:install, isTrusted:true, button:0})
+            now += 3000
+            if (takeDashboardLink(install.href)) throw Error('Accepted an expired click')
+            expect(localLink, true)
+            expect(localLink, false, false)
+            localLink.href = '/install?download=1'; expect(localLink, false)
+            host.remove()
+            return true
+            """, arguments: ["latest":latest, "allowed":allowed], contentWorld: world)
+        precondition(result as? Bool == true)
+        let isolated = try await view.evaluateJavaScript("typeof globalThis.takeDashboardLink")
+        precondition(isolated as? String == "undefined")
+        print("PASS Install page · four exact downloads, GitHub, trusted clicks and local navigation")
+    }
+
     // Keep real voice hardware and TCC completely outside this fixture.
     static func checkVoiceGesture(_ view: WKWebView) async throws {
         let origin = LocalServer.origin
@@ -233,7 +295,7 @@ struct NavigationTests {
         precondition(relaunch.setFrameAutosaveName(name))
         precondition(relaunch.level == .normal && abs(relaunch.frame.width-frame.width)<2)
         _ = relaunch.setFrameAutosaveName("")
-        print("PASS Luma Agent · pin, close, fullscreen, abrupt and clean relaunch retain the regular frame")
+        print("PASS Luma panel · pin, close, fullscreen, abrupt and clean relaunch retain the regular frame")
     }
 
     static func checkLocalTask(_ page:WKWebView) async throws {
@@ -307,6 +369,8 @@ struct NavigationTests {
         precondition(!LocalServer.linked(LocalServer.origin.appendingPathComponent("linked-copy")))
         precondition(!LocalServer.linked(URL(string: "http://127.0.0.1:9044/linked/clipboard")))
         precondition(DashboardNavigation.isDashboard(LocalServer.origin.appendingPathComponent("setup/tailscale")))
+        precondition(DashboardNavigation.isDashboard(LocalServer.origin.appendingPathComponent("setup")))
+        precondition(!DashboardNavigation.isDashboard(DashboardLink.install))
         precondition(DashboardNavigation.isDashboard(LocalServer.origin.appendingPathComponent("workflows")))
         precondition(!DashboardNavigation.isDashboard(LocalServer.origin.appendingPathComponent("install/windows")))
         let local = LocalServer.origin, linked = local.appendingPathComponent("linked")
@@ -389,6 +453,7 @@ struct NavigationTests {
         try await load(LocalServer.origin)
         try await checkTerminalKeys(page)
         try await checkPreviewGesture(page)
+        try await checkDashboardLinks(page)
         try await checkVoiceGesture(page)
         try await checkLocalTask(page)
         try checkAgentWindow()
@@ -406,6 +471,9 @@ struct NavigationTests {
         routes.request(.screen(.workflows))
         try await expect("workflows")
         _ = try await page.evaluateJavaScript("history.pushState(null, '', '/workflows')")
+        routes.request(.screen(.install))
+        try await expect("install")
+        _ = try await page.evaluateJavaScript("history.pushState(null, '', '/setup')")
         routes.request(.screen(.join))
         try await expect("join")
         routes.request(.screen(.usage))

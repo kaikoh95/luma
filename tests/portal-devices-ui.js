@@ -75,13 +75,16 @@ try{
   await next(pair)
   await page.locator('#signin-next').waitFor()
   assert.equal(page.url(),workspace)
+  assert.equal(await page.textContent('#status'),'')
   assert.match(await page.innerText('#signin-next'),/fresh pairing/)
   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0])
   await next('#device='+challenge)
   await page.locator('#signin-next').waitFor()
   assert.equal(page.url(),workspace)
   assert.equal(await page.getAttribute('#workspace-login','href'),'/#signin-workspace')
-  await page.click('#workspace-login')
+  await page.click('#account-button')
+  assert(await page.locator('#account-signup').isHidden())
+  await page.click('#account-login')
   await page.waitForURL(site+'/#signin-workspace')
   assert.equal(await page.evaluate(()=>sessionStorage.length),1)
   login=credential
@@ -122,6 +125,7 @@ try{
   login={...credential,binding:secret()}
   await confirm.click()
   await page.locator('#signin').waitFor()
+  assert.match(await page.textContent('#status'),/Sign in to open your web workspace/)
   assert.equal(claims.length,2)
   login=credential
   await page.reload()

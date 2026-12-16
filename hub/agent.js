@@ -1309,7 +1309,7 @@ export class AgentRuntime{
           }
           if(lumaTitles.has(tool)){
             requireThat(row.luma && !row.parentChatId && !live?.version && !row.delegating,403,
-              'Open Luma Agent for account actions.')
+              'Open Luma for account actions.')
             delete session.recovery
             step={tool,title:lumaTitles.get(tool),state:'running',detail:''}
             addStep(session,step)

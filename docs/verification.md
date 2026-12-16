@@ -2,6 +2,13 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
+## Version 0.6.48
+
+- In **Settings → Install Luma**, check each platform’s download and AI prompt. Compare with the public `/install` page. Verify the QR opens GitHub’s latest release.
+- In a signed-out portal, open the top-right account menu. Check Appearance, Sign in and, when enabled, Create account. Confirm sign-in returns to the requested page.
+- Start a chat and check the mascot in the header during work and after completion. Select it to open Luma. Try **More actions** with the keyboard and on a narrow screen.
+- In an existing conversation, open **Chat files** from the paperclip. Switch conversations and check that the file list changes.
+
 ## Version 0.6.47
 
 - In both the app and portal, attach a Markdown file to a draft. Switch chats and return. Check the machine and **Chat settings**, then ask Luma to make a note from the file. Open it from the result.
@@ -36,7 +43,7 @@
 
 ## Version 0.6.41
 
-- Open Luma Agent on desktop and a linked web workspace. Switch pages with a draft, dictate a note and request a workflow. Check the saved text and the original draft.
+- Select the Luma mascot in the desktop app and a linked web workspace. Switch pages with a draft, dictate a note and request a workflow. Check the saved text and the original draft.
 - Try interruption, pause, mute and ending the call. Check a provider change, disconnected machine and approval handoff. The microphone must stay off after disconnecting.
 - On Mac, try ⌘⇧L, Float, Restore and a disposable app task. Confirm the stop control stays visible and changing windows stops actions.
 

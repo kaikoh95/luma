@@ -16,12 +16,12 @@ let auth, authConfig, challenge, mode, switchToken
 let fresh = false
 // A fixed local panel is the only sign-in return target. Never accept a
 // redirect URL or concatenate a query string from a callback or storage.
-const workspacePanels = new Set(['chats','goals','schedules','workflows','clips','organizer','machines','accounts','activity','usage','advanced','settings'])
+const workspacePanels = new Set(['install','chats','goals','schedules','workflows','clips','organizer','machines','accounts','activity','usage','advanced','settings'])
 const panel = value => workspacePanels.has(value) ? value : ''
-const signInHash = '#signin-workspace'
-const requestedPanel = !location.search && location.hash.startsWith(signInHash+'-') ?
-  panel(location.hash.slice(signInHash.length+1)) : ''
-let workspaceLogin = !location.search && (location.hash === signInHash || !!requestedPanel)
+const authHash = location.hash.startsWith('#signup-workspace') ? '#signup-workspace' : '#signin-workspace'
+const requestedPanel = !location.search && location.hash.startsWith(authHash+'-') ?
+  panel(location.hash.slice(authHash.length+1)) : ''
+let workspaceLogin = !location.search && (location.hash === authHash || !!requestedPanel)
 let workspacePanel = requestedPanel || ''
 let challengeTime = 0
 
@@ -378,7 +378,7 @@ dialog.addEventListener('cancel', event => { if (busy) event.preventDefault() })
 dialog.addEventListener('close', () => {
   if (workspaceLogin && signout.hidden) {
     workspaceLogin = false
-    if (location.hash === signInHash+(workspacePanel?'-'+workspacePanel:'')) history.replaceState(null,'','/')
+    if (location.hash === authHash+(workspacePanel?'-'+workspacePanel:'') || location.hash === '#signin-workspace') history.replaceState(null,'','/')
     workspacePanel = ''
   }
   email.value = password.value = confirmation.value = ''
@@ -496,7 +496,8 @@ async function configureAccount({user, provider, nonce, supabase}) {
   }
   if (user) return
   signin.hidden = false
-  if (workspaceLogin || location.hash === '#signin') changeView('login')
+  if (workspaceLogin) changeView(authHash === '#signup-workspace' ? 'signup' : 'login')
+  else if (location.hash === '#signin') changeView('login')
 }
 
 async function initialize() {

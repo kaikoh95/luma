@@ -132,7 +132,7 @@ try{
   assert.equal(await page.locator('#la-panel').isVisible(),false)
   assert.equal(await page.locator('#la-panel.la-floating').count(),0)
   assert.deepEqual(errors,[])
-  console.log('PASS Luma Agent · actual coordinator, continuous synthetic voice, interruption, typed follow-up, notes, workflows, machine chat, preserved draft and 320px layout')
+  console.log('PASS Luma · actual coordinator, continuous synthetic voice, interruption, typed follow-up, notes, workflows, machine chat, preserved draft and 320px layout')
 }catch(e){
   console.error('Fixture only',await page.evaluate(()=>[location.pathname,document.querySelector('#la-panel')?.innerText]),errors)
   throw e

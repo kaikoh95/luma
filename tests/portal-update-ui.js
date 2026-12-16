@@ -90,7 +90,7 @@ await portalFixture(async({page,settled,refresh,history})=>{
     assert.equal(await native.getAttribute('href'),'luma://open/home')
     await page.keyboard.press('Tab')
   }
-  assert.equal(await page.locator('#account-panel a:focus').getAttribute('href'),'/#downloads')
+  assert.equal(await page.locator('#account-panel a:focus').getAttribute('href'),'/install')
   await page.keyboard.press('Tab')
   await card.locator('a:focus').waitFor()
   assert.equal(await link.getAttribute('href'),'/workspace')

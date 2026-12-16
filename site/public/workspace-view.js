@@ -87,7 +87,7 @@ const nativeLink=$('open-desktop')
 const windows=/Windows NT/i.test(navigator.userAgent)
 const mac=/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints<2
 function appLink(page){
-  const supported=(mac || windows && !['advanced','workflows','activity'].includes(page)) &&
+  const supported=(mac || windows && !['advanced','workflows','activity','install'].includes(page)) &&
     !navigator.userAgentData?.mobile && !/\bMobile\b/i.test(navigator.userAgent)
   nativeLink.hidden=!supported
   if(supported) nativeLink.href='luma://open/'+nativePages[page]
@@ -167,7 +167,7 @@ function dismiss(){
   account(false)
   if(compact.matches) sidebar(false)
 }
-const nested=new Map([['#settings/history','activity'],['#settings/activity','activity'],['#history','activity'],
+const nested=new Map([['#settings/install','install'],['#settings/history','activity'],['#settings/activity','activity'],['#history','activity'],
   ['#settings/machine-pool','machines'],['#settings/machines','machines'],['#settings/accounts','machines'],['#accounts','machines']])
 const route=()=>nested.get(location.hash)||(/^#organizer\/note\/(new|[a-f0-9-]{36})$/i.test(location.hash)?'organizer':Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):'chat')
 window.addEventListener('popstate',()=>{if(!$('desk').hidden) go(route(),false)})
@@ -186,13 +186,21 @@ function go(page,update=true,noteId){
     history.pushState(null,'',location.pathname+location.search+(note?'#organizer/note/'+noteId:page==='chat'?'':'#'+page))
   active=page
   appLink(page)
+  if(page==='install'){
+    const host=$('install-page')
+    if(!host.querySelector('.install-grid')){
+      host.innerHTML='<div class="luma-skeleton page-load" role="status" aria-label="Loading downloads"></div>'
+      import('/install-page.js').then(({installPage})=>installPage(host,{pool:()=>go('machines')}))
+        .catch(()=>{host.textContent='Could not load the installer. Reload Luma to try again.'})
+    }
+  }
   if(page==='chats') displayLibrary()
   else if(library){$('chat-library').replaceChildren();library=null}
   $('page').textContent=pages[page]
   document.title=page==='chat'?'Luma':'Luma · '+pages[page]
   for(const panel of panels) panel.hidden=panel.dataset.page!==page
   for(const button of $('rail').querySelectorAll('[data-nav]')){
-    if(button.dataset.nav===(['machines','activity'].includes(page)?'settings':page)) button.setAttribute('aria-current','page')
+    if(button.dataset.nav===(['machines','activity','install'].includes(page)?'settings':page)) button.setAttribute('aria-current','page')
     else button.removeAttribute('aria-current')
   }
   root.dispatchEvent(new CustomEvent('workspacepage',{detail:page}))
@@ -214,6 +222,12 @@ $('sidebar-close').onclick=root.querySelector('.veil').onclick=()=>{
 }
 sidebar(!compact.matches)
 compact.addEventListener('change',()=>sidebar(!compact.matches))
+$('account-install').onclick=event=>{
+  if(!$('desk').hidden && !event.metaKey && !event.ctrlKey && !event.shiftKey){
+    event.preventDefault()
+    go('install')
+  }
+}
 for(const item of root.querySelectorAll('[data-nav]')) item.addEventListener('click',()=>go(item.dataset.nav))
 $('chat-usage').onclick=()=>{
   const current=$('conversation-usage')

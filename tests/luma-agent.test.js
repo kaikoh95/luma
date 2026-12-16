@@ -53,7 +53,7 @@ test('owner voice text creates exactly one inert note, workflow and bounded page
   assert.equal(result.session.state,'complete',result.reply)
   assert.equal(result.session.luma,true)
   assert.equal(calls[0].goal,first.text)
-  assert.match(calls[0].system,/You are Luma Agent/)
+  assert.match(calls[0].system,/You are Luma,/)
   for(const tool of ['notes.create','workflows.create','luma.navigate','agents.delegate']) assert(hasTool(calls[0],tool))
   for(const tool of ['machines.act','files.read','data.query','math.calculate','notes.search'])
     assert(hasTool(calls[0],tool))

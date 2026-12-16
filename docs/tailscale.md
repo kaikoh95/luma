@@ -21,7 +21,7 @@ Install [Tailscale](https://tailscale.com/download) on every device, including t
 
 ## 2. Get the installer
 
-On the hub, open **Settings → Machine pool → Install on another device**. Enable private access. **Set up Tailscale** lets you choose the recipient and platform, then **Copy steps** or **Copy AI prompt**. You can send these before the recipient connects to Tailscale. If the recipient has Tailscale already, choose **Copy install link**. Send it privately. Recipients open the copied URL, which looks like `http://100.x.y.z:9443/install`.
+On the hub, open **Settings → Install Luma → Private network options**. Enable private access. **Set up Tailscale** lets you choose the recipient and platform, then **Copy steps** or **Copy AI prompt**. You can send these before the recipient connects to Tailscale. If the recipient has Tailscale already, choose **Copy install link**. Send it privately. Recipients open the copied URL, which looks like `http://100.x.y.z:9443/install`.
 
 Anyone with access to TCP 9443 can download builds. [Tailscale encrypts traffic between devices](https://tailscale.com/docs/concepts/tailscale-encryption). [Browsers may warn about HTTP](https://tailscale.com/docs/secure-networks) or limit clipboard access and downloads. Keep browser and OS protections enabled.
 

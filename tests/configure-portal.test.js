@@ -6,6 +6,7 @@ import {spawnSync} from 'node:child_process'
 import {chmodSync,existsSync,mkdirSync,mkdtempSync,readFileSync,renameSync,rmSync,statSync,symlinkSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {dirname,join} from 'node:path'
+import {pathToFileURL} from 'node:url'
 import {sources} from '../scripts/configure-portal.js'
 
 const script='scripts/configure-portal.js',original='luma.kaikoh.io',upstream='https://github.com/kaikoh95/luma'
@@ -71,7 +72,7 @@ test('source-only preview, complete portal and installer retargeting, bundle che
   assert(read('web/app.js').includes(encodeURIComponent(origin)))
   assert(read('web/release.js').includes("repository='"+repo+"'"))
   assert(read('site/public/index.html').includes(repo+'/releases/latest/download/'))
-  for(const file of ['web/index.html','mac/Launcher/App.swift','windows/Settings.cs','site/public/workspace.html'])
+  for(const file of ['web/index.html','mac/Launcher/Navigation.swift','windows/Settings.cs','site/public/workspace.html'])
     assert(read(file).includes(repo+'/blob/main/docs/self-hosting.md'),file)
   assert(read('site/client/auth-client.js').includes("home='"+origin+"/'"))
   assert(read('site/lib/auth.js').includes("origin='"+origin+"'"))
@@ -98,6 +99,38 @@ test('source-only preview, complete portal and installer retargeting, bundle che
   ok(git('restore','--worktree','--','.'))
   ok(git('diff','--quiet'))
   for(const file of ignored) assert.equal(read(file),original)
+})
+
+test('a fork resolves one public tag for matching installers and checksums',async t=>{
+  const {path,read,configure}=fixture(t)
+  ok(configure(...args,'--apply'))
+  const {releasePage,assetRoot,packages,macDiskImage,releasePrompt}=await import(pathToFileURL(path('web/release.js')))
+  assert.equal(releasePage,repo+'/releases/latest')
+  assert.equal(assetRoot,releasePage+'/download/')
+  assert.equal(packages.macos,'Luma-macOS-arm64.zip')
+  assert.equal(macDiskImage,'Luma-macOS-arm64.dmg')
+  for(const file of ['mac/Launcher/Navigation.swift','mac/Tests/NavigationTests.swift'])
+    assert(read(file).includes(releasePage),file)
+  for(const file of ['README.md','docs/install.md','site/public/index.html']){
+    const source=read(file)
+    assert(source.includes(releasePage),file)
+    assert(!source.includes(repo+'/releases/tag/') && !source.includes(repo+'/releases/download/'),file)
+    for(const asset of [macDiskImage,packages.windows,packages['linux-x64'],packages['linux-arm64']])
+      assert(source.includes(assetRoot+asset),file+' '+asset)
+  }
+  for(const dmg of [true,false]) for(const key of ['',...Object.keys(packages)]){
+    const prompt=releasePrompt(key,{dmg})
+    assert.equal(prompt.split(releasePage).length-1,1)
+    assert(!prompt.includes(upstream) && !prompt.includes(assetRoot))
+    assert(prompt.includes(origin+'/workspace'))
+    assert.match(prompt,/published tag.*same tag.*SHA-256.*exact filename/is)
+    for(const [platform,asset] of Object.entries(packages)){
+      const include=!key || platform===key
+      assert.equal(prompt.includes(asset+' · SHA256SUMS'),include && !(dmg && platform==='macos'))
+    }
+    assert.equal(prompt.includes(macDiskImage+' · Luma-Extras-SHA256SUMS'),dmg && (!key || key==='macos'))
+    if(key==='macos') assert.match(prompt,dmg?/Open the DMG/:/Unzip the download/)
+  }
 })
 
 test('reject unsafe origins, upstream builds and unexpected arguments before writing',t=>{

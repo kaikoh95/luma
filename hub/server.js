@@ -255,6 +255,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       }
     }
   }
+  let releaseQR
   async function route(req,res,local,hostAddress) {
     const path=req.url
     const get=req.method==='GET'
@@ -279,7 +280,12 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(local || browser) {
       if(get && path.startsWith('/releases/')) return packages(path,res)
       const page=get && parsePage(path,browser)
-      const filePath=page?'/'+page.page+'.html':path
+      if(local && get && path==='/release-qr.png'){
+        const png=await (releaseQR??=QRCode.toBuffer(releasePage,{margin:2,width:500,errorCorrectionLevel:'M'}))
+        res.writeHead(200,{'Content-Type':'image/png','Content-Length':png.length})
+        return res.end(png)
+      }
+      const filePath=local && page?.page==='install' && !page.guide?'/install-public.html':page?'/'+page.page+'.html':path
       const assets=['diagram.js','routes.js','pool.js','pool.css','release.js','destinations.js','assist.js','chat-progress.js','agent-files.js','run-stream.js','metrics.js','tailscale-setup.js','builds.js','peer.html','peer.js','peer.css','favicon.png','install.html','install.css','install.js','app.css','panels.css','appearance.js','appearance.css','sidebar.js','theme.js','theme.css','icons.js','orb.png','inter.woff2','media.js']
       if (get && (path==='/' || /^\/[\w.-]+\.(?:html|css|js|svg|woff2|png|webp)$/.test(filePath))) {
         const name=filePath==='/'?'index.html':filePath.slice(1)

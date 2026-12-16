@@ -2,7 +2,7 @@
 // deliberately have no routable equivalent.
 export const sharedScreens = ['home','pool','goals','activity','clipboard','schedules','usage']
 export const ownerScreens = [...sharedScreens,'workflows','chats','notes','advanced','settings','install','tailscale','pair','join']
-export const overlays = ['install','tailscale','pair','join']
+export const overlays = ['tailscale','pair','join']
 export const installerPlatforms = ['macos','windows','linux-x64','linux-arm64']
 
 export function screenPath(screen,linked=false){
@@ -21,7 +21,7 @@ export function parsePage(path,privateBrowser=false){
   const installer=/^\/install(?:\/(macos|windows|linux-x64|linux-arm64))?(\/tailscale)?$/.exec(path)
   if(installer) return {page:'install',platform:installer[1]||'',guide:!!installer[2]}
   if(!privateBrowser){
-    const child=new Map([['/settings/history','activity'],['/settings/activity','activity'],['/settings/accounts','pool'],['/accounts','pool'],
+    const child=new Map([['/settings/install','install'],['/settings/history','activity'],['/settings/activity','activity'],['/settings/accounts','pool'],['/accounts','pool'],
       ['/settings/machine-pool','pool'],['/settings/pool','pool'],['/history','activity']]).get(path)
     if(child) return {page:'index',screen:child,linked:false}
   }

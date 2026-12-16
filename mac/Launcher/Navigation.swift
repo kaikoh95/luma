@@ -120,6 +120,84 @@ final class DashboardNavigation {
     }
 }
 
+// Sign-in, approved releases, Help and reviewed handoffs use the default
+// browser. The local installer link stays in the app.
+enum DashboardLink {
+    static let guide = URL(string: "https://github.com/kaikoh95/luma/blob/main/docs/self-hosting.md")!
+    static let support = URL(string: "https://buymeacoffee.com/kaikoh")!
+    static let install = LocalServer.origin.appendingPathComponent("install")
+    private static let latest = "https://github.com/kaikoh95/luma/releases/latest"
+    static let releases = [latest] + [
+        "Luma-macOS-arm64.dmg", "Luma-Windows-x64.zip", "Luma-Linux-x64.tar.gz", "Luma-Linux-arm64.tar.gz"
+    ].map { latest + "/download/" + $0 }
+
+    static func accepts(_ url: URL) -> Bool {
+        let raw = url.absoluteString
+        if let part = url.fragment, raw.hasPrefix("https://luma.kaikoh.io/workspace#") {
+            if part.hasPrefix("device=") {
+                return part.range(of: #"^device=[a-f0-9]{64}$"#, options: .regularExpression) != nil
+            }
+            guard part.hasPrefix("pair="), raw.utf8.count <= 768,
+                  let invitation = String(part.dropFirst(5)).removingPercentEncoding,
+                  let info = URLComponents(string: invitation), info.scheme == "luma", info.host == "pair",
+                  info.user == nil, info.password == nil, info.port == nil, info.path.isEmpty, info.fragment == nil,
+                  let items = info.queryItems, items.count == 3 else { return false }
+            return items.contains { $0.name == "url" && $0.value == "https://luma.kaikoh.io" } &&
+                items.contains { $0.name == "pin" && $0.value?.range(of: #"^[a-f0-9]{64}$"#, options: .regularExpression) != nil } &&
+                items.contains { $0.name == "code" && $0.value?.range(of: #"^[A-Za-z0-9_-]{43}$"#, options: .regularExpression) != nil }
+        }
+        guard raw.utf8.count <= 495, url.scheme == "https", url.port == nil, url.user == nil, url.password == nil,
+              url.query == nil, url.fragment == nil, let host = url.host, host.utf8.count <= 253,
+              raw.hasPrefix("https://\(host)/"),
+              host.range(of: #"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"#, options: .regularExpression) != nil,
+              host.range(of: #"(?:^|\.)(?:local|localhost|localdomain|internal|intranet|home|lan|private|corp|arpa|onion|i2p|test|example|invalid|ts\.net)$"#, options: .regularExpression) == nil,
+              let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
+              !path.contains("//") else { return false }
+        return path.split(separator: "/").allSatisfy { component in
+            guard let text = component.removingPercentEncoding?.precomposedStringWithCompatibilityMapping else { return false }
+            return text != "." && text != ".." && text.range(of: #"[^\p{L}\p{N}\p{M}._~()! '-]"#, options: .regularExpression) == nil
+        }
+    }
+
+    // A linkActivated navigation alone can also be produced by a script.
+    // Record a single short-lived, trusted click in an isolated content world.
+    static let gesture = """
+        (() => {
+            let pending
+            const releases = new Set(['\(releases.joined(separator: "', '"))'])
+            const install = '\(install.absoluteString)'
+            const valid = link => {
+                if (!link?.isConnected || document.hidden || !document.hasFocus() || !link.getClientRects().length ||
+                    link.hasAttribute('download')) return false
+                if (link.href === install)
+                    return ['/install', install].includes(link.getAttribute('href')) && ['', '_self', '_blank'].includes(link.target)
+                if (link.target !== '_blank' || link.rel !== 'noopener noreferrer') return false
+                if (link.matches('#install-page a[data-release][href], dialog#dialog[open] #modal .modal-body a#link-release[href]'))
+                    return link.getAttribute('href') === link.href && releases.has(link.href)
+                if (link.matches('main[data-page="chat"] #agent-handoff #handoff-site > a#handoff-open-site[href]')) return true
+                if (link.matches('dialog#dialog[open] #modal .modal-body a#workspace-signin[href]'))
+                    return link.href.split('#')[0] === 'https://luma.kaikoh.io/workspace' && (!link.hash || /^#(device=|pair=)/.test(link.hash))
+                if (!link.matches('dialog#dialog[open] #modal .modal-body > footer.settings-help > a[href]')) return false
+                return (link.id === 'self-hosting-guide' && link.href === '\(guide.absoluteString)') ||
+                    (link.id === 'support-luma' && link.href === '\(support.absoluteString)')
+            }
+            document.addEventListener('click', event => {
+                pending = null
+                if (!event.isTrusted || event.defaultPrevented || event.button !== 0) return
+                const link = event.target.closest?.('a[href]')
+                if (!valid(link)) return
+                const click = pending = {node: new WeakRef(link), href: link.href, until: performance.now() + 2500}
+                setTimeout(() => { if (pending === click) pending = null }, 2500)
+            })
+            globalThis.takeDashboardLink = url => {
+                const click = pending, link = click?.node.deref()
+                pending = null
+                return valid(link) && click.href === url && link.href === url && performance.now() <= click.until
+            }
+        })()
+        """
+}
+
 /// This bridge can reveal the guide. Only its native buttons request access.
 @MainActor
 final class PermissionEntry: NSObject, WKScriptMessageHandler {

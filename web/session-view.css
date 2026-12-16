@@ -220,13 +220,11 @@
   .session-view button{min-height:44px}
 }
 
-/* A tiny Luma at the run controls. The adjacent live status conveys every
-   state in words, so these expressions are entirely decorative. */
+/* The launcher label and live work status describe these expressions in words. */
 .run-luma{display:none}
-:is(#chat-session,#session-bar,#live-work)[data-mood]:not([data-mood=""]){
+#live-work[data-mood]:not([data-mood=""]){
   position:relative;padding-left:60px;min-height:56px
 }
-#chat-session[data-mood]:not([data-mood=""]) #session-detail:before{display:none}
 [data-mood]:not([data-mood=""])>.run-luma{
   display:block;position:absolute;left:10px;top:calc(50% - 20px);width:40px;height:40px;
   pointer-events:none;isolation:isolate;filter:drop-shadow(0 2px 2px #12625529)
@@ -263,6 +261,7 @@
 [data-mood=handback]>.run-luma b{background:#154747;height:5px;width:8px;left:16px}
 @media(prefers-reduced-motion:no-preference){
   .run-luma i:before,.run-luma i:after{animation:luma-blink 5s infinite}
+  [data-mood=idle]>.run-luma{animation:luma-bob 4.6s ease-in-out infinite}
   [data-mood=working]>.run-luma{animation:luma-work 3.8s ease-in-out infinite}
   [data-mood=working]>.run-luma:before,[data-mood=working]>.run-luma:after{animation:luma-tap 2.4s ease-in-out infinite}
   [data-mood=working]>.run-luma:after{animation-delay:-.24s}
@@ -270,6 +269,7 @@
   [data-mood=waiting]>.run-luma{animation:luma-tilt 4.4s ease-in-out 2}
   .run-luma em{animation:luma-wink 3s ease-in-out infinite}
 }
+@keyframes luma-bob{50%{translate:0 -1.5px}}
 @keyframes luma-work{45%{transform:translateY(-2px) rotate(4deg)}75%{transform:rotate(-4deg)}}
 @keyframes luma-tilt{40%,60%{transform:translateY(-2px) rotate(6deg)}}
 @keyframes luma-tap{10%,30%,50%{translate:0 -3px}0%,20%,40%,60%,100%{translate:0 0}}
@@ -277,15 +277,15 @@
 @keyframes luma-blink{0%,65%,69%,100%{transform:scaleY(1)}67%{transform:scaleY(.12)}}
 @keyframes luma-wink{55%{scale:.65;opacity:.48}}
 @media(max-width:520px){
-  :is(#chat-session,#session-bar,#live-work)[data-mood]:not([data-mood=""]){padding-left:49px}
-  [data-mood]:not([data-mood=""])>.run-luma{left:4px;top:9px;scale:.8}
-  #session-bar:not([hidden]):has(.run-luma):has([data-do=pause-turn]){display:flex;flex-wrap:wrap;gap:4px}
-  #session-bar:has(.run-luma):has([data-do=pause-turn])>div{display:block;flex:1 0 100%}
-  #session-bar:has(.run-luma):has([data-do=pause-turn]) .btn{flex:1 0 auto;min-height:40px;margin-left:0}
+  #live-work[data-mood]:not([data-mood=""]){padding-left:49px}
+  #live-work[data-mood]:not([data-mood=""])>.run-luma{left:4px;top:9px;scale:.8}
+  #session-bar:not([hidden]):has([data-do=pause-turn]){display:flex;flex-wrap:wrap;gap:4px}
+  #session-bar:has([data-do=pause-turn])>div{display:block;flex:1 0 100%}
+  #session-bar:has([data-do=pause-turn]) .btn{flex:1 0 auto;min-height:40px;margin-left:0}
 }
 @media(forced-colors:active){
-  :is(#chat-session,#session-bar,#live-work)[data-mood]:not([data-mood=""]){padding-left:12px}
-  [data-mood]:not([data-mood=""])>.run-luma{display:none}
+  #live-work[data-mood]:not([data-mood=""]){padding-left:12px}
+  #live-work[data-mood]:not([data-mood=""])>.run-luma{display:none}
 }
 
 /* A checked result, separate from the inspector's fresh readings. */

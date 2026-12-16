@@ -423,7 +423,7 @@ function renderRail(waiting,attention){
   const count=String(waiting+attention.length+(state.linkedMac?.pending||0)||'')
   if($('#count').textContent!==count) $('#count').textContent=count
   if(changed('nav',view)){
-    const child=['pool','activity'].includes(view)
+    const child=['pool','activity','install'].includes(view)
     for(const item of $$('aside nav [data-do],aside button.settings')) item.classList.toggle('selected',item.dataset.do===(child?'settings':view))
     $('#settings-index').hidden=view!=='settings'
     $('#settings-permissions').hidden=!handlers?.lumaPermissions
@@ -483,7 +483,7 @@ function renderControls(){
   }
   if(focused && (bar.hidden || !focus.isConnected || focus.disabled)) focusComposer()
   agent.controls(canUseAgent(),view==='home')
-  const hint=steer?'What should I change?':unified?'Ask Luma Agent…':canUseAgent()?'Ask Luma or give it a task…':withAI()?'Ask Luma anything…':'What should I do on this device?'
+  const hint=steer?'What should I change?':unified?'Ask Luma…':canUseAgent()?'Ask Luma or give it a task…':withAI()?'Ask Luma anything…':'What should I do on this device?'
   if(input.placeholder!==hint) input.placeholder=hint
   $('#send').title=steer?'Steer this chat':'Send message'
   $('#send').setAttribute('aria-label',$('#send').title)
@@ -1459,10 +1459,10 @@ function clearHandoff(){
 }
 function syncHandoff(pulse){
   const request=handoffRequest(pulse)
-  const bar=$('#session-bar'),turn=visibleTurn()
+  const turn=visibleTurn()
   const mood=!turn?.agent?'':['computer','browser'].includes(request?.kind)?'handback':
     request || turn.phase!=='running' || turn.agent.pending || !online?'waiting':'working'
-  if(bar.dataset.mood!==mood) bar.dataset.mood=mood
+  assistant.chatMood(mood)
   syncTakeover()
   if(!request){
     handoff?.dispose()
@@ -1858,6 +1858,14 @@ function pagePatch(){
     case 'pool': data=[state.pool,state.devices,state.assistance?.targets,!!state.assistance?.session,online,scopeOf(state)];break
   }
   const replace=changed('page',[view,data])
+  if(view==='install' && replace) return ()=>{
+    media.prune()
+    content.innerHTML='<div id="install-page"><div class="luma-skeleton page-load" role="status" aria-label="Loading downloads"></div></div>'
+    const host=$('#install-page')
+    import('/install-page.js').then(({installPage})=>{
+      if(host.isConnected) installPage(host,{privateAccess:true,pool:()=>navigate('pool')})
+    }).catch(()=>{host.textContent='Could not load the installer. Reload Luma to try again.'})
+  }
   if(view==='pool'){
     // Capacity updates should leave focused member controls in place.
     const mount=!content.querySelector('#pool-members')
@@ -2188,7 +2196,7 @@ function render(scroll=false) {
     content.animate([{opacity:.4,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:210,easing:'ease-out'})
   updateTimers()
 }
-const sheets=new Map([['install','link-access'],['tailscale','link-guide'],['join','link-mac'],['pair','pair']])
+const sheets=new Map([['tailscale','link-guide'],['join','link-mac'],['pair','pair']])
 async function restoreRoute(){
   if(notebook?.editor){
     if(location.pathname==='/notes' && linkedNote()===notebook.editor.id) return
@@ -2914,7 +2922,7 @@ function pairForm(accountId=state.account.id){
     <p>New desktop pairs start with shared clipboard history on. Supported Mac and Windows apps can share future copies, including images and files. Protected copies are skipped. Sensitive information can still be shared. Existing opt-outs stay off. Manage in Clipboard.</p>
     <div class="row">${button('invite','Create pairing code',state.cloud?.enabled?'':'primary')}</div>`:'<p>No direct network available.</p>'}
     ${state.webOrigin?'<div class="row">'+button('link-browser','Link browser')+'</div>':''}
-    <hr><div class="row">${button('link-access',icon('Download')+'Get the apps')}</div></div>`)
+    <hr><div class="row">${button('install',icon('Download')+'Get the apps')}</div></div>`)
   const choice=$('#pair-account')
   const describe=()=>{
     const account=pairAccount(choice.value)
@@ -3004,6 +3012,10 @@ async function command(action,id='',checkpointId,pointer=false){
     const selected=$('#dialog[open] #pair-account')?.value || id
     if(selected && !pairAccount(selected)) throw Error('This membership is no longer available. Check Machine pool.')
     return connections.command(action,selected)
+  }
+  if(action==='install'){
+    if(dialog.open) close()
+    return navigate('install')
   }
   if(action.startsWith('link-')) return connections.command(action,id,pointer)
   if(action==='cloud-app'||action==='cloud-browser') return createInvite(action==='cloud-browser',true)

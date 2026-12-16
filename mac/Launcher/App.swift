@@ -3,76 +3,6 @@ import WebKit
 import UserNotifications
 import UniformTypeIdentifiers
 
-// Open sign-in, release pages, Help and reviewed handoffs in the default
-// browser. Never navigate the dashboard web view there.
-private enum DashboardLink {
-    static let guide = URL(string: "https://github.com/kaikoh95/luma/blob/main/docs/self-hosting.md")!
-    static let support = URL(string: "https://buymeacoffee.com/kaikoh")!
-
-    static func accepts(_ url: URL) -> Bool {
-        let raw = url.absoluteString
-        if let part = url.fragment, raw.hasPrefix("https://luma.kaikoh.io/workspace#") {
-            if part.hasPrefix("device=") {
-                return part.range(of: #"^device=[a-f0-9]{64}$"#, options: .regularExpression) != nil
-            }
-            guard part.hasPrefix("pair="), raw.utf8.count <= 768,
-                  let invitation = String(part.dropFirst(5)).removingPercentEncoding,
-                  let info = URLComponents(string: invitation), info.scheme == "luma", info.host == "pair",
-                  info.user == nil, info.password == nil, info.port == nil, info.path.isEmpty, info.fragment == nil,
-                  let items = info.queryItems, items.count == 3 else { return false }
-            return items.contains { $0.name == "url" && $0.value == "https://luma.kaikoh.io" } &&
-                items.contains { $0.name == "pin" && $0.value?.range(of: #"^[a-f0-9]{64}$"#, options: .regularExpression) != nil } &&
-                items.contains { $0.name == "code" && $0.value?.range(of: #"^[A-Za-z0-9_-]{43}$"#, options: .regularExpression) != nil }
-        }
-        guard raw.utf8.count <= 495, url.scheme == "https", url.port == nil, url.user == nil, url.password == nil,
-              url.query == nil, url.fragment == nil, let host = url.host, host.utf8.count <= 253,
-              raw.hasPrefix("https://\(host)/"),
-              host.range(of: #"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"#, options: .regularExpression) != nil,
-              host.range(of: #"(?:^|\.)(?:local|localhost|localdomain|internal|intranet|home|lan|private|corp|arpa|onion|i2p|test|example|invalid|ts\.net)$"#, options: .regularExpression) == nil,
-              let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
-              !path.contains("//") else { return false }
-        return path.split(separator: "/").allSatisfy { component in
-            guard let text = component.removingPercentEncoding?.precomposedStringWithCompatibilityMapping else { return false }
-            return text != "." && text != ".." && text.range(of: #"[^\p{L}\p{N}\p{M}._~()! '-]"#, options: .regularExpression) == nil
-        }
-    }
-
-    // A linkActivated navigation alone can also be produced by a script.
-    // Record a single short-lived, trusted click in an isolated content world.
-    static let gesture = """
-        (() => {
-            let pending
-            const valid = link => {
-                if (!link?.isConnected || document.hidden || !document.hasFocus() || !link.getClientRects().length ||
-                    link.target !== '_blank' || link.rel !== 'noopener noreferrer') return false
-                if (link.matches('main[data-page="chat"] #agent-handoff #handoff-site > a#handoff-open-site[href]')) return true
-                if (link.matches('dialog#dialog[open] #modal .modal-body a#workspace-signin[href]'))
-                    return link.href.split('#')[0] === 'https://luma.kaikoh.io/workspace' && (!link.hash || /^#(device=|pair=)/.test(link.hash))
-                if (link.matches('dialog#dialog[open] #modal .modal-body a#link-release[href]')) {
-                    const prefix = 'https://github.com/kaikoh95/luma/releases/tag/v'
-                    return link.href.startsWith(prefix) && /^[0-9]+[.][0-9]+[.][0-9]+$/.test(link.href.slice(prefix.length))
-                }
-                if (!link.matches('dialog#dialog[open] #modal .modal-body > footer.settings-help > a[href]')) return false
-                return (link.id === 'self-hosting-guide' && link.href === '\(guide.absoluteString)') ||
-                    (link.id === 'support-luma' && link.href === '\(support.absoluteString)')
-            }
-            document.addEventListener('click', event => {
-                pending = null
-                if (!event.isTrusted || event.defaultPrevented || event.button !== 0) return
-                const link = event.target.closest?.('a[href]')
-                if (!valid(link)) return
-                const click = pending = {node: new WeakRef(link), href: link.href, until: performance.now() + 2500}
-                setTimeout(() => { if (pending === click) pending = null }, 2500)
-            })
-            globalThis.takeDashboardLink = url => {
-                const click = pending, link = click?.node.deref()
-                pending = null
-                return valid(link) && click.href === url && link.href === url && performance.now() <= click.until
-            }
-        })()
-        """
-}
-
 @main
 @MainActor
 final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
@@ -331,7 +261,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             }
         }
         view.addItem(.separator())
-        let conductor = view.addItem(withTitle:"Show Luma Agent", action:#selector(openConductor(_:)), keyEquivalent:"l")
+        let conductor = view.addItem(withTitle:"Show Luma Panel", action:#selector(openConductor(_:)), keyEquivalent:"l")
         conductor.keyEquivalentModifierMask = [.command,.shift]
         conductor.target = self
         let restore = view.addItem(withTitle:"Restore Full Window", action:#selector(restoreWindow), keyEquivalent:"")
@@ -761,13 +691,17 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         audio.beginDownload(webView, action: navigationAction, transfer: download)
     }
 
-    private func canUseLocalDocument(_ view: WKWebView, from frame: WKFrameInfo) -> Bool {
+    private func canUseLocalDocument(_ view: WKWebView, from frame: WKFrameInfo, forInstall: Bool = false) -> Bool {
         let source = frame.securityOrigin, local = LocalServer.origin
+        // The linked dashboard can open the local Install page without
+        // acquiring access to sign-in, external links or file pickers.
+        let allowed = forInstall ?
+            frame.isMainFrame && DashboardNavigation.isDashboard(frame.request.url) && DashboardNavigation.isDashboard(view.url) :
+            ChatFilePicker.allows(frame: frame.request.url, page: view.url, main: frame.isMainFrame)
         return view === web && frame.webView === view && view.window === window && !view.isLoading &&
             NSApp.isActive && window.isKeyWindow && window.isVisible && !window.isMiniaturized &&
             window.attachedSheet == nil && hub?.ready == true &&
-            source.protocol == local.scheme && source.host == local.host && source.port == local.port &&
-            ChatFilePicker.allows(frame: frame.request.url, page: view.url, main: frame.isMainFrame)
+            source.protocol == local.scheme && source.host == local.host && source.port == local.port && allowed
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
@@ -778,24 +712,23 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             }
             return
         }
-        if let url = navigationAction.request.url, url.scheme == "https" {
+        if let url = navigationAction.request.url,
+           url.scheme == "https" || (LocalServer.owns(url) && url.path == "/install") {
             let source = navigationAction.sourceFrame
+            let install = url.absoluteString == DashboardLink.install.absoluteString
             decisionHandler(.cancel)
-            guard navigationAction.navigationType == .linkActivated, navigationAction.targetFrame == nil,
+            guard navigationAction.navigationType == .linkActivated,
+                  navigationAction.targetFrame == nil || (install && navigationAction.targetFrame?.isMainFrame == true),
                   navigationAction.request.httpMethod == "GET", !navigationAction.shouldPerformDownload,
-                  canUseLocalDocument(webView, from: source), DashboardLink.accepts(url) else { return }
+                  canUseLocalDocument(webView, from: source, forInstall: install), install || DashboardLink.accepts(url) else { return }
             Task { @MainActor [weak self, weak webView] in
                 guard let self, let webView else { return }
                 let clicked = try? await webView.callAsyncJavaScript("return globalThis.takeDashboardLink?.(url) === true",
                     arguments: ["url": url.absoluteString], contentWorld: handoffWorld)
-                guard clicked as? Bool == true, canUseLocalDocument(webView, from: source) else { return }
-                NSWorkspace.shared.open(url)
+                guard clicked as? Bool == true, canUseLocalDocument(webView, from: source, forInstall: install) else { return }
+                if install { showCoordinator(.screen(.install)) }
+                else { NSWorkspace.shared.open(url) }
             }
-            return
-        }
-        if let request=navigationAction.request.url, LocalServer.owns(request), request.path=="/install" {
-            NSWorkspace.shared.open(LocalServer.origin.appendingPathComponent("install"))
-            decisionHandler(.cancel)
             return
         }
         guard hub?.ready == true, navigationAction.targetFrame?.isMainFrame == true,

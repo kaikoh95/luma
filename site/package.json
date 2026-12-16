@@ -1,6 +1,6 @@
 {
   "name": "luma-companion-site",
-  "version": "0.6.47",
+  "version": "0.6.48",
   "type": "module",
   "private": true,
   "license": "MIT",
@@ -9,7 +9,8 @@
   },
   "dependencies": {
     "jose": "6.3.1",
-    "pdfjs-dist": "6.5.438"
+    "pdfjs-dist": "6.5.438",
+    "qrcode": "1.5.4"
   },
   "devDependencies": {
     "@supabase/auth-js": "2.120.0",

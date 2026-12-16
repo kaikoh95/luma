@@ -510,12 +510,12 @@ export class ChatSessions {
       (steer===undefined || typeof steer==='boolean'),400,'Choose a valid turn mode.')
     const modelFirst=input.modelFirst===true,agentPermission=input.agentPermission
     requireThat(typeof luma==='boolean' && (!luma || modelFirst && input.agent===true && !scheduled && !agentGoal && !parent),
-      400,'Open a Luma Agent chat to use account actions.')
+      400,'Open a Luma chat to use account actions.')
     if(luma || parent) checkLuma(this.hub,self)
     const {agentChoice}=input
     if(agentChoice!==undefined) requireThat(luma && !resumeTurnId && agentPermission===undefined &&
-      agentChoice && typeof agentChoice==='object' && !Array.isArray(agentChoice),400,'Choose one provider for a new Luma Agent turn.')
-    if(input.attachments!==undefined) requireThat(luma && !resumeTurnId,400,'Add files in a new Luma Agent turn.')
+      agentChoice && typeof agentChoice==='object' && !Array.isArray(agentChoice),400,'Choose one provider for a new Luma turn.')
+    if(input.attachments!==undefined) requireThat(luma && !resumeTurnId,400,'Add files in a new Luma turn.')
     const attachments=input.attachments===undefined?undefined:checkedAttachments(input.attachments)
     if(parent){
       this.check()
@@ -561,8 +561,8 @@ export class ChatSessions {
     const linked=steer || resumeTurnId
     if(luma) requireThat(!prior?.parentChatId && !prior?.agentGoalId && !prior?.scheduleId &&
       !prior?.goalSelection?.paired && device.platform!=='web',
-      409,'Use a separate Luma Agent chat for account work.')
-    if(prior?.luma) requireThat(luma,409,'Continue this task in Luma Agent.')
+      409,'Use a separate Luma chat for account work.')
+    if(prior?.luma) requireThat(luma,409,'Continue this task in Luma.')
     const delegated=linked && prior?.parentChatId
     if(delegated){
       checkLuma(this.hub,self)

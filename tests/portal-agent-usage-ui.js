@@ -13,14 +13,14 @@ const errors=[]
 page.on('pageerror',e=>errors.push(e.message))
 page.on('console',m=>{if(m.type()==='error') errors.push(m.text())})
 const markup=readFileSync(new URL('../site/public/workspace.html',import.meta.url),'utf8')
-const footer=markup.match(/<div class="chat-foot">[\s\S]*?<\/div>/)[0]
+const filesButton=markup.match(/<button id="chat-files"[\s\S]*?<\/button>/)[0]
 const dialogs=markup.match(/<dialog id="(?:chat-file-dialog|agent-preview)"[\s\S]*?<\/dialog>/g).join('')
 const html=`<!doctype html><html lang="en"><meta charset="utf-8"><title>Agent test</title>
   <link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/table-preview.css">
   <main id="chat"><div id="chat-feed">
   <section id="agent-log" aria-label="Agent activity" hidden></section></div>
   <p id="agent-description" hidden></p>
-  ${footer}</main><textarea hidden id="text">Keep my draft</textarea>${dialogs}</html>`
+  ${filesButton}</main><textarea hidden id="text">Keep my draft</textarea>${dialogs}</html>`
 const origin='https://portal.test'
 await page.route('**/*',route=>{
   const url=new URL(route.request().url())

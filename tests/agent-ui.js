@@ -173,7 +173,7 @@ try{
     Array.from(document.querySelectorAll('dialog[open],#composer,.agent-trace')).every(e=>e.scrollWidth<=e.clientWidth+1))
   await page.goto(origin+'/#token='+app.token)
   await page.waitForSelector('#composer .la-options')
-  assert.ok(await page.isHidden('#chat-files'))
+  assert.ok(await page.isHidden('#composer .la-attach[aria-haspopup]'))
   assert.equal(scans,0)
   assert.equal(await page.locator('[data-do="mac-permissions"]:not([hidden])').count(),0)
   await page.evaluate(()=>window.dispatchEvent(new CustomEvent('lumaAgentSetup')))
@@ -586,7 +586,12 @@ try{
     const before=await cursor()
     assert.equal(files().length,0)
     await page.setViewportSize({width:320,height:740})
-    await page.locator('#chat-files').press('Enter')
+    const paperclip=page.locator('#composer .la-attach[aria-haspopup]')
+    const openLibrary=async()=>{
+      await paperclip.click()
+      if(await paperclip.getAttribute('aria-haspopup')==='menu') await page.click('#chat-files')
+    }
+    await page.locator('#composer .la-attach[aria-haspopup=dialog]').press('Enter')
     await see('#file-status','3 files')
     assert.ok(await page.isHidden('#file-add'),'Disabled Agent leaves the file browser read-only')
     assert.ok(await fits())
@@ -658,7 +663,7 @@ try{
     assert.equal(await page.inputValue('#input'),'Review these files later')
     assert.ok(!await page.evaluate(s=>JSON.stringify(localStorage).includes(s),content))
     for(const reason of ['close','switch','account']){
-      await page.click('#chat-files')
+      await openLibrary()
       await see('#file-status','5 files')
       let release,requested,finished
       const started=new Promise(resolve=>requested=resolve)
@@ -675,7 +680,7 @@ try{
         fileState='other'
         await page.evaluate(()=>dispatchEvent(new Event('focus')))
         await page.waitForSelector('#dialog',{state:'hidden'})
-        assert.ok(await page.isHidden('#chat-files'))
+        assert.ok(await page.isHidden('#composer .la-attach[aria-haspopup]'))
       }else{
         await close()
         if(reason==='switch') await click('new')
@@ -686,10 +691,10 @@ try{
       fileState=null
       await page.evaluate(()=>dispatchEvent(new Event('focus')))
       if(reason==='switch'){
-        assert.ok(await page.isHidden('#chat-files'))
+        assert.ok(await page.isHidden('#composer .la-attach[aria-haspopup]'))
         await page.evaluate(id=>document.querySelector('#recents [data-id="'+id+'"]').click(),thread)
       }
-      await page.waitForSelector('#chat-files')
+      await page.waitForSelector('#composer .la-attach[aria-haspopup]')
       assert.equal(await page.evaluate(()=>window.nativeSave.length),2)
     }
     // A completed normal follow-up with hadAgent can accept one reviewed copy.
@@ -738,7 +743,7 @@ try{
       await Promise.all([page.waitForResponse(res=>res.url()===origin+'/v1/state'),page.evaluate(()=>dispatchEvent(new Event('focus')))])
     }
     await refreshState('legacy')
-    await page.click('#chat-files')
+    await openLibrary()
     await see('#file-status','No files')
     assert.equal(await add.count(),0)
     await refreshState('ready')
@@ -771,7 +776,7 @@ try{
       await stale.evaluate(el=>el.click())
       assert.equal(imports().length,0)
       await refreshState('ready')
-      await page.click('#chat-files')
+      await openLibrary()
     }
     for(const reason of ['conflict','corrupt','unlisted']){
       outcome=reason
@@ -795,7 +800,7 @@ try{
     assert.equal(files().length,beforeLate)
     assert.equal(imports().length,4)
     outcome='success'
-    await page.click('#chat-files')
+    await openLibrary()
     await choose()
     await confirm.press('Enter')
     await see('#file-status','File added')

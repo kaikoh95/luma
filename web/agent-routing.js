@@ -667,7 +667,7 @@ export function chatProviderPicker({button,discover,settings,legacy,changed}){
     dialog.onclose=dispose
     button.setAttribute('aria-expanded','true')
     dialog.showModal()
-    const stopPositioning=placeChatPicker(button,dialog,signal)
+    const stopPositioning=placeChatPicker(button.closest('.la-tools')?.querySelector('.la-more')||button,dialog,signal)
     function save(pick){
       if(!live()) return
       if(pick) picks.set(chatId,{...pick,target,version})

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {existsSync,mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
 import {site} from '../hub/cloud.js'
 import {start} from './apple-fixture.js'
@@ -14,6 +15,7 @@ const first='Start a project brief',other='Plan the launch',follow='Read my atta
 const name='Minutes.md',text='Review the mockups on Thursday 🌿'
 async function check({page,hub,settled,url}){
   const portal=!!settled,calls=[],errors=[]
+  const firstTurn=Promise.withResolvers()
   const decisions=[decide('finish',{},'Brief started.'),decide('finish',{},'Launch planned.'),
     decide('files.read',{name}),decide('notes.create',{text})]
   hub.ai.agentModel=()=>({provider:'ollama',name:'Fixture assistant',enabled:true,local:true})
@@ -21,6 +23,7 @@ async function check({page,hub,settled,url}){
   hub.agent.browser.detect=()=>false
   hub.ai.agentCompletion=async(id,prompt)=>{
     calls.push({...JSON.parse(prompt.user),system:prompt.system})
+    if(calls.length===1) await firstTurn.promise
     assert(decisions.length,'Unexpected model request')
     return decisions.shift()
   }
@@ -33,22 +36,62 @@ async function check({page,hub,settled,url}){
   const recents=page.locator(portal?'#recent-chats':'#recents')
   const switchTo=title=>recents.getByRole('button').filter({hasText:title}).click()
   const remove=form.getByRole('button',{name:'Remove '+name})
+  const clip=form.locator('.la-attach'),menu=page.getByRole('menu',{name:'Files',exact:true})
+  const attach=menu.getByRole('menuitem',{name:'Attach files'})
+  const library=menu.getByRole('menuitem',{name:'Chat files'})
   try{
     await page.goto(portal?site+'/workspace':url)
     if(portal){
       await settled()
       await newChat.click()
     }
-    await form.locator('.la-attach').waitFor()
+    // A new chat has no file library. The first click opens the OS chooser.
+    await form.getByRole('button',{name:'Attach files'}).waitFor()
+    const direct=page.waitForEvent('filechooser')
+    await clip.click()
+    await (await direct).setFiles([])
+    assert(await menu.isHidden())
     await form.locator('.la-options').waitFor()
     await input.fill(first)
     await input.press('Enter')
+    try{
+      await page.locator('#luma-agent[data-phase=working] .la-launch .run-luma').waitFor()
+    }finally{firstTurn.resolve()}
     await transcript.getByText('Brief started.',{exact:true}).waitFor()
+    await page.locator('#luma-agent[data-phase=idle]').waitFor()
     assert.equal(calls[0].goal,first)
-    assert.match(calls[0].system,/You are Luma Agent/)
+    assert.match(calls[0].system,/You are Luma,/)
 
+    await form.locator('.la-attach[aria-haspopup=menu]').waitFor()
+    await clip.press('ArrowDown')
+    await attach.waitFor()
+    assert(await attach.evaluate(el=>el===document.activeElement))
+    await page.keyboard.press('ArrowDown')
+    assert(await library.evaluate(el=>el===document.activeElement))
+    await page.keyboard.press('Escape')
+    assert(await menu.isHidden() && await clip.evaluate(el=>el===document.activeElement))
+    const viewport=page.viewportSize()
+    await page.setViewportSize({width:320,height:660})
+    await clip.click()
+    assert(await menu.evaluate(el=>{
+      const r=el.getBoundingClientRect()
+      return r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight && el.scrollWidth<=el.clientWidth+1
+    }))
+    const issues=await menu.evaluate(async el=>(await axe.run(el,{
+      runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
+    })).violations.map(issue=>issue.id))
+    assert.deepEqual(issues,[])
+    await page.mouse.click(1,1)
+    await menu.waitFor({state:'hidden'})
+    await page.setViewportSize(viewport)
+    await clip.press('ArrowUp')
+    await library.press('Enter')
+    await page.locator(portal?'#chat-file-search:focus':'#file-search:focus').waitFor()
+    await page.keyboard.press('Escape')
+    await (portal?form.locator('.la-attach:focus'):form.locator('#input:focus')).waitFor()
+    await clip.click()
     const picking=page.waitForEvent('filechooser')
-    await form.getByRole('button',{name:'Attach files'}).click()
+    await attach.click()
     await (await picking).setFiles({name,mimeType:'text/markdown',buffer:Buffer.from(text)})
     await remove.waitFor()
     await input.fill(follow)
@@ -106,6 +149,7 @@ try{
   const base='http://127.0.0.1:'+app.port
   browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
   const page=await browser.newPage({reducedMotion:'reduce',serviceWorkers:'block'})
+  await page.addInitScript({path:fileURLToPath(import.meta.resolve('axe-core/axe.min.js'))})
   await page.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort())
   await check({page,hub:app.hub,url:base+'/#token='+app.token})
 }finally{

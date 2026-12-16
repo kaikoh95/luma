@@ -1,5 +1,5 @@
 // Providers and optional connectors are managed in the owner settings dialog.
-import {fileList,previewTable,verifyFile,prepareImport,importRequest,verifyImport,syncChecks} from '/agent-files.js'
+import {fileList,previewTable,verifyFile,prepareImport,importRequest,verifyImport,syncChecks,chatFileAccess} from '/agent-files.js'
 const exact=new Intl.NumberFormat()
 const compact=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:1})
 const dollars=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:6})
@@ -64,7 +64,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     $('agent-description').textContent=''
     panel.replaceChildren()
     known.clear()
-    opener.hidden=true
+    chatFileAccess(opener,false)
     closeFiles()
   }
   function controls(){
@@ -613,7 +613,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     const own=retained && id && snapshot?.self && snapshot.agent && snapshot.account?.role==='owner' &&
       turn?.turnId && turn.chatId===id && (turn.self===undefined || turn.self===snapshot.self)
     if(own && (turn.agent || turn.hadAgent===true)) known.add(id)
-    opener.hidden=!own || !known.has(id)
+    chatFileAccess(opener,!!own && known.has(id))
     if(!sameTurn || opener.hidden || JSON.stringify(active?.agent?.files)!==JSON.stringify(turn?.agent?.files)){
       if(reading || browser.open || preview.open || latestFile) closeFiles()
     }

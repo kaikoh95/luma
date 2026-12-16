@@ -13,7 +13,7 @@ async function check({portal=false,floating=false,width,height,colorScheme}){
     offline:true,reducedMotion:'reduce',colorScheme,serviceWorkers:'block'})
   page.setDefaultTimeout(3500)
   page.on('pageerror',error=>errors.push(error.message))
-  const styles=[...(portal?['workspace.css']:['app.css','panels.css','appearance.css']),'theme.css','agent-routing.css','workflows.css','conductor.css']
+  const styles=[...(portal?['workspace.css']:['app.css','panels.css','appearance.css']),'theme.css','agent-routing.css','workflows.css','session-view.css','conductor.css']
   await page.route('**/*',route=>{
     const url=new URL(route.request().url()),name=url.pathname.slice(1)
     if(url.origin===origin && route.request().method()==='GET'){
@@ -22,7 +22,7 @@ async function check({portal=false,floating=false,width,height,colorScheme}){
         '<body><main id="'+(floating?'la-panel':portal?'ask':'composer')+'" style="position:fixed;left:10px;right:10px;bottom:10px;top:auto;width:auto;padding:12px">'+
         '<form><button id="settings" class="la-options" type="button"></button><select id="legacy" hidden aria-label="Legacy permissions"></select></form></main></body></html>'})
       if([...styles,'theme.js','agent-routing.js','sidebar.js','icons.js','inter.woff2',
-        'conductor.js','agent-files.js','voice-session.js','workflows.js','diagram.js'].includes(name))
+        'conductor.js','agent-files.js','voice-session.js','workflows.js','diagram.js','orb.png'].includes(name))
         return route.fulfill({path:fileURLToPath(new URL((name.startsWith('workspace')?'../site/public/':'../web/')+name,import.meta.url))})
     }
     errors.push('Unexpected request '+url.pathname)
@@ -198,14 +198,36 @@ async function panelCheck(page){
   const panel=page.locator('#la-panel'),field=panel.getByRole('textbox')
   const target=panel.getByRole('combobox',{name:'Run on'})
   const chat=page.locator('.ar-chat-floating')
-  const send=panel.getByRole('button',{name:'Send to Luma Agent'})
+  const send=panel.getByRole('button',{name:'Send to Luma'})
+  const more=panel.getByRole('button',{name:'More actions'})
+  const extras=panel.getByRole('group',{name:'More actions'})
   const change=async id=>{
+    await more.click()
     await panel.locator('.la-options').click()
     await chat.getByRole('combobox',{name:/Provider/}).selectOption(id)
     await chat.getByRole('button',{name:'Apply'}).click()
+    assert(await extras.isHidden())
     assert(await panel.isVisible())
   }
   await page.click('.la-launch')
+  assert.equal(await field.getAttribute('placeholder'),'Ask Luma…')
+  assert(await extras.isHidden())
+  assert.equal(await panel.locator('.la-tools button:visible').count(),2)
+  await more.press('ArrowDown')
+  assert.equal(await extras.locator('button').count(),4)
+  assert(await extras.locator('.la-options').evaluate(el=>el===document.activeElement))
+  await page.keyboard.press('End')
+  assert(await extras.getByRole('button',{name:'Add reference'}).evaluate(el=>el===document.activeElement))
+  if(process.env.LUMA_SHOTS) await page.screenshot({path:process.env.LUMA_SHOTS+'/floating-actions.png'})
+  await page.keyboard.press('Escape')
+  assert(await extras.isHidden())
+  assert(await more.evaluate(el=>el===document.activeElement))
+  await more.tap()
+  await extras.waitFor()
+  await field.tap()
+  assert(await extras.isHidden())
+  assert(await panel.isVisible())
+  if(process.env.LUMA_SHOTS) await page.screenshot({path:process.env.LUMA_SHOTS+'/floating-idle.png'})
   assert.equal(await target.locator('option').count(),2)
   await field.fill('Use @')
   await field.press('Escape')
@@ -217,6 +239,7 @@ async function panelCheck(page){
   await field.press('Enter')
   assert.equal(await target.inputValue(),'other-machine')
   await change('worker:a')
+  await more.click()
   await panel.locator('.lm-draw').click()
   const drawing=page.locator('.dg-editor')
   await drawing.getByRole('button',{name:'Rectangle',exact:true}).click()
@@ -225,6 +248,7 @@ async function panelCheck(page){
   await drawing.getByRole('button',{name:'Insert diagram'}).click()
   await panel.locator('.lm-chip').nth(2).waitFor()
   const chooser=page.waitForEvent('filechooser')
+  await more.click()
   await panel.locator('.la-attach').click()
   await (await chooser).setFiles({name:'sample.md',mimeType:'text/markdown',buffer:Buffer.from('Draft copy')})
   const chip=panel.getByRole('button',{name:'Remove sample.md'})

@@ -7,15 +7,24 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
+import QRCode from 'qrcode'
 import {start} from '../hub/server.js'
+import {releasePrompt} from '../web/release.js'
 
 const root=mkdtempSync(join(tmpdir(),'luma-setup-ui-'))
 const releaseDir=join(root,'releases')
 const privateOrigin='http://100.99.99.4:9443'
 const builds={macos:'Luma-macOS-arm64.zip',windows:'Luma-Windows-x64.zip'}
 const linux={'linux-x64':'Luma-Linux-x64.tar.gz','linux-arm64':'Luma-Linux-arm64.tar.gz'}
-const release='https://github.com/kaikoh95/luma/releases/download/v0.6.47/'
-const github=release.replace('/download/','/tag/').slice(0,-1)
+const installers={...builds,...linux,macos:'Luma-macOS-arm64.dmg'}
+const github='https://github.com/kaikoh95/luma/releases/latest'
+const release=github+'/download/'
+function checkLatestPrompt(prompt){
+  assert.match(prompt,/https:\/\/github\.com\/kaikoh95\/luma\/releases\/latest\s/)
+  assert.equal(prompt.split(github).length-1,1,'Resolve the latest release once')
+  assert.match(prompt,/record the published tag.*same tag.*SHA-256.*exact filename/is)
+  assert.doesNotMatch(prompt,/\/releases\/(?:download|tag)\/|\bv\d+\.\d+\.\d+/)
+}
 const digest=name=>createHash('sha256').update(name).digest('hex')
 let browser,app
 try {
@@ -45,7 +54,8 @@ try {
         errors.push('Installer attempted a stateful API request')
         return route.abort()
       }
-      return route.fulfill({response:await context.request.get(mac+pathname,{maxRedirects:0})})
+      const file=pathname==='/install'?'/install.html':pathname
+      return route.fulfill({response:await context.request.get(mac+file,{maxRedirects:0})})
     }
     if(pathname==='/v1/browser/status') return route.fulfill({json:{
       available:enabled,enabled,origin:enabled?privateOrigin:'',reason:enabled?'':'Connect this machine to Tailscale first.'
@@ -61,7 +71,10 @@ try {
     const reject=()=>{throw new Error('No host clipboard access')}
     // Exercise the private HTTP installer fallback as well as the async API.
     const stub=location.hostname==='127.0.0.1'?Object.freeze({
-      writeText:async text=>{window.writes.push(text)},read:reject,readText:reject,write:reject
+      writeText:async text=>{
+        if(window.copyDenied) reject()
+        window.writes.push(text)
+      },read:reject,readText:reject,write:reject
     }):undefined
     Object.defineProperty(navigator,'clipboard',{value:stub})
     document.execCommand=command=>{
@@ -73,6 +86,7 @@ try {
     }
   })
   const page=await context.newPage()
+  await page.addInitScript({path:fileURLToPath(import.meta.resolve('axe-core/axe.min.js'))})
   page.setDefaultTimeout(6500)
   page.on('pageerror',e=>errors.push(e.message))
   const action=key=>page.locator('[data-do="'+key+'"]:visible').first()
@@ -88,7 +102,7 @@ try {
     assert.ok(!/luma:\/\/|#(?:join|token)=|data:image|authorization:|bearer\s+[\w-]+|cookie:|tskey-|\bundefined\b/i.test(prompt),
       'Expected setup guidance without authentication data')
     if(github){
-      assert.match(prompt,/https:\/\/github.com\/kaikoh95\/luma\/releases\//)
+      checkLatestPrompt(prompt)
       assert.match(prompt,/SHA256SUMS/)
       assert.doesNotMatch(prompt,/127\.0\.0\.1|100\.99\.99\.4|Tailscale/i)
       return prompt
@@ -100,30 +114,98 @@ try {
   }
   const checkWidth=async width=>{
     await page.setViewportSize({width,height:844})
-    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth &&
-      [...document.querySelectorAll('dialog[open]')].every(el=>el.scrollWidth<=el.clientWidth+1)),width+'px viewport')
+    assert.deepEqual(await page.evaluate(()=>[document.documentElement,...document.querySelectorAll('dialog[open],#install-page')]
+      .filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>[el.id||el.tagName,el.clientWidth,el.scrollWidth])),[],width+'px viewport')
+  }
+  const accessibleInstall=async()=>{
+    const pageRoot=page.locator('#install-page')
+    assert.deepEqual(await pageRoot.evaluate(host=>[host,...host.querySelectorAll('[id]')]
+      .map(el=>el.id).filter(id=>document.querySelectorAll('#'+CSS.escape(id)).length!==1)),[])
+    const issues=await pageRoot.evaluate(async host=>{
+      await document.fonts.ready
+      const result=await axe.run(host,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})
+      return result.violations.map(v=>[v.id,v.nodes.map(n=>n.target)])
+    })
+    assert.deepEqual(issues,[])
+  }
+  const checkSetup=prompt=>{
+    for(const name of ['Scan this computer','Mac permissions','Codex','Gemini','Claude','LM Studio','llama.cpp','Ollama'])
+      assert.ok(prompt.includes(name),'Prompt includes '+name)
+  }
+  const publicOptions=async()=>{
+    const choices=page.locator('button[data-platform]:visible')
+    await choices.first().waitFor()
+    assert.deepEqual(await choices.evaluateAll(buttons=>buttons.map(el=>el.dataset.platform)),Object.keys(installers))
+    const review=page.locator('#review-prompt'),preview=page.locator('#prompt')
+    assert(await preview.isHidden())
+    const count=await page.evaluate(()=>window.writes.length)
+    await review.click()
+    assert.equal(await review.getAttribute('aria-expanded'),'true')
+    assert(!await review.evaluate(el=>el.matches(':focus-visible')))
+    assert(await preview.isVisible())
+    assert.equal(await page.evaluate(()=>window.writes.length),count)
+    for(const [platform,name] of Object.entries(installers)){
+      const pick=page.locator('button[data-platform="'+platform+'"]:visible')
+      const writes=await page.evaluate(()=>window.writes.length)
+      await pick.press('Enter')
+      assert(await pick.evaluate(el=>el===document.activeElement && el.matches(':focus-visible')))
+      assert.equal(await pick.getAttribute('aria-pressed'),'true')
+      assert.equal(await page.locator('button[data-platform][aria-pressed=true]:visible').count(),1)
+      assert.equal(await page.locator('#link-release').getAttribute('href'),github)
+      assert.equal(await page.locator('#download').getAttribute('href'),release+name)
+      assert.equal(await page.locator('#download').getAttribute('rel'),'noopener noreferrer')
+      assert.ok((await page.locator('#release-steps').textContent()).includes(name))
+      assert.equal(await page.locator('#install-status').textContent(),'')
+      assert.equal(await page.locator('#native-link').count(),0)
+      await checkWidth(320)
+      if(platform==='macos') await accessibleInstall()
+      await checkWidth(390)
+      assert.equal(await page.evaluate(()=>window.writes.length),writes,'Changing platform leaves the clipboard alone')
+      const prompt=await copy(page.locator('#copy-prompt'),true)
+      assert.equal(prompt,await preview.textContent())
+      assert.equal(prompt,releasePrompt(platform,{dmg:true}))
+      checkSetup(prompt)
+      const sums=platform==='macos'?'Luma-Extras-SHA256SUMS':'SHA256SUMS'
+      assert.ok(prompt.includes(name+' · '+sums),platform+' installer and checksum')
+      for(const other of [...Object.values(installers),builds.macos])
+        if(name!==other) assert(!prompt.includes(other),'No unrelated installer in '+platform+' prompt')
+      if(platform==='macos') assert.match(prompt,/Open the DMG/)
+      if(platform==='windows') assert.match(prompt,/Start coordinator/)
+      if(platform in linux) assert.match(prompt,/\.\/Luma\.sh/)
+    }
+    await review.press('Enter')
+    assert(await preview.isHidden())
+    assert(await review.evaluate(el=>el===document.activeElement && el.matches(':focus-visible')))
+    await page.evaluate(()=>{window.copyDenied=true})
+    await page.locator('#copy-prompt').click()
+    await preview.waitFor()
+    assert(await preview.evaluate(el=>el===document.activeElement))
+    assert.match(await page.locator('#install-status').textContent(),/Select the prompt/)
+    await page.evaluate(()=>{window.copyDenied=false})
+    await page.locator('#copy-release').click()
+    const copied=await page.evaluate(()=>window.writes)
+    assert.equal(copied.length,count+Object.keys(installers).length+1)
+    assert.equal(copied.at(-1),github)
   }
 
   for(const connected of [false,true]){
     enabled=connected
+    await page.emulateMedia({colorScheme:connected?'dark':'light'})
     await page.setViewportSize({width:1160,height:800})
     await page.goto('about:blank')
     await page.goto(mac+'/#token='+app.token)
     await page.locator('#target svg').first().waitFor()
     await action('settings').click()
     await action('pool').click()
-    await action('link-access').click()
+    await action('install').click()
     const panel=page.locator('#dialog')
-    const link=panel.getByRole('link',{name:'Visit GitHub'})
-    const original=page.url()
+    const setup=page.locator('#install-page')
+    await page.waitForURL(mac+'/setup')
+    const link=setup.getByRole('link',{name:'Visit GitHub'})
     const writes=await page.evaluate(()=>window.writes.length)
-    const back=async key=>{
-      await panel.getByRole('button',{name:'Back',exact:true}).press('Enter')
-      await action(key).waitFor()
-      assert.equal(await page.evaluate(()=>document.activeElement.dataset.do),key)
-      assert.equal(page.url(),original)
-    }
     await link.waitFor()
+    assert.equal(await link.getAttribute('id'),'link-release')
+    assert(await panel.isHidden(),'Installation opens in the workspace')
     await checkWidth(320)
     assert.equal(await link.getAttribute('href'),github)
     const [popup]=await Promise.all([page.waitForEvent('popup'),link.click()])
@@ -131,39 +213,25 @@ try {
     assert.equal(popup.url(),github)
     assert.equal(await popup.evaluate(()=>window.opener===null),true)
     await popup.close()
-    await action('link-release-qr').click()
-    await panel.locator('img.qr').waitFor()
+    const qr=setup.locator('#show-qr')
+    const [imageResponse]=await Promise.all([page.waitForResponse(mac+'/release-qr.png'),qr.press('Enter')])
+    const code=setup.locator('img.qr')
+    await code.waitFor()
+    assert.equal(await qr.getAttribute('aria-expanded'),'true')
+    assert(await code.evaluate(async image=>{await image.decode();return image.naturalWidth>0}))
+    const expected=await QRCode.toBuffer(github,{margin:2,width:500,errorCorrectionLevel:'M'})
+    assert(expected.equals(await imageResponse.body()),'QR must contain only the public GitHub release URL')
     assert.equal(await link.getAttribute('href'),github)
     await checkWidth(320)
-    await back('link-release-qr')
-    await action('link-release-steps').press('Enter')
-    const platform=panel.locator('#release-platform')
-    assert.equal(await link.getAttribute('href'),github)
-    assert.equal(await platform.evaluate(el=>el.matches(':focus:not([data-quiet-focus])')),true)
-    for(const [key,filename] of Object.entries({...builds,...linux})){
-      await platform.selectOption(key)
-      assert.ok((await panel.locator('#release-steps').innerText()).includes(filename))
-      await checkWidth(320)
-    }
-    await back('link-release-steps')
-    await action('link-release-prompt').click()
-    await checkWidth(320)
+    await qr.press('Enter')
+    await code.waitFor({state:'hidden'})
+    assert.equal(await qr.getAttribute('aria-expanded'),'false')
+    assert(await qr.evaluate(el=>el===document.activeElement))
+    assert.equal(page.url(),mac+'/setup')
     assert.equal(await page.evaluate(()=>window.writes.length),writes,'Browsing install pages leaves the clipboard alone')
-    assert.equal(await platform.evaluate(el=>el.matches(':focus[data-quiet-focus]')),true)
-    const preview=panel.locator('.release-preview')
-    const publicPrompt=await copy(action('link-release-copy'),true)
-    assert.equal(publicPrompt,await preview.textContent())
-    for(const file of Object.values({...builds,...linux})) assert.ok(publicPrompt.includes(release+file))
-    assert.equal(publicPrompt.split(release).length-1,5,'Four desktop packages and the checksum file')
-    assert.match(publicPrompt,/Start coordinator/)
-    assert.match(publicPrompt,/\.\/Luma\.sh/)
-    await platform.selectOption('windows')
-    assert.equal(await panel.locator('#modal-error').textContent(),'')
-    const windowsPrompt=await copy(action('link-release-copy'),true)
-    assert.equal(windowsPrompt,await preview.textContent())
-    assert.ok(windowsPrompt.includes(release+builds.windows))
-    assert.ok(!windowsPrompt.includes(release+builds.macos))
-    await back('link-release-prompt')
+    await publicOptions()
+    await action('link-private').click()
+    await panel.waitFor()
     await action('link-guide').click()
     await action('link-prompt').waitFor()
     assert.match(await panel.innerText(),/Tailscale/i)
@@ -173,44 +241,48 @@ try {
     assert.doesNotMatch(prompt,/127\.0\.0\.1|localhost|0\.0\.0\.0/)
     if(enabled) assert.ok(prompt.includes(privateOrigin+'/install'),'Include the active private installer address')
     else assert.ok(!prompt.includes(privateOrigin),'No invented device address when Tailscale is missing')
+    await page.keyboard.press('Escape')
+    await panel.waitFor({state:'hidden'})
+    assert.equal(page.url(),mac+'/setup')
+    await setup.locator('#install-pool').press('Enter')
+    await action('install').waitFor()
+    assert(await setup.isHidden())
   }
 
-  for(const origin of [mac,privateOrigin]){
-    await page.goto(origin+'/install')
-    await page.locator('#copy-prompt').waitFor()
-    await checkWidth(390)
-    for(const [platform,name] of Object.entries({...linux,...builds})){
-      await page.locator('[data-platform="'+platform+'"]').click()
-      const prompt=await copy(page.locator('#copy-prompt'),origin===mac)
-      assert.equal(prompt,await page.locator('#prompt').textContent())
-      for(const name of ['Scan this computer','Mac permissions','Codex','Gemini','Claude','LM Studio','llama.cpp','Ollama'])
-        assert.ok(prompt.includes(name),'Prompt includes '+name)
-      const publicFile=origin===mac || platform in linux
-      const download=page.locator('#download')
-      assert.equal(await download.getAttribute('href'),(publicFile?release:'/releases/')+name)
-      if(publicFile) assert.ok(prompt.includes(release+'SHA256SUMS'))
-      else {
-        assert.ok(prompt.includes(digest(name)),platform+' checksum')
-        assert.equal(await download.getAttribute('download'),name)
-        assert.equal(await download.getAttribute('target'),null)
-      }
-      assert.ok(prompt.includes(name),platform+' package')
-      if(platform==='windows') assert.match(prompt,/Start coordinator/)
-      if(platform in linux){
-        assert.match(prompt,/\.\/Luma\.sh/)
-        assert.ok(await page.locator('#native-link').isHidden())
-        assert.ok(prompt.includes(release+name))
-        await checkWidth(320)
-        await checkWidth(390)
-      }
-      if(origin===privateOrigin) {
-        assert.ok(prompt.includes(privateOrigin+'/install'),platform+' private setup link')
-        if(!publicFile) assert.ok(prompt.includes(origin+'/releases/'+name),platform+' private download URL')
-        assert.doesNotMatch(prompt,/127\.0\.0\.1|localhost/)
-      }
+  await page.goto(mac+'/install')
+  await publicOptions()
+  assert(!await action('link-private').isVisible())
+  await page.goto(privateOrigin+'/install')
+  await page.locator('#copy-prompt').waitFor()
+  await checkWidth(390)
+  for(const [platform,name] of Object.entries({...linux,...builds})){
+    await page.locator('[data-platform="'+platform+'"]').click()
+    const prompt=await copy(page.locator('#copy-prompt'))
+    assert.equal(prompt,await page.locator('#prompt').textContent())
+    checkSetup(prompt)
+    const download=page.locator('#download')
+    if(platform in linux){
+      assert.equal(await download.getAttribute('href'),release+name)
+      assert.equal(await page.locator('#public-sums').getAttribute('href'),release+'SHA256SUMS')
+      assert.ok(prompt.includes(release+'SHA256SUMS'))
+      assert.match(prompt,/\.\/Luma\.sh/)
+      assert.ok(await page.locator('#native-link').isHidden())
+      assert.ok(prompt.includes(release+name))
+      await checkWidth(320)
+      await checkWidth(390)
+    }else{
+      assert.equal(await download.getAttribute('href'),'/releases/'+name)
+      assert.ok(prompt.includes(privateOrigin+'/releases/'+name),platform+' private download URL')
+      assert.ok(prompt.includes(digest(name)),platform+' checksum')
+      assert.equal(await download.getAttribute('download'),name)
+      assert.equal(await download.getAttribute('target'),null)
     }
-    assert.deepEqual(await page.locator('[data-platform]').evaluateAll(opts=>opts.map(o=>o.dataset.platform)),Object.keys({...builds,...linux}))
+    assert.ok(prompt.includes(name),platform+' package')
+    if(platform==='windows') assert.match(prompt,/Start coordinator/)
+    assert.ok(prompt.includes(privateOrigin+'/install'),platform+' private setup link')
+    assert.doesNotMatch(prompt,/127\.0\.0\.1|localhost/)
   }
+  assert.deepEqual(await page.locator('[data-platform]').evaluateAll(opts=>opts.map(o=>o.dataset.platform)),Object.keys({...builds,...linux}))
   // On a touch tablet that reports a desktop user agent, stay in the browser
   // until a computer is explicitly selected, including on history navigation.
   const tablet=await context.newPage()
@@ -248,12 +320,10 @@ try {
   await phone.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>window.copiedPrompt=text}}))
   await phone.goto(landing)
   await phone.waitForSelector('#unavailable')
-  const installers={...builds,...linux,macos:'Luma-macOS-arm64.dmg'}
-  const latest='https://github.com/kaikoh95/luma/releases/latest/download/'
   const assertHome=async()=>{
     const links=await phone.locator('#downloads a').evaluateAll(items=>items.map(a=>[a.id,a.href]))
     assert.equal(links.length,4)
-    assert.deepEqual(Object.fromEntries(links),Object.fromEntries(Object.entries(installers).map(([id,name])=>[id,latest+name])))
+    assert.deepEqual(Object.fromEntries(links),Object.fromEntries(Object.entries(installers).map(([id,name])=>[id,release+name])))
     assert.doesNotMatch(await phone.locator('#downloads').innerText(),/checksum|source|icons|Tailscale|GitHub|setup prompt/i)
     assert.equal(await phone.locator('a[href*="SHA256"],a[href*="source.zip"],a[href*="App-Icons"],a[href*="arm64.zip"]').count(),0)
     assert.match(await phone.locator('#windows').innerText(),/unsigned/i)
@@ -272,7 +342,8 @@ try {
   await assertHome()
   const headline='Coordinate AI agents across your machines'
   assert.equal(await phone.locator('#public-home h1').textContent(),headline+'.')
-  assert.match(await phone.locator('#public-home p').first().innerText(),/Talk or type to Luma Agent.*desktop or web.*delegate multi-step tasks.*paired machines.*schedule recurring work/)
+  assert.match(await phone.locator('#public-home p').first().innerText(),/Talk or type to Luma on desktop or web.*delegate multi-step tasks.*paired machines.*schedule recurring work/)
+  assert.match(await phone.locator('#multiple-agents p').first().textContent(),/New chat.*select the Luma mascot.*Chat settings/)
   assert.equal(await phone.title(),'Luma Companion | '+headline)
   for(const [attribute,format] of [['property','og'],['name','twitter']]){
     const meta=key=>phone.locator(`meta[${attribute}="${format}:${key}"]`).getAttribute('content')
@@ -309,10 +380,12 @@ try {
   const copied=await phone.evaluate(()=>window.copiedPrompt)
   assert.equal(copied,(await phone.locator('#setup-prompt').textContent()).trim())
   assert.match(copied,/Scan this computer/)
+  assert.match(copied,/Select the Luma mascot.*voice controls without starting\s+the microphone/)
   assert.match(copied,/Ollama, LM Studio or llama.cpp/)
   assert.match(copied,/DMG.*Windows.*Linux.*workspace/is)
   assert.doesNotMatch(copied,/Tailscale|source ZIP/i)
-  assert.ok(copied.includes('v0.6.47'))
+  checkLatestPrompt(copied)
+  assert.match(copied,/Luma-Extras-SHA256SUMS for the Mac DMG and SHA256SUMS for ZIP and Linux/)
   await phone.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw Error('denied')}})
   await phone.click('#copy-setup')
   assert.ok(await phone.locator('#setup-prompt').isVisible())
@@ -339,13 +412,13 @@ try {
   for(const [id,ua] of Object.entries({macos:'Macintosh',windows:'Windows NT 10.0','linux-x64':'X11; Linux x86_64','linux-arm64':'X11; Linux aarch64'})){
     await phone.goto(landing+'/?fixture='+encodeURIComponent(ua))
     await phone.waitForSelector('#unavailable')
-    assert.equal(await phone.getAttribute('#recommended','href'),latest+installers[id])
+    assert.equal(await phone.getAttribute('#recommended','href'),release+installers[id])
   }
   await phone.close()
   assert.deepEqual(errors,[])
   assert.equal(app.browserURL,'')
   assert.equal(app.hub.data.devices.length,0)
-  console.log('PASS Four desktop installers, phone and tablet browser access, Agent intro, FAQ prompt, sign-in, keyboard, axe and mobile. Private setup, signing, Linux, links and clipboard fallback passed.')
+  console.log('PASS Public and in-app installer pages, desktop packages, private setup, QR, prompt and clipboard fallback, phone and tablet access, sign-in, keyboard and axe.')
 } finally {
   await browser?.close()
   app?.close()

@@ -97,6 +97,10 @@ async function done(page){
   await page.close()
 }
 async function mascot(page,bar,mood){
+  if(bar!=='#live-work'){
+    assert.equal(await page.locator(bar+' .run-luma').count(),0)
+    bar='.la-launch'
+  }
   const face=page.locator(bar+'[data-mood='+mood+'] .run-luma[aria-hidden=true]')
   await face.waitFor()
   assert.equal(await face.evaluate(el=>el.getAnimations({subtree:true}).length),0)

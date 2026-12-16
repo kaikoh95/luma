@@ -53,9 +53,11 @@
     <button class="icon mobile-new linked" id="new-mobile" title="New chat" aria-label="New chat"><i data-icon="edit"></i></button>
     <div id="luma-agent" class="linked" hidden></div>
     <div id="account">
-      <button id="account-button" aria-label="Account menu" title="Account menu" aria-controls="account-panel" aria-expanded="false" aria-describedby="update-status"><i data-icon="user"></i></button>
+      <button id="account-button" aria-label="Account menu" title="Account menu" aria-controls="account-panel" aria-expanded="false" aria-describedby="update-status"><i data-icon="user"></i><span class="guest-only">Sign in</span></button>
       <span class="sr-only" id="update-status" role="status" aria-atomic="true"></span>
       <div id="account-panel" hidden>
+        <a class="guest-only" id="account-login" href="/#signin-workspace"><i data-icon="arrow"></i>Sign in</a>
+        <a class="guest-only" id="account-signup" href="/#signup-workspace" hidden><i data-icon="plus"></i>Create account</a>
         <small>Signed in as</small>
         <strong id="account-name"></strong>
         <div class="pool-choice linked">
@@ -65,7 +67,7 @@
         <button class="linked" data-nav="machines"><i data-icon="layers"></i>Machine pool</button>
         <button class="linked" data-nav="settings"><i data-icon="settings"></i>Settings</button>
         <a id="open-desktop" class="linked" hidden><i data-icon="monitor"></i>Open in Luma</a>
-        <a href="/#downloads"><i data-icon="down"></i>Install on a device</a>
+        <a href="/install" id="account-install"><i data-icon="down"></i>Install Luma</a>
         <div id="workspace-update" hidden>
           <strong>Workspace update available</strong>
           <p id="update-hint">Opens in a new tab. Unsent drafts stay here.</p>
@@ -91,7 +93,6 @@
     <p>Sign in to open your machine pools and conversations. On your first visit, link a pool with a private invitation from its coordinator.</p>
     <p id="signin-next" hidden></p>
     <a class="primary" id="workspace-login" href="/#signin-workspace">Sign in to your workspace <i data-icon="arrow"></i></a>
-    <div class="appearance"><span>Appearance</span><luma-appearance></luma-appearance></div>
   </div>
 
   <section id="connect" aria-labelledby="connect-title" hidden>
@@ -228,7 +229,6 @@
           <p id="agent-description" hidden></p>
           <p id="external-model" role="status" hidden></p>
           <div id="chat-session" hidden>
-            <span class="run-luma" aria-hidden="true"><i></i><b></b><em></em></span>
             <span id="session-detail" role="status" tabindex="-1"></span>
             <button id="session-goal" class="minor" type="button" hidden>View goal</button>
             <button id="session-schedule" class="minor" type="button" aria-haspopup="dialog" hidden>Review schedule</button>
@@ -245,13 +245,14 @@
               <label class="picker machine"><i data-icon="monitor"></i><select id="target" aria-label="Run on"></select><span id="no-target">No machines online</span><i data-icon="down"></i></label>
               <button class="la-options" type="button" hidden></button>
               <label class="picker permissions"><i data-icon="shield"></i><select id="chat-permission" aria-label="Chat permissions" hidden></select><i data-icon="down"></i></label>
-              <span class="grow"></span>
+              <span class="grow">
+                <button id="chat-files" type="button" aria-haspopup="dialog" aria-controls="chat-file-dialog" hidden><i data-icon="note"></i>Chat files</button>
+              </span>
               <button type="button" class="quiet" id="model" data-nav="settings" title="How chat works"></button>
               <button id="send" title="Send message" aria-label="Send message"><i data-icon="up"></i></button>
             </div>
           </form>
           <div class="chat-foot">
-            <button class="quiet" id="chat-files" type="button" aria-haspopup="dialog" aria-controls="chat-file-dialog" hidden><i data-icon="note"></i>Chat files</button>
             <button type="button" class="quiet" id="chat-usage" data-nav="usage" aria-controls="conversation-usage"><i data-icon="chart"></i><span id="chat-meter"></span></button>
           </div>
         </div>
@@ -325,11 +326,16 @@
         <h2 class="account-total">Account totals · All time</h2>
         <div id="usage"></div>
       </section>
+      <section class="page" data-page="install" hidden>
+        <button type="button" class="settings-back" data-nav="settings"><i data-icon="back"></i>Settings</button>
+        <div id="install-page"></div>
+      </section>
       <section class="page" data-page="settings" hidden>
         <div class="page-title"><h1>Settings</h1></div>
         <div id="settings-links" class="settings-links">
           <button data-nav="machines"><i data-icon="layers"></i><span>Machine pool<small>Computers, pairing and member access</small></span><span id="machine-count" class="badge"></span><i data-icon="arrow"></i></button>
           <button data-nav="activity"><i data-icon="history"></i><span>History<small>Requests, approvals and results</small></span><span id="pending-count" class="badge"></span><i data-icon="arrow"></i></button>
+          <button data-nav="install"><i data-icon="down"></i><span>Install Luma<small>Desktop downloads and setup</small></span><i data-icon="arrow"></i></button>
         </div>
         <article class="setting">
           <i data-icon="layers"></i>

@@ -387,7 +387,7 @@ export function chatResults(field,{open,navigate,issue}){
   host.className='la-results'
   host.hidden=true
   host.setAttribute('role','group')
-  host.setAttribute('aria-label','Luma Agent results')
+  host.setAttribute('aria-label','Luma results')
   field.form.before(host)
   let pending,rendered
   function request(chatId,turnId){pending={chatId,turnId}}

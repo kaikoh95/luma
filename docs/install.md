@@ -1,33 +1,35 @@
-# Install Luma v0.6.47
+# Install Luma
 
 [Copy the AI setup prompt](#ask-an-ai-assistant-for-help) · [Open the web workspace](https://luma.kaikoh.io/workspace)
 
 1. Pick one computer to run Luma. This **coordinator** manages your machines, permissions and results.
 2. [Download its package](#choose-your-package) and [verify the checksum](#verify-the-download) before opening it.
-3. [Start Luma](#start-your-coordinator). In **Machine pool → Set up pool**, name the computer. Try `Show CPU usage` in **Companion**. You can do this without an AI provider or account.
+3. [Start Luma](#start-your-coordinator). In **Machine pool → Set up pool**, name the computer. Check the CPU and memory readings in **Machine pool**.
 4. To work from another computer or phone, [connect it](#connect-another-device). Keep the coordinator awake with Luma running for remote and scheduled work.
 
 Already set up? [Return to your workspace](#return-to-your-web-workspace) or [move your coordinator](move-coordinator.md).
 
 ## Choose your package
 
-The [public release](https://github.com/kaikoh95/luma/releases/tag/v0.6.47) includes the required runtimes. Downloads need no login or VPN.
+Open [Install Luma](https://luma.kaikoh.io/install) or choose **Settings → Install Luma** in either the app or portal. Select the new computer’s platform. **Copy link** and **Show QR** share the public release. Pairing requires a separate invitation.
+
+The [latest release](https://github.com/kaikoh95/luma/releases/latest) includes the required runtimes. Downloads need no login or VPN.
 
 | Computer | Download | Requirements |
 | --- | --- | --- |
-| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/luma/releases/download/v0.6.47/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.47/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
-| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/luma/releases/download/v0.6.47/Luma-Windows-x64.zip) | Windows x64 |
-| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.47/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
-| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.47/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
+| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/luma/releases/latest/download/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/latest/download/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
+| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/luma/releases/latest/download/Luma-Windows-x64.zip) | Windows x64 |
+| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/luma/releases/latest/download/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
+| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/luma/releases/latest/download/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
 
 Linux requires kernel 4.18+, glibc 2.28+ and `xdg-open` for automatic browser launch.
 
 ## Verify the download
 
-Use the checksum list from the **same release** as your file.
+Use the checksum list from the **same release** as your file. Open the [latest release](https://github.com/kaikoh95/luma/releases/latest) once and download both files from that tag’s **Assets** list. This keeps them together even if a new release appears.
 
-- Mac DMG and [optional icons](https://github.com/kaikoh95/luma/releases/download/v0.6.47/Luma-App-Icons.zip) — [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.47/Luma-Extras-SHA256SUMS)
-- Mac ZIP, Windows ZIP and Linux archives — [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.47/SHA256SUMS)
+- Mac DMG and [optional icons](https://github.com/kaikoh95/luma/releases/latest/download/Luma-App-Icons.zip) — [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/luma/releases/latest/download/Luma-Extras-SHA256SUMS)
+- Mac ZIP, Windows ZIP and Linux archives — [SHA256SUMS](https://github.com/kaikoh95/luma/releases/latest/download/SHA256SUMS)
 
 In your downloads folder, run the matching command with your exact filename.
 
@@ -87,7 +89,7 @@ For **another person**, choose **Settings → Machine pool → Add pool member**
 
 ### Optional Tailscale
 
-Use the coordinator’s Tailscale IPv4 address in the [direct pairing steps](#direct-wi-fi). For a private browser, choose **Settings → Machine pool → Install on another device**, enable private web access and choose **Link browser**. The browser pairing is tied to its Tailscale address. [Tailscale setup](tailscale.md)
+Use the coordinator’s Tailscale IPv4 address in the [direct pairing steps](#direct-wi-fi). For a private browser, choose **Settings → Install Luma → Private network options**, enable private web access and choose **Link browser**. The browser pairing is tied to its Tailscale address. [Tailscale setup](tailscale.md)
 
 ### Use your own domain
 
@@ -171,18 +173,23 @@ Enable automatic text sharing on the sending computer, then copy a new harmless 
 
 ## Ask an AI assistant for help
 
-Copy this prompt into your assistant, or choose **Settings → Machine pool → Install on another device → AI prompt → Copy AI prompt** in Luma.
+Copy this prompt into your assistant, or choose **Settings → Install Luma → Copy AI prompt** in Luma.
 
 ```text
-Help me install Luma v0.6.47 from the public GitHub release at
-https://github.com/kaikoh95/luma/releases/tag/v0.6.47
+Help me install the latest Luma release from GitHub.
+https://github.com/kaikoh95/luma/releases/latest
 
-Choose the installer for my operating system and processor. Use the Apple
-silicon DMG, Windows x64 ZIP, or Linux x64 or Arm64 archive.
-On a phone, open https://luma.kaikoh.io/workspace in a browser.
-Ask before downloading, extracting or replacing files. Verify the file
-against the integrity information published with the release.
-Stop if verification fails or my operating system warns me.
+On a computer, open that link once and record the published tag.
+Use only assets from that same tag for the installer and checksum list.
+Choose the Apple silicon DMG, Windows x64 ZIP or Linux x64 or Arm64
+archive for this computer. On a phone, open
+https://luma.kaikoh.io/workspace in a browser instead.
+
+Ask before downloading, extracting or replacing files. Use
+Luma-Extras-SHA256SUMS for the Mac DMG and SHA256SUMS for ZIP and Linux
+archives. Compare the file’s SHA-256 with the exact filename’s entry
+before opening it. Stop if the tag, file or checksum is missing, the
+hash differs or the operating system blocks installation.
 
 On Mac, open the DMG, drag Luma to Applications, then eject the disk image.
 On Windows keep the complete extracted folder. On Linux run Luma.sh as a
@@ -196,11 +203,11 @@ Ollama, LM Studio or llama.cpp models are available. Tell me what each
 provider can access and what it might cost. Let me choose the provider
 and connectors. Review any existing skills and their provider routes.
 Help me choose an agent provider, a fallback and a Notes model. Review
-compatible permission modes and overrides for each feature. Show me
-Luma Agent and its voice controls without starting the microphone.
-Show me which computer
-runs the model and which one performs an action. Leave Apple Intelligence
-off unless I choose it. Do not send a test prompt without asking.
+compatible permission modes and overrides for each feature.
+Select the Luma mascot and show me the voice controls without starting
+the microphone. Show me which computer runs the model and which one
+performs an action. Leave Apple Intelligence off unless I choose it.
+Do not send a test prompt without asking.
 
 Show me how to pair devices on private Wi-Fi or with encrypted Luma sync
 at https://luma.kaikoh.io. I will enter the invitation myself.

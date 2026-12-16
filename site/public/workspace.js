@@ -546,9 +546,19 @@ try{changes=new BroadcastChannel('luma.workspace.sessions')}catch{}
 
 // Carry only the current named panel to sign-in. Never copy the URL, a
 // pairing link, a pool identifier or a chat draft into the sign-in flow.
+const loginLinks=[$('workspace-login'),$('account-login'),$('account-signup')]
 function signInLink(){
   const page=view.route()
-  $('workspace-login').href='/#signin-workspace'+(page==='chat'?'':'-'+page)
+  const suffix=page==='chat'?'':'-'+page
+  $('workspace-login').href=$('account-login').href='/#signin-workspace'+suffix
+  $('account-signup').href='/#signup-workspace'+suffix
+}
+function accountHeader(){
+  $('account-name').textContent=account?.email||''
+  $('account').classList.toggle('guest',!account)
+  const button=$('account-button')
+  button.title=account?'Account menu':'Sign in options'
+  button.setAttribute('aria-label',button.title)
 }
 window.addEventListener('hashchange',signInLink)
 signInLink()
@@ -558,9 +568,9 @@ function clearAccount(){
   pools=[]
   reset()
 }
-function lostSession(){
+function lostSession(guest=false){
   clearAccount()
-  status(signInError,true)
+  if(!guest) status(signInError,true)
   throw new Error(signInError)
 }
 function status(value,warn=false){
@@ -703,8 +713,8 @@ function reset(keepDrafts=false){
   $('connect').hidden=!account || !available
   $('signin').hidden=!!account
   if(!account){
-    $('account-name').textContent=''
     showUpdate(false)
+    accountHeader()
     signInLink()
   }
   $('headline').textContent='Your machine pool'
@@ -765,6 +775,9 @@ async function session(legacy=false,stop){
   const next=await response.json()
   stop?.throwIfAborted()
   if(version!==generation) throw new Error(signInError)
+  const signup=next.supabase?.email===true && next.supabase.signup!==false
+  if($('account-signup').hidden===signup) $('account-signup').hidden=!signup
+  if(next.user===null && !account && !next.reauth) lostSession(true)
   if(!next.user?.email || typeof next.binding!=='string' || !next.binding) lostSession()
   if(binding && binding!==next.binding){
     // A regular wake can notice a switch before any message arrives. Stop
@@ -780,7 +793,7 @@ async function session(legacy=false,stop){
   account=next.user
   binding=next.binding
   available=next.sync===true
-  if($('account-name').textContent!==account.email) $('account-name').textContent=account.email
+  if($('account-name').textContent!==account.email) accountHeader()
   const revision=response.headers.get('X-Luma-Revision')
   if(read>lastRevisionRead && !extraVersions.length && revisionPattern.test(moduleRevision) && revisionPattern.test(revision)){
     lastRevisionRead=read
@@ -1606,7 +1619,7 @@ function showProvider(state,screenInput){
     else editor.removeAttribute('aria-describedby')
   }
   if(!assistance?.session){
-    const placeholder=steering?'Change the plan…':agentChat(ctx)?'Ask Luma Agent…':useAgent?'Give Agent a task…':previewText
+    const placeholder=steering?'Change the plan…':agentChat(ctx)?'Ask Luma…':useAgent?'Give Agent a task…':previewText
     if(editor.placeholder!==placeholder) editor.placeholder=placeholder
   }
 }
@@ -2455,10 +2468,10 @@ function agentHandoff(){
     syncTakeover()
     if(assistance?.session && !sameScreen(assistance.session.id)) clearScreen()
     const next=!feed.hidden && marker()
-    const bar=$('chat-session'),turn=turns.get(chatId)
+    const turn=turns.get(chatId)
     const mood=!turn?.agent || !inFlight(turn)?'':['computer','browser'].includes(next?.kind)?'handback':
       next || turn.state!=='running' || turn.agent.pending || !available?'waiting':'working'
-    if(bar.dataset.mood!==mood) bar.dataset.mood=mood
+    assistant.chatMood(mood)
     if(active && next?.key!==active.key) clear()
     if(assistance) screenChoice()
     if(!next) return
@@ -3390,7 +3403,7 @@ function closeComputer(){
   $('computer-list').hidden=$('device-code').hidden=$('computer-refresh').hidden=confirmComputer.hidden=true
   for(const id of ['computer-title','computer-description','computer-email','computer-help','device-code','computer-reply','signin-next']) $(id).textContent=''
   $('signin-next').hidden=true
-  $('workspace-login').onclick=null
+  for(const link of loginLinks) link.onclick=null
 }
 function computerMessage(text,warn=false){
   computerReply.classList.toggle('warn',warn)
@@ -3403,7 +3416,7 @@ function showComputer(request){
     hint.hidden=false
     hint.textContent=request?.challenge?'Sign in first, then compare the code on the computer with the one shown here.':
       'Sign in, then return to the Luma app and open a fresh pairing link. This browser does not keep private invitations.'
-    if(request?.challenge) $('workspace-login').onclick=()=>poolAPI.rememberComputer?.(request)
+    if(request?.challenge) for(const link of loginLinks) link.onclick=()=>poolAPI.rememberComputer?.(request)
     return
   }
   if(!available || working || assistance?.session || document.querySelector('dialog[open]'))

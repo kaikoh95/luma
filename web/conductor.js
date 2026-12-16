@@ -10,25 +10,26 @@ const stages={requesting:'Connecting…',listening:'Listening',waiting:'Working'
 const active=row=>row && ['running','waiting','queued','review','checking','sending'].includes(row.state)
 const needs=row=>row && (row.needsInput || row.agent?.handoff || row.agent?.pending || row.state==='review' || row.state==='waiting' && row.jobId)
 const exact=(a,b)=>a && b && a.chatId===b.chatId && a.turnId===b.turnId
+const face='<span class="run-luma" aria-hidden="true"><i></i><b></b><em></em></span>'
 const wave='<span class="la-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>'
 
 // The panel owns one foreground conversation. Replies reach it by exact turn,
 // never by title, arrival order, or the machine selected in another chat.
 export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,discover,references,settings}){
   const root=document.getElementById('luma-agent')
-  root.innerHTML=`<button type="button" class="la-launch" aria-label="Luma Agent" aria-controls="la-panel" aria-haspopup="dialog" aria-expanded="false">${wave}<span>Luma Agent</span></button>
+  root.innerHTML=`<button type="button" class="la-launch" aria-label="Luma" aria-controls="la-panel" aria-haspopup="dialog" aria-expanded="false">${face}</button>
     <button type="button" class="la-hangup" hidden title="End call" aria-label="End call"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c-1 0-2-3-1-5 4-6 16-6 20 0 1 2 0 5-1 5l-5-2v-3a15 15 0 0 0-8 0v3Z"/></svg></button>`
   const panel=document.createElement('section')
   panel.id='la-panel'
   panel.hidden=true
   panel.setAttribute('role','dialog')
-  panel.setAttribute('aria-label','Luma Agent')
-  panel.innerHTML=`<div class="la-bar"><strong>Luma Agent</strong>
+  panel.setAttribute('aria-label','Luma')
+  panel.innerHTML=`<div class="la-bar"><strong>Luma</strong>
     <button class="la-pin" data-luma-float type="button" aria-pressed="false" hidden>Float</button>
     <button class="la-new" type="button" hidden>New</button>
-    <button class="la-collapse" aria-label="Minimize Luma Agent" title="Minimize" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></div>
+    <button class="la-collapse" aria-label="Minimize Luma" title="Minimize" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></div>
     <div class="la-body">
-      <div class="la-hero"><div class="la-orb">${wave}</div>
+      <div class="la-hero"><div class="la-orb">${face}</div>
         <h2 role="status">How can I help?</h2>
         <p class="la-intro">Talk or type to take notes, build workflows and coordinate your machines.</p>
       </div>
@@ -54,12 +55,16 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
         <button class="la-cancel" type="button" hidden>Stop task</button>
         <p role="status"></p>
       </div>
-      <form><textarea aria-label="Ask Luma Agent" placeholder="Ask Luma Agent…" maxlength="2000" rows="1" dir="auto"></textarea>
+      <form><textarea aria-label="Ask Luma" placeholder="Ask Luma…" maxlength="2000" rows="1" dir="auto"></textarea>
         <div class="la-tools">
           <select class="la-target" aria-label="Run on"></select>
-          <button class="la-options" type="button" hidden></button>
-          <div class="la-extras"></div>
-          <button type="submit" title="Send" aria-label="Send to Luma Agent" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+          <button class="la-more" type="button" aria-label="More actions" title="More actions" aria-expanded="false" aria-controls="la-extras" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.1m6.9 0h.1m6.9 0h.1" stroke-width="3.4"/></svg>
+          </button>
+          <div class="la-extras" id="la-extras" role="group" aria-label="More actions" hidden>
+            <button class="la-options" type="button" hidden></button>
+          </div>
+          <button type="submit" title="Send" aria-label="Send to Luma" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
         </div>
       </form>
       <div class="la-call">
@@ -88,7 +93,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   let desktop,localRun,providerRevision
   const machine=()=>screen() || (native && providerRevision?{key:'local',name:'This Mac'}:undefined)
   const floating=window.webkit?.messageHandlers?.lumaFloat
-  let pinned=false
+  let pinned=false,visibleMood=''
   let scope='',available=false,reason='',ticket,reply,action,sessions=[],busy=false,issue='',revision=0,childrenKey='',speakingTurn
   // Floating drafts own the destination, references and files they submit.
   // A page change underneath the panel must never redirect a voice request.
@@ -98,6 +103,71 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   const uploads=composerFiles(box,extras)
   const refs=mentionField(box,{references,buttonHost:extras,machine:target,enabled:()=>available})
   box.after(refs.element)
+  const more=$('.la-more')
+  extras.prepend(options)
+  const actions=()=>[...extras.querySelectorAll('button:not([hidden]):enabled')]
+  // Keep the real picker, file input and reference controls. Their state and
+  // availability continue to follow the selected machine and chat.
+  for(const item of extras.querySelectorAll('button:not(.la-options)')){
+    const label=document.createElement('span')
+    label.textContent=item.getAttribute('aria-label')
+    item.append(label)
+  }
+  if(typeof extras.showPopover==='function') extras.popover='manual'
+  function positionActions(){
+    if(extras.hidden) return
+    const anchor=more.getBoundingClientRect(),v=window.visualViewport
+    const x=v?.offsetLeft||0,y=v?.offsetTop||0,width=v?.width||innerWidth,height=v?.height||innerHeight
+    extras.style.maxHeight=Math.max(44,height-24)+'px'
+    const top=box.form.getBoundingClientRect().top-8-extras.offsetHeight
+    const edge=Math.min(x+width-12,box.form.getBoundingClientRect().right)
+    extras.style.left=Math.max(x+12,Math.min(anchor.left-10,edge-extras.offsetWidth))+'px'
+    extras.style.top=Math.max(y+12,Math.min(top,y+height-extras.offsetHeight-12))+'px'
+  }
+  function closeActions(restore=false){
+    if(extras.hidden) return
+    if(extras.popover) extras.hidePopover()
+    extras.hidden=true
+    more.setAttribute('aria-expanded','false')
+    if(restore) more.focus({preventScroll:true})
+  }
+  function openActions(last=false){
+    const items=actions()
+    if(!items.length || busy || !extras.hidden) return
+    extras.hidden=false
+    if(extras.popover) extras.showPopover()
+    more.setAttribute('aria-expanded','true')
+    positionActions()
+    items.at(last?-1:0).focus({preventScroll:true})
+  }
+  more.onclick=()=>extras.hidden?openActions():closeActions(true)
+  more.onkeydown=event=>{
+    if(!['ArrowDown','ArrowUp'].includes(event.key)) return
+    event.preventDefault()
+    openActions(event.key==='ArrowUp')
+  }
+  extras.onkeydown=event=>{
+    const items=actions(),index=items.indexOf(document.activeElement)
+    if(!items.length || !['ArrowDown','ArrowUp','Home','End'].includes(event.key)) return
+    event.preventDefault()
+    const next=event.key==='Home'?0:event.key==='End'?-1:(index+(event.key==='ArrowDown'?1:-1))%items.length
+    items.at(next).focus()
+  }
+  extras.addEventListener('click',event=>{
+    if(event.target.closest('button')) closeActions(true)
+  },true)
+  document.addEventListener('focusin',event=>{
+    if(!extras.hidden && !extras.contains(event.target) && event.target!==more) closeActions()
+  })
+  extras.addEventListener('keydown',event=>{
+    if(event.key==='Tab' && event.shiftKey && event.target===actions()[0]){
+      event.preventDefault()
+      closeActions(true)
+    }
+  })
+  window.visualViewport?.addEventListener('resize',positionActions)
+  window.visualViewport?.addEventListener('scroll',positionActions)
+  $('.la-foot').addEventListener('scroll',positionActions)
   const sendButton=$('form button[type=submit]'),fields=[$('.la-tools'),refs.element,$('.la-attachments')]
   let agent,defaultTarget,devices=[],machineKey='',chosen
   const contextForChat=()=>({scope,agent,eligible:available,chatId:ticket?.chatId||'',
@@ -126,6 +196,8 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     picker.sync(contextForChat())
     uploads.sync(available && agent?.chatProviders===true,revision)
     refs.refresh()
+    more.hidden=!actions().length
+    if(more.hidden) closeActions()
   }
   target.onchange=()=>{
     chosen=target.value
@@ -194,7 +266,10 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     if(show){
       syncTools()
       chosen=target.value
-    }else picker.close()
+    }else{
+      closeActions()
+      picker.close()
+    }
     if(!show && pinned) floating?.postMessage('restore')
     panel.hidden=!show
     hangup.hidden=show || !call.state().active
@@ -209,6 +284,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     }else if(panel.contains(document.activeElement)) (opener.getClientRects().length?opener:button).focus({preventScroll:true})
   }
   function clear(){
+    closeActions()
     revision++
     if(localRun) native?.postMessage({op:'stopGoal',chatId:localRun})
     localRun=desktop=undefined
@@ -227,6 +303,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     draw()
   }
   function controls(){
+    if(busy) closeActions()
     sendButton.disabled=!available || busy || !!tracking() || !box.value.trim()
     if(box.readOnly===busy) return
     box.readOnly=busy
@@ -235,13 +312,27 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   function draw(){
     const voice=call.state(),inCall=voice.active,pending=!!tracking() || busy
     const handoff=attention()
-    const status=handoff?'Your turn':pending || localRun?'Working':inCall?stages[voice.phase]||'On call':'Luma Agent'
+    const status=handoff?'Your turn':pending || localRun?'Working':inCall?stages[voice.phase]||'On call':'Luma'
     const phase=handoff?'review':pending || localRun?'working':inCall?voice.phase:'idle'
-    if(root.dataset.phase!==phase) root.dataset.phase=panel.dataset.phase=phase
-    if(button.title!=='Luma Agent · '+status){
-      button.lastElementChild.textContent=status
-      button.title='Luma Agent · '+status
-      button.setAttribute('aria-label',status==='Luma Agent'?status:'Luma Agent · '+status)
+    // The launcher reflects work throughout the workspace. The call retains
+    // its own turn so a background task cannot interrupt a new conversation.
+    const attentionNeeded=visibleMood==='handback' || visibleMood==='waiting' || sessions.some(row=>active(row) && needs(row))
+    const other=attentionNeeded?'review':visibleMood==='working' || sessions.some(active)?'working':'idle'
+    const headline=phase==='idle'?other:phase
+    const mood=headline==='review'?(visibleMood==='handback'?'handback':'waiting'):
+      headline==='working' || headline==='waiting'?'working':headline==='listening'?'waiting':'idle'
+    if(root.dataset.phase!==headline || button.dataset.mood!==mood){
+      root.dataset.phase=headline
+      button.dataset.mood=mood
+      const label=headline==='idle'?'Luma':'Luma · '+(headline==='review'?'Your turn':
+        headline==='working'?'Working':stages[headline]||'On call')
+      button.title=headline==='idle'?'Ask Luma':label
+      button.setAttribute('aria-label',label)
+    }
+    if(panel.dataset.phase!==phase){
+      panel.dataset.phase=phase
+      $('.la-orb').dataset.mood=phase==='review'?'handback':phase==='listening'?'waiting':
+        phase==='working' || phase==='waiting'?'working':'idle'
     }
     if(hangup.hidden!==(!inCall || !panel.hidden)) hangup.hidden=!inCall || !panel.hidden
     if(panel.hidden) return
@@ -254,7 +345,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     }
     context.hidden=!desktop && (!available || !dest || pending)
     context.disabled=!!localRun
-    context.textContent=desktop?'Back to Luma Agent':'Work on screen · '+(dest?.name||'')
+    context.textContent=desktop?'Back to Luma':'Work on screen · '+(dest?.name||'')
     context.setAttribute('aria-pressed',String(!!desktop))
     $('.la-desktop').hidden=!desktop
     $('form').hidden=!!desktop
@@ -265,7 +356,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     $('.la-start').lastChild.textContent=desktop?'Dictate task':hasDraft()?'Dictate message':'Start voice'
     const hasStory=!!log.childElementCount
     panel.classList.toggle('la-used',hasStory)
-    $('h2').textContent=status==='Luma Agent'?(hasStory?'Ready for more':'How can I help?'):status
+    $('h2').textContent=status==='Luma'?(hasStory?'Ready for more':'How can I help?'):status
     $('.la-intro').hidden=hasStory || inCall || !!desktop
     if(desktop && !inCall) $('h2').textContent=desktop.name
     log.hidden=!!desktop
@@ -398,6 +489,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     defaultTarget=data.defaultTarget
     available=!!data.scope && !!data.available
     if(scope!==data.scope){
+      visibleMood=''
       scope=data.scope||''
       clear()
       toggle(false)
@@ -521,6 +613,12 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   }
   document.addEventListener('keydown',event=>{
     if(event.defaultPrevented || event.isComposing || !scope || document.querySelector('dialog[open]')) return
+    if(event.key==='Escape' && !extras.hidden){
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      closeActions(true)
+      return
+    }
     if(event.key==='Escape' && !panel.hidden && !box.hasAttribute('aria-controls')){
       event.preventDefault()
       event.stopImmediatePropagation()
@@ -528,6 +626,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     }
   },true)
   document.addEventListener('pointerdown',event=>{
+    if(!extras.hidden && !extras.contains(event.target) && !more.contains(event.target)) closeActions()
     if(!panel.hidden && !root.contains(event.target) && !panel.contains(event.target) && !trigger.contains(event.target) &&
       !event.target.closest('.ar-chat-floating,.dg-editor')) toggle(false)
   },true)
@@ -542,5 +641,10 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   dialogs.observe(document.body,{attributeFilter:['open'],subtree:true})
   window.addEventListener('pagehide',()=>{end();toggle(false)})
   window.addEventListener('pageshow',()=>draw())
-  return {sync,receive,tracking}
+  function chatMood(mood){
+    if(visibleMood===mood) return
+    visibleMood=mood
+    draw()
+  }
+  return {sync,receive,tracking,chatMood}
 }

@@ -12,7 +12,7 @@ const pages={chats:'Chats',organizer:'Notes',goals:'Goals',schedules:'Schedules'
   activity:'History',settings:'Settings',usage:'Usage'}
 
 export const lumaInstructions=[
-  'You are Luma Agent, the personal assistant for this Luma account. You coordinate work across the computers in accountMachines.',
+  'You are Luma, the personal assistant for this Luma account. You coordinate work across the computers in accountMachines.',
   'Answer directly when no action is needed. Work in this chat by default. Use luma.navigate to show a Luma page. Use notes.create for a new note or dictation and workflows.create for reusable instructions.',
   'Use agents.delegate for independent work in separate chats. Batch up to maxDelegates. Choose from accountMachines by exact ID. selectedMachine is the default. Ask a question if a destination is ambiguous.',
   'Child chats inherit this provider on the coordinator. Only device actions run on the target machine. Each chat has separate files, history and controls.',
@@ -39,11 +39,11 @@ export function checkDelegate(hub,self,id){
 }
 export function checkLuma(hub,self){
   requireThat(hub.identity(self).id==='owner' && hub.agent.canConfigure(self),403,
-    'Open Luma Agent on the coordinator or in its linked owner workspace.')
+    'Open Luma on the coordinator or in its linked owner workspace.')
 }
 function fields(value,allowed){
   requireThat(value && typeof value==='object' && !Array.isArray(value) &&
-    Object.keys(value).every(k=>allowed.includes(k)),400,'Unexpected Luma Agent arguments.')
+    Object.keys(value).every(k=>allowed.includes(k)),400,'Unexpected Luma arguments.')
 }
 function validateTasks(hub,row,input){
   fields(input,['tasks'])
@@ -86,7 +86,7 @@ export async function runLuma(hub,row,tool,input){
     requireThat(saved.text===text,409,'The note could not be verified. Check Notes before retrying.')
     return {reply:'Saved a new note in Luma.',lumaAction:{page:'organizer',noteId:saved.id}}
   }
-  requireThat(tool==='agents.delegate',400,'Choose a supported Luma Agent tool.')
+  requireThat(tool==='agents.delegate',400,'Choose a supported Luma tool.')
   const tasks=validateTasks(hub,row,input)
   const finished=await hub.sessions.delegate(row,tasks)
   // The parent may be read aloud. Only summarize verified state, never a
