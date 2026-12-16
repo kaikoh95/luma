@@ -1,4 +1,4 @@
-import {randomBytes} from 'node:crypto'
+import {randomBytes,randomUUID} from 'node:crypto'
 import {Problem,requireThat} from './core.js'
 import {sensitive} from './agent-handoffs.js'
 import {permittedLabel} from './desktop-task.js'
@@ -16,6 +16,11 @@ const unsafe=value=>sensitive(value) ||
 const hasSecret=text=>sensitive(text.replace(/^([a-zA-Z]{4})(?:\n\1){6,}$/gm,'$1').replace(/\s+/g,' '))
 const plain=(value,max)=>typeof value==='string' && value.length<=max && value.trim() &&
   value.isWellFormed() && !/[\p{C}\u2028\u2029]/u.test(value) && !unsafe(value)
+
+const surfaceLabel=value=>permittedLabel(value) &&
+  !/\b(?:cancel|unsubscribe|purchase|order|book now|donate|checkout|charge|archive|block|report|reject|decline|enroll|reset|uninstall|overwrite|discard|clear|log out|sign out|join|consent|upgrade|disable|enable|message|email|telephone|phone|address|bank|payment|card|profile|account|personal)\b/i.test(value.normalize('NFKC'))
+const boxValid=box=>box && [box.x,box.y,box.width,box.height].every(n=>Number.isFinite(n) && n>=0 && n<=1) &&
+  box.width && box.height && box.x+box.width<=1.000001 && box.y+box.height<=1.000001
 
 // Static, main-document-only pass. Keep nodes, destination guards and option
 // identities in the document. Never read input values, editable text, selected
@@ -104,11 +109,12 @@ function snapshot(origin){
     const form=node.form
     if(form?.querySelector('input[type="file"],input[type="password"]')) continue
     const destination=role==='link'?node.href:node.hasAttribute('formaction')?node.formAction:form?.action
+    let path=''
     if(destination){
       try{
         const url=new URL(destination)
-        if(!/^https?:$/.test(url.protocol) || url.origin!==origin || url.username || url.password ||
-          task(decodeURIComponent(url.pathname+url.search+url.hash))) continue
+        path=decodeURIComponent(url.pathname+url.search+url.hash)
+        if(!/^https?:$/.test(url.protocol) || url.origin!==origin || url.username || url.password || task(path)) continue
       }catch{continue}
     }
     const meta={label,role}
@@ -124,8 +130,15 @@ function snapshot(origin){
     const ordinary=node.tagName==='BUTTON' && !form && !destination && printed===label &&
       (type==='button'||!node.hasAttribute('type')) &&
       !node.matches('[form],[formaction],[formmethod],[popovertarget],[commandfor]') && !node.closest('form')
-    const signature=JSON.stringify([meta,expanded,printed,type,attr('name'),destination,form?.method,attr('formmethod'),attr('target'),attr('formtarget'),ordinary])
-    entries.push({node,meta,signature,form,options,ordinary})
+    // The paused owner can act on ordinary controls, never implicit submits,
+    // new windows or fields marked for personal information.
+    const hint=words([attr('id'),attr('name'),attr('placeholder'),attr('autocomplete'),attr('title'),printed,path].join(' '))
+    const local=!task(hint) && !/\b(?:email|e mail|given name|family name|full name|tel|phone|address|postal|birth|cc|bank|account|social security|passport|delete|remove|submit|pay|buy|order|confirm|approve|transfer|send|destroy|erase|revoke|grant|subscribe|unsubscribe|publish|share|reset|purchase|checkout|charge|install|save|accept|allow|sign out|log out|run|execute|export|cancel|discard|unlock|terminate)\b/i.test(hint)
+    const owner=local && (role==='button'?ordinary:role==='link'?
+      printed===label && (!node.target || node.target==='_self') && !node.hasAttribute('ping') && !document.querySelector('base[target]'):
+      !node.matches('[formaction],[formtarget],[list]') && !node.closest('label')?.querySelector('a,button'))
+    const signature=JSON.stringify([meta,expanded,printed,type,attr('name'),destination,form?.method,attr('formmethod'),attr('target'),attr('formtarget'),ordinary,owner])
+    entries.push({node,meta,signature,form,options,ordinary,owner})
     if(entries.length===36) break
   }
   return {text,entries,document,url:location.href}
@@ -155,7 +168,7 @@ function layout({before,after}){
     const box=entry.node.getBoundingClientRect()
     const x=Math.max(0,box.left/innerWidth),y=Math.max(0,box.top/innerHeight)
     boxes.push({x,y,width:Math.min(1,box.right/innerWidth)-x,height:Math.min(1,box.bottom/innerHeight)-y,
-      ordinary:entry.ordinary && next.ordinary})
+      ordinary:entry.ordinary && next.ordinary,owner:entry.owner && next.owner})
   }
   return boxes
 }
@@ -180,7 +193,7 @@ export class BrowserControls {
     requireThat(generation===this.#generation && !this.#page.isClosed() &&
       new URL(this.#page.url()).origin===this.#origin,409,changed)
   }
-  async inspect(){
+  async inspect({surface=false}={}){
     this.clear()
     const generation=this.#generation
     let handle
@@ -190,15 +203,30 @@ export class BrowserControls {
       const view=await handle.evaluate(s=>s.private?null:{text:s.text,controls:s.entries.map(e=>e.meta)})
       this.#current(generation)
       if(!view || hasSecret(view.text)) return hidden()
+      // Only normalized geometry is shown. The page never supplies pixel
+      // coordinates for dispatch and no field contents are inspected.
+      const boxes=surface && await this.#page.evaluate(layout,{before:handle,after:handle})
+      this.#current(generation)
+      let bytes=0
       const controls=[]
       for(const [index,{label,role,options,checked}] of view.controls.entries()){
         if(!plain(label,110) || options?.some(o=>!plain(o,110))) continue
-        const ref='c'+randomBytes(9).toString('base64url')
-        const item={role,label,...(options?{options:[...options]}:{}),...(typeof checked==='boolean'?{checked}:{})}
-        this.#refs.set(ref,{index,role,label,options})
-        controls.push({ref,...item})
+        const ref=surface?randomUUID():'c'+randomBytes(9).toString('base64url')
+        const item={ref,role,label,...(options?{options:[...options]}:{}),...(typeof checked==='boolean'?{checked}:{})}
+        const rect=boxes?.[index]
+        if(surface){
+          if(!rect?.owner || !boxValid(rect) || !surfaceLabel(label) || options?.some(o=>!surfaceLabel(o))) continue
+          const {x,y,width,height}=rect
+          const op=role==='combobox'?'select':['textbox','searchbox'].includes(role)?'fill':'click'
+          Object.assign(item,{op,x,y,width,height})
+          const size=Buffer.byteLength(JSON.stringify(item))+1
+          if(bytes+size>18*1024) continue
+          bytes+=size
+        }
+        this.#refs.set(ref,{index,role,label,options,rect})
+        controls.push(item)
       }
-      const text=view.text.split('\n').filter(line=>!unsafe(line)).join('\n').slice(0,4800).toWellFormed()
+      const text=view.text.split('\n').filter(line=>!unsafe(line)).join('\n').slice(0,surface?1200:4800).toWellFormed()
       this.#snapshot=handle
       handle=undefined
       return {text,controls,private:false}
@@ -219,6 +247,7 @@ export class BrowserControls {
     requireThat(op==='fill'?['textbox','searchbox'].includes(role) && plain(value,500):
       op==='select'?role==='combobox' && options.includes(value):
       ['button','link','checkbox','radio'].includes(role),400,invalid)
+    if(record.rect && op==='fill') requireThat(!/(?:\d[ ().+-]*){9}/u.test(value.normalize('NFKC')),400,invalid)
     const generation=this.#generation
     let after,node,choice
     try{
@@ -232,6 +261,11 @@ export class BrowserControls {
       requireThat(element,409,changed)
       if(op==='select') choice=await this.#page.evaluateHandle(exact,{before,after,index,option:options.indexOf(value)})
       this.#current(generation)
+      if(record.rect){
+        const boxes=await this.#page.evaluate(layout,{before,after})
+        this.#current(generation)
+        requireThat(boxes?.[index]?.owner && JSON.stringify(boxes[index])===JSON.stringify(record.rect),409,changed)
+      }
       if(mode){
         const boxes=await this.#page.evaluate(layout,{before,after})
         this.#current(generation)
@@ -241,8 +275,7 @@ export class BrowserControls {
         for(const {label} of this.#refs.values()) names.set(key(label),(names.get(key(label))||0)+1)
         for(const [token,item] of this.#refs){
           const rect=boxes[item.index]
-          requireThat(rect && [rect.x,rect.y,rect.width,rect.height].every(n=>Number.isFinite(n) && n>=0 && n<=1) &&
-            rect.width && rect.height && rect.x+rect.width<=1.000001 && rect.y+rect.height<=1.000001,409,changed)
+          requireThat(boxValid(rect),409,changed)
           const {x,y,width,height}=rect
           const manual=rect.ordinary===true && item.role==='button' && names.get(key(item.label))===1 && permittedLabel(item.label)
           if(mode==='manual' && token===ref) requireThat(manual,409,changed)

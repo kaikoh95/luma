@@ -94,7 +94,7 @@ class PortalRetention(unittest.TestCase):
         self.script.write_text(source)
         for name in ("scripts/portal-web.sb", "site/public/index.html", "site/lib/auth.js",
                      "site/client/auth.js", "site/build-auth.js", "site/package.json", "site/package-lock.json",
-                     "web/browser-review.js", "web/browser-review.css", "web/conductor.js", "web/conductor.css", "web/voice-session.js",
+                     "web/browser-review.js", "web/browser-review.css", "web/browser-surface.js", "web/browser-surface.css", "web/conductor.js", "web/conductor.css", "web/voice-session.js",
                      "web/theme.css", "web/theme.js", "web/host-move.js", "web/host-move.css", "web/host-plan.js", "web/workflows.js", "web/diagram.js", "web/workflows.css", "web/sidebar.js", "web/icons.js", "web/lucide-LICENSE.txt", "web/workspace-home.css", "web/chat-history.js", "web/chat-rich.js", "web/chat-rich.css", "web/work-preview.js", "web/work-preview.css", "web/tmux-card.js", "web/assist.js", "web/session-view.js", "web/session-view.css", "web/run-stream.js", "web/usage-chart.js", "web/usage-chart.css", "web/usage-search.js", "web/agent-files.js", "web/note-editor.js", "web/note-editor.css",
                      "web/note-source.js", "web/note-source.css", "web/note-passages.js",
                      "web/note-recorder.js", "web/note-recorder.css",

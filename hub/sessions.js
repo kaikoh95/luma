@@ -59,7 +59,7 @@ function publishedStep(step,files){
   const out={title,detail,state,target,jobId}
   if(state!=='done') return out
   if(tool==='machines.act' && jobId && target) out.kind='action'
-  if(tool==='browser' || tool==='liveBrowser') out.kind='browser'
+  if(tool==='browser' || tool==='liveBrowser' || tool==='agents.delegate' && step.browserReviewed) out.kind='browser'
   if(['files.write','files.edit','data.query'].includes(tool) && saved && sha256 &&
     files?.some(f=>f.name===saved && f.sha256===sha256)) Object.assign(out,{kind:'file',saved,sha256})
   return out
@@ -464,6 +464,11 @@ export class ChatSessions {
     }
     const row=this.rows.find(r=>matches(r) && (!turnId || r.turnId===turnId))
     requireThat(row,404,'Chat turn unavailable.')
+    if(op==='browserSurface'){
+      requireThat(turnId===row.turnId && valid(data.handoffId) && Object.keys(data).length===5 &&
+        data.input && typeof data.input==='object' && !Array.isArray(data.input),400,'Choose the exact browser handoff.')
+      return this.handoffs.surface(row,data.handoffId,data.input,signal)
+    }
     if(op==='browserPreview'){
       requireThat(turnId===row.turnId && valid(data.handoffId) && Object.keys(data).length===4,
         400,'Choose the exact turn and browser request.')

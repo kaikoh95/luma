@@ -103,7 +103,7 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
     if(action==='link-mac'){
       if(mac) return modal('Linked coordinator',`<p>This machine is linked to ${esc(mac.accountName)} as ${esc(mac.name)}. Open the linked workspace to send and approve actions, run goals and manage that account’s clipboard.</p>
         <div class="private-url">${esc(mac.host)} · ${mac.online?'Online':'Offline'}</div>
-        <p>The Constellation owner ${mac.hostGoals?'can':'cannot'} run goals with this machine’s available AI providers and their existing permissions. Results return to the owner.</p>
+        <p>The Constellation owner ${mac.hostGoals?'can':'cannot'} run chats and goals using this machine’s AI providers and their existing permissions. The owner can review browser actions and take over public task tabs in the original chat. Personal tabs stay private.</p>
         <div class="row">${button('link-goals',mac.hostGoals?'Stop hosting goals':'Allow owner goals')}</div>
         <div class="row">${button('link-open','Open linked workspace','primary')}${button('link-unpair','Disconnect','danger')}</div>
         ${mac.online?'':`<div class="row">${button('link-forget','Forget offline link')}</div>`}`)
@@ -119,7 +119,7 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
         <input id="link-name" maxlength="60" value="${esc(computer?.name)}" placeholder="Studio computer" autocomplete="off">
         <p>Only connect to someone you trust. Luma shares app names, actions and resource use. Direct links can start shared clipboard history, including files.</p>
         <label class="toggle"><input id="link-goals" type="checkbox" aria-describedby="goals-access"><span>Allow owner goals on this computer</span></label>
-        <p class="sync-hint" id="goals-access">Shares AI provider names and results. Agents use their current access.</p>
+        <p class="sync-hint" id="goals-access">Shares provider names and results. The owner can run chats, approve browser actions and take over public task tabs. Agents keep their existing permissions.</p>
         <div class="row">${button('link-connect','Connect','primary')}${button('close','Cancel')}</div></div>`)
       const code=$('#link-code'),toggle=$('#link-visibility')
       toggle.onclick=()=>{

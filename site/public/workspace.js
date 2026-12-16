@@ -1,6 +1,6 @@
 import {chatProviderPicker} from '/agent-routing.js'
 import {composerFiles,checkChatSize} from '/agent-files.js'
-import {browserFields,browserReview,describeTakeover} from '/browser-review.js'
+import {browserFields,browserReview,describeTakeover,tabHost} from '/browser-review.js'
 import {workflowLibrary,referenceSource,mentionField,promptLimit} from '/workflows.js'
 import {mountConductor,wakeLuma} from '/conductor.js'
 import {workspaceAccounts} from '/workspace-accounts.js'
@@ -2278,12 +2278,11 @@ function agentHandoff(){
   function tabOffer(){
     if(!ready() || feed.hidden || sharing() || latest.agent?.canConfigure!==true) return
     const row=interactiveTurn(chatId),control=row?.agent?.browserControl
-    if(!control || row.agent.handoff || turns.get(chatId)?.agent?.handoff || row.target!=='mac' ||
-        row.scheduleId || row.jobId || !computerDevice(latest,'mac') ||
-        typeof control.id!=='string' || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(control.id) ||
-        typeof control.tab!=='string' || !/^b[1-9]\d{0,7}$/.test(control.tab) || sent.has(control.id)) return
+    if(!control || row.agent.handoff || turns.get(chatId)?.agent?.handoff ||
+        row.scheduleId || row.jobId || sent.has(control.id) || !tabHost(latest,row,control)) return
     const ref={chatId,turnId:row.turnId,handoffId:control.id}
-    return {ref,mode:control.browserMode,key:JSON.stringify([generation,peer.pool,peer.id,ref,control.tab,control.browserMode,latest.agent.runRevision||latest.agent.revision])}
+    return {ref,mode:control.browserMode,canControl:control.canControl,
+      key:JSON.stringify([generation,peer.pool,peer.id,ref,row.target,control.tab,control.browserMode,control.canControl,latest.agent.runRevision||latest.agent.revision])}
   }
   function syncTakeover(){
     const offer=tabOffer()
@@ -2298,7 +2297,7 @@ function agentHandoff(){
     }
     takeKey=offer?.key
     takeTab.hidden=!offer
-    if(offer) describeTakeover(takeTab,offer.mode)
+    if(offer) describeTakeover(takeTab,offer.mode,offer.canControl)
     takeTab.onclick=offer?()=>{
       if(working || document.querySelector('dialog[open]') || takeTab.hidden || tabOffer()?.key!==offer.key) return
       if(takeTab===document.activeElement) $('session-detail').focus({preventScroll:true})
@@ -2424,7 +2423,9 @@ function agentHandoff(){
       facts.append(node('dt',label),entry)
     }
     const provider=latest.agent.name||'the selected provider'
-    $('handoff-help').textContent=details.browserMode==='background' && liveTab?'Check the proposed action. To complete a private step, use your own browser.':guided?
+    $('handoff-help').textContent=details.canControl && liveTab?
+        (returning?'Hand back when you’re ready for the agent to see the updated page.':'Review the action once or take over the tab yourself.'):
+        details.browserMode==='background' && liveTab?'Check the proposed action. To complete a private step, use your own browser.':guided?
       'Sign in only at the device with sharing off. Agent receives your decision and never sees the screen.':
       question?
       'Your answer goes to '+provider+'. Leave out passwords, keys, verification codes and other secrets.':
@@ -2465,6 +2466,8 @@ function agentHandoff(){
       !h.message.trim() || h.message.length>1000) return
     const {message,action,origin,machine,website,liveTab}=h
     if(website!==undefined && (item.kind!=='browser' || !publicHandoffSite(website,origin))) return
+    if(h.machineId!==undefined && item.kind!=='computer' && (h.machineId!==item.target ||
+      (row.requestedTarget||row.target)!==item.target || computerDevice(latest,item.target)?.name!==machine)) return
     for(const [field,max] of [[action,500],[origin,300],[machine,100]])
       if(field!==undefined && (typeof field!=='string' || field.length>max)) return
     if(liveTab!==undefined && (!['approval','browser'].includes(item.kind) || website!==undefined ||

@@ -34,6 +34,22 @@ function riskyInstruction(text){
 }
 const manualAction='Do this yourself. Keep private information off screen and end screen sharing before continuing.'
 
+// A model may flag any effect. Known high-impact controls must also
+// supply a concrete assessment before a proposal can reach the person.
+const consequential=/\b(delete|erase|destroy|discard|overwrite|remove|revoke|publish|share|submit|send|transfer|purchase|grant|invite|unsubscribe|terminate|reset|disable|make public|cancel subscription|close account|empty trash|drop|purge|wipe|deploy|merge|commit|apply changes|replace|allow access|export|email|post|buy|pay|place order|book|subscribe|refund)\b/i
+function assessment(input,prompt){
+  const {action,impact,alternative}=input
+  for(const [key,value] of Object.entries({impact,alternative})){
+    if(value===undefined) continue
+    requireThat(plain(value,180) && !sensitive(value),400,'Describe the effect and safer option briefly, without private data.')
+    prompt[key]=value.trim()
+  }
+  if(impact!==undefined || alternative!==undefined || consequential.test(action.normalize('NFKC').replace(/\p{Cf}/gu,'').replace(/[\s_\p{Pd}]+/gu,' '))){
+    requireThat(prompt.impact && prompt.alternative && prompt.impact!==prompt.alternative,400,
+      'Check the target and consequences first. Include impact and alternative in this action, or hand the tab to the person.')
+  }
+}
+
 export class AgentHandoffs {
   #turns=new WeakMap()
   #pending=new Map()
@@ -140,13 +156,23 @@ export class AgentHandoffs {
     const total=row.agent.inputWaitMs??0,start=this.#pending.get(row)?.started
     return start!==undefined && until>start?total+(until-start):total
   }
-  async request(row,input,signal){
+  async request(row,input,signal,pairedTarget){
     const target=this.#check(row)
     requireThat(!signal?.aborted && !this.has(row),409,expired)
     const {kind,message,origin,action,machine,website}=input||{}
     requireThat(decisions.has(kind) && plain(message,1000,true),400,'Choose a short, plain-text request.')
     if(kind==='question') requireThat(!sensitive(message),400,privateAnswer)
     const prompt={message}
+    // Only a chat using the selected desktop's own provider can mirror
+    // browser reviews. The peer never supplies the machine identity.
+    const paired=pairedTarget!==undefined
+    if(paired){
+      const selection=row.chatSelection
+      requireThat((kind==='browser' || kind==='approval') && origin && action && selection?.chat &&
+        pairedTarget!==baseId && pairedTarget===selection.host && pairedTarget===selection.target &&
+        (row.luma || row.parentChatId) && machine===this.#computer(row,target,pairedTarget),403,restricted)
+      prompt.machineId=pairedTarget
+    }
     if(kind==='computer'){
       requireThat(Object.keys(input).every(key=>['kind','message','machineId'].includes(key)) &&
         typeof input.machineId==='string' && !riskyInstruction(message),400,'Ask for a simple manual step without private information or security changes.')
@@ -161,9 +187,10 @@ export class AgentHandoffs {
     if(input.liveTab!==undefined){
       requireThat((kind==='approval'||kind==='browser') && typeof input.liveTab==='string' &&
         /^b[1-9]\d{0,7}$/.test(input.liveTab) && origin && action && machine && !website &&
-        target.id===baseId && !target.shared && target.online && publicPage(origin).origin===origin,
-        400,'Check the live tab on your coordinator.')
+        (target.id===baseId || paired) && !target.shared && target.online && publicPage(origin).origin===origin,
+        400,'Check the live tab on the selected computer.')
       prompt.liveTab=input.liveTab
+      if(kind==='approval') assessment(input,prompt)
     }
     if(website!==undefined){
       const invalid='Choose a public page on the site under review.'
@@ -175,7 +202,7 @@ export class AgentHandoffs {
     const {browserMode,canOpenWindow,preview}=input
     if(browserMode!==undefined){
       requireThat(['approval','browser'].includes(kind) && ['background','visible'].includes(browserMode) &&
-        target.id===baseId && target.online && !target.shared && origin && action && machine &&
+        (target.id===baseId || paired) && target.online && !target.shared && origin && action && machine &&
         publicPage(origin).origin===origin,400,'Check this browser request.')
       prompt.browserMode=browserMode
       if(canOpenWindow!==undefined){
@@ -185,6 +212,8 @@ export class AgentHandoffs {
       }
       if(typeof preview==='function' && input.liveTab && kind==='approval' && browserMode==='background')
         prompt.canPreview=true
+      if(input.liveTab && browserMode==='background' &&
+        (kind==='browser'?typeof input.surface==='function':input.canControl===true)) prompt.canControl=true
     }
     const controller=this.sessions.active.get(row),agent=row.agent,started=Date.now()
     const abort=signal && signal!==controller.signal?AbortSignal.any([controller.signal,signal]):controller.signal
@@ -203,7 +232,7 @@ export class AgentHandoffs {
     }
     const screenCheck=kind==='browser' && prompt.liveTab && typeof input.screenCheck==='function'?input.screenCheck:undefined
     this.#pending.set(row,{id:randomUUID(),kind,prompt,finish,controller,agent,started,target:row.target,screenCheck,
-      ...(prompt.canPreview?{preview}:{})})
+      ...(prompt.canPreview?{preview}:{}),...(prompt.canControl && kind==='browser'?{surface:input.surface}:{})})
     // End any local app task before surfacing a private step, even when it
     // was requested by another workspace on the same Mac.
     const screen=this.sessions.hub.assistance
@@ -218,6 +247,8 @@ export class AgentHandoffs {
     try{
       const target=this.#check(row)
       if(entry.kind==='computer') entry.prompt.machine=this.#computer(row,target,entry.prompt.machineId)
+      else if(entry.prompt.machineId) requireThat(entry.prompt.machineId===row.chatSelection?.host &&
+        entry.prompt.machine===this.#computer(row,target,entry.prompt.machineId),409,expired)
       if(entry.controller===this.sessions.active.get(row) && entry.agent===row.agent && entry.target===row.target)
         return entry
     }catch{ /* Never publish old requests from a revoked sender or provider. */ }
@@ -241,20 +272,51 @@ export class AgentHandoffs {
   }
   // Between browser operations, the owner can take control even while a
   // model is thinking. Each offer expires before its decision is processed.
-  offer(row,tab,take,browserMode){
-    const offer={id:randomUUID(),tab,take,browserMode}
+  offer(row,tab,take,browserMode,canControl,machineId){
+    const offer={id:randomUUID(),tab,take,browserMode,canControl,machineId}
     this.#offers.set(row,offer)
-    return ()=>this.#offers.delete(row)
+    return ()=>this.#offers.get(row)===offer && this.#offers.delete(row)
   }
   browserControl(row){
     const offer=this.#offers.get(row)
     if(offer && row.state==='running' && !this.has(row)){
       try{
         const target=this.#check(row)
-        if(target.id===baseId && target.online && !target.shared)
-          return {id:offer.id,tab:offer.tab,...(offer.browserMode?{browserMode:offer.browserMode}:{})}
+        const paired=offer.machineId && target.id!==baseId && row.chatSelection?.chat &&
+          row.chatSelection.host===offer.machineId && row.chatSelection.target===offer.machineId &&
+          (row.luma || row.parentChatId) && this.#computer(row,target,offer.machineId)
+        if((target.id===baseId || paired) && target.online && !target.shared)
+          return {id:offer.id,tab:offer.tab,...(paired?{machineId:target.id}:{}),...(offer.browserMode?{browserMode:offer.browserMode}:{}),
+            ...(offer.canControl===true?{canControl:true}:{})}
       }catch{/* This workspace is no longer allowed to take over. */}
     }
+  }
+  // One current layout per paused tab. Consume it *before* sending a
+  // mutation, including on transport failure. Never replay a lost click.
+  async surface(row,handoffId,input,signal){
+    const entry=this.#current(row)
+    requireThat(entry && entry.id===handoffId && entry.surface && !entry.reading && !signal?.aborted,409,expired)
+    const {viewId,...command}=input
+    const {op,ref,value,direction}=command,count=Object.keys(input).length
+    if(op==='inspect') requireThat(count===1,400,expired)
+    else{
+      const snapshot=entry.snapshot
+      requireThat(snapshot && viewId===snapshot.id && performance.now()<snapshot.expires,409,'Refresh the tab before acting.')
+      if(op==='scroll') requireThat(count===3 && ['up','down'].includes(direction),400,expired)
+      else{
+        requireThat(['click','fill','select'].includes(op) && snapshot.refs.get(ref)===op &&
+          (op==='click'?count===3:count===4 && plain(value,500) && !sensitive(value)),400,'Choose a current control and leave out private data.')
+      }
+    }
+    delete entry.snapshot
+    entry.reading=true
+    try{
+      const view=await entry.surface(command)
+      requireThat(this.#current(row)===entry && !signal?.aborted,409,expired)
+      const id=randomUUID()
+      if(!view.private) entry.snapshot={id,expires:performance.now()+30000,refs:new Map(view.controls.map(c=>[c.ref,c.op]))}
+      return {handoffId,liveTab:entry.prompt.liveTab,viewId:id,view}
+    }finally{entry.reading=false}
   }
   async preview(row,handoffId,signal){
     const entry=this.#current(row)
@@ -302,6 +364,7 @@ export class AgentHandoffs {
       (decision==='answer' || !Object.hasOwn(data,'answer')),400,'Choose a response for this request.')
     // The viewer may not see a competing request for the same host.
     if((entry.kind==='computer' || entry.prompt.liveTab) && decision==='continue'){
+      requireThat(!entry.reading,409,'Wait for the browser to finish the current step.')
       const assistance=this.sessions.hub.assistance
       assistance?.expire()
       requireThat(assistance?.session?.target!==(entry.prompt.machineId||baseId),409,'End the screen request or sharing session before continuing.')

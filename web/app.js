@@ -1,6 +1,6 @@
 import {chatProviderPicker} from './agent-routing.js'
 import {composerFiles,checkChatSize} from './agent-files.js'
-import {browserFields,browserReview,describeTakeover} from '/browser-review.js'
+import {browserFields,browserReview,describeTakeover,tabHost} from '/browser-review.js'
 import {mountConductor,wakeLuma} from './conductor.js'
 import {workflowLibrary,referenceSource,mentionField,referenceReceipt,promptLimit} from './workflows.js'
 import {modelPicker,providerBadge} from './model-settings.js'
@@ -1456,7 +1456,7 @@ function interactiveTurn(pulse){
     pulse.agent.serial>Math.max(row.agent.serial??-1,handoffPulse?.serial??-1)){
     const h=pulse.state==='running' && pulse.agent.handoff
     handoffPulse={scope,serial:pulse.agent.serial,marker:h?{id:h.id,kind:h.kind}:null,
-      control:pulse.state==='running' && !pulse.agent.pending && pulse.target==='mac'?pulse.agent.browserControl:null}
+      control:pulse.state==='running' && !pulse.agent.pending && pulse.target===row.target?pulse.agent.browserControl:null}
   }
   const marker=handoffPulse?handoffPulse.marker:row.agent.handoff
   return {item,row,scope,chatId,turnId,marker,control:handoffPulse?handoffPulse.control:row.agent.browserControl}
@@ -1477,12 +1477,9 @@ function tabOffer(){
   if(!online || locked() || state.agent?.canConfigure!==true) return
   const {row,item,control,marker,scope,chatId,turnId}=interactiveTurn()||{}
   if(!control || marker || row.agent.handoff || row.agent.pending || row.scheduleId || row.jobId ||
-      item.received || row.target!=='mac' || typeof control.id!=='string' || typeof control.tab!=='string' ||
-      !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(control.id) ||
-      !/^b[1-9]\d{0,7}$/.test(control.tab) || requestedTabs.has(control.id)) return
-  const host=targetDevice('mac')
-  if(!host?.online || host.shared || host.accountId!==state.account.id) return
-  return {chatId,turnId,handoffId:control.id,mode:control.browserMode,key:JSON.stringify([scope,control.id,control.tab,control.browserMode])}
+      item.received || requestedTabs.has(control.id) || !tabHost(state,row,control)) return
+  return {chatId,turnId,handoffId:control.id,mode:control.browserMode,canControl:control.canControl,
+    key:JSON.stringify([scope,row.target,control.id,control.tab,control.browserMode,control.canControl])}
 }
 function syncTakeover(){
   const offer=tabOffer()
@@ -1501,7 +1498,7 @@ function syncTakeover(){
   }
   takeoverKey=offer?.key
   take.hidden=!offer
-  if(offer) describeTakeover(take,offer.mode)
+  if(offer) describeTakeover(take,offer.mode,offer.canControl)
   syncResultLink()
   take.onclick=offer?async()=>{
     if(document.hidden || dialog.open || !take.isConnected || take.hidden || tabOffer()?.key!==offer.key) return
@@ -1660,6 +1657,11 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
          h?.id!==handoffId || h.kind!==kind || typeof h.message!=='string' || !h.message.trim() || h.message.length>1000 ||
          [['origin',300],['action',500],['machine',100]].some(([k,max])=>h[k]!==undefined && (typeof h[k]!=='string' || h[k].length>max))) return changed()
       if(h.website!==undefined && (kind!=='browser' || !handoffSite(h.website,h.origin))) return changed()
+      if(h.machineId!==undefined && kind!=='computer'){
+        const host=targetDevice(h.machineId)
+        if(!host?.online || host.shared || host.platform==='web' || host.accountId!==state.account.id ||
+            host.id!==session.target || host.name!==h.machine || session.target!==(session.requestedTarget||session.target)) return changed()
+      }
       if(h.liveTab!==undefined && (!['approval','browser'].includes(kind) || h.website!==undefined ||
           typeof h.liveTab!=='string' || !/^b[1-9]\d{0,7}$/.test(h.liveTab) ||
           !h.machine?.trim() || !h.action?.trim() || !h.origin?.trim())) return changed()
@@ -1700,7 +1702,9 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
         heading.innerHTML=icon('Globe')+(returning?'Your turn in Luma Browser':'Review a Luma Browser action')
         confirm.setAttribute('aria-describedby','handoff-message handoff-hint')
       }
-      get('hint').textContent=h.browserMode==='background' && liveTab?'Check the proposed action. To complete a private step, use your own browser.':returning?
+      get('hint').textContent=h.canControl && liveTab?
+        (returning?'Hand back when you’re ready for the agent to see the updated page.':'Review the action once or take over the tab yourself.'):
+        h.browserMode==='background' && liveTab?'Check the proposed action. To complete a private step, use your own browser.':returning?
         'Use this same tab on the machine shown. When you hand back, visible content, including signed-in details, may go to the selected AI provider. Close sensitive pages or decline.':
         liveTab?'Approve this action once or take over the same tab on the machine shown and complete the step yourself.':
         website?'Check the address yourself. Complete any private step in your own browser. Agent cannot see that browser or use your session. Never share passwords or codes in chat. Hand back to Agent only when ready.':hint

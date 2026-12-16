@@ -6,39 +6,122 @@ function element(tag,text,cls){
   if(text) node.textContent=text
   return node
 }
+let descriptionId=0
 const uuid=value=>typeof value==='string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
-export function describeTakeover(button,mode){
-  const separate=mode==='background'
+// Both the normal state poll and a faster progress update can carry
+// a takeover offer. Match the actual selected host before either is shown.
+export function tabHost(state,row,control){
+  if(!control || !uuid(control.id) || typeof control.tab!=='string' || !/^b[1-9]\d{0,7}$/.test(control.tab)) return
+  const id=row.target
+  // Session summaries omit requestedTarget when it equals the actual host.
+  if(id==='mac'?control.machineId!==undefined:!uuid(id) || control.machineId!==id || (row.requestedTarget??id)!==id) return
+  return state.devices?.find(d=>d.id===id && d.online===true && !d.shared &&
+    d.platform!=='web' && d.accountId===state.account.id)
+}
+export function describeTakeover(button,mode,canControl=false){
+  const separate=mode==='background' && canControl!==true
   button.textContent=separate?'Finish on my device':'Take over tab'
   button.title=separate?'Pause Agent and complete the private step in your own browser':
-    'Pause Agent to use the current Luma Browser tab on the coordinator'
+    mode==='background'?'Pause the agent and use this tab here in chat':
+    'Pause the agent and use this tab on the computer shown'
 }
 export function browserFields(h){
   if(!['visible','background'].includes(h?.browserMode)) return {}
-  return {browserMode:h.browserMode,...(typeof h.canOpenWindow==='boolean'?{canOpenWindow:h.canOpenWindow}:{}),canPreview:h.canPreview===true}
+  const fields={browserMode:h.browserMode,canPreview:h.canPreview===true}
+  if(typeof h.canOpenWindow==='boolean') fields.canOpenWindow=h.canOpenWindow
+  if(h.browserMode==='background' && h.canControl===true) fields.canControl=true
+  for(const key of ['impact','alternative']){
+    const text=h[key]
+    if(typeof text==='string' && text.length<=180 && text.trim()) fields[key]=text
+  }
+  return fields
 }
 export function browserReview({anchor,confirm,takeover,ref,details,kind,read,reply,valid}){
   const {browserMode,canOpenWindow,canPreview,liveTab}=details
-  if(!browserMode) return
-  const start=kind==='approval' && typeof details.canOpenWindow==='boolean' && !liveTab && !canPreview
-  const background=browserMode==='background'
+  if(!['visible','background'].includes(browserMode) || !['approval','browser'].includes(kind)) return
+  const approval=kind==='approval',background=browserMode==='background'
+  const start=approval && typeof canOpenWindow==='boolean' && !liveTab && !canPreview
+  const sameTab=background && details.canControl===true && !!liveTab && !details.website
+  const interactive=sameTab && !approval
   const host=element('section',null,'br-panel')
   host.setAttribute('aria-label','Browser session')
-  const title=element('strong',background?'Background browser':'Browser window')
-  const hint=element('p',!background?'Keep this desktop awake and available to take over the same tab.':
-    kind==='browser'?'Open the public starting page on your device. You handle the private step. Luma gets your confirmation only.':
-    start?'The coordinator needs to be awake. Its display can be off.':
-    'This tab runs on the coordinator with no visible window.')
+  const header=element('div',null,'br-heading')
+  const title=element('strong',background?'Background browser':'Browser window','br-mode')
+  const badge=element('span',approval?'Awaiting review':interactive?'Agent paused':'Your turn','br-state')
+  header.append(title,badge)
+  const hint=element('p',null,'br-hint')
+  if(interactive) hint.hidden=true
+  else if(sameTab) hint.textContent='Taking over skips this step and pauses the agent.'
+  else if(!background) hint.textContent=approval?'Keep the computer awake to use this tab in its browser window.':
+    'The agent is paused. Finish in the browser window on the computer above, then hand back.'
+  else if(!approval) hint.textContent='Open the starting page on your device. Only your confirmation goes back to the agent.'
+  else if(start) hint.textContent='The computer must stay awake. Its display can be off.'
+  else hint.textContent='The agent is waiting. The tab runs without a visible window.'
   const actions=element('div',null,'br-actions')
   const content=element('div',null,'br-content')
   const info=element('p',null,'br-note')
   info.role='status'
-  host.append(title,hint,actions,info,content)
-  anchor.after(host)
+  info.setAttribute('aria-atomic','true')
+  // Keep the original facts and any verified site link in their described-by
+  // relationships. Never rebuild URLs from page text or turn them into links.
+  anchor.before(host)
+  host.append(header,anchor,hint,actions,info,content)
+  for(const term of anchor.querySelectorAll('dt')){
+    if(['Website','Origin'].includes(term.textContent)) term.nextElementSibling?.classList.add('br-origin')
+    if(term.textContent==='Action'){
+      term.classList.add('br-action')
+      term.textContent=approval?'Proposed action':'Your step'
+    }
+  }
+  const {impact,alternative}=browserFields(details)
+  const described=[]
+  function describe(node){
+    if(node.id) return
+    node.id='browser-review-'+(++descriptionId)
+    described.push(node)
+    for(const control of [confirm,takeover]){
+      const previous=control.getAttribute('aria-describedby')
+      control.setAttribute('aria-describedby',[previous,node.id].filter(Boolean).join(' '))
+    }
+  }
+  describe(anchor)
+  if(approval && (impact || alternative)){
+    const assessment=element('div',null,'br-advice')
+    assessment.append(element('strong','Agent assessment'))
+    for(const [label,text] of [['What could change',impact],['Safer option',alternative]]){
+      if(!text) continue
+      const row=element('div'),copy=element('p',text)
+      copy.dir='auto'
+      row.append(element('b',label),copy)
+      assessment.append(row)
+    }
+    anchor.after(assessment)
+    describe(assessment)
+  }
   let disposed=false,blocked=false,request,timeout,expires=0,version=0
   const fresh=()=>!disposed && host.isConnected && valid() && !document.hidden
+  const viewer=interactive?element('div',null,'br-surface'):null
+  let surface,loading=false
+  if(viewer) host.append(viewer)
+  async function mount(){
+    if(!viewer || surface || loading || blocked || !fresh()) return
+    loading=true
+    info.textContent='Connecting to this tab…'
+    try{
+      const {browserSurface}=await import('/browser-surface.js')
+      if(blocked || !fresh()) return
+      info.textContent=''
+      surface=browserSurface({host:viewer,ref,details,read,valid})
+      badge.textContent='You control this tab'
+    }catch{
+      if(blocked || !fresh()) return
+      viewer.replaceChildren()
+      info.textContent='Couldn’t open this tab. The agent is still paused.'
+      actions.replaceChildren(button('Try again',()=>{actions.replaceChildren();void mount()}))
+    }finally{loading=false}
+  }
   function controls(){
-    for(const node of host.querySelectorAll('button')){
+    for(const node of host.querySelectorAll(':scope > .br-actions button,:scope > .br-content button')){
       const disabled=blocked || !!request
       if(disabled!==node.disabled) node.disabled=disabled
     }
@@ -135,29 +218,68 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
       confirm.textContent='Run in background'
       if(canOpenWindow){
         actions.append(button('Open in window',()=>reply('approve',{browserMode:'visible'})))
-        hint.textContent+=' Choose a window if you want to take over the same tab on that computer.'
+        hint.textContent+=details.canControl===true?' Choose a window to work directly on that computer.':
+          ' Choose a window to take over the same tab on that computer.'
       }
     }
     if(canPreview && liveTab) actions.append(button('Preview page',preview,'br-preview'))
-    if(liveTab && !takeover.hidden) takeover.textContent='Finish on my device'
+    if(liveTab && !takeover.hidden) describeTakeover(takeover,browserMode,sameTab)
   }
-  const clearHidden=()=>{if(document.hidden) erase()}
-  document.addEventListener('visibilitychange',clearHidden)
-  window.addEventListener('pagehide',erase)
+  function pause(){
+    erase()
+    if(surface){
+      badge.textContent='Agent paused'
+      surface.block(true)
+    }
+  }
+  function resume(){
+    if(document.hidden || blocked || (viewer && !fresh())) return pause()
+    if(surface){
+      surface.block(false)
+      badge.textContent='You control this tab'
+    }else if(viewer && !actions.childElementCount) void mount()
+  }
+  document.addEventListener('visibilitychange',resume)
+  window.addEventListener('pagehide',pause)
+  window.addEventListener('pageshow',resume)
+  if(viewer) queueMicrotask(mount)
   return {
     block(value){
-      if(blocked===value) return
+      if(disposed) return
+      if(blocked===value){
+        if(viewer && !blocked && !surface && !actions.childElementCount) void mount()
+        return
+      }
       blocked=value
-      if(value) erase()
+      if(value) pause()
+      else resume()
       controls()
     },
     dispose(){
+      if(disposed) return
       disposed=true
       erase()
-      host.remove()
-      document.removeEventListener('visibilitychange',clearHidden)
-      window.removeEventListener('pagehide',erase)
+      surface?.dispose()
+      for(const term of anchor.querySelectorAll('.br-action')){
+        term.classList.remove('br-action')
+        term.textContent='Action'
+      }
+      anchor.querySelector('.br-origin')?.classList.remove('br-origin')
+      for(const node of described){
+        for(const control of [confirm,takeover]){
+          const refs=control.getAttribute('aria-describedby')?.split(/\s+/)
+          if(!refs?.includes(node.id)) continue
+          if(refs.length===1) control.removeAttribute('aria-describedby')
+          else control.setAttribute('aria-describedby',refs.filter(id=>id!==node.id).join(' '))
+        }
+        node.removeAttribute('id')
+      }
+      host.replaceWith(anchor)
+      document.removeEventListener('visibilitychange',resume)
+      window.removeEventListener('pagehide',pause)
+      window.removeEventListener('pageshow',resume)
       takeover.textContent='Take over tab'
+      takeover.removeAttribute('title')
     }
   }
 }

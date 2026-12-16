@@ -363,7 +363,7 @@ struct NavigationTests {
     }
 
     static func run() async throws {
-        let names = ["home", "chats", "pool", "goals", "clipboard", "schedules", "workflows", "activity", "notes", "advanced",
+        let names = ["home", "overview", "chats", "pool", "goals", "clipboard", "schedules", "workflows", "activity", "notes", "advanced",
                      "usage", "settings", "install", "tailscale", "pair", "join"]
         precondition(Set(Screen.allCases.map(\.rawValue)) == Set(names))
         for name in names {
@@ -404,6 +404,7 @@ struct NavigationTests {
         precondition(DashboardNavigation.isDashboard(LocalServer.origin.appendingPathComponent("setup")))
         precondition(!DashboardNavigation.isDashboard(DashboardLink.install))
         precondition(DashboardNavigation.isDashboard(LocalServer.origin.appendingPathComponent("workflows")))
+        precondition(DashboardNavigation.isDashboard(LocalServer.origin.appendingPathComponent("overview")))
         precondition(!DashboardNavigation.isDashboard(LocalServer.origin.appendingPathComponent("install/windows")))
         let local = LocalServer.origin, linked = local.appendingPathComponent("linked")
         let other = URL(string: "https://example.invalid/settings")

@@ -30,19 +30,21 @@ The Mac activity indicator counts requests waiting for you separately from activ
 
 ## Work in a live tab
 
-Select the coordinator in chat, locally or in its linked owner workspace. Install Chrome, Edge or Chromium there. Keep the coordinator awake and online. Its monitor can be off.
+1. Choose the coordinator or an online computer on your account that hosts agent chats. For a paired computer, select its own provider and update both installations. The machine needs Chrome, Edge or Chromium.
+2. Ask for an outcome. Try `Use a live browser tab to open https://luma.kaikoh.io/ and expand the first common question. Summarize the answer.`
+3. In the original app or portal chat, check the machine, site and proposed action. Review the effect and any safer alternative. Approve a single action, decline it or choose **Take over tab**. Taking over cancels the proposed click.
 
-1. Ask for a specific outcome. Try `Use a live browser tab to open https://luma.kaikoh.io/ and expand the first common question. Summarize the answer.`
-2. Check the website, machine and provider in chat. Website scripts can contact other sites. The provider can receive visible text and control labels.
-3. Choose **Run in background** or **Open in window** when available. Review each proposed click, selection or text entry. A click can send data or change an account. Verify the outcome on the site.
+Luma checks the owner, machine, provider and active request before showing a paired browser proposal. For changes such as deleting or publishing, the agent must explain the impact and a safer option. Your approval covers one action. A handback lets the agent inspect the result and continue. It never approves the next action.
 
-**Background** works without a desktop display. During a live action review, **Preview page** shows a temporary map of eligible controls and a text excerpt. To replace the proposed action, choose an available button and confirm **Click once and hand back**. The selection expires after 30 seconds. For private steps, **Finish on my device** opens a review with the original public address. Your own browser starts separately. Progress and sign-in do not transfer. Handing back closes the background tabs for that site.
+An installed agent using its own tools receives the same instructions to pause for a decision. Its own permissions govern those tools. Luma cannot intercept every native command.
 
-**Window** lets you work in the same tab. Choose **Take over tab** to skip the pending action. Wait for the agent to pause, check the address and complete private steps yourself. Return to a regular page on the approved site. **Hand back to agent** allows the provider to see updated visible content, including signed-in details. Decline if the page is sensitive. Detection is imperfect.
+**Run in background** works with the monitor off. Keep the computer awake and online. During takeover the agent pauses. Use the control map or list in chat to scroll, click, select or fill public fields. Choose **Hand back to agent** when ready. Controls expire after 30 seconds. Refresh to get the current page. If a click is unconfirmed, check its result before trying again.
 
-Ending the turn, choosing **Stop** or changing providers closes the temporary browser. Actions already sent to a site cannot be recalled.
+**Open in window** lets you use the complete tab on the host computer. Choose this at the start if you expect a sign-in. Wait for the agent to pause and check the site before entering private details. After handback the provider can see updated visible content on the approved site, including signed-in information.
 
-Each live tab starts with separate temporary website storage. Luma never imports your everyday profile. You can ask to switch tabs, inspect visible controls, scroll, follow a same-site link or compare pages. The agent uses the main document. Sites that require another window, file transfer, a cross-site frame, WebSockets, private network access or a particular browser policy may need your personal browser. The interactive browser is available to the owner on the coordinator and its linked web workspace. Scheduled runs, shared accounts and installed peer chats cannot start it.
+**Private steps** in background mode open the public starting address separately in your own browser. Sign-in and progress stay separate. Luma receives your decision. Never enter secrets in chat or the control map.
+
+Each task uses temporary website storage. Stop, a provider change or the end of a turn closes the browser. This cannot undo a website action. Cross-site frames, additional windows, uploads, downloads, WebSockets and private network pages may need your own browser. Older installations can require review at the destination. Shared accounts and schedules cannot start interactive tabs.
 
 For a simple public article, use the reader below. Each turn uses one browsing mode. Once page content enters the task, the model can use that browser, calculator and chat workspace tools. Device actions and connectors require a fresh turn.
 

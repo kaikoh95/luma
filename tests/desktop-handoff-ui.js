@@ -31,6 +31,7 @@ async function open(kind,options={}){
     if(options.website!==undefined) Object.assign(handoff,{website:options.website,origin:options.origin||'https://example.com'})
     if(options.liveTab!==undefined) handoff.liveTab=options.liveTab
     if(options.background) Object.assign(handoff,{browserMode:'background',...(options.liveTab?{canPreview:true}:{canOpenWindow:true})})
+    if(options.interactive) Object.assign(handoff,{canControl:true,impact:'Updates the public view.',alternative:'Review the results first.'})
     const row={...ids,state:'running',target:'mac',self:'mac',accountId:'owner',detail:'Waiting for you',
       agent:{provider:'Fixture',steps:[],files:[],serial:1,live:!!options.watch,...(!options.watch?{handoff:marker}:{})}}
     const data={self:'mac',account:{id:'owner',role:'owner'},agent:{enabled:true,canConfigure:true,name:'Fixture',tools:[]},
@@ -75,6 +76,14 @@ async function open(kind,options={}){
         throw Error('Unexpected operation')
       }
       f.requests.push(body)
+      if(body.op==='browserSurface'){
+        const changed=body.input.op==='click'
+        return Response.json({handoffId:handoff.id,liveTab:handoff.liveTab,
+          viewId:changed?'a68b4fc7-a867-451c-b428-89087cfc75ca':'b642c5ee-1b29-47db-be48-bb7434538fd8',
+          view:{text:changed?'Updated public view':'Choose a view',controls:changed?[]:[
+            {op:'click',role:'button',label:'View results',ref:'bfc7b1ed-8834-4757-947d-a07462056a76',x:.2,y:.1,width:.1,height:.1}
+          ]}})
+      }
       if(body.op==='browserPreview') return Response.json({liveTab:handoff.liveTab,handoffId:handoff.id,
         previewId:'3001bf1b-8edd-46d9-a86c-abe74b7c77a1',preview:{text:'Text <img src=x> is inert.',controls:[
          {role:'button',label:'Proposed step',x:.2,y:.1,width:.1,height:.1,target:true},
@@ -307,6 +316,40 @@ async function backgroundBrowser(){
   assert.deepEqual(await responses(page),[{op:'respond',...ids,handoffId:'ephemeral-id',decision:'click',
     previewId:'3001bf1b-8edd-46d9-a86c-abe74b7c77a1',controlId:'d52bbb9a-3b7a-4e36-acaf-06e026581999'}])
   assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(localStorage)),/3001bf1b|d52bbb9a|Another view/)
+  await page.close()
+}
+async function interactiveBackground(){
+  const page=await open('approval',{background:true,interactive:true,liveTab:'b4',width:320})
+  const card=page.locator('#agent-handoff'),surface=card.locator('.br-surface')
+  const operations=()=>page.evaluate(()=>fixture.requests.filter(r=>r.op==='browserSurface'))
+  await card.getByRole('button',{name:'Take over tab'}).click()
+  await page.waitForFunction(()=>!!fixture.finish)
+  const take={op:'respond',...ids,handoffId:'ephemeral-id',decision:'takeover'}
+  assert.deepEqual(await responses(page),[take])
+  assert.deepEqual(await operations(),[])
+  await poll(page,()=>{
+    fixture.finish()
+    const marker={kind:'browser',id:'public-tab'}
+    fixture.row.agent.handoff=marker
+    Object.assign(fixture.handoff,marker)
+    delete fixture.handoff.canPreview
+  })
+  const view={op:'browserSurface',...ids,handoffId:'public-tab'}
+  const inspect={...view,input:{op:'inspect'}}
+  await surface.getByRole('button',{name:/View results/}).click()
+  await surface.getByRole('button',{name:'Click once',exact:true}).waitFor()
+  assert.deepEqual(await operations(),[inspect])
+  await check(page)
+  await surface.getByRole('button',{name:'Click once',exact:true}).press('Enter')
+  await surface.getByText('Updated public view',{exact:true}).waitFor()
+  assert.deepEqual(await operations(),[inspect,{...view,input:{op:'click',
+    viewId:'b642c5ee-1b29-47db-be48-bb7434538fd8',ref:'bfc7b1ed-8834-4757-947d-a07462056a76'}}])
+  assert.deepEqual(await responses(page),[take])
+  await card.getByRole('button',{name:'Hand back to agent',exact:true}).click()
+  await card.locator('#handoff-status').filter({hasText:'Sending your response'}).waitFor()
+  assert.deepEqual(await responses(page),[take,{...take,handoffId:'public-tab',decision:'continue'}])
+  assert.equal(await surface.locator('.bs-text').count(),0)
+  assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage])),/Updated public view|bfc7b1ed|b642c5ee/)
   await page.close()
 }
 async function liveBrowser(){
@@ -611,6 +654,7 @@ try{
   await review('browser')
   await planningTab()
   await backgroundBrowser()
+  await interactiveBackground()
   await liveBrowser()
   await privateStep()
   await computer()

@@ -544,3 +544,62 @@ test('only an exact, current public tab takeover may offer a manual screen, and 
     await yieldLoop()
   }
 })
+
+const browserPrompt={kind:'browser',liveTab:'b1',browserMode:'background',
+  origin:'https://example.com',machine:'Computer',action:'Use tab b1',message:'Your turn.'}
+test('a consequential browser proposal needs an assessment, shown only on the exact approval',async t=>{
+  const {hub,sessions,handle}=open(t)
+  const proposal={...browserPrompt,kind:'approval',action:'Click button “Delete project”'}
+  for(const extra of [
+    {},{browserMode:undefined},{action:'Click button “Continue”',impact:'Would notify people'},
+    {action:'Click button “Empty‑trash”'},{impact:'Private details',alternative:'Share password'},
+    {impact:'',alternative:'Keep it'}
+  ]){
+    const rejected=worker(hub,{...proposal,...extra})
+    await sessions.ask('mac',input())
+    assert.equal((await rejected).status,400)
+  }
+  const assessment={impact:'This would permanently delete the synthetic-marker project.',alternative:'Archive it instead.'}
+  const outcome=worker(hub,{...proposal,...assessment})
+  const {session:turn}=await sessions.ask('mac',input())
+  safe([turn,hub.state('mac')])
+  const prompt=handle(status(turn)).session.agent.handoff
+  assert.equal(prompt.impact,assessment.impact)
+  assert.equal(prompt.alternative,assessment.alternative)
+  handle(reply(turn,'decline'))
+  assert.equal((await outcome).status,409)
+})
+
+test('a browser gesture stays with one paused owner, consumes its view once and never races a handback',async t=>{
+  const {hub,sessions,handle,pair}=open(t)
+  const ref=randomUUID(),wait=Promise.withResolvers(),calls=[]
+  const outcome=worker(hub,{...browserPrompt,surface:async command=>{
+    calls.push(command)
+    if(command.op==='click') await wait.promise
+    return {text:'synthetic-marker',controls:[{ref,op:'click'}]}
+  }})
+  const {session:turn}=await sessions.ask('mac',input())
+  const handoffId=turn.agent.handoff.id
+  const request={...status(turn),op:'browserSurface',handoffId,input:{op:'inspect'}}
+  assert.equal(handle(status(turn)).session.agent.handoff.canControl,true)
+  assert.throws(()=>sessions.handle(pair(),request),{status:404})
+  await assert.rejects(handle({...request,handoffId:randomUUID()}),{status:409})
+  assert.throws(()=>handle({...request,extra:true}),{status:400})
+  const first=await handle(request)
+  const {viewId}=await handle(request)
+  const click={...request,input:{op:'click',viewId,ref}}
+  await assert.rejects(handle({...click,input:{...click.input,viewId:first.viewId}}),{status:409})
+  await assert.rejects(handle({...click,input:{...click.input,extra:true}}),{status:400})
+  await assert.rejects(handle({...click,input:{op:'fill',viewId,ref,value:'wrong control'}}),{status:400})
+  const active=handle(click)
+  assert.throws(()=>handle(reply(turn,'continue')),{status:409})
+  await assert.rejects(handle(click),{status:409})
+  wait.resolve()
+  await active
+  await assert.rejects(handle(click),{status:409})
+  assert.deepEqual(calls,[{op:'inspect'},{op:'inspect'},{op:'click',ref}])
+  safe([hub.state('mac'),handle(status(turn))])
+  handle(reply(turn,'continue'))
+  assert.deepEqual(await outcome,{decision:'continue'})
+  await assert.rejects(handle(request),{status:409})
+})

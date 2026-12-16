@@ -88,7 +88,8 @@ async function setup(t,decide,{background=false,display=true}={}){
 test('live site actions are reviewed, replaced by human input and verified in the same task tab',async t=>{
   const f=await setup(t,(p,n)=>{
     if(n===1) return open
-    if(n===2) return command('fill',{ref:ref(p,'Plant'),value:'Tulip'})
+    if(n===2) return command('fill',{ref:ref(p,'Plant'),value:'Tulip',
+      impact:'Changes the plant field',alternative:'Leave it blank'})
     if(n===3||n===4) return command('click',{ref:ref(p,'Save entry')})
   })
   const done=f.run()
@@ -100,6 +101,8 @@ test('live site actions are reviewed, replaced by human input and verified in th
   const fill=await f.pending('approval')
   assert.equal(fill.liveTab,'b1')
   assert.match(fill.action,/Plant.*Tulip/)
+  assert.equal(fill.impact,'Changes the plant field')
+  assert.equal(fill.alternative,'Leave it blank')
   const [page]=f.pages
   assert.equal(await page.locator('#plant').inputValue(),'')
   f.act(fill,'approve')
@@ -318,18 +321,95 @@ test('private background transition offers only a fresh landing page, never expo
   assert.equal(f.connected(),false)
 })
 
-test('background takeover replaces the proposed action with a private review on a separate device',async t=>{
+test('the owner controls the same public tab, retires the proposal and hands back a fresh view',async t=>{
   const f=await review(t)
   const snapshot=await f.read()
+  assert.equal(f.h.canControl,true)
   f.act(f.h,'takeover')
   const h=await f.pending('browser')
-  assert.equal(h.website,site+'/')
+  assert.equal(h.liveTab,'b1')
+  assert.equal(h.website,undefined)
+  assert.equal(h.canControl,true)
   assert.equal(h.browserMode,'background')
   assert.equal(h.canPreview,undefined)
   assert.throws(()=>f.click(snapshot),{status:409})
-  assert.equal(await f.page.locator('h1').textContent(),'Plant journal')
+  const surface=input=>f.handle('browserSurface',{handoffId:h.id,input})
+  const first=await surface({op:'inspect'})
+  assert.equal(first.liveTab,'b1')
+  assert.equal(first.view.controls.some(c=>c.label==='Save entry'),false)
+  const plant=first.view.controls.find(c=>c.label==='Plant')
+  const fill={op:'fill',ref:plant.ref,viewId:first.viewId,value:'Orchid'}
+  const next=await surface(fill)
+  assert.equal(await f.page.locator('#plant').inputValue(),'Orchid')
+  assert.doesNotMatch(JSON.stringify(next),/Orchid/)
+  await assert.rejects(surface(fill),{status:409})
+  const change=next.view.controls.find(c=>c.label==='Change heading')
+  const after=await surface({op:'click',ref:change.ref,viewId:next.viewId})
+  assert.match(after.view.text,/Changed by person/)
+  assert.equal(f.prompts.length,2)
+  assert.equal(f.pages.length,1)
+  assert.deepEqual(f.requests,['/'])
   f.act(h,'continue')
+  await assert.rejects(surface({op:'inspect'}),{status:409})
   assert.equal((await f.done).session.state,'complete')
+  assert.match(last(f.prompts[2]).handoff,/may have acted/)
+  assert.match(last(f.prompts[2]).text,/Changed by person/)
+  assert.doesNotMatch(JSON.stringify(f.prompts)+f.saved(),/Orchid|Saved locally/)
+  assert.equal(f.connected(),false)
+})
+
+test('a proactive background takeover scrolls the same tab and Stop retires every owner control',async t=>{
+  const wait=Promise.withResolvers()
+  t.after(()=>wait.resolve(finish))
+  const f=await setup(t,(_,n)=>n===1?open:n===2?wait.promise:finish,background)
+  const done=f.run()
+  f.act(await f.pending('approval'),'approve')
+  const offer=await f.pending('control')
+  assert.equal(offer.canControl,true)
+  f.act(offer,'takeover')
+  const h=await f.pending('browser')
+  const [page]=f.pages
+  await page.evaluate(()=>{
+    document.body.style.height='2100px'
+    const el=document.createElement('button')
+    el.style.cssText='position:absolute;top:1050px;left:20px'
+    el.textContent='More plants'
+    document.body.append(el)
+  })
+  const surface=input=>f.handle('browserSurface',{handoffId:h.id,input})
+  const top=await surface({op:'inspect'})
+  assert.doesNotMatch(top.view.text,/More plants/)
+  const lower=await surface({op:'scroll',direction:'down',viewId:top.viewId})
+  assert.match(lower.view.text,/More plants/)
+  assert.equal(lower.view.controls.find(c=>c.label==='More plants').op,'click')
+  const back=await surface({op:'scroll',direction:'up',viewId:lower.viewId})
+  assert.match(back.view.text,/Plant journal/)
+  assert.equal(f.prompts.length,2)
+  f.handle('stop')
+  wait.resolve(finish)
+  await assert.rejects(surface({op:'inspect'}),{status:409})
+  assert.equal((await done).session.state,'stopped')
+  assert.equal(f.connected(),false)
+  assert.equal(f.pages.length,1)
+})
+
+test('a private step reached during owner control returns only the separate review',async t=>{
+  const f=await review(t)
+  f.act(f.h,'takeover')
+  const h=await f.pending('browser')
+  const surface=()=>f.handle('browserSurface',{handoffId:h.id,input:{op:'inspect'}})
+  await surface()
+  await f.page.setContent(gate)
+  assert.deepEqual((await surface()).view,{private:true,text:'',controls:[]})
+  f.act(h,'continue')
+  const personal=await f.pending('browser')
+  assert.equal(personal.website,site+'/')
+  assert.equal(personal.canControl,undefined)
+  assert.equal(personal.liveTab,undefined)
+  assert.equal(f.prompts.length,2)
+  f.act(personal,'continue')
+  await f.done
+  assert.doesNotMatch(JSON.stringify(f.prompts)+f.saved(),/Private screen marker|Password/)
   assert.equal(f.connected(),false)
 })
 

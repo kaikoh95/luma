@@ -5,6 +5,7 @@ import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
 import {runUsage} from './metrics.js'
 import {chatOptions,validateOptions} from './cli-preferences.js'
+import {browserReview,reviewProof,PairedSurface,serveSurface} from './paired-browser.js'
 
 const lease=35000
 const stale='This machine’s provider changed or disconnected. Check its progress before trying again.'
@@ -86,7 +87,7 @@ export class PairedAgents {
   watch(target,{instance,revision},signal){
     const host=this.hosts.get(target)
     requireThat(host?.chat && host.instance===instance && this.inventory(target).revision===revision,409,stale)
-    if([...host.jobs.values()].some(job=>!job.sent)) return {ready:true}
+    if(host.browserReady || [...host.jobs.values()].some(job=>!job.sent)) return {ready:true}
     if(signal?.aborted || host.wake) return {ready:false}
     // Leave relay capacity available for other accounts, chats and receipts.
     if(host.device.cloudPin && [...this.hosts.values()].filter(h=>h.device.cloudPin && h.wake).length>=8)
@@ -118,7 +119,7 @@ export class PairedAgents {
     const host=this.hosts.get(target)
     if(host) this.expire(target,host)
   }
-  poll(target,{instance,revision,providers,defaultProvider,done,update,chatV1}){
+  poll(target,{instance,revision,providers,defaultProvider,done,update,chatV1,browserV1,surface}){
     const device=this.hub.clipOwner(target)
     requireThat(target!==baseId && validMachine(device),403,'Only a paired owner desktop can host goals.')
     let host=this.hosts.get(target)
@@ -133,7 +134,7 @@ export class PairedAgents {
       const chat=chatV1===true
       const list=publicList(providers,chat)
       requireThat(list.some(p=>p.id===defaultProvider),400,'Choose a default provider.')
-      host={device,instance,chat,view:{providers:list,defaultProvider,revision},jobs:new Map()}
+      host={device,instance,chat,browser:chat && browserV1===true,view:{providers:list,defaultProvider,revision},jobs:new Map()}
       this.hosts.set(target,host)
     }
     clearTimeout(host.timer)
@@ -147,24 +148,47 @@ export class PairedAgents {
     if(running?.sent){
       try{running.update(update)}catch{running.end()}
     }
+    if(surface) host.jobs.get(surface.id)?.surface?.finish(surface)
     const next=[...host.jobs.values()].find(j=>!j.sent)
     if(next) next.sent=true
-    const answers=[...host.jobs.values()].map(job=>job.answer).filter(Boolean)
-    return {active:[...host.jobs.keys()],...(host.chat && !host.jobs.size?{watch:true}:{}),
-      ...(next?{task:next.task}:{}),...(answers.length?{answers}:{})}
+    const answers=[],queries=[]
+    let watch=host.chat && !host.jobs.size
+    for(const job of host.jobs.values()){
+      if(job.task.browserV1) watch=true
+      if(job.answer){
+        answers.push(job.answer)
+        // Do not retry an approval or handback. If the host could not
+        // apply it, its next poll presents a fresh request to the owner.
+        if(job.answer.proof || job.answer.decision==='takeover') job.consumed()
+      }
+      const query=job.surface?.take()
+      if(query) queries.push(query)
+    }
+    host.browserReady=false
+    return {active:[...host.jobs.keys()],...(watch?{watch:true}:{}),
+      ...(next?{task:next.task}:{}),...(answers.length?{answers}:{}),...(queries.length?{queries}:{})}
   }
-  run({target,providerRevision,id,chat,options},brief,signal,{ask,progress,context}={}){
+  run({target,providerRevision,id,chat,options},brief,signal,{ask,progress,context,browser,offer}={}){
     const view=this.inventory(target),host=this.hosts.get(target)
     requireThat((!chat || host.chat) && view.revision===providerRevision && view.providers.some(p=>p.id===id),409,stale)
     signal.throwIfAborted()
-    const task={id:randomUUID(),provider:id,brief,revision:providerRevision,...(chat?{chat:true,options,context}:{})}
+    const task={id:randomUUID(),provider:id,brief,revision:providerRevision,...(chat?{chat:true,options,context}:{}),
+      ...(chat && host.browser && browser?{browserV1:true}:{})}
     return new Promise((resolve,reject)=>{
-      let question,last
-      const update=({prompt,review,round,stage})=>{
+      let question,last,control
+      // A browser action may arrive just before the next watch is armed.
+      // Keep a cue until the next poll has claimed the pending work.
+      const cue=()=>{
+        if(!task.browserV1 || this.hosts.get(target)!==host) return
+        host.browserReady=true
+        host.wake?.(true)
+      }
+      const update=({prompt,review,round,stage,browser:proposal,tab})=>{
+        const request=task.browserV1 && !prompt && browserReview(proposal)
         // Never copy step text from the peer. Rebuild progress from known
         // stages and a counter so a receipt cannot masquerade as a prompt.
         const number=Number.isSafeInteger(round) && round>0?round:0
-        const status=review?'Review the request on the paired machine':
+        const status=request?'Review the browser request in chat':review?'Review the request on the paired machine':
           stage==='planning' && number?'Planning step '+number:stage==='using'?'Using a native tool':
           stage==='reviewing'?'Reviewing tool results':'Running the selected agent'
         const key=status+':'+number
@@ -172,29 +196,63 @@ export class PairedAgents {
           last=key
           progress?.(status,number)
         }
-        // Only a plain question can be answered remotely. Device or
-        // browser approvals remain on the machine presenting the action.
-        if(question?.id===prompt?.id) return
-        question?.controller.abort()
-        question=job.answer=undefined
-        if(!ask || !uuid(prompt?.id) || typeof prompt.message!=='string') return
-        const controller=new AbortController()
-        question={id:prompt.id,controller}
-        const respond=result=>{
-          if(!controller.signal.aborted) job.answer={id:task.id,handoffId:prompt.id,...result}
+        // Older hosts and local-only actions keep the destination review.
+        // Bind each mirrored request to the exact immutable proposal.
+        const handoff=request || prompt,proof=request?reviewProof(task.id,request):undefined
+        if(question && question.id===handoff?.id){
+          requireThat(question.proof===proof,409,stale)
+          return
         }
-        ask(prompt.message,controller.signal).then(respond,()=>respond({decision:'decline'}))
+        if(question) consumed()
+        const available=!handoff && task.browserV1 && offer && uuid(tab?.id) &&
+          typeof tab.tab==='string' && /^b[1-9]\d{0,7}$/.test(tab.tab) && ['background','visible'].includes(tab.browserMode)
+        if(control && (!available || control.id!==tab.id)){
+          control.release()
+          control=job.answer=undefined
+        }
+        if(available && !control){
+          const {id}=tab
+          control={id,release:offer(tab,()=>{
+            if(control?.id===id && host.jobs.get(task.id)===job){
+              job.answer={id:task.id,handoffId:id,decision:'takeover'}
+              cue()
+            }
+          })}
+        }
+        if(!request && (!ask || !uuid(prompt?.id) || typeof prompt.message!=='string')) return
+        const controller=new AbortController()
+        question={id:handoff.id,controller,proof}
+        const respond=result=>{
+          if(controller.signal.aborted) return
+          job.answer={id:task.id,handoffId:handoff.id,...(proof?{proof}:{}),...result}
+          cue()
+        }
+        const decline=()=>respond({decision:'decline'})
+        if(request){
+          const {id:remoteId,...details}=request
+          if(request.kind==='browser' && request.canControl){
+            const surface=job.surface=new PairedSurface(task.id,request,controller.signal,cue)
+            details.surface=input=>surface.read(input)
+          }
+          browser(details,controller.signal).then(respond,decline)
+        }else ask(prompt.message,controller.signal).then(respond,decline)
+      }
+      const consumed=()=>{
+        control?.release()
+        question?.controller.abort()
+        control=question=job.answer=job.surface=undefined
       }
       const end=result=>{
-        question?.controller.abort()
+        consumed()
         signal.removeEventListener('abort',stop)
         host.jobs.delete(task.id)
+        if(!result && job.sent) cue()
         if(result) resolve(result)
         else reject(new Problem(409,stale))
       }
       const stop=()=>end()
       signal.addEventListener('abort',stop,{once:true})
-      const job={task,sent:false,end,update}
+      const job={task,sent:false,end,update,consumed}
       host.jobs.set(task.id,job)
       host.wake?.(true)
     })
@@ -211,7 +269,8 @@ export class GoalHost {
     this.instance=randomUUID()
   }
   stop(id){
-    const row=this.tasks.get(id)?.row
+    const entry=this.tasks.get(id),row=entry?.row
+    entry?.read?.controller.abort()
     if(row && this.hub.sessions.active.has(row)) this.hub.sessions.stop(row)
     this.tasks.delete(id)
   }
@@ -232,6 +291,7 @@ export class GoalHost {
     try{
       requireThat(choice && typeof task.brief==='string',400,'Check the task.')
       const chat=task.chat===true
+      entry.browser=chat && task.browserV1===true
       const request=chat?validateOptions(choice.options,task.options):undefined
       requireThat(!request?.permissions || Object.keys(request.permissions).every(key=>key==='default'),400,'Check this permission.')
       // An omitted permission must inherit the destination's chat policy
@@ -267,24 +327,48 @@ export class GoalHost {
   update(){
     const active=[...this.tasks]
     if(!active.length) return
-    const [id,{row}]=active[(this.cursor=(this.cursor||0)+1)%active.length]
+    const [id,entry]=active[(this.cursor=(this.cursor||0)+1)%active.length],{row}=entry
     if(!row) return
     const {sessions}=this.hub
     const handoff=sessions.handoffs.view(row,true)
     const prompt=handoff?.kind==='question'?{id:handoff.id,message:handoff.message}:undefined
+    const browser=entry.browser && browserReview(handoff)
+    const tab=entry.browser && !handoff && sessions.handoffs.browserControl(row)
+    entry.offer=tab?.id
+    entry.proof=browser?reviewProof(id,browser):undefined
+    if(entry.read && entry.read.proof!==entry.proof){
+      entry.read.controller.abort()
+      delete entry.read
+    }
     const stage=row.detail?.startsWith('Planning step ')?'planning':
       row.detail==='Using a native tool'?'using':row.detail==='Reviewing tool results'?'reviewing':undefined
-    return {id,prompt,review:!prompt && !!(handoff || row.agent?.pending),stage,round:row.agent?.rounds}
+    return {id,prompt,...(browser?{browser}:{}),...(tab?{tab}:{}),review:!prompt && !!(handoff || row.agent?.pending),stage,round:row.agent?.rounds}
   }
   respond(answers){
     if(!Array.isArray(answers)) return
     const {handoffs}=this.hub.sessions
     for(const reply of answers){
-      const row=this.tasks.get(reply?.id)?.row
-      if(!row || handoffs.view(row)?.kind!=='question') continue
-      const {handoffId,decision,answer}=reply
-      if(decision!=='answer' && decision!=='decline') continue
-      try{handoffs.respond(row,{handoffId,decision,...(decision==='answer'?{answer}:{})})}
+      const entry=this.tasks.get(reply?.id),row=entry?.row
+      if(!row) continue
+      const handoff=handoffs.view(row,true)
+      const {handoffId,decision,answer,browserMode,proof}=reply
+      if(!handoff && entry.browser && decision==='takeover' && entry.offer===handoffId &&
+          handoffs.browserControl(row)?.id===handoffId){
+        try{handoffs.respond(row,{handoffId,decision})}catch{ /* The planning interval ended. */ }
+        continue
+      }
+      if(!handoff || handoff.id!==handoffId) continue
+      let result
+      if(handoff.kind==='question'){
+        if(decision!=='answer' && decision!=='decline') continue
+        result={handoffId,decision,...(decision==='answer'?{answer}:{})}
+      }else{
+        const prompt=entry.browser && browserReview(handoff)
+        if(!prompt || proof!==entry.proof || proof!==reviewProof(reply.id,prompt) ||
+          !['approve','continue','takeover','decline'].includes(decision)) continue
+        result={handoffId,decision,...(browserMode!==undefined?{browserMode}:{})}
+      }
+      try{handoffs.respond(row,result)}
       catch{ /* The local owner may have already answered it. */ }
     }
   }
@@ -311,14 +395,27 @@ export class GoalHost {
     if(!current() || !view.defaultProvider) return
     const publish=this.advertised!==view.revision
     const data={op:'machinePoll',instance,revision:view.revision}
+    let read
     if(publish){
       const providers=advertisedProviders(view)
-      Object.assign(data,{providers,defaultProvider:view.defaultProvider,chatV1:true})
+      Object.assign(data,{providers,defaultProvider:view.defaultProvider,chatV1:true,browserV1:true})
     }else{
-      data.done=this.receipt()
-      if(!data.done) data.update=this.update()
+      for(const entry of this.tasks.values()) if(entry.read?.reply){
+        const current=browserReview(this.hub.sessions.handoffs.view(entry.row,true))
+        if(current && reviewProof(entry.read.reply.id,current)===entry.read.proof){
+          read=entry.read
+          data.surface=read.reply
+          break
+        }
+        delete entry.read.reply
+      }
+      if(!read){
+        data.done=this.receipt()
+        if(!data.done) data.update=this.update()
+      }
     }
     const response=await link.call('agent',data)
+    if(read) delete read.reply
     if(!current() || revision!==agent.revision || !Array.isArray(response?.active)) return
     clearTimeout(this.timer)
     this.timer=setTimeout(()=>this.disconnect(),lease)
@@ -326,6 +423,10 @@ export class GoalHost {
     this.advertised=response.refresh?null:view.revision
     for(const id of this.tasks.keys()) if(!response.active.includes(id)) this.stop(id)
     this.respond(response.answers)
+    if(Array.isArray(response.queries)) for(const q of response.queries){
+      const entry=this.tasks.get(q?.id)
+      if(entry?.browser) void serveSurface(entry,this.hub.sessions.handoffs,q,this.wake)
+    }
     if(response.task && response.active.includes(response.task.id)){
       await this.receive(response.task,view)
       if(current()) this.wake?.()

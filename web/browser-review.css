@@ -1,13 +1,51 @@
-.br-panel{padding:14px 15px;border-radius:15px;background:var(--paper);border:1px solid var(--line);margin:12px 0;display:grid;grid-template-columns:minmax(0,1fr);gap:7px;font-size:13px;line-height:1.5;color:var(--ink);overflow-wrap:anywhere}
-#agent-handoff .br-panel p{margin:0;font-size:13px;line-height:1.55;color:var(--dim)}
-.br-panel :is(.br-content,.br-note,.br-selection,.br-actions):empty{display:none}
-.br-panel strong{font-size:14px;font-weight:620}
-.br-panel strong::before{content:'';display:inline-block;width:9px;height:9px;background:var(--teal);border-radius:50%;margin-right:8px}
+/* Live handoffs share one review card in the app and portal. */
+.br-panel{
+  container:browser-review / inline-size;
+  display:grid;grid-template-columns:minmax(0,1fr);gap:12px;
+  min-width:0;margin:12px 0;padding:14px 16px;
+  border:1px solid var(--line);border-radius:16px;
+  background:var(--paper);color:var(--ink);font-size:13px;line-height:1.5;overflow-wrap:anywhere
+}
+.br-heading,.br-mode,.br-state{display:flex;align-items:center}
+.br-heading{justify-content:space-between;gap:6px 12px;flex-wrap:wrap}
+.br-mode{font-weight:630;font-size:14px;letter-spacing:-.02em;gap:9px}
+.br-mode::before{
+  content:'';flex:none;box-sizing:border-box;width:19px;height:16px;border:1.6px solid currentColor;
+  border-radius:4px;color:var(--teal);background:linear-gradient(currentColor,currentColor) 0 3px/100% 1.5px no-repeat
+}
+.br-state{border-radius:30px;font-weight:580;font-size:12px;gap:7px;background:var(--mint);color:var(--ink);padding:5px 10px}
+.br-state::before{content:'';width:7px;height:7px;flex:none;border-radius:50%;background:var(--teal)}
+#agent-handoff .br-panel>dl:not(:empty){
+  display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:7px 14px;
+  font-size:13px;line-height:1.5;margin:0;border:0;border-radius:0;padding:0;background:transparent
+}
+#agent-handoff .br-panel>dl dt{color:var(--copy,var(--ink));font-size:12px;font-weight:540}
+#agent-handoff .br-panel>dl dd{font-weight:510;min-width:0;user-select:text;white-space:pre-wrap;unicode-bidi:isolate}
+#agent-handoff .br-panel .br-origin{font-weight:640;direction:ltr}
+#agent-handoff .br-panel .br-action+dd{font-weight:600}
+#agent-handoff .br-panel :is(.br-hint,.br-note,.br-copy,.br-advice p){margin:0;font-size:13px;line-height:1.5;color:var(--copy,var(--ink))}
+.br-advice{display:grid;gap:7px;padding:11px 13px;border:1px solid var(--line);border-radius:12px;background:var(--surface,#fff)}
+.br-advice strong{font-size:12px;font-weight:620;color:color-mix(in srgb,var(--teal),var(--ink) 22%)}
+.br-advice b{font-size:13px;font-weight:600}
+.br-advice p{white-space:pre-wrap;unicode-bidi:isolate;user-select:text}
+.br-panel :is(.br-content,.br-note,.br-selection,.br-actions,.br-surface):empty{display:none}
 .br-panel .br-actions,.br-selection{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-#agent-handoff .br-panel button{background:var(--surface,#fff);color:var(--ink);border:1px solid var(--line);border-radius:12px;min-height:40px;min-width:0;max-width:100%;padding:9px 13px;font:inherit;font-weight:550;text-align:start;overflow-wrap:anywhere;white-space:normal}
-#agent-handoff .br-panel button:hover{border-color:var(--teal)}
-#agent-handoff .br-panel button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
-.br-content{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
+#agent-handoff .br-panel :is(.br-actions,.br-content) button{
+  background:var(--surface,#fff);color:var(--ink);border:1px solid var(--line);border-radius:12px;
+  min-height:44px;min-width:0;max-width:100%;padding:9px 13px;
+  font:inherit;font-weight:550;text-align:start;overflow-wrap:anywhere;white-space:normal
+}
+#agent-handoff .br-panel :is(.br-actions,.br-content) button:hover:not(:disabled){border-color:var(--teal)}
+#agent-handoff .br-panel :is(.br-actions,.br-content) button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.br-surface,.br-content{min-width:0}
+.br-content{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+@container browser-review (max-width:360px){
+  #agent-handoff .br-panel>dl:not(:empty){grid-template-columns:minmax(0,1fr);gap:1px}
+  #agent-handoff .br-panel>dl dd+dt{margin-top:6px}
+  #agent-handoff .br-panel :is(.br-actions,.br-selection) button{width:100%;text-align:center}
+  .br-advice{padding:9px 10px}
+}
+@media(max-width:480px){.br-panel{padding:12px;gap:10px}}
 .br-map{position:relative;overflow:hidden;aspect-ratio:1.8;border:1px solid var(--line);background:var(--surface,#fff);border-radius:13px;max-width:440px;width:100%;margin:auto}
 .br-mark{position:absolute;border-radius:4px;display:block;background:color-mix(in srgb,var(--dim) 19%,transparent);border:1px solid color-mix(in srgb,var(--dim) 50%,transparent);min-width:4px;min-height:3px}
 .br-mark.br-target{border:2px solid var(--teal);background:var(--mint);box-shadow:0 0 0 3px color-mix(in srgb,var(--teal) 24%,transparent);z-index:1}
@@ -16,7 +54,7 @@
 .br-list>div small{flex:0 0 80px;color:var(--dim);font-size:12px}
 .br-list>div :is(span,button){flex:1 1 150px}
 .br-list .br-target{background:var(--mint);border-radius:12px;font-weight:600}
-#agent-handoff .br-panel button.br-commit{background:var(--teal);color:var(--accent-ink,#fff)}
+#agent-handoff .br-panel .br-content button.br-commit{background:var(--teal);color:var(--accent-ink,#fff)}
 #live-assist .share-ended{display:flex;gap:12px;align-items:center;padding:13px 16px;background:var(--mint);color:var(--ink);border-radius:15px;line-height:1.45;font-size:13px}
 #live-assist .share-ended p{margin:0;flex:1}
 #live-assist .share-ended button{flex:none;border-radius:10px;padding:9px 12px;background:var(--surface,#fff);color:var(--ink)}

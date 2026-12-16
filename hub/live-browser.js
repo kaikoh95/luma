@@ -1,12 +1,13 @@
 import {Problem,requireThat} from './core.js'
 import {BrowserControls} from './browser-controls.js'
 import {publicPage} from './agent-public-page.js'
+import {sensitive} from './agent-handoffs.js'
 
 export const liveTool={id:'liveBrowser',name:'Live browser',
-  description:'For interactive sites use {op:"open",url} with a public HTTPS landing page without parameters. A fresh isolated tab opens on the coordinator after review, even without a monitor. {op:"inspect"} refreshes visible text and controls, {op:"controls",offset} lists more, {op:"scroll",direction:"up"|"down"}. Use only current refs with {op:"click",ref} or {op:"fill"|"select",ref,value} (visible option label). Each change requires owner review. {op:"handoff"} pauses for the person. {op:"tabs"}, {op:"switch"|"close",tab}. Use the current page to verify outcomes. Never enter private information or attempt login, payment or verification.'}
+  description:'For interactive sites use {op:"open",url} with a public HTTPS landing page without parameters. A fresh isolated tab opens on the computer running this agent after review, even without a monitor. {op:"inspect"} refreshes visible text and controls, {op:"controls",offset} lists more, {op:"scroll",direction:"up"|"down"}. Use only current refs with {op:"click",ref} or {op:"fill"|"select",ref,value} (visible option label). Each change requires owner review. For consequential click, fill and select actions, include both impact (what could change) and alternative (a safer option), in plain text up to 180 characters each. {op:"handoff"} pauses for the person. {op:"tabs"}, {op:"switch"|"close",tab}. Use the current page to verify outcomes. Never enter private information or attempt login, payment or verification.'}
 const invalid='Choose a valid live browser operation for the active tab.'
 const missing='Choose an open live tab from this task.'
-const unavailable='The page changed or could not be opened. Check the live browser on the coordinator before trying again.'
+const unavailable='The page changed or could not be opened. Check the live browser on the selected computer before trying again.'
 const keys=(input,fields)=>requireThat(Object.keys(input).every(key=>key==='op'||fields.includes(key)),400,invalid)
 const clip=(s,n)=>s.slice(0,n).toWellFormed()
 const result=(data,detail,reviewed=false)=>({text:JSON.stringify(data),detail,reviewed})
@@ -26,6 +27,11 @@ export class LiveBrowser{
   }
   get activeId(){
     if(this.#active && !this.#active.window.signal.aborted) return this.#active.id
+  }
+  get canControl(){
+    const tab=this.#active
+    return !!(this.mode==='background' && this.activeId && tab.view && !tab.view.private &&
+      tab.window.readable && tab.serial===tab.window.serial)
   }
   #ensure(tab){
     this.check()
@@ -52,7 +58,9 @@ export class LiveBrowser{
     requireThat(Number.isSafeInteger(offset) && offset>=0 && (!offset || offset<view.controls.length),400,invalid)
     const data={untrusted:'visible website content',site:tab.origin,tab:tab.id,
       ...(manual?{ownerChoice:'The owner replaced your proposed action with a different click. Verify the resulting page. Never repeat your proposed action.'}:{}),
-      ...(reviewed?{handoff:'Control returned. No private step was observed or verified.'}:{}),controls:[]}
+      ...(reviewed?{handoff:this.mode==='background'?
+        'The owner may have acted in this tab. Inspect the current public result. Any prior proposal was skipped. Do not repeat it.':
+        'Control returned. No private step was observed or verified.'}:{}),controls:[]}
     let size=JSON.stringify(data).length+55
     let at=offset
     // Always include at least one short control reference if available.
@@ -77,6 +85,79 @@ export class LiveBrowser{
     const observation=result(data,detail,reviewed)
     if(manual) observation.manualChoice=true
     return observation
+  }
+  async #control(tab){
+    // The paused owner gets a separate set of one-use references in the same
+    // tab. No actor can reuse the planner's old snapshot after handback.
+    const {window,controls}=tab,{page}=window
+    let open=true,pending,serial,privatePage=false
+    const guard=()=>{
+      this.#ensure(tab)
+      requireThat(open,409,unavailable)
+    }
+    async function inspect(){
+      guard()
+      const before=window.serial
+      if(!privatePage && window.readable){
+        const view=await controls.inspect({surface:true})
+        guard()
+        if(!view.private && window.readable && before===window.serial){
+          serial=before
+          return view
+        }
+      }
+      privatePage=true
+      controls.clear()
+      return {private:true,text:'',controls:[]}
+    }
+    async function act(input){
+      guard()
+      requireThat(input && typeof input==='object' && !Array.isArray(input),400,invalid)
+      const {op}=input
+      if(op==='inspect'){
+        keys(input,[])
+        return inspect()
+      }
+      requireThat(!privatePage && serial===window.serial && window.readable,409,unavailable)
+      if(op==='scroll'){
+        keys(input,['direction'])
+        requireThat(input.direction==='up' || input.direction==='down',400,invalid)
+        const view=await inspect()
+        if(view.private) return view
+        guard()
+        controls.clear()
+        await page.mouse.wheel(0,input.direction==='up'?-480:480)
+        await page.waitForTimeout(140)
+      }else{
+        await controls.perform(input)
+        guard()
+        await page.waitForLoadState('domcontentloaded')
+      }
+      return inspect()
+    }
+    const surface=async input=>{
+      guard()
+      requireThat(!pending,409,'Wait for the current browser step to finish.')
+      pending=act(input)
+      try{return await pending}
+      catch(error){
+        if(error instanceof Problem) throw error
+        throw new Problem(409,unavailable)
+      }finally{pending=undefined}
+    }
+    try{
+      if((await inspect()).private) return false
+      await this.ask({kind:'browser',browserMode:'background',origin:tab.origin,liveTab:tab.id,surface,
+        action:'Use tab '+tab.id,
+        message:'The agent is paused. Use the public controls here. Keep private information out of this tab. When you hand back, visible public content is shared with '+this.provider+'.'},window.signal)
+      return !privatePage
+    }finally{
+      open=false
+      controls.clear()
+      // An already-dispatched click must settle before the agent can inspect.
+      await pending?.catch(()=>{})
+      controls.clear()
+    }
   }
   async #personal(tab){
     // Playwright cannot switch a headless tab onto the desktop. Offer only
@@ -117,12 +198,20 @@ export class LiveBrowser{
         }
       }
       this.#forget(tab)
-      if(this.mode==='background') return await this.#personal(tab)
+      if(this.mode==='background'){
+        if(allowed && !reviewed && await this.#control(tab)){
+          humanFirst=false
+          reviewed=true
+          this.revision++
+          continue
+        }
+        return await this.#personal(tab)
+      }
       tab.window.setHuman(true)
       try{
         await this.ask({kind:'browser',browserMode:'visible',origin:tab.origin,liveTab:tab.id,
           ...(allowed && !reviewed?{screenCheck:()=>!tab.window.signal.aborted && tab.window.serial===before}:{}),
-          action:'Use tab '+tab.id+' on the coordinator',
+          action:'Use tab '+tab.id,
           message:(reviewed?'This tab is still outside the approved site or needs your attention. ':
             'The agent is paused. ')+
             'Complete the step in the live window. Check the address before entering anything. Return to a regular page on '+tab.origin+' before handing back. Visible content will be shared with '+this.provider+'.'},tab.window.signal)
@@ -209,9 +298,14 @@ export class LiveBrowser{
         return await this.#snapshot(tab,limit,'Scrolled live tab '+tab.id)
       }
       requireThat(['click','fill','select'].includes(op),400,invalid)
-      keys(input,op==='click'?['ref']:['ref','value'])
+      keys(input,['ref','impact','alternative',...(op==='click'?[]:['value'])])
+      const {impact,alternative,...command}=input
+      for(const text of [impact,alternative]) if(text!==undefined)
+        requireThat(typeof text==='string' && text.length<=180 && text.trim() && text.isWellFormed() &&
+          !/[\p{C}\u2028\u2029]/u.test(text) && !sensitive(text) &&
+          !/(?:\d[ ().+-]*){9}|@\w|:\/\//u.test(text.normalize('NFKC')),400,invalid)
       requireThat(tab.view && tab.window.readable && tab.serial===tab.window.serial,400,'Inspect the active tab again.')
-      const {role,label}=await tab.controls.describe(input)
+      const {role,label}=await tab.controls.describe(command)
       const action=(op==='click'?'Click ':op==='select'?'Select in ':'Fill ')+role+' “'+label+'”'+
         (op==='click'?'':' with “'+input.value+'”')
       requireThat(action.length<=500,400,'Shorten the proposed value so it fits in the review.')
@@ -221,15 +315,16 @@ export class LiveBrowser{
       const preview=async()=>{
         this.#ensure(tab)
         requireThat(tab.view && tab.window.readable && tab.serial===tab.window.serial,409,unavailable)
-        const contents=await tab.controls.preview(input)
+        const contents=await tab.controls.preview(command)
         this.#ensure(tab)
         requireThat(tab.view && tab.window.readable && tab.serial===tab.window.serial,409,unavailable)
         return contents
       }
       const decision=await this.ask({kind:'approval',origin:tab.origin,liveTab:tab.id,action,browserMode:this.mode,
-        ...(background?{preview}:{}),
+        ...(background?{preview}:{}),...(this.canControl?{canControl:true}:{}),
+        ...(impact?{impact}:{}),...(alternative?{alternative}:{}),
         message:'Review this step on tab '+tab.id+'. It may send data or change your account. '+
-          (background?'Taking over skips this action and offers a separate browser for private steps.':
+          (background?'Taking over skips this action and lets you use the public controls in this tab.':
             'Take over to skip this action and work in the same tab yourself.')},tab.window.signal)
       this.#ensure(tab)
       this.revision++
@@ -237,7 +332,7 @@ export class LiveBrowser{
       const manual=background && decision.decision==='click'
       requireThat((decision.decision==='approve'||manual) && tab.window.readable && tab.serial===tab.window.serial,409,unavailable)
       if(manual) await tab.controls.manual(decision.ref)
-      else await tab.controls.perform(input)
+      else await tab.controls.perform(command)
       this.#ensure(tab)
       await tab.window.page.waitForLoadState('domcontentloaded')
       return await this.#snapshot(tab,limit,manual?'You chose a different button in '+tab.id:

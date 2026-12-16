@@ -195,3 +195,50 @@ test('a site disclosure must still have the reviewed open state',async t=>{
   await controls.perform(await action('About this trip'))
   assert.doesNotMatch((await controls.inspect()).text,/Day trip/)
 })
+
+test('owner controls are limited to ordinary same-tab choices, safe fields and same-origin links',async t=>{
+  const {page,controls}=await fixture(t,[
+    '<h1>Garden</h1><button>Change heading</button><button>Delete item</button>',
+    '<button>Save entry</button><button>Publish</button><form><button>Next</button></form>',
+    '<a href="/plants">View plants</a><a href="https://other.example">Other site</a>',
+    '<a href="/alternate" target="_blank">New tab</a><a href="/delete">Go</a>',
+    '<label>Plant <input value="Existing"></label><input aria-label="Contact" autocomplete="email">',
+    '<select aria-label="Colour"><option value="internal1">Red</option><option value="internal2">Blue</option></select>',
+    '<label><input type="checkbox" checked>In stock</label>'
+  ].join(''))
+  const inspect=()=>controls.inspect({surface:true})
+  const view=await inspect()
+  assert.deepEqual(view.controls.map(c=>[c.label,c.op]),[
+    ['Change heading','click'],['View plants','click'],['Plant','fill'],['Colour','select'],['In stock','click']
+  ])
+  assert.doesNotMatch(JSON.stringify(view),/Existing|internal[12]|https:|\/plants/)
+  for(const c of view.controls){
+    assert.match(c.ref,/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/)
+    assert(c.x>=0 && c.y>=0 && c.width>0 && c.height>0 && c.x+c.width<=1 && c.y+c.height<=1)
+  }
+  const fill=view.controls.find(c=>c.op==='fill')
+  for(const value of ['1234 5678 1234 5678','user@example.test','one-time code','abc'.repeat(200)])
+    await assert.rejects(controls.perform({op:'fill',ref:fill.ref,value}),{status:400})
+  assert.equal(await page.locator('input').first().inputValue(),'Existing')
+  const select=view.controls.find(c=>c.op==='select')
+  await controls.perform({op:'select',ref:select.ref,value:'Blue'})
+  assert.equal(await page.locator('select').inputValue(),'internal2')
+  const staleLink=(await inspect()).controls.find(c=>c.role==='link')
+  await page.locator('h1').evaluate(node=>node.textContent='Updated')
+  await assert.rejects(controls.perform({op:'click',ref:staleLink.ref}),stale)
+  const link=(await inspect()).controls.find(c=>c.role==='link')
+  await controls.perform({op:'click',ref:link.ref})
+  assert.equal(page.url(),origin+'/plants')
+})
+
+test('owner layout refuses a control that moved or became a private step after inspection',async t=>{
+  const {page,controls}=await fixture(t,'<button>Next</button>')
+  const click=async()=>({op:'click',ref:(await controls.inspect({surface:true})).controls[0].ref})
+  const first=await click()
+  await page.locator('button').evaluate(node=>node.style.marginLeft='8px')
+  await assert.rejects(controls.perform(first),stale)
+  const next=await click()
+  await page.evaluate(()=>document.body.append(Object.assign(document.createElement('input'),{type:'password'})))
+  await assert.rejects(controls.perform(next),stale)
+  assert.deepEqual(await controls.inspect({surface:true}),privatePage)
+})

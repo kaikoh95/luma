@@ -109,7 +109,7 @@ function lane({op,data,id},self){
   // Checks and file imports guard their own slots. Never hold an owner’s
   // permission change behind either operation while it is still pending.
   if(op==='agent' && (data.op==='check' || data.op==='import')) return
-  if(shortRead({op,data}) || op==='unpair' || (op==='sessions' && (data.op==='stop'||data.op==='pause'||data.op==='respond'||data.op==='takeover')) ||
+  if(shortRead({op,data}) || op==='unpair' || (op==='sessions' && (data.op==='stop'||data.op==='pause'||data.op==='respond'||data.op==='takeover'||data.op==='browserSurface')) ||
     (op==='assist' && ['stop','takeover','stopGoal'].includes(data.op)) || (op==='ask' && data.steer===true)) return
   if(['resolve','approve'].includes(op) && uuid.test(id)) return self+':job:'+id
   if(op==='shares') return self+':grants'

@@ -12,7 +12,7 @@ await portalFixture(async({page,hub,web,cloud,open,refresh,settled,history,chatI
     agent:{steps:[],provider:'Fixture model',serial:0}}
   const question='Which <private> option?'
   const rawAnswer='Use the afternoon slot'
-  const calls=[],reads=[],answers=[]
+  const calls=[],reads=[],answers=[],surfaceRequests=[]
   let owner=true,details,wrong,held,stream,deny,drop=false
   function request(kind,message,extra={}){
     const marker={kind,id:randomUUID()}
@@ -42,6 +42,11 @@ await portalFixture(async({page,hub,web,cloud,open,refresh,settled,history,chatI
       if(held){held.entered.resolve();await held.wait.promise}
       if(deny==='status') throw new Problem(403,'Synthetic private error')
       return {session}
+    }
+    if(data.op==='browserSurface'){
+      surfaceRequests.push(data)
+      return {handoffId:details.id,liveTab:details.liveTab,viewId:'f30ad7a5-72f9-42e5-9a3b-b3c1f878e159',
+        view:{text:data.input.op==='scroll'?'Second public section':'First public section',controls:[]}}
     }
     if(data.op==='browserPreview'){
       return {handoffId:details.id,liveTab:details.liveTab,previewId:'3001bf1b-8edd-46d9-a86c-abe74b7c77a1',
@@ -418,6 +423,31 @@ await portalFixture(async({page,hub,web,cloud,open,refresh,settled,history,chatI
   assert.deepEqual(answers.at(-1),{op:'respond',chatId,turnId,handoffId:preview,decision:'click',
     previewId:'3001bf1b-8edd-46d9-a86c-abe74b7c77a1',controlId:'d52bbb9a-3b7a-4e36-acaf-06e026581999'})
   assert.equal(await panel.locator('.br-copy').count(),0)
+  const background={...tab,browserMode:'background',canControl:true}
+  const chooseTab=request('approval','Check this page',{...background,impact:'Changes viewed results.',alternative:'Read the page first.'})
+  await refresh()
+  await ready(takeover)
+  assert.deepEqual(await panel.locator('.br-advice p').allTextContents(),['Changes viewed results.','Read the page first.'])
+  await checkLayout()
+  await once(takeover)
+  confirm(chooseTab,'takeover')
+  assert.deepEqual(surfaceRequests,[])
+  const manual=request('browser','Use this public page',background)
+  await refresh()
+  const surface=panel.locator('.br-surface')
+  await surface.getByText('First public section',{exact:true}).waitFor()
+  const ref={op:'browserSurface',chatId,turnId,handoffId:manual}
+  const inspect={...ref,input:{op:'inspect'}}
+  assert.deepEqual(surfaceRequests,[inspect])
+  await checkLayout()
+  await button('Scroll down').press('Enter')
+  await surface.getByText('Second public section',{exact:true}).waitFor()
+  assert.deepEqual(surfaceRequests,[inspect,{...ref,input:{op:'scroll',direction:'down',viewId:'f30ad7a5-72f9-42e5-9a3b-b3c1f878e159'}}])
+  confirm(chooseTab,'takeover')
+  await once(handback)
+  confirm(manual,'continue')
+  assert.equal(await surface.count(),0)
+  assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage])),/public section|f30ad7a5/)
   await page.setViewportSize({width:1160,height:820})
 
   // A newer stream packet can advertise a request before the next snapshot.
@@ -431,7 +461,7 @@ await portalFixture(async({page,hub,web,cloud,open,refresh,settled,history,chatI
   assert.match(await panel.innerText(),/Review from live progress/)
   await canControl()
   assert.equal(await editor.inputValue(),'Keep my chat draft')
-  assert.equal(answers.length,12)
+  assert.equal(answers.length,14)
   assert.equal(history().revision,saved)
   assert(!calls.includes('ask'))
   assert(!await page.evaluate(text=>[localStorage,sessionStorage].some(s=>JSON.stringify(s).includes(text)),rawAnswer))
