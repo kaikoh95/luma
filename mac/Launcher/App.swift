@@ -79,6 +79,9 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     private let bridge = TimerBridge()
     private let sharing = AssistIndicator()
     private let audio = NoteAudio()
+    private let voice = VoiceCall()
+    private let agentWindow = AgentWindow()
+    private let appTask = LocalAppTask()
     private let handoffWorld = WKContentWorld.world(name: "LumaBrowserLink")
     private let transcriber = NoteTranscriber()
     private var meeting: MeetingControl?
@@ -157,6 +160,9 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        appTask.stop()
+        agentWindow.restore()
+        voice.stop()
         meeting?.stop()
         transcriber.cancel()
         audio.stop()
@@ -189,6 +195,8 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
                                                name: HotKey.pressed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(openHistory(_:)),
                                                name: HotKey.historyPressed, object: nil)
+        NotificationCenter.default.addObserver(self, selector:#selector(openConductor(_:)),
+                                               name:HotKey.conductorPressed, object:nil)
         showItem = statusMenu.addItem(withTitle: "Show Luma", action: #selector(openFromMenu), keyEquivalent: "")
         showItem.target = self
         updateBadge(0)
@@ -264,7 +272,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         if #available(macOS 15, *) {
             meeting = MeetingRecorder(menu: statusMenu, canUse: { [weak self] in
                 guard let self else { return false }
-                return !self.sharing.active && !self.audio.active
+                return !self.sharing.active && !self.audio.active && !self.appTask.active
             }, transcribe: { [weak self] url in
                 guard let self, !self.sharing.active, !self.audio.active else { return }
                 self.show()
@@ -304,6 +312,13 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             }
         }
         view.addItem(.separator())
+        let conductor = view.addItem(withTitle:"Show Luma Agent", action:#selector(openConductor(_:)), keyEquivalent:"l")
+        conductor.keyEquivalentModifierMask = [.command,.shift]
+        conductor.target = self
+        let restore = view.addItem(withTitle:"Restore Full Window", action:#selector(restoreWindow), keyEquivalent:"")
+        restore.target = self
+        restore.isHidden = true
+        agentWindow.changed = { [weak restore] pinned in restore?.isHidden = !pinned }
         view.addItem(withTitle: "Explore Agent tools…", action: #selector(openAgent), keyEquivalent: "").target = self
         view.addItem(.separator())
         view.addItem(withTitle: "Reload Luma", action: #selector(reloadPage), keyEquivalent: "r").target = self
@@ -349,6 +364,13 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         audio.openMeeting = { [weak self] in self?.meeting?.openSetup() }
         #endif
         audio.install(in: web, window: window)
+        voice.install(in: web, window: window)
+        agentWindow.install(in: web, window: window)
+        appTask.install(in: web, window: window)
+        appTask.available = { [weak self] in
+            guard let self else { return false }
+            return !self.sharing.active && !self.audio.active && !self.voice.active && self.meeting?.clock.active != true
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(cancelTranscription(_:)),
             name: NSWindow.willCloseNotification, object: window)
         let entry = PermissionEntry { [weak self] fullControl in
@@ -436,6 +458,8 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     @objc private func openSettings() { showCoordinator(.screen(.settings)) }
     @objc private func openGuide() { NSWorkspace.shared.open(DashboardLink.guide) }
     @objc private func openSupport() { NSWorkspace.shared.open(DashboardLink.support) }
+    @objc private func openConductor(_ sender:Any?) { showCoordinator(.conductor) }
+    @objc private func restoreWindow() { agentWindow.restore() }
     @objc private func openAgent() { showCoordinator(.agentSetup) }
     @objc private func openWork() { fromStatus(.screen(.activity)) }
 
@@ -546,6 +570,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         hub = next
         clipboard.media.hub = next
         sharing.hub = next
+        appTask.hub = next
         permissions.hub = next
         audio.hub = next
         next.stopped = { [weak self] in self?.problem("The local hub stopped unexpectedly.") }
@@ -581,7 +606,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             let state = try? await web.evaluateJavaScript("window.lumaReloadStatus?.() ?? 'unknown'") as? String
             guard web.url == page, !web.isLoading, window.attachedSheet == nil,
                   hub?.ready == true, window.isKeyWindow else { return }
-            if audio.active || state == "busy" {
+            if audio.active || appTask.active || state == "busy" {
                 let alert = NSAlert()
                 alert.messageText = "Finish the current operation before reloading"
                 alert.informativeText = "Stop any Notes recording or wait for the current save to finish, then press ⌘R."
@@ -609,6 +634,9 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     }
 
     private func problem(_ message: String) {
+        appTask.stop()
+        agentWindow.restore()
+        voice.stop()
         audio.stop()
         transcriber.cancel()
         if hub?.ready != true {
@@ -688,6 +716,9 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        appTask.stop()
+        agentWindow.restore()
+        voice.stop()
         audio.stop()
         transcriber.cancel()
         importPanel?.cancel(nil)
@@ -711,6 +742,9 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        appTask.stop()
+        agentWindow.restore()
+        voice.stop()
         audio.stop()
         reload()
     }

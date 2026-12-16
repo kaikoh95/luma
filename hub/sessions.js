@@ -13,6 +13,7 @@ import {AgentHandoffs} from './agent-handoffs.js'
 import {updateAgentGoal} from './agent-goals.js'
 import {recordAgentRun} from './agent-schedules.js'
 import {currentDraft} from './agent-drafts.js'
+import {checkDelegate,checkLuma} from './luma-agent.js'
 
 const valid=value=>typeof value==='string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
 const busy=state=>state==='queued'||state==='running'
@@ -38,7 +39,8 @@ function actionDetail(job){
 const recoverable=row=>!!(row.agent?.recovery && !row.jobId && !row.goalId && !row.offerId &&
   !row.agent.pending && !row.agent.steps.some(s=>s.state==='running'||(s.jobId && s.state!=='done')))
 const safeError=e=>e instanceof Problem?e.message:'This turn couldn’t finish. Check History before retrying.'
-const signature=({text,target,agent,resumeTurnId,modelFirst,agentPermission})=>createHash('sha256').update(modelFirst?'model:':'')
+const signature=({text,target,agent,resumeTurnId,modelFirst,agentPermission,luma})=>createHash('sha256')
+  .update(luma?'luma:':'').update(modelFirst?'model:':'')
   .update(agentPermission?'permission:'+agentPermission+':':'').update(JSON.stringify(
   resumeTurnId?[text,target,'agent',resumeTurnId]:agent?[text,target,'agent']:[text,target])).digest('hex')
 const retiredId=(self,turn)=>createHash('sha256').update('luma.turn.v1:'+self+':'+turn.toLowerCase()).digest('base64url')
@@ -62,6 +64,8 @@ export class ChatSessions {
   // Only an exact reply can carry an inspector receipt. Never add it to
   // summaries, persisted chat runs, watch events or a model's context.
   #tmux=new WeakMap()
+  #workers=new WeakMap()
+  get maxDelegates(){return maxConcurrent-1}
   get inTurn(){return !!this.scope.getStore()?.row}
   constructor(hub,metrics,{grace=320}={}){
     this.hub=hub
@@ -180,6 +184,63 @@ export class ChatSessions {
     const goal=row.goalId && this.hub.data.goals.find(g=>g.id===row.goalId && (g.owner||baseId)===row.self)
     return {job,goal}
   }
+  children(row){
+    if(!row.luma || !row.delegating) return []
+    return this.rows.filter(child=>child.self===row.self && child.account===row.account &&
+      child.parentChatId===row.chatId && child.parentTurnId===row.turnId)
+  }
+  delegates(row){
+    const children=this.children(row)
+    if(!children.length || !this.hub.agent.canConfigure(row.self)) return []
+    const visible=new Set(this.hub.devices(row.self).map(d=>d.id))
+    const latest=new Set(),result=[]
+    for(const child of children){
+      const {chatId,turnId,target}=child
+      if(latest.has(chatId) || !visible.has(target)) continue
+      latest.add(chatId)
+      const pending=child.agent?.pending
+      const job=pending && this.hub.data.jobs.find(j=>j.id===pending && j.from===row.self)
+      const needsInput=busy(child.state) && (this.handoffs.has(child) || job?.status==='pending' && !job.approvedUntil)
+      const review=child.agent?.resume || currentDraft(this.hub,child)
+      const state=needsInput?'waiting':review?'review':child.state
+      const detail=({running:'Working',queued:'Waiting for the model',waiting:'Waiting for input',
+        review:'Review required',failed:'Needs attention',complete:'Finished',stopped:'Stopped'})[state]
+      result.push({chatId,turnId,target,state,detail,...(needsInput?{needsInput:true}:{})})
+    }
+    return result.reverse()
+  }
+  async delegate(parent,tasks){
+    const {self}=parent
+    this.check()
+    requireThat(this.scope.getStore()?.row===parent && parent.luma && !parent.parentChatId && !parent.delegating,
+      409,'This request cannot start more chats.')
+    checkLuma(this.hub,self)
+    requireThat(this.hasCapacity(self,tasks.length),429,'Finish an active chat before delegating this batch.')
+    // Carry forward the owner's explicit permission selection. The planner
+    // cannot override it or reset a restricted chat to a wider default.
+    const permissions=parent.agentPermission?{agentPermission:parent.agentPermission,
+      agentRevision:this.hub.agent.authorize(self).revision}:{}
+    parent.delegating=true
+    // Each child has its own abort controller, usage context, machine
+    // binding and exact-turn receipt. Never use a model-supplied chat ID.
+    const children=await Promise.allSettled(tasks.map(async({machine,prompt})=>{
+      const chatId=randomUUID()
+      let result=await this.ask(self,{chatId,turnId:randomUUID(),target:machine,
+        text:prompt.trim(),agent:true,modelFirst:true,...permissions},undefined,undefined,parent)
+      // Steering replaces a turn. Follow the authorized replacement without
+      // replaying the original instruction or accepting an unrelated chat.
+      while(result.session?.state==='stopped'){
+        this.check()
+        const next=this.children(parent).find(child=>child.chatId===chatId)
+        if(!next || next.turnId===result.session.turnId) break
+        result=await (this.#workers.get(next)||this.status(next))
+      }
+      return result
+    }))
+    this.check()
+    return children.filter(c=>c.status==='fulfilled' && c.value.session?.state==='complete' &&
+      !c.value.session.agent?.resume && !c.value.session.scheduleDraft).length
+  }
   withdraw(row){
     if(!row.agent) return
     delete row.agent.recovery
@@ -243,6 +304,8 @@ export class ChatSessions {
         steps:(compact?steps.slice(-1):steps).map(s=>publishedStep(s,compact?null:files))}
     }
     return {chatId,turnId,state,target,...(currentDraft(this.hub,row)?{scheduleDraft:true}:{}),...(state==='review' && row.offerId?{offerId:row.offerId}:{}),
+      ...(row.luma?{luma:true,delegates:this.delegates(row)}:{}),
+      ...(row.parentChatId?{parentChatId:row.parentChatId,parentTurnId:row.parentTurnId}:{}),
       ...(row.agentGoalId?{agentGoalId:row.agentGoalId}:{}),
       ...(row.scheduleId?{scheduleId:row.scheduleId,scheduleName:row.scheduleName}:{}),
       ...(agent || row.hadAgent?{hadAgent:true}:{}),...(agent?{agent}:row.usage?{usage:runUsage(row.usage)}:{}),
@@ -264,7 +327,8 @@ export class ChatSessions {
     const reply=row.state==='stopped'?row.detail:row.jobId?job?.result||session.detail:row.reply||row.detail
     const receipt=this.#tmux.get(row)
     const live=(row.state==='complete' || row.state==='failed' && receipt?.tmux?.access) && receipt
-    return {session,result:{reply,...live,engine:row.engine,job:job||null,goal:goal||undefined,timing:row.timing?.mode==='agent' && !session.scheduleDraft?undefined:row.timing,offerId:row.offerId}}
+    const action=row.luma && row.state==='complete' && row.lumaAction && this.hub.agent.canConfigure(row.self)?row.lumaAction:null
+    return {session,result:{reply,...live,...(action?{lumaAction:action}:{}),engine:row.engine,job:job||null,goal:goal||undefined,timing:row.timing?.mode==='agent' && !session.scheduleDraft?undefined:row.timing,offerId:row.offerId}}
   }
   finish(row,result){
     if(row.agent) delete row.agent.recovery
@@ -273,6 +337,7 @@ export class ChatSessions {
       row.target=result.observedTarget
     if(result.goal) row.goalId=result.goal.id
     row.timing=result.timing
+    if(row.luma && !result.failed && result.lumaAction) row.lumaAction=result.lumaAction
     row.offerId=result.offerId
     row.engine=result.engine
     row.reply=String(result.reply||'').slice(0,10000)
@@ -310,6 +375,7 @@ export class ChatSessions {
     this.mark(row,'stopped',stopped)
     this.withdraw(row)
     this.active.get(row)?.abort()
+    for(const child of this.children(row)) this.stop(child)
     if(job?.status==='pending') Object.assign(job,{status:'cancelled',result:'Stopped from chat.'})
     if(goal?.state==='active') this.hub.goalRunner.handle({op:'cancel',id:goal.id},row.self)
     if(row.offerId) this.hub.pool?.offers.delete(row.offerId)
@@ -406,6 +472,11 @@ export class ChatSessions {
     }
     if(op==='status' && row.agentGoalId) status.goalPrompt=row.text
     if(op==='status' && row.scheduleId) status.scheduledPrompt=row.text
+    if(op==='status' && row.parentChatId && turnId===row.turnId){
+      checkLuma(this.hub,self)
+      this.hub.device(row.requestedTarget,self)
+      status.delegatedPrompt=row.text
+    }
     // Return the original task only for an exact review of this sender's
     // latest resumable turn. It never belongs in state polls or event feeds.
     if(op==='status' && turnId===row.turnId && status.session.agent?.resume && row===this.rows.find(matches) &&
@@ -413,16 +484,26 @@ export class ChatSessions {
       status.session.agent.goal=row.agent.goal
     return status
   }
-  hasCapacity(self){
+  hasCapacity(self,requested=1){
+    if(requested>maxConcurrent) return false
     let count=0
-    for(const row of this.rows) if(row.self===self && busy(row.state) && ++count>=maxConcurrent) return false
+    for(const row of this.rows) if(row.self===self && busy(row.state) && ++count+requested>maxConcurrent) return false
     return true
   }
-  async ask(self,input,scheduled,agentGoal){
-    const {chatId,background,turnId=randomUUID(),steer,previousTurnId,resumeTurnId,text,target=self}=input
+  async ask(self,input,scheduled,agentGoal,parent){
+    const {chatId,background,turnId=randomUUID(),steer,previousTurnId,resumeTurnId,text,luma=false,target=luma?baseId:self}=input
     requireThat((background===undefined || typeof background==='boolean') &&
       (steer===undefined || typeof steer==='boolean'),400,'Choose a valid turn mode.')
     const modelFirst=input.modelFirst===true,agentPermission=input.agentPermission
+    requireThat(typeof luma==='boolean' && (!luma || modelFirst && input.agent===true && !scheduled && !agentGoal && !parent),
+      400,'Open a Luma Agent chat to use account actions.')
+    if(luma || parent) checkLuma(this.hub,self)
+    if(parent){
+      this.check()
+      requireThat(this.scope.getStore()?.row===parent && parent.luma && parent.delegating &&
+        parent.self===self && !parent.parentChatId,403,'This request cannot delegate work.')
+      checkDelegate(this.hub,self,target)
+    }
     if(agentPermission!==undefined)
       requireThat(modelFirst && input.agent===true && !scheduled && !agentGoal && !resumeTurnId &&
         typeof agentPermission==='string' && /^[a-zA-Z_-]{1,40}$/.test(agentPermission),400,'Choose a valid chat permission.')
@@ -438,7 +519,7 @@ export class ChatSessions {
     const prev=this.rows.filter(r=>r.self===self && r.account===account)
     const repeat=prev.find(r=>r.turnId===turnId)
     if(repeat){
-      requireThat(repeat.chatId===chatId && repeat.signature===signature({text,target,agent,resumeTurnId,modelFirst,agentPermission}),409,'This turn was already sent.')
+      requireThat(repeat.chatId===chatId && repeat.signature===signature({text,target,agent,resumeTurnId,modelFirst,agentPermission,luma}),409,'This turn was already sent.')
       const {session,result}=this.status(repeat)
       return result?{...result,session}:{session,background:true}
     }
@@ -457,6 +538,16 @@ export class ChatSessions {
     const thread=prev.filter(r=>r.chatId===chatId)
     const prior=thread[0]
     const device=this.hub.device(target,self)
+    const linked=steer || resumeTurnId
+    if(luma) requireThat((!prior || prior.luma) && device.platform!=='web',
+      409,'Use a separate Luma Agent chat for account work.')
+    if(prior?.luma) requireThat(luma,409,'Continue this task in Luma Agent.')
+    const delegated=linked && prior?.parentChatId
+    if(delegated){
+      checkLuma(this.hub,self)
+      requireThat(agent && modelFirst && !luma && target===prior.requestedTarget,409,'Continue on the assigned machine.')
+      checkDelegate(this.hub,self,target)
+    }
     if(agent && referencePrompt(text) && requestText(text).includes('@Machine[')){
       requireThat(device.platform!=='web' && device.online && device.capabilities.length,409,
         'The mentioned machine is unavailable. Reconnect or choose another computer.')
@@ -471,11 +562,16 @@ export class ChatSessions {
       this.stop(prior)
     }else requireThat(!prior || !(background?current(this.summary(prior).state):busy(prior.state)),409,'This chat is working. Steer it or stop the current turn.')
     requireThat(this.hasCapacity(self),429,'Finish one of your active turns first.')
-    const row={chatId,turnId,self,account,target,requestedTarget:target,signature:signature({text,target,agent,resumeTurnId,modelFirst,agentPermission}),text,updatedAt:stamp(),state:'running',detail:'Working on your request'}
+    const row={chatId,turnId,self,account,target,requestedTarget:target,signature:signature({text,target,agent,resumeTurnId,modelFirst,agentPermission,luma}),text,updatedAt:stamp(),state:'running',detail:'Working on your request'}
+    if(luma) row.luma=true
+    if(parent || delegated){
+      row.parentChatId=parent?.chatId||prior.parentChatId
+      row.parentTurnId=parent?.turnId||prior.parentTurnId
+    }
     if(agentPermission){
       row.agentPermission=agentPermission
       row.permissionProvider=allowed.provider
-    }else if(resumeTurnId && prior?.agentPermission){
+    }else if((resumeTurnId || delegated) && prior?.agentPermission){
       requireThat(allowed.canConfigure && prior.permissionProvider===allowed.provider &&
         allowed.permissionModes?.some(mode=>mode.id===prior.agentPermission),409,'The permission for this checkpoint is no longer available.')
       row.agentPermission=prior.agentPermission
@@ -564,9 +660,11 @@ export class ChatSessions {
         return {reply:row.detail,job:null,session:this.summary(row)}
       }finally{
         this.active.delete(row)
+        this.#workers.delete(row)
         this.handoffs.release(row)
       }
     })
+    if(row.parentChatId) this.#workers.set(row,worker)
     if(!background) return worker
     let timer
     try{

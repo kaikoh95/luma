@@ -210,7 +210,7 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
     for(const el of host.querySelectorAll('.live-tools button:not([data-do=assist-zoom]), #live-key')) el.disabled=locked()
     $('#live-frame')?.setAttribute('aria-disabled',String(locked()))
   }
-  async function taskControl(op,id){
+  async function taskControl(op,id,initialText){
     const s=session(),chat=chatId()
     if(!s?.active || !s.automation || id!==active || !viewer(s) || workBusy || !chat || document.hidden) return
     if((op==='goal'||op==='resumeGoal'||op==='task') && (!latest || Date.now()-latest>=5000))
@@ -218,11 +218,13 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
     if(op==='task'){
       if(liveWork()) return
       formChat=chat
-      return modal('App task',`<p><strong>${esc(machineName())}</strong></p><label for="live-goal">What should Luma do in the current app?</label>
+      modal('App task',`<p><strong>${esc(machineName())}</strong></p><label for="live-goal">What should Luma do in the current app?</label>
         <textarea id="live-goal" rows="3" maxlength="1000" autocomplete="off" spellcheck="false" placeholder="For example, switch to the week view"></textarea>
         <p>The coordinator’s AI provider receives your task, app name and visible control labels in one foreground window. Luma can activate buttons there without asking at each step. It skips text fields.</p>
         <p class="meta">Keep private details out. You can take over or end the task at any time. This goal stays out of chat history.</p>
         <div class="row">${button('assist-goal','Start','primary',id)}${button('close','Cancel')}</div>`)
+      if(initialText && $('dialog[open] #live-goal')) $('dialog[open] #live-goal').value=initialText
+      return
     }
     const text=op==='goal'?$('#live-goal')?.value.trim():undefined
     if(op==='goal'){
@@ -469,5 +471,17 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
       clearPlan()
     }
   })
-  return {status,command,chat,get reviewing(){return !!currentReview()},get taskActive(){return workBusy || (liveWork() && work.chatId===chatId())},changeChat:()=>clearPlan(true)}
+  // Resolve the destination again at the moment a task opens. The existing
+  // screen consent and Start flow are the only route to input on this desktop.
+  function appTask(){
+    const s=session(),chat=chatId()
+    if(!s?.active || !s.agent || !s.automation || s.manual || s.terminalRef || !viewer(s) ||
+      s.id!==active || !chat || liveWork() || workBusy || !$('#live-frame')?.getClientRects().length) return
+    const key=JSON.stringify([s.id,chat,assigned(s)])
+    return {key,name:machineName(),review(text){
+      if(!text || text.length>1000 || key!==appTask()?.key || document.hidden) throw Error('Reopen the active shared screen first.')
+      return taskControl('task',s.id,text)
+    }}
+  }
+  return {status,command,chat,appTask,get reviewing(){return !!currentReview()},get taskActive(){return workBusy || (liveWork() && work.chatId===chatId())},changeChat:()=>clearPlan(true)}
 }

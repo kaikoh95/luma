@@ -1,0 +1,250 @@
+// An intercepted browser and throwaway encrypted pool exercise the portal
+// adapter independent of the widget. No provider or microphone is involved.
+import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
+import {reading} from './cloud-fixture.js'
+import {site} from '../hub/cloud.js'
+import {handleOrganizer} from '../hub/organizer.js'
+import {portalFixture} from './portal-outbound-ui.js'
+
+await portalFixture(async({page,hub,web,desk,open,chatId,turnId,refresh,settled,chats})=>{
+  await page.route(site+'/conductor.js',route=>route.fulfill({contentType:'text/javascript',body:`
+    export function mountConductor(adapter){
+      window.bridge=adapter
+      window.replies=[]
+      window.sendLuma=async(text,id)=>window.ref=await adapter.submit(text,id)
+      return {
+        sync(state){
+          if(state.scope!==window.snapshot?.scope) window.ref=null
+          window.snapshot=state
+        },
+        tracking:()=>window.ref,
+        receive:receipt=>window.replies.push(receipt)
+      }
+    }`}))
+  await page.route(site+'/conductor.css',route=>route.fulfill({contentType:'text/css',body:''}))
+  const previous=hub.state.bind(hub),asks=[],sessions=new Map(),results=new Map(),stops=[]
+  let enabled=false,wrongTurn=false,wrongParent=false
+  const note=handleOrganizer(hub,web.id,{kind:'notes',op:'create',text:'Verify this exact note',checkpoint:true,draftId:randomUUID()}).saved
+  hub.state=id=>{
+    hub.pool.record(desk.id,{...reading,autoRun:true})
+    const data=previous(id)
+    return id!==web.id?data:{...data,agent:{...data.agent,enabled:true,lumaAgent:enabled},chatSessions:[...sessions.values()]}
+  }
+  hub.sessions.ask=(self,request)=>{
+    assert.equal(self,web.id)
+    asks.push(request)
+    const {chatId,turnId,target}=request
+    const session={chatId,turnId,target,luma:true,state:'running',updatedAt:new Date().toISOString(),detail:'Thinking'}
+    sessions.set(chatId,session)
+    return {session,background:true}
+  }
+  hub.sessions.handle=(self,{op,chatId,turnId})=>{
+    assert.equal(self,web.id)
+    const session=sessions.get(chatId)
+    assert.equal(session.turnId,turnId)
+    if(op==='stop'){
+      stops.push(turnId)
+      session.state='stopped'
+      results.set(turnId,{reply:'Stopped.'})
+    }else assert.equal(op,'status')
+    return {session:{...session,...(wrongTurn?{turnId:randomUUID()}:{}),
+      ...(session.parentTurnId && wrongParent?{parentTurnId:randomUUID()}:{})},
+      result:results.get(turnId),...(session.parentTurnId?{delegatedPrompt:'Review the report'}:{})}
+  }
+  await page.goto(site+'/workspace')
+  await settled()
+  await open(chatId)
+  await page.selectOption('#target',desk.id)
+  await page.fill('#text','Keep this draft private')
+  const draft=async()=>{
+    assert.equal(await page.inputValue('#text'),'Keep this draft private')
+    assert.equal(await page.inputValue('#target'),desk.id)
+  }
+  assert(await page.evaluate(()=>!!snapshot.scope && !snapshot.available))
+  await assert.rejects(page.evaluate(()=>sendLuma('Check status')),/Update Luma/)
+  assert.equal(asks.length,0)
+  enabled=true
+  await refresh()
+  await page.waitForFunction(()=>snapshot.available)
+  await assert.rejects(page.evaluate(id=>sendLuma('Wrong chat',id),chatId),/run changed/)
+  const ref=await page.evaluate(()=>sendLuma('Coordinate a review'))
+  assert.equal(asks.length,1)
+  assert.notEqual(ref.chatId,chatId)
+  assert.deepEqual(asks[0],{...ref,text:'Coordinate a review',target:'mac',agent:true,modelFirst:true,luma:true,background:true,context:''})
+  const parent=sessions.get(ref.chatId)
+  const child={chatId:randomUUID(),turnId:randomUUID(),target:desk.id,parentChatId:ref.chatId,parentTurnId:ref.turnId,
+    state:'running',detail:'Review required',updatedAt:new Date().toISOString()}
+  sessions.set(child.chatId,child)
+  parent.delegates=[{chatId:child.chatId,turnId:child.turnId,target:child.target,state:child.state,detail:child.detail,needsInput:true}]
+  await refresh()
+  assert(await page.evaluate(()=>snapshot.sessions.some(s=>s.luma && s.delegates[0].needsInput)))
+  await assert.rejects(page.evaluate(({chatId,turnId})=>bridge.open(chatId,turnId),{chatId,turnId}),/run changed/)
+  const openChild=()=>page.evaluate(({chatId,turnId})=>bridge.open(chatId,turnId),child)
+  wrongParent=true
+  await assert.rejects(openChild(),/run changed/)
+  wrongParent=false
+  await draft()
+  await chats.refresh()
+  assert.equal(chats.messages(child.chatId).length,0)
+  child.state='complete'
+  parent.delegates[0].state='complete'
+  delete parent.delegates[0].needsInput
+  results.set(child.turnId,{reply:'Report reviewed.'})
+  await openChild()
+  assert.equal(await page.inputValue('#target'),desk.id)
+  assert.match(await page.innerText('#transcript'),/Review the report[\s\S]+Report reviewed/)
+  await open(chatId)
+  await draft()
+  wrongTurn=true
+  parent.state='complete'
+  const lumaAction={page:'organizer',noteId:note.id}
+  results.set(ref.turnId,{reply:'Review completed.',lumaAction})
+  await refresh()
+  await settled()
+  assert.equal(await page.evaluate(()=>replies.length),0)
+  wrongTurn=false
+  await refresh()
+  await page.waitForFunction(()=>replies.length)
+  assert.deepEqual(await page.evaluate(()=>replies),[{...ref,reply:'Review completed.',lumaAction}])
+  await draft()
+  assert.equal(page.url(),site+'/workspace')
+  await settled()
+  await assert.rejects(page.evaluate(()=>bridge.navigate({page:'https://example.test'})),/current workspace/)
+  await page.evaluate(()=>bridge.navigate(replies[0].lumaAction))
+  await page.waitForSelector('#organizer .ne-rich')
+  assert.equal(page.url(),site+'/workspace#organizer/note/'+note.id)
+  assert.match(await page.innerText('#organizer'),/Verify this exact note/)
+  await settled()
+  await page.evaluate(()=>bridge.open(ref.chatId,ref.turnId))
+  assert.match(await page.innerText('#transcript'),/Coordinate a review[\s\S]+Review completed/)
+  await assert.rejects(page.evaluate(old=>bridge.submit('Stale',ref.chatId,old),turnId),/run changed/)
+  const next=await page.evaluate(()=>sendLuma('Follow up',ref.chatId))
+  assert.equal(next.chatId,ref.chatId)
+  assert.match(asks.at(-1).context,/Coordinate a review[\s\S]+Review completed/)
+  await settled()
+  await assert.rejects(page.evaluate(old=>bridge.stop(old.chatId,old.turnId),ref),/run changed/)
+  assert.equal(stops.length,0)
+  await page.evaluate(()=>bridge.stop(ref.chatId,ref.turnId))
+  assert.deepEqual(stops,[next.turnId])
+  await settled()
+  await refresh()
+  assert.equal(await page.evaluate(()=>replies.length),2)
+  await page.fill('#text','Continue with Luma')
+  await page.click('#send')
+  await settled()
+  await page.waitForFunction(()=>snapshot.sessions.some(t=>t.luma && t.state==='running'))
+  assert.equal(asks.at(-1).luma,true)
+  assert.equal(asks.at(-1).chatId,next.chatId)
+  assert.equal(asks.at(-1).target,'mac')
+  await open(chatId)
+  await draft()
+  await chats.refresh()
+  assert(!JSON.stringify(chats.messages(chatId)).includes('Keep this draft private'))
+  assert.equal(asks.length,3)
+})
+console.log('Portal Luma Agent scope, drafts, exact receipts, delegated chats, navigation, follow-up and Stop passed.')
+
+// The real panel must follow both immediate and background responses on a
+// phone, without interrupting another page or leaking replies on sign-out.
+await portalFixture(async({page,hub,web,settled,refresh})=>{
+  const initial=hub.state.bind(hub)
+  let current,reply,blocked=false,asks=0
+  hub.state=id=>{
+    const state=initial(id)
+    const agent={...state.agent,enabled:true,lumaAgent:true,canConfigure:true,provider:'fixture',revision:'first',
+      name:'Private model',chatPermission:'review',permissionModes:[{id:'review',label:'Ask first'},{id:'read',label:'Read only'}]}
+    return id!==web.id?state:{...state,agent,chatSessions:current?[current]:[]}
+  }
+  hub.sessions.ask=(id,{chatId,turnId,luma,target})=>{
+    assert.equal(id,web.id)
+    assert.equal(luma,true)
+    assert.equal(target,'mac')
+    ++asks
+    current={chatId,turnId,luma,target,state:'running',detail:'Working',updatedAt:new Date().toISOString()}
+    if(asks===1){
+      current.state='complete'
+      return {session:current,reply:'Usage is here.',lumaAction:{page:'usage'}}
+    }
+    return {session:current,background:true}
+  }
+  hub.sessions.handle=(id,{op,chatId,turnId})=>{
+    assert.deepEqual([op,chatId,turnId],['status',current.chatId,current.turnId])
+    if(asks===3) blocked=true
+    return {session:current,result:reply}
+  }
+  await page.route(site+'/api/session',route=>blocked?route.fulfill({status:401}):route.fallback())
+  await page.setViewportSize({width:390,height:844})
+  await page.goto(site+'/workspace')
+  await settled()
+  const panel=page.getByRole('dialog',{name:'Luma Agent'})
+  const launcher=page.getByRole('button',{name:'Luma Agent',exact:true})
+  const audit=async include=>assert.deepEqual(await page.evaluate(async include=>{
+    const result=await window.axe.run({include},{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})
+    return result.violations.map(v=>[v.id,v.nodes.map(n=>n.target)])
+  },include),[])
+  await page.getByRole('combobox',{name:'Chat permissions'}).waitFor()
+  await page.evaluate(()=>document.fonts.ready)
+  for(const [width,height] of [[1024,768],[320,700],[390,844]]){
+    await page.setViewportSize({width,height})
+    for(const colorScheme of ['light','dark']){
+      await page.emulateMedia({colorScheme})
+      await page.waitForFunction(theme=>document.documentElement.dataset.theme===theme,colorScheme)
+      assert(await page.locator('#ask').evaluate(form=>{
+        const send=form.querySelector('#send').getBoundingClientRect()
+        const call=form.querySelector('[data-luma-call]').getBoundingClientRect()
+        return form.scrollWidth<=form.clientWidth+1 && call.height && call.right<=send.left &&
+          Math.abs((call.top+call.height/2)-(send.top+send.height/2))<=1
+      }),'Keep Call and Send on the same row at '+width+'px')
+      await audit(['.topbar','#ask'])
+      await launcher.press('Enter')
+      await panel.getByRole('textbox').waitFor()
+      assert(await panel.evaluate(el=>{
+        const frame=el.getBoundingClientRect()
+        return frame.left>=0 && frame.top>=0 && frame.right<=innerWidth && frame.bottom<=innerHeight &&
+          el.scrollWidth<=el.clientWidth+1 && el.contains(document.activeElement)
+      }))
+      await audit(['#la-panel'])
+      await page.keyboard.press('Escape')
+      assert(await launcher.evaluate(el=>el===document.activeElement))
+      const call=page.getByRole('button',{name:'Call Luma',exact:true})
+      await call.press('Enter')
+      await panel.waitFor()
+      await page.keyboard.press('Escape')
+      assert(await call.evaluate(el=>el===document.activeElement))
+    }
+  }
+  const ask=async text=>{
+    await panel.getByRole('textbox').fill(text)
+    await panel.getByRole('button',{name:'Send to Luma Agent'}).click()
+  }
+  await page.getByRole('button',{name:'Luma Agent',exact:true}).click()
+  await ask('Show usage')
+  await page.waitForURL(site+'/workspace#usage')
+  await panel.getByText('Usage is here.').waitFor()
+  assert(await panel.evaluate(e=>e.getBoundingClientRect().width<=innerWidth && e.scrollWidth<=e.clientWidth))
+  await settled()
+  await ask('Find workflows')
+  await panel.getByRole('button',{name:'Stop task',exact:true}).waitFor()
+  await panel.getByRole('button',{name:'Minimize Luma Agent'}).click()
+  current.state='complete'
+  reply={reply:'Workflows ready.',lumaAction:{page:'workflows'}}
+  await refresh()
+  await page.getByRole('button',{name:'Luma Agent',exact:true}).click()
+  assert.equal(page.url(),site+'/workspace#usage')
+  await panel.getByRole('button',{name:'Open Workflows'}).click()
+  await page.waitForURL(site+'/workspace#workflows')
+  await settled()
+  await page.getByRole('button',{name:'Luma Agent',exact:true}).click()
+  await ask('One more question')
+  await panel.getByRole('button',{name:'Stop task',exact:true}).waitFor()
+  current.state='complete'
+  reply={reply:'Must not be displayed.',lumaAction:{page:'settings'}}
+  // Revocation can remove the workspace before the refresh finishes.
+  await page.evaluate(()=>document.querySelector('#refresh').click())
+  await page.waitForFunction(()=>document.querySelector('#luma-agent').hidden)
+  assert.equal(await page.locator('#la-panel .la-log').textContent(),'')
+  assert(!(await page.locator('body').textContent()).includes('Must not be displayed.'))
+  assert.equal(asks,3)
+},{hasTouch:true})
+console.log('Portal Luma Agent layout, contrast, keyboard, phone, immediate navigation, minimized result and revoked-session checks passed.')

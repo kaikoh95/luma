@@ -31,6 +31,7 @@
 <link rel="stylesheet" href="/theme.css">
 <script src="/theme.js"></script>
 <script type="module" src="/sidebar.js"></script>
+  <link rel="stylesheet" href="/conductor.css">
 </head>
 <body>
 <div class="workspace">
@@ -38,7 +39,7 @@
     <a class="brand standalone" href="/"><img src="/orb.webp" alt="" width="34" height="34">Luma</a>
     <button type="button" class="icon linked" id="sidebar-toggle" aria-controls="rail" aria-expanded="true" aria-label="Toggle sidebar" title="Toggle sidebar"><i data-icon="panel"></i></button>
     <span class="divider linked"></span>
-    <span class="linked" id="page">Companion</span>
+    <span class="linked" id="page">Chat</span>
     <span class="grow"></span>
     <button id="resume-assist" class="linked" data-nav="chat"><i data-icon="monitor"></i>Return to shared screen</button>
     <div id="sync-health" class="linked" hidden>
@@ -48,6 +49,7 @@
     <p id="status" role="status">Checking your session…</p>
     <button class="icon linked" id="refresh" title="Refresh workspace" aria-label="Refresh workspace"><i data-icon="refresh"></i></button>
     <button class="icon mobile-new linked" id="new-mobile" title="New chat" aria-label="New chat"><i data-icon="edit"></i></button>
+    <div id="luma-agent" class="linked" hidden></div>
     <div id="account">
       <button id="account-button" aria-label="Account menu" title="Account menu" aria-controls="account-panel" aria-expanded="false" aria-describedby="update-status"><i data-icon="user"></i></button>
       <span class="sr-only" id="update-status" role="status" aria-atomic="true"></span>

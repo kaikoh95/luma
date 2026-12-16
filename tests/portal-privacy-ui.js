@@ -34,7 +34,7 @@ try {
       }
       await page.locator('#multiple-agents>summary').press('Enter')
       const agents=await page.locator('#multiple-agents').innerText()
-      assert.match(agents,/separate chat.*Each chat uses the agent.*One coordinator.*won’t automatically split/)
+      assert.match(agents,/delegate independent tasks.*separate chat.*One coordinator.*authorized machines/)
       assert.match(agents,/Each sender.*up to six chats running or queued.*one model request at a time/)
       assert.match(await page.locator('#setup').innerText(),/awake with Luma running.*scheduled tasks/)
       assert.match(await page.locator('meta[name=description]').getAttribute('content'),/across paired machines.*schedule recurring work/)

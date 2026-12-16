@@ -20,6 +20,7 @@ import {handleOrganizer} from './organizer.js'
 import {installedRoutes} from './installed-routes.js'
 import { Metrics } from './metrics.js'
 import { Assistance } from './assist.js'
+import { localAppTask } from './local-app-task.js'
 import {windowsScreen} from './windows-screen.js'
 import {releasePage} from '../web/release.js'
 import { parsePage } from '../web/routes.js'
@@ -294,10 +295,11 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     const auth=req.headers.authorization
     // The local dashboard bearer and the public health instance alone are
     // insufficient. Never put native permission results in shared state.
-    if(local && ['/v1/host/permissions','/v1/host/trust','/v1/host/indicator'].includes(path)){
+    if(local && ['/v1/host/permissions','/v1/host/trust','/v1/host/indicator','/v1/host/app-task'].includes(path)){
       requireThat(nativeMac && !req.headers.origin && auth==='Bearer '+token+'.'+permissionsProof,
         403,'Check permissions from the Mac app.')
       if(path==='/v1/host/permissions' && get) return screenPermissions(execute)
+      if(path==='/v1/host/app-task' && !get) return localAppTask(assistance,await body(req,{}))
       if(path==='/v1/host/trust'){
         if(get) return assistance.trustList()
         const change=await body(req,{})
@@ -317,7 +319,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(local && get && path==='/v1/host/status'){
       const status=hostStatus(hub,assistance,linked)
       const current=assistance.session
-      if(nativeMac && current && !current.remote && !current.checking && req.headers['x-luma-host']===permissionsProof && !req.headers.origin){
+      if(nativeMac && current && !current.remote && !current.nativeTask && !current.checking && req.headers['x-luma-host']===permissionsProof && !req.headers.origin){
         if(current.trusted || current.active) status.trustedSession=current.id
         else if(!current.active) status.screenRequest=current.id
       }

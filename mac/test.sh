@@ -59,7 +59,7 @@ fi
 "$tmp/desktop-tests"
 "${compiler[@]}" Launcher/Hub.swift Launcher/AgentActivity.swift Tests/AgentActivityTests.swift -o "$tmp/activity-tests"
 "$tmp/activity-tests"
-"${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Tests/NavigationTests.swift -o "$tmp/navigation-tests"
+"${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/VoiceCall.swift Launcher/AgentWindow.swift Launcher/Desktop.swift Launcher/AssistIndicator.swift Launcher/LocalAppTask.swift Tests/NavigationTests.swift -o "$tmp/navigation-tests"
 "$tmp/navigation-tests"
 "${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/AssistIndicator.swift Tests/AssistIndicatorTests.swift -o "$tmp/indicator-tests"
 "$tmp/indicator-tests"

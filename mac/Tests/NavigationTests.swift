@@ -89,6 +89,131 @@ struct NavigationTests {
         precondition(isolated as? String == "undefined")
     }
 
+    // Keep real voice hardware and TCC completely outside this fixture.
+    static func checkVoiceGesture(_ view: WKWebView) async throws {
+        let origin = LocalServer.origin
+        let body: [String:Any] = ["op":"start","call":UUID().uuidString,"turn":1]
+        let message = VoiceCall.Message(body, frame:origin, page:origin, main:true)
+        precondition(message?.turn.number == 1)
+        precondition(VoiceCall.Message(body, frame:origin, page:origin, main:false) == nil)
+        for url in [origin.appendingPathComponent("linked"), origin.appendingPathComponent("install"),
+                    URL(string:"https://example.invalid/")!] {
+            precondition(VoiceCall.Message(body, frame:url, page:origin, main:true) == nil)
+            precondition(VoiceCall.Message(body, frame:origin, page:url, main:true) == nil)
+        }
+        for mutation in [["op":"other"],["call":"invalid"],["turn":0],["audio":"unused"]] as [[String:Any]] {
+            let invalid = body.merging(mutation) { _,new in new }
+            precondition(VoiceCall.Message(invalid, frame:origin, page:origin, main:true) == nil)
+        }
+        let result = try await view.callAsyncJavaScript("""
+            const button=globalThis.document.createElement('button')
+            button.dataset.voiceStart=''
+            globalThis.document.body.append(button)
+            let click,now=0
+            const performance={now:()=>now}
+            const document={hasFocus:()=>true,hidden:false,addEventListener:(name,fn)=>{if(name==='click') click=fn}};
+            \(VoiceCall.gesture)
+            const event={target:button,button:0,isTrusted:true}
+            function check(expected){
+              if(globalThis.takeActivation()!==expected) throw Error('Unexpected activation decision')
+            }
+            check(false)
+            click({...event,isTrusted:false});check(false)
+            click({...event,button:1});check(false)
+            click({...event,defaultPrevented:true});check(false)
+            button.disabled=true;click(event);check(false)
+            button.disabled=false;click(event);check(true);check(false)
+            click(event);now=4000;check(false)
+            document.hidden=true;click(event);check(false)
+            document.hidden=false;delete button.dataset.voiceStart;click(event);check(false)
+            button.remove()
+            return true
+            """, contentWorld: WKContentWorld.world(name:"VoiceCallTest"))
+        precondition(result as? Bool == true)
+        let isolated = try await view.evaluateJavaScript("typeof globalThis.takeActivation")
+        precondition(isolated as? String == "undefined")
+        print("PASS Voice · main-frame dashboard, one trusted click, isolated from page scripts")
+    }
+
+    static func checkAgentWindow() throws {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        let view = WKWebView(frame:.zero, configuration:config)
+        let controller = AgentWindow()
+        let name = "Test-Agent-" + UUID().uuidString
+        defer { NSWindow.removeFrame(usingName:name) }
+        func make() -> NSWindow {
+            let result = NSWindow(contentRect:NSRect(x:30,y:70,width:850,height:610),
+                                  styleMask:[.titled,.resizable,.closable], backing:.buffered, defer:false)
+            result.contentMinSize = NSSize(width:780,height:600)
+            result.isReleasedWhenClosed = false
+            return result
+        }
+        let window = make()
+        window.center()
+        precondition(window.setFrameAutosaveName(name))
+        let frame = window.frame, minimum = window.contentMinSize
+        let area = NSScreen.main?.visibleFrame ?? NSRect(x:0,y:0,width:1280,height:800)
+        controller.install(in:view,window:window)
+        precondition(!controller.pin(in:.zero))
+        precondition(window.level == .normal && window.frame == frame)
+        guard controller.pin(in:area) else { throw StartupError("Could not pin the synthetic window.") }
+        precondition(window.frameAutosaveName.isEmpty)
+        precondition(controller.pinned && window.level == .floating && window.frame.width < 450)
+        precondition(!controller.pin(in:area))
+        // If the app exits abruptly during a call, a fresh window still sees
+        // only the regular frame. This never reads the installed app's key.
+        let next = make()
+        precondition(next.setFrameUsingName(name, force:true))
+        precondition(next.level == .normal && abs(next.frame.width-frame.width)<2)
+        controller.restore()
+        precondition(!controller.pinned && window.level == .normal && window.frameAutosaveName == name)
+        precondition(window.contentMinSize == minimum && window.frame == frame)
+        for notice in [NSWindow.willEnterFullScreenNotification, NSWindow.willCloseNotification] {
+            precondition(controller.pin(in:area))
+            NotificationCenter.default.post(name:notice,object:window)
+            precondition(!controller.pinned && window.level == .normal && window.frame == frame)
+        }
+        _ = window.setFrameAutosaveName("")
+        let relaunch = make()
+        precondition(relaunch.setFrameAutosaveName(name))
+        precondition(relaunch.level == .normal && abs(relaunch.frame.width-frame.width)<2)
+        _ = relaunch.setFrameAutosaveName("")
+        print("PASS Luma Agent · pin, close, fullscreen, abrupt and clean relaunch retain the regular frame")
+    }
+
+    static func checkLocalTask(_ page:WKWebView) async throws {
+        let body = ["op":"goal","chatId":UUID().uuidString.lowercased(),
+                    "providerRevision":UUID().uuidString.lowercased(),"text":" Select the List tab "]
+        precondition(LocalAppTask.Goal(body)?.text == "Select the List tab")
+        for edit in [["op":"activate"],["chatId":"other"],["providerRevision":"changed"],
+                     ["text":"one\ntwo"],["text":String(repeating:"a",count:1001)],["frame":"image"]] {
+            precondition(LocalAppTask.Goal(body.merging(edit) { _,new in new }) == nil)
+        }
+        // Replay the isolated gesture script alone. Neither a background page
+        // nor a voice or float button can authorize inspection of a window.
+        let gesture = try await page.callAsyncJavaScript("""
+            const node = globalThis.document.createElement('button')
+            globalThis.document.body.append(node)
+            let click
+            const document = {hasFocus:()=>true,hidden:false,addEventListener:(name,fn)=>{click=fn}};
+            \(DashboardGesture.script(button:"data-luma-app-task"))
+            const test = (expected, isTrusted = true) => {
+                click({target:node,button:0,isTrusted})
+                if (globalThis.takeActivation()!==expected || globalThis.takeActivation())
+                    throw Error("Wrong local-task intent")
+            }
+            node.dataset.lumaFloat='';test(false)
+            node.dataset.voiceStart='';test(false)
+            node.dataset.lumaAppTask='';test(false,false);test(true)
+            document.hidden=true;test(false)
+            node.remove()
+            return true
+            """,contentWorld:WKContentWorld.world(name:"LocalAppTaskTest"))
+        precondition(gesture as? Bool == true)
+        print("PASS Local app task · single-line goal, scope, trusted click isolation and no gesture replay")
+    }
+
     static func run() async throws {
         let names = ["home", "chats", "pool", "goals", "clipboard", "schedules", "workflows", "activity", "notes", "advanced",
                      "usage", "settings", "install", "tailscale", "pair", "join"]
@@ -191,7 +316,7 @@ struct NavigationTests {
         let script = """
             window.seen = []
             window.lumaNavigate = name => window.seen.push(name)
-            for(const event of ['lumaReview','lumaHistory','lumaSchedules','lumaAgentSetup'])
+            for(const event of ['lumaReview','lumaHistory','lumaSchedules','lumaAgentSetup','lumaConductor'])
                 window.addEventListener(event, () => window.seen.push(event))
             void 0
             """
@@ -209,6 +334,9 @@ struct NavigationTests {
         routes.request(.screen(.goals))
         try await load(LocalServer.origin)
         try await checkPreviewGesture(page)
+        try await checkVoiceGesture(page)
+        try await checkLocalTask(page)
+        try checkAgentWindow()
         routes.attach(page)
         try await Task.sleep(nanoseconds: 130_000_000)
         _ = try await page.evaluateJavaScript(script)
@@ -242,6 +370,12 @@ struct NavigationTests {
         try await Task.sleep(nanoseconds: 130_000_000)
         _ = try await page.evaluateJavaScript(script)
         try await expect("lumaAgentSetup")
+        _ = try await page.evaluateJavaScript("document.body.insertAdjacentHTML('afterbegin','<div id=luma-agent hidden></div>')")
+        routes.request(.conductor)
+        try await Task.sleep(nanoseconds:140_000_000)
+        guard try await recorded() == expected else { throw StartupError("Delivered a hotkey before the account was ready.") }
+        _ = try await page.evaluateJavaScript("document.getElementById('luma-agent').hidden=false")
+        try await expect("lumaConductor")
 
         routes.detach()
         routes.request(.screen(.settings))

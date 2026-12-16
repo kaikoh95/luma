@@ -36,6 +36,19 @@ final class Hub {
         let postEvent: Bool
     }
     typealias Status = (pending: Int, sharing: Bool, setup: SetupStatus, working: Int, waiting: Int)
+    private final class LoopbackOnly: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+        func urlSession(_ session:URLSession, task:URLSessionTask, willPerformHTTPRedirection response:HTTPURLResponse,
+                        newRequest request:URLRequest, completionHandler:@escaping @Sendable (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+    private lazy var hostClient: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.connectionProxyDictionary = [:]
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        return URLSession(configuration:config,delegate:LoopbackOnly(),delegateQueue:nil)
+    }()
     private let process = Process()
     private let parentPipe = Pipe()
     private let instance = UUID().uuidString
@@ -154,7 +167,12 @@ final class Hub {
         _ = try await hostData("indicator", body: JSONEncoder().encode(["id": id]))
     }
 
-    private func hostData(_ name: String, body: Data? = nil) async throws -> Data {
+    // Local app tasks require the native-only proof, never the dashboard bearer alone.
+    func appTask(_ payload:[String:String]) async throws -> Data {
+        try await hostData("app-task", body:JSONEncoder().encode(payload),
+                           timeout:payload["op"] == "preview" ? 6 : 3)
+    }
+    private func hostData(_ name: String, body: Data? = nil, timeout:TimeInterval = 3) async throws -> Data {
         guard ready, process.isRunning else { throw StartupError("Hub unavailable.") }
         var request = localRequest("host/" + name)
         if let body {
@@ -167,8 +185,8 @@ final class Hub {
         } else {
             request.setValue("Bearer \(token).\(permissionsProof)", forHTTPHeaderField: "Authorization")
         }
-        request.timeoutInterval = 3
-        let (data, response) = try await URLSession.shared.data(for: request)
+        request.timeoutInterval = timeout
+        let (data, response) = try await hostClient.data(for: request)
         guard ready, process.isRunning, let reply = response as? HTTPURLResponse,
               reply.statusCode == 200, reply.url == request.url else { throw StartupError("Hub unavailable.") }
         return data
@@ -223,6 +241,7 @@ final class Hub {
     }
 
     func stop() {
+        hostClient.invalidateAndCancel()
         ready = false
         try? parentPipe.fileHandleForWriting.close()
         if process.isRunning { process.terminate() }

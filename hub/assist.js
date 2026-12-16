@@ -5,6 +5,7 @@ import {baseId} from './coordinator.js'
 import {randomUUID,createHash} from 'node:crypto'
 import {LinkedScreen,ScreenRelay} from './screen-link.js'
 import {DesktopTask,permittedLabel} from './desktop-task.js'
+import {localTaskReady} from './local-app-task.js'
 import {Problem,requireThat} from './core.js'
 
 const point=n=>Number.isFinite(n) && n>=0 && n<=1
@@ -102,7 +103,7 @@ export class Assistance {
     const s=this.session
     // A manually approved share can outlive a hidden WebKit view. Only
     // the authenticated native Stop Sharing indicator can keep it alive.
-    if(s && s.id===id && s.active && !s.remote && !s.trusted){
+    if(s && s.id===id && s.active && !s.remote && !s.trusted && !s.nativeTask){
       s.host=this.now()
       return {ok:true}
     }
@@ -131,6 +132,10 @@ export class Assistance {
     const s=this.session
     if(!s) return
     const now=this.now()
+    if(s.nativeTask){
+      if(s.until<=now || !localTaskReady(this,s.providerRevision)) this.stop()
+      return
+    }
     const mode=!s.upstream && this.hub.sessions?.handoffs?.screenMode?.(s.sender,s.target)
     if(mode==='private' || (mode==='manual' && !s.manual && (s.agent || s.opening || s.terminalV1))) return this.stop()
     if(mode==='manual'){s.manual=true;s.canAutomate=false}
@@ -149,7 +154,7 @@ export class Assistance {
   status(self){
     this.expire()
     const owner=self===baseId
-    const s=this.session
+    const s=this.session?.nativeTask?null:this.session
     const hosting=owner && !!s && !s.remote
     const visible=s && (hosting || s.sender===self)
     const targets=[]
@@ -190,6 +195,8 @@ export class Assistance {
   }
   dispatch(s,command,signal=s.cancel.signal){
     requireThat(!signal.aborted && s===this.session && s.active,409,'Screen session ended.')
+    if(s.nativeTask) requireThat(command.op==='inspect' || command.op==='activate' && command.scope===s.preview?.scope,
+      403,'Choose a visible app control.')
     if(s.remote) return this.relay.forward(s,command,signal)
     return this.adapter(command,['--assist'],signal)
   }
@@ -316,6 +323,7 @@ export class Assistance {
       hub.save()
       return this.status(self)
     }
+    requireThat(!s?.nativeTask,409,'Screen sharing is busy. Try again shortly.')
     if(owner && op==='stop' && !id && !s?.remote){this.stop();return {ok:true}}
     if(op==='request'){
       const target=data.target

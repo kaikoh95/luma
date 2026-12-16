@@ -12,6 +12,7 @@ const tools=new Map(Object.entries({
   'math.calculate':'Calculation','data.query':'Table query','machines.act':'Device action',
   'route':'Skill or connector','askUser':'Question','waitForUser':'Browser review','computer':'Computer review',
   'machines.inspect':'Machine check','apps.search':'App search','notes.search':'Note search',
+  'notes.create':'Note','workflows.create':'Workflow','luma.navigate':'Page selection','agents.delegate':'Delegation',
   'schedules.list':'Schedule check','shortcuts.list':'Shortcut search'
 }))
 // Only the operation ID selects these labels. In particular, opening a
@@ -72,6 +73,14 @@ class Feed {
       if(step.state==='done') this.emit('tool',name+' completed','complete',step.target)
       if(step.state==='failed') this.emit('tool',name+' stopped','failed',step.target)
     }
+    if(row.delegating){
+      this.delegates??=new Map()
+      for(const child of hub.sessions.delegates(row)){
+        if(this.delegates.get(child.turnId)===child.state) continue
+        this.delegates.set(child.turnId,child.state)
+        this.emit('progress','Delegated chat · '+child.detail,child.state,child.target)
+      }
+    }
     if(!working(state)){
       this.ended=true
       if(row.offerId) this.emit('terminal','Choose a machine in Machine pool','review')
@@ -122,6 +131,10 @@ export class RunEvents {
     this.sessions.mark(row,row.state,detail,at)
     if(!this.feeds.has(row)) this.feeds.set(row,new Feed())
     this.feeds.get(row).emit('progress',detail,open?'waiting':'running')
+    if(row.parentTurnId){
+      const parent=this.sessions.rows.find(r=>r.self===row.self && r.turnId===row.parentTurnId)
+      if(parent && this.sessions.active.has(parent)) this.feeds.get(parent)?.record(parent,this.sessions.hub)
+    }
     this.notify()
   }
   saved(){

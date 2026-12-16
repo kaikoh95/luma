@@ -1,0 +1,122 @@
+/* Shared across the coordinator and the hosted workspace. */
+#luma-agent, #la-panel {
+  --la-card:var(--surface,#fff);
+  --la-shadow:0 24px 72px #0a2e2a25,0 4px 12px #0b302a12;
+  --la-danger:var(--error,#a0363e);
+  --la-wash:color-mix(in srgb,var(--teal) 8%,var(--la-card));
+  font:inherit;color:var(--ink);letter-spacing:-.012em
+}
+#luma-agent {flex:none;display:flex;gap:4px;align-items:center}
+#luma-agent button,#la-panel button,.tools .la-voice {
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  min-width:0;min-height:36px;flex-shrink:0;padding:8px 12px;
+  background:var(--paper);border:1px solid transparent;border-radius:14px;
+  font:inherit;font-size:13px;font-weight:560;color:var(--ink);line-height:1.25;cursor:pointer
+}
+#luma-agent [hidden],#la-panel [hidden],#la-panel[hidden],#luma-agent[hidden],.tools .la-voice[hidden]{display:none!important}
+#luma-agent svg,#la-panel svg{stroke:currentColor;fill:none;stroke-width:1.9;stroke-linejoin:round;stroke-linecap:round;width:19px;height:19px}
+#luma-agent .la-launch,.tools .la-voice{color:var(--teal);background:var(--mint);border-radius:999px}
+#luma-agent .la-launch{white-space:nowrap}
+#luma-agent .la-hangup{min-width:36px;padding:0;border-radius:100px}
+.tools .la-voice{width:38px;height:38px;padding:0}
+#luma-agent button:hover,#la-panel button:hover,.tools .la-voice:hover{border-color:var(--teal)}
+#luma-agent button:focus-visible,#la-panel button:focus-visible,.tools .la-voice:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.la-wave{display:inline-flex;align-items:center;justify-content:center;gap:2px;flex:none;width:20px;height:20px}
+.la-wave i{display:block;width:2.2px;height:6px;border-radius:8px;background:currentColor}
+.la-wave i:nth-child(2){height:13px;animation-delay:-.3s}
+.la-wave i:nth-child(3){height:19px;animation-delay:-.55s}
+.la-wave i:nth-child(4){height:12px;animation-delay:-.15s}
+.la-wave i:nth-child(5){animation-delay:-.65s}
+#la-panel{
+  position:fixed;z-index:80;inset:auto max(16px,env(safe-area-inset-right)) max(18px,env(safe-area-inset-bottom)) auto;
+  display:flex;flex-direction:column;overflow:hidden;width:min(392px,calc(100vw - 24px));
+  max-height:min(700px,calc(100dvh - 92px));border-radius:26px;
+  border:1px solid var(--line);background:var(--la-card);box-shadow:var(--la-shadow);text-align:left;
+  isolation:isolate
+}
+#la-panel .la-bar{display:flex;align-items:center;padding:12px 14px 0 20px;gap:6px}
+#la-panel .la-bar strong{margin-right:auto;font-size:15px;font-weight:620}
+#la-panel .la-bar button{background:none;color:var(--dim);padding:6px 9px}
+#la-panel .la-body{overflow:auto;overscroll-behavior:contain;min-height:64px;padding:4px 18px 12px;scroll-padding:12px}
+#la-panel .la-hero{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:10px 0}
+#la-panel .la-hero h2{font-size:22px;font-weight:600;letter-spacing:-.04em;line-height:1.2;margin:0}
+#la-panel .la-intro{margin:0;max-width:290px;font-size:14px;line-height:1.55;color:var(--dim)}
+#la-panel .la-orb{
+  display:grid;place-items:center;width:90px;aspect-ratio:1;margin:8px 0 16px;
+  border-radius:50%;background:radial-gradient(ellipse at 32% 12%,#fff9 2%,transparent 43%),
+    radial-gradient(ellipse at 83% 79%,#ffeeaa 1%,transparent 34%),linear-gradient(135deg,#a1fcdf,#4fdac8 48%,#64ccef);
+  box-shadow:inset 1px 2px 4px #fff9,inset -4px -6px 13px #10858426,0 7px 32px #1fcda636;
+  color:#0d4747
+}
+#la-panel .la-orb .la-wave{transform:scale(1.65)}
+#la-panel.la-used .la-hero{flex-direction:row;text-align:left;position:sticky;top:-4px;background:var(--la-card);margin:0;padding:2px 0 9px}
+#la-panel.la-used .la-orb{width:32px;margin:0}
+#la-panel.la-used .la-orb .la-wave{transform:scale(.85)}
+#la-panel.la-used h2{font-size:14px;letter-spacing:-.01em}
+#la-panel .la-log{display:flex;flex-direction:column;gap:12px}
+#la-panel .la-log p,#la-panel .la-heard{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;line-height:1.55;font-size:14px}
+#la-panel .la-mine{align-self:flex-end;max-width:91%;padding:9px 13px;background:var(--mint);border-radius:18px 18px 4px 18px}
+#la-panel .la-heard{color:var(--dim);font-style:italic;margin-top:8px}
+#la-panel .la-warning{font-size:13px;color:var(--la-danger);line-height:1.5;margin:12px 0 0}
+#la-panel .la-foot{flex:none;padding:0 14px 14px}
+#la-panel form{display:flex;gap:6px;align-items:flex-end;padding:7px;margin:0;border:1px solid var(--line);border-radius:20px;background:var(--paper)}
+#la-panel form:focus-within{border-color:var(--teal)}
+#la-panel textarea{width:100%;flex:1;min-width:0;min-height:38px;max-height:100px;field-sizing:content;border:0;background:transparent;box-shadow:none;resize:none;outline:none;color:inherit;padding:7px 8px;font:inherit;font-size:15px;line-height:1.5;margin:0}
+#la-panel form button{width:36px;height:36px;padding:0;border-radius:50%;background:var(--teal);color:var(--accent-ink,#fff)}
+#la-panel button:disabled{cursor:default;opacity:.5}
+#la-panel .la-actions,#la-panel .la-call,#la-panel .la-children{display:flex;gap:6px;flex-wrap:wrap}
+#la-panel .la-children button{justify-content:flex-start;width:100%;text-align:left;overflow-wrap:anywhere}
+#la-panel .la-children:not(:empty),#la-panel .la-actions:has(button:not([hidden])){margin-top:12px}
+#la-panel .la-call{justify-content:center}
+#la-panel .la-call button{padding:7px 11px;margin-top:10px}
+#la-panel .la-start,#la-panel .la-reveal,#la-panel[data-phase=review] .la-view{background:var(--mint);color:var(--teal)}
+#la-panel .la-start {width:100%;border-radius:16px;min-height:42px}
+#la-panel .la-stop,#la-panel .la-end,#luma-agent .la-hangup{color:var(--la-danger);background:color-mix(in srgb,var(--la-danger) 12%,var(--la-card))}
+#la-panel .la-privacy{display:block;margin:10px 6px 0;font-size:12px;line-height:1.45;text-align:center;color:var(--dim)}
+@media(prefers-reduced-motion:no-preference){
+  #la-panel:not([hidden]){animation:la-in .16s ease-out}
+  :is(#la-panel,#luma-agent):is([data-phase=listening],[data-phase=speaking],[data-phase=working]) .la-wave i{animation-name:la-beat;animation-duration:.85s;animation-iteration-count:infinite}
+  #la-panel[data-phase=listening] .la-orb{animation:la-glow 2s ease-in-out infinite alternate}
+}
+@keyframes la-glow{to{box-shadow:0 0 0 8px #45ddc025,0 0 0 16px #45ddc010,0 9px 36px #2bd4be36}}
+@keyframes la-in{from{transform:translateY(6px);opacity:.3}}
+@keyframes la-beat{0%,100%{transform:scaleY(.55)}50%{transform:scaleY(1.1)}}
+@media(max-width:920px){
+  #luma-agent button.la-launch{height:38px;width:38px;padding:0}
+  #luma-agent .la-launch>span:last-child{display:none}
+}
+@media(max-width:650px){
+  #la-panel{inset:auto 8px max(8px,env(safe-area-inset-bottom));width:auto;max-height:calc(100dvh - 80px)}
+  #la-panel textarea{font-size:16px}
+  #luma-agent button.la-launch,.tools .la-voice{width:40px;height:40px}
+  #composer .tools,#ask .tools{gap:5px;flex-wrap:wrap}
+  #ask .tools .machine,#composer .tools #target{max-width:38%}
+  .topbar:has(#luma-agent:not([hidden])){gap:5px}
+}
+@media(max-height:440px){
+  #la-panel{max-height:calc(100dvh - 12px);bottom:6px}
+  #la-panel .la-privacy{max-height:36px;overflow:auto}
+  #la-panel .la-orb{display:none}
+  #la-panel .la-bar{padding-block:0}
+  #la-panel .la-body{min-height:38px}
+  #la-panel .la-foot{padding-bottom:8px}
+  #la-panel .la-call button{margin-top:4px}
+}
+#la-panel.la-floating{inset:0;width:auto;height:100%;max-height:100%;border-radius:0;border:0}
+#la-panel.la-floating .la-body{flex:1}
+#la-panel.la-floating:not(.la-used) .la-hero{min-height:100%;justify-content:center}
+#la-panel.la-floating .la-pin{color:var(--teal);background:var(--mint)}
+#la-panel .la-context{display:block;width:100%;padding:5px 12px;min-height:34px;background:transparent;color:var(--dim);overflow-wrap:anywhere}
+#la-panel .la-desktop{border-radius:16px;padding:12px;background:var(--paper);max-height:calc(100dvh - 240px);overflow:auto}
+#la-panel .la-desktop input{margin:9px 0;padding:9px 12px;font:inherit;width:100%;border:1px solid var(--line);border-radius:12px;color:inherit;background:var(--la-card)}
+#la-panel .la-desktop small,#la-panel .la-desktop p{display:block;font-size:13px;line-height:1.45;color:var(--dim)}
+#la-panel .la-desktop button{margin:8px 0 0;background:var(--mint);color:var(--teal)}
+#la-panel .la-desktop p:not(:empty){margin:8px 0 0}
+#la-panel .la-desktop .la-cancel{color:var(--la-danger)}
+:root:not([data-theme=dark]) :is(#luma-agent .la-launch,#la-panel .la-start,#la-panel .la-reveal,#la-panel[data-phase=review] .la-view,#la-panel [data-luma-app-task],.tools .la-voice){color:#086c60}
+@media(max-width:540px){
+  #ask:has(#chat-permission:not([hidden])) .tools:has(.la-voice:not([hidden])){grid-template-columns:minmax(36px,auto) minmax(0,.72fr) minmax(0,1.28fr) 40px 44px}
+  #ask:has(.la-voice:not([hidden])) .permissions{grid-column:3/-1}
+  #ask:has(#chat-permission:not([hidden])) .tools:has(.la-voice:not([hidden])) #send{grid-column:5}
+}
+#la-panel .la-progress{font-size:13px;color:var(--dim);line-height:1.45;margin-top:9px;overflow-wrap:anywhere}

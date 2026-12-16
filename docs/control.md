@@ -54,6 +54,14 @@ For temporary access, an approved owner screen session on a linked Mac or Linux 
 
 Agent screen actions are blocked while attached. **Detach** disconnects Luma’s terminal client and leaves screen sharing active. **Stop sharing** ends both. See [terminal controls and access](install.md#attach-to-an-existing-tmux-session).
 
+### Work on screen
+
+On the Mac coordinator, open **Luma Agent** with **⌘⇧L**. Choose **Float** to keep the panel in view. Select **Work on screen · This Mac**, dictate or type a task, then choose **Review task**. Confirm on the Mac and bring the intended window forward during the countdown. Use the native controls to pause or stop.
+
+In the portal or on another desktop, connect to an authorized shared screen with app tasks enabled. Choose **Work on screen** in Luma Agent. Check the destination and instruction before pressing **Start**. Use **Take over** for private steps and **Hand back** when ready.
+
+The agent receives the task, app name and ordinary control labels from one foreground window. It can operate supported controls. Handle typing, sign-in, purchases and irreversible actions yourself. The task pauses or stops if the window can no longer be verified.
+
 ### Run an app task
 
 Use a regular screen session in an owner workspace with Agent enabled on the coordinator. Have the person at the Mac or Windows desktop opt into **Allow app tasks**. Bring the app to the front and choose **App task**. Try “Switch to week view” in an app with a labeled Week tab. The coordinator’s selected AI provider gets your instruction, app name and filtered accessible labels, roles and selected states. Names can contain private information. Keep sensitive windows closed.

@@ -1,3 +1,4 @@
+import {mountConductor} from './conductor.js'
 import {workflowLibrary,referenceSource,mentionField,referenceReceipt,promptLimit} from './workflows.js'
 import {modelPicker,providerBadge} from './model-settings.js'
 import {agentPanel} from './agent.js'
@@ -1887,7 +1888,121 @@ $('#preview-open').onclick=async()=>{
     previews.toggle()
   }catch{toast('Could not open the preview. Try reopening Luma.')}
 }
+// The foreground page and its draft are independent of the account agent.
+// Both the panel and ordinary chat read from the same durable turn journal.
+const assistant=mountConductor({screen:()=>assist.appTask(),submit:submitLuma,stop:stopLuma,open:openLuma,navigate:navigateLuma})
+const latestLuma=id=>state.chatSessions?.find(r=>r.chatId===id && ownerRow(r))
+const lumaError='The chat changed. Open Chats to see the latest turn.'
+function canUseLuma(){
+  return online && canUseAgent() && state.agent.lumaAgent===true
+}
+function syncLuma(){
+  const scope=ownerRow({})?scopeOf(state):''
+  const sessions=scope?(state.chatSessions||[]).filter(r=>r.luma && ownerRow(r)).map(row=>row.delegates?
+    {...row,delegates:row.delegates.map(d=>({...d,machineName:state.devices.find(m=>m.id===d.target)?.name}))}:row):[]
+  assistant.sync({scope,providerRevision:state.agent?.runRevision,available:canUseLuma(),reason:online?'Choose an agent provider in Settings.':'Reconnect to the coordinator to use Luma.',sessions})
+  const t=assistant.tracking()
+  if(!t || !online) return
+  const chat=retainedChat(t.chatId,t.turnId)
+  const item=chat?.items.find(m=>m.turnId===t.turnId)
+  if(chat?.luma && item?.received && !activePhase(item.phase)){
+    assistant.receive({...t,reply:item.reply||item.detail,lumaAction:item.phase==='complete'?item.lumaAction:undefined})
+  }
+}
+async function submitLuma(text,id,turn){
+  if(!canUseLuma() || dialog.open || !resumeHistory()) throw Error('Reconnect and check your agent settings.')
+  const scope=scopeOf(state)
+  const chat=id?retainedChat(id,turn):{id:crypto.randomUUID(),title:text.split('\n')[0].slice(0,72),target:'mac',luma:true,items:[]}
+  if(!chat?.luma || submitting.has(chat) || activeTurn(chat) || (id && (!latestLuma(id)?.luma ||
+    latestLuma(id)?.turnId!==turn || chat.items.at(-1)?.turnId!==turn || !chat.items.at(-1)?.received))) throw Error(lumaError)
+  const context=chat.items.slice(-3).map(m=>'Human: '+m.text+(m.reply?'\nLuma: '+m.reply:'')).join('\n').slice(-1300).replace(/^[\uDC00-\uDFFF]/,'')
+  if(!id) historyList.unshift(chat)
+  const item={text,target:'mac',turnId:crypto.randomUUID(),phase:'sending'}
+  const ref={chatId:chat.id,turnId:item.turnId}
+  chat.items.push(item)
+  changedTurn(chat,item)
+  submitting.add(chat)
+  persist()
+  render()
+  try{
+    const result=await api('ask',{...ref,agent:true,luma:true,modelFirst:true,background:true,text,target:'mac',context},AbortSignal.timeout(20000))
+    if(scope!==scopeOf(state) || !historyList.includes(chat) || !result.session?.luma || !ownerRow(result.session) ||
+        !receiveTurn(chat,item,result.session,result.background?null:result)) throw Error(lumaError)
+  }catch(error){
+    if(scope!==scopeOf(state) || !historyList.includes(chat)) throw Error(lumaError)
+    changedTurn(chat,item)
+    if(error.status && error.status<500){
+      item.phase='failed'
+      item.received=true
+      item.reply=error.message
+      throw error
+    }
+    item.phase='checking'
+    item.detail='Checking whether the coordinator received this request…'
+  }finally{
+    submitting.delete(chat)
+    if(scope===scopeOf(state)){
+      persist()
+      void refresh(true)
+      render()
+    }
+  }
+  if(item.received) ref.receipt={reply:item.reply||item.detail,lumaAction:item.lumaAction}
+  return ref
+}
+async function stopLuma(chatId,turnId){
+  const before=latestLuma(chatId),scope=scopeOf(state)
+  const chat=retainedChat(chatId,turnId),item=activeTurn(chat)
+  if(!online || !before?.luma || before.turnId!==turnId || item?.turnId!==turnId) throw Error(lumaError)
+  statusRequests.delete(item)
+  const {session,result}=await api('sessions',{op:'stop',chatId,turnId},AbortSignal.timeout(15000))
+  if(scope!==scopeOf(state) || !session?.luma || activeTurn(chat)!==item ||
+    !historyList.includes(chat) || !receiveTurn(chat,item,session,result)) throw Error(lumaError)
+  persist()
+  await refresh(true)
+  render()
+}
+async function openLuma(chatId,turnId){
+  const scope=scopeOf(state),valid=()=>online && scope===scopeOf(state) && !dialog.open && resumeHistory()
+  if(!valid()) throw Error(lumaError)
+  const row=latestLuma(chatId)
+  const child=t=>t?.chatId===chatId && t.turnId===turnId && !!t.parentChatId && ownerRow(t) &&
+    latestLuma(t.parentChatId)?.luma && latestLuma(t.parentChatId).turnId===t.parentTurnId &&
+    latestLuma(t.parentChatId).delegates?.some(d=>d.chatId===chatId && d.turnId===turnId && d.target===(t.requestedTarget||t.target))
+  if(row?.turnId!==turnId || (!row.luma && !child(row))) throw Error(lumaError)
+  if(!retainedChat(chatId,turnId)){
+    if(!child(row)) throw Error(lumaError)
+    const {session,result,delegatedPrompt:text}=await api('sessions',{op:'status',chatId,turnId},AbortSignal.timeout(15000))
+    if(!valid() || !child(session) || !child(latestLuma(chatId)) || !text?.trim() || text.length>2000) throw Error(lumaError)
+    if(!retainedChat(chatId,turnId)){
+      if(historyList.some(c=>c.id===chatId)) throw Error(lumaError)
+      const target=session.requestedTarget||session.target,item={turnId,text,target}
+      const chat={id:chatId,title:text.slice(0,72),target,items:[item]}
+      if(!receiveTurn(chat,item,session,result)) throw Error(lumaError)
+      historyList.unshift(chat)
+      persist()
+    }
+  }
+  navigate('chat',chatId)
+}
+async function navigateLuma({page,noteId,workflowId}){
+  const dest=({organizer:'notes',machines:'pool',clips:'clipboard'})[page]||page
+  if(!online || !ownerRow({}) || !ownerScreens.includes(dest) || overlays.includes(dest) || dialog.open) throw Error('Open this page in the current workspace.')
+  const scope=scopeOf(state)
+  if(noteId || workflowId) await refresh(true)
+  if(!online || scope!==scopeOf(state) || dialog.open) return
+  if(notebook?.editor?.dirty || notebook?.editor?.busy) throw Error('Finish editing your note, then open this result.')
+  navigate(dest)
+  if(view!==dest) return
+  if(dest==='notes' && noteId && /^[a-f0-9-]{36}$/i.test(noteId)){
+    writeRoute('/notes#note/'+noteId,true)
+    openLinkedNote()
+  }
+  if(dest==='workflows' && workflowId) workflowPage?.reveal(workflowId)
+}
+
 function render(scroll=false) {
+  syncLuma()
   $('#preview-open').hidden=!previewScope()
   previews?.sync()
   pool.syncInventory()
@@ -1906,7 +2021,7 @@ function render(scroll=false) {
     main.dataset.view=['home','chat'].includes(view)?view:'list'
   }
   if(changed('title',[view,current?.title])){
-    $('#page').textContent=view==='chat'?current?.title:titles[view]||'Companion'
+    $('#page').textContent=view==='chat'?current?.title:titles[view]||'New chat'
     $('#page').className='cut'
   }
   renderConnection()
@@ -2149,6 +2264,7 @@ function receiveTurn(chat,item,session,result){
   item.goalId=session?.goalId||result?.goal?.id
   if(result){
     item.received=true
+    if(session?.luma && result.lumaAction) item.lumaAction=result.lumaAction
     if(!item.jobId) item.reply=chatReply(result,result.reply)
     const receipt=tmuxReceipt(session,result)
     if(receipt) tmuxReceipts.set(item,receipt)
@@ -2213,7 +2329,7 @@ function syncTurns(sessions){
   const summaries=new Map(sessions.map(s=>[s.chatId,s]))
   const known=new Set(historyList.map(c=>c.id))
   for(const s of sessions){
-    if(s.scheduleId || s.agentGoalId || !['running','queued','waiting'].includes(s.state) || known.has(s.chatId)) continue
+    if(s.scheduleId || s.agentGoalId || s.parentChatId || !['running','queued','waiting'].includes(s.state) || known.has(s.chatId)) continue
     // The local transcript may have been erased while the coordinator was busy.
     known.add(s.chatId)
     historyList.push({id:s.chatId,title:'Background task',target:s.requestedTarget||s.target,items:[]})
@@ -2380,7 +2496,7 @@ async function ask(message,resume=null){
       (!manualShare || state.assistance?.session?.id!==manualShare.id) && pool.inventoryAccess(target)?.sessionId
     const result=await api('ask',{text,target:item.target,context,chatId:chat.id,turnId:item.turnId,advise:true,background:true,modelFirst:true,
       ...(inventorySession?{inventorySession}:{}),
-      ...(useAgent?{agent:true,...override}:{}),...(resume?{resumeTurnId:resume.turnId,agentRevision:resume.revision}:{}),
+      ...(useAgent?{agent:true,...override,...(chat.luma?{luma:true}:{})}:{}),...(resume?{resumeTurnId:resume.turnId,agentRevision:resume.revision}:{}),
       steer:!!prior,...(prior?{previousTurnId:prior.turnId}:{})})
     if(!receiveTurn(chat,item,result.session,result.background?null:result)) throw Error('Session changed.')
     if(prior){

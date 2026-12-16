@@ -212,6 +212,7 @@ export function workflowLibrary(host,{save,use,notify,portal=false}){
     }
     for(const item of rows){
       const card=element('article'),heading=element('h3',item.name)
+      card.dataset.workflow=item.id
       const detail=element('details'),body=element('p',item.prompt)
       body.dir=heading.dir='auto'
       if(item.prompt.includes('```luma-diagram')) void showDrawings(body)
@@ -232,7 +233,16 @@ export function workflowLibrary(host,{save,use,notify,portal=false}){
       list.append(card)
     }
   }
-  return {render,reset}
+  function reveal(id){
+    const card=Array.from(list.children).find(c=>c.dataset.workflow===id)
+    const detail=card?.querySelector('details')
+    if(!detail) return false
+    detail.open=true
+    detail.querySelector('summary').focus({preventScroll:true})
+    card.scrollIntoView({block:'nearest'})
+    return true
+  }
+  return {render,reset,reveal}
 }
 
 // Mentions are explicitly selected, immutable copies. No name lookup at send

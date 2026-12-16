@@ -8,8 +8,8 @@
     <key>CFBundleExecutable</key><string>Luma</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-    <key>CFBundleVersion</key><string>52</string>
-    <key>CFBundleShortVersionString</key><string>0.6.40</string>
+    <key>CFBundleVersion</key><string>53</string>
+    <key>CFBundleShortVersionString</key><string>0.6.41</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>
@@ -22,7 +22,9 @@
     <key>LSMultipleInstancesProhibited</key><true/>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Record your voice for a note or include your microphone in a recording you start. Recording can continue while you use another app.</string>
+    <string>Use your microphone during a voice chat or recording you start. Note recordings can continue while you use another app.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Turn speech into chat messages during a voice call you start. Recognition may send audio to Apple. Luma sends your words to your chosen assistant.</string>
     <key>NSAudioCaptureUsageDescription</key>
     <string>Include sound from your chosen source in a local meeting or screen recording when you select system audio.</string>
     <key>NSLocalNetworkUsageDescription</key>

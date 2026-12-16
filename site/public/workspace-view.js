@@ -83,7 +83,7 @@ function el(tag,content,cls){
 
 // Match only named screens across the web and desktop. No identifiers or grants.
 const nativePages={chat:'home',...workspaceRoutes}
-const pages=Object.fromEntries(Object.entries(nativePages).map(([key,screen])=>[key,titles[screen]||'Companion']))
+const pages=Object.fromEntries(Object.entries(nativePages).map(([key,screen])=>[key,titles[screen]||'Chat']))
 const nativeLink=$('open-desktop')
 const windows=/Windows NT/i.test(navigator.userAgent)
 const mac=/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints<2
@@ -172,17 +172,19 @@ const nested=new Map([['#settings/history','activity'],['#settings/activity','ac
   ['#settings/machine-pool','machines'],['#settings/machines','machines'],['#settings/accounts','machines'],['#accounts','machines']])
 const route=()=>nested.get(location.hash)||(/^#organizer\/note\/(new|[a-f0-9-]{36})$/i.test(location.hash)?'organizer':Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):'chat')
 window.addEventListener('popstate',()=>{if(!$('desk').hidden) go(route(),false)})
-function go(page,update=true){
+function go(page,update=true,noteId){
   if(!Object.hasOwn(pages,page)) return
   if(active==='organizer' && (page!=='organizer' || !update || location.hash.startsWith('#organizer/note/'))){
-    if(!window.dispatchEvent(new Event('luma-leave-note',{cancelable:true}))) return
+    if(!window.dispatchEvent(new Event('luma-leave-note',{cancelable:true}))) return false
     if(update && page==='organizer') history.replaceState(null,'',location.pathname+location.search+'#organizer')
   }
   if(active==='chat' && page!=='chat') root.dispatchEvent(new Event('workspaceleavechat'))
   dismiss()
   if(page!==active) root.querySelector('.stage').scrollTop=0
-  if(update && !$('desk').hidden && route()!==page)
-    history.pushState(null,'',location.pathname+location.search+(page==='chat'?'':'#'+page))
+  const note=page==='organizer' && typeof noteId==='string' &&
+    /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(noteId)
+  if(update && !$('desk').hidden && (note || route()!==page))
+    history.pushState(null,'',location.pathname+location.search+(note?'#organizer/note/'+noteId:page==='chat'?'':'#'+page))
   active=page
   appLink(page)
   if(page==='chats') displayLibrary()

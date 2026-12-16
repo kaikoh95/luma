@@ -53,7 +53,8 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
     private var presence = AssistPresence()
     private let menuItem = NSMenuItem(title: "Stop Sharing", action: nil, keyEquivalent: "")
     var active: Bool { !menuItem.isHidden }
-    private var available: Bool {
+    private var available: Bool { Self.consoleAvailable }
+    static var consoleAvailable: Bool {
         guard NSApp.isProtectedDataAvailable, !IsSecureEventInputEnabled(),
               CGDisplayIsActive(CGMainDisplayID()) != 0,
               let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }

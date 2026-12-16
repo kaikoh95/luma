@@ -5,6 +5,7 @@ import SwiftUI
 
 @MainActor
 protocol MeetingControl: AnyObject {
+    var clock: MeetingLifecycle { get }
     func openSetup()
     func stop()
     func finishBeforeQuit() -> Bool

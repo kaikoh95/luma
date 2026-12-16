@@ -14,7 +14,7 @@ const releaseDir=join(root,'releases')
 const privateOrigin='http://100.99.99.4:9443'
 const builds={macos:'Luma-macOS-arm64.zip',windows:'Luma-Windows-x64.zip'}
 const linux={'linux-x64':'Luma-Linux-x64.tar.gz','linux-arm64':'Luma-Linux-arm64.tar.gz'}
-const release='https://github.com/kaikoh95/luma/releases/download/v0.6.40/'
+const release='https://github.com/kaikoh95/luma/releases/download/v0.6.41/'
 const github=release.replace('/download/','/tag/').slice(0,-1)
 const digest=name=>createHash('sha256').update(name).digest('hex')
 let browser,app
@@ -272,7 +272,7 @@ try {
   await assertHome()
   const headline='Coordinate AI agents across your machines'
   assert.equal(await phone.locator('#public-home h1').textContent(),headline+'.')
-  assert.match(await phone.locator('#public-home p').first().innerText(),/several chats at once.*desktop or web.*each agent.*multi-step task.*schedule recurring work/)
+  assert.match(await phone.locator('#public-home p').first().innerText(),/Talk or type to Luma Agent.*desktop or web.*delegate multi-step tasks.*paired machines.*schedule recurring work/)
   assert.equal(await phone.title(),'Luma Companion | '+headline)
   for(const [attribute,format] of [['property','og'],['name','twitter']]){
     const meta=key=>phone.locator(`meta[${attribute}="${format}:${key}"]`).getAttribute('content')
@@ -312,7 +312,7 @@ try {
   assert.match(copied,/Ollama, LM Studio or llama.cpp/)
   assert.match(copied,/DMG.*Windows.*Linux.*workspace/is)
   assert.doesNotMatch(copied,/Tailscale|source ZIP/i)
-  assert.ok(copied.includes('v0.6.40'))
+  assert.ok(copied.includes('v0.6.41'))
   await phone.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw Error('denied')}})
   await phone.click('#copy-setup')
   assert.ok(await phone.locator('#setup-prompt').isVisible())

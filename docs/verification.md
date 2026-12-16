@@ -2,6 +2,12 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
+## Version 0.6.41
+
+- Open Luma Agent on desktop and a linked web workspace. Switch pages with a draft, dictate a note and request a workflow. Check the saved text and the original draft.
+- Try interruption, pause, mute and ending the call. Check a provider change, disconnected machine and approval handoff. The microphone must stay off after disconnecting.
+- On Mac, try ⌘⇧L, Float, Restore and a disposable app task. Confirm the stop control stays visible and changing windows stops actions.
+
 ## Version 0.6.40
 
 - Open Advanced with ⌘7 or Ctrl 7. Use Settings to reach Machine pool and History. Check appearance in the top-right account menu.

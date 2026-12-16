@@ -126,6 +126,11 @@ export class AgentHandoffs {
     }
     return mode
   }
+  desktopReserved(target){
+    for(const [row,entry] of this.#pending)
+      if((entry.prompt.machineId||row.target)===target && (entry.kind==='browser'||entry.kind==='computer')) return true
+    return false
+  }
   has(row){return this.#pending.has(row)}
   // Only a completed wait belongs to the durable run. A live start time
   // would turn an interrupted wait into hours of downtime on restart.
@@ -182,6 +187,10 @@ export class AgentHandoffs {
     }
     const screenCheck=kind==='browser' && prompt.liveTab && typeof input.screenCheck==='function'?input.screenCheck:undefined
     this.#pending.set(row,{id:randomUUID(),kind,prompt,finish,controller,agent,started,target:row.target,screenCheck})
+    // End any local app task before surfacing a private step, even when it
+    // was requested by another workspace on the same Mac.
+    const screen=this.sessions.hub.assistance
+    if(screen?.session?.nativeTask) screen.expire()
     abort.addEventListener('abort',cancel,{once:true})
     this.sessions.events.handoff(row,true,started)
     return promise

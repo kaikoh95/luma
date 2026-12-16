@@ -53,6 +53,10 @@ test('portal versions appearance, usage charts and their shared assets together'
   assert.match(await get('/theme.css'+version),/button\[data-theme-choice\]/)
   assert.doesNotMatch(page,/workspace-actions[.]/)
   assert.doesNotMatch(await get('/workspace.js'+version),/workspace-actions[.]/)
+  assert.ok(page.includes('/conductor.css'+version))
+  assert.ok((await get('/workspace.js'+version)).includes('/conductor.js'+version))
+  assert.ok((await get('/conductor.js'+version)).includes('/voice-session.js'+version))
+  assert.ok((await get('/voice-session.js'+version)).length)
   assert.ok(page.includes('/session-view.css'+version))
   assert.ok((await get('/workspace.js'+version)).includes('/session-view.js'+version))
   assert.match(await get('/session-view.js'+version),/function sessionView/)
@@ -136,7 +140,7 @@ test('only exact static revisions persist in the browser, and optional previews 
   assert.match((await fetchPage('/workflows.js'+version)).body,/export function workflowLibrary/)
   assert.ok((await fetchPage('/workspace-view.js'+version)).body.includes('/sidebar.js'+version))
   const hints=Array.from(home.body.matchAll(/rel="modulepreload" href="([^"]+)"/g),m=>m[1])
-  const expected=['workspace-accounts','icons','workspace-agent','workspace-agent-settings','workspace-automations','workspace-clips',
+  const expected=['conductor','voice-session','workspace-accounts','icons','workspace-agent','workspace-agent-settings','workspace-automations','workspace-clips',
     'workspace-organizer','workspace-progress','workspace-view','sidebar','workflows','tmux-card','chat-rich','workspace-chat',
     'workspace-pools','agent-files','agent-routing','schedule-time','usage-report','usage-chart','usage-search']
   assert.deepEqual(hints.sort(),expected.map(file=>'/'+file+'.js'+version).sort())

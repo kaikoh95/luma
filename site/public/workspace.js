@@ -1,4 +1,5 @@
 import {workflowLibrary,referenceSource,mentionField,promptLimit} from '/workflows.js'
+import {mountConductor} from '/conductor.js'
 import {workspaceAccounts} from '/workspace-accounts.js'
 import {workspaceAgent,actionDetails,actionNames} from '/workspace-agent.js'
 import {agentSettings} from '/workspace-agent-settings.js'
@@ -212,6 +213,152 @@ const agent=workspaceAgent({task,run,session,status,screenCommand,showProvider,r
   return ()=>current(version)
 }})
 const handoff=agentHandoff()
+// Luma starts a separate coordinator conversation. Only an explicit Open
+// switches the visible machine chat, including its draft and permissions.
+const assistant=mountConductor({screen:()=>screen?.appTask(),submit:submitLuma,open:openLuma,navigate:navigateLuma,stop:stopLuma})
+let deliveredTurn
+const readyToNavigate=new Set()
+const lumaUnavailable='This Luma run changed. Refresh the workspace and open the latest chat.'
+function lumaReason(){
+  if(!currentHistory() || wakeQueued) return 'Reconnect to your pool to use Luma.'
+  if(latest.account?.id!=='owner' || latest.account.role!=='owner') return 'Luma needs an owner workspace.'
+  if(latest.agent?.enabled!==true) return 'Choose an agent provider in Settings.'
+  if(latest.agent.lumaAgent!==true || !Array.isArray(latest.chatSessions)) return 'Update Luma on the coordinator.'
+  return ''
+}
+function ownTurn(t,id=t?.chatId,turn=t?.turnId){
+  return !!(id && turn && t?.chatId===id && t.turnId===turn && peer && latest?.self===peer.id &&
+    (!t.self || t.self===peer.id) && (!t.accountId || t.accountId===latest.account.id))
+}
+function syncLuma(){
+  const scope=peer && latest?.self===peer.id && peer.expires>Date.now() && binding ?
+    JSON.stringify([generation,peer.pool,peer.id,latest.account?.id,latest.account?.role]):''
+  const reason=lumaReason()
+  if(!scope) deliveredTurn=undefined
+  const sessions=[]
+  if(scope && latest.account?.role==='owner') for(const t of turns.values()){
+    if(!ownTurn(t)) continue
+    sessions.push(t.delegates?.length?{...t,delegates:t.delegates.map(d=>({...d,
+      machineName:latest.devices.find(machine=>machine.id===d.target)?.name}))}:t)
+  }
+  assistant.sync({scope,available:!!scope && !reason,reason,sessions})
+}
+function tracking(t){
+  const ref=assistant.tracking()
+  return !!(t?.luma && ref && ownTurn(t,ref.chatId,ref.turnId) && turns.get(t.chatId)?.turnId===t.turnId)
+}
+function lumaReceipt(t,result){
+  return {chatId:t.chatId,turnId:t.turnId,reply:chatReply(result,result.job?.result||result.reply||t.detail),
+    ...(t.state==='complete' && result.lumaAction?{lumaAction:result.lumaAction}:{})}
+}
+async function lumaRequest(send,refresh=true){
+  if(working) throw Error('Finish the current request before starting another.')
+  const version=generation
+  let failure,response
+  await run(async()=>{
+    current(version)
+    if(document.hidden || !currentHistory()) throw Error('Refresh the workspace and try again.')
+    try{response=await send(version)}
+    catch(error){failure=error}
+  },refresh)
+  current(version)
+  if(failure) throw failure
+  if(!response) throw Error('Reconnect to your pool and check the latest status.')
+  return response
+}
+async function submitLuma(text,id,previous){
+  const message=text.trim(),turnId=crypto.randomUUID()
+  if(!message || message.length>promptLimit(message)) throw Error('Enter a message of up to 2,000 characters.')
+  return lumaRequest(async version=>{
+    const reason=lumaReason()
+    if(reason) throw Error(reason)
+    const prior=id && turns.get(id)
+    if(id && (!prior?.luma || !ownTurn(prior,id,previous) || inFlight(prior) ||
+      !chats.hasReceipt(id,prior.turnId))) throw Error(lumaUnavailable)
+    id||=blankChat()
+    const ref={chatId:id,turnId}
+    const target=prior?.requestedTarget||prior?.target||'mac'
+    const context=chatContext(id)
+    const writing=append('user',message,'Luma',undefined,turnId,id)
+    const result=await task('ask',{...ref,text:message,target,agent:true,modelFirst:true,luma:true,background:true,context})
+    await session()
+    current(version)
+    const t=result.session
+    if(!ownTurn(t,id,turnId) || !t.luma) throw Error(lumaUnavailable)
+    if(inFlight(t)) fastThrough=Date.now()+4800
+    rememberTurn(t)
+    if(result.background) return ref
+    await writing
+    current(version)
+    await recordResult(t,result)
+    return {...ref,receipt:lumaReceipt(t,result)}
+  })
+}
+async function stopLuma(id,turnId){
+  return lumaRequest(async version=>{
+    const row=turns.get(id)
+    if(!ownTurn(row,id,turnId) || !row.luma || !inFlight(row)) throw Error(lumaUnavailable)
+    const {session:t,result}=await task('sessions',{op:'stop',chatId:id,turnId})
+    await session()
+    current(version)
+    if(!ownTurn(t,id,turnId) || !t.luma || turns.get(id)?.turnId!==turnId) throw Error(lumaUnavailable)
+    rememberTurn(t)
+    if(result) await recordResult(t,result)
+    return true
+  })
+}
+async function openLuma(id,turnId){
+  const row=turns.get(id),source=chats,page=location.hash
+  const linked=t=>{
+    if(!ownTurn(t,id,turnId) || turns.get(id)?.turnId!==turnId) return false
+    if(row.luma) return t.luma===true
+    const parent=turns.get(row.parentChatId)
+    return parent?.luma && ownTurn(parent,row.parentChatId,row.parentTurnId) &&
+      t.parentChatId===parent.chatId && t.parentTurnId===parent.turnId &&
+      parent.delegates?.some(d=>d.chatId===id && d.turnId===turnId && d.target===(t.requestedTarget||t.target))
+  }
+  const valid=()=>source===chats && currentHistory() && !document.hidden && location.hash===page && linked(row)
+  if(working || !valid()) throw Error(lumaUnavailable)
+  if(assistance?.session && id!==chatId) throw Error('Finish screen control before switching chats.')
+  // A delegation has no browser transcript until the owner chooses it.
+  if(!row.luma && !source.messages(id).length){
+    await lumaRequest(async version=>{
+      if(!valid()) throw Error(lumaUnavailable)
+      const {session:t,result,delegatedPrompt:prompt}=await task('sessions',{op:'status',chatId:id,turnId})
+      await session()
+      current(version)
+      if(!valid() || !linked(t) || typeof prompt!=='string' || !prompt.trim() || prompt.length>promptLimit(prompt))
+        throw Error(lumaUnavailable)
+      turns.set(id,t)
+      const name=latest.devices.find(d=>d.id===(t.requestedTarget||t.target))?.name
+      if(!source.messages(id).length) await append('user',prompt,name,undefined,turnId,id)
+      if(!valid()) throw Error(lumaUnavailable)
+      if(result) await recordResult(t,result)
+      return true
+    },false)
+  }
+  if(!valid() || !source.messages(id).length) throw Error(lumaUnavailable)
+  if(view.route()==='organizer' && view.go('chat')===false) return
+  showChat(id)
+}
+async function navigateLuma({page,noteId,workflowId}){
+  // A poll can finish while another request has the save lock. Notes and
+  // other live pages need to be able to load immediately on navigation.
+  if(working){
+    const version=generation,origin=location.hash
+    await new Promise(resolve=>readyToNavigate.add(resolve))
+    if(version!==generation || origin!==location.hash || document.hidden) return
+  }
+  // Accept named pages only. No model-supplied URLs or command dispatch.
+  if(!currentHistory() || working || !['chats','organizer','goals','schedules','workflows','clips','machines',
+    'advanced','activity','settings','usage'].includes(page)) throw Error('Open this page from the current workspace.')
+  if(view.go(page,true,noteId)===false) return
+  if(page==='workflows' && workflowId) workflowPage.reveal(workflowId)
+}
+function chatContext(id){
+  return chats.messages(id).slice(-8).map(m=>m.role+': '+m.text).join('\n').slice(-1300)
+}
+
 // Keep the real, exact-status controls directly under the live chat turn.
 // Reuse this single form, including any unsent answer and its current focus.
 $('agent-log').before($('agent-handoff'))
@@ -385,6 +532,7 @@ function status(value,warn=false){
 // Only changes of connection state are announced. Relative age and the
 // unambiguous local timestamp update independently of assistive announcements.
 function health(){
+  syncLuma()
   if(!online || failures || !(peer?.expires>Date.now()) || !(Date.parse(latest?.browserSession?.expiresAt)>Date.now()))
     syncMove()
   if(inventory && (!online || failures || !inventory.active())) clearInventory()
@@ -2352,7 +2500,12 @@ function machineLabel(result,fallback){
   return [machine,result?.engine?.name].filter(Boolean).join(' · ').slice(0,160)
 }
 async function recordResult(t,result){
-  if(!result || !chats?.needsReply(t.chatId,t.turnId)) return
+  if(!result || !chats) return
+  if(!inFlight(t) && tracking(t)){
+    deliveredTurn=t.turnId
+    assistant.receive(lumaReceipt(t,result))
+  }
+  if(!chats.needsReply(t.chatId,t.turnId)) return
   if(resumable(t) && (typeof result.reply!=='string' || !result.reply.trim())) return
   rememberCheck(t,result)
   const text=chatReply(result,result.job?.result || result.reply || t.detail)
@@ -2363,9 +2516,12 @@ async function recordResult(t,result){
 // After a reload (or another signed-in browser finishes a turn), reconcile
 // the exact reply against the encrypted transcript. Never repeat an action.
 async function recoverTurn(t){
+  // A second browser might already have saved the text. Only an exact
+  // status read can supply the navigation receipt to the tracking widget.
+  const receipt=t.luma && !inFlight(t) && t.turnId!==deliveredTurn && tracking(t) && chats?.hasReceipt(t.chatId,t.turnId)
   if(working || !chats || paused || document.hidden || !online || recheck || failures ||
     loadingChats || historyWrites || Date.now()<historyAfter || ['queued','running'].includes(t.state) ||
-    !chats.needsReply(t.chatId,t.turnId) || recovering.has(t.turnId)) return
+    (!receipt && !chats.needsReply(t.chatId,t.turnId)) || recovering.has(t.turnId)) return
   recovering.add(t.turnId)
   const version=generation
   try{
@@ -2375,6 +2531,7 @@ async function recoverTurn(t){
     const latestTurn=turns.get(t.chatId)
     if(state?.turnId!==t.turnId || state.chatId!==t.chatId || latestTurn?.turnId!==t.turnId) return
     if(resumable(latestTurn) && !resumable(state)) return
+    if(latestTurn.luma && (!state.luma || !ownTurn(state))) return
     await recordResult(state,result)
   }catch(error){
     if(version!==generation) return
@@ -2548,6 +2705,7 @@ function openUsageChat(source,id){
   showChat(id)
 }
 function drawChats(){
+  syncLuma()
   previews?.sync()
   if(!chats) return
   const pinned=feed.scrollHeight-feed.clientHeight-feed.scrollTop<80
@@ -2945,7 +3103,7 @@ function schedule(){
   // The sending tab gets an early burst. Keep the sustained rate modest:
   // every signed-in browser on this grant shares its delivery allowance.
   const active=[...turns.values()].filter(inFlight)
-  const focused=active.some(t=>t.chatId===chatId && t.state!=='waiting') && !$('chat').hidden
+  const focused=active.some(t=>t.state!=='waiting' && (tracking(t) || t.chatId===chatId && !$('chat').hidden))
   const automation=latest?.goals.some(g=>g.owner===peer.id && g.state==='active')
   const delay=stateAfter?Math.max(0,stateAfter-Date.now()):
     failures?Math.min(30000,2000*2**Math.min(failures-1,4)):
@@ -3035,6 +3193,8 @@ async function run(fn,refresh=true){
     }
   }finally{
     working=false
+    for(const ready of readyToNavigate) ready()
+    readyToNavigate.clear()
     if(accountCheckQueued) checkAccount()
     controls.forEach(el=>el.disabled=false)
     $('ask').removeAttribute('aria-busy')
@@ -3302,7 +3462,9 @@ $('ask').onsubmit=e=>{
     const prior=turns.get(chatId),previousTurnId=steering
     if(inFlight(prior) && !previousTurnId) throw new Error('Choose Steer to change this task or start a new chat.')
     const turnId=Array.isArray(latest?.chatSessions)?crypto.randomUUID():undefined
-    const context=chats.messages(chatId).slice(-8).map(m=>m.role+': '+m.text).join('\n').slice(-1300)
+    if(prior?.luma && (!useAgent || lumaReason() || !ownTurn(prior)))
+      throw Error('Reconnect to the coordinator to continue this Luma chat, or start a new machine chat.')
+    const context=chatContext(chatId)
     clearSent()
     $('reply').textContent=''
     status('Sending to '+label+'…')
@@ -3311,6 +3473,7 @@ $('ask').onsubmit=e=>{
     try{
       const inventorySession=target!=='mac' && attendedInventory(target)
       result=await task('ask',{text:message,target,context,advise:true,chatId,modelFirst:true,...(useAgent?{agent:true,...permission}:{}),
+        ...(prior?.luma?{luma:true}:{}),
         ...(inventorySession?{inventorySession}:{}),
         ...(resume?{resumeTurnId:resume.turnId,agentRevision:latest.agent.revision}:{}),
         ...(turnId?{turnId,background:true}:{}),...(previousTurnId?{previousTurnId,steer:true}:{})})

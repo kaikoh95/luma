@@ -43,7 +43,7 @@ final class DashboardNavigation {
 
     enum Destination {
         case screen(Screen)
-        case review, history, schedules, agentSetup
+        case review, history, schedules, agentSetup, conductor
 
         var arguments: [String: String] {
             switch self {
@@ -51,6 +51,7 @@ final class DashboardNavigation {
             case .review: return ["kind": "menu", "routeName": "lumaReview"]
             case .history: return ["kind": "menu", "routeName": "lumaHistory"]
             case .schedules: return ["kind": "menu", "routeName": "lumaSchedules"]
+            case .conductor: return ["kind": "menu", "routeName": "lumaConductor"]
             case .agentSetup: return ["kind": "menu", "routeName": "lumaAgentSetup"]
             }
         }
@@ -93,7 +94,9 @@ final class DashboardNavigation {
                 do {
                     let result = try await dashboard.callAsyncJavaScript("""
                         if (kind === 'menu') {
-                            if ((routeName === 'lumaAgentSetup' || routeName === 'lumaReview') && typeof window.lumaNavigate !== 'function') return false
+                            if ((routeName === 'lumaAgentSetup' || routeName === 'lumaReview' || routeName === 'lumaConductor') && typeof window.lumaNavigate !== 'function') return false
+                            if (routeName === 'lumaConductor' &&
+                                (document.getElementById('luma-agent')?.hidden || document.querySelector('dialog[open]'))) return false
                             window.dispatchEvent(new CustomEvent(routeName))
                         } else {
                             if (typeof window.lumaNavigate !== 'function') return false
@@ -215,4 +218,30 @@ enum WorkPreviewPicker {
             }
         })()
         """
+}
+
+
+// Install this in a separate WKContentWorld per feature. Only a user click
+// on the corresponding control grants a short-lived, single-use intent.
+enum DashboardGesture {
+    static func script(button attribute: String) -> String {
+        """
+        (() => {
+          let until=0
+          document.addEventListener('click',event=>{
+            until=0
+            if(!event.isTrusted || event.button!==0 || event.defaultPrevented ||
+               document.hidden || !document.hasFocus()) return
+            const button=event.target.closest?.('button[\(attribute)]:enabled')
+            if(button?.getClientRects().length && !button.closest('[inert]'))
+              until=performance.now()+3000
+          },true)
+          globalThis.takeActivation=()=>{
+            const valid=until>performance.now() && !document.hidden
+            until=0
+            return valid
+          }
+        })()
+        """
+    }
 }

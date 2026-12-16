@@ -1,0 +1,437 @@
+import {voiceSession} from '/voice-session.js'
+
+const pages=new Map(Object.entries({chats:'Chats',organizer:'Notes',goals:'Goals',schedules:'Schedules',
+  workflows:'Workflows',clips:'Clipboard',machines:'Machine pool',advanced:'Advanced',
+  activity:'History',settings:'Settings',usage:'Usage'}))
+const stages={requesting:'Connecting…',listening:'Listening',waiting:'Working',speaking:'Speaking',paused:'Mic paused'}
+const active=row=>row && ['running','waiting','queued','review','checking','sending'].includes(row.state)
+const needs=row=>row && (row.needsInput || row.agent?.handoff || row.agent?.pending || row.state==='review' || row.state==='waiting' && row.jobId)
+const exact=(a,b)=>a && b && a.chatId===b.chatId && a.turnId===b.turnId
+const wave='<span class="la-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>'
+
+// The panel owns one foreground conversation. Replies reach it by exact turn,
+// never by title, arrival order, or the machine selected in another chat.
+export function mountConductor({submit,open,navigate,stop,screen=()=>undefined}){
+  const root=document.getElementById('luma-agent')
+  root.innerHTML=`<button type="button" class="la-launch" aria-label="Luma Agent" aria-controls="la-panel" aria-haspopup="dialog" aria-expanded="false">${wave}<span>Luma Agent</span></button>
+    <button type="button" class="la-hangup" hidden title="End call" aria-label="End call"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c-1 0-2-3-1-5 4-6 16-6 20 0 1 2 0 5-1 5l-5-2v-3a15 15 0 0 0-8 0v3Z"/></svg></button>`
+  const panel=document.createElement('section')
+  panel.id='la-panel'
+  panel.hidden=true
+  panel.setAttribute('role','dialog')
+  panel.setAttribute('aria-label','Luma Agent')
+  panel.innerHTML=`<div class="la-bar"><strong>Luma Agent</strong>
+    <button class="la-pin" data-luma-float type="button" aria-pressed="false" hidden>Float</button>
+    <button class="la-new" type="button" hidden>New</button>
+    <button class="la-collapse" aria-label="Minimize Luma Agent" title="Minimize" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></div>
+    <div class="la-body">
+      <div class="la-hero"><div class="la-orb">${wave}</div>
+        <h2 role="status">How can I help?</h2>
+        <p class="la-intro">Talk or type to take notes, build workflows and coordinate your machines.</p>
+      </div>
+      <div class="la-log" role="log" aria-label="Conversation" aria-live="polite"></div>
+      <p class="la-heard" dir="auto" hidden></p>
+      <div class="la-progress" role="status" hidden></div>
+      <div class="la-children"></div>
+      <div class="la-actions">
+        <button class="la-settings" type="button" hidden>Open Settings</button>
+        <button class="la-view" type="button" hidden>Open chat</button>
+        <button class="la-reveal" type="button" hidden></button>
+        <button class="la-stop" type="button" hidden>Stop task</button>
+      </div>
+      <p class="la-warning" role="status" hidden></p>
+    </div>
+    <div class="la-foot">
+      <button class="la-context" type="button" hidden aria-pressed="false"></button>
+      <div class="la-desktop" hidden>
+        <label for="la-goal">What should Luma do in the current app?</label>
+        <input id="la-goal" placeholder="Switch to the week view" maxlength="1000" autocomplete="off" spellcheck="false">
+        <small>App names and ordinary controls go to your provider. Handle private steps yourself.</small>
+        <button data-luma-app-task type="button">Review task</button>
+        <button class="la-cancel" type="button" hidden>Stop task</button>
+        <p role="status"></p>
+      </div>
+      <form><textarea aria-label="Ask Luma Agent" placeholder="Ask Luma Agent…" maxlength="2000" rows="1" dir="auto"></textarea>
+        <button type="submit" title="Send" aria-label="Send to Luma Agent" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+      </form>
+      <div class="la-call">
+        <button class="la-start" data-voice-start type="button">${wave}Start voice</button>
+        <button class="la-mic" type="button" hidden>Pause mic</button>
+        <button class="la-sound" type="button" hidden>Mute voice</button>
+        <button class="la-skip" type="button" hidden>Interrupt</button>
+        <button class="la-end" type="button" hidden>End call</button>
+      </div>
+      <small class="la-privacy"></small>
+    </div>`
+  document.body.append(panel)
+  const $=s=>panel.querySelector(s)
+  const button=root.firstElementChild,hangup=root.lastElementChild,box=$('textarea'),log=$('.la-log'),body=$('.la-body')
+  const trigger=document.createElement('button')
+  trigger.setAttribute('aria-label','Call Luma')
+  trigger.title='Call Luma'
+  trigger.type='button'
+  trigger.className='la-voice'
+  trigger.dataset.lumaCall=''
+  trigger.innerHTML=wave
+  trigger.hidden=true
+  document.getElementById('send')?.before(trigger)
+  const native=window.webkit?.messageHandlers?.lumaAppTask
+  const goal=$('#la-goal'),review=$('[data-luma-app-task]'),context=$('.la-context')
+  let desktop,localRun,providerRevision
+  const machine=()=>screen() || (native && providerRevision?{key:'local',name:'This Mac'}:undefined)
+  const floating=window.webkit?.messageHandlers?.lumaFloat
+  let pinned=false
+  let scope='',available=false,reason='',ticket,reply,action,sessions=[],busy=false,issue='',revision=0,childrenKey='',speakingTurn
+  let call=voiceSession({
+    onState:()=>draw(),
+    onDraft:text=>{ $('.la-heard').textContent=text;$('.la-heard').hidden=!text;if(text) bottom() },
+    onTranscript:text=>{
+      if(!desktop) return void send(text,true)
+      end()
+      const value=(goal.value+' '+text).trim().replace(/\s+/g,' ')
+      if(value.length>1000) issue='The app task is too long. Try a shorter instruction.'
+      else goal.value=value
+      draw()
+    }
+  })
+  const current=()=>ticket && sessions.find(row=>exact(row,ticket) && row.luma)
+  const tracking=()=>ticket && !reply?{...ticket}:null
+  const children=()=>current()?.delegates||[]
+  function attention(){
+    return children().find(needs) || (needs(current())?current():null)
+  }
+  function bottom(){body.scrollTop=body.scrollHeight}
+  function line(text,mine=false){
+    if(!text) return
+    const p=document.createElement('p')
+    p.dir='auto'
+    p.className=mine?'la-mine':'la-reply'
+    p.textContent=text
+    log.append(p)
+    while(log.childElementCount>12) log.firstChild.remove()
+    bottom()
+  }
+  let opener=button
+  function toggle(show,focusVoice=false){
+    if(show && !scope) return
+    if(!show && pinned) floating?.postMessage('restore')
+    panel.hidden=!show
+    hangup.hidden=show || !call.state().active
+    button.setAttribute('aria-expanded',String(show))
+    if(show){
+      opener=focusVoice?trigger:button
+      draw()
+      const primary=focusVoice && !$('.la-start').hidden?$('.la-start'):desktop?goal:box
+      ;(primary.disabled?$('.la-collapse'):primary).focus({preventScroll:true})
+      bottom()
+    }else if(panel.contains(document.activeElement)) (opener.getClientRects().length?opener:button).focus({preventScroll:true})
+  }
+  function clear(){
+    revision++
+    if(localRun) native?.postMessage({op:'stopGoal',chatId:localRun})
+    localRun=desktop=undefined
+    goal.value=$('.la-desktop p').textContent=''
+    ticket=reply=action=speakingTurn=undefined
+    busy=false
+    issue=childrenKey=box.value=''
+    call.stop()
+    log.replaceChildren()
+    $('.la-children').replaceChildren()
+    draw()
+  }
+  function controls(){
+    $('form button').disabled=!available || busy || !!tracking() || !box.value.trim()
+  }
+  function draw(){
+    const voice=call.state(),inCall=voice.active,pending=!!tracking() || busy
+    const handoff=attention()
+    const status=handoff?'Your turn':pending || localRun?'Working':inCall?stages[voice.phase]||'On call':'Luma Agent'
+    const phase=handoff?'review':pending || localRun?'working':inCall?voice.phase:'idle'
+    if(root.dataset.phase!==phase) root.dataset.phase=panel.dataset.phase=phase
+    if(button.title!=='Luma Agent · '+status){
+      button.lastElementChild.textContent=status
+      button.title='Luma Agent · '+status
+      button.setAttribute('aria-label',status==='Luma Agent'?status:'Luma Agent · '+status)
+    }
+    if(hangup.hidden!==(!inCall || !panel.hidden)) hangup.hidden=!inCall || !panel.hidden
+    if(panel.hidden) return
+    const dest=machine()
+    if(desktop && !localRun && desktop.key!==dest?.key){
+      desktop=undefined
+      goal.value=''
+      issue='The active computer changed. Choose a screen again.'
+      if(inCall){end();return}
+    }
+    context.hidden=!desktop && (!available || !dest || pending)
+    context.disabled=!!localRun
+    context.textContent=desktop?'Back to Luma Agent':'Work on screen · '+(dest?.name||'')
+    context.setAttribute('aria-pressed',String(!!desktop))
+    $('.la-desktop').hidden=!desktop
+    $('form').hidden=!!desktop
+    goal.disabled=!!localRun
+    review.disabled=!!localRun || !available || !goal.value.trim() || inCall
+    review.hidden=!!localRun
+    $('.la-cancel').hidden=!localRun
+    $('.la-start').lastChild.textContent=desktop?'Dictate task':'Start voice'
+    const hasStory=!!log.childElementCount
+    panel.classList.toggle('la-used',hasStory)
+    $('h2').textContent=status==='Luma Agent'?(hasStory?'Ready for more':'How can I help?'):status
+    $('.la-intro').hidden=hasStory || inCall || !!desktop
+    if(desktop && !inCall) $('h2').textContent=desktop.name
+    log.hidden=!!desktop
+    $('.la-actions').hidden=$('.la-children').hidden=!!desktop
+    $('.la-new').hidden=!hasStory || pending || !!desktop
+    const message=handoff?'Review the next step in chat.':pending?current()?.detail||'Connecting to your agent…':''
+    $('.la-progress').hidden=!message || !!desktop
+    if($('.la-progress').textContent!==message) $('.la-progress').textContent=message
+    $('.la-settings').hidden=available
+    $('.la-view').hidden=!ticket
+    $('.la-view').textContent=handoff?'Review in chat':'Open chat'
+    $('.la-reveal').hidden=!action
+    if(action) $('.la-reveal').textContent=action.noteId?'View note':action.workflowId?'View workflow':'Open '+pages.get(action.page)
+    $('.la-stop').hidden=!tracking() || busy || !active(current())
+    const key=JSON.stringify(children())
+    if(key!==childrenKey){
+      childrenKey=key
+      $('.la-children').replaceChildren(...children().map((row,index)=>{
+        const link=document.createElement('button')
+        link.type='button'
+        const name=row.machineName||row.name||'Task '+(index+1)
+        link.textContent=name+' · '+(needs(row)?'Review':row.detail||row.state)+' ↗'
+        link.onclick=()=>visit(()=>open(row.chatId,row.turnId))
+        return link
+      }))
+    }
+    $('.la-start').hidden=inCall || !voice.supported || !!localRun
+    $('.la-start').disabled=!available || pending
+    $('.la-mic').hidden=$('.la-end').hidden=!inCall
+    $('.la-mic').textContent=voice.paused?'Resume mic':'Pause mic'
+    $('.la-mic').disabled=pending && voice.paused
+    $('.la-sound').hidden=!inCall || !voice.canSpeak
+    $('.la-sound').textContent=voice.muted?'Unmute voice':'Mute voice'
+    $('.la-skip').hidden=voice.phase!=='speaking'
+    $('.la-privacy').textContent=!voice.supported?'Voice recognition is unavailable here. Type or use keyboard dictation.':
+      desktop?'Dictation uses your speech service. Review the text before starting.':
+      inCall?'Each finished phrase goes to your agent. End call stops the mic. Tasks continue.':
+      'Your '+(voice.source==='mac'?'Mac':'browser')+' may send audio to its speech service. Finished phrases go to your agent as chat.'
+    const warning=issue||voice.error||(!available && reason)||''
+    $('.la-warning').textContent=warning
+    $('.la-warning').hidden=!warning
+    controls()
+  }
+  async function visit(fn){
+    const version=revision
+    issue=''
+    if(call.state().active) call.stop()
+    toggle(false)
+    try{await fn()}catch(error){
+      if(version===revision){
+        issue=error.message||'Open the latest chat to continue.'
+        toggle(true)
+      }
+    }
+  }
+  function receive(packet){
+    if(!exact(tracking(),packet)) return false
+    reply=String(packet.reply||'Open chat for the latest result.')
+    const page=packet.lumaAction?.page
+    action=pages.has(page)?packet.lumaAction:undefined
+    issue=''
+    line(reply)
+    const voice=call.state()
+    if(voice.active && speakingTurn===ticket.turnId){
+      if(voice.paused) call.listen()
+      else call.speak(reply)
+    }
+    speakingTurn=undefined
+    draw()
+    bottom()
+    // Navigation only moves the workspace for a live request. A minimized
+    // panel leaves an explicit result link instead of interrupting editing.
+    if(action && !panel.hidden && !document.hidden && !document.querySelector('dialog[open]')){
+      const version=revision
+      Promise.resolve().then(()=>version===revision && action && navigate(action)).catch(error=>{
+        if(version===revision){issue=error.message||'Use the result link to open this page.';draw()}
+      })
+    }
+    return true
+  }
+  async function send(raw,spoken){
+    const text=raw.trim()
+    if(!text || !available || tracking() || busy || text.length>2000){
+      if(spoken){
+        call.stop()
+        issue=text.length>2000?'That phrase was too long. Try a shorter request.':'Wait for the current task, then try again.'
+        draw()
+      }
+      return
+    }
+    const version=revision
+    if(!spoken){
+      if(call.state().active) call.stop()
+      box.value=''
+    }
+    issue=''
+    action=undefined
+    busy=true
+    draw()
+    try{
+      const next=await submit(text,ticket?.chatId,ticket?.turnId)
+      if(version!==revision) return
+      if(!next?.chatId || !next.turnId) throw Error('Open Chats to check if your message arrived.')
+      ticket={chatId:next.chatId,turnId:next.turnId}
+      speakingTurn=spoken && call.state().active?ticket.turnId:undefined
+      reply=undefined
+      line(text,true)
+      if(next.receipt) receive({...next.receipt,...ticket})
+    }catch(error){
+      if(version!==revision) return
+      call.stop()
+      if(!box.value) box.value=text
+      issue=error.message||'Check Chats before sending again.'
+    }finally{
+      if(version===revision){busy=false;draw();bottom()}
+    }
+  }
+  function sync(data){
+    if(scope!==data.scope){
+      scope=data.scope||''
+      clear()
+      toggle(false)
+    }
+    providerRevision=data.providerRevision
+    sessions=data.sessions||[]
+    available=!!scope && !!data.available
+    reason=data.reason||'Select a provider in Settings to start.'
+    if(root.hidden!==!scope) root.hidden=trigger.hidden=!scope
+    if(call.state().active && (!available || attention())){
+      call.stop()
+      issue=available?'The call ended for a private step. Review the request in chat.':'Connection changed. The call ended.'
+    }
+    if(tracking() && sessions.some(s=>s.chatId===ticket.chatId && !exact(s,ticket))){
+      end()
+      issue='This chat continued elsewhere. Start a new request or open Chats to follow it.'
+      ticket=reply=action=undefined
+    }
+    const row=current()
+    if(tracking() && row && ['stopped','failed'].includes(row.state)){
+      call.stop()
+      receive({...ticket,reply:row.detail||'Open the chat to check this task.'})
+    }
+    draw()
+  }
+  function end(){
+    call.stop()
+    speakingTurn=undefined
+    draw()
+  }
+  context.onclick=()=>{
+    if(localRun || tracking() || busy) return
+    end()
+    issue=''
+    desktop=desktop?undefined:machine()
+    $('.la-desktop p').textContent=''
+    draw()
+    ;(desktop?goal:box).focus()
+  }
+  goal.oninput=()=>{review.disabled=!goal.value.trim() || !available || call.state().active || !!localRun}
+  review.onclick=async()=>{
+    const text=goal.value.trim(),dest=machine()
+    if(!desktop || !available || !dest || dest.key!==desktop.key || !text || text.length>1000 || localRun || call.state().active) return
+    issue=''
+    if(dest.key==='local' && native){
+      localRun=crypto.randomUUID()
+      $('.la-desktop p').textContent='Check the request on this Mac.'
+      native.postMessage({op:'goal',chatId:localRun,text,providerRevision})
+      draw()
+    }else if(dest.review){
+      await visit(()=>dest.review(text))
+    }
+  }
+  $('.la-cancel').onclick=()=>{
+    if(localRun) native.postMessage({op:'stopGoal',chatId:localRun})
+  }
+  if(native) window.addEventListener('lumaAppTask',({detail})=>{
+    if(!localRun || detail?.chatId!==localRun) return
+    $('.la-desktop p').textContent=[detail.application,detail.detail||detail.stage].filter(Boolean).join(' · ')
+    if(['complete','stopped','failed'].includes(detail.stage)){
+      localRun=undefined
+      if(detail.stage==='complete') goal.value=''
+    }
+    draw()
+  })
+  if(floating){
+    const pin=$('.la-pin')
+    pin.hidden=false
+    pin.onclick=()=>floating.postMessage(pinned?'restore':'pin')
+    window.addEventListener('lumaFloat',({detail})=>{
+      pinned=detail?.pinned===true
+      pin.setAttribute('aria-pressed',String(pinned))
+      pin.textContent=pinned?'Restore':'Float'
+      panel.classList.toggle('la-floating',pinned)
+      if(detail?.error) issue='Leave full screen to float Luma.'
+      draw()
+    })
+    window.addEventListener('lumaConductor',()=>toggle(true))
+  }
+  button.onclick=()=>toggle(panel.hidden)
+  trigger.onclick=()=>toggle(true,true)
+  hangup.onclick=$('.la-end').onclick=end
+  $('.la-new').onclick=()=>{clear();box.focus()}
+  $('.la-collapse').onclick=()=>toggle(false)
+  $('.la-settings').onclick=()=>visit(()=>navigate({page:'settings'}))
+  $('.la-view').onclick=()=>{
+    const ref=attention()||ticket
+    if(ref) void visit(()=>open(ref.chatId,ref.turnId))
+  }
+  $('.la-reveal').onclick=()=>{if(action) void visit(()=>navigate(action))}
+  $('.la-start').onclick=()=>{
+    issue=''
+    if(available && !tracking() && !busy) call.start()
+    draw()
+  }
+  $('.la-mic').onclick=()=>call.pause(!call.state().paused)
+  $('.la-sound').onclick=()=>call.mute(!call.state().muted)
+  $('.la-skip').onclick=()=>call.interrupt()
+  $('.la-stop').onclick=async()=>{
+    const t=tracking()
+    if(!t || !available || busy) return
+    end()
+    const version=revision
+    busy=true
+    draw()
+    try{await stop(t.chatId,t.turnId)}catch(error){
+      if(version===revision) issue=error.message||'Open chat to check the current task.'
+    }finally{if(version===revision){busy=false;draw()}}
+  }
+  $('form').onsubmit=event=>{event.preventDefault();void send(box.value,false)}
+  box.oninput=controls
+  box.onkeydown=event=>{
+    if(event.key==='Enter' && !event.isComposing && !event.shiftKey){
+      event.preventDefault()
+      void send(box.value,false)
+    }
+  }
+  document.addEventListener('keydown',event=>{
+    if(event.defaultPrevented || event.isComposing || !scope || document.querySelector('dialog[open]')) return
+    if(event.key==='Escape' && !panel.hidden){
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      toggle(false)
+    }
+  },true)
+  document.addEventListener('pointerdown',event=>{
+    if(!panel.hidden && !root.contains(event.target) && !panel.contains(event.target) && !trigger.contains(event.target)) toggle(false)
+  },true)
+  // Hide the call before reviewing a modal or switching windows. No spoken
+  // permission or private credentials are used as an approval.
+  const dialogs=new MutationObserver(records=>{
+    if(!records.some(r=>r.target.tagName==='DIALOG' && r.target.open)) return
+    if(call.state().active) end()
+    toggle(false)
+  })
+  dialogs.observe(document.body,{attributeFilter:['open'],subtree:true})
+  window.addEventListener('pagehide',()=>{end();toggle(false)})
+  window.addEventListener('pageshow',()=>draw())
+  return {sync,receive,tracking}
+}
