@@ -7,14 +7,15 @@ import Foundation
 struct PermissionTests {
     static func main() async {
         windowPlacement()
-        var seen = false
+        await updateReminders()
+        var seen: PermissionGuideState.Review?
         var checks: [MacPermission] = []
         var prompts: [MacPermission.Prompt] = []
         var panes: [MacPermission] = []
         var grants = [MacPermission: MacPermission.Grant]()
         var alertChanges = 0
         let effects = PermissionGuideState.Access(
-            seen: { seen }, markSeen: { seen = true },
+            previous: { seen }, remember: { seen = $0 },
             check: { value in checks.append(value); return grants[value] ?? .available },
             request: { value in
                 prompts.append(value)
@@ -22,11 +23,6 @@ struct PermissionTests {
             },
             settings: { value in panes.append(value); return value == .accessibility }
         )
-        let state = PermissionGuideState(access: effects)
-        precondition(!state.shouldOffer(visible: false, active: true))
-        precondition(!state.shouldOffer(visible: true, active: false))
-        precondition(state.shouldOffer(visible: true, active: true))
-        state.markSeen()
         let restart = PermissionGuideState(access: effects)
         restart.notificationAccessChanged = { alertChanges += 1 }
         precondition(!restart.shouldOffer(visible: true, active: true))
@@ -89,7 +85,7 @@ struct PermissionTests {
         precondition(!restart.screenReady && restart.helperMessage.contains("unavailable"))
         restart.probe = { Hub.ScreenPermissions(screenRecording: false, accessibility: true, postEvent: true) }
         await restart.refresh()
-        precondition(!restart.screenReady && restart.helperMessage.contains("helper still needs"))
+        precondition(!restart.screenReady && restart.helperMessage.contains("refresh the helper"))
         restart.probe = { Hub.ScreenPermissions(screenRecording: true, accessibility: true, postEvent: true) }
         await restart.refresh()
         precondition(restart.screenReady && restart.helperMessage.contains("have screen"))
@@ -111,6 +107,60 @@ struct PermissionTests {
         setupStatus(restart)
         await timers()
         print("Passed simulated Mac permissions, setup status, explicit requests, revocation and timer delivery.")
+    }
+
+    static func updateReminders() async {
+        typealias Review = PermissionGuideState.Review
+        precondition(Review.previouslyReviewed(["LumaSetupReviewed.42": false, "LumaSetupReviewed.58": true]))
+        precondition(!Review.previouslyReviewed(["LumaSetupReviewed.57": false, "Other.1": true]))
+        var previous: Review?
+        var grants = [MacPermission: MacPermission.Grant]()
+        let access = PermissionGuideState.Access(
+            previous: { previous }, remember: { previous = $0 },
+            check: { grants[$0] ?? .available },
+            request: { _ in preconditionFailure("A preflight must not request access") },
+            settings: { _ in preconditionFailure("A preflight must not open System Settings") }
+        )
+        let state = PermissionGuideState(access: access)
+        precondition(!state.shouldOffer(visible: true, active: true))
+        await state.refresh()
+        precondition(!state.shouldOffer(visible: false, active: true))
+        precondition(!state.shouldOffer(visible: true, active: false))
+        precondition(state.shouldOffer(visible: true, active: true))
+        state.markSeen()
+        precondition(previous == .both)
+        let next = PermissionGuideState(access: access)
+        func check(_ expected: Bool, requests: Bool = true) async {
+            await next.refresh()
+            next.updatePairings(.init(devices: [], requests: requests))
+            precondition(next.shouldOffer(visible: true, active: true) == expected)
+        }
+        await check(false) // New build, same missing permissions.
+        grants[.accessibility] = .allowed
+        await check(false, requests: false)
+        await check(true)
+        next.markSeen()
+        precondition(previous == .screenRecording)
+        await check(false)
+        grants[.screenRecording] = .allowed
+        await check(false) // No result from the helper yet.
+        precondition(!next.screenReady && previous == .screenRecording)
+        next.probe = { .init(screenRecording: true, accessibility: true, postEvent: true) }
+        await check(false)
+        precondition(next.screenReady && previous == .reviewed)
+        previous = nil
+        await check(false) // An updated installer should stay quiet even without a review flag.
+        precondition(previous == .reviewed)
+        next.probe = { .init(screenRecording: true, accessibility: true, postEvent: false) }
+        await check(true)
+        precondition(!next.screenReady && next.helperMessage.contains("refresh the helper"))
+        next.markSeen()
+        await check(false)
+        next.probe = { .init(screenRecording: true, accessibility: true, postEvent: true) }
+        await check(false)
+        grants[.screenRecording] = .available // A genuine loss warrants another reminder.
+        await check(true)
+        precondition(!next.screenReady)
     }
 
     static func windowPlacement() {

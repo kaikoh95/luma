@@ -72,22 +72,42 @@ enum MacPermission: CaseIterable, Hashable {
     }
 }
 
-// No OS checks or requests during construction or banner presentation. The
-// dashboard can open this guide, but only native buttons request permissions.
+// Preflight checks are read-only. The dashboard can open this guide, but
+// only a native button requests the specific permission it describes.
 @MainActor
 final class PermissionGuideState: ObservableObject {
+    // Persist only what the person has already been reminded about. Never
+    // infer a grant from preferences, even if a previous build was ready.
+    enum Review: String {
+        case reviewed, both, accessibility, screenRecording, input, helper
+
+        static let key = "LumaSetupReviewed"
+        static func previouslyReviewed(_ settings: [String: Any]) -> Bool {
+            settings.contains { name, value in
+                name.hasPrefix(key + ".") && value as? Bool == true
+            }
+        }
+    }
+
     struct Access {
-        let seen: () -> Bool
-        let markSeen: () -> Void
+        let previous: () -> Review?
+        let remember: (Review) -> Void
         let check: (MacPermission) async -> MacPermission.Grant
         let request: (MacPermission.Prompt) async -> Void
         let settings: (MacPermission) -> Bool
 
         @MainActor static var system: Access {
-            let key = "LumaSetupReviewed." + (Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "dev")
+            let defaults = UserDefaults.standard
+            let key = Review.key
+            if defaults.object(forKey: key) == nil,
+               let id = Bundle.main.bundleIdentifier,
+               let settings = defaults.persistentDomain(forName: id),
+               Review.previouslyReviewed(settings) {
+                defaults.set(Review.reviewed.rawValue, forKey: key)
+            }
             return Access(
-                seen: { UserDefaults.standard.bool(forKey: key) },
-                markSeen: { UserDefaults.standard.set(true, forKey: key) },
+                previous: { defaults.string(forKey: key).flatMap(Review.init(rawValue:)) },
+                remember: { defaults.set($0.rawValue, forKey: key) },
                 check: { permission in
                     switch permission {
                     case .notifications:
@@ -186,17 +206,33 @@ final class PermissionGuideState: ObservableObject {
         screenGrantCount == 2 && helper?.screenRecording == true && helper?.accessibility == true && helper?.postEvent == true
     }
 
+    private var review: Review? {
+        guard let count = screenGrantCount else { return nil }
+        if count == 0 { return .both }
+        if grants[.screenRecording] != .allowed { return .screenRecording }
+        if grants[.accessibility] == .windowsOnly { return .input }
+        if grants[.accessibility] != .allowed { return .accessibility }
+        // A missing probe result isn't evidence of a revoked grant.
+        guard helper != nil else { return nil }
+        return screenReady ? .reviewed : .helper
+    }
+
     var helperMessage: String {
         guard checkedHelper else { return "Checking the installed helper…" }
         guard let helper else { return "Helper unavailable. Reopen the installed Luma app and check again." }
         if screenReady { return "Luma and the helper have screen and input access." }
         if screenGrantCount == 2 {
-            return "Settings allow Luma, but the helper still needs access. Quit and reopen Luma, then check again."
+            return "Luma has both permissions. Reopen Luma to refresh the helper, then check again."
         }
         if helper.screenRecording && helper.accessibility && helper.postEvent {
             return "The helper is ready. Reopen Luma to refresh its permission status."
         }
-        return "Enable both permissions on this Mac. The web portal cannot grant them for you."
+        switch review {
+        case .screenRecording: return "Allow Screen Recording on this Mac to share the display."
+        case .accessibility: return "Allow Accessibility on this Mac for remote clicks and typing."
+        case .input: return "Allow input control on this Mac for remote clicks and typing."
+        default: return "Allow Accessibility and Screen Recording on this Mac to enable screen control."
+        }
     }
 
     private let access: Access
@@ -211,8 +247,17 @@ final class PermissionGuideState: ObservableObject {
     var notificationAccessChanged: (() -> Void)?
 
     init(access: Access) { self.access = access }
-    func shouldOffer(visible: Bool, active: Bool) -> Bool { visible && active && !access.seen() }
-    func markSeen() { access.markSeen() }
+    var hasReviewed: Bool { access.previous() != nil }
+
+    func shouldOffer(visible: Bool, active: Bool) -> Bool {
+        guard visible, active, let review, review != .reviewed else { return false }
+        guard let previous = access.previous() else { return true }
+        return pairings?.requests == true && previous != review
+    }
+
+    func markSeen() {
+        if let review, access.previous() != review { access.remember(review) }
+    }
 
     func updateSetup(_ status: Hub.SetupStatus?) {
         if setup != status { setup = status }
@@ -241,6 +286,8 @@ final class PermissionGuideState: ObservableObject {
         updatePairings(devices)
         let newAlerts = next[.notifications] == .allowed && grants[.notifications] != .allowed
         grants = next
+        // After a successful check, a later loss of access warrants a fresh reminder.
+        if screenReady { markSeen() }
         if newAlerts { notificationAccessChanged?() }
     }
 
@@ -267,6 +314,12 @@ final class PermissionGuideState: ObservableObject {
 @MainActor
 final class PermissionGuide: NSObject {
     private let state = PermissionGuideState(access: .system)
+    private let reviewAtLaunch: Bool
+
+    init(reviewAtLaunch: Bool = false) {
+        self.reviewAtLaunch = reviewAtLaunch
+    }
+
     weak var hub: Hub? {
         didSet {
             state.hub = hub
@@ -325,23 +378,25 @@ final class PermissionGuide: NSObject {
         guard !checkedAtLaunch, banner == nil, !isVisible, dashboard.isVisible,
               !dashboard.isMiniaturized, NSApp.isActive else { return }
         checkedAtLaunch = true
-        let first = state.shouldOffer(visible: true, active: true)
         Task { @MainActor [weak self, weak dashboard] in
             guard let self, let dashboard else { return }
             await state.refresh()
-            guard !isVisible, banner == nil, dashboard.isVisible, NSApp.isActive else {
+            guard !isVisible, banner == nil, dashboard.isVisible, !dashboard.isMiniaturized, NSApp.isActive else {
                 checkedAtLaunch = false
                 return
             }
-            guard first || (!state.screenReady && state.pairings?.requests == true) else { return }
-            showBanner(on: dashboard, alerts: false)
-            state.markSeen()
+            guard state.shouldOffer(visible: dashboard.isVisible, active: NSApp.isActive) else { return }
+            if reviewAtLaunch { open() }
+            else {
+                showBanner(on: dashboard, alerts: false)
+                state.markSeen()
+            }
         }
     }
 
     func offerAlerts(on dashboard: NSWindow) {
         guard !offeredAlerts, banner == nil, !isVisible, NSApp.isActive, dashboard.isKeyWindow,
-              !state.shouldOffer(visible: true, active: true) else { return }
+              state.hasReviewed else { return }
         offeredAlerts = true
         showBanner(on: dashboard, alerts: true)
     }
@@ -368,14 +423,19 @@ final class PermissionGuide: NSObject {
     }
 
     func refreshIfVisible() {
-        if isVisible { Task { await state.refresh() } }
+        if isVisible {
+            Task {
+                await state.refresh()
+                if isVisible && !state.alertsFirst { state.markSeen() }
+            }
+        }
     }
 
     func open(alertsFirst: Bool = false, fullControl: Bool = false) {
         guard !state.trustBusy else { window?.makeKeyAndOrderFront(nil); return }
         state.prepareControl(fullControl)
         checkedAtLaunch = true
-        state.markSeen()
+        if !alertsFirst { state.markSeen() }
         state.alertsFirst = alertsFirst
         state.showTools = false
         dismissBanner()
@@ -457,7 +517,7 @@ private struct PermissionPanel: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Before you leave this Mac").font(.title2.weight(.semibold))
                             .accessibilityAddTraits(.isHeader)
-                        Text("Keep Luma running and the Mac awake. Review access here after each update.")
+                        Text("Keep Luma running and the Mac awake for remote sessions.")
                             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer()
@@ -522,13 +582,7 @@ private struct PermissionPanel: View {
                 Text("Installed helper  ·  Screen \(flags.screenRecording ? "✓" : "off")  ·  Accessibility \(flags.accessibility ? "✓" : "off")  ·  Input \(flags.postEvent ? "✓" : "off")")
                     .foregroundStyle(.secondary).font(.callout)
             }
-            if !state.screenReady {
-                Text("Already enabled in Settings? Remove the old Luma entry and add this installed copy again. Reopen Luma if prompted.")
-                    .font(.callout).foregroundStyle(.secondary)
-                Button("Show this copy in Finder") {
-                    NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
-                }
-            }
+            installedCopy
             Divider()
             permission(.accessibility)
             Divider()
@@ -546,6 +600,20 @@ private struct PermissionPanel: View {
                 Button("Review access in Machine pool…") { navigate(.screen(.pool)) }
             }
         }.fixedSize(horizontal: false, vertical: true).cardStyle()
+    }
+
+    @ViewBuilder private var installedCopy: some View {
+        if let count = state.screenGrantCount, count < 2 {
+            DisclosureGroup("Already enabled in System Settings?") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Reopen Luma and choose Check again. If a permission still shows as off, check that Settings lists this copy of Luma.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    Button("Show this copy in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+                    }
+                }
+            }
+        }
     }
 
     @ViewBuilder private var trustedControls: some View {
@@ -610,14 +678,12 @@ private struct PermissionPanel: View {
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                     } else {
-                        Text("Enable Luma in both settings, then return here. You’ll confirm separately before anyone gets full control.")
-                        permission(.accessibility).cardStyle()
-                        permission(.screenRecording).cardStyle()
+                        Text("After setup, you’ll confirm separately before anyone gets full control.")
+                        if state.grants[.accessibility] != .allowed { permission(.accessibility).cardStyle() }
+                        if state.grants[.screenRecording] != .allowed { permission(.screenRecording).cardStyle() }
                         Label(state.helperMessage, systemImage: "info.circle")
                         if let hint = state.settingsHint { Text(hint) }
-                        Text("Already enabled? Remove the old Luma entry in both settings, add this copy and reopen Luma.")
-                            .font(.callout).foregroundStyle(.secondary)
-                        Button("Show this copy in Finder") { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) }
+                        installedCopy
                     }
                     if let hint = state.trustHint { Text(hint).font(.callout) }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(20)

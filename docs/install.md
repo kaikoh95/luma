@@ -53,6 +53,8 @@ Compare all 64 hexadecimal characters with the entry for your file. **Stop if th
 
 ## Start your coordinator
 
+**Updating a Mac?** Keep Luma in Applications. Check **Settings → Mac permissions** before changing an existing grant. Ad hoc builds can require new approval. If you build locally, [reuse your signing identity](../mac/README.md#keep-mac-permissions-across-local-builds).
+
 - **Mac** — Open the DMG, drag Luma to Applications and eject the image. For the ZIP, extract it and move Luma to Applications. Open Luma. Closing its window keeps it running. Click its Dock icon to return.
 - **Windows** — Extract the entire ZIP, keeping `coordinator` beside `Luma.exe`. Open `Luma.exe` and choose **Start coordinator**. To receive Windows app actions or sync the PC clipboard, [pair the Windows app](#open-the-receiving-app) separately.
 - **Linux** — Extract the archive under your home folder. In the extracted folder, run `./Luma.sh` as your normal user. Keep that terminal open. Press **Ctrl+C** there to stop hosting.

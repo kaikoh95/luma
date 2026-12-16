@@ -8,7 +8,7 @@ Closing the window keeps your Mac available to paired devices. **Luma → Quit L
 
 The setup window matches the height of the main Luma window. Scroll the cards to review all permissions. The tabs and bottom controls stay visible.
 
-Use the **Before you leave this Mac** reminder or **Luma → Mac permissions…** to check the app and installed helper. Use the request buttons for the permissions you want. After approving them in System Settings, return to Luma and choose **Check again**. An updated ad-hoc signed build may require fresh approval.
+Use **Settings → Mac permissions** to check Luma and its helper. Approve only the permissions you need, then choose **Check again**. Keep existing entries in System Settings. If macOS asks for a restart, quit and reopen Luma.
 
 | Permission | When to allow it |
 |---|---|
@@ -87,7 +87,26 @@ open mac/bin/Luma.app
 
 The development build uses your current Node executable and the live `hub/` and `web/` directories. Keep the app in `mac/bin`. Quit an existing instance or terminal hub before opening another copy. The dashboard uses loopback port 9043. Pairing and device requests use port 9044 on the selected Wi-Fi or Tailscale interface.
 
-For a movable app on the same architecture, run `./mac/build.sh --bundle`. The script packages the dashboard, hub, production packages, native helpers and a standalone Node runtime from PATH. Set LUMA_NODE to choose the path of a specific standalone build. Use a standalone Node distribution without non-system dynamic library dependencies for portability. This local build is ad hoc signed and has no Apple notarization. A new build replaces the previous output in `mac/bin`.
+For a movable app on the same architecture, run `./mac/build.sh --bundle`. Set `LUMA_NODE` to select a standalone Node distribution. A build without a signing option is ad hoc and has no Apple notarization. An update can require fresh approval.
+
+## Keep Mac permissions across local builds
+
+For your own Mac, use a valid **Apple Development** certificate from Xcode → Settings → Accounts → Manage Certificates. Keep the signing key in Keychain. From a trusted checkout, choose its full fingerprint from the first command.
+
+```sh
+security find-identity -v -p codesigning
+./mac/build.sh --bundle --development YOUR_CERTIFICATE_FINGERPRINT
+```
+
+Quit Luma, replace `/Applications/Luma.app` with `mac/bin/Luma.app` and open it. Switching from an ad hoc build may require one new approval. For subsequent builds use this command before replacing the app.
+
+```sh
+./mac/build.sh --bundle --local-update
+```
+
+This reuses the installed certificate and checks that macOS recognizes both versions of Luma and its helpers as the same code. If it fails, keep the installed app. Avoid alternating local builds and downloaded releases. macOS can still request access again.
+
+For public downloads, use [Developer ID and notarization](../scripts/build-release.md). Never distribute a personal development build. [How Apple identifies updates](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements).
 
 ## Share clipboard items
 

@@ -7,7 +7,7 @@ Use `scripts/build-release.py` on an Apple silicon Mac to replace the six deskto
 | `SHA256SUMS` | `Luma-macOS-arm64.zip`, `Luma-Windows-x64.zip`, `Luma-Linux-x64.tar.gz`, `Luma-Linux-arm64.tar.gz` |
 | `Luma-Extras-SHA256SUMS` | `Luma-macOS-arm64.dmg`, `Luma-App-Icons.zip` |
 
-The release includes macOS, Windows and Linux desktop builds.
+The release includes macOS, Windows and Linux desktop builds. The default Mac build is ad hoc signed. Only [Developer ID builds](#developer-id-releases) submit installers to Apple.
 
 ## Before you build
 
@@ -36,6 +36,26 @@ Build, verify and atomically replace the local set.
 uv run --python 3.12 scripts/build-release.py
 ```
 
+## Developer ID releases
+
+Use the same Apple team for every public update. Install one valid [Developer ID Application certificate](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/) for that team with its private key in Keychain. Set up a matching [notarytool Keychain profile](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow) once using the interactive prompts.
+
+```sh
+xcrun notarytool store-credentials "Luma releases"
+```
+
+When authorized to submit both Mac downloads to Apple, replace `TEAMID1234` with the 10-character team ID. Pass only the profile name. Keep passwords, private keys and certificates out of Git.
+
+```sh
+uv run --python 3.12 scripts/build-release.py --developer-id TEAMID1234 --notary-profile "Luma releases"
+```
+
+**Adding `--check-only` still submits both Mac downloads to Apple** and discards the staged files afterward. Offline `--verify-only` rejects signing flags.
+
+The builder signs the app and its helpers, checks compatibility with the previous signed release, and submits the ZIP. It staples the ticket to the app, rebuilds the ZIP and validates the extracted copy. It signs and submits the disk image separately, staples its ticket and updates the manifests. A failed step leaves the previous downloads in place. After the first Developer ID release, the builder refuses to replace it with an ad hoc build. The first switch from ad hoc signing may require fresh macOS permission grants.
+
+## Verification and cleanup
+
 Only one build runs at a time. The private workspace `tmp/luma-release-work/` holds an allowlisted Git snapshot of the main commit, the selected native inputs, subprocess temporary files and build products. The Mac build uses `mac/build.sh --bundle`. Windows and Linux use [the portable packager](package-coordinator.md). The branded download builder verifies the Mac signature, disk image and icons. Empty caches may require network access for dependencies and Node distributions.
 
 The final checks cover both manifests, all six downloads, bounded archive members, private file and content markers, packaged runtime sources, Windows inputs and signed Mac app bytes. The builder also runs the installer smoke tests against the staged files before replacing any downloads. Offline verification checks the current hashes, archive structure, private markers and disk image. It allows the working tree to be newer. To repeat the installer smoke tests, run `python3 scripts/verify-installers.py releases` on the matching checkout.
@@ -50,4 +70,4 @@ The builder clears its generated files on exit, retaining only its ownership mar
 
 If a previous process is still running, let it finish. If a temporary disk image is still mounted, confirm it belongs to the interrupted build and eject it before retrying. The builder refuses recovery for an invalid marker, unsafe permissions, linked workspace or unexpected top-level contents. Inspect the workspace manually in that case. Keep the lock and marker intact while any build is running. Older randomly named staging directories are outside automatic cleanup.
 
-Run the isolated packaging tests with `uv run --offline --python 3.12 tests/build-release.test.py`. They use synthetic inputs and disposable directories.
+Run the isolated packaging tests with `uv run --offline --python 3.12 tests/build-release.test.py`. They use synthetic inputs, simulate Apple commands and never submit builds.

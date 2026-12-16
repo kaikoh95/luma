@@ -5,7 +5,7 @@ test_app_is_current() {
     local app=bin/Luma.app/Contents resource=bin/Luma.app/Contents/Resources
     local src key expected sdk
     [[ -x "$app/MacOS/Luma" && -x bin/luma-action && -x bin/luma-credentials ]] || return 1
-    for src in build.sh VirtualMonitor.m VirtualMonitor.h Launcher Launcher/Info.plist Launcher/Luma.entitlements Launcher/*.swift; do
+    for src in build.sh signing.py VirtualMonitor.m VirtualMonitor.h Launcher Launcher/Info.plist Launcher/Luma.entitlements Launcher/*.swift; do
         [[ ! "$src" -nt "$app/MacOS/Luma" ]] || return 1
     done
     for src in Action Action/*.swift Launcher/ShareDisplay.swift; do
@@ -42,6 +42,7 @@ test_app_is_current() {
         [[ -s "$resource/node-path" && -x "$(<"$resource/node-path")" ]] || return 1
     fi
 }
+/usr/bin/python3 -B Tests/SigningTests.py
 if ! test_app_is_current; then ./build.sh; fi
 tmp="$(mktemp -d "$PWD/bin/LumaTests.XXXXXXXX")"
 trap 'rm -rf "$tmp"' EXIT

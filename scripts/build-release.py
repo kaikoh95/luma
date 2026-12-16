@@ -6,6 +6,7 @@ from contextvars import ContextVar
 import ctypes
 import fcntl
 import hashlib
+import json
 import os
 from pathlib import Path, PurePosixPath
 import platform
@@ -16,19 +17,21 @@ import stat
 import subprocess
 import sys
 import tarfile
+from typing import NamedTuple
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 MAC = "Luma-macOS-arm64.zip"
+DMG = "Luma-macOS-arm64.dmg"
 WIN = "Luma-Windows-x64.zip"
 PORTABLE = {WIN, "Luma-Linux-x64.tar.gz", "Luma-Linux-arm64.tar.gz"}
 CORE = {MAC} | PORTABLE
 # Only an intact prior managed release may retire these files on exchange.
-EXTRA = {"Luma-App-Icons.zip", "Luma-macOS-arm64.dmg"}
+EXTRA = {"Luma-App-Icons.zip", DMG}
 MANIFESTS = {"SHA256SUMS": CORE, "Luma-Extras-SHA256SUMS": EXTRA}
 WINDOWS_INPUTS = {"Luma.exe", "README.md", "Desktop-LICENSE.txt", "Runtime-LICENSE.txt", "Third-party-notices.txt"}
 ASSETS = {"web/inter.woff2", "web/orb.png", "web/favicon.png", "web/inter-LICENSE.txt", "web/lucide-LICENSE.txt"}
-SOURCES = ASSETS | {"LICENSE", "package.json", "package-lock.json", "mac/build.sh", "mac/ProviderKey.swift",
+SOURCES = ASSETS | {"LICENSE", "package.json", "package-lock.json", "mac/build.sh", "mac/signing.py", "mac/ProviderKey.swift",
                     "mac/VirtualMonitor.h", "mac/VirtualMonitor.m",
                     "scripts/verify-installers.py",
                     "mac/Launcher/Info.plist", "mac/Launcher/Luma.entitlements",
@@ -87,8 +90,9 @@ def checksums(folder, allow_legacy=False):
     return result
 
 
-def write_core(folder):
-    (folder / "SHA256SUMS").write_text("".join(f"{digest(folder / n)}  {n}\n" for n in sorted(CORE)), "ascii")
+def write_manifest(folder, manifest):
+    entries = sorted(MANIFESTS[manifest])
+    (folder / manifest).write_text("".join(f"{digest(folder / n)}  {n}\n" for n in entries), "ascii")
 
 
 def owner_stamp(work):
@@ -355,24 +359,117 @@ def verify(folder, source=None, runtime=()):
     for name in sorted(CORE | {"Luma-App-Icons.zip"}):
         verify_archive(folder / name, source, runtime)
         print("Verified", name, flush=True)
-    command(["/usr/bin/hdiutil", "verify", "-quiet", folder / "Luma-macOS-arm64.dmg"], ROOT, timeout=180)
+    command(["/usr/bin/hdiutil", "verify", "-quiet", folder / DMG], ROOT, timeout=180)
     return hashes
 
 
-def build(work, commit):
+class Distribution(NamedTuple):
+    team: str
+    profile: str
+
+
+def distribution(team, profile):
+    if team is None and profile is None:
+        return None
+    require(team and profile, "Pass --developer-id and --notary-profile together.")
+    require(re.fullmatch(r"[A-Z0-9]{10}", team), "Expected a 10-character Apple team ID.")
+    require(profile.isprintable() and profile == profile.strip() and not profile.startswith("-")
+            and "/" not in profile and "\\" not in profile,
+            "Use the name of an existing notarytool Keychain profile.")
+    return Distribution(team, profile)
+
+
+def previous_app(work, signing):
+    # Read the previous launcher from the verified release, never from the
+    # development machine's installed app. Only a hash-bound signature can
+    # be replaced by an ad hoc build. Unknown signatures fail closed.
+    archive = ROOT / "releases" / MAC
+    launcher = work / "temp" / "previous-Luma"
+    with zipfile.ZipFile(archive) as bundle:
+        entries = [entry for entry in bundle.infolist() if entry.filename == "Luma.app/Contents/MacOS/Luma"]
+        require(len(entries) == 1 and 0 < entries[0].file_size <= 160 * MIB, "Invalid prior Mac launcher")
+        with bundle.open(entries[0]) as stream, launcher.open("xb") as output:
+            shutil.copyfileobj(stream, output)
+    requirement = command(["/usr/bin/codesign", "--display", "-r-", launcher], ROOT, capture=True)
+    if re.fullmatch(rb'(?:# )?designated => cdhash H"[0-9a-fA-F]{40,64}"', requirement.strip()):
+        return None
+    require(signing, "The prior release uses a signing identity. Use --developer-id and --notary-profile.")
+    verify_archive(archive)
+    return unpack_app(archive, work / "temp" / "previous")
+
+
+def unpack_app(archive, folder):
+    # Called only after verify_archive validates paths, modes and size limits.
+    folder.mkdir()
+    command(["/usr/bin/ditto", "-x", "-k", "--noextattr", "--noqtn", archive, folder], ROOT, timeout=180)
+    return folder / "Luma.app"
+
+
+def notarize(archive, target, profile):
+    print("Submitting", archive.name, "to Apple for notarization.", flush=True)
+    reply = command(["/usr/bin/xcrun", "notarytool", "submit", archive, "--keychain-profile", profile,
+                     "--output-format", "json", "--wait", "--timeout", "1h"], ROOT, timeout=4200, capture=True)
+    result = json.loads(reply)
+    require(isinstance(result, dict) and result.get("status") == "Accepted",
+            "Apple did not accept " + archive.name + ". Check notarytool history and log before retrying.")
+    command(["/usr/bin/xcrun", "stapler", "staple", target], ROOT, timeout=300)
+    command(["/usr/bin/xcrun", "stapler", "validate", target], ROOT, timeout=300)
+
+
+def notarize_image(stage, fingerprint, profile):
+    image = stage / DMG
+    identifier = "local.luma.mac.dmg"
+    requirement = f'identifier "{identifier}" and anchor apple generic and certificate leaf = H"{fingerprint}"'
+    verify_image = ["/usr/bin/codesign", "--verify", "--strict", "--test-requirement", "=" + requirement, image]
+    checksums(stage)
+    command(["/usr/bin/codesign", "--sign", fingerprint, "--timestamp", "--identifier", identifier, image],
+            ROOT, timeout=300)
+    command(verify_image, ROOT)
+    notarize(image, image, profile)
+    command(verify_image, ROOT)
+    write_manifest(stage, "Luma-Extras-SHA256SUMS")
+
+
+def build(work, commit, signing=None):
+    previous = previous_app(work, signing)
     source, runtime = snapshot(work, commit)
     stage = work / "release"
     stage.mkdir()
-    command(["/bin/bash", "mac/build.sh", "--bundle"], source, timeout=900)
-    command(["/usr/bin/zip", "-Xqry", stage / MAC, "Luma.app"], source / "mac/bin", timeout=180)
+    flags = ["--developer-id", signing.team] if signing else []
+    signer = [sys.executable, "mac/signing.py"]
+    if signing:
+        fingerprint = command([*signer, "identity", *flags], source, capture=True).strip().decode("ascii")
+        require(re.fullmatch(r"[A-Fa-f0-9]{40}", fingerprint), "Expected a Developer ID certificate fingerprint")
+    else:
+        print("Building an ad hoc Mac release without notarization.", flush=True)
+    command(["/bin/bash", "mac/build.sh", "--bundle", *flags], source, timeout=900)
+    archive = stage / MAC
+    app = source / "mac/bin/Luma.app"
+    pack = ["/usr/bin/zip", "-Xqry", archive, app.name]
+    command(pack, app.parent, timeout=180)
+    if signing:
+        # ZIPs cannot carry a stapled ticket themselves. Staple the contained
+        # app, rebuild the ZIP and validate the copy customers will extract.
+        continuity = ["--previous", previous] if previous else []
+        command([*signer, "verify", app, *flags, *continuity], source, timeout=300)
+        verify_archive(archive, source, runtime)
+        notarize(archive, app, signing.profile)
+        archive.unlink()
+        command(pack, app.parent, timeout=180)
+        verify_archive(archive, source, runtime)
+        extracted = unpack_app(archive, work / "temp" / "stapled")
+        command([*signer, "verify", extracted, *flags, *continuity], source, timeout=300)
+        command(["/usr/bin/xcrun", "stapler", "validate", extracted], ROOT, timeout=300)
     package_coordinator(source)
     for name in PORTABLE:
         normal(source / "tmp/pool-builds" / name).replace(stage / name)
-    write_core(stage)
+    write_manifest(stage, "SHA256SUMS")
     extras = work / "extras"
     command(["uv", "run", "--python", "3.12", "scripts/package-downloads.py", stage, extras], source, timeout=900)
     for name in EXTRA | {"Luma-Extras-SHA256SUMS"}:
         normal(extras / name).replace(stage / name)
+    if signing:
+        notarize_image(stage, fingerprint, signing.profile)
     staged = verify(stage, source, runtime)
     # Smoke-test this commit before the atomic directory exchange.
     command([sys.executable, "scripts/verify-installers.py", stage], source, timeout=300)
@@ -400,7 +497,7 @@ def clean_duplicates(folder, old, new):
         folder.rmdir()
 
 
-def refresh(check_only=False):
+def refresh(check_only=False, signing=None):
     current, temp = ROOT / "releases", ROOT / "tmp"
     temp.mkdir(exist_ok=True)
     fd = os.open(directory(temp) / "release.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
@@ -415,7 +512,7 @@ def refresh(check_only=False):
         commit = head()
         old = checksums(current, allow_legacy=True)
         with workspace(lock) as scratch:
-            stage, new = build(scratch, commit)
+            stage, new = build(scratch, commit, signing)
             require(head() == commit and checksums(current, allow_legacy=True) == old,
                     "The checkout or current releases changed during packaging")
             if check_only:
@@ -430,21 +527,26 @@ def refresh(check_only=False):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--verify-only", action="store_true", help="Check existing downloads without building")
     group.add_argument("--check-only", action="store_true", help="Build and verify, then discard staging")
+    parser.add_argument("--developer-id", metavar="TEAMID", help="Sign using the team's Developer ID Application identity")
+    parser.add_argument("--notary-profile", metavar="PROFILE",
+                        help="Submit the Mac ZIP and DMG to Apple via this notarytool Keychain profile, even with --check-only")
     args = parser.parse_args()
+    signing = distribution(args.developer_id, args.notary_profile)
+    require(not (args.verify_only and signing), "Offline verification does not sign or submit builds.")
     require(sys.platform == "darwin" and platform.machine() == "arm64", "Use an Apple silicon Mac")
     if args.verify_only:
         verify(ROOT / "releases")
     else:
-        refresh(args.check_only)
+        refresh(args.check_only, signing)
 
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
         main()
-    except (ValueError, OSError, subprocess.TimeoutExpired, KeyboardInterrupt) as error:
+    except (ValueError, OSError, zipfile.BadZipFile, subprocess.TimeoutExpired, KeyboardInterrupt) as error:
         sys.exit("Release stopped. " + (str(error) or "Interrupted"))

@@ -30,7 +30,7 @@ def fixture(folder, payload):
     folder.mkdir()
     for name in release.CORE | release.EXTRA:
         (folder / name).write_bytes(payload + name.encode("ascii"))
-    release.write_core(folder)
+    release.write_manifest(folder, "SHA256SUMS")
     extra = "".join(f"{release.digest(folder / n)}  {n}\n" for n in sorted(release.EXTRA))
     (folder / "Luma-Extras-SHA256SUMS").write_text(extra)
     return release.checksums(folder)
@@ -54,10 +54,144 @@ class ReleaseTests(unittest.TestCase):
 
     def test_mac_signing_inputs(self):
         import plistlib
-        for path in ("mac/Launcher/Info.plist", "mac/Launcher/Luma.entitlements"):
+        for path in ("mac/Launcher/Info.plist", "mac/Launcher/Luma.entitlements", "mac/signing.py"):
             self.assertIn(path, release.SOURCES)
         entitlements = plistlib.loads((script.parent.parent / "mac/Launcher/Luma.entitlements").read_bytes())
         self.assertEqual(entitlements, {"com.apple.security.device.audio-input": True})
+
+    def test_developer_id_and_keychain_profile_require_explicit_pair(self):
+        team, profile = "ABC123DEFG", "Luma notary"
+        self.assertIsNone(release.distribution(None, None))
+        for values in [(team, None), (None, profile), ("", ""), ("abc123defg", profile),
+                       ("ABC123DEF", profile), (team, "-v"), (team, "bad\nname"), (team, "/tmp/key")]:
+            with self.subTest(values=values), self.assertRaises(ValueError):
+                release.distribution(*values)
+        flags = ["--developer-id", team, "--notary-profile", profile]
+        with patch.object(release, "refresh") as refresh, patch.object(release, "verify") as verify:
+            with patch.object(sys, "argv", ["build-release", "--verify-only", *flags]), self.assertRaises(ValueError):
+                release.main()
+            refresh.assert_not_called()
+            verify.assert_not_called()
+            with patch.object(sys, "argv", ["build-release", "--check-only", *flags]), \
+                    patch.object(sys, "platform", "darwin"), patch.object(release.platform, "machine", return_value="arm64"):
+                release.main()
+            refresh.assert_called_once_with(True, release.Distribution(team, profile))
+
+    def test_signed_release_cannot_be_replaced_by_ad_hoc_build(self):
+        with checkout() as root:
+            (root / "releases").mkdir()
+            (root / "temp").mkdir()
+            with zipfile.ZipFile(root / "releases" / release.MAC, "w") as archive:
+                archive.writestr("Luma.app/Contents/MacOS/Luma", b"synthetic launcher")
+            for requirement in (b'designated => identifier "local.luma.mac" and anchor apple generic', b""):
+                with patch.object(release, "command", return_value=requirement), patch.object(release, "snapshot") as build:
+                    with self.assertRaisesRegex(ValueError, "prior release"):
+                        release.build(root, "main")
+                    build.assert_not_called()
+                (root / "temp" / "previous-Luma").unlink()
+            ad_hoc = b'# designated => cdhash H"' + b'1' * 40 + b'"\n'
+            with patch.object(release, "command", return_value=ad_hoc):
+                self.assertIsNone(release.previous_app(root, None))
+
+    @patch("builtins.print")
+    def test_notarytool_requires_acceptance_before_any_stapling(self, _output):
+        for reply in (b'{"status":"Invalid"}', b'{"status":"In Progress"}', b"{}", b"null", b"malformed"):
+            with self.subTest(reply=reply), patch.object(release, "command", return_value=reply) as run:
+                with self.assertRaises(ValueError):
+                    release.notarize(Path(release.MAC), Path("Luma.app"), "fixture")
+                self.assertEqual(run.call_count, 1)
+                self.assertEqual(run.call_args.args[0][1:3], ["notarytool", "submit"])
+
+    @patch("builtins.print")
+    def test_mac_release_pipeline_preserves_tickets_in_both_downloads_and_final_checksums(self, _output):
+        for signing in (None, release.Distribution("ABC123DEFG", "fixture-notary")):
+            with self.subTest(signing=signing), checkout() as root:
+                source = root / "source"
+                app = source / "mac/bin/Luma.app"
+                previous = root / "temp/previous/Luma.app" if signing else None
+                (root / "temp").mkdir()
+                (app / "Contents/MacOS").mkdir(parents=True)
+                (app / "Contents/MacOS/Luma").write_bytes(b"launcher")
+                (app / "Contents/Info.plist").write_bytes(b"info")
+                (source / "LICENSE").write_bytes(b"notice")
+                for name in ("Luma-LICENSE.txt", "hub/server.js", "web/index.html", "node", "package.json", "Node-LICENSE.txt"):
+                    path = app / "Contents/Resources" / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(b"notice")
+                portable = source / "tmp/pool-builds"
+                portable.mkdir(parents=True)
+                for name in release.PORTABLE:
+                    (portable / name).write_bytes(name.encode())
+                image = root / "release" / release.DMG
+                archive = root / "release" / release.MAC
+                ticket = "Contents/CodeResources"
+                builds, submissions, checks, validations = [], [], [], []
+
+                def run(argv, cwd, **kwargs):
+                    if argv[1:3] != ["notarytool", "submit"]:
+                        self.assertNotIn("fixture-notary", argv)
+                    if argv[1] == "mac/build.sh":
+                        builds.append(argv[2:])
+                    elif argv[1:3] == ["mac/signing.py", "identity"]:
+                        return b"A" * 40 + b"\n"
+                    elif argv[1:3] == ["mac/signing.py", "verify"]:
+                        self.assertEqual(argv[4:], ["--developer-id", signing.team, "--previous", previous])
+                        checks.append(argv[3])
+                    elif argv[0] == "/usr/bin/zip":
+                        with zipfile.ZipFile(archive, "x") as bundle:
+                            for path in app.rglob("*"):
+                                if path.is_file():
+                                    bundle.write(path, path.relative_to(app.parent))
+                    elif argv[0] == "/usr/bin/ditto":
+                        with zipfile.ZipFile(archive) as bundle:
+                            bundle.extractall(argv[-1])
+                    elif argv[1:3] == ["notarytool", "submit"]:
+                        self.assertIn("--wait", argv)
+                        self.assertEqual(argv[argv.index("--keychain-profile") + 1], signing.profile)
+                        submissions.append(argv[3])
+                        if argv[3] == archive:
+                            self.assertFalse((app / ticket).exists())
+                        else:
+                            self.assertEqual(image.read_bytes(), b"disk signed")
+                        return b'{"status":"Accepted"}'
+                    elif argv[1:3] == ["stapler", "staple"]:
+                        if argv[3] == app:
+                            (app / ticket).write_bytes(b"ticket")
+                        else:
+                            image.write_bytes(image.read_bytes() + b" ticket")
+                    elif argv[1:3] == ["stapler", "validate"]:
+                        validations.append(argv[3])
+                        if argv[3] != image:
+                            self.assertEqual((argv[3] / ticket).read_bytes(), b"ticket")
+                    elif "scripts/package-downloads.py" in argv:
+                        with zipfile.ZipFile(archive) as bundle:
+                            self.assertEqual("Luma.app/" + ticket in bundle.namelist(), bool(signing))
+                        extras = argv[-1]
+                        extras.mkdir()
+                        (extras / release.DMG).write_bytes(b"disk")
+                        (extras / "Luma-App-Icons.zip").write_bytes(b"icons")
+                        release.write_manifest(extras, "Luma-Extras-SHA256SUMS")
+                    elif argv[:2] == ["/usr/bin/codesign", "--sign"]:
+                        self.assertEqual(argv[2], "A" * 40)
+                        self.assertIn("--timestamp", argv)
+                        image.write_bytes(b"disk signed")
+                    elif argv[:2] == ["/usr/bin/codesign", "--verify"]:
+                        self.assertEqual(argv[-1], image)
+                        self.assertIn("A" * 40, argv[-2])
+                    elif argv[1] != "scripts/verify-installers.py":
+                        self.fail(f"Unexpected command {argv}")
+
+                with patch.object(release, "previous_app", return_value=previous), \
+                        patch.object(release, "snapshot", return_value=(source, ())), \
+                        patch.object(release, "command", run), patch.object(release, "package_coordinator"), \
+                        patch.object(release, "verify", side_effect=lambda stage, *_: release.checksums(stage)):
+                    stage, hashes = release.build(root, "main", signing)
+                self.assertEqual(hashes, release.checksums(stage))
+                self.assertEqual(submissions, [archive, image] if signing else [])
+                self.assertEqual(image.read_bytes(), b"disk signed ticket" if signing else b"disk")
+                self.assertEqual(builds, [["--bundle", "--developer-id", signing.team]] if signing else [["--bundle"]])
+                self.assertEqual(checks, [app, root / "temp/stapled/Luma.app"] if signing else [])
+                self.assertEqual(validations, [*checks, image] if signing else [])
 
     def test_only_desktop_assets_in_both_release_and_installer_verification(self):
         expected = {"SHA256SUMS": {"Luma-macOS-arm64.zip", "Luma-Windows-x64.zip",
@@ -124,7 +258,8 @@ class ReleaseTests(unittest.TestCase):
             (folder / "Luma-AI-prompt.txt").write_bytes(b"prior")
             old = release.checksums(folder, allow_legacy=True)
 
-            def candidate(work, commit):
+            def candidate(work, commit, signing):
+                self.assertIsNone(signing)
                 stage = work / "release"
                 return stage, fixture(stage, b"new")
 
@@ -150,7 +285,8 @@ class ReleaseTests(unittest.TestCase):
             fixture(folder,b"old")
             changed = folder / release.WIN
 
-            def candidate(work, commit):
+            def candidate(work, commit, signing):
+                self.assertIsNone(signing)
                 changed.write_bytes(b"new data")
                 stage = work / "release"
                 return stage, fixture(stage, b"new")

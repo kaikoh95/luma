@@ -1,9 +1,21 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-if [[ $# -gt 1 || ( $# -eq 1 && "$1" != --bundle ) ]]; then
-    echo "Usage: mac/build.sh [--bundle]" >&2
+usage() {
+    echo "Usage: mac/build.sh [--bundle [--development FINGERPRINT | --local-update | --developer-id TEAM]]" >&2
     exit 2
+}
+bundle=false
+if [[ ${1:-} == --bundle ]]; then bundle=true; shift; fi
+if (( $# )); then
+    "$bundle" || usage
+    case "$1" in
+        --development|--developer-id) [[ $# == 2 ]] || usage ;;
+        --local-update) [[ $# == 1 ]] || usage ;;
+        *) usage ;;
+    esac
+    # Stop before compilation if the requested identity is unavailable.
+    /usr/bin/python3 -B signing.py identity "$@" >/dev/null
 fi
 # Use the active Xcode macOS SDK even if this shell inherited a different SDK.
 SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
@@ -33,7 +45,7 @@ if [[ -f ../hub/Intelligence.swift && -d "$SDKROOT/System/Library/Frameworks/Fou
     "${compiler[@]}" ../hub/Intelligence.swift -o "$stage/luma-intelligence"
 fi
 
-if [[ ${1:-} == --bundle ]]; then
+if "$bundle"; then
     [[ -f ../LICENSE && -s ../LICENSE && ! -L ../LICENSE ]] || {
         echo 'Missing or invalid Luma license.' >&2
         exit 1
@@ -101,7 +113,12 @@ else
     printf '%s\n' "$node_binary" > "$resources/node-path"
 fi
 plutil -lint "$contents/Info.plist"
-codesign --force --sign - --timestamp=none --entitlements Launcher/Luma.entitlements "$app"
+if (( $# )); then
+    /usr/bin/python3 -B signing.py sign "$app" "$@"
+else
+    echo "Ad hoc build. macOS may require fresh permissions after an update." >&2
+    codesign --force --sign - --timestamp=none --entitlements Launcher/Luma.entitlements "$app"
+fi
 codesign --verify --deep --strict "$app"
 for helper in "$stage"/luma-*; do mv -f "$helper" bin/; done
 if [[ -e bin/Luma.app ]]; then mv bin/Luma.app "$stage/previous.app"; fi

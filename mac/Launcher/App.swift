@@ -85,7 +85,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     private let handoffWorld = WKContentWorld.world(name: "LumaBrowserLink")
     private let transcriber = NoteTranscriber()
     private var meeting: MeetingControl?
-    private let permissions = PermissionGuide()
+    private let permissions = PermissionGuide(reviewAtLaunch: CommandLine.arguments.contains("--review-access"))
     private let clipboard = ClipboardBridge()
     private let hotKey = HotKey()
     private var item: NSStatusItem!
@@ -672,7 +672,6 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
                 retrying = false
                 watchApprovals(next)
                 reload()
-                if CommandLine.arguments.contains("--review-access") { permissions.open() }
             } catch {
                 retrying = false
                 next.stop()
