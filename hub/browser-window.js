@@ -11,6 +11,14 @@ export function desktopEnvironment(env=process.env,mode='visible'){
 }
 
 const unavailable='The live tab is unavailable. Check Chrome, Edge or Chromium on the coordinator.'
+// A short-lived Chrome instance doesn't need to hard-link its executable
+// into an update backup. That operation can trigger macOS App Management
+// for the launching app. Keep Chromium's sandbox and normal profile intact.
+export function browserLaunchOptions(executablePath,mode,platform=process.platform){
+  return {executablePath,env:desktopEnvironment(process.env,mode),headless:mode!=='visible',
+    chromiumSandbox:true,timeout:15000,
+    args:platform==='darwin'?['--disable-features=MacAppCodeSignClone']:[]}
+}
 const allowed=value=>{
   try{
     const url=new URL(value)
@@ -36,9 +44,9 @@ export async function openBrowserWindow(executablePath,signal,start=launch,mode=
   try{
     network=await browserNetwork(signal)
     signal.throwIfAborted()
-    browser=await start({executablePath,env:desktopEnvironment(process.env,mode),proxy:network.proxy,
-      headless:mode!=='visible',chromiumSandbox:true,timeout:15000,
-      args:['--force-webrtc-ip-handling-policy=disable_non_proxied_udp','--disable-quic']})
+    const options=browserLaunchOptions(executablePath,mode)
+    options.args.push('--force-webrtc-ip-handling-policy=disable_non_proxied_udp','--disable-quic')
+    browser=await start({...options,proxy:network.proxy})
     check()
     signal.addEventListener('abort',close,{once:true})
     browser.once('disconnected',close)
@@ -52,7 +60,8 @@ export async function openBrowserWindow(executablePath,signal,start=launch,mode=
         context.setDefaultNavigationTimeout(15000)
         const page=await context.newPage()
         const removed=new AbortController()
-        let human=false,blocked=false,serial=0
+        let human=false,status,serial=0
+        const approved=()=>!human && allowed(page.url())===url.origin
         const retire=()=>removed.abort()
         page.once('close',retire)
         page.once('crash',retire)
@@ -84,14 +93,15 @@ export async function openBrowserWindow(executablePath,signal,start=launch,mode=
         page.on('response',response=>{
           const req=response.request()
           if(req.isNavigationRequest() && req.frame()===page.mainFrame())
-            blocked=response.status()>=400
+            status=allowed(response.url())===url.origin?response.status():undefined
         })
         const response=await page.goto(url.href,{waitUntil:'domcontentloaded'})
         live()
         requireThat(response,409,unavailable)
         return {page,signal:removed.signal,check:live,
           get serial(){return serial},
-          get readable(){return !human && !blocked && allowed(page.url())===url.origin},
+          get status(){return approved()?status:undefined},
+          get readable(){return approved() && status>=200 && status<400},
           setHuman(value){live();requireThat(mode==='visible',409,unavailable);human=value},
           async close(){retire();await context.close().catch(()=>{})}}
       }catch(error){await context.close().catch(()=>{});throw error}

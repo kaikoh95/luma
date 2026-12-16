@@ -245,6 +245,11 @@ export function createChats({pool,key,load,save,conditional=false}){
     },
     // needsReply() is also false when the prompt was deleted or pruned.
     // Continue needs both sides of the exact turn, visible and committed.
+    receiptIndex(chat,id){
+      if(!this.hasReceipt(chat,id)) return -1
+      const answer=answerId(id)
+      return display.filter(row=>row.chat===chat).findIndex(row=>row.id===answer && row.role==='assistant')
+    },
     hasReceipt(chat,id){
       if(typeof id!=='string' || !uuid.test(id) || id[14]==='8') return false
       const answer=answerId(id)

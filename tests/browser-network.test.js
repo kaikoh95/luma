@@ -6,7 +6,16 @@ import test from 'node:test'
 import {setImmediate as tick} from 'node:timers/promises'
 import {browserAddress} from '../hub/agent-public-page.js'
 import {browserNetwork} from '../hub/browser-network.js'
-import {desktopEnvironment} from '../hub/browser-window.js'
+import {browserLaunchOptions,desktopEnvironment} from '../hub/browser-window.js'
+
+test('temporary Mac browsers skip the updater clone without changing the sandbox or another platform',()=>{
+  for(const platform of ['darwin','linux','win32']) for(const mode of ['background','visible']){
+    const options=browserLaunchOptions('/fixture',mode,platform)
+    assert.equal(options.chromiumSandbox,true)
+    assert.equal(options.headless,mode==='background')
+    assert.deepEqual(options.args,platform==='darwin'?['--disable-features=MacAppCodeSignClone']:[])
+  }
+})
 
 const host='www.example.org',authority=host+':443'
 const v4='93.184.216.34',v6='2606:2800:220:1:248:1893:25c8:1946'

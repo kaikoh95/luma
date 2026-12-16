@@ -200,6 +200,21 @@ export class BrowserControls {
       new URL(this.#page.url()).origin===this.#origin,409,changed)
   }
   async inspect({surface=false,frame=false}={}){
+    if(!surface || !frame) return this.#inspect(surface,frame)
+    // Incoming fonts and page transitions can move controls between the
+    // before/after checks. Discard the whole image and all of its references.
+    // Retry only a read, and only while nobody has retired the original scan.
+    const generation=this.#generation+1
+    try{return await this.#inspect(true,true)}
+    catch(error){
+      if(!(error instanceof Problem && error.status===409)) throw error
+      this.#current(generation)
+      await this.#page.waitForTimeout(180)
+      this.#current(generation)
+      return this.#inspect(true,true)
+    }
+  }
+  async #inspect(surface,frame){
     this.clear()
     const generation=this.#generation
     let handle

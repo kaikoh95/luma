@@ -19,7 +19,7 @@ Choose **Review permissions** on the home or chat banner, or open **Settings →
 
 If you previously declined a permission, use **Open Settings…** on its card. Follow any restart instructions from macOS, then choose **Check again**. These grants are independent of device pairing and per-session approvals.
 
-In **AI & devices**, choose **Luma intelligence…** to discover installed assistants, local Ollama models and registered MCP servers. You can also use **View → Luma intelligence…**. Scanning installs nothing. Review the provider and individual tools before saving. External providers may receive prompts, recent chat context and tool results, and may charge for use.
+In **AI & devices** or **View**, open **Luma intelligence…** and follow the [AI setup steps](../docs/install.md#discover-ai-on-this-computer). The [setup prompt](../docs/install.md#ask-an-ai-assistant-for-help) also covers existing installations.
 
 Press **⌘R** or choose **View → Reload Luma** to refresh the current page. Running tasks stay on the coordinator. Save unfinished edits and stop a Notes recording before reloading.
 

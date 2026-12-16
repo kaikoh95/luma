@@ -34,7 +34,7 @@ The Mac activity indicator counts requests waiting for you separately from activ
 
 **Browsers → New browser** opens a temporary tab inside the app or portal. Choose an online machine and a public HTTPS address. Searches, filters and section links work. Leave out sign-in codes and private links. Use **All browsers** to switch tabs. Closing a manual tab leaves no chat.
 
-To give Luma the current tab, enter a task and choose **Hand to Luma**. This creates one chat. The provider receives your task and the current public page. The tab closes when the task ends.
+To give Luma the current tab, enter a task and choose **Hand to Luma**. This creates one chat. The provider receives your task and the current public page. When the task succeeds, Luma returns the active public background tab to **Browsers**. Choose **Open browser** in the reply or the Luma panel to use that same tab. Viewing it makes no AI request. Choose **Close tab** or say “close this tab” in the same chat on the same machine. If several tabs match, choose one in **Browsers**.
 
 If your machine goes offline before you start, Luma keeps the address and checks which other computers can run the browser. Choose the suggested machine or pick another one, then select **Open browser**. An active tab stays on its original computer.
 
@@ -48,13 +48,13 @@ Luma checks the owner, machine, provider and active request before showing a pai
 
 An installed agent using its own tools receives the same instructions to pause for a decision. Its own permissions govern those tools. Luma cannot intercept every native command.
 
-**Run in background** works with the monitor off. Keep the computer awake and online. During takeover the agent pauses. Choose **Expand browser** to see a larger view. **Back to chat** keeps control with you. Use highlighted controls or the list to scroll, click, select or fill public fields. The snapshot updates after actions or **Refresh**. When a picture is unavailable, use the page text and controls. Choose **Hand back to agent** when ready. Controls expire after 30 seconds. Refresh to get the current page. If a click is unconfirmed, check its result before trying again.
+**Run in background** works with the monitor off. Keep the computer awake and online. During takeover the agent pauses. Choose **Expand browser** to see a larger view. **Back to chat** keeps control with you. Use highlighted controls or the list to scroll, click, select or fill public fields. The snapshot updates after actions or **Refresh**. When a picture is unavailable, use the page text and controls. Choose **Hand back to agent** when ready. Controls expire after 30 seconds. Refresh to see the latest page and use its controls. If the site refuses access, check the status in the viewer or open the public address in your own browser. If a click is unconfirmed, check its result before trying again.
 
 **Open in window** lets you use the complete tab on the host computer. Choose this at the start if you expect a sign-in. Wait for the agent to pause and check the site before entering private details. After handback the provider can see updated visible content on the approved site, including signed-in information.
 
 **Private steps** in background mode open the public starting address separately in your own browser. Sign-in and progress stay separate. Luma receives your decision. Never enter secrets in chat or the control map.
 
-Each task uses temporary website storage. Stop, a provider change or the end of a turn closes the browser. This cannot undo a website action. Cross-site frames, additional windows, uploads, downloads, WebSockets and private network pages may need your own browser. Older installations can require review at the destination. Shared accounts and schedules cannot start interactive tabs.
+Tabs use temporary storage on the host. Keep Luma open and connected. Closing the app or losing access can end the session. Private pages, visible windows and other task tabs close when the task ends. Stopped or failed tasks do not return a tab. This cannot undo a website action. Cross-site frames, additional windows, uploads, downloads, WebSockets and private network pages may need your own browser. Older installations can require review at the destination. Shared accounts and schedules cannot start interactive tabs.
 
 For a simple public article, use the reader below. Each turn uses one browsing mode. Once page content enters the task, the model can use that browser, calculator and chat workspace tools. Device actions and connectors require a fresh turn.
 
@@ -62,7 +62,7 @@ For a simple public article, use the reader below. Each turn uses one browsing m
 
 Select the coordinator and try `Use Luma Browser to read https://example.com/ and summarize the page.` Review the address and provider. Choose background reading or a visible window. Each new address proposed independently gets its own review. Agent can follow same-site links, compare tabs and save findings in chat.
 
-Each chat can have up to eight temporary tabs. Background chats run independently. One chat at a time can use a visible window. Luma closes all task tabs at the end of the turn. The reader identifies itself to sites and reads anonymous, static HTTPS text up to 1 MiB per page. Scripts, forms, downloads, redirects, query strings and private sessions are outside its scope.
+Each chat can have up to eight temporary tabs. Background chats run independently. One chat at a time can use a visible window. Reader tabs close at the end of the turn. The reader identifies itself to sites and reads anonymous, static HTTPS text up to 1 MiB per page. Scripts, forms, downloads, redirects, query strings and private sessions are outside its scope.
 
 ### Take over a private step
 
@@ -290,6 +290,10 @@ The model can receive recent conversation context, machine identifiers, file nam
 
 Download important files before deleting a chat. In the portal, stop active work and use **Settings → Delete current chat** while the coordinator is reachable. The coordinator dashboard’s **Clear history** removes its inactive chats and finished receipts. Saved workspaces can also be removed as older chats drop out of coordinator history or a sender is unpaired. Downloads, changes on devices, provider records and usage totals have separate lifetimes.
 
+
+## Check run settings
+
+Expand a reply’s usage or open **Usage** to see the model, reasoning effort and permissions recorded for that run. **Configured** means Luma supplied the setting. **CLI default** means the installed tool chose the value and did not report it. To make a choice explicit for future runs, open **Chat settings** and select one of the options supported by that machine. Older runs may lack these details.
 
 ## Compare days in Usage
 

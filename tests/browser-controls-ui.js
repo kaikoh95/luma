@@ -59,6 +59,22 @@ test('only a paused owner can request a bounded viewport image, with fields and 
   assert.deepEqual(await inspect(),privatePage)
 })
 
+test('a moving page gets one fresh capture and an oversized frame gets one smaller encode',async t=>{
+  const {controls,page}=await fixture(t,'<h1>Garden</h1><button>Choose rose</button>')
+  const capture=page.screenshot.bind(page),qualities=[]
+  page.screenshot=async options=>{
+    qualities.push(options.quality)
+    if(qualities.length===2) return Buffer.alloc(110000)
+    const image=await capture(options)
+    if(qualities.length===1) await page.locator('button').evaluate(b=>b.textContent='Choose lily')
+    return image
+  }
+  const result=await controls.inspect({surface:true,frame:true})
+  assert.deepEqual(qualities,[62,62,32])
+  assert.ok(validFrame(result.frame))
+  assert.deepEqual(result.controls.map(c=>c.label),['Choose lily'])
+})
+
 test('visible text, named controls and selection labels never expose field values, destinations or hidden content',async t=>{
   const {controls}=await fixture(t,[
     '<h1>Flowers</h1><p>Choose a colour</p><p>Contact https://fixture.example</p>',

@@ -2,6 +2,13 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
+## Version 0.6.64
+
+- Open a public site in **Browsers** in the app and portal. Check a page without form controls, a redirect, a page that refreshes itself and a site that refuses access. Verify the viewer recovers or explains the refusal without repeating any click.
+- Hand a tab to Luma on a local and a paired machine. After a successful task, open the same tab in the reply and the Luma panel, then close it. Check that viewing creates no extra chat or model call and that revoking access clears the viewer.
+- Compare the run details in a reply and **Usage**. Check a provider that reports its settings, one with explicit choices and one using CLI defaults. Check a run from an earlier build.
+- Run `node scripts/sync-setup-prompt.js --check`. Compare the public prompt, the install guide and a single-platform prompt. Check that a phone points to the web workspace and a private install keeps its own download instructions.
+
 ## Version 0.6.63
 
 - Check the public home page and **Settings → Luma intelligence** on desktop and web. Confirm both explain whose AI account is used and how provider rates apply.

@@ -51,7 +51,9 @@ export class ProviderError extends Error {
 export function claudeCodeReport(result){
   if(result?.type!=='result') return {}
   const usage=usageFor('anthropic',result),cost=result.total_cost_usd
-  const snapshot=reportedExecution(result.model??singleModel(result.modelUsage),result.effort)
+  const mode=result.permissionMode
+  const snapshot=reportedExecution(result.model??singleModel(result.modelUsage),result.effort,
+    ['default','dontAsk','auto','plan','acceptEdits','manual','bypassPermissions'].includes(mode)?mode:undefined)
   return {...(usage?{usage}:{}),...(validCost(cost)?{reportedCost:cost}:{}),...(snapshot?{execution:snapshot}:{})}
 }
 function failure(status,usage){

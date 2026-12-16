@@ -440,6 +440,10 @@ var otherSender=byRole.Sessions[1] with {Here=false};
 Check((byRole with {Sessions=[currentRole,otherSender]}).Delegated(metered.ChatId)=="" &&
     byModel.RoleTotals()=="" && byModel.Delegated(metered.ChatId)=="","Other-device and historical work must stay separate.");
 Check(new UsageSettings("https://private.invalid","private","/private",null).Summary()=="","Unexpected route metadata.");
+Check(new UsageSettings(null,null,null,null,"cli").Summary()=="CLI defaults for model, effort and permissions","CLI defaults missing.");
+Check(new UsageSettings("test-v1",null,"automatic",new ReportedSettings(Model:true),"cli").Summary()==
+    "test-v1 · Effort CLI default · Permissions automatic (configured)","Mixed run settings were mislabeled.");
+Check(new UsageSettings(null,null,null,null,"private").Summary()=="","Untrusted default source.");
 var ordinary=JsonSerializer.Deserialize<ChatTurn>("""
     {"chatId":"c9c4ea73-54d2-498f-ab78-29bb4cd370eb","turnId":"25e1caf9-852b-4687-90bd-e9b9cb3aeada",
      "state":"complete","target":"mac","detail":"Done","updatedAt":"2026-12-13T12:13:14Z",

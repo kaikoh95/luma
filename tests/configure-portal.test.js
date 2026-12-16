@@ -133,6 +133,24 @@ test('a fork resolves one public tag for matching installers and checksums',asyn
   }
 })
 
+test('the install guide and landing page both track the shared assistant prompt',t=>{
+  const {read,write,node}=fixture(t)
+  const sync='scripts/sync-setup-prompt.js'
+  ok(node(sync,'--check'))
+  for(const [file,phrase] of [
+    ['docs/install.md','Help me install the latest Luma release'],
+    ['site/public/index.html','Help me install the latest Luma release'],
+    ['site/public/index.html','<span id="web-install-note">Use Luma']
+  ]){
+    const original=read(file)
+    write(file,original.replace(phrase,'Stale setup instructions'))
+    assert.notEqual(node(sync,'--check').status,0)
+    ok(node(sync))
+    assert.equal(read(file),original)
+  }
+  ok(node(sync,'--check'))
+})
+
 test('reject unsafe origins, upstream builds and unexpected arguments before writing',t=>{
   const {read,configure}=fixture(t)
   const initial=read('hub/cloud.js')

@@ -123,6 +123,8 @@ export class ChatSessions {
     delete row.browserOnly
     delete row.browserAddress
     delete row.browserOrigin
+    delete row.browserChatId
+    delete row.browserTurnId
     delete row.browserReturned
     row.text=row.agent.goal=prompt
     row.browserDelegated=true
@@ -386,6 +388,7 @@ export class ChatSessions {
       ...(row.luma?{luma:true,delegates:this.delegates(row)}:{}),
       ...(row.browserStart?{browserStart:true}:{}),
       ...(row.browserOnly?{browserOnly:true,browserOrigin:row.browserOrigin}:{}),
+      ...(row.browserOnly && row.browserChatId?{browserChatId:row.browserChatId,browserTurnId:row.browserTurnId}:{}),
       ...(row.browserDelegated?{browserDelegated:true}:{}),
       ...(row.luma && state==='complete' && row.state==='complete' && row.lumaAction &&
         this.hub.agent.canConfigure(row.self)?{lumaAction:row.lumaAction}:{}),
@@ -621,7 +624,17 @@ export class ChatSessions {
     this.prune(old)
     this.hub.save()
   }
-  async ask(self,input,scheduled,agentGoal,parent,goalSelection){
+  // A retained tab is an in-memory capability supplied by the local agent
+  // or its paired host. It must never come from an external ask payload.
+  #returnBrowser(row,held){
+    const browserStart=held.origin+'/'
+    const input={chatId:randomUUID(),turnId:randomUUID(),target:row.requestedTarget,agent:true,luma:true,
+      background:true,modelFirst:true,browserOnly:true,browserStart,text:'Browse '+browserStart}
+    void this.ask(row.self,input,undefined,undefined,undefined,undefined,
+      {held,selection:row.chatSelection,browserChatId:row.chatId,browserTurnId:row.turnId})
+      .catch(()=>held.close?.()).catch(()=>{})
+  }
+  async ask(self,input,scheduled,agentGoal,parent,goalSelection,continuation){
     const {chatId,background,turnId=randomUUID(),steer,previousTurnId,resumeTurnId,text,luma=false,target=luma?baseId:self}=input
     requireThat((background===undefined || typeof background==='boolean') &&
       (steer===undefined || typeof steer==='boolean'),400,'Choose a valid turn mode.')
@@ -712,8 +725,8 @@ export class ChatSessions {
       if(target!==baseId) checkDelegate(this.hub,self,target)
       choice=this.hub.agent.browserChoice(self,target,agentChoice,browserOnly)
     }
-    const chatSelection=choice?this.hub.agent.chatSelection(self,target,choice):
-      parent?.chatSelection?{...parent.chatSelection,target}:(resumeTurnId || delegated)?prior?.chatSelection:undefined
+    const chatSelection=continuation?.selection || (choice?this.hub.agent.chatSelection(self,target,choice):
+      parent?.chatSelection?{...parent.chatSelection,target}:(resumeTurnId || delegated)?prior?.chatSelection:undefined)
     if(browserStart && chatSelection) requireThat(chatSelection.host===target,409,'The browser host changed. Choose the machine again.')
     if(chatSelection){
       requireThat(chatSelection.target===target && chatSelection.revision===allowed?.revision &&
@@ -742,6 +755,8 @@ export class ChatSessions {
     if(luma) row.luma=true
     if(browserStart) row.browserStart=true
     if(browserOnly) Object.assign(row,{browserOnly:true,browserAddress:browserStart,browserOrigin:new URL(browserStart).origin})
+    if(browserOnly && luma && continuation?.held)
+      Object.assign(row,{browserChatId:continuation.browserChatId,browserTurnId:continuation.browserTurnId})
     if(chatSelection) row.chatSelection=chatSelection
     if(parent || delegated){
       row.parentChatId=parent?.chatId||prior.parentChatId
@@ -808,9 +823,13 @@ export class ChatSessions {
     }).join('\n')
     const context=(history+(steer?'\nThe previous task was interrupted. Updated instructions supersede it.':'')).slice(-1300)
     const worker=this.scope.run({row,controller},async()=>{
+      let retained
+      const retainBrowser=allowed?.canConfigure && account==='owner' && (luma || continuation?.offer) &&
+        device.online && !device.shared && device.accountId===account?held=>{retained=held}:undefined
       try{
         const result=await this.metrics.track(self,chatId,'Chat',()=>{
-          if(agent) return this.hub.agent.run(self,{text:query,context,modelFirst,attachments,browserStart,advise:input.advise,inventorySession:input.inventorySession},row,resumeTurnId?prior.agent:undefined)
+          if(agent) return this.hub.agent.run(self,{text:query,context,modelFirst,attachments,browserStart,
+            retainBrowser,held:continuation?.held,advise:input.advise,inventorySession:input.inventorySession},row,resumeTurnId?prior.agent:undefined)
           row.usage=this.metrics.startRun(self,chatId)
           return this.hub.ask(self,{...input,text:query,context})
         },{turn:row,agent,deferRequest:browserOnly})
@@ -819,6 +838,11 @@ export class ChatSessions {
         if(result.failed) this.withdraw(row)
         this.finish(row,result)
         this.hub.save()
+        if(retained && row.state==='complete' && !this.closed){
+          if(luma) this.#returnBrowser(row,retained)
+          else continuation.offer(retained)
+          retained=undefined
+        }
         return {...result,session:this.publicTurn(row)}
       }catch(e){
         if(!controller.signal.aborted && this.liveRows.includes(row)){
@@ -833,6 +857,8 @@ export class ChatSessions {
         this.#workers.delete(row)
         this.handoffs.release(row)
         this.closeBrowser(row)
+        if(retained?.close) void retained.close().catch(()=>{})
+        if(continuation?.held?.close && !continuation.held.claimed) void continuation.held.close().catch(()=>{})
       }
     })
     if(row.parentChatId) this.#workers.set(row,worker)

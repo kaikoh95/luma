@@ -383,6 +383,10 @@ try{
   const execution={model:'lab/model-v2',effort:'high',permission:'read-only',reported:{model:true,effort:true}}
   await render(undefined,{execution})
   assert.deepEqual(await receipt.locator('dd').allTextContents(),['lab/model-v2','high','read-only (configured)'])
+  await render(measured,{execution:{defaults:'cli',permission:'automatic'}})
+  assert.deepEqual(await receipt.locator('dd').allTextContents(),['CLI default','CLI default','automatic (configured)'])
+  await render(measured,{execution:{defaults:'cli'}})
+  assert.deepEqual(await receipt.locator('dd').allTextContents(),['CLI defaults for model, effort and permissions'])
   await render(blank)
   assert.equal(await receipt.count(),0)
   assert.equal(await text(brief),'Waiting for model usage…')

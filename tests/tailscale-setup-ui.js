@@ -129,12 +129,14 @@ try {
     assert.deepEqual(issues,[])
   }
   const checkSetup=prompt=>{
-    for(const name of ['Scan this computer','Mac permissions','Codex','Gemini','Claude','LM Studio','llama.cpp','Ollama'])
+    for(const name of ['Scan this computer','Scan coordinator','Models by feature','Mac permissions','Codex','Gemini',
+      'Claude','LM Studio','llama.cpp','Ollama','Check connection','Select the Luma mascot'])
       assert.ok(prompt.includes(name),'Prompt includes '+name)
   }
   const publicOptions=async()=>{
     const choices=page.locator('button[data-platform]:visible')
     await choices.first().waitFor()
+    assert.match(await page.locator('#install-page').innerText(),/Scan this computer.*Scan coordinator/)
     assert.deepEqual(await choices.evaluateAll(buttons=>buttons.map(el=>el.dataset.platform)),Object.keys(installers))
     const review=page.locator('#review-prompt'),preview=page.locator('#prompt')
     assert(await preview.isHidden())
@@ -390,7 +392,11 @@ try {
   assert.match(copied,/DMG.*Windows.*Linux.*workspace/is)
   assert.doesNotMatch(copied,/Tailscale|source ZIP/i)
   checkLatestPrompt(copied)
-  assert.match(copied,/Luma-Extras-SHA256SUMS for the Mac DMG and SHA256SUMS for ZIP and Linux/)
+  assert.equal(copied,releasePrompt('',{dmg:true}))
+  for(const [platform,file] of Object.entries(installers)){
+    const sums=platform==='macos'?'Luma-Extras-SHA256SUMS':'SHA256SUMS'
+    assert(copied.includes(file+' · '+sums))
+  }
   await phone.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw Error('denied')}})
   await phone.click('#copy-setup')
   assert.ok(await phone.locator('#setup-prompt').isVisible())
@@ -399,7 +405,7 @@ try {
   assert.equal(await phone.getAttribute('#recommended','href'),'/workspace')
   assert.match(await phone.innerText('#recommended'),/Open web workspace/)
   assert.ok(await phone.isVisible('#all-platforms'))
-  assert.match(await phone.innerText('#build-note'),/No installation needed/i)
+  assert.equal(await phone.innerText('#build-note'),'Use Luma in your browser. No installation needed, you just need to pair the machines you want to control.')
   signedIn=true
   await phone.goto(landing+'/?member')
   await phone.waitForSelector('#member-home')

@@ -4,7 +4,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import {Problem,requireThat} from './core.js'
 import {publicPage} from './agent-public-page.js'
 import {sensitive} from './agent-handoffs.js'
-import {frameLimit,validFrame} from './browser-frame.js'
+import {browserErrorStatus,frameLimit,validFrame} from './browser-frame.js'
 
 const stale='The paired tab changed. Refresh the tab on the selected computer.'
 const uuid=id=>typeof id==='string' && /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)
@@ -27,6 +27,8 @@ export function browserReview(h){
     if(!h.website && !['background','visible'].includes(h.browserMode)) return
     const prompt={id:h.id,kind:h.kind,origin:h.origin,action:h.action,message:h.message}
     if(h.website) prompt.website=h.website
+    if(h.website && h.kind==='browser' && h.browserMode==='background' && browserErrorStatus(h.browserStatus))
+      prompt.browserStatus=h.browserStatus
     if(h.liveTab) prompt.liveTab=h.liveTab
     if(h.browserMode) prompt.browserMode=h.browserMode
     if(typeof h.canOpenWindow==='boolean' && !h.liveTab && h.kind==='approval') prompt.canOpenWindow=h.canOpenWindow
@@ -45,7 +47,8 @@ export const reviewProof=(job,prompt)=>createHash('sha256')
 // JPEG travels separately from this allowlist, scoped to one owner read.
 // Reserve space for IDs, revision and envelope in the 16 KiB machine poll.
 function publicView(view){
-  if(view?.private===true) return {private:true,text:'',controls:[]}
+  if(view?.private===true) return {private:true,text:'',controls:[],
+    ...(browserErrorStatus(view.browserStatus)?{browserStatus:view.browserStatus}:{})}
   requireThat(view && typeof view.text==='string' && Array.isArray(view.controls) && view.controls.length<=36,409,stale)
   const text=view.text.split('\n').filter(line=>!sensitive(line)).join('\n').slice(0,800).toWellFormed()
   const controls=[],seen=new Set()

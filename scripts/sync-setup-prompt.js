@@ -1,15 +1,32 @@
-// Keep the public landing page self-contained and independent of the local app.
+// Generate both offline copies from the same installer used by the app and portal.
 import {readFileSync,writeFileSync} from 'node:fs'
-import {releasePage} from '../web/release.js'
-const docs=readFileSync(new URL('../docs/install.md',import.meta.url),'utf8')
-const page=new URL('../site/public/index.html',import.meta.url)
-const prompt=docs.split('## Ask an AI assistant for help')[1]?.match(/\x60{3}text\n([\s\S]+?)\n\x60{3}/)?.[1]
-const html=readFileSync(page,'utf8')
-const block=/(<pre id="setup-prompt"[^>]*>)[\s\S]*?(<\/pre>)/
-if(!prompt?.startsWith('Help me install the latest Luma release from GitHub.\n'+releasePage+'\n') ||
-    prompt.split(releasePage).length!==2 || !block.test(html)) throw Error('Check the install guide, latest release link and public prompt.')
-const escaped=prompt.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
-const output=html.replace(block,(_,start,end)=>start+escaped+end)
-if(process.argv.includes('--check')){
-  if(html!==output) throw Error('Update the public prompt with node scripts/sync-setup-prompt.js')
-}else writeFileSync(page,output)
+import {releaseBuild,releasePage,releasePrompt,webSetup} from '../web/release.js'
+
+const prompt=releasePrompt('',{dmg:true})
+if(!prompt || prompt.split(releasePage).length!==2) throw Error('Check the public setup prompt and release link.')
+const html=text=>text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+// Keep the help section available before JavaScript loads.
+const systems=[['Mac','macos'],['Windows','windows'],['Linux','linux-x64']].map(([label,key])=>{
+  const {familyRequirements,requirements,steps}=releaseBuild(key,{dmg:true})
+  return '            <dt>'+label+'</dt><dd><strong>'+html(familyRequirements||requirements)+'</strong>. '+html(steps.join(' '))+'</dd>'
+})
+systems.push('            <dt>Web</dt><dd><span id="web-install-note">'+html(webSetup)+'</span> <a href="/workspace">Open the web workspace</a>.</dd>')
+function sync(path,parts){
+  const file=new URL('../'+path,import.meta.url)
+  const source=readFileSync(file,'utf8')
+  let output=source
+  for(const [pattern,text] of parts){
+    if(!pattern.test(output)) throw Error('Missing setup instructions in '+path)
+    output=output.replace(pattern,(_,start,end)=>start+text+end)
+  }
+  if(source===output) return
+  if(process.argv.includes('--check')) throw Error('Update '+path+' with node scripts/sync-setup-prompt.js')
+  writeFileSync(file,output)
+}
+sync('docs/install.md',[
+  [/(## Ask an AI assistant for help\n[\s\S]*?\x60{3}text\n)[\s\S]*?(\n\x60{3})/,prompt]
+])
+sync('site/public/index.html',[
+  [/(<dl class="systems">\n)[\s\S]*?(\n +<\/dl>)/,systems.join('\n')],
+  [/(<pre id="setup-prompt"[^>]*>)[\s\S]*?(<\/pre>)/,html(prompt)]
+])

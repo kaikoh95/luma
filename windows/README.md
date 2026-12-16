@@ -13,7 +13,7 @@ Manage accounts, pair devices and review connections from that dashboard. Closin
 
 Choose **Review PC access** before pairing or **Settings → PC access** later. Use a regular Windows account. If Windows blocks an action, skip it or try another app window. To keep your clipboard private, uncheck **Sync clipboard with my account** before connecting. To share manually later, choose **Clipboard → Enable sync** and leave automatic sharing off. Opening Luma links from other apps is optional and starts off.
 
-The coordinator owner can discover optional AI tools from the dashboard under **Settings → Luma intelligence → Scan this computer**.
+To use AI on this PC, follow the [AI setup steps](../docs/install.md#discover-ai-on-this-computer) or use the [setup prompt](../docs/install.md#ask-an-ai-assistant-for-help).
 
 Pair only with a trusted coordinator and account. While Luma is open, devices and signed-in browsers paired to **your account** can send supported commands that run without another prompt. This includes opening HTTPS links and writing text to the clipboard. The operating system may ask for permission. Requests from a different account always require your review.
 

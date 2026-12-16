@@ -5,6 +5,7 @@ import {Problem,requireThat} from './core.js'
 import {publicPage} from './agent-public-page.js'
 import {baseId} from './coordinator.js'
 import {privatePairing} from './pairing-code.js'
+import {browserErrorStatus} from './browser-frame.js'
 
 export const browserTaskQuestion='What would you like Luma to do in this tab?'
 // A site may redirect its root to www. Offer only the submitted path in a
@@ -219,6 +220,7 @@ export class AgentHandoffs {
       const url=publicPage(website)
       requireThat(url.origin===origin && !sensitive(decodeURIComponent(url.href)),400,invalid)
       prompt.website=url.href
+      if(row.browserOnly && browserErrorStatus(input.browserStatus)) prompt.browserStatus=input.browserStatus
     }
     const {browserMode,canOpenWindow,preview}=input
     if(browserMode!==undefined){

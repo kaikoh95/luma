@@ -954,7 +954,7 @@ export class AgentRuntime{
     step.detail=safe(job.result||action.summary)
     return {actionKind:action.action,text:JSON.stringify({machine:device.name,status:'done',receipt:job.result,summary:job.summary})}
   }
-  async run(self,{text,context,advise,inventorySession,modelFirst,attachments,browserStart},row,prior){
+  async run(self,{text,context,advise,inventorySession,modelFirst,attachments,browserStart,retainBrowser,held},row,prior){
     const {hub}=this
     const base=this.authorize(self)
     const settings={...base,feature:row.scheduleId?'schedules':row.agentGoalId?'goals':'chat',permission:row.agentPermission}
@@ -996,18 +996,35 @@ export class AgentRuntime{
     const engine={name:settings.name,type:'model'}
     const fail=reply=>({reply,failed:true,engine,job:null})
     try{
+      // A literal follow-up applies only to the owner's returned Luma tab.
+      // Site text, message history and model output cannot trigger a close.
+      if(row.luma && !prior && !browserStart && !attachments && !referenced &&
+        /^(?:(?:can|could|would) you )?(?:please )?close (?:this |that |the )?(?:luma )?(?:browser(?: tab)?|tab)(?: please)?[.!?]?$/i.test(text.trim())){
+        check()
+        const tabs=hub.sessions.liveRows.filter(t=>t.browserOnly && t.browserChatId===row.chatId &&
+          t.self===self && t.account===row.account && t.target===row.requestedTarget &&
+          hub.sessions.handoffs.view(t)?.kind==='browser')
+        const response=reply=>({reply,engine:{name:'Luma Browser',type:'observation'},job:null})
+        if(!tabs.length) return response('This chat has no open Luma tab on this machine. Check Browsers for other tabs.')
+        if(tabs.length>1) return response('This chat has several open tabs. Choose the one to close in Browsers.')
+        hub.sessions.stop(tabs[0])
+        addStep(session,{tool:'liveBrowser',title:readerTitle('close'),browserOp:'close',state:'done',detail:'Closed the tab for this chat'})
+        return response('Closed the Luma tab for this chat.')
+      }
       if(selection && (selection.host||selection.target)!==baseId){
         const options=selection.options
         if(options && !row.browserOnly) session.execution=execution({model:options.model,effort:options.effort,permission:options.permissions?.default})
         const step={tool:'agents.delegate',title:'Run on paired machine',state:'running',detail:'',target:selection.target}
         let reviewedBrowser=false
+        const approved=new Set(row.browserOnly?[new URL(browserStart).origin]:[])
         addStep(session,step)
         progress('Running the selected agent')
         try{
           const recordUsage=this.metrics.pairedRecorder(self,selection)
           const response=await this.machines.run(selection,text,signal,{
             usage:(counts,settings)=>{if(!row.browserOnly) recordUsage(counts,settings||session.execution)},
-            context,browserStart,browserOnly:row.browserOnly,progress:(status,round=0,settings)=>{
+            context,browserStart,browserOnly:row.browserOnly,returnBrowser:!!retainBrowser,held,
+            progress:(status,round=0,settings)=>{
               if(settings && !row.browserOnly) session.execution=settings
               session.rounds=Math.max(session.rounds,round)
               progress(status)
@@ -1023,6 +1040,8 @@ export class AgentRuntime{
                 const machine=hub.device(selection.target,self).name
                 const action=request.kind==='browser' && request.liveTab?'Use tab '+request.liveTab+' on '+machine:request.action
                 const reply=await hub.sessions.handoffs.request(row,{...request,action,machine},abort,selection.target)
+                if(reply.decision==='approve' && request.kind==='approval' && !request.liveTab &&
+                  request.browserMode==='background' && !reply.browserMode) approved.add(request.origin)
                 reviewedBrowser=true
                 return reply
               }
@@ -1041,6 +1060,8 @@ export class AgentRuntime{
             step.title='Browser review'
             step.detail='Reviewed in this chat. The paired agent returned its result.'
           }
+          if(!response.failed && response.retained && approved.has(response.retained.origin))
+            retainBrowser?.(response.retained)
           return {reply:response.reply,failed:!!response.failed,engine,job:null}
         }catch(error){
           step.state='failed'
@@ -1266,6 +1287,7 @@ export class AgentRuntime{
         live=new LiveTurn(hub,row,destination,this.browser,check,signal)
       if(browserStart){
         requireThat(live?.live && destination.id===baseId,409,'The browser is unavailable on this machine.')
+        if(held) live.live.adopt(held,signal)
         const step={tool:'liveBrowser',title:readerTitle('open'),browserOp:'open',state:'running',detail:''}
         addStep(session,step)
         progress(step.title)
@@ -1469,6 +1491,7 @@ export class AgentRuntime{
             const saved=evidence().map(s=>s.saved).filter(Boolean)
             const details=[...new Set(saved)].filter(name=>!decision.answer.includes(name))
             const reply=(measured?measured+'\n\n':'')+decision.answer+(details.length?'\n\nSaved and verified · '+details.join(', '):'')
+            if(destination.id===baseId && row.requestedTarget===baseId) retainBrowser?.(live?.live?.release())
             return {reply,engine,job:null}
           }
           const interaction=interactive.find(t=>t.id===tool)

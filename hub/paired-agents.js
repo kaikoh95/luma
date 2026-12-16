@@ -120,7 +120,7 @@ export class PairedAgents {
     const host=this.hosts.get(target)
     if(host) this.expire(target,host)
   }
-  poll(target,{instance,revision,providers,defaultProvider,done,update,chatV1,browserV1,browserStartV1,browserInlineV1,surface}){
+  poll(target,{instance,revision,providers,defaultProvider,done,update,chatV1,browserV1,browserStartV1,browserInlineV1,browserReturnV1,surface}){
     const device=this.hub.clipOwner(target)
     requireThat(target!==baseId && validMachine(device),403,'Only a paired owner desktop can host goals.')
     let host=this.hosts.get(target)
@@ -137,7 +137,9 @@ export class PairedAgents {
       requireThat(list.some(p=>p.id===defaultProvider),400,'Choose a default provider.')
       const browser=chat && browserV1===true
       const browserStart=browser && browserStartV1===true
-      host={device,instance,chat,browser,browserStart,browserInline:browserStart && browserInlineV1===true,view:{providers:list,defaultProvider,revision},jobs:new Map()}
+      const browserInline=browserStart && browserInlineV1===true
+      host={device,instance,chat,browser,browserStart,browserInline,browserReturn:browserInline && browserReturnV1===true,
+        view:{providers:list,defaultProvider,revision},jobs:new Map()}
       this.hosts.set(target,host)
     }
     clearTimeout(host.timer)
@@ -145,8 +147,12 @@ export class PairedAgents {
     host.timer=setTimeout(()=>this.expire(target,host),lease)
     host.timer.unref()
     const job=done && host.jobs.get(done.id)
-    if(job?.sent && typeof done.reply==='string' && done.reply.trim())
-      job.end({reply:done.reply.slice(0,10000),failed:done.failed!==false,usage:runUsage(done.usage),execution:execution(done.execution)})
+    let retained
+    if(job?.sent && typeof done.reply==='string' && done.reply.trim()){
+      if(done.failed===false && job.task.browserReturnV1 && typeof done.browserOrigin==='string' && done.browserOrigin.length<=300)
+        retained={origin:done.browserOrigin,instance,previous:done.id}
+      job.end({reply:done.reply.slice(0,10000),failed:done.failed!==false,usage:runUsage(done.usage),execution:execution(done.execution),retained})
+    }
     const running=update && host.jobs.get(update.id)
     if(running?.sent){
       try{running.update(update)}catch{running.end()}
@@ -168,15 +174,19 @@ export class PairedAgents {
       if(query) queries.push(query)
     }
     host.browserReady=false
-    return {active:[...host.jobs.keys()],...(watch?{watch:true}:{}),
+    return {active:[...host.jobs.keys()],...(watch?{watch:true}:{}),...(retained?{returnTab:retained.previous}:{}),
       ...(next?{task:next.task}:{}),...(answers.length?{answers}:{}),...(queries.length?{queries}:{})}
   }
-  run({target,providerRevision,id,chat,options},brief,signal,{ask,progress,usage,context,browser,offer,browserStart,browserOnly}={}){
+  run({target,providerRevision,id,chat,options},brief,signal,{ask,progress,usage,context,browser,offer,browserStart,browserOnly,returnBrowser,held}={}){
     const view=this.inventory(target),host=this.hosts.get(target)
     requireThat((!chat || host.chat) && view.revision===providerRevision && view.providers.some(p=>p.id===id),409,stale)
     signal.throwIfAborted()
     if(browserStart) requireThat(chat && host.browserStart && browser && (!browserOnly || host.browserInline),409,stale)
+    const keep=returnBrowser && host.browserReturn && browser && chat
+    if(held) requireThat(keep && browserOnly && uuid(held.previous) && held.instance===host.instance &&
+      browserStart===held.origin+'/',409,stale)
     const task={id:randomUUID(),provider:id,brief,revision:providerRevision,...(browserStart?{browserStart}:{}),...(browserOnly?{browserOnly:true}:{}),...(chat?{chat:true,options,context}:{}),
+      ...(keep?{browserReturnV1:true}:{}),...(held?{returnTab:held.previous}:{}),
       ...(chat && host.browser && browser?{browserV1:true}:{})}
     return new Promise((resolve,reject)=>{
       let question,last,control
@@ -268,6 +278,16 @@ export class PairedAgents {
 // The receiving computer resolves the provider and its preferences locally.
 // Chat context is bounded and sent only to an explicitly selected chat host.
 export class GoalHost {
+  // A completed job cannot outlive its paired link. Hold its disposable
+  // tab only until the coordinator claims it for a new manual session.
+  #returning=new Map()
+  #drop(id){
+    const pending=this.#returning.get(id)
+    if(!pending) return
+    clearTimeout(pending.timer)
+    this.#returning.delete(id)
+    void pending.held.close().catch(()=>{})
+  }
   constructor(hub,wake){
     this.hub=hub
     this.wake=wake
@@ -277,12 +297,14 @@ export class GoalHost {
   stop(id){
     const entry=this.tasks.get(id),row=entry?.row
     entry?.read?.controller.abort()
+    if(entry?.held) void entry.held.close().catch(()=>{})
     if(row && this.hub.sessions.active.has(row)) this.hub.sessions.stop(row)
     this.tasks.delete(id)
   }
   disconnect(){
     clearTimeout(this.timer)
     for(const id of this.tasks.keys()) this.stop(id)
+    for(const id of this.#returning.keys()) this.#drop(id)
     this.advertised=null
     this.cached=null
     this.watching=null
@@ -290,9 +312,10 @@ export class GoalHost {
   }
   async receive(task,view){
     const {hub}=this
-    if(!uuid(task?.id) || this.tasks.has(task.id) || task.revision!==view.revision) return
+    if(!uuid(task?.id) || this.tasks.has(task.id) || this.#returning.has(task.id) || task.revision!==view.revision) return
     const choice=view.providers.find(p=>p.id===task.provider)
     const entry={}
+    let held
     this.tasks.set(task.id,entry)
     try{
       requireThat(choice && typeof task.brief==='string',400,'Check the task.')
@@ -307,17 +330,33 @@ export class GoalHost {
       // Local IDs never come from the coordinator. No remote session can
       // append to, read or stop an unrelated chat, even on a repeated ID.
       const chatId=randomUUID(),turnId=randomUUID()
+      const keep=entry.browser && view.browserInline && task.browserReturnV1===true
+      if(task.returnTab!==undefined){
+        const pending=this.#returning.get(task.returnTab)
+        requireThat(keep && pending && pending.provider===choice.id && pending.revision===task.revision &&
+          task.browserOnly===true && task.browserStart===pending.held.origin+'/',409,stale)
+        clearTimeout(pending.timer)
+        this.#returning.delete(task.returnTab)
+        held=pending.held
+      }
+      const offer=tab=>{
+        if(this.tasks.get(task.id)!==entry) void tab.close().catch(()=>{})
+        else entry.held=tab
+      }
       const run=hub.sessions.ask(baseId,{target:baseId,text:task.brief,agent:true,background:true,modelFirst:true,
         chatId,turnId,browserStart:task.browserStart,browserOnly:task.browserOnly,...(chat?{context:task.context}:{})},undefined,undefined,undefined,
         {id:choice.id,name:choice.name,external:choice.external,target:baseId,revision:hub.agent.revision,
-          providerRevision:view.revision,paired:true,...(chat?{chat:true,options}:{})})
+          providerRevision:view.revision,paired:true,...(chat?{chat:true,options}:{})},keep?{held,offer}:undefined)
       entry.row=hub.sessions.liveRows.find(r=>r.self===baseId && r.turnId===turnId)
       await run
       if(!entry.row) entry.failed=true
-    }catch{entry.failed=true}
+    }catch{
+      entry.failed=true
+      if(held && !held.claimed) void held.close().catch(()=>{})
+    }
   }
   receipt(){
-    for(const [id,{row,failed}] of this.tasks){
+    for(const [id,{row,failed,held}] of this.tasks){
       if(failed || !row) return {id,failed:true,reply:'The paired machine could not start this task.'}
       const {session,result}=this.hub.sessions.status(row)
       if(!['complete','failed','stopped'].includes(session.state)) continue
@@ -328,7 +367,8 @@ export class GoalHost {
         while(Buffer.byteLength(JSON.stringify(reply.slice(0,end)))>12500) end=Math.floor(end*.9)
         reply=reply.slice(0,end)+'…\nOpen this chat on the paired machine to read the full reply.'
       }
-      return {id,reply,failed:session.state!=='complete',usage:runUsage(row.agent?.usage),execution:execution(row.agent?.execution)}
+      return {id,reply,failed:session.state!=='complete',...(held?{browserOrigin:held.origin}:{}),
+        usage:runUsage(row.agent?.usage),execution:execution(row.agent?.execution)}
     }
   }
   update(){
@@ -407,7 +447,7 @@ export class GoalHost {
     if(publish){
       const providers=advertisedProviders(view)
       Object.assign(data,{providers,defaultProvider:view.defaultProvider,chatV1:true,browserV1:true,
-        ...(view.browserStart?{browserStartV1:true}:{}),...(view.browserInline?{browserInlineV1:true}:{})})
+        ...(view.browserStart?{browserStartV1:true}:{}),...(view.browserInline?{browserInlineV1:true,browserReturnV1:true}:{})})
     }else{
       for(const entry of this.tasks.values()) if(entry.read?.reply){
         const current=browserReview(this.hub.sessions.handoffs.view(entry.row,true))
@@ -434,6 +474,15 @@ export class GoalHost {
     this.timer=setTimeout(()=>this.disconnect(),lease)
     this.timer.unref()
     this.advertised=response.refresh?null:view.revision
+    const id=response.returnTab,entry=this.tasks.get(id)
+    if(id && id===data.done?.id && entry?.held && !response.active.includes(id) &&
+      this.#returning.size<=this.hub.sessions.maxDelegates){
+      const timer=setTimeout(()=>this.#drop(id),lease)
+      timer.unref()
+      const {id:provider,providerRevision}=entry.row.goalSelection
+      this.#returning.set(id,{timer,held:entry.held,provider,revision:providerRevision})
+      delete entry.held
+    }
     for(const id of this.tasks.keys()) if(!response.active.includes(id)) this.stop(id)
     this.respond(response.answers)
     if(Array.isArray(response.queries)) for(const q of response.queries){

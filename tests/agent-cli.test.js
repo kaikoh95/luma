@@ -125,7 +125,7 @@ test('errors discard output, paths and diagnostics, preserving only validated us
     return fail(e)
   })
   const estimated=fixture({program:respond({...success,usage:{...usage,output_tokens:-1}})})
-  assert.deepEqual(await estimated.cliComplete('claude',prompt),{text:'Done'})
+  assert.deepEqual(await estimated.cliComplete('claude',prompt),{text:'Done',execution:{permission:'no-tools',defaults:'cli'}})
   failure.cleanup()
   estimated.cleanup()
 })
@@ -159,7 +159,7 @@ test('Stop keeps already received CLI accounting while discarding the decision',
   await assert.rejects(cli.cliComplete('claude',prompt,controller.signal),error=>{
     assert.deepEqual(error.usage,counts)
     assert.equal(error.reportedCost,0.015)
-    assert.deepEqual(error.execution,{model:'sonnet-stop',reported:{model:true}})
+    assert.deepEqual(error.execution,{model:'sonnet-stop',permission:'no-tools',defaults:'cli',reported:{model:true}})
     assert.doesNotMatch(JSON.stringify(error),/Done/)
     return error instanceof ProviderError && error.status===408
   })

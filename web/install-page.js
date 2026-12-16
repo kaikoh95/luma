@@ -1,5 +1,5 @@
-import {platforms} from '/builds.js'
-import {assetRoot,macDiskImage,packages,releasePage,releasePrompt} from '/release.js'
+import {discoveryStep} from '/builds.js'
+import {assetRoot,releaseBuild,releasePage,releasePrompt} from '/release.js'
 import icons from '/icons.js'
 
 const icon=name=>`<svg aria-hidden="true" viewBox="0 0 24 24">${icons[name]}</svg>`
@@ -52,6 +52,7 @@ export function installPage(host,{platform,privateAccess=false,pool}={}){
           <p role="status" id="share-status"></p>
         </section>
         <section class="install-card"><h2>After installation</h2>
+          <p>${discoveryStep}</p>
           <p>Keep Luma open on your main computer. Choose <b>Machines → + → My computer</b>. On the new computer, choose <b>I have a code</b> or <b>Connect to coordinator</b> on Windows.</p>
           ${pool?'<button id="install-pool" type="button">Constellation '+icon('ChevronRight')+'</button>':''}
           ${privateAccess?'<button type="button" data-do="link-private">Private network options</button>':''}
@@ -67,14 +68,13 @@ export function installPage(host,{platform,privateAccess=false,pool}={}){
   }
   function choose(key){
     for(const button of options) button.setAttribute('aria-pressed',String(button.dataset.platform===key))
-    const platform=platforms[key],disk=key==='macos',file=disk?macDiskImage:packages[key]
+    const platform=releaseBuild(key,{dmg:true}),{file}=platform
     const steps=$('release-steps')
     steps.querySelector('h2').textContent='Luma for '+platform.title
     steps.querySelector('p').textContent=platform.requirements
     $('download').href=assetRoot+file
-    $('download').querySelector('span').textContent=disk?'Download DMG':platform.action
-    const lines=['Download '+file+'.',...platform.steps.slice(0,2)]
-    if(disk) lines[1]='Open the disk image, drag Luma to Applications, then eject the disk image.'
+    $('download').querySelector('span').textContent=platform.action
+    const lines=['Download '+file+'.',...platform.steps]
     steps.querySelector('ol').replaceChildren(...lines.map(line=>{
       const item=document.createElement('li')
       item.textContent=line

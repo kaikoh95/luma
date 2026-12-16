@@ -77,7 +77,8 @@ test('Codex runs a normal task on stdin with discovered settings and streamed to
   // Split the final answer inside a multi-byte character, without a final newline.
   const f=fixture(t,'codex','const b=Buffer.from('+JSON.stringify(source)+");const n=b.indexOf('📘')+2;"+
     'process.stdout.write(b.subarray(0,n));setTimeout(()=>process.stdout.write(b.subarray(n)),12)')
-  assert.deepEqual(await f.task({model:'model-1',effort:'high'}),{text:'Verified 📘',usage:{input:20,cached:5,output:4}})
+  assert.deepEqual(await f.task({model:'model-1',effort:'high'}),{text:'Verified 📘',usage:{input:20,cached:5,output:4},
+    execution:{model:'model-1',effort:'high',defaults:'cli'}})
   assert.deepEqual(f.progress,events)
   assert.deepEqual(f.invocation(),['exec','--json','--ephemeral','--skip-git-repo-check',
     '--model','model-1','-c','model_reasoning_effort="high"','-'])
@@ -85,11 +86,12 @@ test('Codex runs a normal task on stdin with discovered settings and streamed to
   assert.equal(f.calls[1].binary,'/usr/bin/sandbox-exec')
   await f.task({model:'',effort:'',permissions:{default:'read-only'}})
   assert.deepEqual(f.invocation().slice(-3),['--sandbox','read-only','-'])
-  await f.task({model:'',effort:'',permissions:{default:'automatic'}})
+  assert.deepEqual((await f.task({model:'',effort:'',permissions:{default:'automatic'}})).execution,
+    {permission:'automatic',defaults:'cli'})
   assert.deepEqual(f.invocation().slice(-2),['--approve-for-me','-'])
   await f.task({model:'',effort:'',permissions:{default:'workspace-write'}})
   assert.deepEqual(f.invocation().slice(-3),['--sandbox','workspace-write','-'])
-  await f.task({model:'',effort:''})
+  assert.deepEqual((await f.task({model:'',effort:''})).execution,{defaults:'cli'})
   assert(!f.invocation().some(arg=>['--approve-for-me','--sandbox'].includes(arg)))
 })
 
@@ -97,7 +99,7 @@ test('Claude Code keeps configured tools, accounts for cache and cost, and repor
   const f=fixture(t,'claude',print(stream({type:'assistant',message:{content:[{type:'tool_use',input:'private'}]}},
     {type:'user',message:{content:[{type:'tool_result',content:'private'}]}},report)))
   const usage={input:21,output:6,cached:7,cacheWrite:3}
-  assert.deepEqual(await f.task(),{text:'Done',usage,reportedCost:0.025})
+  assert.deepEqual(await f.task(),{text:'Done',usage,reportedCost:0.025,execution:{defaults:'cli'}})
   assert.deepEqual(f.progress,events)
   assert.deepEqual(f.invocation(),['--print','--input-format','text','--output-format','stream-json','--verbose','--no-session-persistence'])
   await f.task({model:'',effort:'',permissions:{default:'auto'}})
@@ -116,7 +118,7 @@ test('Gemini uses the user profile for real tasks, retaining only the final assi
     {type:'tool_result',output:'private result'},{type:'message',role:'assistant',delta:true,content:'Checks '},
     {type:'message',role:'assistant',delta:true,content:'passed'},
     {type:'result',status:'success',stats:{input_tokens:49,output_tokens:19,cached:17}})))
-  assert.deepEqual(await f.task(),{text:'Checks passed',usage:{input:49,output:19,cached:17}})
+  assert.deepEqual(await f.task(),{text:'Checks passed',usage:{input:49,output:19,cached:17},execution:{defaults:'cli'}})
   assert.deepEqual(f.invocation(),['/synthetic/gemini.js','--output-format','stream-json'])
   assert.deepEqual(f.progress,events)
   await f.task({model:'',effort:'',permissions:{default:'auto_edit'}})
@@ -133,7 +135,9 @@ test('only provider metadata identifies the native run, even when a tool or mess
     reported:{model:true,effort:true,permission:true}})
   const codex=fixture(t,'codex',print(stream({type:'turn.started',model:'codex-test',reasoning_effort:'high'},
     {...message,model:'invalid',item:{...message.item,model:'wrong'}},final)))
-  assert.deepEqual((await codex.task()).execution,{model:'codex-test',effort:'high',reported:{model:true,effort:true}})
+  assert.deepEqual((await codex.task()).execution,{model:'codex-test',effort:'high',reported:{model:true,effort:true},defaults:'cli'})
+  assert.deepEqual((await codex.task({model:'alias',effort:'',permissions:{default:'read-only'}})).execution,
+    {model:'codex-test',effort:'high',permission:'read-only',reported:{model:true,effort:true}})
 })
 
 test('Long tasks stream beyond the planner buffer without retaining tool logs',posix,async t=>{

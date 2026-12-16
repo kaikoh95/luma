@@ -13,6 +13,10 @@
   content:'';flex:none;box-sizing:border-box;width:19px;height:16px;border:1.6px solid currentColor;
   border-radius:4px;color:var(--teal);background:linear-gradient(currentColor,currentColor) 0 3px/100% 1.5px no-repeat
 }
+.br-panel.br-result{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;
+  width:100%;box-sizing:border-box;max-width:580px;padding:10px 12px;border-radius:14px;background:var(--surface,var(--paper))}
+.br-result .br-mode{min-width:0;overflow-wrap:anywhere}
+.br-result button.br-toggle{background:var(--mint);color:color-mix(in srgb,var(--teal),var(--ink) 25%);border-color:transparent}
 .br-state{border-radius:30px;font-weight:580;font-size:12px;gap:7px;background:var(--mint);color:var(--ink);padding:5px 10px}
 .br-state::before{content:'';width:7px;height:7px;flex:none;border-radius:50%;background:var(--teal)}
 #agent-handoff .br-panel>dl:not(:empty){
@@ -146,7 +150,11 @@ dialog.br-expanded .br-heading{position:sticky;top:0;z-index:5;background:var(--
 .br-panel .br-toggle:enabled:hover{border-color:var(--teal);background:var(--mint)}
 .br-panel .br-toggle:focus-visible,.bl-task :is(button,input):focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .br-panel :is(.br-toggle,.bl-hand):disabled{cursor:default;opacity:.55}
-.bl-tab .br-mode{min-width:0;flex:1 1 220px}
+.bl-tab .br-mode{min-width:0;flex:1 1 220px;user-select:text}
+.bl-problem{display:grid;gap:12px;background:var(--surface,#fff);padding:16px;border-radius:14px;color:var(--library-copy)}
+.bl-problem p{margin:0}
+.bl-reason{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;color:var(--ink);font-size:16px}
+.bl-reason span{font-weight:600;font-size:12px;background:var(--mint);color:color-mix(in srgb,var(--teal),var(--ink) 18%);padding:4px 9px;border-radius:8px}
 .bl-tab>.bl-status{margin:0;color:var(--library-copy)}
 .bl-tab>.bl-status:empty{display:none}
 .bl-tab>.br-toggle{justify-self:start}

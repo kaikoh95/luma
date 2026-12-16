@@ -208,6 +208,8 @@ test('saved CLI model and effort reach Chat and Agent after restart and reset cl
     chatId:randomUUID(),turnId:randomUUID()})
   assert.equal((await ask(false)).reply,'Chat answer')
   assert.equal((await ask(true)).reply,'Agent answer')
+  const latest=()=>second.data.usage.owner.sessions[0]
+  assert.deepEqual(latest().execution,{...choice,permission:'automatic'})
   assert.equal(calls.length,2)
   for(const {flags,user,shell} of calls){
     assert.equal(shell,false)
@@ -223,14 +225,18 @@ test('saved CLI model and effort reach Chat and Agent after restart and reset cl
   await assert.rejects(second.sessions.ask('mac',{...override,agentRevision:restored.revision}),{status:409})
   await assert.rejects(second.sessions.ask('mac',{...override,agentPermission:'invalid'}),{status:409})
   assert.equal((await second.sessions.ask('mac',override)).reply,'Agent answer')
+  assert.deepEqual(latest().execution,{...choice,permission:'workspace-write'})
   assert(calls.at(-1).flags.includes('workspace-write'))
   await assert.rejects(second.sessions.ask('mac',{...override,agentPermission:'read-only'}),{status:409})
   await ask(true)
+  assert.deepEqual(latest().execution,{...choice,permission:'read-only'})
   assert(calls.at(-1).flags.includes('read-only'))
   await second.agent.handle('mac',{...chat,revision:perm.revision,workerOptions:{model:'',effort:'',permissions:{}}})
   assert.equal(second.data.workerPreferences[provider],undefined)
   assert.equal((await ask(false)).reply,'Chat answer')
   assert(!calls.at(-1).flags.some(flag=>flag==='--model'||flag.startsWith('model_reasoning_effort=')))
+  assert.deepEqual(latest().execution,{defaults:'cli',permission:'automatic'})
+  assert.deepEqual(latest().work[0].execution,latest().execution)
 })
 
 test('only advertised headless permissions can be saved, overridden and passed to the matching CLI',async()=>{

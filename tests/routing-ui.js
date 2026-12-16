@@ -89,7 +89,7 @@ try{
   await conversation.getByText('Latest turn').waitFor()
   assert.match(await conversation.innerText(),/This conversation[\s\S]+2 AI calls[\s\S]+Latest turn[\s\S]+1 AI call/)
   await page.locator('.usage-row summary').click()
-  assert.match(await page.locator('.usage-detail').innerText(),/input/)
+  assert.match(await page.locator('.usage-row[open] .usage-work').innerText(),/\d+ input/)
   await shot('usage')
   await page.goto(mac+'/settings/install')
   await page.waitForSelector('#install-page #download')

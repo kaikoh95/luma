@@ -8,7 +8,7 @@ function checked(data,ref,details){
   const view=data?.view
   if(!view || data.handoffId!==ref.handoffId || data.liveTab!==details.liveTab || !uuid(data.viewId) ||
      typeof view.text!=='string' || view.text.length>1200 || !Array.isArray(view.controls) || view.controls.length>36) throw Error()
-  if(view.private===true) return {private:true}
+  if(view.private===true) return {private:true,browserStatus:view.browserStatus}
   const ids=new Set()
   for(const item of view.controls){
     if(!uuid(item?.ref) || ids.has(item.ref) || !Object.hasOwn(roles,item.op) || !roles[item.op].includes(item.role) ||
@@ -76,9 +76,15 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
     page.replaceChildren(skeleton)
   }
   function expire(){
-    const focus=host.contains(document.activeElement)
-    clear()
-    state.textContent='Refresh to check the latest page before acting.'
+    if(!current()) return clear()
+    // A one-use reference expires independently of the open tab. Preserve
+    // the visible public snapshot until refresh, hiding or disposal.
+    const focus=choice.contains(document.activeElement) || page.contains(document.activeElement)
+    viewId=lastChoice=undefined
+    choice.replaceChildren()
+    nav.hidden=true
+    for(const el of page.querySelectorAll('button')) el.disabled=true
+    state.textContent='Showing the last view. Refresh to use the page again.'
     if(focus) refresh.focus({preventScroll:true})
   }
   function choose(c,source){
@@ -126,7 +132,7 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
       state.textContent=onPrivate?'This page needs a private browser. Close the tab and open a public page.':
         'This step needs a private browser. Choose Hand back to open the private step, or decline to stop.'
       refresh.hidden=true
-      onPrivate?.()
+      onPrivate?.(view.browserStatus)
       return
     }
     nav.hidden=false

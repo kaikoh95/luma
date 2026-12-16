@@ -6,7 +6,7 @@ Talk or type to Luma. Capture notes, create workflows and delegate work to agent
 
 ## Start here
 
-Open [Install Luma](https://luma.kaikoh.io/install) or choose **Settings → Install Luma** in the app or portal. Select the new computer’s platform, then download the app or choose **Copy AI prompt**. For your own portal, use the [self-hosting prompt](#your-machines-and-your-data).
+Open [Install Luma](https://luma.kaikoh.io/install) or choose **Settings → Install Luma** in the app or portal. Choose your computer and download the app or choose **Copy AI prompt**. The [setup guide](docs/install.md) includes the [same prompt for all platforms](docs/install.md#ask-an-ai-assistant-for-help). For your own portal, use the [self-hosting prompt](#your-machines-and-your-data).
 
 | Computer | Download | First launch |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ Open [Install Luma](https://luma.kaikoh.io/install) or choose **Settings → Ins
 These are development builds. [Check the download and platform requirements](docs/install.md). iOS and Android apps are coming soon. On phones and tablets, use the [web workspace](https://luma.kaikoh.io/workspace) in your browser.
 
 1. Choose your main computer (the coordinator). Keep it awake and online for remote work and schedules.
-2. Open **Settings → Luma intelligence → Scan this computer**. Choose a provider and review permissions.
+2. [Scan for AI tools](docs/install.md#discover-ai-on-this-computer), choose a provider and review permissions.
 3. Start a chat. Try *Calculate 18% of 120 and save the result in tip.md.* Check the file in the reply.
 4. Select an online computer under **Machines** to chat on it. Open **Settings → Constellation** to see your computers, who owns them and what’s shared. For access from the portal, [link your workspace](docs/install.md#encrypted-luma-sync-across-networks).
 5. To add your own computer with Luma sync, choose **Add a computer → My computer** in the app or linked owner portal. On the new computer, select **+** beside **Machines**, then **I have a code**. Enter the pairing code or private link. [Windows and direct Wi-Fi setup](docs/install.md#connect-another-device)

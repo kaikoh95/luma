@@ -18,7 +18,7 @@ try{
     page.on('pageerror',error=>errors.push(error.message))
     const styles=portal?['workspace.css']:['app.css','panels.css','appearance.css']
     styles.push('theme.css','browser-review.css')
-    const allowed=new Set([...styles,'theme.js','icons.js','sidebar.js','browser-review.js','inter.woff2'])
+    const allowed=new Set([...styles,'theme.js','icons.js','sidebar.js','browser-review.js','browser-surface.js','browser-surface.css','inter.woff2'])
     await page.route('**/*',r=>{
       const {pathname,origin:source}=new URL(r.request().url())
       if(source===origin && pathname==='/') return r.fulfill({contentType:'text/html',body:`<!doctype html>
@@ -200,6 +200,111 @@ try{
     await finish()
     assert.deepEqual(await actions(),[{target:'desk',browserStart:'https://example.org/guide?x=1#old',
       browserOnly:true,agentChoice:{id:'test',revision:'rev'}}])
+    await page.evaluate(()=>library.dispose())
+    // A site may need approval before redirecting to its www host.
+    // All requests here end at the fixture, including the new tab's first view.
+    await page.evaluate(async machines=>{
+      const {mountBrowsers}=await import('/browser-review.js')
+      const {libraryHeader,libraryBlank}=await import('/sidebar.js')
+      const canvas=document.createElement('canvas')
+      const frame=canvas.toDataURL('image/jpeg').split(',')[1]
+      const site='https://www.example.org'
+      let session,approval
+      window.events=[]
+      Object.defineProperty(navigator,'clipboard',{value:{writeText:value=>{window.copied=value}}})
+      window.library=mountBrowsers(document.querySelector('main>div'),{machines,rows:[]},{
+        libraryHeader,libraryBlank,refresh(){},
+        discover:async({target})=>({host:target,browserStart:true,browserInline:true,revision:'rev',
+          providers:[{id:'test'}],defaultProvider:'test'}),
+        async call(path,request){
+          const {chatId,turnId,op}=request
+          events.push(request)
+          if(path==='ask'){
+            approval={id:crypto.randomUUID(),kind:'approval',origin:site,action:'Open '+site,
+              message:'The website redirects to '+site,browserMode:'background'}
+            session={chatId,turnId,browserOnly:true,browserStart:true,browserOrigin:'https://example.org',
+              state:'waiting',agent:{handoff:approval}}
+          }else if(chatId!==session.chatId || turnId!==session.turnId) throw Error('Wrong tab')
+          if(op==='respond'){
+            if(request.handoffId!==approval.id || request.decision!=='approve') throw Error('Wrong decision')
+            session.browserOrigin=window.changedOrigin||site
+            if(window.refused){
+              session.agent.handoff={id:crypto.randomUUID(),kind:'browser',origin:session.browserOrigin,
+                website:site+'/never-display-this-path',browserMode:'background',browserStatus:window.refused}
+            }else if(window.land){
+              session.agent.handoff={id:crypto.randomUUID(),kind:'browser',origin:site,liveTab:'b2',
+                browserMode:'background',canControl:true}
+            }else{
+              session.state='failed'
+              session.detail='The page or control changed. Inspect the current tab again.'
+            }
+            return {ok:true}
+          }
+          if(op==='stop') return {ok:true}
+          if(op==='browserSurface') return {handoffId:session.agent.handoff.id,liveTab:'b2',
+            viewId:crypto.randomUUID(),view:window.blocked?{private:true,browserStatus:403,text:'',controls:[]}:
+              {frame,text:'A new page',controls:[]}}
+          return {session}
+        }
+      })
+    },machines)
+    const panel=root.locator('.bl-tab'),approve=panel.getByRole('button',{name:'Open https://www.example.org'})
+    await picker.selectOption('desk')
+    for(const draft of ['example.org','example.org/news','example.org?q=garden','example.org#section']){
+      await url.fill(draft)
+      await submit.click()
+      await approve.click()
+      await panel.getByText('Browser closed').waitFor()
+      assert.doesNotMatch(await panel.innerText(),/Inspect the current tab/)
+      assert(await panel.getByRole('button',{name:'Close tab'}).isHidden())
+      const requests=await actions()
+      assert.deepEqual(requests.slice(-4).map(r=>r.op||'ask'),['ask','status','respond','status'])
+      await panel.getByRole('button',{name:'Edit address'}).press('Enter')
+      assert(await url.evaluate(el=>el===document.activeElement))
+      assert.equal(await url.inputValue(),draft==='example.org'?'https://example.org/':'')
+      assert.equal(await picker.inputValue(),'desk')
+      assert.deepEqual(await actions(),requests,'Editing cannot replay an approval or send the address')
+    }
+    await page.evaluate(()=>window.land=true)
+    await url.fill('example.org')
+    await submit.click()
+    await approve.click()
+    await panel.locator('.bs-photo img').evaluate(el=>el.decode())
+    assert.equal(await panel.locator('.br-mode').innerText(),'https://www.example.org')
+    assert.match(await panel.locator('.bs-status').innerText(),/No available controls/)
+    assert.equal(await panel.locator('.bs-text').textContent(),'A new page')
+    assert.deepEqual((await actions()).at(-1).input,{op:'inspect'})
+    // A refusal can replace an already visible frame or arrive on the
+    // initial handoff. Neither path may expose site content or start a chat.
+    await page.evaluate(()=>window.blocked=true)
+    await panel.getByRole('button',{name:'Refresh browser controls'}).click()
+    const copy=panel.getByRole('button',{name:'Copy site address'})
+    for(const [status,reason] of [[403,'refused access'],[429,'Too many requests'],[404,'Page not found'],[500,'having trouble']]){
+      if(status!==403){
+        await page.evaluate(status=>window.refused=status,status)
+        await submit.click()
+        await approve.click()
+      }
+      await panel.getByText('HTTP '+status).waitFor()
+      assert((await panel.innerText()).includes(reason))
+      assert.doesNotMatch(await panel.innerText(),/never-display|A new page/)
+      assert.equal(await panel.locator('img').count(),0)
+      assert(await panel.getByRole('button',{name:'Hand to Luma'}).isHidden())
+      await check()
+      const sent=(await actions()).length
+      await copy.click()
+      assert.equal(await page.evaluate(()=>window.copied),'https://www.example.org')
+      await panel.getByRole('button',{name:'Edit address'}).click()
+      await url.waitFor()
+      assert.equal(await url.inputValue(),'https://example.org/')
+      assert.deepEqual((await actions()).slice(sent).map(r=>r.op),['stop'])
+    }
+    await page.evaluate(()=>window.changedOrigin='https://www.example.org/never-display-this-path')
+    await submit.click()
+    await approve.click()
+    await panel.getByText('HTTP 500').waitFor()
+    assert.doesNotMatch(await panel.innerText(),/never-display/)
+    assert(await copy.isHidden())
     await page.evaluate(()=>library.dispose())
     assert.deepEqual(errors,[])
     await page.close()

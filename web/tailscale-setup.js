@@ -1,6 +1,6 @@
 // Shared between the host's pre-connection guide and the install page.
 // Never include an account invitation, the current page URL or arbitrary caller text.
-import {platforms,valid,assistantSetup} from './builds.js'
+import {platforms,valid,installSteps,setupPrompt} from './builds.js'
 import {assetRoot,packages} from './release.js'
 import {installerPath} from './routes.js'
 
@@ -60,14 +60,12 @@ export function onboardingPrompt(options={}){
   if(!supported(platform)) return ''
   const build=Object.hasOwn(platforms,platform)?platforms[platform]:null
   const artifact=valid(file)&&file.platform===platform?file:null
-  return [
-    'Help me install Luma'+(build?' for '+build.title:'')+'. Explain the steps and ask before making changes, replacing files or opening an app.',
+  return setupPrompt('Help me install Luma'+(build?' for '+build.title:'')+' over Tailscale.',[
     networkPrompt(options),
     build?.publicOnly?publicDownload(platform):artifact?'Download '+(privateInstaller(origin)?origin+artifact.url:artifact.name+' from the private installer page')+'. Calculate the SHA-256 of '+artifact.name+' before opening it. Stop if it differs from\n'+artifact.sha256:
       'Choose the compatible build on the private installer page. Verify the downloaded file’s SHA-256 against the value displayed there before opening it. Stop on a mismatch.',
-    build?'Check compatibility ('+build.requirements+'). Use '+build.destination+'. '+build.steps.slice(0,2).join(' ')+' '+build.verify:
-      'For Apple silicon macOS 14+, unzip into ~/Applications and open Luma.app. For Windows x64, extract the entire ZIP under my user profile and open Luma.exe. Choose Start coordinator only if I want to host a dashboard. For Linux, verify the matching x64 or arm64 GitHub package, extract it and run ./Luma.sh as my normal user. Keep the terminal open.',
-    ...assistantSetup,
-    'Stop if the OS blocks installation. Keep system protections enabled. Check that Luma opens. Ask the owner to open Settings → Constellation → Add a computer → More options. For a guest, choose Someone else’s computer, select the member and open More options. Use the Tailscale address and Create private link. I will enter the five-minute link myself in Luma under Machines → + → I have a code. Verify the intended machine appears under my account. Do not request secrets or run a test action.'
-  ].join('\n\n')
+    ...(build?['Check compatibility ('+build.requirements+'). Use '+build.destination+'.',...installSteps([build]),build.verify]:
+      installSteps(Object.values(platforms))),
+    'Check that Luma opens. Ask the owner to open Settings → Constellation → Add a computer → More options. For a guest, choose Someone else’s computer, select the member and open More options. Use the Tailscale address and Create private link. I will enter the five-minute link myself in Luma under Machines → + → I have a code. Verify the intended machine appears under my account. Do not run a test action.'
+  ])
 }

@@ -369,62 +369,63 @@
           <summary>How do I install Luma?</summary>
           <p>Choose the <a href="/install">download for your device</a>. Keep system protections on. If your system blocks the app, stop the installation.</p>
           <dl class="systems">
-            <dt>Mac</dt><dd>On an Apple silicon Mac with macOS 14 or later, open the DMG and drag Luma to Applications. The app has an ad hoc signature and no Apple notarization.</dd>
-            <dt>Windows</dt><dd>On an x64 PC, extract the whole ZIP. Keep the coordinator folder beside the unsigned <code>Luma.exe</code>. Open it and choose <strong>Start coordinator</strong>.</dd>
-            <dt>Linux</dt><dd>Choose x64 for Intel or AMD, or Arm64 for Arm. Extract the archive and run <code>./Luma.sh</code> as a regular user. Keep the terminal open. Desktop Linux needs glibc 2.28 or later and xdg-open.</dd>
-            <dt>Web</dt><dd>On a phone or tablet, open the <a href="/workspace">web workspace</a> in your browser. No installation is required.</dd>
+            <dt>Mac</dt><dd><strong>Apple silicon · macOS 14 or later</strong>. Open the DMG, drag Luma to Applications and eject the disk image. Open Luma from Applications and check for its Dock icon. This development build is ad hoc signed without Apple notarization. Stop if macOS blocks it.</dd>
+            <dt>Windows</dt><dd><strong>Windows x64 · Unsigned development build</strong>. On Windows, extract the entire ZIP under your user profile. Keep the coordinator folder beside Luma.exe. Open Luma.exe. Choose Start coordinator to host a dashboard here, or Connect to coordinator to join an existing one. Stop if Windows blocks this build.</dd>
+            <dt>Linux</dt><dd><strong>Linux x64 or arm64 · Kernel 4.18+ · glibc 2.28+</strong>. On Linux, check uname -m. Choose x64 for x86_64 or arm64 for aarch64. Extract the archive under your home directory. Run ./Luma.sh in the extracted folder as a regular user. Keep the terminal open. Automatic browser launch needs xdg-open.</dd>
+            <dt>Web</dt><dd><span id="web-install-note">Use Luma in your browser. No installation needed, you just need to pair the machines you want to control.</span> <a href="/workspace">Open the web workspace</a>.</dd>
           </dl>
         </details>
         <details id="setup-assistant">
           <summary>Can an AI assistant help me install Luma?</summary>
           <div class="setup-helper">
-            <p>Copy these instructions into your assistant. You choose the model, approve downloads and handle device permissions yourself.</p>
+            <p>Paste this prompt into your assistant to install Luma or find the AI already on your computer. You choose the provider and approve permissions.</p>
             <button type="button" id="copy-setup" hidden>Copy setup prompt</button>
             <span id="setup-copy-status" role="status"></span>
             <details id="setup-guide">
               <summary>Read setup prompt</summary>
               <pre id="setup-prompt" tabindex="0" aria-label="Installation prompt">Help me install the latest Luma release from GitHub.
+
+Confirm my operating system and processor. If Luma is already installed, ask whether to skip to setup. Ask before downloading, opening an app or changing files. Keep system protections enabled. Stop if installation is blocked.
+
+Leave sign-in, pairing codes, signing, permissions and approvals to me. Never request private links or credentials, read secrets, change network settings or start remote control. Ask before starting a model or sending a test prompt.
+
+On a phone or tablet, open https://luma.kaikoh.io/workspace instead. Use Luma in your browser. No installation needed, you just need to pair the machines you want to control.
+
 https://github.com/kaikoh95/luma/releases/latest
 
-On a computer, open that link once and record the published tag.
-Use only assets from that same tag for the installer and checksum list.
-Choose the Apple silicon DMG, Windows x64 ZIP or Linux x64 or Arm64
-archive for this computer. On a phone, open
-https://luma.kaikoh.io/workspace in a browser instead.
+Open that link once and record the published tag. Get only the matching installer and checksum list from that same tag. Compare the SHA-256 with the exact filename’s entry before extracting or opening the file. Stop if anything is missing or the hash differs.
 
-Ask before downloading, extracting or replacing files. Use
-Luma-Extras-SHA256SUMS for the Mac DMG and SHA256SUMS for ZIP and Linux
-archives. Compare the file’s SHA-256 with the exact filename’s entry
-before opening it. Stop if the tag, file or checksum is missing, the
-hash differs or the operating system blocks installation.
+Apple silicon · macOS 14 or later · Luma-macOS-arm64.dmg · Luma-Extras-SHA256SUMS
+Windows x64 · Unsigned development build · Luma-Windows-x64.zip · SHA256SUMS
+Linux x64 · Kernel 4.18+ · glibc 2.28+ · Luma-Linux-x64.tar.gz · SHA256SUMS
+Linux arm64 · Kernel 4.18+ · glibc 2.28+ · Luma-Linux-arm64.tar.gz · SHA256SUMS
 
-On Mac, open the DMG, drag Luma to Applications, then eject the disk image.
-On Windows keep the complete extracted folder. On Linux run Luma.sh as a
-regular user.
-Let me review permissions and keep system protections enabled.
+Open the DMG, drag Luma to Applications and eject the disk image.
+Open Luma from Applications and check for its Dock icon. This development build is ad hoc signed without Apple notarization. Stop if macOS blocks it.
 
-Help me choose a computer to run tasks or join one I already use.
-On that computer open Settings → Luma intelligence → Scan this computer.
-Check which installed apps, Codex, Gemini, Claude tools and
-Ollama, LM Studio or llama.cpp models are available. Tell me what each
-provider can access and what it might cost. Let me choose the provider
-and connectors. Review any existing skills and their provider routes.
-Help me choose an agent provider, a fallback and a Notes model. Review
-compatible permission modes and overrides for each feature.
-Select the Luma mascot and show me the voice controls without starting
-the microphone. Show me which computer runs the model and which one
-performs an action. Leave Apple Intelligence off unless I choose it.
-Do not send a test prompt without asking.
+On Windows, extract the entire ZIP under your user profile. Keep the coordinator folder beside Luma.exe.
+Open Luma.exe. Choose Start coordinator to host a dashboard here, or Connect to coordinator to join an existing one. Stop if Windows blocks this build.
 
-Show me how to pair devices on private Wi-Fi or with encrypted Luma sync
-at https://luma.kaikoh.io. Open Settings → Constellation → Add a computer.
-Use My computer only for my own Luma sync pairing. For direct Wi-Fi use
-More options → Create private link with the correct private address.
-For someone else, select their membership under People.
-On the new computer, show me Machines → + → I have a code, or Connect to
-coordinator on Windows. I will enter the pairing code or private link myself.
-Never request credentials, private URLs or codes. Leave network settings,
-automatic approvals and screen sharing unchanged.</pre>
+On Linux, check uname -m. Choose x64 for x86_64 or arm64 for aarch64. Extract the archive under your home directory.
+Run ./Luma.sh in the extracted folder as a regular user. Keep the terminal open. Automatic browser launch needs xdg-open.
+
+Check that Luma opens. I can use one computer without an account. Ask whether to run tasks here or join another computer.
+
+To add my own computer, show me Machines → + → My computer on the main computer or in my linked workspace at https://luma.kaikoh.io/workspace. For someone else, select their membership under People in Constellation. For direct Wi-Fi pairing, choose More options → Create private link on the trusted network.
+
+On the new machine, show me Machines → + → I have a code, or Connect to coordinator on Windows. I will enter the code or private link myself within five minutes.
+
+On the coordinator, open Settings → Luma intelligence → Scan this computer. In the web workspace, use Settings → Luma intelligence → Models by feature → Scan coordinator.
+
+Expand “On this computer” in the app or “On the coordinator” on the web. Look for installed tools like Codex, Claude Code and Gemini CLI. List available models separately, including Ollama, LM Studio or llama.cpp models. Detection does not confirm sign-in.
+
+Explain which machine runs the model, where actions happen and what the provider receives. Include usage limits and costs for repeated requests.
+
+Let me choose the provider, model, effort and permissions from the available options. Review tools, connectors and existing skills. In Models by feature, help me choose a fallback and review Notes and Schedules. Use Apple Intelligence only if I choose it.
+
+Review permissions on each device. On a Mac, choose Luma → Mac permissions… for notifications, Accessibility and Screen Recording. Pairing does not grant these permissions.
+
+Show me Check connection after I save. It sends a test prompt that may incur charges. Leave that button to me. Select the Luma mascot and show me the voice controls without starting the microphone.</pre>
             </details>
           </div>
         </details>

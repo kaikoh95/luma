@@ -1,7 +1,7 @@
 import {existsSync} from 'node:fs'
 import {join} from 'node:path'
 import {Problem,requireThat} from './core.js'
-import {desktopEnvironment,openBrowserWindow} from './browser-window.js'
+import {browserLaunchOptions,openBrowserWindow} from './browser-window.js'
 import {publicPage,fetchPublicPage} from './agent-public-page.js'
 
 // Only an installed browser. Never look for a debug port, import a
@@ -104,7 +104,7 @@ function reveal(document,{offset,length,links}){
 
 async function launch(executablePath,mode){
   const {chromium}=await import('playwright-core')
-  return chromium.launch({executablePath,env:desktopEnvironment(process.env,mode),headless:mode!=='visible',chromiumSandbox:true,timeout:15000})
+  return chromium.launch(browserLaunchOptions(executablePath,mode))
 }
 
 export async function openReader(path,signal,start=launch,initialTab='t1',mode='background'){

@@ -104,37 +104,24 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
   const fresh=()=>!disposed && host.isConnected && valid() && !document.hidden
   const viewer=interactive?element('div',null,'br-surface'):null
   let surface,loading=false,expanded,expand
-  function minimize(){
-    if(!expanded) return
-    const dialog=expanded
-    expanded=null
-    host.append(viewer)
-    dialog.close()
-    dialog.remove()
-    if(!disposed && !blocked) expand.focus({preventScroll:true})
-  }
+  function minimize(){expanded?.()}
   if(viewer){
     host.append(viewer)
-    expand=button('Expand browser',()=>{
-      if(expanded) return
-      const dialog=expanded=element('dialog',null,'br-expanded')
-      dialog.setAttribute('aria-label','Luma Browser')
-      const toolbar=element('header',null,'br-heading')
-      const back=element('button','Back to chat','br-toggle')
-      back.type='button'
-      back.onclick=minimize
-      toolbar.append(element('strong',details.origin||'Luma Browser','br-mode'),back)
-      const body=element('section',null,'br-panel')
-      body.append(toolbar,viewer)
-      dialog.append(body)
-      dialog.oncancel=e=>{e.preventDefault();minimize()}
-      dialog.onclose=()=>{if(expanded===dialog) minimize()}
-      dialog.onclick=e=>{if(e.target===dialog) minimize()}
-      document.body.append(dialog)
-      dialog.showModal()
-    },'br-toggle')
+    function show(returnTo){
+      if(expanded || blocked || !fresh()) return
+      expanded=expandedBrowser(viewer,details.origin,()=>{
+        expanded=null
+        host.append(viewer)
+        if(!disposed && !blocked) returnTo.focus({preventScroll:true})
+      })
+      return expanded
+    }
+    expand=button('Expand browser',()=>show(expand),'br-toggle')
     expand.setAttribute('aria-haspopup','dialog')
     header.append(expand)
+    // The floating panel may be looking at the same handoff. Move its
+    // existing viewer instead of issuing a second, conflicting inspection.
+    activeReview={ref,show}
   }
   async function mount(){
     if(!viewer || surface || loading || blocked || !fresh()) return
@@ -293,6 +280,7 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
     dispose(){
       if(disposed) return
       disposed=true
+      if(activeReview?.ref===ref) activeReview=undefined
       minimize()
       erase()
       surface?.dispose()
@@ -318,6 +306,118 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
       takeover.removeAttribute('title')
     }
   }
+}
+
+let activeReview
+function expandedBrowser(viewer,origin,onClose){
+  const dialog=element('dialog',null,'br-expanded')
+  dialog.setAttribute('aria-label','Luma Browser')
+  const toolbar=element('header',null,'br-heading')
+  const back=element('button','Back to chat','br-toggle')
+  back.type='button'
+  toolbar.append(element('strong',origin||'Luma Browser','br-mode'),back)
+  const body=element('section',null,'br-panel')
+  body.append(toolbar,viewer)
+  dialog.append(body)
+  function close(){
+    if(!dialog.isConnected) return
+    dialog.close()
+    dialog.remove()
+    onClose()
+  }
+  back.onclick=close
+  dialog.oncancel=e=>{e.preventDefault();close()}
+  dialog.onclose=close
+  dialog.onclick=e=>{if(e.target===dialog) close()}
+  document.body.append(dialog)
+  dialog.showModal()
+  return close
+}
+
+// A summary identifies a pending request but never supplies a browser view.
+// Read the exact handoff only after the owner explicitly opens it.
+export function popupBrowser(button,read){
+  let key,close
+  const identity=row=>row && JSON.stringify([row.chatId,row.turnId,row.target,row.agent.handoff.id,
+    row.browserOnly,row.browserChatId,row.browserTurnId,row.browserOrigin])
+  function sync(row){
+    const h=row?.agent?.handoff
+    const ready=read && row?.luma && !row.linked && !row.parentChatId && row.state==='running' &&
+      !row.agent?.pending && h?.kind==='browser' && uuid(h.id)
+    const next=ready?identity(row):undefined
+    if(next===key) return
+    key=next
+    close?.()
+    button.hidden=!ready
+    button.onclick=ready?event=>{if(event.isTrusted && next===key) void show(row,next)}:null
+  }
+  async function show(row,id){
+    if(document.hidden || document.querySelector('dialog[open]')) return
+    const {chatId,turnId}=row,handoffId=row.agent.handoff.id
+    const card=activeReview?.ref
+    if(card?.chatId===chatId && card.turnId===turnId && card.handoffId===handoffId){
+      close=activeReview.show(button)
+      return
+    }
+    const stop=new AbortController()
+    const valid=()=>!stop.signal.aborted && key===id && !document.hidden && button.isConnected
+    const viewer=element('div',null,'br-surface')
+    const status=element('p','Checking the browser…','br-note')
+    status.role='status'
+    viewer.append(status)
+    let surface
+    close=expandedBrowser(viewer,'Luma Browser',()=>{
+      stop.abort()
+      surface?.dispose()
+      document.removeEventListener('visibilitychange',close)
+      close=undefined
+    })
+    document.addEventListener('visibilitychange',close)
+    try{
+      const {session}=await read({op:'status',chatId,turnId},AbortSignal.any([stop.signal,AbortSignal.timeout(15000)]))
+      if(!valid()) return
+      const h=session?.agent?.handoff
+      if(!session?.luma || session.linked || session.parentChatId || session.state!=='running' ||
+        session.agent?.pending || h?.kind!=='browser' || identity(session)!==id) throw Error()
+      if(h.website!==undefined || h.canControl!==true || h.browserMode!=='background' || !/^b[1-9]\d{0,7}$/.test(h.liveTab) ||
+        !publicStart(h.origin) || new URL(h.origin).origin!==h.origin){
+        status.textContent='This step needs a separate browser. Review the request in chat.'
+        return
+      }
+      const {browserSurface}=await import('/browser-surface.js')
+      if(!valid()) return
+      const bar=viewer.closest('dialog').querySelector('.br-heading')
+      bar.querySelector('.br-mode').textContent=h.origin
+      let end
+      if(row.browserOnly){
+        if(h.origin!==row.browserOrigin) throw Error()
+        end=element('button','Close tab','br-toggle')
+        end.type='button'
+        end.onclick=async event=>{
+          if(!valid() || !event.isTrusted || end.disabled) return
+          end.disabled=true
+          surface.block(true)
+          try{
+            const result=await read({op:'stop',chatId,turnId},AbortSignal.any([stop.signal,AbortSignal.timeout(15000)]))
+            if(!result?.ok) throw Error()
+            if(valid()) close?.()
+          }catch{
+            if(!valid()) return
+            end.remove()
+            surface.dispose()
+            status.textContent='Couldn’t confirm the close. Check the tab in Browsers.'
+            viewer.append(status)
+          }
+        }
+        bar.append(end)
+      }
+      surface=browserSurface({host:viewer,ref:{chatId,turnId,handoffId},details:h,read,valid,
+        busy:value=>{if(end) end.disabled=value}})
+    }catch{
+      if(valid()) status.textContent='This tab is unavailable. Check the latest request in chat.'
+    }
+  }
+  return sync
 }
 
 // Shared by the address field and the manual tab launcher. Inspect the raw
@@ -347,6 +447,50 @@ export function publicStart(value){
         !/(?:^|[._-])(?:sk-|xai-|gh[pousr]_|github_pat_|AIza|eyJ)[\w-]{8,}|[a-z\d]{32,}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}/i.test(part)
     })
   }catch{return false}
+}
+
+// A transcript can identify a result. Only a live owner session can supply
+// a browser, and it has a separate handoff and IDs from the finished turn.
+export function returnedBrowsers(state){
+  if(state?.account?.id!=='owner' || state.account.role!=='owner') return []
+  return (state.browserSessions||[]).filter(t=>t.browserOnly && t.luma && !t.linked && !t.parentChatId &&
+    (!t.self || t.self===state.self) && (!t.accountId || t.accountId==='owner') && t.state==='running' &&
+    uuid(t.browserChatId) && uuid(t.browserTurnId) && uuid(t.chatId) && uuid(t.turnId) &&
+    t.agent?.handoff?.kind==='browser' && uuid(t.agent.handoff.id) &&
+    publicStart(t.browserOrigin) && new URL(t.browserOrigin).origin===t.browserOrigin)
+}
+
+// Draw the same compact result in the conversation and Luma panel. Keep
+// the viewer mounted across state polls. Never store a capture in chat.
+export function browserResults(read){
+  const cards=new Map()
+  return (tabs=[],target)=>{
+    const visible=new Set()
+    for(const tab of tabs){
+      const host=target(tab)
+      if(!host) continue
+      const key=tab.turnId
+      visible.add(key)
+      if(!cards.has(key)){
+        const node=element('div',null,'br-panel br-result')
+        const site=element('strong',null,'br-mode'),button=element('button','Open browser','br-toggle')
+        button.type='button'
+        button.setAttribute('aria-haspopup','dialog')
+        node.append(site,button)
+        cards.set(key,{node,site,sync:popupBrowser(button,read)})
+      }
+      const {node,site,sync}=cards.get(key)
+      const name=new URL(tab.browserOrigin).hostname
+      if(site.textContent!==name) site.textContent=name
+      if(node.parentElement!==host) host.append(node)
+      sync(tab)
+    }
+    for(const [id,card] of cards) if(!visible.has(id)){
+      card.sync()
+      card.node.remove()
+      cards.delete(id)
+    }
+  }
 }
 
 // Manual tabs are ephemeral. Agent tasks live in Chats and are linked here
@@ -387,9 +531,21 @@ export function browserIndex(state,threads,turns,disabledReason=''){
   return {machines,rows,disabledReason}
 }
 
+// Never render a site's error document or a handoff URL here. Both the
+// initial handoff and a later inspection can report an HTTP failure.
+function siteError(status){
+  if(!Number.isInteger(status) || status<400 || status>599) return
+  if(status===401) return ['Sign-in required','Open the site in your usual browser to sign in privately.']
+  if(status===403) return ['The site refused access','Changing Mac permissions won’t help. Try opening the site in your usual browser.']
+  if(status===404) return ['Page not found','Check the address or try the site’s home page.']
+  if(status===429) return ['Too many requests','Wait a little before trying this site again.']
+  if(status>=500) return ['The site is having trouble','Try again later or open a different site.']
+  return ['The site couldn’t open this page','Check the address or try your usual browser.']
+}
+
 // Keep the tab and its command surface alive through ordinary state updates.
 // Only a successful task submission can add its turn to chat history.
-function manualTab(host,ref,{call,refresh,promote,leave}){
+function manualTab(host,ref,{call,refresh,promote,leave,edit}){
   const stop=new AbortController()
   const top=element('header',null,'br-heading')
   const title=element('strong','Opening browser…','br-mode')
@@ -410,8 +566,10 @@ function manualTab(host,ref,{call,refresh,promote,leave}){
   const disclosure=element('small')
   task.append(prompt,hand,disclosure)
   const viewer=element('div',null,'br-surface')
-  host.append(top,info,again,approve,task,viewer)
-  again.hidden=approve.hidden=task.hidden=true
+  const problem=element('section',null,'bl-problem')
+  const retry=element('button','Edit address','bl-hand'),copy=element('button','Copy site address','br-toggle')
+  host.append(top,info,again,approve,task,viewer,problem)
+  again.hidden=approve.hidden=task.hidden=problem.hidden=true
   let surface,offer,busy=false,reading=false
   const active=()=>!stop.signal.aborted && host.isConnected
   const valid=()=>active() && !document.hidden && !busy
@@ -420,7 +578,7 @@ function manualTab(host,ref,{call,refresh,promote,leave}){
     prompt.readOnly=busy
     close.disabled=busy
     back.disabled=busy
-    again.disabled=approve.disabled=busy
+    retry.disabled=copy.disabled=again.disabled=approve.disabled=busy
   }
   const send=(op,data={},signal)=>call('sessions',{op,...ref,...data},
     AbortSignal.any([stop.signal,signal||AbortSignal.timeout(20000)]))
@@ -437,7 +595,37 @@ function manualTab(host,ref,{call,refresh,promote,leave}){
     surface?.dispose()
     surface=undefined
     offer=undefined
-    approve.hidden=task.hidden=true
+    approve.hidden=task.hidden=problem.hidden=true
+    problem.replaceChildren()
+  }
+  function showError(origin,status){
+    const message=siteError(status)
+    if(!message) return false
+    reset()
+    prompt.value=''
+    const verified=publicStart(origin) && new URL(origin).origin===origin
+    title.textContent=verified?origin:'Website unavailable'
+    info.textContent=''
+    const heading=element('div',null,'bl-reason')
+    heading.append(element('span','HTTP '+status),element('strong',message[0]))
+    const tools=element('div',null,'br-actions'),feedback=element('span')
+    feedback.role='status'
+    tools.append(retry)
+    if(verified){
+      copy.onclick=async event=>{
+        if(!event.isTrusted || !valid() || !copy.isConnected) return
+        try{
+          await navigator.clipboard.writeText(origin)
+          feedback.textContent='Site address copied.'
+        }catch{
+          feedback.textContent='Select the address above to copy it.'
+        }
+      }
+      tools.append(copy,feedback)
+    }
+    problem.append(heading,element('p',message[1]),tools)
+    problem.hidden=false
+    return true
   }
   function dispose(){
     stop.abort()
@@ -457,9 +645,13 @@ function manualTab(host,ref,{call,refresh,promote,leave}){
     const accepted=action==='approve' || (action==='hand' && offer.kind==='browser') ? offer.id : null
     let answer=action==='hand'?prompt.value.trim():''
     try{
-      if(action==='stop'){
-        await send('stop')
-        if(active()) leave()
+      if(action==='stop' || action==='edit'){
+        const stopped=await send('stop')
+        if(stopped?.ok===false) throw Error()
+        if(active()){
+          if(action==='edit') edit()
+          else leave()
+        }
         return
       }
       if(action==='approve' || (answer && offer.kind==='browser')){
@@ -485,8 +677,11 @@ function manualTab(host,ref,{call,refresh,promote,leave}){
         }
         if(['stopped','cancelled','failed','complete'].includes(s.state)){
           title.textContent='Browser closed'
-          info.textContent=s.detail||'Choose All browsers to start again.'
+          info.textContent=s.detail?.includes('Inspect the current tab again')?
+            'The page changed while it was opening. Check the address and try again.':s.detail||''
+          prompt.value=''
           close.hidden=true
+          actions.append(retry)
           return
         }
         title.textContent=s.browserOrigin||'Opening browser…'
@@ -499,6 +694,7 @@ function manualTab(host,ref,{call,refresh,promote,leave}){
             approve.hidden=false
             return
           }
+          if(h.kind==='browser' && h.website && h.origin===s.browserOrigin && showError(h.origin,h.browserStatus)) return
           if(h.kind==='question'){
             if(answer && !document.hidden){
               info.textContent='Starting the chat…'
@@ -516,7 +712,10 @@ function manualTab(host,ref,{call,refresh,promote,leave}){
             offer=h
             busy=false
             surface=browserSurface({host:viewer,ref:{...ref,handoffId:h.id},details:h,read,valid,
-              busy:value=>{reading=value;update()},onPrivate:()=>{task.hidden=true}})
+              busy:value=>{reading=value;update()},onPrivate:status=>{
+                task.hidden=true
+                showError(h.origin,status)
+              }})
             if(document.hidden) pause()
           }else{
             info.textContent='This page needs a private step or changed sites. Close the tab and open a public page directly.'
@@ -549,6 +748,11 @@ function manualTab(host,ref,{call,refresh,promote,leave}){
   }
   task.onsubmit=e=>{e.preventDefault();if(!hand.disabled) respond('hand')}
   prompt.oninput=update
+  retry.onclick=()=>{
+    if(!valid() || !retry.isConnected) return
+    if(close.hidden) edit()
+    else void check('edit')
+  }
   close.onclick=()=>void check('stop')
   back.onclick=leave
   again.onclick=()=>void check()
@@ -569,12 +773,15 @@ export function mountBrowsers(host,data,{discover,call,refresh,open,promote,sett
     library.show()
     refresh()
   }
-  function show(ref){
+  function show(ref,address=''){
     active?.dispose()
     const panel=element('section',null,'br-panel bl-tab')
     panel.setAttribute('aria-label','Browser tab')
     library.show(panel)
-    active=manualTab(panel,ref,{call,refresh,promote,leave})
+    active=manualTab(panel,ref,{call,refresh,promote,leave,edit(){
+      leave()
+      library.edit(address)
+    }})
   }
   const library=browserLibrary(host,{...data,libraryHeader,libraryBlank,settings,
     open(ref){
@@ -604,7 +811,9 @@ export function mountBrowsers(host,data,{discover,call,refresh,open,promote,sett
       if(!live()) return
       if(!session?.browserOnly || session.chatId!==ref.chatId || session.turnId!==ref.turnId)
         throw Error('Couldn’t confirm the browser on this machine. Check the open tabs.')
-      show(ref)
+      // A closed tab can return to the launcher. Keep only a bare site
+      // the user typed here, never a redirect, path, query or fragment.
+      show(ref,new URL(url).origin+'/'===url?url:'')
     }})
   return {update(next){current=next;library.update(next)},dispose(){controller.abort();active?.dispose();library.dispose()}}
 }
@@ -807,7 +1016,10 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
     display()
   }
   update({disabledReason})
-  return {update,show(node){
+  return {update,edit(value){
+    if(!address.value) address.value=value
+    create()
+  },show(node){
     panel=node
     expanded=false
     if(panel) root.append(panel)

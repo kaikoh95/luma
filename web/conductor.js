@@ -1,4 +1,5 @@
 import {voiceSession} from '/voice-session.js'
+import {popupBrowser,browserResults} from '/browser-review.js'
 import {chatProviderPicker} from '/agent-routing.js'
 import {composerActions,composerFiles} from '/agent-files.js'
 import {renderRich,delegatedTasks} from '/chat-rich.js'
@@ -138,7 +139,7 @@ function chatVoice(trigger,{editor,context,fields,show,result},voice,submit,sess
 
 // The panel owns one foreground conversation. Replies reach it by exact turn,
 // never by title, arrival order, or the machine selected in another chat.
-export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,discover,references,settings,voiceRequest,
+export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,discover,references,settings,voiceRequest,readBrowser,
   currentChat=()=>undefined,readChat=()=>undefined,mainVoice}){
   const root=document.getElementById('luma-agent')
   root.innerHTML=`<button type="button" class="la-launch" aria-label="Luma" aria-controls="la-panel" aria-haspopup="dialog" aria-expanded="false">${face}</button>
@@ -171,6 +172,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       <div class="la-progress" role="status" hidden></div>
       <div class="la-actions">
         <button class="la-settings" type="button" hidden>Open Settings</button>
+        <button class="la-browser" type="button" aria-haspopup="dialog" hidden>Open browser</button>
         <button class="la-view" type="button" hidden>Open chat</button>
         <button class="la-back" type="button" hidden>Back to draft</button>
         <button class="la-reveal" type="button" hidden></button>
@@ -323,6 +325,9 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   })
   const current=()=>ticket && sessions.find(row=>exact(row,ticket) && row.luma)
   const tracking=()=>ticket && !reply?{...ticket}:null
+  let returned=[]
+  const syncResults=browserResults(readBrowser)
+  const syncBrowser=popupBrowser($('.la-browser'),readBrowser)
   const tasks=delegatedTasks((id,turn)=>visit(()=>open(id,turn)))
   $('.la-actions').before(tasks.group)
   const children=()=>current()?.delegates||[]
@@ -607,6 +612,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       picker.close()
     }
     if(!show && pinned) floating?.postMessage('restore')
+    if(!show){syncBrowser();syncResults()}
     panel.hidden=!show
     inline.draw()
     hangup.hidden=show || !call.state().active || inline.bound()
@@ -744,6 +750,12 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     steerButton.setAttribute('aria-pressed',String(!!steering))
     box.placeholder=steering?'What should I change?':pending && !canSteer()?'Reply when this task finishes…':pending?'Choose Steer to change this task…':'Ask Luma…'
     showMessages(row,local)
+    // A conversation started in this panel renders into the live log. Chats
+    // selected from the switcher use the saved transcript instead.
+    const shown=visibleTurn()
+    syncResults(!desktop && shown && (!reading || local) && available && !busy?returned:[],
+      tab=>tab.browserChatId===shown.chatId?(row?preview:log):null)
+    syncBrowser(!panel.hidden && !desktop && available && !busy?visibleTurn():undefined)
     tasks.sync(desktop?undefined:visibleTurn(),devices)
     $('.la-start').hidden=inCall || !voice.supported || !!localRun
     $('.la-start').disabled=!available || busy || (pending && !steering && (hasDraft() || !canJoin(visibleTurn())))
@@ -868,6 +880,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     }
     providerRevision=data.providerRevision
     sessions=data.sessions||[]
+    returned=data.returned||[]
     archived=new Set(data.archivedChatIds)
     reason=data.reason||'Select a provider in Settings to start.'
     if(root.hidden!==!scope) root.hidden=trigger.hidden=!scope

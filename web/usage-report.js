@@ -11,7 +11,10 @@ export function execution(value){
   if(typeof permission==='string' && /^[a-zA-Z][a-zA-Z_-]{0,39}$/.test(permission) &&
     !/^(?:sk-|xai-|AIza|hf_|gh[pousr]_|github_pat_)/i.test(permission)) result.permission=permission
   const keys=Object.keys(result)
-  if(!keys.length) return
+  // Only a recorded invocation can say it left options to the CLI. Older
+  // receipts without this marker stay unknown even after another scan.
+  if(value.defaults==='cli' && keys.length<3) result.defaults='cli'
+  if(!keys.length && !result.defaults) return
   const reported=keys.filter(key=>value.reported?.[key]===true)
   if(reported.length) result.reported=Object.fromEntries(reported.map(key=>[key,true]))
   return result
@@ -38,11 +41,14 @@ export function turnLabel(turn,devices=[]){
 // the model but leave effort or permissions at their configured values.
 const unreported='Model, effort and permissions not reported'
 function runFields(settings){
+  const fallback=settings.defaults==='cli'?'CLI default':'Not reported'
   return [['model','Model'],['effort','Effort'],['permission','Permissions']].map(([key,label])=>
-    [label,settings[key]?settings[key]+(settings.reported?.[key]?'':' (configured)'):'Not reported'])
+    [label,settings[key]?settings[key]+(settings.reported?.[key]?'':' (configured)'):fallback])
 }
 export function executionFields(value,includeMissing=false){
   const settings=execution(value)
+  if(settings?.defaults && !settings.model && !settings.effort && !settings.permission)
+    return [['Run settings','CLI defaults for model, effort and permissions']]
   if(settings) return runFields(settings)
   return includeMissing?[['Run settings',unreported]]:[]
 }
@@ -58,8 +64,8 @@ export function lastCallSummary(row){
   }
   const [model,...options]=runFields(settings)
   let shown=model[1]
-  if(!settings.model && label) shown=label+' · Model not reported'
-  else if(label.endsWith(' · '+settings.model)) shown=label.slice(0,-settings.model.length)+shown
+  if(!settings.model && label) shown=label+(settings.defaults?' · CLI default':' · Model not reported')
+  else if(settings.model && label.endsWith(' · '+settings.model)) shown=label.slice(0,-settings.model.length)+shown
   return 'Last model · '+shown+' · '+options.map(([key,text])=>key+' '+text).join(' · ')
 }
 export function executionList(value,includeMissing=false){

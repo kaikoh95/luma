@@ -91,17 +91,22 @@ record ModelUsage(string? Model, long Calls, long Input, long Output, decimal? C
         (Cache.Length>0 ? "\n"+Cache : "");
 }
 record ReportedSettings(bool Model=false,bool Effort=false,bool Permission=false);
-record UsageSettings(string? Model,string? Effort,string? Permission,ReportedSettings? Reported) {
+record UsageSettings(string? Model,string? Effort,string? Permission,ReportedSettings? Reported,string? Defaults=null) {
     static string Field(string value,bool? confirmed) => value+(confirmed==true ? "" : " (configured)");
     public string Summary() {
         var fields=new List<string>();
+        if (Defaults=="cli" && Model==null && Effort==null && Permission==null)
+            return "CLI defaults for model, effort and permissions";
         if (Model is {Length:>0 and <=96} && Regex.IsMatch(Model,@"\A[\w][\w.-]*(?:/[\w-][\w.-]*)?(?::[\w.-]+)?\z") &&
             !Model.Contains("..") && !Regex.IsMatch(Model,@"(?i)\A(?:https?:|localhost:|[\w.-]+\.[a-z]{2,}(?:/|:)|(?:users|home|private|var|tmp|etc|opt|volumes)/)|\.gguf\z|(?:\A|[/:])(?:sk-|hf_|gh[pousr]_|xai-|github_pat_|AIza|AKIA|eyJ)"))
             fields.Add(Field(Model,Reported?.Model));
+        else if (Defaults=="cli" && Model==null) fields.Add("Model CLI default");
         if (Effort is "none" or "minimal" or "low" or "medium" or "high" or "xhigh" or "max" or "ultra" or "persistent" or "adaptive" or "auto")
             fields.Add("Effort "+Field(Effort,Reported?.Effort));
+        else if (Defaults=="cli" && Effort==null) fields.Add("Effort CLI default");
         if (Permission!=null && Regex.IsMatch(Permission,@"\A(?!sk-|hf_|gh[pousr]_|xai-|github_pat_|AIza|AKIA)[A-Za-z][A-Za-z_-]{0,39}\z"))
             fields.Add("Permissions "+Field(Permission,Reported?.Permission));
+        else if (Defaults=="cli" && Permission==null) fields.Add("Permissions CLI default");
         return string.Join(" · ",fields);
     }
 }

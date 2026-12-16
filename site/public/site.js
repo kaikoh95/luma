@@ -178,7 +178,7 @@ function recommend() {
     link.href = '/workspace'
     link.querySelector('span').textContent = 'Open web workspace'
     link.querySelector('use').setAttribute('href','#arrow')
-    byId('build-note').textContent = 'Use Luma in your browser. No installation needed.'
+    byId('build-note').textContent = byId('web-install-note').textContent
     return
   }
   if (platform.startsWith('linux-')) {

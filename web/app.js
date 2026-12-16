@@ -1,6 +1,6 @@
 import {chatProviderPicker} from './agent-routing.js'
 import {composerFiles,checkChatSize,composerMenu} from './agent-files.js'
-import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers} from '/browser-review.js'
+import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers,browserResults,returnedBrowsers} from '/browser-review.js'
 import {mountConductor,wakeLuma} from './conductor.js'
 import {workflowLibrary,referenceSource,mentionField,referenceReceipt,promptLimit} from './workflows.js'
 import {modelPicker,providerBadge} from './model-settings.js'
@@ -2128,7 +2128,22 @@ $('#preview-open').onclick=async()=>{
 }
 // The foreground page and its draft are independent of the account agent.
 // Both the panel and ordinary chat read from the same durable turn journal.
+function resultTabs(){
+  return online?returnedBrowsers(state).filter(t=>retainedChat(t.browserChatId,t.browserTurnId)):[]
+}
+async function readBrowser(data,signal){
+  const returned=resultTabs().some(t=>t.chatId===data.chatId && t.turnId===data.turnId)
+  if(document.hidden || !canUseLuma() || !(returned || lumaTurn(data.chatId,data.turnId)) ||
+    data.op==='stop' && !returned) throw Error(lumaError)
+  const scope=scopeOf(state)
+  const result=await api('sessions',data,signal)
+  if(scope!==scopeOf(state) || data.op==='status' && !ownerRow(result?.session)) throw Error(lumaError)
+  if(data.op==='stop') void refresh(true)
+  return result
+}
+const syncBrowserResults=browserResults(readBrowser)
 const assistant=mountConductor({references,discover,settings:requestAgentSetup,screen:()=>assist.appTask(),submit:submitLuma,stop:stopLuma,open:openLuma,navigate:navigateLuma,
+  readBrowser,
   async voiceRequest(data,signal){
     if(!canUseLuma() || document.hidden || dialog.open || !ownerRow({})) throw Error(lumaError)
     const result=await api('sessions',data,signal)
@@ -2188,7 +2203,7 @@ function liveLumaTurn({row,chat,item}){
 function syncLuma(){
   const scope=ownerRow({})?scopeOf(state):''
   const sessions=scope?displayedSessions().filter(r=>(r.luma || r.parentChatId) && ownerRow(r)):[]
-  assistant.sync({scope,agent:state.agent,devices:state.devices,defaultTarget:target,providerRevision:state.agent?.runRevision,available:canUseLuma(),reason:online?'Choose an agent provider in Settings.':'Reconnect to the coordinator to use Luma.',sessions,archivedChatIds:state.archivedChatIds})
+  assistant.sync({scope,returned:resultTabs(),agent:state.agent,devices:state.devices,defaultTarget:target,providerRevision:state.agent?.runRevision,available:canUseLuma(),reason:online?'Choose an agent provider in Settings.':'Reconnect to the coordinator to use Luma.',sessions,archivedChatIds:state.archivedChatIds})
   const t=assistant.tracking()
   const entry=t && lumaTurn(t.chatId,t.turnId)
   if(!entry || submitting.has(entry.chat)) return
@@ -2448,6 +2463,11 @@ function render(scroll=false) {
     renderScreenCard()
     void pool.inspect($('#advanced-sessions'))
   }
+  syncBrowserResults(view==='chat'?resultTabs():[],tab=>{
+    if(tab.browserChatId!==current?.id) return
+    const message=current.items.find(m=>m.turnId===tab.browserTurnId && m.received && m.phase==='complete')
+    return rows.get(message)?.node.querySelector('.answer > div:last-child')
+  })
   followRun()
   syncHandoff()
   if(scroll || follow || !sameActivity){

@@ -7,6 +7,7 @@ import {basename,dirname,join} from 'node:path'
 import {claudeCodeReport,ProviderError} from './providers.js'
 import {cliFlags,cliOptions} from './cli-preferences.js'
 import {installations} from './agent-installations.js'
+import {execution} from '../web/usage-report.js'
 
 const names={codex:'Codex CLI',claude:'Claude Code',gemini:'Gemini CLI'}
 const disabled='Detected only for text generation. Choose the native agent if it is available on this coordinator.'
@@ -188,10 +189,12 @@ export async function run(start,file,args,{input,home,timeout,signal,prepare,par
   }
 }
 
-function parse({code,output}){
+function parse({code,output},choice){
   let result
   try{result=JSON.parse(output)}catch{}
   const report=claudeCodeReport(result)
+  // This text-only adapter always launches Claude with an empty tool list.
+  report.execution=execution({model:choice?.model,effort:choice?.effort,permission:'no-tools',defaults:'cli',...report.execution})
   if(code!==0 || result?.is_error===true) throw ProviderError.fromReport(unavailable,502,report)
   if(result?.type!=='result' || result.subtype!=='success' || result.is_error!==false ||
      (result.num_turns!=null && result.num_turns!==1) ||
@@ -250,7 +253,8 @@ export function agentAdapters({find,start,platform,timeout=45000,hints=async()=>
     if(!entry) throw new ProviderError(unavailable,503)
     const current=await lookup(id)
     if(current?.file!==entry.file || current.stamp!==entry.stamp) throw new ProviderError(unavailable,503)
-    const response=await run(start,entry.file,[...flags,...cliFlags(id,options,choice)],{input,home:entry.home,signal,timeout,parseResult:parse})
+    const response=await run(start,entry.file,[...flags,...cliFlags(id,options,choice)],{input,home:entry.home,signal,timeout,
+      parseResult:result=>parse(result,choice)})
     if(signal?.aborted) throw ProviderError.fromReport(interrupted,408,response)
     return response
   }

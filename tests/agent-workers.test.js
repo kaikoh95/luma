@@ -97,6 +97,8 @@ test('each planner receives the request on stdin, with fixed arguments and priva
   const f=fixture(t)
   for(const id of vendors){
     const response=await f.workerComplete('worker:'+id,{...prompt,flags:['--extra-fixture'],env:{LUMA:'unexpected'}})
+    const expectedMode={codex:'read-only',claude:'restricted',gemini:'default'}
+    assert.deepEqual(response.execution,{defaults:'cli',permission:expectedMode[id]})
     const raw=JSON.parse(response.text)
     assert.equal(raw.user,prompt.user)
     assert.deepEqual(raw.schema,prompt.format)
@@ -236,6 +238,12 @@ test('worker snapshots use confirmed outer metadata only, leaving ambiguous or p
   const completedWithMetadata={...completed,model:'codex-test',model_reasoning_effort:'medium',permission:'untrusted'}
   assert.deepEqual(parse('codex',stream(message,completedWithMetadata)).execution,
     {model:'codex-test',effort:'medium',reported:{model:true,effort:true}})
+  assert.deepEqual(parse('codex',stream(message,{...completed,sandbox_policy:{type:'workspace-write',writable_roots:['/private']}})).execution,
+    {permission:'workspace-write',reported:{permission:true}})
+  assert.deepEqual(parse('gemini',{...single,approvalMode:'auto_edit'}).execution,
+    {model:'alpha',permission:'auto_edit',reported:{model:true,permission:true}})
+  assert.deepEqual(parse('claude',{...clean,permissionMode:'acceptEdits'}).execution,
+    {permission:'acceptEdits',reported:{permission:true}})
   for(const model of ['/private/config','private/config','work/private.gguf','http://example.org','sk-placeholder','abc/hf_private'])
     assert.equal(parse('codex',stream(message,{...completed,model})).execution,undefined)
 })

@@ -1,6 +1,7 @@
 // Only a transient, viewport-sized JPEG can accompany a paused public tab.
 // Keep this bound small enough for ten or fewer 16 KiB machine polls.
 export const frameLimit=144000
+export const browserErrorStatus=code=>Number.isInteger(code) && code>=400 && code<=599
 export function validFrame(value){
   if(typeof value!=='string' || value.length>frameLimit || value.length%4 ||
     !/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(value)) return false
@@ -28,9 +29,13 @@ const hidden='input,textarea,select,button[contenteditable],iframe,frame,object,
 export async function publicFrame(page){
   const size=page.viewportSize()
   if(!size || size.width>1280 || size.height>800) return
-  const image=await page.screenshot({type:'jpeg',quality:62,scale:'css',timeout:1500,
+  const options={type:'jpeg',scale:'css',timeout:1500,
     mask:[page.locator(hidden)],maskColor:'#9db5b0',
-    style:':is('+hidden+'){opacity:0!important} *::before,*::after{visibility:hidden!important}'})
+    style:':is('+hidden+'){opacity:0!important} *::before,*::after{visibility:hidden!important}'}
+  let image=await page.screenshot({...options,quality:62})
+  // Keep detailed pages within the existing transport budget. Both reads
+  // are covered by the same public-page and layout checks in BrowserControls.
+  if(image.length>frameLimit*3/4) image=await page.screenshot({...options,quality:32})
   if(image.length>frameLimit*3/4) return
   const value=image.toString('base64')
   if(validFrame(value)) return value

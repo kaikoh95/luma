@@ -8,6 +8,7 @@ import {rootCertificates} from 'node:tls'
 import {cliFlags,cliOptions,nativePermissions} from './cli-preferences.js'
 import {locate,run,trustedFile} from './agent-cli.js'
 import {claudeCodeReport,ProviderError,reportedExecution,singleModel} from './providers.js'
+import {execution} from '../web/usage-report.js'
 
 export const workerNames=Object.freeze({'worker:codex':'Codex agent','worker:claude':'Claude Code agent','worker:gemini':'Gemini agent'})
 const names=Object.keys(workerNames)
@@ -121,8 +122,18 @@ async function installation(id){
   }
 }
 
+// Capture what this invocation passed, including planner defaults. Native
+// tasks inherit the user's CLI profile unless a mode was explicitly chosen.
+function invocation(id,support,choice,task=false){
+  const options=cliFlags(id,support,choice)
+  const mode=task && !choice?.permissions?.default?[]:nativePermissions(id,support,choice)
+  const permission=mode[0]==='--approve-for-me'?'automatic':mode[1]??(!task && id==='claude'?'restricted':undefined)
+  const configured=execution({model:choice?.model,effort:choice?.effort,permission,defaults:'cli'})
+  return {flags:task?[...options,...mode]:[...mode,...options],configured}
+}
+
 export async function nativeCommand(id,entry,work,format,choice){
-  const selection=format?[...nativePermissions(id,entry.options,choice),...cliFlags(id,entry.options,choice)]:[]
+  const {flags:selection,configured}=format?invocation(id,entry.options,choice):{}
   const {file,home,script,root}=entry
   const policy=join(work,'policy.json'),schema=join(work,'schema.json')
   const probe=!format
@@ -156,7 +167,7 @@ export async function nativeCommand(id,entry,work,format,choice){
     params['P'+i]=path
     parents+='(literal (param "P'+i+'"))'
   }
-  return {file:runner,args:[...Object.entries(params).flatMap(([key,value])=>['-D',key+'='+value]),
+  return {file:runner,configured,args:[...Object.entries(params).flatMap(([key,value])=>['-D',key+'='+value]),
     '-p',profile+(probe?'(allow file-read-data (subpath (param "PACKAGE")))':vendor[id])+'(allow file-read-data '+parents+')',file,...flags],env}
 }
 
@@ -169,8 +180,11 @@ function usage(input,output,cached=0,cacheWrite=0){
 // reasoning, tools, or user text for run metadata.
 function metadata(id,event,prior){
   let current
-  if(id==='codex' && ['thread.started','turn.started','turn.completed','turn.failed'].includes(event.type))
-    current=reportedExecution(event.model,event.reasoning_effort??event.model_reasoning_effort??event.reasoning?.effort)
+  if(id==='codex' && ['thread.started','turn.started','turn.completed','turn.failed'].includes(event.type)){
+    const mode=event.sandbox_mode??event.sandbox_policy?.type??event.sandbox
+    current=reportedExecution(event.model,event.reasoning_effort??event.model_reasoning_effort??event.reasoning?.effort,
+      ['read-only','workspace-write','danger-full-access'].includes(mode)?mode:undefined)
+  }
   if(id==='claude'){
     if(event.type==='system' && event.subtype==='init')
       current=reportedExecution(event.model,event.effort,event.permissionMode)
@@ -178,13 +192,16 @@ function metadata(id,event,prior){
       current=reportedExecution(event.message?.model)
     else if(event.type==='result') current=claudeCodeReport(event).execution
   }
-  if(id==='gemini' && (!event.type || ['init','result'].includes(event.type)))
-    current=reportedExecution(event.model??singleModel(event.stats?.models))
+  if(id==='gemini' && (!event.type || ['init','result'].includes(event.type))){
+    const mode=event.approval_mode??event.approvalMode
+    current=reportedExecution(event.model??singleModel(event.stats?.models),event.reasoning_effort,
+      ['default','auto_edit','plan','yolo'].includes(mode)?mode:undefined)
+  }
   if(!current) return prior
-  return {...prior,...current,reported:{...prior?.reported,...current.reported}}
+  return execution({...prior,...current,reported:{...prior?.reported,...current.reported}})
 }
-export function workerResult(id,{code,output}){
-  let text,tokens,reportedCost,providerFailure,snapshot,success=false
+export function workerResult(id,{code,output},configured){
+  let text,tokens,reportedCost,providerFailure,snapshot=configured,success=false
   try{
     if(id==='codex'){
       let unexpected=false
@@ -211,7 +228,7 @@ export function workerResult(id,{code,output}){
       success=success && !unexpected
     }else if(id==='claude'){
       const result=JSON.parse(output),report=claudeCodeReport(result)
-      snapshot=report.execution
+      if(report.execution) snapshot=execution({...snapshot,...report.execution})
       if(result.is_error) providerFailure=result.result
       tokens=report.usage
       reportedCost=report.reportedCost
@@ -220,7 +237,7 @@ export function workerResult(id,{code,output}){
       text=result.result
     }else if(id==='gemini'){
       const result=JSON.parse(output),stats=result.stats
-      snapshot=metadata(id,result)
+      snapshot=metadata(id,result,snapshot)
       if(result.error) providerFailure=result.error.message
       const models=Object.values(stats?.models||{}).map(m=>m.tokens)
       const sum=key=>models.reduce((total,t)=>total+(t?.[key]??0),0)
@@ -254,11 +271,7 @@ const taskFailure='Could not verify the native agent’s result. Check what ran 
 const taskDenied='The native agent needs permission. Review its settings on this Mac.'
 
 function taskCommand(id,entry,choice){
-  // Keep the user's native profile when no permission was chosen. Do not
-  // substitute the planner's automatic default for an explicit choice.
-  const options=cliFlags(id,entry.options,choice)
-  if(choice?.permissions?.default)
-    options.push(...nativePermissions(id,entry.options,choice))
+  const {flags:options,configured}=invocation(id,entry.options,choice,true)
   const args=id==='codex'?['exec','--json','--ephemeral','--skip-git-repo-check',...options,'-']:
     id==='claude'?['--print','--input-format','text','--output-format','stream-json','--verbose','--no-session-persistence',...options]:
     [entry.script,'--output-format','stream-json',...options]
@@ -269,15 +282,15 @@ function taskCommand(id,entry,choice){
     '/usr/bin','/bin','/usr/sbin','/sbin'].join(':'),LANG:'en_US.UTF-8',NO_COLOR:'1'}
   for(const key of ['USER','LOGNAME','TMPDIR','SHELL','LANG','LC_ALL','TZ'])
     if(process.env[key]) env[key]=process.env[key]
-  return {args,cwd,env}
+  return {args,cwd,env,configured}
 }
 
 // Each task owns one JSONL decoder. Discard intermediate tool payloads
 // immediately, retaining only the final answer and provider accounting.
 // Bound a single record, not the number of tools or duration of a run.
-function taskStream(id,onProgress){
+function taskStream(id,onProgress,configured){
   const decoder=new TextDecoder('utf-8',{fatal:true})
-  let tail='',text='',tokens,cost,diagnostic,snapshot,failed=false,finished=false,denied=false
+  let tail='',text='',tokens,cost,diagnostic,snapshot=configured,failed=false,finished=false,denied=false
   function handle(event){
     if(typeof event?.type!=='string' || finished) throw Error()
     snapshot=metadata(id,event,snapshot)
@@ -387,8 +400,12 @@ export function nativeWorkers({find=installation,start=spawn}={}){
       signal?.throwIfAborted()
       const entry=await check(id,signal)
       if(entry.ready===false) throw new ProviderError(off,503)
-      const result=await run(start,runner,[],{input,signal,timeout:120000,prepare:work=>nativeCommand(id,entry,work,request.format,choice),
-        parseResult:output=>workerResult(id,output)})
+      let configured
+      const result=await run(start,runner,[],{input,signal,timeout:120000,prepare:async work=>{
+        const command=await nativeCommand(id,entry,work,request.format,choice)
+        configured=command.configured
+        return command
+      },parseResult:output=>workerResult(id,output,configured)})
       if(signal?.aborted) throw ProviderError.fromReport(off,408,result)
       return result
     }catch(error){
@@ -408,8 +425,8 @@ export function nativeWorkers({find=installation,start=spawn}={}){
     try{
       signal?.throwIfAborted()
       const entry=await check(id,signal)
-      const {args,cwd,env}=taskCommand(id,entry,choice)
-      const stream=taskStream(id,onProgress)
+      const {args,cwd,env,configured}=taskCommand(id,entry,choice)
+      const stream=taskStream(id,onProgress,configured)
       launched=true
       return await run(start,entry.file,args,{input:prompt,signal,task:{cwd,env,write:stream.write},parseResult:stream.result})
     }catch(error){

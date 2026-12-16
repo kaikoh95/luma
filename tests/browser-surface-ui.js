@@ -43,6 +43,7 @@ try{
             control('<img src=x>','link','click',.65,.8)
           ]}
           if(window.invalid) view.controls[0].op='other'
+          if(window.emptyPage) view.controls=[]
           if(window.frameData) view.frame=window.frameData
           if(window.pause) await new Promise(resolve=>window.finish=resolve)
           return {handoffId:ref.handoffId,liveTab:'b2',viewId:crypto.randomUUID(),view}
@@ -142,12 +143,61 @@ try{
     await button('Click once').click()
     await image.waitFor()
     assert.equal((await calls()).at(-1).op,'click')
+    await page.clock.install()
+    await button('Refresh browser controls').click()
+    await image.waitFor()
+    await page.clock.fastForward(31000)
+    await page.getByText(/Showing the last view/).waitFor()
+    assert(await image.isVisible())
+    assert(await hotspot.isDisabled())
+    assert.equal(await button('Scroll down').isVisible(),false)
+    await page.evaluate(()=>{window.emptyPage=true;window.photo=window.frameData})
+    await button('Refresh browser controls').click()
+    await image.evaluate(el=>el.decode())
+    assert.equal(await entries.count(),0,'A page image does not require interactive controls')
     await page.evaluate(()=>window.frameData='https://surface.invalid/untrusted.jpg')
     await button('Refresh browser controls').click()
     await page.getByText(/Couldn’t read/).waitFor()
     assert.equal(await image.count(),0)
     await page.evaluate(()=>panel.dispose())
     assert.equal(await page.locator('.br-panel').count(),0)
+    // Open a different chat from the popup. Never rely on details from a
+    // summary or send a surface command for a mismatched or private handoff.
+    await page.evaluate(async()=>{
+      const {popupBrowser}=await import('/browser-review.js')
+      const open=document.createElement('button')
+      open.textContent='Open browser'
+      document.body.append(open)
+      const handoff={kind:'browser',id:crypto.randomUUID()}
+      const row={luma:true,chatId:crypto.randomUUID(),turnId:crypto.randomUUID(),state:'running',target:'mac',agent:{handoff}}
+      window.reads=[]
+      window.syncTab=popupBrowser(open,async data=>{
+        reads.push(data.op)
+        if(data.op==='status') return {session:{...row,agent:{handoff:{...handoff,origin:'https://example.org',
+          browserMode:'background',canControl:true,liveTab:'b2',...window.details}}}}
+        return {handoffId:handoff.id,liveTab:'b2',viewId:crypto.randomUUID(),
+          view:{frame:window.photo,controls:[],text:'A document with no buttons'}}
+      })
+      syncTab(row)
+    })
+    const show=button('Open browser')
+    for(const details of [{id:'stale'},{website:'https://example.org/private'},{canControl:false}]){
+      await page.evaluate(data=>window.details=data,details)
+      await show.click()
+      await expanded.getByText(/in chat/).waitFor()
+      assert.equal(await image.count(),0)
+      await button('Back to chat').click()
+    }
+    assert.deepEqual(await page.evaluate(()=>reads),['status','status','status'])
+    await page.evaluate(()=>window.details={})
+    await show.click()
+    await expanded.locator('.bs-photo img').evaluate(el=>el.decode())
+    assert.equal(await expanded.locator('.bs-text').textContent(),'A document with no buttons')
+    assert.equal(await expanded.evaluate(el=>el.scrollWidth>el.clientWidth),false)
+    await page.evaluate(()=>syncTab())
+    assert(await expanded.isHidden())
+    assert(await show.isHidden())
+    assert.equal(await image.count(),0)
     await page.close()
   }
   assert.deepEqual(errors,[])

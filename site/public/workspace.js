@@ -1,6 +1,6 @@
 import {chatProviderPicker} from '/agent-routing.js'
 import {composerFiles,checkChatSize} from '/agent-files.js'
-import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers} from '/browser-review.js'
+import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers,browserResults,returnedBrowsers} from '/browser-review.js'
 import {workflowLibrary,referenceSource,mentionField,promptLimit} from '/workflows.js'
 import {mountConductor,wakeLuma} from '/conductor.js'
 import {workspaceAccounts} from '/workspace-accounts.js'
@@ -239,7 +239,25 @@ const updateWaiting=inputQueue($('waiting-input'))
 const handoff=agentHandoff()
 // Luma starts a separate coordinator conversation. Only an explicit Open
 // switches the visible machine chat, including its draft and permissions.
+function resultTabs(){
+  return currentHistory()?returnedBrowsers(latest).filter(t=>chats.hasReceipt(t.browserChatId,t.browserTurnId)):[]
+}
+async function readBrowser(data,signal){
+  const version=generation
+  await session(false,signal)
+  const returned=resultTabs().some(t=>t.chatId===data.chatId && t.turnId===data.turnId)
+  if(version!==generation || document.hidden || lumaReason() || data.op==='stop' && !returned ||
+     !returned && !(ownerLumaTurn(head(data.chatId),data.chatId,data.turnId) &&
+       chats.needsReply(data.chatId,data.turnId))) throw Error(lumaUnavailable)
+  const result=await task('sessions',data,undefined,signal)
+  await session(false,signal)
+  if(version!==generation || data.op==='status' && !ownerLumaTurn(result?.session,data.chatId,data.turnId)) throw Error(lumaUnavailable)
+  if(data.op==='stop') void refreshState(true)
+  return result
+}
+const syncBrowserResults=browserResults(readBrowser)
 const assistant=mountConductor({discover,settings,references,screen:()=>screen?.appTask(),submit:submitLuma,open:openLuma,navigate:navigateLuma,stop:stopLuma,
+  readBrowser,
   async voiceRequest(data,signal){
     if(document.hidden || lumaReason()) throw Error(lumaUnavailable)
     const result=await task('sessions',data,undefined,signal)
@@ -315,7 +333,7 @@ function syncLuma(){
   }
   const checking=!!scope && latest.account?.id==='owner' && latest.account.role==='owner' &&
     latest.agent?.enabled===true && latest.agent?.lumaAgent===true && !!reason
-  assistant.sync({scope,agent:latest?.agent,devices:latest?.devices,defaultTarget:$('target').value,available:!!scope && !reason,checking,reason,sessions,archivedChatIds:latest?.archivedChatIds})
+  assistant.sync({scope,returned:resultTabs(),agent:latest?.agent,devices:latest?.devices,defaultTarget:$('target').value,available:!!scope && !reason,checking,reason,sessions,archivedChatIds:latest?.archivedChatIds})
 }
 function tracking(t){
   const ref=assistant.tracking()
@@ -3154,6 +3172,11 @@ function drawChats(){
     const text=job.result || (job.status==='pending' && job.approvedUntil?row.text:job.summary||note)
     return {...row,target:[row.target,note].filter(Boolean).join(' · '),text}
   }))
+  syncBrowserResults(!feed.hidden?resultTabs():[],tab=>{
+    if(tab.browserChatId!==chatId) return
+    const index=chats.receiptIndex(chatId,tab.browserTurnId)
+    return $('transcript').children[index]?.querySelector('.body')?.parentElement
+  })
   agent.syncOutputs()
   // A synced transcript is not evidence of a live read. Match this tab's
   // receipt to the confirmed latest prompt and answer before mounting.
