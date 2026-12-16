@@ -138,7 +138,9 @@ await portalFixture(async({page,hub,cloud,history,settled,refresh})=>{
       if(action==='cancel') await button(panel,'Cancel').click()
       if(action==='leave') await page.evaluate(()=>{location.hash='activity'})
       if(action==='signout'){
-        await page.route('**/api/session',route=>route.fulfill({json:{user:null}}))
+        await page.route('**/api/session',route=>route.fulfill({
+          json:route.request().method()==='DELETE'?{ok:true}:{user:null}
+        }))
         await page.click('#account-button')
         await page.click('#signout')
       }
