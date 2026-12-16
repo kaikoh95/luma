@@ -97,6 +97,12 @@ try{
     await page.waitForURL(origin+'/#signin')
     await ready()
     assert.equal(visits,2)
+    await page.goto(origin+'/account')
+    await page.getByRole('heading',{name:'Account settings'}).waitFor()
+    assert.equal(await page.locator('header nav a').first().getAttribute('href'),'/#downloads')
+    await page.getByRole('button',{name:'Login',exact:true}).click()
+    await page.waitForURL(origin+'/#signin')
+    await ready()
     signedIn=true
     await page.setViewportSize({width,height:width===320?568:760})
     await page.goto(origin+'/')

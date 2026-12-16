@@ -140,7 +140,7 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
   const server=createServer({maxHeaderSize:16384,requestTimeout:18000,headersTimeout:12000},async(req,res)=>{
     const path=req.url.split('?')[0]
     const fail=status=>{res.statusCode=status;res.end()}
-    headers(res,path==='/'||path==='/account',supabase,path==='/workspace',origin,path==='/privacy'||path==='/install')
+    headers(res,path==='/',supabase,path==='/workspace',origin,path==='/privacy'||path==='/install'||path==='/account')
     if(req.headers.host!==new URL(origin).host) return fail(404)
     if(trustTunnel && req.headers['x-forwarded-proto']!=='https'){
       if(req.headers['x-forwarded-proto']==='http' && req.method==='GET' && (pages.has(path) || path===req.url && screens.has(path))){

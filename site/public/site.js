@@ -525,6 +525,7 @@ function bindLogin() {
   }, true)
 
   signin.addEventListener('click', () => {
+    if (location.pathname !== '/') return location.assign('/#signin')
     if(!location.hash && !location.search){
       workspaceLogin=true
       history.replaceState(null,'','/#signin-workspace')
@@ -673,7 +674,7 @@ async function initialize() {
       passportSession = import('/passport-session.js').catch(() => null)
     // Secondary pages only read the portal session. Provider callbacks,
     // registration and sign-in redirects are handled on the home page.
-    if (!home) {
+    if (!home || location.pathname === '/account') {
       authConfig = supabase
       if (user) showMember(user, result.provider)
       else if (supabase || clientId) signin.hidden = false
