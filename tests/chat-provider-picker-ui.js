@@ -87,6 +87,25 @@ async function check({portal=false,floating=false,width,height,colorScheme}){
   assert.equal(await dialog.locator('.ar-saved-permission').innerText(),'Saved for chat · Ask first')
   assert.equal(await dialog.locator('.ar-cli-only').innerText(),'In the CLI only · Full access')
   assert(await fits())
+  // selectOption bypasses the shared popup. Exercise its actual layout with the
+  // action bar still present, including menus that must open above the field.
+  if(await page.evaluate(()=>matchMedia('(pointer:fine)').matches)){
+    const menu=dialog.getByRole('listbox')
+    const actions=await apply.boundingBox()
+    for(const field of [provider,model,effort,permission]){
+      await field.click()
+      await menu.waitFor()
+      assert(await menu.evaluate(list=>{
+        const box=list.getBoundingClientRect()
+        const rows=[...list.querySelectorAll('[role=option]')].map(row=>row.getBoundingClientRect())
+        return box.top>=0 && box.bottom<=innerHeight && list.scrollWidth===list.clientWidth &&
+          rows.length>1 && rows.every((r,i)=>r.width>=list.clientWidth-16 && (!i || r.top>=rows[i-1].bottom))
+      }),'Each dropdown option must occupy its own full-width row')
+      assert.deepEqual(await apply.boundingBox(),actions,'Opening a menu must leave the dialog in place')
+      await page.keyboard.press('Escape')
+      assert(await field.evaluate(el=>el===document.activeElement))
+    }
+  }
   if(process.env.LUMA_SHOTS)
     await page.screenshot({path:process.env.LUMA_SHOTS+'/picker-'+width+'-'+colorScheme+'.png'})
   const violations=await dialog.evaluate(async root=>(await axe.run(root)).violations.map(v=>[v.id,v.nodes.map(n=>n.target)]))
@@ -362,6 +381,7 @@ async function panelCheck(page){
 }
 try{
   await check({width:1080,height:720,colorScheme:'light'})
+  await check({portal:true,width:560,height:620,colorScheme:'dark'})
   await check({portal:true,width:320,height:640,colorScheme:'dark'})
   await check({floating:true,width:390,height:450,colorScheme:'light'})
   assert.deepEqual(errors,[])

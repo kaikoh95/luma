@@ -1098,7 +1098,7 @@ try{
   ]),[true,false,true,80,'input',2,6,'backward'])
   assert.match(await page.locator('.agent-trace').innerText(),/Checking the latest change/)
   assert.match(await page.locator('.agent-trace').innerText(),/32 steps/)
-  assert.match(await page.locator('.meter').innerText(),/99 tokens/)
+  assert.equal(await page.locator('#content [data-do=usage]').count(),0,'Usage updates must not add a chat footer')
   assert.match(await page.locator('#live-assist').innerText(),/Test device/)
   assert.equal(await page.locator('#count').innerText(),'1')
   const batch=await stats()

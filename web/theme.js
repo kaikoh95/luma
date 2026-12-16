@@ -155,7 +155,8 @@
     active?.close()
     field.focus({preventScroll:true})
     if(!field.isConnected || field.matches(':disabled')) return
-    const menu=document.createElement('div')
+    // Avoid inheriting dialog layout rules for generic child divs (e.g. action rows).
+    const menu=document.createElement('luma-dropdown')
     menu.id='luma-dropdown'
     menu.className=menu.id
     menu.popover='manual'
@@ -274,11 +275,14 @@
       menu.style.maxHeight=Math.max(44,Math.min(330,up?above:below))+'px'
       menu.style.left=Math.max(x+margin,Math.min(bounds.left,x+w-width-margin))+'px'
       menu.style.top=Math.max(y+margin,Math.min(up?bounds.top-menu.offsetHeight-6:bounds.bottom+6,y+h-menu.offsetHeight-margin))+'px'
+      if(menu.classList.contains('keyboard')) current?.row.scrollIntoView({block:'nearest'})
     }
-    // Keep the list inside the floating dialog for outside-click and focus handling.
-    ;(field.closest('dialog[open],#la-panel')||document.body).append(menu)
+    // Keep the list inside its panel for outside-click and focus handling.
+    const host=field.closest('dialog[open],#la-panel,#account-panel,#live-assist')||document.body
+    host.append(menu)
     menu.showPopover()
     place()
+    if(signal.aborted) return
     field.setAttribute('aria-controls',menu.id)
     field.setAttribute('aria-expanded','true')
     active={field,close}
@@ -293,6 +297,10 @@
       if(e.target.contains(field)) machine?place():close()
     },{capture:true,signal})
     for(const type of ['pagehide','blur']) addEventListener(type,()=>close(),{signal})
+    const resize=new ResizeObserver(place)
+    resize.observe(field)
+    if(host!==document.body) resize.observe(host)
+    signal.addEventListener('abort',()=>resize.disconnect(),{once:true})
     window.addEventListener('resize',place,{signal})
     for(const type of ['resize','scroll']) viewport?.addEventListener(type,place,{signal})
     field.addEventListener('change',()=>close(),{signal})

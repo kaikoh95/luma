@@ -3,7 +3,7 @@ import {poolPanel} from './pool.js'
 import {parsePage,writeRoute,screenPath,ownerScreens} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel,screenFor} from './assist.js'
-import {chatMeter,usagePage} from './metrics.js'
+import {usagePage} from './metrics.js'
 import {actorTotals,sessionWork} from './usage-report.js'
 import icons from './icons.js'
 import {mediaPanel} from './media.js'
@@ -185,6 +185,7 @@ function turnBar(){
 if(linked) window.lumaReloadStatus=()=>busy?'busy':
   input.value || document.querySelector('dialog[open]') || $('#code')?.value?'draft':'ready'
 let data, target='mac', view='home', messages=[], busy=false, timer, generation=0, fingerprint=''
+let renderedTargets=''
 const device=id=>data.devices.find(d=>d.id===id)
 const deviceName=id=>{
   const d=device(id)
@@ -225,6 +226,7 @@ function reset() {
   $('#provider-notice').hidden=true
   $('#provider-notice').textContent=''
   data=null;assist.status();messages=[];target='mac';view='home';fingerprint=''
+  renderedTargets=''
   dialog.close()
   input.value=''
   for(const s of ['#modal','#content','#devices','#greeting','#target','#privacy']) $(s).replaceChildren()
@@ -370,8 +372,13 @@ function render() {
   $('#count').textContent=$('#inbox').textContent=pending||''
   for(const el of document.querySelectorAll('nav button,aside button[data-do=usage]')) el.classList.toggle('selected',el.dataset.do===view)
   $('#devices').innerHTML=machines(data).map(d=>`<button data-do="device" data-id="${esc(d.id)}" aria-pressed="${d.id===target}">${icon(d.platform==='web'?'Globe':['macos','windows','linux'].includes(d.platform)?'Laptop':'Smartphone')}<span class="cut">${machineLabel(d)}</span><i class="dot ${d.online?'online':''}"></i></button>`).join('')
-  $('#target').innerHTML=options()
-  $('#target').disabled=(!machines(data).length && !screenChoices().some(t=>t.canRequest)) || !!data.assistance?.session
+  // Preserve the open machine list and keyboard position through background refreshes.
+  const picker=$('#target'),choices=options()
+  if(choices!==renderedTargets){
+    picker.innerHTML=choices
+    renderedTargets=choices
+  }
+  picker.disabled=(!machines(data).length && !screenChoices().some(t=>t.canRequest)) || !!data.assistance?.session
   $('#send').disabled=busy||!input.value.trim()
   const opened=new Map(Array.from(content.querySelectorAll('.usage-row,.usage-current'),item=>[item.dataset.key,item.open]))
   const usageFocus=view==='usage' && content.contains(document.activeElement) && document.activeElement.closest('details')?.dataset.key
@@ -383,7 +390,7 @@ function render() {
   const html=view==='pool'?pool.render():view==='usage'?usagePage({metrics:data.metrics,id:messages.length?chatId:null,
     session:data.chatSessions?.find(t=>own(t) && t.chatId===chatId),esc,icon}):view==='clipboard'?media.render():view==='goals'?goals():view==='schedules'?schedules():
     view==='activity'?listTitle('Requests')+(data.jobs.length?'<div class="list">'+data.jobs.map(jobCard).join('')+'</div>':empty('Inbox','No requests yet','Incoming actions and sent requests appear here.')):
-    view==='chat'?'<div class="chat">'+messages.map(message).join('')+'</div>'+chatMeter(data.metrics,chatId,icon):''
+    view==='chat'?'<div class="chat">'+messages.map(message).join('')+'</div>':''
   if(!keep || html!==chatMarkup) content.innerHTML=html
   if(view==='usage'){
     if(data.metrics?.actors?.length) content.querySelector('.usage-info').before(actorTotals(data.metrics.actors))

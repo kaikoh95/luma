@@ -452,10 +452,10 @@ main[data-view] #desktop-loading,main:not([data-view]) #desktop-loading~:is(#con
 /* Single-value fields keep their native value, focus and touch picker.
    Compact controls with a purpose-built trigger keep their own layout. */
 @media(forced-colors:none){
-  #ask select#target,#la-panel select.la-target{--luma-field:machine}
+  select:not([multiple],[size]:not([size="1"]),[data-native]){--luma-field:picker}
+  :is(#composer,#ask) select#target,#la-panel select.la-target{--luma-field:machine}
   :root :is(body,#agent-config) select:not([multiple],[size]:not([size="1"]),[data-native],.picker select,
-      #target,#live-key,.la-target,.sv-layout,.dg-inspector select,[data-nr=speed]){
-    --luma-field:picker;
+      #live-key,.la-target,.sv-layout,.dg-inspector select,[data-nr=speed]){
     --field-arrow:color-mix(in srgb,var(--ink) 70%,transparent);
     appearance:none;-webkit-appearance:none;
     min-width:0;max-width:100%;min-height:42px;
@@ -468,9 +468,11 @@ main[data-view] #desktop-loading,main:not([data-view]) #desktop-loading~:is(#con
     background-position:calc(100% - 19px) 52%,calc(100% - 14px) 52%;
     font-weight:510;line-height:1.4;cursor:pointer;
   }
+  :root #composer select#target{border-radius:22px;min-height:32px;padding-block:6px}
   :root :is(body,#agent-config) select#advanced-machine{min-height:46px;font-size:15px}
-  :root :is(body,#agent-config) select#advanced-machine:enabled:hover,
-  :root :is(body,#agent-config) select[aria-expanded=true]{border-color:var(--teal);--field-arrow:var(--teal)}
+  :root :is(body,#agent-config) select:is(#advanced-machine:enabled:hover,[aria-expanded=true]){
+    border-color:var(--teal);--field-arrow:var(--teal)
+  }
   :root :is(body,#agent-config) select[aria-expanded=true]{box-shadow:0 0 0 3px color-mix(in srgb,var(--teal) 14%,transparent)}
   :root :is(body,#agent-config) select:disabled{cursor:default}
   @media(pointer:coarse){
@@ -482,6 +484,9 @@ main[data-view] #desktop-loading,main:not([data-view]) #desktop-loading~:is(#con
   padding:5px;scroll-padding:5px;border-radius:15px;border:1px solid var(--line);
   background:var(--surface,#fff);color:var(--ink);font:inherit;font-size:14px;letter-spacing:-.015em;
   box-shadow:0 12px 36px #071d1c26,0 2px 7px #071d1c0d;outline:none;user-select:none;
+}
+:root[data-theme=dark] .luma-dropdown[popover]{
+  background:var(--raised,var(--surface));border-color:var(--edge,var(--line));box-shadow:0 12px 36px #0006;
 }
 .luma-dropdown [role=option]{
   display:flex;align-items:center;gap:10px;border-radius:10px;padding:9px 11px;cursor:pointer;

@@ -64,6 +64,48 @@ try{
     await page.keyboard.press('Escape')
     assert(await page.locator('dialog').isVisible())
     assert(await page.locator('#choice').evaluate(el=>el===document.activeElement))
+    // Compact triggers keep their own dimensions, but share the desktop list.
+    // The account switcher must stay inside its popover when the list receives focus.
+    for(const path of ['web/peer.css','web/session-view.css','web/workflows.css','web/note-editor.css'])
+      if(!portal || path!=='web/peer.css') await page.addStyleTag({path})
+    const compact=portal?[
+      '<div id="account-panel" popover="manual"><div class="pool-choice"><div class="picker"><select id="pool-picker"></select></div></div></div>',
+      '<form id="ask"><label class="picker machine"><select id="target"></select></label></form>',
+      '<div id="live-assist"><div class="live-tools"><select id="live-key"></select></div></div>'
+    ]:[
+      '<form id="composer"><select id="target"></select></form>',
+      '<div class="session-view"><select class="sv-layout"></select></div>',
+      '<dialog><div class="dg-editor"><div class="dg-inspector"><select></select></div></div></dialog>',
+      '<dialog><div class="note-editor"><select data-nr="speed"></select></div></dialog>'
+    ]
+    for(const html of compact){
+      await page.setViewportSize({width:720,height:640})
+      await page.evaluate(markup=>{
+        document.body.innerHTML=markup
+        const field=document.querySelector('select')
+        for(let i=0;i<36;i++) field.add(new Option('Choice '+i))
+        field.style.cssText='position:fixed;bottom:12px;right:12px;width:40vw;max-width:300px'
+        document.querySelector('dialog')?.showModal()
+        document.querySelector('[popover]')?.showPopover()
+      },html)
+      const field=page.locator('select'),menu=page.getByRole('listbox')
+      await field.press('Space')
+      await menu.waitFor()
+      assert(await menu.evaluate(el=>el.parentElement.contains(document.querySelector('select')) &&
+        (!document.querySelector('#account-panel') || !!el.closest('#account-panel:popover-open'))))
+      await page.keyboard.press('End')
+      await page.setViewportSize({width:320,height:300})
+      await page.waitForFunction(()=>{
+        const el=document.querySelector('[role=listbox]'),box=el.getBoundingClientRect()
+        const current=el.querySelector('.current').getBoundingClientRect()
+        return Math.abs(box.bottom+6-document.querySelector('select').getBoundingClientRect().top)<2 &&
+          box.left>=0 && box.top>=0 && box.right<=innerWidth && box.bottom<=innerHeight &&
+          current.bottom<=box.bottom && current.top>=box.top && el.scrollWidth===el.clientWidth
+      })
+      await page.keyboard.press('Enter')
+      assert.equal(await field.inputValue(),'Choice 35')
+      assert(await field.evaluate(el=>el===document.activeElement))
+    }
     await page.close()
   }
   const phone=await browser.newPage({offline:true,hasTouch:true,isMobile:true,viewport:{width:320,height:640}})

@@ -293,7 +293,9 @@ Download important files before deleting a chat. In the portal, stop active work
 
 ## Check run settings
 
-Expand a reply’s usage or open **Usage** to see the model, reasoning effort and permissions recorded for that run. **Configured** means Luma supplied the setting. **CLI default** means the installed tool chose the value and did not report it. To make a choice explicit for future runs, open **Chat settings** and select one of the options supported by that machine. Older runs may lack these details.
+Expand **Run usage** on a reply or open **Usage** to see the model, reasoning effort and permissions recorded for that run. A plain value comes from the provider’s report. **Configured** means Luma supplied it. A value marked **CLI default** comes from the installed tool’s defaults at the time of the run. If the value is unavailable, you’ll see only **CLI default**. Older runs keep their original details.
+
+On a Mac with a supported Codex CLI, Luma checks defaults locally without sending another prompt. Luma plans in an isolated environment. Tasks delegated to Codex use your CLI profile, so they can have different defaults. You can choose settings for future runs in **Chat settings**.
 
 ## Compare days in Usage
 
@@ -355,6 +357,6 @@ Search uses the most recent 250 entries for the current account. It runs on this
 
 ## Read the usage for one run
 
-Select the usage meter in a chat to see **This conversation**. The **Latest turn** breakdown covers only the most recent Chat or Agent request when its receipt is available. Reported costs count once, even if a provider returns both tokens and a price. A late report can update a stopped turn without restarting its work. For an individual agent run, open **Agent activity** in the web workspace or expand **Run usage** in the app. On Windows, choose **Details** for the latest Agent turn. Counts update after each model response and cover just this turn. A continuation starts its own count. The chat totals include both turns. Opening a chat or recovering an existing turn does not repeat the model request.
+With a chat selected, open **Usage** in the sidebar and expand **This conversation**. The **Latest turn** breakdown covers only the most recent Chat or Agent request when its receipt is available. Reported costs count once, even if a provider returns both tokens and a price. A late report can update a stopped turn without restarting its work. For an individual agent run, open **Agent activity** in the web workspace or expand **Run usage** in the app. On Windows, choose **Details** for the latest Agent turn. Counts update after each model response and cover just this turn. A continuation starts its own count. The chat totals include both turns. Opening a chat or recovering an existing turn does not repeat the model request.
 
 Model time measures calls to the model. Waiting for a device, approval or a free slot can make a task take longer. The cache breakdown is part of input. An estimate means some counts were inferred or costs came from configured rates. If a provider omits a price, Luma shows unknown spend or a known subtotal. An action routed directly to a machine may finish without a model call.

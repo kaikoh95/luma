@@ -811,6 +811,10 @@ export function chatProviderPicker({button,discover,settings,changed}){
     const {chatId,target,version,machineName}=current
     const dialog=el('dialog'),bar=el('div'),title=el('strong','Chat settings'),body=el('div'),footer=el('div')
     dialog.className='ar-chat-picker'
+    // The shared select popup also mounts inside the dialog, after the actions.
+    bar.className='ar-chat-heading'
+    body.className='ar-chat-fields'
+    footer.className='ar-chat-actions'
     if(button.closest('#la-panel')) dialog.classList.add('ar-chat-floating')
     dialog.setAttribute('aria-label','Chat settings')
     const exit=routeButton('×',close)

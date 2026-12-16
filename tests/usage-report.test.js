@@ -16,6 +16,11 @@ test('run receipts separate reported and configured options and never infer sett
   assert.equal(lastCallSummary({model:'Legacy',calls:1}),'Last model · Legacy · Run settings not reported')
   assert.equal(lastCallSummary({calls:0}),'')
   assert.deepEqual(executionFields({defaults:'cli'}),[['Run settings','CLI defaults for model, effort and permissions']])
+  const cli={model:'lab-model',effort:'medium',permission:'automatic',cliDefault:{model:true,effort:true}}
+  assert.equal(lastCallSummary({model:'Codex CLI · lab-model',execution:cli}),
+    'Last model · Codex CLI · lab-model (CLI default) · Effort medium (CLI default) · Permissions automatic (configured)')
+  assert.equal(executionSummary({...cli,reported:{model:true}}),
+    'Model lab-model · Effort medium (CLI default) · Permissions automatic (configured)')
   assert.deepEqual(executionFields({defaults:'cli',permission:'automatic'}),
     [['Model','CLI default'],['Effort','CLI default'],['Permissions','automatic (configured)']])
   assert.equal(lastCallSummary({model:'Codex CLI',execution:{defaults:'cli',permission:'read-only'}}),

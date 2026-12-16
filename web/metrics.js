@@ -52,11 +52,6 @@ export function conversationUsage(row,turn,esc,delegated=''){
     ${settings?`<p>${esc(settings)}</p>`:''}
   </details>`
 }
-export function chatMeter(metrics,id,icon){
-  const m=currentUsage(metrics,id)
-  if(!m) return `<button class="meter" data-do="usage">${icon('Sparkles')}View usage</button>`
-  return `<button class="meter" data-do="usage" title="See account usage · ${counts(m)}">${icon('Sparkles')}${countLabel(m?.calls,'AI call')} · ${tokens(m)} tokens · ${money(m)}</button>`
-}
 export function usageTotals(total={}){
   const stat=(value,label)=>`<div class="stat"><strong>${value}</strong>${label}</div>`
   return `<div class="list-title"><h2>Usage</h2><span class="meta">This account · All time</span></div>

@@ -270,6 +270,8 @@ async function peerReceipts(mode){
   else await page.locator('[data-do=stop-turn]').click()
   await page.clock.runFor(350)
   await page.locator('.bubble').filter({hasText:mode==='direct'?'Verified final receipt':'Stopped after one save'}).waitFor()
+  assert.equal(await page.locator('#content [data-do=usage]').count(),0)
+  assert.equal(await page.locator('aside [data-do=usage]').count(),1)
   assert.equal(await checks.count(),1)
   assert.match(await checks.textContent(),/1 of 2 checks verified.*Save Totals.csv.*No receipt/s)
   assert.equal(await page.locator('.run-progress').count(),0)

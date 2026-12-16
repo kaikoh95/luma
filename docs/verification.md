@@ -2,6 +2,12 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
+## Version 0.6.65
+
+- Open **Chat settings** in the app, floating panel and web workspace. Check that provider, model, effort and permission options appear one per row. Try a narrow window, long labels, keyboard navigation, Escape and both themes.
+- Check the desktop and web chat transcript for a single **Run usage** disclosure per run. Open **Usage** from the workspace and compare the same run.
+- On a Mac with Codex, compare an isolated planning call and a native task with different CLI settings. Confirm explicit choices and provider reports take precedence. Check an older run and a CLI with no supported lookup.
+
 ## Version 0.6.64
 
 - Open a public site in **Browsers** in the app and portal. Check a page without form controls, a redirect, a page that refreshes itself and a site that refuses access. Verify the viewer recovers or explains the refusal without repeating any click.

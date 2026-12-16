@@ -178,11 +178,6 @@ label{font-size:13px;font-weight:540}
 #chat:has(#live-assist:not(:empty)) #chat-feed{margin-top:0}
 #chat:has(#live-assist:not(:empty)) #controls{margin-bottom:0;padding-bottom:8px;position:static}
 #chat:has(.expanded){overflow:visible;isolation:auto}
-.chat-foot{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:9px}
-#chat-usage{font-size:12px;font-weight:430;color:#757f79;min-width:0;line-height:1.4;font-variant-numeric:tabular-nums}
-#chat-meter{overflow-wrap:anywhere}
-#chat-usage svg{width:14px;height:14px}
-#chat:has(#transcript:empty) .chat-foot{display:none}
 
 .page{width:min(var(--col),100% - 2 * var(--gap));margin:clamp(12px,5vh,56px) auto 56px}
 .page-title{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px}
@@ -457,7 +452,7 @@ progress.high{--fill:#d99c42}
 #chat:has(#live-assist:not(:empty)) #transcript{max-height:18dvh;overflow:auto}
 #desk:has(#live-assist.expanded) .stage{overflow:visible}
 #legacy-link{margin-top:16px}
-#chat-usage,.quiet,small,#status:not(.warn),.page-title span{color:#616c65}
+.quiet,small,#status:not(.warn),.page-title span{color:#616c65}
 #text::placeholder,input::placeholder{color:#6f7772}
 :focus-visible{outline:3px solid #04796c;outline-offset:2px}
 #rail button:focus-visible{outline-offset:-3px}
@@ -500,7 +495,6 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   #send{flex:none}
   .icon svg{width:20px;height:20px}
   #account-panel>:is(a,button),.picker select,button,.primary{min-height:44px}
-  #chat-usage{font-size:12px}
   .page{margin-top:22px}
   .machine{max-width:calc(100% - 62px)}
   .machine select{font-size:14px}
@@ -546,8 +540,6 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   #transcript .body{font-size:15px}
   #transcript .message{gap:8px}
   .message img{width:26px;height:26px}
-  .chat-foot{margin:0;gap:4px}
-  #chat-usage{min-height:36px;padding:6px 5px;gap:5px}
   .usage-info{font-size:13px;padding:16px}
   #screen-dialog{padding:18px}
 }
@@ -578,7 +570,6 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
 #status.warn{max-height:24dvh;overflow:auto}
 #rail button,.setting button,#offers button,#machines button,#jobs button{max-width:100%;overflow-wrap:anywhere}
 @media(max-width:800px){
-  #chat-usage{min-height:44px}
   #resume-assist{order:11;flex-basis:100%}
   .workspace:has(#chat[hidden] #live-assist:not(:empty)) #resume-assist{font-size:13px}
 }
@@ -886,7 +877,7 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   & #update-hint,& #sync-health,& #sync-health[data-state=connecting]{color:var(--copy)}
   & #account-panel #workspace-update a{color:var(--teal)}
   & #account-panel #workspace-update a:hover{background:#2a514a}
-  & #chat-usage,& #sync-age,& #status:not(.warn){color:var(--dim)}
+  & #sync-age,& #status:not(.warn){color:var(--dim)}
   & #sync-health:is([data-state=offline],[data-state=retry],[data-state=stale]){color:var(--warning)}
   & #status.warn,& #resume-assist{background:var(--error-bg);color:var(--error)}
   & .workspace-resources .apps-link{color:var(--teal)}

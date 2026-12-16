@@ -92,7 +92,7 @@ Use the signed-in workspace in mobile browsers. This version supports one assist
 
 ## Chat metrics
 
-Use **Usage** for lifetime totals since tracking began and up to 250 recent sessions on your Luma account. The Mac and web app also show a meter beneath the chat. On Windows use the sidebar.
+Open **Usage** in the sidebar for lifetime totals since tracking began and up to 250 recent sessions on your Luma account. Expand the activity in a chat for details about a single run.
 
 Messages in Chat and Agent use the selected model. Luma uses reported provider counts where available and estimates other calls from serialized input and output sizes. Estimates can omit hidden instructions and schema overhead. Apple Intelligence and local Ollama run on the coordinator with no per-call API charge. Configure rates to estimate external fees. Unknown prices are flagged. Hardware, electricity and hosting costs are excluded. See [AI and background chats](ai.md). Session records contain identifiers and counters. Chat titles in the dashboard come from local history. Conversation metrics cover runtime use of Luma only.
 

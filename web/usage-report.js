@@ -17,6 +17,8 @@ export function execution(value){
   if(!keys.length && !result.defaults) return
   const reported=keys.filter(key=>value.reported?.[key]===true)
   if(reported.length) result.reported=Object.fromEntries(reported.map(key=>[key,true]))
+  const defaults=keys.filter(key=>!reported.includes(key) && value.cliDefault?.[key]===true)
+  if(defaults.length) result.cliDefault=Object.fromEntries(defaults.map(key=>[key,true]))
   return result
 }
 
@@ -43,7 +45,7 @@ const unreported='Model, effort and permissions not reported'
 function runFields(settings){
   const fallback=settings.defaults==='cli'?'CLI default':'Not reported'
   return [['model','Model'],['effort','Effort'],['permission','Permissions']].map(([key,label])=>
-    [label,settings[key]?settings[key]+(settings.reported?.[key]?'':' (configured)'):fallback])
+    [label,settings[key]?settings[key]+(settings.reported?.[key]?'':settings.cliDefault?.[key]?' (CLI default)':' (configured)'):fallback])
 }
 export function executionFields(value,includeMissing=false){
   const settings=execution(value)

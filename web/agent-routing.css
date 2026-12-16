@@ -199,12 +199,12 @@ dialog.ar-chat-picker{
 }
 dialog.ar-chat-picker::backdrop{background:#071f191c}
 dialog.ar-chat-picker[open]{display:flex;flex-direction:column}
-dialog.ar-chat-picker>div:nth-child(2){min-height:0;overflow:auto;overscroll-behavior:contain;margin-inline:-5px;padding:0 5px 5px;scroll-padding:6px}
+dialog.ar-chat-picker>.ar-chat-fields{min-height:0;overflow:auto;overscroll-behavior:contain;margin-inline:-5px;padding:0 5px 5px;scroll-padding:6px}
 dialog.ar-chat-picker :is(label,p,button,select,input){font:inherit;letter-spacing:-.01em;margin:0}
-dialog.ar-chat-picker>div:is(:first-child,:last-child){flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px}
-dialog.ar-chat-picker>div:first-child strong{font-size:17px;letter-spacing:-.035em;font-weight:610}
-dialog.ar-chat-picker>div:last-child{margin-top:14px}
-dialog.ar-chat-picker>div:last-child:empty{display:none}
+dialog.ar-chat-picker>:is(.ar-chat-heading,.ar-chat-actions){flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px}
+dialog.ar-chat-picker>.ar-chat-heading strong{font-size:17px;letter-spacing:-.035em;font-weight:610}
+dialog.ar-chat-picker>.ar-chat-actions{margin-top:14px}
+dialog.ar-chat-picker>.ar-chat-actions:empty{display:none}
 dialog.ar-chat-picker button{
   display:inline-flex;align-items:center;justify-content:center;background:transparent;padding:7px 11px;
   border:1px solid transparent;border-radius:12px;min-height:38px;font-size:13px;font-weight:570;
@@ -213,7 +213,7 @@ dialog.ar-chat-picker button{
 dialog.ar-chat-picker button.ar-primary{background:var(--mint);min-width:82px}
 dialog.ar-chat-picker button:disabled{cursor:default;color:var(--dim);background:var(--paper)}
 dialog.ar-chat-picker button:enabled:hover{border-color:currentColor}
-dialog.ar-chat-picker>div:first-child button{min-width:36px;padding:0;line-height:1;font-size:22px;font-weight:400;color:var(--dim)}
+dialog.ar-chat-picker>.ar-chat-heading button{min-width:36px;padding:0;line-height:1;font-size:22px;font-weight:400;color:var(--dim)}
 dialog.ar-chat-picker label{display:block;color:var(--ink);font-size:13px;font-weight:550;margin-top:10px}
 dialog.ar-chat-picker label[hidden]{display:none}
 dialog.ar-chat-picker label :is(input,select){

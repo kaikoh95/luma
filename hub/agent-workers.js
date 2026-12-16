@@ -9,6 +9,7 @@ import {cliFlags,cliOptions,nativePermissions} from './cli-preferences.js'
 import {locate,run,trustedFile} from './agent-cli.js'
 import {claudeCodeReport,ProviderError,reportedExecution,singleModel} from './providers.js'
 import {execution} from '../web/usage-report.js'
+import {codexLookup} from './codex-defaults.js'
 
 export const workerNames=Object.freeze({'worker:codex':'Codex agent','worker:claude':'Claude Code agent','worker:gemini':'Gemini agent'})
 const names=Object.keys(workerNames)
@@ -132,11 +133,11 @@ function invocation(id,support,choice,task=false){
   return {flags:task?[...options,...mode]:[...mode,...options],configured}
 }
 
-export async function nativeCommand(id,entry,work,format,choice){
+export async function nativeCommand(id,entry,work,format,choice,lookup){
   const {flags:selection,configured}=format?invocation(id,entry.options,choice):{}
   const {file,home,script,root}=entry
   const policy=join(work,'policy.json'),schema=join(work,'schema.json')
-  const probe=!format
+  const probe=!format && !lookup
   const env={HOME:probe?work:home,TMPDIR:work,PATH:'/usr/bin:/bin',NO_COLOR:'1',CI:'1',DISABLE_AUTOUPDATER:'1'}
   const params={HOME:env.HOME,WORK:work,RUNNER:runner,BINARY:file,PACKAGE:root||work,POLICY:policy,SCHEMA:schema,ROOTS:join(work,'roots.pem')}
   let flags
@@ -150,7 +151,10 @@ export async function nativeCommand(id,entry,work,format,choice){
       env.SSL_CERT_FILE=params.ROOTS
     }
     env.CODEX_HOME=join(env.HOME,'.codex')
-    flags=probe?['exec','--help']:[...codexOptions,...selection,'-c','sqlite_home='+JSON.stringify(work),'-c','log_dir='+JSON.stringify(work),'--output-schema',schema,'-']
+    const local=['-c','sqlite_home='+JSON.stringify(work),'-c','log_dir='+JSON.stringify(work)]
+    flags=probe?['exec','--help']:lookup?
+      ['app-server','--listen','stdio://',...local,'-c','analytics.enabled=false','--disable','hooks','--disable','plugins']:
+      [...codexOptions,...selection,...local,'--output-schema',schema,'-']
   }else if(id==='claude'){
     Object.assign(env,{CLAUDE_CODE_TMPDIR:work,CLAUDE_CODE_SAFE_MODE:'1',CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:'1',
       CLAUDE_CODE_SKIP_PROMPT_HISTORY:'1',CLAUDE_CODE_DISABLE_AUTO_MEMORY:'1'})
@@ -167,8 +171,18 @@ export async function nativeCommand(id,entry,work,format,choice){
     params['P'+i]=path
     parents+='(literal (param "P'+i+'"))'
   }
+  let access=probe?'(allow file-read-data (subpath (param "PACKAGE")))':vendor[id]
+  if(lookup){
+    access+=`(deny network*)(deny file-write* (subpath (param "HOME")))
+      (allow file-read-data file-read-metadata file-test-existence
+        (literal (string-append (param "HOME") "/.codex/models_cache.json")))`
+    // Only native tasks load a user profile. This exception applies to
+    // the offline metadata reader, never to the planner or a model turn.
+    if(lookup==='task') access+=`(allow file-read-data file-read-metadata file-test-existence
+      (literal (string-append (param "HOME") "/.codex/config.toml")))`
+  }
   return {file:runner,configured,args:[...Object.entries(params).flatMap(([key,value])=>['-D',key+'='+value]),
-    '-p',profile+(probe?'(allow file-read-data (subpath (param "PACKAGE")))':vendor[id])+'(allow file-read-data '+parents+')',file,...flags],env}
+    '-p',profile+access+'(allow file-read-data '+parents+')',file,...flags],env}
 }
 
 const count=x=>Number.isSafeInteger(x) && x>=0 && x<1e9
@@ -360,6 +374,27 @@ const checks={codex:['--json','--output-schema','--ignore-user-config','--sandbo
   gemini:['--approval-mode','--allowed-mcp-server-names','--extensions','--output-format']}
 export function nativeWorkers({find=installation,start=spawn}={}){
   const verified=new Map()
+  async function withDefaults(id,entry,choice,signal,task,launch){
+    if(id!=='codex' || !entry.root || !entry.signature || !entry.options?.customModel ||
+       choice?.model && choice?.effort) return launch()
+    // Read concurrently with the one real invocation. Cold catalogs can take
+    // a few seconds. A CLI without this protocol must still run normally.
+    const exchange=codexLookup(task)
+    const lookup=run(start,runner,[],{signal,timeout:4000,exchange,
+      prepare:work=>nativeCommand(id,entry,work,undefined,undefined,task?'task':'planner')})
+      .then(result=>result.code===0,()=>false)
+    // Preserve the original result or provider error even if the reader
+    // fails. Never hold up an interrupt or a fully reported response.
+    async function enrich(result){
+      if(result.execution?.defaults && !signal?.aborted && await lookup)
+        result.execution=exchange.resolve(result.execution)
+      return result
+    }
+    return launch().then(enrich,async error=>{
+      if(error instanceof ProviderError) await enrich(error)
+      throw error
+    })
+  }
   async function check(id,signal,refresh=false){
     const entry=await find(id)
     if(!entry?.stamp) throw new ProviderError(off,503)
@@ -401,11 +436,11 @@ export function nativeWorkers({find=installation,start=spawn}={}){
       const entry=await check(id,signal)
       if(entry.ready===false) throw new ProviderError(off,503)
       let configured
-      const result=await run(start,runner,[],{input,signal,timeout:120000,prepare:async work=>{
+      const result=await withDefaults(id,entry,choice,signal,false,()=>run(start,runner,[],{input,signal,timeout:120000,prepare:async work=>{
         const command=await nativeCommand(id,entry,work,request.format,choice)
         configured=command.configured
         return command
-      },parseResult:output=>workerResult(id,output,configured)})
+      },parseResult:output=>workerResult(id,output,configured)}))
       if(signal?.aborted) throw ProviderError.fromReport(off,408,result)
       return result
     }catch(error){
@@ -428,7 +463,8 @@ export function nativeWorkers({find=installation,start=spawn}={}){
       const {args,cwd,env,configured}=taskCommand(id,entry,choice)
       const stream=taskStream(id,onProgress,configured)
       launched=true
-      return await run(start,entry.file,args,{input:prompt,signal,task:{cwd,env,write:stream.write},parseResult:stream.result})
+      return await withDefaults(id,entry,choice,signal,true,()=>run(start,entry.file,args,
+        {input:prompt,signal,task:{cwd,env,write:stream.write},parseResult:stream.result}))
     }catch(error){
       const report=error instanceof ProviderError?error:{}
       if(signal?.aborted || report.status===408)

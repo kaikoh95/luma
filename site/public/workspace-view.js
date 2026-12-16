@@ -209,12 +209,6 @@ $('sidebar-close').onclick=root.querySelector('.veil').onclick=()=>{
 sidebar(!compact.matches)
 compact.addEventListener('change',()=>sidebar(!compact.matches))
 for(const item of root.querySelectorAll('[data-nav]')) item.addEventListener('click',()=>go(item.dataset.nav))
-$('chat-usage').onclick=()=>{
-  const current=$('conversation-usage')
-  if(active!=='usage' || current.hidden) return
-  current.open=true
-  current.querySelector('summary').focus({preventScroll:true})
-}
 $('link-pool').onclick=()=>link()
 $('back-desk').onclick=()=>link(false)
 $('new-chat').addEventListener('click',()=>go('chat'))
@@ -402,15 +396,13 @@ function receipt(row){
 // The turn is a separate receipt. Its counters may already be included
 // in the conversation, and account totals may include other senders.
 function conversation(rows,threads,id,turn,retained){
-  const card=$('conversation-usage'),button=$('chat-usage'),body=$('conversation-receipt')
+  const card=$('conversation-usage'),body=$('conversation-receipt')
   if(meterChat!==id || !retained) card.open=false
   meterChat=id
   card.hidden=!retained
   if(!retained){
     meterKey=''
-    $('chat-meter').textContent=$('usage-title').textContent=$('usage-sum').textContent=''
-    button.removeAttribute('title')
-    button.removeAttribute('aria-label')
+    $('usage-title').textContent=$('usage-sum').textContent=''
     body.replaceChildren()
     return
   }
@@ -428,11 +420,6 @@ function conversation(rows,threads,id,turn,retained){
   const empty=interrupted?'No completed calls recorded':'No model calls'
   const summary=waiting?'Waiting for usage…':!row?'Usage unavailable':
     !row.calls && !row.failed?empty:tokens(row)+' tokens · '+money(row)
-  const meter='Chat · '+summary
-  $('chat-meter').textContent=meter
-  button.title=['View usage for this conversation',row && count(row.requests,'request'),
-    row && count(row.calls,'model call'),row && counts(row),summary].filter(Boolean).join(' · ')
-  button.setAttribute('aria-label',meter+' · View conversation usage')
   $('usage-title').textContent=title
   $('usage-sum').textContent=summary
   body.replaceChildren()
@@ -659,7 +646,7 @@ function reset(){
   conversation([],[],null,null,false)
   $('usage-sync').hidden=true
   selectedChat=undefined
-  for(const key of ['device-list','usage','chat-meter','machine-summary','machine-count','pending-count']) $(key).replaceChildren()
+  for(const key of ['device-list','usage','machine-summary','machine-count','pending-count']) $(key).replaceChildren()
   chat([])
   go('chat',false)
 }

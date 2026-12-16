@@ -443,6 +443,13 @@ Check(new UsageSettings("https://private.invalid","private","/private",null).Sum
 Check(new UsageSettings(null,null,null,null,"cli").Summary()=="CLI defaults for model, effort and permissions","CLI defaults missing.");
 Check(new UsageSettings("test-v1",null,"automatic",new ReportedSettings(Model:true),"cli").Summary()==
     "test-v1 · Effort CLI default · Permissions automatic (configured)","Mixed run settings were mislabeled.");
+var cliSettings=JsonSerializer.Deserialize<UsageSettings>("""
+    {"model":"gpt-test","effort":"high","permission":"automatic","cliDefault":{"model":true,"effort":true}}
+    """,JsonSerializerOptions.Web)!;
+Check(cliSettings.Summary()=="gpt-test (CLI default) · Effort high (CLI default) · Permissions automatic (configured)",
+    "Resolved CLI defaults should be labeled independently.");
+Check((cliSettings with {Reported=new ReportedSettings(Model:true),CliDefault=new ReportedSettings(Model:true,Permission:true)}).Summary()==
+    "gpt-test · Effort high (configured) · Permissions automatic (CLI default)","A reported setting takes precedence over its default.");
 Check(new UsageSettings(null,null,null,null,"private").Summary()=="","Untrusted default source.");
 var ordinary=JsonSerializer.Deserialize<ChatTurn>("""
     {"chatId":"c9c4ea73-54d2-498f-ab78-29bb4cd370eb","turnId":"25e1caf9-852b-4687-90bd-e9b9cb3aeada",

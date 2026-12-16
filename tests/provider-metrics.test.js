@@ -3,7 +3,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {Metrics} from '../hub/metrics.js'
-import {chatMeter,usagePage} from '../web/metrics.js'
+import {usagePage} from '../web/metrics.js'
 
 const settings=(provider,model,rates)=>({provider,model,local:['ollama','apple'].includes(provider),rates})
 const approx=(value,expected)=>assert(Math.abs(value-expected)<1e-12,value+' differs from '+expected)
@@ -34,10 +34,7 @@ function fixture(){
   return {metrics,hub,config,inputs,id,ask,set:value=>next=value}
 }
 const reported=(input,output,extra)=>({reply:'Private answer',usage:{input,output,...extra}})
-const preview=(metrics,id)=>({
-  chip:chatMeter(metrics,id,()=>''),
-  page:usagePage({metrics,id,esc:s=>String(s).replaceAll('<','&lt;'),icon:()=>''})
-})
+const preview=(metrics,id)=>usagePage({metrics,id,esc:s=>String(s).replaceAll('<','&lt;'),icon:()=>''})
 
 test('one mixed conversation uses each call’s own prices, cache subsets and reported counts',async()=>{
   const {metrics,ask,config,hub,id}=fixture()
@@ -72,9 +69,8 @@ test('one mixed conversation uses each call’s own prices, cache subsets and re
     approx(sum.cost,first+second+third+fourth)
   }
   assert.equal(data.estimated,false)
-  const {chip,page}=preview(data,id)
-  assert.match(chip,/3,?700 tokens/)
-  assert.match(chip,/~\$0\.0/)
+  const page=preview(data,id)
+  assert.match(page,/3,?700 tokens · ~\$0\.0/)
   for(const name of ['OpenAI · gpt-example','Claude · claude-example','Gemini · gemini-example','Grok · grok-example']) assert(page.includes(name))
   assert.doesNotMatch(JSON.stringify(hub.data.usage),/Private|private|example\.invalid|apiKey|endpoint|rates|reasoning/)
 })
@@ -84,10 +80,8 @@ test('unpriced external calls stay unknown while local Ollama and Apple remain f
   config.mac=settings('ollama-custom','studio:3b')
   await ask('mac',reported(10,5))
   const unknown=preview(metrics.view('mac'),id)
-  for(const content of [unknown.chip,unknown.page]){
-    assert.match(content,/Unknown/)
-    assert.doesNotMatch(content,/\$0\.00/)
-  }
+  assert.match(unknown,/Unknown/)
+  assert.doesNotMatch(unknown,/\$0\.00/)
   assert.equal(metrics.view('mac').total.unpriced,1)
   config.mac=settings('ollama','studio:3b')
   await ask('mac',reported(15,8))
@@ -104,7 +98,7 @@ test('unpriced external calls stay unknown while local Ollama and Apple remain f
   const mixed=metrics.view('mac')
   approx(mixed.total.cost,0.00000025)
   assert.equal(mixed.total.unpriced,1)
-  assert.match(preview(mixed,id).chip,/Under \$0\.000001 \+ unknown/)
+  assert.match(preview(mixed,id),/Under \$0\.000001 \+ unknown/)
   assert.equal(mixed.total.models.find(m=>m.provider==='ollama-custom').calls,2)
 })
 
@@ -120,7 +114,7 @@ test('failed and unavailable calls without counts never masquerade as priced est
   assert.equal(failed.total.missingUsage,3)
   assert.equal(failed.total.unpriced,3)
   assert.equal(failed.total.input+failed.total.output,0)
-  assert.doesNotMatch(preview(failed,id).chip,/\$0\.00/)
+  assert.doesNotMatch(preview(failed,id),/\$0\.00/)
   await ask('mac',{error:'Private invalid format',usage:{input:250,output:10}})
   const total=metrics.view('mac').total
   approx(total.cost,300/1e6)
@@ -139,7 +133,7 @@ test('successful replies without counts use size estimates and invalid pricing n
   assert.equal(row.measured,0)
   assert(row.input>0 && row.output>0)
   approx(row.cost,(row.input*2+row.output*5)/1e6)
-  assert.match(preview(data,id).chip,/~\d+ tokens/)
+  assert.match(preview(data,id),/~\d+ tokens/)
   const cost=row.cost
   for(const rates of [{input:-1,output:0},{input:3},{input:1,output:Infinity},{input:1,output:2,cached:-2}]){
     config.mac=settings('anthropic','claude-fast',rates)

@@ -8,6 +8,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {cliOptions,cliFlags,validateOptions} from '../hub/cli-preferences.js'
 import {nativeWorkers} from '../hub/agent-workers.js'
+import {codexLookup} from '../hub/codex-defaults.js'
 import {AgentRuntime} from '../hub/agent.js'
 import {Hub} from '../hub/core.js'
 import {localModels} from '../hub/intelligence.js'
@@ -153,18 +154,75 @@ test('invalid or stale preferences cannot add arguments or select unsupported le
 
 // Use the real coordinator, saved settings, native command builder and result
 // decoder. Replace discovery and process creation with an in-memory CLI.
+test('native Codex defaults follow the task profile, selected model and provider reports in that order',()=>{
+  const reader=codexLookup(true)
+  let requests,closed=false
+  const input={write:data=>{requests=data.trim().split('\n').map(line=>JSON.parse(line))},end:()=>{closed=true}}
+  function send(id,result){
+    const line=Buffer.from(JSON.stringify({id,result})+'\n')
+    for(const byte of line) reader.read(Buffer.from([byte]),input)
+  }
+  send(1,{})
+  assert.deepEqual(requests.map(r=>r.method),['initialized','model/list','config/read'])
+  assert.deepEqual(requests.at(-1).params,{includeLayers:false})
+  send(3,{config:{model:'task-model',ignored:'private fixture ⛅'}})
+  const base={defaults:'cli'}
+  assert.equal(reader.resolve(base),base)
+  send(2,{data:[{model:'main',isDefault:true,defaultReasoningEffort:'low'},
+    {model:'task-model',defaultReasoningEffort:'medium'}]})
+  assert(closed)
+  assert.deepEqual(reader.resolve(base),{...base,model:'task-model',effort:'medium',cliDefault:{model:true,effort:true}})
+  assert.deepEqual(reader.resolve({...base,effort:'high'}),{...base,model:'task-model',effort:'high',cliDefault:{model:true}})
+  const reported={...base,model:'main',reported:{model:true}}
+  assert.deepEqual(reader.resolve(reported),{...reported,effort:'low',cliDefault:{effort:true}})
+  assert.deepEqual(reader.resolve({...reported,effort:'high'}),{...reported,effort:'high'})
+  assert.deepEqual(reader.resolve({}),{})
+})
+
+test('incomplete, ambiguous and invalid CLI defaults never replace the run snapshot',()=>{
+  const base={defaults:'cli',permission:'automatic'}
+  const defaults={model:'candidate',isDefault:true,defaultReasoningEffort:'low'}
+  for(const result of [{data:[]},{data:[defaults,defaults]},{data:[{...defaults,model:'/a/private/path'}]},
+    {data:[defaults],nextCursor:'more'},null]){
+    const reader=codexLookup(false)
+    const reply=Buffer.from([JSON.stringify({id:1,result:{}}),JSON.stringify({id:2,result}),''].join('\n'))
+    const read=()=>reader.read(reply,{write(){},end(){}})
+    if(!result || result.nextCursor) assert.throws(read)
+    else read()
+    assert.equal(reader.resolve(base),base)
+  }
+})
+
 test('saved CLI model and effort reach Chat and Agent after restart and reset cleanly',posix,async t=>{
   const {home,write}=fixture(t)
   write(model(choice.model,'medium','xhigh'))
-  const calls=[],file=join(home,'synthetic-codex'),provider='worker:codex'
+  const calls=[],lookups=[],file=join(home,'synthetic-codex'),provider='worker:codex'
   const adapters=nativeWorkers({
-    find:async id=>id==='codex'?{home,file,stamp:'fixture-1'}:undefined,
+    find:async id=>id==='codex'?{home,file,stamp:'fixture-1',root:home,signature:'fixture'}:undefined,
     start(_runner,args,options){
       const child=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough()})
+      if(args.includes('app-server')){
+        assert(args.includes('stdio://'))
+        assert.match(args[args.indexOf('-p')+1],/deny network/)
+        assert.doesNotMatch(args[args.indexOf('-p')+1],/config\.toml/)
+        child.stdin.on('data',data=>{
+          for(const line of data.toString().trim().split('\n')){
+            const {method,id}=JSON.parse(line)
+            lookups.push(method)
+            if(!id) continue
+            const result=id===1?{}:{data:[
+              {model:'other-model',isDefault:false,defaultReasoningEffort:'high'},
+              {model:'default-v2',isDefault:true,defaultReasoningEffort:'medium'}]}
+            queueMicrotask(()=>child.stdout.write(JSON.stringify({id,result})+'\n'))
+          }
+        }).on('end',()=>child.emit('close',0))
+        return child
+      }
       let stdin=''
       child.stdin.setEncoding('utf8').on('data',chunk=>{stdin+=chunk})
       child.stdin.on('end',()=>{
-        if(args.includes('--help')) child.stdout.end(codexHelp+'\n  --sandbox <MODE> [possible values: read-only, workspace-write]\n  --approve-for-me\n')
+        if(_runner==='/usr/bin/codesign') child.stdout.end()
+        else if(args.includes('--help')) child.stdout.end(codexHelp+'\n  --sandbox <MODE> [possible values: read-only, workspace-write]\n  --approve-for-me\n')
         else{
           const request=JSON.parse(stdin)
           calls.push({flags:args.slice(args.indexOf(file)+1),shell:options.shell,user:JSON.parse(request.user)})
@@ -231,11 +289,13 @@ test('saved CLI model and effort reach Chat and Agent after restart and reset cl
   await ask(true)
   assert.deepEqual(latest().execution,{...choice,permission:'read-only'})
   assert(calls.at(-1).flags.includes('read-only'))
+  assert.equal(lookups.length,0)
   await second.agent.handle('mac',{...chat,revision:perm.revision,workerOptions:{model:'',effort:'',permissions:{}}})
   assert.equal(second.data.workerPreferences[provider],undefined)
   assert.equal((await ask(false)).reply,'Chat answer')
   assert(!calls.at(-1).flags.some(flag=>flag==='--model'||flag.startsWith('model_reasoning_effort=')))
-  assert.deepEqual(latest().execution,{defaults:'cli',permission:'automatic'})
+  assert.deepEqual(lookups,['initialize','initialized','model/list'])
+  assert.deepEqual(latest().execution,{model:'default-v2',effort:'medium',permission:'automatic',cliDefault:{model:true,effort:true}})
   assert.deepEqual(latest().work[0].execution,latest().execution)
 })
 

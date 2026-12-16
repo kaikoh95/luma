@@ -15,7 +15,7 @@ import {ownerScreens,overlays,screenPath,parsePage,writeRoute,notePathId} from '
 import {destinations,machines} from './destinations.js'
 import {assistancePanel,screenFor,desktopGuide,refreshDisplaySettings} from './assist.js'
 import {linkedAutomation,workspaceHome,chartView,chatLibrary,mountSidebar,inputQueue,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,libraryHeader,libraryBlank,openingNotePage} from './sidebar.js'
-import {chatMeter,currentUsage,conversationUsage,usageTotals,usageInfo,sessionPanel} from './metrics.js'
+import {currentUsage,conversationUsage,usageTotals,usageInfo,sessionPanel} from './metrics.js'
 import {actorTotals,delegatedUsage} from './usage-report.js'
 import {usageChart} from './usage-chart.js'
 import {sessionSearch} from './usage-search.js'
@@ -810,8 +810,8 @@ function chatTurn(msg,i,job,activeGoal,files,canContinue,canSchedule,outputs){
     ${msg.reply?`<div class="answer-label">${msg.model?`<span dir="auto">${esc(msg.model)}</span>`:''}${small('copy-answer','Copy','Copy answer',i)}${small('save-answer','StickyNote','Save answer as note',i)}</div>`:''}`}
     </div></div>`
 }
-// A running Agent can report new steps every poll. Patch just that answer and
-// the meter, keeping earlier file buttons, selections and disclosures intact.
+// A running Agent can report new steps every poll. Patch just that answer,
+// keeping earlier file buttons, selections and disclosures intact.
 let mountedChat,rows=new WeakMap()
 let tmuxReceipts=new WeakMap()
 const resultScopes=new WeakMap()
@@ -912,8 +912,7 @@ function chatPatch(names){
     const outputs=turnOutputs(msg,i,latestFiles,scope,fresh?null:row?.outputs)
     updates.push({msg,key,decision,outputs,markup:chatTurn(msg,i,job,goal,latestFiles,canContinue,msg===draft,outputs)})
   })
-  const meterChanged=changed('meter',currentUsage(state.metrics,current.id)||null)
-  if(!fresh && !updates.length && !meterChanged) return
+  if(!fresh && !updates.length) return
   return ()=>{
     if(fresh){
       clearResults()
@@ -953,11 +952,6 @@ function chatPatch(names){
         })
       if(!row) list.append(node)
       rows.set(msg,{node,key,outputs})
-    }
-    if(fresh || meterChanged){
-      const meter=chatMeter(state.metrics,current.id,icon)
-      if(fresh) content.insertAdjacentHTML('beforeend',meter)
-      else content.lastElementChild.outerHTML=meter
     }
   }
 }

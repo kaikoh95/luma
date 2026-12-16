@@ -103,7 +103,7 @@ export async function locate(id){
   return detected
 }
 
-export async function run(start,file,args,{input,home,timeout,signal,prepare,parseResult,task}){
+export async function run(start,file,args,{input,home,timeout,signal,prepare,parseResult,task,exchange}){
   let scratch
   try{
     signal?.throwIfAborted()
@@ -166,11 +166,15 @@ export async function run(start,file,args,{input,home,timeout,signal,prepare,par
         }
         size+=chunk.length
         if(size>maxOutput) stop(new ProviderError(invalid))
+        else if(exchange){
+          try{exchange.read(chunk,child.stdin)}catch{stop(new ProviderError(invalid))}
+        }
         else pieces.push(chunk)
       })
       child.stdout.on('error',()=>stop(new ProviderError(invalid)))
       child.stdin.on('error',()=>stop(new ProviderError(unavailable)))
       if(signal?.aborted) abort()
+      else if(exchange) child.stdin.write(exchange.input)
       else child.stdin.end(input)
     })
     if(!parseResult) return {code:result.code,output:result.output}

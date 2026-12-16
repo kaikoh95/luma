@@ -192,8 +192,8 @@ test('only supported provider envelopes can supply a USD charge and other rates 
   assert.ok(Math.abs(total.cost-0.00025)<1e-10)
 })
 
-test('conversation meter isolates the sending client and separates the latest turn from its total',async()=>{
-  const {conversationUsage,currentUsage,chatMeter}=await import('../web/metrics.js')
+test('conversation receipt isolates the sending client and separates the latest turn from its total',async()=>{
+  const {conversationUsage,currentUsage}=await import('../web/metrics.js')
   const id=randomUUID(),esc=s=>s.replaceAll('<','&lt;')
   const total={id,category:'Chat',here:true,input:160,output:40,calls:2,measured:2,external:2,
     reportedCosts:1,reportedUSD:0.012,cost:0.02,models:[{model:'<name>',input:160,output:40}]}
@@ -209,6 +209,7 @@ test('conversation meter isolates the sending client and separates the latest tu
     assert.doesNotMatch(html,/<name>|237 tokens/)
     assert.doesNotMatch(conversationUsage(total,{chatId:randomUUID(),...source},esc),/Latest turn/)
   }
-  assert.doesNotMatch(chatMeter({sessions:sessions.slice(0,2)},id,()=>''),/0 tokens|\$0/)
-  assert.match(conversationUsage(undefined),/unavailable/)
+  const unavailable=conversationUsage(currentUsage({sessions:sessions.slice(0,2)},id))
+  assert.doesNotMatch(unavailable,/0 tokens|\$0/)
+  assert.match(unavailable,/unavailable/)
 })
