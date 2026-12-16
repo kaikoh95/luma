@@ -300,7 +300,12 @@ async function peerAgent(mode){
   const draft=page.locator('#input')
   const selected=async enabled=>{
     assert.equal(await page.locator('#agent-toggle').count(),0)
-    assert.match(await page.locator('#provider-notice').textContent(),enabled?/Agent provider/:/Chat provider/)
+    // The mocked response body resolves on the browser event loop, even with
+    // the page clock paused. Wait for the new state before checking the label.
+    const notice=page.locator('#provider-notice')
+    const expected=enabled?/Agent provider/:/Chat provider/
+    await notice.filter({hasText:expected}).waitFor({state:'attached'})
+    assert.match(await notice.textContent(),expected)
   }
   const change=async enabled=>{
     await page.evaluate(enabled=>{
