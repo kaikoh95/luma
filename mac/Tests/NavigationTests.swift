@@ -1,4 +1,5 @@
 import WebKit
+import Carbon.HIToolbox
 
 // Synthetic, offline dashboard. No app launch, URL registration or live hub required.
 @main
@@ -19,6 +20,59 @@ struct NavigationTests {
             }
         }
         app.run()
+    }
+
+    // Exercise the normal AppKit -> WebKit path in a hidden, offline window.
+    // These events go only to the test window. Never post to the OS or tmux.
+    static func checkTerminalKeys(_ view: WKWebView) async throws {
+        let window = NSWindow(contentRect:view.frame, styleMask:.borderless, backing:.buffered, defer:false)
+        window.contentView = view
+        defer { window.contentView = nil }
+        precondition(!window.isVisible && window.makeFirstResponder(view))
+        _ = try await view.evaluateJavaScript("""
+            window.keyEvents = []
+            const fixture = document.createElement('section')
+            fixture.innerHTML = '<pre tabindex="0" id="output"></pre><textarea id="typing"></textarea><input id="other">'
+            fixture.onkeydown = e => {
+                if (e.isTrusted && e.target === document.activeElement)
+                    keyEvents.push([e.target.id, e.metaKey?'Cmd':e.altKey?'Option':e.ctrlKey?'Ctrl':'', e.key].join(':'))
+                e.preventDefault()
+            }
+            document.body.append(fixture)
+            """)
+        let keys: [(Int, Int, NSEvent.ModifierFlags, String)] = [
+            (kVK_LeftArrow, NSLeftArrowFunctionKey, .command, "Cmd:ArrowLeft"),
+            (kVK_RightArrow, NSRightArrowFunctionKey, .command, "Cmd:ArrowRight"),
+            (kVK_UpArrow, NSUpArrowFunctionKey, .command, "Cmd:ArrowUp"),
+            (kVK_DownArrow, NSDownArrowFunctionKey, .command, "Cmd:ArrowDown"),
+            (kVK_Delete, 127, .command, "Cmd:Backspace"),
+            (kVK_Space, 32, .control, "Ctrl: "),
+            (kVK_LeftArrow, NSLeftArrowFunctionKey, .option, "Option:ArrowLeft"),
+            (kVK_RightArrow, NSRightArrowFunctionKey, .option, "Option:ArrowRight"),
+            (kVK_Delete, 127, .option, "Option:Backspace")
+        ]
+        for target in ["output","typing","other"] {
+            _ = try await view.evaluateJavaScript("keyEvents.length = 0; document.getElementById('\(target)').focus()")
+            for (code,scalar,modifier,_) in keys {
+                let characters = String(Unicode.Scalar(scalar)!)
+                let flags = scalar < 256 ? modifier : modifier.union([.numericPad,.function])
+                let event = NSEvent.keyEvent(with:.keyDown, location:.zero, modifierFlags:flags,
+                    timestamp:ProcessInfo.processInfo.systemUptime, windowNumber:window.windowNumber, context:nil,
+                    characters:characters, charactersIgnoringModifiers:characters, isARepeat:false, keyCode:UInt16(code))!
+                if modifier == .command && window.performKeyEquivalent(with:event) { continue }
+                window.sendEvent(event)
+            }
+            let expected = keys.map { target + ":" + $0.3 }
+            var delivered: [String] = []
+            for _ in 0..<50 {
+                delivered = try await view.evaluateJavaScript("keyEvents") as? [String] ?? []
+                if delivered.count >= keys.count { break }
+                try await Task.sleep(for:.milliseconds(20))
+            }
+            precondition(delivered == expected, "Modified keys must reach only the focused WebKit control")
+        }
+        _ = try await view.evaluateJavaScript("fixture.remove(); delete window.keyEvents")
+        print("PASS Keyboard · Cmd arrows and Backspace, Option arrows and Backspace, Ctrl Space and focus transfer")
     }
 
     static func checkPreviewFiles(in dir: URL) throws {
@@ -333,6 +387,7 @@ struct NavigationTests {
         routes.request(.screen(.pool))
         routes.request(.screen(.goals))
         try await load(LocalServer.origin)
+        try await checkTerminalKeys(page)
         try await checkPreviewGesture(page)
         try await checkVoiceGesture(page)
         try await checkLocalTask(page)

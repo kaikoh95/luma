@@ -1,4 +1,4 @@
-# Install Luma v0.6.42
+# Install Luma v0.6.43
 
 [Copy the AI setup prompt](#ask-an-ai-assistant-for-help) · [Open the web workspace](https://luma.kaikoh.io/workspace)
 
@@ -11,14 +11,14 @@ Already set up? [Return to your workspace](#return-to-your-web-workspace) or [mo
 
 ## Choose your package
 
-The [public release](https://github.com/kaikoh95/luma/releases/tag/v0.6.42) includes the required runtimes. Downloads need no login or VPN.
+The [public release](https://github.com/kaikoh95/luma/releases/tag/v0.6.43) includes the required runtimes. Downloads need no login or VPN.
 
 | Computer | Download | Requirements |
 | --- | --- | --- |
-| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/luma/releases/download/v0.6.42/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.42/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
-| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/luma/releases/download/v0.6.42/Luma-Windows-x64.zip) | Windows x64 |
-| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.42/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
-| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.42/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
+| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/luma/releases/download/v0.6.43/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.43/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
+| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/luma/releases/download/v0.6.43/Luma-Windows-x64.zip) | Windows x64 |
+| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.43/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
+| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.43/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
 
 Linux requires kernel 4.18+, glibc 2.28+ and `xdg-open` for automatic browser launch.
 
@@ -26,8 +26,8 @@ Linux requires kernel 4.18+, glibc 2.28+ and `xdg-open` for automatic browser la
 
 Use the checksum list from the **same release** as your file.
 
-- Mac DMG and [optional icons](https://github.com/kaikoh95/luma/releases/download/v0.6.42/Luma-App-Icons.zip) — [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.42/Luma-Extras-SHA256SUMS)
-- Mac ZIP, Windows ZIP and Linux archives — [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.42/SHA256SUMS)
+- Mac DMG and [optional icons](https://github.com/kaikoh95/luma/releases/download/v0.6.43/Luma-App-Icons.zip) — [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.43/Luma-Extras-SHA256SUMS)
+- Mac ZIP, Windows ZIP and Linux archives — [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.43/SHA256SUMS)
 
 In your downloads folder, run the matching command with your exact filename.
 
@@ -140,8 +140,20 @@ Use tmux 3.4+ on a Mac or Linux desktop, with the default server under the same 
 1. As owner, open **Advanced** and choose a machine. The coordinator and its linked owner workspace can use the coordinator’s tmux directly.
 2. For ongoing access on a paired desktop, turn on **Settings → Machine pool → Linked pool · tmux access** there. This allows the owner to use **New session**, **End** and **Attach** without sharing the screen. For one session, choose **Request control** and have the host select **Allow tmux attachment** instead.
 3. Choose **Attach**. The active pane may be off screen on the host. Input can run commands as that user. Avoid secrets. Agent screen actions are blocked while attached.
-4. Focus the output to type, or tap **Keyboard**. Modifiers apply to the next key. Use **Device keyboard** for your input language. Physical Tab moves focus. On-screen Tab sends Tab.
+4. Focus the output to type, or tap **Keyboard**. Modifiers apply to the next key. **Fn** has F1–F12 and navigation keys. Use **Device keyboard** for your input language. **Tab** and **Shift+Tab** go to the terminal. Press **Esc** then **Tab** to move focus out.
 5. **Detach** leaves the session running without Luma. **End** closes the session for everyone.
+
+The keyboard follows the selected machine. Choose **Mac** in the layout menu to use ⌘ and ⌥ from another device. Terminal apps can interpret these shortcuts differently. Some treat modified Return as Return.
+
+| Mac keys | Terminal action |
+| --- | --- |
+| ⌘ ← / → · ⌘ ↑ / ↓ | Start or end of line · Page up or down |
+| ⌥ ← / → | Previous or next word |
+| ⌘ ⌫ · ⌥ ⌫ | Erase to the start of the line · Erase one word |
+| ⌘ A / C / V | Select visible output, copy selection or paste one line |
+| ⌃ C · ⌃ Space | Interrupt · Send Control-Space |
+
+Use the on-screen keys for shortcuts reserved by your browser or operating system. Paste accepts up to 512 UTF-8 bytes of printable text.
 
 ## Use Clipboard across devices
 
@@ -158,8 +170,8 @@ Enable automatic text sharing on the sending computer, then copy a new harmless 
 Copy this prompt into your assistant, or choose **Settings → Machine pool → Install on another device → AI prompt → Copy AI prompt** in Luma.
 
 ```text
-Help me install Luma v0.6.42 from the public GitHub release at
-https://github.com/kaikoh95/luma/releases/tag/v0.6.42
+Help me install Luma v0.6.43 from the public GitHub release at
+https://github.com/kaikoh95/luma/releases/tag/v0.6.43
 
 Choose the installer for my operating system and processor. Use the Apple
 silicon DMG, Windows x64 ZIP, or Linux x64 or Arm64 archive.

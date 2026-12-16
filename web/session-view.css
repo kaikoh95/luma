@@ -71,7 +71,7 @@
 .session-view .sv-bottom{padding:9px 2px 0;gap:5px 12px;font-size:12px}
 .session-view time{margin-left:auto}
 .session-view .sv-terminal{
-  min-width:0;align-self:start;overflow:hidden;background:#11201f;border:1px solid #34504c;
+  overflow-anchor:none;min-width:0;align-self:start;overflow:hidden;background:#11201f;border:1px solid #34504c;
   border-radius:16px;color:#f3fffb;box-shadow:0 7px 17px #142f2810
 }
 .session-view .sv-bar{padding:10px 13px;background:#1b302d;color:#d1e7e0;min-height:42px;font-size:12px}
@@ -79,7 +79,7 @@
 .session-view .sv-bar bdi:before{content:'›';font:600 16px monospace;color:#85ddbe;margin-right:7px}
 .session-view .sv-bar .sv-grid{flex:none}
 .session-view .sv-terminal pre{
-  margin:0;position:relative;min-height:140px;max-height:min(50dvh,510px);padding:14px 15px;
+  overflow-anchor:none;scroll-behavior:auto;margin:0;position:relative;min-height:140px;max-height:min(50dvh,510px);padding:14px 15px;
   background:#0e1919;color:#e0f6ed;border-radius:0;border:0;overflow:auto;overscroll-behavior:contain;
   font:13px/1.5 ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;letter-spacing:0;text-transform:none;
   white-space:pre;overflow-wrap:normal;word-break:normal;user-select:text;direction:ltr;unicode-bidi:isolate;
@@ -106,7 +106,7 @@
 }
 .session-view .sv-tools .sv-native{background:none;color:#c5dfd8}
 .session-view .sv-tools textarea.sv-type{
-  position:absolute;inset:0 auto auto 0;width:1px;min-width:0;height:1px;min-height:0;overflow:hidden;
+  position:absolute;inset:50% auto auto 50%;width:1px;min-width:0;height:1px;min-height:0;overflow:hidden;
   border:none;padding:0;resize:none;opacity:0;pointer-events:none;font-size:16px
 }
 .session-view .sv-controls{border:none;padding:6px 8px 10px;margin:0;min-inline-size:0}
@@ -132,7 +132,18 @@
   background:#182b29;color-scheme:dark;border:1px solid #3e5a54;border-radius:9px;
   min-height:37px;padding:3px 2px;font:inherit;font-size:12px
 }
-.session-view .sv-keyboard .sv-mods{margin-block:5px 6px}
+.session-view .sv-controls .sv-mods{margin-top:5px}
+.session-view .sv-choice{margin-bottom:6px}
+.session-view .sv-mods button::before{content:attr(data-symbol);font:15px/1.1 system-ui;margin-inline-end:3px}
+.session-view .sv-mods button:not([data-symbol])::before{display:none}
+.session-view .sv-mods button[hidden],.session-view .sv-mods[hidden]{display:none}
+.session-view .sv-legend{color:#bfd9d2;font-size:12px;line-height:1.45;padding:10px 2px 0;overflow-wrap:anywhere}
+.session-view .sv-legend strong{color:#abebd8;font-weight:560}
+.session-view .sv-terminal .sv-letters button[data-caps]{font-size:12px;flex:1.6 1 0}
+@container (max-width:390px){
+  .session-view .sv-mods button[data-symbol]{font-size:11px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:44px}
+  .session-view .sv-mods button[data-symbol]::before{margin:0}
+}
 .session-view .sv-letters{display:grid;gap:5px}
 .session-view .sv-letters>div{justify-content:center}
 .session-view .sv-letters button{

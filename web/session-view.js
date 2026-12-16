@@ -63,6 +63,7 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
         </div>
         <fieldset class="sv-controls" aria-label="Terminal controls">
           <div class="sv-keys" role="group" aria-label="Terminal keys"></div>
+          <div class="sv-mods" role="group" aria-label="Modifiers for next key" hidden></div>
           <div class="sv-keyboard" hidden>
             <div class="sv-choice">
               <div class="sv-modes" role="group" aria-label="Key group"></div>
@@ -70,11 +71,11 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
                 <option value="">Auto</option><option value="macos">Mac</option><option value="windows">Windows</option><option value="linux">Linux</option>
               </select>
             </div>
-            <div class="sv-mods" role="group" aria-label="Modifiers for next key"></div>
             <div class="sv-letters"></div>
+            <div class="sv-legend"></div>
           </div>
         </fieldset>
-        <div class="sv-help">Type directly. Enter can run commands. Avoid secrets.</div>
+        <div class="sv-help">Tab completes. Press Esc then Tab to leave. Enter can run commands. Avoid secrets.</div>
         <div class="sv-feedback" role="status" aria-atomic="true"></div>
       </div>
     </div>`
@@ -152,7 +153,7 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
       if(valid()){
         action=null
         loading=true
-        refresh.focus()
+        refresh.focus({preventScroll:true})
         void pump()
       }
     }
@@ -358,19 +359,36 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
     feedback.textContent=message
     controls()
   }
+  // Keep the prompt visible if the keyboard reduces the available height.
+  // A user reading previous lines stays at the same offset instead.
+  const following=(height,top)=>output.scrollHeight-height-top<=1
+  let previousHeight=0
+  const resize=new ResizeObserver(()=>{
+    const height=output.clientHeight
+    if(pane && height && height<previousHeight && following(previousHeight,output.scrollTop))
+      output.scrollTop=output.scrollHeight
+    previousHeight=height
+  })
+  resize.observe(output)
+  signal.addEventListener('abort',()=>resize.disconnect(),{once:true})
   function paint(frame){
     if(!frameOK(frame)) throw Error()
     const {x,y,lines,cols,rows,pane:next}=frame
     if(pane && pane!==next){
       queue.length=0
       input.reset()
+      lastFrame=undefined
       feedback.textContent='The active pane changed. Check it before typing.'
     }
     pane=next
-    grid.textContent=cols+' × '+rows+(frame.clipped?' · Clipped':'')
+    const size=cols+' × '+rows+(frame.clipped?' · Clipped':'')
+    if(grid.textContent!==size) grid.textContent=size
     const text=lines.join('\n'),key=JSON.stringify([text,x,y])
     if(lastFrame!==key){
-      const follow=lastFrame===undefined || output.scrollHeight-output.clientHeight-output.scrollTop<24
+      // A replaced cursor or text node can invalidate a browser scroll
+      // anchor. Only follow new output if the reader was already at the end.
+      const top=output.scrollTop,left=lastFrame===undefined?0:output.scrollLeft
+      const follow=lastFrame===undefined || following(output.clientHeight,top)
       lastFrame=key
       if(y>=0 && y<lines.length && x<=lines[y].length && !/[\uDC00-\uDFFF]/.test(lines[y][x]||'')){
         const i=lines.slice(0,y).reduce((n,s)=>n+s.length+1,0)+x
@@ -379,12 +397,14 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
         cursor.setAttribute('aria-hidden','true')
         output.replaceChildren(text.slice(0,i),cursor,text.slice(i))
       }else output.textContent=text
-      if(follow) output.scrollTop=output.scrollHeight
+      const nextTop=follow?Math.max(0,output.scrollHeight-output.clientHeight):top
+      if(output.scrollTop!==nextTop) output.scrollTop=nextTop
+      if(output.scrollLeft!==left) output.scrollLeft=left
     }
     controls()
     if(focusNext===ref){
       focusNext=undefined
-      output.focus()
+      output.focus({preventScroll:true})
     }
   }
   // One request at a time. A loss of confirmation discards the remaining
@@ -470,8 +490,8 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
   return view
 }
 
-// A terminal receives characters and terminal keys. macOS Command, Windows
-// and Super belong to the desktop. The viewer OS never selects the layout.
+// Map Mac editing gestures to terminal equivalents. Desktop shortcuts stay
+// with the viewer. Only terminal key names or printable text leave this view.
 function keyboard({panel,output,feedback,platform,enqueue,signal}){
   const get=q=>panel.querySelector(q)
   const toggle=get('.sv-keyboard-toggle'),deck=get('.sv-keyboard'),strip=get('.sv-keys')
@@ -480,23 +500,35 @@ function keyboard({panel,output,feedback,platform,enqueue,signal}){
   const names={macos:'Mac',linux:'Linux',windows:'Windows'}
   const automatic=Object.hasOwn(names,platform)?platform:''
   layout.options[0].textContent=automatic?names[automatic]+' · Auto':'Auto'
-  const armed=new Set()
-  let page='abc',locked=true,composing=false
+  const armed=new Set(),legend=get('.sv-legend')
+  const symbols={Ctrl:'⌃',Alt:'⌥',Shift:'⇧',Command:'⌘'}
+  const shifted=Object.fromEntries([..."1234567890-=[]\\;',./`"].map((c,i)=>[c,'!@#$%^&*()_+{}|:"<>?~'[i]]))
+  let page='abc',locked=true,composing=false,caps=false,exitTab=false,revision=0
+  const displayChar=value=>armed.has('Shift') && shifted[value] || (caps!==armed.has('Shift')?value.toUpperCase():value)
+  // Clicking the on-screen keys must not blur a phone keyboard or move
+  // hardware input away from the active terminal.
+  for(const type of ['pointerdown','mousedown']) get('.sv-controls').addEventListener(type,e=>{
+    if(e.target.closest('button') && (document.activeElement===output || document.activeElement===field)) e.preventDefault()
+  },{signal})
   const mac=()=>(layout.value||automatic)==='macos'
   const action=(parent,name,handler)=>{
     const button=document.createElement('button')
     button.type='button'
     button.textContent=name
-    button.onclick=()=>{
+    button.onclick=event=>{
       if(locked || signal.aborted || !button.isConnected || button.closest('[hidden]')) return
-      handler()
+      // Touch/pen clicks on virtual keys resume hardware typing in place.
+      // Leave keyboard navigation and any OS composition field alone.
+      if(event.detail && document.activeElement!==field && document.activeElement!==output && !selected())
+        output.focus({preventScroll:true})
+      handler(event)
     }
     parent.append(button)
     return button
   }
   const chars=(row,values)=>{
     for(const value of values){
-      const button=action(row,value,()=>send(value))
+      const button=action(row,value,event=>send(displayChar(value),undefined,event))
       button.dataset.char=value
     }
   }
@@ -518,16 +550,25 @@ function keyboard({panel,output,feedback,platform,enqueue,signal}){
     toggle.querySelector('span').textContent=show?'Hide':'Keyboard'
     deck.hidden=!show
     armed.clear()
+    caps=false
     if(show && !letters.children.length) draw()
     else update()
   }
   function update(){
+    mods.hidden=deck.hidden && document.activeElement!==field
     for(const el of mods.children){
-      el.setAttribute('aria-pressed',String(armed.has(el.dataset.mod)))
+      const name=el.dataset.mod
+      el.hidden=name==='Command' && !mac()
+      if(mac()) el.dataset.symbol=symbols[name]
+      else delete el.dataset.symbol
+      el.setAttribute('aria-pressed',String(armed.has(name)))
+      el.setAttribute('aria-label',name==='Alt' && mac()?'Option':name)
     }
-    const upper=armed.has('Shift')
+    get('[data-caps]')?.setAttribute('aria-pressed',String(caps))
+    legend.textContent=mac()?'⌘ ← → line edges · ⌘ ↑ ↓ page · ⌘ ⌫ erase to start · ⌥ ← → words · ⌘ A C V select, copy, paste':
+      'Ctrl and Alt apply to the next key. Press Esc then Tab to leave the terminal.'
     for(const el of letters.querySelectorAll('[data-char]')){
-      const value=upper?el.dataset.char.toUpperCase():el.dataset.char
+      const value=displayChar(el.dataset.char)
       if(el.textContent!==value) el.textContent=value
     }
     for(const el of mode.children) el.setAttribute('aria-pressed',String(el.dataset.page===page))
@@ -548,6 +589,9 @@ function keyboard({panel,output,feedback,platform,enqueue,signal}){
     if(page==='abc'){
       for(const values of ['qwertyuiop','asdfghjkl','zxcvbnm']) chars(row(),values)
       const bottom=row()
+      const lock=action(bottom,'Caps',()=>{caps=!caps;update()})
+      lock.dataset.caps=''
+      lock.title='Caps Lock'
       chars(bottom,'-/')
       key(bottom,' ','Space').setAttribute('aria-label','Space')
       chars(bottom,'.,')
@@ -567,8 +611,9 @@ function keyboard({panel,output,feedback,platform,enqueue,signal}){
   }
   for(const name of ['Escape','Tab','Backspace','Enter','ArrowLeft','ArrowDown','ArrowUp','ArrowRight'])
     key(strip,name)
-  for(const name of ['Ctrl','Alt','Shift']){
+  for(const name of ['Ctrl','Alt','Shift','Command']){
     const button=action(mods,name,()=>{
+      if(!mac() && name==='Command') return
       if(armed.has(name)) armed.delete(name)
       else armed.add(name)
       update()
@@ -579,41 +624,88 @@ function keyboard({panel,output,feedback,platform,enqueue,signal}){
     action(mode,label,()=>{if(page!==id){page=id;draw()}}).dataset.page=id
   }
 
-  function send(value,event){
+  // Mac shortcuts that have a terminal equivalent. Do not invent a tmux
+  // "Command" prefix or forward unrelated system shortcuts to the host.
+  const commandKeys={ArrowLeft:'C-a',ArrowRight:'C-e',ArrowUp:'PageUp',ArrowDown:'PageDown',
+    Home:'Home',End:'End',Backspace:'C-u',Delete:'C-k',z:'C-_',k:'C-l'}
+  const optionKeys={ArrowLeft:'M-b',ArrowRight:'M-f',Backspace:'M-BSpace',Delete:'M-d'}
+  function commandName(key){
+    return key.length===1?key.toLowerCase():key
+  }
+  function selected(){
+    const sel=window.getSelection()
+    return sel && !sel.isCollapsed && output.contains(sel.anchorNode) && output.contains(sel.focusNode)?sel.toString():''
+  }
+  async function clipboardKey(key,gesture){
+    const version=revision
+    const live=()=>version===revision && !locked && panel.isConnected && !signal.aborted && !document.hidden
+    if(!gesture?.isTrusted || !live()) return
+    if(key==='a'){
+      const range=document.createRange(),sel=window.getSelection()
+      range.selectNodeContents(output)
+      sel.removeAllRanges()
+      sel.addRange(range)
+      return
+    }
+    try{
+      if(key==='c'){
+        const text=selected()
+        if(!text){feedback.textContent='Select terminal output to copy. Use Ctrl + C to interrupt.';return}
+        await navigator.clipboard.writeText(text)
+        if(live()) feedback.textContent='Selection copied.'
+      }else{
+        const text=await navigator.clipboard.readText()
+        if(live() && panel.contains(document.activeElement)) literal(text)
+      }
+    }catch{
+      if(live()) feedback.textContent=key==='c'?'Use Copy on the selected output.':'Use Paste from your device keyboard.'
+    }
+  }
+  function send(value,event,gesture){
     if(locked || signal.aborted) return
+    const command=mac() && (armed.has('Command') || event?.metaKey)
     const ctrl=armed.has('Ctrl') || event?.ctrlKey,alt=armed.has('Alt') || event?.altKey
     const shift=armed.has('Shift') || event?.shiftKey
     const prefix=(ctrl?'C-':'')+(alt?'M-':'')
+    revision++
+    exitTab=false
+    if(armed.size){armed.clear();update()}
     let packet
-    if(/^Arrow(Left|Right|Up|Down)$/.test(value)){
-      packet={key:prefix+(shift?'S-':'')+special[value]}
+    if(command){
+      const key=commandName(value)
+      if(!prefix && !shift && Object.hasOwn(commandKeys,key)) packet={key:commandKeys[key]}
+      else if(!prefix && !shift && ['a','c','v'].includes(key)) return void clipboardKey(key,gesture)
+    }else if(mac() && alt && !ctrl && !shift && Object.hasOwn(optionKeys,value)){
+      packet={key:optionKeys[value]}
+    }else if(value==='Shift+Tab' || (value==='Tab' && shift && !prefix)){
+      packet={key:'BTab'}
+    }else if(Object.hasOwn(special,value) || /^F([1-9]|1[0-2])$/.test(value)){
+      packet={key:prefix+(shift?'S-':'')+(special[value]||value)}
+    }else if(value===' ' && prefix){
+      packet={key:prefix+'Space'}
     }else if(/^[A-Za-z]$/.test(value) && prefix){
       packet={key:prefix+(shift && !ctrl?value.toUpperCase():value.toLowerCase())}
-    }else if(/^[0-9]$/.test(value) && prefix==='M-') packet={key:prefix+value}
-    else if(!prefix){
-      if(value==='Shift+Tab' || (value==='Tab' && shift)) packet={key:'BTab'}
-      else if(Object.hasOwn(special,value) && !shift) packet={key:special[value]}
-      else if(/^F([1-9]|1[0-2])$/.test(value) && !shift) packet={key:value}
-      else if([...value].length===1 && line(value))
-        packet={text:armed.has('Shift') && /[a-z]/.test(value)?value.toUpperCase():value}
-    }
-    if(armed.size){armed.clear();update()}
+    }else if((ctrl && value.length===1 && '2345678@[\\]^_/?'.includes(value)) ||
+             (!ctrl && alt && /^[!-~]$/.test(value))){
+      packet={key:prefix+value}
+    }else if(!prefix && [...value].length===1 && line(value)) packet={text:value}
     if(packet) enqueue(packet)
-    else feedback.textContent='That combination is unavailable in this terminal.'
+    else feedback.textContent=command?'Use ⌘ with arrows, delete, A, C, V, K or Z.':'That combination is unavailable in this terminal.'
   }
   function literal(text){
+    revision++
+    exitTab=false
     if(!line(text)){feedback.textContent=limit;return}
-    if(armed.size && [...text].length===1) send(text)
+    if(armed.size && [...text].length===1) send(displayChar(text))
     else if(armed.size){armed.clear();update();feedback.textContent='Modifiers cleared. Paste again.'}
     else enqueue({text})
   }
   toggle.onclick=()=>{
     if(locked) return
-    const show=deck.hidden
-    setExpanded(show)
-    if(show) deck.scrollIntoView({block:'nearest'})
+    revision++
+    setExpanded(deck.hidden)
   }
-  layout.onchange=()=>{armed.clear();update()}
+  layout.onchange=()=>{revision++;armed.clear();caps=false;update()}
   // Use the user's installed keyboard for IME and dictation. The textarea
   // never holds a draft. Keep a sentinel so Backspace works on touch devices.
   const marker='\u200b'
@@ -624,17 +716,21 @@ function keyboard({panel,output,feedback,platform,enqueue,signal}){
   native.onpointerdown=e=>{if(document.activeElement===field) e.preventDefault()}
   native.onclick=()=>{
     if(locked) return
-    if(document.activeElement===field){output.focus();return}
+    if(document.activeElement===field){output.focus({preventScroll:true});return}
     setExpanded(false)
     prime()
     field.focus({preventScroll:true})
-    output.scrollIntoView({block:'nearest'})
   }
-  field.onfocus=()=>native.setAttribute('aria-pressed','true')
+  field.onfocus=()=>{
+    native.setAttribute('aria-pressed','true')
+    mods.hidden=false
+  }
   field.onblur=()=>{
     native.setAttribute('aria-pressed','false')
+    exitTab=false
     field.value=''
     composing=false
+    if(deck.hidden){armed.clear();mods.hidden=true}
   }
   field.addEventListener('compositionstart',()=>{composing=true},{signal})
   field.addEventListener('compositionend',e=>{
@@ -643,9 +739,11 @@ function keyboard({panel,output,feedback,platform,enqueue,signal}){
     if(e.data && document.activeElement===field) literal(e.data)
     prime()
   },{signal})
+  const editingKey=type=>type==='deleteContentBackward'?'Backspace':type==='deleteContentForward'?'Delete':
+    type==='insertLineBreak' || type==='insertParagraph'?'Enter':null
   field.onbeforeinput=e=>{
     if(e.isComposing || composing) return
-    const name={deleteContentBackward:'Backspace',deleteContentForward:'Delete',insertLineBreak:'Enter',insertParagraph:'Enter'}[e.inputType]
+    const name=editingKey(e.inputType)
     if(name && e.cancelable){e.preventDefault();send(name)}
   }
   field.oninput=e=>{
@@ -653,25 +751,43 @@ function keyboard({panel,output,feedback,platform,enqueue,signal}){
     const text=field.value.replace(/^\u200b/,'')
     prime()
     if(locked || document.activeElement!==field || e.inputType==='insertCompositionText') return
-    if(e.inputType==='deleteContentBackward') send('Backspace')
-    else if(e.inputType==='insertLineBreak' || e.inputType==='insertParagraph') send('Enter')
+    const name=editingKey(e.inputType)
+    if(name) send(name)
     else if(text) literal(text)
   }
+  output.onblur=()=>{exitTab=false}
+  panel.addEventListener('focusout',e=>{if(!panel.contains(e.relatedTarget)) revision++},{signal})
   panel.onkeydown=e=>{
     e.stopPropagation()
-    if(e.isComposing || e.keyCode===229 || composing || e.metaKey || e.getModifierState('AltGraph')) return
     if(e.target!==output && e.target!==field) return
-    if(e.key==='Tab') return // Keep keyboard navigation possible.
-    // Browser reload follows the viewer's keyboard, independent of the
-    // selected terminal layout. On-screen Ctrl + R still targets the pane.
-    if(e.ctrlKey && !e.altKey && e.key.toLowerCase()==='r' && !/Mac|iPhone|iPad/.test(navigator.platform)) return
-    if(e.ctrlKey && !e.altKey && (e.key.toLowerCase()==='v' ||
-        e.key.toLowerCase()==='c' && !window.getSelection().isCollapsed)) return
-    const named=Object.hasOwn(special,e.key) || /^F([1-9]|1[0-2])$/.test(e.key)
-    if(!named && ([...e.key].length!==1 || !line(e.key))) return
-    if(!named && e.target===field && !e.altKey && !e.ctrlKey) return
+    if(e.isComposing || e.keyCode===229 || composing) return
+    const key=e.key,lower=key.toLowerCase()
+    if(['Control','Alt','Meta','Shift','CapsLock','Fn','AltGraph'].includes(key)) return
+    if(exitTab && key==='Tab'){exitTab=false;return}
+    exitTab=false
+    // Browser/system shortcuts remain local. Let real copy and paste invoke
+    // the browser's trusted clipboard events, including on the device field.
+    if(e.metaKey){
+      if(!mac() || e.ctrlKey || e.altKey || e.shiftKey) return
+      if(lower==='a'){
+        e.preventDefault()
+        if(!e.repeat) void clipboardKey('a',e)
+        return
+      }
+      if(!Object.hasOwn(commandKeys,commandName(key))) return
+    }
+    if(e.ctrlKey && !e.altKey && lower==='r' && !/Mac|iPhone|iPad/.test(navigator.platform)) return
+    if(e.ctrlKey && !e.altKey && (lower==='v' || lower==='c' && selected())) return
+    const named=Object.hasOwn(special,key) || /^F([1-9]|1[0-2])$/.test(key)
+    const printableKey=[...key].length===1 && line(key)
+    const international=e.getModifierState('AltGraph') || (e.altKey && !e.ctrlKey && printableKey && key.codePointAt(0)>127)
+    if(!named && !printableKey) return
+    if(!named && e.target===field && (international || !e.altKey && !e.ctrlKey && !e.metaKey && !armed.size)) return
     e.preventDefault()
-    if(!e.repeat || /^(Arrow|Backspace|Delete)/.test(e.key)) send(e.key,e)
+    if(e.repeat && (key==='Enter' || key==='Escape' || e.metaKey || e.ctrlKey && !named)) return
+    const leave=key==='Escape' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !armed.size
+    send(armed.has('Shift') && printableKey?displayChar(key):key,international?undefined:e)
+    exitTab=leave
   }
   field.onpaste=output.onpaste=e=>{
     e.preventDefault()
@@ -687,6 +803,8 @@ function keyboard({panel,output,feedback,platform,enqueue,signal}){
       toggle.disabled=field.disabled=native.disabled=get('.sv-controls').disabled=value
     },
     reset(){
+      revision++
+      exitTab=false
       field.blur()
       field.value=''
       armed.clear()

@@ -33,16 +33,37 @@ const paneFormat=ownerFormat+'/#{pane_id}/#{pane_width}/#{pane_height}'
 const cursorFormat='#{cursor_x}/#{cursor_y}/#{cursor_flag}'
 // Share the exact vocabulary with both local and relayed request validation.
 // Never interpolate modifier labels or raw key names supplied by a client.
-const known=new Set(['Enter','Tab','BTab','BSpace','Escape','Home','End','Delete','Insert','PageUp','PageDown'])
-for(const arrow of ['Up','Down','Left','Right']){
-  for(const prefix of ['','C-','M-','S-','C-M-','C-S-','M-S-','C-M-S-']) known.add(prefix+arrow)
+const known=new Map([['BTab','BTab']])
+const special=['Enter','Tab','BSpace','Escape','Home','End','Delete','Insert','PageUp','PageDown',
+  'Up','Down','Left','Right',...Array.from({length:12},(_,i)=>'F'+(i+1))]
+for(const prefix of ['','C-','M-','S-','C-M-','C-S-','M-S-','C-M-S-']){
+  for(const name of special) known.set(prefix+name,prefix+name)
+  // Some tmux versions type unrecognized names such as C-BSpace literally.
+  // Use the conventional terminal bytes for those chords and reverse tab.
+  const meta=prefix.includes('M-')
+  if(prefix.includes('C-')){
+    known.set(prefix+'BSpace',meta?'-H 1b 08':'-H 08')
+    known.set(prefix+'Escape',meta?'-H 1b 1b':'-H 1b')
+  }
+  if(prefix.includes('S-')) known.set(prefix+'Tab',meta?'-H 1b 1b 5b 5a':'BTab')
 }
 for(const letter of 'abcdefghijklmnopqrstuvwxyz'){
-  for(const prefix of ['C-','M-','C-M-']) known.add(prefix+letter)
-  known.add('M-'+letter.toUpperCase())
+  for(const prefix of ['C-','M-','C-M-']) known.set(prefix+letter,prefix+letter)
+  known.set('M-'+letter.toUpperCase(),'M-'+letter.toUpperCase())
 }
-for(const digit of '0123456789') known.add('M-'+digit)
-for(let n=1;n<=12;n++) known.add('F'+n)
+for(const digit of '0123456789') known.set('M-'+digit,'M-'+digit)
+// Never pass punctuation through tmux's parser, even inside quotes. Only
+// these fixed key combinations can generate control bytes from a key packet.
+for(let code=33;code<127;code++){
+  const char=String.fromCharCode(code)
+  if(!/[a-z0-9]/i.test(char)) known.set('M-'+char,'-H 1b '+code.toString(16))
+}
+known.set('M-Space','-H 1b 20')
+for(const [name,hex] of Object.entries({Space:'00','@':'00','[':'1b','\\':'1c',']':'1d','^':'1e',
+  '_':'1f','/':'1f','?':'7f',2:'00',3:'1b',4:'1c',5:'1d',6:'1e',7:'1f',8:'7f'})){
+  known.set('C-'+name,'-H '+hex)
+  known.set('C-M-'+name,'-H 1b '+hex)
+}
 export const terminalKey=name=>known.has(name)
 const nonprinting=/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u
 
@@ -51,7 +72,11 @@ const nonprinting=/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u
 function encode(event){
   if(!event || Object.keys(event).length!==2 || !Object.hasOwn(event,'pane') ||
     typeof event.pane!=='string' || !paneID.test(event.pane)) throw invalid()
-  if(Object.hasOwn(event,'key') && terminalKey(event.key)) return event.key
+  if(Object.hasOwn(event,'key')){
+    const command=known.get(event.key)
+    if(!command) throw invalid()
+    return command
+  }
   const text=event.text
   if(!Object.hasOwn(event,'text') || typeof text!=='string' || !text || text.length>512 ||
     Buffer.byteLength(text)>512 || !text.isWellFormed() || nonprinting.test(text)) throw invalid()

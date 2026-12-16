@@ -2,6 +2,11 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
+## Version 0.6.43
+
+- In **Advanced**, attach a disposable session on Mac or Linux. Check physical Tab, reverse Tab, Esc then Tab, function keys, modifiers, Mac line editing and non-Latin input using the device keyboard.
+- Scroll back one line and sideways. Typing should keep the page and scrollback steady. Return to the bottom and confirm new lines stay visible. Repeat from a narrow web workspace.
+
 ## Version 0.6.42
 
 - Start a public live tab with **Run in background**. Review a button from the linked workspace. Let a preview expire, refresh it and test one replacement. A private step must open a separate public page.

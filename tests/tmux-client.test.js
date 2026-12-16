@@ -5,7 +5,8 @@ import {PassThrough,Writable} from 'node:stream'
 import {setTimeout as wait} from 'node:timers/promises'
 import {mkdtempSync,rmSync,existsSync} from 'node:fs'
 import {execFileSync,spawn} from 'node:child_process'
-import {availableTerminal,openTerminal} from '../hub/tmux-client.js'
+import {availableTerminal,openTerminal,terminalKey} from '../hub/tmux-client.js'
+import {terminalInput} from '../hub/terminal.js'
 
 function fixture(platform='macos'){
   const controller=new AbortController(),stdout=new PassThrough(),child=new EventEmitter()
@@ -162,7 +163,7 @@ test('only one exact framed pane receives a named key or literal printable UTF-8
   await active.frame()
   const n=f.commands.length
   for(const event of [null,{}, {pane}, {pane:7,key:'Tab'},{pane:'%07',key:'Tab'}, {pane,key:'Enter',text:'x'},
-    {pane,key:'F13'},{pane,key:'M-;'},{pane,key:'C-a Enter'},{pane,key:'C-a\n'},{pane,key:'M-#'},{pane,key:'Enter\n'},{pane,key:'Enter',extra:'x'}, {pane,text:4},
+    {pane,key:'F13'},{pane,key:'M-;;'},{pane,key:'C-a Enter'},{pane,key:'C-a\n'},{pane,key:'M-#{}'},{pane,key:'Enter\n'},{pane,key:'Enter',extra:'x'}, {pane,text:4},
     ...['','\r','\n','\t','\u001b','\u007f','\u0085','\u2028','\u202e','\ud800','界'.repeat(171)].map(text=>({pane,text}))])
     await assert.rejects(active.input(event),{status:400})
   await assert.rejects(active.input({pane:'%8',key:'Tab'}),{status:409})
@@ -186,6 +187,49 @@ test('only one exact framed pane receives a named key or literal printable UTF-8
   await active.frame()
   await active.input({pane,key:'Enter'})
   await active.detach()
+})
+
+test('local and relayed key packets share one exact, parser-safe vocabulary',async()=>{
+  const f=fixture(),active=await f.open()
+  try{
+    const {pane}=await active.frame()
+    const send=async(key,operand)=>{
+      const packet={pane,key}
+      assert.equal(terminalKey(key),true,key)
+      assert.equal(terminalInput(packet),true,key)
+      await active.input(packet)
+      const value=f.commands.at(-1).split('send-keys -t %7 ')[1].split(' } {')[0]
+      assert.match(value,/^(?:[A-Za-z][A-Za-z0-9-]*|-H(?: [0-9a-f]{2})+)$/,key)
+      if(operand) assert.equal(value,operand,key)
+    }
+    for(const name of ['Enter','Tab','BSpace','Escape','Home','End','Delete','Insert','PageUp','PageDown','F1','F12']){
+      for(const prefix of ['C-','M-','S-','C-M-','C-S-','M-S-','C-M-S-']) await send(prefix+name)
+    }
+    for(let code=33;code<127;code++){
+      const char=String.fromCharCode(code)
+      if(!/[a-z0-9]/i.test(char)) await send('M-'+char,'-H 1b '+code.toString(16))
+    }
+    for(const [key,hex] of [['Space','00'],['@','00'],['[','1b'],['\\','1c'],[']','1d'],['^','1e'],['_','1f'],
+      ['/','1f'],['?','7f'],['2','00'],['3','1b'],['4','1c'],['5','1d'],['6','1e'],['7','1f'],['8','7f']]){
+      await send('C-'+key,'-H '+hex)
+      await send('C-M-'+key,'-H 1b '+hex)
+    }
+    await send('M-Space','-H 1b 20')
+    await send('S-Tab','BTab')
+    await send('C-BSpace','-H 08')
+    await send('C-M-S-Escape','-H 1b 1b')
+    await send('M-S-Tab','-H 1b 1b 5b 5a')
+    const count=f.commands.length
+    for(const key of ['Space','a',';','@','M- ','M-;\n','C-\\;','M-#{pane_id}','C-Home ;', 'C-\x1b','C-Enter Enter',
+      'M-S-C-Up','M-F0','S-F13','Cmd-c','D-a','-H 1b','__proto__','constructor',{},['C-a'],null]){
+      assert.equal(terminalKey(key),false)
+      assert.equal(terminalInput({pane,key}),false)
+      await assert.rejects(active.input({pane,key}),{status:400})
+    }
+    assert.equal(f.commands.length,count)
+    await active.input({pane,text:'M-;'})
+    assert.match(f.commands.at(-1),/send-keys -t %7 -H 4d 2d 3b }/)
+  }finally{await active.detach()}
 })
 
 test('no concurrent I/O, no late frame after revocation and no resumption on renewed authorization',async()=>{
@@ -231,7 +275,7 @@ test('even idle grants expire, and a stalled command cannot hang the viewer',{ti
 })
 
 // All invocations use a unique private socket, empty HOME and /dev/null as
-// config. Only /bin/cat with a separate argument ever runs in these panes.
+// config. The panes run /bin/cat or a fixed fixture that echoes bytes as hex.
 test('real isolated tmux keeps size and other clients, sends literals, refuses broadcast and changed panes',async t=>{
   const platform=process.platform==='darwin'?'macos':'linux'
   const bin=['/opt/homebrew/bin/tmux','/usr/local/bin/tmux','/usr/bin/tmux'].find(existsSync)
@@ -277,6 +321,32 @@ test('real isolated tmux keeps size and other clients, sends literals, refuses b
     assert.equal(x('list-clients','-F','#{client_pid}').split('\n').length,1)
     assert.equal((await observer.frame()).pane,split.pane)
     assert.equal(x('display-message','-p','-t',id+':','#{window_width}x#{window_height}'),'91x17')
+
+    // Never interpret the synthetic keystrokes as shell input. Wait for raw
+    // mode before checking what an attached terminal program actually gets.
+    const receiver="process.stdin.setRawMode(true);process.stdin.on('data',b=>process.stdout.write(b.toString('hex')));process.stdout.write('ready')"
+    x('split-window','-v','-t',id+':',process.execPath,'-e',receiver)
+    const visible=async expected=>{
+      let value
+      for(let i=0;i<100;i++){
+        value=(await observer.frame()).lines.join('').trim()
+        if(value===expected) return
+        await wait(10)
+      }
+      assert.equal(value,expected)
+    }
+    await visible('ready')
+    const raw=await observer.frame()
+    assert.notEqual(raw.pane,split.pane)
+    let expected='ready'
+    for(const [key,hex] of [['C-Space','00'],['C-\\','1c'],['C-]','1d'],['C-^','1e'],['C-_','1f'],['C-?','7f'],
+      ['M-;','1b3b'],['M-#','1b23'],['M-\\','1b5c'],['M-}','1b7d'],['C-BSpace','08'],['C-Escape','1b'],
+      ['S-Tab','1b5b5a'],['M-Enter','1b0d'],['C-Home','1b5b313b3548'],['M-End','1b5b313b3346'],
+      ['S-PageUp','1b5b353b327e'],['C-Delete','1b5b333b357e'],['C-M-F5','1b5b31353b377e']]){
+      await observer.input({pane:raw.pane,key})
+      expected+=hex
+    }
+    await visible(expected)
   }finally{
     await Promise.all([current?.detach(),observer?.detach()])
     try{x('kill-server')}catch{}
