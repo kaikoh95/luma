@@ -108,13 +108,13 @@ try {
       assert(await page.locator('#history:target').isVisible())
       assert(await page.locator('footer a[href="/privacy"][aria-current=page]').isVisible())
       assert.deepEqual(await page.locator('header nav a').evaluateAll(links=>links.map(a=>a.getAttribute('href'))),
-        ['/#downloads','/#setup','/#faq'])
+        ['/workspace','/#downloads','/#setup','/#faq'])
       assert.match(body,/Signing out keeps the encrypted key on that browser/)
       assert.match(body,/Supabase access controls use your account ID/)
       assert.match(body,/sends nothing to Buy Me a Coffee until/i)
       assert.doesNotMatch(body,/portal stores recent web conversations/i)
     }
-    for(const [width,colorScheme] of [[320,'light'],[1160,'dark'],[320,'dark'],[1160,'light']]){
+    for(const [width,colorScheme] of [[320,'light'],[390,'dark'],[768,'light'],[831,'dark'],[1160,'dark'],[320,'dark'],[1160,'light']]){
       await page.setViewportSize({width,height:800})
       if(file==='workspace') await page.evaluate(()=>document.querySelector('.workspace').classList.toggle('compact',innerWidth<=800))
       await page.emulateMedia({colorScheme})
@@ -122,6 +122,12 @@ try {
       await page.evaluate(()=>document.fonts.ready)
       if(file!=='workspace'){
         const appearance=page.locator('header .header-appearance>summary')
+        const [workspace,downloads]=await page.locator('header nav a').evaluateAll(links=>
+          links.map(link=>({left:link.offsetLeft,top:link.offsetTop,height:link.offsetHeight,path:link.pathname})))
+        assert.equal(workspace.path,'/workspace')
+        assert.equal(workspace.top,downloads.top)
+        assert.ok(workspace.left<downloads.left && workspace.height>=44)
+        assert.equal(await page.locator('header .public-actions a[href="/workspace"]').count(),0)
         for(const open of [false,true]){
           if(open) await appearance.press('Enter')
           assert.ok(await appearance.evaluate(el=>{
@@ -146,6 +152,23 @@ try {
         else assert.deepEqual(layout,homeLayout.get(key),'Shared header and footer at '+key)
       }
       if(file==='index'){
+        for(const id of ['signin','account-button']){
+          const account=await page.evaluate(id=>{
+            const button=document.getElementById(id)
+            const login=document.getElementById('signin')
+            const wasHidden=button.hidden
+            login.hidden=id!=='signin'
+            button.hidden=false
+            const {left,right,top,height}=button.getBoundingClientRect()
+            const support=document.querySelector('.header-support').getBoundingClientRect()
+            button.hidden=wasHidden
+            login.hidden=false
+            return {left,right,top,height,supportTop:support.top,supportRight:support.right,supportHeight:support.height}
+          },id)
+          assert.ok(account.left>=account.supportRight && account.right<=width && account.height>=44)
+          assert.equal(account.top,account.supportTop)
+          assert.equal(account.height,account.supportHeight)
+        }
         const cards=await page.locator('.portal-options article').evaluateAll(els=>els.map(el=>{
           const r=el.getBoundingClientRect(),a=el.querySelector('.text-link').getBoundingClientRect()
           return {x:r.x,y:r.y,bottom:r.bottom,action:a.height}
