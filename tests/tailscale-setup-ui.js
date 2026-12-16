@@ -346,7 +346,8 @@ try {
   await assertHome()
   const headline='Your AI. Your machines. One Luma'
   assert.equal(await phone.locator('#public-home h1').textContent(),headline+'.')
-  assert.match(await phone.locator('#public-home p').first().innerText(),/Talk or type to Luma on desktop or web.*your own AI.*delegate multi-step tasks.*paired machines.*schedule recurring work/)
+  assert.match(await phone.locator('#public-home p').first().innerText(),
+    /Use Luma to take notes, delegate multi-step tasks, schedule recurring work, and share your clipboard across paired machines\./)
   assert.match(await phone.locator('#multiple-agents p').first().textContent(),/New chat.*select the Luma mascot.*Chat settings/)
   assert.equal(await phone.title(),'Luma Companion | Coordinate AI agents across your machines')
   for(const [attribute,format] of [['property','og'],['name','twitter']]){

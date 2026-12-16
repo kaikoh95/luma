@@ -33,12 +33,10 @@ try {
       assert.deepEqual(await soon.locator('strong').allTextContents(),['iOS','Android'])
       assert.deepEqual(await soon.locator('small').allTextContents(),['Coming Soon!','Coming Soon!'])
       assert.equal(await page.locator('#downloads a.build[href]').count(),4)
-      for(const home of ['#public-home','#member-home']){
-        const copy=await page.locator(home+' p').first().textContent()
-        assert.match(copy,/your own AI/)
-        assert.match(copy,/multi-step tasks.*paired machines.*schedule recurring work/)
-        assert.match(copy,/No Luma subscription required/)
-      }
+      assert.match(await page.locator('#public-home p').first().textContent(),
+        /Use Luma to take notes, delegate multi-step tasks, schedule recurring work, and share your clipboard across paired machines\. No Luma subscription required\./)
+      assert.match(await page.locator('#member-home p').first().textContent(),
+        /multi-step tasks.*paired machines.*schedule recurring work.*your own AI.*No Luma subscription required/)
       const providers=page.getByRole('region',{name:'Bring your own AI'})
       assert.match(await providers.innerText(),/Web chats use the AI you choose on your computer.*Luma adds no AI fees.*Your provider’s rates and limits still apply/)
       assert.deepEqual(await providers.locator('li p').allTextContents(),[
