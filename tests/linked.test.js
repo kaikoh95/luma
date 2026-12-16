@@ -383,3 +383,64 @@ test('a paired desktop revalidates a scoped app task and never sends screenshots
   await secondary.api('assist',{op:'upstream',allow:false})
   await wait(()=>!service.session)
 })
+
+test('a linked computer runs its own chosen goal provider, reports usage and stops advertising when disabled',async t=>{
+  const {randomUUID}=await import('node:crypto')
+  const {setTimeout:delay}=await import('node:timers/promises')
+  const {primary,secondary,peer,linked}=await computers(t)
+  const calls=[]
+  for(const [machine,name] of [[primary,'Coordinator'],[secondary,'Peer']]){
+    const {hub}=machine,none=async()=>[]
+    const model={enabled:true,local:true,provider:'ollama',name}
+    Object.assign(hub.agent,{scanWorkers:none,scanApps:none,scanCLI:none,scanInstalled:none})
+    Object.assign(hub.ai,{
+      agentModel:id=>id==='current'?model:{...model,name:'Peer override',model:'test',provider:'openai',local:false},
+      info:()=>model,settings:async()=>({configs:machine===primary?{}:{openai:{}}}),
+      discoverServers:async()=>({providers:[],servers:[]}),
+      agentCompletion:async(id,prompt)=>{
+        calls.push({name,id,goal:JSON.parse(prompt.user).goal})
+        if(calls.length===1) return {text:JSON.stringify({tool:'askUser',input:{question:'Who is the audience?'},answer:''}),
+          usage:{input:3,output:2}}
+        assert(prompt.user.includes('Product team'))
+        return {text:JSON.stringify({tool:'finish',input:{},answer:'Prepared on '+name}),usage:{input:11,output:4}}
+      }
+    })
+  }
+  const target=peer.id,read={op:'goalProviders',target}
+  await primary.api('agent',read,409)
+  await linked('agent',{op:'machinePoll'},403)
+  await linked('host-goals',{id:target,enabled:true})
+  const wait=async fn=>{
+    for(let n=0;n<220;n++){
+      if(fn()) return
+      await delay(100)
+    }
+    assert.fail('The paired agent did not respond')
+  }
+  await wait(()=>primary.hub.agent.machines.hosts.has(target))
+  const view=await primary.api('agent',read)
+  assert.equal(view.defaultProvider,'current')
+  assert.deepEqual(view.providers.map(p=>p.name),['Peer','Peer override'])
+  const brief='Outline the meeting',requestId=randomUUID()
+  const input={op:'createAgent',target,requestId,providerRevision:view.revision,revision:primary.hub.agent.revision,
+    provider:'saved:openai',brief}
+  const {goal}=await primary.api('goals',input)
+  assert.equal((await primary.api('goals',input)).goal.id,goal.id)
+  const local=primary.hub.sessions
+  await wait(()=>local.handoffs.has(local.rows[0]))
+  const question=local.handoffs.view(local.rows[0],true)
+  assert.equal(question.message,'Who is the audience?')
+  await primary.api('sessions',{op:'respond',turnId:goal.turnId,chatId:goal.chatId,handoffId:question.id,
+    decision:'answer',answer:'Product team'})
+  await wait(()=>primary.hub.sessions.active.size===0)
+  const status=await primary.api('sessions',{op:'status',turnId:goal.turnId,chatId:goal.chatId})
+  assert.equal(status.result.reply,'Prepared on Peer')
+  assert.equal(status.session.agent.usage.input,14)
+  assert.deepEqual(calls,Array(2).fill({name:'Peer',id:'saved:openai',goal:brief}))
+  assert(!JSON.stringify(primary.hub.data).includes('Product team'))
+  assert.equal(primary.hub.agent.settings().provider,'current')
+  assert.equal(secondary.hub.agent.settings().provider,'current')
+  await linked('host-goals',{id:target,enabled:false})
+  await primary.api('agent',read,409)
+  await primary.api('goals',{...input,requestId:randomUUID()},409)
+})

@@ -62,7 +62,7 @@ function assets(supabase){
     if(path==='/workspace'){
       bytes=Buffer.from(bytes.toString('utf8').replace('</head>',workspaceHints(source)+'\n</head>'))
     }
-    if(type==='html'||path==='/conductor.js'||path==='/voice-session.js'||path==='/workflows.js'||path==='/chat-rich.js'||path==='/host-move.js'||path==='/work-preview.js'||path==='/workspace-organizer.js'||path==='/note-editor.js'||path==='/note-rich.js'||path==='/workspace-agent-settings.js'||path==='/note-source.js'||path==='/note-library.js'||path==='/site.js'||path==='/workspace.js'||path==='/workspace-view.js'||path==='/workspace-agent.js'||path==='/workspace-automations.js'||path==='/usage-chart.js'||path==='/agent-files.js'||path==='/table-preview.js'){
+    if(type==='html'||path==='/sidebar.js'||path==='/conductor.js'||path==='/voice-session.js'||path==='/workflows.js'||path==='/chat-rich.js'||path==='/host-move.js'||path==='/work-preview.js'||path==='/workspace-organizer.js'||path==='/note-editor.js'||path==='/note-rich.js'||path==='/workspace-agent-settings.js'||path==='/note-source.js'||path==='/note-library.js'||path==='/site.js'||path==='/workspace.js'||path==='/workspace-view.js'||path==='/workspace-agent.js'||path==='/workspace-automations.js'||path==='/usage-chart.js'||path==='/agent-files.js'||path==='/table-preview.js'){
       const text=bytes.toString('utf8').replace(/(["'])(\/[a-z-]+\.(?:js|css))\1/g,
         (original,quote,url)=>source.has(url)?quote+url+'?v='+version+quote:original)
       bytes=Buffer.from(text)

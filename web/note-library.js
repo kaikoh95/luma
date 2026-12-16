@@ -41,7 +41,7 @@ function button(label,style,action,symbol){
   return node
 }
 
-export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule}){
+export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule,blank}){
   mounted.get(host)?.dispose()
   const root=make('div'),search=make('input','query')
   root.className='note-library'
@@ -61,7 +61,12 @@ export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule}
   const next=button('Next','page',()=>move(1),'next')
   const position=make('span','position'),pages=make('div','pages',previous,position,next)
   const results=make('div','results',cards,empty,pages)
-  root.append(make('div','search',icon('search'),search,clear),make('div','tools',filters,summary),warning,results)
+  const pendingRows=document.createElement('div')
+  pendingRows.className='luma-skeleton'
+  pendingRows.setAttribute('aria-hidden','true')
+  results.prepend(pendingRows)
+  const field=make('div','search',icon('search'),search,clear),tools=make('div','tools',filters,summary)
+  root.append(field,tools,warning,results)
   clear.hidden=empty.hidden=warning.hidden=pages.hidden=true
   host.replaceChildren(root)
   let filter='all',page=0,disposed=false,composing=false,version=0,timer,queued,running,loaded=false,planner
@@ -87,6 +92,9 @@ export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule}
     clear.hidden=!search.value
     tabs.forEach((tab,i)=>tab.setAttribute('aria-pressed',String(filter===choices[i][0])))
     const busy=!!queued || !!running
+    if(blank) blank.hidden=busy || !warning.hidden
+    pendingRows.hidden=loaded || !busy || !warning.hidden
+    if(!loaded) summary.textContent=pendingRows.hidden?'':'Loading notes…'
     results.setAttribute('aria-busy',String(busy))
     results.classList.toggle('nl-locked',busy || !warning.hidden)
     syncPlan()
@@ -469,12 +477,17 @@ export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule}
     position.textContent='Page '+(page+1)+' of '+total
     previous.disabled=page===0
     next.disabled=page>=total-1
-    empty.hidden=!!notes.length
-    if(!notes.length){
-      const [title,detail]=!noteCount?['No notes yet','Select New note to capture an idea or make a checklist.']:
-        query()?['No matching notes','Try a different phrase or #tag.']:
+    const first=!notes.length && !noteCount && !totalNotes && filter==='all' && !query()
+    field.hidden=tools.hidden=!!blank && first
+    empty.hidden=!!notes.length || field.hidden
+    if(field.hidden){
+      if(!blank.isConnected) results.append(blank)
+    }else blank?.remove()
+    if(!empty.hidden){
+      const [title,detail]=query()?['No matching notes','Try a different phrase or #tag.']:
         filter==='pinned'?['No pinned notes','Pin a note to keep it at the top.']:
-        ['No open tasks','Start a line with [ ] and a space to add a task.']
+        filter==='tasks'?['No open tasks','Start a line with [ ] and a space to add a task.']:
+        ['No notes yet','Capture an idea or make a checklist.']
       empty.replaceChildren(make('strong','',title),make('span','',detail))
       if(filter!=='all' || query()) empty.append(button('Show all notes','retry',()=>{filter='all';searchFor('')}))
     }

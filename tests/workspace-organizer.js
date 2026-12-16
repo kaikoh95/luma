@@ -109,7 +109,7 @@ try{
     const url=new URL(route.request().url())
     if(url.origin!=='https://fixture.test')return route.abort()
     if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:html})
-    if(['/workflows.js','/diagram.js'].includes(url.pathname) || /^\/note-(?:editor|rich|recorder|source|passages|library|lines)\.(?:js|css)$/.test(url.pathname))
+    if(['/sidebar.js','/icons.js','/workflows.js','/diagram.js'].includes(url.pathname) || /^\/note-(?:editor|rich|recorder|source|passages|library|lines)\.(?:js|css)$/.test(url.pathname))
       return route.fulfill({path:fileURLToPath(new URL('../web'+url.pathname,import.meta.url))})
     if(!['workspace.css','workspace-organizer.js','workspace-organizer.css','inter.woff2'].includes(url.pathname.slice(1)))return route.abort()
     return route.fulfill({path:fileURLToPath(new URL('../site/public'+url.pathname,import.meta.url))})

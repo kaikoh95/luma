@@ -7,13 +7,15 @@ import assert from 'node:assert/strict'
 import {start} from './apple-fixture.js'
 
 const dir=mkdtempSync(join(tmpdir(),'luma-ui-'))
-const app=await start({dir,sample:()=>({cores:8,cpuPercent:21,memoryTotalBytes:16*2**30,memoryAvailableBytes:8*2**30}),catalog,port:0,lanPort:0,hosts:()=>[{host:'127.0.0.1',name:'Test'}],
+const app=await start({dir,agentOptions:{scanCLI:async()=>[]},sample:()=>({cores:8,cpuPercent:21,memoryTotalBytes:16*2**30,memoryAvailableBytes:8*2**30}),catalog,port:0,lanPort:0,hosts:()=>[{host:'127.0.0.1',name:'Test'}],
   execute:async()=>({ok:true,result:'App opened.'}),think:async(payload,args)=>args[0]==='--check'?{available:true}:args[0]==='--outline'?{commands:['Note Hello','Set a 25 minute timer']}:({
     'Note Pick up tea':{action:'note',value:'Pick up tea'},
     'Set a timer for 5 minutes':{action:'timer',value:'300'},
     'Note Directions home':{action:'note',value:'Directions home'},
     'Open Safari':{action:'launch',value:'Safari'}
   }[payload.text]||{action:'chat',reply:'A local answer.'})})
+// Goal discovery must only use the model configured by this fixture.
+app.hub.ai.discoverServers=async()=>({servers:[],providers:[]})
 // Exercise the fallback provider and its local review flow.
 app.hub.data.agentSettings={...app.hub.agent.settings(),enabled:false}
 app.hub.data.profile.name='Alex'
@@ -148,6 +150,8 @@ try{
   await page.fill('#input','')
   await doIt('goals')
   await doIt('goal')
+  await page.waitForSelector('#goal-provider:enabled')
+  assert.equal(await page.inputValue('#goal-provider'),'')
   await page.fill('#brief','Compare the notes.')
   await page.selectOption('.wf-picker select','0')
   assert.equal(await page.inputValue('#brief'),'Highlight open decisions.\n\nCompare the notes.')

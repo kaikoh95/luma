@@ -24,6 +24,11 @@ let sequence=0
 const goal=(brief,target)=>({id:'g'+(++sequence),brief,target,mode:'agent',owner:'me',state:'active',createdAt:new Date().toISOString(),
   chatId:'c1',turnId:'t1',index:0,steps:[{kind:'agent',state:'active',title:'Agent',detail:'Preparing a report.'}]})
 const task=async(kind,data)=>{
+  if(kind==='agent' && data.op==='goalProviders'){
+    if(window.discoveryError) throw Error('Machine offline.')
+    return {providers:window.noProviders?[]:[{id:'example',name:'Example',external:false},{id:'external',name:'External <img>',external:true}],
+      defaultProvider:'example',revision:'machine-v1'}
+  }
   calls.push([kind,data])
   const {op,id}=data
   if(window.fail) throw new Error('Machine offline.')
@@ -71,7 +76,7 @@ try{
     const url=new URL(route.request().url())
     if(url.origin!=='https://fixture.test') return route.abort()
     if(url.pathname==='/') return route.fulfill({contentType:'text/html',body:html})
-    if(['/workflows.css','/workflows.js','/diagram.js','/schedule-time.js','/usage-report.js'].includes(url.pathname))
+    if(['/sidebar.js','/icons.js','/agent-routing.js','/workflows.css','/workflows.js','/diagram.js','/schedule-time.js','/usage-report.js'].includes(url.pathname))
       return route.fulfill({path:fileURLToPath(new URL('../web'+url.pathname,import.meta.url))})
     if(!['workspace.css','workspace-automations.js','workspace-automations.css','inter.woff2'].includes(url.pathname.slice(1))) return route.abort()
     return route.fulfill({path:fileURLToPath(new URL('../site/public'+url.pathname,import.meta.url))})
@@ -83,7 +88,28 @@ try{
   const checkWidth=async()=>{
     assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('body,.page,.auto-dialog,.auto-card,.auto-field,.auto-slots')].filter(e=>e.clientWidth && e.scrollWidth>e.clientWidth+1).map(e=>e.className)),[])
   }
+  await page.evaluate(()=>{window.discoveryError=true})
   await page.click('#new-goal')
+  const provider=page.locator('#goal-provider')
+  assert(await provider.isDisabled())
+  assert(await button('Start goal').isDisabled())
+  await page.fill('#goal-brief','Draft')
+  assert(await button('Start goal').isDisabled())
+  await page.evaluate(()=>{window.discoveryError=false;window.noProviders=true})
+  await button('Try again').click()
+  assert.match(await page.innerText('#goal-disclosure'),/Set up a provider/)
+  assert(await button('Start goal').isDisabled())
+  await page.evaluate(()=>window.noProviders=false)
+  await button('Try again').click()
+  assert.equal(await page.inputValue('#goal-brief'),'Draft')
+  assert.equal(await provider.inputValue(),'')
+  assert(await button('Start goal').isEnabled())
+  await provider.selectOption('external')
+  assert.match(await page.innerText('#goal-disclosure'),/External <img>.*Charges/)
+  assert.equal(await page.locator('dialog img').count(),0)
+  await page.evaluate(()=>window.ui.render(window.state))
+  assert.equal(await provider.inputValue(),'external')
+  await page.fill('#goal-brief','')
   assert.equal(await page.inputValue('#goal-device'),'mac')
   assert.equal(await page.locator('#goal-device option').count(),1)
   await page.getByLabel('Add workflow').selectOption('0')
@@ -97,7 +123,7 @@ try{
   assert.equal(await page.inputValue('#goal-brief'),brief)
   const first=await last()
   assert.match(first[1].requestId,/^[0-9a-f-]{36}$/)
-  assert.deepEqual(first,['goals',{op:'createAgent',brief,target:'mac',requestId:first[1].requestId,revision:'v1'}])
+  assert.deepEqual(first,['goals',{op:'createAgent',brief,target:'mac',requestId:first[1].requestId,revision:'v1',provider:'external',providerRevision:'machine-v1'}])
   await page.evaluate(()=>{window.fail=false})
   await submit()
   assert.deepEqual(await last(),first)
@@ -295,8 +321,12 @@ try{
   await setTurn({state:'running'})
   assert(await page.isDisabled('dialog button[type=submit]'))
   await button('Close').click()
-  await page.evaluate(()=>window.ui.review({owner:'me',brief:'Editable draft',mode:'routine'}))
+  await page.evaluate(()=>window.ui.review({owner:'me',brief:'Editable draft',mode:'routine',provider:'retired'}))
   assert.equal(await page.inputValue('#goal-brief'),'Editable draft')
+  assert.equal(await provider.inputValue(),'retired')
+  assert(await button('Start goal').isDisabled())
+  await provider.selectOption('')
+  assert(await button('Start goal').isEnabled())
   await page.evaluate(()=>{window.state.agent.revision='v2';window.ui.render(window.state)})
   assert(await button('Start goal').isDisabled())
   assert.match(await page.textContent('.auto-error'),/settings changed/)

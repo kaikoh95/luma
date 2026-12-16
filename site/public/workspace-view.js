@@ -1,13 +1,12 @@
 // Presentation only. The workspace controller owns account, pool and chat state.
 import {referenceReceipt} from '/workflows.js'
 import {chatLibrary,mountSidebar,titles,workspaceRoutes,bindAccountMenu} from '/sidebar.js'
-import sidebarIcons from '/icons.js'
 import {usageChart} from '/usage-chart.js'
 import {renderRich} from '/chat-rich.js'
 import {sessionSearch} from '/usage-search.js'
 const $=id=>document.getElementById(id)
 const root=document.querySelector('.workspace')
-mountSidebar(sidebarIcons)
+mountSidebar()
 const compact=matchMedia('(max-width: 800px)')
 // Text editors match :focus-visible even on touch. Quiet only a directly
 // chosen field until blur or keyboard navigation. Other focus stays native.
@@ -96,11 +95,11 @@ function appLink(page){
 }
 const panels=[...root.querySelectorAll('[data-page]')]
 let active='chat',selectedChat,usageKey='',deviceKey='',chatKey='',recentKey=''
-let library,libraryRows=[],openThread
+let library,libraryRows,openThread
 function displayLibrary(){
   if(active!=='chats' || !$('chat-library')) return
   library??=chatLibrary($('chat-library'),{open:id=>openThread?.(id),create:()=>$('new-chat').click()})
-  library(libraryRows)
+  if(libraryRows) library(libraryRows)
 }
 function recent(threads,turns,chatId,showChat,paused,waiting=new Map(),review){
   libraryRows=threads.map(({id,title,time})=>{
@@ -625,7 +624,7 @@ function reset(){
   $('back-desk').hidden=true
   $('greeting').textContent='Hello'
   usageKey=deviceKey=chatKey=recentKey=''
-  libraryRows=[]
+  libraryRows=undefined
   openThread=library=null
   $('chat-library')?.replaceChildren()
   sessionPanel=null

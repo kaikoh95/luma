@@ -134,7 +134,14 @@ async function exercise(portal,cli=false){
     assert.equal(await goals.getAttribute('aria-invalid'),'true')
     await goals.selectOption('')
     assert(await by('save').isEnabled())
+    // An older coordinator only supports planning. Never advertise native
+    // execution solely because the selected provider is a CLI worker.
     assert.match(await by('provider-note').innerText(),/charges.*dedicated workspace/)
+    await page.evaluate(()=>{f.data.providers.find(p=>p.kind==='worker').nativeTasks=true})
+    await by('scan').click()
+    await by('provider-note').filter({hasText:'its own tools, settings and permissions'}).waitFor()
+    assert.match(await by('provider-note').innerText(),/Luma handles actions in the app/)
+    assert.doesNotMatch(await by('provider-note').innerText(),/dedicated workspace/)
     await fits(by('cli'))
     assert.deepEqual(await page.evaluate(()=>f.calls.filter(c=>c.op==='set')),[])
     await by('save').click()

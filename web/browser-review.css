@@ -27,6 +27,9 @@
 .desktop-card .screen-info{flex:1 1 270px;min-width:0}
 .desktop-card .screen-info :is(h2,h3){font-size:16px;font-weight:600;margin:0 0 4px;letter-spacing:-.25px;color:var(--ink)}
 .desktop-card button{min-height:44px;max-width:100%;margin:0}
+.desktop-card .screen-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:100%;min-width:0}
+.desktop-card .screen-info .meta{margin:6px 0;line-height:1.5;max-width:62ch}
+#screen-qr p{font-size:13px;overflow-wrap:anywhere}
 .desktop-guide{font-size:13px;line-height:1.5;color:var(--ink);overflow-wrap:anywhere}
 .desktop-guide summary{display:flex;gap:9px;align-items:center;list-style:none;color:var(--teal);font-weight:550;cursor:pointer;padding:6px 5px;min-height:36px}
 .desktop-guide summary::-webkit-details-marker{display:none}
@@ -36,3 +39,4 @@
 .desktop-guide p{margin:6px 0;font-size:13px;color:var(--dim);max-width:72ch}
 .desktop-guide b{color:var(--ink);font-weight:550}
 @media(max-width:440px){.desktop-card{padding:13px 14px;gap:8px}.desktop-card button{flex:1 1 150px}.desktop-guide summary{min-height:40px}}
+@media(max-width:480px){.desktop-card .screen-actions{width:100%}}

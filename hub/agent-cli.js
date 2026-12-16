@@ -102,19 +102,22 @@ export async function locate(id){
   return detected
 }
 
-export async function run(start,file,args,{input,home,timeout,signal,prepare,parseResult}){
-  let cwd
+export async function run(start,file,args,{input,home,timeout,signal,prepare,parseResult,task}){
+  let scratch
   try{
     signal?.throwIfAborted()
-    cwd=await mkdtemp(join(tmpdir(),'luma-text-'))
+    // A native task runs in the account's own working directory. Only a
+    // disposable directory created here can ever be removed in finally.
+    if(!task) scratch=await mkdtemp(join(tmpdir(),'luma-text-'))
+    const cwd=task?task.cwd:scratch
     signal?.throwIfAborted()
     // The vendor's own login is available only to the chosen inference CLI.
     // Probes receive a disposable HOME. Never copy the coordinator environment.
-    let env={PATH:'/usr/bin:/bin',HOME:home||cwd,TMPDIR:cwd,NO_COLOR:'1',DISABLE_AUTOUPDATER:'1',
+    let env=task?task.env:{PATH:'/usr/bin:/bin',HOME:home||cwd,TMPDIR:cwd,NO_COLOR:'1',DISABLE_AUTOUPDATER:'1',
       CLAUDE_CODE_SAFE_MODE:'1',CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:'1',
       CLAUDE_CODE_SKIP_PROMPT_HISTORY:'1',CLAUDE_CODE_DISABLE_AUTO_MEMORY:'1'}
-    if(!home) env.CLAUDE_CONFIG_DIR=cwd
-    if(prepare){
+    if(!task && !home) env.CLAUDE_CONFIG_DIR=cwd
+    if(!task && prepare){
       const command=await prepare(await realpath(cwd))
       file=command.file
       args=command.args
@@ -141,7 +144,7 @@ export async function run(start,file,args,{input,home,timeout,signal,prepare,par
         child.stdout.destroy()
       }
       const abort=()=>stop(new ProviderError(interrupted,408))
-      const timer=setTimeout(abort,timeout)
+      const timer=task?undefined:setTimeout(abort,timeout)
       signal?.addEventListener('abort',abort,{once:true})
       child.once('error',()=>stop(new ProviderError(unavailable)))
       child.once('exit',terminate)
@@ -156,6 +159,10 @@ export async function run(start,file,args,{input,home,timeout,signal,prepare,par
       })
       child.stdout.on('data',chunk=>{
         if(failure) return
+        if(task){
+          try{task.write(chunk)}catch{stop(new ProviderError(invalid))}
+          return
+        }
         size+=chunk.length
         if(size>maxOutput) stop(new ProviderError(invalid))
         else pieces.push(chunk)
@@ -177,7 +184,7 @@ export async function run(start,file,args,{input,home,timeout,signal,prepare,par
     if(signal?.aborted) throw new ProviderError(interrupted,408)
     throw new ProviderError(unavailable)
   }finally{
-    if(cwd) try{await rm(cwd,{recursive:true,force:true,maxRetries:2})}catch{throw new ProviderError(unavailable)}
+    if(scratch) try{await rm(scratch,{recursive:true,force:true,maxRetries:2})}catch{throw new ProviderError(unavailable)}
   }
 }
 

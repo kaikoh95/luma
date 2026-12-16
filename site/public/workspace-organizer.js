@@ -1,4 +1,6 @@
 // On-demand, owner-only organizer. Never place note text in chat or browser storage.
+import {libraryHeader,libraryBlank} from '/sidebar.js'
+
 const el=(tag,cls,...items)=>{
   const node=document.createElement(tag)
   if(cls) node.className=cls
@@ -94,7 +96,7 @@ export function organizer({references,recordingKey,task,run,status,canPlan,openP
         body.querySelector('.nl-card[data-note="'+CSS.escape(source.id)+'"] .nl-plan')?.focus({preventScroll:true})
         return openPlan(kind,text)
       }
-      library=noteLibrary(body,{load,status,
+      library=noteLibrary(body,{load,status,blank:libraryBlank('notes',createNote),
         plan:openPlan?plan:undefined,canSchedule,
         edit:(item,event)=>note(item,event?.detail>0),
         remove:item=>remove(item,'notes'),
@@ -354,38 +356,41 @@ export function organizer({references,recordingKey,task,run,status,canPlan,openP
     b.setAttribute('aria-pressed',String(type===kind))
     return b
   }
+  const createNote=event=>note(undefined,event.detail>0)
   function paint(){
     dropLibrary()
     clearTimeout(interval)
-    const title=el('h1','','Notes')
-    const intro=el('div','page-title',title)
+    const notes=kind==='notes',create=notes?createNote:()=>timer()
+    const intro=libraryHeader(kind,owner?create:null)
     if(!owner){
       host.replaceChildren(intro,el('p','',current?'Only the pool owner can access the coordinator’s notes and timers.':'Checking your pool access…'))
       return
     }
-    const notes=kind==='notes'
     notesTab=tabs('notes','Notes',items?.noteCount??items?.totalNotes)
     timersTab=tabs('timers','Timers',items?.totalTimers)
     const header=row(notesTab,timersTab)
     const refresh=button('Refresh',()=>library?library.reload():request({op:'list'}),'quiet')
     refresh.id='refresh-organizer'
-    header.append(refresh)
-    const create=button(notes?'New note':'New timer',event=>notes?note(undefined,event.detail>0):timer(),'')
-    create.id=notes?'new-note':'new-timer'
-    intro.append(create)
-    host.replaceChildren(intro,el('p','','Luma’s notes and timers on this coordinator. Only the pool owner has access.'),header)
+    header.append(small('On this coordinator · Owner only'),refresh)
+    intro.lastElementChild.id=notes?'new-note':'new-timer'
+    host.replaceChildren(intro,header)
     if(!items){
-      host.append(el('p','org-empty',busy||pending?'Loading from the coordinator…':'Refresh to load your notes and timers.'))
+      if(busy || pending){
+        const placeholder=el('div','luma-skeleton')
+        placeholder.setAttribute('role','status')
+        placeholder.setAttribute('aria-label','Loading notes and timers')
+        host.append(placeholder)
+      }else host.append(el('p','org-empty','Refresh to load your notes and timers.'))
       return
     }
     if(notes && items.libraryV1){
-      const body=el('div','org-library')
+      const body=el('div','org-library',el('div','luma-skeleton'))
       host.append(body)
       void mountLibrary(body)
       return
     }
     const cards=items[kind].map(notes?noteCard:timerCard)
-    if(!cards.length) host.append(el('p','org-empty',notes?'Save your first note here.':'Start a countdown on the coordinator.'))
+    if(!cards.length) host.append(libraryBlank(kind,create))
     else host.append(el('div','org-list '+kind,...cards))
     const total=notes?items.totalNotes:items.totalTimers
     if(total>items.pageSize){

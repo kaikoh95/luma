@@ -342,7 +342,7 @@ async function agentPreferences(page){
   assert(await page.isHidden('#agent-check'))
   assert.match(await page.textContent('#agent-check-hint'),/Save this provider/)
   assert.equal(await result.textContent(),'')
-  assert.match(await page.textContent('#agent-provider-note'),/Codex agent.*charges.*dedicated workspace/)
+  assert.match(await page.textContent('#agent-provider-note'),/Codex agent.*charges.*its own tools, settings and permissions.*Luma handles actions in the app/)
   await page.setViewportSize({width:320,height:670})
   assert(await page.locator('.agent-scroll').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
   assert((await page.textContent('#agent-coordinator')).includes(version))

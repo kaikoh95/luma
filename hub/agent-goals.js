@@ -38,7 +38,7 @@ export function changeWorkflow(hub,self,{id,version,name,prompt,op}){
   return {workflows:rows}
 }
 
-export async function createAgentGoal(hub,self,{requestId,brief,target=baseId,revision}){
+export async function createAgentGoal(hub,self,{requestId,brief,target=baseId,revision,provider,providerRevision}){
   const agent=hub.agent?.state(self)
   requireThat(hub.identity(self)?.id==='owner' && agent?.canConfigure && agent.enabled && hub.sessions && !hub.sessions.closed,
     403,'Choose a provider on the coordinator or in its owner workspace.')
@@ -48,19 +48,32 @@ export async function createAgentGoal(hub,self,{requestId,brief,target=baseId,re
   const device=hub.device(target,self)
   requireThat(device.platform!=='web' && device.online,409,'Choose an online machine.')
   const goals=hub.data.goals
-  const existing=goals.find(g=>g.owner===self && g.requestId===requestId)
-  if(existing){
-    requireThat(existing.target===target && existing.brief===brief.trim(),409,'This request already started another goal.')
-    return {goal:existing}
+  const replay=()=>{
+    const existing=goals.find(g=>g.owner===self && g.requestId===requestId)
+    if(existing) requireThat(existing.target===target && existing.brief===brief.trim() && existing.provider===provider,
+      409,'This request already started another goal.')
+    return existing
+  }
+  let existing=replay(),selection
+  if(existing) return {goal:existing}
+  if(provider!==undefined || providerRevision!==undefined){
+    const view=await hub.agent.goalProviders(self,target)
+    const choice=view.providers.find(p=>p.id===(provider===undefined?view.defaultProvider:provider))
+    requireThat(choice && view.revision===providerRevision && revision===hub.agent.state(self)?.revision &&
+      hub.device(target,self).online,409,'The provider changed. Check the available providers and try again.')
+    selection={id:choice.id,name:choice.name,external:choice.external,revision,target,providerRevision}
+    existing=replay()
+    if(existing) return {goal:existing}
   }
   requireThat(goals.filter(g=>!g.scheduleId && g.owner===self).length<100,409,'Remove a finished goal first.')
   const goal={id:randomUUID(),mode:'agent',requestId,owner:self,target,brief:brief.trim(),createdAt:new Date().toISOString(),
-    chatId:randomUUID(),turnId:requestId,index:0,state:'active',steps:[{kind:'agent',title:'Agent',state:'running',detail:'Starting…'}]}
+    ...(provider!==undefined?{provider}:{}),chatId:randomUUID(),turnId:requestId,index:0,state:'active',
+    steps:[{kind:'agent',title:selection?.name||'Agent',state:'running',detail:'Starting…'}]}
   // Admission saves the row and the goal in one snapshot before execution.
   // A repeated request must never start a second chat.
   try{
     await hub.sessions.ask(self,{target,text:goal.brief,agent:true,background:true,modelFirst:true,chatId:goal.chatId,turnId:goal.turnId},
-      undefined,goal)
+      undefined,goal,undefined,selection)
   }catch(error){
     if(!hub.sessions.rows.some(r=>r.self===self && r.agentGoalId===goal.id)){
       const index=goals.indexOf(goal)

@@ -44,7 +44,8 @@ export class AgentHandoffs {
     const {self,chatId,turnId,requestedTarget}=row
     this.#turns.set(row,{self,chatId,turnId,sender:this.sessions.hub.clipOwner(self),
       requestedTarget,machine:this.sessions.hub.clipOwner(requestedTarget),
-      provider:info.provider,name:info.name,revision:info.runRevision})
+      provider:info.provider,name:info.name,revision:info.runRevision,
+      selected:row.goalSelection?.name||info.name})
   }
   release(row){
     this.#turns.delete(row)
@@ -65,7 +66,7 @@ export class AgentHandoffs {
       hub.agent.canConfigure(self),403,restricted)
     const current=hub.agent.state(self)
     requireThat(current?.enabled && current.runRevision===revision && current.provider===provider &&
-      current.name===name && row.agent.provider===name,409,expired)
+      current.name===name && row.agent.provider===turn.selected,409,expired)
     const target=hub.device(row.target,self)
     if(row.requestedTarget && row.requestedTarget!==row.target) hub.device(row.requestedTarget,self)
     return target

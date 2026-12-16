@@ -138,6 +138,7 @@ test('only exact static revisions persist in the browser, and optional previews 
   const sidebar=await fetchPage('/sidebar.js'+version)
   assert.equal(sidebar.code,200)
   assert.match(sidebar.body,/export function chatLibrary/)
+  assert.ok(sidebar.body.includes('/icons.js'+version))
   assert.ok((await fetchPage('/host-move.js'+version)).body.includes('/host-plan.js'+version))
   assert.ok((await fetchPage('/workspace.js'+version)).body.includes('/host-move.js'+version))
   assert.match((await fetchPage('/workflows.js'+version)).body,/export function workflowLibrary/)

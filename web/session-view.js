@@ -51,6 +51,7 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
           </div>
         </div>
         <ul aria-label="Sessions" tabindex="0" hidden></ul>
+        <div class="luma-skeleton" aria-hidden="true"></div>
         <div class="sv-bottom"><span role="status" aria-atomic="true"></span><time hidden></time></div>
       </div>
       <div class="sv-terminal" hidden>
@@ -328,6 +329,7 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
     }finally{
       afterRead=''
       loading=false
+      root.querySelector('.luma-skeleton')?.remove()
       if(!signal.aborted) display()
     }
   }

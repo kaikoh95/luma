@@ -2,7 +2,7 @@ import {manageSession} from './session-manage.js'
 import {TerminalSessions,terminalOp} from './terminal.js'
 import {availableTerminal} from './tmux-client.js'
 import {certificate,defaultHome,openDashboard} from './portable.js'
-import {CloudTasks} from './cloud.js'
+import {CloudTasks,site} from './cloud.js'
 import {MachinePool} from './pool.js'
 import {systemSampler} from './resources.js'
 import {baseId,platformFor} from './coordinator.js'
@@ -372,6 +372,11 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     }
     if(local && path==='/v1/browser/status' && get) return browsers.status()
     if(local && get && path==='/v1/browser/release-qr') return {qr:await QRCode.toDataURL(releasePage,{margin:2,width:500,errorCorrectionLevel:'M'})}
+    if(local && get && path==='/v1/browser/screen-qr'){
+      // A public page destination only. No invitation, credentials or device identifiers.
+      const url=site+'/workspace#advanced'
+      return {url,qr:await QRCode.toDataURL(url,{margin:4,width:500,errorCorrectionLevel:'M'})}
+    }
     if(local && get && path==='/v1/browser/qr'){
       requireThat(browsers.origin,409,'Enable Tailscale access first.')
       return {qr:await QRCode.toDataURL(browsers.origin+'/install',{margin:2,width:500,errorCorrectionLevel:'M'})}

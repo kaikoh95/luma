@@ -13,6 +13,8 @@ await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,open,chatId,h
   const calls=[],launched=[]
   hub.agent.state=()=>({...settings})
   hub.agent.authorize=()=>settings
+  hub.agent.goalProviders=async()=>({providers:[{id:settings.provider,name:settings.name,external:settings.external}],
+    defaultProvider:settings.provider,revision:settings.revision})
   hub.agent.run=async(self,{text},turn)=>{
     launched.push({self,text,id:turn.chatId})
     turn.agent={provider:settings.name,steps:[],files:[],stepCount:0,
@@ -233,11 +235,14 @@ await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,open,chatId,h
   const brief='Prepare my weekly briefing.'
   await dialog.locator('#goal-brief').fill(brief)
   assert.equal(callsOf('goals').length,0)
+  await dialog.locator('#goal-provider:enabled').waitFor()
+  assert.equal(await dialog.locator('#goal-provider').inputValue(),'')
+  assert.deepEqual(callsOf('agent').filter(d=>d.op==='goalProviders'),[{op:'goalProviders',target:'mac'}])
   await button(dialog,'Start goal').evaluate(el=>{el.click();el.click()})
   await goalCard.waitFor()
   await settled()
   const goal=hub.data.goals.find(g=>g.mode==='agent')
-  assert.deepEqual(callsOf('goals'),[{op:'createAgent',brief,target:'mac',requestId:goal.turnId,revision:settings.revision}])
+  assert.deepEqual(callsOf('goals'),[{op:'createAgent',brief,target:'mac',requestId:goal.turnId,revision:settings.revision,providerRevision:settings.revision}])
   assert.equal(launched.length,3)
   await button(goalCard,'Schedule again').click()
   assert.equal(await dialog.locator('#schedule-prompt').inputValue(),brief)

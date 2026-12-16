@@ -34,25 +34,23 @@ Discovery may run a supported client’s help command with a temporary home dire
 
 ## Native agents on Mac
 
-Use a supported installation on the **Mac coordinator**. A browser on another device can then choose that planner through the owner’s linked workspace. Installing the CLI on the browser’s machine has no effect on discovery.
+Choose **Codex agent**, **Claude Code agent** or **Gemini agent** on a supported Mac or in its linked owner workspace. Sign in to the CLI on that Mac first. Luma checks the installation, version requirements and available options. A desktop app alone may be insufficient.
 
-| Choice | Installation Luma checks | Planning capability |
-| --- | --- | --- |
-| Codex agent | The signed standalone Codex installation with the standard launcher in `~/.local/bin` and a versioned standalone release. | Plan or to-do updates in an ephemeral, read-only Codex session. |
-| Claude Code agent | A compatible, signed native Claude Code executable in a protected installation directory. | A private to-do list using `TodoWrite`. |
-| Gemini agent | A supported Homebrew `gemini-cli` package in a standard Apple Silicon or Intel Homebrew location, with a compatible Node runtime. | A private to-do list using `write_todos`. |
+| Agent | Supported installation |
+| --- | --- |
+| Codex | Signed standalone release with the standard launcher in `~/.local/bin`. |
+| Claude Code | Signed native executable in a protected installation directory. |
+| Gemini | Homebrew `gemini-cli` and a compatible Node runtime. See [Gemini setup](#sign-in-to-the-gemini-agent-on-a-mac). |
 
-Luma checks installation locations and file permissions, verifies code signatures for Codex and Claude Code, and checks the required CLI options under the Mac’s execution policy. Replaced binaries must pass the checks again. If an option is absent, check the installation on the Mac and rescan. A desktop app or an npm launcher can be detected without qualifying for native planning.
+For **machine tasks** like working on a local project, the selected agent can run your request with its existing tools, connectors and permissions. It starts in your home folder. Include the project name or path if needed. A CLI may have different permissions when running without a terminal. If it reports missing access, review that CLI’s settings and macOS permissions on the machine.
 
-Saving a native provider lets its installed CLI use a dedicated workspace and its own sign-in. The provider may receive conversation context, file excerpts and results. Provider fees can apply. Luma only offers permission modes advertised for the installed command that work unattended.
+For **Luma actions** like saving a workflow, the model proposes an action and Luma checks and performs it. These planning calls use a temporary workspace and can take up to two minutes each. The planning timeout does not limit a native machine task.
 
-Each planning request runs in a fresh temporary directory with a restricted Mac policy. It permits the client’s own sign-in resources and scoped planning work. Ordinary user documents, child-process launches and Apple events are outside that grant. Luma accepts a structured decision and checks it against the currently allowed tools. **Luma handles chat-file changes and machine actions**, including any required approval and receipt. The portal cannot supply an executable, shell command, custom flags or a working directory.
-
-A native planning call can take up to two minutes. If verification fails, the client becomes unavailable or the response cannot be validated, check the task and its receipts. Luma does not silently switch providers or relax the policy. Start with a small calculation and review the result and usage receipt.
+The provider can receive the request, conversation context and information the agent reads while working. Provider fees may apply. Luma shows progress and the final answer. Check the actual result before repeating interrupted work.
 
 ## Using Claude Code for text only
 
-Choose **Claude Code** under **Command-line tools** for text generation. **Claude Code agent** is the separate Mac planner described above.
+Choose **Claude Code** under **Command-line tools** for text generation. **Claude Code agent** can also perform machine tasks on Mac.
 
 1. Install the vendor’s [native Claude Code build](https://code.claude.com/docs/en/setup) and sign in separately as the operating-system user who runs the coordinator. On macOS, Luma checks the Anthropic code signature. Linux users should verify the vendor’s signed release manifest or use a trusted package manager.
 2. Check **On this computer → Command-line tools** in Agent settings. A supported installation appears as **Claude Code**. An available result confirms compatibility only. Luma does not test billing or account access.
@@ -70,21 +68,21 @@ The adapter limits input to 128 KiB, standard output to 512 KiB and generation t
 
 ## Usage and limits
 
-**Usage** records requests and model calls by chat and account. Each native planning invocation counts as one Luma call. A CLI can make several internal requests during that invocation. Luma sees the usage it returns and cannot independently count its private planning steps, internal retries or activity outside Luma.
+**Usage** records requests and model calls by chat and account. Each planning call or native task invocation counts as one Luma call. A CLI can make several internal requests during that invocation. Luma sees the usage it returns and cannot independently count its private planning steps, internal retries or activity outside Luma.
 
 - Codex can report input, cached input and output for the completed turn.
-- Claude Code can report input, cache reads, cache writes and output. Cache reads and writes count once within total input. Luma includes the native planner’s USD estimate when Claude Code returns a valid amount.
+- Claude Code can report input, cache reads, cache writes and output. Cache reads and writes count once within total input. Luma includes the CLI’s USD estimate when Claude Code returns a valid amount.
 - Gemini can report totals across several models. Luma combines prompt counts and includes reported thought tokens with candidate output.
 
 When a successful response lacks valid counts, Luma estimates from the visible request and reply. A failed or interrupted call can leave usage unknown even if the provider processed it. An unknown amount can still incur a charge. Luma cannot determine your remaining subscription allowance or final bill.
 
 ## Offline tests
 
-Run `node --test --test-concurrency=1 tests/agent-cli.test.js tests/agent-discovery.test.js tests/agent-portal.test.js tests/agent-auto.test.js` with Node 24. The tests use simulated installation records, fixture processes and synthetic model responses to exercise discovery, owner permissions, consent, usage, cancellation and continuation without sending a live prompt.
+Run `node --test --test-concurrency=1 tests/agent-cli.test.js tests/agent-discovery.test.js tests/agent-portal.test.js tests/agent-auto.test.js tests/native-tasks.test.js tests/goal-providers.test.js` with Node 24. The tests use simulated installation records, fixture processes and synthetic model responses to exercise discovery, owner permissions, consent, usage, cancellation and continuation without sending a live prompt.
 
 ## Sign in to the Gemini agent on a Mac
 
-The Gemini CLI keeps a project registry. Luma uses a separate Gemini profile so agent work does not change the list of projects in your regular profile. Install Gemini CLI with Homebrew. In Terminal on the coordinator, run these commands as your usual macOS user.
+For machine tasks, sign in to Gemini CLI as your usual macOS user. Luma also uses a separate Gemini profile for planning. With the Homebrew installation, set it up in Terminal on the Mac.
 
 ```sh
 mkdir -p -m 700 "$HOME/.luma-gemini" &&

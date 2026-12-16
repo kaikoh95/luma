@@ -32,12 +32,88 @@ export function fillProviders(picker,descriptor,draft){
   picker.value=id||''
 }
 
-function disclosure(p){
+// A goal has its own provider choice for each machine. Only send the
+// selection with this goal, never write it back to the machine's settings.
+export function goalProviderPicker({target,picker,terms,discover,changed,preferred,coordinator}){
+  const choices=new Map(preferred?[[target.value,preferred]]:[])
+  let machine,controller,options,selection
+  picker.setAttribute('aria-describedby',terms.id)
+  picker.autocomplete='off'
+  terms.setAttribute('role','status')
+  const read=()=>machine===target.value && selection?.value===picker.value?selection.request:undefined
+  function show(){
+    const value=picker.value,selected=options.providers.find(p=>p.id===(value||options.defaultProvider))
+    if(!selected || picker.selectedOptions[0]?.disabled){
+      selection=undefined
+      terms.textContent='Choose an available provider on this machine.'
+    }else{
+      selection={value,request:{...(value?{provider:value}:{}),providerRevision:options.revision}}
+      terms.textContent=selected.name+' will start now in a new chat.'+
+        (selected.external===false?'':' Your prompt and tool results may go to this provider. Charges may apply.')
+    }
+    changed()
+  }
+  function unavailable(message){
+    picker.replaceChildren(new Option('No providers available',''))
+    const retry=el('button','Try again')
+    retry.type='button'
+    retry.className='btn minor'
+    retry.onclick=()=>load(true)
+    terms.replaceChildren(message+' ',retry)
+    changed()
+  }
+  async function load(force=false){
+    if(!force && machine===target.value) return
+    controller?.abort()
+    controller=new AbortController()
+    const {signal}=controller
+    machine=target.value
+    options=selection=undefined
+    picker.disabled=true
+    picker.replaceChildren(new Option(machine?'Checking providers…':'Choose a machine',''))
+    terms.textContent=machine?'Checking available providers…':'Choose an online machine.'
+    changed()
+    if(!machine) return
+    let data
+    try{data=await discover({op:'goalProviders',target:machine},signal)}catch{}
+    if(signal.aborted || !picker.isConnected || machine!==target.value) return
+    if(!Array.isArray(data?.providers) || !label(data.revision))
+      return unavailable(machine===coordinator?'Could not check providers. Make sure this machine is online and up to date.':
+        'Check Agent settings on the paired machine. In Linked coordinator, choose Allow owner goals.')
+    const providers=data.providers.filter(p=>label(p?.id) && label(p.name) && p.available!==false)
+    if(!providers.length) return unavailable('Set up a provider on this machine, or choose another machine.')
+    options={...data,providers}
+    const current=providers.find(p=>p.id===data.defaultProvider)
+    const fallback=new Option(current?'Machine default · '+current.name:'Machine default unavailable','')
+    fallback.disabled=!current
+    picker.replaceChildren(fallback,...providers.map(p=>new Option(providerLabel(p),p.id)))
+    const value=choices.get(machine)||''
+    if(value && !providers.some(p=>p.id===value)){
+      const missing=new Option('Previous provider unavailable',value)
+      missing.disabled=true
+      picker.append(missing)
+    }
+    picker.value=value
+    picker.disabled=false
+    show()
+  }
+  target.addEventListener('change',()=>load())
+  picker.addEventListener('change',()=>{
+    if(!options || machine!==target.value) return
+    choices.set(machine,picker.value)
+    show()
+  })
+  return {read,load,dispose:()=>controller?.abort()}
+}
+
+function disclosure(p,primary=false){
   if(!p?.available) return ''
   const external=p.external!==false || p.kind==='worker'
+  const scope=p.kind!=='worker'?'':!primary?' Fallback replies use a dedicated workspace on the coordinator.':
+    p.nativeTasks===true?' For machine tasks, this agent uses its own tools, settings and permissions. Luma handles actions in the app.':
+      ' This coordinator runs the agent in a dedicated workspace.'
   return p.name+' receives messages, recent context and tool results.'+
-    (external?' Provider charges may apply.':'')+
-    (p.kind==='worker'?' Native tools run in Luma’s dedicated workspace on the coordinator.':'')
+    (external?' Provider charges may apply.':'')+scope
 }
 
 // Saving is the explicit authorization. Do not invalidate active jobs or
@@ -50,7 +126,7 @@ export function providerAction(picker,descriptor,cli,connectors,button,note){
     t.id.startsWith('mcp.') && checked.has(t.id)!==saved.has(t.id))
   const enabled=!!picker.value
   const available=!enabled || !!p?.available
-  const text=enabled?disclosure(p):'The fallback model handles chats when no primary provider is selected.'
+  const text=enabled?disclosure(p,true):'The fallback model handles chats when no primary provider is selected.'
   if(note.textContent!==text) note.textContent=text
   note.hidden=!text
   button.setAttribute('aria-describedby',note.id)

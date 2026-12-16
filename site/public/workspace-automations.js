@@ -1,6 +1,8 @@
 // The workspace controller owns sessions and delivery. This view owns no credentials.
 import {calendar,occurrences,schedulePreview} from '/schedule-time.js'
 import {runReceipt} from '/usage-report.js'
+import {goalProviderPicker} from '/agent-routing.js'
+import {libraryHeader,libraryBlank} from '/sidebar.js'
 import {workflowPicker,mentionField,markReferences,promptLimit,referencePrompt} from '/workflows.js'
 
 const element=(tag,cls,...children)=>{
@@ -69,14 +71,14 @@ const count=(n,noun)=>n+' '+noun+(n===1?'':'s')
 const concise=value=>String(value||'').replace(/\s+/g,' ').trim()
 const titleFor=goal=>concise(goal.brief?.split('\n\nLuma references\n',1)[0]).slice(0,60).trim()
 const terminal=goal=>['complete','cancelled'].includes(goal.state)
+const boundMachine=goal=>goal.target && referencePrompt(goal.brief) && /@Machine\[[^\]\r\n]+\] →\n/u.test(goal.brief)
 const agentTask=s=>s.template?.mode==='agent'
 const running=turn=>['queued','running','waiting'].includes(turn?.state)
 function agentSummary(agent){
   return div('auto-agent-summary',element('strong','',agent.name),detail(agent.external?'External provider':'Local provider'))
 }
-function disclosure(agent,save,schedule){
-  const terms=text((schedule?'Saving authorizes these runs even while you’re offline. Eligible instructions run automatically on the selected machine. Other actions need review.':
-    'Starting opens a new Agent chat. Review requested actions there.')+
+function scheduleDisclosure(agent,save){
+  const terms=text('Saving authorizes these runs even while you’re offline. Eligible instructions run automatically on the selected machine. Other actions need review.'+
     (agent.external?' Your prompt and tool results may go to this provider. Charges may apply.':''))
   terms.id='auto-terms'
   save.setAttribute('aria-describedby',terms.id)
@@ -160,7 +162,7 @@ export function automations({task,run,go,status,openScheduled,references}){
       error.hidden=!message
       control.setAttribute('aria-invalid',String(!!message))
       form.invalidPrompt=!!message
-      save.disabled=!!(form.invalidPrompt || form.invalidTiming)
+      save.disabled=!!(form.invalidPrompt || form.invalidTiming || form.goalReady && !form.goalReady())
     }
     control.addEventListener('input',validate)
     machine.addEventListener('change',validate)
@@ -169,6 +171,7 @@ export function automations({task,run,go,status,openScheduled,references}){
   }
   function close(){
     currentForm?.mentions?.dispose()
+    currentForm?.providers?.dispose()
     const scheduleId=currentForm?.dataset.confirmRun||currentForm?.dataset.confirmSkip
     currentForm=null
     if(dialog.open) dialog.close()
@@ -191,6 +194,7 @@ export function automations({task,run,go,status,openScheduled,references}){
     const footer=actions()
     const form=element('form','',div('auto-bar',heading,exit),description?text(description):null,contents,error,footer)
     currentForm?.mentions?.dispose()
+    currentForm?.providers?.dispose()
     currentForm=form
     const attempt=build(contents,footer)
     form.onsubmit=event=>{
@@ -226,6 +230,12 @@ export function automations({task,run,go,status,openScheduled,references}){
             form.mentions.refresh()
             if(form.readPrompt()!==(type==='goals'?data.brief:data.prompt))
               throw new Error('The task changed. Review the references before saving.')
+          }
+          if(form?.providers){
+            const selection=form.providers.read()
+            if(!selection || selection.provider!==data.provider || selection.providerRevision!==data.providerRevision ||
+              form.querySelector('#goal-device').value!==data.target)
+              throw new Error('The machine or provider changed. Review the goal before starting.')
           }
           const result=await task(type,data)
           if(token!==version) return
@@ -279,6 +289,7 @@ export function automations({task,run,go,status,openScheduled,references}){
     if(goal.chatId && goal.turnId) buttons.append(button('View chat',()=>{
       if(goals.contains(card)) openScheduled({id:goal.chatId,turnId:goal.turnId,agentGoalId:goal.id})
     },''))
+    if(goal.state!=='active' && canUseAgent()) buttons.append(button('Use again',()=>{if(goals.contains(card)) newGoal(goal)}))
     if(canScheduleAgent()) buttons.append(button('Schedule again',()=>{if(goals.contains(card)) timingForm(goal)}))
     buttons.append(goal.state==='active'?
       button('Stop goal',()=>confirm('Stop this goal?','Actions already running can still finish.','Stop goal',()=>goalAction(goal,'cancel'),true),'auto-danger'):
@@ -312,18 +323,35 @@ export function automations({task,run,go,status,openScheduled,references}){
   function newGoal(goal={}){
     if(!canUseAgent()) return status('Check Agent settings before starting a goal.',true)
     const agent={...state.agent}
+    const repeatMachine=boundMachine(goal)
+    if(goal.target && goal.target!==state.self && !ownTargets().some(d=>d.id===goal.target))
+      return status('Reconnect the original machine before starting this goal again.',true)
     modal('New goal','Describe the result you want.',(body,footer)=>{
       const brief=area(goal.brief||'',2000,4,'Compare the latest reports and save a summary.')
       brief.autofocus=true
-      const target=targetPicker(goal.target===state.self?undefined:goal.target)
-      const start=submit('Start goal')
+      const target=targetPicker(goal.target===state.self?undefined:goal.target,repeatMachine)
+      const start=submit('Start goal'),picker=element('select'),terms=text('')
+      terms.id='goal-disclosure'
+      start.setAttribute('aria-describedby',terms.id)
       body.append(workflowPicker(state.workflows,brief),field('Goal',brief,'goal-brief'),
-        field('Machine',target,'goal-device'),disclosure(agent,start,false))
+        field('Machine',target,'goal-device',repeatMachine?'Fixed to the original machine.':null),
+        field('AI provider',picker,'goal-provider'),
+        div('auto-policy auto-agent',terms))
       footer.append(start)
       addMentions(brief,start,target)
       const form=currentForm
-      const valid=()=>ownTargets().some(d=>d.id===target.value)
-      guardProvider(agent,start,brief,false,valid)
+      const valid=()=>ownTargets().some(d=>d.id===target.value) && (!repeatMachine || target.value===goal.target)
+      const providers=form.providers=goalProviderPicker({target,picker,terms,preferred:goal.provider,coordinator:state.coordinatorId,
+        discover:(data,signal)=>task('agent',data,undefined,signal),
+        changed:()=>{start.disabled=!!(form.blocked || form.invalidPrompt || !form.goalReady())}})
+      form.goalReady=()=>brief.value.trim() && valid() && providers.read()
+      providers.load()
+      guardProvider(agent,start,brief,false,()=>{
+        if(valid()) return true
+        start.disabled=true
+        form.querySelector('.auto-error').textContent='Choose an online machine.'
+        return false
+      })
       let request
       return ()=>{
         const prompt=form.readPrompt()
@@ -331,8 +359,11 @@ export function automations({task,run,go,status,openScheduled,references}){
         if(!valid()) throw new Error('Choose one of your online machines.')
         if(!form.checkDraft()) return
         // Reuse the request ID if a response was lost and the owner retries the same task.
-        if(request?.brief!==prompt || request.target!==target.value)
-          request={op:'createAgent',brief:prompt,target:target.value,revision:agent.revision,requestId:crypto.randomUUID()}
+        const selection=providers.read()
+        if(!selection) throw new Error('Choose an available provider on this machine.')
+        if(request?.brief!==prompt || request.target!==target.value || request.provider!==selection.provider ||
+          request.providerRevision!==selection.providerRevision)
+          request={op:'createAgent',brief:prompt,target:target.value,revision:agent.revision,requestId:crypto.randomUUID(),...selection}
         perform('goals',request,({goal})=>review(goal))
       }
     })
@@ -358,8 +389,7 @@ export function automations({task,run,go,status,openScheduled,references}){
     const finished=editing && preset.status==='finished'
     // An expanded machine reference belongs to the original device ID.
     // Do not resolve a saved name against another machine on repeat.
-    const repeatMachine=!editing && !draft && goal.target && referencePrompt(goal.brief) &&
-      /@Machine\[[^\]\r\n]+\] →\n/u.test(goal.brief)
+    const repeatMachine=!editing && !draft && boundMachine(goal)
     if(repeatMachine && !ownTargets().some(d=>d.id===goal.target))
       return status('Reconnect the original machine before scheduling this task.',true)
     modal(editing?'Edit schedule':'New schedule',
@@ -467,7 +497,7 @@ export function automations({task,run,go,status,openScheduled,references}){
       const hint=draft && !time.value && original<=Date.now()?'The suggested start has passed. Choose a new time.':null
       body.append(div('auto-pair',field('Start date',date,'schedule-date'),field('Start time',time,'schedule-time',hint)))
       const zoneField=field('Time zone',picker,'schedule-zone'),repeatField=field('Repeat',cadence,'schedule-repeat')
-      body.append(div('auto-pair',zoneField,repeatField),repeatedRow,intervalRow,summary,disclosure(agent,save,true))
+      body.append(div('auto-pair',zoneField,repeatField),repeatedRow,intervalRow,summary,scheduleDisclosure(agent,save))
       footer.append(save)
       return ()=>{
         const timing=update()
@@ -670,17 +700,19 @@ export function automations({task,run,go,status,openScheduled,references}){
   }
   function page(host,name,rows){
     const isGoal=name==='goals'
-    const heading=element('h1','',isGoal?'Goals':'Schedules')
-    heading.tabIndex=-1
-    const newButton=button(isGoal?'New goal':'New schedule',isGoal?()=>newGoal():()=>timingForm(),'')
-    newButton.id=isGoal?'new-goal':'new-schedule'
-    newButton.setAttribute('aria-label',newButton.textContent)
-    newButton.setAttribute('aria-haspopup','dialog')
-    newButton.disabled=isGoal?!canUseAgent():!canScheduleAgent()
-    const intro=div('page-title',heading,state.owner?newButton:null)
-    const description=text(!state.owner?'Only the pool owner can start Agent tasks.':newButton.disabled?
+    const create=isGoal?()=>newGoal():()=>timingForm()
+    const canCreate=state.owner && (isGoal?canUseAgent():canScheduleAgent())
+    const intro=libraryHeader(name,state.owner?create:null)
+    intro.firstElementChild.tabIndex=-1
+    if(state.owner){
+      const newButton=intro.lastElementChild
+      newButton.id=isGoal?'new-goal':'new-schedule'
+      newButton.disabled=!canCreate
+    }
+    const description=element('p','library-info',!state.owner?'Only the pool owner can start Agent tasks.':!canCreate?
       'Check Agent settings on the coordinator to start tasks here.':isGoal?
       'Give Agent a goal and follow its progress in chat.':'Keep the coordinator running. After sleep, Luma catches up once and skips overlapping runs.')
+    description.hidden=canCreate && isGoal && !rows.length
     const content=div('auto-list')
     const controls=div('auto-filters')
     const options=isGoal?[['all','All'],['active','In progress'],['blocked','Needs attention'],['closed','Finished']]:
@@ -713,18 +745,13 @@ export function automations({task,run,go,status,openScheduled,references}){
       limits[name]+=12
       paint()
     }))
-    if(!list.length){
-      const empty=div('auto-empty')
-      if(!rows.length){
-        empty.append(element('h2','',isGoal?'No goals yet':'No schedules yet'))
-        if(!newButton.disabled) empty.append(text(isGoal?'Start with the result you want, or choose a workflow.':
-          'Describe a task and choose when it runs, once or on repeat.'))
-      }else empty.append(text('Nothing in this view yet.'),button('Show all',()=>show(name)))
-      content.append(empty)
-    }
+    if(!rows.length && canCreate) content.append(libraryBlank(name,create))
+    else if(rows.length && !list.length)
+      content.append(div('auto-empty',text('Nothing in this view yet.'),button('Show all',()=>show(name))))
     const focus=document.activeElement
     const restore=host.contains(focus)
     host.replaceChildren(intro,description,...(rows.length?[controls]:[]),content)
+    if(!rows.length && canCreate && !isGoal) content.firstChild.append(description)
     if(restore) restoreFocus(host,focus)
   }
   function paint(){

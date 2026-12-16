@@ -1,3 +1,5 @@
+import icons from '/icons.js'
+
 // Invoke the same controls as a pointer, so draft, dialog, and handoff
 // protections apply equally to native menu shortcuts and browser shortcuts.
 const rail=document.querySelector('#rail, #app > aside')
@@ -18,12 +20,54 @@ const screens=[...pages,...footer,
 export const titles=Object.fromEntries(screens.map(([key,label])=>[key,label]))
 export const workspaceRoutes=Object.fromEntries(screens.map(([key,,,alias=key])=>[alias,key]))
 
-export function mountSidebar(icons){
+// Both shells use the same titles, illustrations and creation controls.
+// Desktop actions use its delegated click handler. Portal callbacks receive
+// the original event so a pointer and a keyboard open editors appropriately.
+const libraryCopy={
+  chats:['chat','Start a chat','Ask a question or give your agent a task.'],
+  notes:['note','Write a note','Capture an idea, make a checklist or record a meeting.'],
+  goals:['goal','Set a goal','Describe the outcome and follow progress in chat.'],
+  schedules:['schedule','Schedule a task','Run a task once or on a recurring schedule.'],
+  workflows:['workflow','Create a workflow','Save instructions for tasks you repeat.'],
+  timers:['timer','Start a timer','Start a countdown on the coordinator.']
+}
+const icon=name=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round">${icons[name]}</svg>`
+function createButton(key,create,first=false){
+  const button=document.createElement('button')
+  button.type='button'
+  button.className='library-create'
+  button.innerHTML=icon('Plus')
+  button.append(first?libraryCopy[key][1]:'New '+libraryCopy[key][0])
+  if(key!=='chats' && key!=='notes') button.setAttribute('aria-haspopup','dialog')
+  if(typeof create==='function') button.onclick=create
+  else if(create) button.dataset.do=create
+  return button
+}
+export function libraryHeader(key,create){
+  const header=document.createElement('div'),heading=document.createElement('h1')
+  header.className='library-head'
+  heading.textContent=key==='timers'?'Notes':titles[key]
+  header.append(heading)
+  if(create) header.append(createButton(key,create))
+  return header
+}
+export function libraryBlank(key,create){
+  const root=document.createElement('div'),title=document.createElement('h2'),detail=document.createElement('p')
+  root.className='library-blank'
+  const symbol=key==='timers'?'Clock3':pages.find(([id])=>id===key)[2]
+  root.innerHTML=icon(symbol)
+  title.textContent='No '+key+' yet'
+  detail.textContent=libraryCopy[key][2]
+  root.append(title,detail)
+  if(create) root.append(createButton(key,create,true))
+  return root
+}
+
+export function mountSidebar(){
   const host=rail?.querySelector('[data-sidebar]')
   if(!host) return
   const portal=rail.id==='rail'
   const command=/Mac|iPhone|iPad/.test(navigator.platform)?'⌘':'Ctrl'
-  const icon=key=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[key]}</svg>`
   const item=([key,label,symbol,alias=key])=>`<button type="button" ${portal?'data-nav="'+alias+'"':'data-do="'+key+'"'}
     ${key==='usage'||key==='settings'?'class="settings"':''}>${icon(symbol)}${label}${key==='settings'?'<kbd>'+command+' ,</kbd>':''}</button>`
   // Only static screen names and bundled Lucide paths enter this template.
@@ -133,15 +177,20 @@ function state(row){
 // Only retained chats from the current client are indexed. Titles, status
 // and dates come from the normal dashboard sync. No transcript requests.
 export function chatLibrary(host,{open,create}){
-  host.innerHTML=`<div class="cl-top"><h2>Chats</h2><button type="button" class="cl-new"><span aria-hidden="true">＋</span> New chat</button></div>
-    <input type="search" class="cl-search" aria-label="Search chats" placeholder="Search chat titles" autocomplete="off" maxlength="180">
-    <div class="cl-bar"><div role="group" aria-label="Filter chats"></div><span class="cl-result" role="status"></span></div>
-    <ul class="cl-list" aria-label="Conversations"></ul><p class="cl-empty"></p>`
+  const header=libraryHeader('chats',create),blank=libraryBlank('chats',create)
+  header.lastElementChild.classList.add('cl-new')
+  blank.hidden=true
+  host.innerHTML=`<div class="cl-controls" hidden>
+    <label class="cl-field">${icon('Search')}<input type="search" class="cl-search" aria-label="Search chats" placeholder="Search chat titles" autocomplete="off" maxlength="180"></label>
+    <div class="cl-bar"><div role="group" aria-label="Filter chats"></div><span class="cl-result" role="status"></span></div></div>
+    <ul class="cl-list" aria-label="Conversations" hidden></ul><p class="cl-empty" hidden>No chats match. Try another filter or search.</p>`
+  host.prepend(header)
+  host.append(blank)
   host.classList.add('chat-library')
   const find=q=>host.querySelector(q)
   const search=find('input'),group=find('[role=group]'),result=find('[role=status]'),list=find('ul'),empty=find('.cl-empty')
   let entries=[],selected='all',stamp='',nodes=new Map()
-  find('.cl-new').onclick=create
+  const controls=find('.cl-controls')
   function filter(){
     const terms=fold(search.value.trim()).split(/\s+/)
     let matched=0
@@ -153,8 +202,10 @@ export function chatLibrary(host,{open,create}){
     const summary=matched+' of '+entries.length
     if(result.textContent!==summary) result.textContent=summary
     list.hidden=!matched
-    empty.hidden=!!matched
-    if(!matched) empty.textContent=entries.length?'No chats match. Try another filter or search.':'Start a chat to see it here.'
+    const first=!entries.length && selected==='all' && !search.value.trim()
+    controls.hidden=first
+    blank.hidden=!first
+    empty.hidden=first || !!matched
   }
   for(const [key,label] of categories){
     const tab=document.createElement('button')

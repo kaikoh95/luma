@@ -6,10 +6,10 @@ import {requireThat} from './core.js'
 
 const working=state=>state==='running'||state==='queued'
 const tools=new Map(Object.entries({
+  'native.run':'Native agent',
   'live.tmux':'Session check','live.resources':'Resource check','live.model':'Model check','live.tools':'Tool availability',
   'files.list':'List files','files.write':'Save text','files.edit':'Edit text',
   'files.read':'Read text','files.search':'Search files','files.verify':'Verify file',
-  'projects.list':'Find Git projects','projects.history':'Local Git history',
   'math.calculate':'Calculation','data.query':'Table query','machines.act':'Device action',
   'route':'Skill or connector','askUser':'Question','waitForUser':'Browser review','computer':'Computer review',
   'machines.inspect':'Machine check','apps.search':'App search','notes.search':'Note search',
@@ -44,7 +44,8 @@ function readerLabel(step){
   return labels?{title:labels[0],detail:'Luma Browser · '+labels[index]}:{title:'Browser task',
     detail:'Browser task'+['',' started',' completed',' stopped'][index]}
 }
-const progress=new Set(['Preparing the workspace','Checking missing deliverables',
+const progress=new Set(['Preparing the workspace','Checking missing deliverables','Running the selected agent',
+  'Using a native tool','Reviewing tool results','Review the request on the paired machine',
   'Checking the result','Reviewing a failed step','Planning your request'])
 export const retryLabel=seconds=>Number.isInteger(seconds) && seconds>=1 && seconds<=120?
   'Rate limited · waiting '+seconds+(seconds===1?' second':' seconds'):undefined

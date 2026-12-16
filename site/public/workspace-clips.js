@@ -98,6 +98,9 @@ export function clipboardPanel({task,run,status}){
   search.spellcheck=false
   form.append(icon('search'),search)
   const filters=node('div','clip-filters'),results=node('div','clip-results')
+  const initial=node('div','luma-skeleton')
+  initial.hidden=true
+  initial.setAttribute('aria-hidden','true')
   filters.setAttribute('role','group')
   filters.setAttribute('aria-label','Filter by type')
   const info=node('div','clip-info'),feedback=node('span'),progress=node('progress')
@@ -113,7 +116,7 @@ export function clipboardPanel({task,run,status}){
   const latest=button('Back to latest',()=>navigate([]),'quiet')
   pager.hidden=true
   pager.append(newer,number,older,latest)
-  root.replaceChildren(header,intro,retention,form,filters,info,pager,results)
+  root.replaceChildren(header,intro,retention,form,filters,info,pager,initial,results)
   let generation=0,account,devices=new Map(),items=[],filter='all',enabled,loading,busy,preview
   let self,pages=[],cursor,expired=false
   const visible=()=>!root.hidden && !document.hidden && root.getClientRects().length>0
@@ -171,6 +174,7 @@ export function clipboardPanel({task,run,status}){
     generation++
     close()
     account=self=enabled=loading=cursor=null
+    initial.hidden=true
     pages=[]
     expired=false
     retention.hidden=true
@@ -343,6 +347,7 @@ export function clipboardPanel({task,run,status}){
     const version=generation,before=path.at(-1)
     const paging=path!==pages
     loading=refresh.disabled=true
+    initial.hidden=enabled!=null || results.hasChildNodes()
     navigation()
     if(enabled==null || paging) report('Checking shared clips…')
     try{
@@ -374,6 +379,7 @@ export function clipboardPanel({task,run,status}){
       if(version===generation){
         const focused=pager.contains(document.activeElement)
         loading=refresh.disabled=false
+        initial.hidden=true
         navigation()
         if(focused && (pager.hidden || document.activeElement.hidden)) (pager.hidden?search:expired?latest:older).focus()
       }

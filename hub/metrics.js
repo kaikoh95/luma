@@ -166,6 +166,17 @@ export class Metrics {
     entry.run={...blank(),requests:1}
     return entry.run
   }
+  paired(self,selection,usage){
+    const entry=this.context.getStore()
+    if(!entry || entry.row.sender!==self) throw new Error('Missing chat usage scope')
+    const counts=runUsage(usage)
+    // The originating chat already accounts for this one request. Its
+    // machine reports provider counters, never a second request.
+    counts.requests=0
+    if(!counts.calls || Object.values(counts).some(n=>n>Number.MAX_SAFE_INTEGER)) return
+    if(entry.run) increment(entry.run,counts)
+    this.record(entry,counts,{provider:'paired',model:selection.name,local:!selection.external})
+  }
   async agent(self,selected,prompt,call){
     const entry=this.context.getStore()
     if(!entry || entry.row.sender!==self) throw new Error('Missing chat usage scope')

@@ -16,6 +16,9 @@ export async function mentions({page,hub,owner,visit,ready,record,portal=false,d
   if(portal) hub.data.notes.push({...sample})
   const model={provider:'ollama',name:'Fixture writer',enabled:true,local:true}
   hub.ai.info=()=>model
+  const none=async()=>[]
+  Object.assign(hub.agent,{scanCLI:none,scanApps:none,scanWorkers:none,scanInstalled:none})
+  Object.assign(hub.ai,{settings:async()=>({configs:{}}),discoverServers:async()=>({providers:[],servers:[]})})
   hub.ai.agentModel=id=>id==='current'?model:undefined
   hub.data.agentSettings={...hub.agent.settings(),enabled:true,provider:'current',name:model.name,startInAgent:true}
   hub.data.workflows=[{name,prompt,id:randomUUID(),version:randomUUID()}]

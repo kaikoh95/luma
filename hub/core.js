@@ -292,6 +292,7 @@ export class Hub {
     this.data.devices=this.data.devices.filter(d=>d.id!==id)
     this.data.destinations=this.data.destinations.filter(d=>d.sender!==id)
     this.sessions?.remove(id)
+    this.agent?.machines?.remove?.(id)
     this.seen.delete(id)
     for (const goal of this.data.goals) if(goal.owner===id) goal.state='cancelled'
     this.data.goals=this.data.goals.filter(goal=>goal.owner!==id)

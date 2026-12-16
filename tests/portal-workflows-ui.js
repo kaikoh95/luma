@@ -6,6 +6,9 @@ import {portalFixture} from './portal-outbound-ui.js'
 
 await portalFixture(async({page,hub,web,chatId,open,settled,refresh,history,chats})=>{
   const calls=[]
+  const none=async()=>[]
+  Object.assign(hub.agent,{scanCLI:none,scanApps:none,scanWorkers:none,scanInstalled:none})
+  Object.assign(hub.ai,{settings:async()=>({configs:{}}),discoverServers:async()=>({providers:[],servers:[]})})
   hub.ai.agentModel=()=>({provider:'ollama',name:'Fixture model',enabled:true,local:true})
   hub.ai.agentCompletion=async(_,input,signal,self)=>{
     calls.push({self,goal:JSON.parse(input.user).goal})
@@ -170,10 +173,24 @@ await portalFixture(async({page,hub,desk,settled,refresh})=>{
     text:'Project Atlas\n'+'Example meeting record. '.repeat(170)+'<b data-sample>End of note.</b>'}
   hub.data.notes.push(note)
   const calls=[]
+  const none=async()=>[]
+  Object.assign(hub.agent,{scanCLI:none,scanApps:none,scanWorkers:none,scanInstalled:none})
+  Object.assign(hub.ai,{settings:async()=>({configs:{}}),discoverServers:async()=>({providers:[],servers:[]})})
   hub.ai.agentModel=()=>({provider:'ollama',name:'Fixture model',enabled:true,local:true})
-  hub.ai.agentCompletion=async(_,input)=>{
-    calls.push(JSON.parse(input.user).goal)
-    return {text:JSON.stringify({tool:'finish',input:{},answer:'Summary ready.'}),usage:{input:9,output:4}}
+  hub.ai.agentCompletion=async()=>{throw Error('The paired goal must run on Desk PC')}
+  hub.agent.machines={
+    inventory:async target=>{
+      assert.equal(target,desk.id)
+      return {providers:[{id:'desk',name:'Desk model',external:false},{id:'other',name:'Desk writer',external:false}],
+        defaultProvider:'desk',revision:'fixture-desk'}
+    },
+    run:async(selection,text,signal)=>{
+      assert.equal(selection.id,'other')
+      assert.equal(selection.target,desk.id)
+      assert(!signal.aborted)
+      calls.push(text)
+      return {reply:'Summary ready.',usage:{}}
+    }
   }
   const button=(root,name)=>root.getByRole('button',{name,exact:true})
   const dialog=page.locator('dialog.auto-dialog[open]'),goal=page.locator('#goals article.auto-card')
@@ -190,10 +207,14 @@ await portalFixture(async({page,hub,desk,settled,refresh})=>{
   await brief.pressSequentially('@machine')
   await dialog.locator('[role=option]').filter({hasText:'Desk PC'}).click()
   assert.equal(await machine.inputValue(),desk.id)
+  const provider=dialog.locator('#goal-provider')
+  await provider.selectOption('other')
   await machine.selectOption('mac')
   assert(await start.isDisabled())
   assert.match(await dialog.locator('#goal-brief-reference-error').innerText(),/machine/i)
   await machine.selectOption(desk.id)
+  await dialog.locator('#goal-provider:enabled').waitFor()
+  assert.equal(await provider.inputValue(),'other')
   await brief.press('End')
   await brief.pressSequentially('Summarize @note Atlas')
   await dialog.locator('[role=option]').filter({hasText:'Project Atlas'}).click()
@@ -207,6 +228,14 @@ await portalFixture(async({page,hub,desk,settled,refresh})=>{
   assert.deepEqual(calls,[expanded])
   assert.equal(await goal.locator('[data-sample]').count(),0)
   assert(await goal.locator('.lm-mark').count()>0)
+  await button(goal,'Use again').click()
+  await dialog.locator('#goal-provider:enabled').waitFor()
+  assert.equal(await provider.inputValue(),'other')
+  assert.equal(await machine.inputValue(),desk.id)
+  assert(await machine.isDisabled())
+  assert.equal(await brief.inputValue(),expanded)
+  assert.deepEqual(calls,[expanded])
+  await button(dialog,'Close').click()
 
   note.text='Project Atlas\nReplacement content.'
   await refresh()

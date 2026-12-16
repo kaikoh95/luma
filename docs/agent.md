@@ -12,15 +12,7 @@ Keep the coordinator awake and online. You can close the browser while work cont
 
 The selected model can use the calculator and file tools during a task. Luma verifies the saved bytes.
 
-Owner chats use the configured agent automatically, including existing conversations. See [screen control](control.md#work-together-on-screen) to work in an app window.
-
-## Check local Git history
-
-On the coordinator, open **Settings → Agent settings → Git projects**. Choose a repository folder with **Browse…** on Mac or enter its path. Choose **Allow history**. Git must be installed and the folder must contain its own `.git` directory.
-
-In an owner chat on that computer or in the linked portal, ask *What was the latest commit in my project this week?* The selected provider can read allowed project names and up to 12 recent local commit titles, dates and hashes per lookup. Luma checks the current local checkout without fetching remote changes. File contents and uncommitted work stay outside this grant.
-
-Choose **Remove** on the coordinator to revoke access. Existing replies remain in chat. Changing a provider's permission mode does not add repositories.
+Owner chats use the configured agent automatically. For machine tasks, a supported native agent can use its existing tools and permissions. Luma handles app actions. See [screen control](control.md#work-together-on-screen) to work in an app window.
 
 ## Answer a live question
 
@@ -104,7 +96,7 @@ For names shared by multiple providers, specify the provider in the request. Own
 
 ## Choose the model and tools
 
-The owner’s choice applies to the pool. Finish current work first. Changing settings or adding or removing a server stops active agent runs. Actions already sent to a device may still finish.
+The owner’s choice sets the pool default. Finish current work first. Changing settings or adding or removing a server stops active agent runs. Actions already sent to a device may still finish.
 
 1. Open **Settings → Agent settings** on the coordinator or **Settings → Agent settings** on the web.
 2. Scan the coordinator, choose an available provider and check the data it receives.
@@ -164,13 +156,15 @@ On upgrade, Agent ignores previous manual step limits and selections of built-in
 | Desktop apps | Discovery can find standard installations of Claude, Codex, Gemini, ChatGPT, Ollama and LM Studio. A desktop app alone cannot grant access to its chat account. |
 | Saved external connection | Choose a connection configured in **Settings → AI provider**, including a custom Ollama endpoint. Agent can use a different model from regular chat. |
 | Claude Code | The text-only option uses a compatible native installation on macOS or Linux. Luma disables model tools and user customizations. Administrator-managed hooks can still run. |
-| Native agents | On supported Macs, **Codex agent**, **Claude Code agent** and **Gemini agent** can use their own planning or to-do tools in a temporary workspace. Luma validates and performs the file and machine actions you permit. These options use the installed client’s provider account. See [installation requirements](agent-cli.md#native-agents-on-mac). |
+| Native agents | On supported Macs, **Codex agent**, **Claude Code agent** and **Gemini agent** can perform machine tasks using their signed-in accounts, tools and existing permissions. They can work outside Chat files. See [installation requirements](agent-cli.md#native-agents-on-mac). |
 
 ## Workflows and goals
 
 Open **Workflows → New workflow** to save a reusable prompt on the coordinator. The linked owner workspace can use the same prompts. Choose **Use in chat**, **New goal** or **Schedule**. You can also add a workflow when writing a goal or schedule. Each task keeps the exact copy you review, even if you change or delete the original later.
 
-**Goals → New goal** starts an interactive task as soon as you select **Start goal**. A date in your brief can describe the work itself. Use **Schedules** when you want it to start later. **View chat** opens the agent conversation with progress, usage, steering and stop controls.
+In **Goals → New goal**, choose a machine. Leave **AI provider** on **Machine default** or choose an available provider for just this goal. **Start goal** runs it immediately. Use **Schedules** to start later. **View chat** opens the agent conversation with progress, usage, steering and stop controls.
+
+To host goals on a paired desktop, choose a provider in **Agent settings** on that machine. Open **Pair a device → Linked coordinator → Allow owner goals**. This shares available provider names and returns results to the pool owner. Choose **Stop hosting goals** there to turn it off.
 
 ## Use references
 
@@ -178,7 +172,7 @@ In the coordinator dashboard or its owner portal, type `@` in an Agent chat, goa
 
 - **Workflow** adds reusable instructions. **Tool** asks the agent to use an enabled tool if appropriate.
 - **Note**, **Goal** and **Schedule** add context. Type `@note` followed by a search term. The picker only requests notes when you search Notes.
-- **Machine** sets **Run on** to one eligible computer. The coordinator still runs the agent. Machine actions need the existing permissions. If the computer disconnects, choose again.
+- **Machine** sets **Run on** to one eligible computer. In a goal, the provider list follows the machine. Machine actions need the existing permissions. If the computer disconnects, choose again.
 
 Select each reference explicitly. Pasting a name cannot fetch private data. The provider and task history receive the reviewed copies. Open **Included references** in the sent message to check them. Later edits to the originals leave saved schedules unchanged. A prompt allows 2,000 typed characters and up to 10,000 with references.
 
@@ -236,7 +230,7 @@ Open **Settings → History → Work in progress** on the coordinator or in the 
 
 Watch the step list and check **History** for the destination and receipt. The Windows app shows the latest three steps. Each approved tool can run during the task without another prompt, subject to device review rules.
 
-- An eligible action that matches your explicit request and chosen destination can run immediately on a machine in your account. This includes the coordinator itself in Agent mode.
+- An eligible action that matches your explicit request and chosen destination can run immediately on a machine in your account. This includes the coordinator.
 - Agent can also choose app launches, timers, volume and window controls on your own eligible machines. Other new requests, such as a model-generated URL or note, need review. Check the exact machine and arguments. Use the review control in chat when offered or review the request on its destination. Shared devices require a grant and review. Apple Shortcuts always require review.
 - An unapproved device request can wait for a person for up to 24 hours. A granted handoff still expires after one minute if unclaimed. Luma waits up to four minutes for a receipt after handoff. A missing, declined or failed receipt interrupts progress. A successful receipt describes what the device confirmed. For example, opening a web link confirms a handoff to a browser.
 
@@ -244,7 +238,7 @@ Watch the step list and check **History** for the destination and receipt. The W
 
 Try `On Studio, open Calendar then on Desk PC, set a 5 minute timer` with names that match your devices. Luma checks both destinations, installed capabilities and saved routing rules before starting a fully recognized list. Put a free-form note or other text last. Luma sends the next request only after the previous device reports success. If the second device becomes unavailable, the first result stays in chat. The list stops without automatically replaying it.
 
-If you choose a remote device for an open-ended task, Agent uses that selection for device actions and app searches. A provider cannot replace a selected remote device with a different one. You can explicitly name a destination in the request. The coordinator still runs the model and holds chat files. A device action reaches the chosen machine through the existing authorized connection. Check the exact proposal in chat or History before approving. Someone else’s machine requires that owner’s grant and review.
+If you choose a remote device for an open-ended task, Agent uses that selection for device actions and app searches. A provider cannot replace a selected remote device with a different one. You can explicitly name a destination in the request. The coordinator holds chat files. A goal can run through the selected machine’s provider. A device action reaches the chosen machine through the existing authorized connection. Check the exact proposal in chat or History before approving. Someone else’s machine requires that owner’s grant and review.
 
 **Stop** withdraws pending work. **Steer** replaces the unfinished task with new instructions. Neither undoes completed changes. An action already running can still finish. After an interruption or coordinator restart, check History and the workspace before repeating a request.
 

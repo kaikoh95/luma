@@ -42,6 +42,10 @@ A restart clears pending automatic approvals. An expired approval leaves the job
 
 ## Agent tasks
 
+Use `agent` with `{op:"goalProviders",target}` to read an online machine’s available providers, default ID and revision. Send that revision as `providerRevision` on `goals.createAgent` alongside the coordinator settings revision. Omit `provider` for the machine default. A stale choice needs a refresh.
+
+A desktop hosting owner goals polls over its existing authenticated pairing. Each delivery has a unique ID and is sent once. The host resolves provider settings locally. It returns a text receipt and usage counters. Disconnecting or losing the lease stops the outstanding run. Work already performed can persist.
+
 The owner’s `agent` settings descriptor may include a display-only `coordinatorVersion`. Keep using the opaque `revision` when saving. A version string is never evidence of access. Use the authenticated `describe` operation to inspect the current provider and grants.
 
 See the [Agent guide](agent.md) for setup and examples. The coordinator authenticates every call. Only clients on its owner account receive `state.agent` and can start an Agent turn. Treat an absent object or `enabled:false` as unavailable. When present it contains `enabled`, `provider`, `name`, `external`, `modelLed:true`, `autoSteps:true`, `startInAgent` and the available built-ins plus approved connector IDs in `tools`. Show the provider and external-processing notice before sending. Only the coordinator and linked owner workspace can configure these settings.
@@ -53,8 +57,6 @@ POST `/v1/agent` from the authenticated local dashboard. Each operation below re
 | `op` | Additional fields and behavior |
 | --- | --- |
 | `describe` | Load discovery results, scanning on first use. |
-| `addProject` | Local owner only. Supply the settings `revision` and a repository folder `path`. The local descriptor lists `projects` by ID and name. The registry stays on the original computer. |
-| `removeProject` | Local owner only. Supply the current `revision` and project `id`. Interactive owner chats can use `projects.list` and `projects.history` on the coordinator. Schedules and shared machines cannot. |
 | `scan` | Refresh installed clients, local models and registered MCP tool catalogs. Scanning grants no permissions. |
 | `set` | Supply `enabled:true`, an available `provider`, and explicit `consent:true`. Provide distinct available tool IDs in `tools` to include approved MCP tools. Built-ins are always available. `startInAgent` defaults to true. Legacy `maxSteps` and `autoSteps` values cannot impose a step count. Native planning also needs `workerConsent:true`. Include the current `revision` on the linked web workspace. Send `enabled:false` to disable. |
 | `add` | Register a trusted local MCP server with unique `name` and `endpoint`, plus `consent:true`. Up to six servers. Select and approve tools separately with `set`. |

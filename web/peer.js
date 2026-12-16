@@ -301,7 +301,11 @@ async function refresh(force=false) {
     if(request!==generation) return
     capture()
     if(!data) {
-      if(linked) {$('#linked-status p').textContent=e.message;return}
+      if(linked) {
+        $('#linked-status .luma-skeleton')?.remove()
+        $('#linked-status p').textContent=e.message
+        return
+      }
       $('#pair').disabled=false
       if(request===generation) $('#pair-error').textContent=e.message
     } else {
@@ -607,6 +611,7 @@ async function command(action,id) {
   }
   if(action==='delete-clip') return modal('Delete this clip?','This removes it from all devices in your account.<div class="row">'+button('confirm-delete','Delete','danger',id)+button('close','Cancel')+'</div>')
   if(['confirm-delete','send-clip','save-clips'].includes(action)) {
+    const source=dialog.querySelector('[data-do="'+action+'"]')
     const body=action==='confirm-delete'?{delete:id}:action==='save-clips'?media.changes():{text:$('#clip-text').value}
     if(action==='save-clips' && preferencesKey){
       const current=capturePolicy(data)
@@ -617,8 +622,9 @@ async function command(action,id) {
     }
     try{await api('clipboard',body)}
     finally{if(body.localCapture) changingCapture=false}
-    dialog.close()
-    return refresh(true)
+    await refresh(true)
+    if(source?.isConnected && dialog.open) dialog.close()
+    return
   }
   return goalCommand(action,id)
 }

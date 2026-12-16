@@ -2,11 +2,17 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
+## Version 0.6.45
+
+- Start two goals with different providers. Check the chosen machine, chat receipts and usage. Disconnect a test machine mid-run and verify no duplicate or fallback run.
+- On **Advanced**, share this desktop with your signed-in portal. Review the request on the host and stop sharing from either side.
+- Check Chats, Notes, Goals, Schedules and Workflows while loading, empty and populated on desktop and phone. Check keyboard access, reduced motion and both themes.
+- Scroll the terminal input completely offscreen in a phone browser. Tap a sequence of letters on the Luma keyboard. The keys should stay in place.
+
 ## Version 0.6.44
 
 - Attach a disposable tmux session and paste from the controlling phone or computer. Try denying clipboard access, reviewing multiple lines and detaching before a paste resolves. No paste should send Enter.
 - Switch the on-screen keyboard layout and tap keys near the bottom of the page. The terminal controls should stay in place.
-- Allow a test repository in **Agent settings → Git projects**. Compare a linked owner chat's latest commit with local Git. Remove the project and verify a new lookup no longer works.
 
 ## Version 0.6.43
 

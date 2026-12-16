@@ -5,25 +5,21 @@
 :root[data-theme=dark] :is(.wf-library,.wf-edit,.wf-picker){
   --wf-accent:#9be4cd;--wf-note:#c0cfcc;--wf-danger:#ffaaa6;--wf-spot:#213e38
 }
-.wf-row,.wf-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.wf-row{justify-content:space-between}
-.wf-library :is(h1,h2,h3),.wf-edit h2{margin:0;letter-spacing:-.03em}
-.wf-library>p,.wf-empty p,.wf-edit small,.wf-picker small{color:var(--wf-note);font-size:14px}
-.wf-library>p{margin:8px 0 22px}
-.wf-library article,.wf-empty,.wf-edit{
+.wf-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wf-library h3,.wf-edit h2{margin:0;letter-spacing:-.03em}
+.wf-edit small,.wf-picker small{color:var(--wf-note);font-size:14px}
+.wf-library article,.wf-edit{
   padding:clamp(16px,3vw,24px);background:var(--surface,#fff);border:1px solid var(--line,#d8e2e0);border-radius:20px
 }
 .wf-library article+article{margin-top:12px}
-.wf-empty{padding-block:52px;text-align:center}
-.wf-empty p{margin:4px 0}
 .wf-library details{margin:8px 0 16px}
 .wf-library details p{white-space:pre-wrap;font-size:14px}
 .wf-library summary{cursor:pointer;color:var(--wf-accent);font-size:14px}
-:is(.wf-library,.wf-edit) button{
+:is(.wf-actions,.wf-edit) button{
   background:transparent;color:inherit;cursor:pointer;font-size:14px;font-weight:550;
   border:1px solid var(--line,#d8e2e0);border-radius:12px;padding:8px 13px;min-height:40px
 }
-:is(.wf-library,.wf-edit) button:is(.wf-use,:hover){color:var(--wf-accent);background:var(--wf-spot)}
+:is(.wf-actions,.wf-edit) button:is(.wf-use,:hover){color:var(--wf-accent);background:var(--wf-spot)}
 :is(.wf-library,.wf-edit) button.wf-primary{background:#83dfc5;color:#0d342e;border-color:transparent}
 :is(.wf-library,.wf-edit) button.wf-remove,.wf-edit .wf-error{color:var(--wf-danger)}
 dialog.wf-edit{width:min(calc(100vw - 24px),510px);max-height:90dvh;overflow:auto;margin:auto}

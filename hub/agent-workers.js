@@ -1,5 +1,5 @@
-// Native planners have their own explicit grant. A planner can maintain a
-// plan or todo list. Only the coordinator can execute a Luma tool decision.
+// Isolated planners return JSON decisions to the coordinator. A separate
+// native task runs through the chosen CLI's normal headless interface.
 import {spawn} from 'node:child_process'
 import {access,constants,realpath,stat,writeFile} from 'node:fs/promises'
 import {dirname,join} from 'node:path'
@@ -14,7 +14,7 @@ const names=Object.keys(workerNames)
 const runner='/usr/bin/sandbox-exec'
 const off='Native agent unavailable. Check its installation and sign-in on the Mac, then scan again.'
 const invalid='The native agent could not return a verified decision. No new Luma action was dispatched.'
-const setup='Compatible installation. Sign-in hasn’t been checked. Uses the CLI’s own sign-in and native planning tools in a temporary workspace. Luma handles device and file actions on the coordinator. Provider charges may apply.'
+const setup='Native tasks use your existing CLI setup and its permissions on this Mac. Sign-in hasn’t been checked. Provider charges may apply.'
 const geminiSetup='Sign in to a separate Gemini profile on the Mac. In Terminal, run mkdir -p -m 700 "$HOME/.luma-gemini" && cd "$HOME/.luma-gemini" && HOME="$PWD" gemini then sign in with Google, exit and scan again.'
 const claudeSignature='=anchor apple generic and identifier "com.anthropic.claude-code" and certificate leaf[subject.OU] = "Q6L2SF6YDW"'
 const codexSignature='=anchor apple generic and identifier "codex" and certificate leaf[subject.OU] = "2DC432GLL2"'
@@ -114,7 +114,7 @@ async function installation(id){
             ready=meta.isDirectory() && meta.uid===uid && !(meta.mode&0o077) &&
               await realpath(login)===login && (await stat(join(login,'settings.json'))).isFile()
           }catch{}
-          return {file,home:profile,script,root:base+parts[0],stamp:runtime+':'+stamp,ready}
+          return {file,home:profile,taskHome:home,script,root:base+parts[0],stamp:runtime+':'+stamp,ready}
         }
       }catch{}
     }
@@ -210,8 +210,15 @@ export function workerResult(id,{code,output}){
       text=result.response
     }
   }catch{success=false}
-  // Only display a known remedy. CLI diagnostics may contain prompt text,
-  // sensitive directories, account details or links that cannot be trusted.
+  checkFailure(id,providerFailure,tokens,reportedCost)
+  if(code!==0) throw new ProviderError(off,502,tokens,reportedCost)
+  if(!success || typeof text!=='string' || !text.trim() || text.length>64000) throw new ProviderError(invalid,502,tokens,reportedCost)
+  return {text,...(tokens?{usage:tokens}:{}),...(reportedCost!==undefined?{reportedCost}:{})}
+}
+
+// Only display a known remedy. CLI diagnostics may contain prompt text,
+// sensitive directories, account details or links that cannot be trusted.
+function checkFailure(id,providerFailure,tokens,reportedCost){
   if(typeof providerFailure==='string'){
     const name=workerNames['worker:'+id]
     if(/not (?:logged|signed) in|login required|authentication required|unauthenticated|please (?:log|sign) in/i.test(providerFailure))
@@ -219,9 +226,97 @@ export function workerResult(id,{code,output}){
     if(/rate limit|usage limit|quota exceeded|resource_exhausted|too many requests/i.test(providerFailure))
       throw new ProviderError(name+' reached its provider limit. Try later or select a different provider.',429,tokens,reportedCost)
   }
-  if(code!==0) throw new ProviderError(off,502,tokens,reportedCost)
-  if(!success || typeof text!=='string' || !text.trim() || text.length>64000) throw new ProviderError(invalid,502,tokens,reportedCost)
-  return {text,...(tokens?{usage:tokens}:{}),...(reportedCost!==undefined?{reportedCost}:{})}
+}
+
+const taskFailure='Could not verify the native agent’s result. Check what ran before trying again.'
+const taskDenied='The native agent needs permission. Review its settings on this Mac.'
+
+function taskCommand(id,entry,choice){
+  // Only the trusted installation and existing preferences can set argv.
+  // Non-interactive provider defaults apply. Never turn an automatic
+  // planner preference into permission to run or edit on the machine.
+  const options=cliFlags(id,entry.options,choice)
+  if(['read-only','plan','dontAsk'].includes(choice?.permissions?.default))
+    options.push(...nativePermissions(id,entry.options,choice))
+  const args=id==='codex'?['exec','--json','--ephemeral','--skip-git-repo-check',...options,'-']:
+    id==='claude'?['--print','--input-format','text','--output-format','stream-json','--verbose','--no-session-persistence',...options]:
+    [entry.script,'--output-format','stream-json',...options]
+  const cwd=entry.taskHome||entry.home
+  // Use the user's CLI profiles, including installed connectors. Keep
+  // Luma's own runtime credentials and any parent agent state private.
+  const env={HOME:cwd,PATH:[dirname(entry.file),join(cwd,'.local/bin'),'/opt/homebrew/bin','/usr/local/bin',
+    '/usr/bin','/bin','/usr/sbin','/sbin'].join(':'),LANG:'en_US.UTF-8',NO_COLOR:'1'}
+  for(const key of ['USER','LOGNAME','TMPDIR','SHELL','LANG','LC_ALL','TZ'])
+    if(process.env[key]) env[key]=process.env[key]
+  return {args,cwd,env}
+}
+
+// Each task owns one JSONL decoder. Discard intermediate tool payloads
+// immediately, retaining only the final answer and provider accounting.
+// Bound a single record, not the number of tools or duration of a run.
+function taskStream(id,onProgress){
+  const decoder=new TextDecoder('utf-8',{fatal:true})
+  let tail='',text='',tokens,cost,diagnostic,failed=false,finished=false,denied=false
+  function handle(event){
+    if(typeof event?.type!=='string' || finished) throw Error()
+    if(event.type==='error' && event.severity!=='warning' && !/^Reconnecting\.\.\./.test(event.message)){
+      diagnostic=event.error?.message??event.message
+      failed=true
+    }
+    if(id==='codex'){
+      if(event.type==='turn.completed' || event.type==='turn.failed'){
+        const u=event.usage
+        tokens=usage(u?.input_tokens,u?.output_tokens,u?.cached_input_tokens)
+        finished=true
+        if(event.type==='turn.failed'){failed=true;diagnostic=event.error?.message??event.message}
+      }else if(event.type==='item.completed' && event.item?.type==='agent_message'){
+        text=event.item.text
+      }else if(['command_execution','file_change','mcp_tool_call','web_search','collab_tool_call'].includes(event.item?.type)){
+        if(event.type==='item.started') onProgress?.('Using a native tool')
+        if(event.type==='item.completed') onProgress?.('Reviewing tool results')
+      }
+    }else if(id==='claude'){
+      if(event.type==='result'){
+        const report=claudeCodeReport(event)
+        tokens=report.usage
+        cost=report.reportedCost
+        finished=true
+        text=event.result
+        denied=!!event.permission_denials?.length
+        if(event.subtype!=='success' || event.is_error!==false){failed=true;diagnostic=text}
+      }else if(event.type==='assistant' && event.message?.content?.some(part=>part.type==='tool_use'))
+        onProgress?.('Using a native tool')
+      else if(event.type==='user' && event.message?.content?.some(part=>part.type==='tool_result'))
+        onProgress?.('Reviewing tool results')
+    }else{
+      if(event.type==='result'){
+        const s=event.stats
+        tokens=usage(s?.input_tokens,s?.output_tokens,s?.cached)
+        finished=true
+        if(event.status!=='success'){failed=true;diagnostic=event.error?.message}
+      }else if(event.type==='message' && event.role==='assistant' && typeof event.content==='string'){
+        text=event.delta?text+event.content:event.content
+      }else if(event.type==='tool_use'){
+        text=''
+        onProgress?.('Using a native tool')
+      }else if(event.type==='tool_result') onProgress?.('Reviewing tool results')
+    }
+    if(typeof text!=='string' || text.length>64000) throw Error()
+  }
+  function write(chunk){
+    const lines=(tail+decoder.decode(chunk,{stream:!!chunk})).split('\n')
+    tail=chunk?lines.pop():''
+    if(tail.length>8*1024*1024) throw Error()
+    for(const line of lines) if(line.trim()) handle(JSON.parse(line))
+  }
+  function result({code}){
+    try{write()}catch{failed=true}
+    checkFailure(id,diagnostic,tokens,cost)
+    if(denied) throw new ProviderError(taskDenied,403,tokens,cost)
+    if(code!==0 || !finished || failed || !text.trim()) throw new ProviderError(taskFailure,502,tokens,cost)
+    return {text,...(tokens?{usage:tokens}:{}),...(cost!==undefined?{reportedCost:cost}:{})}
+  }
+  return {write,result}
 }
 
 const checks={codex:['--json','--output-schema','--ignore-user-config','--sandbox','--ephemeral'],
@@ -281,7 +376,28 @@ export function nativeWorkers({find=installation,start=spawn}={}){
       throw new ProviderError(off,report.status===503?503:502,report.usage,report.reportedCost)
     }
   }
-  return {discoverWorkers,workerComplete}
+  async function nativeTask(key,prompt,signal,choice,onProgress){
+    if(!names.includes(key)) throw new ProviderError(off,503)
+    if(typeof prompt!=='string' || !prompt.trim() || !prompt.isWellFormed() || prompt.includes('\0') ||
+      Buffer.byteLength(prompt)>128*1024) throw new ProviderError('Choose a shorter, valid text request.',400)
+    const id=key.slice(7)
+    let launched=false
+    try{
+      signal?.throwIfAborted()
+      const entry=await check(id,signal)
+      const {args,cwd,env}=taskCommand(id,entry,choice)
+      const stream=taskStream(id,onProgress)
+      launched=true
+      return await run(start,entry.file,args,{input:prompt,signal,task:{cwd,env,write:stream.write},parseResult:stream.result})
+    }catch(error){
+      const report=error instanceof ProviderError?error:{}
+      if(signal?.aborted || report.status===408)
+        throw new ProviderError('The native task stopped.',408,report.usage,report.reportedCost)
+      if(error instanceof ProviderError && [400,401,403,429].includes(error.status)) throw error
+      throw new ProviderError(launched?taskFailure:off,launched?502:503,report.usage,report.reportedCost)
+    }
+  }
+  return {discoverWorkers,workerComplete,nativeTask}
 }
 
-export const {discoverWorkers,workerComplete}=nativeWorkers()
+export const {discoverWorkers,workerComplete,nativeTask}=nativeWorkers()

@@ -1,10 +1,12 @@
 import {calendar,occurrences,schedulePreview,wallTime} from './schedule-time.js'
 import {runReceipt} from './usage-report.js'
+import {goalProviderPicker} from './agent-routing.js'
+import {libraryHeader,libraryBlank} from './sidebar.js'
 
 import {workflowPicker,mentionField,markReferences,promptLimit,referencePrompt} from './workflows.js'
 
-export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,close,post,toast,$,listTitle,when,deviceName,navigate,
-  online,scope,openScheduled,ownerRow,refresh,references}) {
+export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,close,post,toast,$,when,deviceName,navigate,
+  online,scope,openScheduled,ownerRow,refresh,references,api}) {
   const cadences={once:'Once',daily:'Every day',weekdays:'Weekdays',weekly:'Every week',interval:'At an interval'}
   const timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'
   const desc=s=>s.cadence==='interval'?'Every '+s.minutes+' min':cadences[s.cadence]
@@ -119,7 +121,7 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
   const stamps=new WeakMap()
   function patch(content){
     const schedules=visible(),ctx=runs(),canAdd=canSchedule()
-    const message=canAdd?'After sleep, Luma catches up once and skips overlapping runs.':
+    const message=canAdd?'Keep the coordinator running. After sleep, Luma catches up once and skips overlapping runs.':
       !online()?'Reconnect to create a schedule.':!ownerRow({})?'Only the coordinator owner can create schedules.':
       state().agent?.canSchedule!==true?'Update the coordinator to schedule Agent tasks.':'Choose a provider in Agent settings to create a schedule.'
     const host=$('#schedule-board')
@@ -143,16 +145,29 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
     })
     if(host && !changed && !before.size && $('#schedule-info').textContent===message && cards.every((node,i)=>host.children[i]===node)) return
     return ()=>{
-      if(!host) content.innerHTML=listTitle('Schedules','<button class="btn primary" id="schedule-new" data-do="sched-add" aria-haspopup="dialog" aria-describedby="schedule-info">'+icon('Plus')+'New schedule</button>')+
-        `<section class="intro-panel"><div class="row">${icon('CalendarClock')}<strong id="schedule-count"></strong></div>
-        <p id="schedule-info"></p></section>
-        <div id="schedule-board"></div>
-        <div class="empty" id="no-schedules">${icon('CalendarClock')}<strong>No schedules yet</strong><p>Describe a task and choose when Agent should run it.</p></div>`
+      if(!host){
+        const header=libraryHeader('schedules','sched-add')
+        header.lastElementChild.id='schedule-new'
+        header.lastElementChild.setAttribute('aria-describedby','schedule-info')
+        content.replaceChildren(header)
+        content.insertAdjacentHTML('beforeend',`<p class="library-info"><strong id="schedule-count"></strong><span id="schedule-info"></span></p>
+          <div id="schedule-board"></div>`)
+      }
       $('#schedule-new').disabled=!canAdd
       if($('#schedule-info').textContent!==message) $('#schedule-info').textContent=message
-      const label=schedules.length?schedules.filter(s=>s.status==='active').length+' active':'Run a task once or on repeat'
+      const label=schedules.length?schedules.filter(s=>s.status==='active').length+' active · ':''
       if($('#schedule-count').textContent!==label) $('#schedule-count').textContent=label
-      $('#no-schedules').hidden=!!cards.length
+      const empty=$('#no-schedules')
+      const info=$('#schedule-info').parentElement
+      if(!cards.length && canAdd && !empty){
+        const blank=libraryBlank('schedules','sched-add')
+        blank.id='no-schedules'
+        blank.append(info)
+        content.append(blank)
+      }else if(empty && (cards.length || !canAdd)){
+        $('#schedule-board').before(info)
+        empty.remove()
+      }
       const board=$('#schedule-board')
       for(const node of before.values()) node.remove()
       cards.forEach((node,i)=>{
@@ -247,8 +262,8 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
     agentForm({existing,fields,setZones,description,brief,draft,suggestion})
   }
   let review
-  function agentGoal(brief='',originalTarget){
-    agentForm({goal:true,brief,suggestion:{originalTarget}})
+  function agentGoal(brief='',originalTarget,provider){
+    agentForm({goal:true,brief,suggestion:{originalTarget,provider}})
   }
   function agentForm({goal=false,existing,fields,setZones,description,brief='',draft,suggestion}){
     const allowed=goal?canGoal:canSchedule
@@ -262,7 +277,8 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
     // sufficient to bind a different device or a replacement with the same name.
     const repeatMachine=!existing && !draft && originalTarget &&
       referencePrompt(brief) && /@Machine\[[^\]\r\n]+\] →\n/u.test(brief)
-    const machine=repeatMachine?originalTarget:fixed||draft?.timing.target||suggestion?.target||'mac'
+    const machine=goal?originalTarget||state().pool?.coordinatorId||'mac':
+      repeatMachine?originalTarget:fixed||draft?.timing.target||suggestion?.target||'mac'
     if(!choices.some(d=>d.id===machine)) throw new Error('Reconnect the requested machine and try again.')
     const action=goal?'Start goal':existing?existing.status==='finished'?'Save and reactivate':'Save changes':'Create schedule'
     const promptId=goal?'brief':'schedule-task',deviceId=goal?'goal-device':'schedule-machine'
@@ -281,14 +297,13 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
       <select id="${deviceId}" ${existing||draft||repeatMachine?'disabled':''}>
         ${choices.filter(d=>!repeatMachine || d.id===machine).map(d=>`<option value="${esc(d.id)}" ${d.id===machine?'selected':''}>${esc(d.name)}${d.online?'':' · Offline'}</option>`).join('')}
       </select>
-      ${goal?'':`<div class="schedule-destination">
+      ${goal?'<label for="goal-provider">AI provider</label><select id="goal-provider" disabled></select>':`<div class="schedule-destination">
           <div><label for="schedule-name">Schedule name</label><input id="schedule-name" maxlength="60" value="${esc(existing?.name)}" placeholder="Use the task title"></div>
           <div><label for="schedule-zone">Time zone</label><select id="schedule-zone" aria-describedby="schedule-preview"></select></div>
         </div>
       </details>${existing?`<p class="meta">${description}</p>`:''}`}
-      <p class="schedule-grant" id="${disclosure}">${goal?`${provider} will start now.`:
-        `${provider} runs in a fresh chat each time, even while you’re away.`}
-        ${goal?'Protected actions may need approval.':'Eligible instructions run automatically on this machine. Other actions need review.'}${disclosureText}</p>
+      <p class="schedule-grant" id="${disclosure}">${goal?'':`${provider} runs in a fresh chat each time, even while you’re away.
+        Eligible instructions run automatically on this machine. Other actions need review.${disclosureText}`}</p>
       <div class="row"><button type="submit" class="btn primary" id="${panel}-save" aria-describedby="${disclosure}" disabled>${action}</button>
         <button type="button" class="btn" data-do="close">Cancel</button></div>
     </form>`)
@@ -342,8 +357,12 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
       if(valid() && !sent && !busy) mentions?.refresh()
     }
     review=check
+    const providers=goal && goalProviderPicker({target,picker:$('#goal-provider'),terms:$('#goal-disclosure'),
+      preferred:suggestion.provider,coordinator:state().pool?.coordinatorId||'mac',changed:update,
+      discover:(data,signal)=>api('agent',data,AbortSignal.any([signal,AbortSignal.timeout(20000)]))})
     dialog.addEventListener('close',()=>{
       mentions?.dispose()
+      if(goal) providers.dispose()
       if(review===check) review=null
       form.remove()
       if(!sent && !draft && !goal && !dialog.open && document.activeElement===document.body){
@@ -376,7 +395,7 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
         existing?'Task and machine stay fixed.':'Leave out secrets and passwords.')
       if(hint.textContent!==message) hint.textContent=message
       hint.classList.toggle('problem',!!error || badName)
-      save.disabled=busy || !goal && !timing || !text || !!error || badName
+      save.disabled=busy || (goal?!providers.read():!timing) || !text || !!error || badName
       return error?'':text
     }
     form.oninput=update
@@ -391,7 +410,8 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
       const prompt=update()
       if(save.disabled || !prompt) return
       const title=name?.value.trim() || promptText(task.value).split('\n\nLuma references\n',1)[0].replace(/\s+/g,' ').replace(/[\p{C}]/gu,'').slice(0,60).replace(/[\uD800-\uDBFF]$/,'').trim() || 'Agent task'
-      const change=goal?{op:'createAgent',brief:prompt,target:target.value,revision:agent.revision,requestId}:
+      const selection=goal && providers.read()
+      const change=goal?{op:'createAgent',brief:prompt,target:target.value,revision:agent.revision,requestId,...selection}:
         {op:existing?'edit':'createAgent',...(existing?{id:existing.id}:{prompt,target:target.value,...(draft?{draft:draft.ref}:{})}),
           name:title,...timing,revision:agent.revision,consent:true,useDevicePolicy:true}
       modified=false
@@ -404,7 +424,7 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
       // A late refresh or a change while checking must never submit a
       // different expansion than the one reviewed when the user clicked.
       mentions?.refresh()
-      if(modified || prompt!==update() || !goal && !timing){
+      if(modified || prompt!==update() || (goal?selection!==providers.read():!timing)){
         busy=false
         save.textContent=action
         update()
@@ -429,7 +449,8 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
       document.getElementById(anchor)?.focus()
       toast(goal?'Goal started':existing?'Schedule updated':'Agent task scheduled')
     }
-    update()
+    if(goal) providers.load()
+    else update()
     const first=existing?name:task
     first.focus()
   }

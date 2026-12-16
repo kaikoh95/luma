@@ -1,8 +1,7 @@
 /* Shared by the Goals and Schedules pages. The workspace supplies color and type tokens. */
 :is(#goals,#schedules,.auto-dialog) :is(button,summary){overflow-wrap:anywhere;line-height:1.35}
 :is(#goals,#schedules,.auto-dialog) button{max-width:100%}
-:is(#goals,#schedules) .page-title h1:focus{outline:none}
-:is(#goals,#schedules) .page-title button:before{content:"+";font-size:20px;line-height:12px;font-weight:400}
+:is(#goals,#schedules) .library-head h1:focus{outline:none}
 .auto-copy{font-size:14px;color:var(--copy);line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
 .auto-bar,.auto-filters,.auto-actions,.auto-run{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
 .auto-bar,.auto-run{justify-content:space-between}

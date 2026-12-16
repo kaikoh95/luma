@@ -3,6 +3,7 @@ import {baseId} from './coordinator.js'
 // client of a trusted coordinator. Never merge their accounts, jobs or data.
 import {randomUUID} from 'node:crypto'
 import {MacLink} from './mac-link.js'
+import {GoalHost} from './paired-agents.js'
 import {requireThat} from './core.js'
 import {validate} from './planner.js'
 import {eligible} from './requests.js'
@@ -10,6 +11,7 @@ import {eligible} from './requests.js'
 export class LinkedMac {
   constructor(dir,hub){
     this.link=new MacLink(dir)
+    this.goals=new GoalHost(hub)
     this.hub=hub
     this.pending=0
     this.online=false
@@ -49,10 +51,12 @@ export class LinkedMac {
     return eligible(this.hub.device(baseId),job,true)
   }
   async poll(){
-    if(!this.link.connected || this.polling) return
+    if(!this.link.connected || this.polling || this.hub.sessions?.closed) return
+    clearTimeout(this.followUp)
     this.polling=true
     try{
       const current=await this.snapshot()
+      await this.goals.poll(this.link,current).catch(()=>{})
       const row=this.hub.pool?.readings.get(baseId)
       if(row && Date.now()-row.at<15000 && (!this.reported || row.at-this.reported>=9000)){
         this.reported=row.at
@@ -68,19 +72,38 @@ export class LinkedMac {
         await this.handle('jobs/'+ready.id+'/resolve',{status:'running',action:ready.action,value:ready.value,
           approval:ready.approvedUntil,account:current.account.id,from:ready.from,accountRun:ready.accountRun})
       }
-    }catch{this.online=false;this.pending=0}
-    finally{this.polling=false}
+    }catch(error){
+      if(error?.status===401 || error?.status===403) this.goals.disconnect()
+      this.online=false
+      this.pending=0
+    }
+    finally{
+      this.polling=false
+      if(this.online && this.goals.tasks.size && !this.hub.sessions?.closed){
+        this.followUp=setTimeout(()=>this.poll(),900)
+        this.followUp.unref()
+      }
+    }
   }
   async handle(path,data){
     if(path==='pair' && data){
       const mac=this.hub.device(baseId)
       const info=await this.link.pair(data.link,data.name,this.hub.catalog,mac.capabilities,mac.platform,this.hub.data.profile)
+      if(data.hostGoals===true) this.link.setHostGoals(info.id,true)
       // A fresh upstream pairing never inherits automatic execution consent.
       if(this.hub.data.pool?.autoRun){
         delete this.hub.data.pool.autoRun
         this.hub.save()
       }
       this.pending=0;this.online=true
+      return this.link.info
+    }
+    if(path==='host-goals' && data){
+      const info=this.link.setHostGoals(data.id,data.enabled)
+      if(!info.hostGoals){
+        this.goals.disconnect()
+        await this.link.call('agent',{op:'machinePoll',instance:this.goals.instance}).catch(()=>{})
+      }
       return info
     }
     if(path==='state' && !data) return this.snapshot()
@@ -88,7 +111,11 @@ export class LinkedMac {
       if(this.link.clipboard) return this.link.clipboard(data)
       requireThat(!Object.hasOwn(data,'automatic') && !Object.hasOwn(data,'localCapture'),409,'Automatic clipboard sharing is unavailable on this link.')
     }
-    if((path==='unpair'||path==='forget') && data) this.hub.assistance?.link?.disconnect()
+    if((path==='unpair'||path==='forget') && data){
+      this.goals.disconnect()
+      this.hub.assistance?.link?.disconnect()
+    }
+    if(path==='agent') requireThat(data?.op!=='machinePoll',403,'Only the receiving desktop can host goals.')
     if(path==='assist') requireThat(data?.op!=='host',403,'Screen offers must come from this desktop.')
     if(path==='unpair' && data) return this.link.unlink()
     if(path==='forget' && data) return this.link.forget()

@@ -538,6 +538,13 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     }
     if(s.terminalRef && ['assist-task','assist-goal','assist-resumeGoal','assist-run'].includes(action)) return feedback('Detach tmux first.')
     if(['assist-task','assist-goal','assist-takeover','assist-resumeGoal','assist-stopGoal'].includes(action)) return taskControl(action.slice(7),id)
+    if(action==='assist-view' && id===active){
+      host.classList.add('expanded')
+      const zoom=host.querySelector('[data-do="assist-zoom"]')
+      zoom.textContent='Shrink'
+      zoom.focus({preventScroll:true})
+      return
+    }
     if(locked() && action!=='assist-zoom') return feedback('Take over the app task before sending input.')
     if(action==='assist-zoom'){
       const big=host.classList.toggle('expanded')
@@ -607,5 +614,9 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       return taskControl('task',s.id,text)
     }}
   }
-  return {status,command,chat,appTask,get reviewing(){return !!currentReview()},get taskActive(){return workBusy || (liveWork() && work.chatId===chatId())},changeChat:()=>clearPlan(true)}
+  function sessionFor(id){
+    const s=session()
+    if(s?.id && assigned(s)===id && s.until>Date.now() && (hosting(s) || viewer(s))) return s
+  }
+  return {status,command,chat,appTask,sessionFor,get reviewing(){return !!currentReview()},get taskActive(){return workBusy || (liveWork() && work.chatId===chatId())},changeChat:()=>clearPlan(true)}
 }

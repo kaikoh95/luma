@@ -78,6 +78,7 @@
     </div>
   </div>
 
+  <div class="luma-skeleton page-load welcome-load" id="portal-loading" aria-hidden="true"></div>
   <section id="load-failed" hidden>
     <h1>Workspace unavailable</h1>
     <p>Check your connection, then try opening your machine pools again.</p>
@@ -159,6 +160,7 @@
     </aside>
 
     <div class="stage">
+      <div class="luma-skeleton page-load" id="page-loading" role="status" hidden><span class="sr-only"></span></div>
       <button id="waiting-input" type="button" hidden>
         <i data-icon="chat"></i><span id="waiting-count" aria-live="polite"></span><strong>Review next</strong>
       </button>
@@ -452,6 +454,7 @@
             <div id="agent-catalog"></div>
             <p>Changing providers or connectors stops running tasks.</p>
           </fieldset>
+          <div class="luma-skeleton" aria-hidden="true"></div>
         </div>
         <footer>
           <p id="agent-feedback" role="status"></p>
@@ -495,6 +498,7 @@
         <span id="chat-file-status" role="status" aria-atomic="true"></span>
         <button type="button" id="chat-file-refresh" class="quiet"><i data-icon="refresh"></i>Refresh</button>
       </div>
+      <div class="luma-skeleton" aria-hidden="true"></div>
       <ul id="chat-file-list" aria-label="Files in this chat"></ul>
     </dialog>
     <dialog id="agent-preview" aria-labelledby="agent-filename">

@@ -360,7 +360,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
           <span id="file-limits">UTF-8 text up to 16 KiB · TXT, MD, JSON or CSV.</span>
         </div>
         <div id="file-status" role="status" aria-atomic="true"></div>
-        <ul id="file-list" aria-label="Files in this chat"></ul>
+        <div class="luma-skeleton" aria-hidden="true"></div><ul id="file-list" aria-label="Files in this chat"></ul>
       </div>
       <div id="file-preview" hidden></div>
     </section>`)
@@ -503,6 +503,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       refresh.setAttribute('aria-disabled','true')
       $('#modal-error').textContent=''
       status.textContent='Loading files…'
+      list.setAttribute('aria-busy','true')
       list.replaceChildren()
       files=null
       view.syncImport()
@@ -516,6 +517,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
         if(view.live(version)) status.textContent='Couldn’t load a verified file list. Check the connection and refresh.'
       }finally{
         loading=false
+        list.removeAttribute('aria-busy')
         refresh.removeAttribute('aria-disabled')
       }
     }
@@ -536,13 +538,13 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
   async function setup(){
     if(!mayConfigure()) return toast('Open Agent settings on the owner’s coordinator.')
     dismiss()
-    modal('Agent settings',`<section id="agent-config" aria-label="Agent setup"><p role="status">Loading providers…</p></section>`)
+    modal('Agent settings',`<section id="agent-config" aria-label="Agent setup"><p role="status">Loading providers…</p>
+      <div class="luma-skeleton" aria-hidden="true"></div></section>`)
     const root=$('#agent-config')
     const binding=settingsScope=scope()
     const live=()=>dialog.open && root.isConnected && mayConfigure() && binding===scope()
     const get=id=>root.querySelector('#'+id)
     const all=selector=>Array.from(root.querySelectorAll(selector))
-    dialog.addEventListener('close',()=>{if(get('project-path')) get('project-path').value=''},{once:true})
     let descriptor,cli,checkVersion=0
     const selected=()=>all('[data-tool]:checked:not(:disabled)').map(el=>el.value)
     const provider=()=>descriptor.providers.find(c=>c.id===get('agent-provider').value)
@@ -665,83 +667,6 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
         <button class="model-link" type="button" data-remove="${i}">Remove</button>
       </div>`).join('')
     }
-    function projectPanel(open){
-      if(!Array.isArray(descriptor.projects) || !descriptor.revision) return ''
-      return `<details id="agent-projects" class="agent-group" ${open?'open':''}>
-        <summary>${icon('History')}Git projects<small id="project-count"></small>${icon('ChevronDown')}</summary>
-        <div>
-          <p id="project-access">In owner chats here and in your linked portal, the selected model can look up project names and recent local commit titles, dates and hashes. This grants no access to files, uncommitted changes or remote repositories.</p>
-          <ul id="project-list" aria-label="Projects with history access"></ul>
-          <label for="project-path">Repository folder on this computer</label>
-          <div class="project-actions">
-            <input id="project-path" placeholder="~/Projects/my-project" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="project-access">
-            <button class="btn" type="button" id="project-browse">Browse…</button>
-            <button class="btn" type="button" id="project-add" aria-describedby="project-access" disabled>Allow history</button>
-          </div>
-          <p id="project-status" role="status" aria-atomic="true"></p>
-        </div>
-      </details>`
-    }
-    function updateProjects(){
-      const area=get('agent-projects')
-      if(!area) return
-      const field=get('project-path'),add=get('project-add')
-      get('project-count').textContent=descriptor.projects.length+' allowed'
-      get('project-list').innerHTML=descriptor.projects.map(({name},index)=>`
-        <li><bdi>${esc(name)}</bdi><button type="button" class="model-link" data-revoke="${index}" aria-label="Remove history access for ${esc(name)}">Remove</button></li>`).join('')
-      const status=get('project-status')
-      area.oninput=e=>{
-        e.stopPropagation()
-        add.disabled=!field.value.trim()
-        status.textContent=''
-      }
-      field.onkeydown=e=>{if(e.key==='Enter' && !e.isComposing) e.preventDefault()}
-      add.onclick=()=>{
-        if(!field.value.trim()) return
-        changeProject({op:'addProject',path:field.value})
-      }
-      for(const remove of all('#project-list [data-revoke]')){
-        const {id}=descriptor.projects[Number(remove.dataset.revoke)]
-        remove.onclick=()=>changeProject({op:'removeProject',id})
-      }
-    }
-    async function changeProject(request){
-      if(!live() || root.inert) return
-      const adding=request.op==='addProject',status=get('project-status')
-      forgetCheck()
-      status.classList.remove('problem')
-      status.textContent=adding?'Checking local repository…':'Removing access…'
-      root.inert=true
-      try{
-        const next=await api('agent',{...request,revision:descriptor.revision})
-        if(!live()) return
-        if(!next?.revision || !Array.isArray(next.projects) || (adding?
-          !next.projects.some(p=>!descriptor.projects.some(old=>old.id===p.id)):
-          next.projects.some(p=>p.id===request.id))) throw new Error()
-        // Keep unsaved model, routing and connector edits in place. The
-        // other controls share this descriptor for their next save.
-        descriptor.revision=next.revision
-        descriptor.projects=next.projects
-        if(adding){
-          get('project-path').value=''
-          get('project-add').disabled=true
-        }
-        updateProjects()
-        status.textContent=adding?'History access granted.':'History access removed.'
-      }catch(error){
-        if(!live()) return
-        status.classList.add('problem')
-        status.textContent=error.status && error.status<500?error.message:
-          'Couldn’t confirm the change. Scan this computer again to check access.'
-      }finally{
-        root.inert=false
-        if(live()){
-          const retry=adding && status.classList.contains('problem')
-          const target=retry?get('project-path'):get('agent-projects').querySelector('summary')
-          target.focus({preventScroll:true})
-        }
-      }
-    }
     function discoveryPanel(data,keepOpen){
       if(!data.discovery) return ''
       const {apps=[],servers=[],scannedAt}=data.discovery
@@ -778,7 +703,6 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     function draw(data,draft=data,expanded,keepServers=false,keepDiscovery=false,chatSaved=false){
       const routingOpen=get('agent-routing')?.open
       const routesOpen=get('agent-routes')?.open
-      const projectsOpen=get('agent-projects')?.open
       descriptor=data
       const saved=authorized(data.tools)
       const unavailable=saved.size-data.catalog.filter(t=>t.available && saved.has(t.id)).length
@@ -802,7 +726,6 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
           <button type="button" class="btn" id="agent-check" aria-describedby="agent-check-note" hidden>Check connection</button>
           <div id="agent-check-status" role="status" aria-atomic="true"></div>
         </div>`:''}
-        ${projectPanel(projectsOpen)}
         ${discoveryPanel(data,keepDiscovery)}
         ${Array.isArray(data.tools) && (saved.size || data.catalog.some(connector))?`<div id="agent-count">${count(saved.size,'MCP tool')} authorized${unavailable>0?' ('+unavailable+' unavailable)':''}</div>`:''}
         ${connectorTools(draft.tools,expanded)}
@@ -820,7 +743,6 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
         <div class="agent-footer"><p id="agent-feedback" role="status"></p><div class="row"><button class="btn primary" id="agent-save" type="button">Save Agent settings</button>
         <button class="btn" data-do="close" type="button">Close</button></div></div>`
       const anchor=get('agent-discovery')||get('agent-servers')
-      updateProjects()
       agentRouting(anchor,data,change,routingOpen,chatSaved)
       agentRoutes(anchor,data,change,routesOpen)
       fillProviders(get('agent-provider'),data,draft)

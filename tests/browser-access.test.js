@@ -9,6 +9,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {test} from 'node:test'
 import {start} from '../hub/server.js'
+import {site} from '../hub/cloud.js'
 
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex')
 const web={name:'Studio browser',platform:'web',capabilities:['open_url','clipboard','launch']}
@@ -82,6 +83,14 @@ async function fixture(t) {
   return {app,dir,releaseDir,mac,browser,request,local,invite,session}
 }
 
+test('the screen QR opens the configured portal page without creating a pairing or screen request',async t=>{
+  const {local,app}=await fixture(t)
+  const {url,qr}=await local('browser/screen-qr')
+  assert.equal(url,site+'/workspace#advanced')
+  assert.match(qr,/^data:image\/png;base64,/)
+  assert.ok(!app.hub.invite && !app.hub.assistance.session)
+})
+
 test('browser and native invitations are distinct and pair only on the intended listener',async t=>{
   const {dir,request,local,invite,session}=await fixture(t)
   const peer=session()
@@ -132,7 +141,7 @@ test('browser clients see their account and granted actions without local dashbo
   assert.ok(!state.unattended.includes('shortcut'))
   for(const key of ['profile','managedDevices','notes','timers','addresses','linkedMac','appCatalog'])
     assert.ok(!(key in state),key+' is restricted to the dashboard')
-  for(const path of ['browser/status','linked/state']) await client.api(path,undefined,404)
+  for(const path of ['browser/status','browser/screen-qr','linked/state']) await client.api(path,undefined,404)
   for(const path of ['accounts','edit','invite','browser/invite','browser/access','outline'])
     await client.api(path,{},404)
   await request(browser,'/index.html',{status:404})

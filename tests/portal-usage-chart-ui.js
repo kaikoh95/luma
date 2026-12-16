@@ -193,6 +193,8 @@ async function chatIndex(){
   assert.deepEqual(await search.evaluate(el=>[el===document.activeElement,el.selectionStart,el.selectionEnd]),[true,1,4])
   await search.fill('no title')
   assert.equal(await rows.count(),0)
+  assert(await library.locator('.library-blank').isHidden())
+  assert(await library.locator('.cl-empty').isVisible())
   await search.press('Escape')
   assert.equal(await rows.count(),4)
   await page.setViewportSize({width:320,height:720})

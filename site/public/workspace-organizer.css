@@ -1,7 +1,10 @@
-#organizer .page-title button:before{content:"+";font-size:20px;line-height:12px;font-weight:400}
 #organizer button,.org-dialog button{max-width:100%;line-height:1.35}
 .org-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-#organizer>.org-row{margin:16px 0}
+#organizer>.org-row{margin:0 0 16px}
+#organizer>.org-row button{min-height:44px}
+#organizer>.org-row small{margin-inline-start:6px;color:var(--library-copy,var(--copy))}
+@media(max-width:610px){#organizer>.org-row small{display:none}}
+#organizer .library-blank{padding-top:max(12px,clamp(24px,14dvh,180px) - 60px)}
 .org-tab,.org-pick{padding:9px 15px;background:white;border:1px solid var(--line);border-radius:22px;color:var(--copy);font-weight:510}
 .org-tab:hover,.org-pick:hover{background:var(--paper)}
 .org-tab[aria-pressed=true]{background:var(--mint);color:#146252;border-color:#cee9df}

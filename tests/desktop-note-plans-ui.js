@@ -37,6 +37,13 @@ try{
     window.fetch=async(path,{method,signal,body})=>{
       if(path==='/v1/state' && method==='GET') return f.offline?Response.json({error:'Offline'},{status:503}):Response.json(state)
       const data=JSON.parse(body||'{}')
+      if(path==='/v1/agent' && method==='POST' && data.op==='goalProviders'){
+        if(Object.keys(data).sort().join()!=='op,target') return unexpected('goal discovery')
+        const providers=data.target==='mac'?[{id:'test',name:'Test provider',external:true},{id:'other',name:'Alternative',external:false}]:
+          [{id:'remote',name:'On second machine',external:false}]
+        if(f.holdTarget===data.target) await new Promise(resolve=>f.releaseScan=resolve)
+        return Response.json({providers,revision:'revision-'+data.target,defaultProvider:providers[0].id})
+      }
       if(path==='/v1/organizer' && method==='POST'){
         if(data.op==='list') return Response.json({...data,libraryV1:true,notes:[note],pageSize:10,noteCount:1,
           totalNotes:1,pinnedCount:0,openTaskCount:2})
@@ -85,6 +92,27 @@ try{
   assert.equal(await page.locator('#mode').count(),0)
   assert.match(await page.innerText('#goal-disclosure'),/Test provider.*start now.*Charges/)
   assert.equal(await page.inputValue('#goal-device'),'mac')
+  const provider=modal.getByLabel('AI provider')
+  assert.equal(await provider.inputValue(),'')
+  assert.deepEqual(await provider.locator('option').allTextContents(),
+    ['Machine default · Test provider','Test provider · External','Alternative · Local'])
+  await provider.selectOption('other')
+  assert.match(await page.innerText('#goal-disclosure'),/^Alternative/)
+  assert.doesNotMatch(await page.innerText('#goal-disclosure'),/Charges/)
+  await page.evaluate(()=>{fixture.holdTarget='second'})
+  await page.selectOption('#goal-device','second')
+  assert(await provider.isDisabled())
+  assert(await page.isDisabled('#goal-agent-save'))
+  await page.selectOption('#goal-device','mac')
+  await page.evaluate(()=>fixture.releaseScan())
+  await tick()
+  assert.equal(await provider.inputValue(),'other')
+  await page.evaluate(()=>{fixture.holdTarget=null})
+  await page.selectOption('#goal-device','second')
+  assert.equal(await provider.inputValue(),'')
+  assert.match(await page.innerText('#goal-disclosure'),/^On second machine/)
+  await page.selectOption('#goal-device','mac')
+  assert.equal(await provider.inputValue(),'other')
   assert.doesNotMatch(await modal.innerHTML(),/Private minutes|Internal detail|First task|Meet Robin/)
   assert.deepEqual(await calls(),{checks:[check],writes:[],unexpected:[]})
   const goalSave=page.locator('#goal-agent-save')
@@ -101,7 +129,7 @@ try{
   await page.locator('main[data-page=goals]').waitFor()
   const requestId=(await calls()).writes[0].data.requestId
   assert.match(requestId,/^[a-f0-9-]{36}$/)
-  assert.deepEqual((await calls()).writes,[{path:'/v1/goals',data:{op:'createAgent',target:'mac',brief:edited+' today',requestId,revision:'original-grant'}}])
+  assert.deepEqual((await calls()).writes,[{path:'/v1/goals',data:{op:'createAgent',target:'mac',brief:edited+' today',requestId,revision:'original-grant',provider:'other',providerRevision:'revision-mac'}}])
 
   // Selecting a machine never dispatches. Revoking the selected machine
   // between review and submit must block the request and preserve the text.

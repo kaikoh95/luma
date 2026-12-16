@@ -82,6 +82,7 @@ function render() {
   $('installed').hidden=selected!==recommended && !tailnet && !local
   $('requirements').textContent = platform.requirements
   $('availability').hidden = Boolean(file)
+  $('download-loading').hidden = files !== null
   $('retry').hidden = files === null
   $('message').textContent = failed ? 'Couldn’t load downloads. Check the connection to your coordinator.' :
     files === null ? 'Checking the coordinator for downloads…' : 'The coordinator doesn’t have the ' + platform.title + ' build yet.'

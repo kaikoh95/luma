@@ -172,6 +172,29 @@ async function testView(portal,mobile){
   await press('.sv-paste-cancel')
   await page.locator('.sv-paste-review').waitFor({state:'hidden'})
   assert.deepEqual(await read(),preview,label+' cancelling a paste at the end of the page')
+  // Reproduce a phone scrolled down to just the on-screen keys. No tap
+  // may pull the hidden device input or terminal output back into view.
+  if(mobile){
+    await page.evaluate(()=>{
+      const space=document.createElement('div')
+      space.style.cssText='min-height:800px;flex:none'
+      f.host.after(space)
+      f.outer.scrollTop+=f.host.querySelector('.sv-tools').getBoundingClientRect().top-90
+    })
+    await press('.sv-keyboard-toggle')
+    await page.evaluate(()=>{
+      f.outer.scrollTop+=f.host.querySelector('.sv-controls').getBoundingClientRect().top-6
+    })
+    const offscreen=await read()
+    assert(await page.evaluate(()=>f.pre.getBoundingClientRect().bottom<0 &&
+      f.host.querySelector('.sv-type').getBoundingClientRect().bottom<0))
+    const text='keyboardtest'
+    for(const c of text){
+      await press('[data-char='+c+']')
+      assert.deepEqual(await read(),offscreen,label+' virtual typing never reveals the offscreen input')
+    }
+    assert.equal(await page.evaluate(n=>f.input.slice(-n).map(p=>p.text).join(''),text.length),text)
+  }
   await page.evaluate(()=>f.view.dispose())
   await page.close()
 }

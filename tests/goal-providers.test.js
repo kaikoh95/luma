@@ -1,0 +1,204 @@
+// Exercise the same goal start through both owner surfaces. This coordinator
+// and relay exist only for the test. Nothing talks to a real provider.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
+import {setTimeout as delay} from 'node:timers/promises'
+import {fixture} from './cloud-fixture.js'
+import {PairedAgents} from '../hub/paired-agents.js'
+
+async function setup(t){
+  const {hub,pair,close}=await fixture()
+  t.after(close)
+  const owner=await pair('owner','web','Workspace')
+  const calls=[]
+  const models={
+    current:{name:'Starter',provider:'ollama',enabled:true,local:true},
+    'saved:openai':{name:'Alternate',provider:'openai',enabled:true,local:false}
+  }
+  Object.assign(hub.ai,{
+    agentModel:id=>models[id],
+    info:()=>models.current,
+    settings:async()=>({configs:{openai:{}}}),
+    discoverServers:async()=>({providers:[],servers:[]}),
+    agentCompletion:async(id,input,signal,self)=>{
+      calls.push({id,self,goal:JSON.parse(input.user).goal})
+      return {text:JSON.stringify({tool:'finish',input:{},answer:'Done using '+id}),usage:{input:5,output:3}}
+    }
+  })
+  const none=async()=>[]
+  Object.assign(hub.agent,{scanCLI:none,scanWorkers:none,scanApps:none,scanInstalled:none})
+  const desktop={id:'mac',call:(op,data)=>op==='agent'?hub.agent.handle('mac',data):hub.goalRunner.handle(data,'mac')}
+  const discover=actor=>actor.call('agent',{op:'goalProviders',target:'mac'})
+  const start=(actor,revision,options={})=>actor.call('goals',{op:'createAgent',requestId:randomUUID(),brief:'Prepare an outline',
+    target:'mac',revision:hub.agent.revision,providerRevision:revision,...options})
+  async function drain(){
+    for(let i=0;hub.sessions.active.size && i<200;i++) await delay(10)
+    assert.equal(hub.sessions.active.size,0)
+  }
+  return {desktop,owner,hub,pair,calls,start,discover,drain}
+}
+
+for(const surface of ['desktop','owner']) test(surface+' can choose a provider for one goal without changing other runs or defaults',async t=>{
+  const context=await setup(t)
+  const {hub,calls,start,discover,drain}=context,actor=context[surface]
+  const original=hub.agent.settings()
+  const {providers,defaultProvider,revision}=await discover(actor)
+  assert.equal(defaultProvider,'current')
+  assert.ok(revision)
+  assert(providers.some(p=>p.id===defaultProvider))
+  assert(providers.some(p=>p.id==='saved:openai' && p.external===true))
+  assert.deepEqual(calls,[])
+  const override={requestId:randomUUID(),provider:'saved:openai',brief:'Prepare a different outline'}
+  const [{goal:custom},{goal:standard}]=await Promise.all([start(actor,revision,override),start(actor,revision)])
+  await drain()
+  assert.equal(custom.provider,override.provider)
+  assert.equal(standard.provider,undefined)
+  const receipts=hub.state(actor.id).goals
+  assert.equal(receipts.find(g=>g.id===custom.id)?.provider,override.provider)
+  assert.equal(receipts.length,2)
+  assert.deepEqual(receipts.map(g=>g.state),['complete','complete'])
+  assert.equal((await start(actor,revision,override)).goal.id,custom.id)
+  await assert.rejects(start(actor,revision,{...override,provider:'current'}),{status:409})
+  assert.deepEqual(calls.sort((a,b)=>a.id.localeCompare(b.id)),[
+    {id:'current',self:actor.id,goal:'Prepare an outline'},
+    {id:override.provider,self:actor.id,goal:override.brief}
+  ])
+  assert.deepEqual(hub.agent.settings(),original)
+})
+
+test('stale and unavailable provider selections never run a goal with a substitute',async t=>{
+  const {hub,owner,discover,start,calls}=await setup(t)
+  const {revision}=await discover(owner)
+  await assert.rejects(start(owner,randomUUID(),{provider:'saved:openai'}),{status:409})
+  await assert.rejects(start(owner,revision,{provider:'saved:unavailable'}),{status:409})
+  assert.deepEqual(calls,[])
+  assert.deepEqual(hub.data.goals,[])
+  assert.deepEqual(hub.sessions.rows,[])
+})
+
+const revision='a'.repeat(64)
+const provider={id:'desk',name:'Desktop model',external:false}
+const inventory={defaultProvider:provider.id,providers:[provider],revision}
+const stale={status:409}
+
+function paired(t){
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:100000})
+  const target=randomUUID(),instance=randomUUID()
+  const device={id:target,platform:'linux',accountId:'owner'}
+  const hosts=new PairedAgents({clipOwner:id=>id===target?device:undefined})
+  const poll=patch=>hosts.poll(target,{instance,revision,...patch})
+  const selection={target,id:provider.id,providerRevision:revision}
+  const run=(brief,controller=new AbortController())=>hosts.run(selection,brief,controller.signal)
+  return {poll,run,device,hosts,target,selection}
+}
+
+test('a heartbeat renews the inventory lease and expiry retires pending work without redelivery',async t=>{
+  const {poll,run,hosts,target}=paired(t)
+  assert.equal(poll().refresh,true)
+  assert.throws(()=>hosts.inventory(target),stale)
+  poll({...inventory,providers:[{...provider,path:'/fixture/model',options:{private:true}}]})
+  assert.deepEqual(hosts.inventory(target),inventory)
+  const ended=assert.rejects(run('Draft a summary'),stale)
+  t.mock.timers.tick(25000)
+  assert.equal(poll().task.brief,'Draft a summary')
+  t.mock.timers.tick(25000)
+  assert.deepEqual(hosts.inventory(target),inventory)
+  t.mock.timers.tick(11000)
+  await ended
+  assert.throws(()=>hosts.inventory(target),stale)
+  assert.equal(poll().refresh,true)
+  assert.deepEqual(poll(inventory).active,[])
+})
+
+test('each queued goal is delivered once and only its own receipt can complete it',async t=>{
+  const {poll,run}=paired(t)
+  poll(inventory)
+  const first=run('Outline'),second=run('Summarize')
+  const a=poll(),b=poll()
+  assert.deepEqual([a.task.brief,b.task.brief],['Outline','Summarize'])
+  assert.notEqual(a.task.id,b.task.id)
+  assert.equal(poll().task,undefined)
+  const done={id:b.task.id,reply:'Summary',failed:false,usage:{input:5}}
+  assert.deepEqual(poll({done}).active,[a.task.id])
+  assert.equal((await second).usage.input,5)
+  assert.deepEqual(poll({done}).active,[a.task.id])
+  assert.deepEqual(poll({done:{id:a.task.id,reply:'Outline ready',failed:false}}).active,[])
+  assert.equal((await first).reply,'Outline ready')
+  assert.equal(poll().task,undefined)
+})
+
+test('cancelling before or after delivery removes only the selected job and ignores late replies',async t=>{
+  const {poll,run}=paired(t)
+  poll(inventory)
+  const a=new AbortController(),b=new AbortController()
+  const before=assert.rejects(run('Skip this',a),stale)
+  const after=assert.rejects(run('Start this',b),stale)
+  a.abort()
+  const {task}=poll()
+  assert.equal(task.brief,'Start this')
+  b.abort()
+  await Promise.all([before,after])
+  assert.deepEqual(poll({done:{id:task.id,reply:'Too late',failed:false}}).active,[])
+  assert.throws(()=>run('Already stopped',a),{name:'AbortError'})
+  assert.equal(poll().task,undefined)
+})
+
+test('an instance or provider revision change retires outstanding goals and requires a fresh inventory',async t=>{
+  for(const change of [{instance:randomUUID()},{revision:'b'.repeat(64)}]){
+    const {poll,run,hosts,target}=paired(t)
+    poll(inventory)
+    const ended=assert.rejects(run('Draft a summary'),stale)
+    const {task}=poll()
+    assert.equal(poll(change).refresh,true)
+    await ended
+    assert.throws(()=>hosts.inventory(target),stale)
+    assert.deepEqual(poll({...inventory,...change,done:{id:task.id,reply:'Old reply',failed:false}}).active,[])
+    t.mock.timers.reset()
+  }
+})
+
+test('browser, shared and other-account devices cannot host or consume a goal',t=>{
+  const {poll,hosts,target,device}=paired(t)
+  for(const patch of [{platform:'web'},{shared:true},{accountId:'other'}]){
+    Object.assign(device,{platform:'linux',accountId:'owner',shared:false},patch)
+    assert.throws(()=>poll(inventory),{status:403})
+    assert.throws(()=>hosts.inventory(target),stale)
+  }
+})
+
+test('removing a paired machine immediately invalidates its provider list',async t=>{
+  const {hub,pair,owner}=await setup(t)
+  const peer=await pair('owner','linux','Studio')
+  const data={op:'machinePoll',instance:randomUUID(),...inventory}
+  await peer.call('agent',data)
+  const view=()=>owner.call('agent',{op:'goalProviders',target:peer.id})
+  assert.deepEqual(await view(),inventory)
+  hub.unpair(peer.id)
+  assert.throws(()=>hub.agent.machines.inventory(peer.id),stale)
+  await assert.rejects(view(),{status:404})
+})
+
+test('a lost paired machine cannot cause the coordinator to retry the brief with its own provider',async t=>{
+  const {hub,pair,owner,start,drain,calls}=await setup(t)
+  const peer=await pair('owner','windows','Studio')
+  const instance=randomUUID()
+  const poll=patch=>peer.call('agent',{op:'machinePoll',instance,revision,...patch})
+  await poll(inventory)
+  const select={target:peer.id,provider:provider.id,requestId:randomUUID()}
+  await assert.rejects(start(owner,revision,{...select,provider:'current'}),stale)
+  const {goal}=await start(owner,revision,select)
+  let delivered
+  for(let i=0;i<100 && !delivered;i++){
+    delivered=(await poll()).task
+    if(!delivered) await delay(10)
+  }
+  assert.equal(delivered?.provider,provider.id)
+  const afterRestart=await poll({...inventory,instance:randomUUID()})
+  assert.equal(afterRestart.task,undefined)
+  assert.deepEqual(afterRestart.active,[])
+  await drain()
+  assert.equal(hub.state(owner.id).goals.find(row=>row.id===goal.id).state,'blocked')
+  assert.equal((await start(owner,revision,select)).goal.id,goal.id)
+  assert.deepEqual(calls,[])
+})

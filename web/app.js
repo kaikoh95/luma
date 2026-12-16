@@ -12,7 +12,7 @@ import {tmuxReceipt,tmuxCard,chatReply} from './tmux-card.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel,screenFor,desktopGuide} from './assist.js'
-import {chatLibrary,mountSidebar,titles,bindAccountMenu,chatPermissions} from './sidebar.js'
+import {chatLibrary,mountSidebar,titles,bindAccountMenu,chatPermissions,libraryHeader,libraryBlank} from './sidebar.js'
 import {chatMeter,currentUsage,conversationUsage,usageTotals,usageInfo,sessionPanel} from './metrics.js'
 import {usageChart} from './usage-chart.js'
 import {sessionSearch} from './usage-search.js'
@@ -24,9 +24,10 @@ import { mediaPanel } from './media.js'
 
 const $ = selector=>document.querySelector(selector)
 const $$ = selector=>Array.from(document.querySelectorAll(selector))
+if(location.pathname==='/' && !history.state?.chat) $('#desktop-loading')?.classList.add('welcome-load')
 const esc = value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
 const icon = (key,cls='')=>`<svg aria-hidden="true" class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">${icons[key]||icons.Sparkles}</svg>`
-mountSidebar(icons)
+mountSidebar()
 const accountMenu=bindAccountMenu()
 for(const node of $$('[data-icon]')) node.innerHTML=icon(node.dataset.icon)
 const input=$('#input'), dialog=$('#dialog'), content=$('#content'), main=$('main')
@@ -930,13 +931,79 @@ function advanced(){
     <select id="advanced-machine" aria-describedby="advanced-status">${device?'':'<option value="" selected disabled>Choose a machine</option>'}
       ${desktopMachines().map(d=>`<option value="${esc(d.id)}" ${d===device?'selected':''}>${deviceName(d.id)} · ${d.id==='mac'?'Coordinator':d.platform==='macos'?'Mac':d.platform==='linux'?'Linux':'Windows'}${d.online?'':' · Offline'}</option>`).join('')}
     </select>
-    ${device && own && reachable? `<div class="desktop-card">
-      <div class="screen-info"><h3>Screen sharing</h3>${desktopGuide(device.platform)}</div>
-      ${screen?button('advanced-screen','Request control','primary',device.id):local?button('pool','Machine pool','soft'):''}
-    </div>`:''}
+    ${device && own && reachable?'<div id="advanced-sharing" class="desktop-card"></div>':''}
     <div class="row"><span class="tile teal">${icon('Monitor')}</span><h3>tmux sessions</h3></div>
     <p id="advanced-status" role="status" ${status?'':'hidden'}>${status}</p>
     <div id="advanced-sessions"></div></section>`
+}
+function hostShareScope(access){
+  if(view!=='advanced' || advancedMachine!=='mac') return
+  const {own,reachable}=access??advancedAccess(),{assistance:a,cloud}=state
+  if(own && reachable && !a?.session && (a?.hostAvailable??a?.available) &&
+    a?.accounts?.includes(state.account.id) && cloud?.enabled && cloud.paired)
+    return JSON.stringify([scopeOf(state),cloud.machineId])
+}
+// Keep this card separate from the mounted terminal. Incoming requests,
+// access changes and trusted connections must not replace its input field.
+function renderScreenCard(){
+  const card=$('#advanced-sharing')
+  if(!card) return
+  const access=advancedAccess(),{device,local,screen}=access,a=state.assistance
+  const s=assist.sessionFor(device.id)
+  let status,actions=''
+  if(s){
+    status=local?s.active?'Sharing with '+s.name:s.connecting?'Connecting to '+s.name:s.name+' requests screen control.':
+      s.active?'You’re viewing this screen.':s.permissionRequired?'Waiting for Mac permissions.':'Waiting for approval on this computer.'
+    if(local && !s.active && !s.connecting) actions=button('assist-review','Review request','primary',s.id)
+    if(!local && s.active) actions=button('assist-view','View screen','primary',s.id)
+    actions+=button('assist-stop',s.active?'Stop sharing':local && !s.connecting?'Decline':'Cancel request','danger',s.id)
+  }else if(a?.session){
+    status='Finish the current screen session before starting another.'
+  }else if(!local){
+    status=screen?'Either person can stop sharing.':'Screen control is unavailable. Check linked screen requests in Machine pool on that computer.'
+    if(screen) actions=button('advanced-screen','Request control','primary',device.id)
+  }else if(!(a?.hostAvailable??a?.available)){
+    status='Screen sharing is unavailable on this computer. Check the installed Luma app and its screen permissions.'
+    if(handlers?.lumaPermissions) actions=button('mac-permissions','Mac permissions…','primary')
+  }else{
+    const allowed=a.accounts?.includes(state.account.id)
+    if(!allowed){
+      status='Screen requests are off for your paired devices.'
+      actions=button('assist-access','Set up screen access','primary',state.account.id)
+    }else{
+      const paired=hostShareScope(access)
+      status=paired?'View and control this screen from your paired workspace on another device.':
+        'Request this screen from a paired device, or connect your web workspace.'
+      if(paired) actions=button('share-screen',icon('QrCode')+'Share this screen','primary')
+      else if(state.cloud) actions=button('cloud-info','Connect workspace','primary')
+      actions+=button('assist-access','Manage access','soft',state.account.id)
+    }
+    if(a.upstream && (a.upstream.enabled || state.linkedMac?.online))
+      actions+=button('assist-upstream','Linked pool access','soft')
+  }
+  if(!changed('screen-card',[device.id,device.platform,status,actions]) && card.childElementCount) return
+  card.innerHTML=`<div class="screen-info"><h3>Screen sharing</h3><p class="meta" role="status">${esc(status)}</p>
+    ${desktopGuide(device.platform)}</div>${actions?`<div class="screen-actions">${actions}</div>`:''}`
+}
+async function shareScreen(){
+  const scope=hostShareScope()
+  if(!scope) return toast('Check screen access and your paired workspace first.')
+  const name=advancedAccess().device.name
+  modal('Share this screen',`<p>Scan on another device and sign in to your paired workspace.</p>
+    <div id="screen-qr" role="status">Preparing link…</div>
+    <p>In <b>Advanced</b>, select ${state.pool.configured?'<b>'+esc(name)+'</b>':'the coordinator'} and choose <b>Request control</b>. Review the request here unless the workspace is trusted.</p>
+    <p class="meta">The link opens Advanced. It doesn’t grant access or start sharing.</p>`)
+  const panel=$('#screen-qr')
+  const current=()=>dialog.open && panel.isConnected && scope===hostShareScope()
+  try{
+    const {url,qr}=await api('browser/screen-qr')
+    if(!current()) return
+    panel.innerHTML=`<img class="qr" alt="Open Advanced in the web workspace" src="${esc(qr)}">
+      <div class="center"><p>${esc(url)}</p><button type="button" class="btn soft">${icon('Copy')}Copy link</button></div>`
+    panel.querySelector('button').onclick=()=>copy(url,current).catch(e=>{if(current()) $('#modal-error').textContent=e.message})
+  }catch{
+    if(current()) panel.textContent='Open your linked web workspace on the other device.'
+  }
 }
 async function openScreenControls(id){
   const chosen=view==='pool'?online && id!==state.self && id!=='mac' && targetDevice(id)?.online &&
@@ -1046,7 +1113,7 @@ function focusNote(id,plan=false){
   if(!id || view!=='notes' || dialog.open || document.activeElement!==document.body) return
   const row=$$('#note-library [data-note]').find(card=>card.dataset.note===id)
   const action=plan && row?.querySelector('.nl-plan') || row?.querySelector('[data-do="edit-note"]')
-  ;(action||$('#note-library input[type="search"]'))?.focus({preventScroll:true})
+  ;(action||$('#note-library .library-blank button')||$('#note-library input[type="search"]'))?.focus({preventScroll:true})
 }
 function sameNotes(a,b){
   // Small unchanged sections are sent in full. The larger ones reuse their
@@ -1102,8 +1169,8 @@ function openLinkedNote(){
   })
 }
 function notes(){
-  return listTitle('Notes',button('edit-note',icon('Plus')+'New note','primary'))+
-    '<div id="note-library" aria-busy="true"></div>'
+  return libraryHeader('notes','edit-note').outerHTML+
+    '<div id="note-library" aria-busy="true"><div class="luma-skeleton" role="status" aria-label="Opening Notes"></div></div>'
 }
 
 const noteFilters=()=>library?{notePage:library.page,noteQuery:library.query,noteFilter:library.filter}:{}
@@ -1178,7 +1245,7 @@ async function mountLibrary(host){
       return true
     }
     const pane=library=noteLibrary(host,{
-      plan,canSchedule:schedules.canSchedule,
+      plan,canSchedule:schedules.canSchedule,blank:libraryBlank('notes','edit-note'),
       load:async data=>{
         if(!active()) throw Error('Reopen Notes.')
         const snapshot=await api('organizer',data,data.op==='list'?signal:undefined)
@@ -1213,10 +1280,16 @@ const goalStatus={planned:'Ready to start',active:'In progress',blocked:'Needs h
 function withAI(){return state.canThink && (state.intelligence?.enabled ?? state.profile.intelligence)}
 function goals(){
   const items=state.goals.filter(g=>g.mode==='agent' && g.owner===state.self)
-  if(!schedules.canGoal() && !items.length) return listTitle('Goals','')+
-    empty('ListChecks','Connect an agent to get started','Choose a provider in Agent settings and reconnect to the coordinator.')+
-    button('agent-setup','Agent settings','primary')
-  return listTitle('Goals',schedules.canGoal()?button('goal',icon('Plus')+'New goal','primary'):'')+ (items.map(g=>{
+  const header=libraryHeader('goals','goal')
+  header.lastElementChild.disabled=!schedules.canGoal()
+  if(!schedules.canGoal() && !items.length){
+    const setup=libraryBlank('goals')
+    setup.querySelector('h2').textContent='Connect an agent to get started'
+    setup.querySelector('p').textContent='Choose a provider in Agent settings and reconnect to the coordinator.'
+    setup.insertAdjacentHTML('beforeend',button('agent-setup','Agent settings','primary'))
+    return header.outerHTML+setup.outerHTML
+  }
+  return header.outerHTML+ (items.map(g=>{
     const done=g.state!=='active'
     return `<article class="goal" id="goal-${g.id}" tabindex="-1" aria-labelledby="goal-title-${g.id}">
       <div class="row"><span class="badge">${goalStatus[g.state]}</span><span class="meta">${deviceName(g.currentTarget||g.target)} · ${when(g.createdAt)}</span></div>
@@ -1226,7 +1299,7 @@ function goals(){
       ${done && schedules.canGoal()?button('repeat','Use again','',g.id):''}
       ${schedules.canSchedule()?button('goal-schedule',icon('CalendarClock')+'Schedule','',g.id):''}
       ${button(done?'g-remove':'g-cancel',done?'Remove':'Stop','',g.id)}</div></article>`
-  }).join('')||empty('ListChecks','What would you like to finish?','Describe the outcome. Follow progress and steer the agent in chat.'))
+  }).join('')||libraryBlank('goals','goal').outerHTML)
 }
 let updateSessions
 const usageTitles=()=>state.self && state.account?.id?
@@ -1812,7 +1885,7 @@ function pagePatch(){
   if(view==='workflows') return replace?()=>{
     if(!workflowPage){
       content.replaceChildren(document.createElement('div'))
-      workflowPage=workflowLibrary(content.firstChild,{notify:toast,use:useWorkflow,save:data=>{
+      workflowPage=workflowLibrary(content.firstChild,{libraryHeader,libraryBlank,notify:toast,use:useWorkflow,save:data=>{
         if(view!=='workflows' || !online) throw Error('Reconnect to save this workflow.')
         return post('goals',data)
       }})
@@ -2020,6 +2093,7 @@ function render(scroll=false) {
   previews?.sync()
   pool.syncInventory()
   if(notePlan && !ownerRow({})) close(false)
+  if(dialog.open && $('#screen-qr') && !hostShareScope()) close(false)
   assist.status()
   const was=main.dataset.page
   const lastDecision=view==='chat' && $('#agent-decision')?.dataset.job
@@ -2063,7 +2137,10 @@ function render(scroll=false) {
     for(const checkbox of $$('.approve-steps input')) checkbox.checked=checked.has(checkbox.id)
     for(const d of $$('#content details[data-key]')) if(details.has(d.dataset.key)) d.open=details.get(d.dataset.key)
   }
-  if(view==='advanced') void pool.inspect($('#advanced-sessions'))
+  if(view==='advanced'){
+    renderScreenCard()
+    void pool.inspect($('#advanced-sessions'))
+  }
   followRun()
   syncHandoff()
   if(scroll || follow || !sameActivity){
@@ -2906,6 +2983,7 @@ async function command(action,id='',checkpointId,pointer=false){
     case 'pause-turn':await interruptTurn(id,'pause');break
     case 'stop-turn':await interruptTurn(id,'stop');break
     case 'advanced-screen':return openScreenControls(id)
+    case 'share-screen':return shareScreen()
     case 'workflows': case 'chats': case 'advanced': case 'pool': case 'usage': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
       if(action==='chat' && view==='activity' && !historyList.some(c=>c.id===id)){
         const row=state.chatSessions?.find(s=>s.chatId===id)
@@ -2989,6 +3067,7 @@ async function command(action,id='',checkpointId,pointer=false){
     case 'erase-note':await removeNote(id);break
     case 'clip-settings':clipSettings();break
     case 'save-clips': {
+      const source=$('#clip-policy')
       const body=media.changes(),auto=$('#automatic')?.checked,autoMedia=$('#automatic-media')?.checked
       if(body.retentionDays!==undefined){
         if(auto!==undefined) Object.assign(body,{auto:body.enabled && auto,autoMedia:body.enabled && autoMedia})
@@ -2998,7 +3077,9 @@ async function command(action,id='',checkpointId,pointer=false){
         if(body.enabled && auto!==undefined) await api('clipboard',{auto})
         if(body.enabled && autoMedia!==undefined) await api('clipboard',{autoMedia})
       }
-      close();await refresh(true);navigate('clipboard');break
+      await refresh(true)
+      if(source?.isConnected && dialog.open){close();navigate('clipboard')}
+      break
     }
     case 'clear-clips':confirmModal('Remove all clips?','This clears shared clipboard history on every synced device.','erase-clips','Clear for everyone');break
     case 'erase-clips':await post('clipboard',{clear:true});close();break
@@ -3021,7 +3102,7 @@ async function command(action,id='',checkpointId,pointer=false){
       if(!goal) return toast('This goal has changed. Refresh Goals.')
       if(action==='goal-chat') return openScheduled(goal.chatId,goal.turnId,undefined,goal.id)
       if(action==='goal-schedule') return schedules.planAgent(goal.brief,undefined,{target:goal.currentTarget||goal.target,originalTarget:goal.target})
-      return schedules.agentGoal(goal.brief,goal.target)
+      return schedules.agentGoal(goal.brief,goal.target,goal.provider)
     }
     case 'review-schedule':return reviewSchedule(id)
     case 'plan-time':{
@@ -3181,7 +3262,7 @@ function fileDraft(thread,name){
 const agent=agentPanel({...ui,api,copy,fileDraft,chat:()=>view==='chat'?current:null,scope:()=>scopeOf(state),online:()=>online})
 const destinationCommand=destinations({...ui,api})
 const connections=connectionControls({...ui,api,copy,createInvite})
-const people=accountsPanel({...ui,connections}),schedules=schedulesPanel({...ui,references,openScheduled,ownerRow,
+const people=accountsPanel({...ui,connections}),schedules=schedulesPanel({...ui,api,references,openScheduled,ownerRow,
   scope:()=>scopeOf(state),online:()=>online}),media=mediaPanel({...ui,api})
 window.addEventListener('focus',()=>refresh())
 document.addEventListener('visibilitychange',()=>document.hidden?schedulePoll():refresh())

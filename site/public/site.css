@@ -52,6 +52,9 @@ nav a:hover, footer a:hover, .text-link:hover {color:var(--teal)}
 #unavailable {display:flex;align-items:center;gap:7px;font-size:13px;color:var(--soft);border:1px solid var(--line);border-radius:30px;padding:9px 15px;background:#fff9}
 #unavailable:hover {color:var(--ink);border-color:#a9c5bb}
 #google-signin:empty {display:none}
+#account[aria-busy=true]:has(#google-signin:empty):not(:has(:is(button,a):not([hidden])))::before {
+  content:'';width:96px;height:38px;border-radius:24px;background:color-mix(in srgb,currentColor 10%,transparent)
+}
 #signout {padding:9px 19px;background:white;border:1px solid var(--line);border-radius:24px;font-size:14px;font-weight:540}
 #signout:hover {border-color:#a9c5bb}
 #notice {display:flex;align-items:center;justify-content:center;gap:16px;font-size:14px;color:#763e0d;background:#fff3de;border-radius:14px;padding:12px 20px}

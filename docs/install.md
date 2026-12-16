@@ -1,4 +1,4 @@
-# Install Luma v0.6.44
+# Install Luma v0.6.45
 
 [Copy the AI setup prompt](#ask-an-ai-assistant-for-help) · [Open the web workspace](https://luma.kaikoh.io/workspace)
 
@@ -11,14 +11,14 @@ Already set up? [Return to your workspace](#return-to-your-web-workspace) or [mo
 
 ## Choose your package
 
-The [public release](https://github.com/kaikoh95/luma/releases/tag/v0.6.44) includes the required runtimes. Downloads need no login or VPN.
+The [public release](https://github.com/kaikoh95/luma/releases/tag/v0.6.45) includes the required runtimes. Downloads need no login or VPN.
 
 | Computer | Download | Requirements |
 | --- | --- | --- |
-| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/luma/releases/download/v0.6.44/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.44/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
-| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/luma/releases/download/v0.6.44/Luma-Windows-x64.zip) | Windows x64 |
-| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.44/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
-| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.44/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
+| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/luma/releases/download/v0.6.45/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.45/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
+| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/luma/releases/download/v0.6.45/Luma-Windows-x64.zip) | Windows x64 |
+| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.45/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
+| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.45/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
 
 Linux requires kernel 4.18+, glibc 2.28+ and `xdg-open` for automatic browser launch.
 
@@ -26,8 +26,8 @@ Linux requires kernel 4.18+, glibc 2.28+ and `xdg-open` for automatic browser la
 
 Use the checksum list from the **same release** as your file.
 
-- Mac DMG and [optional icons](https://github.com/kaikoh95/luma/releases/download/v0.6.44/Luma-App-Icons.zip) — [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.44/Luma-Extras-SHA256SUMS)
-- Mac ZIP, Windows ZIP and Linux archives — [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.44/SHA256SUMS)
+- Mac DMG and [optional icons](https://github.com/kaikoh95/luma/releases/download/v0.6.45/Luma-App-Icons.zip) — [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.45/Luma-Extras-SHA256SUMS)
+- Mac ZIP, Windows ZIP and Linux archives — [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.45/SHA256SUMS)
 
 In your downloads folder, run the matching command with your exact filename.
 
@@ -120,7 +120,7 @@ On the coordinator open **Settings → Agent settings → Scan this computer**. 
 
 Choose an available model before you send your first message. To use Ollama, LM Studio or llama.cpp, start its server, load a model and scan again. Apple Intelligence is optional on supported Macs.
 
-Choose the agent provider in **Settings → Agent settings**. Set a fallback under **Models by feature**. For Notes, open **Writing tools**. The coordinator runs the model even when a different machine performs the action. A local server may forward requests externally. [Providers, privacy and costs](ai.md)
+Choose the agent provider in **Settings → Agent settings**. Set a fallback under **Models by feature**. For Notes, open **Writing tools**. In **New goal**, choose the machine first, then use its default provider or choose another one for this goal. [Host goals on a paired computer](agent.md#workflows-and-goals). A local server may forward requests externally. [Providers, privacy and costs](ai.md)
 
 ## Permissions and approvals
 
@@ -172,8 +172,8 @@ Enable automatic text sharing on the sending computer, then copy a new harmless 
 Copy this prompt into your assistant, or choose **Settings → Machine pool → Install on another device → AI prompt → Copy AI prompt** in Luma.
 
 ```text
-Help me install Luma v0.6.44 from the public GitHub release at
-https://github.com/kaikoh95/luma/releases/tag/v0.6.44
+Help me install Luma v0.6.45 from the public GitHub release at
+https://github.com/kaikoh95/luma/releases/tag/v0.6.45
 
 Choose the installer for my operating system and processor. Use the Apple
 silicon DMG, Windows x64 ZIP, or Linux x64 or Arm64 archive.

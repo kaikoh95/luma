@@ -10,7 +10,9 @@ const stateFor=(patch={})=>{
   const device={accountId:'owner',accountName:'Ada',shared:false,online:true,capabilities:['note']}
   return {self:patch.self||'mac',profile:{},account:{id:'owner',name:'Ada',role:'owner',...patch.account},
     accounts:[],jobs:[],timers:[],goals:[],schedules:[],notes:[],managedDevices:[],addresses:[],clips:[],chatSessions:[],
+    ...(patch.host?{accounts:[{id:'owner',name:'Ada'}],cloud:{enabled:true,paired:patch.paired}}:{}),
     assistance:{terminalV1:patch.terminal,terminalInline:patch.inline??patch.terminal,
+      ...(patch.host?{hostPlatform:'macos',hostAvailable:true,accounts:patch.allow?['owner']:[]}:{}),
       targets:[{id:'peer',name:'Linux peer',platform:'linux',canRequest:!patch.direct,inventoryV1:true,
         ...(patch.direct?{terminalDirect:true,terminalInline:true,sessionManage:true}:{})}],session:patch.screen},
     pool:{id:patch.pool||'first',coordinatorId:patch.coordinator||'mac',offers:[],reserve:{},
@@ -35,11 +37,14 @@ async function open(mode){
   await page.addInitScript(({state,linked})=>{
     sessionStorage.setItem('luma','synthetic')
     const f=window.fixture={state,calls:[],terminals:[],frames:[],requests:[],unexpected:[],hidden:false}
+    Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{f.copied=text}}})
     Object.defineProperty(document,'hidden',{get:()=>f.hidden})
     f.visibility=hidden=>{f.hidden=hidden;document.dispatchEvent(new Event('visibilitychange'))}
     window.fetch=async(path,{method,body,signal})=>{
       if(path===(linked?'/v1/linked/state':'/v1/state') && method==='GET')
         return f.disconnect?Response.json({error:'Disconnected'},{status:401}):Response.json(f.state)
+      if(path==='/v1/browser/screen-qr' && method==='GET')
+        return Response.json({url:'https://self-host.example/workspace#advanced',qr:document.createElement('canvas').toDataURL()})
       if(!linked && path==='/v1/ask' && method==='POST'){
         const {chatId,turnId,text}=JSON.parse(body)
         const session={chatId,turnId,state:'complete',target:'mac',updatedAt:new Date().toISOString()}
@@ -58,6 +63,12 @@ async function open(mode){
         if(path==='/v1/assist' && data.op==='frame') return Response.json({image:document.createElement('canvas').toDataURL('image/jpeg')})
         if(path==='/v1/assist' && data.op==='request'){
           f.requests.push(data)
+          return Response.json({ok:true})
+        }
+        if(path==='/v1/assist' && data.op==='heartbeat') return Response.json({ok:true})
+        if(path==='/v1/assist' && data.op==='stop'){
+          f.stopped=data
+          f.state.assistance.session=null
           return Response.json({ok:true})
         }
         if(data.op==='terminalFrame'){
@@ -288,10 +299,19 @@ try{
   await page.getByRole('button',{name:'Request control'}).press('Enter')
   assert.equal(await page.evaluate(()=>fixture.requests.length),2)
   const screen={id:'first',active:true,hosting:false,inventoryV1:true,target:'peer',sender:'mac',until:Date.now()+60000}
+  const sharing=page.locator('#advanced-sharing')
+  const control=name=>sharing.getByRole('button',{name,exact:true})
   const start=(await calls()).length
+  await set({screen:{...screen,active:false}})
+  await control('Cancel request').click()
+  assert.deepEqual(await page.evaluate(()=>fixture.stopped),{op:'stop',target:'peer',id:'first'})
   await set({screen})
   assert.equal(await machine.inputValue(),'peer')
   await row.waitFor()
+  await control('View screen').click()
+  await page.locator('#live-assist.expanded [data-do="assist-zoom"]:focus').press('Enter')
+  assert.equal(await page.locator('#live-assist.expanded').count(),0)
+  assert.equal(await control('Stop sharing').count(),1)
   assert.deepEqual((await calls()).slice(start),[{target:'peer',sessionId:'first',countOnly:false}])
   for(const patch of [{manual:true},{inventoryV1:false},{active:false},{sender:'third'},{until:0}]){
     await set({screen:{...screen,...patch}})
@@ -438,6 +458,39 @@ try{
   assert.equal(await machine.inputValue(),'mac')
   assert.equal(await page.locator('dialog[open]').count(),0)
   assert.deepEqual((await calls()).slice(before),[names])
+  // A coordinator offers a destination on another device, never requests
+  // itself. Setting up an existing account and opening a QR are distinct.
+  await row.evaluate(el=>{window.initialRow=el})
+  await set({host:true})
+  assert.equal(await control('Set up screen access').count(),1)
+  await set({host:true,allow:true})
+  assert.equal(await control('Connect workspace').count(),1)
+  const host={host:true,allow:true,paired:true}
+  await set(host)
+  assert(await row.evaluate(el=>el===window.initialRow))
+  assert.equal(await control('Request control').count(),0)
+  await control('Manage access').click()
+  await page.getByRole('dialog',{name:'Screen control · This Mac'}).waitFor()
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({width:375,height:740})
+  assert(await sharing.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  await control('Share this screen').click()
+  const link=page.locator('dialog[open] #screen-qr')
+  await link.locator('img').waitFor()
+  await link.getByRole('button',{name:'Copy link'}).click()
+  assert.equal(await page.evaluate(()=>fixture.copied),'https://self-host.example/workspace#advanced')
+  assert.equal(await page.evaluate(()=>fixture.requests.length),2)
+  const incoming={id:'incoming',target:'mac',hosting:true,active:false,sender:'viewer',name:'Viewer',account:'Ada',until:Date.now()+60000}
+  await set({...host,screen:incoming})
+  await link.waitFor({state:'detached'})
+  await control('Review request').click()
+  await page.locator('dialog[open] #assist-consent').waitFor()
+  await page.keyboard.press('Escape')
+  await set({...host,screen:{...incoming,active:true}})
+  assert.equal(await control('View screen').count(),0)
+  await control('Stop sharing').click()
+  assert.deepEqual(await page.evaluate(()=>fixture.stopped),{op:'stop',id:'incoming'})
+  await control('Share this screen').waitFor()
   await go('home')
   await closed()
   assert(!await page.evaluate(()=>JSON.stringify(localStorage).includes('2026-09-01T08:00:00Z')))

@@ -581,3 +581,29 @@ test('a generated action that differs from the scheduled brief still requires re
   sessions.handle('mac',{op:'stop',chatId:item.chatId,turnId:item.id})
   await drain()
 })
+
+test('only new device-policy schedules can use the selected native agent',async t=>{
+  const {hub,make,tick,drain}=setup(t)
+  const agent=hub.agent,seen=[],runs=[]
+  agent.scanWorkers=async()=>[{id:'worker:codex',name:'Codex agent',kind:'worker',available:true,external:true}]
+  await agent.handle('mac',{op:'set',enabled:true,provider:'worker:codex',consent:true,workerConsent:true})
+  agent.worker=async(id,request)=>{
+    const {availableTools,goal}=JSON.parse(request.user)
+    const native=availableTools.some(([name])=>name==='native.run')
+    seen.push([goal,native])
+    return {text:JSON.stringify(native?{tool:'native.run',input:{},answer:''}:finish)}
+  }
+  agent.taskRunner=async(id,prompt)=>{
+    runs.push(id)
+    assert.match(prompt,/Write a report/)
+    return {text:'Report prepared'}
+  }
+  const current=make({useDevicePolicy:true})
+  const previous=make({prompt:'Old request',name:'Previous request'})
+  assert.equal(current.template.nativeSchedule,'worker:codex')
+  assert.equal(previous.template.nativeSchedule,undefined)
+  tick(due)
+  await drain()
+  assert.deepEqual(runs,['worker:codex'])
+  assert.deepEqual(seen.sort(),[['Old request',false],['Write a report',true]])
+})

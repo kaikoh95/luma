@@ -152,6 +152,8 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
     if(action==='link-mac'){
       if(mac) return modal('Linked coordinator',`<p>This machine is linked to ${esc(mac.accountName)} as ${esc(mac.name)}. Open the linked workspace to send and approve actions, run goals and manage that account’s clipboard.</p>
         <div class="private-url">${esc(mac.host)} · ${mac.online?'Online':'Offline'}</div>
+        <p>The pool owner ${mac.hostGoals?'can':'cannot'} run goals with this machine’s available AI providers and their existing permissions. Results return to the owner.</p>
+        <div class="row">${button('link-goals',mac.hostGoals?'Stop hosting goals':'Allow owner goals')}</div>
         <div class="row">${button('link-open','Open linked workspace','primary')}${button('link-unpair','Disconnect','danger')}</div>
         ${mac.online?'':`<div class="row">${button('link-forget','Forget offline link')}</div>`}`)
       return modal('Join another coordinator',`<p>Paste the one-time app link from your coordinator or web workspace. Only join a coordinator whose owner you trust.</p>
@@ -160,13 +162,21 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
         <input id="link-name" maxlength="60" placeholder="Studio computer" autocomplete="off">
         <label for="link-code">Private app invitation</label>
         <input id="link-code" type="password" autocomplete="off" spellcheck="false" maxlength="1024" placeholder="luma://pair?…">
-        <p class="meta">The coordinator receives this machine’s supported actions, resource usage and any available app names. Incoming actions need your approval. Your local history stays separate.</p>
+        <p class="meta">The coordinator receives supported actions, resource usage and app names. Your history stays separate.</p>
+        <label><input id="link-goals" type="checkbox"> Allow the pool owner to run goals with this machine’s AI providers</label>
+        <p class="meta">Share available provider names and goal results. Agents use their existing access on this computer. Only enable this for a coordinator you trust.</p>
         <div class="row">${button('link-connect','Join coordinator','primary')}${button('close','Cancel')}</div>`)
     }
     if(action==='link-connect'){
-      await post('linked/pair',{name:$('#link-name').value.trim(),link:$('#link-code').value.trim()})
+      await post('linked/pair',{name:$('#link-name').value.trim(),link:$('#link-code').value.trim(),
+        ...($('#link-goals').checked?{hostGoals:true}:{})})
       close()
       return command('link-open')
+    }
+    if(action==='link-goals' && mac){
+      await post('linked/host-goals',{id:mac.id,enabled:!mac.hostGoals})
+      close()
+      return toast(mac.hostGoals?'Stopped hosting goals':'Owner goals enabled')
     }
     if(action==='link-open') {location.assign('/linked');return}
     if(action==='link-unpair'||action==='link-forget') return confirmModal('Disconnect this machine?',action==='link-forget'?

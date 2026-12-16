@@ -19,6 +19,8 @@ await portalFixture(async({page,hub,cloud,history,settled,refresh})=>{
   cloud.handle=async(self,request,signal)=>{
     const {op,data}=request
     if(op!=='state') requests.push({op,data:structuredClone(data)})
+    if(op==='agent' && data.op==='goalProviders') return {providers:[{id:settings.provider,name:settings.name,external:true}],
+      defaultProvider:settings.provider,revision:settings.revision}
     if(op!=='organizer' || data.op!=='draft') return handle(self,request,signal)
     if(mode==='deny') throw new Problem(403,'Only the owner can review a task.')
     if(mode==='legacy' || mode==='wrong-body'){
@@ -53,7 +55,8 @@ await portalFixture(async({page,hub,cloud,history,settled,refresh})=>{
     assert.deepEqual(hub.data.notes,[original])
     assert.equal(history().revision,revision)
     assert.deepEqual([hub.data.goals.length,hub.data.schedules.length,hub.data.jobs.length],[0,0,0])
-    assert.ok(requests.every(({op,data})=>op==='organizer' && ['list','draft'].includes(data.op)))
+    assert.ok(requests.every(({op,data})=>op==='organizer' && ['list','draft'].includes(data.op) ||
+      op==='agent' && data.op==='goalProviders' && data.target==='mac' && Object.keys(data).length===2))
     for(const value of [privateText,selected,edited]) assert(!JSON.stringify(requests).includes(value))
   }
   await page.goto(site+'/workspace#organizer')
@@ -66,6 +69,8 @@ await portalFixture(async({page,hub,cloud,history,settled,refresh})=>{
   await form.locator('#goal-brief:focus').waitFor()
   assert.equal(await form.locator('#goal-brief').inputValue(),edited)
   assert.equal(await form.locator('#goal-mode').count(),0)
+  await form.locator('#goal-provider:enabled').waitFor()
+  assert.equal(await form.locator('#goal-provider').inputValue(),'')
   assert(await button(form,'Start goal').isEnabled())
   assert.equal(await form.locator('img').count(),0)
   assert.deepEqual(requests.filter(r=>r.data.op==='draft'),[{op:'organizer',data:{op:'draft',...identity,checkLine:3}}])

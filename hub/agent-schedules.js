@@ -8,6 +8,7 @@ import {isDeepStrictEqual} from 'node:util'
 import {requireThat} from './core.js'
 import {deviceSequence} from './agent-actions.js'
 import {routeCommand} from './planner.js'
+import {baseId} from './coordinator.js'
 
 const review='Agent settings changed. Edit this schedule and confirm the current settings.'
 const targetChanged='Select an installed machine on your own account.'
@@ -83,6 +84,8 @@ export function agentTemplate(hub,owner,input,existing){
     !/^agent:/i.test(brief.trim()) && !brief.includes('\0'),400,'Enter up to 2,000 characters without the Agent prefix.')
   const template={mode:'agent',brief:brief.trim(),target,steps:[],agent}
   if(input.useDevicePolicy===true) template.useDevicePolicy=true
+  const current=hub.agent.state(owner)
+  if(target===baseId && template.useDevicePolicy && current.nativeTasks) template.nativeSchedule=current.provider
   checkDestination(hub,owner,template)
   return template
 }
@@ -121,7 +124,7 @@ export function scheduleTurn(hub,s,item){
   // ask stores the row before starting any work. The same save commits the
   // occurrence ID and the following due date. A restart won't replay it.
   hub.sessions.ask(owner,{agent:true,text,target,modelFirst:true,chatId:item.chatId,turnId:item.id},
-    {id:s.id,name:s.name,useDevicePolicy:s.template.useDevicePolicy===true}).catch(()=>{
+    {id:s.id,name:s.name,useDevicePolicy:s.template.useDevicePolicy===true,nativeSchedule:s.template.nativeSchedule}).catch(()=>{
       // Validation or saturation before the chat was admitted. Fail closed
       // without an automatic replay, or a link to a nonexistent chat.
       if(!hub.data.schedules.includes(s) || !s.history.includes(item) ||

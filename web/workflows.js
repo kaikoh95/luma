@@ -72,12 +72,11 @@ async function showDrawings(node){
     if(parts.length) node.replaceChildren(...parts,value.slice(at))
   }catch{ /* Source text is usable offline. */ }
 }
-export function workflowLibrary(host,{save,use,notify,portal=false}){
+export function workflowLibrary(host,{save,use,notify,libraryHeader,libraryBlank}){
   const root=element('section',null,'wf-library')
-  const top=element('div',null,'wf-row')
-  const add=action('New workflow',()=>edit(),'wf-primary')
-  top.append(element(portal?'h1':'h2','Workflows'),add)
-  const hint=element('p'),list=element('div',null,'wf-list')
+  const create=()=>edit(),top=libraryHeader('workflows',create),add=top.lastElementChild
+  const hint=element('p',null,'library-info'),list=element('div',null,'wf-list')
+  add.disabled=true
   root.append(top,hint,list)
   host.replaceChildren(root)
   let scope,stamp,editor
@@ -89,6 +88,7 @@ export function workflowLibrary(host,{save,use,notify,portal=false}){
     }
     stamp=scope=undefined
     list.replaceChildren()
+    top.after(hint)
     hint.textContent=''
     add.disabled=true
   }
@@ -202,12 +202,14 @@ export function workflowLibrary(host,{save,use,notify,portal=false}){
     stamp=next
     add.disabled=!Array.isArray(rows)
     hint.textContent=add.disabled?'Open this page on the coordinator or in its linked owner workspace.':
-      'Save instructions once and type @ in chat, Notes writing tools, goals or schedules to reference a copy.'+(enabled?'':' Choose a provider in Settings to run tasks.')
+      'Type @ in chats, notes, goals or schedules to use a workflow.'+(enabled?'':' Choose a provider in Settings to run tasks.')
     list.replaceChildren()
+    top.after(hint)
     if(add.disabled) return
     if(!rows.length){
-      const empty=element('div',null,'wf-empty')
-      empty.append(element('strong','Start with a task you repeat'),element('p','Try a weekly review, a research brief or a meeting follow-up.'))
+      const empty=libraryBlank('workflows',create)
+      empty.classList.add('wf-empty')
+      empty.append(hint)
       list.append(empty)
     }
     for(const item of rows){

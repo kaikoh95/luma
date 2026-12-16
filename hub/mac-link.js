@@ -121,8 +121,13 @@ export class MacLink {
   get connected(){return !!this.#peer}
   get info(){
     if(!this.#peer) return null
-    const {id,name,host,accountName}=this.#peer
-    return {id,name,host,accountName}
+    const {id,name,host,accountName,hostGoals}=this.#peer
+    return {id,name,host,accountName,...(hostGoals===true?{hostGoals:true}:{})}
+  }
+  setHostGoals(id,enabled){
+    requireThat(this.#peer && this.#peer.id===id && typeof enabled==='boolean',409,'Reopen the linked coordinator.')
+    this.#save({...this.#peer,hostGoals:enabled})
+    return this.info
   }
   #save(peer){
     const temp=this.#file+'.'+randomUUID()

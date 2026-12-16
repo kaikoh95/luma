@@ -495,7 +495,7 @@ export class ChatSessions {
     for(const row of this.rows) if(row.self===self && busy(row.state) && ++count+requested>maxConcurrent) return false
     return true
   }
-  async ask(self,input,scheduled,agentGoal,parent){
+  async ask(self,input,scheduled,agentGoal,parent,goalSelection){
     const {chatId,background,turnId=randomUUID(),steer,previousTurnId,resumeTurnId,text,luma=false,target=luma?baseId:self}=input
     requireThat((background===undefined || typeof background==='boolean') &&
       (steer===undefined || typeof steer==='boolean'),400,'Choose a valid turn mode.')
@@ -582,6 +582,7 @@ export class ChatSessions {
       row.agentPermission=prior.agentPermission
       row.permissionProvider=allowed.provider
     }
+    if(goalSelection) row.goalSelection=goalSelection
     if(agentGoal){
       row.agentGoalId=agentGoal.id
       this.hub.data.goals.unshift(agentGoal)
@@ -592,12 +593,14 @@ export class ChatSessions {
         goal.turnId=turnId
         goal.currentTarget=target
         row.agentGoalId=goal.id
+        if(prior.goalSelection) row.goalSelection=prior.goalSelection
         updateAgentGoal(this.hub,row)
       }
     }
     if(scheduled){
       Object.assign(row,{scheduleId:scheduled.id,scheduleName:scheduled.name})
       if(scheduled.useDevicePolicy===true) row.useDevicePolicy=true
+      if(scheduled.nativeSchedule) row.nativeSchedule=scheduled.nativeSchedule
     }
     if(agent || thread.some(r=>r.agent || r.hadAgent)) row.hadAgent=true
     // Keep only bounded conversation memory. Long-lived goals and receipts

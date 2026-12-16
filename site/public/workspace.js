@@ -9,7 +9,7 @@ import {clipboardPanel,attachment} from '/workspace-clips.js'
 import {organizer} from '/workspace-organizer.js'
 import {workPanel,pausedByUser,resumable,readyRows} from '/workspace-progress.js'
 import {view} from '/workspace-view.js'
-import {chatPermissions} from '/sidebar.js'
+import {chatPermissions,libraryHeader,libraryBlank} from '/sidebar.js'
 import {tmuxReceipt,tmuxCard,chatReply} from '/tmux-card.js'
 import {renderOutputs} from '/chat-rich.js'
 import {createChats} from '/workspace-chat.js'
@@ -377,7 +377,7 @@ const agentPreferences=agentSettings({task,session,run,status,
   }
 })
 const automation=automations({...options,references,openScheduled}),clipboard=clipboardPanel(options)
-const workflowPage=workflowLibrary($('workflows'),{portal:true,notify:status,
+const workflowPage=workflowLibrary($('workflows'),{libraryHeader,libraryBlank,notify:status,
   async save(data){
     if(working || !online || !available || view.route()!=='workflows') throw Error('Reconnect before saving workflows.')
     const scope=generation
@@ -480,7 +480,26 @@ document.querySelector('.workspace').addEventListener('workspaceleavechat',()=>{
   keepDraft()
   drawProgress(chats.list())
 })
+let initialPage='chat',firstHistory=false
+function updatePageLoading(){
+  // Chat history can be usable before the first machine snapshot arrives.
+  // Keep existing content and drafts in place during all later reads.
+  const history=initialPage==='chat' || initialPage==='chats'
+  const waiting=peer && online && !failures && !paused && !$('status').classList.contains('warn') &&
+    (history?firstHistory:!latest && initialPage!=='settings')
+  const loader=$('page-loading')
+  if(!loader) return
+  if(waiting){
+    const message='Loading '+$('page').textContent+'…'
+    if(loader.firstElementChild.textContent!==message) loader.firstElementChild.textContent=message
+    loader.classList.toggle('welcome-load',initialPage==='chat')
+  }
+  const hidden=!waiting
+  if(loader.hidden!==hidden) loader.hidden=hidden
+}
 document.querySelector('.workspace').addEventListener('workspacepage',({detail})=>{
+  initialPage=detail
+  updatePageLoading()
   if(move && move.page!==detail) closeMove()
   if(detail!=='chat') previews?.close()
   agent.syncOutputs()
@@ -533,6 +552,7 @@ function status(value,warn=false){
 // Only changes of connection state are announced. Relative age and the
 // unambiguous local timestamp update independently of assistive announcements.
 function health(){
+  updatePageLoading()
   syncLuma()
   if(!online || failures || !(peer?.expires>Date.now()) || !(Date.parse(latest?.browserSession?.expiresAt)>Date.now()))
     syncMove()
@@ -604,6 +624,7 @@ function reset(keepDrafts=false){
   fastThrough=stateAfter=lastHistory=historyAfter=historyFailures=historyWrites=0
   dismissed=''
   latestAccess=initiatedScreen=initiatedTarget=manualScreen=latest=chats=peer=null
+  firstHistory=false
   runAlerts.reset()
   health()
   status('')
@@ -3033,6 +3054,7 @@ async function selectPool(selected,snapshot,switching=false){
   if(!selected) return
   if(selected.offline) return waitForPool(selected)
   peer=selected
+  firstHistory=true
   const version=generation
   chatId=null
   selector()
@@ -3059,6 +3081,8 @@ async function selectPool(selected,snapshot,switching=false){
   }
   await syncChats(true)
   current(version)
+  firstHistory=false
+  updatePageLoading()
   if(snapshot) render(snapshot)
   else void refreshState()
 }
@@ -3689,6 +3713,8 @@ window.addEventListener('focus',()=>{
   else if(!document.hidden && !working && !peer) checkAccount()
 })
 await run(restore,false)
+$('portal-loading')?.remove()
+if(!online && $('desk').hidden && $('connect').hidden && $('signin').hidden) $('load-failed').hidden=false
 if(startupRequest){
   showComputer(startupRequest)
   startupRequest=undefined

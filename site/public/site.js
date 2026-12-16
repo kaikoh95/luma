@@ -553,7 +553,9 @@ function offerSetupPrompt(){
 offerSetupPrompt()
 recommend()
 revealAnswer()
+byId('account').setAttribute('aria-busy','true')
 initialize().finally(() => {
+  byId('account').removeAttribute('aria-busy')
   initialized = true
   if (checkPending) checkAccount()
 })
