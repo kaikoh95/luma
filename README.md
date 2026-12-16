@@ -40,7 +40,9 @@ Select **Review in chat** for approvals and private steps. **End call** stops th
 
 ## With the monitor off
 
-The selected machine still runs your tasks while it’s awake and connected. Use [Luma Browser](docs/agent.md#work-in-a-live-tab) in chat on the coordinator or a paired computer that hosts your agent. Choose **Take over tab** to use public controls directly from the app or portal. **Open in window** lets you use the full tab on the host desktop. [Screen sharing](docs/control.md#work-together-on-screen) needs an unlocked desktop that the operating system can still draw.
+Open **Browsers → New browser**, choose a machine and enter a public web address. Browse first, then select **Hand back to agent** and tell Luma what to do in the same tab. You can also ask Luma to [start browsing from chat](docs/agent.md#work-in-a-live-tab).
+
+Keep the selected machine awake and connected. **Open in window** shows the full tab on the host desktop. [Screen sharing](docs/control.md#work-together-on-screen) needs an unlocked desktop that the operating system can still draw.
 
 ## Your machines and your data
 

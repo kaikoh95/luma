@@ -7,6 +7,7 @@ const rail=document.querySelector('#rail, #app > aside')
 // order and shortcuts. Legacy portal routes keep existing bookmarks usable.
 const pages=[
   ['chats','Chats','MessageSquareText'],
+  ['browsers','Browsers','Globe'],
   ['notes','Notes','StickyNote','organizer'],
   ['goals','Goals','ListChecks'],
   ['schedules','Schedules','CalendarClock'],
@@ -39,6 +40,7 @@ export function selectSidebarPage(screen){
 // the original event so a pointer and a keyboard open editors appropriately.
 const libraryCopy={
   chats:['chat','Start a chat','Ask a question or give your agent a task.'],
+  browsers:['browser','Open a browser','Browse a site yourself, then hand the tab to Luma with a task.'],
   notes:['note','Write a note','Capture an idea, make a checklist or record a meeting.'],
   goals:['goal','Set a goal','Describe the outcome and follow progress in chat.'],
   schedules:['schedule','Schedule a task','Run a task once or on a recurring schedule.'],
@@ -220,8 +222,11 @@ function bindShortcuts(){
   const apple=/Mac|iPhone|iPad/.test(navigator.platform)
   const portal=rail.id==='rail'
   const items=[...rail.querySelectorAll('nav button:is([data-do],[data-nav]):not([data-do=new])')]
-  const shortcuts=new Map(items.map((el,i)=>[String(i+1),el]))
   const find=key=>rail.querySelector(`[data-nav="${key}"],[data-do="${key}"]`)
+  // Keep the existing numbers on both owner and direct-device sidebars.
+  const browsers=find('browsers')
+  const shortcuts=new Map(items.filter(el=>el!==browsers).map((el,i)=>[String(i+1),el]))
+  if(browsers) shortcuts.set('8',browsers)
   shortcuts.set('0',find('usage'))
   shortcuts.set(',',find('settings')||document.querySelector('#account-panel :is([data-nav=settings],[data-do=settings])'))
   const fresh=rail.querySelector('#new-chat,[data-do=new]')

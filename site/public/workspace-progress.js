@@ -58,7 +58,7 @@ function progressRows(state,threads,turns,waiting){
 
 export const pausedByUser=t=>t?.state==='stopped' && t.agent?.paused===true
 export function resumable(t){
-  if(t?.agent?.resume!==true || t.agent.pending || t.jobId || t.goalId || t.offerId ||
+  if(t?.browserStart || t?.agent?.resume!==true || t.agent.pending || t.jobId || t.goalId || t.offerId ||
      !(['failed','complete'].includes(t.state) || pausedByUser(t))) return false
   const steps=t.agent.steps
   return steps==null || (Array.isArray(steps) &&

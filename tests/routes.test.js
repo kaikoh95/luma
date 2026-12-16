@@ -16,6 +16,8 @@ test('desktop note links are owner pages for a new draft or a UUID only',()=>{
 })
 
 test('each dashboard destination has one page and no route can run actions',()=>{
+  assert.deepEqual(parsePage('/browsers'),{page:'index',screen:'browsers',linked:false})
+  for(const path of ['/linked/browsers','/browsers/new','/browsers?url=example.org']) assert.equal(parsePage(path),null)
   assert.equal(parsePage('/advanced')?.screen,'advanced')
   for(const path of ['/linked/advanced','/advanced/tmux','/advanced?machine=mac']) assert.equal(parsePage(path),null)
   for(const [path,screen] of [['/accounts','pool'],['/settings/accounts','pool'],['/settings/machine-pool','pool'],['/history','activity'],['/settings/history','activity']]){

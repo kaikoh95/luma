@@ -405,7 +405,7 @@ export function renderOutputs(host,{agent,fileActions,read,valid=()=>true,machin
 
 // A model reply is untrusted text. Only the matching coordinator turn may
 // supply a page or a delegated chat to open, never a URL in the transcript.
-const resultPages=new Map(Object.entries({chats:'Chats',organizer:'Notes',goals:'Goals',schedules:'Schedules',
+const resultPages=new Map(Object.entries({chats:'Chats',browsers:'Browsers',organizer:'Notes',goals:'Goals',schedules:'Schedules',
   workflows:'Workflows',clips:'Clipboard',machines:'Constellation',advanced:'Advanced',
   activity:'History',settings:'Settings',usage:'Usage'}))
 export function chatResults(field,{open,navigate,issue}){

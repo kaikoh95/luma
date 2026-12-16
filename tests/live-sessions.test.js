@@ -187,7 +187,7 @@ test('resumable rows have a separate count and open just the original conversati
 test('ordinary Stop, mismatched sender, stale turn, unconfirmed receipt and unavailable target cannot be continued',()=>{
   for(const mutate of [
     f=>f.online=false,f=>f.state.agent.enabled=false,f=>f.session.agent.resume=false,f=>f.item.agent.resume=false,
-    f=>f.item.agent.paused=false,f=>f.session.agent.paused=false,f=>f.item.phase='running',
+    f=>f.item.agent.paused=false,f=>f.session.agent.paused=false,f=>f.item.phase='running',f=>f.session.browserStart=true,
     f=>f.chat.self='other',f=>f.session.self='phone',f=>f.item.sender='phone',f=>f.item.accountId='other',
     f=>f.state.account.id='other',f=>f.state.account.role='member',f=>f.state.devices[0].online=false,
     f=>f.state.devices.shift(),f=>f.item.target='phone',f=>f.item.received=false,f=>f.item.text=' ',f=>f.item.reply='',

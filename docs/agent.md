@@ -30,6 +30,10 @@ The Mac activity indicator counts requests waiting for you separately from activ
 
 ## Work in a live tab
 
+**Browse first** from **Browsers → New browser**. Choose a computer and enter a public HTTPS address without a query or fragment. Luma opens a chat for the tab. Choose **Run in background** to use the page controls in chat or **Open in window** if available on the host. Return through **Browsers** in the same app or portal. Select **Hand back to agent** and describe the task. Only then does the model receive your instructions and the current public page. Completed entries reopen the chat after the temporary tab closes.
+
+**Start with a task** from chat.
+
 1. Choose the coordinator or an online computer on your account that hosts agent chats. For a paired computer, select its own provider and update both installations. The machine needs Chrome, Edge or Chromium.
 2. Ask for an outcome. Try `Use a live browser tab to open https://luma.kaikoh.io/ and expand the first common question. Summarize the answer.`
 3. In the original app or portal chat, check the machine, site and proposed action. Review the effect and any safer alternative. Approve a single action, decline it or choose **Take over tab**. Taking over cancels the proposed click.

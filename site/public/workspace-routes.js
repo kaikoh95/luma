@@ -1,7 +1,7 @@
 // Only public page names and opaque note IDs belong in paths. Pairing
 // invitations stay in fragments and are consumed by workspace-pools.
 const paths=new Map([
-  ['overview',''],['chat','chat'],['chats','chats'],['organizer','notes'],['goals','goals'],
+  ['overview',''],['chat','chat'],['chats','chats'],['browsers','browsers'],['organizer','notes'],['goals','goals'],
   ['schedules','schedules'],['workflows','workflows'],['clips','clipboard'],['advanced','advanced'],
   ['usage','usage'],['settings','settings'],['machines','constellation'],['activity','history'],['install','install']
 ])

@@ -4,7 +4,7 @@ import {composerActions,composerFiles} from '/agent-files.js'
 import {renderRich} from '/chat-rich.js'
 import {markReferences,mentionField,requestText} from '/workflows.js'
 
-const pages=new Map(Object.entries({chats:'Chats',organizer:'Notes',goals:'Goals',schedules:'Schedules',
+const pages=new Map(Object.entries({chats:'Chats',browsers:'Browsers',organizer:'Notes',goals:'Goals',schedules:'Schedules',
   workflows:'Workflows',clips:'Clipboard',machines:'Constellation',advanced:'Advanced',
   activity:'History',settings:'Settings',usage:'Usage'}))
 const stages={requesting:'Connecting…',listening:'Listening',waiting:'Working',speaking:'Speaking',paused:'Mic paused'}
@@ -217,7 +217,8 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   const selected=()=>reading && sessions.find(row=>selectable(row) && exact(reading,row))
   const visibleTurn=()=>reading?selected():current()
   const waiting=()=>reading?!selected() || active(selected()):!!tracking() || active(current())
-  const canSteer=()=>!visibleTurn()?.linked && ['queued','running','waiting'].includes(visibleTurn()?.state)
+  const canStop=()=>!visibleTurn()?.linked && ['queued','running','waiting'].includes(visibleTurn()?.state)
+  const canSteer=()=>canStop() && !visibleTurn().browserStart
   const steerButton=$('.la-steer')
   function selectThread(row){
     const from=(reading||ticket)?.chatId||''
@@ -519,11 +520,11 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     $('.la-back').textContent=saved?'Back to draft':'Back to my chat'
     $('.la-reveal').hidden=!action || !!row
     if(action) $('.la-reveal').textContent=action.noteId?'View note':action.workflowId?'View workflow':'Open '+pages.get(action.page)
-    $('.la-stop').hidden=busy || !canSteer()
+    $('.la-stop').hidden=busy || !canStop()
     steerButton.hidden=busy || !canSteer()
     steerButton.textContent=steering?'Cancel steering':'Steer'
     steerButton.setAttribute('aria-pressed',String(!!steering))
-    box.placeholder=steering?'What should I change?':pending && visibleTurn()?.linked?'Reply when this task finishes…':pending?'Choose Steer to change this task…':'Ask Luma…'
+    box.placeholder=steering?'What should I change?':pending && !canSteer()?'Reply when this task finishes…':pending?'Choose Steer to change this task…':'Ask Luma…'
     showMessages(row,local)
     const key=JSON.stringify(children())
     if(key!==childrenKey){
@@ -775,7 +776,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   }
   $('.la-stop').onclick=async()=>{
     const t=visibleTurn()
-    if(!active(t) || !canSteer() || !available || busy) return
+    if(!active(t) || !canStop() || !available || busy) return
     steering=undefined
     end()
     const version=revision

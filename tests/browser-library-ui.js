@@ -1,0 +1,142 @@
+// Exercise both shells with an offline browser. Never navigate to a submitted address.
+import assert from 'node:assert/strict'
+import {fileURLToPath} from 'node:url'
+import {chromium} from 'playwright'
+
+const browser=await chromium.launch(),origin='https://browser-library.invalid'
+const machines=[{id:'studio',name:'Studio',online:true},{id:'desk',name:'Work <desk>',online:true}]
+const rows=['manual','opening','review','working','complete','stopped'].map((stage,i)=>({
+  chatId:'chat-'+i,turnId:'turn-'+i,stage,time:'2026-01-20T02:00:00.000Z',
+  title:i?'Task '+i:'<b>example.org</b>',machine:machines[1].name
+}))
+try{
+  for(const portal of [false,true]){
+    const page=await browser.newPage({offline:true,serviceWorkers:'block',viewport:{width:portal?320:1080,height:820},
+      hasTouch:portal,isMobile:portal,colorScheme:portal?'dark':'light',reducedMotion:'reduce'})
+    page.setDefaultTimeout(3000)
+    const errors=[]
+    page.on('pageerror',error=>errors.push(error.message))
+    const styles=portal?['workspace.css']:['app.css','panels.css','appearance.css']
+    styles.push('theme.css','browser-review.css')
+    const allowed=new Set([...styles,'theme.js','icons.js','sidebar.js','browser-review.js','inter.woff2'])
+    await page.route('**/*',r=>{
+      const {pathname,origin:source}=new URL(r.request().url())
+      if(source===origin && pathname==='/') return r.fulfill({contentType:'text/html',body:`<!doctype html>
+        <html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Browsers</title>
+        ${styles.map(path=>'<link rel="stylesheet" href="/'+path+'">').join('')}
+        <script src="/theme.js"></script>
+        <main data-page="browsers"><div ${portal?'class="page" data-page="browsers"':'id="content"'}></div></main></html>`})
+      if(source===origin && allowed.has(pathname.slice(1)))
+        return r.fulfill({path:(pathname==='/workspace.css'?'site/public':'web')+pathname})
+      errors.push('Unexpected request')
+      return r.abort()
+    })
+    await page.goto(origin)
+    await page.evaluate(async machines=>{
+      const {browserLibrary}=await import('/browser-review.js')
+      const {libraryHeader,libraryBlank}=await import('/sidebar.js')
+      window.events=[]
+      window.mount=rows=>{
+        window.library=browserLibrary(document.querySelector('main>div'),{machines,rows,libraryHeader,libraryBlank,
+          settings:()=>events.push('settings'),open:event=>events.push(event),
+          start:event=>new Promise((resolve,reject)=>{
+            events.push(event)
+            window.respond=ok=>ok?resolve():reject(Error('The machine is asleep.'))
+          })})
+      }
+      mount([])
+    },machines)
+    await page.addScriptTag({path:fileURLToPath(import.meta.resolve('axe-core/axe.min.js'))})
+    const url=page.getByRole('textbox',{name:'Website'}),picker=page.getByRole('combobox',{name:'Machine'})
+    const add=page.getByRole('button',{name:'New browser'}),submit=page.locator('.bl-start [type=submit]')
+    const alert=page.getByRole('alert'),root=page.locator('.browser-library')
+    const check=async()=>{
+      assert(await root.evaluate(el=>el.scrollWidth<=el.clientWidth && el.getBoundingClientRect().right<=innerWidth))
+      assert.deepEqual(await root.evaluate(async el=>(await axe.run(el)).violations.map(v=>v.id)),[])
+    }
+    const update=data=>page.evaluate(data=>library.update(data),data)
+    const actions=()=>page.evaluate(()=>events)
+    assert.equal(await picker.inputValue(),'studio')
+    await check()
+    await add.click()
+    assert(await url.evaluate(el=>el===document.activeElement))
+    for(const address of ['http://example.org','https://example.org?x=1','example.org#old','https://user@example.org',
+      'example.org:443','example.org/../info','localhost','127.0.0.1','example.org/%61ccount','example.org/%2f']){
+      await url.fill(address)
+      await url.press('Enter')
+      assert.equal(await url.getAttribute('aria-invalid'),'true')
+      assert(await alert.isVisible())
+    }
+    assert.deepEqual(await actions(),[])
+    await url.fill('EXAMPLE.org')
+    await picker.selectOption('desk')
+    await submit.click()
+    await page.evaluate(()=>document.querySelector('.bl-start').requestSubmit())
+    await update({machines,rows})
+    assert(await submit.isDisabled())
+    assert.deepEqual(await actions(),[{target:'desk',url:'https://example.org/'}])
+    await page.evaluate(()=>respond(false))
+    await update({machines:[...machines].reverse(),rows})
+    assert.equal(await alert.textContent(),'The machine is asleep.')
+    assert.equal(await url.inputValue(),'EXAMPLE.org')
+    assert.equal(await picker.inputValue(),'desk')
+    const sessions=page.getByRole('list',{name:'Browser sessions'})
+    assert.equal(await sessions.getByRole('button').count(),rows.length)
+    assert.equal(await sessions.locator('bdi').first().textContent(),rows[0].title)
+    assert.equal(await sessions.locator('b').count(),0)
+    await check()
+    await update({machines:machines.slice(0,1),rows})
+    assert(await submit.isDisabled())
+    await picker.selectOption('studio')
+    await submit.click()
+    await page.evaluate(()=>respond(true))
+    assert.equal(await url.inputValue(),'')
+    await sessions.getByRole('button',{name:/Your turn/}).click()
+    assert.deepEqual((await actions()).at(-1),{chatId:'chat-0',turnId:'turn-0'})
+    await page.evaluate(rows=>{library.dispose();mount(rows)},rows)
+    assert(await url.isHidden())
+    await add.click()
+    await url.fill('https://example.org/news')
+    await update({machines:[],rows:[],disabledReason:'Reconnect to start a browser.'})
+    assert(await submit.isHidden())
+    assert.equal(await page.locator('.bl-status').textContent(),'Reconnect to start a browser.')
+    await page.getByRole('button',{name:'Open Settings'}).click()
+    assert.equal((await actions()).at(-1),'settings')
+    await update({machines,rows})
+    await submit.click()
+    await page.evaluate(()=>{library.dispose();respond(false)})
+    assert.equal(await root.count(),0)
+    await page.evaluate(async machines=>{
+      const {mountBrowsers}=await import('/browser-review.js')
+      const {libraryHeader,libraryBlank}=await import('/sidebar.js')
+      window.events=[]
+      window.library=mountBrowsers(document.querySelector('main>div'),{machines,rows:[]},{
+        libraryHeader,libraryBlank,settings(){},open(){events.push('opened')},
+        discover:({target})=>new Promise(resolve=>{
+          events.push(target)
+          window.finishScan=patch=>resolve({host:target,browserStart:true,revision:'rev',
+            providers:[{id:'test'}],defaultProvider:'test',...patch})
+        }),
+        submit:async()=>events.push('sent')
+      })
+    },machines)
+    await url.fill('example.org')
+    for(const [patch,text] of [[{browserStart:undefined},/Update Luma/],[{host:'other'},/AI sharing/],
+                              [{defaultProvider:''},/default AI/]]){
+      await submit.click()
+      await page.evaluate(patch=>finishScan(patch),patch)
+      await alert.filter({hasText:text}).waitFor()
+    }
+    await submit.click()
+    await update({machines:machines.slice(1),rows:[]})
+    await page.evaluate(()=>finishScan({}))
+    await alert.filter({hasText:/unavailable/}).waitFor()
+    await update({machines,rows:[]})
+    await submit.click()
+    await page.evaluate(()=>{library.dispose();finishScan({})})
+    assert.deepEqual(await actions(),Array(5).fill('studio'))
+    assert.deepEqual(errors,[])
+    await page.close()
+  }
+  console.log('PASS Browser library · desktop, phone portal, public starts, handoff links, stale machines and draft recovery')
+}finally{await browser.close()}

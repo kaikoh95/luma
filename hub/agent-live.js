@@ -63,6 +63,25 @@ export class LiveTurn{
     this.hub.device(device.id,this.row.self)
     return result
   }
+  // Open for the human first, without planning. Neither pre-handoff
+  // observations nor page text can become the human's instructions.
+  async startBrowser(url,limit){
+    const run=input=>this.run('liveBrowser',input,limit)
+    const opened=await run({op:'open',url})
+    const tab=this.live.activeId
+    const checkTab=()=>requireThat(tab && this.live.activeId===tab,409,
+      'The original tab closed or required a separate private step. Start again on a public page.')
+    checkTab()
+    // A visible window that required manual attention has already paused.
+    if(!opened.reviewed) await run({op:'handoff'})
+    checkTab()
+    const {answer}=await this.ask({kind:'question',message:'What would you like Luma to do in this tab?'},
+      this.device,this.live.activeSignal)
+    checkTab()
+    const snapshot=await run({op:'inspect'})
+    checkTab()
+    return {goal:answer,snapshot}
+  }
   async run(tool,input,limit){
     if(tool==='liveBrowser'){
       requireThat(this.live && !this.blocked && !this.tabs.version,400,invalid)

@@ -28,6 +28,7 @@ export class LiveBrowser{
   get activeId(){
     if(this.#active && !this.#active.window.signal.aborted) return this.#active.id
   }
+  get activeSignal(){return this.#active?.window.signal}
   get canControl(){
     const tab=this.#active
     return !!(this.mode==='background' && this.activeId && tab.view && !tab.view.private &&

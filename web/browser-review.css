@@ -78,3 +78,44 @@
 .desktop-guide b{color:var(--ink);font-weight:550}
 @media(max-width:440px){.desktop-card{padding:13px 14px;gap:8px}.desktop-card button{flex:1 1 150px}.desktop-guide summary{min-height:40px}}
 @media(max-width:480px){.desktop-card .screen-actions{width:100%}}
+
+/* The same browser library and session rows in the portal and desktop app. */
+main[data-page=browsers] #content{padding:var(--library-top) max(var(--library-gap),(100% - var(--col))/2) 32px}
+.page[data-page=browsers]{width:min(var(--col),100% - 2 * var(--library-gap));margin:var(--library-top) auto 32px}
+.browser-library{container:browser-library / inline-size}
+.browser-library [hidden]{display:none!important}
+.browser-library .library-blank{padding:clamp(20px,10dvh,140px) 0 24px}
+.browser-library:has(.cl-list:not([hidden])) .library-blank{padding-top:4px}
+.browser-library:has(.cl-list:not([hidden])) .library-blank>svg{display:none}
+.bl-start{
+  display:grid;justify-items:center;gap:9px;width:min(100%,780px);min-width:0;
+  padding:18px;margin:11px 0 0;background:var(--paper);border:1px solid var(--line);border-radius:20px
+}
+.bl-start .bl-fields{
+  display:grid;width:100%;min-width:0;align-items:end;
+  grid-template-columns:minmax(130px,1fr) minmax(200px,1.7fr) auto;gap:12px
+}
+.bl-start label{display:grid;gap:7px;text-align:start;min-width:0;font-size:13px;font-weight:560}
+.bl-start :is(input,select){font-size:15px;width:100%;height:44px}
+.bl-start input{
+  min-width:0;border-radius:12px;border:1px solid color-mix(in srgb,var(--line),var(--ink) 13%);
+  padding:9px 13px;background:var(--surface,#fff);color:var(--ink)
+}
+.bl-start input::placeholder{opacity:1;color:var(--library-copy)}
+.bl-start input[aria-invalid=true]{border-color:var(--error,#a23727)}
+.bl-start :is(input,select,button):focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.bl-start .bl-fields button.library-create{margin:0;min-height:44px}
+.bl-start button:disabled{opacity:.56}
+.bl-start p{margin:0;font-size:13px;line-height:1.5;color:var(--library-copy);overflow-wrap:anywhere}
+.bl-start p:empty{display:none}
+.bl-start .bl-alert{color:var(--error,#a23727)}
+.bl-start .bl-settings{padding:10px 14px;border-radius:12px;min-height:44px;background:var(--mint);color:var(--ink);font-weight:550}
+.bl-start .bl-settings:hover{background:var(--line)}
+.browser-library .cl-info small{overflow-wrap:anywhere;unicode-bidi:plaintext}
+@container browser-library (max-width:615px){
+  .bl-start{padding:14px}
+  .bl-start .bl-fields{grid-template-columns:minmax(0,1fr)}
+  .bl-start :is(input,select){font-size:16px}
+  .browser-library .cl-list button{gap:8px;padding:14px 12px}
+  .browser-library .cl-list .cl-state{line-height:1.35;text-align:center}
+}

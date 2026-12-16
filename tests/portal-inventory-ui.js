@@ -37,7 +37,7 @@ await portalFixture(async({page,hub,cloud,desk,settled,refresh,history})=>{
   await page.getByRole('heading',{name:'People',exact:true}).waitFor()
   assert.ok(await page.locator('#accounts-pair').isHidden())
   assert.deepEqual(await page.locator('#rail nav [data-nav]').evaluateAll(nodes=>nodes.map(n=>n.dataset.nav)),
-    ['chats','organizer','goals','schedules','workflows','clips','advanced'])
+    ['chats','browsers','organizer','goals','schedules','workflows','clips','advanced'])
   assert.match(await page.locator('#rail [data-nav=advanced]').getAttribute('aria-keyshortcuts'),/Control\+7/)
   await page.keyboard.press('Control+Comma')
   await page.locator('#settings-links [data-nav=activity]').click()

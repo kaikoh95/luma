@@ -127,13 +127,15 @@ async function chatIndex(){
     assert.equal(await library.getByRole('status').textContent(),count+' of 35')
   }
   assert.deepEqual(await page.locator('aside nav [data-do]').evaluateAll(nodes=>nodes.map(n=>n.dataset.do)),
-    ['new','chats','notes','goals','schedules','workflows','clipboard','advanced'])
+    ['new','chats','browsers','notes','goals','schedules','workflows','clipboard','advanced'])
+  assert.match(await page.getAttribute('nav [data-do=notes]','aria-keyshortcuts'),/Control\+2/)
+  assert.match(await page.getAttribute('nav [data-do=browsers]','aria-keyshortcuts'),/Control\+8/)
   assert.match(await page.getAttribute('nav [data-do=advanced]','aria-keyshortcuts'),/Control\+7/)
   const hints=page.locator('aside kbd[data-hotkey]:visible')
   const mod=await page.evaluate(()=>/Mac|iPhone|iPad/.test(navigator.platform)?'Meta':'Control')
   assert.equal(await hints.count(),0)
   await page.keyboard.down(mod)
-  assert.equal(await hints.count(),10)
+  assert.equal(await hints.count(),11)
   await page.keyboard.press('b')
   assert(await page.locator('#app.folded').count())
   await page.keyboard.press('b')

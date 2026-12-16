@@ -412,7 +412,7 @@ struct NavigationTests {
     }
 
     static func run() async throws {
-        let names = ["home", "overview", "chats", "pool", "goals", "clipboard", "schedules", "workflows", "activity", "notes", "advanced",
+        let names = ["home", "overview", "chats", "browsers", "pool", "goals", "clipboard", "schedules", "workflows", "activity", "notes", "advanced",
                      "usage", "settings", "install", "tailscale", "pair", "join"]
         precondition(Set(Screen.allCases.map(\.rawValue)) == Set(names))
         for name in names {
@@ -427,16 +427,17 @@ struct NavigationTests {
         precondition(Screen(url: URL(string: "luma://open/accounts?show=1")!) == nil)
         checkPanelMenu()
         let shortcuts = DashboardNavigation.sidebar
-        precondition(shortcuts.map(\.page) == [.chats, .notes, .goals, .schedules, .workflows, .clipboard,
+        precondition(shortcuts.map(\.page) == [.chats, .browsers, .notes, .goals, .schedules, .workflows, .clipboard,
                                                 .advanced, .usage])
-        precondition(shortcuts.map(\.title) == ["Chats", "Notes", "Goals", "Schedules", "Workflows", "Clipboard",
+        precondition(shortcuts.map(\.title) == ["Chats", "Browsers", "Notes", "Goals", "Schedules", "Workflows", "Clipboard",
                                                  "Advanced", "Usage"])
-        precondition(shortcuts.map(\.key) == ["1","2","3","4","5","6","7","0"])
+        precondition(shortcuts.map(\.key) == ["1","8","2","3","4","5","6","7","0"])
         precondition(shortcuts.map(\.detail) == shortcuts.map(\.key))
         precondition(shortcuts.allSatisfy { $0.modifiers == .command })
         for invalid in [
             "luma://open", "luma://open/", "luma://open/actions", "luma://open/launch",
             "luma://open/workflows?run=1", "luma://open/workflows/start",
+            "luma://open/browsers/new", "luma://open/browsers?url=example.org",
             "luma://open/goals/", "luma://open/goals?", "luma://open/goals#", "luma://open/goals?run=1",
             "luma://open/pair?code=example", "luma://pair?url=example", "luma://open/join#code=example",
             "luma://open/%67oals", "luma://open/goals%2Fhome", "luma://open/../goals",
@@ -455,6 +456,7 @@ struct NavigationTests {
         precondition(!DashboardNavigation.isDashboard(DashboardLink.install))
         precondition(DashboardNavigation.isDashboard(LocalServer.origin.appendingPathComponent("workflows")))
         precondition(DashboardNavigation.isDashboard(LocalServer.origin.appendingPathComponent("overview")))
+        precondition(DashboardNavigation.isDashboard(LocalServer.origin.appendingPathComponent("browsers")))
         for id in ["new", UUID().uuidString] {
             let note = LocalServer.origin.appendingPathComponent("notes/" + id)
             precondition(DashboardNavigation.isDashboard(note))
@@ -557,6 +559,9 @@ struct NavigationTests {
         routes.request(.screen(.chats))
         try await expect("chats")
         _ = try await page.evaluateJavaScript("history.pushState(null, '', '/chats')")
+        routes.request(.screen(.browsers))
+        try await expect("browsers")
+        _ = try await page.evaluateJavaScript("history.pushState(null, '', '/browsers')")
         routes.request(.screen(.activity))
         try await expect("activity")
         _ = try await page.evaluateJavaScript("history.pushState(null, '', '/activity')")

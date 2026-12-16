@@ -34,7 +34,7 @@ test('ordinary stops, unfinished work, other senders and inaccessible machines s
     turn('proposal','failed',{pending:'approval'}),turn('gone','complete',{resume:false}),
     turn('waiting-tool','failed',{steps:[{state:'running'}]}),
     turn('unconfirmed','failed',{steps:[{state:'failed',jobId:'missing'}]}),
-    {...turn('another-account'),accountId:'other'},
+    {...turn('another-account'),accountId:'other'},{...turn('browser'),browserStart:true},
     ...['queued','running','waiting','review'].map(phase=>turn(phase,phase)),
     {...turn('foreign'),self:'elsewhere'},{...turn('revoked'),target:'private'},
     {...turn('goal'),goalId:'g'},{...turn('job'),jobId:'j'}),[])

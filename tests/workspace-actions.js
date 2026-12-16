@@ -30,15 +30,23 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other})=>{
   await wide('#ask')
   const navButtons=page.locator('#rail nav button')
   assert.deepEqual(await navButtons.evaluateAll(items=>items.map(item=>[...item.childNodes].find(n=>n.nodeType===3)?.textContent)),
-    ['New chat','Chats','Notes','Goals','Schedules','Workflows','Clipboard','Advanced'])
+    ['New chat','Chats','Browsers','Notes','Goals','Schedules','Workflows','Clipboard','Advanced'])
+  assert.equal(await page.locator('#rail [data-nav=browsers]').getAttribute('aria-keyshortcuts'),'Meta+8 Control+8 Alt+Shift+8')
+  assert.equal(await page.locator('#rail [data-nav=organizer]').getAttribute('aria-keyshortcuts'),'Meta+2 Control+2 Alt+Shift+2')
   assert.equal(await page.locator('#rail [data-nav=chat]').count(),0)
   assert.equal(await page.locator('#rail [data-nav=advanced]').getAttribute('aria-keyshortcuts'),'Meta+7 Control+7 Alt+Shift+7')
   const toggle=page.locator('#sidebar-toggle')
   assert.equal(await toggle.getAttribute('aria-expanded'),'true')
   assert.equal(await page.locator('#rail kbd:visible').count(),0)
   await page.keyboard.down('Alt')
-  assert.equal(await page.locator('#rail kbd:visible').count(),9)
+  assert.equal(await page.locator('#rail kbd:visible').count(),10)
   await page.keyboard.up('Alt')
+  await page.keyboard.press('Alt+Shift+8')
+  await page.locator('#browsers h1').filter({hasText:/^Browsers$/}).waitFor()
+  assert.equal(await page.title(),'Luma · Browsers')
+  assert.equal(await page.locator('#rail [data-nav=browsers]').getAttribute('aria-current'),'page')
+  await page.goBack()
+  await input.waitFor()
   await page.keyboard.press('Meta+b')
   assert.equal(await toggle.getAttribute('aria-expanded'),'false')
   await page.keyboard.press('Control+b')
@@ -64,7 +72,7 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other})=>{
     assert.equal(await page.locator('#settings-links [data-nav=accounts]').count(),0)
     assert.equal(await native.getAttribute('href'),'luma://open/pool')
   }
-  for(const [pageName,screen] of Object.entries({advanced:'advanced',workflows:'workflows',organizer:'notes',clips:'clipboard',
+  for(const [pageName,screen] of Object.entries({browsers:'browsers',advanced:'advanced',workflows:'workflows',organizer:'notes',clips:'clipboard',
       machines:'pool',goals:'goals',schedules:'schedules',activity:'activity',usage:'usage',settings:'settings',chats:'chats',chat:'home'})){
     if(['machines','activity','settings'].includes(pageName)){
       await account.click()
@@ -221,7 +229,7 @@ console.log('PASS portal sidebar, appearance menu, draft selection and retired s
 
 await portalFixture(async({page,hub,settled})=>{
   const {id}=handleOrganizer(hub,'mac',{op:'create',kind:'notes',text:'Note for route test'}).notes[0]
-  const routes={'':'overview',chat:'chat',chats:'chats',notes:'organizer',goals:'goals',schedules:'schedules',
+  const routes={'':'overview',chat:'chat',chats:'chats',browsers:'browsers',notes:'organizer',goals:'goals',schedules:'schedules',
     workflows:'workflows',clipboard:'clips',advanced:'advanced',history:'activity',settings:'settings',usage:'usage',
     constellation:'machines',install:'install','notes/new':'organizer',['notes/'+id]:'organizer'}
   for(const [name,target] of Object.entries(routes)){

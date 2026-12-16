@@ -14,6 +14,7 @@ import {updateAgentGoal} from './agent-goals.js'
 import {recordAgentRun} from './agent-schedules.js'
 import {currentDraft} from './agent-drafts.js'
 import {checkDelegate,checkLuma} from './luma-agent.js'
+import {publicPage} from './agent-public-page.js'
 import {checkedAttachments} from './agent-tools.js'
 import {linkedHistory,readLinkedHistory,checkLinkedTurn} from './linked-history.js'
 import {markLocalChat} from './local-work.js'
@@ -42,7 +43,8 @@ function actionDetail(job){
 const recoverable=row=>!!(row.agent?.recovery && !row.jobId && !row.goalId && !row.offerId &&
   !row.agent.pending && !row.agent.steps.some(s=>s.state==='running'||(s.jobId && s.state!=='done')))
 const safeError=e=>e instanceof Problem?e.message:'This turn couldn’t finish. Check History before retrying.'
-const signature=({text,target,agent,resumeTurnId,modelFirst,agentPermission,luma,agentChoice,attachments})=>createHash('sha256')
+const signature=({text,target,agent,resumeTurnId,modelFirst,agentPermission,luma,agentChoice,attachments,browserStart})=>createHash('sha256')
+  .update(browserStart?'browser:':'')
   .update(luma?'luma:':'').update(modelFirst?'model:':'')
   .update(agentChoice?'provider:'+JSON.stringify(Object.entries(agentChoice).sort(([a],[b])=>a.localeCompare(b)))+':':'')
   .update(attachments?'files:'+JSON.stringify(attachments.map(({name,sha256})=>[name,sha256]))+':':'')
@@ -313,6 +315,7 @@ export class ChatSessions {
     }
     return {chatId,turnId,state,target,...(currentDraft(this.hub,row)?{scheduleDraft:true}:{}),...(state==='review' && row.offerId?{offerId:row.offerId}:{}),
       ...(row.luma?{luma:true,delegates:this.delegates(row)}:{}),
+      ...(row.browserStart?{browserStart:true}:{}),
       ...(row.luma && state==='complete' && row.state==='complete' && row.lumaAction &&
         this.hub.agent.canConfigure(row.self)?{lumaAction:row.lumaAction}:{}),
       ...(row.parentChatId?{parentChatId:row.parentChatId,parentTurnId:row.parentTurnId}:{}),
@@ -523,7 +526,17 @@ export class ChatSessions {
     requireThat(typeof luma==='boolean' && (!luma || modelFirst && input.agent===true && !scheduled && !agentGoal && !parent),
       400,'Open a Luma chat to use account actions.')
     if(luma || parent) checkLuma(this.hub,self)
-    const {agentChoice}=input
+    const {agentChoice,browserStart}=input
+    if(browserStart!==undefined){
+      // Paired desktop hosts supply selection internally. A client cannot
+      // claim to be a host by adding a field to its request.
+      const hosted=goalSelection?.paired && goalSelection.chat && self===baseId && target===baseId
+      requireThat((luma || hosted) && background===true && modelFirst && input.agent===true &&
+        !scheduled && !agentGoal && !parent && !steer && !previousTurnId && !resumeTurnId &&
+        input.attachments===undefined && agentPermission===undefined &&
+        publicPage(browserStart).href===browserStart && text==='Browse '+browserStart,
+        400,'Start a new browser task with a public HTTPS page.')
+    }
     if(agentChoice!==undefined) requireThat(luma && !resumeTurnId && agentPermission===undefined &&
       agentChoice && typeof agentChoice==='object' && !Array.isArray(agentChoice),400,'Choose one provider for a new Luma turn.')
     if(input.attachments!==undefined) requireThat(luma && !resumeTurnId,400,'Add files in a new Luma turn.')
@@ -547,7 +560,7 @@ export class ChatSessions {
     this.hub.maintain()
     const account=this.hub.identity(self).id
     const prev=this.rows.filter(r=>r.self===self && r.account===account)
-    const proofOfInput=signature({text,target,agent,resumeTurnId,modelFirst,agentPermission,luma,agentChoice,attachments})
+    const proofOfInput=signature({text,target,agent,resumeTurnId,modelFirst,agentPermission,luma,agentChoice,attachments,browserStart})
     const repeat=prev.find(r=>r.turnId===turnId)
     if(repeat){
       requireThat(repeat.chatId===chatId && repeat.signature===proofOfInput,409,'This turn was already sent.')
@@ -581,8 +594,16 @@ export class ChatSessions {
       requireThat(agent && modelFirst && !luma && target===prior.requestedTarget,409,'Continue on the assigned machine.')
       checkDelegate(this.hub,self,target)
     }
-    const chatSelection=agentChoice?this.hub.agent.chatSelection(self,target,agentChoice):
+    let choice=agentChoice
+    if(browserStart){
+      requireThat(!prior && device.online && !device.shared && device.platform!=='web' &&
+        account==='owner' && device.accountId===account,409,'Choose a new chat on an online computer you own.')
+      if(target!==baseId) checkDelegate(this.hub,self,target)
+      choice=this.hub.agent.browserChoice(self,target,agentChoice)
+    }
+    const chatSelection=choice?this.hub.agent.chatSelection(self,target,choice):
       parent?.chatSelection?{...parent.chatSelection,target}:(resumeTurnId || delegated)?prior?.chatSelection:undefined
+    if(browserStart && chatSelection) requireThat(chatSelection.host===target,409,'The browser host changed. Choose the machine again.')
     if(chatSelection){
       requireThat(chatSelection.target===target && chatSelection.revision===allowed?.revision &&
         agentPermission===undefined,409,'This chat’s provider changed. Review your settings and start a new turn.')
@@ -601,12 +622,14 @@ export class ChatSessions {
       (prior.requestedTarget||prior.target)===target && this.summary(prior).agent?.resume,
       409,'This checkpoint changed. Reopen the original chat and check its machine.')
     if(steer===true){
+      requireThat(!prior?.browserStart,409,'Use the browser handoff or stop this task before sending a new request.')
       requireThat(prior && previousTurnId===prior.turnId && current(this.summary(prior).state),409,'The task changed. Check its result before steering.')
       this.stop(prior)
     }else requireThat(!prior || !(background?current(this.summary(prior).state):busy(prior.state)),409,'This chat is working. Steer it or stop the current turn.')
     requireThat(this.hasCapacity(self),429,'Finish one of your active turns first.')
     const row={chatId,turnId,self,account,target,requestedTarget:target,signature:proofOfInput,text,updatedAt:stamp(),state:'running',detail:'Working on your request'}
     if(luma) row.luma=true
+    if(browserStart) row.browserStart=true
     if(chatSelection) row.chatSelection=chatSelection
     if(parent || delegated){
       row.parentChatId=parent?.chatId||prior.parentChatId
@@ -674,7 +697,7 @@ export class ChatSessions {
     // A client can still have the original “waiting” reply after a remote
     // action finishes. Rebuild these turns from the sender's current receipts.
     const recent=thread.slice(0,4)
-    const useClient=!recent.some(r=>r.jobId) && !thread.some(privateRead) &&
+    const useClient=!browserStart && !recent.some(r=>r.jobId) && !thread.some(privateRead) &&
       typeof input.context==='string' && input.context.trim()
     const history=useClient?input.context:recent.reverse().map(r=>{
       if(r.jobId){
@@ -688,7 +711,7 @@ export class ChatSessions {
     const worker=this.scope.run({row,controller},async()=>{
       try{
         const result=await this.metrics.track(self,chatId,'Chat',()=>{
-          if(agent) return this.hub.agent.run(self,{text:query,context,modelFirst,attachments,advise:input.advise,inventorySession:input.inventorySession},row,resumeTurnId?prior.agent:undefined)
+          if(agent) return this.hub.agent.run(self,{text:query,context,modelFirst,attachments,browserStart,advise:input.advise,inventorySession:input.inventorySession},row,resumeTurnId?prior.agent:undefined)
           row.usage=this.metrics.startRun(self,chatId)
           return this.hub.ask(self,{...input,text:query,context})
         })

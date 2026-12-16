@@ -87,7 +87,7 @@ function describe(session,goal,job,self){
 export function resumableSession({state,chat,session,online}){
   const self=state?.self,account=state?.account?.id
   if(online!==true || !self || !account || state.agent?.enabled!==true || !chat?.id || !session?.turnId ||
-    session.agent?.resume!==true || session.chatId!==chat.id || !Array.isArray(chat.items) ||
+    session.browserStart || session.agent?.resume!==true || session.chatId!==chat.id || !Array.isArray(chat.items) ||
     state.chatSessions?.find(s=>s.chatId===chat.id)!==session) return
   const last=chat.items.at(-1)
   if(last?.turnId!==session.turnId || last.phase!==session.state || last.received!==true ||

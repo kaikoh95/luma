@@ -92,7 +92,7 @@ const nativeLink=$('open-desktop')
 const windows=/Windows NT/i.test(navigator.userAgent)
 const mac=/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints<2
 function appLink(page){
-  const supported=(mac || windows && !['overview','advanced','workflows','activity','install'].includes(page)) &&
+  const supported=(mac || windows && !['overview','browsers','advanced','workflows','activity','install'].includes(page)) &&
     !navigator.userAgentData?.mobile && !/\bMobile\b/i.test(navigator.userAgent)
   nativeLink.hidden=!supported
   if(supported) nativeLink.href='luma://open/'+nativePages[page]

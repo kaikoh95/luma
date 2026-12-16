@@ -283,3 +283,241 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
     }
   }
 }
+
+// Catch typos and private links before sending anything to the selected
+// computer. It still enforces publicPage and checks the actual destination.
+function publicStart(value){
+  const match=/^https:\/\/([a-z0-9.-]+)(\/.*)?$/i.exec(value)
+  if(!match || value.length>495 || /[\s\\?#\p{C}]/u.test(value)) return false
+  try{
+    const url=new URL(value),host=url.hostname
+    if(url.href.length>495 || host!==match[1].toLowerCase() || host.length>253 ||
+       !/\.[a-z]{2,63}$/.test(host) || url.pathname.includes('//') ||
+       /(?:^|\.)(?:local|localhost|localdomain|internal|intranet|home|lan|private|corp|arpa|onion|i2p|test|example|invalid|ts\.net)$/i.test(host)) return false
+    const labels=host.split('.')
+    if(!labels.every(label=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) return false
+    return [...labels,...(match[2]||'').split('/')].every(raw=>{
+      const part=decodeURIComponent(raw).normalize('NFKC')
+      return part!=='.' && part!=='..' && /^[\p{L}\p{N}\p{M}._~()! '-]*$/u.test(part) &&
+        !/(?:^|[-_. ])(?:log[-_ ]?(?:in|out|on)|sign[-_ ]?(?:in|out|up)|register|sso|oauth2?|auth|authorize|authentication|callback|accounts?|admin|sessions?|password|passcode|reset|verify|activate|confirm|invites?|join|pair|unsubscribe|webhooks?|checkout|payment|billing|delete|tokens?|secret|api[-_ ]?key|bearer|private)(?:$|[-_. ])/i.test(part) &&
+        !/(?:^|[._-])(?:sk-|xai-|gh[pousr]_|github_pat_|AIza|eyJ)[\w-]{8,}|[a-z\d]{32,}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}/i.test(part)
+    })
+  }catch{return false}
+}
+
+// The session is owned by the originating chat. A list entry only navigates
+// to it. Never reconstruct a live tab from a title, site or saved URL.
+export function browserIndex(state,threads,turns,disabledReason=''){
+  if(state?.account?.id!=='owner' || state.account.role!=='owner')
+    return {machines:[],rows:[],disabledReason:'Open your owner workspace to start a browser.'}
+  const machines=state.devices.filter(d=>d.platform!=='web' && !d.shared && (!d.accountId || d.accountId==='owner'))
+    .map(({id,name,online})=>({id,name,online:!!online}))
+    .sort((a,b)=>Number(b.online)-Number(a.online) || Number(b.id===state.pool?.coordinatorId)-Number(a.id===state.pool?.coordinatorId))
+  const rows=[]
+  for(const {id,title} of threads){
+    const turn=turns.get(id)
+    if(!turn || turn.linked || turn.parentChatId || turn.self && turn.self!==state.self ||
+      turn.accountId && turn.accountId!=='owner') continue
+    const {turnId,agent,state:phase,updatedAt:time}=turn
+    const handoff=agent?.handoff?.kind
+    if(!turn.browserStart && !agent?.browserControl && handoff!=='browser' &&
+       !agent?.steps?.some(s=>s.kind==='browser')) continue
+    const machine=machines.find(d=>d.id===(turn.requestedTarget||turn.target))?.name||'Unavailable machine'
+    const stage=phase==='complete'?'complete':['stopped','failed','cancelled'].includes(phase)?'stopped':
+      handoff==='browser'?'manual':handoff || phase==='waiting'?'review':
+      agent?.browserControl || agent?.rounds?'working':'opening'
+    rows.push({chatId:id,turnId,title,machine,stage,time})
+  }
+  const live=row=>row.stage!=='complete' && row.stage!=='stopped'
+  rows.sort((a,b)=>Number(live(b))-Number(live(a)) || Date.parse(b.time)-Date.parse(a.time))
+  if(!disabledReason && !state.agent?.enabled) disabledReason='Choose a provider in Settings to start a browser.'
+  if(!disabledReason && !state.agent?.lumaAgent) disabledReason='Update Luma on your coordinator to start a browser.'
+  return {machines,rows,disabledReason}
+}
+
+// Check the selected computer, even if the coordinator could run a chat
+// for it. An older host must never interpret a browser launch as free text.
+export function mountBrowsers(host,data,{discover,submit,open,settings,libraryHeader,libraryBlank}){
+  const controller=new AbortController()
+  let current=data
+  const live=()=>!controller.signal.aborted && host.isConnected && !host.hidden && !document.hidden
+  const library=browserLibrary(host,{...data,libraryHeader,libraryBlank,open,settings,
+    async start({target,url}){
+      const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(20000)])
+      let view
+      try{view=await discover({op:'chatProviders',target},signal)}
+      catch{throw Error('Couldn’t reach this machine. Check its connection and try again.')}
+      if(!live()) return
+      if(current.disabledReason || !current.machines.some(m=>m.id===target && m.online))
+        throw Error('This machine is unavailable. Check its connection and try again.')
+      if(view?.host!==target) throw Error('Enable AI sharing on this machine or choose another computer.')
+      if(view.browserStart!==true) throw Error('Update Luma and check for a supported browser on this machine.')
+      const provider=view.providers?.find(p=>p.id===view.defaultProvider && p.available!==false)
+      if(!provider || !view.revision) throw Error('Choose a default AI provider on this machine first.')
+      const agentChoice={id:provider.id,revision:view.revision}
+      const ref=await submit('Browse '+url,undefined,undefined,{target,browserStart:url,agentChoice})
+      if(live()) open(ref)
+    }})
+  return {update(next){current=next;library.update(next)},dispose(){controller.abort();library.dispose()}}
+}
+
+export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start,open,settings,libraryHeader,libraryBlank}){
+  const root=element('section',null,'browser-library chat-library')
+  const header=libraryHeader('browsers',create),add=header.lastElementChild
+  const blank=libraryBlank('browsers'),title=blank.querySelector('h2'),emptyTitle=title.textContent
+  const form=element('form',null,'bl-start'),prefix='bl-'+(++descriptionId)
+  form.id=prefix
+  form.noValidate=true
+  form.autocomplete='off'
+  add.removeAttribute('aria-haspopup')
+  add.setAttribute('aria-controls',prefix)
+  function field(name,input,id){
+    const label=element('label',name)
+    label.htmlFor=input.id=prefix+id
+    label.append(input)
+    return label
+  }
+  const machine=element('select'),address=element('input')
+  address.type='url'
+  address.required=true
+  address.autocomplete='off'
+  address.autocapitalize='off'
+  address.spellcheck=false
+  address.placeholder='https://example.com'
+  address.enterKeyHint='go'
+  address.dir='ltr'
+  const submit=element('button','Open browser','library-create')
+  submit.type='submit'
+  const inputs=element('div',null,'bl-fields')
+  inputs.append(field('Machine',machine,'-machine'),field('Website',address,'-url'),submit)
+  const hint=element('p','Use a public HTTPS page. Leave out sign-in links and anything from ? or # onward.')
+  hint.id=prefix+'-hint'
+  const alert=element('p',null,'bl-alert'),setup=element('button','Open Settings','bl-settings')
+  alert.role='alert'
+  alert.id=prefix+'-alert'
+  address.setAttribute('aria-describedby',hint.id+' '+alert.id)
+  setup.type='button'
+  setup.onclick=()=>{if(!disposed && !pending) settings()}
+  const status=element('p',null,'bl-status')
+  status.role='status'
+  form.append(inputs,hint,alert,status,setup)
+  blank.append(form)
+  const list=element('ul',null,'cl-list')
+  list.setAttribute('aria-label','Browser sessions')
+  root.append(header,blank,list)
+  host.replaceChildren(root)
+
+  const labels={opening:'Opening',review:'Review needed',manual:'Your turn',working:'Luma working',complete:'Complete',stopped:'Stopped'}
+  const date=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
+  let expanded=!rows.length,pending=false,disposed=false,target='',machineStamp,rowStamp
+  function create(){
+    if(disposed || pending) return
+    expanded=true
+    display()
+    if(!inputs.hidden) address.focus()
+    else setup.focus()
+  }
+  function clearError(){
+    alert.textContent=''
+    address.removeAttribute('aria-invalid')
+  }
+  function display(){
+    const available=!disabledReason && machines.length>0
+    blank.hidden=!!available && !expanded && !!rows.length
+    add.setAttribute('aria-expanded',String(!blank.hidden))
+    title.textContent=rows.length?'Start a browser':emptyTitle
+    list.hidden=!rows.length
+    const ready=machines.some(m=>m.online)
+    const selected=machines.some(m=>m.id===target && m.online)
+    inputs.hidden=hint.hidden=add.hidden=!available
+    add.disabled=pending
+    machine.disabled=address.disabled=pending
+    submit.disabled=pending || !available || !selected
+    submit.textContent=pending?'Opening…':'Open browser'
+    const text=pending?'Opening the browser in chat…':
+      disabledReason?disabledReason:
+      !machines.length?'Set up a machine with a browser and an AI provider to get started.':
+      !ready?'Bring a machine online to open a browser.':
+      !selected?'Choose an available machine to continue.':''
+    if(status.textContent!==text) status.textContent=text
+    setup.hidden=pending || (available && ready && !alert.textContent)
+  }
+  address.oninput=()=>{clearError();display()}
+  machine.onchange=()=>{target=machine.value;clearError();display()}
+  form.onsubmit=async event=>{
+    event.preventDefault()
+    if(disposed || pending || !root.isConnected || blank.hidden || submit.disabled) return
+    const raw=address.value.trim()
+    const url=/^https:\/\//i.test(raw)?raw:'https://'+raw
+    if(!publicStart(url)){
+      address.setAttribute('aria-invalid','true')
+      alert.textContent='Enter a public page such as https://example.com. Remove private paths, ports and anything after ? or #.'
+      address.focus()
+      return
+    }
+    clearError()
+    pending=true
+    display()
+    try{
+      await start({target,url:new URL(url).href})
+      if(!disposed) address.value=''
+    }catch(error){
+      if(!disposed) alert.textContent=error?.message || 'Couldn’t start this browser. Try again.'
+    }finally{
+      pending=false
+      if(!disposed) display()
+    }
+  }
+  function renderRows(){
+    const previous=list.querySelector(':focus')?.dataset.turn
+    const items=[]
+    for(const {chatId,turnId,title,machine,stage,time} of rows){
+      if(!chatId || !turnId || !Object.hasOwn(labels,stage)) continue
+      const item=element('li'),button=element('button'),info=element('span',null,'cl-info')
+      const when=new Date(time||NaN)
+      info.append(element('bdi',title||'Browser'),element('small',[machine,Number.isFinite(+when)?date.format(when):''].filter(Boolean).join(' · ')))
+      const arrow=element('span','›')
+      arrow.setAttribute('aria-hidden','true')
+      button.type='button'
+      button.dataset.turn=turnId
+      button.dataset.state=stage==='review'?'attention':stage==='complete' || stage==='stopped'?'idle':'busy'
+      button.append(info,element('span',labels[stage],'cl-state'),arrow)
+      button.onclick=()=>{if(!disposed && !pending && button.isConnected) open({chatId,turnId})}
+      item.append(button)
+      items.push(item)
+    }
+    list.replaceChildren(...items)
+    if(previous) (items.find(item=>item.firstChild.dataset.turn===previous)?.firstChild || add).focus({preventScroll:true})
+  }
+  function update({machines:nextMachines=machines,rows:nextRows=rows,disabledReason:reason=''}={}){
+    if(disposed) return
+    disabledReason=reason
+    machines=nextMachines
+    rows=nextRows
+    const choices=JSON.stringify(machines),sessions=JSON.stringify(rows)
+    if(choices!==machineStamp){
+      machineStamp=choices
+      // Never silently send a draft to a different machine after a reconnect.
+      if(!target) target=machines[0]?.id || ''
+      const options=machines.map(m=>{
+        const option=new Option(m.name+(m.online?'':' · Offline'),m.id)
+        option.disabled=!m.online
+        return option
+      })
+      if(!machines.some(m=>m.id===target)) options.unshift(new Option('Choose a machine',''))
+      machine.replaceChildren(...options)
+      machine.value=options.some(o=>o.value===target)?target:''
+    }
+    if(sessions!==rowStamp){
+      rowStamp=sessions
+      renderRows()
+    }
+    display()
+  }
+  update({disabledReason})
+  return {update,dispose(){
+    disposed=true
+    address.value=''
+    root.remove()
+  }}
+}

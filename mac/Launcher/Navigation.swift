@@ -5,7 +5,7 @@ import WebKit
 @MainActor
 final class DashboardNavigation {
     enum Screen: String, CaseIterable {
-        case home, overview, chats, pool, goals, clipboard, schedules, workflows, activity, notes, advanced, usage, settings, install, tailscale, pair, join
+        case home, overview, chats, browsers, pool, goals, clipboard, schedules, workflows, activity, notes, advanced, usage, settings, install, tailscale, pair, join
 
         init?(url: URL) {
             // Match the canonical spelling before decoding. No credentials, ports,
@@ -25,7 +25,7 @@ final class DashboardNavigation {
         }
     }
 
-    // The web sidebar uses the button position for its guarded click handler.
+    // Match the web sidebar's guarded shortcuts independently of visual order.
     struct SidebarShortcut {
         let page: Screen
         let detail: String
@@ -34,13 +34,13 @@ final class DashboardNavigation {
         var title: String { page.rawValue.capitalized }
     }
 
-    static let sidebar: [SidebarShortcut] = {
-        let pages: [Screen] = [.chats, .notes, .goals, .schedules, .workflows, .clipboard,
-                               .advanced, .usage]
-        return pages.enumerated().map { index, page in
-            SidebarShortcut(page: page, detail: page == .usage ? "0" : String(index + 1))
-        }
-    }()
+    static let sidebar: [SidebarShortcut] = [
+        .init(page: .chats, detail: "1"), .init(page: .browsers, detail: "8"),
+        .init(page: .notes, detail: "2"), .init(page: .goals, detail: "3"),
+        .init(page: .schedules, detail: "4"), .init(page: .workflows, detail: "5"),
+        .init(page: .clipboard, detail: "6"), .init(page: .advanced, detail: "7"),
+        .init(page: .usage, detail: "0")
+    ]
 
     // Keep Command-L local to the active Luma window, including Float.
     // Other apps use it for their address bar or their own commands.

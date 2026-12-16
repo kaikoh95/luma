@@ -40,7 +40,7 @@ Choose **Settings → AI provider** (⌘ ,) to select the regular chat model, co
 | Transcribe Recording… | File menu | Opens the audio picker on macOS 26 or later. Review the language and permission before starting. |
 | Open web dashboard | File menu | Opens the same Mac hub in your default browser. |
 
-Use ⌘ 1 through ⌘ 7 for Chats, Notes, Goals, Schedules, Workflows, Clipboard and Advanced. Open Machine pool and History from Settings. Use ⌘ 0 for Usage, ⌘ , for Settings and ⌘ K for a new chat.
+Use ⌘ 1 through ⌘ 8 for Chats, Notes, Goals, Schedules, Workflows, Clipboard, Advanced and Browsers. Open Machine pool and History from Settings. Use ⌘ 0 for Usage, ⌘ , for Settings and ⌘ K for a new chat.
 
 Luma registers global shortcuts independently. If another app owns one, open the corresponding menu item in Luma.
 
@@ -73,7 +73,7 @@ The display exists while Luma runs. Use the same menu to remove it. This experim
 
 Use an **Open URLs** action in Shortcuts with a link such as `luma://open/goals` or `luma://open/clipboard`. The Mac app brings its window forward and waits for the dashboard to load. If several links arrive during startup, the latest valid destination wins.
 
-The supported screen names are `chats`, `workflows`, `advanced`, `home`, `pool`, `goals`, `clipboard`, `schedules`, `activity`, `notes`, `usage`, `settings`, `install`, `tailscale`, `pair` and `join`. Older `accounts` links open Machine pool. These links only open screens. The launcher ignores query strings, fragments, pairing invitations and extra path segments by rejecting the entire link. Enter a private invitation inside Luma when pairing.
+The supported screen names are `chats`, `browsers`, `workflows`, `advanced`, `home`, `overview`, `pool`, `goals`, `clipboard`, `schedules`, `activity`, `notes`, `usage`, `settings`, `install`, `tailscale`, `pair` and `join`. Older `accounts` links open Machine pool. These links only open screens. The launcher ignores query strings, fragments, pairing invitations and extra path segments by rejecting the entire link. Enter a private invitation inside Luma when pairing.
 
 ## Build and open
 

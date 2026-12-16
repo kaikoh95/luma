@@ -53,7 +53,7 @@ try{
     assert.ok(rows.every(row=>row.centered && row.top===row.bottom && parseFloat(row.top)>=8 && Math.abs(row.left-rows[0].left)<=5))
     assert.ok(await page.locator('aside').evaluate(el=>el.scrollWidth<=el.clientWidth))
     assert.deepEqual(await page.locator('aside nav button').evaluateAll(list=>list.map(b=>b.dataset.do)),
-      ['new','chats','notes','goals','schedules','workflows','clipboard','advanced'])
+      ['new','chats','browsers','notes','goals','schedules','workflows','clipboard','advanced'])
     assert.equal(await page.locator('aside #account-panel luma-appearance').count(),1)
     assert.equal(await page.locator('aside [data-do=pair]').count(),1)
   }
@@ -93,6 +93,15 @@ try{
   }
   await checkSidebar()
   assert.equal(await page.evaluate(()=>location.hash),'')
+  await page.keyboard.press('Control+8')
+  assert.equal(new URL(page.url()).pathname,'/browsers')
+  assert.equal(await page.title(),'Luma · Browsers')
+  await page.reload()
+  await page.locator('aside [data-do=browsers][aria-current=page]').waitFor()
+  await page.locator('#browsers h1').filter({hasText:/^Browsers$/}).waitFor()
+  await page.goBack()
+  await page.locator('#input').waitFor()
+  assert.equal(new URL(page.url()).pathname,'/')
   for(const [width,height] of [[390,844],[320,640],[780,600],[1360,880]]) {
     await page.setViewportSize({width,height})
     await shot('home-'+width)
@@ -140,6 +149,8 @@ try{
   await see('Declined')
   await doIt('clipboard')
   await doIt('clip-settings')
+  await see('Share text, images and files across linked devices and web workspaces on your account.')
+  await page.getByText(/including automatic captures\./).waitFor()
   await page.check('#enabled')
   await doIt('save-clips')
   await doIt('share-clip')

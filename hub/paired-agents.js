@@ -80,7 +80,7 @@ export class PairedAgents {
   chatInventory(target){
     const host=this.hosts.get(target)
     if(host?.chat && host.until>Date.now() && host.device===this.hub.clipOwner(target) && validMachine(host.device))
-      return {...host.view,instance:host.instance}
+      return {...host.view,instance:host.instance,...(host.browserStart?{browserStart:true}:{})}
   }
   // An idle host can wait for a cue instead of waiting for the next periodic
   // snapshot. This carries no task data and never marks a job as delivered.
@@ -119,7 +119,7 @@ export class PairedAgents {
     const host=this.hosts.get(target)
     if(host) this.expire(target,host)
   }
-  poll(target,{instance,revision,providers,defaultProvider,done,update,chatV1,browserV1,surface}){
+  poll(target,{instance,revision,providers,defaultProvider,done,update,chatV1,browserV1,browserStartV1,surface}){
     const device=this.hub.clipOwner(target)
     requireThat(target!==baseId && validMachine(device),403,'Only a paired owner desktop can host goals.')
     let host=this.hosts.get(target)
@@ -134,7 +134,8 @@ export class PairedAgents {
       const chat=chatV1===true
       const list=publicList(providers,chat)
       requireThat(list.some(p=>p.id===defaultProvider),400,'Choose a default provider.')
-      host={device,instance,chat,browser:chat && browserV1===true,view:{providers:list,defaultProvider,revision},jobs:new Map()}
+      const browser=chat && browserV1===true
+      host={device,instance,chat,browser,browserStart:browser && browserStartV1===true,view:{providers:list,defaultProvider,revision},jobs:new Map()}
       this.hosts.set(target,host)
     }
     clearTimeout(host.timer)
@@ -168,11 +169,12 @@ export class PairedAgents {
     return {active:[...host.jobs.keys()],...(watch?{watch:true}:{}),
       ...(next?{task:next.task}:{}),...(answers.length?{answers}:{}),...(queries.length?{queries}:{})}
   }
-  run({target,providerRevision,id,chat,options},brief,signal,{ask,progress,context,browser,offer}={}){
+  run({target,providerRevision,id,chat,options},brief,signal,{ask,progress,context,browser,offer,browserStart}={}){
     const view=this.inventory(target),host=this.hosts.get(target)
     requireThat((!chat || host.chat) && view.revision===providerRevision && view.providers.some(p=>p.id===id),409,stale)
     signal.throwIfAborted()
-    const task={id:randomUUID(),provider:id,brief,revision:providerRevision,...(chat?{chat:true,options,context}:{}),
+    if(browserStart) requireThat(chat && host.browserStart && browser,409,stale)
+    const task={id:randomUUID(),provider:id,brief,revision:providerRevision,...(browserStart?{browserStart}:{}),...(chat?{chat:true,options,context}:{}),
       ...(chat && host.browser && browser?{browserV1:true}:{})}
     return new Promise((resolve,reject)=>{
       let question,last,control
@@ -292,6 +294,7 @@ export class GoalHost {
       requireThat(choice && typeof task.brief==='string',400,'Check the task.')
       const chat=task.chat===true
       entry.browser=chat && task.browserV1===true
+      if(task.browserStart!==undefined) requireThat(entry.browser && view.browserStart===true,409,stale)
       const request=chat?validateOptions(choice.options,task.options):undefined
       requireThat(!request?.permissions || Object.keys(request.permissions).every(key=>key==='default'),400,'Check this permission.')
       // An omitted permission must inherit the destination's chat policy
@@ -301,7 +304,7 @@ export class GoalHost {
       // append to, read or stop an unrelated chat, even on a repeated ID.
       const chatId=randomUUID(),turnId=randomUUID()
       const run=hub.sessions.ask(baseId,{target:baseId,text:task.brief,agent:true,background:true,modelFirst:true,
-        chatId,turnId,...(chat?{context:task.context}:{})},undefined,undefined,undefined,
+        chatId,turnId,browserStart:task.browserStart,...(chat?{context:task.context}:{})},undefined,undefined,undefined,
         {id:choice.id,name:choice.name,external:choice.external,target:baseId,revision:hub.agent.revision,
           providerRevision:view.revision,paired:true,...(chat?{chat:true,options}:{})})
       entry.row=hub.sessions.rows.find(r=>r.self===baseId && r.turnId===turnId)
@@ -398,7 +401,8 @@ export class GoalHost {
     let read
     if(publish){
       const providers=advertisedProviders(view)
-      Object.assign(data,{providers,defaultProvider:view.defaultProvider,chatV1:true,browserV1:true})
+      Object.assign(data,{providers,defaultProvider:view.defaultProvider,chatV1:true,browserV1:true,
+        ...(view.browserStart?{browserStartV1:true}:{})})
     }else{
       for(const entry of this.tasks.values()) if(entry.read?.reply){
         const current=browserReview(this.hub.sessions.handoffs.view(entry.row,true))

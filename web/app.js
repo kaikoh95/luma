@@ -1,6 +1,6 @@
 import {chatProviderPicker} from './agent-routing.js'
 import {composerFiles,checkChatSize} from './agent-files.js'
-import {browserFields,browserReview,describeTakeover,tabHost} from '/browser-review.js'
+import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers} from '/browser-review.js'
 import {mountConductor,wakeLuma} from './conductor.js'
 import {workflowLibrary,referenceSource,mentionField,referenceReceipt,promptLimit} from './workflows.js'
 import {modelPicker,providerBadge} from './model-settings.js'
@@ -67,6 +67,10 @@ function changedTurn(chat,item){
 }
 const activeTurn=chat=>chat && watch(chat).active
 const visibleTurn=()=>view==='chat'?activeTurn(current):null
+const browserTask=(turn=visibleTurn())=>!!turn && state.chatSessions?.some(row=>
+  row.browserStart && row.chatId===current.id && row.turnId===turn.turnId)
+const browserHint='Use the browser controls in this chat or stop the task before sending another message.'
+const steerHint=$('#session-hint').textContent
 let progress,loadingProgress
 function followRun(){
   const turn=visibleTurn()
@@ -478,7 +482,7 @@ function renderRail(waiting,attention){
 function canPause(task){
   if(!online || !task?.text?.trim() || !['queued','running'].includes(task.phase) || current?.items.at(-1)!==task) return false
   const session=state.chatSessions?.find(s=>s.chatId===current.id)
-  return session?.turnId===task.turnId && session.state===task.phase && !session.agent?.pending && session.agent?.canPause===true
+  return session?.turnId===task.turnId && !session.browserStart && session.state===task.phase && !session.agent?.pending && session.agent?.canPause===true
 }
 function renderControls(){
   const ctx=permissionContext()
@@ -493,11 +497,11 @@ function renderControls(){
   const d=targetDevice(target)
   if(!d) return
   syncTakeover()
-  const task=visibleTurn(),steer=task && !locked()
+  const task=visibleTurn(),browser=browserTask(task),steer=task && !browser && !locked()
   const pausable=canPause(task)
   const proposal=task?.agent?.pending && state.jobs.find(j=>j.id===task.agent.pending)
   const reviewing=proposal?.status==='pending' && !proposal.approvedUntil
-  if(!changed('controls',[view,state.devices,target,input.dataset.reviewTarget,task?.turnId,task?.phase,reviewing,task?.assigned,task?.target,pausable,locked(),canUseAgent(),state.agent,withAI(),state.profile.name,new Date().getHours()])) return
+  if(!changed('controls',[view,state.devices,target,input.dataset.reviewTarget,task?.turnId,task?.phase,reviewing,task?.assigned,task?.target,browser,pausable,locked(),canUseAgent(),state.agent,withAI(),state.profile.name,new Date().getHours()])) return
   const bar=$('#session-bar')
   const stop=bar.querySelector('[data-do=stop-turn]'),focus=document.activeElement
   let pause=bar.querySelector('[data-do=pause-turn]')
@@ -519,16 +523,17 @@ function renderControls(){
     const name=targetDevice(task.assigned||task.target)?.name||'Unavailable machine'
     const title=(reviewing?'Needs approval':turnStates[task.phase])+' · '+name
     if($('#session-state').textContent!==title) $('#session-state').textContent=title
+    $('#session-hint').textContent=browser?browserHint:steerHint
     stop.dataset.id=task.turnId
     stop.disabled=locked()
   }
   if(focused && (bar.hidden || !focus.isConnected || focus.disabled)) focusComposer()
   agent.controls(canUseAgent(),view==='home')
-  const hint=linkedWork()?'Reply when this task finishes…':steer?'What should I change?':unified?'Ask Luma…':canUseAgent()?'Ask Luma or give it a task…':withAI()?'Ask Luma anything…':'What should I do on this device?'
+  const hint=linkedWork() || browser?'Reply when this task finishes…':steer?'What should I change?':unified?'Ask Luma…':canUseAgent()?'Ask Luma or give it a task…':withAI()?'Ask Luma anything…':'What should I do on this device?'
   if(input.placeholder!==hint) input.placeholder=hint
   $('#send').title=steer?'Steer this chat':'Send message'
   $('#send').setAttribute('aria-label',$('#send').title)
-  if(steer) input.setAttribute('aria-describedby','session-hint')
+  if(steer || browser) input.setAttribute('aria-describedby','session-hint')
   else input.removeAttribute('aria-describedby')
   $('#target').innerHTML=input.dataset.reviewTarget?icon('CircleAlert')+'<span class="cut">Choose device</span>'+icon('ChevronDown'):
     deviceIcon(d)+`<span class="cut">${deviceName(d.id)}</span>`+(!d.online?presence(d):'')+icon('ChevronDown')
@@ -544,7 +549,7 @@ function renderControls(){
   const hour=new Date().getHours()
   const first=state.profile.name?.split(' ')[0]?.slice(0,25)
   $('#greeting').textContent='Good '+(hour<12?'morning':hour<18?'afternoon':'evening')+(first?', '+first:'')
-  $('#send').disabled=locked() || !input.value.trim()
+  $('#send').disabled=locked() || browser || !input.value.trim()
   $('#send').innerHTML=locked() && !linkedWork()?icon('RefreshCw','spin'):icon('ArrowUp')
 }
 const approving=new Set()
@@ -1862,7 +1867,7 @@ async function openScheduled(chatId,turnId,scheduleId,agentGoalId){
 }
 // Only the visible page needs a comparison. Keep pool telemetry and the
 // complete clipboard out of chat snapshots, and vice versa.
-let workflowPage
+let workflowPage,browserPage
 function useWorkflow(kind,brief,diagram){
   if(!online || view!=='workflows' || !schedules.canGoal()) return toast('Reconnect and choose a provider to use this workflow.')
   if(kind==='goal') return schedules.agentGoal(brief)
@@ -1877,6 +1882,7 @@ function useWorkflow(kind,brief,diagram){
   input.focus()
 }
 function pagePatch(){
+  if(view!=='browsers' && browserPage){browserPage.dispose();browserPage=null}
   if(view!=='workflows' && workflowPage){workflowPage.reset();workflowPage=null}
   if(view!=='activity') mountedActivity=null
   if(view!=='usage' && sections.delete('usage-chart')){
@@ -1900,7 +1906,7 @@ function pagePatch(){
     case 'workflows': data=[scopeOf(state),state.workflows,online,state.agent?.enabled,state.agent?.canConfigure];break
     case 'goals': data=[state.goals,state.linkedWork?.goals,names,online,state.agent?.revision,state.agent?.enabled];break
     case 'notes': data=scopeOf(state);break
-    case 'overview':case 'chats': data=scopeOf(state);break
+    case 'overview':case 'chats':case 'browsers': data=scopeOf(state);break
     case 'advanced': data=advanced();break
     case 'usage': data=scopeOf(state);break
     case 'schedules': data=[state.schedules,state.linkedWork?.schedules,names,state.devices.map(d=>d.online),state.canSkipNext,
@@ -1951,6 +1957,22 @@ function pagePatch(){
     const stale=!sameNotes(notesSeen,state.notes)
     notesSeen=state.notes
     if(stale) return ()=>{void library?.reload()}
+  }
+  if(view==='browsers'){
+    const turns=new Map(displayedSessions().filter(r=>ownerRow(r)).map(r=>[r.chatId,r]))
+    const data=browserIndex(state,recentChats(),turns,online?'':'Reconnect to start a browser.')
+    if(!replace && browserPage) return ()=>browserPage.update(data)
+    return ()=>{
+      browserPage?.dispose()
+      media.prune()
+      content.innerHTML='<section id="browsers"></section>'
+      browserPage=mountBrowsers($('#browsers'),data,{libraryHeader,libraryBlank,discover,submit:submitLuma,
+        settings:()=>navigate('settings'),
+        open:({chatId,turnId})=>{
+          if(view==='browsers' && retainedChat(chatId,turnId)) navigate('chat',chatId)
+          else toast('This chat changed. Open Chats to see the latest turn.')
+        }})
+    }
   }
   if(view==='chats'||view==='overview'){
     const turns=new Map(displayedSessions().map(row=>[row.chatId,row]))
@@ -2500,7 +2522,7 @@ $('#composer').addEventListener('click',e=>{
 function adjust(){
   chatRefs.refresh()
   sizeComposer()
-  $('#send').disabled=locked() || !input.value.trim()
+  $('#send').disabled=locked() || browserTask() || !input.value.trim()
 }
 function celebrate(){
   $('#app').classList.add('celebrate')
@@ -2744,6 +2766,7 @@ async function ask(message,resume=null){
   if(assist.taskActive && (!current || view!=='chat')) return toast('End the app task before starting a chat.')
   if(locked()) return
   const prior=visibleTurn(),useAgent=canUseAgent()
+  if(browserTask(prior)) return toast(browserHint)
   if(!useAgent && (resume || /^agent:/i.test(text))) return toast('Agent is unavailable. Check Agent settings before sending.')
   const permission=permissionContext(),fresh=!current || view!=='chat'
   const chat=fresh?{id:crypto.randomUUID(),title:text.split('\n')[0].slice(0,72),items:[]}:current
@@ -2929,8 +2952,8 @@ async function saveSettings(){
   if(active===picker && dialog.open) close()
 }
 function clipSettings(){
-  modal('Clipboard sync',`<p>Share text, images and files with devices on ${esc(state.account.name)}. Native apps need a direct connection and sync enabled.</p>
-    <p class="meta">Authorized web workspaces on this account can also view, copy and download your shared clips over Luma sync, including automatic captures.</p>
+  modal('Clipboard sync',`<p>Share text, images and files across linked devices and web workspaces on your account.</p>
+    <p class="meta">Desktop apps need a direct connection with sync turned on. Your linked web workspaces can view, copy and download shared clips, including automatic captures.</p>
     <label class="toggle"><input type="checkbox" id="enabled" ${state.clipSync?'checked':''}>Enable shared clipboard</label>
     <div id="clip-policy"></div>
     ${handlers?.lumaClipboard?`<label class="toggle"><input type="checkbox" id="automatic" ${state.profile.autoClip?'checked':''} ${state.clipSync?'':'disabled'}>Automatically share new text copies</label>
@@ -3294,7 +3317,7 @@ async function command(action,id='',checkpointId,pointer=false){
     case 'stop-turn':await interruptTurn(id,'stop');break
     case 'advanced-screen':return openScreenControls(id)
     case 'share-screen':return shareScreen()
-    case 'workflows': case 'overview': case 'chats': case 'advanced': case 'pool': case 'usage': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
+    case 'workflows': case 'overview': case 'chats': case 'browsers': case 'advanced': case 'pool': case 'usage': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
       if(action==='chat' && view==='activity' && !historyList.some(c=>c.id===id)){
         const row=state.chatSessions?.find(s=>s.chatId===id)
         if(scheduledRow(row)) return openScheduled(row.chatId,row.turnId,row.scheduleId)

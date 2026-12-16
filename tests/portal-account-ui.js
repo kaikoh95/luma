@@ -955,7 +955,7 @@ try {
   await page.getByRole('heading',{name:'Create your account'}).waitFor()
   await page.keyboard.press('Escape')
   await page.waitForURL(host+'/')
-  for(const section of ['','chats','goals','schedules','workflows','clips','organizer','machines','advanced','activity','usage','settings'])
+  for(const section of ['','chats','browsers','goals','schedules','workflows','clips','organizer','machines','advanced','activity','usage','settings'])
     await signedOut(page,section)
   await page.click('#signin a')
   await page.waitForSelector('#auth-dialog[open]')

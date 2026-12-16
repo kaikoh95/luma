@@ -1,6 +1,6 @@
 import {chatProviderPicker} from '/agent-routing.js'
 import {composerFiles,checkChatSize} from '/agent-files.js'
-import {browserFields,browserReview,describeTakeover,tabHost} from '/browser-review.js'
+import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers} from '/browser-review.js'
 import {workflowLibrary,referenceSource,mentionField,promptLimit} from '/workflows.js'
 import {mountConductor,wakeLuma} from '/conductor.js'
 import {workspaceAccounts} from '/workspace-accounts.js'
@@ -49,6 +49,8 @@ function visibleTurns(){
 let steering,continuation
 const followUp='Continue from the last verified step and finish the remaining work.'
 const inFlight=t=>['queued','running','waiting'].includes(t?.state)
+const browserTask=t=>t?.browserStart && inFlight(t)
+const browserHint='Use the browser controls in this chat or stop the task before sending another message.'
 const drafts=new Map()
 const discover=(data,signal)=>task('agent',data,undefined,signal)
 const settings=()=>$('agent-setup').click()
@@ -417,7 +419,7 @@ async function navigateLuma({page,noteId,workflowId}){
     if(version!==generation || origin!==location.href || document.hidden) return
   }
   // Accept named pages only. No model-supplied URLs or command dispatch.
-  if(!currentHistory() || working || !['chats','organizer','goals','schedules','workflows','clips','machines',
+  if(!currentHistory() || working || !['chats','browsers','organizer','goals','schedules','workflows','clips','machines',
     'advanced','activity','settings','usage'].includes(page)) throw Error('Open this page from the current workspace.')
   if(view.go(page,true,noteId)===false) return
   if(page==='workflows' && workflowId) workflowPage.reveal(workflowId)
@@ -443,6 +445,23 @@ const agentPreferences=agentSettings({task,session,run,status,
   }
 })
 const automation=automations({...options,references,openScheduled}),clipboard=clipboardPanel(options)
+let browserPage
+function closeBrowsers(){
+  browserPage?.dispose()
+  browserPage=undefined
+}
+function showBrowsers(){
+  if(!peer || !chats || !latest || latest.self!==peer.id || $('browsers')?.hidden || view.route()!=='browsers') return
+  const data=browserIndex(latest,chats.list(),visibleTurns(),lumaReason())
+  if(browserPage) return browserPage.update(data)
+  browserPage=mountBrowsers($('browsers'),data,{libraryHeader,libraryBlank,discover,submit:submitLuma,
+    settings:()=>view.go('settings'),
+    open:({chatId:id,turnId})=>{
+      if(working) return status('Finish the current request before opening this chat.',true)
+      if(!ownTurn(head(id),id,turnId)) return status('This chat changed. Open Chats to see the latest turn.',true)
+      showChat(id)
+    }})
+}
 const workflowPage=workflowLibrary($('workflows'),{libraryHeader,libraryBlank,notify:status,
   async save(data){
     if(working || !online || !available || view.route()!=='workflows') throw Error('Reconnect before saving workflows.')
@@ -573,6 +592,8 @@ function updatePageLoading(){
 document.querySelector('.workspace').addEventListener('workspacepage',({detail})=>{
   initialPage=detail
   updatePageLoading()
+  if(detail==='browsers') showBrowsers()
+  else closeBrowsers()
   if(move && move.page!==detail) closeMove()
   if(detail!=='chat') previews?.close()
   agent.syncOutputs()
@@ -641,6 +662,7 @@ function status(value,warn=false){
 function health(){
   updatePageLoading()
   syncLuma()
+  if(browserPage) showBrowsers()
   if(!online || failures || !(peer?.expires>Date.now()) || !(Date.parse(latest?.browserSession?.expiresAt)>Date.now()))
     syncMove()
   if(inventory && (!online || failures || !inventory.active())) clearInventory()
@@ -690,9 +712,12 @@ function health(){
     bar.title='Last coordinator update '+new Date(lastSync).toLocaleString()
     refresh.title='Refresh workspace · '+bar.title
   }
-  $('send').disabled=working || !online || recheck || !latest || failures>0 || linkedBusy(chatId)
+  syncSend()
   hideStaleCheckpoints()
   if(!document.hidden && lastSync) healthTimer=setTimeout(health,elapsed<60?1000:15000)
+}
+function syncSend(){
+  $('send').disabled=working || !online || recheck || !latest || failures>0 || linkedBusy(chatId) || !!browserTask(head(chatId))
 }
 function cancelRead(){
   refreshID++
@@ -755,6 +780,7 @@ function reset(keepDrafts=false){
   $('waiting-input').hidden=true
   $('waiting-input').onclick=null
   $('waiting-count').textContent=''
+  closeBrowsers()
   workflowPage.reset()
   automation.reset()
   clipboard.reset()
@@ -1722,7 +1748,7 @@ function showProvider(state,screenInput){
     else editor.removeAttribute('aria-describedby')
   }
   if(!assistance?.session){
-    const placeholder=steering?'Change the plan…':agentChat(ctx)?'Ask Luma…':useAgent?'Give Agent a task…':previewText
+    const placeholder=browserTask(head(chatId))?'Reply when this task finishes…':steering?'Change the plan…':agentChat(ctx)?'Ask Luma…':useAgent?'Give Agent a task…':previewText
     if(editor.placeholder!==placeholder) editor.placeholder=placeholder
   }
 }
@@ -2639,7 +2665,7 @@ function agentHandoff(){
   return {sync,reset,waiting,review,manual,screenGate,sameScreen}
 }
 
-const canPause=t=>t?.agent?.canPause===true && !t.agent.pending && ['queued','running'].includes(t.state)
+const canPause=t=>t?.agent?.canPause===true && !t.browserStart && !t.agent.pending && ['queued','running'].includes(t.state)
 function draftTurn(t){
   return t?.scheduleDraft===true && t.state==='complete' && t.chatId===chatId && t.turnId &&
     !t.jobId && !t.offerId && !t.goalId && !t.scheduleId && !t.agent?.pending &&
@@ -2674,7 +2700,7 @@ function paintTurn(){
   syncChatControls()
   const t=head(chatId),active=inFlight(t)
   results.sync(t && ownTurn(t)?t:null,latest?.devices)
-  if(!active || t.linked || t.turnId!==steering) steering=null
+  if(!active || t.linked || t.browserStart || t.turnId!==steering) steering=null
   const bar=$('chat-session')
   const next=$('agent-continue')
   const checkpoint=resumable(t)
@@ -2696,7 +2722,9 @@ function paintTurn(){
     checkpoint?'Agent saved a checkpoint. Review the reply before continuing.':
     [t.detail,name].filter(Boolean).join(' · ')
   if($('session-detail').textContent!==detail) $('session-detail').textContent=detail
-  $('session-steer').hidden=$('session-stop').hidden=!active || !!t?.linked
+  $('session-stop').hidden=!active || !!t?.linked
+  $('session-steer').hidden=$('session-stop').hidden || !!t?.browserStart
+  syncSend()
   $('session-pause').hidden=!canPause(t)
   $('session-goal').hidden=!t?.goalId
   $('session-steer').setAttribute('aria-pressed',String(!!steering))
@@ -2829,7 +2857,7 @@ $('agent-continue').onclick=()=>{
 }
 $('session-steer').onclick=()=>{
   const t=turns.get(chatId)
-  if(working || linkedBusy(chatId) || !inFlight(t)) return
+  if(working || linkedBusy(chatId) || !inFlight(t) || t.browserStart) return
   steering=steering?null:t.turnId
   paintTurn()
   agent.controls()
@@ -2922,6 +2950,7 @@ function openUsageChat(source,id){
 }
 function drawChats(){
   syncLuma()
+  showBrowsers()
   previews?.sync()
   if(!chats) return
   const pinned=feed.scrollHeight-feed.clientHeight-feed.scrollTop<80
@@ -3835,6 +3864,7 @@ $('ask').onsubmit=e=>{
       throw new Error('This selection allows screen requests only. Choose Request control to connect.')
     if(linkedBusy(chatId)) throw Error(linkedNotice)
     const prior=head(chatId),previousTurnId=steering
+    if(browserTask(prior)) throw Error(browserHint)
     if(inFlight(prior) && !previousTurnId) throw new Error('Choose Steer to change this task or start a new chat.')
     const turnId=Array.isArray(latest?.chatSessions)?crypto.randomUUID():undefined
     if(prior?.luma){

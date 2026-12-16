@@ -94,7 +94,7 @@ let auth, authConfig, challenge, mode, switchToken, passportSession
 let fresh = false
 // A fixed local panel is the only sign-in return target. Never accept a
 // redirect URL or concatenate a query string from a callback or storage.
-const workspacePanels = new Set(['install','chats','goals','schedules','workflows','clips','organizer','machines','accounts','activity','usage','advanced','settings'])
+const workspacePanels = new Set(['install','chats','browsers','goals','schedules','workflows','clips','organizer','machines','accounts','activity','usage','advanced','settings'])
 const panel = value => workspacePanels.has(value) ? value : ''
 const authHash = location.hash.startsWith('#signup-workspace') ? '#signup-workspace' : '#signin-workspace'
 const requestedPanel = home && !location.search && location.hash.startsWith(authHash+'-') ?
