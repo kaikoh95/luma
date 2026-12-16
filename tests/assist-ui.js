@@ -86,9 +86,12 @@ try {
     return response
   }
   async function approve(agent){
-    await button(owner,'assist-review').click()
+    if(agent) await owner.evaluate(()=>window.dispatchEvent(new Event('lumaReview')))
+    else await button(owner,'assist-review').click()
+    await button(owner,'assist-approve').waitFor()
     assert.match(await owner.locator('#assist-consent').innerText(),/Studio browser on Remy/)
     assert.equal(await owner.isChecked('#allow-agent'),false)
+    assert.equal(await button(owner,'assist-approve').innerText(),'Share screen')
     if(agent) await owner.check('#allow-agent')
     await operation(owner,'approve',()=>button(owner,'assist-approve').click())
     await peer.bringToFront()
@@ -99,7 +102,8 @@ try {
   }
 
   // Create a member, invite their browser through the owner UI, and pair it.
-  await button(owner,'accounts').click()
+  await owner.locator('aside [data-do=settings]').click()
+  await owner.locator('#settings-links [data-do=pool]').click()
   await owner.locator('[data-do="assist-access"][data-id="owner"]').click()
   assert.deepEqual(await owner.evaluate(()=>window.permissionRequests),[])
   await button(owner,'mac-full-control').click()
@@ -207,7 +211,7 @@ try {
 
   // Consent does not carry over. This time leave agent steps off and revoke
   // the account grant while the session is still active.
-  await operation(peer,'request',()=>chat('Control my Mac'))
+  await operation(peer,'request',()=>button(peer,'assist-request').click())
   await approve(false)
   await chat('Agent: scroll down')
   await peer.getByText(/Start a screen session with agent steps enabled/).waitFor()

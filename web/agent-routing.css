@@ -1,7 +1,7 @@
-/* Identical saved routes and separate Chat consent on both owner dashboards. */
+/* Shared provider and feature settings for both owner dashboards. */
 #agent-config :is(#agent-routing,#agent-routes){
   --ar-accent:#176856;--ar-copy:#52655d;--ar-line:#d9e7e1;
-  border:1px solid var(--ar-line);border-radius:15px;padding:0 14px;margin:0 0 15px;
+  border:1px solid var(--ar-line);border-radius:15px;padding:0 14px;margin:12px 0;
   color:var(--ink);font-size:13px;line-height:1.45;overflow-wrap:anywhere;min-width:0;
   background:var(--surface,#fff)
 }
@@ -31,7 +31,6 @@
 #agent-routing .ar-settings>div{display:flex;align-items:center;justify-content:space-between;gap:3px 9px;margin-bottom:7px;flex-wrap:wrap}
 #agent-config .ar-settings label{display:flex;align-items:flex-start;gap:9px;min-width:0;margin:0;color:var(--ink);font-size:13px;font-weight:450;cursor:pointer}
 #agent-config .ar-settings label[for]{font-weight:600;font-size:14px}
-#agent-config .ar-settings input{margin:2px 0 0;accent-color:var(--teal);width:17px;height:17px;min-width:17px}
 #agent-config .ar-settings>label{margin-block:10px}
 #agent-config #agent-chat-saved{font-size:12px;color:var(--ar-accent);font-weight:550}
 #agent-config #agent-chat-saved:empty{display:none}
@@ -103,3 +102,43 @@
   #agent-config #agent-routes :is(select,textarea,input:not([type=checkbox])){font-size:16px}
   #agent-routes .ar-editor>div>button{flex-grow:1}
 }
+
+/* Shared CLI overrides appear only for options supported by this provider. */
+#agent-config .ar-cli:not([hidden]){
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:7px 10px;
+  margin:10px 0;padding:12px;border-radius:13px;background:var(--paper,#f7f8f6);min-width:0
+}
+#agent-config .ar-cli label[for]{display:block;font-size:13px;font-weight:550;margin:0 0 6px;color:var(--ink)}
+#agent-config .ar-cli :is(select,input){
+  display:block;width:100%;min-width:0;height:auto;min-height:41px;margin:0;padding:8px 10px;
+  font-size:14px;color:var(--ink);background:var(--surface,#fff);border:1px solid var(--edge,#bbc8c1);
+  border-radius:10px;text-overflow:ellipsis
+}
+#agent-config .ar-cli :is(select,input):focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+#agent-config .ar-cli p{grid-column:1/-1;color:var(--copy,#4a6057);font-size:12.5px;line-height:1.5;margin:0}
+#agent-config .ar-cli p:empty{display:none}
+#agent-config .ar-cli p[role=status]{color:var(--danger,#a23c33)}
+:root[data-theme=dark] #agent-config .ar-cli p{color:var(--dim)}
+:root[data-theme=dark] #agent-config .ar-cli p[role=status]{color:#ffada6}
+@media(max-width:510px){
+  #agent-config .ar-cli :is(select,input){min-height:44px;font-size:16px}
+}
+
+#agent-config #agent-provider-note{margin:8px 0 12px;font-size:13px;line-height:1.5;color:var(--copy,#455c53)}
+:root[data-theme=dark] #agent-config #agent-provider-note{color:var(--dim)}
+#agent-config .ar-cli>div:has([id$="-permission-default"]),#agent-config .ar-permission-overrides{grid-column:1/-1}
+#agent-config .ar-permission-overrides{min-width:0;max-width:100%;margin:2px 0 0;border:0;border-top:1px solid var(--line);border-radius:0}
+#agent-config .ar-permission-overrides summary{
+  display:flex;align-items:center;justify-content:space-between;min-height:40px;list-style:none;
+  padding:6px 3px;border-radius:8px;font-weight:550;font-size:13px;line-height:1.4;cursor:pointer
+}
+#agent-config .ar-permission-overrides summary::-webkit-details-marker{display:none}
+#agent-config .ar-permission-overrides summary::after{
+  content:'';flex:none;width:7px;height:7px;margin-inline:6px;border:1.5px solid currentColor;border-width:0 1.5px 1.5px 0;
+  transform:translateY(-2px) rotate(45deg)
+}
+#agent-config .ar-permission-overrides[open] summary::after{transform:translateY(2px) rotate(225deg)}
+#agent-config .ar-permission-overrides summary:focus-visible{outline:2px solid var(--teal);outline-offset:0}
+#agent-config .ar-permission-overrides>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;margin:4px 0 8px}
+#agent-config .ar-permission-overrides>div>div{min-width:0}
+#agent-config #agent-save:disabled{cursor:default;background:var(--paper);color:var(--ink);border-color:var(--line)}

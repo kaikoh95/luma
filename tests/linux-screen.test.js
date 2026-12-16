@@ -207,3 +207,20 @@ assert len(events)==2
   if(out.error?.code==='ENOENT') return t.skip('Python unavailable')
   assert.equal(out.status,0,out.stderr)
 })
+
+test('Linux keeps the approved session only while fresh commands continue',async t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:100000})
+  const {begin}=fixture(t)
+  const {child,opening,request}=begin()
+  child.reply({ok:true})
+  await opening
+  for(let i=0;i<70;i++){
+    t.mock.timers.tick(5000)
+    const pending=request({op:'frame'})
+    child.reply({ok:true,image})
+    await pending
+  }
+  assert.ok(!child.killed)
+  t.mock.timers.tick(15000)
+  assert.equal(child.killed,true)
+})

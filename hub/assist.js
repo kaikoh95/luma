@@ -1,3 +1,4 @@
+import {directOwner} from './paired-terminal.js'
 import {inventoryOwner} from './session-inventory.js'
 import {terminalOp,terminalRef,terminalInput,terminalResult} from './terminal.js'
 import {baseId} from './coordinator.js'
@@ -55,7 +56,7 @@ export class Assistance {
   }
   attach(link){
     this.link=new LinkedScreen(this,link)
-    if(this.link.enabled) this.link.poll()
+    if(this.link.listening) this.link.poll()
   }
   allowed(self){
     const d=this.hub.data.devices.find(d=>d.id===self)
@@ -99,7 +100,13 @@ export class Assistance {
   async confirmIndicator(id){
     this.expire()
     const s=this.session
-    requireThat(s && s.id===id && s.trusted && !s.remote && !s.upstream && this.trusted(s.sender),
+    // A manually approved share can outlive a hidden WebKit view. Only
+    // the authenticated native Stop Sharing indicator can keep it alive.
+    if(s && s.id===id && s.active && !s.remote && !s.trusted){
+      s.host=this.now()
+      return {ok:true}
+    }
+    requireThat(s && s.id===id && s.trusted && !s.checking && !s.remote && !s.upstream && this.trusted(s.sender),
       403,'Trusted sharing is no longer available.')
     if(!s.active){
       const agent=!s.manual && !!this.hub.clipOwner(s.sender).trustAgent
@@ -107,7 +114,6 @@ export class Assistance {
     }
     requireThat(this.session===s && s.active,409,'Sharing stopped.')
     s.host=this.now()
-    s.until=this.now()+300000
     return {ok:true}
   }
   stop(){
@@ -119,7 +125,7 @@ export class Assistance {
     if(!s.remote) this.adapter?.end?.()
     if(s.upstream) this.link.end(s)
   }
-  close(){this.stop();this.link?.close()}
+  close(){this.stop();this.link?.close();for(const id of this.relay.hosts.keys()) this.relay.forget(id)}
   expire(){
     this.relay.sweep()
     const s=this.session
@@ -130,10 +136,15 @@ export class Assistance {
     if(mode==='manual'){s.manual=true;s.canAutomate=false}
     const authorized=s.upstream?this.link.current===s:s.remote?
       this.relay.eligible(s.sender,s.target)===s.remote:this.allowed(s.sender)
-    if(s.until<=now || !authorized || (s.trusted && !this.trusted(s.sender)) || (s.active && (now-s.host>9000 || now-s.viewer>15000))) this.stop()
+    if(s.until<=now || !authorized || (s.trusted && !this.trusted(s.sender)) ||
+      (s.active && (now-s.host>9000 || now-s.viewer>15000))) return this.stop()
+    // Keep a bounded deadline on the wire for stale clients. A state read
+    // alone never extends it. Both sides must still be in contact.
+    if(s.active) s.until=Math.min(s.host,s.viewer)+60000
+    if(s.active && s.remote) s.until=Math.min(s.until,s.hostUntil)
   }
   incoming(offer){
-    this.session={...offer,target:baseId,used:new Set(),cancel:new AbortController(),active:false,agent:false,automation:false}
+    this.session={...offer,target:baseId,used:new Map(),cancel:new AbortController(),active:false,agent:false,automation:false}
   }
   status(self){
     this.expire()
@@ -152,7 +163,10 @@ export class Assistance {
     for(const [id,host] of this.relay.hosts){
       if(!this.relay.eligible(self,id)) continue
       const {name,platform}=host.device
-      targets.push({id,name,platform,canRequest:true,namedButtons:host.namedButtons,automation:host.automation,
+      const direct=directOwner(this,self,host)
+      if(!host.screenRequests && !direct) continue
+      targets.push({id,name,platform,canRequest:host.screenRequests,namedButtons:host.namedButtons,automation:host.automation,
+        ...(direct?{terminalDirect:true,terminalInline:true,sessionManage:true,...(owner?{terminalRef:host.terminalRef}:{})}:{}),
         ...(host.inventoryV1?{inventoryV1:true}:{})})
     }
     const work=visible && s.task?.status()
@@ -160,11 +174,14 @@ export class Assistance {
       available:hostAvailable || !!targets.length,hostAvailable,hostPlatform:this.hub.hostPlatform,
       namedButtons:visible && s.remote?s.remote.namedButtons:namedButtons,targets,
       automation:!!(hostAvailable && this.adapter.automation && (!s || hosting && s.canAutomate)),
-      ...(owner && this.link?.link.info && hostAvailable?{upstream:{enabled:this.link.enabled}}:{}),
-      ...(owner && this.hub.terminal?{terminalV1:true,terminalInline:true,terminalRef:this.hub.terminal.currentRef(this.hub)}:{}),
+      ...(owner && this.link?.link.info && (hostAvailable || this.link.terminal.available)?{upstream:{enabled:this.link.enabled,
+        ...(this.link.terminal.available?{terminalAvailable:true,terminalDirect:this.link.terminal.enabled}:{})}}:{}),
+      ...(owner && this.hub.terminal?{sessionManage:true,terminalV1:true,terminalInline:true,terminalRef:this.hub.terminal.currentRef(this.hub)}:{}),
       ...(owner && this.trustEligible?{trustedCount:this.candidates().filter(d=>d.screenTrusted).length}:{}),
       ...(owner?{accounts:this.hub.data.assistAccounts}:{canRequest:this.allowed(self)}),
       session:visible?{id:s.id,sender:s.sender,name:s.name,account:s.account,until:s.until,active:s.active,agent:s.agent,
+        ...(s.active?{started:s.started}:{}),...(s.permissionRequired?{permissionRequired:true}:{}),
+        ...(hosting && !s.active && s.trusted?{connecting:true}:{}),
         automation:!!s.automation,hosting,target:s.target,...(s.manual?{manual:true}:{}),
         ...(s.terminalOffer && !s.manual && hosting && !s.active?{terminalOffer:true}:{}),
         ...(s.terminalV1 && !s.manual && s.active?{terminalV1:true,terminalInline:true,terminalRef:this.attached(s)}:{}),
@@ -273,6 +290,11 @@ export class Assistance {
     const hub=this.hub
     const s=this.session
     if(op==='host') return this.relay.exchange(self,data)
+    if(op==='terminalAccess'){
+      requireThat(owner && this.link,403,'Only the receiving desktop can grant linked tmux access.')
+      this.link.setTerminal(data.allow)
+      return this.status(self)
+    }
     if(op==='upstream'){
       requireThat(owner && this.link,403,'Only the host can enable screen requests.')
       this.link.set(data.allow)
@@ -298,8 +320,8 @@ export class Assistance {
     if(op==='request'){
       const target=data.target
       const remote=target!==baseId && this.relay.eligible(self,target)
-      requireThat(target===baseId?this.allowed(self):!!remote,403,'The receiving desktop must allow screen requests for your account.')
-      requireThat(target!==baseId || !hub.terminal?.currentRef(hub),409,'Detach the local tmux client before sharing this screen.')
+      requireThat(target===baseId?this.allowed(self):remote?.screenRequests,403,'The receiving desktop must allow screen requests for your account.')
+      requireThat(target!==baseId || !hub.terminal?.current,409,'Detach the current tmux client before sharing this screen.')
       requireThat(!s,409,'Another screen request or session is already active.')
       const d=hub.device(self,self)
       const mode=hub.sessions?.handoffs?.screenMode?.(self,target)
@@ -308,8 +330,23 @@ export class Assistance {
       const revision=hub.agent?.state(self)?.runRevision
       const canAutomate=!!(!manual && d.accountId==='owner' && revision && (remote||this.adapter).automation===true)
       const terminalOffer=!manual && !!(remote?remote.terminalInline:hub.terminal) && inventoryOwner(hub,self)
-      this.session={terminalOffer,id:randomUUID(),cancel:new AbortController(),target,remote,sender:self,name:d.name,
+      const offer=this.session={terminalOffer,id:randomUUID(),cancel:new AbortController(),target,remote,sender:self,name:d.name,
         account:d.accountName,trusted:!remote && this.trusted(self),active:false,agent:false,automation:false,manual,canAutomate,providerRevision:revision,until:this.now()+60000}
+      remote?.wake?.()
+      // A trusted pairing may outlive macOS permissions. Avoid showing a
+      // momentary Stop panel before discovering that capture is unavailable.
+      // A failed check falls back to an explicit local review for this call.
+      if(offer.trusted && this.adapter.checkAccess){
+        offer.checking=true
+        try{
+          if(!await this.adapter.checkAccess(offer.cancel.signal)){
+            offer.permissionRequired=true
+            offer.trusted=false
+          }
+        }finally{offer.checking=false}
+        this.expire()
+        requireThat(this.session===offer,409,'Screen request ended.')
+      }
       return this.status(self)
     }
     const hosting=owner && s && !s.remote
@@ -318,25 +355,33 @@ export class Assistance {
     requireThat(data.target===undefined || data.target===s.target,403,'The selected screen changed.')
     if(op==='approve'){
       requireThat(hosting && !s.active && !s.opening && (!s.trusted || nativeApproval===s),403,'Approve only at the receiving desktop.')
-      requireThat(!hub.terminal?.currentRef(hub),409,'Detach the local tmux client before sharing this screen.')
+      requireThat(!hub.terminal?.current,409,'Detach the local tmux client before sharing this screen.')
       s.terminalV1=!!(s.terminalOffer && !s.manual && hub.terminal && (data.terminal===true || s.trusted && nativeApproval===s))
       s.agent=!s.manual && data.agent===true
       s.automation=!!(s.agent && data.automation===true && s.canAutomate && this.adapter.automation)
-      const until=this.now()+300000
+      const until=s.until
       if(this.adapter.begin){
         s.opening=true
         try{
           const grant=await this.adapter.begin({name:s.name,account:s.account,agent:s.agent,automation:s.automation,until},s.cancel.signal)
           this.expire()
+          if(grant?.permissionRequired && !s.trusted && this.session===s){
+            // Do not preserve any requested control modes on a failed start.
+            s.agent=s.automation=s.terminalV1=false
+            s.permissionRequired=true
+            throw new Problem(409,'Open Mac permissions to check Screen Recording and Accessibility. Return here to approve again.')
+          }
           requireThat(grant?.ok===true && this.session===s,409,'Screen request ended.')
-        }catch{
+        }catch(error){
+          if(this.session===s && s.permissionRequired && !s.trusted) throw error
           if(this.session===s) this.stop()
           throw new Problem(409,'The desktop did not start sharing. Check its local approval and permissions.')
         }finally{s.opening=false}
       }
       s.active=true
-      s.host=s.viewer=this.now()
-      s.until=until
+      s.permissionRequired=false
+      s.started=s.host=s.viewer=this.now()
+      s.until=s.started+60000
       if(s.upstream) this.link.poll()
       return this.status(self)
     }

@@ -252,3 +252,27 @@ test('only the exact viewer can reuse the latest identical frame in the current 
   advance(500)
   assert.deepEqual(await req(a,'frame',{frameTag:next.frameTag}),{unchanged:true,frameTag:next.frameTag})
 })
+
+test('an approved screen stays live across hours only while both endpoints stay present',async t=>{
+  const {service,start,advance,req,a}=testSession(t)
+  await start()
+  const {id,started,until}=service.status(a).session
+  assert.equal(started,advance(0))
+  for(let i=0;i<1500;i++){
+    advance(5000)
+    await req('mac','heartbeat')
+    await req(a,'frame')
+  }
+  const live=service.status(a).session
+  assert.equal(live.id,id)
+  assert.equal(live.started,started)
+  assert.ok(live.until>until && live.until>advance(0))
+  await req(a,'input',{input:{op:'key',key:'tab'}})
+  for(let i=0;i<3;i++){
+    advance(5000)
+    await req('mac','heartbeat')
+  }
+  advance(1)
+  assert.equal(service.status(a).session,null)
+  await assert.rejects(req(a,'frame',{id}),{status:403})
+})

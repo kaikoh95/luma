@@ -32,7 +32,7 @@ async function desktop(platform,manual=false){
     const state={self:'mac',account:{id:'owner',name:'Alex',role:'owner'},profile:{},assistance:a,
       linkedMac:{accountName:'My studio',online:true},jobs:[],timers:[],goals:[],schedules:[],notes:[],clips:[],
       accounts:[{name:'Alex',id:'owner'}],managedDevices:[],shares:[],addresses:[],chatSessions:[],
-      agent:{enabled:true,canConfigure:true,name:'Fixture',tools:[]},devices:[here,remote],pool:{machines:[],offers:[],reserve:{}}}
+      agent:{enabled:true,canConfigure:true,name:'Fixture',tools:[]},devices:[here,remote],pool:{machines:[{id:'desk',status:'ready'}],offers:[],reserve:{}}}
     const f=window.fixture={a,state,calls:[],unexpected:[],indicator:[]}
     if(platform==='macos') window.webkit={messageHandlers:{lumaAssist:{postMessage:note=>f.indicator.push(note.active)}}}
     if(manual){
@@ -64,6 +64,7 @@ async function desktop(platform,manual=false){
       f.calls.push(body)
       switch(body.op){
         case 'upstream':a.upstream.enabled=body.allow;break
+        case 'terminalAccess':a.upstream.terminalDirect=body.allow;break
         case 'approve':Object.assign(a.session,{active:true,agent:body.agent,automation:body.automation});break
         case 'heartbeat':return Response.json({ok:true})
         case 'request':a.session={id:'view',target:body.target,hosting:false,sender:'mac',until:Date.now()+60000,active:false};break
@@ -129,10 +130,33 @@ async function task(page){
   await fit(page)
 }
 try{
+  {
+    const page=await desktop('linux')
+    await page.setViewportSize({width:1110,height:740})
+    await page.evaluate(()=>{fixture.a.upstream.terminalAvailable=true})
+    await refresh(page)
+    await page.locator('aside [data-do=settings]').click()
+    await page.locator('#settings-links [data-do=pool]').click()
+    await action(page,'terminal-access').filter({hasText:'Off'}).click()
+    assert.match(await page.innerText('#dialog'),/Commands run as your desktop user/)
+    await action(page,'terminal-on').click()
+    await action(page,'terminal-access').filter({hasText:'Allowed'}).waitFor()
+    await page.evaluate(()=>{fixture.state.linkedMac.online=false})
+    await refresh(page)
+    await action(page,'terminal-access').click()
+    await action(page,'terminal-off').click()
+    await action(page,'terminal-access').filter({hasText:'Off'}).waitFor()
+    assert.deepEqual(await page.evaluate(()=>fixture.calls),[
+      {op:'terminalAccess',allow:true},{op:'terminalAccess',allow:false}
+    ])
+    assert.equal(await page.evaluate(()=>fixture.a.upstream.enabled),false)
+    await page.close()
+  }
   for(const platform of ['windows','linux']){
     const page=await desktop(platform)
     await page.setViewportSize({width:1110,height:740})
-    await page.locator('[data-do="accounts"]').first().click()
+    await page.locator('aside [data-do=settings]').click()
+    await page.locator('#settings-links [data-do=pool]').click()
     await action(page,'upstream').click()
     await action(page,'connect').click()
     await action(page,'upstream').filter({hasText:'Ask each time'}).waitFor()
@@ -161,7 +185,8 @@ try{
   await p.click('[data-do=select][data-id=desk]')
   await p.fill('#input','Keep this draft')
   await fit(p)
-  await action(p,'request').press('Enter')
+  await p.evaluate(()=>window.lumaNavigate('pool'))
+  await p.locator('[data-do=advanced-screen][data-id=desk]').press('Enter')
   await p.getByText(/Waiting for approval/).waitFor()
   await p.evaluate(()=>fixture.approve())
   await refresh(p)
@@ -246,7 +271,9 @@ await portalFixture(async({page,cloud,desk,web,chatId,turnId,open,settled,refres
   await page.selectOption('#target',desk.id)
   await page.setViewportSize({width,height:740})
   await page.fill('#text','Existing draft')
-  await page.locator('#request-screen').press('Enter')
+  assert.equal(await page.locator('#screen-access,#request-screen').count(),0)
+  await page.evaluate(()=>location.hash='machines')
+  await page.locator('[data-screen-target="'+desk.id+'"]').press('Enter')
   await page.waitForFunction(()=>document.getElementById('live-frame')?.naturalWidth===320)
   await task(page)
   assert(calls.every(c=>c.target===desk.id && (!c.chatId || c.chatId===chatId)))

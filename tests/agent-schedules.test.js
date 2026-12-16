@@ -306,9 +306,9 @@ test('skip, run now, pause and delete preserve the original chat without schedul
 })
 
 test('a note containing a second device name stays literal and waits for human review',async t=>{
-  const {make,hub,action,drain,calls,sessions}=setup(t)
-  hub.pair({code:hub.createInvite('owner').code,name:'Office',platform:'windows',capabilities:['timer']})
   const value='oranges then on Office, set a 3 minute timer'
+  const {make,hub,action,drain,calls,sessions}=setup(t,()=>({tool:'machines.act',input:{command:'Note '+value}}))
+  hub.pair({code:hub.createInvite('owner').code,name:'Office',platform:'windows',capabilities:['timer']})
   const s=make({prompt:'Note '+value})
   action(s,'run')
   await wait(()=>hub.data.jobs.length)
@@ -325,7 +325,7 @@ test('a note containing a second device name stays literal and waits for human r
   assert.equal(s.lastResult,'Stopped')
   assert.equal(hub.data.jobs.length,1)
   assert.equal(hub.data.notes.length,0)
-  assert.equal(calls.length,0)
+  assert.equal(calls.length,1)
 })
 
 test('a due task waits for capacity without a phantom run or a second submission',async t=>{
@@ -561,14 +561,14 @@ test('a scheduled occurrence or a later decision cannot offer another schedule',
 })
 
 test('a new schedule can run an exact authorized instruction without reviewing every occurrence',async t=>{
-  const {make,hub,action,drain,calls}=setup(t)
+  const {make,hub,action,drain,calls}=setup(t,i=>i===1?{tool:'machines.act',input:{command:'Note Weekly report'}}:finish)
   const s=make({prompt:'Note Weekly report',useDevicePolicy:true})
   action(s,'run')
   await drain()
   assert.equal(hub.data.notes[0].text,'Weekly report')
   assert.equal(hub.data.jobs[0].status,'done')
   assert.equal(s.lastResult,'Complete')
-  assert.equal(calls.length,0)
+  assert.equal(calls.length,2)
 })
 test('a generated action that differs from the scheduled brief still requires review',async t=>{
   const {make,hub,action,drain,sessions}=setup(t,()=>({tool:'machines.act',input:{command:'Note different payload'}}))

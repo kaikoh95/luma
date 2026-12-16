@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {site} from '../hub/cloud.js'
-import {scheduleDraft} from '../hub/agent-drafts.js'
+import {scheduleDraft,proposedDraft} from '../hub/agent-drafts.js'
 import {portalFixture} from './portal-outbound-ui.js'
 
 await portalFixture(async({page,hub,cloud,desk,chatId,other,open,settled,refresh})=>{
@@ -54,7 +54,7 @@ await portalFixture(async({page,hub,cloud,desk,chatId,other,open,settled,refresh
   await open(chatId)
   await page.selectOption('#target','mac')
   const brief='Prepare a <literal> report'
-  await page.fill('#text','Agent: On Desk PC, every Monday at 09:30 Asia/Singapore, '+brief)
+  await page.fill('#text','On Desk PC, every Monday at 09:30 Asia/Singapore, '+brief)
   await page.click('#send')
   await review.waitFor()
   await settled()
@@ -205,15 +205,22 @@ await portalFixture(async({page,hub,cloud,desk,chatId,other,open,settled,refresh
     name:'Weekly review',firstAt:timing.firstAt,cadence:'weekly',timeZone:'Asia/Singapore',minutes:0,revision:settings.revision,consent:true,useDevicePolicy:true}])
   assert.equal(hub.data.schedules.length,1)
   assert.equal(requests('ask').length,1)
-  await page.click('#rail [data-nav=chat]')
+  await page.click('#recent-chats [aria-current=page]')
   assert.equal(await page.inputValue('#text'),'Keep this unsent draft')
   await refresh()
   assert(await review.isHidden())
 
-  // Ordinary timing continues to open the editable prompt editor.
+  // A model-selected schedule follows the same review path in an existing chat.
+  hub.agent.run=async(self,query,row)=>{
+    assert(query.modelFirst)
+    row.agent={provider:settings.name,steps:[],files:[]}
+    return proposedDraft(hub,self,{brief:'set a 10 minute timer',when:'every day at 9 am'},row.requestedTarget,
+      {type:'model',name:settings.name})
+  }
   await page.fill('#text','Every day at 9 am, set a 10 minute timer')
-  if(await page.getAttribute('#agent-mode','aria-pressed')==='true') await page.click('#agent-mode')
   await page.press('#text','Enter')
+  await review.click()
+  assert.equal(requests('ask').at(-1).agent,true)
   assert.equal(await dialog.locator('#schedule-time').inputValue(),'09:00')
   assert.match(await dialog.locator('#schedule-prompt').inputValue(),/timer/i)
   assert.equal(hub.data.schedules.length,1)

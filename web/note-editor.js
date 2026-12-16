@@ -943,6 +943,7 @@ function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,wo
   const choices=[
     ['☑','Checklist','todo task checkbox',block('- [ ] ')],
     ['▦','Table','grid columns rows',{block:true,value:'| Heading 1 | Heading 2 |\n| --- | --- |\n|  |  |\n',select:[2,11]}],
+    ['◇','Diagram','flowchart chart draw boxes arrows canvas',rich.diagram],
     ['✧','Ask AI','write summarize custom task prompt model',write],
     ['↳','Workflow','apply saved instructions',workflow],
     ['◉','Record audio','microphone meeting start recording',()=>record('record')],
@@ -1072,6 +1073,13 @@ function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,wo
     const {start,end,text}=query
     const [,title,,action]=matches[index]
     hide()
+    if(action===rich.diagram){
+      // Keep the slash query in the draft until Apply. A cancellation,
+      // module load failure or stale result must never erase existing text.
+      pause()
+      void rich.diagram({text,start,end}).finally(()=>{if(!signal.aborted) resume()})
+      return
+    }
     const insert=typeof action==='object'?action:{}
     const prefix=insert.block && start && text[start-1]!=='\n'?'\n':''
     const value=prefix+(insert.value||'')

@@ -33,4 +33,4 @@ for item in "${items[@]}"; do
   mv "$stage/$item" "$destination/$item"
   echo "Staged $item"
 done
-echo 'Installers verified. Web access is controlled separately in Accounts.'
+echo 'Installers verified. Web access is controlled separately in Machine pool.'

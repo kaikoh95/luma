@@ -2,7 +2,7 @@
 
 [Editor commands](#commands-while-writing) · [Record](#record-with-permission) · [Recover](#recover-an-interrupted-recording) · [Transcribe](#use-a-transcript) · [Writing tools](#use-the-writing-tools)
 
-On your coordinator, open **Notes**. In the linked owner web workspace, open **Notes & timers**. Choose **New note** or **Edit** on a saved note. You can type while recording, paste a transcript or write without a microphone. Saving text updates the coordinator. A note can hold 5,000 characters.
+Open **Notes** on your coordinator or in the linked owner web workspace. Choose **New note** or **Edit** on a saved note. You can type while recording, paste a transcript or write without a microphone. Saving text updates the coordinator. A note can hold 5,000 characters.
 
 If another device saves an edit first, your draft stays open and Luma refuses to overwrite the newer version. Choose **Save a copy** to retain both versions.
 
@@ -13,6 +13,7 @@ Each editor has a dedicated page. Use headings, emphasis, lists, quotes and chec
 Type `/` on a new line or after a space. Keep typing to narrow the menu, move with the arrow keys, then press Enter or tap an option. Escape closes the menu and keeps your text. Commands also work in Markdown mode. URLs and fenced code stay literal.
 
 - **Checklist**, **Bulleted list**, **Numbered list**, **Heading** and **Quote** start a block. In rich text, Backspace at the beginning of a formatted line clears the marker. Enter on an empty list item returns to plain text.
+- **Diagram** opens a drawing canvas. Add shapes, labels and arrows, then choose **Insert diagram**. Click the drawing to edit it. Markdown keeps the drawing as a `luma-diagram` block.
 - **Table** inserts a Markdown table. Type over the selected heading, then use Tab or Shift + Tab to move between cells.
 - **Date** and **Time** use the current date and time on the device where you are writing.
 - **Workflow** opens the saved prompt picker in Writing tools. Type `/workflow` or use the toolbar.

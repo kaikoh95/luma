@@ -196,10 +196,10 @@ test('an encrypted live watch yields to Stop on the scheduled turn',{timeout:600
 })
 
 test('an explicit scheduled note needs human review even on an opted-in PC and produces one receipt',{timeout:6000},async t=>{
-  const {browser,pair,cloud}=await setup(t)
+  const note='Private weekly checklist'
+  const {browser,pair,cloud}=await setup(t,i=>i===1?{tool:'machines.act',input:{command:'Note '+note}}:finish)
   const owner=await browser(),desk=await pair()
   await desk.call('state',{report:{cpuPercent:12,autoRun:true}})
-  const note='Private weekly checklist'
   const s=await create(owner.call,'Note '+note,desk.id)
   const turn=await trigger(owner.call,s,cloud.services.schedules)
   const job=await until(async()=>(await owner.call('state')).jobs[0])

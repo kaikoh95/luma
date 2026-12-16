@@ -101,7 +101,7 @@ function resetHost(data){
   }
   data.profile={name:data.profile.name,clipSync:false,autoClip:false,autoMedia:false,intelligence:false}
   if(data.pool) data.pool.autoRun=false
-  for(const key of ['agentSettings','featureRoutes','agentConnectors','chatRoute','linkAttempts','noteWriter','noteWriterPreference','screenLink'])
+  for(const key of ['agentSettings','featureRoutes','agentConnectors','chatRoute','linkAttempts','noteWriter','noteWriterPreference','screenLink','terminalLink'])
     delete data[key]
 }
 

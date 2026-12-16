@@ -140,8 +140,12 @@ export function windowsScreen(options={}){
       try{
         const result=reply(pending.op,JSON.parse(buffer))
         buffer=''
-        s.pending=null
+        // The invitation deadline bounds the picker. After local consent the
+        // helper and controller both require ongoing contact, including while idle.
+        if(s.until<=Date.now()) return stop(s)
+        s.until=Date.now()+12000
         arm(s,12000)
+        s.pending=null
         pending.resolve(result)
       }catch{stop(s)}
     })

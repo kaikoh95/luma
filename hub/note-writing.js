@@ -119,7 +119,7 @@ async function write(hub,self,metrics,{choice,model},text){
     user:text,...(native?{format:workerFormat}:id==='apple'?{write:true}:{})}
   const signal=hub.sessions?.signal()
   return metrics.agent(self,model,prompt,async()=>{
-    const response=native?await hub.agent.worker(id,prompt,signal):kind==='cli'?
+    const response=native?await hub.agent.worker(id,prompt,signal,'notes'):kind==='cli'?
       await hub.agent.cli(id,prompt,signal):await hub.ai.agentCompletion(id,prompt,signal,self)
     let value=response?.text
     if(native){

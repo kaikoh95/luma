@@ -75,6 +75,9 @@ export function linuxScreen({platform=process.platform,uid=process.getuid?.(),en
       s.frame=Date.now()
     }
     if(s.pending.op==='begin') s.ready=true
+    clearTimeout(s.expiry)
+    s.until=Date.now()+15000
+    s.expiry=setTimeout(()=>stop(s,true),15000)
     clearTimeout(s.pending.timer)
     s.pending.resolve(reply)
     s.pending=undefined
@@ -248,12 +251,14 @@ def keyboard(target,symbols):
     GLib.idle_add(next_key)
 
 def command(fd,condition):
+    global deadline
     try:
         check(condition==GLib.IO_IN)
         data=json.loads(sys.stdin.buffer.readline(8192))
         op=data['op']
         target=focused()
         guard()
+        deadline=time.monotonic()+15
         if op=='frame':
             sample=frames.get_property('last-sample')
             data=sample.get_buffer()
@@ -275,7 +280,6 @@ def share(data):
     global session,display,panel,size,node,deadline,frames
     deadline=time.monotonic()+min(300,data['until']/1000-time.time())
     GLib.io_add_watch(0,GLib.IO_HUP | GLib.IO_ERR,stop)
-    GLib.timeout_add(300000,stop)
     display=Gdk.Display.get_default()
     check(display and monitor())
     token='luma'+secrets.token_hex(12)
@@ -338,9 +342,11 @@ def share(data):
         except Exception: stop()
         return True
     def ready():
+        global deadline
         try:
             if not panel.get_mapped() or not frames.get_property('last-sample'): return True
             guard()
+            deadline=time.monotonic()+15
             GLib.io_add_watch(0,GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR,command)
             GLib.timeout_add(500,watch)
             emit()

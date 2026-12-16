@@ -66,4 +66,47 @@
     }
   }
   customElements.define('luma-appearance',Appearance)
+
+  // All surfaces load this script before their dialogs (including dynamically
+  // created ones). Dialog backgrounds and padding share the same event target.
+  // Decide on click, after both pointer events, so the tap can't reach a control
+  // behind the dialog or dismiss it while selecting text or dragging a scroll bar.
+  function backdrop({target,clientX:x,clientY:y}){
+    if(target.matches?.('.veil')) return target
+    if(!target.matches?.('dialog[open],#live-assist.expanded')) return
+    const box=target.getBoundingClientRect()
+    if(x<box.left || x>=box.right || y<box.top || y>=box.bottom) return target
+  }
+  let press
+  document.addEventListener('pointerdown',event=>{
+    const panel=event.isPrimary && event.button===0 && backdrop(event)
+    press=panel?{panel,id:event.pointerId,x:event.clientX,y:event.clientY}:null
+  },true)
+  document.addEventListener('pointerup',event=>{
+    if(!press) return
+    if(press.id!==event.pointerId || backdrop(event)!==press.panel ||
+       Math.hypot(event.clientX-press.x,event.clientY-press.y)>12) press=null
+    else press.released=true
+  },true)
+  document.addEventListener('pointercancel',()=>{press=null},true)
+  document.addEventListener('click',event=>{
+    const gesture=press
+    press=null
+    if(!event.detail) return // Keyboard and assistive activation of the sidebar close button.
+    const panel=backdrop(event)
+    if(!panel) return
+    const dismiss=gesture?.released && gesture.panel===panel && !event.defaultPrevented
+    if(dismiss && panel.matches('.veil')) return // Use the drawer's existing navigation handler.
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    if(!dismiss) return
+    if(panel.id==='live-assist'){
+      panel.querySelector('[data-do="assist-zoom"]')?.click()
+      return
+    }
+    // Use the same cancel/close lifecycle as Escape. Busy forms can veto it
+    // and draft editors can ask whether to save changes.
+    if(panel.requestClose) panel.requestClose()
+    else if(panel.dispatchEvent(new Event('cancel',{cancelable:true})) && panel.open) panel.close()
+  },true)
 })()

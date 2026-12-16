@@ -8,9 +8,14 @@ import {start} from './apple-fixture.js'
 
 const dir=mkdtempSync(join(tmpdir(),'luma-ui-'))
 const app=await start({dir,sample:()=>({cores:8,cpuPercent:21,memoryTotalBytes:16*2**30,memoryAvailableBytes:8*2**30}),catalog,port:0,lanPort:0,hosts:()=>[{host:'127.0.0.1',name:'Test'}],
-  execute:async()=>({ok:true,result:'App opened.'}),think:async(payload,args)=>args[0]==='--check'?{available:true}:args[0]==='--outline'?{commands:['Note Hello','Set a 25 minute timer']}:{reply:'A local answer.'}})
-// Exercise regular Chat and its local review flow with the owner's explicit opt-out.
-app.hub.data.agentSettings={...app.hub.agent.settings(),startInAgent:false}
+  execute:async()=>({ok:true,result:'App opened.'}),think:async(payload,args)=>args[0]==='--check'?{available:true}:args[0]==='--outline'?{commands:['Note Hello','Set a 25 minute timer']}:({
+    'Note Pick up tea':{action:'note',value:'Pick up tea'},
+    'Set a timer for 5 minutes':{action:'timer',value:'300'},
+    'Note Directions home':{action:'note',value:'Directions home'},
+    'Open Safari':{action:'launch',value:'Safari'}
+  }[payload.text]||{action:'chat',reply:'A local answer.'})})
+// Exercise the fallback provider and its local review flow.
+app.hub.data.agentSettings={...app.hub.agent.settings(),enabled:false}
 app.hub.data.profile.name='Alex'
 app.hub.manage({op:'rename',accountId:'owner',name:'Alex'})
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
@@ -44,20 +49,34 @@ try{
     }))
     assert.deepEqual(rows.map(row=>row.name),['usage','settings'])
     assert.ok(rows.every(row=>row.centered && row.top===row.bottom && parseFloat(row.top)>=8 && row.left===rows[0].left))
-    assert.ok(await page.locator('aside').evaluate(el=>{
-      const palette=el.querySelector('luma-appearance')
-      return el.scrollWidth<=el.clientWidth && palette.getBoundingClientRect().bottom<=innerHeight &&
-        [...palette.querySelectorAll('button')].every(button=>button.scrollWidth<=button.clientWidth)
+    assert.ok(await page.locator('aside').evaluate(el=>el.scrollWidth<=el.clientWidth))
+    assert.deepEqual(await page.locator('aside nav button').evaluateAll(list=>list.map(b=>b.dataset.do)),
+      ['new','chats','notes','goals','schedules','workflows','clipboard','advanced'])
+    assert.equal(await page.locator('aside luma-appearance').count(),0)
+    assert.equal(await page.locator('aside [data-do=pair]').count(),1)
+  }
+  const checkMenu=async()=>{
+    assert.equal(await page.locator('header > #privacy').count(),0)
+    assert.ok(await page.locator('#privacy').isHidden())
+    await click('#account-button')
+    assert.ok(await page.locator('#account-panel #workspace-link + #privacy').isVisible())
+    assert.ok(await page.locator('#account-panel').getByRole('button',{name:/Chat and profile/}).isVisible())
+    assert.ok(await page.locator('#account-panel').evaluate(el=>{
+      const rect=el.getBoundingClientRect()
+      return rect.left>=0 && rect.right<=innerWidth && rect.bottom<=innerHeight &&
+        el.scrollWidth<=el.clientWidth && [...el.querySelectorAll('button')].every(b=>b.scrollWidth<=b.clientWidth)
     }))
-    if(page.viewportSize().width===1160)
-      assert.deepEqual(await page.locator('aside luma-appearance span:visible').allTextContents(),['Light','Dark','System'])
+    assert.deepEqual(await page.locator('#account-panel luma-appearance span:visible').allTextContents(),['Light','Dark','System'])
+    await page.keyboard.press('Escape')
+    assert(await page.locator('#account-button:focus').isVisible())
   }
   await checkSidebar()
   assert.equal(await page.evaluate(()=>location.hash),'')
-  for(const [width,height] of [[390,844],[780,600],[1360,880]]) {
+  for(const [width,height] of [[390,844],[320,640],[780,600],[1360,880]]) {
     await page.setViewportSize({width,height})
     await shot('home-'+width)
     if(width>760) await checkSidebar()
+    await checkMenu()
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   }
   await page.setViewportSize({width:1160,height:800})
@@ -89,6 +108,7 @@ try{
   const opened=await app.hub.ask(peer.deviceId,{text:'open Safari',target:'mac'})
   assert.equal(opened.job.status,'done')
   await app.hub.ask(peer.deviceId,{text:'run shortcut Studio',target:'mac'})
+  await doIt('settings')
   await doIt('activity')
   await see('Open · Safari')
   await see('Run Apple Shortcut · Studio')
@@ -106,8 +126,12 @@ try{
   await doIt('delete-clip')
   await doIt('erase-clip')
   await see('No shared clips yet')
+  app.hub.data.agentSettings.enabled=true
   app.hub.ai.agentCompletion=async()=>({text:JSON.stringify({tool:'finish',input:{},answer:'Task finished in fixture.'})})
-  await doIt('pool')
+  await click('#account-button')
+  assert.equal(await page.locator('#account-panel [data-do=accounts]').count(),0)
+  await click('#account-panel [data-do=pool]')
+  assert.equal(await page.locator('#page').innerText(),'Machine pool')
   await doIt('pool-move')
   await page.getByRole('button',{name:'Check readiness'}).click()
   await page.locator('#host-move .hm-readout li').first().waitFor()
@@ -132,15 +156,21 @@ try{
   await shot('goals')
   await doIt('goal-chat')
   await page.getByText('Task finished in fixture.',{exact:false}).first().waitFor()
-  await doIt('settings')
+  await page.locator('#account-button').press('ArrowDown')
+  await page.locator('#account-panel #privacy').press('Enter')
+  assert.ok(await page.locator('#account-panel').isHidden())
   await page.fill('#name','Mira')
   await doIt('save-settings')
   await doIt('new')
   assert.match(await page.locator('#greeting').innerText(),/Mira/)
   await doIt('target')
   await click('#target-menu [data-id="mac"]')
+  app.hub.data.agentSettings.enabled=false
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+  await page.locator('#agent-context').waitFor({state:'hidden'})
   await prompt('Open Safari')
   await see('Open · Safari')
+  app.hub.data.agentSettings.enabled=true
   await doIt('decline')
   await doIt('goals')
   await doIt('goal-schedule')
@@ -154,18 +184,22 @@ try{
   await page.waitForSelector('#search')
   await page.emulateMedia({colorScheme:'dark'})
   const theme=(root,name)=>page.locator(root+' luma-appearance').getByRole('button',{name,exact:true})
-  await theme('aside','Light').press('Enter')
+  await click('#account-button')
+  await theme('#account-panel','Light').press('Enter')
   assert.equal(await page.getAttribute('html','data-theme'),'light')
-  await doIt('settings')
-  assert.equal(await theme('#modal','Light').getAttribute('aria-pressed'),'true')
-  await theme('#modal','System').press('Space')
+  assert.equal(await theme('#account-panel','Light').getAttribute('aria-pressed'),'true')
+  await theme('#account-panel','System').press('Space')
   assert.equal(await page.getAttribute('html','data-theme'),'dark')
   await page.emulateMedia({colorScheme:'light'})
   await page.waitForSelector('html[data-theme="light"]')
-  await theme('#modal','Dark').click()
+  await theme('#account-panel','Dark').click()
   assert.equal(await page.getAttribute('html','data-theme'),'dark')
+  await click('#account-panel [data-do=settings]')
+  await click('#settings-index [data-do=preferences]')
   await doIt('save-settings')
-  assert.equal(await theme('aside','Dark').getAttribute('aria-pressed'),'true')
+  await click('#account-button')
+  assert.equal(await theme('#account-panel','Dark').getAttribute('aria-pressed'),'true')
+  await page.keyboard.press('Escape')
   assert.equal(await page.evaluate(()=>localStorage.getItem('appearance')),'dark')
   await doIt('usage')
   await page.locator('aside button.settings.selected').waitFor()
@@ -175,6 +209,7 @@ try{
   await shot('evening')
   await page.setViewportSize({width:390,height:844})
   await click('header [data-do="sidebar"]')
+  await doIt('settings')
   await doIt('activity')
   await see('Device requests')
   assert.equal(await page.locator('#page').innerText(),'History')

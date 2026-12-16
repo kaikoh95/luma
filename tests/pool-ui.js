@@ -18,6 +18,12 @@ const shot=async(page,name)=>{
 }
 try{
   const pc=await f.pair()
+  f.hub.ai.enabled=()=>true
+  f.hub.think=async query=>{
+    assert(query.modelFirst)
+    if(query.text==='What can you do?') return {action:'chat',reply:'A local answer.'}
+    return {action:'note',value:query.text.slice(5),reply:''}
+  }
   const report={...reading,cpuPercent:24,diskAvailableBytes:Math.floor(reading.diskTotalBytes/100),autoRun:true}
   const pulse=()=>f.hub.pool.record(pc.id,report)
   for(const n of [22,33,38,21,55,35,23,32,25]){
@@ -163,7 +169,7 @@ try{
       return r.fulfill({json:signedIn?{user:{name:'Alex',email},sync:true,binding,
         ...(pools?{poolKey:account().key}:{})}:{user:null}})
     }
-    if(['/assist.js','/run-stream.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/sidebar.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(url.pathname)) return r.fulfill({path:'web'+url.pathname})
+    if(['/assist.js','/run-stream.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/diagram.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(url.pathname)) return r.fulfill({path:'web'+url.pathname})
     if(url.pathname==='/api/tasks'){
       return tasks(r).catch(e=>{errors.push(e.message);return r.fulfill({status:500,json:{error:'Fixture failed'}})})
     }
@@ -173,7 +179,9 @@ try{
   })
   await guest.goto(site+'/workspace')
   const nav=async page=>{
-    await guest.locator('#rail [data-nav="'+page+'"]').click()
+    const child=['machines','accounts','activity'].includes(page)
+    if(child) await guest.locator('#rail [data-nav=settings]').click()
+    await guest.locator((child?'#settings-links':'#rail')+' [data-nav="'+page+'"]').click()
     await guest.locator('[data-page="'+page+'"]').waitFor()
   }
   const {link}=await f.cloud.invite('owner',true)
@@ -232,7 +240,8 @@ try{
   assert.equal(initialKey,account().key)
   assert(poolKeyChecks>=2)
   await guest.locator('#transcript .user').filter({hasText:'Note follow-up for Wednesday'}).waitFor()
-  const screen=guest.locator('#request-screen')
+  assert.equal(await guest.locator('#screen-access,#request-screen').count(),0)
+  const screen=guest.locator('#machines [data-screen-target=mac]')
   const frame=guest.locator('#live-frame')
   // Click once, immediately after observing a new preview. A click during
   // refresh must be discarded (covered separately in assist-ui.js).
@@ -255,6 +264,7 @@ try{
   const cmd=action=>guest.locator('[data-do="assist-'+action+'"]').click()
   const access=allow=>assistance.handle('mac',{op:'access',accountId:'owner',allow})
   async function requestScreen(agent){
+    await nav('machines')
     await screen.click()
     await guest.locator('#live-time').waitFor()
     assert.equal(await frame.count(),0)
@@ -266,20 +276,17 @@ try{
     await guest.waitForFunction(()=>document.querySelector('#live-frame[src]')?.naturalWidth===1024,null,{timeout:5500})
     return current.id
   }
+  await nav('machines')
   await screen.waitFor()
   assert(await screen.isDisabled())
   await access(true)
   await guest.click('#refresh')
-  await guest.locator('#request-screen:enabled').waitFor()
-  await guest.selectOption('#target',pc.id)
-  assert(await screen.isDisabled())
-  assert.match(await guest.innerText('#screen-help'),/Choose Studio/)
+  await guest.locator('#machines [data-screen-target=mac]:enabled').waitFor()
   assert.equal(assistance.status('mac').session,null)
-  await guest.selectOption('#target','mac')
   await screen.click()
   await guest.locator('#live-time').waitFor()
   await cmd('stop')
-  await screen.waitFor()
+  await guest.locator('#live-time').waitFor({state:'detached'})
   assert.equal(assistance.status('mac').session,null)
 
   await requestScreen(false)
@@ -304,7 +311,7 @@ try{
   for(let n=0;controls.length<2 && n<80;n++) await sleep(25)
   assert.deepEqual(controls[1],{op:'type',text:'Fixture'})
   await cmd('stop')
-  await screen.waitFor()
+  await guest.locator('#live-time').waitFor({state:'detached'})
   assert.deepEqual(controls.map(c=>c.op),['click','type'])
   assert.equal(assistance.status('mac').session,null)
 
@@ -323,7 +330,7 @@ try{
   await runAfterPreview()
   await guest.locator('#live-feedback').filter({hasText:'Steps sent'}).waitFor()
   assert.deepEqual(controls[2],{op:'key',key:'tab'})
-  await guest.fill('#text','click “Compose”')
+  await guest.fill('#text','Agent: click “Compose”')
   await guest.click('#send')
   await guest.locator('#live-plan').filter({hasText:'Click “Compose” in Studio Mail'}).waitFor()
   await guest.locator('#live-marker').waitFor()
@@ -338,7 +345,7 @@ try{
   await frame.waitFor({state:'detached'})
   assert.equal(await guest.locator('#live-plan').count(),0)
   await guest.click('#refresh')
-  await screen.waitFor()
+  await screen.waitFor({state:'attached'})
   assert(await screen.isDisabled())
   await guest.fill('#text','What can you do?')
   await guest.click('#send')
@@ -370,6 +377,7 @@ try{
   await assistance.handle('mac',{op:'stop'})
   const reconnect=async()=>{
     await guest.reload()
+    await nav('machines')
     await screen.waitFor()
     assert.equal(account().pools.size,1)
     assert.equal(await guest.locator('#transcript .message').count(),0)

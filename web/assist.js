@@ -4,11 +4,12 @@ export function screenFor(a,id){
   if(Array.isArray(a?.targets)) return a.targets.find(d=>d.id===id)
   if(id==='mac' && a?.available) return {id,platform:'macos',canRequest:a.canRequest,namedButtons:a.namedButtons}
 }
-export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,modal,$,toast,close,handlers,chatId,terminal,
+export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,modal,$,toast,close,handlers,chatId,terminal,before,
   destination=()=>'mac',selected=()=>true,machineName=()=>'Coordinator Mac'}){
   const main=$('main'), host=document.createElement('section')
   host.id='live-assist'
-  main.querySelector('header').after(host)
+  if(before) before.before(host)
+  else main.querySelector('header').after(host)
   const bridge=owner ? handlers?.lumaAssist : undefined
   let active='',signature='',pending=false,latest=null,plan=null,revision=0
   let resize,expires,sending=false,frameTag='',nextRead=0
@@ -27,7 +28,7 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
   const locked=()=>workBusy || work?.stage==='running' || (work?.stage==='waiting' && work.chatId!==chatId())
   const send=(op,extra={})=>{
     const s=session()
-    if(owner && ['access','upstream'].includes(op)) return api('assist',{op,...extra})
+    if(owner && ['access','upstream','terminalAccess'].includes(op)) return api('assist',{op,...extra})
     if(op==='request'){
       if(s || !selected() || !target()?.canRequest || (owner && destination()===state().self))
         return Promise.reject(new Error(wrongMachine))
@@ -68,6 +69,7 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
     const visible=s && (local || viewer(s))
     const id=s?.active && visible && s.until>Date.now()?s.id:''
     if($('dialog[open] #assist-consent') && (!local || s.active || $('[data-do="assist-approve"]')?.dataset.id!==s.id && canReview())) close()
+    if(s?.permissionRequired && $('dialog[open] #assist-setup')) $('#assist-setup').hidden=false
     if($('dialog[open] #live-goal') && (formChat!==chatId() || !s?.automation)) close()
     if(active!==id){
       active=id
@@ -86,7 +88,7 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
       bridge?.postMessage({active:hostActive})
     }
     if(plan && !currentReview()) clearPlan(true)
-    const signatureNext=JSON.stringify(s && [s.id,s.target,s.active,s.agent,s.automation,s.name,s.account,local,!!visible,id])
+    const signatureNext=JSON.stringify(s && [s.id,s.target,s.active,s.agent,s.automation,s.name,s.account,local,!!visible,id,s.connecting,s.permissionRequired])
     if(signatureNext===signature) return syncWork(s)
     resize?.disconnect()
     signature=signatureNext
@@ -96,11 +98,20 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
       if($('dialog[open] #assist-consent')) close()
       return
     }
-    const title=local?(s.active?'Sharing with '+s.name:s.name+' requests screen control'):
+    const title=local?(s.active?'Sharing with '+s.name:s.connecting?'Connecting '+s.name:s.name+' requests screen control'):
       !visible?'Screen connection unavailable':s.active?machineName()+' · Live':
+      s.permissionRequired?'Waiting for Mac permissions · '+machineName():
       (target()?.platform==='macos'?'Waiting for Mac approval · ':'Waiting for approval · ')+machineName()
     host.innerHTML=`<div class="live-bar">${icon('Monitor')}<span class="cut" title="${esc(title)}">${esc(title)}</span>
-      <time id="live-time"></time>${!s.active&&local?button('assist-review','Review','primary',s.id):''}${button('assist-stop',s.active?'Stop':local?'Decline':'Cancel','danger',s.id)}</div>`
+      <time id="live-time"></time>${!s.active&&local&&!s.connecting?button('assist-review','Review','primary',s.id):''}${button('assist-stop',s.active?'Stop':local?'Decline':'Cancel','danger',s.id)}</div>`
+    if(s.permissionRequired && !s.active){
+      const tip=document.createElement('p')
+      tip.className='setup-notice'
+      tip.setAttribute('role','status')
+      tip.textContent=local?'Review Screen Recording and Accessibility in Mac permissions. Then choose Review to approve this request.':
+        'On '+machineName()+', open Luma → Mac permissions. Check Screen Recording and Accessibility, then review the request on that Mac.'
+      host.append(tip)
+    }
     if(!active || local) return
     host.insertAdjacentHTML('beforeend',`<div class="live-stage">
       <div class="live-picture">
@@ -259,7 +270,14 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
     const s=session()
     if(!s) return
     const left=Math.max(0,Math.ceil((s.until-Date.now())/1000))
-    if($('#live-time')) $('#live-time').textContent=Math.floor(left/60)+':'+String(left%60).padStart(2,'0')
+    const time=$('#live-time')
+    if(time){
+      const elapsed=s.active && Number.isSafeInteger(s.started)
+      const seconds=elapsed?Math.max(0,Math.floor((Date.now()-s.started)/1000)):left
+      const label=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')
+      if(time.textContent!==label) time.textContent=label
+      time.title=elapsed?'Time connected':s.active?'Time remaining':'Request expires in'
+    }
     if(left<=0 || (active && !hosting(s) && !viewer(s))) return status()
     if(!active || pending) return
     if(hosting(s)){
@@ -331,10 +349,19 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
   async function command(action,id){
     const a=state()?.assistance, s=a?.session
     const local=hosting(s),mac=hostPlatform()==='macos'
+    if(action==='assist-terminal-access' && owner && a?.upstream?.terminalAvailable){
+      const allowed=a.upstream.terminalDirect
+      return modal('Linked tmux access',`<p>${esc(state().linkedMac?.accountName||'Linked pool')} · ${allowed?'Allowed':'Off'}</p>
+        <p class="setup-notice">The pool owner can view terminals, type commands, create and end tmux sessions from the coordinator and its signed-in web workspace without asking each time. Commands run as your desktop user.</p>
+        <p>No screen is shared. Turning this off detaches Luma and leaves tmux sessions running.</p>
+        <div class="row">${button(allowed?'assist-terminal-off':'assist-terminal-on',allowed?'Turn off':'Allow tmux access',allowed?'danger':'primary')}${button('close','Cancel')}</div>`)
+    }
+    if(['assist-terminal-on','assist-terminal-off'].includes(action) && owner && a?.upstream?.terminalAvailable &&
+       (action==='assist-terminal-off' || state().linkedMac?.online)) return notify('terminalAccess',{allow:action==='assist-terminal-on'})
     if(action==='assist-upstream' && owner && a?.upstream && (a.upstream.enabled || state().linkedMac?.online)){
       const allowed=a.upstream.enabled
       return modal('Linked screen requests',`<p>Allow my account in the linked pool to request this screen.</p>
-        <p class="setup-notice">Review every request here. A viewer can see the main display, type, scroll and click for up to five minutes. You decide whether to allow app tasks each time.</p>
+        <p class="setup-notice">Review every request here. A viewer can see the main display, type, scroll and click until either side stops or disconnects. You decide whether to allow app tasks each time.</p>
         <div class="row">${button(allowed?'assist-disconnect':'assist-connect',allowed?'Turn off':'Allow requests',allowed?'danger':'primary')}${button('close','Cancel')}</div>`)
     }
     if(['assist-connect','assist-disconnect'].includes(action) && owner && a?.upstream && (action==='assist-disconnect' || state().linkedMac?.online))
@@ -346,7 +373,7 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
       const trust=mac && id==='owner' && Number.isInteger(a.trustedCount)
       return modal('Screen control · This '+(mac?'Mac':'computer'),`<p>${esc(account.name)} · ${!allowed?'Off':trust && a.trustedCount?'Full control for '+a.trustedCount+' trusted pairing'+(a.trustedCount===1?'':'s'):'Ask each time'}</p>
         <p class="setup-notice">${allowed?'Turning this off also ends an active session.':'Allow paired devices and signed-in browsers on this account to request screen control. This permission is separate from shared actions.'}</p>
-        <p>Ask each time lets you approve five minutes of screen control here. The viewer can see the main display, click, scroll and type.</p>
+        <p>Ask each time requires approval here. The viewer can see the main display, click, scroll and type until either side stops or disconnects.</p>
         ${trust?'<p>Full control skips future prompts for one pairing. For a web workspace, that includes every browser signed into the linked account. Finish setup on this Mac.</p>'+
           (window.webkit?.messageHandlers?.lumaPermissions?button('mac-full-control',a.trustedCount?'Manage full control…':'Set up full control…','primary'):'<p class="meta">In the Mac app, open Luma → Mac permissions.</p>'):''}
         <div class="row">${button(allowed?'assist-revoke':'assist-allow',allowed?'Turn off':'Allow requests',allowed?'danger':'primary',id)}${button('close','Cancel')}</div>`)
@@ -358,11 +385,12 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
     }
     if(action==='assist-request'){
       if(!selected()) return modal('Screen control',wrongMachine)
-      if(!target()?.canRequest) return modal('Screen control is off','Ask the owner to allow screen control requests for your account in Accounts on the selected computer.')
+      if(!target()?.canRequest) return modal('Screen control is off','Ask the owner to allow screen control requests for your account in Machine pool on the selected computer.')
       return notify('request')
     }
-    if(action==='assist-review' && local && id===s.id && !s.active && s.until>Date.now()){
-      return modal(mac?'Share the main display?':'Share a window or screen?',`<p id="assist-consent">${esc(s.name)} on ${esc(s.account)} wants to see and control this ${mac?'Mac':'computer'} for five minutes.</p>
+    if(action==='assist-review' && local && id===s.id && !s.connecting && !s.active && s.until>Date.now()){
+      return modal(mac?'Share the main display?':'Share a window or screen?',`<p id="assist-consent">${esc(s.name)} on ${esc(s.account)} wants to see and control this ${mac?'Mac':'computer'} until either side stops or disconnects.</p>
+        ${mac && handlers?.lumaPermissions?`<div id="assist-setup" ${s.permissionRequired?'':'hidden'}><p class="setup-notice">Check Screen Recording and Accessibility for Luma and its helper on this Mac. Return here to approve again.</p>${button('mac-permissions','Mac permissions…')}</div>`:''}
         ${s.inventoryV1===true?'<p>The pool owner can check tmux counts and session names during this session.</p>':''}
         <p class="setup-notice">Close private windows first. This person can click, type and scroll. Stay nearby and use Stop${mac?' Sharing in the menu bar':''} at any time.</p>
         ${canReview()?`${s.manual?'<p>Manual control only. Agent stays paused during this handoff.</p>':`<label class="toggle"><input type="checkbox" id="allow-agent">Also allow reviewed agent steps</label>
@@ -372,10 +400,10 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
           ${s.terminalOffer && !s.manual?`<label class="toggle"><input type="checkbox" id="allow-terminal">Allow tmux attachment</label>
             <p class="meta">The owner can view and type in an existing tmux session inside Luma, including content outside your shared window. Agent screen actions pause while attached. Stopping sharing disconnects this client.</p>`:''}
           ${mac?'':'<p class="meta">Choose what to share in the system picker after approval. The session starts only when you confirm there.</p>'}
-          <div class="row">${button('assist-approve','Share for 5 minutes','primary',s.id)}${button('assist-stop','Decline','danger',s.id)}</div>`:
+          <div class="row">${button('assist-approve','Share screen','primary',s.id)}${button('assist-stop','Decline','danger',s.id)}</div>`:
           '<p>Review this request in the Luma Mac app. macOS Screen Recording and Accessibility permission are required.</p>'}`)
     }
-    if(action==='assist-approve' && local && canReview() && !s.active && s.id===id && s.until>Date.now() && $('dialog[open] #assist-consent')){
+    if(action==='assist-approve' && local && canReview() && !s.connecting && !s.active && s.id===id && s.until>Date.now() && $('dialog[open] #assist-consent')){
       const automation=a.automation===true && !!$('#allow-automation')?.checked
       return notify('approve',{agent:automation || !!$('#allow-agent')?.checked,...(a.automation===true?{automation}:{}),...(s.terminalOffer && $('#allow-terminal')?.checked?{terminal:true}:{})})
     }
@@ -404,12 +432,6 @@ export function assistancePanel({owner=false,state,api,refresh,button,esc,icon,m
     if(action==='assist-discard') clearPlan(true)
   }
   async function chat(text){
-    if(/^(?:please )?(?:take control of|control|connect to|show (?:me )?the screen (?:on|of)) (?:my |the )?(?:mac|hub mac|mac screen|this mac)[.!]?$/i.test(text)){
-      if(!selected() || destination()!=='mac') return wrongMachine
-      if(!target()?.canRequest) return 'Screen control is off. Ask the Mac owner to allow requests for your account in Accounts.'
-      await send('request')
-      return 'Waiting for someone at the Mac to approve. They can stop sharing at any time.'
-    }
     if(!/^(?:agent|control mac)\s*:/i.test(text)) return
     if(!selected() || (/^control mac/i.test(text) && destination()!=='mac')) return wrongMachine
     if(!session()?.active || !viewer(session()) || !session()?.agent) return 'Start a screen session with agent steps enabled on the selected computer first.'

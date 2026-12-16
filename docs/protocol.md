@@ -42,7 +42,7 @@ A restart clears pending automatic approvals. An expired approval leaves the job
 
 ## Agent tasks
 
-The owner’s `agent` settings descriptor may include a display-only `coordinatorVersion`. Keep using the opaque `revision` when saving. A version string is never evidence of access. The owner command `/tools` uses the current grant without discovery or inference. It reports a count of approved MCP tools and omits their identities.
+The owner’s `agent` settings descriptor may include a display-only `coordinatorVersion`. Keep using the opaque `revision` when saving. A version string is never evidence of access. Use the authenticated `describe` operation to inspect the current provider and grants.
 
 See the [Agent guide](agent.md) for setup and examples. The coordinator authenticates every call. Only clients on its owner account receive `state.agent` and can start an Agent turn. Treat an absent object or `enabled:false` as unavailable. When present it contains `enabled`, `provider`, `name`, `external`, `modelLed:true`, `autoSteps:true`, `startInAgent` and the available built-ins plus approved connector IDs in `tools`. Show the provider and external-processing notice before sending. Only the coordinator and linked owner workspace can configure these settings.
 
@@ -58,13 +58,13 @@ POST `/v1/agent` from the authenticated local dashboard. Each operation below re
 | `add` | Register a trusted local MCP server with unique `name` and `endpoint`, plus `consent:true`. Up to six servers. Select and approve tools separately with `set`. |
 | `remove` | Supply the saved connector `id`. Revokes that server’s tools. |
 
-The initial default allows an enabled local current model, eight decisions, workspace and analysis tools, `machines.inspect` and `machines.act`. A saved selection can use `current`, a discovered `local:<model>` (Ollama), `lmstudio:<model>` or `llamacpp:<model>`, a configured `saved:<provider>` or an available CLI ID. [CLI discovery](agent-cli.md) can also return unavailable entries. Saving a setting, adding a connector or removing one stops active Agent turns. Each model call is metered in the originating chat. The final decision is reserved for finishing.
+Agent uses the enabled provider and chooses the next step until it finishes or pauses. A saved selection can use `current`, a discovered `local:<model>` (Ollama), `lmstudio:<model>` or `llamacpp:<model>`, a configured `saved:<provider>` or an available CLI ID. [CLI discovery](agent-cli.md) can also return unavailable entries. Saving a setting, adding a connector or removing one stops active Agent turns. Each model call is metered in the originating chat.
 
 Local MCP uses Streamable HTTP POST with JSON-RPC 2.0 and JSON or SSE responses. Endpoints require HTTP on `127.0.0.1`, `localhost` or `[::1]`, port 1024–65535, without credentials, queries, fragments or redirects. Luma negotiates a supported version and lists up to 24 eligible tools across up to four pages per server. Each tool must declare `readOnlyHint:true`, omit a destructive hint or set it false, and use an object schema with at most 12 flat string, number, integer or boolean fields. Treat the server as trusted code. Luma checks argument types, required fields, enums and string lengths before calling. It lists tools again at invocation and checks a fingerprint covering the registration, endpoint, tool name, description, annotations and input schema. A changed tool requires new approval. Luma caps responses at 256 KiB and tool text at 4,500 characters.
 
 ### Submit and recover a turn
 
-POST `/v1/ask` with the normal session fields and `agent:true`. A leading `Agent: ` in the message also selects this mode. Use fresh UUIDs for a new chat and turn. The encrypted sync operation is `ask`.
+Send free text to `/v1/ask` with `modelFirst:true` and the session fields. Set `agent:true` for a multi-step Agent task. Omit it for one Chat decision. Older command clients omit `modelFirst` to keep literal commands local. A leading `Agent: ` in the message also selects this mode. Use fresh UUIDs for a new chat and turn. The encrypted sync operation is `ask`.
 
 ```json
 {
@@ -72,6 +72,7 @@ POST `/v1/ask` with the normal session fields and `agent:true`. A leading `Agent
   "turnId": "b86f1ac7-4b42-4842-8aa0-615fe8664efd",
   "target": "mac",
   "background": true,
+  "modelFirst": true,
   "agent": true,
   "text": "Use the calculator to find 18% of 120."
 }
@@ -135,7 +136,7 @@ POST `/v1/outline` on loopback takes a brief and a target, proposes plain-text c
 
 A sender can also create a new plan with `op:"fromJob"` and the id of its own completed request. Full round-trip validation of the stored arguments occurs before a plan is saved. A wait step has kind `wait`, a duration in seconds encoded as a string in `value`, and a UTC millisecond timestamp in `until` once started. The hub resumes it after a restart. No OS action or remote approval is required to wait.
 
-Explicit recurring times in chat can produce a planned goal and a timing suggestion. The timing proposal uses the hub’s local zone and includes cadence, optional firstAt and minutes. If needsTime is true the dashboard requests a start time. No schedule is created until the user reviews and submits it. A named-browser command uses action `browse` and a stringified JSON value containing an installed browser and HTTPS URL. The helper rediscovers available apps before launching.
+A Chat or Agent model can suggest a schedule draft. The timing proposal uses the hub’s local zone and includes cadence, optional firstAt and minutes. If needsTime is true the dashboard requests a start time. No schedule is created until the user reviews and submits it. A named-browser command uses action `browse` and a stringified JSON value containing an installed browser and HTTPS URL. The helper rediscovers available apps before launching.
 
 ## Storage and operation
 
@@ -211,17 +212,19 @@ Clients with `state.chatSessions` can submit a UUID `chatId`, unique UUID `turnI
 
 POST `/v1/sessions` with `op:"status"`, `chatId` and `turnId` for a summary and any result. The states are queued, running, waiting, review, complete, stopped and failed. Use `op:"stop"` with both IDs to abort generation and withdraw queued work. To replace current instructions send a new ask with `steer:true`, `previousTurnId` and a fresh `turnId`. Stale updates are rejected. An action already running may still complete. Use `op:"forget"` with a chat ID to drop inactive conversation memory. The sync operations are `ask` and `sessions`. Relay encryption and existing pairing checks apply.
 
-POST `/v1/intelligence` on the coordinator dashboard accepts `op:"list"` to query locally installed Ollama models. With `op:"set"`, supply `model` and `enabled`. An empty model restores built-in commands. Apple Intelligence is optional on supported Macs and requires an explicit selection. All clients can check `state.intelligence`. For other providers, the local settings API also accepts `op:"describe"` and `op:"remove"`. Pass `provider` as openai, anthropic, gemini, xai or ollama-custom, with an API key and an endpoint only for custom Ollama. Saving a remote model requires `consent:true`. Optional rates are USD per million tokens for input, output, cached and cacheWrite. See [the model guide](ai.md) for connection rules. These operations are unavailable to paired clients, including browsers.
+POST `/v1/intelligence` on the coordinator dashboard accepts `op:"list"` to query locally installed Ollama models. With `op:"set"`, supply `model` and `enabled`. An empty model clears the selection. Apple Intelligence is optional on supported Macs and requires an explicit selection. All clients can check `state.intelligence`. For other providers, the local settings API also accepts `op:"describe"` and `op:"remove"`. Pass `provider` as openai, anthropic, gemini, xai or ollama-custom, with an API key and an endpoint only for custom Ollama. Saving a remote model requires `consent:true`. Optional rates are USD per million tokens for input, output, cached and cacheWrite. See [the model guide](ai.md) for connection rules. These operations are unavailable to paired clients, including browsers.
 
 When polling `frame`, the viewer may echo the random `frameTag` of the last displayed frame on this session. An unchanged reply includes `unchanged:true` with the matching tag and no image. Drop the tag when the image or session is lost. Treat a mismatch as stale and request a new frame. This optimization does not authorize a request or eliminate local capture.
 
-POST `/v1/assist` lets a permitted account ask to control the hub’s main display. Every account starts off. A request lasts one minute. Approval occurs locally and lasts up to five minutes. Agent steps need an additional opt-in and plan review. The sender’s identity and current permission are checked on every operation. The service keeps session data, images and inputs out of persistent action history. Receiving clients do not accept screen commands as scheduled jobs. A named button review includes a normalized preview marker. The signature that binds a button to its window stays on the coordinator. The requester must use the original plan, session and chat within 30 seconds. Discarding a review invalidates that specific plan.
+POST `/v1/assist` lets a permitted account ask to control the hub’s main display. Every account starts off. A request lasts one minute. Approval occurs locally. Active sharing continues while the host and viewer stay connected and authorized. An unanswered host heartbeat ends sharing after nine seconds, a missing viewer after fifteen. Agent steps need an additional opt-in and plan review. The sender’s identity and current permission are checked on every operation. The service keeps session data, images and inputs out of persistent action history. Receiving clients do not accept screen commands as scheduled jobs. A named button review includes a normalized preview marker. The signature that binds a button to its window stays on the coordinator. The requester must use the original plan, session and chat within 30 seconds. Discarding a review invalidates that specific plan.
 
 ## tmux inventory and human input
 
-The owner’s chat check reads the Mac or Linux coordinator’s default tmux server. It accepts no shell arguments. **Advanced** in the local dashboard uses POST `/v1/inventory`. The linked owner portal uses the encrypted `inventory` operation. Supply `target` and `countOnly:false` for totals and up to 48 verified names. Use `countOnly:true` for totals alone. A linked desktop target also requires `sessionId` for an active approved screen session with that sender.
+In owner chats, the model can request counts from the selected Mac or Linux desktop or create one empty session with an optional name. Luma checks the sender and destination grants before acting. Neither operation accepts terminal input. **Advanced** in the local dashboard uses POST `/v1/inventory`. The linked owner portal uses the encrypted `inventory` operation. Supply `target` and `countOnly:false` for totals and up to 48 verified names. Use `countOnly:true` for totals alone. A linked desktop requires either a direct terminal grant or `sessionId` for an active approved screen session with that sender.
 
-On supported hosts, an eligible list entry includes a short-lived opaque `ref`. The local owner uses POST `/v1/terminal` outside screen sharing. Remote viewers need an active screen session with `terminalV1` and `terminalInline` enabled. They use `/v1/assist` or the portal’s encrypted `assist` operation and include that session’s `id`. Each operation requires `target` and `ref`.
+On supported hosts, an eligible list entry includes a short-lived opaque `ref`. The local owner uses POST `/v1/terminal` outside screen sharing. The linked owner portal uses `workspaceTerminal` with a per-view `client` UUID. Paired desktops with explicit **Linked pool · tmux access** advertise `terminalDirect`. They use the authenticated outbound connection without screen capture. Create and end sessions through POST `/v1/session-manage` or `workspaceTerminal` with `op:sessionManage`. Send `action:create` with an optional `name` or `action:kill` with a current `ref`.
+
+Viewers using temporary screen grants need an active screen session with `terminalV1` and `terminalInline` enabled. They use `/v1/assist` or the portal’s encrypted `assist` operation and include that session’s `id`. Each operation requires `target` and `ref`.
 
 - `terminalAttach` joins one existing session. `terminalDetach` disconnects only Luma’s client.
 - `terminalFrame` returns the active pane’s plain text and cursor, capped at 512 columns, 256 rows and 12 KiB of JSON. A clipped view sets `clipped:true`.

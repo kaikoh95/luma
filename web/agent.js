@@ -1,8 +1,7 @@
 // This module is loaded only by the local coordinator dashboard. Discovery,
 // connector registration and every file read require a separate user action.
 import {fileList,previewTable,verifyFile,validFile,prepareImport,importRequest,verifyImport,agentChecks} from './agent-files.js'
-import {agentRouting,agentRoutes,orderedProviders,providerLabel} from './agent-routing.js'
-const groups={Workspace:'File',Analysis:'LineChart',Machines:'Laptop',Coordinator:'Layers3'}
+import {agentRouting,agentRoutes,orderedProviders,fillProviders,providerAction,cliControls} from './agent-routing.js'
 const connector=tool=>tool.id.startsWith('mcp.')
 const welcomeKey='luma.agent.intro.v1'
 const count=(n,label)=>n+' '+label+(n===1?'':'s')
@@ -22,20 +21,7 @@ function agentLabel(a){
 }
 const detectedOnly=p=>p?.kind==='cli' && p.detected && !p.available
 const providerStatus=p=>detectedOnly(p)?'Detected only':p?.available?'Available':'Unavailable'
-// The model-facing descriptions include argument syntax. Show the person
-// granting access what each tool can read or change in their workspace.
-const permissions={
-  'files.list':'See the names, sizes and checksums of files in this chat.',
-  'files.write':'Create or replace .txt, .md, .json and .csv files up to 64 KiB each.',
-  'files.edit':'Replace one matching passage in a file.',
-  'files.read':'Read the contents of a file one section at a time.',
-  'files.search':'Find matching lines across this chat’s files.',
-  'files.verify':'Check that a file matches its recorded checksum.',
-  'math.calculate':'Calculate with decimals, parentheses, powers and remainders.',
-  'data.query':'Read, filter, sort, group and summarize CSV or JSON tables. Can save results as a new table.',
-  'machines.act':'Request a supported action on a permitted machine. Review new proposals before they run.'
-}
-const description=tool=>permissions[tool.id] || (tool.description||'').replace(/^\{[^}]*\}\s*/,'').replace(/\s*\{[^}]*\}$/,'')
+const description=tool=>(tool.description||'').replace(/^\{[^}]*\}\s*/,'').replace(/\s*\{[^}]*\}$/,'')
 function loopback(value){
   const match=/^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):([0-9]{4,5})(?:\/[a-z0-9_./-]*)?$/i.exec(value)
   return match && +match[1]>=1024 && +match[1]<=65535 && !value.includes('..')
@@ -72,15 +58,11 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     $('#agent-intro').hidden=true
     try{localStorage.setItem(welcomeKey,'1')}catch{}
   }
-  function controls(mode,home){
+  function controls(available,home){
     const a=state().agent
-    const toggle=$('#agent-toggle')
-    toggle.hidden=!a
-    toggle.setAttribute('aria-pressed',String(mode))
-    toggle.title=!a?.enabled?'Set up Agent':mode?'Return to regular chat':'Use Agent in this chat'
-    $('#agent-intro').hidden=!a || dismissed || !home || mode
-    $('#agent-context').hidden=!mode
-    if(mode){
+    $('#agent-intro').hidden=available || dismissed || !home || !mayConfigure()
+    $('#agent-context').hidden=!available
+    if(available){
       const label=agentLabel(a)
       if($('#agent-config-label').textContent!==label){
         $('#agent-config-label').textContent=label
@@ -183,7 +165,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       ${files.map(file).join('')}${usage}</section>${checks}`
   }
   // Only an explicit click starts a list or read. A retained Agent turn keeps
-  // the chat's files reachable after a normal reply or disabling Agent mode.
+  // the chat's files reachable even while the provider is unavailable.
   let viewer
   function fileChat(){
     const thread=chat(),s=state()
@@ -554,21 +536,21 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
   async function setup(){
     if(!mayConfigure()) return toast('Open Agent settings on the owner’s coordinator.')
     dismiss()
-    modal('Agent settings',`<section id="agent-config" aria-label="Agent setup"><p role="status">Loading tools…</p></section>`)
+    modal('Agent settings',`<section id="agent-config" aria-label="Agent setup"><p role="status">Loading providers…</p></section>`)
     const root=$('#agent-config')
     const binding=settingsScope=scope()
     const live=()=>dialog.open && root.isConnected && mayConfigure() && binding===scope()
     const get=id=>root.querySelector('#'+id)
     const all=selector=>Array.from(root.querySelectorAll(selector))
-    let descriptor,checkVersion=0
+    let descriptor,cli,checkVersion=0
     const selected=()=>all('[data-tool]:checked:not(:disabled)').map(el=>el.value)
     const provider=()=>descriptor.providers.find(c=>c.id===get('agent-provider').value)
     function options(){
-      const enabled=get('agent-enabled').checked
+      const enabled=!!get('agent-provider').value
       const allowed=new Set(selected())
       const tools=descriptor.catalog.filter(t=>t.available && (!connector(t) || allowed.has(t.id))).map(t=>t.id)
       return {enabled,provider:get('agent-provider').value,
-        ...(enabled?{startInAgent:get('agent-start').checked}:{}),
+        ...(enabled?{startInAgent:true,...cli.fields()}:{}),
         // Older coordinators require this unused compatibility field in automatic mode.
         tools,autoSteps:true,...(descriptor.modelLed===true?{}:{maxSteps:8})}
     }
@@ -583,14 +565,14 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     function checkReady(){
       const p=provider()
       return descriptor.canCheck===true && !!descriptor.revision && descriptor.enabled===true &&
-        get('agent-enabled').checked && p?.available===true && p.id===descriptor.provider
+        p?.available===true && p.id===descriptor.provider && !cli.changed()
     }
     function refreshCheck(){
       const button=get('agent-check')
       if(!button) return
       const ready=checkReady()
       button.hidden=get('agent-check-note').hidden=!ready
-      get('agent-check-first').hidden=ready || !get('agent-enabled').checked || !provider()?.available
+      get('agent-check-first').hidden=ready || !provider()?.available
     }
     function forgetCheck(){
       checkVersion++
@@ -639,52 +621,31 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       }
     }
     function explain(){
+      cli.render()
       const p=provider()
       const available=p?.available
       const worker=p?.kind==='worker'
-      const enabled=get('agent-enabled').checked
-      const heading=available?'Default Agent · '+p.name:'Choose an available model'
+      const picker=get('agent-provider')
+      const heading=available?'Primary provider · '+p.name:picker.value?'Provider unavailable':'Use fallback model'
       if(get('agent-plan-heading').textContent!==heading) get('agent-plan-heading').textContent=heading
-      get('agent-start').disabled=!enabled
       refreshCheck()
       const detail=get('agent-provider-info')
-      detail.textContent=providerStatus(p)+(p?.detail?' · '+p.detail:'')
-      detail.classList.toggle('problem',!available)
+      detail.textContent=p?[providerStatus(p),p.detail].filter(Boolean).join(' · '):picker.value?
+        'The saved provider is unavailable. Scan again or select a provider.':
+        descriptor.providers.some(item=>item.available)?'Choose a provider for chat, goals and schedules.':'Start a provider and scan again.'
+      detail.classList.toggle('problem',!!picker.value && !available)
       get('agent-ai-link').hidden=worker || !!available && p?.id!=='current'
-      get('agent-ai-link').textContent='Manual provider setup in Settings'
-      get('agent-worker-info').hidden=!worker
-      get('agent-worker-permission').hidden=!worker || !available
-      get('agent-worker-consent').disabled=!worker || !enabled || !available
-      if(worker) get('agent-worker-name').textContent=p.name
+      providerAction(picker,descriptor,cli,selected(),get('agent-save'),get('agent-provider-note'))
       for(const btn of all('[data-choose-model]')){
         const selected=btn.dataset.chooseModel===p?.id
         btn.disabled=selected
         btn.textContent=selected?'Selected':'Choose'
       }
-      get('agent-permission').hidden=!enabled
-      get('agent-save').textContent=enabled?'Save Agent settings':'Disable Agent'
       counts()
     }
     function toolInfo(t){
       const detail=t.available?t.detail:['Unavailable',t.detail].filter(Boolean).join(' · ')
       return `<span><bdi>${esc(t.name)}</bdi><small>${esc(description(t))}</small>${detail?`<small class="${t.available?'':'problem'}">${esc(detail)}</small>`:''}</span>`
-    }
-    function toolGroups(expanded){
-      const rows=new Map()
-      for(const t of descriptor.catalog){
-        if(connector(t)) continue
-        const group=t.group==='Connectors'?'Coordinator':t.group||'Other'
-        if(!rows.has(group)) rows.set(group,[])
-        rows.get(group).push(t)
-      }
-      return Array.from(rows,([name,tools],i)=>{
-        const unavailable=tools.filter(t=>!t.available).length
-        return `<details class="agent-group" data-group="${esc(name)}" ${expanded?expanded.has(name)?'open':'':i===0?'open':''}>
-          <summary>${icon(groups[name]||'Layers3')}${esc(name)}<small>${unavailable?unavailable+' unavailable':'Available'}</small></summary>
-          <ul>${tools.map(t=>`<li class="agent-tool" data-builtin="${esc(t.id)}">
-            ${icon(t.available?'CircleCheck':'CircleAlert',t.available?'':'problem')}${toolInfo(t)}
-          </li>`).join('')}</ul></details>`
-      }).join('')||'<p>Scan this computer to check available tools.</p>'
     }
     function connectorTools(checked=[],expanded){
       const tools=descriptor.catalog.filter(connector)
@@ -738,9 +699,8 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     }
     function draw(data,draft=data,expanded,keepServers=false,keepDiscovery=false,chatSaved=false){
       const routingOpen=get('agent-routing')?.open
-      const routesOpen=get('agent-routes')?.open,accessOpen=get('agent-access')?.open
+      const routesOpen=get('agent-routes')?.open
       descriptor=data
-      const interactive=new Set(Array.isArray(data.interactive)?data.interactive.filter(id=>id==='askUser'||id==='browser'||id==='liveBrowser'):[])
       const saved=authorized(data.tools)
       const unavailable=saved.size-data.catalog.filter(t=>t.available && saved.has(t.id)).length
       const version=typeof data.coordinatorVersion==='string'?data.coordinatorVersion.trim():''
@@ -748,26 +708,15 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       root.innerHTML=`<section class="agent-automatic" aria-labelledby="agent-plan-heading">
           <div class="agent-line">${icon('Sparkles')}<b id="agent-plan-heading"></b>
             ${version?`<small id="agent-version">Coordinator ${esc(version)}</small>`:''}</div>
-          <p><bdi>${esc(host)}</bdi> coordinates the work. Actions run on your selected machine. Stop or steer in chat.</p>
+          <p>Runs on <bdi>${esc(host)}</bdi> for this account.</p>
         </section>
-        <div class="agent-switch">
-          <label class="toggle"><input id="agent-enabled" type="checkbox" ${draft.enabled?'checked':''}>Allow Agent for the owner account</label>
-          <p>Includes your linked devices.</p>
-          <label class="toggle"><input id="agent-start" type="checkbox" aria-describedby="agent-start-hint" ${draft.startInAgent!==false?'checked':''}>Start new chats in Agent mode</label>
-          <p id="agent-start-hint">Existing chats and drafts keep their mode.</p>
-        </div>
         <div class="agent-line agent-heading"><label for="agent-provider">Model or assistant</label><span class="flex"></span>
           <button class="model-link" id="agent-scan" type="button">${icon('RefreshCw')}Scan this computer</button>
         </div>
-        <select id="agent-provider" aria-describedby="agent-provider-info">
-          ${orderedProviders(data.providers).map(p=>`<option value="${esc(p.id)}" ${p.id===draft.provider?'selected':''}>${esc(providerLabel(p))}</option>`).join('')}
-        </select>
+        <select id="agent-provider" aria-describedby="agent-provider-info agent-provider-note"></select>
         <p id="agent-provider-info" role="status"></p>
-        <div id="agent-worker-info" hidden>
-          <b>Native agent · External</b>
-          <p>This agent can use its native tools in a dedicated workspace under this machine’s policy. It gains no additional machine access. If unavailable, the task stops.</p>
-        </div>
-        <button class="model-link" id="agent-ai-link" type="button" data-do="settings">Change the current model in Settings ${icon('ArrowUpRight')}</button>
+        <p id="agent-provider-note"></p>
+        <button class="model-link" id="agent-ai-link" type="button" data-do="preferences">Manage AI connections ${icon('ArrowUpRight')}</button>
         ${data.canCheck===true && data.revision?`<div class="agent-check">
           <p id="agent-check-first" hidden>Save this provider first to check its connection.</p>
           <p id="agent-check-note" hidden>Sends one synthetic prompt to the saved provider. Uses no chats, files or Luma tools. Allow up to 20 seconds. External charges may apply.</p>
@@ -775,18 +724,6 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
           <div id="agent-check-status" role="status" aria-atomic="true"></div>
         </div>`:''}
         ${discoveryPanel(data,keepDiscovery)}
-        <details class="agent-groups" id="agent-access" ${accessOpen?'open':''}>
-          <summary>${icon('ShieldCheck')}<span class="flex">Tools and permissions</span>${icon('ChevronDown')}</summary>
-          <div class="agent-tool"><div>
-            <p>The model chooses its approach${data.modelLed===true?' with no fixed step cap':''}. Agent can use authorized tools automatically. Protected requests need your approval in chat or on the target device.</p>
-            <p>Tools depend on your provider and each machine’s permissions. External charges may continue while chat is closed.</p>
-            ${interactive.has('askUser')?'<p>Agent can ask follow-up questions. Your answers go to the provider.</p>':''}
-            ${interactive.has('liveBrowser')?'<p><strong>Live browser available</strong> · Ask Agent to use a live tab. Review clicks and text in chat or take over the tab on this computer. When you hand back, the model can see what’s on the page.</p>':''}
-            ${interactive.has('browser')?'<p>With your approval, Agent can compare public pages in Luma Browser tabs on this computer. Personal tabs stay private.</p>':''}
-            <p>Each chat holds up to 16 files and 256 KiB in total.</p>
-          </div></div>
-          ${toolGroups(expanded)}
-        </details>
         ${Array.isArray(data.tools) && (saved.size || data.catalog.some(connector))?`<div id="agent-count">${count(saved.size,'MCP tool')} authorized${unavailable>0?' ('+unavailable+' unavailable)':''}</div>`:''}
         ${connectorTools(draft.tools,expanded)}
         <details id="agent-servers" ${keepServers?'open':''}><summary>${icon('Link2')}Local MCP servers ${icon('ChevronDown')}</summary>
@@ -799,23 +736,17 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
           <label class="toggle"><input type="checkbox" id="agent-trust">I trust this server to list tools and honor its read-only declarations.</label>
           <button class="btn" id="agent-add" type="button">${icon('Plus')}Register server</button>
         </details>
-        <div id="agent-permission">
-          <label class="toggle"><input type="checkbox" id="agent-consent">I allow the selected provider to receive chat context and tool results. Provider charges may apply.</label>
-          <label class="toggle" id="agent-worker-permission" hidden><input type="checkbox" id="agent-worker-consent" aria-describedby="agent-worker-info"><span>I allow <b id="agent-worker-name"></b> to use its native tools in the dedicated workspace.</span></label>
-        </div>
-        <p>Saving settings or changing registered servers stops running Agent tasks.</p>
+        <p>Changing providers or connectors stops running tasks.</p>
         <div class="agent-footer"><p id="agent-feedback" role="status"></p><div class="row"><button class="btn primary" id="agent-save" type="button">Save Agent settings</button>
         <button class="btn" data-do="close" type="button">Close</button></div></div>`
-      const anchor=root.firstElementChild
+      const anchor=get('agent-discovery')||get('agent-servers')
       agentRouting(anchor,data,change,routingOpen,chatSaved)
       agentRoutes(anchor,data,change,routesOpen)
-      if(!data.providers.some(p=>p.id===draft.provider)) get('agent-provider').selectedIndex=-1
+      fillProviders(get('agent-provider'),data,draft)
+      cli=cliControls(get('agent-provider'),data,draft)
       explain()
       root.oninput=e=>{
-        if(e.target.id==='agent-provider' || e.target.id==='agent-enabled') forgetCheck()
-        if(!e.target.closest('#agent-permission,#agent-servers')){
-          get('agent-consent').checked=get('agent-worker-consent').checked=false
-        }
+        if(e.target.id==='agent-provider' || e.target.closest('.ar-cli')) forgetCheck()
         get('agent-feedback').textContent=''
         if(e.target.id==='agent-endpoint' || e.target.id==='agent-server-name') get('agent-trust').checked=false
         explain()
@@ -833,11 +764,9 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
         const worker=provider()?.kind==='worker'
         if(fields.enabled){
           if(!provider()?.available) return issue('Choose an available provider or scan this computer.',get('agent-provider'))
+          if(!cli.valid()) return cli.focus()
           if(descriptor.modelLed!==true && fields.tools.length>32)
             return issue('This older coordinator supports fewer tools. Deselect some optional MCP tools or update the coordinator.',root.querySelector('.agent-connectors summary'))
-          if(!get('agent-consent').checked) return issue('Confirm model access and possible charges to continue.',get('agent-consent'))
-          if(worker && !get('agent-worker-consent').checked)
-            return issue('Confirm native tool access for this agent.',get('agent-worker-consent'))
         }
         change({op:'set',...fields,revision:descriptor.revision,consent:fields.enabled,
           ...(worker && fields.enabled?{workerConsent:true}:{})})
@@ -872,7 +801,8 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       const routeTitle=()=>get('agent-routes')?.querySelector('summary')
       if(routes && online && !online()) return issue('Reconnect to save routing changes.',routeTitle())
       forgetCheck()
-      const before={...options(),startInAgent:get('agent-start').checked}
+      const before=options()
+      if(data.op==='setChat' && data.workerOptions && data.provider===before.provider) delete before.workerOptions
       const expanded=new Set(all('.agent-group[open]').map(el=>el.dataset.group))
       const servers=get('agent-servers').open
       const chatScan=data.op==='scan' && document.activeElement===get('agent-chat-scan')
@@ -888,7 +818,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
           await refresh(true)
           if(live()){
             close()
-            toast(!data.enabled?'Agent disabled.':data.startInAgent?'New chats will start in Agent mode.':'Agent ready. Choose Agent in a chat to use it.')
+            toast(data.enabled?'Provider saved.':'Using the fallback model.')
           }
           return
         }
@@ -898,8 +828,8 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
           throw new Error()
         if(routes && (!next?.revision || !Array.isArray(next.routes?.items) || !next.routes.revision)) throw new Error()
         draw(next,before,expanded,servers,showDiscovery,chatSaved)
-        get('agent-feedback').textContent=routes?'Routing saved.':chatSaved?'Chat model saved. Agent settings are unchanged.':
-          data.op==='scan'?'Scan complete. Review available tools.':data.op==='add'?'Server registered. Choose its optional tools above and save.':'Server removed.'
+        get('agent-feedback').textContent=routes?'Routing saved.':chatSaved?'Fallback saved.':
+          data.op==='scan'?'Scan complete.':data.op==='add'?'Server registered. Choose its optional tools above and save.':'Server removed.'
         root.inert=false
         const focus=routes?routeTitle():chatSaved?get('agent-chat-provider'):chatScan?get('agent-chat-scan'):null
         const fallback=get(data.op==='scan' || chatSaved?'agent-scan':'agent-server-name')
@@ -916,8 +846,8 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
           const report=get('agent-chat-saved')
           if(report) report.textContent='Rescan to check the saved model.'
           root.inert=false
-          return issue(err.status===409?'Settings changed. Rescan before saving the Chat model.':
-            'Chat model not confirmed. Rescan and check the saved setting.',get('agent-chat-scan'))
+          return issue(err.status===409?'Settings changed. Rescan before saving the fallback.':
+            'Fallback not confirmed. Rescan and check the saved setting.',get('agent-chat-scan'))
         }
         issue(err.status && err.status<500?err.message:'Couldn’t update Agent. Check the coordinator and try again.')
       }finally{root.inert=false}

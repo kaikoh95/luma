@@ -35,8 +35,9 @@ test('portal versions appearance, usage charts and their shared assets together'
     req.on('error',reject)
     req.end()
   })
-  const paths={chat:'chat',home:'chat',chats:'chats',goals:'goals',schedules:'schedules',workflows:'workflows',
-    activity:'activity',notes:'organizer',clipboard:'clips',pool:'machines',advanced:'advanced',settings:'settings',usage:'usage'}
+  const paths={'settings/history':'activity','settings/accounts':'machines','settings/machine-pool':'machines',history:'activity',
+    chat:'chat',home:'chat',chats:'chats',goals:'goals',schedules:'schedules',workflows:'workflows',
+    accounts:'accounts',activity:'activity',notes:'organizer',clipboard:'clips',pool:'machines',advanced:'advanced',settings:'settings',usage:'usage'}
   for(const [path,panel] of Object.entries(paths))
     assert.deepEqual(await nav('/workspace/'+path),[302,'/workspace#'+panel])
   for(const path of ['advanced?command=go','run','pair','//example.org','notes/private','%61dvanced'])
@@ -55,6 +56,9 @@ test('portal versions appearance, usage charts and their shared assets together'
   assert.ok(page.includes('/session-view.css'+version))
   assert.ok((await get('/workspace.js'+version)).includes('/session-view.js'+version))
   assert.match(await get('/session-view.js'+version),/function sessionView/)
+  assert.match(await get('/diagram.js'+version),/function editDiagram/)
+  for(const file of ['workflows','chat-rich','note-rich'])
+    assert.ok((await get('/'+file+'.js'+version)).includes('/diagram.js'+version))
   assert.match(await get('/session-view.css'+version),/session-view/)
   assert.ok(page.includes('/usage-chart.css'+version))
   assert.ok((await get('/workspace.js'+version)).includes('/workspace-view.js'+version))
@@ -132,7 +136,7 @@ test('only exact static revisions persist in the browser, and optional previews 
   assert.match((await fetchPage('/workflows.js'+version)).body,/export function workflowLibrary/)
   assert.ok((await fetchPage('/workspace-view.js'+version)).body.includes('/sidebar.js'+version))
   const hints=Array.from(home.body.matchAll(/rel="modulepreload" href="([^"]+)"/g),m=>m[1])
-  const expected=['workspace-agent','workspace-agent-settings','workspace-automations','workspace-clips',
+  const expected=['workspace-accounts','icons','workspace-agent','workspace-agent-settings','workspace-automations','workspace-clips',
     'workspace-organizer','workspace-progress','workspace-view','sidebar','workflows','tmux-card','chat-rich','workspace-chat',
     'workspace-pools','agent-files','agent-routing','schedule-time','usage-report','usage-chart','usage-search']
   assert.deepEqual(hints.sort(),expected.map(file=>'/'+file+'.js'+version).sort())

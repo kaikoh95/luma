@@ -154,7 +154,7 @@ test('installed local model selection, measured chat usage and safe restoration'
   assert.match((await ask('What is green?')).reply,/unavailable/)
   assert.equal(logged,1)
   await ai.settings({op:'set',model:''},metrics)
-  assert.equal(ai.info().name,'Built-in commands')
+  assert.equal(ai.info().name,'No model selected')
   assert.equal(ai.info().enabled,false)
   assert.equal(hub.think,null)
   await ai.settings({op:'set',provider:'apple',enabled:true},metrics)

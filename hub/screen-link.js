@@ -1,3 +1,4 @@
+import {PairedTerminal,directTerminal,checkDirect,pollDirect,trimInventory} from './paired-terminal.js'
 import {terminalOp,terminalRef,terminalInput} from './terminal.js'
 // Screen links are outbound from the paired desktop over its existing
 // authenticated route. One request at a time. Neither a picture nor input is
@@ -27,9 +28,16 @@ export class ScreenRelay {
       now()-host.at>=recent || hub.identity(viewer).id!==host.device.accountId) return
     return host
   }
+  direct(self,target,command,signal){return directTerminal(this,self,target,command,signal)}
+  forget(key){
+    const host=this.hosts.get(key)
+    this.hosts.delete(key)
+    host?.wake?.()
+    host?.direct?.finish()
+  }
   sweep(){
     const {hub,now}=this.service
-    for(const [key,host] of this.hosts) if(host.device!==hub.clipOwner(key) || now()-host.at>=recent) this.hosts.delete(key)
+    for(const [key,host] of this.hosts) if(host.device!==hub.clipOwner(key) || now()-host.at>=recent) this.forget(key)
   }
   // A command has exactly one delivery. A new poll never replays a click.
   forward(s,command,signal,valid){
@@ -70,6 +78,7 @@ export class ScreenRelay {
     let host=this.hosts.get(self)
     const current=service.session
     const s=current?.remote && current.target===self?current:null
+    if(Object.hasOwn(data,'directCheck')) return checkDirect(host,data,device,now)
     if(Object.hasOwn(data,'inventoryCheck')){
       // Confirm only the live request, without fetching a whole device
       // snapshot, changing any grants or renewing the viewer heartbeat.
@@ -84,7 +93,7 @@ export class ScreenRelay {
     }
     if(data.enabled===false){
       if(host?.instance===data.instance){
-        this.hosts.delete(self)
+        this.forget(self)
         if(s) service.stop()
       }
       return {session:null}
@@ -92,6 +101,7 @@ export class ScreenRelay {
     requireThat(data.enabled===true,400,'Choose whether to receive requests.')
     if(host?.instance!==data.instance || host.device!==device){
       if(s) service.stop()
+      this.forget(self)
       host={instance:data.instance,device,namedButtons:data.namedButtons===true,automation:data.automation===true}
       this.hosts.set(self,host)
     }
@@ -99,21 +109,33 @@ export class ScreenRelay {
     host.inventoryV1=data.inventoryV1===true && device.accountId==='owner' && ['macos','linux'].includes(device.platform)
     host.terminalV1=host.inventoryV1 && data.terminalV1===true
     host.terminalInline=host.terminalV1 && data.terminalInline===true
-    if(!s || service.session!==s || s.remote!==host) return {session:null}
+    host.screenRequests=data.screenRequests!==false
+    if(host.terminalGrant!==data.terminalGrant) host.direct?.finish()
+    host.terminalGrant=data.terminalGrant
+    host.terminalDirect=host.terminalInline && data.terminalDirect===true && uuid(host.terminalGrant)
+    host.terminalRef=host.terminalDirect && terminalRef(data.directRef)?data.directRef:undefined
+    if(!host.terminalDirect) host.wake?.()
+    if(!s || service.session!==s || s.remote!==host){
+      const direct=await pollDirect(this,host,data)
+      return direct?{session:null,direct}:{session:null}
+    }
+    if(!host.screenRequests){service.stop();return {session:null}}
     // Offer the scope before local approval. A client upgrade or re-enable
     // during an existing screen session cannot add permission retrospectively.
     if(!host.inventoryV1 || s.manual || !inventoryOwner(hub,s.sender)) s.inventoryV1=false
     else if(!s.active && data.id!==s.id) s.inventoryV1??=true
     if(!host.terminalInline || !s.inventoryV1) s.terminalOffer=false
     if(s.terminalV1 && (!s.terminalOffer || data.terminalApproved!==true)){service.stop();return {session:null}}
+    if(data.id===s.id && !s.active) s.permissionRequired=data.permissionRequired===true
     if(data.id===s.id && data.stop===true){service.stop();return {session:null}}
     if(data.id===s.id && data.active===true){
+      requireThat(Number.isSafeInteger(data.until) && data.until>now(),409,gone)
+      s.hostUntil=data.until
       if(!s.active){
-        requireThat(Number.isSafeInteger(data.until) && data.until>now(),409,gone)
         s.terminalV1=s.terminalOffer===true && data.terminalApproved===true
         s.active=true
-        s.viewer=now()
-        s.until=Math.min(data.until,now()+300000)
+        s.started=s.viewer=now()
+        s.until=Math.min(data.until,now()+60000)
         s.agent=!s.manual && data.agent===true
         s.automation=s.agent && s.canAutomate && host.automation && data.automation===true
       }
@@ -160,36 +182,60 @@ export class ScreenRelay {
 // At the destination, only the local owner dashboard can accept a request.
 // A packet from the coordinator can never stand in for that decision.
 export class LinkedScreen {
+  terminal=new PairedTerminal(this)
   instance=randomUUID()
   retired=new Set()
   constructor(service,link){
     Object.assign(this,{service,link})
   }
   get enabled(){return !!this.link.info && this.service.hub.data.screenLink===this.link.info.id}
-  get inventoryV1(){return this.enabled && ['macos','linux'].includes(this.service.hub.hostPlatform)}
+  get listening(){return this.enabled || this.terminal.enabled}
+  get inventoryV1(){return this.listening && ['macos','linux'].includes(this.service.hub.hostPlatform)}
   get current(){
     const s=this.service.session
     return s?.upstream && this.enabled && s.upstream===this.link.info.id?s:undefined
+  }
+  setTerminal(allow){
+    const {hub}=this.service
+    requireThat(this.terminal.available && typeof allow==='boolean',409,'Connect a desktop with tmux first.')
+    if(allow===this.terminal.enabled) return
+    if(allow){
+      hub.data.terminalLink=this.link.info.id
+      try{hub.save()}catch(error){delete hub.data.terminalLink;throw error}
+    }else{
+      if(!this.enabled) return this.disconnect()
+      delete hub.data.terminalLink
+      this.terminal.clear()
+      this.directReply=null
+      hub.save()
+    }
+    this.poll()
   }
   set(allow){
     requireThat(this.link.info && this.service.adapter && typeof allow==='boolean',409,'Connect this desktop to a pool first.')
     if(!allow){
       if(this.current) this.service.stop()
-      this.disconnect()
+      if(!this.terminal.enabled) return this.disconnect()
+      delete this.service.hub.data.screenLink
+      this.service.hub.save()
+      this.poll()
       return
     }
     if(this.enabled) return
-    this.instance=randomUUID()
+    if(!this.listening) this.instance=randomUUID()
     this.service.hub.data.screenLink=this.link.info.id
     this.service.hub.save()
     this.poll()
   }
   disconnect(){
     if(this.current) this.service.stop()
-    if(this.enabled) this.send({enabled:false}).catch(()=>{})
+    if(this.listening) this.send({enabled:false}).catch(()=>{})
+    this.terminal.clear()
+    this.directReply=null
     this.instance=randomUUID()
     clearTimeout(this.timer)
-    if(this.service.hub.data.screenLink){
+    if(this.service.hub.data.screenLink || this.service.hub.data.terminalLink){
+      delete this.service.hub.data.terminalLink
       delete this.service.hub.data.screenLink
       this.service.hub.save()
     }
@@ -202,11 +248,14 @@ export class LinkedScreen {
   close(){
     this.closed=true
     clearTimeout(this.timer)
-    if(this.enabled) this.send({enabled:false}).catch(()=>{})
+    this.terminal.clear()
+    if(this.listening) this.send({enabled:false}).catch(()=>{})
   }
   send(data){
     const {adapter}=this.service
     return this.link.call('assist',{op:'host',instance:this.instance,enabled:true,
+      ...(!this.enabled?{screenRequests:false}:{}),
+      ...(this.terminal.enabled?{terminalDirect:true,terminalGrant:this.terminal.grant,directRef:this.terminal.localRef}:{}),
       automation:adapter?.automation===true,namedButtons:adapter?.namedButtons!==false,
       ...(this.inventoryV1?{inventoryV1:true}:{}),
       ...(this.inventoryV1 && this.service.hub.terminal?{terminalV1:true,terminalInline:true}:{}),...data})
@@ -246,19 +295,13 @@ export class LinkedScreen {
         return result
       }
       const inventory=await localInventory(hub,countOnly,valid,signal,s.terminalV1?s:null)
-      // Non-frame host replies share the normal 16 KiB envelope. Keep whole
-      // labels, accounting for UTF-8 and JSON escaping on the actual wire.
-      if(inventory.sessions){
-        let remaining=14500
-        const n=inventory.sessions.findIndex(row=>(remaining-=Buffer.byteLength(JSON.stringify(row))+1)<0)
-        if(n>=0){inventory.sessions.length=n;inventory.partial=true}
-      }
+      trimInventory(inventory)
       return valid()?{ok:true,inventory}:{ok:false}
     }catch{return {ok:false}}
     finally{clearTimeout(timer)}
   }
   async poll(){
-    if(this.closed || !this.enabled || !this.service.adapter || this.busy) return
+    if(this.closed || !this.listening || !this.service.adapter && !this.terminal.enabled || this.busy) return
     clearTimeout(this.timer)
     this.busy=true
     const {service,instance}=this,device=this.link.info.id
@@ -266,25 +309,36 @@ export class LinkedScreen {
     try{
       // A delayed poll must never release a completed read after local
       // consent has expired or the sharing computer has gone to sleep.
-      if(this.current?.reply?.result?.inventory || this.current?.reply?.result?.frame) service.expire()
+      if(this.current) service.expire()
       const s=this.current
       if(s?.opening){next=500;return}
       if(s?.active) next=0
       const at=service.now()
+      const directReply=this.directReply
+      this.directReply=null
       const r=await this.send(s?{id:s.id,active:s.active,agent:s.agent,automation:s.automation,until:s.until,
+        ...(s.permissionRequired?{permissionRequired:true}:{}),
         ...(s.terminalV1?{terminalApproved:true,terminalRef:service.hub.terminal?.currentRef(s)}:{}),
-        ...(s.reply?{reply:s.reply}:{})}:{})
-      if(this.closed || instance!==this.instance || !this.enabled || device!==this.link.info.id) return
+        ...(s.reply?{reply:s.reply}:{})}:this.terminal.enabled?{wait:true,directReply}:{})
+      if(this.closed || instance!==this.instance || !this.listening || device!==this.link.info.id) return
       service.expire()
       const offer=r?.session
       if(!offer){
         if(s && s===this.current) service.stop()
+        if(!s && this.terminal.enabled){
+          next=120
+          if(r?.direct){
+            const result=await this.terminal.receive(r.direct)
+            if(instance===this.instance && this.terminal.enabled) this.directReply={key:r.direct.key,result}
+            next=0
+          }
+        }
         return
       }
       requireThat(uuid(offer.id) && label(offer.name) && label(offer.account) &&
         Number.isSafeInteger(offer.until) && offer.until>service.now(),409,gone)
       if(!s){
-        if(this.retired.has(offer.id) || service.session || service.hub.terminal?.currentRef(service.hub) || offer.active){
+        if(!this.enabled || !service.adapter || this.retired.has(offer.id) || service.session || service.hub.terminal?.current || offer.active){
           await this.send({id:offer.id,stop:true})
           return
         }
@@ -305,8 +359,14 @@ export class LinkedScreen {
       requireThat(s.active && offer.active===true && uuid(task.key) && !s.used.has(task.key) &&
         service.now()-at<6500 && Number.isSafeInteger(task.expires) && task.expires>service.now() &&
         task.expires<=service.now()+6000,409,gone)
-      s.used.add(task.key)
-      requireThat(s.used.size<=1800,409,gone)
+      // Delivery is single use. Keep a replay window beyond the maximum
+      // packet lifetime, rather than imposing a session-wide frame count.
+      for(const [key,until] of s.used){
+        if(until>service.now()) break
+        s.used.delete(key)
+      }
+      requireThat(s.used.size<1800,409,gone)
+      s.used.set(task.key,service.now()+60000)
       const result=task.command?.op==='inventory' || terminalOp(task.command?.op)?await this.inventory(s,task,offer):await service.receive(s,task.command)
       if(s!==this.current) return
       s.reply={key:task.key,result}
@@ -315,7 +375,7 @@ export class LinkedScreen {
       if(instance===this.instance && this.current) service.stop()
     }finally{
       this.busy=false
-      if(!this.closed && this.enabled){
+      if(!this.closed && this.listening){
         this.timer=setTimeout(()=>this.poll(),next)
         this.timer.unref()
       }

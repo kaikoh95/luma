@@ -30,21 +30,8 @@
 /* Navigation and privacy */
 :root[data-theme=dark] :is(.icon,aside button svg) {color:var(--dim)}
 :root[data-theme=dark] .icon:hover {color:var(--ink);background:var(--hover)}
-:root[data-theme=dark] aside button:not(.icon) {color:#c7d3d1}
-:root[data-theme=dark] aside button.new {color:var(--ink);background:var(--raised);border-color:var(--edge);box-shadow:0 2px 5px #0002}
-:root[data-theme=dark] aside button.new svg {color:var(--ink)}
-:root[data-theme=dark] aside button:not(.icon):hover {color:var(--ink);background:var(--hover)}
-:root[data-theme=dark] aside button.selected {color:var(--teal);background:var(--mint)}
-:root[data-theme=dark] aside button.selected svg {color:currentColor}
-:root[data-theme=dark] aside .pair-link {color:var(--dim)!important}
-:root[data-theme=dark] aside button.settings {border-color:var(--line)}
 :root[data-theme=dark] .dot {background:#788887}
 :root[data-theme=dark] .dot.online {background:#56d6a3;box-shadow:0 0 0 3px #56d6a315}
-:root[data-theme=dark] #privacy {color:#bdd4cd;background:#172321;border-color:#2b3b39}
-:root[data-theme=dark] #privacy svg {color:var(--teal)}
-:root[data-theme=dark] #privacy:hover {background:var(--mint)}
-:root[data-theme=dark] #privacy.offline {color:var(--warning);background:#392e22;border-color:#51402b}
-:root[data-theme=dark] #privacy.offline svg {color:currentColor}
 
 /* Keep the light close to the glass, fading into the workspace behind it. */
 :root[data-theme=dark] .aurora {

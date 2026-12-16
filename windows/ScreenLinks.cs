@@ -19,7 +19,8 @@ static class ScreenLinks {
         "luma://open/schedules" => ScreenPage.Schedules,
         "luma://open/clipboard" => ScreenPage.Clipboard,
         "luma://open/notes" => ScreenPage.Notes,
-        "luma://open/devices" or "luma://open/accounts" or "luma://open/pool" => ScreenPage.Accounts,
+        "luma://open/devices" or "luma://open/accounts" or "luma://open/pool" or
+        "luma://open/settings/machine-pool" or "luma://open/settings/accounts" => ScreenPage.Accounts,
         "luma://open/settings" => ScreenPage.Settings,
         "luma://open/pair" => ScreenPage.Pair,
         "luma://open/usage" => ScreenPage.Usage,

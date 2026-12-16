@@ -38,7 +38,8 @@ function actionDetail(job){
 const recoverable=row=>!!(row.agent?.recovery && !row.jobId && !row.goalId && !row.offerId &&
   !row.agent.pending && !row.agent.steps.some(s=>s.state==='running'||(s.jobId && s.state!=='done')))
 const safeError=e=>e instanceof Problem?e.message:'This turn couldn’t finish. Check History before retrying.'
-const signature=({text,target,agent,resumeTurnId})=>createHash('sha256').update(JSON.stringify(
+const signature=({text,target,agent,resumeTurnId,modelFirst,agentPermission})=>createHash('sha256').update(modelFirst?'model:':'')
+  .update(agentPermission?'permission:'+agentPermission+':':'').update(JSON.stringify(
   resumeTurnId?[text,target,'agent',resumeTurnId]:agent?[text,target,'agent']:[text,target])).digest('hex')
 const retiredId=(self,turn)=>createHash('sha256').update('luma.turn.v1:'+self+':'+turn.toLowerCase()).digest('base64url')
 const retryWindow=24*3600000,retiredLimit=1024
@@ -261,7 +262,8 @@ export class ChatSessions {
     if(busy(row.state)) return {session}
     const {job,goal}=this.references(row)
     const reply=row.state==='stopped'?row.detail:row.jobId?job?.result||session.detail:row.reply||row.detail
-    const live=row.state==='complete' && this.#tmux.get(row)
+    const receipt=this.#tmux.get(row)
+    const live=(row.state==='complete' || row.state==='failed' && receipt?.tmux?.access) && receipt
     return {session,result:{reply,...live,engine:row.engine,job:job||null,goal:goal||undefined,timing:row.timing?.mode==='agent' && !session.scheduleDraft?undefined:row.timing,offerId:row.offerId}}
   }
   finish(row,result){
@@ -420,6 +422,10 @@ export class ChatSessions {
     const {chatId,background,turnId=randomUUID(),steer,previousTurnId,resumeTurnId,text,target=self}=input
     requireThat((background===undefined || typeof background==='boolean') &&
       (steer===undefined || typeof steer==='boolean'),400,'Choose a valid turn mode.')
+    const modelFirst=input.modelFirst===true,agentPermission=input.agentPermission
+    if(agentPermission!==undefined)
+      requireThat(modelFirst && input.agent===true && !scheduled && !agentGoal && !resumeTurnId &&
+        typeof agentPermission==='string' && /^[a-zA-Z_-]{1,40}$/.test(agentPermission),400,'Choose a valid chat permission.')
     const prefix=typeof text==='string' && /^agent:\s*/i.exec(text.trim())
     const agent=!!prefix || input.agent===true
     requireThat(resumeTurnId===undefined || (valid(resumeTurnId) && agent && !steer),400,'Continue an Agent task in the original chat.')
@@ -432,7 +438,7 @@ export class ChatSessions {
     const prev=this.rows.filter(r=>r.self===self && r.account===account)
     const repeat=prev.find(r=>r.turnId===turnId)
     if(repeat){
-      requireThat(repeat.chatId===chatId && repeat.signature===signature({text,target,agent,resumeTurnId}),409,'This turn was already sent.')
+      requireThat(repeat.chatId===chatId && repeat.signature===signature({text,target,agent,resumeTurnId,modelFirst,agentPermission}),409,'This turn was already sent.')
       const {session,result}=this.status(repeat)
       return result?{...result,session}:{session,background:true}
     }
@@ -443,6 +449,8 @@ export class ChatSessions {
     if(agent){
       requireThat(this.hub.agent && (!prefix || prefix[0].length<text.trim().length),400,'Describe your task after Agent.')
       allowed=this.hub.agent.authorize(self)
+      if(agentPermission) requireThat(allowed.canConfigure && allowed.revision && input.agentRevision===allowed.revision &&
+        allowed.permissionModes?.some(mode=>mode.id===agentPermission),409,'The provider or its permissions changed. Check this chat and try again.')
       if(resumeTurnId && input.agentRevision!==undefined) requireThat(allowed.runRevision && input.agentRevision===allowed.runRevision,
         409,'Agent settings changed. Review the current provider and permissions before continuing.')
     }
@@ -463,7 +471,16 @@ export class ChatSessions {
       this.stop(prior)
     }else requireThat(!prior || !(background?current(this.summary(prior).state):busy(prior.state)),409,'This chat is working. Steer it or stop the current turn.')
     requireThat(this.hasCapacity(self),429,'Finish one of your active turns first.')
-    const row={chatId,turnId,self,account,target,requestedTarget:target,signature:signature({text,target,agent,resumeTurnId}),text,updatedAt:stamp(),state:'running',detail:'Working on your request'}
+    const row={chatId,turnId,self,account,target,requestedTarget:target,signature:signature({text,target,agent,resumeTurnId,modelFirst,agentPermission}),text,updatedAt:stamp(),state:'running',detail:'Working on your request'}
+    if(agentPermission){
+      row.agentPermission=agentPermission
+      row.permissionProvider=allowed.provider
+    }else if(resumeTurnId && prior?.agentPermission){
+      requireThat(allowed.canConfigure && prior.permissionProvider===allowed.provider &&
+        allowed.permissionModes?.some(mode=>mode.id===prior.agentPermission),409,'The permission for this checkpoint is no longer available.')
+      row.agentPermission=prior.agentPermission
+      row.permissionProvider=allowed.provider
+    }
     if(agentGoal){
       row.agentGoalId=agentGoal.id
       this.hub.data.goals.unshift(agentGoal)
@@ -506,7 +523,7 @@ export class ChatSessions {
     // immediately preceding turn. No client-provided history or command
     // is replayed, and a change of target breaks the chain.
     const typed=prefix?text.trim().slice(prefix[0].length):text
-    const refresh=!resumeTurnId && !scheduled && !steer && target===baseId && prior?.target===target &&
+    const refresh=!modelFirst && !resumeTurnId && !scheduled && !steer && target===baseId && prior?.target===target &&
       prior.state==='complete' && privateRead(prior) && prior.liveQuery &&
       sessionFollowUp(typed,prior.liveQuery)
     const query=refresh||typed
@@ -527,12 +544,12 @@ export class ChatSessions {
     const worker=this.scope.run({row,controller},async()=>{
       try{
         const result=await this.metrics.track(self,chatId,'Chat',()=>{
-          if(agent) return this.hub.agent.run(self,{text:query,context,advise:input.advise},row,resumeTurnId?prior.agent:undefined)
+          if(agent) return this.hub.agent.run(self,{text:query,context,modelFirst,advise:input.advise,inventorySession:input.inventorySession},row,resumeTurnId?prior.agent:undefined)
           row.usage=this.metrics.startRun(self,chatId)
           return this.hub.ask(self,{...input,text:query,context})
         })
         this.check()
-        if(!result.failed && privateRead(result)) row.liveQuery=query
+        if(!modelFirst && !result.failed && privateRead(result)) row.liveQuery=query
         if(result.failed) this.withdraw(row)
         this.finish(row,result)
         this.hub.save()

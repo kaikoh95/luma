@@ -72,18 +72,8 @@ function conversationID(){
   bytes[8]=(bytes[8]&63)|128
   return Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('').replace(/^(.{8})(.{4})(.{4})(.{4})/,'$1-$2-$3-$4-')
 }
-let chatId=conversationID(),steering=null,agentMode=false
+let chatId=conversationID(),steering=null
 const canUseAgent=()=>data?.account?.id==='owner' && data.account.role==='owner' && data.agent?.enabled===true
-const defaultAgent=()=>canUseAgent() && data.agent.startInAgent!==false
-// Keep the mode in this tab only. Polls must never redirect a draft to Agent.
-$('#target').insertAdjacentHTML('afterend',`<button type="button" id="agent-toggle" aria-pressed="false" hidden>${icon('Layers3')}Agent</button>`)
-const agentToggle=$('#agent-toggle')
-agentToggle.onclick=()=>{
-  if(!canUseAgent() || busy) return
-  agentMode=!agentMode
-  turnBar()
-  input.focus()
-}
 const running=turn=>['running','queued','waiting'].includes(turn?.state)
 // Older coordinators use the stable wire ID "mac", including on Linux and Windows.
 const coordinator=s=>s.pool?.coordinatorId||s.pool?.machines?.find(d=>d.coordinator)?.id||'mac'
@@ -179,20 +169,16 @@ function turnBar(){
   const steer=$('[data-do="steer-turn"]')
   steer.setAttribute('aria-pressed',String(!!steering))
   steer.textContent=steering?'Keep working':'Steer'
-  agentToggle.hidden=!canUseAgent()
-  agentToggle.disabled=busy
-  agentToggle.setAttribute('aria-pressed',String(agentMode))
-  if(agentMode) agentToggle.setAttribute('aria-describedby','provider-notice')
-  else agentToggle.removeAttribute('aria-describedby')
-  agentToggle.title=agentMode?'Return to regular chat':'Use Agent in this chat'
   const notice=$('#provider-notice'),ai=data.intelligence
-  const summary=agentMode?(data.agent.name||'Agent')+(data.agent.external?
+  const summary=canUseAgent()?(data.agent.name||'Agent')+(data.agent.external?
     ' · External. This provider receives prompts and tool results. Charges may apply.':
-    ' · Agent plans automatically using built-in tools on authorized machines.'):
+    ' · Luma can work on your authorized machines.'):
     ai?.enabled && ai.local===false?ai.name+' receives prompts and recent context. Provider charges may apply.':''
   notice.hidden=!summary
   if(notice.textContent!==summary) notice.textContent=summary
-  input.placeholder=target?(agentMode?'Give Agent a task…':'Ask Luma anything…'):machines(data).length?'Choose a machine…':'Ask the owner for device access'
+  if(summary) input.setAttribute('aria-describedby','provider-notice')
+  else input.removeAttribute('aria-describedby')
+  input.placeholder=target?(canUseAgent()?'Ask Luma or give it a task…':'Ask Luma anything…'):machines(data).length?'Choose a machine…':'Ask the owner for device access'
 }
 if(linked) window.lumaReloadStatus=()=>busy?'busy':
   input.value || document.querySelector('dialog[open]') || $('#code')?.value?'draft':'ready'
@@ -233,8 +219,8 @@ function reset() {
   generation++
   chatId=conversationID()
   steering=null
-  agentMode=false
-  agentToggle.hidden=$('#provider-notice').hidden=true
+  input.removeAttribute('aria-describedby')
+  $('#provider-notice').hidden=true
   $('#provider-notice').textContent=''
   data=null;assist.status();messages=[];target='mac';view='home';fingerprint=''
   dialog.close()
@@ -278,11 +264,9 @@ async function refresh(force=false) {
     fingerprint=stamp
     const initial=!data
     data=next
-    if(!canUseAgent()) agentMode=false
     if(initial){
       view=readView()
       const live=data.chatSessions?.find(t=>own(t) && running(t))
-      agentMode=live?!!live.agent && canUseAgent():defaultAgent()
       if(live){
         chatId=live.chatId
         target=live.requestedTarget||live.target
@@ -413,7 +397,7 @@ function render() {
 function navigate(next) {
   $('#app').classList.remove('nav-open')
   if(next==='new' && (busy || activeTurn() || assist.taskActive)) return toast('Finish or stop this task before starting a new chat here.')
-  if(next==='new') {assist.changeChat();receipts.clear();chatId=conversationID();messages=[];input.value='';agentMode=defaultAgent();next='home'}
+  if(next==='new') {assist.changeChat();receipts.clear();chatId=conversationID();messages=[];input.value='';next='home'}
   view=next
   writeRoute(screenPath(next==='chat'?'home':next,linked),false,next==='chat'?{chat:true}:null)
   render()
@@ -457,7 +441,7 @@ $('#composer').onsubmit=async e=>{
     toast('Choose a machine before sending.')
     return $('#target').focus()
   }
-  const useAgent=agentMode && canUseAgent()
+  const useAgent=canUseAgent()
   const prior=activeTurn(),turnId=conversationID(),previousTurnId=steering
   if(prior && !steering) return toast('Choose Steer to change this task, or stop it first.')
   const msg={text,turnId,reply:'Thinking…'}
@@ -466,7 +450,7 @@ $('#composer').onsubmit=async e=>{
   navigate('chat')
   content.scrollTop=content.scrollHeight
   try {
-    const reply=await assist.chat(text)
+    const reply=data.assistance?.session || /^control mac\s*:/i.test(text)?await assist.chat(text):undefined
     if(!messages.includes(msg)) return
     if(reply) msg.reply=reply
     else if(useAgent && !canUseAgent()){
@@ -480,7 +464,7 @@ $('#composer').onsubmit=async e=>{
       msg.reply='The previous machine is unavailable. Choose a destination to resend.'
       if(!input.value) input.value=text
     } else {
-      const {session,...answer}=await api('ask',{text,target:destination,chatId,advise:true,
+      const {session,...answer}=await api('ask',{text,target:destination,chatId,advise:true,modelFirst:true,
         ...(useAgent?{agent:true}:{}),
         ...(Array.isArray(data.chatSessions)?{turnId,background:true}:{}),
         ...(previousTurnId?{steer:true,previousTurnId}:{})})

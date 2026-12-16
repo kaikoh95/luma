@@ -15,6 +15,10 @@ const node=(tag,cls)=>{
 }
 const snapshot=field=>({text:field.value,start:field.selectionStart,end:field.selectionEnd,dir:field.selectionDirection})
 const graphemes=new Intl.Segmenter(undefined,{granularity:'grapheme'})
+let diagramModule
+const diagramHeader='\x60\x60\x60luma-diagram'
+const visibleText=line=>line.diagram?'\uFFFC':line.line.textContent
+const spanSize=part=>part.diagram?1:part.end-part.start
 
 // The offsets in parts deliberately leave gaps for the original delimiters.
 // Never simplify list markers, fenced code, spacing or pasted transcript lines.
@@ -154,7 +158,8 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
   draft.before(bar,surface)
   draft.hidden=true
   let lines=[],marks=[],parts=[],tables=[],rendered='',composition,pending='',lastEdit='',lastAt=0
-  let current=snapshot(draft),placed
+  let current=snapshot(draft),placed,loading,editing=false
+  let diagrams=[]
   const unavailable=()=>events.signal.aborted || blocked()
   const active=()=>!surface.hidden && document.activeElement===surface
   const enclosing=(kind,{start,end}=current)=>marks.find(m=>m.kind===kind && m.left<=start && m.right>=end)
@@ -175,10 +180,109 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
       }
     }
   }
+  // The SVG is presentation only. In the visual text model the entire
+  // fenced source occupies one object replacement character. Browser text
+  // reconciliation, selection and undo never read SVG labels as note text.
+  function diagramView(rows,i,previous){
+    const first=rows[i]
+    if(!first.opensFence || first.raw!==diagramHeader) return
+    let stop=i+1
+    while(stop<rows.length && !rows[stop].closesFence) stop++
+    if(rows[stop]?.raw!=='\x60\x60\x60') return
+    if(!diagramModule){
+      if(!loading) loading=import('/diagram.js').then(module=>{
+        diagramModule=module
+        if(!unavailable() && !surface.hidden && !composition && !editing){paint();restore(false)}
+      },()=>{if(!unavailable()) announce('Diagram preview unavailable. The Markdown is unchanged.',true)})
+      return
+    }
+    const start=first.offset,end=rows[stop].offset+3
+    const block=current.text.slice(start,end)
+    // Typing near a drawing should not parse or rebuild its SVG on every key.
+    const line=previous?.source===block?previous.line:node('div','ne-line')
+    let button=line.firstElementChild
+    if(!button){
+      let svg
+      try{svg=diagramModule.diagramPreview(block)}catch{return}
+      if(!svg) return
+      button=node('button','ne-diagram')
+      line.dataset.block='diagram'
+      button.type='button'
+      button.contentEditable='false'
+      button.setAttribute('aria-label','Edit diagram')
+      button.setAttribute('aria-description',svg.getAttribute('aria-label')+' Enter to edit. Delete removes the diagram.')
+      const caption=node('span')
+      caption.textContent='Edit diagram'
+      button.append(svg,caption)
+      line.append(button)
+      // Fit labels and shapes once, after the SVG has a layout box. Keep the
+      // drawing coordinates unchanged when reopening the full canvas.
+      requestAnimationFrame(()=>{
+        if(!svg.isConnected || events.signal.aborted || !svg.getClientRects().length) return
+        const {x,y,width,height}=svg.getBBox()
+        if(!width && !height) return
+        const w=Math.max(310,width+48),h=Math.max(140,height+48)
+        svg.setAttribute('viewBox',[x+(width-w)/2,y+(height-h)/2,w,h].join(' '))
+      })
+    }
+    const part={node:line,start,end,diagram:true}
+    parts.push(part)
+    const row={line,source:block,offset:start,start,end,first:part,last:part,type:'diagram',diagram:true,next:stop+1}
+    button.onclick=()=>diagram({text:current.text,start,end},block)
+    button.onkeydown=event=>{
+      if(!['Backspace','Delete'].includes(event.key) || event.metaKey || event.ctrlKey || event.isComposing) return
+      event.preventDefault()
+      if(!unavailable() && !editing) removeDiagram(row)
+    }
+    return row
+  }
+  async function diagram({text,start,end},block=''){
+    if(unavailable() || editing || composition || draft.value!==text) return
+    if(!block && !surface.hidden && rowAt(start)?.block)
+      return announce('Move outside the table to insert a diagram.',true)
+    const before=!block && start && text[start-1]!=='\n'?'\n':''
+    const after=!block && text[end]!=='\n'?'\n':''
+    const maxLength=draft.maxLength-(text.length-end+start)-before.length-after.length
+    if(maxLength<1) return announce('Shorten the note to make room for a diagram.',true)
+    editing=true
+    const signal=events.signal
+    try{
+      diagramModule??=await import('/diagram.js')
+      if(unavailable() || draft.value!==text) return
+      const next=await diagramModule.editDiagram({block,maxLength,signal})
+      if(unavailable() || signal.aborted) return
+      if(draft.value!==text) return announce('The note changed. Reopen the diagram to edit the latest version.',true)
+      if(next===null || next===block) return
+      if(typeof next!=='string' || next.length>maxLength || !diagramModule.diagramPreview(next))
+        return announce('Couldn’t insert this diagram. The note is unchanged.',true)
+      const caret=start+before.length+next.length+(text[end]==='\n'||after?1:0)
+      if(replaceRange(start,end,before+next+after,caret)) announce(block?'Diagram updated.':'Diagram inserted.')
+    }catch{
+      if(!unavailable()) announce('Couldn’t open the diagram editor. Your note is unchanged.',true)
+    }finally{
+      editing=false
+      if(!unavailable() && draft.value===text) focus({preventScroll:true})
+    }
+  }
+  function removeDiagram(line){
+    const {text}=current
+    const next=text[line.end]==='\n'
+    const start=!next && line.start>0?line.start-1:line.start
+    apply(text.slice(0,start)+text.slice(line.end+(next?1:0)),start)
+  }
   function paint(){
-    parts=[];marks=[];lines=[];tables=[]
+    const previous=diagrams
+    parts=[];marks=[];lines=[];tables=[];diagrams=[]
     const rows=Array.from(noteRows(current.text)),nodes=[]
     for(let i=0;i<rows.length;){
+      const diagram=diagramView(rows,i,previous[diagrams.length])
+      if(diagram){
+        lines.push(diagram)
+        diagrams.push(diagram)
+        nodes.push(diagram.line)
+        i=diagram.next
+        continue
+      }
       const block=tableView(rows,i,parts,marks)
       if(block){
         lines.push(...block.cells)
@@ -193,7 +297,20 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
     }
     surface.replaceChildren(...nodes)
     surface.toggleAttribute('data-empty',!current.text)
-    rendered=lines.map(l=>l.line.textContent).join('\n')
+    rendered=lines.map(visibleText).join('\n')
+    // Switching back from Markdown can leave a caret inside the source
+    // of an atomic block. Snap it to an edge before accepting edits.
+    if(diagrams.length){
+      const boundary=(at,end)=>{
+        const item=diagrams.find(d=>d.start<at && at<d.end)
+        return item?(end?item.end:item.start):at
+      }
+      const start=boundary(current.start,current.start===current.end),end=boundary(current.end,true)
+      if(start!==current.start || end!==current.end){
+        draft.setSelectionRange(start,end,current.dir)
+        current=snapshot(draft)
+      }
+    }
     // Capture both coordinate systems before a native edit can detach the
     // affected nodes. Line breaks remain one UTF-16 unit in both views.
     let line,visible=-1
@@ -201,7 +318,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
       const row=part.node.nodeType===3?part.node.parentNode.closest('.ne-line'):part.node
       if(line!==row){visible++;line=row}
       part.visible=visible
-      visible+=part.end-part.start
+      visible+=spanSize(part)
     }
     placed=null
     tools()
@@ -213,7 +330,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
   }
   function endpoint(pos){
     const part=sourcePart(pos)
-    return [part.node,Math.max(0,Math.min(pos,part.end)-part.start)]
+    return [part.node,part.diagram?Number(pos>part.start):Math.max(0,Math.min(pos,part.end)-part.start)]
   }
   function offset(el,pos){
     if(el===surface){
@@ -225,7 +342,9 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
     }
     if(el.nodeName==='BR') return offset(el.parentNode,0)
     const part=parts.find(p=>p.node===el)
-    if(part) return Math.min(part.end,part.start+pos)
+    if(part) return part.diagram?(pos?part.end:part.start):Math.min(part.end,part.start+pos)
+    const diagram=diagrams.find(d=>d.line.contains(el))
+    if(diagram) return pos?diagram.end:diagram.start
     const inside=parts.filter(p=>el.contains(p.node))
     const next=el.childNodes[pos]
     return (next && inside.find(p=>next.contains(p.node))?.start)??inside.at(-1)?.end??0
@@ -234,10 +353,11 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
   // marker or both. Delete only visible graphemes, never the hidden syntax.
   function visibleOffset(pos){
     const part=sourcePart(pos)
-    return part.visible+Math.max(0,Math.min(pos,part.end)-part.start)
+    return part.visible+(part.diagram?Number(pos>part.start):Math.max(0,Math.min(pos,part.end)-part.start))
   }
   function sourceOffset(index,right=false){
-    const part=parts.find(p=>p.visible+p.end-p.start>=index+(right?1:0))
+    const part=parts.find(p=>p.visible+spanSize(p)>=index+(right?1:0))
+    if(part?.diagram) return index>part.visible?part.end:part.start
     return part?part.start+Math.max(0,index-part.visible):current.text.length
   }
   function positions(){
@@ -380,6 +500,12 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
   }
   function replace(value,group='',{text,start,end}=current){
     const cell=rowAt(start)
+    if(cell.diagram && start===end && value){
+      value=value.replace(/\r\n?/g,'\n')
+      const first=start===cell.start
+      const addition=first?value+(value.endsWith('\n')?'':'\n'):(value.startsWith('\n')?'':'\n')+value
+      return apply(text.slice(0,start)+addition+text.slice(end),start+(first?value.length:addition.length))
+    }
     if(tables.length && !(start===0 && end===text.length) &&
         (cell.block || rowAt(end).block || tables.some(t=>t.at>start && t.end<end))){
       if(!cell.block || cell!==rowAt(end) || /[|\n\r]/.test(value)){
@@ -430,6 +556,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
     const {start,end,text}=current
     if(start!==end) return replace('')
     const line=rowAt(start),index=lines.indexOf(line)
+    if(line.diagram && start===(back?line.end:line.start)) return removeDiagram(line)
     if(line.block && (back?start<=line.first.start:start>=line.last.end)) return tableBoundary(line,back)
     if(line.lead && (line.start===line.end || (back && start<=line.first.start))) return unwrap(line)
     const at=visibleOffset(start)-(back?1:0)
@@ -439,7 +566,8 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
       // The separator and any prefix of the joined line are invisible.
       // Leave the first visible character, including its marks, untouched.
       const neighbor=lines[index+(back?-1:1)]
-      if(neighbor?.block) return moveTo(back?neighbor.end:neighbor.start)
+      if(neighbor?.diagram) return removeDiagram(neighbor)
+      if(line.diagram || neighbor?.block) return moveTo(back?neighbor.end:neighbor.start)
       const next=lines[back?index:index+1]
       if(next?.offset) apply(text.slice(0,next.offset-1)+text.slice(next.start),next.offset-1)
       return
@@ -478,6 +606,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
     if(key==='undo'||key==='redo') return history(key==='redo')
     const {text,start,end,dir}=current
     const rows=lines.filter(l=>start===end?l.offset<=start && l.end>=start:l.offset<end && l.end>=start)
+    if(rows.some(l=>l.diagram)) return announce('Open the diagram to edit it.')
     if(rows.some(l=>l.type==='fence')) return announce('Code blocks stay unchanged.')
     if(mark[key]){
       if(rows.length!==1) return announce('Select text within one line to format it.')
@@ -511,8 +640,9 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
   // IME, spell corrections and native word deletions can mutate DOM before
   // an input event. Apply only the changed slice to the held Markdown.
   function reconcile(){
-    const value=tables.length && lines.every(l=>l.line.isConnected)?
-      lines.map(l=>l.line.textContent).join('\n'):surface.innerText.replace(/\r\n?/g,'\n')
+    if(diagrams.length && !lines.every(l=>l.line.isConnected)){paint();restore();return}
+    const value=(diagrams.length || tables.length) && lines.every(l=>l.line.isConnected)?
+      lines.map(visibleText).join('\n'):surface.innerText.replace(/\r\n?/g,'\n')
     if(value===rendered){paint();restore();return}
     let first=0,tail=0
     while(first<value.length && value[first]===rendered[first]) first++
@@ -525,6 +655,15 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
   on(document,'selectionchange',()=>{if(active()) remember()})
   for(const type of ['blur','pointerup','keyup']) on(surface,type,remember)
   on(draft,'select',()=>{if(surface.hidden) current=snapshot(draft)})
+  for(const type of ['copy','cut']) on(surface,type,event=>{
+    if(!diagrams.length || !event.clipboardData || unavailable() || composition) return
+    remember()
+    const {text,start,end}=current
+    if(!diagrams.some(d=>d.start<end && d.end>start)) return
+    event.preventDefault()
+    event.clipboardData.setData('text/plain',text.slice(start,end))
+    if(type==='cut') replace('')
+  })
   on(surface,'paste',event=>{
     event.preventDefault()
     if(unavailable()||composition) return
@@ -613,13 +752,13 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
     })
   }
   paint()
-  return {sync,focus,selection,replaceRange,surface,dispose(){
+  return {sync,focus,selection,replaceRange,diagram,surface,dispose(){
     events.abort()
     surface.replaceChildren()
     surface.remove()
     bar.remove()
     draft.hidden=false
-    past.length=future.length=lines.length=marks.length=parts.length=tables.length=0
+    past.length=future.length=lines.length=marks.length=parts.length=tables.length=diagrams.length=0
     current=composition=placed=null
     rendered=''
   }}

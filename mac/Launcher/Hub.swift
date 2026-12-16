@@ -28,6 +28,7 @@ final class Hub {
         let agent: Agent?
         let linked: Bool
         var trustedSession: String? = nil
+        var screenRequest: String? = nil
     }
     struct ScreenPermissions: Decodable, Equatable {
         let screenRecording: Bool
@@ -183,11 +184,12 @@ final class Hub {
             let working: Int
             let waiting: Int
             let trustedSession: String?
+            let screenRequest: String?
         }
         if let status = try? JSONDecoder().decode(Summary.self, from: data) {
             guard status.pending >= 0, status.working >= 0, status.waiting >= 0,
                   (status.screenAccounts ?? 0) >= 0 else { throw StartupError("Invalid coordinator counts.") }
-            let setup = SetupStatus(screenAccounts: status.screenAccounts, agent: status.agent, linked: status.linked, trustedSession: status.trustedSession)
+            let setup = SetupStatus(screenAccounts: status.screenAccounts, agent: status.agent, linked: status.linked, trustedSession: status.trustedSession, screenRequest: status.screenRequest)
             return (status.pending, status.sharing, setup, status.working, status.waiting)
         }
         // An old snapshot can still describe setup and pending requests, but

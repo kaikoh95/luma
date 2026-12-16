@@ -32,7 +32,7 @@ mkdir -p "$app/site/lib" "$app/site/public" "$stage/agents" "$stage/old"
 cp -X scripts/portal-{web,tunnel}.sb "$app/"
 cp -X site/lib/*.js "$app/site/lib/"
 cp -X site/{server.js,package.json,package-lock.json} "$app/site/"
-cp -X site/public/* web/note-{editor,recorder,library,source}.{js,css} web/note-passages.js web/note-rich.js web/agent-routing.{js,css} web/note-lines.js web/assist.js web/session-view.js web/session-view.css web/run-stream.js web/usage-chart.js web/usage-chart.css web/usage-search.js web/agent-files.js web/schedule-time.js web/usage-report.js web/table-data.js web/table-preview.js web/table-preview.css web/work-preview.js web/work-preview.css web/chat-rich.js web/chat-rich.css web/host-{move.js,move.css,plan.js} web/workflows.{js,css} web/sidebar.js web/theme.js web/theme.css web/tmux-card.js "$app/site/public/"
+cp -X site/public/* web/note-{editor,recorder,library,source}.{js,css} web/note-passages.js web/note-rich.js web/agent-routing.{js,css} web/note-lines.js web/assist.js web/session-view.js web/session-view.css web/run-stream.js web/usage-chart.js web/usage-chart.css web/usage-search.js web/agent-files.js web/schedule-time.js web/usage-report.js web/table-data.js web/table-preview.js web/table-preview.css web/work-preview.js web/work-preview.css web/chat-rich.js web/chat-rich.css web/host-{move.js,move.css,plan.js} web/workflows.{js,css} web/diagram.js web/sidebar.js web/icons.js web/lucide-LICENSE.txt web/theme.js web/theme.css web/tmux-card.js "$app/site/public/"
 cp -X "$node" "$app/node"
 export PATH="$(dirname "$node"):$PATH"
 if [[ -f "$base/supabase.json" ]]; then

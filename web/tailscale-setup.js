@@ -38,7 +38,7 @@ export function setupSteps({origin,platform='generic',audience='both'}={}){
     (signIn[audience]||signIn.both)+' '+(deviceSteps[platform]||deviceSteps.generic),
     'Once Tailscale shows Connected, '+(url?'open '+url+' on the new device.':'ask the host for the private Luma install link and open it.')+' '+(build?.publicOnly?publicDownload(platform):'Download '+(build?'Luma for '+build.title:'the build for your platform')+'. Check the file’s SHA-256 against the page before opening it. Stop if it differs or your operating system blocks installation.'),
     ...(build?build.steps.slice(0,2):['On Mac, unzip and move Luma.app to Applications. On Windows, extract the full ZIP and open Luma.exe. Choose Start coordinator to host a dashboard. On Linux, extract the matching x64 or arm64 GitHub archive, run ./Luma.sh and keep that terminal open.']),
-    'On the coordinator, the owner chooses Luma → Accounts → Pair device, selects your Luma account and the Tailscale address, then creates a five-minute code. Enter it directly in the installed app. In a second desktop dashboard choose Accounts → Join another coordinator.'
+    'On the coordinator, the owner chooses Luma → Settings → Machine pool → Pair machine, selects your Luma account and the Tailscale address, then creates a five-minute code. Enter it directly in the installed app. In a second desktop dashboard choose Devices → + → I have a pairing link.'
   ]
 }
 export function setupText(options){
@@ -68,6 +68,6 @@ export function onboardingPrompt(options={}){
     build?'Check compatibility ('+build.requirements+'). Use '+build.destination+'. '+build.steps.slice(0,2).join(' ')+' '+build.verify:
       'For Apple silicon macOS 14+, unzip into ~/Applications and open Luma.app. For Windows x64, extract the entire ZIP under my user profile and open Luma.exe. Choose Start coordinator only if I want to host a dashboard. For Linux, verify the matching x64 or arm64 GitHub package, extract it and run ./Luma.sh as my normal user. Keep the terminal open.',
     ...assistantSetup,
-    'Stop if the OS blocks installation. Keep system protections enabled. Check that Luma opens. Ask the owner to create a five-minute invitation under Accounts → Pair device for my Luma account using the Tailscale address. I will enter it myself in the app (Accounts → Join another coordinator in a second desktop dashboard). Verify the intended machine appears under my account. Do not request secrets or run a test action.'
+    'Stop if the OS blocks installation. Keep system protections enabled. Check that Luma opens. Ask the owner to create a five-minute invitation under Settings → Machine pool → Pair machine for my Luma account using the Tailscale address. I will enter it myself in the app (Devices → + → I have a pairing link in a second desktop dashboard). Verify the intended machine appears under my account. Do not request secrets or run a test action.'
   ].join('\n\n')
 }

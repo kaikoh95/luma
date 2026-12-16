@@ -28,7 +28,7 @@ function configuration(hub,owner){
   const current=hub.agent?.state(owner)
   requireThat(current?.canSchedule && current.canConfigure && hub.sessions && !hub.sessions.closed,
     403,'Only the owner can schedule Agent tasks from this coordinator or a linked workspace.')
-  requireThat(current.enabled,409,'Enable Agent in settings first.')
+  requireThat(current.enabled,409,'Choose a provider in Agent settings first.')
   const {name,external,autoSteps,modelLed,tools}=current
   requireThat(autoSteps===true && modelLed===true && Array.isArray(tools) && tools.length && tools.every(id=>typeof id==='string' && id) &&
     new Set(tools).size===tools.length,409,review)
@@ -120,7 +120,7 @@ export function scheduleTurn(hub,s,item){
   item.chatId=randomUUID()
   // ask stores the row before starting any work. The same save commits the
   // occurrence ID and the following due date. A restart won't replay it.
-  hub.sessions.ask(owner,{agent:true,text,target,chatId:item.chatId,turnId:item.id},
+  hub.sessions.ask(owner,{agent:true,text,target,modelFirst:true,chatId:item.chatId,turnId:item.id},
     {id:s.id,name:s.name,useDevicePolicy:s.template.useDevicePolicy===true}).catch(()=>{
       // Validation or saturation before the chat was admitted. Fail closed
       // without an automatic replay, or a link to a nonexistent chat.

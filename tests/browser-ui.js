@@ -15,6 +15,11 @@ let app,browser
 try {
   app=await start({dir,sample:()=>({cores:8,cpuPercent:21,memoryTotalBytes:16*2**30,memoryAvailableBytes:8*2**30}),port:0,lanPort:0,hosts:()=>[],think:null,execute:null,browserOrigin:'loopback'})
   const hub=app.hub
+  hub.ai.enabled=()=>true
+  hub.think=async query=>{
+    assert(query.modelFirst)
+    return {action:'note',value:query.text.slice(5),reply:''}
+  }
   hub.manage({op:'rename',accountId:'owner',name:'Mira'})
   const mac='http://127.0.0.1:'+app.port
   const origin=new URL(app.browserURL).origin
@@ -131,9 +136,11 @@ try {
   assert.ok(await page.locator('#dialog').evaluate(el=>el.scrollWidth<=el.clientWidth))
   await page.keyboard.press('Escape')
   await viewport(desktop)
-  const sidebar=page.locator('aside luma-appearance')
-  assert.equal(await sidebar.getByRole('button',{name:'Dark'}).getAttribute('aria-pressed'),'true')
-  await sidebar.getByRole('button',{name:'System'}).click()
+  assert.equal(await page.locator('aside luma-appearance').count(),0)
+  await navigation('settings')
+  assert.equal(await appearance.getByRole('button',{name:'Dark'}).getAttribute('aria-pressed'),'true')
+  await appearance.getByRole('button',{name:'System'}).click()
+  await page.keyboard.press('Escape')
   assert.equal(await page.locator('[data-do=actions],#quick').count(),0)
 
   // The browser sends typed requests through a confirmed same-account session.

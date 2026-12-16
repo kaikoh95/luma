@@ -158,7 +158,7 @@ test('denial, helper loss, invalid frames and stale callbacks end only the corre
   assert.equal(getEventListeners(f.signal,'abort').length,0)
 })
 
-test('user cancellation, local consent timeout, idle, stalled command and absolute expiry all close the helper',async t=>{
+test('user cancellation, local consent timeout, idle, stalled command and invitation expiry all close the helper',async t=>{
   t.mock.timers.enable({apis:['Date','setTimeout'],now:100000})
   const f=fixture(t)
   const wait=f.adapter.begin(invitation(),f.signal)
@@ -172,9 +172,8 @@ test('user cancellation, local consent timeout, idle, stalled command and absolu
   t.mock.timers.tick(5000)
   await assert.rejects(pending,unavailable)
   const last=f.adapter.begin({...invitation(),until:Date.now()+500},f.signal)
-  f.children.at(-1).reply({ok:true})
-  await last
   t.mock.timers.tick(500)
+  await assert.rejects(last,unavailable)
   assert.equal(f.stops,4)
   const child=await f.start()
   const input=f.call({op:'click',x:.5,y:.5})
@@ -183,4 +182,18 @@ test('user cancellation, local consent timeout, idle, stalled command and absolu
   assert.equal(child.killed,1)
   assert.equal(f.stops,4)
   assert.equal(getEventListeners(f.signal,'abort').length,0)
+})
+
+test('Windows renews while the selected desktop responds, then stops on contact loss',async t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:100000})
+  const f=fixture(t),child=await f.start()
+  for(let i=0;i<70;i++){
+    t.mock.timers.tick(5000)
+    const frame=f.call({op:'frame'})
+    child.reply(preview)
+    await frame
+  }
+  assert.equal(child.killed,0)
+  t.mock.timers.tick(12000)
+  assert.equal(child.killed,1)
 })

@@ -32,33 +32,9 @@
     <button class="veil" data-do="sidebar" aria-label="Close navigation"></button>
     <aside>
       <div class="brand"><img src="/orb.png" width="34" height="34" alt="">Luma
-        <button id="workspace-link" data-do="cloud-info" aria-haspopup="dialog" hidden>Sign in</button>
         <button class="icon close-nav" data-do="sidebar" aria-label="Close navigation" data-icon="X"></button>
       </div>
-      <div class="side-scroll">
-        <nav aria-label="Main">
-          <button class="new" data-do="new"><i data-icon="SquarePen"></i>New chat<kbd>⌘ K</kbd></button>
-          <button data-do="chats"><i data-icon="MessageSquareText"></i>Chats</button>
-          <button data-do="notes"><i data-icon="StickyNote"></i>Notes</button>
-          <button data-do="goals"><i data-icon="ListChecks"></i>Goals</button>
-          <button data-do="schedules"><i data-icon="CalendarClock"></i>Schedules</button>
-          <button data-do="workflows"><i data-icon="Layers3"></i>Workflows</button>
-          <button data-do="clipboard"><i data-icon="Clipboard"></i>Clipboard</button>
-          <button data-do="pool"><i data-icon="Layers3"></i>Machine pool</button>
-          <button data-do="accounts"><i data-icon="UsersRound"></i>Accounts</button>
-          <button data-do="advanced"><i data-icon="SlidersHorizontal"></i>Advanced</button>
-          <button data-do="activity"><i data-icon="History"></i>History<span id="count"></span></button>
-        </nav>
-        <div class="recents" id="recents"></div>
-        <div class="connected">
-          <div class="side-heading">Devices<button class="icon" data-do="pair" aria-label="Pair a device" title="Pair a device" data-icon="Plus"></button></div>
-          <div id="devices"></div>
-          <button class="pair-link" data-do="pair"><i data-icon="ScanLine"></i>Pair device</button>
-        </div>
-      </div>
-      <button class="settings" data-do="usage"><i data-icon="Sparkles"></i>Usage</button>
-      <button class="settings" data-do="settings"><i data-icon="Settings"></i>Settings<kbd>⌘ ,</kbd></button>
-      <luma-appearance></luma-appearance>
+      <div data-sidebar></div>
     </aside>
     <main>
       <header><button class="icon" data-do="sidebar" title="Toggle sidebar" aria-label="Toggle sidebar" data-icon="PanelLeft"></button>
@@ -66,8 +42,21 @@
         <div class="flex"></div>
         <button type="button" id="preview-open" aria-label="Preview a PDF, media, text or data file" title="Preview in chat" aria-controls="work-preview" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="m10 9 5 3-5 3Z"/></svg><span>Preview</span></button>
         <button type="button" id="chat-files" data-do="agent-files" aria-label="Chat files" title="Chat files" aria-haspopup="dialog" hidden><i data-icon="File"></i><span>Chat files</span></button>
-        <button id="privacy" data-do="settings" title="Connection and privacy"><i data-icon="ShieldCheck"></i><span>On device</span></button>
         <button class="icon mobile-new" data-do="new" aria-label="New chat" data-icon="SquarePen"></button>
+        <div id="account">
+          <button type="button" id="account-button" aria-label="Account menu" title="Account menu" aria-controls="account-panel" aria-expanded="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2"/></svg>
+          </button>
+          <div id="account-panel" hidden>
+            <small id="account-status">Local account</small>
+            <strong id="account-identity">Luma</strong>
+            <button id="workspace-link" data-do="cloud-info" aria-haspopup="dialog" hidden><i data-icon="Link2"></i><span>Sign in or create account</span></button>
+            <button type="button" id="privacy" data-do="preferences" aria-haspopup="dialog"><i data-icon="ShieldCheck"></i>Chat and profile<span id="privacy-status">Connecting…</span></button>
+            <button data-do="pool"><i data-icon="Layers3"></i>Machine pool</button>
+            <button data-do="settings"><i data-icon="Settings"></i>Settings</button>
+            <div class="appearance"><span>Appearance</span><luma-appearance></luma-appearance></div>
+          </div>
+        </div>
       </header>
       <div id="alerts"></div>
       <div id="workspace">
@@ -80,6 +69,21 @@
           <h1 id="greeting">Hello</h1>
           <p>What can I do for you?</p>
         </div>
+        <section id="settings-index" aria-label="Settings" hidden>
+          <h1>Settings</h1>
+          <div id="settings-links" class="settings-links">
+            <button data-do="pool"><i data-icon="Layers3"></i><span>Machine pool<small>Computers, pairing and member access</small></span><i data-icon="ChevronRight"></i></button>
+            <button data-do="activity"><i data-icon="History"></i><span>History<small>Requests, approvals and results</small></span><span id="count"></span><i data-icon="ChevronRight"></i></button>
+          </div>
+          <h2>Preferences</h2>
+          <div class="settings-links">
+            <button data-do="agent-setup"><i data-icon="Sparkles"></i><span>Agent settings<small>Models, effort and connections</small></span><i data-icon="ChevronRight"></i></button>
+            <button data-do="preferences"><i data-icon="Settings"></i><span>Chat and profile<small>AI provider, name and local history</small></span><i data-icon="ChevronRight"></i></button>
+            <button data-do="clip-settings"><i data-icon="Clipboard"></i><span>Clipboard sync<small>Capture and retention</small></span><i data-icon="ChevronRight"></i></button>
+            <button id="settings-permissions" data-do="mac-permissions" hidden><i data-icon="ShieldCheck"></i><span>Mac permissions<small>Review system access</small></span><i data-icon="ChevronRight"></i></button>
+          </div>
+        </section>
+        <button type="button" class="settings-back" data-do="settings" hidden><i data-icon="ChevronLeft"></i>Settings</button>
         <section id="content" aria-label="Workspace"></section>
         <section id="work-preview" aria-label="Preview in chat" hidden></section>
         <div id="controls">
@@ -96,23 +100,23 @@
             <button type="button" class="btn" data-do="stop-turn" aria-describedby="stop-help" title="Stop this task without a Continue option">Stop</button>
           </section>
           <form id="composer">
-            <button type="button" id="agent-context" data-do="agent-setup" hidden><i data-icon="SlidersHorizontal"></i><span id="agent-config-label" class="cut"></span></button>
+            <div class="chat-provider">
+              <button type="button" id="agent-context" data-do="agent-setup" hidden><i data-icon="SlidersHorizontal"></i><span id="agent-config-label" class="cut"></span></button>
+              <select id="chat-permission" aria-label="Chat permissions" hidden></select>
+            </div>
             <textarea id="input" aria-label="Message Luma" maxlength="2000" rows="1" placeholder="Ask Luma anything…" autofocus></textarea>
             <div class="tools">
               <button id="target" type="button" data-do="target" aria-haspopup="menu"></button>
-              <button type="button" id="agent-toggle" data-do="agent-toggle" aria-pressed="false" hidden><i data-icon="Layers3"></i>Agent</button>
               <div class="flex"></div>
-              <button id="request-peer-screen" type="button" data-do="assist-request" class="icon" aria-label="Request screen control" title="Request screen control" data-icon="Monitor" hidden></button>
               <button type="submit" id="send" title="Send" aria-label="Send message" data-icon="ArrowUp" disabled></button>
             </div>
           </form>
           <div id="agent-intro" hidden>
-            <button type="button" data-do="agent-setup"><i data-icon="Sparkles"></i>Explore Agent tools<i data-icon="ChevronRight"></i></button>
+            <button type="button" data-do="agent-setup"><i data-icon="Sparkles"></i>Set up Agent<i data-icon="ChevronRight"></i></button>
             <button type="button" data-do="agent-dismiss" aria-label="Dismiss Agent introduction" data-icon="X"></button>
           </div>
           <div id="target-menu" role="menu" hidden></div>
         </div>
-        <div id="tip"></div>
       </div>
     </main>
   </div>

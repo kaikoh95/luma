@@ -1,4 +1,5 @@
 import {workflowLibrary,referenceSource,mentionField,promptLimit} from '/workflows.js'
+import {workspaceAccounts} from '/workspace-accounts.js'
 import {workspaceAgent,actionDetails,actionNames} from '/workspace-agent.js'
 import {agentSettings} from '/workspace-agent-settings.js'
 import {automations} from '/workspace-automations.js'
@@ -6,6 +7,7 @@ import {clipboardPanel,attachment} from '/workspace-clips.js'
 import {organizer} from '/workspace-organizer.js'
 import {workPanel,pausedByUser,resumable,readyRows} from '/workspace-progress.js'
 import {view} from '/workspace-view.js'
+import {chatPermissions} from '/sidebar.js'
 import {tmuxReceipt,tmuxCard,chatReply} from '/tmux-card.js'
 import {renderOutputs} from '/chat-rich.js'
 import {createChats} from '/workspace-chat.js'
@@ -31,8 +33,8 @@ const turns=new Map(),destinations=new Map(),recovering=new Set()
 let steering,continuation
 const followUp='Continue from the last verified step and finish the remaining work.'
 const inFlight=t=>['queued','running','waiting'].includes(t?.state)
-const drafts=new Map(),chatModes=new Map()
-let initialBlank
+const drafts=new Map()
+const permissions=chatPermissions($('chat-permission'))
 const editor=$('text')
 const references=referenceSource(()=>latest,(query,signal)=>task('organizer',query,undefined,signal))
 const chatRefs=mentionField(editor,{references,buttonHost:$('ask').querySelector('.grow'),
@@ -42,16 +44,12 @@ const fine=matchMedia('(hover:hover) and (pointer:fine)')
 // A draft addressed to an approved screen must stay out of synced chats,
 // even if the screen session ends while its author is still typing.
 let screenDraft=false
-const namedClick=text=>/^\s*(?:please\s+)?(?:click|tap)\s/i.test(text)
-function typedMode(){
-  if((screenDraft || assistance?.session) && namedClick(editor.value)) return 'screen'
-  if(/^\s*agent\s*:\s*(?:please\s+)?(?:click|tap)\s/i.test(editor.value)) return 'screen'
-  if(!/^\s*(?:agent|control mac)\s*:/i.test(editor.value)) return ''
-  if(/^\s*agent:/i.test(editor.value) && latest?.agent?.enabled && !assistance?.session && !screenDraft) return 'agent'
-  return 'screen'
+function screenCommand(){
+  return /^\s*control mac\s*:/i.test(editor.value) ||
+    (/^\s*agent\s*:/i.test(editor.value) && (!!assistance?.session || screenDraft || !latest?.agent?.enabled))
 }
-function refreshMode(){
-  if(!/^\s*agent\s*:/i.test(editor.value) && !namedClick(editor.value)) screenDraft=false
+function refreshComposer(){
+  if(!/^\s*agent\s*:/i.test(editor.value)) screenDraft=false
   else if(assistance?.session) screenDraft=true
   agent.controls()
 }
@@ -81,7 +79,7 @@ function loadDraft(){
   screenDraft=!!item?.screenDraft
   continuation=item?.continuation
   paintTurn()
-  refreshMode()
+  refreshComposer()
   sizeEditor()
   if(item){
     editor.setSelectionRange(item.start,item.end,item.direction)
@@ -93,7 +91,7 @@ editor.addEventListener('input',()=>{
   // into a fresh Agent request. Only cancel or submission releases the link.
   if(continuation) paintTurn()
   sizeEditor()
-  refreshMode()
+  refreshComposer()
 })
 const feed=$('chat')
 let live,liveLoading,progress
@@ -174,7 +172,23 @@ const followTail=()=>{
       feed.scrollTop+=card.getBoundingClientRect().top-feed.getBoundingClientRect().top-10
   }else feed.scrollTop=feed.scrollHeight
 }
-window.addEventListener('resize',()=>{sizeEditor();followTail()})
+// A preview restores focus to its opener. On smaller screens the sticky
+// composer can cover that control, even while the browser considers it in
+// view. Keep the focused result visible without jumping past other results.
+function revealFocusedOutput(){
+  const control=document.activeElement
+  if(feed.hidden || !control?.closest('#agent-log .chat-outputs,#agent-log .agent-files') ||
+     document.querySelector('dialog[open]')) return
+  const frame=feed.getBoundingClientRect()
+  const top=frame.top+8,bottom=Math.min(frame.bottom,$('controls').getBoundingClientRect().top)-8
+  const focus=control.getBoundingClientRect()
+  if(!focus.height || bottom<=top || focus.top>=top && focus.bottom<=bottom) return
+  const card=control.closest('.chat-output')?.getBoundingClientRect()
+  const box=card && card.height<=bottom-top?card:focus
+  feed.scrollTop+=box.top<top?box.top-top:box.bottom-bottom
+}
+$('agent-log').addEventListener('focusin',revealFocusedOutput)
+window.addEventListener('resize',()=>{sizeEditor();followTail();revealFocusedOutput()})
 const tailWatcher=new ResizeObserver(followTail)
 tailWatcher.observe($('chat-feed'))
 tailWatcher.observe($('controls'))
@@ -183,7 +197,7 @@ $('ask').addEventListener('click',e=>{
   if(!e.target.closest('textarea,button,input,select,label,a')) focusEditor()
 })
 $('send').addEventListener('mousedown',e=>{if(e.button===0 && document.activeElement===editor) e.preventDefault()})
-const agent=workspaceAgent({task,run,session,status,typedMode,showProvider,reviewAction,
+const agent=workspaceAgent({task,run,session,status,screenCommand,showProvider,reviewAction,
   outputs:{render:renderOutputs,visible:turn=>!feed.hidden && !document.hidden && currentHistory() && turn===turns.get(chatId) &&
     turn.chatId===chatId && chats.atTurn(chatId,turn.turnId,!inFlight(turn)),
     activity:job=>{
@@ -193,7 +207,7 @@ const agent=workspaceAgent({task,run,session,status,typedMode,showProvider,revie
       card.focus({preventScroll:true})
       card.scrollIntoView({block:'center'})
     }},
-  fileQuestion:{problem:fileQuestionProblem,prepare:prepareFileQuestion},modes:chatModes,focus:focusEditor,connected:currentHistory,current:()=>{
+  fileQuestion:{problem:fileQuestionProblem,prepare:prepareFileQuestion},focus:focusEditor,connected:currentHistory,current:()=>{
   const version=generation
   return ()=>current(version)
 }})
@@ -205,9 +219,9 @@ const options={task,run,go:view.go,status,chatId:()=>chatId}
 const agentPreferences=agentSettings({task,session,run,status,
   // New Chat is available immediately after Save, even if the following
   // state read is slow. Keep the disclosure in sync with that saved model.
-  saved({enabled,startInAgent,provider,name,external,tools,modelLed,revision}){
+  saved({enabled,provider,name,external,tools,modelLed,revision,permissionModes,chatPermission}){
     if(!latest?.agent?.canConfigure) return
-    latest.agent={...latest.agent,enabled,startInAgent,provider,name,external,tools,modelLed,revision}
+    latest.agent={...latest.agent,enabled,provider,name,external,tools,modelLed,revision,permissionModes,chatPermission}
     agentPreferences.render(latest)
     agent.controls()
     paintTurn()
@@ -225,15 +239,15 @@ const workflowPage=workflowLibrary($('workflows'),{portal:true,notify:status,
     })
     return result
   },
-  use(kind,brief){
+  use(kind,brief,diagram){
     if(working || !online || !available || view.route()!=='workflows' || !latest?.agent?.enabled)
-      return status('Reconnect and enable Agent to use this workflow.',true)
+      return status('Reconnect and choose a provider to use this workflow.',true)
     if(kind!=='chat') return automation.fromNote(kind,brief)
     const id=blankChat()
-    chatModes.set(id,true)
     showChat(id)
-    if(chatId!==id){chatModes.delete(id);return}
+    if(chatId!==id) return
     $('text').value=brief
+    if(diagram) chatRefs.addDiagram(diagram)
     $('text').dispatchEvent(new Event('input',{bubbles:true}))
     focusEditor()
   }
@@ -311,6 +325,13 @@ $('preview-open').onclick=async()=>{
     previews.toggle()
   }catch{notice('Could not open the preview. Reload this page to try again.')}
 }
+// Keep the current unsent conversation reachable from Chats and Recent chats.
+// Its text stays in the in-memory draft map for this pool.
+document.querySelector('.workspace').addEventListener('workspaceleavechat',()=>{
+  if(!chatId || !chats || !latest || !peer) return
+  keepDraft()
+  drawProgress(chats.list())
+})
 document.querySelector('.workspace').addEventListener('workspacepage',({detail})=>{
   if(move && move.page!==detail) closeMove()
   if(detail!=='chat') previews?.close()
@@ -411,6 +432,7 @@ function cancelRead(){
   clearTimeout(timer)
 }
 function reset(keepDrafts=false){
+  accountView.reset()
   closeMove()
   closeComputer()
   handoff.reset()
@@ -443,7 +465,7 @@ function reset(keepDrafts=false){
   lastRequests=''
   drafts.clear()
   chatRefs.restore()
-  initialBlank=null
+  permissions.clear()
   screenDraft=false
   agent.reset()
   agentPreferences.reset()
@@ -624,9 +646,17 @@ async function task(op,data={},id,stop){
 // background refresh cycle. Dropping the view also cancels the relay request.
 let inventory,advancedTarget=''
 const tmuxChecks=new Map()
+function canOpenInventory(check){
+  if(!check) return false
+  if(!check.access) return !!inventoryDevice(check.target)
+  // A navigation hint for the signed-in owner. It never authorizes a read.
+  return latest?.account?.id==='owner' && latest.account.role==='owner' && latest.self===peer?.id &&
+    latest.devices.some(d=>d.id===check.target && d.online && !d.shared && d.accountId==='owner' &&
+      ['macos','linux'].includes(d.platform))
+}
 function rememberCheck(t,result){
   const receipt=tmuxReceipt(t,result)
-  if(!receipt || !inventoryDevice() || t.self && t.self!==peer?.id) return
+  if(!canOpenInventory(receipt) || t.self && t.self!==peer?.id) return
   tmuxChecks.set(t.chatId,receipt)
   if(tmuxChecks.size>64) tmuxChecks.delete(tmuxChecks.keys().next().value)
 }
@@ -648,13 +678,19 @@ function inventoryDevice(id='mac'){
   if(latest?.account?.id!=='owner' || latest.account.role!=='owner' ||
      !peer || latest.self!==peer.id || !(peer.expires>Date.now()) ||
      !(Date.parse(latest.browserSession?.expiresAt)>Date.now()) ||
-     (id==='mac'?latest.browserSession.inventoryV1!==true:!attendedInventory(id))) return
+     (id==='mac'?latest.browserSession.inventoryV1!==true:!directHost(id) && !attendedInventory(id))) return
   return latest.devices.find(d=>d.id===id && d.accountId===latest.account.id && d.shared===false &&
     d.online && ['macos','linux'].includes(d.platform))
 }
-// Inventory access alone never authorizes a terminal, even on the coordinator.
-// An active screen must belong to this tab, with a separate human-only grant.
+// Only the bound owner workspace gets a direct terminal on its coordinator.
+// Other hosts still need a grant from the selected destination.
+function directHost(id){
+  return id==='mac'?latest?.browserSession?.ownerTerminalV1:
+    latest?.browserSession?.pairingV1 && screenTarget(latest.assistance,id)?.terminalDirect===true
+}
 function terminalScreen(target){
+  if(directHost(target) && inventoryDevice(target) &&
+    !assistance?.session && !latest.assistance?.session && !handoff.manual()) return {direct:true,id:'owner',target}
   const live=attendedScreen(target)
   if(live?.terminalV1!==true || live.terminalInline!==true || !inventoryDevice(target) || document.hidden || !available ||
     !online || paused || recheck || failures || Date.now()-lastSync>=20000 || screen?.reviewing || screen?.taskActive ||
@@ -691,16 +727,17 @@ async function terminalCommand(op,live,ref,active,input,signal){
   }
 }
 const advancedPage=$('advanced'),stage=advancedPage.parentElement
-const advancedReady=()=>online && !document.hidden && !paused && !recheck && !failures && available &&
+const screenReady=()=>online && !document.hidden && !paused && !recheck && !failures && available &&
   peer?.expires>Date.now() && latest?.self===peer.id && Date.now()-lastSync<20000 &&
-  $('connect').hidden && !$('desk').hidden && !advancedPage.hidden && !stage.inert
-// The picker never changes a draft's chat destination. Screen requests still
-// require that exact destination and an explicit click on this tab.
-function canRequestAccess(target){
-  return advancedReady() && !working && !!screen && target===advancedTarget && $('advanced-machine').value===target &&
-    latest.account.id==='owner' && latest.account.role==='owner' && target===screenDestination() &&
-    (target==='mac'?latest.browserSession?.inventoryV1===true:screenTarget(assistance,target)?.inventoryV1===true) &&
-    latest.devices.some(d=>d.id===target && d.online && d.accountId==='owner' && !d.shared && ['macos','linux'].includes(d.platform)) &&
+  $('connect').hidden && !$('desk').hidden && !stage.inert
+const advancedReady=()=>screenReady() && !advancedPage.hidden
+// Selecting a machine never sends a request. Bind an explicit click to its
+// visible machine and the current account again after sign-in verification.
+function canRequestAccess(target,pool){
+  return screenReady() && !working && !!screen && target===screenDestination() &&
+    (pool?!$('machines').closest('[data-page]').hidden:
+      !advancedPage.hidden && target===advancedTarget && $('advanced-machine').value===target) &&
+    latest.devices.find(d=>d.id===target)?.online!==false &&
     screenTarget(latest.assistance,target)?.canRequest===true && screenTarget(assistance,target)?.canRequest===true &&
     !assistance.session && !latest.assistance.session && !handoff.manual() && !document.querySelector('dialog[open]')
 }
@@ -724,11 +761,11 @@ function renderAdvanced(){
   const here=ready && device?.online
   const supported=owner && here && device.platform!=='windows' && (device.id==='mac'?
     latest.browserSession?.inventoryV1===true:screenTarget(latest.assistance,device.id)?.inventoryV1===true)
-  const authorized=supported && screen && screenTarget(latest.assistance,device.id)?.canRequest===true &&
+  const authorized=here && screen && screenTarget(latest.assistance,device.id)?.canRequest===true &&
     screenTarget(assistance,device.id)?.canRequest===true
   const occupied=assistance?.session || latest.assistance?.session || handoff.manual()
   const current=authorized && assistance.session?.target===device.id && assistance.session
-  const live=current && terminalScreen(device.id)
+  const live=here && terminalScreen(device.id)
   const browse=here && inventoryDevice(device.id)
   set('advanced-status',!ready?'Waiting for a connection':!device?'Choose an online computer':
     [platforms[device.platform],device.id==='mac'?'Coordinator':'',device.online?'Online':'Offline'].filter(Boolean).join(' · '))
@@ -737,21 +774,22 @@ function renderAdvanced(){
     device.platform==='windows'?'Choose a supported Mac or Linux computer to check sessions.':
     !supported?'Update Luma on this computer to enable session checks.':
     browse?'Session names and terminal contents stay out of chat.':'Session names are available during an approved screen session.')
-  control.hidden=!authorized || !!current || !!occupied
+  control.hidden=!authorized || (!!occupied && !current)
   control.disabled=!!accessRequest || working
-  control.textContent=advancedTarget===screenDestination()?'Request access':'Choose in chat'
+  control.textContent=current?'View screen':'Request control'
   stop.hidden=!current
   stop.textContent=current?.active?'Stop sharing':'Cancel request'
-  set('advanced-guide',!supported?'':
+  set('advanced-guide',current?.permissionRequired?'Open Luma → Mac permissions on the selected Mac, then review this request.':
+    !supported?(authorized?'Either person can stop sharing at any time.':''):
+    live?.direct?'Attach directly as the pool owner. Detach leaves the session running.':
     !authorized?'Screen control is unavailable for this computer.':
-    current && !current.active?'Waiting for approval to share the screen and use tmux.':
+    current && !current.active?'Waiting for screen approval on the selected machine.':
     live?'Screen sharing is on. Attach to see and type in tmux. Keep private steps off screen.':
     current && latest.assistance?.session?.terminalV1 && !latest.assistance.session.terminalInline?'Update Luma to use an inline terminal.':
     current && latest.assistance?.session?.terminalV1?'Finish Agent work and any handoff before attaching.':
     current?'Browsing only. Ask for tmux access with your next screen request.':
     occupied?'Finish the current screen session or handoff in chat first.':
-    advancedTarget!==screenDestination()?'Choose this computer in chat before requesting screen access.':
-    'Request screen control. Viewing and typing in tmux requires separate access. A trusted Mac may approve automatically.')
+    'A trusted machine can connect automatically. Either person can stop sharing.')
   $('advanced-guide').classList.toggle('terminal-ready',!!live)
   if(inventory && !inventory.active()) clearInventory()
   if(inventory) inventory.view?.sync()
@@ -769,28 +807,44 @@ $('advanced-machine').onchange=()=>{
   advancedTarget=$('advanced-machine').value
   renderAdvanced()
 }
-$('advanced-screen').onclick=async()=>{
-  if(working || accessRequest || !advancedReady() || $('advanced-screen').hidden) return
-  if(advancedTarget!==screenDestination()){
-    view.go('chat')
-    $('target').focus()
-    return
+function viewScreen(){
+  view.go('chat')
+  const bar=$('live-assist')?.querySelector('.live-bar')
+  if(bar){bar.tabIndex=-1;bar.focus();bar.scrollIntoView({block:'nearest'})}
+}
+async function requestControl(target,pool=false){
+  if(working || accessRequest || !screenReady() || !target || !screenTarget(assistance,target)?.canRequest) return
+  if(assistance?.session?.target===target && assistance.session.id===initiatedScreen) return viewScreen()
+  if(assistance?.session || latest?.assistance?.session || handoff.manual()) return
+  if(target!==screenDestination()){
+    if(editor.value || inFlight(turns.get(chatId))){
+      view.go('chat')
+      $('target').focus()
+      return notice('Keep your current draft or task on its machine. Choose a destination in chat before requesting control.')
+    }
+    $('target').value=target
+    $('target').dispatchEvent(new Event('change'))
   }
-  const target=advancedTarget,scope=generation
-  if(!canRequestAccess(target)) return
+  const scope=generation
+  if(!canRequestAccess(target,pool)) return
   accessRequest=target
+  cancelRead()
+  screenChoice()
   renderAdvanced()
   try{
-    await screenAPI('assist',{op:'request',target},()=>canRequestAccess(target))
+    await screenAPI('assist',{op:'request',target},()=>canRequestAccess(target,pool))
     if(scope!==generation) return
-    cancelRead()
+    if(pool && assistance?.session?.target===target && !$('machines').closest('[data-page]').hidden) viewScreen()
     await refreshState()
     if(advancedReady() && !$('advanced-stop').hidden) $('advanced-stop').focus({preventScroll:true})
   }catch{
     if(scope===generation) status('Screen request not confirmed. Refresh to check access before trying again.',true)
   }finally{
-    if(scope===generation){accessRequest=undefined;renderAdvanced()}
+    if(scope===generation){accessRequest=undefined;screenChoice();renderAdvanced();schedule()}
   }
+}
+$('advanced-screen').onclick=()=>{
+  if(advancedReady() && !$('advanced-screen').hidden) void requestControl(advancedTarget)
 }
 $('advanced-stop').onclick=async()=>{
   const current=assistance?.session,stop=$('advanced-stop')
@@ -803,23 +857,28 @@ $('advanced-stop').onclick=async()=>{
 function clearInventory(){
   const previous=inventory
   inventory=undefined
+  previous?.release?.()
   previous?.controller.abort()
   previous?.view?.dispose()
   $('advanced-sessions').replaceChildren()
 }
 function openInventory(trigger,viewer){
   if(working || !online || !peer || document.hidden || feed.hidden || document.querySelector('dialog[open]')) return
+  const check=tmuxChecks.get(chatId)
   if(viewer){
     if(terminalScreen(viewer.target)?.id!==viewer.id) throw Error('Check the shared screen and finish any Agent work first.')
-  }else if(!trigger?.isConnected || !currentHistory() || !inventoryDevice() ||
-    tmuxChecks.get(chatId)?.turnId!==turns.get(chatId)?.turnId) return
+  }else if(!trigger?.isConnected || !currentHistory() || !canOpenInventory(check) ||
+    check.turnId!==turns.get(chatId)?.turnId) return
   if($('live-assist')?.classList.contains('expanded')) void screen.command('assist-zoom')
-  advancedTarget=viewer?.target||'mac'
+  advancedTarget=viewer?.target||check.target
   view.go('advanced')
 }
 async function mountInventory(device,live){
   const host=$('advanced-sessions'),scope=generation,controller=new AbortController()
   const sessionId=device.id==='mac'?undefined:attendedInventory(device.id)
+  const client=live?.direct?crypto.randomUUID():undefined
+  let attached,attaching
+  const direct=(op,ref,input,signal)=>task('workspaceTerminal',{target:device.id,client,op,ref,...(input?{input}:{})},undefined,signal)
   // Hold the same view across ordinary snapshots. An approval changing from
   // read-only to interactive needs a fresh set of short-lived client refs.
   const active=()=>inventory?.controller===controller && generation===scope && advancedReady() &&
@@ -831,20 +890,44 @@ async function mountInventory(device,live){
     if(!active()) throw Error('Reopen Advanced.')
     await session(false,controller.signal)
     if(!active()) throw Error('Reopen Advanced.')
-    const result=await task('inventory',{target:device.id,countOnly,...(sessionId?{sessionId}:{})},undefined,controller.signal)
+    const result=client?await task('workspaceTerminal',{op:'inventory',target:device.id,countOnly,client},undefined,controller.signal):
+      await task('inventory',{target:device.id,countOnly,...(sessionId?{sessionId}:{})},undefined,controller.signal)
+    if(client) attached=result.terminalRef
     await session(false,controller.signal)
     if(!active()) throw Error('Reopen Advanced.')
     return result
   }
-  inventory={controller,active}
+  inventory={controller,active,release(){
+    if(client && (attached || attaching) && scope===generation)
+      void direct('terminalDetach',attached||attaching).catch(()=>{}) // Lost tabs expire on the host.
+  }}
   try{
     const {sessionView}=await import('/session-view.js')
     if(!active()) return close()
-    const command=(op,ref,input)=>terminalCommand(op,live,ref,active,input,controller.signal)
+    const command=async(op,ref,input)=>{
+      if(!client) return terminalCommand(op,live,ref,active,input,controller.signal)
+      if(!active() || !validRef(ref)) throw Error('Refresh this session.')
+      if(op==='terminalAttach') attaching=ref
+      try{
+        const result=await direct(op,ref,input,controller.signal)
+        if(!active() || !result?.ok) throw Error('Session changed.')
+        if(op==='terminalAttach') attached=ref
+        if(op==='terminalDetach') attached=undefined
+        return result.frame
+      }finally{attaching=undefined}
+    }
     const terminal=live?{remote:true,attach:ref=>command('terminalAttach',ref),detach:ref=>command('terminalDetach',ref),
-      attached:()=>active()?assistance.session.terminalRef:undefined,
+      attached:()=>active()?(client?attached:assistance.session.terminalRef):undefined,
       frame:ref=>command('terminalFrame',ref),input:(ref,input)=>command('terminalInput',ref,input)}:undefined
-    const view=sessionView({host,inline:true,active,load,close,machine:device.name,platform:device.platform,terminal})
+    const manageSession=async change=>{
+      if(!active() || attached) throw Error('Detach before changing sessions.')
+      const result=await task('workspaceTerminal',{op:'sessionManage',target:device.id,client,...change},undefined,controller.signal)
+      if(!active() || !result?.ok) throw Error('Check the selected computer.')
+      return result
+    }
+    const manage=client && (device.id==='mac'||screenTarget(latest.assistance,device.id)?.sessionManage)?
+      {create:name=>manageSession({action:'create',name}),kill:ref=>manageSession({action:'kill',ref})}:undefined
+    const view=sessionView({host,inline:true,active,load,close,machine:device.name,platform:device.platform,terminal,manage})
     if(active()) inventory.view=view
     else view.dispose()
   }catch{
@@ -871,11 +954,11 @@ function clearScreen(){
     if(inventory && !inventory.active()) clearInventory()
     renderAdvanced()
   }
-  if(wasLive) refreshMode()
+  if(wasLive) refreshComposer()
   $('live-frame')?.removeAttribute('src')
   closeDialog()
   screen?.status()
-  $('screen-access').hidden=true
+  screenChoice()
   if(!latest) editor.placeholder=previewText
 }
 function node(type,content){
@@ -1073,14 +1156,24 @@ const screenName=()=>{
 }
 const screenSelected=()=>!!screenTarget() && (!assistance?.session || (assistance.session.target||'mac')===screenDestination())
 function screenChoice(){
-  const chosen=screenSelected()
-  $('request-screen').disabled=!screenTarget()?.canRequest || !chosen
-  $('screen-access').querySelector('h2').textContent=screenName()+' · Screen'
-  $('screen-help').textContent=!chosen
-    ? 'Choose '+screenName()+' in the machine picker to request its screen. The current selection cannot share a screen.'
-    : screenTarget().canRequest
-      ? 'Request up to five minutes of screen control. A trusted Mac may approve automatically. Either person can stop sharing.'
-      : 'Off. Ask the owner to allow screen control requests for your account in Accounts.'
+  for(const button of $('machines').querySelectorAll('[data-screen-target]')){
+    const id=button.dataset.screenTarget
+    const live=assistance?.session?.target===id && assistance.session.id===initiatedScreen
+    button.textContent=live?'View screen':'Request control'
+    button.disabled=!screen || !!accessRequest || !screenTarget(assistance,id)?.canRequest ||
+      !live && !!(assistance?.session || latest?.assistance?.session || handoff.manual())
+  }
+}
+function addScreenControl(card,id,access){
+  if(!screenTarget(access,id)) return
+  const control=node('button','Request control')
+  control.className='minor'
+  control.dataset.screenTarget=id
+  control.disabled=true
+  control.title=screenTarget(access,id).canRequest?'Request screen control. Either person can stop sharing.':
+    'The owner can allow screen requests in Machine pool on this machine.'
+  control.onclick=()=>{if(control.isConnected && !control.disabled) void requestControl(id,true)}
+  card.append(control)
 }
 function renderScreen(next){
   if(!screen || !available || !screenOptions(next).length || document.hidden) return clearScreen()
@@ -1103,12 +1196,11 @@ function renderScreen(next){
   // controls here once this tab has independently verified the grant.
   if(live?.terminalV1 && !terminalScreen(live.target))
     assistance={...assistance,session:{...assistance.session,terminalV1:false,terminalRef:undefined}}
-  if(live) refreshMode()
+  if(live) refreshComposer()
   clearTimeout(expiry)
   if(live){
     expiry=setTimeout(()=>{clearScreen();void refreshState()},Math.max(0,live.until-Date.now()))
   }
-  $('screen-access').hidden=!!live || handoff.manual()
   screenChoice()
   if(live){
     const placeholder=live.active && assistance.session.agent?'Try Agent: click “Compose” or Agent: scroll down':previewText
@@ -1222,9 +1314,7 @@ let latestAccess
 import('/assist.js').then(({assistancePanel})=>{
   screen=assistancePanel({
     state:()=>({assistance,self:peer?.id}),destination:screenDestination,selected:screenSelected,machineName:screenName,api:screenAPI,refresh:refreshState,button:screenButton,esc,modal,
-    // The shared panel mounts after its host's first header. Keep that header
-    // inside Screen access even when Agent handoffs appear earlier in the feed.
-    $:selector=>selector==='main'?$('screen-access').parentElement:document.querySelector(selector),
+    before:$('screen-notice'),$:selector=>document.querySelector(selector),
     toast:notice,close:closeDialog,chatId:()=>chatId,
     terminal:{
       open:live=>openInventory(null,live),
@@ -1252,7 +1342,12 @@ $('target').addEventListener('change',()=>{
   if(assistance) screenChoice()
   paintTurn()
 })
-$('agent-mode').addEventListener('click',()=>{if(continuation) paintTurn()})
+function permissionContext(){
+  const turn=turns.get(chatId)
+  return {agent:latest?.agent,chatId,target:$('target').value,scope:peer?.pool,
+    eligible:!!(chatId && latest?.account?.role==='owner' && latest.self===peer?.id &&
+      !continuation && !turn?.goalId && !turn?.agentGoalId && !turn?.scheduleId && !screenCommand())}
+}
 function providerInfo(state,useAgent){
   if(useAgent){
     const {name,external}=state.agent
@@ -1262,11 +1357,13 @@ function providerInfo(state,useAgent){
   }
   const model=state.intelligence
   const enabled=state.canThink && model?.enabled!==false
-  const engine=enabled?(model?.name||'On-device AI'):'Built-in commands'
+  const engine=enabled?(model?.name||'On-device AI'):'Set up Chat'
   const external=enabled && model?.local===false
   return {enabled,engine,external,disclosure:engine+' can receive prompts, recent messages and app names for matching. API charges may apply.'}
 }
-function showProvider(state,useAgent,typed){
+function showProvider(state,screenInput){
+  const useAgent=state.agent?.enabled && !screenInput
+  permissions.sync(permissionContext())
   const {engine,external,disclosure}=providerInfo(state,useAgent)
   const label=(external?'External · ':'')+engine
   const button=$('model'),alert=$('external-model'),hint=$('agent-description')
@@ -1277,12 +1374,12 @@ function showProvider(state,useAgent,typed){
     button.setAttribute('aria-label',title)
   }
   button.classList.toggle('external',!!external)
-  const agentText=useAgent?(external?'Agent':engine)+' · Automatic progress':
-    typed==='screen'?'Mac screen command · Kept out of chat history':''
+  const agentText=useAgent?engine+' · Automatic progress':
+    screenInput?'Mac screen command · Kept out of chat history':''
   hint.hidden=!agentText
   if(hint.textContent!==agentText) hint.textContent=agentText
   alert.hidden=!external
-  const warning=!external?'':typed==='screen'
+  const warning=!external?'':screenInput
     ?engine+' can receive screen instructions to suggest steps. API charges may apply.':disclosure
   if(alert.textContent!==warning) alert.textContent=warning
   const description=[agentText && hint.id,warning && alert.id].filter(Boolean).join(' ')
@@ -1515,15 +1612,15 @@ function renderSettings(state,devices,name){
   agentPreferences.render(state)
   const {enabled,engine,external,disclosure}=providerInfo(state,false)
   $('ai-description').textContent=enabled
-    ?(external?disclosure+' Writing goals and AI plans also use this provider.':engine+' runs on the coordinator for questions, writing and plans.')+
-      ' Exact commands and live checks run directly. Change the model in Settings on the coordinator.'
-    :'Built-in commands and live checks are available. To chat with AI, enable a model in Settings on your coordinator.'
+    ?(state.agent?.enabled?'Fallback model · ':'')+(external?disclosure:engine+' runs on the coordinator.')
+    :state.agent?.enabled?'':state.agent?.canConfigure?'Choose a provider under Models by feature.':
+      'Ask the coordinator owner to set up a chat provider.'
   const agentSettings=$('agent-settings')
   agentSettings.hidden=!state.agent?.enabled
   if(state.agent?.enabled){
     const ai=providerInfo(state,true)
-    agentSettings.textContent='In Agent mode, '+(ai.external?ai.disclosure:ai.engine+' runs on the coordinator.')+
-      ' Agent can use built-in tools on authorized machines and any enabled connectors.'+(state.agent.canConfigure?'':' Change its permissions in Agent settings on the coordinator.')
+    agentSettings.textContent=(ai.external?ai.disclosure:ai.engine+' runs on the coordinator.')+
+      ' Every chat can work across authorized machines and connected services.'
   }else agentSettings.textContent=''
   const parent=$('destinations')
   const pins=new Map((state.destinations||[]).map(p=>[p.action,p.target]))
@@ -1593,6 +1690,7 @@ function render(state){
   lastSync=Date.now()
   failures=0
   recheck=false
+  accountView.render(state,account.email,generation,online && peer.expires>Date.now())
   syncMove()
   turns.clear()
   for(const t of state.chatSessions||[]) turns.set(t.chatId,t)
@@ -1624,7 +1722,6 @@ function render(state){
     card.append(node('strong',name(d.id)),node('small',[row?.coordinator?'Coordinator':platform,d.online?'Online':'Offline',
       busy,high.includes('disk')?'Low storage':''].filter(Boolean).join(' · ')))
     if(row?.usage) card.append(node('p',Object.entries(row.usage).map(([k,n])=>({cpu:'CPU',memory:'Memory',disk:'Storage'})[k]+' '+Math.round(n)+'%').join(' · ')))
-    card.append(node('small',d.capabilities.map(c=>c[0]?.toUpperCase()+c.slice(1).replaceAll('_',' ')).join(' · ')))
     card.append(node('small',d.shared?'Shared machine · Requests need owner review':
       state.canAutoRun?'Your machine · Direct actions run without another prompt':'Review on the destination'))
     if(d.online && d.capabilities.length) {
@@ -1638,10 +1735,18 @@ function render(state){
       }
       card.append(select)
     }
+    if(d.online) addScreenControl(card,d.id,state.assistance)
     machineNodes.push(card)
     if(d.online && d.capabilities.length) options.push(new Option(name(d.id),d.id))
   }
   for(const d of screenOptions(state.assistance)){
+    if(d.canRequest && !devices.some(device=>device.id===d.id)){
+      const card=node('article')
+      card.dataset.machine=d.id
+      card.append(node('strong',d.name||'Coordinator'),node('small','Screen only'))
+      addScreenControl(card,d.id,state.assistance)
+      machineNodes.push(card)
+    }
     if(d.canRequest && !options.some(option=>option.value===d.id))
       options.push(new Option((d.name||'Coordinator Mac')+' · Screen only',d.id))
   }
@@ -1714,13 +1819,6 @@ function render(state){
   if(screen) renderScreen(state.assistance)
   else latestAccess=state.assistance
   renderAdvanced()
-  // An empty account can load before its coordinator. Never change modes
-  // under a draft written while that first state request was in flight.
-  if(firstSnapshot && initialBlank){
-    if(initialBlank===chatId && !editor.value && !screenDraft && !turns.has(chatId) &&
-        !chatModes.has(chatId) && !chats.messages(chatId).length) startMode(chatId)
-    initialBlank=null
-  }
   drawChats()
   view.render(state,{chatId,name:account.name||state.account.name})
   if(firstSnapshot){
@@ -1919,8 +2017,8 @@ function agentHandoff(){
       (local.active?'Sharing is on. Stop sharing before handing back.':'Waiting for approval on the selected computer. Cancel the request to work at the device instead.'):
       'End the screen session on the selected computer before handing back.':
       !matched?'Select '+item.details.machine+' in the machine picker to hand back this task.':
-      eligible && browser?'Optional · Request manual control for up to five minutes. Someone at the computer must approve. Stop sharing, then hand back to Agent. Keep private steps off screen.':
-      eligible?'Optional · Request up to five minutes of screen control. Someone at that computer must approve.':''
+      eligible && browser?'Optional · Request manual control. Someone at the computer must approve. Stop sharing, then hand back to Agent. Keep private steps off screen.':
+      eligible?'Optional · Request screen control. Someone at that computer must approve.':''
     if(hint.textContent!==status) hint.textContent=status
     askScreen.hidden=!eligible
     askScreen.disabled=busy || askScreen.hidden
@@ -2128,7 +2226,7 @@ function agentHandoff(){
       next || turn.state!=='running' || turn.agent.pending || !available?'waiting':'working'
     if(bar.dataset.mood!==mood) bar.dataset.mood=mood
     if(active && next?.key!==active.key) clear()
-    if(assistance && screenOptions(assistance).length) $('screen-access').hidden=!!assistance.session || manual() || next?.kind==='browser'
+    if(assistance) screenChoice()
     if(!next) return
     if(!ready()){
       if(active && !active.suspended){
@@ -2206,11 +2304,12 @@ function resumeProblem(t,draft){
   if(!$('target').value || $('target').value!==(t.requestedTarget||t.target)) return 'Select the original machine to continue this task.'
   if(!latest.devices.some(d=>d.id===$('target').value && d.online===true && d.platform!=='web'))
     return 'Reconnect the original machine to continue this task.'
-  if(draft && (!agent.selected() || steering)) return 'Use Agent mode to continue, or cancel the continuation.'
+  if(draft && (screenCommand() || steering)) return 'Finish the current action or cancel the continuation.'
   return ''
 }
 function paintTurn(){
   handoff.sync()
+  permissions.sync(permissionContext())
   const t=turns.get(chatId),active=inFlight(t)
   if(!active || t.turnId!==steering) steering=null
   const bar=$('chat-session')
@@ -2348,7 +2447,6 @@ $('agent-continue').onclick=()=>{
     }
     const {provider,revision}=latest.agent
     continuation={chatId,turnId:t.turnId,target:t.requestedTarget||t.target,provider,revision,self:peer.id,pool:peer.pool}
-    agent.activate()
     editor.value=followUp
   }
   status('')
@@ -2484,7 +2582,7 @@ function drawChats(){
   const check=tmuxChecks.get(chatId)
   const body=$('transcript').lastElementChild
   if(body?.classList.contains('assistant') && (check || body.querySelector('.tmux-card'))){
-    const show=check && currentHistory() && inventoryDevice() &&
+    const show=check && currentHistory() && canOpenInventory(check) &&
       turns.get(chatId)?.turnId===check.turnId && chats.latestReceipts().get(chatId)===check.turnId
     tmuxCard(body.querySelector('.body'),show?check:null,openInventory)
   }
@@ -2529,7 +2627,6 @@ async function prepareFileQuestion(name,valid,signal){
   if(!valid() || fileQuestionProblem()) return
   const prefix='Read the chat file "'+name+'" as data. '
   agent.closeFiles()
-  agent.activate()
   editor.value=prefix+'Summarize its main points in this chat.'
   editor.dispatchEvent(new Event('input'))
   focusEditor()
@@ -2561,15 +2658,8 @@ function drawProgress(threads){
   }
   view.recent([...local.reverse(),...threads],turns,chatId,showChat,onHold,waiting,handoff.review)
 }
-function startMode(id){
-  if(latest.account?.role==='owner' && latest.agent?.enabled && latest.agent.startInAgent!==false && !assistance?.session && !latest.assistance?.session)
-    chatModes.set(id,true)
-}
 function blankChat(){
-  const id=crypto.randomUUID()
-  if(latest) startMode(id)
-  else initialBlank=id
-  return id
+  return crypto.randomUUID()
 }
 function showChat(id,page='chat'){
   if(working || !chats) return
@@ -2626,6 +2716,7 @@ if($('clear-chat')) $('clear-chat').onclick=()=>{
       destinations.delete(id)
       drafts.delete(id)
       agent.forget(id)
+      permissions.forget(id)
       chatId=blankChat()
       view.go('chat')
       loadDraft()
@@ -2756,7 +2847,7 @@ function waitForPool(selected){
 async function selectPool(selected,snapshot,switching=false){
   if(switching && peer){
     keepDraft()
-    poolDrafts.set(peer.pool,{chatId,drafts:new Map(drafts),modes:new Map(chatModes),destinations:new Map(destinations),selectedMachine})
+    poolDrafts.set(peer.pool,{chatId,drafts:new Map(drafts),destinations:new Map(destinations),selectedMachine})
   }
   reset(switching)
   $('connect-title').textContent='Connect your machines'
@@ -2783,7 +2874,6 @@ async function selectPool(selected,snapshot,switching=false){
     chatId=saved.chatId
     selectedMachine=saved.selectedMachine
     for(const entry of saved.drafts) drafts.set(...entry)
-    for(const entry of saved.modes) chatModes.set(...entry)
     for(const entry of saved.destinations) destinations.set(...entry)
     poolDrafts.delete(id)
     loadDraft()
@@ -2954,6 +3044,18 @@ async function run(fn,refresh=true){
     else schedule()
   }
 }
+const accountView=workspaceAccounts({
+  host:$('account-details'),link:()=>view.link(),computers:()=>showComputer(),report:message=>status(message),
+  send:async data=>{
+    const version=generation
+    if(!online || !peer || peer.expires<=Date.now()) throw Error('Reconnect to your pool.')
+    await session()
+    current(version)
+    if(!available || !peer || peer.expires<=Date.now() || latest?.self!==peer.id ||
+       data.op==='create' && (document.hidden || paused || recheck || failures)) throw Error('Reconnect to your pool.')
+    return task('devicePairing',data)
+  }
+})
 // Registration and account access are separate, single-use decisions. Bind
 // each confirmation to the displayed account. Never replay either on wake.
 const computerReview=$('computer-review'),confirmComputer=$('computer-confirm'),computerReply=$('computer-reply')
@@ -3157,13 +3259,15 @@ $('ask').onsubmit=e=>{
   e.preventDefault()
   if(!peer || !chatId || working) return
   if(!latest || recheck || !online || failures) return status('Wait for the coordinator to finish connecting.',true)
-  const raw=editor.value,useAgent=agent.selected(),typed=typedMode()
+  const raw=editor.value,screenInput=screenCommand()
+  const useAgent=latest.agent?.enabled && !screenInput
   const version=generation,target=$('target').value,bindings=chatRefs.snapshot()
   let message
   try{message=chatRefs.read().trim()}catch(e){return status(e.message,true)}
-  if(message!==raw.trim() && (!useAgent || typed==='screen'))
-    return status('Use Agent mode without a screen command to send references.',true)
+  if(message!==raw.trim() && !useAgent)
+    return status(screenInput?'Screen commands cannot include chat references.':'Connect an agent provider to use references.',true)
   const resume=continuation
+  const permission=useAgent && !resume?permissions.fields(permissionContext()):{}
   if(fine.matches || document.activeElement===editor) focusEditor()
   const clearSent=()=>{
     if(raw!==editor.value) return
@@ -3179,14 +3283,11 @@ $('ask').onsubmit=e=>{
     if(!message) throw new Error('Enter a message.')
     if(resume){
       if(!useAgent || target!==resume.target)
-        throw new Error('Continue in Agent mode on the original machine, or cancel the continuation.')
+        throw new Error('Continue on the original machine or cancel the continuation.')
       await verifyContinuation(resume,raw,version)
     }
-    if(typed==='agent' && /^agent:\s*$/i.test(message)) throw new Error('Describe your task after “Agent:”.')
-    if(typed==='screen' && !screen) throw new Error('Screen assistance is unavailable.')
-    const screenText=typed==='screen' && namedClick(message)?'Agent: '+message:message
-    const screenReply=typed==='agent' || resume || message!==raw.trim()?undefined:await screen?.chat(screenText)
-    if(typed==='screen' && screenReply===undefined) throw new Error('Screen assistance is unavailable.')
+    const screenReply=screenInput && !resume && message===raw.trim()?await screen?.chat(message):undefined
+    if(screenInput && screenReply===undefined) throw new Error('Screen assistance is unavailable.')
     if(screenReply!==undefined){
       // Do not include screen input or live images in synced history.
       if(version!==generation) return
@@ -3202,14 +3303,15 @@ $('ask').onsubmit=e=>{
     if(inFlight(prior) && !previousTurnId) throw new Error('Choose Steer to change this task or start a new chat.')
     const turnId=Array.isArray(latest?.chatSessions)?crypto.randomUUID():undefined
     const context=chats.messages(chatId).slice(-8).map(m=>m.role+': '+m.text).join('\n').slice(-1300)
-    if(typed==='agent') agent.activate()
     clearSent()
     $('reply').textContent=''
     status('Sending to '+label+'…')
     const writing=append('user',message,label.slice(0,160),undefined,turnId)
     let answer,result
     try{
-      result=await task('ask',{text:message,target,context,advise:true,chatId,...(useAgent?{agent:true}:{}),
+      const inventorySession=target!=='mac' && attendedInventory(target)
+      result=await task('ask',{text:message,target,context,advise:true,chatId,modelFirst:true,...(useAgent?{agent:true,...permission}:{}),
+        ...(inventorySession?{inventorySession}:{}),
         ...(resume?{resumeTurnId:resume.turnId,agentRevision:latest.agent.revision}:{}),
         ...(turnId?{turnId,background:true}:{}),...(previousTurnId?{previousTurnId,steer:true}:{})})
       answer=chatReply(result,result.job?.result||result.reply||'Sent. Review the request in History.')
@@ -3249,7 +3351,7 @@ $('ask').onsubmit=e=>{
         editor.value=raw
         chatRefs.restore(bindings)
         sizeEditor()
-        refreshMode()
+        refreshComposer()
       }
       status(answer,true)
       return

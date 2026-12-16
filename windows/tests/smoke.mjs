@@ -23,6 +23,23 @@ try {
     providerKey:null,providerFetch:async()=>{throw Error('Unexpected provider call')},
     think:async (input,flags,signal)=>{
       if(flags?.includes('--check')) return {available:true}
+      if(input?.modelFirst){
+        const actions={
+          'open Notepad':['launch','Notepad'],
+          'Tile window left':['window','left'],
+          'Set a 10 minute timer':['timer','600'],
+          'Set a timer for 5 minutes':['timer','300'],
+          'Note a shared idea':['note','a shared idea'],
+          'Note machine placement check':['note','machine placement check'],
+          'note buy tea':['note','buy tea'],
+          'Note manual':['note','manual'],
+          'Note small green book':['note','small green book'],
+          'Note withdraw':['note','withdraw'],
+          'Note a pending request':['note','a pending request']
+        }
+        const decision=actions[input.text]
+        if(decision) return {action:decision[0],value:decision[1],reply:''}
+      }
       if(input?.text==='Begin a fixture story'){
         await new Promise(resolve=>{
           const timer=setTimeout(resolve,8000)

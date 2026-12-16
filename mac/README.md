@@ -38,7 +38,7 @@ Choose **Settings → AI provider** (⌘ ,) to select the regular chat model, co
 | Transcribe Recording… | File menu | Opens the audio picker on macOS 26 or later. Review the language and permission before starting. |
 | Open web dashboard | File menu | Opens the same Mac hub in your default browser. |
 
-Use ⌘ 1 through ⌘ 9 for Chats, Notes, Goals, Schedules, Workflows, Clipboard, Machine pool, Accounts and Advanced. Use ⌘ ⇧ 9 for History. Use ⌘ 0 for Usage, ⌘ , for Settings and ⌘ K for a new chat.
+Use ⌘ 1 through ⌘ 7 for Chats, Notes, Goals, Schedules, Workflows, Clipboard and Advanced. Open Machine pool and History from Settings. Use ⌘ 0 for Usage, ⌘ , for Settings and ⌘ K for a new chat.
 
 Luma registers the two global shortcuts independently. If another app already owns a shortcut, its menu item remains available without the shortcut hint.
 
@@ -54,7 +54,7 @@ Luma releases its request when the coordinator reports no active work, including
 
 Use an **Open URLs** action in Shortcuts with a link such as `luma://open/goals` or `luma://open/clipboard`. The Mac app brings its window forward and waits for the dashboard to load. If several links arrive during startup, the latest valid destination wins.
 
-The supported screen names are `chats`, `workflows`, `advanced`, `home`, `pool`, `goals`, `clipboard`, `schedules`, `activity`, `notes`, `accounts`, `usage`, `settings`, `install`, `tailscale`, `pair` and `join`. These links only open screens. The launcher ignores query strings, fragments, pairing invitations and extra path segments by rejecting the entire link. Enter a private invitation inside Luma when pairing.
+The supported screen names are `chats`, `workflows`, `advanced`, `home`, `pool`, `goals`, `clipboard`, `schedules`, `activity`, `notes`, `usage`, `settings`, `install`, `tailscale`, `pair` and `join`. Older `accounts` links open Machine pool. These links only open screens. The launcher ignores query strings, fragments, pairing invitations and extra path segments by rejecting the entire link. Enter a private invitation inside Luma when pairing.
 
 ## Build and open
 
@@ -102,13 +102,13 @@ Apple Shortcuts may request additional permissions. A Shortcut still waiting aft
 
 In the Mac app’s local coordinator dashboard, choose **Advanced** and select this Mac to see its tmux sessions. Use tmux 3.4 or later on the default server under the same macOS user as Luma. **Attach** shows the active pane inside Luma. Local attachment requires no screen sharing or permission to automate Terminal. Choose **Detach** before sharing your screen.
 
-For remote access, **Allow tmux attachment** lets the pool owner see and type in an existing session, even when the pane is off screen. A linked owner web workspace with **Full control** can receive this access without another prompt on the Mac coordinator. **Stop Sharing** disconnects the remote client. See [terminal controls and limits](../docs/install.md#attach-to-an-existing-tmux-session).
+To allow ongoing owner access on a linked Mac, open **Machine pool → Linked pool · tmux access**. No screen is shared. For temporary access during a screen session, **Allow tmux attachment** lets the pool owner see and type in an existing session, even when the pane is off screen. A linked owner web workspace with **Full control** can receive this access without another prompt on the Mac coordinator. **Stop Sharing** disconnects the remote client. See [terminal controls and limits](../docs/install.md#attach-to-an-existing-tmux-session).
 
 ## Screen sharing
 
 On a Mac coordinator, open **Luma → Mac permissions…** and check the installed helper as well as the app. **Allow full control…** requires local macOS confirmation for an existing owner pairing. This lets that computer or every signed-in browser on that linked workspace start future sessions without another prompt on the Mac. Agent access is a separate choice. The Mac displays **Stop Sharing** while connected. Choose **Require approval** to restore individual prompts, or **Turn off** to disable requests. Members and new pairings cannot inherit this setting.
 
-Allow the account to request screen access, then review each request on the Mac being shared. Check the person and device before approving. Close private windows and notifications first. The viewer sees the whole main display and can click, scroll or type. Stay nearby and use **Stop Sharing** in the menu bar to end the session. Each approval lasts up to five minutes. Stop before entering sensitive information.
+Allow the account to request screen access, then review each request on the Mac being shared. Check the person and device before approving. Close private windows and notifications first. The viewer sees the whole main display and can click, scroll or type. Stay nearby and use **Stop Sharing** in the menu bar to end the session. An approved session continues until either side stops, loses contact or loses access. Stop before entering sensitive information.
 
 Screen Recording and Accessibility permissions are required. The Mac sends scaled JPEG previews up to 1,280 pixels on the longest edge and 396,000 bytes per image. If the desktop cannot provide a suitable frame, sharing stops. The viewer needs a fresh preview before sending input.
 

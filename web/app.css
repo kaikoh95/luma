@@ -29,44 +29,20 @@ aside{display:flex;flex-direction:column;flex-shrink:0;background:var(--paper);w
 .folded aside,.veil,.close-nav,.mobile-new{display:none}
 .brand{height:82px;flex:none;display:flex;align-items:center;gap:9px;padding-left:8px;font-size:23px;font-weight:620;letter-spacing:-1.15px}
 .brand img{filter:drop-shadow(0 2px 4px #1ca99825)}
-#workspace-link{margin-left:auto;min-height:33px;padding:5px 11px;font-size:12px;font-weight:580;letter-spacing:0;border-radius:18px;border:1px solid color-mix(in srgb,var(--teal) 20%,var(--mint));background:var(--mint);color:var(--sync-accent,#0d6758)}
-#workspace-link:hover{border-color:currentColor}
 :root[data-theme=dark]{--sync-accent:var(--teal)}
-@media(max-width:990px){.brand:has(#workspace-link){gap:6px;padding-left:2px}}
-.side-scroll{display:flex;flex-direction:column;flex:1;min-height:90px;overflow-y:auto;scrollbar-width:thin;margin:-4px;padding:4px}
-nav,.connected,.recents{display:flex;flex-direction:column;gap:3px}
-aside button:not(.icon,[data-theme-choice]){min-height:39px;justify-content:flex-start;padding:0 12px;gap:12px;border-radius:10px;font-size:13.5px;font-weight:490;color:#525954;flex-shrink:0;text-align:left}
-aside button:not([data-theme-choice]) svg{color:#666f6a}
-aside button:not(.icon,[data-theme-choice]):hover,aside button.selected{color:#202523;background:#ebeeea}
-aside button.new{background:white;box-shadow:0 1px 3px #21362d08,0 1px 1px #15281f06;border:1px solid #e2e6e1;margin:3px 0 10px;color:var(--ink);font-weight:550;min-height:42px}
-aside button.new svg{color:#2a3932}
-aside button kbd,#count,.close-nav{margin-left:auto}
+@media(max-width:520px){
+  #app:has(#account-panel) header{padding-inline:10px;gap:6px}
+}
+.close-nav{margin-left:auto}
 #count:not(:empty),.badge{border-radius:20px;background:var(--mint);color:var(--teal);font-size:12px;font-weight:600;padding:3px 7px}
-.recents{margin-top:24px;flex:1;overflow-y:auto;min-height:66px;scrollbar-width:thin}
-.side-heading{color:#8a908b;padding:0 12px;min-height:28px;font-size:12px;font-weight:550;letter-spacing:.01em;display:flex;align-items:center;justify-content:space-between}
-.side-heading .icon{width:24px;height:24px;margin-right:-4px}
-.side-heading svg{width:16px}
 .cut{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-aside .recents button{min-height:34px;font-weight:420;font-size:13px}
-.connected{padding-top:12px;max-height:35vh;overflow-y:auto;flex:none}
-#devices button{width:100%;font-size:13px}
 .dot{display:block;margin-left:auto;flex:none;width:7px;height:7px;border-radius:50%;background:#b9bfba}
 .dot.online{background:#2bb489;box-shadow:0 0 0 3px #2bb48914}
-aside .pair-link{color:#787f79!important;font-weight:430!important}
-aside button.settings{min-height:42px;padding-block:9px}
-aside button.settings[data-do=usage]{position:relative;margin-top:13px}
-aside button.settings[data-do=usage]::before{content:"";position:absolute;inset:-7px 4px auto;height:1px;background:var(--line)}
-aside button.settings.selected{background:var(--mint);color:var(--teal)}
-aside button.settings.selected svg{color:currentColor}
-aside>luma-appearance{flex:none;margin:6px -5px 0;width:calc(100% + 10px)}
-aside .recents:empty{min-height:0;margin-top:0}
 main{isolation:isolate;position:relative;flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden}
 header{height:68px;flex:none;display:flex;align-items:center;padding:0 25px;gap:14px;font-size:14px;font-weight:520;z-index:2}
 .divider{width:1px;height:16px;background:var(--line)}
-#privacy{color:#63736c;gap:6px;font-weight:460;font-size:12px;background:#f8faf8;border:1px solid #e8eee9;padding:7px 11px;border-radius:22px}
-#privacy svg{width:15px;height:15px;color:#36836e}
-#privacy:hover{background:var(--mint)}
-#privacy.offline{color:#9e5629;background:#fdf0e6}
+#privacy-status{margin-left:auto;font-size:12px;line-height:1.35;text-align:right;overflow-wrap:anywhere}
+#privacy.offline :is(svg,#privacy-status){color:var(--warning,#8a4b24)}
 #workspace{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;position:relative}
 main[data-view=home] #workspace{justify-content:center;padding-bottom:clamp(48px,10vh,140px)}
 main:not([data-view=home]) :is(#welcome,#tip),main[data-view=home] #content,main[data-view=list] #controls{display:none}
@@ -295,7 +271,6 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
   #tip{display:none}
   main[data-view=home] #workspace{padding-bottom:36px}
   #welcome p{font-size:16px}
-  #privacy{padding:6px 8px}
   #composer{padding:16px 12px 12px 14px;border-radius:21px}
 }
 @media(max-width:480px){
@@ -415,3 +390,8 @@ button.step-target:hover{background:var(--mint)}
   .scheduled-link>svg:last-child{grid-column:3;grid-row:1/3}
   .schedule-run .btn{width:100%}
 }
+#settings-index{width:100%;flex:1;overflow-y:auto;padding:20px max(var(--gutter),(100% - var(--col))/2) 32px}
+#settings-index h1{font-weight:560;letter-spacing:-.05em;font-size:clamp(29px,3vw,35px)}
+#settings-index h2{font-size:18px;font-weight:560;letter-spacing:-.025em;margin-top:28px}
+#workspace>.settings-back{align-self:flex-start;margin:8px max(var(--gutter),(100% - var(--col))/2) 0}
+#workspace>.settings-back:not([hidden])+#content{padding-top:6px}

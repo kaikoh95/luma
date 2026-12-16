@@ -1,11 +1,13 @@
 // Presentation only. The workspace controller owns account, pool and chat state.
 import {referenceReceipt} from '/workflows.js'
-import {chatLibrary} from '/sidebar.js'
+import {chatLibrary,mountSidebar,titles,workspaceRoutes,bindAccountMenu} from '/sidebar.js'
+import sidebarIcons from '/icons.js'
 import {usageChart} from '/usage-chart.js'
 import {renderRich} from '/chat-rich.js'
 import {sessionSearch} from '/usage-search.js'
 const $=id=>document.getElementById(id)
 const root=document.querySelector('.workspace')
+mountSidebar(sidebarIcons)
 const compact=matchMedia('(max-width: 800px)')
 // Text editors match :focus-visible even on touch. Quiet only a directly
 // chosen field until blur or keyboard navigation. Other focus stays native.
@@ -79,11 +81,9 @@ function el(tag,content,cls){
   return element
 }
 
-const pages={chat:'Companion',chats:'Chats',goals:'Goals',schedules:'Schedules',workflows:'Workflows',clips:'Clipboard',organizer:'Notes & timers',machines:'Machine pool',activity:'History',usage:'Usage',advanced:'Advanced',settings:'Settings'}
-// Hand off just the named screen. Each app opens its own account and
-// pairing. Never pass the workspace URL, a chat, note, or pairing data.
-const nativePages={chat:'home',chats:'chats',goals:'goals',schedules:'schedules',workflows:'workflows',activity:'activity',
-  clips:'clipboard',organizer:'notes',machines:'pool',advanced:'advanced',usage:'usage',settings:'settings'}
+// Match only named screens across the web and desktop. No identifiers or grants.
+const nativePages={chat:'home',...workspaceRoutes}
+const pages=Object.fromEntries(Object.entries(nativePages).map(([key,screen])=>[key,titles[screen]||'Companion']))
 const nativeLink=$('open-desktop')
 const windows=/Windows NT/i.test(navigator.userAgent)
 const mac=/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints<2
@@ -130,7 +130,7 @@ function recent(threads,turns,chatId,showChat,paused,waiting=new Map(),review){
       item.dir='auto'
       item.dataset.chat=id
     }
-    item.onclick=input?event=>{event.stopPropagation();review(input)}:()=>showChat(id)
+    item.onclick=input?event=>{event.stopPropagation();review(input)}:()=>{if(id!==chatId) showChat(id)}
     if(item.title!==title || item.hasAttribute('data-paused')!==onHold || item.dataset.input!==input?.label){
       item.title=title
       item.toggleAttribute('data-paused',onHold)
@@ -151,10 +151,11 @@ function recent(threads,turns,chatId,showChat,paused,waiting=new Map(),review){
   if(focused && document.activeElement!==focused)
     (focused.isConnected?focused:list.firstElementChild||$('new-chat')).focus({preventScroll:true})
 }
-function account(open){
-  $('account-panel').hidden=!open
-  $('account-button').setAttribute('aria-expanded',String(open))
-}
+const account=bindAccountMenu()
+$('pool-picker').addEventListener('change',()=>{
+  account(false)
+  $('account-button').focus({preventScroll:true})
+})
 function sidebar(open){
   root.classList.toggle('compact',!open)
   $('sidebar-toggle').setAttribute('aria-expanded',String(open))
@@ -167,7 +168,9 @@ function dismiss(){
   account(false)
   if(compact.matches) sidebar(false)
 }
-const route=()=>/^#organizer\/note\/(new|[a-f0-9-]{36})$/i.test(location.hash)?'organizer':Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):'chat'
+const nested=new Map([['#settings/history','activity'],['#settings/activity','activity'],['#history','activity'],
+  ['#settings/machine-pool','machines'],['#settings/machines','machines'],['#settings/accounts','machines'],['#accounts','machines']])
+const route=()=>nested.get(location.hash)||(/^#organizer\/note\/(new|[a-f0-9-]{36})$/i.test(location.hash)?'organizer':Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):'chat')
 window.addEventListener('popstate',()=>{if(!$('desk').hidden) go(route(),false)})
 function go(page,update=true){
   if(!Object.hasOwn(pages,page)) return
@@ -175,6 +178,7 @@ function go(page,update=true){
     if(!window.dispatchEvent(new Event('luma-leave-note',{cancelable:true}))) return
     if(update && page==='organizer') history.replaceState(null,'',location.pathname+location.search+'#organizer')
   }
+  if(active==='chat' && page!=='chat') root.dispatchEvent(new Event('workspaceleavechat'))
   dismiss()
   if(page!==active) root.querySelector('.stage').scrollTop=0
   if(update && !$('desk').hidden && route()!==page)
@@ -184,9 +188,10 @@ function go(page,update=true){
   if(page==='chats') displayLibrary()
   else if(library){$('chat-library').replaceChildren();library=null}
   $('page').textContent=pages[page]
+  document.title=page==='chat'?'Luma':'Luma · '+pages[page]
   for(const panel of panels) panel.hidden=panel.dataset.page!==page
   for(const button of $('rail').querySelectorAll('[data-nav]')){
-    if(button.dataset.nav===page) button.setAttribute('aria-current','page')
+    if(button.dataset.nav===(['machines','activity'].includes(page)?'settings':page)) button.setAttribute('aria-current','page')
     else button.removeAttribute('aria-current')
   }
   root.dispatchEvent(new CustomEvent('workspacepage',{detail:page}))
@@ -208,19 +213,6 @@ $('sidebar-close').onclick=root.querySelector('.veil').onclick=()=>{
 }
 sidebar(!compact.matches)
 compact.addEventListener('change',()=>sidebar(!compact.matches))
-$('account-button').onclick=()=>account($('account-panel').hidden)
-$('account-button').addEventListener('keydown',event=>{
-  if(event.key!=='ArrowDown') return
-  event.preventDefault()
-  account(true)
-  $('account-panel').querySelector($('desk').hidden || !$('connect').hidden?'a:not(.linked)':'button').focus()
-})
-$('account').addEventListener('focusout',event=>{
-  if(event.relatedTarget && !$('account').contains(event.relatedTarget)) account(false)
-})
-document.addEventListener('click',event=>{
-  if(!$('account').contains(event.target) || event.target.closest('#account-panel button')) account(false)
-})
 for(const item of root.querySelectorAll('[data-nav]')) item.addEventListener('click',()=>go(item.dataset.nav))
 $('chat-usage').onclick=()=>{
   const current=$('conversation-usage')
@@ -233,7 +225,6 @@ $('back-desk').onclick=()=>link(false)
 $('new-mobile').onclick=()=>$('new-chat').click()
 $('new-chat').addEventListener('click',()=>go('chat'))
 $('recent-chats').addEventListener('click',event=>{if(event.target.closest('button')) go('chat')})
-if(!/Mac|iPhone|iPad/.test(navigator.platform)) $('shortcut').textContent='Ctrl K'
 document.addEventListener('keydown',event=>{
   if(document.querySelector('dialog[open]')) return
   const expanded=$('live-assist')?.classList.contains('expanded')

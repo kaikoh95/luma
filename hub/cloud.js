@@ -2,6 +2,7 @@
 // general file access or account administration. Screen sessions require local consent.
 import {createCipheriv,createDecipheriv,createHash,randomBytes,randomUUID} from 'node:crypto'
 import {windowsApps} from './planner.js'
+import {workspaceTerminal} from './workspace-terminal.js'
 import {sessionInventory} from './session-inventory.js'
 import {handleOrganizer} from './organizer.js'
 import {outline} from './outline.js'
@@ -82,7 +83,7 @@ export async function cloudExchange(peer,path,body,send=service){
 const untilRemoved=Date.UTC(9999,11,31)
 const batchSize=8,capacity=24
 const retryDelay=attempt=>Math.min(15000,300*2**Math.min(attempt,6))
-const shortRead=({op,data})=>['resources','state','catalog','inventory'].includes(op) ||
+const shortRead=({op,data})=>(op==='workspaceTerminal' && data.op!=='sessionManage') || ['resources','state','catalog','inventory'].includes(op) ||
   (op==='clips' && (data.op==='list'||data.op==='read')) ||
   (op==='organizer' && (data.op==='list'||data.op==='draft')) ||
   (op==='sessions' && (data.op==='status'||data.op==='watch')) || (op==='assist' && (data.op==='frame'||data.op==='host'))
@@ -241,8 +242,29 @@ export class CloudTasks {
       return {ok:true}
     }finally{this.enabling=false}
   }
-  async invite(accountId,browser){
-    this.hub.account(accountId)
+  pairingOwner(self){
+    const d=this.hub.clipOwner(self)
+    return !!(this.active && d?.accountId==='owner' && d.platform==='web' && this.workspace.bound(d) &&
+      this.hub.identity(self).role==='owner')
+  }
+  async devicePairing(self,data){
+    requireThat(this.pairingOwner(self),403,'Only a linked owner workspace can pair a computer.')
+    const pending=this.hub.invite
+    if(data.op==='cancel'){
+      requireThat(typeof data.id==='string' && uuid.test(data.id) && Object.keys(data).length===2,400,'Invalid pairing request.')
+      if(pending?.issuer===self && pending.invitationId===data.id){
+        this.hub.invite=null
+        this.maintain()
+      }
+      return {ok:true}
+    }
+    requireThat(data.op==='create' && typeof data.accountId==='string' && Object.keys(data).length===2,400,'Choose a pool account.')
+    requireThat(!pending || pending.expires<=Date.now(),409,'An invitation is already open. Finish it or wait until it expires.')
+    requireThat(this.hub.data.devices.length<20,409,'Remove a device on the coordinator before adding another.')
+    return this.invite(data.accountId,false,self)
+  }
+  async invite(accountId,browser,issuer){
+    const account=this.hub.account(accountId),prior=this.hub.invite
     requireThat(this.active,403,'Connect Luma sync first.')
     const pin=randomBytes(32).toString('hex'),key=this.hub.data.cloud.key
     const ownerWeb=browser && accountId==='owner'
@@ -251,12 +273,18 @@ export class CloudTasks {
     await this.send({op:personal?'createWorkspace':'create',key,pin},{signal:this.controller.signal,timeout:12000})
     requireThat(this.current(key) && (!ownerWeb || !this.signIn && personal===this.hub.data.cloud.machineId),409,'Sync settings changed.')
     this.route(pin)
+    if(issuer && (!this.pairingOwner(issuer) || prior!==this.hub.invite || !this.hub.data.accounts.includes(account))){
+      this.maintain()
+      throw new Problem(409,'Pairing changed. Check the account and try again.')
+    }
     const ticket=this.hub.createInvite(accountId)
     ticket.cloudPin=pin
     ticket.browser=browser===true
+    if(issuer) Object.assign(ticket,{issuer,invitationId:randomUUID()})
     this.delay=0
     this.wake()
-    return {link:'luma://pair?'+new URLSearchParams({url:site,pin,code:ticket.code}),expires:ticket.expires}
+    return {link:'luma://pair?'+new URLSearchParams({url:site,pin,code:ticket.code}),expires:ticket.expires,
+      ...(issuer?{id:ticket.invitationId}:{})}
   }
   // Hold a queue slot only during ordered work. Slow result uploads must
   // never serialize subsequent changes or repeats of an already claimed ID.
@@ -364,9 +392,10 @@ export class CloudTasks {
         requireThat(!i.browser || i.accountId!=='owner' || !this.signIn,409,'Finish signing in before pairing your workspace.')
         requireThat(msg.op==='pair' && msg.data.code===i.code && (msg.data.platform==='web')===i.browser,403,'Wrong invitation type.')
         data=await this.ordered(pin,msg,async()=>{
-          requireThat(live() && i===hub.invite && i.expires>Date.now(),409,'Pairing changed.')
+          requireThat(live() && i===hub.invite && i.expires>Date.now() && (!i.issuer || this.pairingOwner(i.issuer)),409,'Pairing changed.')
           await this.send({op:'activate',key,pin},{signal,timeout:12000})
-          requireThat(live() && i===hub.invite && (!i.browser || i.accountId!=='owner' || !this.signIn),409,'Pairing changed.')
+          requireThat(live() && i===hub.invite && (!i.issuer || this.pairingOwner(i.issuer)) &&
+            (!i.browser || i.accountId!=='owner' || !this.signIn),409,'Pairing changed.')
           const result=hub.pair(msg.data,i.browser)
           if(i.browser && i.accountId==='owner' && hub.data.cloud.machineId && hub.data.profile.clipSync===undefined){
             hub.startClipboard()
@@ -432,9 +461,17 @@ export class CloudTasks {
   handle(self,{op,data,id},signal){
     const hub=this.hub,{metrics,goals,schedules,assistance}=this.services
     switch(op){
+      case 'workspaceTerminal': return workspaceTerminal(this,self,data,signal)
+      case 'devicePairing': return this.devicePairing(self,data)
       case 'state': {
         if(data.report) try{hub.pool.record(self,data.report)}catch{ /* best effort */ }
         const state=hub.state(self)
+        if(state.browserSession && this.pairingOwner(self)){
+          state.browserSession.pairingV1=true
+          if(hub.terminal && ['macos','linux'].includes(hub.hostPlatform)) state.browserSession.ownerTerminalV1=true
+          if(hub.invite?.issuer===self && hub.invite.expires>Date.now())
+            state.browserSession.openInvitation=hub.invite.invitationId
+        }
         if(state.browserSession && state.account.id==='owner' && ['macos','linux'].includes(hub.hostPlatform))
           state.browserSession={...state.browserSession,inventoryV1:true}
         const visible=state.jobs.filter((j,n)=>n<18 || ['pending','running'].includes(j.status))

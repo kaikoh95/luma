@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace Luma;
 
-// This is a separate short-lived WinForms process, never a hidden feature of
+// This is a separate attended WinForms process, never a hidden feature of
 // the paired client. Only the explicit local click below can enter sharing.
 sealed class ScreenShare : Form {
     [DllImport("kernel32.dll")] static extern nint GetStdHandle(int which);
@@ -71,7 +71,7 @@ sealed class ScreenShare : Form {
         Line("Share one window?",17,40,18,true);
         Line("Device   ·   "+invite.Name,64,28,11,true);
         Line("Account   ·   "+invite.Account,93,28,11,true);
-        Line("They can see the selected window’s visible area, click, scroll and type for up to five minutes. Close private content and notifications first.",130,66,10);
+        Line("They can see the selected window’s visible area, click, scroll and type until either of you stops sharing. Close private content and notifications first.",130,66,10);
         var extra=Line(invite.Automation
             ? "Agent may send supported button labels to the AI provider and use those controls without a prompt for each step."
             : invite.Agent ? "The viewer can run reviewed typing, key and scroll steps. Automatic app tasks are off."
@@ -107,14 +107,13 @@ sealed class ScreenShare : Form {
         };
         timer.Tick+=(_,_)=>{
             try {
-                long left=Math.Min(invite.Until-Now,300000-(Environment.TickCount64-started));
-                if(left<=0 || !SharedWindow.LocalDesktop()) { End();return; }
+                if(!SharedWindow.LocalDesktop()) { End();return; }
                 if(sharing is not {} active) {
-                    if(Environment.TickCount64-started>44000) End();
+                    if(Now>=invite.Until || Environment.TickCount64-started>44000) End();
                     return;
                 }
                 if(!Ready(active)){ End();return; }
-                status.Text=$"Sharing {active.Application}  ·  {TimeSpan.FromMilliseconds(left):m\\:ss}";
+                status.Text="Sharing "+active.Application+"  ·  Live";
             } catch { End(); }
         };
         FormClosing+=(_,_)=>{ sharing=null; timer.Stop(); };
@@ -159,14 +158,14 @@ sealed class ScreenShare : Form {
             // Never capture until Windows confirms the exact chosen window.
             for(int i=0;i<15 && !IsDisposed && !selected.Foreground;i++) await Task.Delay(40);
             if(IsDisposed) return;
-            if(!selected.Foreground || !SharedWindow.OnTop(banner,stopPoint) || !SharedWindow.LocalDesktop()) { End();return; }
+            if(Now>=invite.Until || !selected.Foreground || !SharedWindow.OnTop(banner,stopPoint) || !SharedWindow.LocalDesktop()) { End();return; }
             Interlocked.Exchange(ref lastCommand,Environment.TickCount64);
             sharing=selected;
             output.WriteLine("{\"ok\":true}");
         } catch { End(); }
     }
     bool Ready(SharedWindow selected) =>
-        sharing==selected && Now<invite.Until && Environment.TickCount64-started<300000 &&
+        sharing==selected &&
         Environment.TickCount64-Interlocked.Read(ref lastCommand)<12000 &&
         selected.Foreground && SharedWindow.OnTop(banner,stopPoint);
 

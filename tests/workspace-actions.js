@@ -27,9 +27,34 @@ await portalFixture(async({page,cloud,settled})=>{
     assert(box.width>1150 && box.x>235 && box.x<276,selector+' '+JSON.stringify(box))
   }
   await wide('#ask')
+  const navButtons=page.locator('#rail nav button')
+  assert.deepEqual(await navButtons.evaluateAll(items=>items.map(item=>[...item.childNodes].find(n=>n.nodeType===3)?.textContent)),
+    ['New chat','Chats','Notes','Goals','Schedules','Workflows','Clipboard','Advanced'])
+  assert.equal(await page.locator('#rail [data-nav=chat]').count(),0)
+  assert.equal(await page.locator('#rail [data-nav=advanced]').getAttribute('aria-keyshortcuts'),'Meta+7 Control+7 Alt+Shift+7')
+  assert.equal(await page.locator('#rail luma-appearance,#pair-device').count(),0)
+  assert.equal(await page.locator('#rail .devices button[aria-label="Pair device"]').count(),1)
+  assert.equal(await page.locator('#rail button svg').evaluateAll(nodes=>nodes.every(svg=>!!svg.childElementCount)),true)
+  await account.click()
+  assert(await menu.locator('#pool-picker').isHidden())
+  assert.equal(await menu.locator('[data-nav=accounts]').count(),0)
+  await menu.locator('[data-nav=machines]').click()
+  await page.locator('[data-page=machines]').waitFor()
+  assert.equal(new URL(page.url()).hash,'#machines')
+  assert.equal(await page.title(),'Luma · Machine pool')
+  for(const legacy of ['accounts','settings/accounts']){
+    await page.click('#rail [data-nav=settings]')
+    await page.goto(site+'/workspace#'+legacy)
+    await page.locator('[data-page=machines]').waitFor()
+    assert.equal(await page.locator('#settings-links [data-nav=accounts]').count(),0)
+    assert.equal(await native.getAttribute('href'),'luma://open/pool')
+  }
   for(const [pageName,screen] of Object.entries({advanced:'advanced',workflows:'workflows',organizer:'notes',clips:'clipboard',
       machines:'pool',goals:'goals',schedules:'schedules',activity:'activity',usage:'usage',settings:'settings',chats:'chats',chat:'home'})){
-    await page.click('#rail [data-nav='+pageName+']')
+    if(['machines','activity'].includes(pageName)){
+      await page.click('#rail [data-nav=settings]')
+      await page.click('#settings-links [data-nav='+pageName+']')
+    }else await page.click(pageName==='chat'?'#new-chat':'#rail [data-nav='+pageName+']')
     const section=page.locator('[data-page='+pageName+']')
     await section.waitFor()
     if(pageName!=='chat') await wide('[data-page='+pageName+']')
@@ -83,7 +108,10 @@ await portalFixture(async({page,cloud,settled})=>{
     assert(selected.padding>=10 && selected.height>=(mobile?44:39))
     assert(layout.every(row=>row.x===selected.x && row.padding===selected.padding))
     assert.notEqual(selected.fill,layout.find(row=>row.section==='advanced').fill)
-    await activate(page.locator('#rail [data-nav=chat]'))
+    const resume=page.locator('#recent-chats [aria-current=page]')
+    assert.match(await resume.textContent(),/Unsent draft/)
+    assert.doesNotMatch(await resume.textContent(),/An unsent draft/)
+    await activate(resume)
     assert.deepEqual(await selection(),initial)
   }
   assert.deepEqual(unexpected,[])

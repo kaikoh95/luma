@@ -20,14 +20,14 @@ Open the [public installation guide](install.md) for GitHub downloads, release c
 
 ## Optional private installer over Tailscale
 
-Follow the [private setup guide](tailscale.md) for machine sharing or [review the control permissions](control.md). On the host Mac use **Accounts → Install on another device → Set up Tailscale** to copy instructions or the AI prompt. Return to **Install on another device**. Enable its private web endpoint, copy the install link and open that link from another machine on Tailscale. The download page shows the builds available on the Mac. A second Mac joins through **Accounts → Join another coordinator**. Paste the primary Mac’s one-use app invite there. For a browser profile, use a separate **Link browser** invitation. Browser sign-in expires after 30 days and can be revoked from Accounts.
+Follow the [private setup guide](tailscale.md) for machine sharing or [review the control permissions](control.md). On the host Mac use **Settings → Machine pool → Install on another device → Set up Tailscale** to copy instructions or the AI prompt. Return to **Install on another device**. Enable its private web endpoint, copy the install link and open that link from another machine on Tailscale. The download page shows the builds available on the Mac. A second Mac joins through **Settings → Machine pool → Join another coordinator**. Paste the primary Mac’s one-use app invite there. For a browser profile, use a separate **Link browser** invitation. Browser sign-in expires after 30 days and can be revoked from Accounts.
 
 Restrict TCP 9443 to trusted devices. A connection to that port permits downloading installers. Native pairing and action traffic use TCP 9044. The administrator dashboard remains on loopback 9043. Luma binds the browser service directly to the Mac’s verified numeric Tailscale address. [Tailscale encrypts traffic between nodes](https://tailscale.com/docs/how-to/set-up-https-certificates). Browsers can limit HTTP features and display a warning. Luma does not request public certificates or publish a DNS name. Keep [Funnel](https://tailscale.com/docs/features/tailscale-funnel) off for this service. An [exit node](https://tailscale.com/docs/features/exit-nodes) is unnecessary.
 
 ## Pair, then grant access
 
-1. On the Mac, Mira opens **Accounts → Add account** and creates Sam’s local account.
-2. In **Pair device**, she selects Sam’s account and the reachable address. She gives Sam the private QR or link. This passwordless invitation works once for five minutes. A new invitation replaces the previous one. Each installation receives its own credential. Keep owner invitations private.
+1. On the Mac, Mira opens **Settings → Machine pool → Add pool member** and creates Sam’s local account.
+2. In **Pair machine**, she selects Sam’s account and the reachable address. She gives Sam the private QR or link. This passwordless invitation works once for five minutes. A new invitation replaces the previous one. Each installation receives its own credential. Keep owner invitations private.
 3. Mira selects **Share device**, chooses her Mac, selects Sam and allows timers only. Sam can now request “Set a 5 minute timer” on Mira’s Mac. Mira sees the requesting account and device and can approve or decline.
 4. For the reverse direction, Sam must separately grant Mira access to a specific action on his own paired machine. Each direction needs its own permission.
 

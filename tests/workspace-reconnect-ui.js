@@ -79,7 +79,7 @@ async function intercept(route,login=binding){
     row.history={revision:p.revision+1,box:p.box}
     return respond({revision:row.history.revision})
   }
-  if(['/assist.js','/run-stream.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/sidebar.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(url.pathname)) return route.fulfill({path:'web'+url.pathname})
+  if(['/assist.js','/run-stream.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/diagram.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(url.pathname)) return route.fulfill({path:'web'+url.pathname})
   const path=url.pathname==='/workspace'?'workspace.html':url.pathname.slice(1)
   assert.match(path,/^[a-z0-9.-]+$/)
   return route.fulfill({path:'site/public/'+path})
@@ -87,8 +87,15 @@ async function intercept(route,login=binding){
 const health=state=>page.waitForSelector('#sync-health[data-state="'+state+'"]:visible')
 const settled=()=>page.waitForSelector('#refresh[aria-busy=false]:enabled')
 const selection=()=>page.locator('#text').evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection,el.scrollTop])
+const showHistory=async tab=>{
+  await tab.click('#rail [data-nav=settings]')
+  await tab.click('#settings-links [data-nav=activity]')
+}
 const switchPool=async(row,name)=>{
+  await page.click('#account-button')
+  assert(await page.locator('#account-panel #pool-picker').isVisible())
   await page.selectOption('#pool-picker',row.id)
+  assert(await page.locator('#account-panel').isHidden())
   await page.waitForFunction(name=>document.querySelector('#target option')?.textContent===name,name)
   await settled()
 }
@@ -238,7 +245,7 @@ async function concurrentProfiles(){
   // Reconnecting should read the one receipt, never resend the approval.
   const {job}=hub.enqueue(self,hub.device('mac',self),'Only once',
     {action:'note',value:'One approval',summary:'Save a note'})
-  await tab.click('[data-nav=activity]')
+  await showHistory(tab)
   await tab.click('#refresh')
   await main.fresh()
   tab.once('dialog',dialog=>dialog.accept())
@@ -297,7 +304,7 @@ async function readyFixture(){
   }
   const client=await signedInProfile(),{tab}=client
   const ready=tab.locator('#ready-progress'),badges=tab.locator('#recent-chats [data-paused]')
-  const open=async()=>tab.click('#rail [data-nav=activity]')
+  const open=()=>showHistory(tab)
   const refresh=async()=>{await tab.evaluate(()=>document.querySelector('#refresh').click());await client.fresh()}
   const review=id=>ready.locator('[data-chat="'+id+'"]')
   const draft=()=>tab.locator('#text').evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection])
@@ -619,7 +626,7 @@ async function progressFixture(row,self,target){
     {id:offerId,original:target,summary:'Matching offer'}]})
   const activity=async()=>{
     await page.click('#sidebar-toggle[aria-expanded=false]')
-    await page.click('[data-nav=activity]')
+    await showHistory(page)
     await page.waitForSelector('#work-progress:visible')
   }
   await page.click('#refresh')
@@ -667,7 +674,7 @@ async function progressFixture(row,self,target){
   await fresh()
   assert(await page.evaluate(()=>document.activeElement===window.approval && window.approval.isConnected))
   await page.click('#sidebar-toggle[aria-expanded=false]')
-  await page.click('#rail [data-nav=chat]')
+  await page.click('#new-chat')
   hub.state=state
   hub.pool.state=poolState
   await page.click('#refresh')
@@ -696,6 +703,16 @@ try{
   await fresh()
   assert.match(await page.locator('#pool-duration').textContent(),/^Expires /)
   assert.match(await page.locator('#pool-picker').textContent(),/Offline/)
+  await page.setViewportSize({width:320,height:568})
+  await page.locator('#account-button').press('ArrowDown')
+  assert(await page.locator('#account-panel #pool-picker:focus').isVisible())
+  assert(await page.locator('#account-panel').evaluate(el=>{
+    const {left,right,bottom}=el.getBoundingClientRect()
+    return left>=0 && right<=innerWidth && bottom<=innerHeight && el.scrollWidth<=el.clientWidth+1
+  }))
+  await page.keyboard.press('Escape')
+  assert(await page.locator('#account-button:focus').isVisible())
+  await page.setViewportSize({width:1170,height:840})
   b.metadata=original[1]
   console.log('PASS Offline cold start shows no machine names, sends nothing and reconnects without a new invitation.')
   await page.selectOption('#target',other.id)
@@ -754,6 +771,11 @@ try{
   assert(await page.isDisabled('#send'))
   await fresh()
   assert.deepEqual(await selection(),before)
+  a.source.hub.ai.enabled=()=>true
+  a.source.hub.think=async query=>{
+    assert(query.modelFirst)
+    return {action:'note',value:'only once',reply:''}
+  }
   await page.fill('#text','Note only once')
   drop=true
   await page.click('#send')
@@ -762,7 +784,7 @@ try{
   assert.equal(a.source.hub.data.jobs.length,1)
   const job=a.source.hub.data.jobs[0]
   assert.equal(job.target,other.id)
-  await page.click('[data-nav=activity]')
+  await showHistory(page)
   const progress=page.locator('#work-list button')
   await progress.waitFor()
   assert.match(await progress.textContent(),/Note only once.*Desk PC.*Waiting/)

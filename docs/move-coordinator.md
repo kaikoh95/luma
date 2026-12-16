@@ -52,7 +52,7 @@ Run **`check`** against the restored profile. It verifies the prepared contents 
 
 - Open the existing linked web pool and verify notes, recent web chats, files and account permissions. Review **History** before repeating any work.
 - Check the machine list. A destination that was already paired may also appear under its old device identity. Verify which entry is the coordinator before removing stale pairings. Windows native actions may still require the separate paired companion.
-- Review network access and reconnect direct devices to the new reachable address. Use fresh **Accounts → Pair device** invitations where necessary. Recheck screen permissions, sharing, saved destinations, clipboard sync and [AI providers](ai.md).
+- Review network access and reconnect direct devices to the new reachable address. Use fresh **Settings → Machine pool → Pair machine** invitations where necessary. Recheck screen permissions, sharing, saved destinations, clipboard sync and [AI providers](ai.md).
 - Review targets, time zones, next runs and permissions before resuming individual schedules. Restore automatic startup and recovery only on the new coordinator. Keep the old profile offline.
 
 ## Cancel or move back

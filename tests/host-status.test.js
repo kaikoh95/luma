@@ -102,7 +102,9 @@ test('Mac permission probes require the native launch proof, validate all flags,
   for(const key of Object.keys(ready)){
     result={...ready,[key]:false}
     await assert.rejects(approve(),{status:409})
-    assert.equal(screen.status(id).session,null)
+    assert.equal(screen.status(id).session.permissionRequired,true)
+    assert.equal(screen.status(id).session.active,false)
+    await screen.handle('mac',{op:'stop'})
   }
   result=ready
   assert.equal((await approve()).session.active,true)
@@ -257,12 +259,13 @@ test('large private histories do not affect the size or contents of a host poll'
 })
 
 test('full control needs local native confirmation for an exact existing pairing and an active stop indicator',async t=>{
+  let granted=true
   const dir=mkdtempSync(join(tmpdir(),'luma-trust-'))
   const permissionsProof=randomUUID(),token=randomUUID(),instance=randomUUID()
   const app=await start({dir,port:0,hostPlatform:'macos',hosts:()=>[],token,instance,permissionsProof,
     execute:async(_,args)=>{
       assert.deepEqual(args,['--permissions'])
-      return {screenRecording:true,accessibility:true,postEvent:true}
+      return {screenRecording:granted,accessibility:true,postEvent:true}
     },think:null,providerKey:null,catalog:{apps:[],browsers:[]}})
   t.after(()=>{app.close();rmSync(dir,{recursive:true,force:true})})
   const host='http://127.0.0.1:'+app.port+'/v1/host/'
@@ -278,7 +281,27 @@ test('full control needs local native confirmation for an exact existing pairing
   const request=async from=>(await screen.handle(from,{op:'request',target:'mac'})).session
   const first=await request(other)
   assert.equal(first.active,false)
+  const status=async proof=>fetch(host+'status',{headers:{authorization:'Bearer '+token,...(proof?{'x-luma-host':permissionsProof}:{})}}).then(r=>r.json())
+  assert.equal((await status(false)).screenRequest,undefined)
+  assert.equal((await status(true)).screenRequest,first.id)
   assert.equal((await native('indicator',{id:first.id})).status,403)
+  screen.stop()
+  granted=false
+  const unavailable=await request(deviceId)
+  assert.equal(unavailable.permissionRequired,true)
+  assert.equal(unavailable.active,false)
+  assert.equal((await status(true)).trustedSession,undefined)
+  assert.equal((await status(true)).screenRequest,unavailable.id)
+  assert.equal((await native('indicator',{id:unavailable.id})).status,403)
+  granted=true
+  await screen.handle('mac',{op:'approve',id:unavailable.id})
+  assert.equal(screen.status(deviceId).session.active,true)
+  assert.equal(screen.status(deviceId).session.permissionRequired,undefined)
+  // Keep manually approved sharing alive even if WebKit is asleep. Only
+  // presence of the actual native Stop Sharing panel permits this heartbeat.
+  assert.equal((await status(true)).trustedSession,unavailable.id)
+  assert.equal((await status(false)).trustedSession,undefined)
+  assert.equal((await native('indicator',{id:unavailable.id})).status,200)
   screen.stop()
   const {id}=await request(deviceId)
   await assert.rejects(screen.handle('mac',{op:'approve',id}),{status:403})

@@ -14,6 +14,7 @@ function binary(platform,io){
   if(platform==='macos' && io.os==='darwin' || platform==='linux' && io.os==='linux')
     return paths.find(io.installed)
 }
+export const terminalBinary=platform=>binary(platform,system)
 export function availableTerminal(platform,io=system){
   return !!binary(platform,io)
 }

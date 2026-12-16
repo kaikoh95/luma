@@ -1,4 +1,5 @@
 import {workflowsFor} from './agent-goals.js'
+import {proposedDraft} from './agent-drafts.js'
 import {baseId,platformFor,defaultName} from './coordinator.js'
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
 import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
@@ -6,7 +7,7 @@ import { join } from 'node:path'
 import { readTiming, separateSteps, replayCommand, unattended, eligible, matchesIntent } from './requests.js'
 import {ClipStorage} from './files.js'
 import {destinations,setDestination,checkTarget,routing} from './destinations.js'
-import {observe,readIntent} from './observations.js'
+import {observe,readIntent,sessionCheck} from './observations.js'
 import {inferenceMode} from './intelligence.js'
 import {modelNavigation,wantsNavigation} from './navigation.js'
 import { desktop, windowsActions, plan, validate, routeCommand, windowsApps, delayStep } from './planner.js'
@@ -276,6 +277,7 @@ export class Hub {
   unpair(id,persist=true) {
     requireThat(id!==baseId,400,'The coordinator cannot unpair itself.')
     this.identity(id)
+    if(this.invite?.issuer===id) this.invite=null
     // Persist removal with the same atomic write that drops the device. The
     // relay accepts at most 64 routes per key. Only the opaque route handle
     // survives, never a device token, account, name or request history.
@@ -416,7 +418,79 @@ export class Hub {
       throw error
     }
   }
-  async planRequest(self,{text:raw,target=self,context='',advise=false}) {
+  // Distinct from terminal input. This operation cannot carry a command,
+  // a working directory, a target selected by the model, or an attach ref.
+  async createEmptySession(self,target,name){
+    const {createTerminalSession,sessionName}=await import('./session-manage.js')
+    this.sessions.check()
+    const device=this.device(target,self)
+    requireThat(this.agent?.canConfigure(self) && !device.shared && ['macos','linux'].includes(device.platform),
+      403,'Choose a Mac or Linux desktop on your own account.')
+    const engine={type:'observation',name:'tmux'}
+    if(name!==undefined && name!=='' && !sessionName(name))
+      return {engine,job:null,failed:true,reply:'Choose a session name of up to 60 letters, digits, underscores or hyphens. Start with a letter or digit.'}
+    try{
+      const result=await createTerminalSession(this,self,{target,name},this.sessions.signal())
+      this.sessions.check()
+      this.device(target,self)
+      requireThat(result?.ok===true,409,'Open Advanced to verify the new session.')
+      return {engine,job:null,reply:'Created an empty tmux session on '+device.name+'.',tmux:{created:true}}
+    }catch(error){
+      if(!(error instanceof Problem)) throw error
+      return {engine,job:null,failed:true,reply:error.message,...(error.status===403?{tmux:{access:true}}:{})}
+    }
+  }
+  // Interactive Chat is one model turn. Keep the existing command protocol
+  // for older clients and explicitly invoked machine operations only.
+  async conversation(self,{text:raw,target=self,context='',advise,inventorySession}){
+    const message=text(raw)
+    const device=this.device(target,self)
+    const setup=this.agent?.state(self)?.enabled?'Switch to Agent to use the configured assistant, or choose a Chat model in Settings → Agent settings.':
+      this.agent?.canConfigure(self)?'Choose a model in Settings → Agent settings to start chatting.':'Ask the coordinator owner to enable a Chat model for this account.'
+    if(!this.hasAI(self) || !this.think) return {reply:setup,job:null,failed:true}
+    const route=routing(this,self,device)
+    const capabilities=[...route.planner.capabilities]
+    if(this.agent?.canConfigure(self) && !device.shared && ['macos','linux'].includes(device.platform))
+      capabilities.push('tmux','tmux_create')
+    if(this.agent?.canConfigure(self) && !device.shared && device.platform!=='web') capabilities.push('schedule')
+    const query={text:message,context:typeof context==='string'?context.slice(-1300):'',capabilities,
+      browsers:route.planner.browsers,modelFirst:true}
+    const engine={type:'model',name:this.ai?.info(self).name||'Chat'}
+    const result=await this.withModel(()=>{
+      this.sessions.check()
+      this.device(target,self)
+      requireThat(this.hasAI(self),409,setup)
+      return this.think(query,[],undefined,self)
+    })
+    this.sessions.check()
+    const current=this.device(target,self)
+    if(!this.hasAI(self) || result?.error || result?.available===false)
+      return {reply:result?.error||setup,job:null,engine,failed:true}
+    if(result?.action==='chat' && typeof result.reply==='string' && result.reply.trim())
+      return {reply:result.reply.trim().slice(0,4000),job:null,engine}
+    if(!capabilities.includes(result?.action))
+      return {reply:'The model returned an unsupported response. Review your model in Agent settings.',job:null,engine,failed:true}
+    if(result.action==='tmux') return sessionCheck(this,self,current,{filter:result.value||'all',countOnly:true,inventorySession})
+    if(result.action==='tmux_create') return this.createEmptySession(self,target,result.value)
+    if(result.action==='schedule'){
+      requireThat(this.agent?.canConfigure(self),403,'Open Schedules from the owner account.')
+      let input
+      try{input=JSON.parse(result.value)}catch{}
+      const draft=proposedDraft(this,self,input||{},target,engine)
+      if(draft.timing) draft.timing.mode='prompt'
+      return draft
+    }
+    // Resolve saved action preferences only after the model has selected an
+    // action, and re-check both the pin and the live destination before use.
+    const chosen=this.device(route.choose(result.action).id,self)
+    const proposal=validate(result.action,result.value,chosen)
+    if(!proposal.action) return {...proposal,job:null,engine,failed:true}
+    const choice=advise===true && this.pool?.offer(self,chosen,message,proposal)
+    if(choice) return {...choice,engine}
+    return {...await this.dispatch(self,chosen,message,proposal),engine}
+  }
+  async planRequest(self,{text:raw,target=self,context='',advise=false,inventorySession,modelFirst}) {
+    if(modelFirst===true) return this.conversation(self,{text:raw,target,context,advise,inventorySession})
     const original=text(raw)
     const timing=this.goalRunner && !/^(?:note|copy|clipboard)\b/i.test(original)?readTiming(original):undefined
     if(timing?.error) return {reply:timing.error,job:null}
@@ -441,11 +515,11 @@ export class Hub {
       const step=routeCommand(line,this.devices(self),target)
       return !step.error && ['tmux','unsupported'].includes(readIntent(step.message))
     })) return {failed:true,reply:'Check terminal sessions separately from other actions.',job:null}
-    const observation=lines.length===1 && observe(this,self,selectedDevice,message,{timing,readTmux:this.readTmux})
+    const observation=lines.length===1 && observe(this,self,selectedDevice,message,{timing,readTmux:this.readTmux,inventorySession})
     if(observation) return {...await observation,observedTarget:selectedDevice.id}
     const route=routing(this,self,this.device(target,self),lines[0]!==message)
     const parts=lines.length===1?(this.goalRunner?separateSteps(message):[message]):[message,...lines.slice(1)]
-    if(promptOnly && parts.length>1) return {job:null,reply:'Use Agent mode or start a goal to run a multi-step request.'}
+    if(promptOnly && parts.length>1) return {job:null,reply:'Choose a provider in Agent settings or start a goal for a multi-step request.'}
     if(parts.length>8) return {reply:'Choose up to eight actions for each plan.',job:null}
     const writing=timing && /^(?:draft|write|summari[sz]e|compose)\b/i.test(message) && !/^write (?:a )?note\b/i.test(message)
     const writingBrief=writing?[message,...lines.slice(1)].join(' then '):''

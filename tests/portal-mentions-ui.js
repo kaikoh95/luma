@@ -35,7 +35,7 @@ export async function mentions({page,hub,owner,visit,ready,record,portal=false,d
   const nav=async route=>{
     await ready()
     await page.setViewportSize(wide)
-    await page.click(portal?'#rail [data-nav='+route+']':'nav [data-do='+route+']')
+    await page.click(portal?(route==='new'?'#new-chat':'#rail [data-nav='+route+']'):'nav [data-do='+route+']')
   }
   const once=(actual,prefix)=>{
     assert.equal(actual,prefix+' '+marker+'\n\nLuma references\n'+marker+' →\n'+prompt)
@@ -74,8 +74,7 @@ export async function mentions({page,hub,owner,visit,ready,record,portal=false,d
 
   await visit()
   const composer=page.locator(portal?'#text':'#input')
-  const mode=page.locator(portal?'#agent-mode':'#agent-toggle')
-  if(await mode.getAttribute('aria-pressed')!=='true') await mode.click()
+  assert.equal(await page.locator(portal?'#agent-mode':'#agent-toggle').count(),0)
   if(portal){
     // A target picker change and a local reference preview are not tasks.
     const target=page.locator('#target')
@@ -153,7 +152,7 @@ export async function mentions({page,hub,owner,visit,ready,record,portal=false,d
 
   // Saved prompts may themselves include references. Preview the snapshot
   // as literal text without expanding nested markers or launching another run.
-  await nav(portal?'chat':'new')
+  await nav('new')
   await page.setViewportSize(phone)
   for(const [query,title,kind] of [['@goal Second',goal,'Goal'],['@schedule Third',schedule,'Schedule']]){
     await composer.fill('')

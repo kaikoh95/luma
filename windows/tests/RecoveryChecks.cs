@@ -118,7 +118,7 @@ static class RecoveryChecks {
             sent.GetProperty("background").GetBoolean() && sent.GetProperty("target").GetString()=="mac" &&
             sent.GetProperty("chatId").GetGuid()==paused.ChatId && sent.GetProperty("resumeTurnId").GetGuid()==paused.TurnId &&
             sent.GetProperty("turnId").GetGuid()!=paused.TurnId && sent.GetProperty("agentRevision").GetString()==service.RunRevision &&
-            sent.EnumerateObject().Count()==8);
+            sent.GetProperty("modelFirst").GetBoolean() && sent.EnumerateObject().Count()==9);
         mock.IncludeGoal=false;
         mock.Fresh=state with {Agent=service with {RunRevision=null}};
         var legacy=await hub.ReviewContinuation(mock.Fresh,paused);

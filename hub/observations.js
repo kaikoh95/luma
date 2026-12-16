@@ -4,7 +4,7 @@ import {homedir} from 'node:os'
 import {promisify} from 'node:util'
 import {baseId} from './coordinator.js'
 
-// Read-only, coordinator-local observations. No prompt text enters an
+// Read-only, machine-local observations. No prompt text enters an
 // executable path, argument, environment variable, shell or tmux command.
 const execute=promisify(execFile)
 const binaries=['/opt/homebrew/bin/tmux','/usr/local/bin/tmux','/usr/bin/tmux']
@@ -162,11 +162,11 @@ export function sessionFollowUp(message,prior){
   if(filter) return 'List '+filter[1]+' tmux sessions'
   if(/^(?:how many|how many are there|(?:(?:show|give) me )?just the counts?)$/.test(request)) return 'Count '+list
 }
-export function observe(hub,self,device,message,{timing,readTmux=tmuxSnapshot}={}){
+export function observe(hub,self,device,message,{timing,readTmux=tmuxSnapshot,inventorySession}={}){
   const {kind,filter,countOnly}=selection(message)||{}
   if(!kind) return
   const reply=(text,failed=false)=>({reply:text,job:null,...(failed?{failed:true}:{}),engine:{type:'observation',name:kind==='tmux'?'tmux':kind==='resources'?'Machine resources':'Luma'}})
-  if(kind==='unsupported') return reply('Try “List tmux sessions” or “Count detached tmux sessions” on the coordinator. I don’t run terminal commands or read pane contents.',true)
+  if(kind==='unsupported') return reply('For a live session list, ask “List my tmux”. To attach and type, open Advanced and choose the machine. I don’t run terminal commands from chat.',true)
   if(timing) return reply('Ask for a live check in chat without a scheduled time.',true)
   if(kind==='tools'){
     const status=hub.agent?.toolStatus?.(self,device)
@@ -191,21 +191,51 @@ export function observe(hub,self,device,message,{timing,readTmux=tmuxSnapshot}={
     })
     return reply([device.name+' · Online',...detail].join('\n'))
   }
+  if((/\bmac(?:book)?\b/.test(message.toLowerCase()) && device.platform!=='macos') ||
+      (/\blinux\b/i.test(message) && device.platform!=='linux'))
+    return reply('The named machine differs from the selected destination. Check the selected destination.',true)
+  return sessionCheck(hub,self,device,{readTmux,filter,countOnly,inventorySession})
+}
+
+// A model can select only a fixed session summary on the user's destination.
+// No session names, terminal text or input reach the model.
+export function sessionCheck(hub,self,device,{readTmux=hub.readTmux||tmuxSnapshot,filter='all',countOnly=false,inventorySession}={}){
+  const reply=(text,failed=false)=>({reply:text,job:null,...(failed?{failed:true}:{}),engine:{type:'observation',name:'tmux'}})
+  if(!['attached','detached','all'].includes(filter)) return reply('Choose all, attached or detached sessions.',true)
   const sender=hub.clipOwner(self)
   const authorized=()=>sender && sender===hub.clipOwner(self) && hub.identity(self).id==='owner' &&
     (self===baseId || sender.platform!=='web' || Date.parse(sender.expiresAt)>Date.now())
   if(!authorized()) return reply('This check is available only to the coordinator owner.',true)
-  if(device.id!==baseId || !['macos','linux'].includes(device.platform)) return reply('Choose the Mac or Linux coordinator to list its tmux sessions.',true)
-  if((/\bmac(?:book)?\b/.test(message.toLowerCase()) && device.platform!=='macos') ||
-      (/\blinux\b/i.test(message) && device.platform!=='linux'))
-    return reply('The named machine differs from the coordinator. Check the selected destination.',true)
-  // These two clients have the separate, owner-only inspector. A chat
-  // receipt needs only counts. Fetch names solely via Show names there.
+  if(!['macos','linux'].includes(device.platform)) return reply('Choose a Mac or Linux coordinator or paired desktop to list tmux sessions.',true)
+  // Chat receives counts. Only opening Advanced retrieves names or refs.
   const card=hub.sessions?.inTurn && (self===baseId || sender.platform==='web' && !!sender.cloudPin)
   const options={filter,countOnly,allowNames:!card,authorized,deviceName:device.name,signal:hub.sessions?.signal?.()}
-  return Promise.resolve().then(()=>authorized()?readTmux(options):failure(accessChanged)).catch(()=>failure(unavailable)).then(result=>{
+  const read=async()=>{
+    if(!authorized()) return failure(accessChanged)
+    if(device.id===baseId) return readTmux(options)
+    if(!card || device.shared || device.accountId!=='owner') return failure('Use the owner’s workspace to check one of your own desktops.')
+    if(!device.online) return failure('The selected machine is offline. Reconnect and check again.')
+    // Reuse Advanced's exact sender and target. A direct grant is checked
+    // separately by sessionInventory on each call.
+    const requestAccess=()=>({access:true,text:'Open Advanced and request access on this machine to check its tmux sessions.'})
+    const grant=hub.assistance?.status(self)?.targets?.find(t=>t.id===device.id || t.target===device.id)
+    const access=grant?.terminalDirect?{}:{sessionId:inventorySession}
+    if(!grant?.terminalDirect && (typeof inventorySession!=='string' || !inventorySession)) return requestAccess()
+    const {sessionInventory}=await import('./session-inventory.js')
+    try{
+      const {total,attached,checkedAt}=await sessionInventory(hub,self,{target:device.id,countOnly:true,...access},options.signal)
+      return {inventory:{checkedAt,total:filter==='attached'?attached:filter==='detached'?total-attached:total,
+        attached:filter==='detached'?0:attached}}
+    }catch(error){
+      if(error.status===403) return requestAccess()
+      return failure(error.status===409?'Take over the current screen task before checking sessions.':
+        'Cannot verify tmux on the selected desktop. Check its installation and screen access in Advanced.')
+    }
+  }
+  return read().catch(()=>failure(unavailable)).then(result=>{
     if(!authorized()) return reply(accessChanged,true)
     if(options.signal?.aborted) return reply('Session check stopped.',true)
+    if(result?.access) return {...reply(result.text,true),tmux:{access:true}}
     if(typeof result==='string'){
       // Legacy injected readers return a formatted list. Never surface their
       // unfiltered labels in a count or a filtered answer.

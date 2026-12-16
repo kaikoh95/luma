@@ -1,0 +1,16 @@
+.wa-profile,#wa-list li{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}
+.wa-profile,.wa-members{border:1px solid var(--line);border-radius:20px;padding:clamp(15px,2.5vw,24px);background:var(--surface,#fff);margin:16px 0}
+.wa-profile>div,.wa-profile p{min-width:0;overflow-wrap:anywhere}
+.wa-profile p{margin-top:4px}
+#wa-list{padding:0;margin:14px 0;list-style:none}
+#wa-list li{padding:12px 0;border-bottom:1px solid var(--line)}
+#accounts a.minor{display:inline-flex;align-items:center;padding:12px 15px;border-radius:12px;font-weight:550}
+#wa-dialog{background:var(--surface,#fff);color:var(--ink);border-radius:22px;border:1px solid var(--line);width:min(460px,94vw);max-height:90dvh;padding:clamp(17px,4vw,26px);box-shadow:0 24px 70px #13211f30}
+#wa-dialog::backdrop{background:#10252466}
+#wa-dialog h2{font-size:21px}
+#wa-dialog :is(label,select,input,small,p,.row){margin-top:12px;display:block}
+#wa-dialog :is(select,input){font-size:16px;color:inherit;background:var(--paper);border:1px solid var(--line);padding:10px;border-radius:12px;width:100%;text-overflow:ellipsis}
+#wa-dialog .row{display:flex;gap:10px;margin-top:20px}
+#wa-dialog button,#accounts-pair,#accounts button{min-height:44px}
+#wa-response:empty{display:none}
+@media(max-width:430px){#wa-dialog button,.wa-profile button{flex:1 0 100%}}

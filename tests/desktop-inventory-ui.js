@@ -11,7 +11,8 @@ const stateFor=(patch={})=>{
   return {self:patch.self||'mac',profile:{},account:{id:'owner',name:'Ada',role:'owner',...patch.account},
     accounts:[],jobs:[],timers:[],goals:[],schedules:[],notes:[],managedDevices:[],addresses:[],clips:[],chatSessions:[],
     assistance:{terminalV1:patch.terminal,terminalInline:patch.inline??patch.terminal,
-      targets:[{id:'peer',name:'Linux peer',platform:'linux',canRequest:true,inventoryV1:true}],session:patch.screen},
+      targets:[{id:'peer',name:'Linux peer',platform:'linux',canRequest:!patch.direct,inventoryV1:true,
+        ...(patch.direct?{terminalDirect:true,terminalInline:true,sessionManage:true}:{})}],session:patch.screen},
     pool:{id:patch.pool||'first',coordinatorId:patch.coordinator||'mac',offers:[],reserve:{},
       machines:[{id:'mac',status:patch.status||'ready',coordinator:true},{id:'peer',status:'ready'}]},
     devices:[{...device,id:'mac',platform:'macos',name:'Studio & Desk',...patch.device},
@@ -47,6 +48,11 @@ async function open(mode){
           engine:{type:text==='Check tmux sessions'?'observation':'model',name:'tmux'},
           tmux:{checkedAt:'2026-09-01T08:00:00Z',total:3,attached:2,filter:'all'}})
       }
+      if(method==='POST' && path==='/v1/session-manage'){
+        const data=JSON.parse(body)
+        ;(f.managed??=[]).push(data)
+        return Response.json({ok:true,name:data.name})
+      }
       if(method==='POST' && (path==='/v1/assist' || path==='/v1/terminal')){
         const data=JSON.parse(body)
         if(path==='/v1/assist' && data.op==='frame') return Response.json({image:document.createElement('canvas').toDataURL('image/jpeg')})
@@ -62,7 +68,7 @@ async function open(mode){
         }
         if(['terminalAttach','terminalDetach','terminalInput'].includes(data.op)){
           f.terminals.push({path,data})
-          const a=f.state.assistance,recipient=path==='/v1/assist'?a.session:a
+          const a=f.state.assistance,recipient=path==='/v1/assist'?a.session:data.target==='peer'?a.targets[0]:a
           if(f.holdTerminal) await new Promise(resolve=>{f.finishTerminal=resolve})
           if(f.rejectTerminal) return Response.json({error:'Session changed.'},{status:409})
           if(data.op==='terminalAttach') recipient.terminalRef=data.ref
@@ -95,7 +101,7 @@ async function open(mode){
 // Sampling the rendered pixels accounts for gradients, transparency and hover.
 async function poolContrast(page,theme){
   await page.evaluate(()=>document.fonts.ready)
-  const shot=await page.screenshot({animations:'disabled',style:'.pool-board *{-webkit-text-fill-color:transparent!important}'})
+  const shot=await page.screenshot({animations:'disabled',style:'#content *{-webkit-text-fill-color:transparent!important}'})
   const readings=await page.evaluate(async encoded=>{
     const image=await createImageBitmap(new Blob([Uint8Array.from(atob(encoded),c=>c.charCodeAt(0))],{type:'image/png'}))
     const canvas=document.createElement('canvas')
@@ -109,7 +115,7 @@ async function poolContrast(page,theme){
       return .2126*r+.7152*g+.0722*b
     }
     const values=[]
-    const nodes=document.createTreeWalker(document.querySelector('.pool-board'),NodeFilter.SHOW_TEXT)
+    const nodes=document.createTreeWalker(document.querySelector('#content'),NodeFilter.SHOW_TEXT)
     while(nodes.nextNode()){
       const node=nodes.currentNode
       if(!node.textContent.trim()) continue
@@ -126,7 +132,7 @@ async function poolContrast(page,theme){
     }
     return values
   },shot.toString('base64'))
-  for(const name of ['Pair machine','Add pool member','Manage sync','Join another pool','High CPU','Available','Use machine','Discard'])
+  for(const name of ['Pair machine','Add pool member','Manage sync','Join another coordinator','High CPU','Available','Use machine','Discard'])
     assert(readings.some(row=>row.label===name),name)
   assert.deepEqual(readings.filter(r=>r.ratio<4.5),[],theme+' pool text or controls need stronger contrast')
   const banner=readings.find(r=>r.label.startsWith('Reserves'))
@@ -152,7 +158,7 @@ try{
       .some(value=>value.includes('synthetic-label'))))
   }
   const names={target:'mac',countOnly:false}
-  await page.setViewportSize({width:1160,height:1640})
+  await page.setViewportSize({width:1160,height:2280})
   await page.evaluate(()=>{
     const state=fixture.state
     state.cloud={enabled:true}
@@ -168,7 +174,7 @@ try{
     await page.locator('html[data-theme="'+theme+'"]').waitFor()
     await page.mouse.move(0,0)
     const normal=await poolContrast(page,theme)
-    await page.locator('.pool-overview [data-do="people-add"]').hover()
+    await page.locator('#pool-members [data-do="people-add"]').hover()
     const hover=await poolContrast(page,theme)
     console.log(theme+' pool minimum contrast '+Math.min(normal,hover).toFixed(2)+':1 including hover')
   }
@@ -208,7 +214,7 @@ try{
   await closed()
   assert.match(await page.innerText('#advanced-status'),/Request screen access/)
   assert.deepEqual(await page.evaluate(()=>fixture.requests),[])
-  await page.getByRole('button',{name:'Request access'}).press('Enter')
+  await page.getByRole('button',{name:'Request control'}).press('Enter')
   assert.deepEqual(await page.evaluate(()=>fixture.requests),[{op:'request',target:'peer'}])
   assert.deepEqual(await calls(),[names])
   assert.deepEqual(await page.evaluate(()=>fixture.unexpected),[])
@@ -275,7 +281,7 @@ try{
   await row.waitFor()
   await machine.selectOption('peer')
   await closed()
-  await page.getByRole('button',{name:'Request access'}).press('Enter')
+  await page.getByRole('button',{name:'Request control'}).press('Enter')
   assert.equal(await page.evaluate(()=>fixture.requests.length),2)
   const screen={id:'first',active:true,hosting:false,inventoryV1:true,target:'peer',sender:'mac',until:Date.now()+60000}
   const start=(await calls()).length
@@ -388,6 +394,27 @@ try{
   await set()
   await closed()
   assert.equal(await page.getByText(/Synthetic output/).count(),0)
+  const ref='d'.repeat(32)
+  await page.evaluate(ref=>{fixture.ref=ref;fixture.holdFrame=false},ref)
+  await set({direct:true})
+  await row.waitFor()
+  assert.deepEqual((await calls()).at(-1),{target:'peer',countOnly:false})
+  assert.equal(await page.getByRole('button',{name:'Request control'}).count(),0)
+  await button('New session').click()
+  await inventory.locator('.sv-edit input').fill('Review')
+  await button('Create').click()
+  await button('End session synthetic-label').click()
+  await button('End session').click()
+  await button('Attach').click()
+  await inventory.locator('pre:focus').waitFor()
+  assert.equal(await terminal.textContent(),'Synthetic output\nReady')
+  assert.deepEqual((await terminalCalls()).at(-1),{path:'/v1/terminal',data:{op:'terminalAttach',target:'peer',ref}})
+  assert.deepEqual(await page.evaluate(()=>fixture.managed),[
+    {target:'peer',action:'create',name:'Review'},{target:'peer',action:'kill',ref}
+  ])
+  await set()
+  await closed()
+  assert.equal(await page.evaluate(()=>fixture.requests.length),2)
   await go('home')
   const before=(await calls()).length
   const ask=async text=>{await page.fill('#input',text);await page.click('#send')}

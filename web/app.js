@@ -10,7 +10,7 @@ import {tmuxReceipt,tmuxCard,chatReply} from './tmux-card.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel,screenFor} from './assist.js'
-import {chatLibrary} from './sidebar.js'
+import {chatLibrary,mountSidebar,titles,bindAccountMenu,chatPermissions} from './sidebar.js'
 import {chatMeter,currentUsage,conversationUsage,usageTotals,usageInfo,sessionPanel} from './metrics.js'
 import {usageChart} from './usage-chart.js'
 import {sessionSearch} from './usage-search.js'
@@ -24,6 +24,8 @@ const $ = selector=>document.querySelector(selector)
 const $$ = selector=>Array.from(document.querySelectorAll(selector))
 const esc = value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
 const icon = (key,cls='')=>`<svg aria-hidden="true" class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">${icons[key]||icons.Sparkles}</svg>`
+mountSidebar(icons)
+const accountMenu=bindAccountMenu()
 for(const node of $$('[data-icon]')) node.innerHTML=icon(node.dataset.icon)
 const input=$('#input'), dialog=$('#dialog'), content=$('#content'), main=$('main')
 const handlers=window.webkit?.messageHandlers
@@ -80,14 +82,21 @@ async function readProgress(body,signal){
      (row.agent.handoff || row.agent.browserControl || handoff || handoffPulse || !$('#session-takeover').hidden)) syncHandoff(row)
   return packet
 }
-let agentDraft=false,agentSetupQueued=false
-// Sample the owner's preference only when creating a fresh composer. Polling
-// settings must never change the mode of an existing chat or draft.
-const newChatMode=()=>state.agent?.enabled===true && state.agent.startInAgent!==false
-const agentMode=()=>!!state.agent?.enabled && (view==='chat'?!!current?.agentMode:view==='home' && agentDraft)
+let agentSetupQueued=false
+// Resolve availability from the current owner snapshot at send time. Neither
+// a draft nor a saved conversation chooses the provider for its next turn.
+const canUseAgent=()=>state.agent?.enabled===true && belongsToOwner({},state)
+const permissions=chatPermissions($('#chat-permission'))
+function permissionContext(){
+  const chatId=view==='chat'?current?.id:''
+  const row=chatId && state.chatSessions?.find(s=>s.chatId===chatId)
+  return {agent:state.agent,scope:scopeOf(state),chatId,target,
+    eligible:canUseAgent() && !input.dataset.reviewTarget && !row?.scheduleId && !row?.agentGoalId &&
+      !row?.goalId && !(chatId && current?.automation)}
+}
 const references=referenceSource(()=>state,(query,signal)=>api('organizer',query,signal))
 const chatRefs=mentionField(input,{references,buttonHost:$('#composer .flex'),
-  enabled:()=>!!state.agent?.enabled && ['home','chat'].includes(view),
+  enabled:()=>canUseAgent() && ['home','chat'].includes(view),
   machine:{
     current:()=>target,
     allows:id=>!!targetDevice(id) && (state.assistance?.session?.hosting!==false || state.assistance.session.target===id),
@@ -116,8 +125,8 @@ function reconcileHistory(){
   })
   historyBase=raw
   const retained=new Set(historyList)
-  if(!retained.size) drafts.delete(homeDraft)
-  for(const c of previous.values()) if(!retained.has(c)) drafts.delete(c.id)
+  if(!retained.size){drafts.delete(homeDraft);permissions.clear()}
+  for(const c of previous.values()) if(!retained.has(c)){drafts.delete(c.id);permissions.forget(c.id)}
   if(current && !retained.has(current)){
     current=null
     if(view==='chat'){
@@ -243,13 +252,10 @@ async function readState() {
       leaveNote()
       progress?.stop()
       drafts.clear()
+      permissions.clear()
       chatRefs.restore()
     }
     state=updated
-    if(!state.agent?.enabled){
-      agentDraft=false
-      if(drafts.has(homeDraft)) drafts.get(homeDraft).agent=false
-    }
     if(finished) celebrate()
     if(!targetDevice(target)){
       target='mac'
@@ -283,7 +289,6 @@ async function readState() {
       celebrate()
     }
     if(!routed) {
-      if(!current && !input.value && !history.state?.chat) agentDraft=newChatMode()
       routed=true
       await restoreRoute()
     } else render()
@@ -294,15 +299,12 @@ async function readState() {
     online=false
     previews?.close()
     assist.status()
-    $('#request-peer-screen').hidden=true
     progress?.stop()
     syncTakeover()
     if([401,403].includes(e.status)) clearHandoff()
     else handoff?.sync()
     agent.syncFiles()
-    sections.delete('privacy')
-    $('#privacy').innerHTML=icon('WifiOff')+'Disconnected'
-    $('#privacy').classList.add('offline')
+    renderConnection()
     if(outboundReview || $('#agent-decision') || view==='pool' || view==='advanced' || view==='schedules' || view==='notes' || $('#content [data-do=review-outbound], [data-handoff], .chat-state.input') ||
       (view==='chat' && $('#content .agent-continue, #content .chat-outputs, #session-bar [data-do=pause-turn], #content [data-do=review-schedule], #schedule-agent[data-chat]')) ||
       (view==='activity' && $('#ready-heading'))) render()
@@ -349,14 +351,26 @@ function changed(key,fields){
   sections.set(key,next)
   return true
 }
+function renderConnection(){
+  if(!changed('privacy',online?[true,withAI(),state.intelligence]:[false])) return
+  const button=$('#privacy')
+  const ai=online && withAI()
+  const status=!online?'Disconnected':ai?providerBadge(state.intelligence):'Set up Chat'
+  const symbol=!online?'WifiOff':ai && state.intelligence?.local===false?'Globe':'ShieldCheck'
+  button.classList.toggle('offline',!online)
+  button.title=online && ai?state.intelligence?.name||status:status
+  button.querySelector('svg').outerHTML=icon(symbol)
+  $('#privacy-status').textContent=status
+}
 let updateLibrary
 function renderRail(waiting,attention){
-  if(changed('workspace-link',[!!state.cloud,state.cloud?.signedIn,state.cloud?.paired])){
+  if(changed('workspace-link',[!!state.cloud,state.cloud?.signedIn,state.cloud?.paired,state.cloud?.email,state.account?.name])){
     const entry=$('#workspace-link')
     const signedIn=state.cloud?.signedIn===true
+    $('#account-status').textContent=signedIn?(state.cloud.paired?'Signed in · Paired':'Signed in'):'Local account'
+    $('#account-identity').textContent=(signedIn && state.cloud.email) || state.account?.name || 'Luma'
     entry.hidden=!state.cloud
-    entry.textContent=signedIn?(state.cloud.paired?'Linked':'Signed in'):'Sign in'
-    entry.title=signedIn?'Manage Luma sync':'Sign in to link this machine'
+    entry.querySelector('span').textContent=signedIn?(state.cloud.paired?'Manage Luma sync':'Pair this workspace'):'Sign in or create account'
     entry.dataset.do=signedIn?'cloud-info':'cloud-sign-in'
   }
   const rows=historyList.map(c=>{
@@ -370,7 +384,7 @@ function renderRail(waiting,attention){
     const list=$('#recents')
     const existing=new Map(Array.from(list.querySelectorAll('button'),n=>[n.dataset.id,n]))
     if(!rows.length) list.replaceChildren()
-    else if(!list.firstElementChild) list.innerHTML='<div class="side-heading">Recent</div>'
+    else if(!list.firstElementChild) list.innerHTML='<div class="side-heading">Recent chats</div>'
     rows.forEach(([id,title,phase],index)=>{
       let entry=existing.get(id)
       if(!entry){
@@ -395,7 +409,15 @@ function renderRail(waiting,attention){
   }
   const count=String(waiting+attention.length+(state.linkedMac?.pending||0)||'')
   if($('#count').textContent!==count) $('#count').textContent=count
-  if(changed('nav',view)) for(const item of $$('nav [data-do],aside button[data-do=usage]')) item.classList.toggle('selected',item.dataset.do===view)
+  if(changed('nav',view)){
+    const child=['pool','activity'].includes(view)
+    for(const item of $$('aside nav [data-do],aside button.settings')) item.classList.toggle('selected',item.dataset.do===(child?'settings':view))
+    $('#settings-index').hidden=view!=='settings'
+    $('#settings-permissions').hidden=!handlers?.lumaPermissions
+    content.hidden=view==='settings'
+    $('.settings-back').hidden=!child
+    if(view==='settings') $('#settings-index').scrollTop=0
+  }
 }
 // Only the coordinator knows when the task is between tools. Stored progress
 // may predate a restart, an approval or another window's Stop.
@@ -405,21 +427,15 @@ function canPause(task){
   return session?.turnId===task.turnId && session.state===task.phase && !session.agent?.pending && session.agent?.canPause===true
 }
 function renderControls(){
+  if(view==='home' || view==='chat') permissions.sync(permissionContext())
   const d=targetDevice(target)
-  const request=$('#request-peer-screen')
-  request.hidden=!!(handoffRequest()?.device || state.assistance?.session || !online || !d?.online || input.dataset.reviewTarget ||
-    target===state.self || target==='mac' || !screenFor(state.assistance,target)?.canRequest)
-  if(!request.hidden){
-    const label='Request screen control on '+d.name
-    if(request.title!==label){request.title=label;request.setAttribute('aria-label',label)}
-  }
   if(!d) return
   syncTakeover()
   const task=visibleTurn(),steer=task && !locked()
   const pausable=canPause(task)
   const proposal=task?.agent?.pending && state.jobs.find(j=>j.id===task.agent.pending)
   const reviewing=proposal?.status==='pending' && !proposal.approvedUntil
-  if(!changed('controls',[view,state.devices,target,input.dataset.reviewTarget,task?.turnId,task?.phase,reviewing,task?.assigned,task?.target,pausable,locked(),agentMode(),state.agent,withAI(),state.profile.name,new Date().getHours()])) return
+  if(!changed('controls',[view,state.devices,target,input.dataset.reviewTarget,task?.turnId,task?.phase,reviewing,task?.assigned,task?.target,pausable,locked(),canUseAgent(),state.agent,withAI(),state.profile.name,new Date().getHours()])) return
   const bar=$('#session-bar')
   const stop=bar.querySelector('[data-do=stop-turn]'),focus=document.activeElement
   let pause=bar.querySelector('[data-do=pause-turn]')
@@ -445,8 +461,8 @@ function renderControls(){
     stop.disabled=locked()
   }
   if(focused && (bar.hidden || !focus.isConnected || focus.disabled)) focusComposer()
-  agent.controls(agentMode(),view==='home')
-  const hint=steer?'What should I change?':agentMode()?'Give Agent a task…':withAI()?'Ask Luma anything…':'What should I do on this device?'
+  agent.controls(canUseAgent(),view==='home')
+  const hint=steer?'What should I change?':canUseAgent()?'Ask Luma or give it a task…':withAI()?'Ask Luma anything…':'What should I do on this device?'
   if(input.placeholder!==hint) input.placeholder=hint
   $('#send').title=steer?'Steer this chat':'Send message'
   $('#send').setAttribute('aria-label',$('#send').title)
@@ -463,7 +479,6 @@ function renderControls(){
     const same=$$('#target-menu button').find(b=>b.dataset.do===menuFocus.do && b.dataset.id===menuFocus.id)
     ;(same||menu.querySelector('button'))?.focus({preventScroll:true})
   }
-  $('#tip').innerHTML=handlers?.lumaTimer?'Press <kbd>⌥</kbd><kbd>Space</kbd> to bring Luma forward':'Press <kbd>⌘</kbd><kbd>K</kbd> to start a new chat'
   const hour=new Date().getHours()
   const first=state.profile.name?.split(' ')[0]?.slice(0,25)
   $('#greeting').textContent='Good '+(hour<12?'morning':hour<18?'afternoon':'evening')+(first?', '+first:'')
@@ -798,6 +813,14 @@ function turnOutputs(msg,index,latest,scope,previous){
 function clearResults(){
   for(const host of $$('#content .chat-outputs')) renderOutputs(host)
 }
+function canOpenInventory(check){
+  if(!check || !online || !ownerRow({})) return false
+  const id=check.target
+  if(id==='mac') return pool.canInspect()
+  const d=targetDevice(id)
+  return !!(d?.online && !d.shared && d.accountId==='owner' && ['macos','linux'].includes(d.platform) &&
+    (check.access || (target===id && !input.dataset.reviewTarget && pool.inventoryAccess(id))))
+}
 function chatPatch(names){
   const fresh=current!==mountedChat
   const devicesChanged=changed('chatDevices',names)
@@ -809,14 +832,14 @@ function chatPatch(names){
   current.items.forEach((m,i)=>files(m).forEach(f=>latestFiles.set(f?.name,i)))
   const updates=[]
   const resumable=checkpoint(),draft=scheduleDraft()
-  const canInspect=pool.canInspect(),scope=resultScope()
+  const scope=resultScope()
   current.items.forEach((msg,i)=>{
     const job=jobs.get(msg.jobId||msg.agent?.pending)
     const goal=goals.get(msg.goalId)
     const canContinue=!!resumable && resumable.turnId===msg.turnId && i===current.items.length-1
     const decision=msg.agent?.pending && job?.status==='pending'?decisionFor(msg,job):null
     const key=JSON.stringify([versions.get(msg),job,canReview(job),approving.has(job?.id),decision?.key,goal?.state,offers.get(msg.offerId),canContinue,msg===draft,
-      tmuxReceipts.has(msg) && canInspect,files(msg).map(f=>latestFiles.get(f?.name)),msg.agent && scope])
+      canOpenInventory(tmuxReceipts.get(msg)),files(msg).map(f=>latestFiles.get(f?.name)),msg.agent && scope])
     const row=rows.get(msg)
     if(!fresh && !devicesChanged && row?.key===key) return
     const outputs=turnOutputs(msg,i,latestFiles,scope,fresh?null:row?.outputs)
@@ -855,11 +878,11 @@ function chatPatch(names){
           renderRich(bubble,msg.reply)
         else bubble.textContent=msg.reply
       }
-      const check=canInspect && tmuxReceipts.get(msg)
-      if(check && check.chatId===current.id && check.turnId===msg.turnId)
+      const check=tmuxReceipts.get(msg)
+      if(canOpenInventory(check) && check.chatId===current.id && check.turnId===msg.turnId)
         tmuxCard(bubble,check,()=>{
-          if(view!=='chat' || !pool.canInspect() || current?.id!==check.chatId) return
-          navigate('advanced', 'mac')
+          if(view!=='chat' || !canOpenInventory(check) || current?.id!==check.chatId) return
+          navigate('advanced',check.target)
         })
       if(!row) list.append(node)
       rows.set(msg,{node,key,outputs})
@@ -897,21 +920,24 @@ function advanced(){
     !reachable?'This machine is offline. Reconnect it and try again.':
     !supported?'Choose a Mac or Linux computer to use tmux.':
     inspect?'':!local && screenFor(state.assistance,advancedMachine)?.inventoryV1?
-      (screen?'Request screen access to see this computer’s sessions. The owner can allow tmux when approving.':
+      (screen?'Request screen access for this session or enable linked tmux access in Machine pool on that computer.':
         'Waiting for a compatible screen session on this machine.'):
-    'Session information is unavailable on this computer.'
+    local?'Session information is unavailable on this computer.':'On this computer, open Machine pool and enable linked tmux access.'
   return listTitle('Advanced')+`<section class="advanced-tools">
     <label for="advanced-machine">Machine</label>
     <select id="advanced-machine" aria-describedby="advanced-status">${device?'':'<option value="" selected disabled>Choose a machine</option>'}
       ${desktopMachines().map(d=>`<option value="${esc(d.id)}" ${d===device?'selected':''}>${deviceName(d.id)} · ${d.id==='mac'?'Coordinator':d.platform==='macos'?'Mac':d.platform==='linux'?'Linux':'Windows'}${d.online?'':' · Offline'}</option>`).join('')}
     </select>
     <div class="row"><span class="tile teal">${icon('Layers3')}</span><h3>tmux sessions</h3>
-      ${screen && supported?button('advanced-screen','Request access','primary',device.id):''}</div>
+      ${screen?button('advanced-screen','Request control','primary',device.id):''}</div>
     <p id="advanced-status" role="status" ${status?'':'hidden'}>${status}</p>
     <div id="advanced-sessions"></div></section>`
 }
 async function openScreenControls(id){
-  if(view!=='advanced' || id!==advancedMachine || !advancedAccess().screen) return toast('Review the selected machine and screen access first.')
+  const chosen=view==='pool'?online && id!==state.self && id!=='mac' && targetDevice(id)?.online &&
+    screenFor(state.assistance,id)?.canRequest && !state.assistance.session:
+    view==='advanced' && id===advancedMachine && advancedAccess().screen
+  if(!chosen) return toast('Review the selected machine and screen access first.')
   if(handoffRequest()?.device || input.dataset.reviewTarget || (target!==id && input.value)){
     return toast('Review your draft and the selected machine in chat before requesting access.')
   }
@@ -1183,7 +1209,7 @@ function withAI(){return state.canThink && (state.intelligence?.enabled ?? state
 function goals(){
   const items=state.goals.filter(g=>g.mode==='agent' && g.owner===state.self)
   if(!schedules.canGoal() && !items.length) return listTitle('Goals','')+
-    empty('ListChecks','Connect an agent to get started','Enable Agent in Settings and reconnect to the coordinator.')+
+    empty('ListChecks','Connect an agent to get started','Choose a provider in Agent settings and reconnect to the coordinator.')+
     button('agent-setup','Agent settings','primary')
   return listTitle('Goals',schedules.canGoal()?button('goal',icon('Plus')+'New goal','primary'):'')+ (items.map(g=>{
     const done=g.state!=='active'
@@ -1413,7 +1439,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
       const live=state.assistance?.session,connected=live?.id && live.id===manualShare?.id
       const note=live?connected?(live.active?'Stop sharing before handing back.':'Waiting for approval. Cancel to work at the device instead.'):
         'End screen sharing before handing back.':offered && target!==device.id?'Select '+device.name+' in the machine picker.':
-        eligible()?'Optional · Ask for up to five minutes of manual control. Someone at the other computer must approve. Sign in only with sharing off.':''
+        eligible()?'Optional · Request manual control. Someone at the other computer must approve. Sign in only with sharing off.':''
       if(get('screen-note').textContent!==note) get('screen-note').textContent=note
       get('screen').hidden=!note
       request.hidden=!eligible()
@@ -1671,7 +1697,7 @@ async function openScheduled(chatId,turnId,scheduleId,agentGoalId){
      (activePhase(session.state) && !activePhase(currentRow.state))) return unavailable()
   const target=session.requestedTarget||session.target
   const item={turnId,text:prompt,target}
-  const chat={id:chatId,title:agentGoalId?prompt.slice(0,72):session.scheduleName||'Scheduled Agent task',target,agentMode:true,items:[item]}
+  const chat={id:chatId,title:agentGoalId?prompt.slice(0,72):session.scheduleName||'Scheduled Agent task',target,automation:true,items:[item]}
   if(!receiveTurn(chat,item,session,result)) return unavailable()
   historyList.unshift(chat)
   persist()
@@ -1680,15 +1706,15 @@ async function openScheduled(chatId,turnId,scheduleId,agentGoalId){
 // Only the visible page needs a comparison. Keep pool telemetry and the
 // complete clipboard out of chat snapshots, and vice versa.
 let workflowPage
-function useWorkflow(kind,brief){
-  if(!online || view!=='workflows' || !schedules.canGoal()) return toast('Reconnect and enable Agent to use this workflow.')
+function useWorkflow(kind,brief,diagram){
+  if(!online || view!=='workflows' || !schedules.canGoal()) return toast('Reconnect and choose a provider to use this workflow.')
   if(kind==='goal') return schedules.agentGoal(brief)
   if(kind==='schedule') return schedules.planAgent(brief)
   if(drafts.get(homeDraft)?.value) return toast('Send or clear the draft in New chat before adding a workflow.')
   navigate('new')
   if(view!=='home') return
-  agentDraft=true
   input.value=brief
+  if(diagram) chatRefs.addDiagram(diagram)
   input.dispatchEvent(new Event('input',{bubbles:true}))
   renderControls()
   input.focus()
@@ -1716,7 +1742,6 @@ function pagePatch(){
     case 'workflows': data=[scopeOf(state),state.workflows,online,state.agent?.enabled,state.agent?.canConfigure];break
     case 'goals': data=[state.goals,names,online,state.agent?.revision,state.agent?.enabled];break
     case 'notes': data=scopeOf(state);break
-    case 'pool': data=[state.pool,state.devices,state.cloud?.enabled,!!state.linkedMac,online,scopeOf(state),state.account?.role];break
     case 'chats': data=scopeOf(state);break
     case 'advanced': data=advanced();break
     case 'usage': data=scopeOf(state);break
@@ -1725,10 +1750,23 @@ function pagePatch(){
       state.schedules.map(s=>s.status==='active' && Date.parse(s.nextAt)>Date.now()),
       state.goals.filter(g=>g.scheduleId).map(g=>[g.id,g.scheduleId,g.state,g.target,g.index,g.steps[g.index]]),
       state.jobs.map(j=>[j.id,j.status,j.approvedUntil>Date.now()])];break
-    case 'accounts': data=[state.account,state.accounts,names,state.managedDevices,state.shares,state.addresses,
-      state.webOrigin,state.linkedMac,state.cloud?.enabled,state.assistance?.available,state.assistance?.hostAvailable,state.assistance?.upstream,state.assistance?.accounts];break
+    case 'pool': data=[state.pool,state.devices,state.assistance?.targets,!!state.assistance?.session,online,scopeOf(state)];break
   }
   const replace=changed('page',[view,data])
+  if(view==='pool'){
+    // Capacity updates should leave focused member controls in place.
+    const mount=!content.querySelector('#pool-members')
+    const accessChanged=changed('members',[state.account,state.accounts,names,state.managedDevices,state.shares,state.addresses,
+      state.webOrigin,state.linkedMac,state.cloud?.enabled,state.assistance?.available,state.assistance?.hostAvailable,
+      state.assistance?.upstream,state.assistance?.accounts,state.assistance?.trustedCount])
+    if(!replace && !mount && !accessChanged) return
+    return ()=>{
+      if(mount) content.innerHTML='<div id="pool-machines"></div><section id="pool-members" aria-label="Pool members"></section>'
+      if(mount || replace) $('#pool-machines').innerHTML=pool.render()
+      if(mount || accessChanged) $('#pool-members').innerHTML=people.render()
+      if(mount) media.prune()
+    }
+  }
   // Reuse the mounted search field and selection across background reads.
   if(!replace && view==='notes' && library && notesSeen!==state.notes){
     const stale=!sameNotes(notesSeen,state.notes)
@@ -1741,7 +1779,7 @@ function pagePatch(){
     const entries=historyList.map(c=>{
       const row=turns.get(c.id),item=activeTurn(c)||c.items.at(-1)
       const turn=row?.turnId===item?.turnId?row:null
-      return {id:c.id,title:c.title,input:waiting.get(c.id),mode:c.agentMode?'Agent':'Chat',time:turn?.updatedAt,
+      return {id:c.id,title:c.title,input:waiting.get(c.id),mode:turn?.agent?.provider||item?.agent?.provider||(turn?.agent||item?.agent?'Agent':'Chat'),time:turn?.updatedAt,
         phase:item?.agent?.paused?'paused':turn?.state||item?.phase}
     })
     const dirty=changed('library-chats',entries)
@@ -1805,7 +1843,7 @@ function pagePatch(){
   }
   return ()=>{
     if(view==='clipboard' && state.clipSync && $('#clip-results')) return media.sync()
-    content.innerHTML=view==='advanced'?data:({pool:pool.render,notes,goals,clipboard:media.render,accounts:people.render})[view]?.()||''
+    content.innerHTML=view==='advanced'?data:({notes,goals,clipboard:media.render})[view]?.()||''
     media.prune()
     if(view==='goals') for(const title of content.querySelectorAll('.goal h3')){
       referenceReceipt(title)
@@ -1868,16 +1906,10 @@ function render(scroll=false) {
     main.dataset.view=['home','chat'].includes(view)?view:'list'
   }
   if(changed('title',[view,current?.title])){
-    $('#page').textContent=({home:'Companion',chats:'Chats',pool:'Machine pool',advanced:'Advanced',chat:current?.title,goals:'Goals',activity:'History',notes:'Notes',clipboard:'Clipboard',accounts:'Accounts',schedules:'Schedules',workflows:'Workflows',usage:'Usage'})[view]
+    $('#page').textContent=view==='chat'?current?.title:titles[view]||'Companion'
     $('#page').className='cut'
   }
-  if(online && changed('privacy',[withAI(),state.intelligence])){
-    $('#privacy').classList.remove('offline')
-    const model=withAI()?state.intelligence?.name||'AI':'Built-in commands'
-    const external=withAI() && state.intelligence?.local===false
-    $('#privacy').innerHTML=icon(external?'Globe':'ShieldCheck')+(withAI()?providerBadge(state.intelligence):'Local mode')
-    $('#privacy').title='Settings · '+model
-  }
+  renderConnection()
   $('#app').classList.toggle('plain',localStorage.getItem('plain')==='true')
   $('#app').classList.toggle('thinking',['sending','checking','queued','running'].includes(visibleTurn()?.phase))
   const waiting=pending().length,attention=needsInput()
@@ -1928,7 +1960,7 @@ function render(scroll=false) {
     content.animate([{opacity:.4,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:210,easing:'ease-out'})
   updateTimers()
 }
-const sheets=new Map([['install','link-access'],['tailscale','link-guide'],['join','link-mac'],['pair','pair'],['settings','settings']])
+const sheets=new Map([['install','link-access'],['tailscale','link-guide'],['join','link-mac'],['pair','pair']])
 async function restoreRoute(){
   if(notebook?.editor){
     if(location.pathname==='/notes' && linkedNote()===notebook.editor.id) return
@@ -1947,7 +1979,7 @@ async function restoreRoute(){
   if(chat && historyList.some(c=>c.id===chat)) return navigate('chat',chat,false)
   const screen=route?.screen||'home'
   if(overlays.includes(screen)){
-    navigate(screen==='settings'?'home':'accounts',null,false)
+    navigate('pool',null,false)
     return command(sheets.get(screen))
   }
   navigate(screen,null,false)
@@ -1970,6 +2002,7 @@ window.lumaReloadStatus=()=>{
   return 'ready'
 }
 window.lumaNavigate=screen=>{
+  if(screen==='accounts') screen='pool'
   if(!ownerScreens.includes(screen)) return false
   if(dialog.open && invite) return false
   writeRoute(screenPath(screen))
@@ -2006,7 +2039,7 @@ function navigate(next,id,push=true) {
   // A first message has no chat ID. Keep it separate from every retained
   // conversation when the user visits a list, opens a chat and goes Back.
   if(view==='home' && (next==='chat'?!!id:!['home','new'].includes(next))){
-    drafts.set(homeDraft,{...selection(),target,review:input.dataset.reviewTarget,agent:agentDraft})
+    drafts.set(homeDraft,{...selection(),target,review:input.dataset.reviewTarget})
   }
   if(view==='chat' && current && (next!=='chat' || id && current.id!==id)){
     if(input.value) drafts.set(current.id,selection())
@@ -2016,7 +2049,7 @@ function navigate(next,id,push=true) {
     screenChatID=crypto.randomUUID()
     assist.changeChat()
     drafts.delete(homeDraft)
-    agentDraft=newChatMode()
+    permissions.forget()
     delete input.dataset.reviewTarget
     current=null
     input.value=''
@@ -2028,7 +2061,6 @@ function navigate(next,id,push=true) {
     input.value=position?.value||''
     chatRefs.restore(position?.refs)
     if(position){
-      agentDraft=!!state.agent?.enabled && position.agent
       const valid=targetDevice(position.target)
       target=valid?position.target:'mac'
       if(position.review || !valid) input.dataset.reviewTarget='required'
@@ -2053,11 +2085,11 @@ function navigate(next,id,push=true) {
   if(next==='chat' && !current) next='home'
   if(next==='advanced' && view!=='advanced'){
     const session=state.assistance?.session
-    advancedMachine=id==='mac'?'mac':session?.active && session.hosting===false && session.target===target?target:'mac'
+    advancedMachine=id && desktopMachines().some(d=>d.id===id)?id:session?.active && session.hosting===false && session.target===target?target:'mac'
   }
   view=next
   if(push) writeRoute(screenPath(next==='chat'?'home':next),false,next==='chat'?{chat:current.id}:null)
-  document.title='Luma'+(next==='chat'||next==='home'?'':' · '+next[0].toUpperCase()+next.slice(1))
+  document.title=titles[next]?'Luma · '+titles[next]:'Luma'
   render(true)
   if(['home','chat'].includes(view)){adjust();focusComposer(position)}
 }
@@ -2184,7 +2216,7 @@ function syncTurns(sessions){
     if(s.scheduleId || s.agentGoalId || !['running','queued','waiting'].includes(s.state) || known.has(s.chatId)) continue
     // The local transcript may have been erased while the coordinator was busy.
     known.add(s.chatId)
-    historyList.push({id:s.chatId,title:'Background task',target:s.requestedTarget||s.target,agentMode:!!s.agent,items:[]})
+    historyList.push({id:s.chatId,title:'Background task',target:s.requestedTarget||s.target,items:[]})
     changed=true
   }
   for(const chat of historyList){
@@ -2294,19 +2326,19 @@ function continueAgent(id){
     await refresh(true)
     if(!valid() || !resumeHistory() || !valid()) return
     close()
-    ask(message,true,resume).catch(e=>toast(e.message))
+    ask(message,resume).catch(e=>toast(e.message))
   }
 }
-async function ask(message,fromComposer=false,resume=null){
+async function ask(message,resume=null){
   let text=message.trim()
   if(!text) return
-  if(fromComposer && !resume){
+  if(!resume){
     try{
       const expanded=chatRefs.read().trim()
       if(expanded!==text){
-        if(!agentMode() && !/^agent:/i.test(text)) return toast('Switch to Agent to send this reference.')
+        if(!canUseAgent()) return toast('Choose an available provider in Agent settings to send references.')
         if(state.assistance?.session?.hosting===false && /^(?:agent|control mac)\s*:/i.test(text))
-          return toast('Use Agent mode without a screen command to send references.')
+          return toast('Send references separately from a screen command.')
         text=expanded
       }
     }catch(e){return toast(e.message)}
@@ -2314,7 +2346,7 @@ async function ask(message,fromComposer=false,resume=null){
   const destination=resume?.target||target
   if((!resume && input.dataset.reviewTarget) || !targetDevice(destination)) return toast('Choose a destination before sending this draft.')
   const share=state.assistance?.session
-  if(fromComposer && !resume && share?.hosting===false && share.target===target && /^(?:agent|control mac)\s*:/i.test(text)){
+  if(!resume && share?.hosting===false && share.target===target && /^(?:agent|control mac)\s*:/i.test(text)){
     try{
       const message=await assist.chat(text)
       if(message) toast(message)
@@ -2323,24 +2355,16 @@ async function ask(message,fromComposer=false,resume=null){
     return
   }
   if(assist.taskActive && (!current || view!=='chat')) return toast('End the app task before starting a chat.')
-  // Only a message the user submits in this composer may replace its active task.
-  if(visibleTurn() && !fromComposer) navigate('new')
   if(locked()) return
-  const prior=visibleTurn()
-  const explicitAgent=fromComposer && /^agent:\s*\S/i.test(text)
-  if(explicitAgent && !state.agent?.enabled) return toast('Agent is unavailable. Check Agent settings before sending.')
-  const useAgent=!!resume || fromComposer && (agentMode() || explicitAgent)
-  if(!prior && !useAgent && /^(?:goal|routine|plan actions):\s*./i.test(text)) {
-    schedules.agentGoal(text.slice(text.indexOf(':')+1).trim())
-    return
-  }
+  const prior=visibleTurn(),useAgent=canUseAgent()
+  if(!useAgent && (resume || /^agent:/i.test(text))) return toast('Agent is unavailable. Check Agent settings before sending.')
+  const permission=permissionContext()
   if(!current || view!=='chat') {
-    current={id:crypto.randomUUID(),title:text.split('\n')[0].slice(0,72),agentMode:useAgent,items:[]}
-    agentDraft=false
+    current={id:crypto.randomUUID(),title:text.split('\n')[0].slice(0,72),items:[]}
     historyList.unshift(current)
   }
   const chat=current,item={text,target:destination,turnId:crypto.randomUUID(),phase:'sending'}
-  if(useAgent && !resume) chat.agentMode=true
+  const override=useAgent && !resume?permissions.fields(permission,chat.id):{}
   const context=chat.items.slice(-3).filter(m=>m.text).map(m=>'Human: '+m.text+(m.reply?'\nLuma: '+m.reply:'')).join('\n').slice(-1300).replace(/^[\uDC00-\uDFFF]/,'')
   if(prior) statusRequests.delete(prior)
   chat.target=target
@@ -2352,8 +2376,11 @@ async function ask(message,fromComposer=false,resume=null){
   navigate('chat')
   persist()
   try {
-    const result=await api('ask',{text,target:item.target,context,chatId:chat.id,turnId:item.turnId,advise:true,background:true,
-      ...(useAgent?{agent:true}:{}),...(resume?{resumeTurnId:resume.turnId,agentRevision:resume.revision}:{}),
+    const inventorySession=item.target!=='mac' && item.target===target && !input.dataset.reviewTarget &&
+      (!manualShare || state.assistance?.session?.id!==manualShare.id) && pool.inventoryAccess(target)?.sessionId
+    const result=await api('ask',{text,target:item.target,context,chatId:chat.id,turnId:item.turnId,advise:true,background:true,modelFirst:true,
+      ...(inventorySession?{inventorySession}:{}),
+      ...(useAgent?{agent:true,...override}:{}),...(resume?{resumeTurnId:resume.turnId,agentRevision:resume.revision}:{}),
       steer:!!prior,...(prior?{previousTurnId:prior.turnId}:{})})
     if(!receiveTurn(chat,item,result.session,result.background?null:result)) throw Error('Session changed.')
     if(prior){
@@ -2424,7 +2451,7 @@ function modal(title,html){
 function close(sync=true){
   if($('#sync-ticket')) $('#sync-ticket').value=''
   workspacePanel=null
-  if($('#workspace-signin') || $('#sync-panel')) $('#modal').replaceChildren()
+  if($('#workspace-signin') || $('#sync-panel') || $('#link-code')) $('#modal').replaceChildren()
   noteRemoval=undefined
   const review=outboundReview,fromSchedule=dialog.open && !!$('#schedule-agent[data-chat]')
   outboundReview=null
@@ -2462,13 +2489,12 @@ function close(sync=true){
 function confirmModal(title,description,action,label,id){
   modal(title,`<p>${description}</p><div class="row">${button(action,label,'danger',id)}${button('close','Cancel')}</div>`)
 }
-function settings(){
-  modal('Settings',`${agent.settingsEntry()}
+function preferences(){
+  modal('Chat and profile',`${agent.settingsEntry()}
     <section class="model-settings" aria-label="AI settings"></section>
     ${handlers?.lumaPermissions?`<button class="agent-settings permissions-entry" data-do="mac-permissions">${icon('ShieldCheck')}<span>Mac permissions<small>Review access for this Mac and choose what to allow</small></span>${icon('ChevronRight')}</button>`:''}
-    <div class="profile-fields"><div>
+    <div class="profile-fields">
     <label for="name">Your first name</label><input id="name" maxlength="40" value="${esc(state.profile.name)}"></div>
-    <div><strong>Appearance</strong><luma-appearance></luma-appearance></div></div>
     <label class="toggle"><input type="checkbox" id="character" ${localStorage.getItem('plain')==='true'?'':'checked'}>Animated character</label>
     <div class="row save-preferences">${button('save-settings','Save settings','primary')}${button('clip-settings','Clipboard sync')}</div>
     <details class="local-history"><summary>Local history</summary>
@@ -2611,10 +2637,11 @@ async function signIn(){
   }
 }
 function pairForm(accountId=state.account.id){
-  if(!pairAccount(accountId)) return toast('This membership is no longer available. Check Accounts.')
+  if(!pairAccount(accountId)) return toast('This membership is no longer available. Check Machine pool.')
   const hosts=state.addresses
   const selected=hosts.find(h=>h.kind==='lan')?.host || state.network || hosts.find(h=>h.kind==='tailscale')?.host
   modal('Pair a device',`<div class="sync-setup">
+    <div class="row">${button('link-mac',state.linkedMac?'Linked coordinator':'I have a pairing link')}</div><hr>
     ${accountChoice(accountId)}
     <div class="row">${button('people-add',icon('Plus')+'Add pool member')}</div>
     <hr><h3>Luma sync</h3>
@@ -2625,13 +2652,13 @@ function pairForm(accountId=state.account.id){
     <p>New desktop pairs start with shared clipboard history on. Supported Mac and Windows apps can share future copies, including images and files. Protected copies are skipped. Sensitive information can still be shared. Existing opt-outs stay off. Manage in Clipboard.</p>
     <div class="row">${button('invite','Create pairing code',state.cloud?.enabled?'':'primary')}</div>`:'<p>No direct network available.</p>'}
     ${state.webOrigin?'<div class="row">'+button('link-browser','Link browser')+'</div>':''}
-    <hr><div class="row">${button('link-access',icon('Download')+'Get the apps')}${button('link-mac',state.linkedMac?'Linked coordinator':'Join another coordinator')}</div></div>`)
+    <hr><div class="row">${button('link-access',icon('Download')+'Get the apps')}</div></div>`)
   const choice=$('#pair-account')
   const describe=()=>{
     const account=pairAccount(choice.value)
-    $('#pair-access').textContent=!account?'Membership changed. Reopen Accounts.':account.role==='owner'?
+    $('#pair-access').textContent=!account?'Membership changed. Reopen Machine pool.':account.role==='owner'?
       'Owner access is for your own devices and sign-in. For someone else, choose or add a pool member.':
-      account.name+' joins as a member with their own sign-in and clipboard. They can use only their machines and the access you share in Accounts.'
+      account.name+' joins as a member with their own sign-in and clipboard. They can use only their machines and the access you share in Machine pool.'
   }
   choice.onchange=describe
   describe()
@@ -2680,6 +2707,7 @@ async function createInvite(browser=false,cloud=false,owner=false){
     <img class="qr" alt="One-time pairing QR code" src="${info.qr}">
     <p>Expires in <time data-deadline="${info.expires}"></time></p><br>
     ${button('copy-invite',icon('Copy')+'Copy pairing link','primary')}
+    ${!browser?'<p>On the new Mac, choose <b>Devices → + → I have a pairing link</b>. On Windows, choose <b>Connect to coordinator</b>. Paste the link and keep this window open until paired.</p>':''}
     ${cloud&&browser?`<div class="sync-setup"><p>${instructions} All browsers signed in to that profile can use this membership.</p>${workspaceLink(member?'Workspace website':'Open workspace')}</div>`:''}</div>`)
   updateTimers()
 }
@@ -2705,16 +2733,6 @@ async function copy(value,valid=()=>true){
 async function command(action,id='',checkpointId,pointer=false){
   if(action==='review-outbound') return reviewOutbound(id)
   if(action==='continue-agent') return continueAgent(id)
-  if(action==='agent-toggle'){
-    if(!state.agent?.enabled) return agent.command('agent-setup')
-    const next=!agentMode()
-    if(view==='chat' && current){current.agentMode=next;persist()}
-    else agentDraft=next
-    agent.command('agent-dismiss')
-    renderControls()
-    focusComposer()
-    return
-  }
   if(action.startsWith('agent-')) return agent.command(action,id)
   for(const [screen,key] of sheets) if(key===action || (screen==='pair' && action==='people-pair')) writeRoute(screenPath(screen))
   if(action==='assist-request' && handoffRequest()?.device) return toast('Review this step in chat to request a screen.')
@@ -2722,7 +2740,7 @@ async function command(action,id='',checkpointId,pointer=false){
   if(action.startsWith('dest-')) return destinationCommand(action,id)
   if(action==='link-browser'){
     const selected=$('#dialog[open] #pair-account')?.value || id
-    if(selected && !pairAccount(selected)) throw Error('This membership is no longer available. Check Accounts.')
+    if(selected && !pairAccount(selected)) throw Error('This membership is no longer available. Check Machine pool.')
     return connections.command(action,selected)
   }
   if(action.startsWith('link-')) return connections.command(action,id,pointer)
@@ -2759,7 +2777,7 @@ async function command(action,id='',checkpointId,pointer=false){
     case 'pause-turn':await interruptTurn(id,'pause');break
     case 'stop-turn':await interruptTurn(id,'stop');break
     case 'advanced-screen':return openScreenControls(id)
-    case 'workflows': case 'chats': case 'advanced': case 'pool': case 'usage': case 'accounts': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
+    case 'workflows': case 'chats': case 'advanced': case 'pool': case 'usage': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
       if(action==='chat' && view==='activity' && !historyList.some(c=>c.id===id)){
         const row=state.chatSessions?.find(s=>s.chatId===id)
         if(scheduledRow(row)) return openScheduled(row.chatId,row.turnId,row.scheduleId)
@@ -2787,8 +2805,7 @@ async function command(action,id='',checkpointId,pointer=false){
     }
     case 'device': {
       const d=targetDevice(id)
-      modal(deviceName(id),`<p>${d.online?'Online':'Offline'} · ${esc(d.platform)}</p><strong>Available actions</strong>
-        <p>${d.capabilities.map(k=>actions[k]?.[2]).join(' · ')}</p>
+      modal(deviceName(id),`<p>${d.online?'Online':'Offline'} · ${esc(d.platform)}</p>
         <div class="row">${button('select','Send a request','primary',id)}${d.shared?'':button('people-grant','Share device','','/'+id)}${id==='mac'?button('pair','Pair a device'):d.shared?'':button('disconnect','Unpair','danger',id)}</div>`)
       break
     }
@@ -2813,12 +2830,13 @@ async function command(action,id='',checkpointId,pointer=false){
     case 'mac-permissions':
       if(handlers?.lumaPermissions){close();handlers.lumaPermissions.postMessage(action==='mac-full-control'?'fullControl':'open')}
       break
-    case 'settings':settings();break
+    case 'preferences':preferences();break
+    case 'settings':navigate('settings');break
     case 'save-settings':await saveSettings();break
     case 'clear-history':confirmModal('Clear local history?','This removes local chats, their Agent files and finished receipts. Active tasks keep running and remain available to stop.','erase','Clear history');break
     case 'erase':
       await post('edit',{kind:'history'})
-      historyList=[];current=null;drafts.clear();persist(true);syncTurns(state.chatSessions||[]);close();navigate('new');break
+      historyList=[];current=null;drafts.clear();permissions.clear();persist(true);syncTurns(state.chatSessions||[]);close();navigate('new');break
     case 'run': case 'decline': case 'cancel': {
       const status={run:'running',decline:'declined',cancel:'cancelled'}[action]
       const {job}=await post('jobs/'+id+'/resolve',{status})
@@ -2894,6 +2912,7 @@ document.addEventListener('click',async event=>{
   }
   if(!button || button.disabled) return
   const action=button.dataset.do
+  if(button.id==='privacy') $('#account-button').focus({preventScroll:true})
   const disable=!['target','sidebar','stop-turn','pause-turn'].includes(action)
   if(disable) button.disabled=true
   try {
@@ -2916,11 +2935,15 @@ document.addEventListener('change',e=>{
   }
 })
 dialog.addEventListener('cancel',event=>{event.preventDefault();close()})
-dialog.addEventListener('click',e=>{if(e.target===dialog) close()})
-$('#composer').onsubmit=e=>{e.preventDefault();ask(input.value,true)}
+$('#composer').onsubmit=e=>{e.preventDefault();ask(input.value)}
 document.addEventListener('keydown',e=>{
   if(dialog.open || e.isComposing) return
   if(e.key==='Escape') {
+    if(!$('#account-panel').hidden){
+      accountMenu(false)
+      $('#account-button').focus()
+      return
+    }
     const restore=!$('#target-menu').hidden || $('#app').classList.contains('nav-open')
     $('#target-menu').hidden=true
     $('#target').setAttribute('aria-expanded','false')
@@ -2934,11 +2957,20 @@ document.addEventListener('keydown',e=>{
   }
   if(e.key==='Enter' && !e.shiftKey && e.target===input) {
     e.preventDefault()
-    ask(input.value,true)
+    ask(input.value)
   }
 })
 window.addEventListener('lumaFocus',()=>{if(!handoff?.node.contains(document.activeElement)) focusComposer()})
-window.addEventListener('lumaReview',()=>{close();navigate('activity')})
+window.addEventListener('lumaReview',async()=>{
+  await refresh(true)
+  const s=state.assistance?.session
+  if(s?.hosting && !s.active && !s.connecting && online){
+    if(dialog.open && !$('#assist-consent')) return toast('Finish the open dialog, then choose Review.')
+    if(!dialog.open) await assist.command('assist-review',s.id)
+    return
+  }
+  if(!dialog.open) navigate('activity')
+})
 for(const [event,open] of [
   ['lumaHistory',()=>{navigate('clipboard');$('#search')?.focus()}],
   ['lumaSchedules',()=>navigate('schedules')]
@@ -3012,9 +3044,6 @@ function fileDraft(thread,name){
   if(!name) return
   const lead='Read the chat file "' + name + '" as data. '
   close(false)
-  thread.agentMode=true
-  persist()
-  agent.command('agent-dismiss')
   input.value=lead+'Summarize its main points in this chat.'
   renderControls()
   adjust()

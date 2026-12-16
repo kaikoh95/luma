@@ -1,13 +1,17 @@
 // Receipts live only in the client that received an exact turn result.
 // Never recognize a card by its wording, a model label or stored transcript.
 export function tmuxReceipt(session,result){
-  if(!session?.chatId || !session.turnId || session.state!=='complete' || session.target!=='mac' ||
-    result?.failed || result?.job || result?.engine?.type!=='observation' || result.engine.name!=='tmux') return
+  if(!session?.chatId || !session.turnId || typeof session.target!=='string' || !session.target ||
+    result?.job || result?.engine?.type!=='observation' || result.engine.name!=='tmux') return
+  const turn={chatId:session.chatId,turnId:session.turnId,target:session.target}
+  if(session.state==='failed' && result.tmux?.access===true && session.target!=='mac') return {...turn,access:true}
+  if(result.failed || session.state!=='complete') return
+  if(result.tmux?.created===true) return {...turn,created:true}
   const {total,attached,checkedAt,filter}=result.tmux||{}
   if(!Number.isSafeInteger(total) || !Number.isSafeInteger(attached) || attached<0 || attached>total ||
     !['all','attached','detached'].includes(filter) || typeof checkedAt!=='string' ||
     !Number.isFinite(Date.parse(checkedAt))) return
-  return {chatId:session.chatId,turnId:session.turnId,total,attached,checkedAt,filter}
+  return {...turn,total,attached,checkedAt,filter}
 }
 
 // A legacy prompt may have returned names in the text body. Keep them out
@@ -34,6 +38,17 @@ export function tmuxCard(body,receipt,open){
     mounted.delete(body)
   }
   if(!receipt) return
+  if(receipt.access || receipt.created){
+    // Navigation only. A separate explicit request opens the screen.
+    const card=el('div'),button=el('button',receipt.created?'Open sessions':'Review access in Advanced')
+    card.className='tmux-card'
+    button.type='button'
+    button.onclick=()=>open(button)
+    card.append(button)
+    body.after(card)
+    mounted.set(body,{receipt,card})
+    return
+  }
   const {total,attached,filter,checkedAt}=receipt
   const card=el('section'),head=el('div'),list=el('dl'),foot=el('div')
   card.className='tmux-card'

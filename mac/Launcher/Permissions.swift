@@ -538,9 +538,9 @@ private struct PermissionPanel: View {
                           systemImage: "person.2")
                         .font(.callout.weight(.medium))
                 }
-                Text("In Accounts, choose who can ask to control this Mac. Granting macOS permissions alone never starts a session.")
+                Text("In Machine pool, choose who can ask to control this Mac. Granting macOS permissions alone never starts a session.")
                     .font(.callout).foregroundStyle(.secondary)
-                Button("Review access in Accounts…") { navigate(.screen(.accounts)) }
+                Button("Review access in Machine pool…") { navigate(.screen(.pool)) }
             }
         }.fixedSize(horizontal: false, vertical: true).cardStyle()
     }

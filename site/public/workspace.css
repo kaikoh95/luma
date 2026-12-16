@@ -50,12 +50,14 @@ label{font-size:13px;font-weight:540}
 .divider{height:16px;width:1px;background:var(--line);margin-right:4px}
 #page{font-weight:540}
 .picker{position:relative;display:inline-flex;align-items:center;border-radius:22px;border:1px solid var(--line);max-width:100%;color:#404d46;background:white}
+.pool-choice{display:grid;gap:5px;padding:6px 8px 12px}
+.pool-choice:not(:has(option:nth-child(2))){display:none}
+.pool-choice label{font-size:12px;color:var(--copy)}
+.pool-choice .picker select{width:100%;min-height:40px}
 .picker:hover{background:var(--paper)}
 .picker select{appearance:none;background:none;border:0;outline:none;max-width:100%;border-radius:inherit;padding:8px 33px 8px 35px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .picker svg{width:16px;height:16px;position:absolute;pointer-events:none;left:12px}
 .picker svg:last-child{width:14px;left:auto;right:11px;color:var(--dim)}
-.topbar .picker{margin-left:7px;background:#f6faf7;color:#42685c;max-width:min(240px,24vw);font-size:12.5px}
-.topbar .picker:has(select:empty){display:none}
 #status{display:flex;align-items:center;gap:8px;font-size:12px;line-height:1.45;color:var(--dim);overflow-wrap:anywhere;min-width:0;flex:0 1 auto;max-width:40%;text-wrap:pretty}
 #status:empty{display:none}
 #status:before,.dot{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;flex:none;background:#b7c0b9}
@@ -76,24 +78,12 @@ label{font-size:13px;font-weight:540}
 @media(max-width:600px){
   #sync-health{order:8;flex-basis:100%;padding:0 6px;font-size:11.5px}
   #sync-health:has(+#status.warn){display:none}
+  .topbar:has(#account-button[aria-expanded=true]) #sync-health{visibility:hidden}
 }
-#account{position:relative}
-#account-button{position:relative;width:34px;height:34px;border-radius:50%;background:#e3f3ec;color:#226455;border:1px solid #d6e9df;padding:0;text-transform:uppercase}
-#account-button:hover,#account-button[aria-expanded=true]{background:#cce9dd}
 #account-button[data-update]:after{content:'';position:absolute;top:-1px;right:-1px;width:9px;height:9px;border:2px solid white;border-radius:50%;background:#08766a}
 @media(forced-colors:active){#account-button[data-update]:after{background:Highlight;border-color:Canvas;forced-color-adjust:none}}
-#account-panel{position:absolute;right:0;top:calc(100% + 9px);padding:8px;background:white;border:1px solid var(--line);border-radius:17px;box-shadow:0 15px 45px #253a3020,0 2px 7px #233e3008;width:min(312px,calc(100vw - 24px))}
-#account-panel small{margin:6px 10px 2px}
-#account-name{display:block;font-size:13px;font-weight:530;border-bottom:1px solid var(--line);padding:0 10px 13px;margin-bottom:6px;line-height:1.45}
-#account-panel a,#account-panel>button,#rail button:not(.icon){display:flex;align-items:center;justify-content:flex-start;gap:12px;padding:0 12px;min-height:39px;width:100%;background:none;border-radius:10px;font-size:13.5px;font-weight:490;color:#525954;text-align:left}
-#account-panel a:hover,#account-panel>button:hover,#rail button:not(.icon):hover,#rail [aria-current]:not([aria-current=false]){color:var(--ink);background:#ebeeea}
-#rail button[data-nav]{padding-block:9px;line-height:1.4}
-#rail button[data-nav][aria-current=page]{color:#0b6052;background:#dff1e9;font-weight:590}
-#rail button[data-nav][aria-current=page] svg{color:currentColor;stroke-width:2}
 .appearance{display:grid;justify-items:center;gap:8px;color:var(--copy);font-size:13px;font-weight:540}
 .appearance:has(luma-appearance:empty){display:none}
-#account-panel .appearance{justify-items:start;padding:12px 6px 14px;margin:6px 0;border-block:1px solid var(--line)}
-#account-panel .appearance>span{padding-inline:6px}
 #signin .appearance{margin:36px auto 0}
 #account-panel #signout{color:#a23727}
 #workspace-update{margin:5px 1px;padding:12px 12px 4px;background:var(--mint);color:#124f43;border-radius:13px;line-height:1.4;font-size:13.5px}
@@ -104,19 +94,13 @@ label{font-size:13px;font-weight:540}
 .mobile-new,#sidebar-close,.veil{display:none}
 #desk,.stage,#chat{display:flex;flex-direction:column;min-height:0;flex:1}
 .stage{overflow:auto}
-#rail{position:fixed;inset:0 auto 0 0;display:flex;flex-direction:column;width:var(--rail);background:var(--paper);border-right:1px solid var(--line);padding:0 13px max(14px,env(safe-area-inset-bottom));overflow:auto;scrollbar-width:thin;z-index:8}
+#rail{position:fixed;inset:0 auto 0 0;display:flex;flex-direction:column;width:var(--rail);background:var(--paper);border-right:1px solid var(--line);padding:0 15px max(14px,env(safe-area-inset-bottom));overflow:auto;scrollbar-width:thin;z-index:8}
 .compact #rail{display:none}
-.rail-brand{display:flex;align-items:center;justify-content:space-between;padding:0 9px;min-height:78px;margin-bottom:5px}
-#rail svg{color:#666f6a}
-.rail-scroll{display:flex;flex-direction:column;flex:1;min-height:70px;overflow:auto;scrollbar-width:thin}
-#rail nav,.rail-bottom,#recent-chats,#device-list{display:flex;flex-direction:column;gap:3px}
-#rail #new-chat{background:#fff;box-shadow:0 1px 3px #21362d08,0 1px 1px #15281f06;border:1px solid #e2e6e1;margin:2px 0 10px;color:var(--ink);font-weight:550;min-height:42px}
-#new-chat kbd{margin-left:auto;font:500 12px Inter,sans-serif;color:#888f89}
+.rail-brand{display:flex;align-items:center;justify-content:space-between;padding-left:8px;height:82px;flex:none}
+.rail-brand .brand{letter-spacing:-1.15px;font-weight:620}
 #rail .badge{margin-left:auto;font-size:11px;background:#e1f2ea;color:#0a7863;border-radius:16px;padding:3px 7px}
 .badge:empty{display:none}
-.recents{flex:1;min-height:95px;overflow:auto;margin-top:24px;scrollbar-width:thin}
-.rail-title{padding:6px 12px;color:#79817b;font-size:12px;font-weight:550;letter-spacing:.01em}
-#rail #recent-chats button,#rail #device-list button{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;min-height:34px;font-size:13px;font-weight:445}
+#rail #recent-chats button{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 #rail #recent-chats button[aria-current=page]{background:var(--hover,#e9eeeb);color:var(--ink)}
 #rail #recent-chats button:is([data-paused],[data-input]){display:flex;justify-content:space-between}
 #rail #recent-chats button:is([data-paused],[data-input]) .badge{background:#fff1d7;color:#794c0c;flex:none}
@@ -129,13 +113,7 @@ label{font-size:13px;font-weight:540}
 #waiting-input svg{width:16px;height:16px}
 .stage:has(#chat[hidden]) #waiting-input{display:none}
 #handoff-title{scroll-margin-top:18px}
-.empty-chats{padding:4px 12px;font-size:12.5px;color:#777e79}
-#recent-chats:not(:empty)+.empty-chats,.devices:has(#device-list:empty){display:none}
-.devices{max-height:26vh;overflow:auto;scrollbar-width:thin;margin-top:16px;flex:none}
-#rail #device-list button{display:flex;gap:10px}
 #rail #device-list .dot{margin-left:auto}
-#rail #device-list svg{width:16px;height:16px}
-.rail-bottom{border-top:1px solid var(--line);padding-top:14px;margin-top:15px}
 
 #chat{isolation:isolate;position:relative;overflow:auto;overflow-x:hidden;padding:0 var(--gap);scrollbar-width:thin}
 #chat-feed,#controls{width:min(100%,var(--col));margin:0 auto;flex:none}
@@ -200,7 +178,7 @@ label{font-size:13px;font-weight:540}
 #send{width:39px;height:39px;border-radius:50%;padding:0}
 #send svg{width:20px;height:20px;stroke-width:2.2}
 #ask:has(#text:placeholder-shown) #send{background:#23302b}
-#chat:has(#live-assist:not(:empty)) :is(#welcome,#screen-access){display:none}
+#chat:has(#live-assist:not(:empty)) #welcome{display:none}
 #chat:has(#live-assist:not(:empty)) #chat-feed{margin-top:0}
 #chat:has(#live-assist:not(:empty)) #controls{margin-bottom:0;padding-bottom:8px;position:static}
 #chat:has(.expanded){overflow:visible;isolation:auto}
@@ -404,17 +382,13 @@ progress.high{--fill:#d99c42}
 .note{display:flex;align-items:flex-start;gap:8px;margin:17px auto 0;max-width:550px;color:var(--dim);font-size:13px}
 .note svg{margin-top:2px;color:var(--teal)}
 /* Mac assistance is separate from the regular request and approval queue. */
-#screen-access,.live-bar,.live-tools,#live-plan .row,#screen-dialog .row {
+.live-bar,.live-tools,#live-plan .row,#screen-dialog .row {
   display:flex;align-items:center;gap:12px;flex-wrap:wrap
 }
-#screen-access,#live-assist {
+#live-assist {
   background:#f2fbf7;border:1px solid #c9e7dd;border-radius:20px;overflow:hidden
 }
-#screen-access {z-index:auto;justify-content:space-between;padding:18px 22px}
-#screen-access h2 {font-size:17px;letter-spacing:-.02em}
-#screen-access div {flex:1 1 280px}
-#screen-access p,#screen-notice {margin:4px 0 0;font-size:14px}
-#request-screen:disabled {cursor:default;background:#56716c}
+#screen-notice {margin:4px 0 0;font-size:14px}
 #screen-notice {color:#8a3b21}
 #screen-notice.confirmed {color:#115c4f}
 #live-assist:empty {display:none}
@@ -452,8 +426,6 @@ progress.high{--fill:#d99c42}
 #screen-dialog .toolbar {display:flex;gap:8px;align-items:center;justify-content:space-between}
 #screen-dialog-content p {font-size:14px}
 @media(max-width:540px){
-  #screen-access {padding:16px}
-  #screen-access button {width:100%}
   .live-bar {gap:6px;padding:9px;font-size:13px}
   .live-bar svg {display:none}
   .live-bar .danger {font-size:13px;padding:9px 11px}
@@ -467,14 +439,6 @@ progress.high{--fill:#d99c42}
 
 
 /* Keep the screen area and Stop button in the same scroll region as chat. */
-#screen-access{padding:13px 16px;border-radius:17px;background:#f8fbfa;border-color:#e0ebe7;gap:10px;margin-top:6px}
-#screen-access>svg{color:#438274;width:23px;height:23px;margin:0 3px}
-#screen-access h2{font-size:14px}
-#screen-access p{font-size:12.5px;line-height:1.45;margin-top:2px}
-#screen-access div{flex:1 1 195px}
-#request-screen{font-size:12.5px;background:#ddf1e9;color:#1a6759}
-#request-screen:disabled{background:#eff1ee;color:#5d6560;opacity:1}
-#request-screen:not(:disabled):hover{background:#cee9de}
 #screen-dialog-content p{margin:14px 0}
 #screen-dialog-content input,#screen-dialog-content textarea{margin:9px 0 14px}
 #screen-dialog-content .row{justify-content:flex-end}
@@ -485,7 +449,7 @@ progress.high{--fill:#d99c42}
 #chat:has(#live-assist:not(:empty)) #transcript{max-height:18dvh;overflow:auto}
 #desk:has(#live-assist.expanded) .stage{overflow:visible}
 #legacy-link{margin-top:16px}
-#rail .rail-title,#rail .empty-chats,#rail kbd,#chat-usage,.quiet,small,#status:not(.warn),.page-title span{color:#616c65}
+#chat-usage,.quiet,small,#status:not(.warn),.page-title span{color:#616c65}
 #text::placeholder,input::placeholder{color:#6f7772}
 :focus-visible{outline:3px solid #04796c;outline-offset:2px}
 #rail button:focus-visible,#recent-chats button:focus-visible{outline-offset:-3px}
@@ -517,17 +481,13 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
 }
 @media(max-width:1040px){
   .topbar{gap:7px;padding-left:14px;padding-right:16px}
-  .topbar .picker{margin-left:4px;max-width:21vw}
   .topbar #status:not(.warn){max-width:23%}
 }
 @media(max-width:800px){
   .workspace:has(#desk:not([hidden])):has(#connect[hidden]):not(.compact){padding:0}
   #rail{width:min(298px,88vw);padding-top:env(safe-area-inset-top);box-shadow:0 5px 36px #132b2030}
   .workspace:not(.compact) .veil{display:block;position:fixed;inset:0;width:100%;height:100%;background:#14261f65;border-radius:0;z-index:7}
-  #rail button:not(.icon),#rail #recent-chats button,#rail #device-list button{font-size:14px;min-height:44px}
-  #rail #new-chat{min-height:46px}
   #sidebar-close,.mobile-new{display:inline-flex}
-  .topbar .picker{max-width:28vw}
   .topbar, .topbar:has(.standalone){padding: max(10px,env(safe-area-inset-top)) 12px 10px;min-height:60px;gap:4px}
   .topbar .divider{margin-right:8px}
   .icon,#account-button,#send{width:44px;height:44px}
@@ -546,12 +506,9 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
 }
 @media(max-width:700px){
   .topbar #page,.divider{display:none}
-  .topbar .picker{max-width:min(46vw,230px);margin:0}
   #status:not(.warn),.topbar #status:not(.warn){order:10;max-width:100%;flex-basis:100%;padding:0 6px;gap:7px;font-size:11.5px}
   #status.warn{font-size:13px;max-height:25dvh;overflow:auto}
   .brand{margin:0 5px}
-  #account-button{background:#e3f3ec}
-  .rail-brand{min-height:64px}
   .setup-page{margin-top:15px}
   .setup-step,.setting{gap:12px;padding:17px}
   .setting>svg,.setup-step .step{width:28px;height:28px;padding:5px}
@@ -564,7 +521,6 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
 }
 @media(max-width:540px){
   .topbar, .topbar:has(.standalone){padding-left:10px;padding-right:10px;gap:2px}
-  .topbar .picker{max-width:calc(100% - 194px);font-size:12px}
   #welcome h1{font-size:clamp(27px,7.8vw,34px)}
   #welcome p{font-size:16px;margin-top:8px}
   #welcome{padding-bottom:16px}
@@ -573,11 +529,6 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   #ask{border-radius:21px;padding:16px 11px 10px 14px}
   .machine select{font-size:13px}
   #chat:has(#transcript:empty) #controls{padding-bottom:14px}
-  #chat-feed #screen-access{padding:11px 13px;gap:7px}
-  #screen-access>svg{display:none}
-  #screen-access p{font-size:12px}
-  #screen-access div{flex-basis:100%}
-  #screen-access button{min-height:44px}
   .setting>svg{display:none}
   .intro h1{font-size:28px}
   .intro p{font-size:14px}
@@ -599,15 +550,11 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   #screen-dialog{padding:18px}
 }
 @media(max-width:370px){
-  .topbar .picker svg:first-child{display:none}
-  .topbar .picker select{padding-left:10px;padding-right:24px}
-  .topbar .picker svg:last-child{right:6px}
   .stats{grid-template-columns:1fr}
   .stat{flex-direction:row;align-items:center;justify-content:space-between}
   .stat strong{order:2}
   .capacity{grid-template-columns:1fr}
   .usage-log summary{gap:5px}
-  .topbar .picker{max-width:calc(100% - 194px)}
   .setup-step .step{display:none}
   #chat .art{height:95px;transform:scale(.88);margin-bottom:10px}
   #chat #welcome{padding-bottom:10px}
@@ -626,18 +573,15 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
 #resume-assist{display:none;background:#fff1eb;color:#984125}
 .workspace:has(#chat[hidden] #live-assist:not(:empty)) #resume-assist{display:inline-flex}
 .workspace:has(#live-assist:not(:empty)) #link-pool{display:none}
-#account-panel{max-height:calc(100dvh - 78px);overflow:auto}
 #status.warn{max-height:24dvh;overflow:auto}
 #rail button,.setting button,#offers button,#machines button,#jobs button{max-width:100%;overflow-wrap:anywhere}
 @media(max-width:800px){
   #chat-usage{min-height:44px}
   #resume-assist{order:11;flex-basis:100%}
-  #screen-access:has(#request-screen:disabled) #request-screen{display:none}
   .workspace:has(#chat[hidden] #live-assist:not(:empty)) #resume-assist{font-size:13px}
 }
 @media(max-width:319px){
   #new-mobile{display:none}
-  .topbar .picker{max-width:max(84px,100% - 145px)}
 }
 
 /* Keep model selection discoverable without crowding machine targeting. */
@@ -647,28 +591,18 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
 #destinations{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px 18px;margin-block:16px 8px}
 #destinations label{display:grid;min-width:0;gap:6px;font-size:13px;font-weight:500}
 #destinations select{min-width:0;width:100%;padding:8px 10px;border:1px solid #b0b9b3;background:white;color:var(--ink);border-radius:10px;font:inherit;height:42px;text-overflow:ellipsis}
-#rail nav,.rail-bottom{flex:none}
-@media(max-height:820px),(max-width:800px){
-  .rail-brand{min-height:58px}
-  #rail :is(.recents,.devices){margin-top:10px;max-height:none;min-height:0;overflow:visible;flex:none}
-  .rail-bottom{padding-top:12px;margin-top:12px}
-}
 @media(max-width:600px){
   .tools{gap:6px}
   #model{max-width:38%;padding-inline:4px;min-height:44px}
   #destinations select{font-size:16px;height:46px}
   .tools .machine{max-width:calc(60% - 34px)}
 }
-.pool-access{border-top:1px solid var(--line);padding:18px 0;margin:24px 0}
 #move-coordinator{margin-top:16px}
 #move-dialog{width:min(572px,calc(100vw - 24px));max-height:90dvh;padding:clamp(16px,4vw,24px);color:var(--ink);
   border:1px solid var(--line);border-radius:22px;box-shadow:0 20px 70px #041e1933}
 #move-dialog::backdrop{background:#14373166}
 #move-dialog>.toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
 #move-title{font-size:20px}
-.pool-access summary{cursor:pointer;font-weight:550}
-.pool-access p{font-size:14px;line-height:1.6;margin-top:10px;overflow-wrap:anywhere}
-.pool-access a{color:#086d60;text-decoration:underline;text-underline-offset:3px}
 #jobs article button{margin-right:8px;margin-top:8px}
 #model.external{color:#77420d;background:#fff4e0}
 #external-model{font-size:12px;line-height:1.45;color:#6e441d;text-align:center;overflow-wrap:anywhere;margin:0 12px 9px}
@@ -704,7 +638,6 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
 #agent-handoff h2{font-size:16px}
 #agent-handoff header svg{background:#d8f1e6;border-radius:9px;padding:6px;width:30px;height:30px}
 #agent-handoff[data-computer] header> :first-child,#agent-handoff:not([data-computer]) header> :nth-child(2),
-#chat-feed:has(#agent-handoff[data-computer]) #screen-access{display:none}
 #agent-handoff[data-computer] #handoff-facts{display:block;padding:0;border:0;background:none;color:#415c52;font-size:13px}
 #agent-handoff[data-computer] #handoff-facts dt{font-weight:610;color:#16483d}
 #handoff-screen{margin-top:14px;display:flex;gap:10px 6px;align-items:center;flex-wrap:wrap;padding:12px;border:1px solid #c9e5da;border-radius:14px;background:white}
@@ -743,11 +676,6 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
 @media(max-width:380px){#chat-session button{padding-inline:7px}}
 
 /* Agent workspace */
-#agent-mode{gap:5px;padding:7px 11px;min-height:34px;flex:none;color:#3f5b53;background:#f8faf9;border:1px solid #dbe6e0;font-size:13px;font-weight:540;border-radius:20px}
-#agent-mode:hover{background:#ecf5f0}
-#agent-mode svg{width:15px;height:15px}
-#agent-mode[aria-pressed=true]{color:#06584b;background:#dcf5eb;border-color:#8ccdbd}
-#agent-mode:disabled{opacity:.82}
 #agent-description{margin:0 8px 9px;color:#355d53;font-size:12px;text-align:center;line-height:1.5;overflow-wrap:anywhere}
 #agent-log{margin:6px 0 12px 41px;max-width:610px;overflow-wrap:anywhere}
 #agent-log .chat-outputs{margin:0 0 12px}
@@ -881,17 +809,27 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   #agent-file-hint{text-align:left}
 }
 #agent-preview pre{background:#f5f7f6;white-space:pre-wrap;overflow:auto;line-height:1.6;font:14px/1.6 ui-monospace,monospace;padding:14px;max-height:58dvh;overflow-wrap:anywhere;border-radius:11px;user-select:text}
-#ask:has(#agent-mode:not([hidden])) .machine{min-width:0;max-width:36%}
-#ask:has(#agent-mode:not([hidden])) .machine select{min-width:0;width:100%}
+#ask .machine,#ask .permissions{min-width:0;max-width:36%}
+#ask .permissions:has(select[hidden]){display:none}
+#ask .picker select{min-width:0;width:100%;text-overflow:ellipsis}
 @media(max-width:540px){
   #agent-log{margin-left:2px}
   #agent-log .agent-brief{column-gap:13px}
   #agent-log .agent-brief span+span{border:0;margin:0;padding:0}
   #agent-log .agent-usage dl{grid-template-columns:repeat(2,minmax(0,1fr))}
-  #ask:has(#agent-mode:not([hidden])) .tools{gap:6px}
-  #ask:has(#agent-mode:not([hidden])) .machine{max-width:44%}
-  #ask:has(#agent-mode:not([hidden])) #model{display:none}
-  #agent-mode{font-size:12px;padding:7px 9px}
+  #ask .machine,#ask .permissions{max-width:44%}
+  #ask:has(#chat-permission:not([hidden])) .tools{
+    display:grid;grid-template-columns:minmax(36px,auto) minmax(0,1fr) minmax(0,1fr) 44px;
+  }
+  #ask:has(#chat-permission:not([hidden])) .machine{grid-column:1/3;max-width:100%}
+  #ask .permissions{grid-column:3/5;max-width:100%}
+  #ask:has(#chat-permission:not([hidden])) #model{grid-column:2/4;max-width:100%}
+  #ask:has(#chat-permission:not([hidden])) #send{grid-column:4}
+}
+@media(max-width:420px){
+  #ask .picker select{padding-inline:9px 25px;font-size:13px}
+  #ask .picker svg:first-child{display:none}
+  #ask .picker svg:last-child{right:7px}
 }
 
 #jobs article{scroll-margin-block:18px}
@@ -914,7 +852,7 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   #live-work:not([hidden]){margin-inline:4px}
 }
 
-#live-assist .live-bar .cut,#screen-access h2{min-width:0;overflow-wrap:anywhere}
+#live-assist .live-bar .cut{min-width:0;overflow-wrap:anywhere}
 #live-assist .live-bar .cut{flex:1}
 #screen-dialog-content{overflow-wrap:anywhere}
 #screen-dialog-content label{font-size:14px;font-weight:550}
@@ -955,21 +893,13 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   & :is(#connect,#signin,#load-failed){background:radial-gradient(ellipse 55% 55% at 49% 8%,#193930,transparent)}
   & :is(#signin-next,#device-code,#computer-reply,#computer-list small,#computer-review a,.setting p a,#connect .note a,.workspace-resources p a){color:var(--teal)}
   & .connect-mark svg{background:var(--surface)}
-  & :is(#account-button,#refresh[aria-busy=true],#workspace-update,#rail .badge){background:var(--mint);color:var(--teal);border-color:#31584f}
-  & #account-button:is(:hover,[aria-expanded=true]){background:#2e5a50}
+  & :is(#refresh[aria-busy=true],#workspace-update,#rail .badge){background:var(--mint);color:var(--teal);border-color:#31584f}
   & #account-button[data-update]:after{border-color:var(--paper);background:var(--teal)}
-  & #account-panel{background:var(--surface);box-shadow:0 14px 52px #0006;border-color:var(--edge)}
-  & #account-panel a,& #account-panel>button,& #rail button:not(.icon){color:var(--copy)}
-  & #account-panel a:hover,& #account-panel>button:hover,& #rail button:not(.icon):hover{background:var(--hover);color:var(--ink)}
   & #account-panel #signout,& #computer-reply.warn{color:var(--error)}
   & #update-hint,& #sync-health,& #sync-health[data-state=connecting]{color:var(--copy)}
   & #account-panel #workspace-update a{color:var(--teal)}
   & #account-panel #workspace-update a:hover{background:#2a514a}
-  & #rail #new-chat{background:var(--raised);color:var(--ink);border-color:var(--edge)}
-  & #rail #new-chat:hover{background:var(--hover)}
-  & #rail :is(svg,kbd,.rail-title,.empty-chats),& #chat-usage,& #sync-age,& #status:not(.warn){color:var(--dim)}
-  & #rail button[data-nav][aria-current=page]{background:var(--mint);color:var(--teal)}
-  & #rail button[aria-current=page] svg{color:currentColor}
+  & #chat-usage,& #sync-age,& #status:not(.warn){color:var(--dim)}
   & #rail #recent-chats button:is([data-paused],[data-input]) .badge,& #waiting-input{background:var(--amber-bg);color:var(--warning);border-color:#645034}
   & #sync-health:is([data-state=offline],[data-state=retry],[data-state=stale]){color:var(--warning)}
   & #status.warn,& #resume-assist{background:var(--error-bg);color:var(--error)}
@@ -985,14 +915,14 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   & #ask{background:var(--surface);border-color:var(--edge);box-shadow:0 12px 35px #0002}
   & #ask:focus-within{border-color:#65988d}
   & #text{background:transparent}
-  & :is(.picker,.topbar .picker,#agent-mode,#chat-session button){color:var(--copy);background:var(--raised);border-color:var(--edge)}
-  & :is(.picker,#agent-mode,#chat-session button):hover{background:var(--hover);border-color:#55716b}
+  & :is(.picker,#chat-session button){color:var(--copy);background:var(--raised);border-color:var(--edge)}
+  & :is(.picker,#chat-session button):hover{background:var(--hover);border-color:#55716b}
   & #ask:has(#text:placeholder-shown) #send{background:var(--ink)}
   & :is(#chat-files,#live-machine,#model,#chat-file-refresh,#agent-log .agent-brief,#agent-log .agent-usage dd){color:var(--teal)}
   & #model:hover{background:var(--hover)}
   & :is(#model.external,.agent-request){color:var(--warning);background:var(--amber-bg);border-color:#605035}
   & :is(#external-model,.agent-request>strong){color:var(--warning)}
-  & #agent-mode[aria-pressed=true],& #chat-session #session-pause,& #session-steer[aria-pressed=true]{color:var(--teal);background:var(--mint);border-color:#3a7667}
+  & #chat-session #session-pause,& #session-steer[aria-pressed=true]{color:var(--teal);background:var(--mint);border-color:#3a7667}
   & #chat-session{background:#172f2a;color:var(--ink)}
   & #chat-session #session-stop{color:var(--error)}
   & #session-detail:before,& #recent-chats [data-running]:before,& #live-machine:before{background:var(--teal)}
@@ -1014,7 +944,7 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
     background:linear-gradient(125deg,#1a302b,var(--surface) 78%);border-color:#314c46;color:var(--ink)
   }
   & :is(.advanced-picker label,#ready-progress>p,.usage-search svg,.tag){color:var(--copy)}
-  & :is(#advanced-status,#run-alert-toggle[aria-checked=true],.usage-search button,.progress-panel details summary,.pool-access a){color:var(--teal)}
+  & :is(#advanced-status,#run-alert-toggle[aria-checked=true],.usage-search button,.progress-panel details summary){color:var(--teal)}
   & .tag{background:var(--raised);color:var(--dim)}
   & :is(#destinations select,.advanced-picker select,.usage-search,#agent-provider,.auto-field :is(input,textarea,select)){background:var(--paper);color:var(--ink);border-color:var(--edge)}
   & .usage-search:focus-within{border-color:var(--teal)}
@@ -1035,28 +965,26 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   & :is(#agent-form header>svg,#agent-form .quiet,#agent-form .agent-flow svg,#agent-form .agent-flow h3,
       #agent-count,#agent-catalog summary small,#agent-check-result,#agent-handoff header,
       #agent-handoff[data-computer] #handoff-facts dt,#handoff-site){color:var(--teal)}
-  & #agent-form :is(#agent-start-option,.agent-flow),& #agent-handoff header svg,& #agent-permissions,
+  & #agent-form .agent-flow,& #agent-handoff header svg,
   & #agent-form #agent-check,& #handoff-screen button{background:var(--mint);color:var(--teal)}
   & #agent-form summary:hover,& #agent-catalog label:hover,& #agent-form #agent-check:hover,& #handoff-screen button:hover{background:var(--hover)}
-  & #agent-mcp-count,& #agent-catalog .agent-unavailable summary>small{background:var(--raised);color:var(--copy)}
-  & :is(#agent-form .agent-check:has(:disabled),#agent-form #agent-worker p,#handoff-screen-note,#handoff-status,
+  & #agent-mcp-count{background:var(--raised);color:var(--copy)}
+  & :is(#agent-form .agent-check:has(:disabled),#handoff-screen-note,#handoff-status,
       #handoff-help,#agent-handoff[data-computer] #handoff-facts){color:var(--copy)}
   & #handoff-screen #handoff-stop{background:var(--error-bg);color:var(--error)}
   & #agent-form p.problem,& #agent-check-result.problem{color:var(--error)}
   & #handoff-answer{border-color:var(--edge)}
 
   /* The shared screen itself keeps the colors sent by the machine. */
-  & :is(#screen-access,#live-assist,#live-assist.expanded,.live-stage,.live-tools .btn,#live-key){
+  & :is(#live-assist,#live-assist.expanded,.live-stage,.live-tools .btn,#live-key){
     background:var(--surface);border-color:var(--edge);color:var(--ink)
   }
-  & :is(.live-bar,#live-terminal .btn,#request-screen,#live-plan:not(:empty)){
+  & :is(.live-bar,#live-terminal .btn,#live-plan:not(:empty)){
     color:var(--teal);background:var(--mint);border-color:var(--edge)
   }
-  & #screen-access>svg,& #screen-notice.confirmed{color:var(--teal)}
+  & #screen-notice.confirmed{color:var(--teal)}
   & .live-bar .danger{color:white}
   & #live-work .danger,& #screen-notice{color:var(--error)}
-  & #request-screen:not(:disabled):hover{background:#28554c}
-  & #request-screen:disabled{background:var(--raised);color:var(--dim)}
 
   /* Notes, clipboard and schedules */
   & :is(.auto-dialog,.auto-dialog .auto-bar,.auto-chip,

@@ -21,11 +21,9 @@ sealed partial class MainWindow : Form {
     readonly ClipWatch copies = new();
     string page = "Companion", stamp = "", answer = "";
     FlowLayoutPanel feed = null!;
-    Label provider = null!, status = null!, header = null!, online = null!, agentHint = null!;
-    RadioButton chatOption = null!, agentOption = null!;
+    Label provider = null!, status = null!, header = null!, online = null!;
     ComposerMode mode = new();
     Surface compose = null!;
-    bool agentVisible;
     TextBox input = null!;
     ComboBox devices = null!;
 
@@ -271,12 +269,6 @@ sealed partial class MainWindow : Form {
         };
         send = Btn(compose,"Send  →",Dip(compose.Width)-110,14,96,44,async () => await Ask(),true);
         send.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        agentVisible = false;
-        chatOption = ModeOption("Chat",16,false);
-        agentOption = ModeOption("Agent",103,true);
-        agentHint = LabelFor(compose,"",203,103,Dip(compose.Width)-220,50,10,false,Muted);
-        agentHint.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-        chatOption.Visible = agentOption.Visible = agentHint.Visible = false;
         input.TextChanged += (_,_) => ShowAgent();
         provider.LiveSetting = System.Windows.Forms.Automation.AutomationLiveSetting.Polite;
         shell.SizeChanged += (_,_) => { if (state != null) Draw(true); };

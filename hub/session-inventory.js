@@ -15,7 +15,7 @@ export function inventoryOwner(hub,self){
 
 // Project even authenticated replies. In particular, a counts request must
 // never return supplied labels, other strings or unverified metadata.
-function project(inventory,countOnly,refs=false){
+export function project(inventory,countOnly,refs=false){
   const {checkedAt,total,attached,sessions,partial}=inventory||{}
   const valid=value=>requireThat(value,503,'Unable to verify this tmux list. Refresh to try again.')
   valid(typeof checkedAt==='string' && checkedAt.length===24 && Number.isFinite(Date.parse(checkedAt)) &&
@@ -61,6 +61,12 @@ export async function sessionInventory(hub,self,data,signal){
   const authorized=()=>!signal?.aborted && sender===hub.clipOwner(self) && inventoryOwner(hub,self)
   requireThat(authorized(),403,'Open the coordinator or its owner workspace.')
   const {target,countOnly,sessionId}=data||{}
+  if(target!==baseId && typeof target==='string' && typeof countOnly==='boolean' && Object.keys(data).length===2 &&
+     hub.assistance?.status(self)?.targets?.some(d=>d.id===target && d.terminalDirect)){
+    const result=await hub.assistance.relay.direct(self,target,{op:'inventory',countOnly},signal)
+    requireThat(authorized() && result?.ok,403,'Check access to the selected machine.')
+    return project(result.inventory,countOnly,true)
+  }
   requireThat(typeof countOnly==='boolean' && (target===baseId?Object.keys(data).length===2:
     typeof target==='string' && typeof sessionId==='string' && Object.keys(data).length===3),
     400,'Select a desktop and choose whether to show names.')

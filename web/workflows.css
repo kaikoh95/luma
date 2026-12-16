@@ -88,3 +88,82 @@ button.lm-trigger:hover,.lm-refs button:hover,button.lm-trigger[aria-expanded=tr
 .lm-receipt summary{font-weight:580;cursor:pointer;padding:5px 0;text-align:start;list-style-position:inside}
 .lm-receipt>div{margin-top:5px;padding:6px 3px;overflow:auto;max-height:32dvh;white-space:pre-wrap;user-select:text}
 .lm-receipt :is(summary,div):focus-visible{outline:2px solid currentColor;outline-offset:2px;border-radius:5px}
+
+/* Native SVG is shared between drawing, preview, notes and chat. */
+.dg-surface,.dg-editor{
+  --dg-paper:#fbfdfc;--dg-grid:#dbe8e4;--dg-accent:#0c785f;--dg-fill:#e0f6ef;
+  --dg-ink:#17423b;--dg-edge:#557971;--dg-stroke:#20816f;--dg-soft:#f0f5f4
+}
+:root[data-theme=dark] :is(.dg-surface,.dg-editor){
+  --dg-paper:#142022;--dg-grid:#304144;--dg-accent:#84e5cc;--dg-fill:#203e3b;
+  --dg-ink:#ecf9f5;--dg-edge:#94bdb5;--dg-stroke:#6bcbb2;--dg-soft:#223134
+}
+svg.dg-surface{
+  display:block;width:100%;height:auto;aspect-ratio:8/5;max-width:100%;margin:8px auto;
+  background:radial-gradient(var(--dg-grid) 1px,transparent 1.15px) 0 0/18px 18px,var(--dg-paper);
+  border:1px solid var(--dg-grid);border-radius:14px;overflow:hidden;color:var(--dg-ink)
+}
+.dg-surface .dg-node{fill:var(--dg-fill);stroke:var(--dg-stroke);stroke-width:2}
+.dg-surface .dg-text{fill:transparent;stroke:none}
+.dg-surface .dg-label{stroke:none;fill:var(--dg-ink);font-family:inherit;font-weight:550;pointer-events:none}
+.dg-surface .dg-edge{stroke:var(--dg-edge);fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.dg-surface .dg-hit{stroke:transparent;stroke-width:24}
+.dg-surface .dg-over{paint-order:stroke;stroke:var(--dg-paper);stroke-width:9px;stroke-linejoin:round}
+.dg-surface .dg-active :is(.dg-node,.dg-text,.dg-edge){stroke:var(--dg-accent);stroke-width:4;stroke-dasharray:10 5}
+.dg-surface .dg-handle{fill:var(--dg-accent);stroke:var(--dg-paper);stroke-width:3;cursor:nwse-resize}
+.dg-surface circle.dg-handle{cursor:crosshair}
+dialog.dg-editor{
+  padding:clamp(10px,1.8vw,20px);margin:auto;width:min(1050px,98vw);max-width:98vw;max-height:97dvh;
+  background:var(--dg-paper);color:var(--dg-ink);border:1px solid var(--dg-grid);border-radius:22px;
+  box-shadow:0 22px 86px #00171347;overscroll-behavior:contain;overflow:auto
+}
+.dg-editor::backdrop{background:#02191380}
+.dg-editor[open]{display:flex;flex-direction:column;gap:10px}
+.dg-editor :is(header,header>div,.dg-tools,.dg-inspector,.dg-footer,.dg-discard:not([hidden])){
+  display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;flex:none
+}
+.dg-editor header{position:static;width:100%;height:auto;min-height:0;min-width:0;padding:0;margin:0;border:0;background:none}
+.dg-editor header h2{margin:0;font-size:20px;letter-spacing:-.025em;color:inherit}
+.dg-editor[open] .dg-tools{justify-content:center;gap:4px}
+.dg-editor :is(button,input,select){
+  color:inherit;background:var(--dg-soft);border-radius:11px;min-height:40px;min-width:0;
+  font:inherit;font-size:14px;height:auto;padding:8px 12px;line-height:1.35;margin:0;border:1px solid transparent
+}
+.dg-editor button{display:inline-flex;align-items:center;justify-content:center;cursor:pointer;font-weight:550}
+.dg-editor button:disabled{opacity:.45;cursor:default}
+.dg-editor button:not(:disabled):hover{border-color:var(--dg-accent)}
+.dg-editor :is(button[aria-pressed=true],button[data-dg=apply]){background:#83dfc5;color:#103a31}
+.dg-editor .dg-tools button{padding:8px;width:42px}
+.dg-editor .dg-tools button[data-dg=undo]{margin-left:12px}
+.dg-editor .dg-tools svg{width:21px;height:21px;stroke:currentColor;stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.dg-editor .dg-area{min-height:160px;flex:1;display:grid;overflow:auto;overscroll-behavior:contain;align-content:safe center}
+.dg-editor .dg-frame{width:min(100%,calc((96dvh - 240px)*1.6));min-width:min(100%,420px);margin:auto}
+.dg-editor svg.dg-surface{cursor:default;touch-action:none;user-select:none;-webkit-user-select:none;margin:0}
+.dg-editor .dg-shape{cursor:move}
+.dg-editor svg.dg-draw,.dg-editor svg.dg-draw *{cursor:crosshair}
+.dg-editor .dg-inspector select{flex:1;max-width:38%;text-overflow:ellipsis}
+.dg-editor .dg-inspector input{flex:2;border-color:var(--dg-grid)}
+.dg-editor .dg-footer{font-size:12px;line-height:1.5;min-height:20px}
+.dg-editor .dg-zoom{display:flex;align-items:center;gap:2px}
+.dg-editor .dg-zoom button{min-width:36px;min-height:36px;padding:5px 10px;font-size:16px}
+.dg-editor .dg-zoom [data-dg=fit]{font-size:13px;font-variant-numeric:tabular-nums}
+.dg-editor .dg-discard{position:sticky;bottom:0;padding:12px;background:var(--dg-soft);border:1px solid var(--dg-accent);border-radius:14px}
+.dg-editor .dg-discard strong{margin-right:auto}
+.dg-editor button[data-dg=discard]{color:#882829;background:#ffe2dc}
+.wf-canvas .wf-actions{margin:8px 0}
+.wf-canvas svg.dg-surface{max-height:216px}
+.wf-canvas:not(:empty)+small{display:block;margin:10px 0}
+button.lm-draw svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8}
+.lm-preview svg.dg-surface,.lm-receipt svg.dg-surface,.wf-library svg.dg-surface{max-height:290px}
+@media(max-width:620px){
+  .dg-editor .dg-tools button{width:38px;height:38px}
+  .dg-editor .dg-inspector :is(input,select){font-size:16px}
+  .dg-editor .dg-inspector{gap:6px}
+  .dg-editor .dg-inspector input{flex:1 0 100%}
+  .dg-editor .dg-inspector select{max-width:100%}
+  .dg-editor .dg-tools button[data-dg=undo]{margin-left:0}
+  .dg-editor .dg-frame{min-width:100%}
+  .dg-editor .dg-tools{align-self:center;max-width:310px}
+}
+@media(max-width:396px){.dg-editor header h2{font-size:16px}.dg-editor header button{padding:8px;font-size:13px}}
+@media(prefers-reduced-motion:no-preference){.dg-editor[open]{animation:dg-open .16s ease-out}@keyframes dg-open{from{opacity:.1;transform:translateY(6px) scale(.992)}}}

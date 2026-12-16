@@ -90,23 +90,27 @@ struct NavigationTests {
     }
 
     static func run() async throws {
-        let names = ["home", "chats", "pool", "goals", "clipboard", "schedules", "workflows", "activity", "notes", "accounts", "advanced",
+        let names = ["home", "chats", "pool", "goals", "clipboard", "schedules", "workflows", "activity", "notes", "advanced",
                      "usage", "settings", "install", "tailscale", "pair", "join"]
         precondition(Set(Screen.allCases.map(\.rawValue)) == Set(names))
         for name in names {
             precondition(Screen(url: URL(string: "luma://open/" + name)!)?.rawValue == name)
         }
+        precondition(Screen(url: URL(string: "luma://open/accounts")!) == .pool)
+        precondition(Screen(url: URL(string: "luma://open/settings/accounts")!) == .pool)
+        precondition(Screen(url: URL(string: "luma://open/settings/machine-pool")!) == .pool)
+        precondition(Screen(url: URL(string: "luma://open/history")!) == .activity)
+        precondition(Screen(url: URL(string: "luma://open/settings/history")!) == .activity)
+        precondition(Screen(url: URL(string: "luma://open/settings/history?show=1")!) == nil)
+        precondition(Screen(url: URL(string: "luma://open/accounts?show=1")!) == nil)
         let shortcuts = DashboardNavigation.sidebar
         precondition(shortcuts.map(\.page) == [.chats, .notes, .goals, .schedules, .workflows, .clipboard,
-                                                .pool, .accounts, .advanced, .activity, .usage])
+                                                .advanced, .usage])
         precondition(shortcuts.map(\.title) == ["Chats", "Notes", "Goals", "Schedules", "Workflows", "Clipboard",
-                                                 "Machine pool", "Accounts", "Advanced", "History", "Usage"])
-        precondition(shortcuts.map(\.key) == ["1","2","3","4","5","6","7","8","9","9","0"])
-        precondition(shortcuts.map(\.detail) == ["1","2","3","4","5","6","7","8","9","10","0"])
-        for shortcut in shortcuts {
-            let expected: NSEvent.ModifierFlags = shortcut.page == .activity ? [.command, .shift] : .command
-            precondition(shortcut.modifiers == expected)
-        }
+                                                 "Advanced", "Usage"])
+        precondition(shortcuts.map(\.key) == ["1","2","3","4","5","6","7","0"])
+        precondition(shortcuts.map(\.detail) == shortcuts.map(\.key))
+        precondition(shortcuts.allSatisfy { $0.modifiers == .command })
         for invalid in [
             "luma://open", "luma://open/", "luma://open/actions", "luma://open/launch",
             "luma://open/workflows?run=1", "luma://open/workflows/start",
@@ -201,7 +205,7 @@ struct NavigationTests {
             throw StartupError("Expected one navigation delivery for " + name)
         }
 
-        routes.request(.screen(.accounts))
+        routes.request(.screen(.pool))
         routes.request(.screen(.goals))
         try await load(LocalServer.origin)
         try await checkPreviewGesture(page)

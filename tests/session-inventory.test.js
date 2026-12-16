@@ -171,6 +171,42 @@ test('attended owner requests run only the linked Linux reader, alongside frames
   await assert.rejects(send(args),{status:403})
 })
 
+test('chat checks only the selected desktop under an exact attended grant and never transmits session names',async t=>{
+  const {f,service,args,approve,progress}=await linked(t)
+  const chatId=randomUUID()
+  const filters=['all','all','all','detached','detached','all']
+  f.hub.ai.enabled=()=>true
+  f.hub.think=async query=>{
+    assert(query.modelFirst && query.capabilities.includes('tmux'))
+    return {action:'tmux',value:filters.shift(),reply:''}
+  }
+  const ask=(text,inventorySession)=>f.owner.call('ask',{chatId,text,turnId:randomUUID(),target:args.target,inventorySession,modelFirst:true})
+  await approve()
+  for(const id of [undefined,'stale']){
+    const denied=await ask('List my tmux',id)
+    assert.equal(denied.session.state,'failed')
+    assert.equal(denied.session.target,args.target)
+    assert.equal(denied.tmux.access,true)
+    const exact=await f.owner.call('sessions',{op:'status',chatId,turnId:denied.session.turnId})
+    assert.equal(exact.result.tmux.access,true)
+  }
+  assert.deepEqual(f.calls,[])
+  for(const [text,filter,total,attached] of [['List my tmux','all',2,1],['Which are detached?','detached',1,0],['Refresh','detached',1,0]]){
+    const pending=ask(text,args.sessionId)
+    await progress()
+    const response=await pending
+    assert.equal(response.session.state,'complete',response.reply)
+    assert.equal(response.session.target,args.target)
+    assert.deepEqual(response.tmux,{filter,total,attached,checkedAt:response.tmux.checkedAt})
+    assert.doesNotMatch(JSON.stringify(response),/private-label/)
+  }
+  await service.handle('mac',{op:'stop'})
+  await tick()
+  assert.equal((await ask('List my tmux',args.sessionId)).session.state,'failed')
+  assert.deepEqual(f.calls,['list-sessions','list-sessions','list-sessions'])
+  assert.doesNotMatch(JSON.stringify(f.hub.data.chatRuns),/private-label|inventorySession/)
+})
+
 test('the desktop viewer can check a linked Mac, and invalid host state or absent tmux never falls back to this machine',async t=>{
   const {f,hub,peer,coordinator,viewer,args,approve,read}=await linked(t,{platform:'macos',desktop:true})
   await approve()
@@ -521,4 +557,70 @@ test('stopping the linked screen while the terminal is opening rejects a late re
   assert.deepEqual(clients.detached,['$1'])
   assert.deepEqual(frames,[])
   privateResult(f,[ref],[hub.data])
+})
+
+test('a paired terminal grant works without a screen, is limited to its owner and detaches on revocation',async t=>{
+  const f=await setup(t)
+  const peer=await f.pair('owner','linux','Synthetic Linux')
+  const target=peer.id,path=join(f.dir,'terminal-receiver')
+  mkdirSync(path)
+  const hub=new Hub(path,{hostPlatform:'linux'})
+  const clients=syntheticTerminal(hub)
+  hub.readTmux=f.hub.readTmux
+  f.hub.readTmux=async()=>assert.fail('never redirect a paired read to the coordinator')
+  const service=new Assistance(hub,null)
+  const packets=[]
+  service.attach({info:{id:target},call:async(...args)=>{
+    const result=await peer.call(...args)
+    if(result.direct) packets.push(result.direct)
+    return result
+  }})
+  t.after(()=>service.close())
+  const coordinator=f.hub.assistance,request={op:'request',target}
+  const viewer=f.owner.id,client=randomUUID()
+  const grant=allow=>service.handle('mac',{op:'terminalAccess',allow})
+  const status=()=>coordinator.status('mac').targets.find(d=>d.id===target)
+  const direct=(command,sender=viewer)=>coordinator.relay.direct(sender,target,command)
+  const list={op:'inventory',countOnly:false}
+  await assert.rejects(service.handle(viewer,{op:'terminalAccess',allow:true}),{status:403})
+  await assert.rejects(direct(list,'mac'),{status:403})
+  await grant(true)
+  for(let i=0;i<100 && !status();i++) await tick()
+  assert.equal(status()?.canRequest,false)
+  assert.equal(status()?.sessionManage,true)
+  assert.equal(service.status('mac').upstream.terminalDirect,true)
+  await assert.rejects(coordinator.handle('mac',request),{status:403})
+  await assert.rejects(direct(list),{status:403}) // A paired, unbound browser lacks authority.
+  f.hub.workspaceOwner=id=>id===viewer
+  const read=await local(f,'inventory',{target,countOnly:false})
+  const [{ref}]=read.sessions
+  assert.match(ref,/^[a-f0-9]{32}$/)
+  assert.equal((await service.link.terminal.receive(packets[0])).ok,false,'no replay')
+  await local(f,'terminal',attach(ref,target))
+  assert.equal(status().terminalRef,ref)
+  assert.equal(coordinator.status(viewer).targets[0].terminalRef,undefined)
+  assert.deepEqual(await local(f,'terminal',view(ref,target)),{ok:true,frame:tty})
+  const input={pane:'%1',text:'Synthetic'}
+  await local(f,'terminal',type(ref,input,target))
+  assert.deepEqual(clients.lastInput,input)
+  await local(f,'terminal',detach(ref,target))
+  assert.equal(status().terminalRef,undefined)
+  const result=await direct({...list,client})
+  const webRef=result.inventory.sessions[0].ref
+  const open={op:'terminalAttach',ref:webRef,client}
+  await assert.rejects(direct({...open,client:randomUUID()}),{status:409})
+  await direct(open)
+  assert.equal((await direct({...list,client})).terminalRef,webRef)
+  assert.equal(status().terminalRef,undefined)
+  assert.equal(coordinator.session,null)
+  assert.equal(service.session,null)
+  assert.equal(hub.data.screenLink,undefined)
+  await grant(false)
+  await tick()
+  assert.deepEqual(clients.aborted,['$1'])
+  assert.equal(hub.terminal.current,null)
+  assert.equal(hub.data.terminalLink,undefined)
+  assert.equal(status(),undefined)
+  await assert.rejects(direct(list),{status:403})
+  privateResult(f,[ref,webRef],[hub.data])
 })

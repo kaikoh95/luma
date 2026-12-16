@@ -245,7 +245,7 @@
       <p>You can start with one computer. See <a href="#installation">installation help</a> or <a href="#setup-assistant">get a setup prompt</a> for your AI assistant.</p>
       <ol>
         <li><h3>Pick a computer</h3><p>Install Luma on a Mac, Windows PC or Linux computer. This is your coordinator. Keep it awake with Luma running so scheduled tasks can start on time.</p></li>
-        <li><h3>Choose your AI</h3><p>On the coordinator, open <strong>Settings → Agent settings</strong>. Choose a model, review what it can access and save. Start a chat in Agent mode.</p></li>
+        <li><h3>Choose your AI</h3><p>On the coordinator, open <strong>Settings → Models by feature</strong>. Choose a provider, review what it can access and save. Start a chat and describe the work.</p></li>
         <li><h3>Connect your devices</h3><p>Use Luma locally or pair computers on trusted Wi-Fi without an account. To work from a phone or another browser, <a href="#hosting">choose a web portal</a>.</p></li>
       </ol>
     </section>
@@ -280,7 +280,7 @@
         </details>
         <details id="multiple-agents">
           <summary>How do I run multiple AI agents at once?</summary>
-          <p>On desktop or web, start a separate chat in <strong>Agent mode</strong> for each task. One coordinator manages all the chats. Luma won’t automatically split a single request among agents.</p>
+          <p>On desktop or web, start a separate chat for each task. Each chat uses the agent you configured. One coordinator manages all the chats. Luma won’t automatically split a single request among agents.</p>
           <p>Each sender can have up to six chats running or queued at once, including scheduled Agent runs. Tools can run in one chat while another waits for your input. The coordinator handles one model request at a time.</p>
         </details>
         <details id="recurring-work">
@@ -306,8 +306,8 @@
             <span id="setup-copy-status" role="status"></span>
             <details id="setup-guide">
               <summary>Read setup prompt</summary>
-              <pre id="setup-prompt" tabindex="0" aria-label="Installation prompt">Help me install Luma v0.6.39 from the public GitHub release at
-https://github.com/kaikoh95/luma/releases/tag/v0.6.39
+              <pre id="setup-prompt" tabindex="0" aria-label="Installation prompt">Help me install Luma v0.6.40 from the public GitHub release at
+https://github.com/kaikoh95/luma/releases/tag/v0.6.40
 
 Choose the installer for my operating system and processor. Use the Apple
 silicon DMG, Windows x64 ZIP, or Linux x64 or Arm64 archive.
@@ -326,8 +326,8 @@ On that computer open Settings → Agent settings → Scan this computer.
 Check which installed apps, Codex, Gemini, Claude tools and
 Ollama, LM Studio or llama.cpp models are available. Tell me what each
 provider can access and what it might cost. Let me choose the provider
-and connectors. Review any existing skills and their provider routes. Show me Models by feature and help me choose Chat,
-Agent and Notes separately on each coordinator. Show me which computer
+and connectors. Review any existing skills and their provider routes. Help me choose an agent provider, a fallback and a Notes model. Review
+compatible permission modes and overrides for each feature. Show me which computer
 runs the model and which one performs an action. Leave Apple Intelligence
 off unless I choose it. Do not send a test prompt without asking.
 

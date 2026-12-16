@@ -141,7 +141,7 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
     }
     if(action==='link-browser'){
       if(!webOrigin) return access()
-      modal('Link a browser',`<p>Sign in once per browser profile for up to 30 days. You can revoke each profile here in Accounts. For native controls, pair the installed app instead.</p>
+      modal('Link a browser',`<p>Sign in once per browser profile for up to 30 days. You can revoke each profile here in Machine pool. For native controls, pair the installed app instead.</p>
         <label for="pair-account">Link to account</label>
         <select id="pair-account">${accounts.map(a=>`<option value="${a.id}" ${a.id===id?'selected':''}>${esc(a.name)} · ${a.role==='owner'?'Owner':'Member'}</option>`).join('')}</select>
         <p class="meta schedule-note">Only use a trusted browser on Tailscale. This link grants access to your account and expires in five minutes.</p>
@@ -154,7 +154,7 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
         <div class="private-url">${esc(mac.host)} · ${mac.online?'Online':'Offline'}</div>
         <div class="row">${button('link-open','Open linked workspace','primary')}${button('link-unpair','Disconnect','danger')}</div>
         ${mac.online?'':`<div class="row">${button('link-forget','Forget offline link')}</div>`}`)
-      return modal('Join another coordinator',`<p>Use <b>Pair device</b> on the coordinator hosting your account. Paste its one-use app invitation here. Only join a coordinator whose owner you trust.</p>
+      return modal('Join another coordinator',`<p>Paste the one-time app link from your coordinator or web workspace. Only join a coordinator whose owner you trust.</p>
         <p class="meta">Direct desktop pairing starts shared clipboard history. Supported Mac and Windows apps automatically share future copies, including files, with this account. Earlier and protected copies are skipped. Sensitive information can still be shared. Manage sync in Clipboard.</p>
         <label for="link-name">Name for this machine</label>
         <input id="link-name" maxlength="60" placeholder="Studio computer" autocomplete="off">
@@ -170,7 +170,7 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
     }
     if(action==='link-open') {location.assign('/linked');return}
     if(action==='link-unpair'||action==='link-forget') return confirmModal('Disconnect this machine?',action==='link-forget'?
-      'This removes the saved link from this machine. The coordinator’s owner should revoke the old device in Accounts.':
+      'This removes the saved link from this machine. The coordinator’s owner should revoke the old device in Machine pool.':
       'This removes the device and its linked goals and schedules on the other coordinator. Your local work stays here.',
       action==='link-forget'?'link-drop':'link-remove','Disconnect')
     if(action==='link-remove'||action==='link-drop'){

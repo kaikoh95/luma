@@ -6,9 +6,10 @@ import {tmpdir} from 'node:os'
 import assert from 'node:assert/strict'
 const dir=mkdtempSync(join(tmpdir(),'luma-links-'))
 const app=await start({dir,port:0,lanPort:0,releaseDir:dir,browserOrigin:'loopback',
-  hosts:()=>[],execute:null,think:async(_input,args)=>args[0]==='--check'?{available:true}:{action:'chat',reply:'Here is a test response.'}})
-// Ordinary Chat and Agent both honor pins. Keep regular usage assertions here.
-app.hub.data.agentSettings={...app.hub.agent.settings(),startInAgent:false}
+  hosts:()=>[],execute:null,think:async(input,args)=>args[0]==='--check'?{available:true}:
+    input.text==='Note review sample'?{action:'note',value:'review sample'}:{action:'chat',reply:'Here is a test response.'}})
+// Fallback chat still honors destination pins and tracks usage.
+app.hub.data.agentSettings={...app.hub.agent.settings(),enabled:false}
 app.hub.data.profile.name='Alex'
 app.hub.manage({op:'rename',accountId:'owner',name:'Alex'})
 const mac='http://127.0.0.1:'+app.port
@@ -37,7 +38,7 @@ try{
   await shot('setup')
   assert.equal(new URL(page.url()).hash,'')
   await page.keyboard.press('Escape')
-  assert.equal(path(),'/accounts')
+  assert.equal(path(),'/pool')
   await click('goals')
   await click('schedules')
   await page.goBack()
@@ -81,12 +82,12 @@ try{
   assert.equal(app.hub.data.jobs.at(0).target,linux.deviceId)
   await ask('How are you today?')
   await page.getByText('Here is a test response.').waitFor()
-  assert.match(await page.locator('.meter').innerText(),/1 AI call/)
+  assert.match(await page.locator('.meter').innerText(),/2 AI calls/)
   await page.locator('.meter').click()
   assert.equal(path(),'/usage')
   const conversation=page.locator('.usage-current')
   await conversation.getByText('Latest turn').waitFor()
-  assert.match(await conversation.innerText(),/This conversation[\s\S]+1 AI call[\s\S]+Latest turn[\s\S]+1 AI call/)
+  assert.match(await conversation.innerText(),/This conversation[\s\S]+2 AI calls[\s\S]+Latest turn[\s\S]+1 AI call/)
   await page.locator('.usage-row summary').click()
   assert.match(await page.locator('.usage-detail').innerText(),/input/)
   await shot('usage')

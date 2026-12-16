@@ -64,6 +64,79 @@ async function savedChat(t){
   return {...f,session,revision,files,read,text}
 }
 
+test('interactive chat passes every request to the selected agent before choosing any action',async t=>{
+  const {owner,calls,choices,hub,settings}=await setup(t)
+  await settings(accept((await settings({op:'describe'})).revision))
+  hub.readTmux=async({countOnly,filter})=>{
+    assert(countOnly)
+    assert.equal(filter,'all')
+    return {inventory:{total:2,attached:1,checkedAt:new Date().toISOString()}}
+  }
+  choices.push(step('sessions.list'))
+  const send=text=>owner.call('ask',{...ask(),text,modelFirst:true})
+  const answer=await send('list my tmux')
+  assert.equal(answer.tmux?.total,2,answer.reply)
+  assert(calls[0].task.availableTools.some(([id])=>id==='sessions.list'))
+  for(const text of ['Set a timer for 5 minutes','Calculate 4 + 3','Every Monday at 8 am, remind me to water the plants','List tmux sessions','Open Safari']){
+    choices.push(finish('Model response'))
+    const result=await send(text)
+    assert.equal(result.reply,'Model response')
+    assert.equal(calls.at(-1).task.goal,text)
+  }
+  assert.equal(calls.length,6)
+  assert.equal(hub.data.jobs.length,0)
+})
+
+test('interactive chat without a configured model gives setup instructions, never executes a command',async t=>{
+  const {owner,hub}=await setup(t)
+  const answer=await owner.call('ask',{...ask(),agent:false,text:'Note do not save this',modelFirst:true})
+  assert.match(answer.reply,/Agent settings/)
+  assert.equal(hub.data.notes.length,0)
+})
+
+test('Chat and Agent can request an empty session only on the selected owner machine and cannot smuggle another operation',async t=>{
+  const {owner,hub,pair,calls,choices,settings}=await setup(t)
+  const desktop=await pair('owner','linux','Studio Linux')
+  await settings(accept((await settings({op:'describe'})).revision))
+  const forwarded=[]
+  hub.assistance.relay.direct=async(self,target,request,signal)=>{
+    assert.equal(self,owner.id)
+    assert.equal(target,desktop.id)
+    assert(!signal.aborted)
+    forwarded.push(request)
+    return {ok:true,name:request.name||'generated'}
+  }
+  const fresh=agent=>({...ask(),text:'Start a fresh tmux on my chosen computer',agent,target:desktop.id,modelFirst:true})
+  const request=fresh(true)
+  choices.push(step('sessions.create',{name:'Writing-1'}))
+  for(let retry=0;retry<2;retry++){
+    const result=await owner.call('ask',request)
+    assert.equal(result.tmux?.created,true,result.reply)
+    assert.equal(result.session.state,'complete')
+    assert.equal(result.session.target,desktop.id)
+    assert(!JSON.stringify(result).includes('Writing-1'))
+  }
+  assert.equal(calls.length,1)
+  assert(calls[0].task.availableTools.some(([id])=>id==='sessions.create'))
+  assert.deepEqual(forwarded,[{op:'sessionManage',action:'create',name:'Writing-1'}])
+  choices.push(step('sessions.create',{name:'hello',command:'anything'}),finish('No action'))
+  const blocked=await owner.call('ask',fresh(true))
+  assert.equal(blocked.session.state,'failed')
+  assert.equal(forwarded.length,1)
+  hub.ai.enabled=()=>true
+  const names=['','bad name']
+  hub.think=async query=>{
+    assert(query.modelFirst && query.capabilities.includes('tmux_create'))
+    return {action:'tmux_create',value:names.shift(),reply:''}
+  }
+  const created=await owner.call('ask',fresh(false))
+  assert.equal(created.tmux?.created,true,created.reply)
+  assert.equal((await owner.call('ask',fresh(false))).session.state,'failed')
+  assert.equal(forwarded.length,2)
+  assert.deepEqual(forwarded[1],{op:'sessionManage',action:'create',name:''})
+  assert.equal(hub.data.jobs.length,0)
+})
+
 test('linked owners can reopen their own earlier Agent files with Agent disabled',async t=>{
   const {hub,owner,pair,settings,session,revision,files,read,text}=await savedChat(t)
   assert.equal(session.hadAgent,true)

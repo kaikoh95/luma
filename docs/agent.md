@@ -6,13 +6,13 @@ Keep the coordinator awake and online. You can close the browser while work cont
 
 ## Try a small task
 
-1. Select a computer and **Agent** beside the composer. Check the provider name.
+1. Start a chat and check the provider and destination.
 2. Ask `Calculate (45 + 22) × 8 and save the result to total.txt`.
 3. Open the file in the reply. Check that it contains **536**. Choose **Download** to keep a local copy.
 
-Simple arithmetic and an optional new text, Markdown or JSON file can use the calculator directly. Luma verifies the saved bytes. Formatted reports and multi-step tasks use your chosen model.
+The selected model can use the calculator and file tools during a task. Luma verifies the saved bytes.
 
-New owner chats default to Agent when enabled. Clear **Start new chats in Agent mode** to change this. Existing drafts keep their mode. For work in an app window, see [screen control](control.md#work-together-on-screen).
+Owner chats use the configured agent automatically, including existing conversations. See [screen control](control.md#work-together-on-screen) to work in an app window.
 
 ## Answer a live question
 
@@ -69,17 +69,13 @@ Use [Notes](notes.md) to record a conversation with permission, collect timestam
 
 ## Check a machine directly
 
-On the owner account, select the Mac or Linux coordinator in Chat or Agent and ask **Is tmux running?** Each new request checks the default tmux server under the user running Luma. A network retry of the same turn replays the result. Try **Which ones are detached?** or **Check again** after a successful check in the same chat. Changing the machine, account or topic breaks that connection.
+Select your Mac or Linux machine in Chat or Agent and ask to list, count or create a tmux session. The selected model chooses an operation. Luma returns a verified receipt and an **Open sessions** link. Only the owner can use this feature. Creating a session starts it empty, optionally with a name.
 
-The desktop dashboard and linked owner portal keep counts in chat. Choose **Open sessions** to see current names, window counts and attachment status in **Advanced**. You can also open **Advanced** directly and select a Mac or Linux machine on your account. A linked desktop requires an approved screen session. The list shows up to 48 names and flags partial results. A session with several clients counts once. Longer lists offer search and filters. Choose **Refresh** for a new reading.
-
-These checks use no AI tokens. They cannot read panes, send keystrokes, run commands or be scheduled. The owner can separately [attach in Advanced](install.md#attach-to-an-existing-tmux-session) to view and type in the active pane. Terminal contents and input stay out of chat. Agent screen actions are blocked while attached.
-
-Ask **Show CPU usage** for a live resource reading on your selected machine or **What model are you using?** to see the provider for the current mode. These direct checks use no model tokens. AI-generated actions still follow the configured tools and the destination’s grants.
+Use **Advanced** for a fresh list, attachment status and [terminal access](install.md#attach-to-an-existing-tmux-session). This view uses no model tokens. Existing session names, terminal contents and input stay out of model requests. The destination checks its current grant before responding.
 
 ### Check Agent access
 
-In an owner chat, type `/tools` or ask `What tools can you use?`. This reads the coordinator’s current settings. It shows the provider and version, built-in tools by category, the number of approved MCP tools and the action count for the selected device. It makes no model call, performs no machine action and does not connect to optional tools. Availability can change when a connector goes offline.
+Open **Settings → Agent settings** to see the selected provider and available connections. Machine pool shows current resource use. You can ask Agent to check a machine during a task.
 
 New coordinator versions let the model decide how long a task needs. There is no fixed step count. A repeated action or a missing receipt can still pause a task. Stop and Steer stay available while Agent works.
 
@@ -99,12 +95,12 @@ For names shared by multiple providers, specify the provider in the request. Own
 
 The owner’s choice applies to the pool. Finish current work first. Changing settings or adding or removing a server stops active agent runs. Actions already sent to a device may still finish.
 
-1. Open **Settings → Agent settings** on the coordinator or **Workspace settings → Configure Agent** on the web.
-2. Scan the coordinator. Choose **Allow Agent for the owner account**, then pick a model or assistant. Review provider access before sharing text or tool results with an external service.
+1. Open **Settings → Agent settings** on the coordinator or **Settings → Agent settings** on the web.
+2. Scan the coordinator, choose an available provider and check the data it receives.
 3. Select any trusted MCP tools and choose **Save Agent settings**.
 4. Optionally run **Check connection**. It sends a fixed prompt that may incur a charge. It checks the model’s response format. Test machine access separately.
 
-To stop using Agent, clear the owner switch and choose **Disable Agent**.
+Under **Native permissions**, choose a provider default or override it for Chat, Notes, Goals or Schedules. In a chat, the permission selector applies only to that conversation on that machine. [See how discovery works](ai.md#models-by-feature).
 
 ### Follow a long-running task
 
@@ -179,15 +175,13 @@ Select each reference explicitly. Pasting a name cannot fetch private data. The 
 
 ### Start in chat
 
-In Agent mode on the coordinator or in your linked web workspace, try `Every Monday at 8:10 am UTC, summarize my meeting notes`. You can also name an eligible machine, for example `On Studio, every day at 9am, open Calendar`. For supported timing phrases, the coordinator prepares a schedule draft locally. It makes no model call, runs no command and creates no schedule yet.
-
-For less structured requests, the selected model may suggest a schedule as its first reply. For example, try asking for a regular Friday wrap-up of your notes. The provider can charge for that decision. Review the task and timing carefully. Luma keeps the selected machine fixed, checks the time locally and ignores any claim from the model that the schedule was saved. An existing schedule cannot create another schedule.
+Select the machine first. Try `Every Monday at 8:10 am UTC, summarize my meeting notes`. Your model can suggest a schedule as its first reply. Luma checks the timing and keeps the selected machine fixed. Review the draft before saving. An existing schedule cannot create another schedule.
 
 1. On the latest reply, choose **Review schedule**. A chat draft stays with the original sender and machine. Starting a new turn in that conversation supersedes the draft.
 2. Check the time zone, first run and repeat frequency. Supply a start time if it is missing or already past. Edit the task and schedule name as needed.
 3. Review the selected provider, machine and timing. Choose **Create schedule**. A saved draft cannot be submitted again. If the response is lost, check **Schedules** before creating another.
 
-To change the machine, make a new request. For a custom time or a request that Luma could not parse, open **Schedules** and set it directly. Put the timing first when dictating a note or clipboard command to keep its contents separate from timing.
+To change the machine, make a new request. For a custom time or a request that Luma could not parse, open **Schedules** and set it directly.
 
 ### Start in Schedules
 
@@ -227,7 +221,7 @@ You can register up to six servers. A changed tool description, schema or annota
 
 ## Review progress and device actions
 
-Open **History → Work in progress** on the coordinator or in the web workspace to see active conversations. Pick a row to return to the chat or review its next step. If a device is near its reserve, an eligible single device command can offer a second destination. Confirm the machine or discard the request. A named target or saved destination stays fixed. A workflow that is already running stays on its assigned machines.
+Open **Settings → History → Work in progress** on the coordinator or in the web workspace to see active conversations. Pick a row to return to the chat or review its next step. If a device is near its reserve, an eligible single device command can offer a second destination. Confirm the machine or discard the request. A named target or saved destination stays fixed. A workflow that is already running stays on its assigned machines.
 
 Watch the step list and check **History** for the destination and receipt. The Windows app shows the latest three steps. Each approved tool can run during the task without another prompt, subject to device review rules.
 
@@ -251,7 +245,7 @@ Look for **Paused** in the conversation before closing the app. If the next acti
 
 ### Continue an incomplete task
 
-Open **History → Ready to continue** on the coordinator or [History → Ready to continue](https://luma.kaikoh.io/workspace#activity) in your linked web workspace. Each entry opens a conversation for review. Checkpoints are separate from running work. The list only includes available machines and the latest confirmed turn from a chat retained on this client. If an entry disappears, check that you are in the original pool and that the machine is online.
+Open **Settings → History → Ready to continue** on the coordinator or [History → Ready to continue](https://luma.kaikoh.io/workspace#activity) in your linked web workspace. Each entry opens a conversation for review. Checkpoints are separate from running work. The list only includes available machines and the latest confirmed turn from a chat retained on this client. If an entry disappears, check that you are in the original pool and that the machine is online.
 
 When Luma can safely reuse verified work, **Continue** appears on the latest incomplete Agent turn. For example, a task might save a table and lose the connection to its provider before writing the summary. Check the saved file and receipts first.
 
@@ -273,7 +267,7 @@ Select a file to preview, copy or download it. Return through the same pairing a
 
 The model can receive recent conversation context, machine identifiers, file names, tool descriptions and excerpts of tool results. These can include note text, file content and device receipts. Keep secrets out of prompts and connected sources. Best-effort redaction when saving files cannot prevent earlier processing by a model.
 
-**Usage** tracks Luma’s model calls for the chat and account. One Agent turn can make several calls. Some explicit commands use none. A native client may do additional work internally. Luma can only count what the client reports or estimate from the visible exchange. Review [usage limits](agent-cli.md#usage-and-limits) before relying on these totals.
+**Usage** tracks Luma’s model calls for the chat and account. One Agent turn can make several calls. Viewing sessions directly in Advanced uses none. A native client may do additional work internally. Luma can only count what the client reports or estimate from the visible exchange. Review [usage limits](agent-cli.md#usage-and-limits) before relying on these totals.
 
 Download important files before deleting a chat. In the portal, stop active work and use **Settings → Delete current chat** while the coordinator is reachable. The coordinator dashboard’s **Clear history** removes its inactive chats and finished receipts. Saved workspaces can also be removed as older chats drop out of coordinator history or a sender is unpaired. Downloads, changes on devices, provider records and usage totals have separate lifetimes.
 

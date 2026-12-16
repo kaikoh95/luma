@@ -62,23 +62,6 @@ sealed partial class MainWindow {
         if (fields.Count!=null) fields.Count.Text = turn.Agent!.StepLabel(live?.StepCount);
     }
 
-    RadioButton ModeOption(string title,int left,bool useAgent) {
-        var option = Put(compose,new RadioButton {
-            Appearance=Appearance.Button,FlatStyle=FlatStyle.Flat,UseVisualStyleBackColor=false,
-            Text=title,TextAlign=ContentAlignment.MiddleCenter,Font=Face(10,true),Cursor=Cursors.Hand,
-            AccessibleName=title+" mode",BackColor=Mist,ForeColor=ReceiptInk
-        },left,108,82,40);
-        option.FlatAppearance.BorderColor = ReceiptInk;
-        option.FlatAppearance.CheckedBackColor = ReceiptInk;
-        option.CheckedChanged += (_,_) => {
-            if (!option.Checked || state == null || mode.Selected == useAgent) return;
-            mode.Select(state,useAgent);
-            ShowAgent();
-            Activity();
-        };
-        return option;
-    }
-
     void ShowProvider(Label label,string draft) {
         if (state == null) return;
         var (text,warning) = mode.Disclosure(state,draft);
@@ -89,33 +72,9 @@ sealed partial class MainWindow {
     void ShowAgent() {
         if (state == null || hub == null || input.IsDisposed) return;
         mode.Sync(state,hub.ChatId,input.TextLength>0);
-        bool enabled = state.CanUseAgent || mode.Selected;
-        if (enabled != agentVisible) {
-            int extra = enabled ? Px(46) : -Px(46);
-            agentVisible = enabled;
-            compose.SetBounds(compose.Left,compose.Top-extra,compose.Width,compose.Height+extra);
-            feed.Height -= extra;
-            chatOption.Visible = agentOption.Visible = agentHint.Visible = enabled;
-        }
         ShowProvider(provider,input.Text);
         input.PlaceholderText = turn?.Active == true ? "Write revised instructions…" :
             mode.Selected ? "Give Agent a task…" : "Ask Luma to do something…";
-        if (enabled) {
-            chatOption.Checked = !mode.Selected;
-            agentOption.Checked = mode.Selected;
-            agentOption.Enabled = state.CanUseAgent;
-            foreach (var option in new[] { chatOption,agentOption }) {
-                option.ForeColor = option.Checked ? Color.White : ReceiptInk;
-                option.FlatAppearance.MouseOverBackColor = option.Checked ? ReceiptInk : Color.White;
-                option.FlatAppearance.MouseDownBackColor = option.Checked ? Ink : Mist;
-            }
-            agentOption.AccessibleDescription = state.Agent?.Label ?? "Agent unavailable";
-            chatOption.AccessibleDescription = "Regular chat. Type Agent: for one Agent task.";
-            agentHint.Text = !state.CanUseAgent ? "Select Chat to send this draft without Agent." :
-                mode.Selected ? "Agent can use built-in tools on authorized devices." :
-                AgentService.Requested(input.Text) ? "The Agent: prefix runs this message with Agent." :
-                "Regular chat. Select Agent for multi-step tasks.";
-        }
     }
 
     // A state summary is sufficient while the coordinator works. Read a final
@@ -360,7 +319,7 @@ sealed partial class MainWindow {
             return;
         }
         if (!state.CanUseAgent && (mode.Selected || AgentService.Requested(request))) {
-            status.Text = "Agent is unavailable. Review your chat mode before sending.";
+            status.Text = "The provider changed. Check the connection or start a new chat.";
             input.Focus();
             return;
         }

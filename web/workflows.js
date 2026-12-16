@@ -47,6 +47,31 @@ function action(label,handler,cls){
   return button
 }
 
+const blockPattern=/^```luma-diagram\r?\n[\s\S]*?^```[ \t]*\r?$/gm
+function splitDrawing(text=''){
+  const parts=Array.from(text.matchAll(blockPattern))
+  const block=parts.at(-1)
+  if(!block || text.slice(block.index+block[0].length).trim()) return {text}
+  return {text:text.slice(0,block.index).trimEnd(),block:block[0]}
+}
+async function showDrawings(node){
+  const value=node.textContent
+  if(!value.includes('```luma-diagram')) return
+  try{
+    const {diagramPreview}=await import('/diagram.js')
+    if(node.textContent!==value) return
+    let at=0
+    const parts=[]
+    for(const match of value.matchAll(blockPattern)){
+      const preview=diagramPreview(match[0])
+      if(!preview) continue
+      parts.push(value.slice(at,match.index),preview)
+      at=match.index+match[0].length
+      if(parts.length>=16) break
+    }
+    if(parts.length) node.replaceChildren(...parts,value.slice(at))
+  }catch{ /* Source text is usable offline. */ }
+}
 export function workflowLibrary(host,{save,use,notify,portal=false}){
   const root=element('section',null,'wf-library')
   const top=element('div',null,'wf-row')
@@ -75,6 +100,10 @@ export function workflowLibrary(host,{save,use,notify,portal=false}){
     dialog.setAttribute('aria-labelledby',title.id)
     form.append(title)
     const name=element('input'),prompt=element('textarea')
+    const controller=new AbortController()
+    const original=splitDrawing(item?.prompt)
+    let block=original.block||''
+    const combined=()=>[prompt.value.trim(),block].filter(Boolean).join('\n\n')
     if(remove) form.append(element('p','Remove “'+item.name+'”? Existing chats, goals and schedules keep their instructions.'))
     else{
       const field=(caption,control,limit,value,placeholder)=>{
@@ -88,9 +117,31 @@ export function workflowLibrary(host,{save,use,notify,portal=false}){
         form.append(label)
       }
       field('Name (optional)',name,60,item?.name,'Use the first line')
-      field('Instructions',prompt,2000,item?.prompt,'Review the brief, find open questions and end with next steps.')
+      field('Instructions',prompt,2000,original.text,'Review the brief, find open questions and end with next steps.')
       prompt.rows=7
-      prompt.required=true
+      const area=element('div',null,'wf-canvas'),preview=element('div'),bar=element('div',null,'wf-actions')
+      const drop=action('Remove diagram',()=>{block='';paint()},'wf-remove')
+      const draw=action('Add diagram',async()=>{
+        if(busy || draw.disabled) return
+        draw.disabled=true
+        try{
+          const {editDiagram}=await import('/diagram.js')
+          if(!dialog.open) return
+          const result=await editDiagram({block,maxLength:2000-prompt.value.trim().length-(prompt.value.trim()?2:0),signal:controller.signal})
+          if(result && dialog.open){block=result;paint();error.textContent=''}
+        }catch{error.textContent='Could not open the diagram. Check the source or reconnect.'}
+        finally{draw.disabled=false;if(dialog.open) draw.focus()}
+      })
+      function paint(){
+        preview.textContent=block
+        if(block) void showDrawings(preview)
+        draw.textContent=block?'Edit diagram':'Add diagram'
+        drop.hidden=!block
+      }
+      area.append(preview,bar)
+      bar.append(draw,drop)
+      form.append(area)
+      paint()
       form.append(element('small','Each task gets an editable copy. Keep passwords and keys out of workflows.'))
     }
     const buttons=element('div',null,'wf-actions'),error=element('p',null,'wf-error')
@@ -102,14 +153,25 @@ export function workflowLibrary(host,{save,use,notify,portal=false}){
     form.append(error,buttons)
     dialog.append(form)
     document.body.append(dialog)
-    dialog.onclose=()=>{dialog.remove();if(editor===dialog) editor=null}
+    dialog.onclose=()=>{controller.abort();dialog.remove();if(editor===dialog) editor=null}
     dialog.onkeydown=e=>e.stopPropagation()
     let busy=false
-    dialog.oncancel=e=>{if(busy) e.preventDefault()}
+    dialog.oncancel=e=>{
+      if(busy){e.preventDefault();return}
+      if(!remove && block!==(original.block||'')){
+        e.preventDefault()
+        error.textContent='Save your drawing or choose Cancel to discard this workflow.'
+        cancel.focus()
+      }
+    }
     form.onsubmit=async e=>{
       e.preventDefault()
       if(busy || editor!==dialog || !dialog.open || !root.isConnected) return
-      if(!remove && !prompt.value.trim()){
+      if(!remove && combined().length>2000){
+        error.textContent='Shorten this workflow by '+(combined().length-2000)+' characters to fit its drawing.'
+        return prompt.focus()
+      }
+      if(!remove && !combined()){
         error.textContent='Write the instructions first.'
         return prompt.focus()
       }
@@ -117,7 +179,7 @@ export function workflowLibrary(host,{save,use,notify,portal=false}){
       cancel.disabled=submit.disabled=busy=true
       name.readOnly=prompt.readOnly=true
       try{
-        const result=await save(remove?{op:'removeWorkflow',...ref}:{op:'saveWorkflow',...ref,name:name.value,prompt:prompt.value})
+        const result=await save(remove?{op:'removeWorkflow',...ref}:{op:'saveWorkflow',...ref,name:name.value.trim()||(!prompt.value.trim() && block?'Diagram':''),prompt:combined()})
         if(editor!==dialog) return
         if(!result?.workflows) throw Error('Refresh Workflows to check whether this change was saved.')
         dialog.close()
@@ -140,7 +202,7 @@ export function workflowLibrary(host,{save,use,notify,portal=false}){
     stamp=next
     add.disabled=!Array.isArray(rows)
     hint.textContent=add.disabled?'Open this page on the coordinator or in its linked owner workspace.':
-      'Save instructions once and type @ in chat, Notes writing tools, goals or schedules to reference a copy.'+(enabled?'':' Enable Agent in Settings to run tasks.')
+      'Save instructions once and type @ in chat, Notes writing tools, goals or schedules to reference a copy.'+(enabled?'':' Choose a provider in Settings to run tasks.')
     list.replaceChildren()
     if(add.disabled) return
     if(!rows.length){
@@ -152,12 +214,17 @@ export function workflowLibrary(host,{save,use,notify,portal=false}){
       const card=element('article'),heading=element('h3',item.name)
       const detail=element('details'),body=element('p',item.prompt)
       body.dir=heading.dir='auto'
+      if(item.prompt.includes('```luma-diagram')) void showDrawings(body)
       detail.append(element('summary','View instructions'),body)
       const controls=element('div',null,'wf-actions')
       if(enabled){
         for(const [kind,title] of [['chat','Use in chat'],['goal','New goal'],['schedule','Schedule']])
           controls.append(action(title,()=>{
-            try{use(kind,item.prompt)}catch(error){notify(error.message,true)}
+            try{
+              const {text,block}=splitDrawing(item.prompt)
+              if(kind==='chat' && block) use(kind,text,block)
+              else use(kind,item.prompt)
+            }catch(error){notify(error.message,true)}
           },kind==='chat'?'wf-use':''))
       }
       controls.append(action('Edit',()=>edit(item)),action('Remove',()=>edit(item,true),'wf-remove'))
@@ -172,7 +239,7 @@ export function workflowLibrary(host,{save,use,notify,portal=false}){
 // time, no resolution of pasted text, no recursive expansion of notes or AI output.
 // Keep the snapshot readable in plain text receipts and older clients.
 const separator='\n\nLuma references\n'
-const marker=/@(Workflow|Goal|Schedule|Note|Machine|Tool)\[([^\]\r\n]{1,96})\]/gu
+const marker=/@(Workflow|Goal|Schedule|Note|Machine|Tool|Diagram)\[([^\]\r\n]{1,96})\]/gu
 const headline=value=>Array.from(String(value||'').trim().split(/\r?\n/)[0]
   .replace(/\p{C}/gu,' ').replaceAll('[','(').replaceAll(']',')').replace(/\s+/g,' ').trim()).slice(0,46).join('')
 const token=row=>'@'+row.kind+'['+row.name+']'
@@ -181,7 +248,7 @@ export function referencePrompt(text){
   const i=text.indexOf(separator)
   if(i<1) return false
   const first=text.slice(i+separator.length).split('\n',1)[0]
-  return first.endsWith(' →') && /^@(Workflow|Goal|Schedule|Note|Machine|Tool)\[[^\]\r\n]{1,96}\] →$/u.test(first) &&
+  return first.endsWith(' →') && /^@(Workflow|Goal|Schedule|Note|Machine|Tool|Diagram)\[[^\]\r\n]{1,96}\] →$/u.test(first) &&
     text.slice(0,i).includes(first.slice(0,-2))
 }
 export const requestText=text=>referencePrompt(text)?text.slice(0,text.indexOf(separator)):text
@@ -239,6 +306,7 @@ export function referenceReceipt(node){
   panel.append(element('summary','Included references'),
     element('div',full.slice(brief.length+separator.length)))
   panel.lastChild.tabIndex=0
+  void showDrawings(panel.lastChild)
   node.append(panel)
   return node
 }
@@ -280,6 +348,14 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
   const root=element('div',null,'lm-refs')
   const chips=element('div',null,'lm-chips'),feedback=element('div',null,'lm-status')
   const preview=element('div',null,'lm-preview'),menu=element('div',null,'lm-menu')
+  let drawing,drawController
+  if(buttonHost){
+    drawing=action('',()=>draw(),'lm-trigger lm-draw')
+    drawing.title='Draw a diagram'
+    drawing.setAttribute('aria-label',drawing.title)
+    drawing.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" stroke-linejoin="round"><rect x="3" y="3" width="9" height="7" rx="2"/><path d="M7 10v6q0 2 2 2h4m-3-3 3 3-3 3"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>'
+    buttonHost.append(drawing)
+  }
   const trigger=action(buttonHost?'@':'@ Reference',()=>open(),'lm-trigger')
   trigger.setAttribute('aria-label','Add reference')
   trigger.title='Reference a workflow, note, goal or schedule'
@@ -326,6 +402,31 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
     for(const attr of ['aria-activedescendant','aria-controls','aria-autocomplete']) field.removeAttribute(attr)
     trigger.setAttribute('aria-expanded','false')
   }
+  function addDiagram(block){
+    if(!block || !available() || field.disabled || field.readOnly) return
+    let n=1
+    while(snapshots.has('@Diagram[Drawing '+n+']')) n++
+    const start=field.selectionStart
+    range={from:start,to:field.selectionEnd,raw:field.value}
+    insert({id:crypto.randomUUID(),name:'Drawing '+n,kind:'Diagram',text:block})
+  }
+  async function draw(key){
+    if(drawController || !available() || field.disabled || field.readOnly) return
+    close()
+    const before=field.value,row=snapshots.get(key)
+    const controller=drawController=new AbortController()
+    try{
+      const {editDiagram}=await import('/diagram.js')
+      const block=await editDiagram({block:row?.text,maxLength:5000,signal:controller.signal})
+      if(!block || controller.signal.aborted || !field.isConnected || field.value!==before || !available()) return
+      if(!row) return addDiagram(block)
+      const next=new Map(snapshots).set(key,{...row,text:block})
+      expandReferences(before,next)
+      snapshots=next
+      show(key)
+    }catch(e){feedback.textContent=e.message||'Could not open the drawing.'}
+    finally{if(drawController===controller) drawController=null}
+  }
   function show(key){
     preview.replaceChildren()
     shown=key
@@ -345,7 +446,9 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
       'This copy will be included in the prompt.'
     const body=element('p',row.text)
     body.tabIndex=0
+    if(row.kind==='Diagram') bar.append(action('Edit',()=>draw(key)))
     preview.append(bar,body,element('small',hint))
+    void showDrawings(body)
   }
   function paint(){
     const keys=activeTokens(field.value)
@@ -377,11 +480,13 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
   function refresh(){
     const ok=available()
     trigger.hidden=!ok || field.readOnly || field.disabled || referencePrompt(field.value)
+    if(drawing) drawing.hidden=trigger.hidden
     root.hidden=!ok && !snapshots.size
     if(range && (!ok || field.readOnly || field.disabled || !field.isConnected)) close()
     paint()
   }
   function restore(saved){
+    drawController?.abort()
     close()
     show()
     feedback.textContent=''
@@ -565,6 +670,6 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
     }else if(items.length) highlight((index+(e.key==='ArrowDown'?1:-1)+items.length)%items.length)
   },true)
   refresh()
-  return {element:root,open,read,refresh,restore,snapshot:()=>new Map(snapshots),
-    dispose(){events.abort();close();snapshots.clear();trigger.remove();root.remove()}}
+  return {element:root,open,read,refresh,restore,addDiagram,snapshot:()=>new Map(snapshots),
+    dispose(){drawController?.abort();drawing?.remove();events.abort();close();snapshots.clear();trigger.remove();root.remove()}}
 }

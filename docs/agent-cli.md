@@ -1,8 +1,8 @@
 # Find AI apps, command-line clients and models
 
-On the coordinator, open **Settings → Agent settings → On this computer**. In a linked owner browser, open **Workspace settings → Configure Agent → On the coordinator**. Both views describe the computer hosting the pool. Check the last scan time, then choose **Scan this computer** or **Scan coordinator** after installing a client or starting a server.
+On the coordinator, open **Settings → Agent settings → On this computer**. In a linked owner browser, open **Settings → Agent settings → On the coordinator**. Both views describe the computer hosting the pool. Check the last scan time, then choose **Scan this computer** or **Scan coordinator** after installing a client or starting a server.
 
-Turn on **Allow Agent for the owner account**, choose an available provider and review the built-in tools. Choose any additional trusted MCP tools. Review the permissions and choose **Save Agent settings**. This choice applies to [Agent tasks](agent.md) on the coordinator and clients linked to the owner account. Regular chat and writing goals keep their existing model. Manage credentials, endpoints and connector registration on the coordinator.
+Choose a provider, review the available settings and save. Owner chats use that provider automatically. Manage credentials, endpoints and connector registration on the coordinator.
 
 ## Desktop apps
 
@@ -44,7 +44,7 @@ Use a supported installation on the **Mac coordinator**. A browser on another de
 
 Luma checks installation locations and file permissions, verifies code signatures for Codex and Claude Code, and checks the required CLI options under the Mac’s execution policy. Replaced binaries must pass the checks again. If an option is absent, check the installation on the Mac and rescan. A desktop app or an npm launcher can be detected without qualifying for native planning.
 
-Selecting a native agent requires **two permissions**. Confirm that the named client can use its native planning tools and that the provider can receive the request, recent context and tool results. These can include extracts from chat files, notes and machine receipts. The CLI uses its own sign-in and can contact its provider. Provider limits, retention and charges can apply even when the workspace uses an encrypted connection to Luma.
+Saving a native provider lets its installed CLI use a dedicated workspace and its own sign-in. The provider may receive conversation context, file excerpts and results. Provider fees can apply. Luma only offers permission modes advertised for the installed command that work unattended.
 
 Each planning request runs in a fresh temporary directory with a restricted Mac policy. It permits the client’s own sign-in resources and scoped planning work. Ordinary user documents, child-process launches and Apple events are outside that grant. Luma accepts a structured decision and checks it against the currently allowed tools. **Luma handles chat-file changes and machine actions**, including any required approval and receipt. The portal cannot supply an executable, shell command, custom flags or a working directory.
 

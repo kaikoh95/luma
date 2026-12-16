@@ -70,10 +70,11 @@ export function syntheticRelay({mode,body}){
       else assert.deepEqual(data,{op:'delete',id:attachment})
       break
     case 'ask':
+      assert.equal(data.modelFirst,true)
       if(mode==='resume'){
         assert.notEqual(data.turnId,turn.turnId)
         assert.deepEqual(data,{text:'New direction only',chatId:turn.chatId,turnId:data.turnId,
-          resumeTurnId:turn.turnId,agent:true,background:true,target:'mac',agentRevision:'fixture-revision'})
+          resumeTurnId:turn.turnId,agent:true,background:true,modelFirst:true,target:'mac',agentRevision:'fixture-revision'})
         turn={...turn,turnId:data.turnId,state:'running',detail:'Busy',agent:{provider:'Fixture'}}
         result={background:true,session:turn}
         break

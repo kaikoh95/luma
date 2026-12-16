@@ -40,7 +40,7 @@ export function modelPicker({root,api,dialog,icon,state,refresh}){
   const explicit=typeof state().intelligence?.appleAvailable==='boolean'
   const apple=state().intelligence?.appleAvailable===true
   const legacyApple=!explicit && state().intelligence?.defaultProvider==='apple'
-  const fallback=legacyApple?'Apple Intelligence':'Built-in commands'
+  const fallback=legacyApple?'Apple Intelligence':'No model selected'
   const initialChoice=()=>external(initial.provider) || apple && initial.provider==='apple'?initial.provider:'local'
   const read=data=>api('intelligence',data)
   const discovery=state().agent?.canConfigure===true
@@ -80,7 +80,7 @@ export function modelPicker({root,api,dialog,icon,state,refresh}){
       <div class="price-fields">${Object.entries(prices).map(([key,title])=>`<div>
         <label for="rate-${key}">${title}</label><input id="rate-${key}" type="number" min="0" max="1000000" step="any" inputmode="decimal" placeholder="Unset"></div>`).join('')}</div>
     </details>
-    <label class="toggle"><input type="checkbox" id="ai">Use AI for regular chat, writing and requests</label>
+    <label class="toggle"><input type="checkbox" id="ai">Use as the fallback for chat, writing and requests</label>
     <p id="model-scope"></p>
     <div id="model-approval" hidden>
       <label class="toggle"><input type="checkbox" id="model-consent"><span id="consent-copy"></span></label>
@@ -135,11 +135,11 @@ export function modelPicker({root,api,dialog,icon,state,refresh}){
     consent.checked=false
     el('model-approval').hidden=!needsConsent()
     if(!external(provider.value)){
-      el('model-scope').textContent=ai.disabled?'Built-in commands work without a model. Choose a provider to add AI.':
-        'The selected AI runs on this coordinator. Turn it off for built-in commands only.'
+      el('model-scope').textContent=ai.disabled?'Choose a model to enable Chat.':
+        'The selected model runs on this coordinator.'
       return
     }
-    el('model-scope').textContent='Applies to your account’s linked devices and automated tasks. Requests may include installed app names for matching. Guests use built-in commands.'
+    el('model-scope').textContent='Applies to your account’s linked devices and automated tasks. Requests may include installed app names for matching.'
     const secure=!custom() || connection(address())?.secure
     key.disabled=!secure
     key.placeholder=!secure?'Requires HTTPS or loopback':storedKey()?'Saved on coordinator · leave blank to reuse':custom()?'Optional for this server':'Enter your API key'
@@ -174,7 +174,7 @@ export function modelPicker({root,api,dialog,icon,state,refresh}){
     options([],selected)
     ai.disabled=!remote && !native && !legacyApple && !selected
     ai.checked=!ai.disabled && (provider.value===initialChoice()?initial.enabled:true)
-    if(native) status.textContent='Apple Intelligence is available on this Mac. Save settings to use it for regular chat.'
+    if(native) status.textContent='Apple Intelligence is available on this Mac. Save settings to use it as the chat fallback.'
     else if(!remote) status.textContent='Ollama lists installed models on this computer.'
     else el('consent-copy').textContent='I agree to send prompts and recent context to '+(custom()?'this Ollama server':providers[provider.value][0])+' and accept possible API charges.'
     update()

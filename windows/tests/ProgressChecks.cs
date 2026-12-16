@@ -65,27 +65,14 @@ static class ProgressChecks {
         var off = state with { Agent=service with { StartInAgent=false } };
         var mode = new ComposerMode();
         var chat = current.ChatId;
-        mode.Sync(state,chat,true); // Already typing when the first response arrives.
-        Check(!mode.Selected);
-        mode.Sync(off,Guid.NewGuid(),false);
-        Check(!mode.Selected);
-        mode.Sync(source with { ChatSessions=[] },Guid.NewGuid(),false); // No startInAgent field.
-        Check(!mode.Selected);
-        mode.Sync(state,chat,false);
+        mode.Sync(state,chat,true);
         Check(mode.Selected && mode.Disclosure(state,"steered").Warning &&
             mode.Disclosure(state,"steered").Text.Contains("charges"));
-        mode.Sync(off,chat,false);
-        Check(mode.Selected);
-        mode.Select(state,false);
-        mode.Sync(state,chat,false);
-        Check(!mode.Selected && !mode.Disclosure(state,"steered").Warning &&
-            mode.Disclosure(state,"  aGENT: task").Text.Contains("Fixture"));
-        mode.Sync(state,Guid.NewGuid(),true);
-        Check(!mode.Selected);
+        mode.Sync(off,Guid.NewGuid(),false);
+        Check(mode.Selected); // Ignore obsolete mode preferences.
         mode.Sync(state with { ChatSessions=[current with { Agent=null }] },chat,false);
-        Check(!mode.Selected);
+        Check(mode.Selected);
         mode.Sync(state,Guid.NewGuid(),false);
-        mode.Sync(off with { ChatSessions=[current] },chat,false);
         Check(mode.Selected);
 
         var mock = new AskFixture();
@@ -95,9 +82,8 @@ static class ProgressChecks {
         Check(mock.Bodies.Single().GetProperty("text").GetString()==full && mock.Bodies[0].GetProperty("agent").GetBoolean());
         var running = state with { ChatSessions=[current] };
         foreach (bool agent in new[] { true,false }) {
-            mode.Select(running,agent);
             mode.Sync(running,chat,true);
-            await hub.SendTurn(running,"Revised","mac",current,mode.Selected);
+            await hub.SendTurn(running,"Revised","mac",current,agent);
             var sent = mock.Bodies.Last();
             Check(sent.GetProperty("steer").GetBoolean() && sent.GetProperty("previousTurnId").GetGuid()==current.TurnId &&
                 sent.GetProperty("text").GetString()=="Revised" && sent.TryGetProperty("agent",out var flag)==agent &&
@@ -105,11 +91,11 @@ static class ProgressChecks {
         }
         const string prefix = "  Agent: one-off";
         await hub.SendTurn(state,prefix,"mac",agent:mode.Selected);
-        Check(mock.Bodies.Last().GetProperty("text").GetString()==prefix && !mode.Selected);
+        Check(mock.Bodies.Last().GetProperty("text").GetString()==prefix && mode.Selected);
         foreach (var unavailable in new[] { state with { Agent=null }, state with { ChatSessions=null },
             state with { Agent=service with { Enabled=false } },state with { Account=new("owner","Ada","member") },
             state with { Account=new("member","Ada","owner") } }) {
-            mode.Select(state,true);
+            mode.Sync(state,chat,false);
             mode.Sync(unavailable,chat,true);
             Check(mode.Selected && mode.Disclosure(unavailable,"task").Text.Contains("unavailable"));
             foreach (bool agent in new[] { true,false }) {
@@ -122,7 +108,7 @@ static class ProgressChecks {
             Check(!mode.Selected);
         }
         Check(mock.Bodies.Count==4);
-        Console.WriteLine("Windows Agent modes · owner scope, defaults, drafts, steering, prefix, revocation and full-length payloads passed.");
+        Console.WriteLine("Windows agent chat · owner scope, defaults, drafts, steering, prefix, revocation and full-length payloads passed.");
     }
 
     public static async Task Run() {

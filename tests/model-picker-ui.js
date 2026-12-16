@@ -22,7 +22,7 @@ async function exercise(apple){
     }
     if(url==='http://127.0.0.1:11434/api/chat'){
       calls.push(JSON.parse(init.body).model)
-      return Response.json({done:true,message:{content:'Local reply'},prompt_eval_count:27,eval_count:12})
+      return Response.json({done:true,message:{content:JSON.stringify({action:'chat',value:'',reply:'Local reply'})},prompt_eval_count:27,eval_count:12})
     }
     unexpected.push('unexpected coordinator request')
     throw new Error('Unexpected request')
@@ -33,6 +33,8 @@ async function exercise(apple){
     app=await start({dir,releaseDir:dir,port:0,lanPort:0,hosts:()=>[],execute:null,sample:()=>({cores:4}),
       think:apple?async(_data,args)=>args[0]==='--check'?{available:true}:{action:'chat',reply:'Apple fixture'}:null})
     app.hub.data.profile.name='Alex'
+    // Exercise the fallback model independently of the primary Agent provider.
+    app.hub.data.agentSettings={...app.hub.agent.settings(),enabled:false}
     const origin='http://127.0.0.1:'+app.port
     page=await browser.newPage({viewport:apple?{width:1160,height:800}:{width:360,height:740},colorScheme:'dark',reducedMotion:'reduce'})
     page.on('pageerror',error=>errors.push(error.message))
@@ -43,7 +45,8 @@ async function exercise(apple){
       return route.abort()
     })
     const open=async()=>{
-      await page.click('#privacy')
+      await page.click('#account-button')
+      await page.click('#account-panel #privacy')
       assert(await page.locator('#model-manual').isVisible())
       assert(await page.locator('#local-model').isHidden())
       assert.match(await page.innerText('#dialog [data-do="agent-setup"]'),/Models by feature/)
@@ -71,7 +74,7 @@ async function exercise(apple){
     assert.equal(await page.isChecked('#ai'),false)
     assert.equal(await page.isDisabled('#ai'),true)
     assert.equal(await page.locator('#model-provider option[value=apple]').count(),Number(apple))
-    assert.match(await page.locator('#local-model option').first().textContent(),/Built-in commands/)
+    assert.match(await page.locator('#local-model option').first().textContent(),/No model selected/)
     assert.match(await page.innerText('#model-agent-path'),/Agent settings.*Models by feature/)
     assert.equal(app.hub.ai.info().provider,'commands')
     assert.equal(app.hub.ai.info().appleAvailable,apple)
@@ -100,7 +103,7 @@ async function exercise(apple){
     await page.check('#ai')
     await save()
     assert.equal(calls.length,queries,'Enabled state alone should not probe Ollama')
-    assert.equal(await page.textContent('#privacy'),'Ollama')
+    assert.equal(await page.textContent('#privacy-status'),'Ollama')
     await ask('Local reply')
     assert.equal(calls.at(-1),installed)
     assert.match(await page.locator('.answer-label').innerText(),/Ollama · studio:3b/)
@@ -153,7 +156,7 @@ async function exercise(apple){
       assert.equal(app.hub.ai.info().provider,'commands')
       assert.equal(app.hub.think,null)
     }else{
-      assert.equal(await page.textContent('#privacy'),'Local mode')
+      assert.equal(await page.textContent('#privacy-status'),'Set up Chat')
       await open()
       assert.equal(await model.inputValue(),'')
       assert.ok(await page.isDisabled('#ai'))

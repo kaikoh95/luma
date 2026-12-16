@@ -5,7 +5,7 @@ Linux screen assistance is optional and requires someone at the desktop. A paire
 1. Start the coordinator as your normal user from the unlocked local Wayland session. Use a single monitor. Close private work and focus a regular app window.
 2. In the coordinator's screen access settings, allow the account that will ask for help. Check the requester and account on the incoming request before approving it.
 3. In the desktop's sharing dialog, choose the monitor and allow keyboard and pointer control. Decline if any part is unexpected. A helper window shows who is connected and has a **Stop sharing** button. Keep it visible.
-4. Stop sharing before entering private information or handling system prompts. You can also stop from the dashboard. Sharing expires within five minutes of opening the system request. A new session needs new approval.
+4. Stop sharing before entering private information or handling system prompts. You can also stop from the dashboard. Sharing continues while both sides stay connected and authorized. A new session needs new approval.
 
 The viewer sees **the whole selected monitor**, including notifications. They can click, scroll, type one line at a time and send Return, Escape, Tab, Backspace or arrow keys. Reviewed key, text and scroll plans require a separate opt-in. Linux does not offer named button presses or automated app tasks. Key support depends on the desktop and keyboard layout. Check the result before repeating any action.
 

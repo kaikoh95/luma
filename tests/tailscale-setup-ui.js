@@ -14,7 +14,7 @@ const releaseDir=join(root,'releases')
 const privateOrigin='http://100.99.99.4:9443'
 const builds={macos:'Luma-macOS-arm64.zip',windows:'Luma-Windows-x64.zip'}
 const linux={'linux-x64':'Luma-Linux-x64.tar.gz','linux-arm64':'Luma-Linux-arm64.tar.gz'}
-const release='https://github.com/kaikoh95/luma/releases/download/v0.6.39/'
+const release='https://github.com/kaikoh95/luma/releases/download/v0.6.40/'
 const github=release.replace('/download/','/tag/').slice(0,-1)
 const digest=name=>createHash('sha256').update(name).digest('hex')
 let browser,app
@@ -110,7 +110,8 @@ try {
     await page.goto('about:blank')
     await page.goto(mac+'/#token='+app.token)
     await page.locator('#target svg').first().waitFor()
-    await action('accounts').click()
+    await action('settings').click()
+    await action('pool').click()
     await action('link-access').click()
     const panel=page.locator('#dialog')
     const link=panel.getByRole('link',{name:'Visit GitHub'})
@@ -311,7 +312,7 @@ try {
   assert.match(copied,/Ollama, LM Studio or llama.cpp/)
   assert.match(copied,/DMG.*Windows.*Linux.*workspace/is)
   assert.doesNotMatch(copied,/Tailscale|source ZIP/i)
-  assert.ok(copied.includes('v0.6.39'))
+  assert.ok(copied.includes('v0.6.40'))
   await phone.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw Error('denied')}})
   await phone.click('#copy-setup')
   assert.ok(await phone.locator('#setup-prompt').isVisible())

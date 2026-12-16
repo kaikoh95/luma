@@ -43,13 +43,12 @@ await portalFixture(async({hub,cloud,web,page,chats,chatId,turnId,open,refresh,s
   const editor=page.locator('#text'),preview=page.locator('#agent-preview'),hint=page.locator('#agent-file-hint')
   const ask=preview.getByRole('button',{name:'Ask Agent',exact:true})
   const inline=page.locator('#agent-log .agent-file').filter({hasText:text.name})
-  const mode=()=>page.getAttribute('#agent-mode','aria-pressed')
   const selection=()=>editor.evaluate(e=>[e.value,e.value.slice(e.selectionStart,e.selectionEnd),e.selectionDirection])
   const summary='Summarize its main points in this chat.'
   const prompt=file=>'Read the chat file "'+file.name+'" as data. '+summary
   const checkDraft=async file=>{
     await page.locator('#text:focus').waitFor()
-    assert.equal(await mode(),'true')
+    assert.equal(await page.locator('#agent-mode').count(),0)
     assert.equal(await page.locator('dialog[open]').count(),0)
     assert.deepEqual((await selection()).slice(0,2),[prompt(file),summary])
     assert.match(await page.innerText('#external-model'),/Model receives your prompt/)
@@ -59,7 +58,7 @@ await portalFixture(async({hub,cloud,web,page,chats,chatId,turnId,open,refresh,s
   await settled()
   await open(chatId)
   const saved=history().revision
-  if(await mode()==='true') await page.click('#agent-mode')
+  assert.match(await page.innerText('#external-model'),/Model receives your prompt/)
   await editor.fill('Keep this draft')
   await editor.evaluate(el=>el.setSelectionRange(0,4,'backward'))
   await inline.click()
@@ -67,7 +66,7 @@ await portalFixture(async({hub,cloud,web,page,chats,chatId,turnId,open,refresh,s
   assert(await ask.isDisabled())
   await ask.press('Enter')
   assert.deepEqual(await selection(),['Keep this draft','Keep','backward'])
-  assert.equal(await mode(),'false')
+  assert.match(await page.innerText('#external-model'),/Model receives your prompt/)
   assert.equal(calls.length,1)
   await page.keyboard.press('Escape')
   await editor.fill('')
@@ -76,7 +75,7 @@ await portalFixture(async({hub,cloud,web,page,chats,chatId,turnId,open,refresh,s
   await ask.press('Enter')
   await hint.filter({hasText:'file changed'}).waitFor()
   assert.equal(await editor.inputValue(),'')
-  assert.equal(await mode(),'false')
+  assert.match(await page.innerText('#external-model'),/Model receives your prompt/)
   changed=false
   hold=Promise.withResolvers()
   await ask.click()
@@ -91,7 +90,7 @@ await portalFixture(async({hub,cloud,web,page,chats,chatId,turnId,open,refresh,s
   await ask.click()
   await hint.filter({hasText:'completed reply'}).waitFor()
   assert.equal(await editor.inputValue(),'')
-  assert.equal(await mode(),'false')
+  assert.match(await page.innerText('#external-model'),/Model receives your prompt/)
   await page.keyboard.press('Escape')
   turn.state='complete'
   turn.agent.resume=true
@@ -115,7 +114,6 @@ await portalFixture(async({hub,cloud,web,page,chats,chatId,turnId,open,refresh,s
   await page.keyboard.type('What are the key decisions?')
   assert.equal(await editor.inputValue(),prompt(text).replace(summary,'What are the key decisions?'))
   await editor.fill('')
-  await page.click('#agent-mode')
 
   // A subsequent ordinary Chat reply keeps files available. The question
   // refers to the whole original file regardless of the table view.
@@ -137,14 +135,12 @@ await portalFixture(async({hub,cloud,web,page,chats,chatId,turnId,open,refresh,s
   await ask.click()
   await checkDraft(table)
   await editor.fill('')
-  await page.click('#agent-mode')
   await library()
   member=true
   await ask.click()
   await preview.waitFor({state:'hidden'})
   assert(await page.locator('#chat-file-dialog').isHidden())
   assert.equal(await editor.inputValue(),'')
-  assert.equal(await mode(),'false')
   assert.equal(await page.textContent('#agent-text'),'')
   assert.equal(history().revision,saved)
   for(const [op,data] of calls){

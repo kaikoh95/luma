@@ -1,4 +1,5 @@
-import {TerminalSessions} from './terminal.js'
+import {manageSession} from './session-manage.js'
+import {TerminalSessions,terminalOp} from './terminal.js'
 import {availableTerminal} from './tmux-client.js'
 import {certificate,defaultHome,openDashboard} from './portable.js'
 import {CloudTasks} from './cloud.js'
@@ -155,9 +156,17 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   if(assistAdapter===undefined){
     if(execute){
       assistAdapter=Object.assign((...args)=>execute(...args),{automation:hostPlatform==='macos'})
-      if(nativeMac) assistAdapter.begin=async(_,signal)=>{
-        const {screenRecording,accessibility,postEvent}=await screenPermissions(execute,signal)
-        return {ok:!signal.aborted && screenRecording && accessibility && postEvent}
+      if(nativeMac){
+        assistAdapter.checkAccess=async signal=>{
+          try{
+            const {screenRecording,accessibility,postEvent}=await screenPermissions(execute,signal)
+            return !signal.aborted && screenRecording && accessibility && postEvent
+          }catch{return false}
+        }
+        assistAdapter.begin=async(_,signal)=>{
+          const ok=await assistAdapter.checkAccess(signal)
+          return {ok,permissionRequired:!ok}
+        }
       }
     }
     else if(process.platform==='win32' && hostPlatform==='windows') assistAdapter=windowsScreen()
@@ -179,6 +188,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   const sessions=hub.sessions=new ChatSessions(hub,metrics)
   const schedules=new Schedules(hub)
   const cloud=new CloudTasks(hub,{metrics,goals,schedules,assistance},cloudSend)
+  hub.workspaceOwner=id=>cloud.pairingOwner(id)
   if(nativeMac && assistAdapter?.begin) assistance.trustEligible=d=>
     d.platform==='web'?cloud.active && cloud.workspace.bound(d):['macos','linux','windows'].includes(d.platform) &&
       (!d.cloudPin || cloud.active)
@@ -259,7 +269,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       if(get && path.startsWith('/releases/')) return packages(path,res)
       const page=get && parsePage(path,browser)
       const filePath=page?'/'+page.page+'.html':path
-      const assets=['routes.js','pool.js','pool.css','release.js','destinations.js','assist.js','chat-progress.js','agent-files.js','run-stream.js','metrics.js','tailscale-setup.js','builds.js','peer.html','peer.js','peer.css','favicon.png','install.html','install.css','install.js','app.css','panels.css','appearance.js','appearance.css','sidebar.js','theme.js','theme.css','icons.js','orb.png','inter.woff2','media.js']
+      const assets=['diagram.js','routes.js','pool.js','pool.css','release.js','destinations.js','assist.js','chat-progress.js','agent-files.js','run-stream.js','metrics.js','tailscale-setup.js','builds.js','peer.html','peer.js','peer.css','favicon.png','install.html','install.css','install.js','app.css','panels.css','appearance.js','appearance.css','sidebar.js','theme.js','theme.css','icons.js','orb.png','inter.woff2','media.js']
       if (get && (path==='/' || /^\/[\w.-]+\.(?:html|css|js|svg|woff2|png|webp)$/.test(filePath))) {
         const name=filePath==='/'?'index.html':filePath.slice(1)
         requireThat(!browser || assets.includes(name),404,'File not found.')
@@ -307,8 +317,10 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(local && get && path==='/v1/host/status'){
       const status=hostStatus(hub,assistance,linked)
       const current=assistance.session
-      if(nativeMac && current?.trusted && req.headers['x-luma-host']===permissionsProof && !req.headers.origin)
-        status.trustedSession=current.id
+      if(nativeMac && current && !current.remote && !current.checking && req.headers['x-luma-host']===permissionsProof && !req.headers.origin){
+        if(current.trusted || current.active) status.trustedSession=current.id
+        else if(!current.active) status.screenRequest=current.id
+      }
       return status
     }
     if(local && path.startsWith('/v1/linked/')){
@@ -378,7 +390,13 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     }
     if (!get && path==='/v1/destinations') return hub.destination(self,data)
     if(!get && local && path==='/v1/cloud') return cloud.setup(data)
-    if(!get && local && path==='/v1/terminal' && hub.terminal) return hub.terminal.local(hub,self,data)
+    if(!get && local && path==='/v1/session-manage') return manageSession(hub,self,data)
+    if(!get && local && path==='/v1/terminal'){
+      requireThat(terminalOp(data.op),400,'Choose a valid terminal action.')
+      if(data.target!==baseId) return assistance.relay.direct(self,data.target,{op:data.op,ref:data.ref,...(data.input?{input:data.input}:{})})
+      requireThat(hub.terminal,403,'Terminal unavailable.')
+      return hub.terminal.local(hub,self,data)
+    }
     if(!get && local && path==='/v1/inventory') return sessionInventory(hub,self,data)
     if (!get && path==='/v1/resources') {
       requireThat(!browser && !local,403,'Only paired machines can report capacity.')

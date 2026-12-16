@@ -4,7 +4,7 @@ export function* noteRows(text){
   let offset=0,line=0,fence=''
   for(const raw of text.split(/\r\n?|\n/)){
     const marker=/^[ \t]*(\x60{3,}|~{3,})/.exec(raw)
-    const fenced=!!fence || !!marker
+    const opensFence=!fence && !!marker, fenced=!!fence || !!marker
     if(marker){
       const run=marker[1]
       if(!fence) fence=run
@@ -18,7 +18,7 @@ export function* noteRows(text){
         if(title) task={index:offset+prefix[1].length,checked:prefix[2]!==' ',text:title}
       }
     }
-    yield {line,raw,offset,fenced,task}
+    yield {line,raw,offset,fenced,task,opensFence,closesFence:fenced && !fence}
     line++
     offset+=raw.length
     offset+=text[offset]==='\r' && text[offset+1]==='\n'?2:1

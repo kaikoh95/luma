@@ -5,18 +5,21 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
   const peers=()=>state().accounts.filter(a=>a.id!==state().account.id)
   function render(){
     const data=state(),host=data.assistance?.hostAvailable??data.assistance?.available,upstream=data.assistance?.upstream
-    const tail=data.addresses.find(a=>a.kind==='tailscale')
-    return listTitle('Accounts',button('people-add',icon('Plus')+'Add pool member','primary'))+
-      `<section class="intro-panel"><div class="row">${icon('ShieldCheck')}<strong>${tail?'Tailscale available':'Local pairing'}</strong></div>
-      <p>Pair your devices as Owner. For someone else, add a pool member and send them a private invitation.</p>
-      <span class="meta">Each member has separate clips and chats. Use Share device to allow specific requests. The receiving machine reviews them. ${host?'Screen access needs separate approval.':''}</span></section>`+
-      connections.render()+(host && upstream?`<section class="intro-panel">
+    return listTitle('Pool members',button('people-add',icon('Plus')+'Add pool member'))+
+      '<p class="meta">Each member has their own chats and clipboard. Choose which machines they can use.</p>'+
+      (host && upstream?`<section class="intro-panel">
         <strong>Linked pool · Screen control</strong>
         <p>Allow my account in the linked pool to request this screen. Each session needs approval on this computer.</p>
         <button class="account-device screen-access" data-do="assist-upstream" ${upstream.enabled || data.linkedMac?.online?'':'disabled'}>
           ${icon('Monitor')}<span class="cut">${esc(data.linkedMac?.accountName||'Linked account')}${data.linkedMac?.online?'':' · Offline'}</span>
           <span class="flex"></span><b>${upstream.enabled?'Ask each time':'Off'}</b>${icon('ChevronRight')}</button></section>`:'')+
-      '<div class="row">'+button('cloud-info',icon('Globe')+(data.cloud?.enabled?'Manage Luma sync':'Set up Luma sync'))+button('dest-edit',icon('Settings')+'Saved destinations')+'</div>'+data.accounts.map(a=>{
+      (upstream?.terminalAvailable?`<section class="intro-panel">
+        <strong>Linked pool · tmux access</strong>
+        <p>Allow the linked pool owner to manage terminals on this computer without sharing its screen.</p>
+        <button class="account-device screen-access" data-do="assist-terminal-access" ${upstream.terminalDirect || data.linkedMac?.online?'':'disabled'}>
+          ${icon('Monitor')}<span class="cut">${esc(data.linkedMac?.accountName||'Linked account')}${data.linkedMac?.online?'':' · Offline'}</span>
+          <span class="flex"></span><b>${upstream.terminalDirect?'Allowed':'Off'}</b>${icon('ChevronRight')}</button></section>`:'')+
+      data.accounts.map(a=>{
         const me=a.id===data.account.id
         const devices=data.managedDevices.filter(d=>d.accountId===a.id)
         const screen=data.assistance?.accounts?.includes(a.id)
@@ -25,13 +28,14 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
           <div class="row"><span class="monogram">${esc(Array.from(a.name)[0].toUpperCase())}</span>
           <div class="flex cut"><strong>${esc(a.name)}</strong><div class="meta">${me?'Owner · You':'Member'} · ${devices.length+Number(me)} linked</div></div>
           ${small('people-edit','Pencil',me?'Rename owner':'Rename pool member',a.id)}${me?'':small('people-remove','Trash2','Remove pool member',a.id)}</div>
-          ${me?'<div class="account-device">'+icon('Laptop')+'<span class="cut">'+esc(data.devices.find(d=>d.id===data.self)?.name||'This machine')+'</span><span class="flex"></span><span class="meta">Coordinator</span></div>':''}
           ${devices.map(d=>`<div class="account-device">${deviceIcon(d)}<span class="cut">${esc(d.name)}</span><span class="flex"></span><span class="meta">${d.cloud?'Luma sync':d.platform==='web'?'Browser · until '+esc(new Date(d.expiresAt).toLocaleDateString()):esc(data.addresses.find(h=>h.host===d.host)?.name||'Offline')}</span>${small('disconnect','X','Unpair device',d.id)}</div>`).join('')}
           ${grants.map(s=>`<button class="account-device grant" data-do="people-grant" data-id="${a.id}/${s.deviceId}">${icon('Link2')}<span class="cut">${esc(own().find(d=>d.id===s.deviceId)?.name)} · ${s.capabilities.length} allowed</span>${icon('ChevronRight')}</button>`).join('')}
           ${host?`<button class="account-device screen-access" data-do="assist-access" data-id="${a.id}">${icon('Monitor')}<span>This machine · Screen control</span><span class="flex"></span><b>${me && data.assistance?.trustedCount?'Full control · '+data.assistance.trustedCount:screen?'Ask each time':'Off'}</b>${icon('ChevronRight')}</button>`:''}
-          <div class="row">${button('people-pair','Pair device','',a.id)}${data.webOrigin?button('link-browser','Link browser','',a.id):''}${!me?button('people-grant','Share device','',a.id):''}</div>
+          ${me?'':`<div class="row">${button('people-pair','Invite device','',a.id)}${data.webOrigin?button('link-browser','Link browser','',a.id):''}${button('people-grant','Share device','',a.id)}</div>`}
         </article>`
-      }).join('')
+      }).join('')+listTitle('Connections')+connections.render()+
+      '<div class="row">'+button('cloud-info',icon('Globe')+(data.cloud?.enabled?'Manage sync':'Set up Luma sync'))+
+      button('dest-edit',icon('Settings')+'Saved destinations')+'</div>'
   }
   function grant(a,d){
     const existing=state().shares.find(s=>s.accountId===a.id && s.deviceId===d.id)
@@ -51,7 +55,7 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
     const account=byId(person)
     if(action==='people-add' || action==='people-edit') {
       modal(account?'Edit display name':'Add pool member',`<p>${account?'This changes the name shown in this pool.':'Create a local membership on this coordinator. Members start without access to your machines.'}</p>
-        ${account?'':'<p class="meta">Next, send them a private link for their app or web workspace. They use their own web sign-in. You can share a device later in Accounts.</p>'}
+        ${account?'':'<p class="meta">Next, send them a private link for their app or web workspace. They use their own web sign-in. You can share a device later in Machine pool.</p>'}
         <label for="account-name">Name</label><input id="account-name" maxlength="40" placeholder="Person’s name" value="${esc(account?.name)}">
         <div class="row">${button('people-commit',account?'Save name':'Add member','primary',person)}</div>`)
       $('#account-name').focus()

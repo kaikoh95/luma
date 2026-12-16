@@ -13,7 +13,7 @@ const portalDialog=template.match(/<dialog id="agent-config"[\s\S]*?<\/dialog>/)
 const root='<span id="agent-summary"></span><div id="agent-management"></div><span id="agent-intro"></span><button id="agent-setup">Configure Agent</button>'
 const localDialog='<dialog id="dialog" aria-label="Agent settings"><div id="modal"></div></dialog>'
 
-async function exercise(portal){
+async function exercise(portal,cli=false){
   const page=await browser.newPage({locale:'en-US',offline:true,reducedMotion:'reduce',serviceWorkers:'block',
     viewport:portal?{width:320,height:650}:{width:1160,height:820}})
   page.on('pageerror',e=>errors.push(e.message))
@@ -47,6 +47,10 @@ async function exercise(portal){
     const send=async(path,data)=>{
       if(path!=='agent') throw Error('Unexpected action')
       f.calls.push(data)
+      if(data.workerOptions){
+        const selected=choices.find(p=>p.id===data.provider)
+        Object.assign(selected.options,data.workerOptions)
+      }
       if(data.op==='setChat'){
         if(f.gate) await f.gate.promise
         if(f.stale) throw Object.assign(new Error('Stale'),{status:409})
@@ -76,7 +80,7 @@ async function exercise(portal){
     }else{
       const {agentPanel}=await import('/agent.js')
       const dialog=document.querySelector('dialog')
-      const panel=agentPanel({api:send,state,scope:()=>true,dialog,icon:()=>'',toast(){},refresh:async()=>{},
+      const panel=agentPanel({api:send,state,scope:()=>true,dialog,icon:()=>'',toast(){},refresh:async()=>{},close:()=>dialog.close(),
         esc(text){const span=document.createElement('span');span.textContent=text;return span.innerHTML},
         $:s=>document.querySelector(s),modal(title,html){dialog.firstChild.innerHTML='<h2>'+title+'</h2>'+html;dialog.showModal()}})
       document.getElementById('agent-setup').onclick=()=>panel.command('agent-setup')
@@ -84,14 +88,16 @@ async function exercise(portal){
     }
   },portal)
   const by=id=>page.locator('#agent-'+id)
-  const route=by('routing'),model=by('chat-provider'),save=by('chat-save'),consent=by('chat-consent')
-  const workerConsent=by('chat-worker-consent'),provider=by('provider')
+  const route=by('routing'),model=by('chat-provider'),save=by('chat-save')
+  const provider=by('provider')
   const open=async()=>{
     await by('setup').click()
     await provider.waitFor()
+    assert.equal(await page.locator('#agent-enabled,#agent-start,#agent-access,#agent-permissions,#agent-consent,#agent-worker-consent,#agent-chat-consent,#agent-chat-worker-consent').count(),0)
+    assert(await by('save').isDisabled())
   }
   const disclose=async()=>{
-    if(!await route.evaluate(el=>el.open)) await route.locator('summary').press('Enter')
+    if(!await route.evaluate(el=>el.open)) await route.locator(':scope > summary').press('Enter')
   }
   const edits=()=>page.evaluate(()=>f.calls.filter(data=>data.op==='setChat'))
   const fits=async(panel=route)=>{
@@ -101,10 +107,147 @@ async function exercise(portal){
       .violations.map(v=>[v.id,v.nodes.map(n=>n.target)]))
     assert.deepEqual(issues,[])
   }
+  if(cli==='fallback'){
+    await page.evaluate(()=>{
+      f.data.enabled=false
+      for(const p of f.data.providers) p.available=false
+    })
+    await open()
+    assert.equal(await provider.inputValue(),'')
+    assert.match(await by('provider-info').innerText(),/scan again/i)
+    assert(await by('save').isDisabled())
+    await page.evaluate(()=>{
+      const worker=f.data.providers.find(p=>p.kind==='worker')
+      worker.available=true
+      worker.options={permissionModes:[{id:'read',label:'Read only'}],defaultPermission:'read',permissions:{goals:'gone'}}
+    })
+    await by('scan').click()
+    await page.locator('#agent-provider option[value="worker:synthetic"]:enabled').waitFor({state:'attached'})
+    assert.equal(await provider.inputValue(),'')
+    assert(await by('save').isDisabled())
+    await provider.selectOption('worker:synthetic')
+    assert.equal(await by('cli-model').count(),0)
+    assert.equal(await by('cli-effort').count(),0)
+    assert(await by('save').isDisabled())
+    const goals=by('cli-permission-goals')
+    assert(await goals.isVisible())
+    assert.equal(await goals.getAttribute('aria-invalid'),'true')
+    await goals.selectOption('')
+    assert(await by('save').isEnabled())
+    assert.match(await by('provider-note').innerText(),/charges.*dedicated workspace/)
+    await fits(by('cli'))
+    assert.deepEqual(await page.evaluate(()=>f.calls.filter(c=>c.op==='set')),[])
+    await by('save').click()
+    await page.waitForSelector('dialog[open]',{state:'detached'})
+    const sent=await page.evaluate(()=>f.calls.filter(c=>c.op==='set'))
+    assert.equal(sent.length,1)
+    assert.deepEqual(sent[0].workerOptions,{model:'',effort:'',permissions:{default:'',chat:'',notes:'',schedules:'',goals:''}})
+    await page.close()
+    return
+  }
+  if(cli){
+    await page.evaluate(cliModes=>{
+      const option=f.data.providers.find(p=>p.kind==='worker')
+      option.options={models:['cobalt','jade','shell'],customModel:true,efforts:['low','medium','high'],
+        byModel:{cobalt:['medium','high'],jade:['low'],shell:[]},model:'cobalt',effort:'high',
+        ...(cliModes?{permissionModes:[{id:'project',label:'Workspace access'},{id:'read',label:'Read only'}],
+          defaultPermission:'project',permissions:{default:'',notes:'read'}}:{})}
+      f.data.provider=option.id
+      f.data.routing.chatProvider=option.id
+      f.data.canCheck=true
+    },cli==='modes')
+    await open()
+    await disclose()
+    const agentModel=by('cli-model'),agentEffort=by('cli-effort')
+    const chatModel=by('chat-cli-model'),chatEffort=by('chat-cli-effort')
+    assert.match(await provider.textContent(),/Command line/)
+    assert.match(await provider.textContent(),/Local/)
+    assert.equal(await agentModel.inputValue(),'cobalt')
+    assert.equal(await agentEffort.inputValue(),'high')
+    assert.equal(await chatModel.inputValue(),'cobalt')
+    assert.equal(await chatEffort.inputValue(),'high')
+    assert(await by('check').isVisible())
+    assert(await save.isHidden())
+    const permission=(key,chat=false)=>by((chat?'chat-':'')+'cli-permission-'+key)
+    const permissions=cli==='modes'?{permissions:{default:'',chat:'',notes:'read',schedules:'',goals:''}}:{}
+    if(cli==='modes'){
+      assert.deepEqual(await permission('default').locator('option').allTextContents(),['Default · Workspace access','Workspace access','Read only'])
+      assert.equal(await permission('default').inputValue(),'')
+      await by('chat-cli').locator('summary').click()
+      assert.equal(await permission('notes',true).inputValue(),'read')
+      assert.equal(await permission('goals',true).inputValue(),'')
+      await permission('schedules',true).selectOption('read')
+      permissions.permissions.schedules='read'
+      assert(await save.isEnabled())
+      assert.deepEqual(await edits(),[])
+    }else assert.equal(await permission('default').count(),0)
+    await chatModel.fill('jade')
+    assert.equal(await chatEffort.inputValue(),'')
+    assert.deepEqual(await chatEffort.locator('option').allTextContents(),['CLI default','low'])
+    await chatEffort.selectOption('low')
+    assert(await save.isEnabled())
+    await chatModel.fill('--not-a-model')
+    assert(await save.isDisabled())
+    assert.equal(await chatModel.getAttribute('aria-invalid'),'true')
+    await chatModel.press('Enter')
+    assert.deepEqual(await edits(),[])
+    await chatModel.fill('shell')
+    assert(await chatEffort.isHidden())
+    await chatModel.fill('jade')
+    await chatEffort.selectOption('low')
+    await fits()
+    await save.press('Enter')
+    await by('chat-saved').filter({hasText:'Fallback saved'}).waitFor()
+    assert.deepEqual((await edits()).at(-1).workerOptions,{model:'jade',effort:'low',...permissions})
+    assert(await by('save').isDisabled())
+    if(cli==='modes'){
+      await by('cli').locator('summary').click()
+      assert.equal(await permission('schedules').inputValue(),'read')
+      await permission('default').selectOption('read')
+      await permission('chat').selectOption('project')
+      await permission('notes').selectOption('')
+      await permission('goals').selectOption('read')
+      Object.assign(permissions.permissions,{default:'read',chat:'project',notes:'',goals:'read'})
+      assert(await by('save').isEnabled())
+      assert(await by('check').isHidden())
+      await fits(by('cli'))
+    }
+    assert.equal(await agentModel.inputValue(),'jade')
+    assert.equal(await agentEffort.inputValue(),'low')
+    await agentModel.fill('cobalt')
+    assert(await by('check').isHidden())
+    assert.equal(await agentEffort.inputValue(),'')
+    await agentEffort.selectOption('medium')
+    await provider.selectOption('local:sample')
+    assert(await agentModel.isHidden())
+    await provider.selectOption('worker:synthetic')
+    assert.equal(await agentModel.inputValue(),'cobalt')
+    assert.equal(await agentEffort.inputValue(),'medium')
+    await by('scan').press('Enter')
+    await by('scan').and(page.locator(':focus')).waitFor()
+    assert.equal(await agentModel.inputValue(),'cobalt')
+    await agentModel.fill('---')
+    assert(await by('save').isDisabled())
+    assert.equal(await agentModel.getAttribute('aria-invalid'),'true')
+    assert(!await page.evaluate(()=>f.calls.some(c=>c.op==='set')))
+    await agentModel.fill('')
+    await agentEffort.selectOption('')
+    await fits(by('cli'))
+    await by('save').press('Enter')
+    await page.waitForSelector('dialog[open]',{state:'detached'})
+    const sent=await page.evaluate(()=>f.calls.filter(c=>c.op==='set'))
+    assert.equal(sent.length,1)
+    assert.equal(sent[0].enabled,true)
+    assert.equal(sent[0].consent,true)
+    assert.equal(sent[0].workerConsent,true)
+    assert.deepEqual(sent[0].workerOptions,{model:'',effort:'',...permissions})
+    await page.close()
+    return
+  }
   await open()
-  assert.equal(await route.evaluate(el=>el.open),!portal)
+  assert.equal(await route.evaluate(el=>el.open),false)
   await disclose()
-  assert.deepEqual(await route.locator('dd').allTextContents(),['Basic AI · External','Saved writer · Unavailable','Garden 3B · Local','Reviewed per schedule'])
+  assert.deepEqual(await route.locator('dd').allTextContents(),['Saved writer · Unavailable','Basic AI · External','Garden 3B · Local','Reviewed per schedule'])
   assert.match(await route.innerText(),/Studio computer · macOS/)
   assert.match(await route.innerText(),/selected device/)
   const ordered=await provider.locator('option').evaluateAll(entries=>entries.filter(el=>el.value).map(el=>el.value))
@@ -114,60 +257,49 @@ async function exercise(portal){
   assert.equal(await model.locator('option').first().textContent(),'Use AI provider settings')
   await fits()
   await provider.selectOption('local:sample')
-  await by('consent').check()
   await model.selectOption('worker:synthetic')
   assert.equal(await provider.inputValue(),'local:sample')
   assert.match(await route.innerText(),/Studio CLI.*recent context.*charges/)
-  assert.match(await route.innerText(),/isolated temporary workspace/)
-  await consent.check()
-  assert(await save.isDisabled())
-  await workerConsent.check()
+  assert.match(await route.innerText(),/dedicated workspace/)
   assert(await save.isEnabled())
+  assert.deepEqual(await edits(),[])
   await fits()
   if(process.env.LUMA_SHOTS){
     await route.evaluate(el=>el.scrollIntoView({block:'start'}))
     await page.screenshot({path:process.env.LUMA_SHOTS+'/routing-'+(portal?'portal':'desktop')+'.png'})
   }
   await model.selectOption('local:sample')
-  assert(!await consent.isChecked() && !await workerConsent.isVisible())
-  assert(await save.isDisabled())
+  assert(await save.isEnabled())
+  assert.doesNotMatch(await by('chat-hint').innerText(),/charges|native tools/i)
   await model.selectOption('worker:synthetic')
-  await consent.check()
-  await workerConsent.check()
   await by('chat-scan').press('Enter')
   await by('chat-scan').and(page.locator(':focus')).waitFor()
   assert.equal(await model.inputValue(),'default')
-  assert(!await by('consent').isChecked())
   assert.equal(await provider.inputValue(),'local:sample')
   assert.deepEqual(await edits(),[])
   await model.selectOption('worker:synthetic')
-  await consent.check()
-  await workerConsent.check()
   await page.evaluate(()=>{f.gate=Promise.withResolvers()})
   await save.press('Enter')
   await save.evaluate(el=>el.click())
   assert.deepEqual(await edits(),[{op:'setChat',provider:'worker:synthetic',revision:'v1',consent:true,workerConsent:true}])
   await page.evaluate(()=>{f.gate.resolve();f.gate=null})
-  await by('chat-saved').filter({hasText:'Chat model saved'}).waitFor()
+  await by('chat-saved').filter({hasText:'Fallback saved'}).waitFor()
   assert(await model.evaluate(el=>document.activeElement===el))
   assert.equal(await provider.inputValue(),'local:sample')
   assert.equal(await model.inputValue(),'worker:synthetic')
-  assert.equal(await route.locator('dd').first().textContent(),'Studio CLI')
+  assert.equal(await route.locator('dd').nth(1).textContent(),'Studio CLI')
   assert.equal(await save.isVisible(),false)
   await model.selectOption('default')
-  assert.equal(await save.textContent(),'Reset Chat model')
+  assert.equal(await save.textContent(),'Use AI provider settings')
   assert.match(await route.innerText(),/already authorized/)
   await save.click()
-  await by('chat-saved').filter({hasText:'Chat model saved'}).waitFor()
+  await by('chat-saved').filter({hasText:'Fallback saved'}).waitFor()
   assert.deepEqual((await edits()).at(-1),{op:'setChat',provider:'default',revision:'v2',consent:true,workerConsent:false})
   await model.selectOption('local:sample')
-  assert(!await workerConsent.isVisible())
-  await consent.check()
   assert(await save.isEnabled())
   await page.evaluate(()=>{f.stale=true})
   await save.click()
   await by('feedback').filter({hasText:/Settings changed/}).waitFor()
-  assert(!await consent.isChecked())
   assert(await save.isDisabled())
   assert.deepEqual((await edits()).at(-1),{op:'setChat',provider:'local:sample',revision:'v3',consent:true,workerConsent:false})
   await page.evaluate(()=>{f.stale=false})
@@ -310,7 +442,6 @@ async function exercise(portal){
   await route.waitFor()
   await disclose()
   await model.selectOption('local:sample')
-  await consent.check()
   await save.click()
   await page.evaluate(()=>{f.revoke();f.gate.resolve()})
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
@@ -325,6 +456,12 @@ async function exercise(portal){
 try{
   await exercise(false)
   await exercise(true)
+  await exercise(false,true)
+  await exercise(true,true)
+  await exercise(false,'modes')
+  await exercise(true,'modes')
+  await exercise(false,'fallback')
+  await exercise(true,'fallback')
   assert.deepEqual(errors,[])
-  console.log('PASS Chat + Agent settings • models, skills and connectors, separate consent, scan, save, reset, legacy, keyboard, axe and 320px')
+  console.log('PASS Chat + Agent settings • CLI models and effort, native permission overrides, skills and connectors, explicit saves, scan, save, reset, legacy, keyboard, axe and 320px')
 }finally{await browser.close()}

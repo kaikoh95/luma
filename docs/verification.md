@@ -2,9 +2,9 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
-## Version 0.6.39
+## Version 0.6.40
 
-- Open History from the last sidebar item. Check ⌘ ⇧ 9 on Mac and Ctrl ⇧ 9 in the local dashboard. The web workspace uses ⌘ 9 or Ctrl 9.
+- Open Advanced with ⌘7 or Ctrl 7. Use Settings to reach Machine pool and History. Check appearance in the top-right account menu.
 - On Mac, choose **All Chats** from the menu bar with Luma hidden. Check **File → Transcribe Recording** on macOS 26 or later.
 - In **Install on another device**, visit GitHub and check Back from the QR code, AI prompt and install steps. Only the explicit copy button should change the clipboard.
 - Choose a workflow and a note with `@`. Check the exact copies in the sent message. Test a machine change and disconnection before sending.

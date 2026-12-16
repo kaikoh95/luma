@@ -89,7 +89,7 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
     const run=s.history.find(h=>h.id===s.lastGoalId)||s.history[0]
     const a=s.template.agent
     const prompt='<p class="scheduled-prompt" dir="auto"></p>'
-    const note=!canSchedule()?(!online()?'Reconnect to manage this task.':'Enable Agent to schedule another run.'):
+    const note=!canSchedule()?(!online()?'Reconnect to manage this task.':'Choose a provider to schedule another run.'):
       s.needsConsent?'Agent settings changed. Review the provider in Edit before running again.':''
     return `<div class="scheduled-agent-meta">${icon('Layers3')}<bdi>Agent · ${esc(a.name)}</bdi> · ${deviceName(s.template.target)}</div>
       ${note?`<p class="schedule-warning">${esc(note)}</p>`:''}
@@ -121,7 +121,7 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
     const schedules=visible(),ctx=runs(),canAdd=canSchedule()
     const message=canAdd?'After sleep, Luma catches up once and skips overlapping runs.':
       !online()?'Reconnect to create a schedule.':!ownerRow({})?'Only the coordinator owner can create schedules.':
-      state().agent?.canSchedule!==true?'Update the coordinator to schedule Agent tasks.':'Enable Agent in Settings to create a schedule.'
+      state().agent?.canSchedule!==true?'Update the coordinator to schedule Agent tasks.':'Choose a provider in Agent settings to create a schedule.'
     const host=$('#schedule-board')
     const before=new Map(Array.from(host?.children||[],n=>[n.id,n]))
     let changed=false

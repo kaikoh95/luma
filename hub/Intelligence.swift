@@ -4,7 +4,7 @@ import FoundationModels
 @available(macOS 26.0, *)
 @Generable
 enum Action: String, Codable {
-    case chat, timer, note, maps, reminder, launch, window, volume, clipboard, routine, browse, open_url
+    case chat, timer, note, maps, reminder, launch, window, volume, clipboard, routine, browse, open_url, tmux, tmux_create, schedule
 }
 
 @available(macOS 26.0, *)
@@ -172,6 +172,9 @@ struct Query: Decodable {
                 For navigation choose browse for a named browser, open_url otherwise. Put the full HTTPS address in value.
                 A browser launch with a website is a single navigation. For a known website name use its official public address.
                 Valid actions for this device: \(input.capabilities.joined(separator: ", ")).
+                If tmux is available, use it for a session list or count with value all, attached or detached.
+                Use tmux_create only when available and explicitly asked to create an empty tmux session. Value is the optional session name or empty. Never include a command.
+                For a future task choose schedule if available. Put JSON containing brief and when (the requested time phrase) in value. Do not execute it now.
                 window expects left, right, center or maximize. launch expects an installed application name.
                 Names of installed apps, for matching only: \((input.apps ?? []).joined(separator: ", ")).
                 Browsers, for matching only: \((input.browsers ?? []).joined(separator: ", ")).

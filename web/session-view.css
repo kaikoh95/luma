@@ -291,3 +291,21 @@
   .tmux-card button{width:100%;min-height:42px}
   .tmux-card dt{font-size:11px}
 }
+.session-view .sv-new{background:var(--sv-tint);color:var(--sv-accent);margin-left:auto}
+.session-view li:has(.sv-end){grid-template-columns:minmax(0,1fr) auto auto auto}
+.session-view li button.sv-end{grid-area:1/4/3;color:var(--sv-dim)}
+.session-view .sv-edit{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-block:12px;background:var(--sv-quiet);padding:14px;border-radius:14px}
+.session-view .sv-edit label,.session-view .sv-edit span{display:block;width:100%;color:var(--sv-dim);font-size:13px}
+.session-view .sv-edit strong{display:block;font-size:14px;color:var(--ink)}
+.session-view .sv-edit input{background:var(--sv-paper);border:1px solid var(--sv-line);padding:10px;color:var(--ink);margin-top:8px;min-width:0;width:100%;font-size:16px;border-radius:10px}
+.session-view .sv-edit button[type=submit]{color:var(--sv-accent);background:var(--sv-tint)}
+.session-view .sv-edit button.sv-danger{background:#932727;color:white}
+@container (max-width:500px){
+  .session-view .sv-top:has(.sv-new:not([hidden])){flex-wrap:wrap}
+  .session-view .sv-top:has(.sv-new:not([hidden])) .sv-totals{flex-basis:100%;flex-direction:row}
+  .session-view .sv-new{margin-left:0}
+  .session-view li:has(.sv-end){grid-template-columns:minmax(0,1fr) auto;gap:5px}
+  .session-view li:has(.sv-end)>span:last-of-type{grid-area:1/2/3}
+  .session-view li:has(.sv-end)>button.sv-attach{grid-area:3/1}
+  .session-view li:has(.sv-end)>button.sv-end{grid-area:3/2}
+}

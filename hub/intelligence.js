@@ -95,7 +95,13 @@ function requestFor(input,mode){
     const allowed=['chat',...input.capabilities]
     format=object({action:{type:'string',enum:allowed},value:string,reply:string})
     system.push('Propose only an explicitly requested action. Use chat and put your answer in reply if uncertain. For actions put only the desired argument in value and leave reply empty. Timer is integer seconds. Volume is an integer percentage. Window is left, right, center or maximize. Launch requires an installed app name. For a routine use one supported command per line.')
-    extra={...extra,capabilities:input.capabilities,apps:input.apps}
+    if(input.modelFirst){
+      system.push('For multi-step tasks suggest switching to Agent. For browse put a JSON object with browser and url in value. For open_url use a complete HTTPS address. Never infer a machine change.')
+      if(allowed.includes('tmux')) system.push('For a live list or count of tmux sessions choose tmux with value all, attached or detached. Luma displays the result directly. Do not guess the result or request commands.')
+      if(allowed.includes('tmux_create')) system.push('Only when explicitly asked to create a new empty tmux session choose tmux_create. Set value to the optional name or an empty string. Never include commands or other options.')
+      if(allowed.includes('schedule')) system.push('To run a task later or repeatedly choose schedule with value containing JSON {"brief":"task description","when":"every Monday at 9 am UTC"}. Use the requested time or "" if missing. This opens a draft for review. Never execute a future task immediately.')
+    }
+    extra={...extra,capabilities:input.capabilities,apps:input.apps,browsers:input.browsers}
   }
   return {system:system.join(' '),user:JSON.stringify({...extra,text:input.text}),format}
 }
@@ -141,7 +147,7 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
     const provider=selected(self),local=!external(provider)
     const model=provider==='ollama'?profile.ollama:local?undefined:profile.aiModel
     const name=!local?labels[provider]+' · '+model:provider==='ollama'?'Ollama · '+model:
-      provider==='apple'?'Apple Intelligence':'Built-in commands'
+      provider==='apple'?'Apple Intelligence':'No model selected'
     return {name,provider,model,enabled:provider!=='commands' && !!profile.intelligence,local,defaultProvider:'commands',appleAvailable}
   }
   function rates(self=baseId,base=false){

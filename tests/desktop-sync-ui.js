@@ -46,6 +46,7 @@ await page.addInitScript(({challenge,pairURL})=>{
       state.cloud=data.disable?{enabled:false,signedIn:false}:{enabled:true,available:0,expires:Date.UTC(9999,11,31)}
       return Response.json({ok:true})
     }
+    if(path==='/v1/linked/pair') return Response.json({ok:true})
     if(path==='/v1/accounts' && data.op==='create'){
       const member={id:'new-member',role:'member',name:data.name}
       state.accounts.push(member)
@@ -76,7 +77,7 @@ const update=changes=>page.evaluate(next=>{
   dispatchEvent(new Event('focus'))
 },changes)
 const showEntry=async()=>{
-  if(!await entry.isVisible()) await page.click('main [data-do=sidebar]')
+  if(!await entry.isVisible()) await page.click('#account-button')
   await entry.click()
 }
 async function checkLink(target){
@@ -87,9 +88,14 @@ async function checkLink(target){
 }
 try{
   await page.goto(origin)
-  await entry.waitFor()
-  assert.equal(await entry.textContent(),'Sign in')
   await page.fill('#input','Preserve this draft')
+  await page.focus('#account-button')
+  await page.keyboard.press('ArrowDown')
+  await entry.waitFor()
+  assert.equal(await entry.textContent(),'Sign in or create account')
+  assert.equal(await page.innerText('#account-identity'),'Ada')
+  assert.equal(await page.innerText('#account-status'),'Local account')
+  assert(await entry.evaluate(el=>el===document.activeElement))
   assert.deepEqual(await posts(),[])
   await entry.press('Enter')
   await checkLink(workspace+'#device='+challenge)
@@ -126,7 +132,7 @@ try{
   await field.press('Enter')
   await dialog.getByText('Linked until you disconnect',{exact:true}).waitFor()
   assert.doesNotMatch(await dialog.innerText(),/9999/)
-  assert.equal(await entry.textContent(),'Sign in')
+  assert.equal(await entry.textContent(),'Sign in or create account')
   assert.deepEqual((await posts()).at(-1),{path:'/v1/cloud',data:{ticket}})
   assert.equal((await posts()).filter(r=>r.path==='/v1/invite').length,0)
   await page.keyboard.press('Escape')
@@ -143,13 +149,13 @@ try{
   assert.doesNotMatch(await dialog.innerText(),/22222222/)
   assert.match(await dialog.innerText(),/Connected until/)
   assert.equal(await dialog.locator('[data-do=cloud-pair-workspace]').count(),0)
-  assert.equal(await entry.textContent(),'Linked')
+  assert.equal(await entry.textContent(),'Manage Luma sync')
   await click('cloud-off')
   assert.match(await dialog.innerText(),/will be unpaired/)
   await page.keyboard.press('Escape')
   assert.ok(!(await posts()).some(p=>p.data.disable))
   await update({paired:false})
-  await page.waitForFunction(()=>document.getElementById('workspace-link').textContent==='Signed in')
+  await page.waitForFunction(()=>document.getElementById('account-status').textContent==='Signed in')
   await showEntry()
   await checkModal()
   assert.equal(await dialog.locator('#pair-account').count(),0)
@@ -247,6 +253,35 @@ try{
   await update({signInPending:false,signInError:'Check this account and try again.'})
   await dialog.getByText('Check this account and try again.').waitFor()
   assert.equal(await link.count(),0)
+  await page.keyboard.press('Escape')
+
+  // A receiving machine can join from the same Devices + dialog, even
+  // before signing into the portal. Pasting alone must never redeem a link.
+  await page.click('main [data-do=sidebar]')
+  const add=page.locator('aside .devices').getByRole('button',{name:'Pair device',exact:true})
+  assert.equal(await add.count(),1)
+  await add.click()
+  await dialog.getByRole('button',{name:'I have a pairing link'}).click()
+  const code=dialog.locator('#link-code')
+  assert.equal(await code.getAttribute('type'),'password')
+  await dialog.locator('#link-name').fill('Studio laptop')
+  await code.fill(pairURL)
+  assert.equal((await posts()).filter(p=>p.path==='/v1/linked/pair').length,0)
+  await checkModal()
+  await page.keyboard.press('Escape')
+  assert.equal(await page.locator('#link-code').count(),0)
+  if(!await add.isVisible()) await page.click('main [data-do=sidebar]')
+  await add.click()
+  await dialog.getByRole('button',{name:'I have a pairing link'}).click()
+  assert.equal(await code.inputValue(),'')
+  await dialog.locator('#link-name').fill('Studio laptop')
+  await code.fill(pairURL)
+  await page.route(origin+'/linked',route=>route.fulfill({status:204}))
+  await Promise.all([page.waitForRequest(origin+'/linked'),click('link-connect')])
+  assert.deepEqual((await posts()).filter(p=>p.path==='/v1/linked/pair'),
+    [{path:'/v1/linked/pair',data:{name:'Studio laptop',link:pairURL}}])
+  assert.equal(await page.locator('#link-code').count(),0)
+  assert(!await page.evaluate(link=>JSON.stringify([localStorage,sessionStorage]).includes(link),pairURL))
   assert.deepEqual(errors,[])
-  console.log('PASS Desktop sign-in, separate owner and member links, renewal and revocation, private browser, fallback, disconnect, stale requests, 320px and accessibility.')
+  console.log('PASS Desktop sign-in, Devices + joining, separate owner and member links, renewal and revocation, private browser, fallback, disconnect, stale requests, 320px and accessibility.')
 }finally{await browser.close()}

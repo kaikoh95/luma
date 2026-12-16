@@ -23,25 +23,27 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
   const device=id=>state().devices.find(d=>d.id===id)
   // Only the local dashboard supplies a scope. A linked or paired view
   // never inherits this owner's access to the coordinator.
-  function inventoryAccess(){
+  function inventoryAccess(target=inventoryTarget()){
     const scope=owner && !linked && inventoryScope?.()
     if(!scope) return
-    const {self,account,pool,assistance}=state(),target=inventoryTarget(),d=device(target)
+    const {self,account,pool,assistance}=state(),d=device(target)
     const local=target==='mac'
     if(self!=='mac' || account?.id!=='owner' || account.role!=='owner' || pool?.coordinatorId!=='mac' ||
       d?.online!==true || d.shared || d.accountId!=='owner' || !['macos','linux'].includes(d.platform) ||
       !pool.machines?.some(row=>row.id===target && !!row.coordinator===local && row.status!=='offline')) return
     const session=!local && assistance?.session
-    if(!local){
-      const host=assistance?.targets?.find(t=>t.id===target)
+    const host=local?assistance:assistance?.targets?.find(t=>t.id===target)
+    const direct=!local && !session && host?.terminalDirect===true && host.terminalInline===true
+    if(!local && !direct){
       if(host?.inventoryV1!==true || host.canRequest!==true || session?.inventoryV1!==true ||
          session.active!==true || session.hosting!==false || session.sender!==self || session.target!==target ||
          session.manual || typeof session.id!=='string' || !session.id || !(session.until>Date.now())) return
     }
     const sessionId=session?.id
-    const interactive=(local?((!assistance?.session || !!assistance?.terminalRef) && assistance?.terminalV1 && assistance.terminalInline):session.terminalV1 && session.terminalInline && !['running','waiting'].includes(session.work?.stage))===true
-    const ref=interactive?(local?assistance.terminalRef:session.terminalRef):undefined
-    return {target,sessionId,interactive,ref,until:session?.until,key:JSON.stringify([scope,target,sessionId,d.platform,d.name,interactive])}
+    const interactive=direct || (local?((!assistance?.session || !!assistance?.terminalRef) && assistance?.terminalV1 && assistance.terminalInline):session.terminalV1 && session.terminalInline && !['running','waiting'].includes(session.work?.stage))===true
+    const ref=interactive?(local || direct?host.terminalRef:session.terminalRef):undefined
+    const manage=interactive && !assistance?.session && host?.sessionManage===true
+    return {target,sessionId,interactive,ref,manage,until:session?.until,key:JSON.stringify([scope,target,sessionId,d.platform,d.name,interactive,manage])}
   }
   let inventory,changingTerminal=false
   async function changeTerminal(op,ref,access){
@@ -113,7 +115,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
     try{
       const {sessionView}=await import('./session-view.js')
       const terminal=access.interactive?{
-        remote:!!sessionId,attached:()=>active()?inventoryAccess()?.ref:undefined,
+        remote:target!=='mac',attached:()=>active()?inventoryAccess()?.ref:undefined,
         attach:ref=>changeTerminal('terminalAttach',ref,access),
         detach:ref=>changeTerminal('terminalDetach',ref,access),
         frame:async ref=>(await interact('terminalFrame',ref)).frame,
@@ -121,7 +123,11 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
         hint:'Enter runs the current line. Detach leaves the session and other clients running.'
       }:{hint:sessionId?'To attach, ask the owner to allow tmux in a new screen session.':
         state().assistance?.session?'Finish screen sharing before attaching locally.':'Install tmux 3.4 or later to attach inside Luma.'}
-      if(active()) entry.view=sessionView({host,load,active,machine:device(target).name,platform:device(target).platform,close,terminal,inline:true})
+      const manage=access.manage?{
+        create:name=>call('session-manage',{target,action:'create',name}),
+        kill:ref=>call('session-manage',{target,action:'kill',ref})
+      }:undefined
+      if(active()) entry.view=sessionView({host,load,active,machine:device(target).name,platform:device(target).platform,close,terminal,manage,inline:true})
       else close()
     }catch{
       if(active()) host.textContent='Could not load sessions. Refresh Luma and try again.'
@@ -183,8 +189,10 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
       ${row.metrics?`<div class="resources">${Object.keys(fields).map(k=>meter(k,row)).join('')}</div>`:''}
       ${!own?'<p class="meta">Only shared actions are available. Resource details stay with the owner.</p>':
         !row.metrics?'<p class="meta">Open the latest Luma app on this machine to refresh its readings.</p>':''}
-      <footer><span class="meta">${d.capabilities.length} actions${row.sampledAt && row.metrics?' · Updated '+esc(new Date(row.sampledAt).toLocaleTimeString()):''}</span>
+      <footer><span class="meta">${row.sampledAt && row.metrics?'Updated '+esc(new Date(row.sampledAt).toLocaleTimeString()):''}</span>
       <div class="row">
+      ${owner && d.id!==state().self && d.online && !state().assistance?.session &&
+          state().assistance?.targets?.some(t=>t.id===d.id && t.canRequest)?button('advanced-screen','Request control','primary',d.id):''}
       ${own && owner?button('people-grant','Share','','/'+d.id):linked && d.id===state().self?button('mac-share','Share'):''}
       ${d.capabilities.length && d.online?button(owner?'select':'device','Use machine '+icon('ArrowUpRight'),'',d.id):''}</div></footer>
     </article>`
@@ -201,7 +209,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
         <div class="row"><b>${online} of ${p.machines.length} online</b>${limited?`<span class="pool-status">${limited} busy</span>`:''}${storage?`<span class="pool-status">${storage} low on storage</span>`:''}</div>
         <p>${storage?'Low storage alone doesn’t stop tasks. Check free space before saving large files.':owner&&!p.configured?'This computer coordinates the pool. Give it a name, then pair a machine or add a pool member.':'When CPU or memory use is high, Luma can suggest another authorized machine. You choose where to send it.'}</p>
         <div class="pool-reserve">Reserves · CPU ${p.reserve.cpu}% · Memory ${p.reserve.memory}% · Storage warning at ${p.reserve.disk}% free</div>
-        ${owner?`<div class="row">${button('pair',icon('Plus')+'Pair machine','primary')}${button('people-add','Add pool member')+button('cloud-info',state().cloud?.enabled?'Manage sync':'Luma sync')}${button(state().linkedMac?'link-open':'link-mac',state().linkedMac?'Open linked pool':'Join another pool')+button('pool-move','Change coordinator')}</div>`:''}
+        ${owner?`<div class="row">${button('pair',icon('Plus')+'Pair machine','primary')}${button('pool-move','Change coordinator')}</div>`:''}
       </section>
       ${p.offers.map(o=>choice(o.id)).join('')}
       ${p.machines.map(card).join('')||'<p>No shared machines yet. Ask an owner to allow specific actions.</p>'}

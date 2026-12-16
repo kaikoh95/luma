@@ -47,26 +47,20 @@ export function actionDetails(job,device){
   return facts
 }
 
-export function workspaceAgent({task,run,session,current,connected,focus,status,typedMode,showProvider,reviewAction,outputs,fileQuestion,modes=new Map()}){
+export function workspaceAgent({task,run,session,current,connected,focus,status,screenCommand,showProvider,reviewAction,outputs,fileQuestion}){
   const $=id=>document.getElementById(id)
   const make=(tag,text)=>{
     const element=document.createElement(tag)
     if(text) element.textContent=text
     return element
   }
-  const toggle=$('agent-mode'),panel=$('agent-log'),preview=$('agent-preview')
+  const panel=$('agent-log'),preview=$('agent-preview')
   let chat,state,active,rendered='',usageKey='',latestFile
-  const selected=()=>{
-    const typed=typedMode()
-    return !!(state?.agent?.enabled && (typed?typed==='agent':(modes.get(chat)??!!active?.agent)))
-  }
   function reset(){
     clearOutputs()
-    modes.clear()
     chat=state=active=latestFile=null
     rendered=usageKey=''
-    toggle.hidden=panel.hidden=$('agent-description').hidden=true
-    toggle.setAttribute('aria-pressed','false')
+    panel.hidden=$('agent-description').hidden=true
     $('agent-description').textContent=''
     panel.replaceChildren()
     known.clear()
@@ -74,18 +68,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     closeFiles()
   }
   function controls(){
-    toggle.hidden=!state?.agent?.enabled
-    const use=selected(),typed=typedMode()
-    toggle.setAttribute('aria-pressed',String(use))
-    toggle.title=typed?'Remove the command prefix to switch modes':use?'Switch to Chat':'Let Agent work through this task automatically'
-    toggle.disabled=!!typed || ['queued','waiting','running'].includes(active?.state)
-    if(state) showProvider(state,use,typed)
-  }
-  toggle.onclick=()=>{
-    if(!state?.agent?.enabled || toggle.disabled) return
-    modes.set(chat,!selected())
-    controls()
-    focus()
+    if(state) showProvider(state,screenCommand())
   }
   const opener=$('chat-files'),browser=$('chat-file-dialog'),list=$('chat-file-list')
   const search=$('chat-file-search'),sort=$('chat-file-sort'),refresh=$('chat-file-refresh'),note=$('chat-file-status')
@@ -757,5 +740,5 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     if(reviewing) (panel.querySelector('.agent-request')||title).focus({preventScroll:true})
     else if(focused) [...panel.querySelectorAll('summary,button')].find(el=>el.textContent===focused)?.focus({preventScroll:true})
   }
-  return {selected,controls,reset,render,checks,syncOutputs,clearOutputs,closeFiles,holdPicker,activate:()=>modes.set(chat,true),forget:id=>{modes.delete(id);known.delete(id)}}
+  return {controls,reset,render,checks,syncOutputs,clearOutputs,closeFiles,holdPicker,forget:id=>known.delete(id)}
 }

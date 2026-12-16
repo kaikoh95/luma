@@ -10,6 +10,7 @@
 <link rel="icon" href="/icon-96.png">
 <link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/workspace.css">
+<link rel="stylesheet" href="/workspace-accounts.css">
 <link rel="stylesheet" href="/workspace-automations.css">
 <link rel="stylesheet" href="/workspace-clips.css">
 <link rel="stylesheet" href="/workspace-organizer.css">
@@ -38,7 +39,6 @@
     <button type="button" class="icon linked" id="sidebar-toggle" aria-controls="rail" aria-expanded="true" aria-label="Toggle sidebar" title="Toggle sidebar"><i data-icon="panel"></i></button>
     <span class="divider linked"></span>
     <span class="linked" id="page">Companion</span>
-    <label class="picker linked" title="Machine pool"><i data-icon="layers"></i><select id="pool-picker" aria-label="Machine pool"></select><i data-icon="down"></i></label>
     <span class="grow"></span>
     <button id="resume-assist" class="linked" data-nav="chat"><i data-icon="monitor"></i>Return to shared screen</button>
     <div id="sync-health" class="linked" hidden>
@@ -54,7 +54,12 @@
       <div id="account-panel" hidden>
         <small>Signed in as</small>
         <strong id="account-name"></strong>
-        <button class="linked" data-nav="settings"><i data-icon="settings"></i>Workspace settings</button>
+        <div class="pool-choice linked">
+          <label for="pool-picker">Machine pool</label>
+          <div class="picker"><i data-icon="layers"></i><select id="pool-picker"></select><i data-icon="down"></i></div>
+        </div>
+        <button class="linked" data-nav="machines"><i data-icon="layers"></i>Machine pool</button>
+        <button class="linked" data-nav="settings"><i data-icon="settings"></i>Settings</button>
         <a id="open-desktop" class="linked" hidden><i data-icon="monitor"></i>Open in Luma</a>
         <a href="/#downloads"><i data-icon="down"></i>Install on a device</a>
         <div id="workspace-update" hidden>
@@ -147,34 +152,7 @@
         <a class="brand" href="/"><img src="/orb.webp" alt="" width="34" height="34">Luma</a>
         <button class="icon" id="sidebar-close" aria-label="Close sidebar"><i data-icon="close"></i></button>
       </div>
-      <div class="rail-scroll">
-        <nav aria-label="Workspace">
-          <button id="new-chat"><i data-icon="edit"></i>New chat<kbd id="shortcut">⌘ K</kbd></button>
-          <button data-nav="chats"><i data-icon="chat"></i>Chats</button>
-          <button data-nav="organizer"><i data-icon="note"></i>Notes &amp; timers</button>
-          <button data-nav="goals"><i data-icon="goals"></i>Goals</button>
-          <button data-nav="schedules"><i data-icon="calendar"></i>Schedules</button>
-          <button data-nav="workflows"><i data-icon="layers"></i>Workflows</button>
-          <button data-nav="clips"><i data-icon="clipboard"></i>Clipboard</button>
-          <button data-nav="machines"><i data-icon="layers"></i>Machine pool<span id="machine-count" class="badge"></span></button>
-          <button data-nav="advanced"><i data-icon="terminal"></i>Advanced</button>
-          <button data-nav="activity"><i data-icon="history"></i>History<span id="pending-count" class="badge"></span></button>
-        </nav>
-        <div class="recents">
-          <button data-nav="chat" aria-current="page"><i data-icon="chat"></i>Companion</button>
-          <div class="rail-title">Recent chats</div>
-          <div id="recent-chats"></div>
-          <small class="empty-chats">Your conversations will appear here.</small>
-        </div>
-        <div class="devices">
-          <div class="rail-title">Machines</div>
-          <div id="device-list"></div>
-        </div>
-      </div>
-      <div class="rail-bottom">
-        <button data-nav="usage"><i data-icon="chart"></i>Usage</button>
-        <button data-nav="settings"><i data-icon="settings"></i>Settings</button>
-      </div>
+      <div data-sidebar></div>
     </aside>
 
     <div class="stage">
@@ -205,14 +183,6 @@
           <section id="agent-log" aria-label="Agent activity" hidden></section>
           <div id="offers"></div>
           <div class="assisted">
-            <header id="screen-access" hidden>
-              <i data-icon="monitor"></i>
-              <div>
-                <h2>Screen control</h2>
-                <p id="screen-help"></p>
-              </div>
-              <button type="button" id="request-screen" data-do="assist-request">Request control</button>
-            </header>
             <p id="screen-notice" role="status" hidden></p>
           </div>
           <section id="agent-handoff" aria-labelledby="handoff-title" hidden>
@@ -267,7 +237,7 @@
             <textarea id="text" maxlength="2000" placeholder="Ask Luma anything…" required rows="1"></textarea>
             <div class="tools">
               <label class="picker machine"><i data-icon="monitor"></i><select id="target" aria-label="Run on"></select><span id="no-target">No machines online</span><i data-icon="down"></i></label>
-              <button id="agent-mode" type="button" aria-pressed="false" aria-label="Agent mode" hidden><i data-icon="sparkles"></i>Agent</button>
+              <label class="picker permissions"><i data-icon="shield"></i><select id="chat-permission" aria-label="Chat permissions" hidden></select><i data-icon="down"></i></label>
               <span class="grow"></span>
               <button type="button" class="quiet" id="model" data-nav="settings" title="How chat works"></button>
               <button id="send" title="Send message" aria-label="Send message"><i data-icon="up"></i></button>
@@ -282,17 +252,13 @@
       </section>
 
       <section class="page" data-page="machines" hidden>
-        <div class="page-title"><h1>Machine pool</h1><span id="machine-summary"></span></div>
+        <button type="button" class="settings-back" data-nav="settings"><i data-icon="back"></i>Settings</button>
+        <div class="page-title"><h1>Machine pool</h1><span id="machine-summary"></span><button id="accounts-pair" type="button" aria-haspopup="dialog" hidden>Pair machine</button></div>
         <p>Choose an available machine to use it in chat. Each machine controls which actions it allows.</p>
         <div id="machines"></div>
         <button type="button" class="minor" id="move-coordinator" aria-haspopup="dialog" aria-controls="move-dialog" hidden>Change coordinator</button>
-        <details class="pool-access">
-          <summary>Account access &amp; pairing</summary>
-          <div id="grants"></div>
-          <p>On the coordinator, <b>Accounts → Add account</b> creates a local member of this pool. They use their own sign-in and a one-time invitation to link the pool online.</p>
-          <p>To change access, open Accounts on the machine that owns the grant. Other accounts have no access by default. A machine grant never includes your shared clips.</p>
-          <p><a href="/#downloads" target="_blank" rel="noopener">Download Luma for a new machine ↗</a>. On your coordinator, open Accounts and choose Pair device. Select the right account, then use its one-time invitation in the new app.</p>
-        </details>
+        <div id="accounts"><div id="account-details"></div></div>
+        <div id="grants"></div>
       </section>
       <section class="page" data-page="chats" id="chat-library" hidden></section>
       <section class="page" data-page="advanced" id="advanced" aria-labelledby="advanced-title" hidden>
@@ -308,7 +274,7 @@
             <p id="advanced-inventory"></p>
             <p id="advanced-guide" role="status"></p>
           </div>
-          <button id="advanced-screen" type="button" class="minor" aria-describedby="advanced-guide" hidden>Request access</button>
+          <button id="advanced-screen" type="button" class="minor" aria-describedby="advanced-guide" hidden>Request control</button>
           <button id="advanced-stop" type="button" class="minor" hidden>Stop sharing</button>
         </div>
         <div id="advanced-sessions"></div>
@@ -319,6 +285,7 @@
       <section class="page" data-page="clips" id="clips" hidden></section>
       <section class="page" data-page="organizer" id="organizer" hidden></section>
       <section class="page" data-page="activity" hidden>
+        <button type="button" class="settings-back" data-nav="settings"><i data-icon="back"></i>Settings</button>
         <div class="page-title"><h1>History</h1></div>
         <p>Recent requests, approvals and results from this pool.</p>
         <section class="progress-panel" id="work-progress" aria-labelledby="work-title" hidden>
@@ -350,13 +317,17 @@
         <div id="usage"></div>
       </section>
       <section class="page" data-page="settings" hidden>
-        <div class="page-title"><h1>Workspace settings</h1></div>
+        <div class="page-title"><h1>Settings</h1></div>
+        <div id="settings-links" class="settings-links">
+          <button data-nav="machines"><i data-icon="layers"></i><span>Machine pool<small>Computers, pairing and member access</small></span><span id="machine-count" class="badge"></span><i data-icon="arrow"></i></button>
+          <button data-nav="activity"><i data-icon="history"></i><span>History<small>Requests, approvals and results</small></span><span id="pending-count" class="badge"></span><i data-icon="arrow"></i></button>
+        </div>
         <article class="setting">
           <i data-icon="layers"></i>
           <div>
             <h2 id="headline">Your machine pool</h2>
             <p id="pool-duration" hidden></p>
-            <p>Keep your coordinator online to open this pool and its chats. Use the pool menu at the top of your workspace to switch between linked pools.</p>
+            <p>Keep your coordinator online to open this pool and its chats. Switch pools in the account menu.</p>
             <button class="minor" id="link-pool"><i data-icon="plus"></i>Link another pool</button>
             <button type="button" class="minor" id="move-portal" aria-haspopup="dialog" aria-controls="move-dialog" hidden>Move self-hosted portal</button>
           </div>
@@ -449,21 +420,18 @@
         </header>
         <div class="agent-scroll">
           <fieldset id="agent-options" hidden>
-            <legend class="sr-only">Owner permissions</legend>
-            <label class="agent-enable">
-              <span>Allow Agent for the owner account<small>Includes your linked devices.</small></span>
-              <input id="agent-enabled" type="checkbox" role="switch">
-            </label>
-            <label id="agent-start-option" class="agent-check" hidden>
-              <input id="agent-start" type="checkbox" aria-labelledby="agent-start-label" aria-describedby="agent-start-info">
-              <span><strong id="agent-start-label">Start new chats in Agent mode</strong><small id="agent-start-info"></small></span>
-            </label>
+            <legend class="sr-only">Provider settings</legend>
+            <div class="agent-flow">
+              <i data-icon="sparkles"></i>
+              <div><h3 id="agent-plan-heading"></h3><p id="agent-route-info"></p></div>
+            </div>
             <div class="agent-heading">
               <label for="agent-provider">Model or assistant</label>
               <button type="button" class="quiet" id="agent-scan"><i data-icon="refresh"></i>Scan coordinator</button>
             </div>
-            <select id="agent-provider" aria-describedby="agent-provider-info"></select>
-            <p id="agent-provider-info"></p>
+            <select id="agent-provider" aria-describedby="agent-provider-info agent-provider-note"></select>
+            <p id="agent-provider-info" role="status"></p>
+            <p id="agent-provider-note"></p>
             <div id="agent-connection" hidden>
               <small id="agent-check-hint"></small>
               <button type="button" id="agent-check" class="minor" aria-describedby="agent-check-hint" hidden>Check connection</button>
@@ -474,35 +442,9 @@
               <div id="agent-found"></div>
               <p>Scanning checks apps, assistants, model servers and registered connectors. Manage connections on the coordinator.</p>
             </details>
-            <div class="agent-flow">
-              <i data-icon="sparkles"></i>
-              <div>
-                <h3 id="agent-plan-heading"></h3>
-                <p id="agent-route-info"></p>
-              </div>
-            </div>
-            <details id="agent-access">
-              <summary><span>Tools and permissions</span><span id="agent-mcp-count" hidden></span></summary>
-              <div class="agent-flow">
-                <div>
-                  <p id="agent-policy">Agent can use authorized tools automatically. Protected requests need your approval in chat or on the target device.</p>
-                  <p>Tools depend on your provider and each machine’s permissions. External charges may continue while chat is closed.</p>
-                  <p id="agent-questions" hidden>Agent can ask follow-up questions. Your answers go to the provider. Leave out secrets.</p>
-                  <p id="agent-live-browser" hidden><strong>Live browser available</strong> · Ask Agent to use a live tab. Review clicks and text in chat or take over the tab on the coordinator. When you hand back, the model can see what’s on the page.</p>
-                  <p id="agent-browser" hidden>With your approval, Agent can compare public pages in Luma Browser tabs on the coordinator. Personal tabs stay private.</p>
-                  <p>Each chat can hold 16 files totaling 256 KiB.</p>
-                </div>
-              </div>
-              <div id="agent-catalog"></div>
-            </details>
-            <div id="agent-permissions">
-              <div id="agent-worker" hidden>
-                <p>This agent can use its native tools in a dedicated workspace under the coordinator’s policy. It gains no extra machine access. If it’s unavailable, the task stops.</p>
-                <label class="agent-check"><input type="checkbox" id="agent-worker-consent"><span id="agent-worker-label"></span></label>
-              </div>
-              <label class="agent-check"><input type="checkbox" id="agent-consent"><span id="agent-consent-label"></span></label>
-            </div>
-            <p>Saving changes stops running Agent tasks. Actions already sent to a machine can still finish.</p>
+            <span id="agent-mcp-count" hidden></span>
+            <div id="agent-catalog"></div>
+            <p>Changing providers or connectors stops running tasks.</p>
           </fieldset>
         </div>
         <footer>

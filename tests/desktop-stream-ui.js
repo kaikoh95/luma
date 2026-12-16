@@ -297,8 +297,11 @@ async function peerReceipts(mode){
 
 async function peerAgent(mode){
   const {page}=await open(mode,false,'new')
-  const toggle=page.locator('#agent-toggle'),draft=page.locator('#input')
-  const selected=async value=>assert.equal(await toggle.getAttribute('aria-pressed'),String(value))
+  const draft=page.locator('#input')
+  const selected=async enabled=>{
+    assert.equal(await page.locator('#agent-toggle').count(),0)
+    assert.match(await page.locator('#provider-notice').textContent(),enabled?/Agent provider/:/Chat provider/)
+  }
   const change=async enabled=>{
     await page.evaluate(enabled=>{
       fixture.data.agent.startInAgent=enabled
@@ -315,7 +318,7 @@ async function peerAgent(mode){
     await page.getByText('Reply to '+text,{exact:true}).waitFor()
     assert.deepEqual(await page.evaluate(()=>{const m=fixture.asks.at(-1);return [m.text,m.agent===true]}),[text,agent])
   }
-  await toggle.waitFor()
+  await draft.waitFor()
   await selected(true)
   assert.match(await page.locator('#provider-notice').textContent(),/Agent provider.*External.*Charges/)
   assert(await page.locator('#composer').evaluate(node=>node.scrollWidth<=node.clientWidth+1))
@@ -324,28 +327,26 @@ async function peerAgent(mode){
   await selected(true)
   await send('Keep this task',true)
   await page.locator('.mobile-new').click()
-  await selected(false)
-  await toggle.press('Enter')
   await selected(true)
-  await draft.fill('Regular draft')
-  await toggle.click()
+  await draft.fill('Existing draft')
   await change(true)
-  await selected(false)
-  assert.match(await page.locator('#provider-notice').textContent(),/Chat provider/)
-  await send('Regular draft',false)
+  await selected(true)
+  await send('Existing draft',true)
   await page.locator('.mobile-new').click()
   await selected(true)
   await draft.fill('Unsent')
   await page.evaluate(()=>{fixture.data.agent.enabled=false;fixture.hide(false)})
   await page.clock.runFor(100)
-  await toggle.waitFor({state:'hidden'})
+  await selected(false)
   assert.equal(await draft.inputValue(),'Unsent')
-  assert.deepEqual(await page.evaluate(()=>fixture.operations),['ask','ask'])
+  await send('Unsent',false)
+  assert.deepEqual(await page.evaluate(()=>fixture.operations),['ask','ask','ask'])
   assert.deepEqual(await page.evaluate(()=>[localStorage.length,Object.keys(sessionStorage)]),[0,mode==='linked'?['luma']:[]])
   await page.close()
   const resumed=await open(mode,false,'resume')
   await resumed.page.locator('#session-bar').waitFor()
-  assert.equal(await resumed.page.locator('#agent-toggle').getAttribute('aria-pressed'),'true')
+  assert.equal(await resumed.page.locator('#agent-toggle').count(),0)
+  assert.match(await resumed.page.locator('#provider-notice').textContent(),/Agent provider/)
   await resumed.page.close()
   const member=await open(mode,false,'member')
   await member.page.locator('#input').waitFor()
@@ -360,7 +361,7 @@ async function linkedJobs(){
   assert.equal(await target.inputValue(),'mac')
   assert.match(await target.locator('option:checked').textContent(),/Coordinator.*Studio Mac/)
   assert.match(await target.locator('[value=viewer]').textContent(),/Viewer.*Here/)
-  await page.locator('#agent-toggle').click()
+  assert.equal(await page.locator('#agent-toggle').count(),0)
   const send=async(id,background)=>{
     await page.evaluate(({id,background})=>{
       const job={id,from:'viewer',target:'mac',action:'note',summary:'Save a note',createdAt:new Date().toISOString(),status:'pending'}

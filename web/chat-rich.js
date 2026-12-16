@@ -121,6 +121,16 @@ function format(text){
     pre.setAttribute('aria-label',lang==='Code'?'Code block':lang+' code')
     const content=source.slice(start*2,finish*2-1).join('')
     const code=node('code',pre,content)
+    if(lang==='luma-diagram' && content.length<8000){
+      void import('/diagram.js').then(({diagramPreview})=>{
+        const drawing=diagramPreview('```luma-diagram\n'+content+'\n```')
+        if(!drawing) return
+        const details=node('details',panel)
+        node('summary',details,'Diagram source')
+        details.append(pre)
+        panel.insertBefore(drawing,details)
+      }).catch(()=>{}) // Keep the source if the renderer is unavailable.
+    }
     const status=node('span',panel)
     status.setAttribute('role','status')
     status.className='chat-copy-status'

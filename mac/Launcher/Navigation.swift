@@ -5,7 +5,7 @@ import WebKit
 @MainActor
 final class DashboardNavigation {
     enum Screen: String, CaseIterable {
-        case home, chats, pool, goals, clipboard, schedules, workflows, activity, notes, accounts, advanced, usage, settings, install, tailscale, pair, join
+        case home, chats, pool, goals, clipboard, schedules, workflows, activity, notes, advanced, usage, settings, install, tailscale, pair, join
 
         init?(url: URL) {
             // Match the canonical spelling before decoding. No credentials, ports,
@@ -13,29 +13,29 @@ final class DashboardNavigation {
             let prefix = "luma://open/"
             let raw = url.absoluteString
             guard raw.hasPrefix(prefix) else { return nil }
-            self.init(rawValue: String(raw.dropFirst(prefix.count)))
+            let name = String(raw.dropFirst(prefix.count))
+            // Older desktop and browser invitations used a separate Accounts page.
+            let aliases = [
+                "accounts": "pool", "settings/accounts": "pool", "settings/machine-pool": "pool",
+                "settings/pool": "pool", "settings/machines": "pool", "history": "activity",
+                "settings/history": "activity", "settings/activity": "activity"
+            ]
+            self.init(rawValue: aliases[name] ?? name)
         }
     }
 
     // The web sidebar uses the button position for its guarded click handler.
-    // Button 10 uses ⇧⌘9 because ⌘0 opens Usage.
     struct SidebarShortcut {
         let page: Screen
         let detail: String
-        var key: String { detail == "10" ? "9" : detail }
-        var modifiers: NSEvent.ModifierFlags { detail == "10" ? [.command, .shift] : .command }
-        var title: String {
-            switch page {
-            case .pool: return "Machine pool"
-            case .activity: return "History"
-            default: return page.rawValue.capitalized
-            }
-        }
+        var key: String { detail }
+        var modifiers: NSEvent.ModifierFlags { .command }
+        var title: String { page.rawValue.capitalized }
     }
 
     static let sidebar: [SidebarShortcut] = {
         let pages: [Screen] = [.chats, .notes, .goals, .schedules, .workflows, .clipboard,
-                               .pool, .accounts, .advanced, .activity, .usage]
+                               .advanced, .usage]
         return pages.enumerated().map { index, page in
             SidebarShortcut(page: page, detail: page == .usage ? "0" : String(index + 1))
         }
@@ -93,7 +93,7 @@ final class DashboardNavigation {
                 do {
                     let result = try await dashboard.callAsyncJavaScript("""
                         if (kind === 'menu') {
-                            if (routeName === 'lumaAgentSetup' && typeof window.lumaNavigate !== 'function') return false
+                            if ((routeName === 'lumaAgentSetup' || routeName === 'lumaReview') && typeof window.lumaNavigate !== 'function') return false
                             window.dispatchEvent(new CustomEvent(routeName))
                         } else {
                             if (typeof window.lumaNavigate !== 'function') return false

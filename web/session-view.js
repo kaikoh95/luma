@@ -22,15 +22,20 @@ function frameOK(f){
     f.lines.every(s=>printable(s) && s.length<=2048) && bytes(JSON.stringify(f))<=12288
 }
 
-export function sessionView({host,load,active,machine,platform,close,terminal}){
+export function sessionView({host,load,active,machine,platform,close,terminal,manage}){
   const root=document.createElement('section')
   root.className='session-view'
   root.setAttribute('aria-label','tmux sessions')
   root.innerHTML=`
     <div class="sv-top">
       <div class="sv-totals" aria-label="Session totals" role="group"><strong></strong><span></span></div>
+      <button type="button" class="sv-new" hidden>New session</button>
       <button type="button" class="sv-refresh">${icon('M20 10a8 8 0 1 0-2 7m2-13v6h-6')}Refresh</button>
     </div>
+    <form class="sv-edit" hidden>
+      <label><strong></strong><input type="text" maxlength="60" placeholder="Optional name" autocomplete="off" spellcheck="false"></label>
+      <span></span><button type="submit"></button><button type="button">Cancel</button>
+    </form>
     <div class="sv-access" hidden><span></span><button class="sv-request" type="button" hidden></button></div>
     <div class="sv-panes">
       <div class="sv-inventory">
@@ -75,7 +80,7 @@ export function sessionView({host,load,active,machine,platform,close,terminal}){
     </div>`
   const get=q=>root.querySelector(q)
   const total=get('.sv-totals strong'),counts=get('.sv-totals span'),refresh=get('.sv-refresh'),request=get('.sv-request')
-  const search=get('input'),filters=[...root.querySelectorAll('.sv-find [aria-pressed]')],list=get('ul'),status=get('.sv-bottom span'),time=get('time')
+  const search=get('.sv-find input'),filters=[...root.querySelectorAll('.sv-find [aria-pressed]')],list=get('ul'),status=get('.sv-bottom span'),time=get('time')
   const panel=get('.sv-terminal'),output=get('pre')
   const grid=get('.sv-grid'),feedback=get('.sv-feedback'),detach=get('.sv-detach'),label=get('.sv-bar bdi')
   const events=new AbortController(),{signal}=events
@@ -86,6 +91,72 @@ export function sessionView({host,load,active,machine,platform,close,terminal}){
   const queue=[]
   const input=keyboard({panel,output,feedback,platform,enqueue,signal})
   const view={dispose:()=>finish(false),sync}
+  const add=get('.sv-new'),form=get('.sv-edit'),field=get('.sv-edit input')
+  const cancel=get('.sv-edit button[type=button]'),confirm=get('.sv-edit button[type=submit]')
+  let ending,previous
+  function edit(row,trigger){
+    if(!manage || !syncRef() || action || loading || ref) return
+    ending=row
+    previous=trigger
+    form.hidden=false
+    field.hidden=!!row
+    field.value=''
+    get('.sv-edit strong').textContent=row?'End “'+row.name+'” on '+machine+'?':'New session on '+machine
+    get('.sv-edit span').textContent=row?'This closes its windows and can stop running work for every attached client.':
+      'Use letters, digits, hyphens or underscores. Leave blank for an automatic name.'
+    confirm.textContent=row?'End session':'Create'
+    confirm.classList.toggle('sv-danger',!!row)
+    controls()
+    ;(row?cancel:field).focus()
+  }
+  function dismiss(){
+    form.hidden=true
+    field.value=''
+    ending=undefined
+    controls()
+    ;(previous?.isConnected?previous:add).focus()
+  }
+  add.onclick=()=>edit(null,add)
+  cancel.onclick=dismiss
+  form.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();dismiss()}}
+  form.onsubmit=async e=>{
+    e.preventDefault()
+    if(!manage || form.hidden || !syncRef() || action || loading || ref) return
+    const row=ending,name=field.value.trim()
+    if(row && (!rows.includes(row) || Date.now()-listedAt>=120000)){
+      dismiss()
+      status.textContent='Refresh the list and check the session before ending it.'
+      return
+    }
+    if(!row && name && !/^[A-Za-z0-9][A-Za-z0-9_-]{0,59}$/.test(name)){
+      get('.sv-edit span').textContent='Start with a letter or digit. Use only letters, digits, hyphens and underscores.'
+      return field.focus()
+    }
+    dismiss()
+    action={kind:'manage'}
+    controls()
+    status.textContent=row?'Ending session…':'Creating session…'
+    try{
+      const result=await (row?manage.kill(row.ref):manage.create(name))
+      if(!valid()) return
+      if(!result?.ok) throw Error()
+      afterRead=row?'Session ended.':'Created '+result.name+'.'
+      if(!row){
+        search.value=''
+        filter=0
+        for(const [i,b] of [...root.querySelectorAll('.sv-find [aria-pressed]')].entries()) b.setAttribute('aria-pressed',String(i===0))
+      }
+    }catch{
+      afterRead='Change not confirmed. Check the refreshed list before trying again.'
+    }finally{
+      if(valid()){
+        action=null
+        loading=true
+        refresh.focus()
+        void pump()
+      }
+    }
+  }
   function finish(notify=true){
     if(signal.aborted) return
     events.abort()
@@ -115,6 +186,10 @@ export function sessionView({host,load,active,machine,platform,close,terminal}){
     paused=false
   }
   function controls(){
+    add.hidden=!manage || !!ref
+    add.disabled=!!action || loading || !form.hidden
+    refresh.disabled=!form.hidden || action?.kind==='manage'
+    for(const button of root.querySelectorAll('.sv-end,.sv-attach')) button.disabled=!!action || loading || !form.hidden
     refresh.setAttribute('aria-disabled',String(!!action || loading))
     request.setAttribute('aria-disabled',String(loading || !!action || blocked))
     for(const button of root.querySelectorAll('.sv-attach,.sv-detach'))
@@ -150,6 +225,15 @@ export function sessionView({host,load,active,machine,platform,close,terminal}){
             change(attached?'detach':'attach',row.ref)
         }
         item.append(button)
+        if(manage && !ref){
+          const end=document.createElement('button')
+          end.type='button'
+          end.textContent='End'
+          end.className='sv-end'
+          end.setAttribute('aria-label','End session '+row.name)
+          end.onclick=()=>edit(row,end)
+          item.append(end)
+        }
       }
       return item
     }))
@@ -306,7 +390,7 @@ export function sessionView({host,load,active,machine,platform,close,terminal}){
   // One request at a time. A loss of confirmation discards the remaining
   // keystrokes. Refresh only reads and can never replay a write.
   async function pump(){
-    if(busy || !syncRef()) return
+    if(busy || action?.kind==='manage' || !syncRef()) return
     if(!action && !loading && !queue.length && !(ref && frameDue && !paused && !blocked)) return
     clearTimeout(timer)
     busy=true

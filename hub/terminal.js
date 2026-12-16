@@ -52,6 +52,12 @@ export class TerminalSessions {
       return ref
     }
   }
+  consume(scope,ref){
+    const list=this.lists.get(scope),row=list?.get(ref)
+    requireThat(row?.until>this.now() && !this.current,409,changed)
+    list.delete(ref)
+    return row
+  }
   close(){this.current?.controller.abort()}
   local(hub,self,data){
     requireThat(self===baseId && data?.target===baseId && Object.keys(data).length===(data.op==='terminalInput'?4:3),403,denied)

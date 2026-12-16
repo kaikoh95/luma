@@ -19,7 +19,7 @@ const html=`<!doctype html><html lang="en"><meta charset="utf-8"><title>Agent te
   <link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/table-preview.css">
   <main id="chat"><div id="chat-feed">
   <section id="agent-log" aria-label="Agent activity" hidden></section></div>
-  <div hidden><button id="agent-mode"></button><p id="agent-description"></p></div>
+  <p id="agent-description" hidden></p>
   ${footer}</main><textarea hidden id="text">Keep my draft</textarea>${dialogs}</html>`
 const origin='https://portal.test'
 await page.route('**/*',route=>{
@@ -338,7 +338,7 @@ try{
       }
       unexpected()
     }
-    const panel=workspaceAgent({task,run:unexpected,typedMode:()=>'',showProvider:()=>{},session:async()=>{
+    const panel=workspaceAgent({task,run:unexpected,screenCommand:()=>false,showProvider:()=>{},session:async()=>{
       if(window.mock?.waitSession) await new Promise(resolve=>mock.releaseSession=resolve)
     },
       connected:()=>true,current:()=>{const pool=window.pool;return ()=>{if(pool!==window.pool) throw Error()}},

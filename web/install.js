@@ -88,7 +88,7 @@ function render() {
   $('download').hidden = $('assistant').hidden = $('verify').hidden = !file
   const steps = [...platform.steps,permissionStep,discoveryStep]
   if (platform.publicOnly) {
-    steps.push('To join an existing coordinator, choose Accounts → Join another coordinator and paste your private invitation.')
+    steps.push('To join an existing coordinator, choose Devices → + → I have a pairing link and paste your private invitation.')
   } else if (selected !== 'macos') {
     steps.push('To pair this device, ask the coordinator’s owner for a one-use app invitation and enter it directly in Luma.')
   }

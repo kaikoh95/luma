@@ -14,7 +14,7 @@ export function workflowsFor(hub,self){
 export function changeWorkflow(hub,self,{id,version,name,prompt,op}){
   const rows=workflowsFor(hub,self)
   requireThat(rows,403,'Open Workflows on the coordinator or in its owner workspace.')
-  const existing=rows.findIndex(w=>w.id===id)
+  const existing=id===undefined?-1:rows.findIndex(w=>w.id===id)
   if(id!==undefined || op==='removeWorkflow')
     requireThat(existing!==-1 && version===rows[existing].version,409,'This workflow changed. Reopen it before editing.')
   if(op==='removeWorkflow') rows.splice(existing,1)
@@ -41,7 +41,7 @@ export function changeWorkflow(hub,self,{id,version,name,prompt,op}){
 export async function createAgentGoal(hub,self,{requestId,brief,target=baseId,revision}){
   const agent=hub.agent?.state(self)
   requireThat(hub.identity(self)?.id==='owner' && agent?.canConfigure && agent.enabled && hub.sessions && !hub.sessions.closed,
-    403,'Enable Agent on the coordinator or in its owner workspace.')
+    403,'Choose a provider on the coordinator or in its owner workspace.')
   requireThat(revision && agent.revision===revision,409,'Agent settings changed. Review the provider and try again.')
   requireThat(uuid(requestId) && typeof brief==='string' && brief.trim() && brief.length<=promptLimit(brief) && !brief.includes('\0'),
     400,'Give your goal up to 2,000 characters.')
@@ -59,7 +59,7 @@ export async function createAgentGoal(hub,self,{requestId,brief,target=baseId,re
   // Admission saves the row and the goal in one snapshot before execution.
   // A repeated request must never start a second chat.
   try{
-    await hub.sessions.ask(self,{target,text:goal.brief,agent:true,background:true,chatId:goal.chatId,turnId:goal.turnId},
+    await hub.sessions.ask(self,{target,text:goal.brief,agent:true,background:true,modelFirst:true,chatId:goal.chatId,turnId:goal.turnId},
       undefined,goal)
   }catch(error){
     if(!hub.sessions.rows.some(r=>r.self===self && r.agentGoalId===goal.id)){

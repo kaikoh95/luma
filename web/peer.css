@@ -6,7 +6,15 @@
 #join-form input {min-height:45px}
 #join-form .meta {margin:14px auto 0;max-width:310px}
 #pair {width:100%;margin-top:12px;min-height:44px;font-size:14px}
-#privacy {max-width:40%;min-width:0}
+#privacy {max-width:40%;min-width:0;color:#63736c;gap:6px;font-weight:460;font-size:12px;background:#f8faf8;border:1px solid #e8eee9;padding:7px 11px;border-radius:22px}
+#privacy svg{width:15px;height:15px;color:#36836e}
+#privacy:hover{background:var(--mint)}
+#privacy.offline{color:#9e5629;background:#fdf0e6}
+:root[data-theme=dark] #privacy {color:#bdd4cd;background:#172321;border-color:#2b3b39}
+:root[data-theme=dark] #privacy svg {color:var(--teal)}
+:root[data-theme=dark] #privacy:hover {background:var(--mint)}
+:root[data-theme=dark] #privacy.offline {color:var(--warning);background:#392e22;border-color:#51402b}
+:root[data-theme=dark] #privacy.offline svg {color:currentColor}
 #inbox {color:var(--teal);background:var(--mint);border-radius:100%;font-size:12px;font-weight:600}
 select#target {width:auto;max-width:72%;text-overflow:ellipsis;cursor:pointer;background:var(--paper)}
 #content {overflow-wrap:anywhere}
@@ -19,7 +27,7 @@ select#target {width:auto;max-width:72%;text-overflow:ellipsis;cursor:pointer;ba
 #devices button[aria-pressed=true] {font-weight:600}
 @media(max-width:760px) {
   #join-form input,#dialog input,#dialog textarea,select#target,.search {font-size:16px}
-  #privacy {max-width:35%}
+  #privacy {max-width:35%;padding:6px 8px}
 }
 @media(max-width:480px) {
   #welcome {padding-inline:16px}

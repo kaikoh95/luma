@@ -5,6 +5,7 @@ import {access,constants,realpath,stat,writeFile} from 'node:fs/promises'
 import {dirname,join} from 'node:path'
 import {userInfo} from 'node:os'
 import {rootCertificates} from 'node:tls'
+import {cliFlags,cliOptions,nativePermissions} from './cli-preferences.js'
 import {locate,run,trustedFile} from './agent-cli.js'
 import {claudeCodeReport,ProviderError} from './providers.js'
 
@@ -60,7 +61,7 @@ const vendor={
     (literal (string-append (param "HOME") "/.gemini/oauth_creds.json"))
     (literal (string-append (param "HOME") "/.gemini/google_accounts.json")))`
 }
-const codexOptions=['exec','--json','--ephemeral','--ignore-user-config','--skip-git-repo-check','--sandbox','read-only',
+const codexOptions=['exec','--json','--ephemeral','--ignore-user-config','--skip-git-repo-check',
   ...['shell_tool','unified_exec','view_image','apps','hooks','plugins','computer_use','memories','multi_agent',
     'image_generation','browser_use_external'].flatMap(f=>['--disable',f]),'-c','web_search="disabled"']
 const claudeOptions=['--print','--input-format','text','--output-format','json','--safe-mode','--restricted',
@@ -70,7 +71,7 @@ const claudeOptions=['--print','--input-format','text','--output-format','json',
 const geminiPolicy={tools:{core:['write_todos']},hooksConfig:{enabled:false},telemetry:{enabled:false},
   admin:{extensions:{enabled:false},mcp:{enabled:false}},skills:{enabled:false},
   security:{auth:{selectedType:'oauth-personal'},disableYoloMode:true},general:{enableAutoUpdate:false}}
-const geminiOptions=['--output-format','json','--approval-mode','default','--extensions','none',
+const geminiOptions=['--output-format','json','--extensions','none',
   '--allowed-mcp-server-names','luma_no_external_servers','--prompt',instruction]
 
 async function installation(id){
@@ -120,7 +121,8 @@ async function installation(id){
   }
 }
 
-export async function nativeCommand(id,entry,work,format){
+export async function nativeCommand(id,entry,work,format,choice){
+  const selection=format?[...nativePermissions(id,entry.options,choice),...cliFlags(id,entry.options,choice)]:[]
   const {file,home,script,root}=entry
   const policy=join(work,'policy.json'),schema=join(work,'schema.json')
   const probe=!format
@@ -137,16 +139,16 @@ export async function nativeCommand(id,entry,work,format){
       env.SSL_CERT_FILE=params.ROOTS
     }
     env.CODEX_HOME=join(env.HOME,'.codex')
-    flags=probe?['exec','--help']:[...codexOptions,'-c','sqlite_home='+JSON.stringify(work),'-c','log_dir='+JSON.stringify(work),'--output-schema',schema,'-']
+    flags=probe?['exec','--help']:[...codexOptions,...selection,'-c','sqlite_home='+JSON.stringify(work),'-c','log_dir='+JSON.stringify(work),'--output-schema',schema,'-']
   }else if(id==='claude'){
     Object.assign(env,{CLAUDE_CODE_TMPDIR:work,CLAUDE_CODE_SAFE_MODE:'1',CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:'1',
       CLAUDE_CODE_SKIP_PROMPT_HISTORY:'1',CLAUDE_CODE_DISABLE_AUTO_MEMORY:'1'})
-    flags=probe?['--help']:claudeOptions
+    flags=probe?['--help']:[...claudeOptions,...selection]
   }else if(id==='gemini'){
     await writeFile(policy,JSON.stringify(geminiPolicy),{flag:'wx',mode:0o400})
     Object.assign(env,{GEMINI_CLI_NO_RELAUNCH:'true',GEMINI_CLI_SYSTEM_SETTINGS_PATH:policy,
       GEMINI_CLI_SYSTEM_DEFAULTS_PATH:policy})
-    flags=[script,...(probe?['--help']:geminiOptions)]
+    flags=[script,...(probe?['--help']:[...selection,...geminiOptions])]
   }else throw new ProviderError(off,503)
   // getcwd on Darwin traverses the parents of the launch directory.
   let parents=''
@@ -227,10 +229,10 @@ const checks={codex:['--json','--output-schema','--ignore-user-config','--sandbo
   gemini:['--approval-mode','--allowed-mcp-server-names','--extensions','--output-format']}
 export function nativeWorkers({find=installation,start=spawn}={}){
   const verified=new Map()
-  async function check(id,signal){
+  async function check(id,signal,refresh=false){
     const entry=await find(id)
     if(!entry?.stamp) throw new ProviderError(off,503)
-    const matches=prior=>prior?.file===entry.file && prior.stamp===entry.stamp && prior.script===entry.script
+    const matches=prior=>prior?.file===entry.file && prior.stamp===entry.stamp && prior.script===entry.script && prior.home===entry.home
     if(!matches(verified.get(id))){
       if(entry.signature){
         const signed=await run(start,'/usr/bin/codesign',['--verify','--strict','-R',entry.signature,entry.file],{timeout:6000,signal})
@@ -238,21 +240,23 @@ export function nativeWorkers({find=installation,start=spawn}={}){
       }
       const probe=await run(start,runner,[],{signal,timeout:11000,prepare:work=>nativeCommand(id,entry,work)})
       if(probe.code!==0 || !checks[id].every(key=>probe.output.includes(key))) throw new ProviderError(off,503)
-      verified.set(id,entry)
+      verified.set(id,{...entry,help:probe.output})
     }
-    if(!matches(await find(id))) throw new ProviderError(off,503)
-    return entry
+    const probe=verified.get(id)
+    if(refresh || !Object.hasOwn(probe,'options')) probe.options=await cliOptions(id,probe.help,entry.home)
+    if(!matches(probe) || !matches(await find(id))) throw new ProviderError(off,503)
+    return {...entry,options:probe.options}
   }
   async function discoverWorkers(){
     return (await Promise.all(names.map(async key=>{
       try{
-        const {ready}=await check(key.slice(7))
+        const {ready,options}=await check(key.slice(7),undefined,true)
         return {id:key,name:workerNames[key],kind:'worker',detected:true,available:ready!==false,external:true,
-          detail:ready===false?geminiSetup:setup}
+          ...(options?{options}:{}),detail:ready===false?geminiSetup:setup}
       }catch{return null}
     }))).filter(Boolean)
   }
-  async function workerComplete(key,request,signal){
+  async function workerComplete(key,request,signal,choice){
     if(!names.includes(key)) throw new ProviderError(off,503)
     const id=key.slice(7)
     if(!request?.format || typeof request.format!=='object' || Array.isArray(request.format) ||
@@ -265,7 +269,7 @@ export function nativeWorkers({find=installation,start=spawn}={}){
       signal?.throwIfAborted()
       const entry=await check(id,signal)
       if(entry.ready===false) throw new ProviderError(off,503)
-      const result=await run(start,runner,[],{input,signal,timeout:120000,prepare:work=>nativeCommand(id,entry,work,request.format),
+      const result=await run(start,runner,[],{input,signal,timeout:120000,prepare:work=>nativeCommand(id,entry,work,request.format,choice),
         parseResult:output=>workerResult(id,output)})
       if(signal?.aborted) throw new ProviderError(off,408,result.usage,result.reportedCost)
       return result

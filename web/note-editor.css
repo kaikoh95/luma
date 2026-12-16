@@ -314,3 +314,22 @@ dialog:has(.note-editor)>div{padding:22px}
 @container note (max-width:430px){
   .note-editor .ne-table .ne-line{min-width:4.5em;padding:7px 8px}
 }
+
+/* A drawing is a single, keyboard-editable item in the Markdown document. */
+.note-editor .ne-line[data-block=diagram]{padding-block:6px}
+.note-editor button.ne-diagram{
+  position:relative;display:flex;align-items:center;flex-direction:column;box-sizing:border-box;gap:0;
+  width:100%;min-width:0;padding:0;margin:0;overflow:hidden;background:var(--ne-soft);
+  border:1px solid var(--ne-line);border-radius:13px;cursor:pointer;color:var(--ne-text);
+  user-select:none;-webkit-user-select:none
+}
+.note-editor .ne-diagram>svg.dg-surface{
+  display:block;flex:none;width:100%;height:auto;max-height:min(300px,34dvh);
+  aspect-ratio:auto;border:0;border-radius:0;margin:0
+}
+.note-editor .ne-diagram>span{
+  padding:7px 12px;line-height:1.35;color:var(--ne-accent);width:100%;text-align:right;
+  border-top:1px solid var(--ne-line);font-size:12.5px;font-weight:550
+}
+.note-editor .ne-diagram:hover,.note-editor .ne-diagram:focus-visible{border-color:var(--ne-focus)}
+.note-editor .ne-diagram:focus-visible{outline:2px solid var(--ne-focus);outline-offset:2px}

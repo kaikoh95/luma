@@ -22,6 +22,66 @@ luma-appearance .luma-palette{box-sizing:border-box;background:var(--choice-bg);
 @media (prefers-reduced-motion:reduce){:root luma-appearance .luma-palette button[data-theme-choice]{transition:none}}
 @media (forced-colors:active){:root luma-appearance .luma-palette button[data-theme-choice][aria-pressed=true]{border-color:Highlight}}
 
+/* One rail for the linked workspace, local dashboard and direct device view. */
+aside .side-scroll{display:flex;flex-direction:column;flex:1;min-height:70px;overflow:auto;scrollbar-width:thin;margin:-4px;padding:4px}
+aside :is(nav,.connected,.recents,#recent-chats){display:flex;flex-direction:column;gap:3px}
+aside :is(nav,.rail-bottom,.connected){flex:none}
+aside :is(.side-scroll,.rail-bottom) button:not(.icon),aside>button.settings{
+  display:flex;align-items:center;justify-content:flex-start;flex-shrink:0;width:100%;gap:12px;
+  border-radius:10px;min-height:39px;padding:0 12px;font-size:13.5px;font-weight:490;line-height:1.4;
+  text-align:left;background:none;color:var(--rail-copy,#525954)
+}
+aside :is(.side-scroll,.rail-bottom) button svg,aside>button.settings svg{color:var(--rail-icon,#666f6a);stroke-width:1.8}
+aside :is(.side-scroll,.rail-bottom) button:not(.icon):hover,aside>button.settings:hover{
+  color:var(--ink);background:var(--hover,#ebeeea)
+}
+aside :is(.side-scroll,.rail-bottom) button:is(.selected,[aria-current=page]),aside>button.settings.selected{
+  background:var(--mint);color:var(--rail-accent,#0b6052);font-weight:560
+}
+aside :is(.side-scroll,.rail-bottom) button:is(.selected,[aria-current=page]) svg,aside>button.settings.selected svg{color:currentColor}
+aside .side-scroll button.new{
+  background:var(--raised,white);box-shadow:0 1px 3px #21362d08,0 1px 1px #15281f06;
+  border:1px solid var(--edge,#e2e6e1);margin:3px 0 10px;color:var(--ink);font-weight:550;min-height:42px
+}
+aside .side-scroll button.new svg{color:var(--ink)}
+aside kbd{margin-left:auto;font:500 11px Inter,sans-serif;color:var(--rail-dim,#616c65)}
+aside #count{margin-left:auto}
+aside .recents{margin-top:24px;flex:1;overflow-y:auto;min-height:66px;scrollbar-width:thin}
+aside .recents:empty,aside .recents:has(#recent-chats:empty){min-height:0;margin-top:0}
+aside .recents:has(#recent-chats:empty) .side-heading{display:none}
+aside .side-heading{
+  display:flex;align-items:center;justify-content:space-between;min-height:28px;padding:0 12px;
+  color:var(--rail-dim,#616c65);font-size:12px;font-weight:550;letter-spacing:.01em
+}
+aside .side-heading .icon{width:24px;min-width:24px;height:24px;padding:0;margin-right:-4px}
+aside .side-heading svg{width:16px}
+aside .side-scroll .recents button:not(.icon){min-height:34px;font-weight:445;font-size:13px}
+aside .connected{padding-top:12px;max-height:35vh;overflow-y:auto;scrollbar-width:thin}
+aside .side-scroll .connected button:not(.icon){font-size:13px}
+aside .rail-bottom button.settings,aside>button.settings{min-height:42px;padding-block:9px}
+aside .rail-bottom,aside>button.settings[data-do=usage]{position:relative;margin-top:13px}
+aside .rail-bottom::before,aside>button.settings[data-do=usage]::before{content:"";position:absolute;inset:-7px 4px auto;height:1px;background:var(--line)}
+:root[data-theme=dark] aside{--rail-copy:#c7d3d1;--rail-icon:var(--dim);--rail-dim:var(--dim);--rail-accent:var(--teal)}
+@media(max-height:895px){
+  aside :is(.rail-brand,.brand){height:64px}
+  aside .side-scroll nav,aside .connected{gap:1px}
+  aside .side-scroll button:not(.icon,.new){min-height:34px}
+  aside .rail-bottom button.settings,aside>button.settings{min-height:40px}
+  aside .recents{margin-top:14px}
+  aside .connected{padding-top:5px}
+}
+@media(max-height:650px),(max-width:800px){
+  aside :is(.rail-brand,.brand){height:55px}
+  aside :is(.recents,.connected){max-height:none;min-height:0;overflow:visible;flex:none}
+  aside .side-scroll nav,aside .connected{gap:0}
+  aside .side-scroll button.new{margin-bottom:5px;min-height:36px}
+}
+@media(max-width:800px){
+  aside :is(.side-scroll,.rail-bottom) button:not(.icon),aside .side-scroll .recents button:not(.icon){font-size:14px;min-height:44px}
+  aside .side-scroll button.new{min-height:46px}
+  aside .side-heading .icon{width:40px;height:40px}
+}
+
 /* Sidebar shortcuts appear on the item being explored. Badges keep priority. */
 @media(min-width:801px){
   aside button[data-hotkey]:is(:hover,:focus-visible):not(:has(kbd,.badge:not(:empty),#count:not(:empty)))::after{
@@ -66,3 +126,47 @@ luma-appearance .luma-palette{box-sizing:border-box;background:var(--choice-bg);
 @media(forced-colors:active){
   :is(#app,.workspace,#agent-config,dialog) details:has(>summary:focus-visible){outline-color:Highlight}
 }
+
+/* Account disclosure shared by the native dashboard and the signed-in web workspace. */
+#account:has(#account-panel){position:relative;flex:none}
+#account-button{position:relative;width:34px;height:34px;border-radius:50%;background:#e3f3ec;color:#226455;border:1px solid #d6e9df;padding:0;text-transform:uppercase}
+#account-button:hover,#account-button[aria-expanded=true]{background:#cce9dd}
+#account-panel{position:absolute;right:0;top:calc(100% + 9px);padding:8px;max-height:calc(100dvh - 84px);overflow:auto;background:white;border:1px solid var(--line);border-radius:17px;box-shadow:0 15px 45px #253a3020,0 2px 7px #233e3008;width:min(312px,calc(100vw - 24px))}
+#account-panel small{display:block;font:500 12px/1.5 Inter,sans-serif;color:var(--copy,#536059);margin:6px 10px 2px}
+#account-panel>strong{display:block;overflow-wrap:anywhere;font-size:13px;font-weight:530;border-bottom:1px solid var(--line);padding:0 10px 13px;margin-bottom:6px;line-height:1.45}
+#account-panel a,#account-panel>button{display:flex;align-items:center;justify-content:flex-start;gap:12px;padding:0 12px;min-height:39px;width:100%;background:none;border-radius:10px;font-size:13.5px;font-weight:490;color:#525954;text-align:left}
+#account-panel a:hover,#account-panel>button:hover{color:var(--ink);background:#ebeeea}
+#account-panel .appearance{display:grid;gap:8px;justify-items:start;font-size:13px;font-weight:540;color:var(--copy,#536059);padding:12px 6px 14px;margin:6px 0;border-block:1px solid var(--line)}
+#account-panel .appearance>span{padding-inline:6px}
+#account-panel .appearance:last-child{border-bottom:0;padding-bottom:4px;margin-bottom:0}
+
+:root[data-theme=dark] #account-button{background:var(--mint);color:var(--teal);border-color:#31584f}
+:root[data-theme=dark] #account-button:is(:hover,[aria-expanded=true]){background:#2e5a50}
+:root[data-theme=dark] #account-panel{background:var(--surface);box-shadow:0 14px 52px #0006;border-color:var(--edge)}
+:root[data-theme=dark] #account-panel :is(a,small),:root[data-theme=dark] #account-panel>button,:root[data-theme=dark] #account-panel .appearance{color:var(--copy,#c7d3d1)}
+:root[data-theme=dark] #account-panel a:hover,:root[data-theme=dark] #account-panel>button:hover{background:var(--hover);color:var(--ink)}
+@media(max-width:800px),(pointer:coarse){
+  #account-button{width:44px;height:44px}
+  #account-panel>:is(a,button){min-height:44px}
+}
+
+/* The navigation backdrop must stay under edge taps while pressed. */
+button.veil:not(:disabled):active{transform:none}
+/* Keep taps outside the expanded viewer off the workspace behind it. */
+#live-assist.expanded::before{content:"";position:fixed;inset:0;z-index:-1}
+
+/* Shared Settings destinations. Each button opens a routable page. */
+.settings-links{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:12px;margin:18px 0 26px}
+.settings-links button{display:flex;justify-content:flex-start;align-items:center;gap:12px;min-width:0;padding:18px 16px;text-align:left;border:1px solid var(--line);border-radius:17px;background:var(--surface,#fff);color:var(--ink);font-size:15px;font-weight:560;line-height:1.35;white-space:normal}
+.settings-links button:not(:disabled):hover{background:var(--paper);border-color:var(--teal)}
+.settings-links button svg{color:var(--teal);flex:none}
+.settings-links button svg:last-child{width:15px;color:var(--dim)}
+.settings-links button>span:first-of-type{flex:1;min-width:0;overflow-wrap:anywhere}
+.settings-links small{display:block;font-weight:430;margin-top:4px;color:var(--copy,#536059);font-size:13px;line-height:1.5}
+:root[data-theme=dark] .settings-links small{color:var(--dim)}
+.settings-links button>span:empty{display:none}
+.settings-links :is(#count,.badge):not(:empty){background:var(--mint);color:var(--accent-copy,#146057);font-size:12px;border-radius:20px;padding:3px 8px}
+:root[data-theme=dark] .settings-links :is(#count,.badge){color:var(--teal)}
+button.settings-back{min-height:38px;display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:550;color:var(--teal);background:transparent;padding:6px 0}
+button.settings-back:hover{background:transparent;text-decoration:underline}
+button.settings-back svg{width:16px;height:16px}

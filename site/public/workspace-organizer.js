@@ -123,9 +123,6 @@ export function organizer({references,recordingKey,task,run,status,canPlan,openP
   dialog.addEventListener('cancel',event=>{
     if(editor){event.preventDefault();editor.requestClose()}
   })
-  dialog.addEventListener('click',event=>{
-    if(editor && event.target===dialog) editor.requestClose()
-  })
   window.addEventListener('pagehide',close)
   new MutationObserver(()=>{if(host.hidden && (dialog.open||editor||opening)) close()}).observe(host,{attributes:true,attributeFilter:['hidden']})
   function form(title,description,children,caption,build,{danger=false}={}){
@@ -360,7 +357,7 @@ export function organizer({references,recordingKey,task,run,status,canPlan,openP
   function paint(){
     dropLibrary()
     clearTimeout(interval)
-    const title=el('h1','','Notes & timers')
+    const title=el('h1','','Notes')
     const intro=el('div','page-title',title)
     if(!owner){
       host.replaceChildren(intro,el('p','',current?'Only the pool owner can access the coordinator’s notes and timers.':'Checking your pool access…'))

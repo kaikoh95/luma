@@ -1,5 +1,8 @@
 // Synthetic session metadata, visual frames and input over the intercepted owner transport.
 import assert from 'node:assert/strict'
+import {randomBytes} from 'node:crypto'
+import {Assistance} from '../hub/assist.js'
+import {TerminalSessions} from '../hub/terminal.js'
 import {site} from '../hub/cloud.js'
 import {portalFixture} from './portal-outbound-ui.js'
 
@@ -30,17 +33,19 @@ await portalFixture(async({page,hub,cloud,desk,settled,refresh,history})=>{
   await page.goto(site+'/workspace#machines')
   await settled()
   assert.equal(await page.locator('#machines [data-inventory]').count(),0)
-  assert.match(await page.locator('.pool-access').textContent(),/Add account.*local member/)
+  await page.getByRole('heading',{name:'Pool members'}).waitFor()
+  assert.ok(await page.locator('#accounts-pair').isHidden())
   assert.deepEqual(await page.locator('#rail nav [data-nav]').evaluateAll(nodes=>nodes.map(n=>n.dataset.nav)),
-    ['chats','organizer','goals','schedules','workflows','clips','machines','advanced','activity'])
-  assert.match(await page.locator('#rail [data-nav=activity]').getAttribute('aria-keyshortcuts'),/Control\+9/)
-  await page.keyboard.press('Control+9')
+    ['chats','organizer','goals','schedules','workflows','clips','advanced'])
+  assert.match(await page.locator('#rail [data-nav=advanced]').getAttribute('aria-keyshortcuts'),/Control\+7/)
+  await page.keyboard.press('Control+Comma')
+  await page.locator('#settings-links [data-nav=activity]').click()
   await page.locator('[data-page=activity] h1').waitFor()
   assert.equal(await page.innerText('[data-page=activity] h1'),'History')
   assert.equal(new URL(page.url()).hash,'#activity')
   assert.deepEqual(await page.locator('.rail-bottom [data-nav]').evaluateAll(nodes=>nodes.map(n=>n.dataset.nav)),['usage','settings'])
   assert.deepEqual(calls,[])
-  await page.locator('#rail [data-nav=advanced]').press('Enter')
+  await page.keyboard.press('Control+7')
   const list=page.locator('#advanced section.session-view'),picker=page.locator('#advanced-machine')
   const label=list.getByText('private-label')
   const reload=list.getByRole('button',{name:'Refresh',exact:true})
@@ -84,8 +89,14 @@ await portalFixture(async({page,hub,cloud,desk,settled,refresh,history})=>{
   assert.equal(history().revision,revision)
   hold=null
   const before=calls.length
+  hub.ai.enabled=()=>true
+  hub.think=async query=>{
+    assert.equal(query.text,'list my tmux')
+    assert.equal(query.modelFirst,true)
+    return {action:'tmux',value:'all',reply:''}
+  }
   await page.evaluate(()=>location.hash='chat')
-  await page.fill('#text','Check tmux sessions')
+  await page.fill('#text','list my tmux')
   await page.click('#send')
   const card=page.getByRole('region',{name:'tmux session summary'})
   await card.waitFor()
@@ -107,7 +118,7 @@ await portalFixture(async({page,hub,cloud,desk,settled,refresh,history})=>{
   assert(await page.locator('#advanced-screen').isHidden())
   allowed=true
   await refresh()
-  await page.getByRole('button',{name:'Request access',exact:true}).waitFor()
+  await page.getByRole('button',{name:'Request control',exact:true}).waitFor()
   assert(await page.locator('#advanced').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
   assert.deepEqual(await page.evaluate(async()=>(await axe.run('#advanced',
     {runOnly:['wcag2a','wcag2aa','wcag21a','wcag21aa']})).violations.map(v=>v.id)),[])
@@ -158,11 +169,9 @@ await portalFixture(async({page,hub,cloud,desk,web,settled,refresh})=>{
   assert.deepEqual(actions,[])
   session=undefined
   await refresh()
-  await page.getByRole('button',{name:'Choose in chat'}).click()
-  await page.selectOption('#target',target)
-  await page.click('#request-screen')
-  await page.waitForSelector('#live-time')
-  await page.click('#rail [data-nav=advanced]')
+  await page.getByRole('button',{name:'Request control',exact:true}).click()
+  await page.waitForSelector('#advanced-stop')
+  assert.equal(await page.inputValue('#target'),target)
   assert.equal(await list.count(),0)
   for(const restriction of [{inventoryV1:false},{manual:true},{sender:'different-member'}]){
     session={...approval,...restriction}
@@ -250,7 +259,7 @@ for(const coordinator of [true,false]) await portalFixture(async({page,hub,cloud
   if(coordinator) await label.waitFor()
   assert.equal(await button('Attach').count(),0)
   assert.equal(session,undefined)
-  await page.getByRole('button',{name:'Request access',exact:true}).press('Enter')
+  await page.getByRole('button',{name:'Request control',exact:true}).press('Enter')
   await page.waitForSelector('#advanced-stop')
   await settled()
   await label.waitFor()
@@ -384,4 +393,110 @@ for(const coordinator of [true,false]) await portalFixture(async({page,hub,cloud
     assert.equal(await list.count(),0)
   }
 },{hasTouch:!coordinator})
-console.log('Passed inline portal sessions, exact screen access, scoped terminal input and stale-session rejection.')
+// A signed-in owner uses a separate, scoped terminal on each machine. Both
+// terminal clients, all inventories and the create/end operations are fakes.
+await portalFixture(async({page,hub,web,cloud,desk,settled,history})=>{
+  const revision=history().revision
+  assert.equal(cloud.workspace.restore(hub.clipOwner(web.id),{
+    pool:randomBytes(16).toString('hex'),access:randomBytes(42).toString('base64url'),revision:0,box:null}),true)
+  const requests=[],screens=[],clients=new Map(),sessions=new Map(),inputs=[]
+  function fakeTerminal(host,target){
+    host.terminal=new TerminalSessions('linux',async({id,signal})=>{
+      assert.equal(id,'$1')
+      const closed=Promise.withResolvers()
+      signal.addEventListener('abort',closed.resolve,{once:true})
+      return {closed:closed.promise,detach:async()=>closed.resolve(),
+        input:async input=>{inputs.push({target,input})},
+        frame:async()=>({pane:'%7',cols:80,rows:1,lines:['fixture-pane-'+target+
+          (inputs.at(-1)?.target===target?' input received':'')],x:0,y:0,clipped:false})}
+    })
+    host.readTmux=async({issue})=>{
+      const name=sessions.get(target),attached=!!host.terminal.current
+      const rows=name?[{name,windows:1,attached,ref:issue('$1','1001')}]:[]
+      return {inventory:{total:rows.length,attached:Number(attached),sessions:rows,checkedAt:new Date().toISOString()}}
+    }
+  }
+  fakeTerminal(hub,'mac')
+  hub.clipOwner(desk.id).platform='linux'
+  hub.seen.set(desk.id,Date.now())
+  const remote={hostPlatform:'linux',device:()=>hub.device('mac'),data:{terminalLink:desk.id}}
+  fakeTerminal(remote,desk.id)
+  const receiver=new Assistance(remote,null),handle=cloud.handle.bind(cloud)
+  receiver.attach({info:{id:desk.id},call:(path,data)=>handle(desk.id,{op:path,data})})
+  cloud.handle=async(self,message,signal)=>{
+    const {op,data}=message
+    if(op==='assist' || op==='inventory'){
+      screens.push(op)
+      throw Error('Direct sessions must not request a screen or use the legacy inventory.')
+    }
+    if(op==='workspaceTerminal'){
+      const {client,target}=data
+      assert.equal(self,web.id)
+      assert.equal(cloud.pairingOwner(self),true)
+      assert.match(client,/^[a-f0-9-]{36}$/)
+      assert.equal(Object.hasOwn(data,'sessionId'),false)
+      if(!clients.has(target)) clients.set(target,client)
+      assert.equal(client,clients.get(target))
+      requests.push(data)
+      // Never let session-management messages reach a system process.
+      if(data.op==='sessionManage'){
+        if(data.action==='create'){
+          assert.equal(sessions.has(target),false)
+          sessions.set(target,data.name)
+          return {ok:true,name:data.name}
+        }
+        assert.equal(data.action,'kill')
+        assert.match(data.ref,/^[a-f0-9]{32}$/)
+        assert.equal(sessions.delete(target),true)
+        return {ok:true}
+      }
+    }
+    return handle(self,message,signal)
+  }
+  try{
+    await page.goto(site+'/workspace#advanced')
+    await settled()
+    const panel=page.locator('#advanced-sessions'),output=panel.locator('.sv-terminal pre')
+    const button=name=>panel.getByRole('button',{name,exact:true})
+    for(const target of ['mac',desk.id]){
+      const name=target==='mac'?'LocalReview':'LinkedReview'
+      if(target===desk.id){
+        await page.setViewportSize({width:320,height:740})
+        await page.selectOption('#advanced-machine',target)
+      }
+      await button('New session').click()
+      await panel.locator('.sv-edit input').fill(name)
+      await button('Create').click()
+      await panel.getByText(name,{exact:true}).waitFor()
+      await button('Attach').click()
+      await output.filter({hasText:'fixture-pane-'+target}).waitFor()
+      assert(await button('New session').isHidden())
+      assert.equal(await page.locator('#live-frame').count(),0)
+      assert.equal(hub.assistance.session,null)
+      assert.equal(receiver.session,null)
+      assert(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+      await output.press('ArrowLeft')
+      await output.filter({hasText:'input received'}).waitFor()
+      await button('Detach').click()
+      await output.waitFor({state:'hidden'})
+      await button('End session '+name).click()
+      await button('Cancel').click()
+      assert.equal(sessions.get(target),name)
+      await button('End session '+name).click()
+      await button('End session').click()
+      await panel.getByText(/Session ended\. No sessions/).waitFor()
+      assert.equal(await panel.getByText(name,{exact:true}).count(),0)
+      const changes=requests.filter(d=>d.target===target && !['inventory','terminalFrame'].includes(d.op))
+      assert.deepEqual(changes.map(d=>d.action||d.op),['create','terminalAttach','terminalInput','terminalDetach','kill'])
+      assert.equal(changes[0].name,name)
+      assert.equal(changes[1].ref,changes[3].ref)
+      assert.notEqual(changes[4].ref,changes[1].ref)
+      assert.deepEqual(inputs.at(-1),{target,input:{pane:'%7',key:'Left'}})
+    }
+    assert.equal(new Set(clients.values()).size,2)
+    assert.deepEqual(screens,[])
+    assert.equal(history().revision,revision)
+    assert(!await page.evaluate(()=>/fixture-pane-|LocalReview|LinkedReview/.test(JSON.stringify([localStorage,sessionStorage]))))
+  }finally{receiver.close()}
+},{hasTouch:true})
+console.log('Passed direct owner and approved portal sessions, session management, scoped terminal input and stale-session rejection.')

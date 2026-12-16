@@ -1,4 +1,4 @@
-# Install Luma v0.6.39
+# Install Luma v0.6.40
 
 [Copy the AI setup prompt](#ask-an-ai-assistant-for-help) · [Open the web workspace](https://luma.kaikoh.io/workspace)
 
@@ -11,14 +11,14 @@ Already set up? [Return to your workspace](#return-to-your-web-workspace) or [mo
 
 ## Choose your package
 
-The [public release](https://github.com/kaikoh95/luma/releases/tag/v0.6.39) includes the required runtimes. Downloads need no login or VPN.
+The [public release](https://github.com/kaikoh95/luma/releases/tag/v0.6.40) includes the required runtimes. Downloads need no login or VPN.
 
 | Computer | Download | Requirements |
 | --- | --- | --- |
-| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/luma/releases/download/v0.6.39/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.39/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
-| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/luma/releases/download/v0.6.39/Luma-Windows-x64.zip) | Windows x64 |
-| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.39/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
-| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.39/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
+| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/luma/releases/download/v0.6.40/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.40/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
+| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/luma/releases/download/v0.6.40/Luma-Windows-x64.zip) | Windows x64 |
+| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.40/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
+| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.40/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
 
 Linux requires kernel 4.18+, glibc 2.28+ and `xdg-open` for automatic browser launch.
 
@@ -26,8 +26,8 @@ Linux requires kernel 4.18+, glibc 2.28+ and `xdg-open` for automatic browser la
 
 Use the checksum list from the **same release** as your file.
 
-- Mac DMG and [optional icons](https://github.com/kaikoh95/luma/releases/download/v0.6.39/Luma-App-Icons.zip) — [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.39/Luma-Extras-SHA256SUMS)
-- Mac ZIP, Windows ZIP and Linux archives — [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.39/SHA256SUMS)
+- Mac DMG and [optional icons](https://github.com/kaikoh95/luma/releases/download/v0.6.40/Luma-App-Icons.zip) — [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.40/Luma-Extras-SHA256SUMS)
+- Mac ZIP, Windows ZIP and Linux archives — [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.40/SHA256SUMS)
 
 In your downloads folder, run the matching command with your exact filename.
 
@@ -72,20 +72,20 @@ Pair only trusted devices. **Invitations are single-use and expire in five minut
 ### Direct Wi-Fi
 
 1. Connect both computers to the same trusted network.
-2. On the coordinator choose **Accounts → Pair device**, the intended account and a reachable private IPv4 address. Choose **Create pairing code**.
+2. On the coordinator choose **Settings → Machine pool → Pair machine**, the intended account and a reachable private IPv4 address. Choose **Create pairing code**.
 3. [Open the receiving app](#open-the-receiving-app), paste the invitation and check both machine names and the account.
 
 ### Encrypted Luma sync across networks
 
-1. On the coordinator choose **Sign in**. Check the account and compare the code in your browser.
+1. In the coordinator’s top-right account menu, choose **Sign in or create account**. Check the account and compare the code in your browser.
 2. Choose **Pair this workspace** on the computer and confirm in your browser. Signing in alone grants no machine access.
-3. To link another installed app, choose **Accounts → Pair device → Pair app** and [enter the invitation](#open-the-receiving-app) there.
+3. To add a computer, choose **Settings → Machine pool → Pair machine**. In the app choose **Pair app**. In the linked owner workspace choose **Create pairing link**. Keep the invitation open until the [receiving app](#open-the-receiving-app) connects. The link works once for five minutes. Never paste it into chat.
 
-For **another person**, choose **Accounts → Add pool member**. On their row choose **Pair device → Pair web workspace**. The first signed-in account to redeem the link claims it. Have the recipient sign in and choose **Link pool**. Use **Share device** to grant specific actions. Keep owner invitations for yourself. [Sharing guide](sharing.md)
+For **another person**, choose **Settings → Machine pool → Add pool member**. On their row choose **Invite device → Pair web workspace**. The first signed-in account to redeem the link claims it. Have the recipient sign in and choose **Link pool**. Use **Share device** to grant specific actions. Keep owner invitations for yourself. [Sharing guide](sharing.md)
 
 ### Optional Tailscale
 
-Use the coordinator’s Tailscale IPv4 address in the [direct pairing steps](#direct-wi-fi). For a private browser, choose **Accounts → Install on another device**, enable private web access and choose **Link browser**. The browser pairing is tied to its Tailscale address. [Tailscale setup](tailscale.md)
+Use the coordinator’s Tailscale IPv4 address in the [direct pairing steps](#direct-wi-fi). For a private browser, choose **Settings → Machine pool → Install on another device**, enable private web access and choose **Link browser**. The browser pairing is tied to its Tailscale address. [Tailscale setup](tailscale.md)
 
 ### Use your own domain
 
@@ -94,9 +94,9 @@ Use the coordinator’s Tailscale IPv4 address in the [direct pairing steps](#di
 ## Open the receiving app
 
 - **Windows** — Paste the app invitation on the connection screen, name the PC and choose **Connect to coordinator**. Leave Luma running.
-- **Another desktop dashboard** — Choose **Accounts → Join another coordinator**, name the machine and paste its invitation. Choose **Open linked workspace** to see requests for that account.
+- **Another desktop dashboard** — Choose **Devices → + → I have a pairing link**. Name the machine, paste the link in **Private app invitation** and choose **Join coordinator**.
 
-Choose the new machine in **Companion** and try `Set a 5 minute timer`. Check **History** and the receiving machine before retrying a timed-out request.
+Choose the new machine in **New chat** and try `Set a 5 minute timer`. Check **History** and the receiving machine before retrying a timed-out request.
 
 ## On your phone
 
@@ -104,11 +104,11 @@ Open the [web workspace](https://luma.kaikoh.io/workspace) in your browser. Sign
 
 ## Return to your web workspace
 
-Sign in with the same verified identity, select your pool and choose a machine under **Run on**. A matching email through another sign-in provider can represent a different account.
+Sign in with the same verified identity. If you have multiple pools, select one from the top-right account menu. Choose a machine under **Run on**. A matching email through another sign-in provider can represent a different account.
 
 - Resume a web conversation in **Recent chats**. Installed app chats stay separate.
 - Bookmark [History](https://luma.kaikoh.io/workspace#activity), [Usage](https://luma.kaikoh.io/workspace#usage) or [Schedules](https://luma.kaikoh.io/workspace#schedules). Check the pool before starting work.
-- **Sign out** ends this login. **Settings → Remove pool access for this account** revokes the link across browsers. If the coordinator is offline, ask its owner to remove the pairing under **Accounts** too.
+- **Sign out** ends this login. **Settings → Remove pool access for this account** revokes the link across browsers. If the coordinator is offline, ask its owner to remove the pairing under **Settings → Machine pool** too.
 
 The coordinator stores encrypted web chats and pool access. The portal retains account and routing records and can derive the workspace key at sign-in. Use a trusted portal. [Account privacy and older pairings](portal-accounts.md)
 
@@ -118,9 +118,9 @@ On the coordinator open **Settings → Agent settings → Scan this computer**. 
 
 ## Choose a local model
 
-New coordinators start Chat with **Built-in commands**. To use Ollama, LM Studio or llama.cpp, start its server, load a model and scan again. Apple Intelligence is optional on supported Macs.
+Choose an available model before you send your first message. To use Ollama, LM Studio or llama.cpp, start its server, load a model and scan again. Apple Intelligence is optional on supported Macs.
 
-Choose Chat and Agent separately under **Models by feature**. For Notes, open **Writing tools**. The coordinator runs the model even when a different machine performs the action. A local server may forward requests externally. [Providers, privacy and costs](ai.md)
+Choose the agent provider in **Settings → Agent settings**. Set a fallback under **Models by feature**. For Notes, open **Writing tools**. The coordinator runs the model even when a different machine performs the action. A local server may forward requests externally. [Providers, privacy and costs](ai.md)
 
 ## Permissions and approvals
 
@@ -137,11 +137,11 @@ In **Luma → Mac permissions**, select an owner pairing under **Full control**.
 
 Use tmux 3.4+ on a Mac or Linux desktop, with the default server under the same user as Luma. Windows cannot host tmux in Luma.
 
-1. As owner, open **Advanced** and choose a machine. For local attachment, end screen sharing first. A linked desktop requires an approved screen session even to list names.
-2. For remote attachment choose **Request access**. The host selects **Allow tmux attachment**. A trusted Mac owner workspace with **Full control** may already have access.
+1. As owner, open **Advanced** and choose a machine. The coordinator and its linked owner workspace can use the coordinator’s tmux directly.
+2. For ongoing access on a paired desktop, turn on **Settings → Machine pool → Linked pool · tmux access** there. This allows the owner to use **New session**, **End** and **Attach** without sharing the screen. For one session, choose **Request control** and have the host select **Allow tmux attachment** instead.
 3. Choose **Attach**. The active pane may be off screen on the host. Input can run commands as that user. Avoid secrets. Agent screen actions are blocked while attached.
 4. Focus the output to type, or tap **Keyboard**. Modifiers apply to the next key. Use **Device keyboard** for your input language. Physical Tab moves focus. On-screen Tab sends Tab.
-5. Choose **Detach** to leave the session running without Luma. Navigating away may leave it attached. Ending remote sharing also detaches Luma.
+5. **Detach** leaves the session running without Luma. **End** closes the session for everyone.
 
 ## Use Clipboard across devices
 
@@ -155,11 +155,11 @@ Enable automatic text sharing on the sending computer, then copy a new harmless 
 
 ## Ask an AI assistant for help
 
-Copy this prompt into your assistant, or choose **Accounts → Install on another device → AI prompt → Copy AI prompt** in Luma.
+Copy this prompt into your assistant, or choose **Settings → Machine pool → Install on another device → AI prompt → Copy AI prompt** in Luma.
 
 ```text
-Help me install Luma v0.6.39 from the public GitHub release at
-https://github.com/kaikoh95/luma/releases/tag/v0.6.39
+Help me install Luma v0.6.40 from the public GitHub release at
+https://github.com/kaikoh95/luma/releases/tag/v0.6.40
 
 Choose the installer for my operating system and processor. Use the Apple
 silicon DMG, Windows x64 ZIP, or Linux x64 or Arm64 archive.

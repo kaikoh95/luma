@@ -48,6 +48,8 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
     private weak var dashboard: WKWebView?
     private var stopTask: Task<Void, Never>?
     private var panel: NSPanel?
+    private var requestPanel: NSPanel?
+    var onReview: (() -> Void)?
     private var presence = AssistPresence()
     private let menuItem = NSMenuItem(title: "Stop Sharing", action: nil, keyEquivalent: "")
     var active: Bool { !menuItem.isHidden }
@@ -102,6 +104,7 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
         default: return
         }
         revision += 1
+        dismissRequest()
         if active { endSharing() }
     }
 
@@ -127,6 +130,7 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
     func observe(_ status: Hub.Status?) async {
         guard stopTask == nil, let hub, hub.ready else { return }
         guard let status else {
+            dismissRequest()
             if active { endSharing() }
             return
         }
@@ -135,6 +139,9 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
         switch presence.observe(sharing: status.sharing, session: session, available: usable) {
         case .idle:
             if active { clear() }
+            if !presence.needsIdle, status.setup.screenRequest != nil {
+                showRequest()
+            } else { dismissRequest() }
         case .stop:
             endSharing()
         case .show:
@@ -153,7 +160,57 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
         }
     }
 
+    // A request can arrive while WebKit is hidden or its timers are paused.
+    // Keep a local Review button visible until this request is resolved. A
+    // click opens the current consent form, never a grant or an input channel.
+    private func showRequest() {
+        guard let area = NSScreen.screens.first?.visibleFrame else { return }
+        let frame = NSRect(x: area.maxX - 264, y: area.maxY - 62, width: 244, height: 44)
+        if let requestPanel {
+            if requestPanel.frame != frame { requestPanel.setFrame(frame, display: true) }
+            if !requestPanel.isVisible { requestPanel.orderFrontRegardless() }
+            return
+        }
+        let notice = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+                             backing: .buffered, defer: false)
+        notice.title = "Luma screen request"
+        notice.isReleasedWhenClosed = false
+        notice.hidesOnDeactivate = false
+        notice.canHide = false
+        notice.isOpaque = false
+        notice.backgroundColor = .clear
+        notice.level = .floating
+        notice.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        let review = NSButton(title: "Review screen request", target: self, action: #selector(reviewRequest))
+        review.image = NSImage(systemSymbolName: "rectangle.on.rectangle", accessibilityDescription: nil)
+        review.imagePosition = .imageLeading
+        review.isBordered = false
+        review.wantsLayer = true
+        review.layer?.backgroundColor = NSColor(srgbRed: 0.05, green: 0.36, blue: 0.31, alpha: 1).cgColor
+        review.layer?.cornerRadius = 20
+        review.contentTintColor = .white
+        review.attributedTitle = NSAttributedString(string: " Review screen request", attributes: [
+            .foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 14, weight: .semibold)
+        ])
+        review.setAccessibilityLabel("Review a screen control request in Luma")
+        review.frame = NSRect(origin: .zero, size: frame.size)
+        notice.contentView = review
+        notice.orderFrontRegardless()
+        requestPanel = notice
+    }
+
+    @objc private func reviewRequest() {
+        guard requestPanel != nil, !active, available, !presence.needsIdle else { return }
+        onReview?()
+    }
+
+    private func dismissRequest() {
+        requestPanel?.orderOut(nil)
+        requestPanel = nil
+    }
+
     private func show() {
+        dismissRequest()
         guard panel == nil else { return }
         if !active { onStart?() }
         menuItem.isHidden = false
@@ -192,6 +249,7 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
     }
 
     func clear() {
+        dismissRequest()
         revision += 1
         stopTask?.cancel()
         stopTask = nil

@@ -119,20 +119,6 @@ dialog:has(.schedule-fields){width:min(548px,calc(100vw - 24px));scroll-padding-
 .media-stage svg{height:42px;width:42px;color:var(--teal)}
 #dialog .choices{max-height:48vh;overflow-y:auto;scrollbar-width:thin}
 #dialog .choices button{overflow-wrap:anywhere}
-@media(max-height:895px){
-  aside button:not(.icon,[data-theme-choice]){min-height:34px}
-  aside button.settings{min-height:40px}
-  .brand{height:64px}
-  nav,.connected{gap:1px}
-  .recents{margin-top:14px}
-  .connected{padding-top:5px}
-}
-@media(min-width:761px) and (max-height:650px){
-  .brand{height:55px}
-  nav,.connected{gap:0}
-  .side-scroll button:not(.icon){min-height:30px}
-  .side-scroll button.new{margin-bottom:5px;min-height:36px}
-}
 @media(max-width:600px){
   .intro-panel,.dropbox{padding:14px}
   .dropbox{flex-wrap:wrap}
@@ -247,8 +233,7 @@ dialog:has(.model-settings){width:min(510px,calc(100vw - 24px));scroll-padding-b
 #available-models{margin-top:7px}
 #model-prices{margin-top:12px;padding:11px 0;border-block:1px solid var(--line)}
 #model-prices summary{cursor:pointer;color:var(--ink);font-size:13px;font-weight:530}
-.price-fields,.profile-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px}
-.profile-fields{grid-template-columns:minmax(0,1fr) minmax(0,1.32fr)}
+.price-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px}
 .profile-fields #name{height:42px}
 #model-approval,#forget-confirm{background:var(--mint);padding:12px;border-radius:12px;margin-top:12px}
 #model-approval label{margin:0;align-items:flex-start;gap:9px}
@@ -260,7 +245,6 @@ dialog:has(.model-settings){width:min(510px,calc(100vw - 24px));scroll-padding-b
 @media(max-width:480px){
   dialog:has(.model-settings) #modal{padding:16px}
   .model-settings{padding:12px}
-  .profile-fields{grid-template-columns:minmax(0,1fr)}
   .profile-fields :is(label,strong){margin-top:12px}
   .model-settings input,.model-settings select{font-size:16px}
   .save-preferences .btn{flex:1;padding-inline:10px}
@@ -273,7 +257,6 @@ dialog:has(.model-settings){width:min(510px,calc(100vw - 24px));scroll-padding-b
 .settings-help a:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:3px}
 .settings-help span{font-size:15px}
 .answer-label span,.usage-detail{overflow-wrap:anywhere}
-#app:has(#session-bar) #privacy{white-space:nowrap;flex:none}
 /* Let the native caret and placeholder share one line box. Include five
    complete lines before scrolling and avoid fractional character tracking. */
 #composer textarea#input{
@@ -364,26 +347,26 @@ dialog:has(.model-settings){width:min(510px,calc(100vw - 24px));scroll-padding-b
 #modal-error.copy-ok{color:var(--teal);font-weight:540}
 
 /* Owner chat tools and Agent setup */
-#agent-toggle,#agent-context,#agent-intro button{gap:6px;font-size:13px;font-weight:510;line-height:1.35}
-#agent-toggle{border-radius:24px;border:1px solid var(--line);color:var(--ink);padding:7px 11px;flex:none}
-#agent-toggle:hover,#agent-toggle[aria-pressed=true],#agent-context:hover{background:var(--mint);color:var(--teal)}
-#agent-toggle[aria-pressed=true]{border-color:var(--teal)}
-#agent-toggle svg,#agent-context svg,#agent-intro svg{width:15px;height:15px}
-#agent-toggle:not([hidden])~#send{flex:none}
-#agent-context{max-width:100%;color:var(--teal);padding:4px 6px;border-radius:8px;margin:-7px 0 9px;font-size:12px}
+#agent-context,#agent-intro button{gap:6px;font-size:13px;font-weight:510;line-height:1.35}
+#agent-context:hover{background:var(--mint);color:var(--teal)}
+#agent-context svg,#agent-intro svg{width:15px;height:15px}
+#composer #send{flex:none}
+.chat-provider{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:-7px 0 9px}
+.chat-provider:has(#agent-context[hidden]){display:none}
+#agent-context{min-width:0;max-width:100%;color:var(--teal);padding:4px 6px;border-radius:8px;font-size:12px}
+#chat-permission{font:inherit;font-size:12px;font-weight:520;color:var(--teal);background:var(--mint);border:1px solid transparent;border-radius:9px;max-width:48%;min-width:0;min-height:30px;padding:2px 6px;cursor:pointer}
+#chat-permission:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+#chat-permission option{background:var(--paper);color:var(--ink)}
 #agent-intro:not([hidden]){display:flex;margin:13px auto -8px;justify-content:center;gap:3px;color:var(--teal)}
 #agent-intro button{border-radius:12px;min-height:30px;padding:3px 8px}
 #agent-intro button:hover{background:var(--mint)}
 #agent-intro button+button{color:var(--dim)}
-#composer:has(#agent-toggle:not([hidden])) #target{min-width:0}
-#composer:has(#agent-toggle:not([hidden])) #target .cut{min-width:1ch}
+#composer #target{min-width:0}
+#composer #target .cut{min-width:1ch}
 @media(max-width:500px){
-  #composer:has(#agent-toggle:not([hidden])) .tools{gap:6px}
-  #agent-toggle{padding:7px 9px}
-  #composer:has(#agent-toggle:not([hidden])) #target{padding-inline:8px;gap:4px}
-  #agent-toggle svg{display:none}
+  #composer .tools{gap:6px}
+  #composer #target{padding-inline:8px;gap:4px}
 }
-@media(max-width:350px){#composer:has(#agent-toggle:not([hidden])) #target svg:first-child{display:none}}
 @media(max-height:595px){#agent-intro:not([hidden]){display:none}}
 .agent-settings{display:flex;align-items:center;justify-content:flex-start;text-align:left;padding:11px 14px;border:1px solid var(--line);border-radius:15px;color:var(--ink);width:100%;margin-top:12px;font-weight:540}
 .agent-settings>svg{color:var(--teal)}
@@ -398,15 +381,11 @@ dialog:has(#agent-config,.agent-preview,#chat-library){width:min(600px,calc(100v
 #agent-config :is(label,input){margin:0}
 #agent-config label.toggle{align-items:flex-start}
 #agent-config input[type=checkbox]{flex:none;margin-top:2px}
-.agent-switch,#agent-permission{border-radius:15px;padding:13px 15px;background:var(--mint)}
-.agent-switch p{margin-left:24px}
 .agent-heading{margin:14px 0 6px;flex-wrap:wrap}
 #agent-config .agent-heading label,.agent-heading b{font-size:14px;font-weight:580}
-#agent-worker-info,.agent-automatic{background:var(--paper);border:1px solid var(--line);border-radius:15px;padding:12px 14px;margin-top:12px;font-size:14px}
-#agent-worker-info b,.agent-automatic b{font-weight:580}
-#agent-config :is(#agent-worker-info,.agent-automatic) p{color:var(--dim);margin-top:4px}
-#agent-worker-info{border-inline-start:3px solid var(--teal)}
-#agent-config #agent-worker-permission{border-top:1px solid var(--line);margin-top:11px;padding-top:11px}
+.agent-automatic{background:var(--paper);border:1px solid var(--line);border-radius:15px;padding:12px 14px;margin-top:12px;font-size:14px}
+.agent-automatic b{font-weight:580}
+#agent-config .agent-automatic p{color:var(--dim);margin-top:4px}
 .agent-automatic{margin:0 0 12px}
 .agent-automatic .agent-line{flex-wrap:wrap;row-gap:2px}
 .agent-automatic svg,.agent-tool>svg{width:16px;height:16px;flex:none;color:var(--teal);margin-top:2px}
@@ -429,11 +408,9 @@ dialog:has(#agent-config,.agent-preview,#chat-library){width:min(600px,calc(100v
 }
 #agent-config :is(#agent-count,#agent-provider-info){font-size:12.5px;color:var(--teal)}
 #agent-config .problem,#agent-config #agent-provider-info.problem{color:var(--error,#a03535)}
-.agent-groups,.agent-connectors{margin-top:10px;border:1px solid var(--line);border-radius:15px;overflow:hidden}
-.agent-group ul{margin:0;padding:0;list-style:none}
+.agent-connectors{margin-top:10px;border:1px solid var(--line);border-radius:15px;overflow:hidden}
 #agent-config .agent-connectors p{margin:0 14px 8px}
 #agent-config .agent-group summary:focus-visible{outline-offset:-3px}
-.agent-group+.agent-group{border-top:1px solid var(--line)}
 #agent-config summary{display:flex;list-style:none;cursor:pointer;font-size:13.5px;font-weight:540;align-items:center;gap:10px;padding:12px 14px}
 #agent-config summary::-webkit-details-marker{display:none}
 #agent-config summary small{margin-left:auto;font-weight:470}
@@ -624,7 +601,6 @@ dialog:has(#agent-config,.agent-preview,#chat-library){width:min(600px,calc(100v
 .run-luma{display:none}
 #live-assist .live-bar .cut{min-width:0}
 #live-assist .live-bar button{flex:none}
-#request-peer-screen{color:var(--teal)}
 .screen-access:disabled{opacity:.7}
 @media(max-width:470px){
   #composer .tools:has([data-do=assist-request]:not([hidden])){gap:3px;flex-wrap:wrap}

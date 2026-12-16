@@ -218,7 +218,9 @@ async function coordinatorCheck(){
   let app,page
   try{
     app=await start({dir,releaseDir:dir,port:0,lanPort:0,hosts:()=>[],execute:null,sample:()=>({cores:4}),
-      think:async(_,flags)=>flags.includes('--check')?{available:true}:unexpected(),providerKey:null,providerFetch:unexpected,
+      think:async(_,flags)=>flags.includes('--check')?{available:true}:flags.includes('--agent')?
+        {tool:'scheduleDraft',input:JSON.stringify({brief:'summarize my meeting notes',when:'every Monday at 8:10 am UTC'}),answer:''}:unexpected(),
+      providerKey:null,providerFetch:unexpected,
       agentOptions:{scanCLI:unexpected,scanApps:unexpected,scanWorkers:unexpected,cli:unexpected,worker:unexpected,fetcher:unexpected}})
     const {hub}=app,base='http://127.0.0.1:'+app.port
     hub.data.agentSettings={...hub.agent.settings(),enabled:true,startInAgent:true}
@@ -228,7 +230,7 @@ async function coordinatorCheck(){
     await page.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort())
     await page.addInitScript(token=>sessionStorage.setItem('luma',token),app.token)
     await page.goto(base)
-    await page.locator('#agent-toggle[aria-pressed=true]').waitFor()
+    await page.locator('#agent-context').waitFor()
     await page.fill('#input','Every Monday at 8:10 am UTC, summarize my meeting notes')
     await page.press('#input','Enter')
     await page.getByRole('button',{name:'Review schedule'}).press('Enter')

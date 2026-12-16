@@ -42,7 +42,8 @@ try{
     return route.continue()
   })
   const open=async()=>{
-    await page.click('#privacy')
+    await page.click('#account-button')
+    await page.click('#account-panel #privacy')
     assert(await page.isHidden('#model-provider'))
     await page.click('#model-manual>summary')
     await page.waitForSelector('#model-provider:enabled')
@@ -121,7 +122,10 @@ try{
   await commit()
   assert.deepEqual(calls.at(-1),{op:'set',provider:'openai',model:'fixture-chat',enabled:true,consent:true,apiKey:key,
     rates:{input:0.15,output:2.5,cached:0,cacheWrite:1}})
-  assert.equal(await page.textContent('#privacy'),'OpenAI')
+  assert.equal(await page.textContent('#privacy-status'),'OpenAI')
+  await page.click('#account-button')
+  await page.locator('#account-panel luma-appearance').getByRole('button',{name:'Dark'}).click()
+  await page.keyboard.press('Escape')
   await open()
   assert.equal(await page.inputValue('#provider-key'),'')
   assert.match(await page.getAttribute('#provider-key','placeholder'),/Saved on coordinator/)
@@ -130,7 +134,7 @@ try{
   await quiet()
   const previous=calls.length
   await page.fill('#name','Morgan')
-  await page.locator('#modal luma-appearance').getByRole('button',{name:'Dark'}).click()
+  assert.equal(await page.locator('#modal luma-appearance').count(),0)
   assert.equal(await page.getAttribute('html','data-theme'),'dark')
   assert.equal(await page.inputValue('#name'),'Morgan')
   await commit()
@@ -161,7 +165,7 @@ try{
     await commit()
     assert.equal(calls.length,before+1,'Typed IDs work without discovery')
     assert.equal(calls.at(-1).provider,id)
-    assert.equal(await page.textContent('#privacy'),badge)
+    assert.equal(await page.textContent('#privacy-status'),badge)
   }
   await open()
   await choose('ollama-custom')

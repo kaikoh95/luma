@@ -13,6 +13,8 @@ const waits=new Map(),aborted=[],calls=[],errors=[],asks=[],sessions=[],extra=[]
 const think=async({text},args,signal)=>{
   if(args[0]==='--check') return {available:true}
   calls.push(text)
+  if(['Note A local fixture','Note Plans changed','Note Lost response'].includes(text)) return {action:'note',value:text.slice(5)}
+  if(text==='Set a 5 minute timer then note Make a list') return {action:'chat',reply:'Use a provider that supports multi-step tasks'}
   if(text==='Could this fail?') return {error:'Synthetic model failure.'}
   if(![slow,resume,orphan].includes(text)) return {action:'chat',reply:'A fast reply.'}
   return new Promise(resolve=>{
@@ -54,7 +56,10 @@ async function checkpointShelf(browser,origin){
     }
   })
   const tick=()=>page.clock.runFor(2100)
-  const activity=()=>page.evaluate(()=>document.querySelector('nav [data-do=activity]').click())
+  const activity=()=>page.evaluate(()=>{
+    document.querySelector('aside [data-do=settings]').click()
+    document.querySelector('#settings-links [data-do=activity]').click()
+  })
   await page.goto(origin+'/#token=fixture')
   await page.locator('#recents [data-id=r4]').click()
   await page.fill('#input','Keep my draft')
@@ -102,8 +107,8 @@ let app,browser,drop=false
 try{
   app=await start({dir,releaseDir:dir,port:0,lanPort:0,hosts:()=>[],execute:null,sample:()=>({cores:4}),
     think,providerKey:null,providerFetch:async()=>{throw Error('No remote AI')}})
-  // Regular Chat exercises its own background model and receiver workflow.
-  app.hub.data.agentSettings={...app.hub.agent.settings(),startInAgent:false}
+  // A fallback-only coordinator still supports durable replies and device approval.
+  app.hub.data.agentSettings={...app.hub.agent.settings(),enabled:false}
   const phone=app.hub.pair({code:app.hub.createInvite().code,name:'Test phone',platform:'windows',capabilities:['note','timer']})
   const origin='http://127.0.0.1:'+app.port
   browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
@@ -176,13 +181,11 @@ try{
   assert.ok(!calls.includes(queued))
   assert.ok(waits.has(slow))
 
-  // Direct actions still have their usual review and receipt while another thread works.
+  // A second command now waits for the model, then requires the usual review.
   await click('new')
   await message('Note A local fixture')
-  await task('Waiting')
-  await click('run')
-  await reply('Saved in Luma Notes.')
-  await idle()
+  await task('Queued')
+  assert(!calls.includes('Note A local fixture'))
   const receipt=asks[2]
   assert.equal(receipt.target,'mac')
   await openChat(first.chatId)
@@ -215,6 +218,10 @@ try{
 
   // A turn can complete while the browser is elsewhere, even after a reload.
   await openChat(receipt.chatId)
+  await task('Waiting')
+  await click('run')
+  await reply('Saved in Luma Notes.')
+  await idle()
   await message(resume)
   await task('Running')
   const long=asks.at(-1)
@@ -244,20 +251,20 @@ try{
   await idle()
   await click('new')
   // Ordinary Chat cannot create a fixed plan or dispatch the first step.
-  // The explicit Goal prefix opens an editable review without a second ask.
+  // Even a Goal prefix is ordinary text for the model.
   const compound='Set a 5 minute timer then note Make a list'
   const jobsBefore=app.hub.data.jobs.length,goalsBefore=app.hub.data.goals.length
   await message(compound)
-  await reply('Use Agent mode or start a goal')
+  await reply('Use a provider that supports multi-step tasks')
   await idle()
   assert.equal(await page.locator('[data-do=sched-view]').count(),0)
   const asksBefore=asks.length
   await message('Goal: '+compound)
-  await page.waitForSelector('#goal-agent')
-  assert.equal(await page.inputValue('#brief'),compound)
-  assert.equal(await page.inputValue('#goal-device'),'mac')
-  await page.getByRole('button',{name:'Cancel',exact:true}).click()
-  assert.equal(asks.length,asksBefore)
+  await reply('A fast reply.')
+  await idle()
+  assert(await page.locator('#goal-agent').isHidden())
+  assert.equal(asks.length,asksBefore+1)
+  assert.equal(calls.at(-1),'Goal: '+compound)
   assert.equal(app.hub.data.goals.length,goalsBefore)
   assert.equal(app.hub.data.jobs.length,jobsBefore)
 
@@ -286,7 +293,8 @@ try{
   assert.equal(await other.inputValue('#input'),'Kept in this window')
   await other.locator('#recents button').filter({hasText:orphan}).click()
   await other.locator('#session-state').filter({hasText:'Running'}).waitFor()
-  await page.click('#privacy')
+  await page.click('#account-button')
+  await page.click('#account-panel #privacy')
   await page.click('.local-history summary')
   await click('clear-history')
   await click('erase')

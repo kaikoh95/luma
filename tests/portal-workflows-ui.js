@@ -126,7 +126,7 @@ await portalFixture(async({page,hub,web,chatId,open,settled,refresh,history,chat
   await button(card,'Use in chat').click()
   await composer.waitFor()
   assert.equal(await composer.inputValue(),revised.prompt)
-  assert.equal(await page.getAttribute('#agent-mode','aria-pressed'),'true')
+  assert.equal(await page.locator('#agent-mode').count(),0)
   assert.equal(calls.length,1)
   const message=revised.prompt+' Include one question.'
   await composer.fill(message)

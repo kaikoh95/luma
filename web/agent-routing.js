@@ -2,7 +2,9 @@
 // group. The displayed saved model never follows an unsaved selection.
 export const orderedProviders=list=>[...list].sort((a,b)=>Number(!!b.available)-Number(!!a.available))
 export const providerLabel=p=>[p.name,
-  p.kind==='worker'?'Native agent · External':p.external===true?'External':p.external===false?'Local':'',
+  p.kind==='worker'?'Command line · Native agent':p.kind==='cli'?'Command line':
+    p.kind==='saved'?'API':p.kind==='model'?'Model server':'',
+  p.external===true?'External':p.external===false?'Local':'',
   p.available===false?(p.kind==='cli' && p.detected?'Detected only':'Unavailable'):''
 ].filter(Boolean).join(' · ')
 
@@ -12,6 +14,193 @@ function el(tag,text){
   if(text) node.textContent=text
   return node
 }
+// A scan may reveal new providers but may never select them for the owner.
+export function fillProviders(picker,descriptor,draft){
+  const current=draft||descriptor
+  const id=current.enabled?current.provider:''
+  picker.replaceChildren(new Option('Use fallback model',''))
+  for(const p of orderedProviders(descriptor.providers)){
+    const option=new Option(providerLabel(p),p.id)
+    option.disabled=!p.available
+    picker.append(option)
+  }
+  if(id && !descriptor.providers.some(p=>p.id===id)){
+    const missing=new Option('Saved provider unavailable',id)
+    missing.disabled=true
+    picker.append(missing)
+  }
+  picker.value=id||''
+}
+
+function disclosure(p){
+  if(!p?.available) return ''
+  const external=p.external!==false || p.kind==='worker'
+  return p.name+' receives messages, recent context and tool results.'+
+    (external?' Provider charges may apply.':'')+
+    (p.kind==='worker'?' Native tools run in Luma’s dedicated workspace on the coordinator.':'')
+}
+
+// Saving is the explicit authorization. Do not invalidate active jobs or
+// reissue grants just because another paired device opened the same form.
+export function providerAction(picker,descriptor,cli,connectors,button,note){
+  const p=descriptor.providers.find(choice=>choice.id===picker.value)
+  const changedProvider=picker.value!==(descriptor.enabled?descriptor.provider:'')
+  const checked=new Set(connectors),saved=new Set(descriptor.tools)
+  const changed=changedProvider || cli.changed() || descriptor.catalog.some(t=>t.available &&
+    t.id.startsWith('mcp.') && checked.has(t.id)!==saved.has(t.id))
+  const enabled=!!picker.value
+  const available=!enabled || !!p?.available
+  const text=enabled?disclosure(p):'The fallback model handles chats when no primary provider is selected.'
+  if(note.textContent!==text) note.textContent=text
+  note.hidden=!text
+  button.setAttribute('aria-describedby',note.id)
+  button.disabled=!available || !changed || !cli.valid() || (!enabled && !changedProvider)
+  button.textContent=!available?'Provider unavailable':!changed?'Saved':!enabled?'Use fallback model':
+    changedProvider?'Use provider':'Save changes'
+}
+
+const features=[['default','Native permissions'],['chat','Chat'],['notes','Notes'],['schedules','Schedules'],['goals','Goals']]
+const choices=items=>Array.isArray(items)?items.filter(item=>typeof item==='string' && item):[]
+// Only coordinators advertising provider-specific options receive overrides.
+// Each form has its own drafts, but saving updates the provider across features.
+export function cliControls(picker,descriptor,draft){
+  const group=el('section'),prefix=picker.id==='agent-chat-provider'?'agent-chat-cli':'agent-cli'
+  group.className='ar-cli'
+  group.id=prefix
+  picker.after(group)
+  const drafts=new Map()
+  if(draft?.workerOptions) drafts.set(draft.provider,draft.workerOptions)
+  let current,options,model,effort,error
+  const permissions=new Map()
+  function values(){
+    const data={model:model?.value||'',effort:effort?.value||''}
+    if(permissions.size) data.permissions=Object.fromEntries([...permissions].map(([key,select])=>[key,select.value]))
+    return data
+  }
+  const changed=()=>!!options && ((model?.value||'')!==(options.model||'') || (effort?.value||'')!==(options.effort||'') ||
+    [...permissions].some(([key,select])=>select.value!==(options.permissions?.[key]||'')))
+  const validModel=()=>!model || model.tagName!=='INPUT' || /^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,99})?$/.test(model.value)
+  const unavailable=()=>[...permissions.values()].find(select=>select.selectedOptions[0]?.disabled)
+  const valid=()=>validModel() && !unavailable()
+  function validate(){
+    if(!error) return
+    const invalid=!validModel()
+    model?.setAttribute('aria-invalid',String(invalid))
+    for(const select of permissions.values()) select.setAttribute('aria-invalid',String(!!select.selectedOptions[0]?.disabled))
+    error.textContent=invalid?'Start with a letter or number. Use only letters, numbers, dots, underscores or hyphens.':
+      unavailable()?'A saved permission mode is unavailable. Select a supported mode.':''
+  }
+  function field(title,name,element,parent=group){
+    const caption=el('label',title),field=el('div')
+    caption.htmlFor=element.id=prefix+'-'+name
+    element.autocomplete='off'
+    field.append(caption,element)
+    parent.append(field)
+    return element
+  }
+  function modes(initial){
+    if(!Array.isArray(options.permissionModes)) return
+    const list=new Map(options.permissionModes.filter(mode=>label(mode?.id) && label(mode.label))
+      .map(mode=>[mode.id,mode.label]))
+    if(!list.size) return
+    const more=el('details'),summary=el('summary'),grid=el('div')
+    more.className='ar-permission-overrides'
+    more.append(summary,grid)
+    const inherited=list.get(options.defaultPermission)
+    for(const [key,title] of features){
+      const main=key==='default'
+      const select=field(title,'permission-'+key,el('select'),main?group:grid)
+      permissions.set(key,select)
+      select.append(new Option(main?(inherited?'Default · '+inherited:'CLI default'):'Use default',''))
+      for(const [id,name] of list) select.append(new Option(name,id))
+      const value=initial.permissions?.[key]||''
+      if(value && !list.has(value)){
+        const missing=new Option('Unavailable · choose a mode',value)
+        missing.disabled=true
+        select.append(missing)
+        if(!main) more.open=true
+      }
+      select.value=value
+    }
+    function count(){
+      const n=[...permissions].filter(([key,s])=>key!=='default' && s.value).length
+      summary.textContent='Overrides by feature'+(n?' · '+n:'')
+    }
+    count()
+    more.oninput=count
+    group.append(more)
+  }
+  function fill(list,items,value){
+    list.replaceChildren(new Option('CLI default',''))
+    for(const item of items) list.append(new Option(item,item))
+    list.value=items.includes(value)?value:''
+  }
+  function refreshEffort(value){
+    if(!effort) return
+    const key=model?.value||''
+    const items=choices(Object.hasOwn(options.byModel||{},key)?options.byModel[key]:options.efforts)
+    fill(effort,items,value)
+    effort.parentElement.hidden=!items.length
+  }
+  function render(){
+    if(current===picker.value) return
+    if(options) drafts.set(current,values())
+    current=picker.value
+    const provider=descriptor.providers.find(p=>p.id===current)
+    options=provider?.available && ['worker','cli'].includes(provider.kind)?provider.options:undefined
+    group.replaceChildren()
+    group.hidden=true
+    model=effort=error=undefined
+    permissions.clear()
+    if(!options) return
+    const initial=drafts.get(current)||options
+    const models=choices(options.models)
+    if(options.customModel===true){
+      model=field('CLI model','model',el('input'))
+      model.placeholder='CLI default'
+      model.spellcheck=false
+      model.autocapitalize='off'
+      model.maxLength=100
+      model.value=initial.model||''
+      model.setAttribute('aria-describedby',prefix+'-error')
+      if(models.length){
+        const list=el('datalist')
+        list.id=prefix+'-models'
+        for(const id of models) list.append(new Option(id,id))
+        model.setAttribute('list',list.id)
+        model.after(list)
+      }
+    }else if(models.length){
+      model=field('CLI model','model',el('select'))
+      fill(model,models,initial.model)
+    }
+    if(options.efforts?.length || Object.keys(options.byModel||{}).length){
+      effort=field('Reasoning effort','effort',el('select'))
+      refreshEffort(initial.effort)
+    }
+    modes(initial)
+    if(!model && !effort && !permissions.size){options=undefined;return}
+    const hint=el('p','Shared across features using this provider.')
+    error=el('p')
+    error.id=prefix+'-error'
+    error.setAttribute('role','status')
+    group.append(hint,error)
+    group.hidden=false
+    validate()
+  }
+  group.oninput=event=>{
+    if(event.target===model) refreshEffort(effort?.value)
+    validate()
+  }
+  group.onkeydown=event=>{
+    if(event.key==='Enter' && event.target===model && model.tagName==='INPUT' && !event.isComposing)
+      event.preventDefault()
+  }
+  render()
+  return {render,changed,valid,dispose:()=>group.remove(),
+    fields:()=>options?{workerOptions:values()}:{},focus:()=>(!validModel()?model:unavailable()||model)?.focus()}
+}
+
 function confirmation(id){
   const row=el('label'),input=el('input'),text=el('span')
   input.id=id
@@ -200,12 +389,12 @@ export function agentRoutes(anchor,descriptor,save,open=false){
 export function agentRouting(anchor,descriptor,save,open,saved=false){
   const r=descriptor.routing
   if(!label(r?.host)) return
-  const rows=[['chat','Chat'],['agent','Agent'],['notes','Notes'],['scheduled','Schedules']]
+  const rows=[['agent','Primary provider'],['chat','Fallback'],['notes','Notes'],['scheduled','Schedules']]
     .filter(([key])=>label(r[key]))
   if(!rows.length) return
   const panel=el('details'),summary=el('summary'),list=el('dl')
   panel.id='agent-routing'
-  panel.open=open??matchMedia('(min-width:720px) and (min-height:720px)').matches
+  panel.open=open??false
   const os=label(r.platform)
   const platform=new Map([['macos','macOS'],['windows','Windows'],['linux','Linux']]).get(os)||os
   summary.append(el('strong','Models by feature'),el('bdi',[r.host,platform].filter(Boolean).join(' · ')))
@@ -217,12 +406,11 @@ export function agentRouting(anchor,descriptor,save,open,saved=false){
   }
   const editable=r.canSetChat===true && Array.isArray(r.chatChoices) && label(r.chatProvider) &&
     (Number.isSafeInteger(descriptor.revision)||label(descriptor.revision))
-  const help='This coordinator handles requests. Actions run on the selected device. '+
-    (editable?'':'Set Chat in AI settings. ')+'Choose Agent below and Notes in Writing tools. Review the model when scheduling Agent.'
+  const help='The coordinator runs the model. Actions run on the selected device. Notes can use a different model in Writing tools.'
   panel.append(summary,list,el('p',help))
   anchor.before(panel)
   if(!editable) return
-  const box=el('div'),heading=el('label','Chat model'),picker=el('select'),hint=el('p')
+  const box=el('div'),heading=el('label','Fallback model'),picker=el('select'),hint=el('p')
   box.className='ar-settings'
   heading.htmlFor=picker.id='agent-chat-provider'
   hint.id='agent-chat-hint'
@@ -237,63 +425,50 @@ export function agentRouting(anchor,descriptor,save,open,saved=false){
     picker.append(new Option(providerLabel(choice),choice.id))
   }
   if(r.chatProvider!=='default' && !choices.has(r.chatProvider)){
-    const missing=new Option('Saved Chat model unavailable','')
+    const missing=new Option('Saved fallback unavailable','')
     missing.disabled=true
     picker.append(missing)
   }
   picker.value=r.chatProvider==='default'||choices.has(r.chatProvider)?r.chatProvider:''
-  const consent=confirmation('agent-chat-consent'),native=confirmation('agent-chat-worker-consent')
   const button=el('button')
   button.type='button'
   button.id='agent-chat-save'
   const report=el('span')
   report.id='agent-chat-saved'
   // The existing form feedback is the single live announcement.
-  if(saved) report.textContent='Chat model saved'
+  if(saved) report.textContent='Fallback saved'
   const top=el('div'),scan=el('button','Rescan models')
   scan.id='agent-chat-scan'
   scan.type='button'
   scan.title='Scan '+r.host+' for available models'
   scan.onclick=()=>{
     if(!panel.isConnected) return
-    consent.input.checked=native.input.checked=false
     button.disabled=true
     scan.focus({preventScroll:true})
     save({op:'scan'})
   }
   top.append(heading,report,scan)
-  box.append(top,picker,hint,consent.row,native.row,button)
+  button.setAttribute('aria-describedby',hint.id)
+  box.append(top,picker,hint,button)
   panel.append(box)
-  const ready=()=>{
-    const choice=choices.get(picker.value)
-    return picker.value!==r.chatProvider && (picker.value==='default' ||
-      choice && consent.input.checked && (choice.kind!=='worker'||native.input.checked))
-  }
+  const cli=cliControls(picker,descriptor)
+  const ready=()=>cli.valid() && (picker.value!==r.chatProvider || cli.changed()) &&
+    (picker.value==='default' || choices.has(picker.value))
   function update(){
-    const value=picker.value,choice=choices.get(value),reset=value==='default',changed=value!==r.chatProvider
-    consent.input.checked=native.input.checked=false
-    consent.row.hidden=!choice || !changed
-    native.row.hidden=!choice || !changed || choice.kind!=='worker'
-    button.hidden=!value || !changed
+    cli.render()
+    const value=picker.value,choice=choices.get(value),reset=value==='default'
+    button.hidden=!value || value===r.chatProvider && !cli.changed()
     button.disabled=!ready()
-    button.textContent=reset?'Reset Chat model':'Save Chat model'
-    if(!value) hint.textContent='Scan the coordinator again or choose another Chat model.'
-    else if(reset) hint.textContent='Uses the coordinator’s basic AI provider settings, including any external provider already authorized there.'
-    else if(!changed) hint.textContent='Applies to regular Chat for the owner account. Agent has its own settings below.'
-    else{
-      hint.textContent='This changes regular Chat for the owner account only. Save Chat and Agent separately.'
-      consent.text.textContent='I allow '+choice.name+' to receive Chat messages and recent context.'+
-        (choice.external || choice.kind==='worker'?' External provider charges may apply.':'')
-      if(choice.kind==='worker') native.text.textContent='I allow '+choice.name+' to use its CLI sign-in and native planner in an isolated temporary workspace for Chat.'
-    }
+    button.textContent=reset?'Use AI provider settings':'Save fallback'
+    hint.textContent=!value?'Scan again or choose another fallback.':reset?
+      'Uses this coordinator’s AI settings, including any external connection already authorized there.':
+      disclosure({...choice,available:true})
   }
   update()
   box.oninput=event=>{
-    // Chat and Agent have separate approval and save controls.
     event.stopPropagation()
     report.textContent=''
-    if(event.target===picker) update()
-    else button.disabled=!ready()
+    update()
   }
   button.onclick=()=>{
     if(!panel.isConnected || button.disabled || !ready()) return
@@ -302,6 +477,6 @@ export function agentRouting(anchor,descriptor,save,open,saved=false){
     update()
     button.disabled=true
     report.textContent='Saving…'
-    save({op:'setChat',provider,revision:descriptor.revision,consent:true,workerConsent})
+    save({op:'setChat',provider,revision:descriptor.revision,consent:true,workerConsent,...cli.fields()})
   }
 }

@@ -88,7 +88,7 @@ sealed partial class Hub {
         var turnId = Guid.NewGuid();
         var data = new Dictionary<string,object> {
             ["chatId"]=route.Chat,["turnId"]=turnId,["resumeTurnId"]=route.Turn,
-            ["target"]=route.Target,["agent"]=true,["text"]=text,["background"]=true
+            ["target"]=route.Target,["agent"]=true,["text"]=text,["background"]=true,["modelFirst"]=true
         };
         if (route.Service.RunRevision is {} revision) data["agentRevision"] = revision;
         var response = await Call<Proposal>("/v1/ask",data);

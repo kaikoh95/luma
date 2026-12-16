@@ -24,7 +24,7 @@ Luma checks the destination and action when claiming a request. Automatic author
 1. Use the full Windows package. Start its coordinator and keep the local dashboard open. Allow requests only from trusted accounts. A PC linked through its local dashboard can also allow screen requests from its linked pool.
 2. Open the document on the main display. Supported windows include standard installations of Notepad, Paint, WordPad, Word, Excel and PowerPoint. Close private documents and notifications. Anything visible over the shared area can appear in the preview.
 3. Review the requester and permissions in the dashboard. In the Windows prompt, check the device and account, choose the window yourself and choose **Share & allow control**. Choose **Decline** if anything is unexpected.
-4. Stay at the PC and keep that window in front. Use **Stop sharing** in the red banner at any time. Changing windows, locking the desktop, covering Stop or losing the connection ends sharing. Approval lasts up to five minutes. Every new session needs another local decision.
+4. Stay at the PC and keep that window in front. Use **Stop sharing** in the red banner at any time. Changing windows, locking the desktop, covering Stop or losing the connection ends sharing. Sharing continues while both sides stay connected. Every new session needs another local decision.
 
 The viewer can click, scroll, send navigation keys and type plain text in supported fields. Never enter secrets during a session. Luma uses [Windows UI Automation](https://learn.microsoft.com/en-us/dotnet/api/system.windows.automation.automationelement.ispasswordproperty) to check focused controls. If Windows reports protected input or Luma cannot verify the window, sharing stops. Luma excludes elevated windows, browsers, command shells and system dialogs.
 
@@ -101,9 +101,7 @@ The PC’s local notes are visible to anyone using Luma in that Windows profile.
 
 ## Agent tasks
 
-When Agent is enabled for the coordinator owner, choose **Chat** or **Agent** in the composer. Changing modes leaves your draft intact. Empty new chats follow the coordinator’s starting preference. Older coordinators without this preference start in Chat. Type `Agent: Calculate 18% of 120` in Chat for a single Agent request.
-
-Review the destination and provider before sending. An external provider can receive task data and charge for usage. Agent can use available built-in tools on authorized devices. The progress card shows the latest three steps. **Steer** uses the selected mode and shows the provider for your revision. If Agent becomes unavailable with a draft open, choose **Chat** and remove any `Agent:` prefix to send it as a regular message.
+Owner chats use the configured agent automatically. Check the destination and provider before sending. External providers may charge for work. **Steer** revises the current task. If the provider disconnects mid-draft, reconnect before sending.
 
 ## Stop, steer, pause and continue
 

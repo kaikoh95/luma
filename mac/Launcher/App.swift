@@ -234,6 +234,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         statusMenu.addItem(.separator())
         statusMenu.addItem(withTitle: "Quit Luma", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         sharing.install(in: web, menu: statusMenu)
+        sharing.onReview = { [weak self] in self?.showCoordinator(.review) }
         item.menu = statusMenu
 
         let menu = NSMenu()

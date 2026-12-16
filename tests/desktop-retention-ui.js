@@ -57,7 +57,7 @@ try{
   for(const mode of ['host','linked','browser']){
     const page=await open(mode)
     const more=page.locator('#clip-more')
-    const manage=page.locator('[data-do=clip-settings]')
+    const manage=page.locator('.sync [data-do=clip-settings]')
     const save=page.locator('[data-do=save-clips]')
     assert.match(await page.innerText('#clip-summary'),/3 months/)
     await page.fill('#search','earlier')

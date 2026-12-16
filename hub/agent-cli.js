@@ -5,6 +5,7 @@ import {access,constants,lstat,mkdtemp,open,realpath,rm,stat} from 'node:fs/prom
 import {tmpdir,userInfo} from 'node:os'
 import {basename,dirname,join} from 'node:path'
 import {claudeCodeReport,ProviderError} from './providers.js'
+import {cliFlags,cliOptions} from './cli-preferences.js'
 import {installations} from './agent-installations.js'
 
 const names={codex:'Codex CLI',claude:'Claude Code',gemini:'Gemini CLI'}
@@ -218,31 +219,31 @@ export function agentAdapters({find,start,platform,timeout=45000,hints=async()=>
       const options=new Set(help.output.match(/--[a-zA-Z-]+/g))
       if(help.code!==0 || !help.output.includes('Claude Code') || !required.every(arg=>options.has(arg)))
         return {detail:'Detected only. Update Claude Code for the required text-only controls.'}
-      verified={file,stamp}
+      verified={file,stamp,options:await cliOptions(id,help.output,undefined,false)}
     }
-    return {entry,detail:'Text only. Uses Claude Code sign-in. Administrator-managed hooks may still run.'}
+    return {entry,options:verified.options,detail:'Text only. Uses Claude Code sign-in. Administrator-managed hooks may still run.'}
   }
   async function discoverCLI(){
     const extra=hints().catch(()=>new Set())
     return Promise.all(Object.entries(names).map(async([id,name])=>{
       const item={id,name,kind:'cli',external:true,available:false,detected:false}
       try{
-        const {entry,detail,missing}=await inspect(id)
+        const {entry,detail,missing,options}=await inspect(id)
         if(missing && (await extra).has(id)) return {...item,detected:true,
           detail:id==='claude'?'Detected only. Install the native Claude Code executable in a protected location.':disabled}
-        return {...item,available:!!entry,detected:!missing,detail}
+        return {...item,available:!!entry,detected:!missing,detail,...(options?{options}:{})}
       }catch{return {...item,detail:'Couldn’t verify the local installation.'}}
     }))
   }
-  async function cliComplete(id,request,signal){
+  async function cliComplete(id,request,signal,choice){
     if(id!=='claude') throw new ProviderError('Choose a supported text-only CLI.',400)
     if(signal?.aborted) throw new ProviderError(interrupted,408)
     const input=promptFor(request)
-    const {entry}=await inspect(id,signal)
+    const {entry,options}=await inspect(id,signal)
     if(!entry) throw new ProviderError(unavailable,503)
     const current=await lookup(id)
     if(current?.file!==entry.file || current.stamp!==entry.stamp) throw new ProviderError(unavailable,503)
-    const response=await run(start,entry.file,flags,{input,home:entry.home,signal,timeout,parseResult:parse})
+    const response=await run(start,entry.file,[...flags,...cliFlags(id,options,choice)],{input,home:entry.home,signal,timeout,parseResult:parse})
     if(signal?.aborted) throw new ProviderError(interrupted,408,response.usage,response.reportedCost)
     return response
   }

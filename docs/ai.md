@@ -1,15 +1,14 @@
 # AI and background chats
 
-Start in **Companion**. Choose a machine and ask `What model are you using?`. The coordinator runs the conversation and checks the action against the destination’s current capabilities. The chosen machine receives the relevant action. It does not need its own model.
+Start a **New chat** and select a machine. Every message goes to the model for the selected mode, including short requests like `List my tmux sessions`. The coordinator runs the conversation and checks the action against the destination’s current capabilities. The chosen machine receives the relevant action. It does not need its own model.
 
 ## Models by feature
 
 Each Mac, Windows or Linux coordinator checks its own compatible installations when Luma starts. Choose a pool in the owner portal, then open **Settings → Agent settings → Models by feature**. Scan again after installing software or starting a model server. Discovery checks availability. It does not submit a test prompt or prove a provider account can run a task.
 
-- **Chat** can use a discovered model, a saved connection or a compatible CLI. Confirm the provider and any external charges separately. Reset returns Chat to that coordinator’s local AI provider settings, including any authorized external connection there.
-- **Agent** has its own model, tools, connector choices and start mode. Saving a Chat model does not authorize Agent.
+- **Chat** uses the primary agent automatically. The fallback model handles messages when no primary agent is configured.
+- **Goals** and **Schedules** use the agent on the coordinator. Changes to access can pause scheduled work for review.
 - **Notes** follows a compatible Agent provider when possible. Use **Writing tools → Make default for Notes** to choose another one for this coordinator. A missing preference requires review. Each preview needs confirmation.
-- **Schedules** use the approved configuration for the workflow. Review scheduled work again after changing Agent permissions.
 
 The action destination and model host are separate. A paired device can receive actions without running a model. To run inference on another computer, start its coordinator and choose that pool in the portal. Pairing a phone or another account’s device does not grant access to its provider account.
 
@@ -19,18 +18,20 @@ Open **Settings → AI provider** on the computer hosting the pool. Only the loc
 
 | Choice | Setup |
 | --- | --- |
-| On this computer | Built-in commands work without AI. On supported Macs you can select Apple Intelligence explicitly. For local Ollama, start your installed service on port 11434 and choose **Refresh list**. Select an installed local model. |
+| On this computer | On supported Macs you can select Apple Intelligence explicitly. For local Ollama, start your installed service on port 11434 and choose **Refresh list**. Select an installed local model. |
 | OpenAI · GPT, Anthropic · Claude, Google · Gemini, xAI · Grok | Enter a provider API key in its password field. Select **Find models** or type an exact model ID. Use a text model that supports the requested operation. |
 | Ollama · Custom server | Enter a server the coordinator can reach. A bare address uses the native API. A path ending in `/v1` uses compatible chat completions. Enter the exact model tag or discover it. |
-| Built-in commands | Turn AI off. Explicit supported commands, resource checks and device pairing continue to work. |
+| No model selected | Choose a model to chat. Pairing, machine status and viewing sessions in Advanced work without AI. |
 
 **Save settings** applies the selection. Test a conversational prompt like `Give me three names for a hiking group`. Discovery only checks the model list. A server can list a model that cannot run chat, accept a structured response or serve your account. A failed request does not automatically switch to another paid service.
 
 ### Choose a separate provider for Agent
 
-The pool owner can open **Settings → Agent settings** on the coordinator or **Workspace settings → Configure Agent** in a linked owner browser. **Current model** follows the regular AI choice. Selecting another assistant affects Agent tasks across the owner’s linked clients. The portal can select a saved connection or an available model and grant individual tools. Credentials, endpoint changes and local server registration stay on the coordinator.
+The pool owner can open **Settings → Agent settings** on the coordinator or **Settings → Agent settings → Models by feature** in a linked owner browser. **Current model** follows the regular AI choice. Selecting another assistant affects Agent tasks across the owner’s linked clients. The portal can select a saved connection or an available model and grant individual tools. Credentials, endpoint changes and local server registration stay on the coordinator.
 
-**Scan coordinator** checks software on the computer hosting Luma. On supported Macs, a [native agent](agent-cli.md#native-agents-on-mac) can plan with Codex, Claude Code or Gemini using its own sign-in. It requires separate consent for native planning tools in a temporary workspace. Luma validates file and device actions against your grants. Discovery cannot verify provider account access.
+Compatible CLIs expose a model, reasoning effort and native permission modes. Luma reads the installed command’s help and supported model list. Automatic review or a non-interactive mode is selected when available. If the CLI would require a terminal prompt, that mode is omitted. Use **Native permissions** to override the default by feature. A chat override belongs to that chat on that machine. The setting controls native planning in the dedicated workspace. Existing OS and pool permissions still apply.
+
+**Scan coordinator** checks software on the computer hosting Luma. On supported Macs, a [native agent](agent-cli.md#native-agents-on-mac) can plan with Codex, Claude Code or Gemini using its own sign-in. Saving the provider enables native planning in a temporary workspace. Luma validates file and device actions against your grants. Discovery cannot verify provider account access.
 
 Agent chooses how many steps to take. You can leave chat and return to [live progress](agent.md#follow-a-long-running-task). Keep the coordinator awake and connected. Provider costs can accrue in the background. Luma stops on completion, lost permission or stalled progress. A step can involve multiple model requests. See [how a run finishes](agent.md#how-a-run-finishes) and [usage limits](agent-cli.md#usage-and-limits).
 

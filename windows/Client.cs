@@ -110,7 +110,7 @@ record AIService(string? Provider, string? Model, bool Enabled, bool Local) {
     public bool External => Enabled && !Local && Provider != "commands";
     public string Label {
         get {
-            if (!Enabled || Provider == "commands") return "Built-in commands · AI off";
+            if (!Enabled || Provider == "commands") return "Choose a Chat model";
             var title = Provider switch {
                 "apple" => "Apple Intelligence", "ollama" => "Ollama", "ollama-custom" => "Custom Ollama",
                 "openai" => "OpenAI", "anthropic" => "Claude", "gemini" => "Gemini", "xai" => "Grok",
@@ -137,28 +137,16 @@ record AgentService(bool Enabled,string? Name,bool External = true,bool StartInA
     public override string ToString() => Label;
 }
 
-// A mode belongs to the open composer. Polls, edits and steering must never
-// apply a new default to an existing conversation or a draft already in hand.
+// Keep a draft on its original service if Agent goes offline mid-edit.
 sealed class ComposerMode {
-    Guid? chat;
     public bool Selected { get; private set; }
-    public void Select(Snapshot state,bool agent) => Selected = agent && state.CanUseAgent;
-
     public void Sync(Snapshot state,Guid chatId,bool hasDraft) {
-        if (chat != chatId && !hasDraft) {
-            var latest = state.Latest(chatId);
-            Select(state,latest != null ? latest.Agent != null :
-                state.Agent?.StartInAgent == true && state.Metrics?.Current(chatId) == null);
-        }
-        // A disabled Agent with an unsent task stays visibly blocked until
-        // the user chooses Chat or clears the draft.
-        if (!state.CanUseAgent && !hasDraft) Selected = false;
-        chat = chatId;
+        if (state.CanUseAgent || !hasDraft) Selected = state.CanUseAgent;
     }
 
     public (string Text,bool Warning) Disclosure(Snapshot state,string draft) {
         if (Selected || AgentService.Requested(draft)) {
-            if (!state.CanUseAgent) return ("Agent is unavailable. Choose Chat and remove any Agent: prefix to send a regular message.",true);
+            if (!state.CanUseAgent) return ("The provider is unavailable. Check the connection or start a new chat.",true);
             return (state.Agent!.Label,state.Agent.External);
         }
         return (state.Intelligence?.Label ?? "This coordinator does not report its AI provider.",
@@ -479,7 +467,7 @@ sealed partial class Hub : IDisposable {
         if (state.Self != Session.DeviceId) throw new Revoked();
         return Cloud ? CloudClipState(state) : state;
     }
-    public Task<Proposal> Ask(string text, string target) => Call<Proposal>("/v1/ask", new { text, target, chatId = ChatId, advise = true });
+    public Task<Proposal> Ask(string text, string target) => Call<Proposal>("/v1/ask", new { text, target, chatId = ChatId, advise = true, modelFirst = true });
     // Never send an implicit steering request. The reviewed turn is the only one
     // the server may interrupt, even if a new result arrived while editing.
     public async Task<Proposal> SendTurn(Snapshot snapshot,string text,string target,ChatTurn? replace = null,bool agent = false) {
@@ -487,14 +475,14 @@ sealed partial class Hub : IDisposable {
         if (string.IsNullOrEmpty(target) || snapshot.Target(target)==null)
             throw new UserError("The selected device is unavailable. Choose a device before sending.");
         if ((agent || AgentService.Requested(text)) && !snapshot.CanUseAgent)
-            throw new UserError("Agent is unavailable. Review your chat mode before sending.");
+            throw new UserError("Check the provider connection before sending.");
         if (replace != null && (!replace.Active || replace.ChatId != ChatId || snapshot.Latest(ChatId)?.TurnId != replace.TurnId))
             throw new UserError("This turn changed. Check its result before steering.");
         if (snapshot.ChatSessions == null) return await Ask(text,target);
         var chatId = ChatId;
         var turnId = Guid.NewGuid();
         var data = new Dictionary<string,object> {
-            ["text"]=text,["target"]=target,["chatId"]=chatId,["turnId"]=turnId,["background"]=true,["advise"]=true
+            ["text"]=text,["target"]=target,["chatId"]=chatId,["turnId"]=turnId,["background"]=true,["advise"]=true,["modelFirst"]=true
         };
         if (agent) data["agent"] = true;
         if (replace != null) {

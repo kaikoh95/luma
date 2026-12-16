@@ -123,9 +123,13 @@ async function chatIndex(){
     assert.equal(await library.getByRole('status').textContent(),count+' of 35')
   }
   assert.deepEqual(await page.locator('aside nav [data-do]').evaluateAll(nodes=>nodes.map(n=>n.dataset.do)),
-    ['new','chats','notes','goals','schedules','workflows','clipboard','pool','accounts','advanced','activity'])
-  assert.match(await page.getAttribute('nav [data-do=advanced]','aria-keyshortcuts'),/Control\+9/)
-  await page.keyboard.press('Control+Shift+9')
+    ['new','chats','notes','goals','schedules','workflows','clipboard','advanced'])
+  assert.match(await page.getAttribute('nav [data-do=advanced]','aria-keyshortcuts'),/Control\+7/)
+  await page.keyboard.press('Control+,')
+  assert.equal(new URL(page.url()).pathname,'/settings')
+  assert.deepEqual(await page.locator('#settings-links [data-do]').evaluateAll(nodes=>nodes.map(n=>n.dataset.do)),
+    ['pool','activity'])
+  await page.locator('#settings-links [data-do=activity]').press('Enter')
   assert.equal(await page.innerText('#page'),'History')
   assert.equal(new URL(page.url()).pathname,'/activity')
   await page.evaluate(()=>window.lumaNavigate('home'))
@@ -330,7 +334,7 @@ async function usageSearch(){
   assert.equal(await page.evaluate(()=>history.state.chat),'c0')
   assert.deepEqual(await page.locator('#input').evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection]),
     ['private unsent draft',2,6,'backward'])
-  assert.equal(await page.locator('#agent-toggle').getAttribute('aria-pressed'),'true')
+  assert.ok(await page.locator('#agent-context').isVisible())
   assert.match(await page.locator('#target').innerText(),/Choose device/)
   await go()
   await search.fill('réunion')
@@ -351,6 +355,72 @@ async function usageSearch(){
   console.log('PASS Desktop session search · exact retained chat, keyboard, model history, recipient, paused polling and stale deletion')
 }
 
+async function chatPermissionChoices(){
+  const page=await open(false)
+  await page.evaluate(()=>{
+    const oldFetch=window.fetch,{data}=fixture
+    Object.assign(data.agent,{canConfigure:true,revision:'rev-one',provider:'fixture',
+      permissionModes:[{id:'review',label:'Review'},{id:'edit',label:'Edit files'}],chatPermission:'review'})
+    data.devices.push({...data.devices[0],id:'peer',name:'Second'})
+    fixture.asks=[]
+    window.fetch=async(path,init)=>{
+      if(path!=='/v1/ask') return oldFetch(path,init)
+      const body=JSON.parse(init.body)
+      const {chatId,turnId,target}=body
+      fixture.asks.push(body)
+      const session={chatId,turnId,target,state:'complete',updatedAt:new Date().toISOString(),agent:{provider:'Fixture',steps:[],files:[]}}
+      data.chatSessions=[session,...data.chatSessions.filter(s=>s.chatId!==chatId)]
+      return Response.json({session,reply:'Confirmed '+body.text})
+    }
+  })
+  const tick=()=>page.clock.runFor(2100)
+  await tick()
+  const select=page.locator('#chat-permission')
+  await page.setViewportSize({width:320,height:740})
+  assert.ok(await select.isVisible())
+  assert.equal(await select.inputValue(),'')
+  assert.equal(await select.locator('option').first().textContent(),'Default · Review')
+  await select.selectOption('edit')
+  const send=async text=>{
+    await page.fill('#input',text)
+    await page.press('#input','Enter')
+    await page.clock.runFor(150)
+    return page.evaluate(()=>fixture.asks.at(-1))
+  }
+  const first=await send('First request')
+  assert.equal(first.agent,true)
+  assert.equal(first.agentPermission,'edit')
+  assert.equal(first.agentRevision,'rev-one')
+  const next=await send('Second request')
+  assert.equal(next.chatId,first.chatId)
+  assert.equal(next.agentPermission,'edit')
+  await page.evaluate(()=>document.querySelector('aside [data-do=new]').click())
+  assert.equal(await select.inputValue(),'')
+  const other=await send('Separate request')
+  assert.notEqual(other.chatId,first.chatId)
+  assert.ok(!('agentPermission' in other) && !('agentRevision' in other))
+  await page.evaluate(id=>document.querySelector('#recents [data-id="'+id+'"]').click(),first.chatId)
+  assert.equal(await select.inputValue(),'edit')
+  await page.evaluate(()=>document.querySelector('#target-menu [data-id=peer]').click())
+  assert.equal(await select.inputValue(),'')
+  await page.evaluate(()=>document.querySelector('#target-menu [data-id=mac]').click())
+  assert.equal(await select.inputValue(),'')
+  await select.selectOption('edit')
+  await page.evaluate(()=>fixture.data.agent.revision='rev-two')
+  await tick()
+  assert.equal(await select.inputValue(),'')
+  await select.selectOption('edit')
+  await page.evaluate(()=>fixture.data.agent.canConfigure=false)
+  await tick()
+  assert.ok(await select.isHidden())
+  const restricted=await send('Without permission selector')
+  assert.equal(restricted.agent,true)
+  assert.ok(!('agentPermission' in restricted) && !('agentRevision' in restricted))
+  assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(localStorage)),/agentPermission|rev-one|rev-two/)
+  assert.equal(await page.evaluate(()=>fixture.unexpected),undefined)
+  await page.close()
+  console.log('PASS Desktop permissions · explicit per-chat overrides, machine and configuration changes, no persistence')
+}
 async function firstDraft(){
   const page=await open(false)
   const input=page.locator('#input')
@@ -360,7 +430,7 @@ async function firstDraft(){
   await tick()
   await page.evaluate(()=>{
     document.querySelector('#target-menu [data-id=phone]').click()
-    document.querySelector('#agent-toggle').click()
+    if(document.querySelector('#agent-toggle')) throw Error('Unexpected mode selector')
   })
   await input.fill('First draft')
   await input.evaluate(el=>el.setSelectionRange(1,5,'backward'))
@@ -371,21 +441,21 @@ async function firstDraft(){
     row.querySelector('.usage-open').click()
   })
   assert.equal(await input.inputValue(),'')
-  assert.equal(await page.locator('#agent-toggle').getAttribute('aria-pressed'),'false')
+  assert.ok(await page.locator('#agent-context').isVisible())
   await input.fill('Different draft')
   await page.evaluate(()=>fixture.data.devices.pop())
   await tick()
   await page.goBack()
   await page.goBack()
   assert.deepEqual(await input.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection]),['First draft',1,5,'backward'])
-  assert.equal(await page.locator('#agent-toggle').getAttribute('aria-pressed'),'true')
+  assert.ok(await page.locator('#agent-context').isVisible())
   assert.match(await page.locator('#target').innerText(),/Choose device/)
   await input.press('Enter')
   assert.match(await page.locator('#toast').innerText(),/Choose a destination/)
   await go()
   await page.evaluate(()=>document.querySelector('aside [data-do=new]').click())
   assert.equal(await input.inputValue(),'')
-  assert.equal(await page.locator('#agent-toggle').getAttribute('aria-pressed'),'false')
+  assert.ok(await page.locator('#agent-context').isVisible())
   for(const change of ['account','pool','clear']){
     await input.fill('Discard on '+change)
     await go()
@@ -408,7 +478,7 @@ async function firstDraft(){
   }
   assert.equal(await page.evaluate(()=>fixture.unexpected),undefined,'Opening a chat never sends a draft')
   await page.close()
-  console.log('PASS Desktop first draft · Back retains text, selection and mode, New and account changes discard it')
+  console.log('PASS Desktop first draft · Back retains text, selection and destination, New and account changes discard it')
 }
 
 async function interruptedAgent(){
@@ -783,7 +853,8 @@ async function scheduledRuns(){
   await tick()
   assert.equal(await state(remote),'Complete')
   assert.equal(await remote.locator('[data-do=sched-run]').count(),1)
-  await go('activity')
+  await page.evaluate(()=>window.lumaNavigate('settings'))
+  await page.locator('#settings-links [data-do=activity]').press('Enter')
   assert.equal(await page.locator('#scheduled-next [data-id=waiting]').count(),0)
   assert.equal(await page.locator('#scheduled-next [data-id=missed]').count(),1)
   await page.evaluate(()=>{
@@ -816,7 +887,8 @@ async function activityLists(){
     Object.assign(data.jobs[0],{target:'paired',status:'pending',value:'Example',canReview:true})
     Object.assign(data.jobs[1],{from:'paired',status:'pending'})
     data.goals=[{id:'goal',mode:'agent',owner:'mac',state:'complete',steps:[{}],index:0,brief:'Example'}]
-    document.querySelector('aside [data-do=activity]').click()
+    document.querySelector('aside [data-do=settings]').click()
+    document.querySelector('#settings-links [data-do=activity]').click()
   })
   await tick()
   assert.deepEqual(await ids('#activity-requests'),['j0','j1'])
@@ -891,7 +963,8 @@ async function activityLists(){
   await page.evaluate(()=>{
     fixture.card=document.querySelector('.job')
     document.querySelector('aside [data-do=usage]').click()
-    document.querySelector('aside [data-do=activity]').click()
+    document.querySelector('aside [data-do=settings]').click()
+    document.querySelector('#settings-links [data-do=activity]').click()
   })
   assert.ok(await page.evaluate(()=>!fixture.card.isConnected && !!document.querySelector('.job')))
   await page.evaluate(()=>{fixture.data.account.id='other';fixture.data.jobs=[];fixture.data.chatSessions=[]})
@@ -906,6 +979,7 @@ try{
   await chatIndex()
   await usageTimeline()
   await usageSearch()
+  await chatPermissionChoices()
   await firstDraft()
   await interruptedAgent()
   await pauseAgent()
@@ -1013,7 +1087,8 @@ try{
 
   const busy=await open(true)
   await busy.evaluate(()=>{
-    document.querySelector('[data-do=activity]').click()
+    document.querySelector('aside [data-do=settings]').click()
+    document.querySelector('#settings-links [data-do=activity]').click()
     document.querySelector('#work-panel details').open=true
     document.querySelector('#live-c7').focus()
     fixture.job=document.querySelector('.job')
@@ -1037,7 +1112,7 @@ try{
   await busy.close()
 
   const idle=await open(false)
-  const initialPrivacy=await idle.locator('#privacy').innerText()
+  const initialPrivacy=await idle.locator('#privacy-status').textContent()
   await idle.evaluate(()=>fixture.hide(true))
   await idle.clock.runFor(9900)
   assert.equal(await idle.evaluate(()=>fixture.metrics.reads),1)
@@ -1048,10 +1123,10 @@ try{
   assert.match(await idle.locator('#greeting').innerText(),/Mira/)
   await idle.evaluate(()=>{fixture.fail=true})
   await idle.clock.runFor(2100)
-  assert.match(await idle.locator('#privacy').innerText(),/Disconnected/)
+  assert.match(await idle.locator('#privacy-status').textContent(),/Disconnected/)
   await idle.evaluate(()=>{fixture.fail=false})
   await idle.clock.runFor(2100)
-  assert.equal(await idle.locator('#privacy').innerText(),initialPrivacy)
+  assert.equal(await idle.locator('#privacy-status').textContent(),initialPrivacy)
   assert.deepEqual(errors,[])
   console.log('PASS Desktop · 2,100 turns, 100 tasks, 50 clips · 0 unrelated DOM mutations, 1 state read at a time, 12 recoveries with peak '+batch.maxWaiting+' and '+batch.writes+' chat writes · selection, Agent, hidden tabs, timer and clipboard bridges')
 } finally { await browser.close() }

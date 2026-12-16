@@ -79,6 +79,9 @@ await portalFixture(async({page,settled,refresh,history})=>{
   assert.equal(await page.locator('#workspace-update').count(),1)
   await page.setViewportSize({width:320,height:568})
   await menu.press('ArrowDown')
+  assert(await page.locator('#account-panel [data-nav=machines]:focus').isVisible())
+  await page.keyboard.press('Tab')
+  assert(await page.locator('#account-panel [data-nav=settings]:focus').isVisible())
   await page.keyboard.press('Tab')
   // Supported desktops have a native handoff before the install link.
   const native=page.locator('#open-desktop')

@@ -1,0 +1,65 @@
+// The authenticated pool owner can operate tmux on the coordinator without
+// capturing its screen. Scope each list and live client to one Advanced view.
+import {manageLocalSession,manageSession} from './session-manage.js'
+import {baseId} from './coordinator.js'
+import {requireThat} from './core.js'
+import {localInventory} from './session-inventory.js'
+import {terminalOp} from './terminal.js'
+
+const views=new WeakMap()
+const invalid='Reopen Advanced in the paired owner workspace.'
+const current=()=>Date.now()
+export async function workspaceTerminal(cloud,self,data,signal){
+  const {hub}=cloud,device=hub.clipOwner(self)
+  const {target,client,op,ref,countOnly,input}=data
+  const list=op==='inventory'
+  requireThat(typeof client==='string' && /^[a-f0-9-]{36}$/.test(client),403,invalid)
+  if(target!==baseId){
+    requireThat(cloud.pairingOwner(self) && typeof target==='string' && !signal?.aborted,403,invalid)
+    if(list){
+      requireThat(typeof countOnly==='boolean',400,invalid)
+      const result=await hub.assistance.relay.direct(self,target,{op:'inventory',countOnly,client},signal)
+      requireThat(result?.ok && cloud.pairingOwner(self),403,invalid)
+      return {...result.inventory,terminalRef:result.terminalRef}
+    }
+    if(op==='sessionManage') return manageSession(hub,self,{action:data.action,target,client,...(data.action==='create'?{name:data.name}:{ref})},signal)
+    requireThat(terminalOp(op),400,invalid)
+    return hub.assistance.relay.direct(self,target,{op,ref,client,...(input?{input}:{})},signal)
+  }
+  const allowed=()=>hub.clipOwner(self)===device && cloud.pairingOwner(self) && !!hub.terminal &&
+    ['macos','linux'].includes(hub.hostPlatform) && !hub.assistance?.session
+  requireThat(allowed() && target===baseId &&
+    !signal?.aborted && Object.keys(data).length===((op==='terminalInput' || op==='sessionManage')?5:4),403,invalid)
+  let clients=views.get(device)
+  if(!clients){clients=new Map();views.set(device,clients)}
+  let scope=clients.get(client)
+  if(list){
+    requireThat(typeof countOnly==='boolean',400,invalid)
+    if(!scope){
+      for(const [key,value] of clients) if(value.until<=current()) clients.delete(key)
+      while(clients.size>=8){
+        const free=[...clients].find(([,s])=>!hub.terminal.currentRef(s))
+        requireThat(free,409,invalid)
+        clients.delete(free[0])
+      }
+      scope={client}
+      clients.set(client,scope)
+    }
+    scope.until=current()+120000
+    const authorized=()=>clients.get(client)===scope && allowed()
+    const result=await localInventory(hub,countOnly,authorized,signal,scope)
+    return {...result,terminalRef:hub.terminal.currentRef(scope)}
+  }
+  if(op==='sessionManage'){
+    requireThat(scope && scope.until>current(),403,invalid)
+    return manageLocalSession(hub,scope,data,allowed,signal)
+  }
+  requireThat(terminalOp(op) && scope && scope.until>current(),403,invalid)
+  // A fresh frame keeps Luma's client alive. If the page disappears,
+  // openTerminal's liveness check releases only our client.
+  const valid=()=>allowed() && clients.get(client)===scope && scope.until>current() && scope.liveUntil>current()
+  if(op!=='terminalAttach') requireThat(valid(),403,invalid)
+  scope.liveUntil=current()+30000
+  scope.until=current()+120000
+  return hub.terminal.handle(scope,{op,ref,input},valid)
+}

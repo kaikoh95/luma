@@ -1,0 +1,196 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
+import {EventEmitter} from 'node:events'
+import {PassThrough} from 'node:stream'
+import {mkdtempSync,mkdirSync,rmSync,symlinkSync,writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {cliOptions,cliFlags,validateOptions} from '../hub/cli-preferences.js'
+import {nativeWorkers} from '../hub/agent-workers.js'
+import {AgentRuntime} from '../hub/agent.js'
+import {Hub} from '../hub/core.js'
+import {localModels} from '../hub/intelligence.js'
+import {Metrics} from '../hub/metrics.js'
+import {ChatSessions} from '../hub/sessions.js'
+
+const posix={skip:typeof process.getuid!=='function'}
+const codexHelp='--json --output-schema --ignore-user-config --sandbox --ephemeral\n-m, --model <MODEL>\n-c, --config <key=value>'
+const claudeHelp=`--model <model> Choose 'sonnet' or 'opus'
+    or use the alias 'sonnet'
+  --effort <level> Effort for the current run
+    (choices: "low", "medium", "high", "max")
+  --other <name> 'other' ultra`
+const choice={model:'example-v2.0',effort:'xhigh'}
+const model=(slug,...efforts)=>({slug,visibility:'list',description:'private fixture',
+  supported_reasoning_levels:efforts.map(effort=>({effort,description:'private fixture'}))})
+
+function fixture(t){
+  const home=mkdtempSync(join(tmpdir(),'luma-cli-fixture-'))
+  t.after(()=>rmSync(home,{recursive:true,force:true}))
+  mkdirSync(join(home,'.codex'))
+  const cache=join(home,'.codex','models_cache.json')
+  const write=(...models)=>writeFileSync(cache,JSON.stringify({models,other:'private fixture'}))
+  return {home,cache,write}
+}
+
+test('help controls available options and omitted choices preserve CLI defaults',async()=>{
+  assert.equal(await cliOptions('claude','--model-list --effort high'),undefined)
+  assert.deepEqual(cliFlags('claude',undefined,undefined),[])
+  const gemini=await cliOptions('gemini','--model=NAME')
+  assert.deepEqual(gemini,{models:[],efforts:[],byModel:{},customModel:true})
+  assert.deepEqual(cliFlags('gemini',gemini,{model:'',effort:''}),[])
+  assert.deepEqual(cliFlags('gemini',gemini,{model:'model-2',effort:''}),['--model','model-2'])
+  assert.throws(()=>cliFlags('gemini',gemini,choice),{status:400})
+  const claude=await cliOptions('claude',claudeHelp)
+  assert.deepEqual(claude.models,['sonnet','opus'])
+  assert.deepEqual(claude.efforts,['low','medium','high','max'])
+  assert.deepEqual(cliFlags('claude',claude,{model:'opus',effort:'max'}),['--model','opus','--effort','max'])
+  assert.deepEqual(cliFlags('claude',claude,{model:'',effort:'medium'}),['--effort','medium'])
+})
+
+test('Codex exposes only listed model IDs and their advertised effort choices',posix,async t=>{
+  const {home,write}=fixture(t)
+  write(model(choice.model,'xhigh','low','unlisted'),model('compact','medium'),model('fixed'),
+    {...model('hidden','max'),visibility:'hide'},model('not a model','max'),null)
+  const options=await cliOptions('codex',codexHelp,home)
+  assert.deepEqual(options,{models:[choice.model,'compact','fixed'],customModel:true,
+    byModel:{[choice.model]:['low','xhigh'],compact:['medium'],fixed:[]},efforts:['low','medium','high','xhigh']})
+  assert.deepEqual(cliFlags('codex',options,choice),['--model',choice.model,'-c','model_reasoning_effort="xhigh"'])
+  for(const model of ['compact','fixed']) assert.throws(()=>cliFlags('codex',options,{...choice,model}),{status:400})
+  const noConfig=await cliOptions('codex','--model <id>',home)
+  assert.deepEqual(noConfig.efforts,[])
+  assert.deepEqual(noConfig.byModel,{})
+  assert.throws(()=>cliFlags('codex',noConfig,choice),{status:400})
+})
+
+test('missing, malformed, oversized and linked Codex caches never supply model names',posix,async t=>{
+  const {home,cache}=fixture(t)
+  const check=async()=>assert.deepEqual((await cliOptions('codex',codexHelp,home)).models,[])
+  await check()
+  writeFileSync(cache,'{')
+  await check()
+  const content=JSON.stringify({models:[model('fixture','high')]})
+  writeFileSync(cache,content+' '.repeat(4*1024*1024))
+  await check()
+  rmSync(cache)
+  writeFileSync(join(home,'other.json'),content)
+  symlinkSync(join(home,'other.json'),cache)
+  await check()
+})
+
+test('invalid or stale preferences cannot add arguments or select unsupported levels',async()=>{
+  const options=await cliOptions('claude',claudeHelp)
+  for(const candidate of [null,[],{model:'sonnet'},{effort:'low'},{...choice,effort:'max',extra:true},
+    {model:'opus',effort:'ultra'},...['-flag','two words','path/name','id\n','a'.repeat(101),42].map(model=>({model,effort:''}))])
+    assert.throws(()=>validateOptions(options,candidate),{status:400})
+  assert.throws(()=>validateOptions({...options,customModel:false},{model:'unknown',effort:''}),{status:400})
+  assert.throws(()=>validateOptions(undefined,choice),{status:400})
+})
+
+// Use the real coordinator, saved settings, native command builder and result
+// decoder. Replace discovery and process creation with an in-memory CLI.
+test('saved CLI model and effort reach Chat and Agent after restart and reset cleanly',posix,async t=>{
+  const {home,write}=fixture(t)
+  write(model(choice.model,'medium','xhigh'))
+  const calls=[],file=join(home,'synthetic-codex'),provider='worker:codex'
+  const adapters=nativeWorkers({
+    find:async id=>id==='codex'?{home,file,stamp:'fixture-1'}:undefined,
+    start(_runner,args,options){
+      const child=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough()})
+      let stdin=''
+      child.stdin.setEncoding('utf8').on('data',chunk=>{stdin+=chunk})
+      child.stdin.on('end',()=>{
+        if(args.includes('--help')) child.stdout.end(codexHelp+'\n  --sandbox <MODE> [possible values: read-only, workspace-write]\n  --approve-for-me\n')
+        else{
+          const request=JSON.parse(stdin)
+          calls.push({flags:args.slice(args.indexOf(file)+1),shell:options.shell,user:JSON.parse(request.user)})
+          const agent=!!request.schema.properties.tool
+          const text=JSON.stringify(agent?{tool:'finish',input:'{}',answer:'Agent answer'}:{action:'chat',value:'',reply:'Chat answer'})
+          child.stdout.end(JSON.stringify({type:'item.completed',item:{type:'agent_message',text}})+'\n'+JSON.stringify({type:'turn.completed'}))
+        }
+        child.emit('close',0)
+      })
+      return child
+    }
+  })
+  function boot(){
+    const hub=new Hub(home,{hostPlatform:'macos'})
+    const ai=hub.ai=localModels(hub,null,{keychain:null,fetcher:async()=>assert.fail('No external requests')})
+    ai.discoverServers=async()=>({servers:[],providers:[]})
+    hub.think=ai.engine()
+    const metrics=new Metrics(hub)
+    hub.agent=new AgentRuntime(hub,metrics,{browser:{detect:()=>false},scanCLI:async()=>[],
+      scanWorkers:adapters.discoverWorkers,worker:adapters.workerComplete})
+    hub.sessions=new ChatSessions(hub,metrics)
+    return hub
+  }
+  const first=boot()
+  const save={enabled:true,consent:true,workerConsent:true,provider,workerOptions:choice}
+  const state=await first.agent.handle('mac',{op:'set',...save})
+  const chat={op:'setChat',provider,consent:true,workerConsent:true,revision:state.revision}
+  await assert.rejects(first.agent.handle('mac',{...chat,workerOptions:{...choice,effort:'max'}}),{status:400})
+  assert.equal(first.ai.info().route,undefined)
+  await first.agent.handle('mac',chat)
+  assert.deepEqual(first.data.workerPreferences,{[provider]:choice})
+  assert.equal(calls.length,0)
+  first.sessions.close()
+  const second=boot()
+  t.after(()=>second.sessions.close())
+  const restored=await second.agent.handle('mac',{op:'describe'})
+  const selected=restored.routing.chatChoices.find(c=>c.id===provider)
+  assert.equal(selected.options.model,choice.model)
+  assert.equal(selected.options.effort,choice.effort)
+  const ask=agent=>second.sessions.ask('mac',{text:'Synthetic question',target:'mac',modelFirst:true,agent,
+    chatId:randomUUID(),turnId:randomUUID()})
+  assert.equal((await ask(false)).reply,'Chat answer')
+  assert.equal((await ask(true)).reply,'Agent answer')
+  assert.equal(calls.length,2)
+  for(const {flags,user,shell} of calls){
+    assert.equal(shell,false)
+    assert.equal(user.goal||user.text,'Synthetic question')
+    assert.equal(flags[flags.indexOf('--model')+1],choice.model)
+    assert.equal(flags[flags.indexOf('model_reasoning_effort="xhigh"')-1],'-c')
+    assert(!flags.join(' ').includes('Synthetic question'))
+  }
+  const perm=await second.agent.handle('mac',{op:'set',...save,revision:restored.revision,
+    workerOptions:{...choice,permissions:{default:'workspace-write',chat:'read-only',notes:'read-only'}}})
+  const override={text:'Synthetic question',target:'mac',modelFirst:true,agent:true,chatId:randomUUID(),turnId:randomUUID(),
+    agentPermission:'workspace-write',agentRevision:perm.revision}
+  await assert.rejects(second.sessions.ask('mac',{...override,agentRevision:restored.revision}),{status:409})
+  await assert.rejects(second.sessions.ask('mac',{...override,agentPermission:'invalid'}),{status:409})
+  assert.equal((await second.sessions.ask('mac',override)).reply,'Agent answer')
+  assert(calls.at(-1).flags.includes('workspace-write'))
+  await assert.rejects(second.sessions.ask('mac',{...override,agentPermission:'read-only'}),{status:409})
+  await ask(true)
+  assert(calls.at(-1).flags.includes('read-only'))
+  await second.agent.handle('mac',{...chat,revision:perm.revision,workerOptions:{model:'',effort:'',permissions:{}}})
+  assert.equal(second.data.workerPreferences[provider],undefined)
+  assert.equal((await ask(false)).reply,'Chat answer')
+  assert(!calls.at(-1).flags.some(flag=>flag==='--model'||flag.startsWith('model_reasoning_effort=')))
+})
+
+test('only advertised headless permissions can be saved, overridden and passed to the matching CLI',async()=>{
+  const {nativePermissions,activeOptions}=await import('../hub/cli-preferences.js')
+  const codex=await cliOptions('codex',codexHelp+'\n  -s, --sandbox <SANDBOX_MODE>\n    Options\n    [possible values: read-only, workspace-write, unrelated]\n  --approve-for-me\n')
+  assert.deepEqual(codex.permissionModes.map(p=>p.id),['automatic','read-only','workspace-write'])
+  assert.deepEqual(nativePermissions('codex',codex),['--approve-for-me'])
+  const opts={model:'',effort:''}
+  const policy=validateOptions(codex,{...opts,permissions:{default:'workspace-write',chat:'',notes:'read-only',goals:'automatic'}})
+  for(const [scope,mode] of [['schedules','workspace-write'],['notes','read-only'],['chat','workspace-write']]){
+    assert.deepEqual(nativePermissions('codex',codex,activeOptions(policy,scope)),['--sandbox',mode])
+  }
+  assert.deepEqual(nativePermissions('codex',codex,activeOptions(policy,'goals')),['--approve-for-me'])
+  assert.deepEqual(nativePermissions('codex',codex,activeOptions(policy,'chat','read-only')),['--sandbox','read-only'])
+  assert.equal(policy.permissions.default,'workspace-write')
+  for(const permissions of [{default:'removed'},{unknown:'read-only'},['workspace-write'],{notes:0},{chat:'--untrusted'}])
+    assert.throws(()=>validateOptions(codex,{...opts,permissions}),{status:400})
+  const claude=await cliOptions('claude',claudeHelp+'\n  --permission-mode <mode> (choices: "dontAsk", "manual",\n    "plan", "unknown")')
+  assert.deepEqual(claude.permissionModes.map(p=>p.id),['dontAsk','plan'])
+  assert.deepEqual(nativePermissions('claude',claude),['--permission-mode','dontAsk'])
+  const gemini=await cliOptions('gemini','--approval-mode Options [choices: "default", "auto_edit", "plan"]')
+  assert.deepEqual(nativePermissions('gemini',gemini),['--approval-mode','auto_edit'])
+  assert.equal(gemini.customModel,false)
+  assert.throws(()=>nativePermissions('gemini',gemini,activeOptions(policy,'notes')),{status:400})
+  assert.equal((await cliOptions('codex','--model <id>')).permissionModes,undefined)
+})
