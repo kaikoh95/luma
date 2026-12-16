@@ -1020,7 +1020,9 @@ try {
   await review.waitFor({state:'detached'})
   assert.equal(job.status,'done')
   assert.equal(hub.hub.data.notes[0].text,'Reviewed here')
-  await fresh.click('#recent-chats [aria-current=page]')
+  // The explicit fallback conversation is now the most recent thread.
+  // Place the draft in the same original chat that Usage will reopen.
+  await fresh.locator('#recent-chats button').filter({hasText:'Note the account workspace test'}).click()
   await fresh.fill('#text','Private draft before checking usage')
   await fresh.locator('#text').evaluate(el=>el.setSelectionRange(3,11,'backward'))
   const beforeUsage=hub.hub.data.chatRuns.length
@@ -1062,7 +1064,8 @@ try {
   await fresh.waitForSelector('#signin a')
   await page.reload()
   await page.waitForSelector('#target option',{state:'attached'})
-  assert.equal(await page.locator('#recent-chats button').count(),2)
+  assert.equal(await page.locator('#recent-chats button').count(),3)
+  assert.equal(await page.locator('#recent-chats button').filter({hasText:'How about another regular reply?'}).count(),1)
   const owner=user,ownerAccess=access
   user={...owner,id:randomUUID()}
   access=makeAccess()
