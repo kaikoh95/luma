@@ -39,7 +39,7 @@ try{
       const contentType={html:'text/html; charset=utf-8',css:'text/css',js:'text/javascript',woff2:'font/woff2'}[asset.type]
       return route.fulfill({body:asset.files.identity,contentType})
     })
-    const button=page.getByRole('button',{name:'Continue with kaikoh.io',exact:true})
+    const button=page.getByRole('button',{name:'Sign in with kaikoh.io',exact:true})
     const ready=async()=>{
       await button.waitFor()
       await page.evaluate(async()=>{

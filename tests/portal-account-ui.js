@@ -738,7 +738,7 @@ try {
   // is paired. The workspace panel stays local to the initiating tab.
   await page.click('#account-login')
   await page.waitForURL(host+'/#signin-workspace-activity')
-  await page.getByRole('button',{name:'Continue with kaikoh.io'}).click()
+  await page.getByRole('button',{name:'Sign in with kaikoh.io'}).click()
   await page.waitForURL(host+'/workspace#activity')
   await page.waitForSelector('#connect:visible')
   assert.equal(await page.evaluate(()=>sessionStorage.length),0)
@@ -777,7 +777,7 @@ try {
     assert.match(await page.textContent('#auth-subtitle'),/create an account on kaikoh[.]io/)
   }
   await accessibility(page,'passport')
-  await page.getByRole('button',{name:'Continue with kaikoh.io'}).click()
+  await page.getByRole('button',{name:'Sign in with kaikoh.io'}).click()
   await page.waitForSelector('#member-home:visible')
   assert.equal(page.url(),host+'/')
   assert.equal(checks,2)

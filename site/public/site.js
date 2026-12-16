@@ -536,7 +536,7 @@ async function configureAccount({user, provider, nonce, supabase}) {
   faq.querySelector('p').textContent = 'You can download and pair on a private network without signing in. Sign in to register a coordinator for Luma sync or use the web workspace. Link your Constellation to your account once. Sign in with that account to see your authorized machines on another browser. For a protected link, also select your saved browser key file. Install and pair the app on each machine that will perform work.'
   const privacy = byId('privacy').querySelector('p')
   privacy.textContent = privacy.textContent.replace('Google account identifier', 'account identifier from Supabase')
-  if (authConfig.passportClientId) byId('auth-passport').querySelector('span').textContent = 'Continue with kaikoh.io'
+  if (authConfig.passportClientId) byId('auth-passport').querySelector('span').textContent = 'Sign in with kaikoh.io'
   if (!authConfig.passportClientId && !authConfig.google && !authConfig.email && !authConfig.passkeys) {
     if (user) showMember(user, provider)
     else unavailable.hidden = false
