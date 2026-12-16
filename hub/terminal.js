@@ -27,25 +27,47 @@ export function terminalResult(op,result){
   return {ok:true,frame}
 }
 export const terminalRef=value=>typeof value==='string' && /^[0-9a-f]{32}$/.test(value)
+const maxClients=8
+// Absence of terminalRefs identifies a legacy single-client peer. Never
+// promote arbitrary reply fields into a capability or publish another scope.
+export function terminalState(ref,refs){
+  const primary=terminalRef(ref)?ref:undefined
+  if(!Array.isArray(refs) || refs.length>maxClients || !refs.every(terminalRef) ||
+     new Set(refs).size!==refs.length || primary && !refs.includes(primary))
+    return {terminalRef:primary}
+  return {terminalRef:primary??refs.at(-1),terminalRefs:[...refs]}
+}
 const changed='Session changed. Refresh the list and choose the session again.'
 const denied='Terminal access ended. Reopen the selected machine.'
 
 // Never accept session names, IDs or terminal commands from the caller.
 // The destination mints short-lived references after checking its own tmux
-// list. They belong to the local owner or one specific live screen grant.
+// list. They belong to the local owner, a paired view or one screen grant.
 export class TerminalSessions {
   lists=new WeakMap()
+  clients=new Map()
   constructor(platform,open=openTerminal,now=Date.now){
     Object.assign(this,{platform,open,now})
   }
-  currentRef(scope){return this.current?.scope===scope?this.current?.ref:undefined}
+  // The destination still has a single controlling scope. Reserve each
+  // slot before opening its client, including during async permission checks.
+  get current(){return this.clients.size?[...this.clients.values()].at(-1):null}
+  currentRef(scope){
+    const c=this.current
+    if(c && c.scope===scope) return c.ref
+  }
+  currentRefs(scope){return this.currentRef(scope)?[...this.clients.keys()]:[]}
+  status(scope){
+    const terminalRefs=this.currentRefs(scope)
+    return {terminalRef:terminalRefs.at(-1),terminalRefs}
+  }
   references(scope){
     const list=this.lists.get(scope)||new Map()
     this.lists.set(scope,list)
     return (id,created)=>{
       if(!/^\$(?:0|[1-9]\d{0,9})$/.test(id) || !/^[1-9]\d{0,11}$/.test(created)) return
-      const c=this.current
-      if(c?.scope===scope && c.id===id && c.created===created) return c.ref
+      for(const c of this.clients.values())
+        if(c.scope===scope && c.id===id && c.created===created) return c.ref
       const ref=randomBytes(16).toString('hex')
       list.set(ref,{id,created,until:this.now()+120000})
       if(list.size>96) list.delete(list.keys().next().value)
@@ -58,7 +80,7 @@ export class TerminalSessions {
     list.delete(ref)
     return row
   }
-  close(){this.current?.controller.abort()}
+  close(){for(const c of this.clients.values()) c.controller.abort()}
   local(hub,self,data){
     requireThat(self===baseId && data?.target===baseId && Object.keys(data).length===(data.op==='terminalInput'?4:3),403,denied)
     requireThat(data.op!=='terminalAttach' || !hub.assistance?.session,409,'Finish screen sharing first.')
@@ -68,8 +90,8 @@ export class TerminalSessions {
     requireThat(terminalOp(op) && terminalRef(ref) && authorized(),403,denied)
     try{
       if(op==='terminalFrame' || op==='terminalInput'){
-        const c=this.current
-        const valid=()=>this.current===c && this.currentRef(scope)===ref && c?.client && !c.closing &&
+        const c=this.clients.get(ref)
+        const valid=()=>c?.client && c.scope===scope && this.clients.get(ref)===c && !c.closing &&
           !c.controller.signal.aborted && !scope.cancel?.signal.aborted && authorized()
         requireThat(valid() && !c.busy,409,changed)
         requireThat(op==='terminalInput'?terminalInput(input):input===undefined,400,'Choose a valid terminal key or text.')
@@ -82,24 +104,27 @@ export class TerminalSessions {
         }finally{c.busy=false}
       }
       if(op==='terminalDetach'){
-        const c=this.current
-        requireThat(this.currentRef(scope)===ref && c.client && !c.closing,409,changed)
+        const c=this.clients.get(ref)
+        requireThat(c?.client && c.scope===scope && !c.closing,409,changed)
         c.closing=true
         try{await c.client.detach()}finally{c.closing=false}
-        if(this.current===c) this.current=null
+        if(this.clients.get(ref)===c) this.clients.delete(ref)
         return {ok:true}
       }
-      requireThat(!this.current,409,'Detach the current tmux client first.')
+      requireThat(!this.clients.size || this.currentRef(scope),409,'Another view is using tmux on this computer.')
+      requireThat(this.clients.size<maxClients,409,'Detach a session before attaching another.')
       const list=this.lists.get(scope),row=list?.get(ref)
-      requireThat(row?.until>this.now(),409,changed)
+      requireThat(row?.until>this.now() && !this.clients.has(ref) &&
+        ![...this.clients.values()].some(c=>c.id===row.id),409,changed)
       list.delete(ref)
       const controller=new AbortController(),signal=scope.cancel?.signal
-      const c=this.current={scope,ref,id:row.id,created:row.created,controller}
+      const c={scope,ref,id:row.id,created:row.created,controller}
+      this.clients.set(ref,c)
       const abort=()=>controller.abort()
-      const valid=()=>this.current===c && !controller.signal.aborted && !signal?.aborted && authorized()
+      const valid=()=>this.clients.get(ref)===c && !controller.signal.aborted && !signal?.aborted && authorized()
       const cleanup=()=>{
         signal?.removeEventListener('abort',abort)
-        if(this.current===c) this.current=null
+        if(this.clients.get(ref)===c) this.clients.delete(ref)
       }
       signal?.addEventListener('abort',abort,{once:true})
       try{

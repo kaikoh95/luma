@@ -5,7 +5,7 @@ import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
 import {inventoryOwner,localInventory,project} from './session-inventory.js'
 import {manageLocalSession,sessionName} from './session-manage.js'
-import {terminalOp,terminalRef,terminalInput,terminalResult} from './terminal.js'
+import {terminalOp,terminalRef,terminalState,terminalInput,terminalResult} from './terminal.js'
 
 const uuid=v=>typeof v==='string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v)
 const denied='Enable linked tmux access on this machine in Machine pool.'
@@ -56,7 +56,7 @@ export async function directTerminal(relay,viewer,target,{client,...command},sig
   })
   requireThat(valid(),403,denied)
   if(command.op==='inventory') return {ok:true,inventory:project(data.inventory,command.countOnly,true),
-    ...(terminalRef(data.terminalRef)?{terminalRef:data.terminalRef}:{})}
+    ...terminalState(data.terminalRef,data.terminalRefs)}
   if(command.op==='sessionManage'){
     if(command.action==='kill') return {ok:true}
     requireThat(sessionName(data.name) && (!command.name || data.name===command.name),409,changed)
@@ -99,7 +99,7 @@ export async function pollDirect(relay,host,data){
 }
 
 // A fresh reference is issued per owner and per browser view. Revoking a
-// grant releases only our terminal client. The user's sessions keep running.
+// grant releases our terminal clients. The user's sessions keep running.
 export class PairedTerminal {
   scopes=new Map()
   grant=randomUUID()
@@ -109,7 +109,7 @@ export class PairedTerminal {
     return !!(this.link.link.info && hub.terminal && ['macos','linux'].includes(hub.hostPlatform))
   }
   get enabled(){return this.available && this.link.service.hub.data.terminalLink===this.link.link.info.id}
-  get localRef(){return this.link.service.hub.terminal?.currentRef(this.scopes.get(baseId))}
+  get localRefs(){return this.link.service.hub.terminal?.currentRefs(this.scopes.get(baseId))}
   clear(){
     this.grant=randomUUID()
     for(const scope of this.scopes.values()) scope.cancel.abort()
@@ -148,10 +148,11 @@ export class PairedTerminal {
       if(op==='inventory'){
         const inventory=await localInventory(hub,command.countOnly,valid,signal,scope)
         trimInventory(inventory)
-        return valid()?{ok:true,inventory,terminalRef:hub.terminal.currentRef(scope)}:{ok:false}
+        return valid()?{ok:true,inventory,...hub.terminal.status(scope)}:{ok:false}
       }
       if(op==='sessionManage') return await manageLocalSession(hub,scope,command,valid,signal)
-      if(op!=='terminalAttach' && (!(scope.liveUntil>now()) || hub.terminal.currentRef(scope)!==command.ref)) return {ok:false}
+      const refs=hub.terminal.currentRefs(scope)
+      if((refs.length && !(scope.liveUntil>now())) || (op!=='terminalAttach' && !refs.includes(command.ref))) return {ok:false}
       if(frame){
         if(scope.lastFrame===key) return {ok:false}
         scope.lastFrame=key

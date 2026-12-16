@@ -41,16 +41,26 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
     }
     const sessionId=session?.id
     const interactive=direct || (local?((!assistance?.session || !!assistance?.terminalRef) && assistance?.terminalV1 && assistance.terminalInline):session.terminalV1 && session.terminalInline && !['running','waiting'].includes(session.work?.stage))===true
-    const ref=interactive?(local || direct?host.terminalRef:session.terminalRef):undefined
+    // The local owner, a direct peer and an attended screen have separate
+    // grants. Only the selected grant can name this view's attached clients.
+    const grant=interactive?(local || direct?host:session):undefined
+    const refs=Array.isArray(grant?.terminalRefs)?grant.terminalRefs:undefined
+    const ref=grant?.terminalRef
     const manage=interactive && !assistance?.session && host?.sessionManage===true
-    return {target,sessionId,interactive,ref,manage,until:session?.until,key:JSON.stringify([scope,target,sessionId,d.platform,d.name,interactive,manage])}
+    return {target,sessionId,interactive,ref,refs,manage,until:session?.until,key:JSON.stringify([scope,target,sessionId,d.platform,d.name,interactive,manage])}
   }
   let inventory,changingTerminal=false
+  function terminalAllows(access,op,ref){
+    if(!access?.interactive || typeof ref!=='string' || !/^[0-9a-f]{32}$/.test(ref)) return false
+    if(op==='terminalAttach'){
+      if(access.target==='mac' && state().assistance?.session) return false
+      return access.refs?!access.refs.includes(ref):!access.ref
+    }
+    return access.refs?access.refs.includes(ref):access.ref===ref
+  }
   async function changeTerminal(op,ref,access){
     const now=inventoryAccess()
-    if(changingTerminal || document.hidden || !now?.interactive || now.key!==access?.key ||
-       typeof ref!=='string' || !/^[0-9a-f]{32}$/.test(ref) ||
-       (op==='terminalAttach'?!!now.ref:op!=='terminalDetach' || ref!==now.ref))
+    if(changingTerminal || document.hidden || !terminalAllows(now,op,ref) || now.key!==access?.key)
       throw Error('Session changed. Refresh and select the machine again.')
     changingTerminal=true
     try{
@@ -106,7 +116,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
     }
     const load=()=>call('inventory',{target,countOnly:false,...(sessionId?{sessionId}:{})})
     const interact=async(op,ref,input)=>{
-      const same=()=>active() && !changingTerminal && inventoryAccess()?.ref===ref
+      const same=()=>active() && !changingTerminal && terminalAllows(inventoryAccess(),op,ref)
       if(!same()) throw Error('Terminal changed.')
       const result=await call(sessionId?'assist':'terminal',{op,target,ref,...(sessionId?{id:sessionId}:{}),...(input?{input}:{})})
       if(!same() || result?.ok!==true) throw Error('Terminal changed.')
@@ -116,8 +126,9 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
       const {sessionView}=await import('./session-view.js')
       const terminal=access.interactive?{
         remote:target!=='mac',attached:()=>active()?inventoryAccess()?.ref:undefined,
-        attach:ref=>changeTerminal('terminalAttach',ref,access),
-        detach:ref=>changeTerminal('terminalDetach',ref,access),
+        refs:()=>active()?inventoryAccess()?.refs:undefined,
+        attach:ref=>changeTerminal('terminalAttach',ref,active()?access:undefined),
+        detach:ref=>changeTerminal('terminalDetach',ref,active()?access:undefined),
         frame:async ref=>(await interact('terminalFrame',ref)).frame,
         input:(ref,input)=>interact('terminalInput',ref,input),
         hint:'Enter runs the current line. Detach leaves the session and other clients running.'

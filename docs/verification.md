@@ -2,6 +2,12 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
+## Version 0.6.50
+
+- Open Agent settings in the app and portal. Change provider and confirm that its available models, effort levels and permission options appear. Scan again without saving. Check that a draft still uses the same model.
+- In Advanced, attach two disposable tmux sessions on the same machine. Switch between them while output is arriving. Verify that only the expanded session receives input. Detach either session and check the other remains connected.
+- Check the header mascot while idle, working and waiting for a reply. Repeat on a phone and with reduced motion enabled.
+
 ## Version 0.6.49
 
 - At phone and desktop widths, check that the app and portal have no **New chat** button beside the Luma mascot. Open the sidebar to start a new chat, then return to the previous draft.

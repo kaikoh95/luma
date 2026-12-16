@@ -103,12 +103,32 @@
   #agent-routes .ar-editor>div>button{flex-grow:1}
 }
 
+#agent-config .ar-alternatives{margin:9px 0;min-width:0;overflow-wrap:anywhere;font-size:13px;line-height:1.4}
+#agent-config .ar-alternatives [hidden],#agent-config .ar-cli [hidden]{display:none!important}
+#agent-config .ar-alternatives>div{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#agent-config .ar-alternatives span{margin-right:3px}
+#agent-config .ar-alternatives button{
+  max-width:100%;min-height:36px;text-align:left;padding:6px 12px;border-radius:16px;
+  border:1px solid transparent;color:#125c4e;background:#e0f4ed;white-space:normal;
+  font:inherit;font-weight:550;overflow-wrap:anywhere;cursor:pointer
+}
+:root[data-theme=dark] #agent-config .ar-alternatives button{color:#96e8d2;background:#203f38}
+#agent-config .ar-alternatives button:hover{border-color:currentColor}
+#agent-config .ar-alternatives :is(button,summary):focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+#agent-config .ar-alternatives details{border:none;background:none;margin:4px 0;padding:0}
+#agent-config .ar-alternatives summary{display:list-item;padding:6px 0;font:inherit;cursor:pointer}
+#agent-config .ar-alternatives details p{margin:0 0 8px;overflow-wrap:anywhere}
+@media(max-width:510px){
+  #agent-config .ar-alternatives :is(button,summary){min-height:44px}
+}
+
 /* Shared CLI overrides appear only for options supported by this provider. */
 #agent-config .ar-cli:not([hidden]){
   display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:7px 10px;
   margin:10px 0;padding:12px;border-radius:13px;background:var(--paper,#f7f8f6);min-width:0
 }
 #agent-config .ar-cli label[for]{display:block;font-size:13px;font-weight:550;margin:0 0 6px;color:var(--ink)}
+#agent-config .ar-cli>div{min-width:0}
 #agent-config .ar-cli :is(select,input){
   display:block;width:100%;min-width:0;height:auto;min-height:41px;margin:0;padding:8px 10px;
   font-size:14px;color:var(--ink);background:var(--surface,#fff);border:1px solid var(--edge,#bbc8c1);

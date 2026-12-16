@@ -1,4 +1,4 @@
-// One attached control client per grant. Suppress background output and
+// One control client per attached session. Suppress background output and
 // request only the current visible pane. No pty, shell, logs or scrollback.
 import {execFile,spawn} from 'node:child_process'
 import {accessSync,constants} from 'node:fs'

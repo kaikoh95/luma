@@ -54,7 +54,9 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
         <div class="luma-skeleton" aria-hidden="true"></div>
         <div class="sv-bottom"><span role="status" aria-atomic="true"></span><time hidden></time></div>
       </div>
-      <div class="sv-terminal" hidden>
+      <div class="sv-stack" hidden>
+        <div class="sv-folds" role="group" aria-label="Other open terminals" hidden></div>
+        <div class="sv-terminal" hidden>
         <div class="sv-bar"><bdi></bdi><span class="sv-grid"></span><button type="button" class="sv-detach" hidden>Detach</button></div>
         <pre tabindex="0" role="region" aria-label="Terminal output and keyboard" aria-live="off" dir="ltr"></pre>
         <div class="sv-tools">
@@ -86,18 +88,24 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
         </fieldset>
         <div class="sv-help">Tab completes. Press Esc then Tab to leave. Enter can run commands. Avoid secrets.</div>
         <div class="sv-feedback" role="status" aria-atomic="true"></div>
+        </div>
       </div>
     </div>`
   const get=q=>root.querySelector(q)
   const total=get('.sv-totals strong'),counts=get('.sv-totals span'),refresh=get('.sv-refresh'),request=get('.sv-request')
   const search=get('.sv-find input'),filters=[...root.querySelectorAll('.sv-find [aria-pressed]')],list=get('ul'),status=get('.sv-bottom span'),time=get('time')
   const panel=get('.sv-terminal'),output=get('pre')
+  const stack=get('.sv-stack'),folds=get('.sv-folds')
   const grid=get('.sv-grid'),feedback=get('.sv-feedback'),detach=get('.sv-detach'),label=get('.sv-bar bdi')
   const events=new AbortController(),{signal}=events
   const interactive=['attached','attach','detach','frame','input'].every(k=>typeof terminal?.[k]==='function')
   const interval=terminal?.remote===true?900:400
   let filter=0,rows=[],notice='',loading=true,ref,pane,timer,busy=false,action,blocked=false
   let revision=0,frameDue=false,focusNext,lastFrame,paused=false,listedAt=0,afterRead=''
+  // Only the expanded session has output, a keyboard and a frame timer.
+  // Collapsed sessions keep their server client and scroll position only.
+  let attachedRefs=[],multiple=false
+  const positions=new Map()
   const queue=[]
   // Collapsing a keyboard or paste review at the end of Advanced can
   // shorten the page past its current scroll offset. Reserve only the
@@ -186,6 +194,8 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
     if(signal.aborted) return
     events.abort()
     clearTerminal()
+    positions.clear()
+    attachedRefs=[]
     rows=[]
     search.value=''
     list.replaceChildren()
@@ -215,13 +225,45 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
     add.hidden=!manage || !!ref
     add.disabled=!!action || loading || !form.hidden
     refresh.disabled=!form.hidden || action?.kind==='manage'
-    for(const button of root.querySelectorAll('.sv-end,.sv-attach')) button.disabled=!!action || loading || !form.hidden
+    for(const button of root.querySelectorAll('.sv-end,.sv-attach,.sv-expand')) button.disabled=!!action || loading || !form.hidden
     refresh.setAttribute('aria-disabled',String(!!action || loading))
     request.setAttribute('aria-disabled',String(loading || !!action || blocked))
-    for(const button of root.querySelectorAll('.sv-attach,.sv-detach'))
+    for(const button of root.querySelectorAll('.sv-attach,.sv-detach,.sv-expand'))
       button.setAttribute('aria-disabled',String(loading || !!action || blocked))
     const locked=!pane || !!action || loading || blocked || paused
     input.lock(locked)
+  }
+  function collapsed(found){
+    const others=attachedRefs.filter(id=>id!==ref)
+    folds.hidden=!others.length
+    folds.replaceChildren(...others.map(id=>{
+      const row=rows.find(r=>r.ref===id)
+      const group=document.createElement('div'),open=document.createElement('button')
+      const name=document.createElement('bdi')
+      name.textContent=row?.name||'Terminal '+(attachedRefs.indexOf(id)+1)
+      open.type='button'
+      open.className='sv-expand'
+      open.setAttribute('aria-expanded','false')
+      open.setAttribute('aria-label','Show terminal '+name.textContent)
+      open.innerHTML=icon('M9 6l6 6-6 6')
+      open.append(name)
+      open.onclick=()=>{
+        if(!folds.contains(open) || loading || blocked || action || !syncRef() || !attachedRefs.includes(id)) return
+        focusNext=id
+        if(syncRef(id)) void pump()
+      }
+      group.append(open)
+      if(!found.includes(row)){
+        const close=document.createElement('button')
+        close.type='button'
+        close.className='sv-detach'
+        close.textContent='Detach'
+        close.setAttribute('aria-label','Detach '+name.textContent)
+        close.onclick=()=>{if(folds.contains(close)) change('detach',id)}
+        group.append(close)
+      }
+      return group
+    }))
   }
   function display(){
     const query=fold(search.value.trim())
@@ -229,6 +271,7 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
     const match=ref && rows.find(r=>r.ref===ref)
     label.textContent=ref?(match?.name || machine || 'tmux'):''
     detach.hidden=!ref || found.includes(match)
+    collapsed(found)
     get('.sv-find').hidden=!filter && !search.value && rows.length<=4
     list.replaceChildren(...found.map((row,i)=>{
       const item=document.createElement('li'),name=document.createElement('bdi')
@@ -238,14 +281,15 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
       badge.className=row.attached?'sv-attached':'sv-detached'
       badge.textContent=row.attached?'Attached':'Detached'
       item.append(name,windows,badge)
-      if(interactive && row.ref && (!ref || row===match)){
-        const button=document.createElement('button'),attached=row===match
+      const attached=attachedRefs.includes(row.ref)
+      if(interactive && row.ref && (attached || !ref || multiple && attachedRefs.length<8)){
+        const button=document.createElement('button')
         button.type='button'
         button.textContent=attached?'Detach':'Attach'
         button.className=attached?'sv-detach':'sv-attach'
         name.id='sv-name-'+i
         button.setAttribute('aria-describedby',name.id)
-        if(attached) item.className='sv-current'
+        if(row===match) item.className='sv-current'
         button.onclick=()=>{
           if(button.isConnected && list.contains(button) && rows.includes(row))
             change(attached?'detach':'attach',row.ref)
@@ -265,23 +309,39 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
     }))
     list.hidden=!found.length
     const info=rows.length&&!found.length?'No matching sessions.':rows.length>found.length?found.length+' of '+rows.length+' shown.':''
-    status.textContent=[info,notice].filter(Boolean).join(' ')
+    const full=multiple && attachedRefs.length>=8?'Detach one of the eight open terminals to attach another.':''
+    status.textContent=[info,notice,full].filter(Boolean).join(' ')
     controls()
   }
-  function syncRef(){
+  function syncRef(expand){
     if(!valid()) return false
-    let next
-    try{next=interactive?terminal.attached():undefined}
+    let preferred,refs
+    try{
+      preferred=interactive?terminal.attached():undefined
+      refs=interactive?terminal.refs?.():undefined
+    }
     catch{finish();return false}
-    if(next!=null && !validRef(next)){finish();return false}
-    next??=undefined
+    const multi=refs!==undefined
+    if(!multi) refs=preferred==null?[]:[preferred]
+    if(!Array.isArray(refs) || refs.length>8 || !refs.every(validRef) || new Set(refs).size!==refs.length ||
+       preferred!=null && !refs.includes(preferred)){finish();return false}
+    const requested=expand || (action?.kind==='attach'?action.id:undefined)
+    const next=refs.includes(requested)?requested:refs.includes(ref)?ref:preferred??refs.at(-1)
+    if(multi!==multiple || refs.length!==attachedRefs.length || refs.some((id,i)=>attachedRefs[i]!==id)){
+      multiple=multi
+      attachedRefs=[...refs]
+      for(const id of positions.keys()) if(!refs.includes(id)) positions.delete(id)
+      if(next===ref) display()
+    }
     if(next===ref) return true
+    if(pane && refs.includes(ref)) positions.set(ref,{pane,left:output.scrollLeft,top:output.scrollTop,
+      follow:following(output.clientHeight,output.scrollTop)})
     revision++
     clearTerminal()
     ref=next
     if(focusNext!==next) focusNext=undefined
     blocked=false
-    panel.hidden=!ref
+    stack.hidden=panel.hidden=!ref
     frameDue=!!ref
     if(ref) grid.textContent='Connecting…'
     display()
@@ -334,7 +394,9 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
     }
   }
   function change(kind,id){
-    if(!syncRef() || loading || action || blocked || (kind==='attach'?ref || !rows.some(r=>r.ref===id):id!==ref)) return
+    if(!syncRef() || loading || action || blocked) return
+    if(kind==='attach' && (attachedRefs.includes(id) || ref && !multiple || !rows.some(r=>r.ref===id))) return
+    if(kind==='detach' && !attachedRefs.includes(id)) return
     const age=Date.now()-listedAt
     if(kind==='attach' && (age<0 || age>=120000)){
       afterRead='The list expired. Check the refreshed sessions, then choose Attach again.'
@@ -342,7 +404,8 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
       refresh.click()
       return
     }
-    if(kind==='detach') clearTerminal()
+    queue.length=0
+    if(kind==='detach' && ref===id) clearTerminal()
     action={kind,id}
     status.textContent=kind==='attach'?'Attaching…':kind==='detach'?'Detaching…':'Requesting access…'
     controls()
@@ -350,14 +413,14 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
   }
   async function changeAccess(){
     const {kind,id}=action
-    if(kind==='attach' && !ref && rows.some(r=>r.ref===id)) focusNext=id
-    else if(kind!=='request' && (kind!=='detach' || ref!==id)){action=null;controls();return}
+    if(kind==='attach' && (!ref || multiple) && !attachedRefs.includes(id) && rows.some(r=>r.ref===id)) focusNext=id
+    else if(kind!=='request' && (kind!=='detach' || !attachedRefs.includes(id))){action=null;controls();return}
     try{
       if(kind==='request') await terminal.request()
       else await terminal[kind](id)
       if(!syncRef()) return
       if(kind==='request') status.textContent='Check the access request on the selected machine.'
-      else if(kind==='attach'?ref===id:!ref){
+      else if(kind==='attach'?ref===id:!attachedRefs.includes(id)){
         afterRead=kind==='attach'?'Terminal attached.':'Luma detached. Other clients are unchanged.'
         loading=true
         if(!ref) refresh.focus({preventScroll:true})
@@ -413,8 +476,10 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
     if(lastFrame!==key){
       // A replaced cursor or text node can invalidate a browser scroll
       // anchor. Only follow new output if the reader was already at the end.
-      const top=output.scrollTop,left=lastFrame===undefined?0:output.scrollLeft
-      const follow=lastFrame===undefined || following(output.clientHeight,top)
+      const saved=lastFrame===undefined && positions.get(ref)?.pane===pane?positions.get(ref):undefined
+      positions.delete(ref)
+      const top=saved?.top??output.scrollTop,left=saved?.left??(lastFrame===undefined?0:output.scrollLeft)
+      const follow=saved?.follow??(lastFrame===undefined || following(output.clientHeight,top))
       lastFrame=key
       if(y>=0 && y<lines.length && x<=lines[y].length && !/[\uDC00-\uDFFF]/.test(lines[y][x]||'')){
         const i=lines.slice(0,y).reduce((n,s)=>n+s.length+1,0)+x

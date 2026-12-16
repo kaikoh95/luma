@@ -191,6 +191,13 @@ await portalFixture(async({page,hub,web,settled,refresh})=>{
     for(const colorScheme of ['light','dark']){
       await page.emulateMedia({colorScheme})
       await page.waitForFunction(theme=>document.documentElement.dataset.theme===theme,colorScheme)
+      assert(await launcher.evaluate(button=>{
+        const rect=id=>document.getElementById(id).getBoundingClientRect()
+        const icon=button.querySelector('.run-luma').getBoundingClientRect(),bounds=button.getBoundingClientRect()
+        return icon.width>=(innerWidth>800?52:44) && bounds.top>=0 && bounds.right<=rect('account-button').left &&
+          bounds.left>=rect('refresh').right && (!rect('sync-health').width || rect('sync-health').right<=bounds.left ||
+          rect('sync-health').top>=bounds.bottom)
+      }),'Prominent mascot fits beside the status, refresh and account controls at '+width+'px')
       assert(await page.locator('#ask').evaluate(form=>{
         const send=form.querySelector('#send').getBoundingClientRect()
         const call=form.querySelector('[data-luma-call]').getBoundingClientRect()
@@ -225,12 +232,27 @@ await portalFixture(async({page,hub,web,settled,refresh})=>{
   await panel.getByText('Usage is here.').waitFor()
   assert(await panel.evaluate(e=>e.getBoundingClientRect().width<=innerWidth && e.scrollWidth<=e.clientWidth))
   await settled()
+  await page.setViewportSize({width:320,height:700})
+  const before=await launcher.boundingBox()
   await ask('Find workflows')
   await panel.getByRole('button',{name:'Stop task',exact:true}).waitFor()
   await panel.getByRole('button',{name:'Minimize Luma'}).click()
+  const working=page.getByRole('button',{name:'Luma · Working',exact:true})
+  await working.locator('.la-laptop').waitFor()
+  assert.deepEqual(await working.boundingBox(),before)
+  const animations=()=>working.evaluate(el=>el.getAnimations({subtree:true}).map(a=>a.animationName))
+  assert.deepEqual(await animations(),[],'A static working indicator remains with reduced motion')
+  await page.emulateMedia({reducedMotion:'no-preference'})
+  const moving=await animations()
+  assert(moving.includes('la-orbit') && moving.filter(name=>name==='la-type').length===2)
+  assert.deepEqual(await working.boundingBox(),before)
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await audit(['.topbar'])
   current.state='complete'
   reply={reply:'Workflows ready.',lumaAction:{page:'workflows'}}
   await refresh()
+  await launcher.waitFor()
+  assert(await launcher.locator('.la-laptop').isHidden())
   await page.getByRole('button',{name:'Luma',exact:true}).click()
   assert.equal(page.url(),site+'/workspace#usage')
   await panel.getByRole('button',{name:'Open Workflows'}).click()

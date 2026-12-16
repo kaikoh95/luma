@@ -12,9 +12,10 @@ const stateFor=(patch={})=>{
     accounts:[],jobs:[],timers:[],goals:[],schedules:[],notes:[],managedDevices:[],addresses:[],clips:[],chatSessions:[],
     ...(patch.host?{accounts:[{id:'owner',name:'Ada'}],cloud:{enabled:true,paired:patch.paired}}:{}),
     assistance:{terminalV1:patch.terminal,terminalInline:patch.inline??patch.terminal,
+      terminalRefs:patch.localRefs,
       ...(patch.host?{hostPlatform:'macos',hostAvailable:true,accounts:patch.allow?['owner']:[]}:{}),
       targets:[{id:'peer',name:'Linux peer',platform:'linux',canRequest:!patch.direct,inventoryV1:true,
-        ...(patch.direct?{terminalDirect:true,terminalInline:true,sessionManage:true}:{})}],session:patch.screen},
+        ...(patch.direct?{terminalDirect:true,terminalInline:true,sessionManage:true,terminalRefs:patch.directRefs}:{})}],session:patch.screen},
     pool:{id:patch.pool||'first',coordinatorId:patch.coordinator||'mac',offers:[],reserve:{},
       machines:[{id:'mac',status:patch.status||'ready',coordinator:true},{id:'peer',status:'ready'}]},
     devices:[{...device,id:'mac',platform:'macos',name:'Studio & Desk',...patch.device},
@@ -73,7 +74,8 @@ async function open(mode){
         }
         if(data.op==='terminalFrame'){
           f.frames.push({path,data})
-          const result={ok:true,frame:{pane:'%7',lines:['Synthetic output','Ready'],cols:80,rows:2,x:5,y:1,clipped:false}}
+          const second=data.ref===f.otherRef
+          const result={ok:true,frame:{pane:second?'%9':'%7',lines:[second?'Second output':'Synthetic output','Ready'],cols:80,rows:2,x:5,y:1,clipped:false}}
           if(f.holdFrame) await new Promise(resolve=>{f.pendingFrame={signal,release:resolve}})
           return Response.json(result)
         }
@@ -82,8 +84,13 @@ async function open(mode){
           const a=f.state.assistance,recipient=path==='/v1/assist'?a.session:data.target==='peer'?a.targets[0]:a
           if(f.holdTerminal) await new Promise(resolve=>{f.finishTerminal=resolve})
           if(f.rejectTerminal) return Response.json({error:'Session changed.'},{status:409})
-          if(data.op==='terminalAttach') recipient.terminalRef=data.ref
-          else if(data.op==='terminalDetach') delete recipient.terminalRef
+          if(data.op==='terminalAttach'){
+            recipient.terminalRefs?.push(data.ref)
+            recipient.terminalRef=data.ref
+          }else if(data.op==='terminalDetach'){
+            recipient.terminalRefs=recipient.terminalRefs?.filter(r=>r!==data.ref)
+            recipient.terminalRef=recipient.terminalRefs?.at(-1)
+          }
           return Response.json({ok:true})
         }
       }
@@ -96,6 +103,10 @@ async function open(mode){
       if(f.denied) return Response.json({error:'Access changed'},{status:403})
       const summary={total:1,attached:1,checkedAt:'2026-09-01T08:00:00Z'}
       if(!data.countOnly) summary.sessions=[{name:f.name||'synthetic-label',windows:2,attached:true,ref:f.ref}]
+      if(!data.countOnly && f.otherRef){
+        summary.total=2
+        summary.sessions.push({name:'second-label',windows:1,attached:false,ref:f.otherRef})
+      }
       if(f.hold && !data.countOnly) return new Promise(resolve=>{
         f.hold=false
         f.pending={signal,release:()=>resolve(Response.json(summary))}
@@ -439,6 +450,46 @@ try{
   await set()
   await closed()
   assert.equal(await page.evaluate(()=>fixture.requests.length),2)
+  // The selected grant is the only source of control. In particular, the
+  // local owner's open clients cannot appear in a direct or attended view.
+  const otherRef='e'.repeat(32)
+  await page.evaluate(second=>{fixture.otherRef=second},otherRef)
+  for(const mode of ['direct','attended','local']){
+    const target=mode==='local'?'mac':'peer'
+    const patch=mode==='local'?{terminal:true,localRefs:[]}:
+      {localRefs:['f'.repeat(32)],...(mode==='direct'?{direct:true,directRefs:[]}:
+        {screen:{...screen,terminalV1:true,terminalInline:true,terminalRefs:[],until:Date.now()+60000}})}
+    const start=(await terminalCalls()).length
+    await set(patch)
+    if(await machine.inputValue()!==target) await machine.selectOption(target)
+    const first=inventory.locator('li').filter({hasText:'synthetic-label'})
+    const second=inventory.locator('li').filter({hasText:'second-label'})
+    await first.locator('.sv-attach').click()
+    await terminal.filter({hasText:'Synthetic output'}).waitFor()
+    await second.locator('.sv-attach').click()
+    await terminal.filter({hasText:'Second output'}).waitFor()
+    await inventory.getByRole('button',{name:'Show terminal synthetic-label'}).click()
+    await terminal.filter({hasText:'Synthetic output'}).waitFor()
+    await terminal.press('ArrowLeft')
+    await page.waitForFunction(start=>fixture.terminals.length===start+3,start)
+    await first.locator('.sv-detach').click()
+    await terminal.filter({hasText:'Second output'}).waitFor()
+    await second.locator('.sv-detach').click()
+    await terminal.waitFor({state:'hidden'})
+    const calls=(await terminalCalls()).slice(start)
+    assert.deepEqual(calls.map(({data})=>[data.op,data.ref]),[
+      ['terminalAttach',ref],['terminalAttach',otherRef],['terminalInput',ref],
+      ['terminalDetach',ref],['terminalDetach',otherRef]
+    ])
+    assert.deepEqual(calls[2].data.input,{key:'Left',pane:'%7'})
+    for(const call of calls){
+      assert.equal(call.path,mode==='attended'?'/v1/assist':'/v1/terminal')
+      assert.equal(call.data.id,mode==='attended'?screen.id:undefined)
+      assert.equal(call.data.target,target)
+    }
+  }
+  await page.evaluate(()=>{delete fixture.otherRef})
+  await set()
   await go('home')
   const before=(await calls()).length
   const ask=async text=>{await page.fill('#input',text);await page.click('#send')}

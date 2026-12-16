@@ -70,6 +70,18 @@
 .session-view .sv-attached::before{background:currentColor}
 .session-view .sv-bottom{padding:9px 2px 0;gap:5px 12px;font-size:12px}
 .session-view time{margin-left:auto}
+.session-view .sv-stack{min-width:0;overflow-anchor:none}
+.session-view .sv-folds{
+  margin-bottom:8px;background:var(--sv-paper);border:1px solid var(--sv-line);border-radius:14px;
+  max-height:30svh;overflow:auto;overscroll-behavior:contain
+}
+.session-view .sv-folds>div{display:flex;align-items:center;gap:4px;padding:2px 5px}
+.session-view .sv-folds>div+div{border-top:1px solid var(--sv-line)}
+.session-view .sv-folds button{min-height:44px;color:var(--sv-accent)}
+.session-view .sv-folds .sv-expand{flex:1;min-width:0;justify-content:flex-start;text-align:start;color:var(--ink)}
+.session-view .sv-folds bdi{min-width:0;overflow-wrap:anywhere}
+.session-view .sv-folds svg{color:var(--sv-accent)}
+.session-view .sv-folds button:focus-visible{outline-offset:-2px}
 .session-view .sv-terminal{
   overflow-anchor:none;min-width:0;align-self:start;overflow:hidden;background:#11201f;border:1px solid #34504c;
   border-radius:16px;color:#f3fffb;box-shadow:0 7px 17px #142f2810

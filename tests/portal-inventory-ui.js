@@ -406,21 +406,25 @@ await portalFixture(async({page,hub,web,cloud,desk,settled,history})=>{
   const revision=history().revision
   assert.equal(cloud.workspace.restore(hub.clipOwner(web.id),{
     pool:randomBytes(16).toString('hex'),access:randomBytes(42).toString('base64url'),revision:0,box:null}),true)
-  const requests=[],screens=[],clients=new Map(),sessions=new Map(),inputs=[]
+  const requests=[],screens=[],clients=new Map(),sessions=new Map(),inputs=[],multiple=new Set(),releases=[]
   function fakeTerminal(host,target){
     host.terminal=new TerminalSessions('linux',async({id,signal})=>{
-      assert.equal(id,'$1')
+      assert.ok(id==='$1' || id==='$2' && multiple.has(target))
       const closed=Promise.withResolvers()
+      if(multiple.has(target)) releases.push(closed.promise)
       signal.addEventListener('abort',closed.resolve,{once:true})
       return {closed:closed.promise,detach:async()=>closed.resolve(),
         input:async input=>{inputs.push({target,input})},
-        frame:async()=>({pane:'%7',cols:80,rows:1,lines:['fixture-pane-'+target+
-          (inputs.at(-1)?.target===target?' input received':'')],x:0,y:0,clipped:false})}
+        frame:async()=>({pane:id==='$1'?'%7':'%8',cols:80,rows:1,lines:['fixture-pane-'+target+'-'+id+
+          (inputs.at(-1)?.target===target?' input received '+inputs.at(-1).input.key:'')],x:0,y:0,clipped:false})}
     })
     host.readTmux=async({issue})=>{
-      const name=sessions.get(target),attached=!!host.terminal.current
-      const rows=name?[{name,windows:1,attached,ref:issue('$1','1001')}]:[]
-      return {inventory:{total:rows.length,attached:Number(attached),sessions:rows,checkedAt:new Date().toISOString()}}
+      const names=multiple.has(target)?['First','Second']:[sessions.get(target)].filter(Boolean)
+      const rows=names.map((name,i)=>{
+        const id='$'+(i+1)
+        return {name,windows:1,attached:[...host.terminal.clients.values()].some(c=>c.id===id),ref:issue(id,String(1001+i))}
+      })
+      return {inventory:{total:rows.length,attached:rows.filter(r=>r.attached).length,sessions:rows,checkedAt:new Date().toISOString()}}
     }
   }
   fakeTerminal(hub,'mac')
@@ -467,10 +471,7 @@ await portalFixture(async({page,hub,web,cloud,desk,settled,history})=>{
     const button=name=>panel.getByRole('button',{name,exact:true})
     for(const target of ['mac',desk.id]){
       const name=target==='mac'?'LocalReview':'LinkedReview'
-      if(target===desk.id){
-        await page.setViewportSize({width:320,height:740})
-        await page.selectOption('#advanced-machine',target)
-      }
+      if(target===desk.id) await page.setViewportSize({width:320,height:740})
       await button('New session').click()
       await panel.locator('.sv-edit input').fill(name)
       await button('Create').click()
@@ -499,6 +500,31 @@ await portalFixture(async({page,hub,web,cloud,desk,settled,history})=>{
       assert.equal(changes[1].ref,changes[3].ref)
       assert.notEqual(changes[4].ref,changes[1].ref)
       assert.deepEqual(inputs.at(-1),{target,input:{pane:'%7',key:'Left'}})
+
+      // Expand a non-preferred attachment and type there. Leaving the view
+      // must detach both clients, even when the machine is a paired peer.
+      multiple.add(target)
+      const start=requests.length
+      await button('Refresh').click()
+      await panel.locator('li').filter({hasText:'First'}).locator('.sv-attach').click()
+      await output.filter({hasText:target+'-$1'}).waitFor()
+      await panel.locator('li').filter({hasText:'Second'}).locator('.sv-attach').click()
+      await output.filter({hasText:target+'-$2'}).waitFor()
+      await button('Show terminal First').click()
+      await output.filter({hasText:target+'-$1'}).waitFor()
+      await output.press('ArrowUp')
+      await output.filter({hasText:'input received Up'}).waitFor()
+      assert.equal(releases.length,2)
+      await button('Show terminal Second').waitFor()
+      assert.deepEqual(inputs.at(-1),{target,input:{pane:'%7',key:'Up'}})
+      if(target==='mac') await page.selectOption('#advanced-machine',desk.id)
+      else await page.evaluate(()=>location.hash='chat')
+      await Promise.race([Promise.all(releases.splice(0)),
+        new Promise((_,reject)=>setTimeout(()=>reject(Error('Expected both clients to detach')),6000).unref())])
+      const operations=requests.slice(start).filter(d=>d.target===target && !['inventory','terminalFrame'].includes(d.op))
+      assert.deepEqual(operations.map(d=>d.op),['terminalAttach','terminalAttach','terminalInput','terminalDetach','terminalDetach'],target)
+      assert.equal(operations[2].ref,operations[0].ref)
+      assert.deepEqual(operations.slice(3).map(d=>d.ref),operations.slice(0,2).map(d=>d.ref))
     }
     assert.equal(new Set(clients.values()).size,2)
     assert.deepEqual(screens,[])

@@ -1,7 +1,7 @@
 import {screenIssue} from './screen-interruption.js'
 import {directOwner} from './paired-terminal.js'
 import {inventoryOwner} from './session-inventory.js'
-import {terminalOp,terminalRef,terminalInput,terminalResult} from './terminal.js'
+import {terminalOp,terminalRef,terminalState,terminalInput,terminalResult} from './terminal.js'
 import {baseId} from './coordinator.js'
 import {randomUUID,createHash} from 'node:crypto'
 import {LinkedScreen,ScreenRelay} from './screen-link.js'
@@ -207,7 +207,8 @@ export class Assistance {
       const direct=directOwner(this,self,host)
       if(!host.screenRequests && !direct) continue
       targets.push({id,name,platform,canRequest:host.screenRequests,namedButtons:host.namedButtons,automation:host.automation,
-        ...(direct?{terminalDirect:true,terminalInline:true,sessionManage:true,...(owner?{terminalRef:host.terminalRef}:{})}:{}),
+        ...(direct?{terminalDirect:true,terminalInline:true,sessionManage:true,
+          ...(owner?terminalState(host.terminalRef,host.terminalRefs):{})}:{}),
         ...(host.inventoryV1?{inventoryV1:true}:{})})
     }
     const work=visible && s.task?.status(),ended=this.ended(self)
@@ -218,7 +219,7 @@ export class Assistance {
       automation:!!(hostAvailable && this.adapter.automation && (!s || hosting && s.canAutomate)),
       ...(owner && this.link?.link.info && (hostAvailable || this.link.terminal.available)?{upstream:{enabled:this.link.enabled,
         ...(this.link.terminal.available?{terminalAvailable:true,terminalDirect:this.link.terminal.enabled}:{})}}:{}),
-      ...(owner && this.hub.terminal?{sessionManage:true,terminalV1:true,terminalInline:true,terminalRef:this.hub.terminal.currentRef(this.hub)}:{}),
+      ...(owner && this.hub.terminal?{sessionManage:true,terminalV1:true,terminalInline:true,...this.hub.terminal.status(this.hub)}:{}),
       ...(owner && this.trustEligible?{trustedCount:this.candidates().filter(d=>d.screenTrusted).length}:{}),
       ...(owner?{accounts:this.hub.data.assistAccounts}:{canRequest:this.allowed(self)}),
       session:visible?{id:s.id,sender:s.sender,name:s.name,account:s.account,until:s.until,active:s.active,agent:s.agent,
@@ -226,7 +227,7 @@ export class Assistance {
         ...(hosting && !s.active && s.trusted?{connecting:true}:{}),
         automation:!!s.automation,hosting,target:s.target,...(s.manual?{manual:true}:{}),
         ...(s.terminalOffer && !s.manual && hosting && !s.active?{terminalOffer:true}:{}),
-        ...(s.terminalV1 && !s.manual && s.active?{terminalV1:true,terminalInline:true,terminalRef:this.attached(s)}:{}),
+        ...(s.terminalV1 && !s.manual && s.active?{terminalV1:true,terminalInline:true,...this.terminalStatus(s)}:{}),
         ...(s.inventoryV1 && !s.manual && (s.upstream || s.active && s.remote?.inventoryV1)?{inventoryV1:true}:{}),...(work?{work}:{})}:null
     }
   }
@@ -303,9 +304,10 @@ export class Assistance {
     }
     return {ok:true}
   }
-  attached(s){
-    return s.remote?s.terminalRef:this.hub.terminal?.currentRef(s)
+  terminalStatus(s){
+    return s.remote?terminalState(s.terminalRef,s.terminalRefs):this.hub.terminal?.status(s)
   }
+  attached(s){return this.terminalStatus(s)?.terminalRef}
   async terminal(s,self,data){
     const {op,ref,target}=data,{hub}=this
     const valid=()=>{
@@ -318,7 +320,10 @@ export class Assistance {
     requireThat(terminalRef(ref) && Object.keys(data).length===(typing?5:4) && (!typing || terminalInput(data.input)) && valid(),403,'No approved terminal on this screen.')
     requireThat(!s.terminalBusy && !s.task?.running && s.task?.status()?.stage!=='waiting' &&
       !s.plan && !s.review && !s.controlling,409,'Finish current input or Agent work before using tmux.')
-    requireThat(op==='terminalAttach'?!this.attached(s):this.attached(s)===ref,409,'Update the current session list first.')
+    const state=this.terminalStatus(s)
+    const attached=state?.terminalRefs?.includes(ref)??(state?.terminalRef===ref)
+    requireThat(op==='terminalAttach'?!attached && (!!state?.terminalRefs || !state?.terminalRef):attached,
+      409,'Update the current session list first.')
     s.viewer=this.now()
     s.terminalBusy=true
     s.frameAt=0

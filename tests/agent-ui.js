@@ -152,7 +152,10 @@ try{
     }
     return route.continue()
   })
-  const click=name=>page.locator('[data-do="'+name+'"]:visible').first().click()
+  const click=async name=>{
+    if(name==='new' && await page.locator('aside .new').isHidden()) await page.click('header [data-do="sidebar"]')
+    await page.locator('[data-do="'+name+'"]:visible').first().click()
+  }
   const see=(selector,label)=>page.locator(selector).filter({hasText:label}).last().waitFor()
   const send=async text=>{
     await page.fill('#input',text)

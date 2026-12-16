@@ -711,7 +711,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
             ${version?`<small id="agent-version">Coordinator ${esc(version)}</small>`:''}</div>
           <p>Runs on <bdi>${esc(host)}</bdi> for this account.</p>
         </section>
-        <div class="agent-line agent-heading"><label for="agent-provider">Model or assistant</label><span class="flex"></span>
+        <div class="agent-line agent-heading"><label for="agent-provider">AI provider</label><span class="flex"></span>
           <button class="model-link" id="agent-scan" type="button">${icon('RefreshCw')}Scan this computer</button>
         </div>
         <select id="agent-provider" aria-describedby="agent-provider-info agent-provider-note"></select>

@@ -458,16 +458,18 @@ export class AgentRuntime{
     const revision=digest(JSON.stringify([this.revision,target,host,source,instance,defaultProvider,providers]))
     return {host,providers,defaultProvider,revision}
   }
+  rememberChatProviders(catalog,view){
+    requireThat(catalog===this.cache && view.revision===this.revision,409,'Providers changed. Reopen chat settings.')
+    const providers=view.providers.filter(p=>p.available).map(({id,name,kind,external,options})=>
+      ({id,name:id==='current'?this.model(id).name:name,kind,external:!!external,available:true,...(options?{options}:{})}))
+    const defaultProvider=view.enabled && providers.some(p=>p.id===view.provider)?view.provider:''
+    this.chatCatalog={catalog,providers,defaultProvider,revision:this.revision}
+  }
   async chatProviders(self,target){
     if(!this.chatHost(self,target)){
       if(!this.cache) await this.scan()
       const catalog=this.cache
-      const view=await this.describe(self)
-      requireThat(catalog===this.cache && view.revision===this.revision,409,'Providers changed. Reopen chat settings.')
-      const providers=view.providers.filter(p=>p.available).map(({id,name,kind,external,options})=>
-        ({id,name:id==='current'?this.model(id).name:name,kind,external:!!external,available:true,...(options?{options}:{})}))
-      const defaultProvider=view.enabled && providers.some(p=>p.id===view.provider)?view.provider:''
-      this.chatCatalog={catalog,providers,defaultProvider,revision:this.revision}
+      this.rememberChatProviders(catalog,await this.describe(self))
     }
     return this.chatView(target,this.chatHost(self,target))
   }
@@ -543,7 +545,14 @@ export class AgentRuntime{
     if(op==='check') return this.checkConnection(self,data)
     this.changing=true
     try{
-      if(op==='scan'){await this.scan();return await this.describe(self)}
+      if(op==='scan'){
+        await this.scan()
+        const catalog=this.cache,view=await this.describe(self)
+        // Opening Settings refreshes discovery. Keep existing chat choices
+        // valid when their provider catalog and settings are unchanged.
+        if(this.chatCatalog) this.rememberChatProviders(catalog,view)
+        return view
+      }
       if(op==='routes'){
         requireThat(data.revision===this.revision && this.canConfigure(self),409,'Reopen Agent settings and review access.')
         this.featureRoutes.update(data)

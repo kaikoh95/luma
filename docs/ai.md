@@ -36,7 +36,9 @@ Open **Settings → AI provider** on the computer hosting the pool. Only the loc
 
 The pool owner can open **Settings → Agent settings** on the coordinator or **Settings → Agent settings → Models by feature** in a linked owner browser. **Current model** follows the regular AI choice. Selecting another assistant affects Agent tasks across the owner’s linked clients. The portal can select a saved connection or available model and manage approved MCP tools. Credentials, endpoint changes and local server registration stay on the coordinator.
 
-**Scan coordinator** checks installed software. Compatible CLIs can expose model, effort and unattended permission options. Use **Native permissions** for defaults by feature. A chat override applies to one conversation on that machine. Native tasks use the CLI’s own configuration and remain subject to its permissions and operating system access. The agent can access files and services available to it.
+Open **Agent settings** to scan the coordinator. Choose an **AI provider** and a **Model** from the list it reports. **Other model…** accepts a model ID when the tool supports it. Effort and permission choices depend on the tool and model. Scan again after installing a tool or model. Changes take effect when you save.
+
+Use **Native permissions** for defaults and **Permissions by feature** for exceptions. A chat override applies to one conversation on that machine. Native tasks use the CLI’s own configuration and operating system access.
 
 Agent chooses how many steps to take. You can leave chat and return to [live progress](agent.md#follow-a-long-running-task). Keep the coordinator awake and connected. Provider costs can accrue in the background. Luma stops on completion, lost permission or stalled progress. A step can involve multiple model requests. See [how a run finishes](agent.md#how-a-run-finishes) and [usage limits](agent-cli.md#usage-and-limits).
 

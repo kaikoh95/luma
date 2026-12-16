@@ -10,7 +10,7 @@ const stages={requesting:'Connecting…',listening:'Listening',waiting:'Working'
 const active=row=>row && ['running','waiting','queued','review','checking','sending'].includes(row.state)
 const needs=row=>row && (row.needsInput || row.agent?.handoff || row.agent?.pending || row.state==='review' || row.state==='waiting' && row.jobId)
 const exact=(a,b)=>a && b && a.chatId===b.chatId && a.turnId===b.turnId
-const face='<span class="run-luma" aria-hidden="true"><i></i><b></b><em></em></span>'
+const face='<span class="run-luma" aria-hidden="true"><i></i><b></b><em></em><span class="la-laptop"></span></span>'
 const wave='<span class="la-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>'
 
 // The panel owns one foreground conversation. Replies reach it by exact turn,

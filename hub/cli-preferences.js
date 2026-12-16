@@ -79,26 +79,83 @@ export function nativePermissions(id,support,choice){
   return []
 }
 
+// Read only a declared option and its wrapped description. In particular,
+// a usage example or the help for --fallback-model is not a model catalog.
+function optionHelp(lines,flag){
+  for(const [index,line] of lines.entries()){
+    const head=line.trimStart().replace(/^-\w,\s*/,'')
+    if(head.split(/[\s=]/,1)[0]!==flag){
+      // Some clients also print a compact list of supported switches.
+      if(/^--[\w-]+(?:\s+--[\w-]+)+\s*$/.test(head) && head.split(/\s+/).includes(flag)) return ''
+      continue
+    }
+    const block=[head.slice(flag.length)]
+    for(const next of lines.slice(index+1,index+17)){
+      if(!/^\s+\S/.test(next) || /^\s*(?:-|(?:commands|examples|arguments|options):)/i.test(next)) break
+      block.push(next.trim())
+    }
+    return block.join(' ').slice(0,8192).split(/(?<![,\s])\s+--[\w-]/,1)[0]
+  }
+}
+
+const splitList=list=>list.split(',').map(v=>v.trim().replace(/^(['"])(.*)\1$/,'$2'))
+function listedValues(block){
+  const label=block?.match(/(\[|\()?\b(?:choices|possible values|allowed values):\s*/i)
+  if(!label) return
+  const tail=block.slice(label.index+label[0].length)
+  const list=tail.split(/[\[\]()]/,1)[0]
+  const end=label[1]==='('?')':']'
+  if(label[1] && tail[list.length]!==end) return []
+  return splitList(list).filter(modelID)
+}
+
+function claudeEffort(block){
+  // Some versions print just a parenthesized list. Accept that shorthand
+  // only when the entire list consists of known levels.
+  const listed=listedValues(block)
+  if(listed) return levels.filter(level=>listed.includes(level))
+  for(const match of block.matchAll(/\(([^()]+)\)/g)){
+    const items=splitList(match[1])
+    if(items.length>1 && items.every(item=>levels.includes(item))) return levels.filter(level=>items.includes(level))
+  }
+  return []
+}
+
+function claudeAliases(block){
+  const aliases=[]
+  // Accept quoted aliases in a choice or a model example, never arbitrary
+  // quoted text elsewhere in the option's description.
+  const start=/\b(?:choose|alias(?:es)?|(?:alias|model)\b[^().]{0,60}\(\s*e\.g\.)\s*:?\s*(?=["'])/gi
+  for(const match of block.matchAll(start)){
+    const item=/(['"])([\w.-]+)\1(\s*,\s*(?:or\s+)?|\s+or\s+)?/y
+    item.lastIndex=match.index+match[0].length
+    for(let value;(value=item.exec(block));){
+      if(modelID(value[2])) aliases.push(value[2])
+      if(!value[3]) break
+    }
+  }
+  return aliases
+}
+
 export async function cliOptions(id,help,home,native=true){
   const policy=native?permissions(id,help):{}
-  if(!/(?:^|\s)--model(?:\s|=)/m.test(help)) return policy.permissionModes?
+  const lines=help.split(/\r?\n/),model=optionHelp(lines,'--model')
+  if(model===undefined) return policy.permissionModes?
     {models:[],efforts:[],byModel:{},customModel:false,...policy}:undefined
-  let models=[],efforts=[],byModel={}
+  const models=listedValues(model)??(id==='claude'?claudeAliases(model):[]),byModel={}
+  let efforts=[]
   if(id==='codex'){
     const entries=await catalog(home)
-    models=entries.map(m=>m.slug)
-    if(help.includes('--config')){
+    models.push(...entries.map(m=>m.slug))
+    if(optionHelp(lines,'--config')!==undefined){
       for(const m of entries) if(Array.isArray(m.supported_reasoning_levels) && m.slug!=='__proto__')
         byModel[m.slug]=levels.filter(v=>m.supported_reasoning_levels.some(l=>l?.effort===v))
       efforts=levels.filter(v=>['low','medium','high'].includes(v) || Object.values(byModel).some(a=>a.includes(v)))
     }
   }else if(id==='claude'){
-    const effort=help.match(/--effort\s+[^\n]*(?:\n[ \t]+\([^)]*\))?/i)?.[0]||''
-    if(effort) efforts=levels.filter(v=>new RegExp('\\b'+v+'\\b').test(effort))
-    const line=help.match(/--model\s+[^\n]*(?:\n[ \t]+[^-\s][^\n]*){0,4}/)?.[0]||''
-    models=[...new Set([...line.matchAll(/'([a-z][a-z0-9-]{1,40})'/g)].map(m=>m[1]))]
+    efforts=claudeEffort(optionHelp(lines,'--effort')||'')
   }
-  return {models,efforts,byModel,customModel:true,...policy}
+  return {models:[...new Set(models)].slice(0,80),efforts,byModel,customModel:true,...policy}
 }
 export function validateOptions(support,choice){
   if(choice===undefined) return

@@ -280,14 +280,42 @@ async function refreshWorkspace(page){
 }
 async function agentPreferences(page){
   const runtime=hub.hub.agent,settings=()=>hub.hub.data.agentSettings
-  const handle=runtime.handle,saves=[]
+  const handle=runtime.handle,saves=[],initialSettings=structuredClone(settings())
+  let scans=0,heldScan
   runtime.handle=function(self,data,...args){
     if(data.op==='set' && self!=='mac') saves.push(structuredClone(data))
+    if(data.op==='scan' && self!=='mac'){
+      scans++
+      if(heldScan){
+        heldScan.entered.resolve(true)
+        return heldScan.reply.promise
+      }
+    }
     return handle.call(this,self,data,...args)
   }
   const setup=async()=>{
+    const previous=scans
     await page.click('#agent-setup')
     await page.waitForSelector('#agent-options:enabled:visible')
+    assert.equal(scans,previous+1,'Opening owner settings scans the coordinator once')
+  }
+  async function failedScan(trigger){
+    const previous=scans,gate=heldScan={entered:Promise.withResolvers(),reply:Promise.withResolvers()}
+    try{
+      await page.click(trigger)
+      assert(await Promise.race([gate.entered.promise,delay(5500,false,{ref:false})]),'Expected a fresh scan')
+      assert.equal(await page.getAttribute('#agent-form','aria-busy'),'true')
+      assert(await page.isDisabled('#agent-save'))
+      assert(await page.locator('#agent-options').evaluate(fieldset=>fieldset.disabled))
+      assert(await page.isDisabled('#agent-scan'))
+      await page.locator(trigger).evaluate(button=>button.click())
+    }finally{
+      heldScan=null
+      gate.reply.resolve({})
+    }
+    await page.locator('#agent-feedback').filter({hasText:'Couldn’t scan the coordinator'}).waitFor()
+    assert.equal(scans,previous+1)
+    assert.equal(saves.length,0)
   }
   const save=async()=>{
     await page.click('#agent-save')
@@ -313,7 +341,14 @@ async function agentPreferences(page){
   }
   await page.fill('#text',draft)
   await page.click('#rail [data-nav=settings]')
-  await setup()
+  await failedScan('#agent-setup')
+  assert(await page.isHidden('#agent-options'))
+  assert(await page.isVisible('#agent-reload:focus'))
+  await page.click('#agent-reload')
+  await page.waitForSelector('#agent-options:enabled:visible')
+  assert.equal(scans,2)
+  assert(await page.isVisible('#agent-config-title:focus'))
+  assert(await page.isHidden('#agent-reload'))
   const limited='#agent-mode,#agent-enabled,#agent-start,#agent-access,#agent-consent,#agent-worker-consent,#agent-auto,#agent-limit,#agent-catalog input:not([value^="mcp."])'
   assert.equal(await page.locator(limited).count(),0)
   assert.match(await page.textContent('#agent-route-info'),/Runs on .* for this account/)
@@ -355,6 +390,14 @@ async function agentPreferences(page){
   assert(await page.isVisible('#agent-scan:focus'))
   assert.equal(await page.inputValue('#agent-provider'),'current')
   await page.getByRole('button',{name:'Choose Codex agent'}).click()
+  await failedScan('#agent-scan')
+  assert.equal(await page.inputValue('#agent-provider'),'worker:codex')
+  assert(await page.isEnabled('#agent-save'))
+  assert(await page.isHidden('#agent-reload'))
+  await page.click('#agent-scan')
+  await page.locator('#agent-feedback').filter({hasText:'Scan complete'}).waitFor()
+  assert.equal(await page.inputValue('#agent-provider'),'worker:codex')
+  assert.deepEqual(settings(),initialSettings,'Rescanning never applies the unsaved selection')
   assert.match(await page.innerText('#agent-plan-heading'),/Codex agent/)
   assert(await page.isHidden('#agent-check'))
   assert.match(await page.textContent('#agent-check-hint'),/Save this provider/)

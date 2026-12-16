@@ -922,6 +922,14 @@ function terminalScreen(target){
   return live
 }
 const validRef=ref=>typeof ref==='string' && /^[a-f0-9]{32}$/.test(ref)
+// An absent array denotes an older, single-client host. A session marked
+// "attached" in the inventory may belong to someone else entirely.
+function terminalAllows(grant,op,ref){
+  if(!grant || !validRef(ref)) return false
+  const refs=Array.isArray(grant.terminalRefs)?grant.terminalRefs:undefined
+  if(op==='terminalAttach') return refs?!refs.includes(ref):!grant.terminalRef
+  return refs?refs.includes(ref):grant.terminalRef===ref
+}
 let terminalWrite,accessRequest
 const terminalOps=['terminalAttach','terminalDetach','terminalFrame','terminalInput']
 async function terminalCommand(op,live,ref,active,input,signal){
@@ -929,10 +937,9 @@ async function terminalCommand(op,live,ref,active,input,signal){
   const read=op==='terminalFrame',change=op==='terminalAttach'||op==='terminalDetach'
   const eligible=()=>{
     const current=terminalScreen(target)
-    return current?.id===id && active() && !working &&
-      (op==='terminalAttach'?!current.terminalRef:current.terminalRef===ref)
+    return current?.id===id && !current.direct && active() && !working && terminalAllows(current,op,ref)
   }
-  if(terminalWrite || !validRef(ref) || !eligible()) throw Error('Check the current screen and refresh tmux sessions.')
+  if(terminalWrite || !eligible()) throw Error('Check the current screen and refresh tmux sessions.')
   const scope=generation
   if(!read) terminalWrite=live
   try{
@@ -1110,11 +1117,13 @@ async function mountInventory(device,live){
   const host=$('advanced-sessions'),scope=generation,controller=new AbortController()
   const sessionId=device.id==='mac'?undefined:attendedInventory(device.id)
   const client=live?.direct?crypto.randomUUID():undefined
-  let attached,attaching
+  const source=peer,login=binding,owned={}
+  const sameAccount=()=>generation===scope && source===peer && login===binding
+  let attaching
   const direct=(op,ref,input,signal)=>task('workspaceTerminal',{target:device.id,client,op,ref,...(input?{input}:{})},undefined,signal)
   // Hold the same view across ordinary snapshots. An approval changing from
   // read-only to interactive needs a fresh set of short-lived client refs.
-  const active=()=>inventory?.controller===controller && generation===scope && advancedReady() &&
+  const active=()=>inventory?.controller===controller && sameAccount() && advancedReady() &&
     device.id===advancedTarget && $('advanced-machine').value===device.id &&
     (!sessionId || attendedInventory(device.id)===sessionId) &&
     terminalScreen(device.id)?.id===live?.id && inventoryDevice(device.id)?.name===device.name
@@ -1125,35 +1134,51 @@ async function mountInventory(device,live){
     if(!active()) throw Error('Reopen Advanced.')
     const result=client?await task('workspaceTerminal',{op:'inventory',target:device.id,countOnly,client},undefined,controller.signal):
       await task('inventory',{target:device.id,countOnly,...(sessionId?{sessionId}:{})},undefined,controller.signal)
-    if(client) attached=result.terminalRef
     await session(false,controller.signal)
     if(!active()) throw Error('Reopen Advanced.')
+    if(client){
+      owned.terminalRef=result.terminalRef
+      owned.terminalRefs=Array.isArray(result.terminalRefs)?result.terminalRefs:undefined
+    }
     return result
   }
-  inventory={controller,active,release(){
-    if(client && (attached || attaching) && scope===generation)
-      void direct('terminalDetach',attached||attaching).catch(()=>{}) // Lost tabs expire on the host.
+  inventory={controller,active,async release(){
+    if(!client) return
+    // Release only this view's direct clients. A pending attach may already
+    // have reached the host. Never continue a cleanup under another login.
+    const refs=new Set([...(owned.terminalRefs??[owned.terminalRef]),attaching])
+    for(const ref of refs){
+      if(!sameAccount()) break
+      if(validRef(ref)) await direct('terminalDetach',ref).catch(()=>{}) // Lost tabs expire on the host.
+    }
   }}
   try{
     const {sessionView}=await import('/session-view.js')
     if(!active()) return close()
     const command=async(op,ref,input)=>{
       if(!client) return terminalCommand(op,live,ref,active,input,controller.signal)
-      if(!active() || !validRef(ref)) throw Error('Refresh this session.')
+      if(!active() || attaching || !terminalAllows(owned,op,ref)) throw Error('Refresh this session.')
       if(op==='terminalAttach') attaching=ref
       try{
         const result=await direct(op,ref,input,controller.signal)
-        if(!active() || !result?.ok) throw Error('Session changed.')
-        if(op==='terminalAttach') attached=ref
-        if(op==='terminalDetach') attached=undefined
+        if(!active() || !result?.ok || !terminalAllows(owned,op,ref)) throw Error('Session changed.')
+        if(op==='terminalAttach'){
+          if(owned.terminalRefs) owned.terminalRefs=[...owned.terminalRefs,ref]
+          owned.terminalRef=ref
+        }
+        if(op==='terminalDetach'){
+          owned.terminalRefs=owned.terminalRefs?.filter(r=>r!==ref)
+          owned.terminalRef=owned.terminalRefs?.at(-1)
+        }
         return result.frame
-      }finally{attaching=undefined}
+      }finally{if(op==='terminalAttach') attaching=undefined}
     }
+    const grant=()=>active()?(client?owned:assistance.session):undefined
     const terminal=live?{remote:true,attach:ref=>command('terminalAttach',ref),detach:ref=>command('terminalDetach',ref),
-      attached:()=>active()?(client?attached:assistance.session.terminalRef):undefined,
+      attached:()=>grant()?.terminalRef,refs:()=>grant()?.terminalRefs,
       frame:ref=>command('terminalFrame',ref),input:(ref,input)=>command('terminalInput',ref,input)}:undefined
     const manageSession=async change=>{
-      if(!active() || attached) throw Error('Detach before changing sessions.')
+      if(!active() || attaching || owned.terminalRef || owned.terminalRefs?.length) throw Error('Detach before changing sessions.')
       const result=await task('workspaceTerminal',{op:'sessionManage',target:device.id,client,...change},undefined,controller.signal)
       if(!active() || !result?.ok) throw Error('Check the selected computer.')
       return result
@@ -1427,7 +1452,7 @@ function renderScreen(next){
   // The shared toolbar also serves native viewers. Only advertise its
   // controls here once this tab has independently verified the grant.
   if(live?.terminalV1 && !terminalScreen(live.target))
-    assistance={...assistance,session:{...assistance.session,terminalV1:false,terminalRef:undefined}}
+    assistance={...assistance,session:{...assistance.session,terminalV1:false,terminalRef:undefined,terminalRefs:undefined}}
   if(live) refreshComposer()
   clearTimeout(expiry)
   if(live){

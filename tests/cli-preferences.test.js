@@ -49,6 +49,69 @@ test('help controls available options and omitted choices preserve CLI defaults'
   assert.deepEqual(cliFlags('claude',claude,{model:'',effort:'medium'}),['--effort','medium'])
 })
 
+test('wrapped Claude alias examples and effort choices stay within the declared option',async()=>{
+  const help=[
+    '  -m, --model <model>  Choose a model for this run. Use an alias for the',
+    '                      latest model (e.g. "sonnet", "opus", or "haiku") or',
+    '                      a model\'s full name (e.g. "claude-example-3.5").',
+    '                      Also see "docs" for more information.',
+    '  --fallback-model <model> Choose "unrelated"',
+    '  --effort <level>  Effort level for the current',
+    '                    session. A high value may take longer.',
+    '                    (choices: "low",',
+    '                      "medium", "max", "unknown")',
+    '  -v, --verbose [choices: "ultra"]'
+  ].join('\r\n')
+  const options=await cliOptions('claude',help)
+  assert.deepEqual(options.models,['sonnet','opus','haiku','claude-example-3.5'])
+  assert.deepEqual(options.efforts,['low','medium','max'])
+  assert.deepEqual(cliFlags('claude',options,{model:'haiku',effort:'max'}),['--model','haiku','--effort','max'])
+  assert.throws(()=>cliFlags('claude',options,{model:'sonnet',effort:'high'}),{status:400})
+  const short=await cliOptions('claude','--model <name>\n  --effort <level> Effort (low, medium,\n     high)')
+  assert.deepEqual(short.efforts,['low','medium','high'])
+  const wrapped=await cliOptions('claude',[
+    '  --model <model>                       Model for the current session',
+    '  --effort <level>                      Effort level for the current session',
+    '                                        (low, medium, high, xhigh, max)'
+  ].join('\n'))
+  assert.deepEqual(wrapped.efforts,['low','medium','high','xhigh','max'])
+})
+
+test('explicit model choices are bounded, validated and separate from example text and other flags',async()=>{
+  const help=[
+    '  --model=NAME Choose "example" [choices:',
+    '      "first-v2.0", "second", first-v2.0, three_four, --flag, ../path, "two words"]',
+    '  --other [choices: unrelated]',
+    '  --effort <level> [possible values: high, low, high]'
+  ].join('\n')
+  for(const id of ['claude','codex','gemini']){
+    const options=await cliOptions(id,help)
+    assert.deepEqual(options.models,['first-v2.0','second','three_four'])
+    assert.deepEqual(options.efforts,id==='claude'?['low','high']:[])
+    assert.deepEqual(cliFlags(id,options,{model:'',effort:''}),[])
+  }
+  const values=Array.from({length:90},(_,i)=>'model-'+i)
+  const many=await cliOptions('gemini',' -m, --model [string] [choices: '+values.join(', ')+']')
+  assert.deepEqual(many.models,values.slice(0,80))
+})
+
+test('prose, similar option names and incomplete lists do not advertise support',async()=>{
+  assert.equal(await cliOptions('gemini','Use --model NAME to choose a model.\n  --model-dir <path>'),undefined)
+  const help=[
+    '  --model <name> See "guide" or try the "examples" command.',
+    '  --fallback-model <name> Choose "wrong"',
+    '  --effort <level> Higher effort can increase latency. Default is "low" (high, when requested).',
+    '  --effort-override [choices: "high"]',
+    '  --config-file <name>'
+  ].join('\n')
+  for(const id of ['claude','codex']){
+    const options=await cliOptions(id,help)
+    assert.deepEqual(options.models,[])
+    assert.deepEqual(options.efforts,[])
+  }
+  assert.deepEqual((await cliOptions('claude','--model <id> Choose "example" [choices: one, two\n --next <id>]')).models,[])
+})
+
 test('Codex exposes only listed model IDs and their advertised effort choices',posix,async t=>{
   const {home,write}=fixture(t)
   write(model(choice.model,'xhigh','low','unlisted'),model('compact','medium'),model('fixed'),

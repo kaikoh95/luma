@@ -39,7 +39,7 @@ export function agentSettings({task,session,run,status,saved}){
   const catalog=$('agent-catalog'),approved=$('agent-mcp-count')
   const fields=selector=>[...catalog.querySelectorAll(selector)]
   const provider=()=>descriptor?.providers.find(p=>p.id===picker.value)
-  let owner,hostName,descriptor,cli,busy=false,stale=false,generation=0,checking
+  let owner,hostName,descriptor,cli,busy=false,stale=false,generation=0,activeRead
 
   function renderCoordinator(){
     const v=descriptor?.coordinatorVersion
@@ -76,8 +76,8 @@ export function agentSettings({task,session,run,status,saved}){
   }
   function close(){
     generation++
-    checking?.abort()
-    checking=null
+    activeRead?.abort()
+    activeRead=null
     check.removeAttribute('aria-busy')
     connection.hidden=check.hidden=true
     checkStatus()
@@ -111,7 +111,7 @@ export function agentSettings({task,session,run,status,saved}){
   }
   function changed(){
     stale=true
-    checking?.abort()
+    activeRead?.abort()
     connection.hidden=check.hidden=true
     checkStatus()
     reload.hidden=false
@@ -133,7 +133,7 @@ export function agentSettings({task,session,run,status,saved}){
     const summary=a.enabled?[a.name,a.external?'External':''].filter(Boolean).join(' · '):
       'Discover the AI on your coordinator and choose where to use it.'
     if($('agent-summary').textContent!==summary) $('agent-summary').textContent=summary
-    if(dialog.open && (!busy || checking) && !stale && descriptor && a.revision!=null && a.revision!==descriptor.revision) changed()
+    if(dialog.open && (!busy || activeRead) && !stale && descriptor && a.revision!=null && a.revision!==descriptor.revision) changed()
   }
   function values(){
     const extras=new Set(fields('input:checked').map(el=>el.value))
@@ -266,42 +266,49 @@ export function agentSettings({task,session,run,status,saved}){
     message(text,true)
     field?.focus()
   }
-  async function request(data){
-    if(!owner || !dialog.open || busy || (stale && data.op!=='describe')) return
+  async function request(data,reloadSettings=false){
+    if(!owner || !dialog.open || busy || (stale && !reloadSettings)) return
     const version=generation
     const live=()=>version===generation && !!owner && dialog.open
     const scanning=data.op==='scan',saving=data.op==='set',testing=data.op==='check',chat=data.op==='setChat'
     const routes=data.op==='routes'
-    const chatScan=scanning && document.activeElement===$('agent-chat-scan')
+    // Open and explicit reload start with the coordinator's saved values.
+    // A manual rescan refreshes availability without replacing a draft.
+    const loading=scanning && (!descriptor || reloadSettings)
+    const chatScan=scanning && !loading && document.activeElement===$('agent-chat-scan')
+    if(!descriptor && !loading) return
     if(testing && !canCheck()) return
-    const draft=scanning||chat||routes?values():null
+    const draft=!loading && (scanning||chat||routes)?values():null
     if(chat && data.workerOptions && data.provider===draft.provider) delete draft.workerOptions
     const expanded=draft?new Set(fields('details[open]').map(el=>el.dataset.group)):null
     busy=true
+    if(testing || scanning) activeRead=new AbortController()
+    const signal=activeRead?.signal
     if(testing){
-      checking=new AbortController()
       check.setAttribute('aria-busy','true')
       checkStatus('Checking connection…')
     }else form.setAttribute('aria-busy','true')
     options.disabled=save.disabled=reload.disabled=true
     message(testing?'':scanning?'Scanning the coordinator…':chat?'Saving fallback…':routes?'Saving routes…':saving?'Saving…':'Loading settings…')
-    let result,error
+    let result,error,started=false
     try{
       await run(async()=>{
-        if(!live()) return
+        if(!live() || signal?.aborted) return
+        started=true
         try{
-          const reply=await task('agent',data,undefined,checking?.signal)
-          await session()
+          const reply=await task('agent',data,undefined,signal)
+          if(!live() || signal?.aborted) return
+          await session(false,signal)
           if(live()) result=reply
         }catch(e){error=e}
       },saving||chat||routes)
-      if(!live()) return
+      if(!live() || signal?.aborted) return
       if(error?.status===403){
         reset()
         status('Agent settings are unavailable for this account.',true)
         return
       }
-      if(error?.status===409 || (testing && result && (result.provider!==data.provider || result.revision!==data.revision))){
+      if((error?.status===409 && !scanning) || (testing && result && (result.provider!==data.provider || result.revision!==data.revision))){
         changed()
         return
       }
@@ -327,7 +334,12 @@ export function agentSettings({task,session,run,status,saved}){
         return
       }
       if(!populate(result,draft,expanded,chat,routes)){
-        if(!stale){
+        if(scanning && (loading || !stale)){
+          reload.hidden=!loading
+          const retry=!started?'The workspace is busy or offline.':
+            [409,429].includes(error?.status)?'The coordinator is busy.':'Couldn’t scan the coordinator.'
+          message(retry+(loading?' Reload settings to try again.':' Your choices are unchanged. Scan again to retry.'),true)
+        }else if(!stale){
           reload.hidden=false
           if(saving || chat || routes) stale=true
           message(stale?'Save wasn’t confirmed. Reload to check before trying again.':'Couldn’t load settings. Check the coordinator and try again.',true)
@@ -345,15 +357,15 @@ export function agentSettings({task,session,run,status,saved}){
         message(routes?'Routing saved.':'Fallback saved.')
         return
       }
-      $('agent-discovery').open=scanning && !chatScan
-      message(scanning?'Scan complete.':'')
+      $('agent-discovery').open=scanning && !loading && !chatScan
+      message(scanning && !loading?'Scan complete.':'')
     }finally{
       if(live()){
         busy=false
-        checking=null
+        activeRead=null
         check.removeAttribute('aria-busy')
         form.removeAttribute('aria-busy')
-        options.disabled=stale
+        options.disabled=stale || !descriptor
         reload.disabled=false
         if(descriptor) explain()
         if(!reload.hidden){
@@ -365,12 +377,13 @@ export function agentSettings({task,session,run,status,saved}){
         }
         else if(chat) $('agent-chat-provider')?.focus({preventScroll:true})
         else if(routes) $('agent-routes')?.querySelector('summary')?.focus({preventScroll:true})
-        else if(scanning) (chatScan && $('agent-chat-scan') || scan).focus({preventScroll:true})
+        else if(scanning && !loading) (chatScan && $('agent-chat-scan') || scan).focus({preventScroll:true})
         else $('agent-config-title').focus({preventScroll:true})
       }
     }
   }
   form.oninput=event=>{
+    if(!descriptor || busy || stale) return
     message('')
     explain()
   }
@@ -389,14 +402,14 @@ export function agentSettings({task,session,run,status,saved}){
     if(!owner || dialog.open) return
     dialog.showModal()
     $('agent-config-title').focus()
-    void request({op:'describe'})
+    void request({op:'scan'})
   }
   scan.onclick=()=>request({op:'scan'})
   check.onclick=()=>{
     if(canCheck()) void request({op:'check',provider:descriptor.provider,revision:descriptor.revision,consent:true})
   }
-  reload.onclick=()=>request({op:'describe'})
+  reload.onclick=()=>request({op:'scan'},true)
   $('agent-dismiss').onclick=close
-  dialog.addEventListener('close',()=>{if(!dialog.open && (busy || descriptor)) close()})
+  dialog.addEventListener('close',()=>{if(!dialog.open && (busy || descriptor || !reload.hidden)) close()})
   return {render,reset}
 }

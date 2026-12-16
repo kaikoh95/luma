@@ -1,5 +1,5 @@
 import {PairedTerminal,directTerminal,checkDirect,pollDirect,trimInventory} from './paired-terminal.js'
-import {terminalOp,terminalRef,terminalInput} from './terminal.js'
+import {terminalOp,terminalRef,terminalState,terminalInput} from './terminal.js'
 // Screen links are outbound from the paired desktop over its existing
 // authenticated route. One request at a time. Neither a picture nor input is
 // ever a durable job. An ambiguous delivery ends the session.
@@ -113,7 +113,9 @@ export class ScreenRelay {
     if(host.terminalGrant!==data.terminalGrant) host.direct?.finish()
     host.terminalGrant=data.terminalGrant
     host.terminalDirect=host.terminalInline && data.terminalDirect===true && uuid(host.terminalGrant)
-    host.terminalRef=host.terminalDirect && terminalRef(data.directRef)?data.directRef:undefined
+    const directState=host.terminalDirect?terminalState(data.directRef,data.directRefs):{}
+    host.terminalRef=directState.terminalRef
+    host.terminalRefs=directState.terminalRefs
     if(!host.terminalDirect) host.wake?.()
     if(!s || service.session!==s || s.remote!==host){
       const direct=await pollDirect(this,host,data)
@@ -143,7 +145,11 @@ export class ScreenRelay {
         s.automation=s.agent && s.canAutomate && host.automation && data.automation===true
       }
       s.host=now()
-      if(s.terminalV1) s.terminalRef=terminalRef(data.terminalRef)?data.terminalRef:undefined
+      if(s.terminalV1){
+        const state=terminalState(data.terminalRef,data.terminalRefs)
+        s.terminalRef=state.terminalRef
+        s.terminalRefs=state.terminalRefs
+      }
       if(data.reply){
         const cmd=s.inventory?.key===data.reply.key?s.inventory:s.command
         const softFailure=(terminalOp(cmd?.command?.op) || ['inspect','activate','inventory'].includes(cmd?.command?.op)) && data.reply.result?.ok===false
@@ -256,9 +262,10 @@ export class LinkedScreen {
   }
   send(data){
     const {adapter}=this.service
+    const directRefs=this.terminal.enabled?this.terminal.localRefs:undefined
     return this.link.call('assist',{op:'host',instance:this.instance,enabled:true,
       ...(!this.enabled?{screenRequests:false}:{}),
-      ...(this.terminal.enabled?{terminalDirect:true,terminalGrant:this.terminal.grant,directRef:this.terminal.localRef}:{}),
+      ...(directRefs?{terminalDirect:true,terminalGrant:this.terminal.grant,directRef:directRefs.at(-1),directRefs}:{}),
       automation:adapter?.automation===true,namedButtons:adapter?.namedButtons!==false,
       ...(this.inventoryV1?{inventoryV1:true}:{}),
       ...(this.inventoryV1 && this.service.hub.terminal?{terminalV1:true,terminalInline:true}:{}),...data})
@@ -321,7 +328,7 @@ export class LinkedScreen {
       this.directReply=null
       const r=await this.send(s?{id:s.id,active:s.active,agent:s.agent,automation:s.automation,until:s.until,
         ...(s.permissionRequired?{permissionRequired:true}:{}),
-        ...(s.terminalV1?{terminalApproved:true,terminalRef:service.hub.terminal?.currentRef(s)}:{}),
+        ...(s.terminalV1?{terminalApproved:true,...service.hub.terminal?.status(s)}:{}),
         ...(s.reply?{reply:s.reply}:{})}:this.terminal.enabled?{wait:true,directReply}:{})
       if(this.closed || instance!==this.instance || !this.listening || device!==this.link.info.id) return
       service.expire()

@@ -6,7 +6,8 @@
   --la-wash:color-mix(in srgb,var(--teal) 8%,var(--la-card));
   font:inherit;color:var(--ink);letter-spacing:-.012em
 }
-#luma-agent {flex:none;display:flex;gap:4px;align-items:center}
+/* Keep the header row fixed while the larger mascot uses its vertical padding. */
+#luma-agent {flex:none;display:flex;gap:4px;align-items:center;height:44px;--la-scale:1.36}
 #luma-agent button,#la-panel button,.tools .la-voice {
   display:inline-flex;align-items:center;justify-content:center;gap:8px;
   min-width:0;min-height:36px;flex-shrink:0;padding:8px 12px;
@@ -16,17 +17,52 @@
 #luma-agent [hidden],#la-panel [hidden],#la-panel[hidden],#luma-agent[hidden],.tools .la-voice[hidden]{display:none!important}
 #luma-agent svg,#la-panel svg{stroke:currentColor;fill:none;stroke-width:1.9;stroke-linejoin:round;stroke-linecap:round;width:19px;height:19px}
 #luma-agent .la-launch,.tools .la-voice{color:var(--teal);background:var(--mint);border-radius:999px}
-#luma-agent .la-launch{width:44px;height:44px;padding:0;background:transparent}
+#luma-agent .la-launch{
+  width:calc(44px * var(--la-scale));height:calc(44px * var(--la-scale));padding:0;position:relative;
+  background:radial-gradient(circle,#60efd66b,transparent 72%)
+}
 #luma-agent .la-launch[aria-expanded=true]{background:var(--mint);border-color:var(--teal)}
 #luma-agent .la-launch>.run-luma,#la-panel .la-orb>.run-luma{
   display:block;position:relative;inset:auto;flex:none
 }
-#luma-agent .la-launch>.run-luma{scale:.90}
+#luma-agent .la-launch>.run-luma{scale:var(--la-scale);filter:drop-shadow(0 2px 4px #048f823d)}
+#luma-agent .la-launch[data-mood=working]{border-color:color-mix(in srgb,var(--teal) 20%,transparent)}
+#luma-agent .la-launch[data-mood=working]:before{
+  content:'';position:absolute;inset:-1px;border-radius:50%;pointer-events:none;
+  border:2px solid transparent;border-block-color:var(--teal);transform:rotate(-28deg);
+  box-shadow:0 0 12px #37c8a549
+}
+/* The launcher and the panel scale the same 40px face and its laptop together. */
+.la-laptop{display:none}
+:is(#luma-agent,#la-panel) [data-mood=working] .la-laptop{
+  display:block;position:absolute;z-index:2;left:9px;bottom:2px;width:22px;height:11px;
+  border-radius:2px;background:linear-gradient(155deg,#288e80,#154b54);
+  box-shadow:inset 0 0 0 1px #10444880,0 1px 2px #13464266
+}
+.la-laptop:before{
+  content:'';position:absolute;inset:2px 8px 3px;background:#bcfff1;
+  clip-path:polygon(50% 0,65% 35%,100% 50%,65% 65%,50% 100%,35% 65%,0 50%,35% 35%)
+}
+.la-laptop:after{
+  content:'';position:absolute;inset:auto -2px -1px;height:2px;border-radius:1px 1px 3px 3px;
+  background:linear-gradient(90deg,#48b4ac,#a3f7da 50%,#48b4ac)
+}
+:is(#luma-agent,#la-panel) [data-mood=working]>.run-luma:before{left:2px}
+:is(#luma-agent,#la-panel) [data-mood=working]>.run-luma:after{right:2px}
+@media(max-width:800px){
+  #luma-agent{--la-scale:1.14}
+  #app main>header:has(#luma-agent:not([hidden])) #page{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
+@media(max-height:500px){
+  .topbar #luma-agent{--la-scale:1.04}
+  .topbar #luma-agent .la-launch:focus-visible{outline-offset:0}
+}
 #luma-agent:is([data-phase=listening],[data-phase=speaking]) .la-launch{box-shadow:0 0 0 2px var(--teal)}
 #luma-agent[data-phase=review] .la-launch{border-color:#de9634}
 @media(forced-colors:active){
   #luma-agent .la-launch>.run-luma,#la-panel .la-orb>.run-luma{forced-color-adjust:none}
   #luma-agent .la-launch{border-color:ButtonText}
+  #luma-agent .la-launch[data-mood=working]:before{border-block-color:Highlight}
 }
 #luma-agent .la-hangup{min-width:36px;padding:0;border-radius:100px}
 .tools .la-voice{width:38px;height:38px;padding:0}
@@ -58,8 +94,8 @@
 }
 #la-panel .la-orb>.run-luma{scale:2.1}
 #la-panel.la-used .la-hero{flex-direction:row;text-align:left;position:sticky;top:-4px;background:var(--la-card);margin:0;padding:2px 0 9px}
-#la-panel.la-used .la-orb{width:32px;margin:0;box-shadow:none}
-#la-panel.la-used .la-orb>.run-luma{scale:.78}
+#la-panel.la-used .la-orb{width:42px;flex:none;margin:0;box-shadow:none}
+#la-panel.la-used .la-orb>.run-luma{scale:1}
 #la-panel.la-used h2{font-size:14px;letter-spacing:-.01em}
 #la-panel .la-log{display:flex;flex-direction:column;gap:12px}
 #la-panel .la-log p,#la-panel .la-heard{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;line-height:1.55;font-size:14px}
@@ -125,9 +161,19 @@
 #la-panel .la-privacy{display:block;margin:10px 6px 0;font-size:12px;line-height:1.45;text-align:center;color:var(--dim)}
 @media(prefers-reduced-motion:no-preference){
   #la-panel:not([hidden]){animation:la-in .16s ease-out}
+  #luma-agent .la-launch[data-mood=working]:before{animation:la-orbit 3.2s linear infinite}
+  #luma-agent .la-launch[data-mood=working]>.run-luma{animation:la-think 2.8s ease-in-out infinite}
+  :is(#luma-agent,#la-panel) [data-mood=working]>.run-luma:before,
+  :is(#luma-agent,#la-panel) [data-mood=working]>.run-luma:after{animation:la-type 1.6s ease-in-out infinite}
+  :is(#luma-agent,#la-panel) [data-mood=working]>.run-luma:after{animation-delay:-.14s}
+  .la-laptop:before{animation:la-spark 2.8s ease-in-out infinite}
   :is(#la-panel,#luma-agent):is([data-phase=listening],[data-phase=speaking],[data-phase=working]) .la-wave i{animation-name:la-beat;animation-duration:.85s;animation-iteration-count:infinite}
   #la-panel[data-phase=listening] .la-orb{animation:la-glow 2s ease-in-out infinite alternate}
 }
+@keyframes la-orbit{to{transform:rotate(332deg)}}
+@keyframes la-think{20%,70%{transform:rotate(3deg)}45%{transform:rotate(-3deg)}85%{transform:translateY(-1px)}}
+@keyframes la-type{0%,18%,36%,54%,72%,100%{translate:0 0}9%,27%,45%,63%{translate:0 -4px}}
+@keyframes la-spark{60%{transform:scale(.8)}80%{transform:scale(1.25) rotate(90deg)}100%{transform:rotate(90deg)}}
 @keyframes la-glow{to{box-shadow:0 0 0 8px #45ddc025,0 0 0 16px #45ddc010,0 9px 36px #2bd4be36}}
 @keyframes la-in{from{transform:translateY(6px);opacity:.3}}
 @keyframes la-beat{0%,100%{transform:scaleY(.55)}50%{transform:scaleY(1.1)}}

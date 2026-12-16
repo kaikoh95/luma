@@ -20,7 +20,7 @@ export function fillProviders(picker,descriptor,draft){
   const id=current.enabled?current.provider:''
   picker.replaceChildren(new Option('Use fallback model',''))
   for(const p of orderedProviders(descriptor.providers)){
-    const option=new Option(providerLabel(p),p.id)
+    const option=new Option(settingsLabel(p),p.id)
     option.disabled=!p.available
     picker.append(option)
   }
@@ -113,7 +113,7 @@ function disclosure(p,primary=false){
     p.nativeTasks===true?' For machine tasks, this agent uses its own tools, settings and permissions. Luma handles actions in the app.':
       ' This coordinator runs the agent in a dedicated workspace.'
   return p.name+' receives messages, recent context and tool results.'+
-    (external?' Provider charges may apply.':'')+scope
+    (external && !(primary && p.detail?.includes('Provider charges may apply.'))?' Provider charges may apply.':'')+scope
 }
 
 // Saving is the explicit authorization. Do not invalidate active jobs or
@@ -136,34 +136,85 @@ export function providerAction(picker,descriptor,cli,connectors,button,note){
 }
 
 const features=[['default','Native permissions'],['chat','Chat'],['notes','Notes'],['schedules','Schedules'],['goals','Goals']]
-const choices=items=>Array.isArray(items)?items.filter(item=>typeof item==='string' && item):[]
+const choices=items=>Array.isArray(items)?[...new Set(items.filter(item=>typeof item==='string' && item))]:[]
+function modelCount(provider){
+  const n=choices(provider.options?.models).length
+  return n?' · '+n+(n===1?' model':' models'):''
+}
+function settingsLabel(p){
+  return providerLabel({...p,name:p.name+modelCount(p)})
+}
+
+// Show other detected tools beside the primary selection. These are draft
+// changes, just like choosing an entry in the full provider dropdown.
+function providerAlternatives(picker,descriptor){
+  const panel=el('div')
+  panel.className='ar-alternatives'
+  const available=descriptor.providers.filter(p=>p.available && p.kind!=='current')
+  const tools=available.filter(p=>p.kind==='worker' || p.kind==='cli')
+  const detected=descriptor.providers.filter(p=>p.detected && !p.available && ['worker','cli'].includes(p.kind))
+  const rows=[]
+  // Large server catalogs remain in the searchable native picker.
+  for(const p of (available.length<=5?available:tools)){
+    const button=el('button',p.name+(p.kind==='cli'?' · Text only':'')+modelCount(p))
+    button.type='button'
+    button.onclick=()=>{
+      picker.value=p.id
+      picker.dispatchEvent(new Event('input',{bubbles:true}))
+      picker.focus({preventScroll:true})
+    }
+    rows.push({id:p.id,button})
+  }
+  const list=el('div')
+  list.append(el('span','Also available'),...rows.map(row=>row.button))
+  panel.append(list)
+  for(const p of detected){
+    const info=el('details')
+    info.append(el('summary',p.name+' · Needs setup'),el('p',p.detail||'Check setup on this machine and scan again.'))
+    panel.append(info)
+  }
+  function render(){
+    for(const {id,button} of rows) button.hidden=picker.value===id
+    list.hidden=rows.every(({button})=>button.hidden)
+    panel.hidden=list.hidden && !detected.length
+  }
+  picker.after(panel)
+  return {panel,render}
+}
 // Only coordinators advertising provider-specific options receive overrides.
 // Each form has its own drafts, but saving updates the provider across features.
 export function cliControls(picker,descriptor,draft){
   const group=el('section'),prefix=picker.id==='agent-chat-provider'?'agent-chat-cli':'agent-cli'
   group.className='ar-cli'
   group.id=prefix
-  picker.after(group)
+  const alternatives=prefix==='agent-cli'?providerAlternatives(picker,descriptor):null
+  const anchor=alternatives?.panel||picker
+  anchor.after(group)
   const drafts=new Map()
   if(draft?.workerOptions) drafts.set(draft.provider,draft.workerOptions)
-  let current,options,model,effort,error
+  let current,options,model,custom,effort,error
   const permissions=new Map()
+  const manual=()=>!!custom && model?.value==='*'
+  const modelId=()=>manual()?custom.value.trim():model?.value||''
   function values(){
-    const data={model:model?.value||'',effort:effort?.value||''}
+    const data={model:modelId(),effort:effort?.value||''}
     if(permissions.size) data.permissions=Object.fromEntries([...permissions].map(([key,select])=>[key,select.value]))
     return data
   }
-  const changed=()=>!!options && ((model?.value||'')!==(options.model||'') || (effort?.value||'')!==(options.effort||'') ||
+  const changed=()=>!!options && (modelId()!==(options.model||'') || (effort?.value||'')!==(options.effort||'') ||
     [...permissions].some(([key,select])=>select.value!==(options.permissions?.[key]||'')))
-  const validModel=()=>!model || model.tagName!=='INPUT' || /^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,99})?$/.test(model.value)
+  const validModel=()=>!manual() || /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(modelId())
   const unavailable=()=>[...permissions.values()].find(select=>select.selectedOptions[0]?.disabled)
-  const valid=()=>validModel() && !unavailable()
+  const missing=()=>model?.selectedOptions[0]?.disabled
+  const valid=()=>validModel() && !missing() && !unavailable()
   function validate(){
     if(!error) return
     const invalid=!validModel()
-    model?.setAttribute('aria-invalid',String(invalid))
+    custom?.setAttribute('aria-invalid',String(invalid))
+    model?.setAttribute('aria-invalid',String(!!missing()))
     for(const select of permissions.values()) select.setAttribute('aria-invalid',String(!!select.selectedOptions[0]?.disabled))
-    error.textContent=invalid?'Start with a letter or number. Use only letters, numbers, dots, underscores or hyphens.':
+    error.textContent=missing()?'This model is no longer available. Choose another model.':
+      invalid?'Enter a model ID starting with a letter or number. Use only letters, numbers, dots, underscores or hyphens.':
       unavailable()?'A saved permission mode is unavailable. Select a supported mode.':''
   }
   function field(title,name,element,parent=group){
@@ -200,7 +251,7 @@ export function cliControls(picker,descriptor,draft){
     }
     function count(){
       const n=[...permissions].filter(([key,s])=>key!=='default' && s.value).length
-      summary.textContent='Overrides by feature'+(n?' · '+n:'')
+      summary.textContent='Permissions by feature'+(n?' · '+n:'')
     }
     count()
     more.oninput=count
@@ -213,7 +264,7 @@ export function cliControls(picker,descriptor,draft){
   }
   function refreshEffort(value){
     if(!effort) return
-    const key=model?.value||''
+    const key=modelId()
     const items=choices(Object.hasOwn(options.byModel||{},key)?options.byModel[key]:options.efforts)
     fill(effort,items,value)
     effort.parentElement.hidden=!items.length
@@ -222,33 +273,40 @@ export function cliControls(picker,descriptor,draft){
     if(current===picker.value) return
     if(options) drafts.set(current,values())
     current=picker.value
+    alternatives?.render()
     const provider=descriptor.providers.find(p=>p.id===current)
     options=provider?.available && ['worker','cli'].includes(provider.kind)?provider.options:undefined
     group.replaceChildren()
     group.hidden=true
-    model=effort=error=undefined
+    model=custom=effort=error=undefined
     permissions.clear()
     if(!options) return
     const initial=drafts.get(current)||options
     const models=choices(options.models)
-    if(options.customModel===true){
-      model=field('CLI model','model',el('input'))
-      model.placeholder='CLI default'
-      model.spellcheck=false
-      model.autocapitalize='off'
-      model.maxLength=100
-      model.value=initial.model||''
-      model.setAttribute('aria-describedby',prefix+'-error')
-      if(models.length){
-        const list=el('datalist')
-        list.id=prefix+'-models'
-        for(const id of models) list.append(new Option(id,id))
-        model.setAttribute('list',list.id)
-        model.after(list)
-      }
-    }else if(models.length){
-      model=field('CLI model','model',el('select'))
+    if(models.length || options.customModel===true || initial.model){
+      model=field('Model','model',el('select'))
       fill(model,models,initial.model)
+      model.setAttribute('aria-describedby',prefix+'-error')
+      const other=initial.model && !models.includes(initial.model)
+      if(options.customModel===true){
+        model.append(new Option('Other model…','*'))
+        custom=field('Model ID','custom',el('input'))
+        custom.placeholder='Enter a model ID'
+        custom.spellcheck=false
+        custom.autocapitalize='off'
+        custom.maxLength=100
+        custom.setAttribute('aria-describedby',prefix+'-error')
+        if(other){
+          model.value='*'
+          custom.value=initial.model
+        }
+        custom.parentElement.hidden=!manual()
+      }else if(other){
+        const missing=new Option('Unavailable · '+initial.model,initial.model)
+        missing.disabled=true
+        model.append(missing)
+        model.value=initial.model
+      }
     }
     if(options.efforts?.length || Object.keys(options.byModel||{}).length){
       effort=field('Reasoning effort','effort',el('select'))
@@ -256,7 +314,9 @@ export function cliControls(picker,descriptor,draft){
     }
     modes(initial)
     if(!model && !effort && !permissions.size){options=undefined;return}
-    const hint=el('p','Shared across features using this provider.')
+    const hint=el('p',model && !models.length && custom?
+      'This tool didn’t list model names. Use its default or choose Other model to enter an ID.':
+      model || effort?'These defaults apply wherever you use this provider.':'')
     error=el('p')
     error.id=prefix+'-error'
     error.setAttribute('role','status')
@@ -265,16 +325,19 @@ export function cliControls(picker,descriptor,draft){
     validate()
   }
   group.oninput=event=>{
-    if(event.target===model) refreshEffort(effort?.value)
+    if(event.target===model || event.target===custom){
+      if(custom) custom.parentElement.hidden=!manual()
+      refreshEffort(effort?.value)
+    }
     validate()
   }
   group.onkeydown=event=>{
-    if(event.key==='Enter' && event.target===model && model.tagName==='INPUT' && !event.isComposing)
+    if(event.key==='Enter' && event.target===custom && !event.isComposing)
       event.preventDefault()
   }
   render()
-  return {render,changed,valid,dispose:()=>group.remove(),
-    fields:()=>options?{workerOptions:values()}:{},focus:()=>(!validModel()?model:unavailable()||model)?.focus()}
+  return {render,changed,valid,dispose:()=>{alternatives?.panel.remove();group.remove()},
+    fields:()=>options?{workerOptions:values()}:{},focus:()=>(!validModel()?custom:missing()?model:unavailable()||model)?.focus()}
 }
 
 function confirmation(id){
@@ -498,7 +561,7 @@ export function agentRouting(anchor,descriptor,save,open,saved=false){
     if(!label(choice?.id) || choice.id==='default' || !label(choice.name) ||
        typeof choice.external!=='boolean' || choice.available===false || choices.has(choice.id)) continue
     choices.set(choice.id,choice)
-    picker.append(new Option(providerLabel(choice),choice.id))
+    picker.append(new Option(settingsLabel(choice),choice.id))
   }
   if(r.chatProvider!=='default' && !choices.has(r.chatProvider)){
     const missing=new Option('Saved fallback unavailable','')

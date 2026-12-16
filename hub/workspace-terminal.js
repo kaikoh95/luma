@@ -1,5 +1,5 @@
 // The authenticated pool owner can operate tmux on the coordinator without
-// capturing its screen. Scope each list and live client to one Advanced view.
+// capturing its screen. Scope each list and all its clients to one Advanced view.
 import {manageLocalSession,manageSession} from './session-manage.js'
 import {baseId} from './coordinator.js'
 import {requireThat} from './core.js'
@@ -20,7 +20,7 @@ export async function workspaceTerminal(cloud,self,data,signal){
       requireThat(typeof countOnly==='boolean',400,invalid)
       const result=await hub.assistance.relay.direct(self,target,{op:'inventory',countOnly,client},signal)
       requireThat(result?.ok && cloud.pairingOwner(self),403,invalid)
-      return {...result.inventory,terminalRef:result.terminalRef}
+      return {...result.inventory,terminalRef:result.terminalRef,terminalRefs:result.terminalRefs}
     }
     if(op==='sessionManage') return manageSession(hub,self,{action:data.action,target,client,...(data.action==='create'?{name:data.name}:{ref})},signal)
     requireThat(terminalOp(op),400,invalid)
@@ -48,17 +48,17 @@ export async function workspaceTerminal(cloud,self,data,signal){
     scope.until=current()+120000
     const authorized=()=>clients.get(client)===scope && allowed()
     const result=await localInventory(hub,countOnly,authorized,signal,scope)
-    return {...result,terminalRef:hub.terminal.currentRef(scope)}
+    return {...result,...hub.terminal.status(scope)}
   }
   if(op==='sessionManage'){
     requireThat(scope && scope.until>current(),403,invalid)
     return manageLocalSession(hub,scope,data,allowed,signal)
   }
   requireThat(terminalOp(op) && scope && scope.until>current(),403,invalid)
-  // A fresh frame keeps Luma's client alive. If the page disappears,
-  // openTerminal's liveness check releases only our client.
+  // The visible pane keeps the whole view alive. If the page disappears,
+  // each Luma client releases its own connection without ending the session.
   const valid=()=>allowed() && clients.get(client)===scope && scope.until>current() && scope.liveUntil>current()
-  if(op!=='terminalAttach') requireThat(valid(),403,invalid)
+  if(op!=='terminalAttach' || hub.terminal.currentRef(scope)) requireThat(valid(),403,invalid)
   scope.liveUntil=current()+30000
   scope.until=current()+120000
   return hub.terminal.handle(scope,{op,ref,input},valid)

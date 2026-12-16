@@ -59,9 +59,15 @@ async function exercise(portal){
         if(f.fail===op){f.fail=null;throw Error('Private diagnostic')}
         if(op==='load') return {checkedAt:'2026-07-09T11:27:40Z',total:f.total??f.rows.length,
           attached:f.rows.filter(r=>r.attached).length,partial:f.partial,sessions:f.rows}
-        if(op==='attach') f.attached=args[0]
-        if(op==='detach') f.attached=undefined
-        if(op==='frame') return f.frame
+        if(op==='attach'){
+          f.refs?.push(args[0])
+          f.attached=args[0]
+        }
+        if(op==='detach'){
+          f.refs=f.refs?.filter(id=>id!==args[0])
+          f.attached=f.refs?.at(-1)
+        }
+        if(op==='frame') return f.frames?.[args[0]]||f.frame
       }finally{f.count--}
     }
     window.openView=mode=>{
@@ -69,7 +75,7 @@ async function exercise(portal){
       f.view=sessionView({host:document.getElementById('shell'),machine:'Cinema <svg>',platform:remote?'linux':'macos',inline:true,active:()=>f.active,
         close:()=>{f.closed++;f.view.dispose()},load:data=>call('load',data),
         terminal:mode==='access'?{request:()=>call('request'),hint:'Ask for access.',requestLabel:'Request screen'}:
-          {attached:()=>f.attached,attach:id=>call('attach',id),detach:id=>call('detach',id),remote,
+          {attached:()=>f.attached,refs:()=>f.refs,attach:id=>call('attach',id),detach:id=>call('detach',id),remote,
            frame:id=>call('frame',id),input:(id,data)=>call('input',id,data)}})
     }
     openView('access')
@@ -468,6 +474,62 @@ async function exercise(portal){
   assert.equal(await page.evaluate(()=>f.closed),3)
   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length,f.count]),[0,0,0])
   assert.equal((await calls('load')).every(c=>JSON.stringify(c[1])==='{"countOnly":false}'),true)
+  // One set of controls drives the expanded terminal. Both clients stay
+  // attached, even when the inventory is filtered or an old frame is late.
+  await page.evaluate(({ref,other})=>{
+    Object.assign(f,{calls:[],active:true,attached:undefined,refs:[],frames:{
+      [ref]:{...f.frame,pane:'%31',rows:60,lines:Array.from({length:60},(_,i)=>'First session '+i)},
+      [other]:{...f.frame,pane:'%51',lines:['Second session']}
+    },rows:[
+      {ref,name:'First',windows:2,attached:true},
+      {ref:other,name:'Second',windows:1,attached:false}
+    ]})
+    openView()
+  },{ref,other})
+  const show=name=>button('Show terminal '+name)
+  const firstRow=list.first(),secondRow=list.nth(1)
+  await firstRow.locator('.sv-attach').click()
+  await pre.filter({hasText:'First session 59'}).waitFor()
+  await pre.evaluate(el=>{el.scrollTop=13})
+  await secondRow.locator('.sv-attach').click()
+  await pre.filter({hasText:'Second session'}).waitFor()
+  assert.equal(await pre.count(),1)
+  assert.equal(await pre.textContent(),'Second session')
+  assert.deepEqual(await calls('detach'),[])
+  assert.deepEqual(await calls('attach'),[['attach',ref],['attach',other]])
+  assert(await show('First').isVisible())
+  await pre.press('x')
+  await wait('input',1)
+  await check(320,'dark')
+  await check(1024,'light')
+  await page.evaluate(()=>{f.hold='frame'})
+  await page.waitForFunction(()=>f.hold===null)
+  await pre.press('y')
+  await show('First').click()
+  assert.equal(await pre.textContent(),'')
+  assert(await field.isDisabled())
+  await page.evaluate(()=>f.pending.resolve())
+  await pre.filter({hasText:'First session 59'}).waitFor()
+  assert.equal(await pre.evaluate(el=>el.scrollTop),13)
+  assert(await show('Second').isVisible())
+  await pre.press('z')
+  await wait('input',2)
+  assert.deepEqual(await calls('input'),[
+    ['input',other,{pane:'%51',text:'x'}],['input',ref,{pane:'%31',text:'z'}]
+  ])
+  await firstRow.locator('.sv-detach').click()
+  await pre.filter({hasText:'Second session'}).waitFor()
+  assert.deepEqual(await calls('detach'),[['detach',ref]])
+  await firstRow.locator('.sv-attach').click()
+  await pre.filter({hasText:'First session 59'}).waitFor()
+  await secondRow.locator('.sv-detach').click()
+  await secondRow.locator('.sv-attach').waitFor()
+  assert.deepEqual(await calls('detach'),[['detach',ref],['detach',other]])
+  assert.match(await pre.textContent(),/First session/)
+  await page.evaluate(()=>{f.refs=[];f.attached=undefined;f.view.sync()})
+  await pre.waitFor({state:'hidden'})
+  assert.equal(await pre.textContent(),'')
+  assert.equal(await root.locator('.sv-expand').count(),0)
   await page.close()
 }
 try{

@@ -403,6 +403,21 @@ function workerFixture(hub){
   hub.data.workerPreferences={'worker:codex':{model:'alpha',effort:'low',permissions:{chat:'read-only',default:'workspace-write'}}}
 }
 
+test('opening settings leaves existing chat picks valid until the scanned tool list changes',async t=>{
+  const {portal,hub}=await open(t)
+  workerFixture(hub)
+  const discover=()=>portal.call('agent',{op:'chatProviders',target:'mac'})
+  const scan=()=>portal.call('agent',{op:'scan'})
+  const {revision}=await discover()
+  const choice={id:'worker:codex',revision,model:'beta',effort:'high'}
+  await scan()
+  assert.equal(hub.agent.chatSelection('mac','mac',choice).options.model,'beta')
+  hub.agent.scanWorkers=async()=>[]
+  await scan()
+  assert.throws(()=>hub.agent.chatSelection('mac','mac',choice),{status:409})
+  assert.notEqual((await discover()).revision,revision)
+})
+
 test('owner chat choices are scoped to provider, machine and discovery revision, including native work and delegation',async t=>{
   const {portal,hub,pair,decisions,calls}=await open(t)
   workerFixture(hub)

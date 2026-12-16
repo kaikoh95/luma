@@ -51,6 +51,21 @@ try{
   const url='http://127.0.0.1:'+app.port
   await page.goto(url+'/#token='+app.token)
   await page.fill('#input','Preserve my draft')
+  const launch=page.locator('.la-launch')
+  const headerFits=async()=>{
+    assert(await launch.evaluate(button=>{
+      const rect=el=>el.getBoundingClientRect()
+      const bounds=rect(button),icon=rect(button.querySelector('.run-luma'))
+      const header=rect(button.closest('header')),account=rect(document.getElementById('account-button'))
+      const hangup=rect(document.querySelector('.la-hangup'))
+      return icon.width>=(innerWidth>800?52:44) && bounds.top>=header.top && bounds.bottom<=header.bottom &&
+        account.right<=innerWidth && bounds.left>=rect(document.getElementById('preview-open')).right &&
+        (hangup.width?bounds.right<=hangup.left && hangup.right<=account.left:bounds.right<=account.left)
+    }),'The larger Luma mascot fits between the preview, call and account controls')
+  }
+  await launch.waitFor()
+  await headerFits()
+  assert(await launch.locator('.la-laptop').isHidden())
   await page.click('.la-voice')
   assert.equal(await page.evaluate(()=>window.calls),0)
   await page.click('.la-start')
@@ -79,17 +94,31 @@ try{
   await page.waitForSelector('#la-panel[data-phase=paused]')
   assert.equal(await page.evaluate(()=>window.listening),null)
   await page.click('.la-collapse')
+  await page.setViewportSize({width:320,height:670})
+  await page.waitForSelector('.la-hangup')
+  await headerFits()
   await page.click('.la-hangup')
   await page.click('.la-launch')
   await page.waitForSelector('.la-start')
-  await page.setViewportSize({width:320,height:670})
-  scripts.push(decide('luma.navigate',{page:'usage'}))
-  await page.fill('#la-panel textarea','Show my usage')
-  await page.press('#la-panel textarea','Enter')
+  const before=await launch.boundingBox(),held=Promise.withResolvers()
+  scripts.push(held.promise)
+  try{
+    await page.fill('#la-panel textarea','Show my usage')
+    await page.press('#la-panel textarea','Enter')
+    await page.getByRole('button',{name:'Luma · Working'}).waitFor()
+    await launch.locator('.la-laptop').waitFor()
+    await page.locator('#la-panel .la-laptop').waitFor()
+    assert.deepEqual(await launch.boundingBox(),before)
+    assert.equal(await launch.evaluate(button=>button.getAnimations({subtree:true}).length),0,'Reduced motion leaves a static working pose')
+  }finally{
+    held.resolve(decide('luma.navigate',{page:'usage'}))
+  }
   await page.waitForFunction(()=>location.pathname==='/usage')
+  await launch.locator('.la-laptop').waitFor({state:'hidden'})
   assert.equal(requests.length,3)
   for(const width of [320,390,900,1240]){
     await page.setViewportSize({width,height:700})
+    await headerFits()
     assert(await page.evaluate(()=>['#la-panel','.la-launch','#account-button','.la-view'].every(s=>{
       const r=document.querySelector(s).getBoundingClientRect()
       return r.width && r.right<=innerWidth+1 && r.x>=-1 && r.bottom<=innerHeight+1

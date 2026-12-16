@@ -92,6 +92,45 @@ test('owner terminal sessions bind scoped refs to a single tab and end on revoca
   assert.equal(permitted(),false)
   await assert.rejects(invoke(write),{status:403})
 })
+test('a workspace view can switch among its own attached sessions without exposing refs to another view',async t=>{
+  const {hub,call,owner,bind}=await pool(t)
+  bind(owner)
+  const opened=[],inputs=[]
+  hub.terminal=new TerminalSessions('linux',async({id,authorized,signal})=>{
+    const {promise:closed,resolve}=Promise.withResolvers()
+    opened.push({id,authorized,resolve})
+    signal.addEventListener('abort',resolve,{once:true})
+    return {closed,detach:async()=>resolve(),input:async()=>inputs.push(id)}
+  })
+  hub.readTmux=async({issue})=>({inventory:{checkedAt:new Date().toISOString(),total:2,attached:0,
+    sessions:['$1','$2'].map(id=>({ref:issue(id,'101'),name:'session'+id.slice(1),windows:1,attached:false}))}})
+  const client=randomUUID(),other=randomUUID()
+  const send=(data,id=client)=>call(owner,{target:'mac',client:id,...data},'workspaceTerminal')
+  const list={op:'inventory',countOnly:false}
+  const {sessions,terminalRefs}=await send(list)
+  assert.deepEqual(terminalRefs,[])
+  const [a,b]=sessions.map(s=>s.ref)
+  for(const ref of [a,b]) await send({op:'terminalAttach',ref})
+  const live=await send(list)
+  assert.deepEqual(live.terminalRefs,[a,b])
+  assert.equal(live.terminalRef,b)
+  assert.deepEqual(live.sessions.map(s=>s.ref),[a,b])
+  const second=await send(list,other)
+  assert.deepEqual(second.terminalRefs,[])
+  assert.equal(second.terminalRef,undefined)
+  assert(!second.sessions.some(s=>[a,b].includes(s.ref)))
+  await assert.rejects(send({op:'terminalAttach',ref:second.sessions[0].ref},other),{status:409})
+  await assert.rejects(send({op:'terminalDetach',ref:b},other),{status:409})
+  for(const ref of [b,a]) await send({op:'terminalInput',ref,input:{pane:'%1',text:'test'}})
+  assert.deepEqual(inputs,['$2','$1'])
+  opened[1].resolve()
+  await Promise.resolve()
+  assert.deepEqual((await send(list)).terminalRefs,[a])
+  await assert.rejects(send({op:'terminalFrame',ref:b}),{status:409})
+  await send({op:'terminalDetach',ref:a})
+  assert.deepEqual((await send(list)).terminalRefs,[])
+  assert(opened.every(item=>!item.authorized()))
+})
 const platform=process.platform==='darwin'?'macos':'linux'
 test('new and end session use a validated name or an issued numeric reference, with no command input',
  {skip:!availableTerminal(platform)},async()=>{
