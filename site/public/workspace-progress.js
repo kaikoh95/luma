@@ -46,7 +46,7 @@ function progressRows(state,threads,turns,waiting){
     const priority=proposal?0:pending?1:t.state==='review'?2:blocked?3:t.state==='running'?4:t.state==='queued'?5:6
     const badge=['Review','Review','Review','Blocked','Running','Queued','Waiting'][priority]
     const detail=choose?'Choose a machine':proposal?'Agent · '+(action?.title||'Review proposed action'):
-      pending?(job.canReview?'Review in Activity':'Review on the destination'):
+      pending?(job.canReview?'Review in History':'Review on the destination'):
       blocked?(step?.title||'Goal needs attention'):
       agent && t.state==='running' && action?.title?'Agent · '+action.title:t.detail
     rows.push({id,title:title||'Untitled chat',machine,detail,priority,badge,route,goalId:goal?.id,jobId:job?.id,
@@ -125,7 +125,7 @@ export function scheduledRows(state,now=Date.now()){
     }else if(job?.status==='pending'){
       if(device?.online===false){badge='Waiting';message='Device offline'}
       else if(job.approvedUntil>now){badge='Waiting';message='Approved, awaiting device'}
-      else{badge='Review';message=job.canReview?'Review in Activity':'Review on the destination'}
+      else{badge='Review';message=job.canReview?'Review in History':'Review on the destination'}
     }else if(job?.status==='running'){
       badge='Waiting'
       message='Awaiting receipt'

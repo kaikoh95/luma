@@ -178,7 +178,10 @@ dialog:has(.schedule-fields){width:min(548px,calc(100vw - 24px));scroll-padding-
 .machines .flex{min-width:0}
 .machines .meta{display:block;margin-top:4px;font-size:11px}
 .machines button>svg{width:15px;color:var(--dim)}
-#local-install{display:inline-flex;align-items:center;gap:8px;text-decoration:none;color:var(--ink)}
+#link-release{display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+.release-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:16px}
+.release-actions .btn{justify-content:center;padding-inline:8px;white-space:normal}
+@media(max-width:370px){.release-actions{grid-template-columns:1fr}}
 .private-url{margin-top:12px;background:var(--paper);color:var(--teal);font-size:13px;padding:10px 12px;border-radius:10px;overflow-wrap:anywhere;user-select:all}
 @media(max-width:935px){.machines{grid-template-columns:1fr}}
 .setup-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -357,9 +360,7 @@ dialog:has(.model-settings){width:min(510px,calc(100vw - 24px));scroll-padding-b
 .account-device.screen-access{width:100%;text-align:left}.screen-access b{color:var(--teal);font-weight:550}.screen-access:hover{background:var(--mint)}
 
 
-.release-preview{margin-top:14px;font-size:13px}
-.release-preview summary{color:var(--teal);cursor:pointer}
-.release-preview p{user-select:text;margin-top:8px}
+.release-preview{margin-top:14px;padding:14px;background:var(--paper);border:1px solid var(--line);border-radius:12px;font-size:13px;color:var(--ink);user-select:text;max-height:min(38dvh,310px);overflow:auto;overscroll-behavior:contain}
 #modal-error.copy-ok{color:var(--teal);font-weight:540}
 
 /* Owner chat tools and Agent setup */

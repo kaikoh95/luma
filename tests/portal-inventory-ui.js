@@ -32,7 +32,12 @@ await portalFixture(async({page,hub,cloud,desk,settled,refresh,history})=>{
   assert.equal(await page.locator('#machines [data-inventory]').count(),0)
   assert.match(await page.locator('.pool-access').textContent(),/Add account.*local member/)
   assert.deepEqual(await page.locator('#rail nav [data-nav]').evaluateAll(nodes=>nodes.map(n=>n.dataset.nav)),
-    ['chats','organizer','goals','schedules','workflows','activity','clips','machines','advanced'])
+    ['chats','organizer','goals','schedules','workflows','clips','machines','advanced','activity'])
+  assert.match(await page.locator('#rail [data-nav=activity]').getAttribute('aria-keyshortcuts'),/Control\+9/)
+  await page.keyboard.press('Control+9')
+  await page.locator('[data-page=activity] h1').waitFor()
+  assert.equal(await page.innerText('[data-page=activity] h1'),'History')
+  assert.equal(new URL(page.url()).hash,'#activity')
   assert.deepEqual(await page.locator('.rail-bottom [data-nav]').evaluateAll(nodes=>nodes.map(n=>n.dataset.nav)),['usage','settings'])
   assert.deepEqual(calls,[])
   await page.locator('#rail [data-nav=advanced]').press('Enter')

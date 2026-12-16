@@ -216,7 +216,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
         }
         const actions=step=>{
           if(!receipt(step) || ![...$('jobs').children].some(el=>el.dataset.job===step.jobId)) return
-          const show=make('button','View in Activity')
+          const show=make('button','View in History')
           show.type='button'
           show.className='minor'
           show.onclick=()=>{

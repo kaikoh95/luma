@@ -14,7 +14,8 @@ const releaseDir=join(root,'releases')
 const privateOrigin='http://100.99.99.4:9443'
 const builds={macos:'Luma-macOS-arm64.zip',windows:'Luma-Windows-x64.zip'}
 const linux={'linux-x64':'Luma-Linux-x64.tar.gz','linux-arm64':'Luma-Linux-arm64.tar.gz'}
-const release='https://github.com/kaikoh95/luma/releases/download/v0.6.38/'
+const release='https://github.com/kaikoh95/luma/releases/download/v0.6.39/'
+const github=release.replace('/download/','/tag/').slice(0,-1)
 const digest=name=>createHash('sha256').update(name).digest('hex')
 let browser,app
 try {
@@ -30,6 +31,10 @@ try {
   await context.route('**/*',async route=>{
     const req=route.request()
     const {origin,pathname}=new URL(req.url())
+    if(req.url()===github && req.isNavigationRequest()){
+      assert.equal(req.headers().referer,undefined)
+      return route.fulfill({contentType:'text/html',body:'<title>GitHub fixture</title>'})
+    }
     if(req.method()!=='GET'||![mac,privateOrigin].includes(origin)){
       errors.push('Unexpected request outside the read-only fixture')
       return route.abort()
@@ -107,13 +112,58 @@ try {
     await page.locator('#target svg').first().waitFor()
     await action('accounts').click()
     await action('link-access').click()
-    const publicPrompt=await copy(action('link-release-prompt'),true)
+    const panel=page.locator('#dialog')
+    const link=panel.getByRole('link',{name:'Visit GitHub'})
+    const original=page.url()
+    const writes=await page.evaluate(()=>window.writes.length)
+    const back=async key=>{
+      await panel.getByRole('button',{name:'Back',exact:true}).press('Enter')
+      await action(key).waitFor()
+      assert.equal(await page.evaluate(()=>document.activeElement.dataset.do),key)
+      assert.equal(page.url(),original)
+    }
+    await link.waitFor()
+    await checkWidth(320)
+    assert.equal(await link.getAttribute('href'),github)
+    const [popup]=await Promise.all([page.waitForEvent('popup'),link.click()])
+    await popup.waitForLoadState()
+    assert.equal(popup.url(),github)
+    assert.equal(await popup.evaluate(()=>window.opener===null),true)
+    await popup.close()
+    await action('link-release-qr').click()
+    await panel.locator('img.qr').waitFor()
+    assert.equal(await link.getAttribute('href'),github)
+    await checkWidth(320)
+    await back('link-release-qr')
+    await action('link-release-steps').press('Enter')
+    const platform=panel.locator('#release-platform')
+    assert.equal(await link.getAttribute('href'),github)
+    assert.equal(await platform.evaluate(el=>el.matches(':focus:not([data-quiet-focus])')),true)
+    for(const [key,filename] of Object.entries({...builds,...linux})){
+      await platform.selectOption(key)
+      assert.ok((await panel.locator('#release-steps').innerText()).includes(filename))
+      await checkWidth(320)
+    }
+    await back('link-release-steps')
+    await action('link-release-prompt').click()
+    await checkWidth(320)
+    assert.equal(await page.evaluate(()=>window.writes.length),writes,'Browsing install pages leaves the clipboard alone')
+    assert.equal(await platform.evaluate(el=>el.matches(':focus[data-quiet-focus]')),true)
+    const preview=panel.locator('.release-preview')
+    const publicPrompt=await copy(action('link-release-copy'),true)
+    assert.equal(publicPrompt,await preview.textContent())
     for(const file of Object.values({...builds,...linux})) assert.ok(publicPrompt.includes(release+file))
     assert.equal(publicPrompt.split(release).length-1,5,'Four desktop packages and the checksum file')
     assert.match(publicPrompt,/Start coordinator/)
     assert.match(publicPrompt,/\.\/Luma\.sh/)
+    await platform.selectOption('windows')
+    assert.equal(await panel.locator('#modal-error').textContent(),'')
+    const windowsPrompt=await copy(action('link-release-copy'),true)
+    assert.equal(windowsPrompt,await preview.textContent())
+    assert.ok(windowsPrompt.includes(release+builds.windows))
+    assert.ok(!windowsPrompt.includes(release+builds.macos))
+    await back('link-release-prompt')
     await action('link-guide').click()
-    const panel=page.locator('#dialog')
     await action('link-prompt').waitFor()
     assert.match(await panel.innerText(),/Tailscale/i)
     assert.deepEqual(await page.locator('#setup-platform option').evaluateAll(opts=>opts.map(o=>o.value)),['',...Object.keys({...builds,...linux})])
@@ -261,7 +311,7 @@ try {
   assert.match(copied,/Ollama, LM Studio or llama.cpp/)
   assert.match(copied,/DMG.*Windows.*Linux.*workspace/is)
   assert.doesNotMatch(copied,/Tailscale|source ZIP/i)
-  assert.ok(copied.includes('v0.6.38'))
+  assert.ok(copied.includes('v0.6.39'))
   await phone.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw Error('denied')}})
   await phone.click('#copy-setup')
   assert.ok(await phone.locator('#setup-prompt').isVisible())

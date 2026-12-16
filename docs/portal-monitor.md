@@ -26,7 +26,7 @@ Status shows which agents are loaded and the last completed sample. Wait a few s
 | Four consecutive disconnected tunnel samples | Require a healthy private socket and a working Internet check on every sample. Recheck the tunnel PID and socket before restarting only the tunnel. |
 | Unconfirmed connectivity, an ambiguous response or a changed process | Discard the failure streak and wait. |
 
-Samples must be 45–150 seconds apart with a consistent process and failure type. Each service gets **one restart attempt per outage**, recorded before invoking launchd. Two consecutive healthy samples release the lock. A separate 15-minute cooldown applies between attempts, including failed attempts. A persistent failure needs operator attention. Check the private service logs on the Mac. A restart can interrupt in-flight work, so check coordinator Activity before retrying a request.
+Samples must be 45–150 seconds apart with a consistent process and failure type. Each service gets **one restart attempt per outage**, recorded before invoking launchd. Two consecutive healthy samples release the lock. A separate 15-minute cooldown applies between attempts, including failed attempts. A persistent failure needs operator attention. Check the private service logs on the Mac. A restart can interrupt in-flight work, so check coordinator History before retrying a request.
 
 ## Probes and privacy
 

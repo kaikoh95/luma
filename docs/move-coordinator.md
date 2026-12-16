@@ -50,7 +50,7 @@ On the destination, protect any existing profile separately and set it aside bef
 
 Run **`check`** against the restored profile. It verifies the prepared contents and portal, but cannot prove who supplied the backup. If it fails, keep both copies stopped and restore a complete trusted backup. After a successful check, run **`adopt`** on the destination only. Then start Luma there normally.
 
-- Open the existing linked web pool and verify notes, recent web chats, files and account permissions. Review **Activity** before repeating any work.
+- Open the existing linked web pool and verify notes, recent web chats, files and account permissions. Review **History** before repeating any work.
 - Check the machine list. A destination that was already paired may also appear under its old device identity. Verify which entry is the coordinator before removing stale pairings. Windows native actions may still require the separate paired companion.
 - Review network access and reconnect direct devices to the new reachable address. Use fresh **Accounts → Pair device** invitations where necessary. Recheck screen permissions, sharing, saved destinations, clipboard sync and [AI providers](ai.md).
 - Review targets, time zones, next runs and permissions before resuming individual schedules. Restore automatic startup and recovery only on the new coordinator. Keep the old profile offline.

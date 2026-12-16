@@ -1,4 +1,4 @@
-import {releasePage,releasePrompt} from './release.js'
+import {packages,releasePage,releasePrompt} from './release.js'
 import {setupSteps,setupText,onboardingPrompt,privacy,troubleshooting,privateInstaller} from './tailscale-setup.js'
 import {platforms,valid} from './builds.js'
 // Installed machines and browser profiles have independent invitations.
@@ -10,18 +10,20 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
       <button data-do="link-mac"><span class="tile blue">${icon('Laptop')}</span><span class="flex"><b>${mac?'Linked coordinator · '+esc(mac.accountName):'Join another coordinator'}</b><span class="meta">${mac?esc(mac.name)+' · '+(mac.online?'Online':'Offline'):'Use an app invitation from its owner'}</span></span>${icon('ChevronRight')}</button>
     </section>`
   }
-  async function access() {
+  const github=()=>`<a class="btn primary" id="link-release" href="${releasePage}" target="_blank" rel="noopener noreferrer">Visit GitHub${icon('ArrowUpRight')}</a>`
+  const back=action=>button('link-access','Back','',action)
+  async function access(restore) {
     modal('Install on another device','<div class="meta" id="private-check">Checking download options…</div>')
+    const check=$('#private-check')
     const info=await api('browser/status')
-    if(!$('#private-check') || !$('#dialog').open) return
+    if(!check.isConnected || !$('#dialog').open) return
     const enabled=info.enabled,origin=info.origin
     const data=state()
     const address=enabled?origin+'/install':''
     modal('Install on another device',`<div class="row">${icon('Download')}<b>GitHub Releases</b></div>
       <p class="schedule-note">Download for macOS, Windows or Linux. No VPN or sign-in needed.</p>
-      <div class="row">${button('link-release',icon('Link2')+'Copy GitHub link','primary')}${button('link-release-qr',icon('QrCode')+'Show QR')}</div>
-      <div class="row">${button('link-release-prompt',icon('Sparkles')+'Copy AI prompt')}<a class="btn" id="local-install" href="/install" target="_blank" rel="noopener noreferrer">${icon('Download')}Install steps</a></div>
-      <details class="release-preview"><summary>Review installation prompt</summary><p class="prompt-preview">${esc(releasePrompt())}</p></details>
+      <div class="release-actions">${github()}${button('link-release-qr',icon('QrCode')+'Show QR')}
+        ${button('link-release-prompt',icon('Sparkles')+'AI prompt')}${button('link-release-steps',icon('ListChecks')+'Install steps')}</div>
       <div class="row">${button('people-pair','Pair installed app','',data.account.id)}</div>
       <hr><div class="row">${icon('ShieldCheck')}<b>Optional private access</b></div>
       <div class="row">${button('link-guide','Set up Tailscale')}</div>
@@ -34,6 +36,37 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
         `<p class="meta schedule-note">${esc(info.reason)||'Allow the download page and invited browsers on your private Tailscale address. No public DNS or certificate request. Access resumes when Luma restarts.'}</p>
         ${info.available?`<div class="private-url">${esc(origin)}</div>
         <div class="row">${button('link-start','Enable private web access','primary',origin)}</div>`:''}`}`)
+    const trigger=[...$('#dialog').querySelectorAll('.release-actions button')].find(el=>el.dataset.do===restore)
+    ;(trigger || $('#link-release')).focus({preventScroll:true})
+  }
+  function installation(action,pointer){
+    const prompt=action==='link-release-prompt'
+    modal(prompt?'AI setup prompt':'Install steps',`
+      ${prompt?'<p>Review the prompt, then copy it to your AI assistant on the new computer.</p>':''}
+      <label for="release-platform">New computer</label>
+      <select id="release-platform">${prompt?'<option value="">Any supported computer</option>':''}
+        ${Object.entries(platforms).map(([key,p])=>`<option value="${key}">${esc(p.title)}</option>`).join('')}</select>
+      ${prompt?'<div class="release-preview prompt-preview" tabindex="0" role="region" aria-label="Installation prompt"></div>':'<div id="release-steps"></div>'}
+      <div class="row">${prompt?button('link-release-copy',icon('Copy')+'Copy AI prompt','primary'):github()}${back(action)}</div>`)
+    const source=$('#release-platform')
+    const draw=()=>{
+      $('#modal-error').textContent=''
+      const key=source.value
+      if(prompt){
+        const preview=$('.release-preview')
+        preview.textContent=releasePrompt(key)
+        preview.scrollTop=0
+      }else{
+        const platform=platforms[key]
+        const steps=['Visit GitHub and download '+packages[key]+' from Assets. Check the file against SHA256SUMS.',...platform.steps]
+        $('#release-steps').innerHTML=`<p class="schedule-note">${esc(platform.requirements)}</p>
+          <ol class="setup-list">${steps.map(step=>'<li>'+esc(step)+'</li>').join('')}</ol>`
+      }
+    }
+    source.onchange=draw
+    draw()
+    source.toggleAttribute('data-quiet-focus',pointer)
+    source.focus({preventScroll:true})
   }
   let files=[]
   const options=()=>{
@@ -66,14 +99,20 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
       if(source.isConnected && Array.isArray(result.files)){files=result.files.filter(valid);if(source.value) draw()}
     }).catch(()=>{}) // The written instructions still work before a build is staged.
   }
-  async function command(action,id){
+  async function command(action,id,pointer=false){
     const {linkedMac:mac,webOrigin,accounts}=state()
-    if(action==='link-release') return copy(releasePage)
-    if(action==='link-release-prompt') return copy(releasePrompt())
+    if(action==='link-release-prompt' || action==='link-release-steps') return installation(action,pointer)
+    if(action==='link-release-copy'){
+      const preview=$('.release-preview'),text=preview.textContent
+      return copy(text,()=>preview.isConnected && $('#dialog').open && preview.textContent===text)
+    }
     if(action==='link-release-qr'){
+      const trigger=$('.release-actions [data-do=link-release-qr]')
       const {qr}=await api('browser/release-qr')
-      return modal('Get Luma from GitHub',`<div class="center"><p>Scan to choose your platform. Pair later on Wi-Fi.</p><img class="qr" alt="Public GitHub Release" src="${qr}"></div>
-      <div class="row">${button('link-release','Copy GitHub link','primary')}${button('link-access','Back')}</div>`)
+      if(!trigger?.isConnected || !$('#dialog').open) return
+      modal('Get Luma from GitHub',`<div class="center"><p>Scan to choose a download for your computer.</p><img class="qr" alt="Public GitHub Release" src="${qr}"></div>
+      <div class="row">${github()}${back(action)}</div>`)
+      return $('#link-release').focus({preventScroll:true})
     }
     if(action==='link-guide') return guide()
     if(action==='link-steps'||action==='link-prompt'){
@@ -85,7 +124,7 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
       }
       return
     }
-    if(action==='link-access') return access()
+    if(action==='link-access') return access(id)
     if(action==='link-qr'){
       const {qr}=await api('browser/qr')
       return modal('Download Luma',`<div class="center"><p>Scan from a device on Tailscale.</p><img class="qr" alt="Private install page" src="${qr}">

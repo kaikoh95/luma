@@ -2,10 +2,12 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
-## Version 0.6.38
+## Version 0.6.39
 
+- Open History from the last sidebar item. Check ⌘ ⇧ 9 on Mac and Ctrl ⇧ 9 in the local dashboard. The web workspace uses ⌘ 9 or Ctrl 9.
+- On Mac, choose **All Chats** from the menu bar with Luma hidden. Check **File → Transcribe Recording** on macOS 26 or later.
+- In **Install on another device**, visit GitHub and check Back from the QR code, AI prompt and install steps. Only the explicit copy button should change the clipboard.
 - Choose a workflow and a note with `@`. Check the exact copies in the sent message. Test a machine change and disconnection before sending.
-
 - Test chats, goals, schedules and workflow edits in both the app and web workspace.
 - Check the portal at 320 and 390 pixels, then at desktop width. Open a page link and reload it. Confirm the keyboard focus ring follows the control.
 - Attach to a disposable tmux session, type, detach and confirm the session survives. Check that revoking access ends input.

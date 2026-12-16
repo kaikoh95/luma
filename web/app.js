@@ -695,7 +695,7 @@ function jobCard(job,turn){
     <span class="status ${job.status}">${icon(symbol)}${status}</span></div><h3 dir="auto">${esc(job.summary)}</h3>
     ${job.result?'<div class="result">'+esc(job.result)+'</div>':''}
     ${approval && job.action==='shortcut'?'<div class="result">Review the named shortcut before running. It can perform multiple actions.</div>':''}
-    ${guarded && !sending && job.status==='pending' && !job.approvedUntil?'<div class="result">Check the current request and device access in Activity.</div>':
+    ${guarded && !sending && job.status==='pending' && !job.approvedUntil?'<div class="result">Check the current request and device access in History.</div>':
       !approval && job.status==='pending'?`<div class="result">${hint}</div>`:''}
     ${controls?'<div class="row">'+controls+'</div>':''}</article>`
 }
@@ -719,7 +719,7 @@ function chatTurn(msg,i,job,activeGoal,files,canContinue,canSchedule,outputs){
   return `${msg.text?`<div class="user bubble">${esc(msg.text)}</div>`:''}
     <div class="answer ${job?.status==='pending'?'waiting':''}">${avatar}<div>
     ${agent.trace(msg,i,files,outputs)}
-    ${msg.jobId || (msg.agent?.pending && job)?jobCard(job,msg):`<div class="bubble">${msg.reply?'':esc(progress || 'Request interrupted. Check Activity.')}</div>
+    ${msg.jobId || (msg.agent?.pending && job)?jobCard(job,msg):`<div class="bubble">${msg.reply?'':esc(progress || 'Request interrupted. Check History.')}</div>
     ${pool.choice(msg.offerId)}
     ${canContinue?`<div class="agent-continue">${button('continue-agent','Continue','',msg.turnId)}<span>Pick up from verified work</span></div>`:''}
     ${canSchedule?`<div class="row plan-chat"><button type="button" class="btn primary" data-do="review-schedule" data-id="${esc(msg.turnId)}" aria-haspopup="dialog">${icon('CalendarClock')}Review schedule</button></div>`:''}
@@ -921,7 +921,7 @@ async function openScreenControls(id){
   return assist.command('assist-request')
 }
 function activityPage(){
-  return listTitle('Activity')+`
+  return listTitle('History')+`
     <div id="activity-problem"></div>
     <div id="work-panel"></div>
     <div id="scheduled-work"></div>
@@ -1218,7 +1218,7 @@ const needsInput=()=>waitingChats({state,history:historyList,online})
 function openWaiting({id,turn,handoff:marker,kind}){
   if(!resumeHistory()) return
   const request=needsInput().find(h=>h.chatId===id && h.turnId===turn && h.id===marker && h.kind===kind)
-  if(!request) return toast('This request changed. Check Activity for the latest status.')
+  if(!request) return toast('This request changed. Check History for the latest status.')
   navigate('chat',id)
   if(handoff){
     handoff.node.tabIndex=-1
@@ -1868,7 +1868,7 @@ function render(scroll=false) {
     main.dataset.view=['home','chat'].includes(view)?view:'list'
   }
   if(changed('title',[view,current?.title])){
-    $('#page').textContent=({home:'Companion',chats:'Chats',pool:'Machine pool',advanced:'Advanced',chat:current?.title,goals:'Goals',activity:'Activity',notes:'Notes',clipboard:'Clipboard',accounts:'Accounts',schedules:'Schedules',workflows:'Workflows',usage:'Usage'})[view]
+    $('#page').textContent=({home:'Companion',chats:'Chats',pool:'Machine pool',advanced:'Advanced',chat:current?.title,goals:'Goals',activity:'History',notes:'Notes',clipboard:'Clipboard',accounts:'Accounts',schedules:'Schedules',workflows:'Workflows',usage:'Usage'})[view]
     $('#page').className='cut'
   }
   if(online && changed('privacy',[withAI(),state.intelligence])){
@@ -2157,7 +2157,7 @@ async function readTurn({chat,item,token}){
     changedTurn(chat,item)
     item.phase='failed'
     item.received=true
-    item.detail='This turn is unavailable. Check Activity before trying again.'
+    item.detail='This turn is unavailable. Check History before trying again.'
   }finally{if(statusRequests.get(item)===token) statusRequests.delete(item)}
   if(!saveTimer) saveTimer=setTimeout(flushStatuses,32)
 }
@@ -2725,7 +2725,7 @@ async function command(action,id='',checkpointId,pointer=false){
     if(selected && !pairAccount(selected)) throw Error('This membership is no longer available. Check Accounts.')
     return connections.command(action,selected)
   }
-  if(action.startsWith('link-')) return connections.command(action,id)
+  if(action.startsWith('link-')) return connections.command(action,id,pointer)
   if(action==='cloud-app'||action==='cloud-browser') return createInvite(action==='cloud-browser',true)
   if(action==='cloud-sign-in') return signIn()
   if(action==='cloud-pair-workspace') return createInvite(true,true,true)

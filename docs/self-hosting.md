@@ -162,7 +162,7 @@ The portal and identity provider must be trusted. The portal serves the browser 
 
 The coordinator enforces permissions. Requests to a user's own machines may run immediately. Other accounts' machines need explicit grants and review. A linked browser can read eligible shared clips and request supervised Mac assistance with separate consent. Review [pool access](portal-accounts.md) and [AI provider settings](ai.md) before inviting users.
 
-The portal host must stay awake and connected. The Mac LaunchAgents require a logged-in user. The optional [portal monitor](portal-monitor.md) checks stalled services. The [Mac login helper](mac-login.md) starts a separate desktop coordinator. A restart interrupts in-memory delivery queues and unused codes. Check Activity before retrying a timed-out request because an action may already have run.
+The portal host must stay awake and connected. The Mac LaunchAgents require a logged-in user. The optional [portal monitor](portal-monitor.md) checks stalled services. The [Mac login helper](mac-login.md) starts a separate desktop coordinator. A restart interrupts in-memory delivery queues and unused codes. Check History before retrying a timed-out request because an action may already have run.
 
 | Resource | Limit |
 | --- | --- |
@@ -256,7 +256,7 @@ curl -q --noproxy '*' --max-time 5 -sS -I -o /dev/null -w '%{http_code}\n' \
 curl -q --max-time 10 -sS -I -o /dev/null -w '%{http_code}\n' "$origin/workspace"
 ```
 
-Expect 200 from both. A public 200 alone cannot identify the serving host. Check the connector in Cloudflare and ask an existing user to sign in at the usual URL, open their linked pool and verify a familiar chat with its coordinator online. If access is missing, pause and investigate before creating fresh pairings. Check Activity for receipts before retrying any interrupted work. Re-enable monitoring on the destination only after verification.
+Expect 200 from both. A public 200 alone cannot identify the serving host. Check the connector in Cloudflare and ask an existing user to sign in at the usual URL, open their linked pool and verify a familiar chat with its coordinator online. If access is missing, pause and investigate before creating fresh pairings. Check History for receipts before retrying any interrupted work. Re-enable monitoring on the destination only after verification.
 
 ### Roll back safely
 

@@ -141,7 +141,7 @@ sealed partial class MainWindow : Form {
     static string Summary(Exception error) => error switch {
         UserError => error.Message,
         HttpRequestException => "Cannot reach the coordinator. Check your connection and pairing.",
-        TaskCanceledException => "The coordinator took too long. Check activity before retrying.",
+        TaskCanceledException => "The coordinator took too long. Check History on the coordinator before retrying.",
         UnauthorizedAccessException => "Access denied. Choose a folder you can use, or cancel to skip.",
         IOException => "Windows could not save the change.",
         _ => "This operation could not be completed. Please try again."

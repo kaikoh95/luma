@@ -988,7 +988,7 @@ function reviewAction(job,turn,decision='review',trigger){
   const original=proof(latest)
   const changed='This request changed. Check the current proposal before reviewing it again.'
   if(!original) return status(changed,true)
-  // Keep regular Activity requests on their existing one-shot confirmation
+  // Keep regular History requests on their existing one-shot confirmation
   // path. Only Agent proposals have a live step to recheck before approval.
   if(!context){
     if(!confirm('Run on '+destination.name+'?\n\n'+job.summary+(job.summary?.includes(job.value)?'':'\n\n'+job.value))) return
@@ -1037,7 +1037,7 @@ function reviewAction(job,turn,decision='review',trigger){
         }else await (decline?task('resolve',{status:'cancelled'},job.id):task('approve',{},job.id))
         if(valid()) status(takeover?'Request cancelled. Waiting for the manual step.':decline?'Request declined.':'Approved. Waiting for the machine’s receipt.')
       }catch{
-        if(valid()) status('Decision unconfirmed. Checking Activity for the latest status.',true)
+        if(valid()) status('Decision unconfirmed. Checking History for the latest status.',true)
       }finally{close()}
     })
     if(outbound?.close===close) close()
@@ -2939,7 +2939,7 @@ async function run(fn,refresh=true){
     if(refresh && peer && !wakeQueued) void refreshState()
   }catch(e){
     if(version!==generation) return
-    status(e.name==='Error'?e.message:'The connection could not be verified. Check activity before retrying.',true)
+    status(e.name==='Error'?e.message:'The connection could not be verified. Check History before retrying.',true)
     if($('desk').hidden && $('connect').hidden && $('signin').hidden){
       $('load-failed').hidden=false
     }
@@ -3212,7 +3212,7 @@ $('ask').onsubmit=e=>{
       result=await task('ask',{text:message,target,context,advise:true,chatId,...(useAgent?{agent:true}:{}),
         ...(resume?{resumeTurnId:resume.turnId,agentRevision:latest.agent.revision}:{}),
         ...(turnId?{turnId,background:true}:{}),...(previousTurnId?{previousTurnId,steer:true}:{})})
-      answer=chatReply(result,result.job?.result||result.reply||'Sent. Review the request in Activity.')
+      answer=chatReply(result,result.job?.result||result.reply||'Sent. Review the request in History.')
     }catch(error){
       if(resume && error.status>=400 && error.status<500 && !editor.value){
         current(version)
@@ -3224,7 +3224,7 @@ $('ask').onsubmit=e=>{
         paintTurn()
         throw error
       }
-      answer=error.name==='Error'?error.message:'Delivery wasn’t confirmed. Check Activity before resending.'
+      answer=error.name==='Error'?error.message:'Delivery wasn’t confirmed. Check History before resending.'
     }
     // Background control is independent of the history queue. A slow
     // encrypted save must not leave Stop disabled on a running turn.

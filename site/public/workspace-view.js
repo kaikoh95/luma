@@ -79,7 +79,7 @@ function el(tag,content,cls){
   return element
 }
 
-const pages={chat:'Companion',chats:'Chats',goals:'Goals',schedules:'Schedules',workflows:'Workflows',clips:'Clipboard',organizer:'Notes & timers',machines:'Machine pool',activity:'Activity',usage:'Usage',advanced:'Advanced',settings:'Settings'}
+const pages={chat:'Companion',chats:'Chats',goals:'Goals',schedules:'Schedules',workflows:'Workflows',clips:'Clipboard',organizer:'Notes & timers',machines:'Machine pool',activity:'History',usage:'Usage',advanced:'Advanced',settings:'Settings'}
 // Hand off just the named screen. Each app opens its own account and
 // pairing. Never pass the workspace URL, a chat, note, or pairing data.
 const nativePages={chat:'home',chats:'chats',goals:'goals',schedules:'schedules',workflows:'workflows',activity:'activity',

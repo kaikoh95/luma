@@ -37,7 +37,7 @@ function actionDetail(job){
 // for old or incomplete receipts too, even when the client saw a checkpoint.
 const recoverable=row=>!!(row.agent?.recovery && !row.jobId && !row.goalId && !row.offerId &&
   !row.agent.pending && !row.agent.steps.some(s=>s.state==='running'||(s.jobId && s.state!=='done')))
-const safeError=e=>e instanceof Problem?e.message:'This turn couldn’t finish. Check Activity before retrying.'
+const safeError=e=>e instanceof Problem?e.message:'This turn couldn’t finish. Check History before retrying.'
 const signature=({text,target,agent,resumeTurnId})=>createHash('sha256').update(JSON.stringify(
   resumeTurnId?[text,target,'agent',resumeTurnId]:agent?[text,target,'agent']:[text,target])).digest('hex')
 const retiredId=(self,turn)=>createHash('sha256').update('luma.turn.v1:'+self+':'+turn.toLowerCase()).digest('base64url')
@@ -86,9 +86,9 @@ export class ChatSessions {
         this.withdraw(row)
         this.mark(row,'failed',recover?
           'The coordinator restarted. Review verified work and choose Continue to finish the task.':
-          'Interrupted by a coordinator restart. Check Activity and saved files before retrying.')
-      }else if(row.jobId || row.goalId) this.finish(row,{reply:'Check Activity for the latest result.'})
-      else this.mark(row,'failed','Interrupted by a coordinator restart. Check Activity before retrying.')
+          'Interrupted by a coordinator restart. Check History and saved files before retrying.')
+      }else if(row.jobId || row.goalId) this.finish(row,{reply:'Check History for the latest result.'})
+      else this.mark(row,'failed','Interrupted by a coordinator restart. Check History before retrying.')
     }
     if(dirty) hub.save()
   }
@@ -187,7 +187,7 @@ export class ChatSessions {
     delete row.agent.pending
     for(const s of row.agent.steps) if(s.state==='running'){
       s.state='failed'
-      s.detail='Stopped. Check Activity before retrying.'
+      s.detail='Stopped. Check History before retrying.'
     }
   }
   summary(row,compact=false){
@@ -438,7 +438,7 @@ export class ChatSessions {
     }
     const proof=retiredId(self,turnId)
     requireThat(!this.hub.data.retiredTurns?.some(([id,until])=>id===proof && until>Date.now()),
-      409,'This turn has left chat history. Check Activity before sending a new request.')
+      409,'This turn has left chat history. Check History before sending a new request.')
     let allowed
     if(agent){
       requireThat(this.hub.agent && (!prefix || prefix[0].length<text.trim().length),400,'Describe your task after Agent.')

@@ -674,7 +674,7 @@ async function progressFixture(row,self,target){
   await fresh()
   assert.equal(await work.locator('button').count(),0)
   assert.equal(hub.data.jobs.length,1)
-  console.log('PASS Activity filtering, priority, keyboard, phone layout, approvals and machine choice links.')
+  console.log('PASS History filtering, priority, keyboard, phone layout, approvals and machine choice links.')
 }
 try{
   const a=await createPool('Studio'),b=await createPool('Travel')

@@ -119,12 +119,12 @@ function addStep(session,step){
 }
 
 // Preserve the outcome in both the immediate response and persisted history.
-// Individual device receipts remain in Activity even when chat needs a summary.
+// Individual device receipts remain in History even when chat needs a summary.
 function sequenceReply(receipts,total,failure){
   const end=failure?[safe(failure,500),'Stopped before sending any further actions.']:[]
   const text=[...receipts,...end].join('\n')
   if(text.length<=10000) return text
-  const summary=receipts.length+' of '+total+' actions verified. Latest receipts below. See Activity for earlier actions.'
+  const summary=receipts.length+' of '+total+' actions verified. Latest receipts below. See History for earlier actions.'
   return [...end,summary,...receipts.slice(-16)].join('\n')
 }
 
@@ -699,7 +699,7 @@ export class AgentRuntime{
     const target=checkTarget(hub,self,device.id,action.action)
     requireThat(target.online,409,'This machine is offline. Wait for it to reconnect.')
     const identity=digest(JSON.stringify([device.id,action.action,action.value]))
-    requireThat(!row.agent.steps.some(s=>s.actionKey===identity),409,'This action was already attempted. Check Activity before repeating it.')
+    requireThat(!row.agent.steps.some(s=>s.actionKey===identity),409,'This action was already attempted. Check History before repeating it.')
     const intent=routeCommand(row.agent.goal,devices,requestedTarget)
     if(row.scheduleId) requireThat(device.id===requestedTarget && !device.shared,403,'Check the scheduled machine.')
     // A typed sequence has already been parsed, pinned and revalidated.
@@ -723,13 +723,13 @@ export class AgentRuntime{
     step.detail=safe(action.summary)
     const update=detail=>{hub.sessions.mark(row,'running',detail);hub.save()}
     const actionOffer=!direct && !sequence && hub.sessions.handoffs.offerAction(row,job)
-    update(direct?'Waiting for '+device.name:actionOffer?'Review the proposed action in chat':'Review the proposed action in Activity')
+    update(direct?'Waiting for '+device.name:actionOffer?'Review the proposed action in chat':'Review the proposed action in History')
     if(direct) await hub.runAuthorized(self,target,job)
     await this.waitForReceipt(job,signal)
     check()
     if(job.status==='pending' || job.status==='running'){
       if(job.status==='pending') hub.resolve(self,job.id,{status:'cancelled'}).catch(()=>{})
-      throw new Problem(408,'The receipt timed out. Check Activity before retrying.')
+      throw new Problem(408,'The receipt timed out. Check History before retrying.')
     }
     delete row.agent.pending
     if(job.status==='cancelled' && actionOffer?.claimed){
@@ -745,7 +745,7 @@ export class AgentRuntime{
       return {manual:true,text:JSON.stringify({machine:device.name,status:'handled by user',receipt:null,
         instruction:'Continue with the remaining task. Never repeat the cancelled action or claim it was verified.'})}
     }
-    requireThat(job.status==='done',409,'The machine returned '+job.status+'. Check Activity before continuing.')
+    requireThat(job.status==='done',409,'The machine returned '+job.status+'. Check History before continuing.')
     step.detail=safe(job.result||action.summary)
     return {actionKind:action.action,text:JSON.stringify({machine:device.name,status:'done',receipt:job.result,summary:job.summary})}
   }

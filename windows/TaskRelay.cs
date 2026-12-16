@@ -14,7 +14,7 @@ static class TaskRelay {
     public const int MaxResponse = 1 << 20;
     public const string NoClips = "Update the coordinator to sync your clipboard over encrypted tasks.";
     public const string DirectUpload = "Sharing new files and images requires direct Wi-Fi or Tailscale.";
-    const string Invalid = "Unable to verify the encrypted reply. Check activity before submitting again.";
+    const string Invalid = "Unable to verify the encrypted reply. Check History on the coordinator before submitting again.";
     static readonly JsonSerializerOptions Web = JsonSerializerOptions.Web;
     static readonly string[] Operations = ["pair","state","resources","ask","sessions","placement","shares","unpair","destinations","goals","schedules"];
 

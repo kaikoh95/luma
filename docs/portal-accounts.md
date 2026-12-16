@@ -22,11 +22,11 @@ A signed-in browser can resume a web chat, steer ongoing work and stop an exact 
 
 In **Advanced**, a linked owner workspace can also list sessions on a linked Mac or Linux desktop during approved screen sharing. [Attaching to tmux](install.md#attach-to-an-existing-tmux-session) lets the viewer type in existing sessions, even off screen. Granting the workspace **Full control** on a Mac coordinator extends this access to every browser signed in to that workspace.
 
-Choose a machine under **Run on** and describe the task in chat. In **Activity**, you can review an eligible proposal you sent to one of your own machines and confirm its exact action from the portal. Completed requests can become schedules.
+Choose a machine under **Run on** and describe the task in chat. In **History**, you can review an eligible proposal you sent to one of your own machines and confirm its exact action from the portal. Completed requests can become schedules.
 
 Opening a chat restores its draft and selection in that tab. A new conversation with unsent text appears as **Unsent draft** in that tab. Reloading the page or signing out discards unsent drafts. Other browsers see the synchronized conversation once messages have been sent.
 
-**Activity → Scheduled work** shows blocked runs first. Open one to inspect the exact step, including a draft you reopened from an earlier run. A pending approval stays available even after ten newer results arrive. Selecting an approval opens the request for review. Confirm it only after checking its device and contents.
+**History → Scheduled work** shows blocked runs first. Open one to inspect the exact step, including a draft you reopened from an earlier run. A pending approval stays available even after ten newer results arrive. Selecting an approval opens the request for review. Confirm it only after checking its device and contents.
 
 **Clipboard** retrieves that Luma account’s shared clips directly from the coordinator through encrypted tasks. Senders must be installed devices with clipboard sync enabled. The browser can copy text and download attachments. Adding and deleting clips requires a direct client. See the [workspace guide](install.md#use-clipboard-across-devices).
 

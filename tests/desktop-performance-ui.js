@@ -122,6 +122,13 @@ async function chatIndex(){
     assert.equal(await rows.count(),count)
     assert.equal(await library.getByRole('status').textContent(),count+' of 35')
   }
+  assert.deepEqual(await page.locator('aside nav [data-do]').evaluateAll(nodes=>nodes.map(n=>n.dataset.do)),
+    ['new','chats','notes','goals','schedules','workflows','clipboard','pool','accounts','advanced','activity'])
+  assert.match(await page.getAttribute('nav [data-do=advanced]','aria-keyshortcuts'),/Control\+9/)
+  await page.keyboard.press('Control+Shift+9')
+  assert.equal(await page.innerText('#page'),'History')
+  assert.equal(new URL(page.url()).pathname,'/activity')
+  await page.evaluate(()=>window.lumaNavigate('home'))
   await page.fill('#input','A draft stays here')
   await page.keyboard.press('Control+1')
   assert.equal(new URL(page.url()).pathname,'/chats')
@@ -893,7 +900,7 @@ async function activityLists(){
   assert.match(await page.locator('#activity-history').innerText(),/No finished actions yet/)
   assert.equal(await page.evaluate(()=>fixture.unexpected),undefined)
   await page.close()
-  console.log('PASS Desktop Activity · keyed receipts, approvals, counters, order, focus and scope changes')
+  console.log('PASS Desktop History · keyed receipts, approvals, counters, order, focus and scope changes')
 }
 try{
   await chatIndex()

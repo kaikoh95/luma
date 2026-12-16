@@ -246,5 +246,5 @@ await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,open,chatId,h
   await page.locator('#transcript').getByText(brief,{exact:true}).waitFor()
   assert.equal(launched.length,3)
   assert(callsOf('sessions').some(r=>r.op==='status' && r.chatId===goal.chatId && r.turnId===goal.turnId))
-  console.log('Portal Agent schedules passed owner, timing, consent, Activity, exact history, Stop, draft, 320px and accessibility checks.')
+  console.log('Portal Agent schedules passed owner, timing, consent, History, exact history, Stop, draft, 320px and accessibility checks.')
 })

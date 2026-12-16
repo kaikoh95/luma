@@ -24,7 +24,7 @@ The selected model receives your answer. Keep passwords, sign-in codes, keys and
 
 Look for the waiting request in **Work in progress** or use the shortcut from another chat. Luma rechecks the chat and active turn before showing a question or acting on your decision. The shortcut keeps ordinary composer drafts in place. Reply in the chat where the request started. An unsent answer in a private prompt clears when you leave that review.
 
-In the linked web workspace, requests that need you appear first in Conversations and Activity. Use **Review next** to return to one. If you turn on alerts in that tab, notifications omit the question and your answer.
+In the linked web workspace, requests that need you appear first in Conversations and History. Use **Review next** to return to one. If you turn on alerts in that tab, notifications omit the question and your answer.
 
 The Mac activity indicator counts requests waiting for you separately from active work. Expand a finished run’s usage to see the time you spent on live requests. It is part of total elapsed time. Model time, tokens and estimated cost appear separately.
 
@@ -227,9 +227,9 @@ You can register up to six servers. A changed tool description, schema or annota
 
 ## Review progress and device actions
 
-Open **Activity → Work in progress** on the coordinator or in the web workspace to see active conversations. Pick a row to return to the chat or review its next step. If a device is near its reserve, an eligible single device command can offer a second destination. Confirm the machine or discard the request. A named target or saved destination stays fixed. A workflow that is already running stays on its assigned machines.
+Open **History → Work in progress** on the coordinator or in the web workspace to see active conversations. Pick a row to return to the chat or review its next step. If a device is near its reserve, an eligible single device command can offer a second destination. Confirm the machine or discard the request. A named target or saved destination stays fixed. A workflow that is already running stays on its assigned machines.
 
-Watch the step list and check **Activity** for the destination and receipt. The Windows app shows the latest three steps. Each approved tool can run during the task without another prompt, subject to device review rules.
+Watch the step list and check **History** for the destination and receipt. The Windows app shows the latest three steps. Each approved tool can run during the task without another prompt, subject to device review rules.
 
 - An eligible action that matches your explicit request and chosen destination can run immediately on a machine in your account. This includes the coordinator itself in Agent mode.
 - Agent can also choose app launches, timers, volume and window controls on your own eligible machines. Other new requests, such as a model-generated URL or note, need review. Check the exact machine and arguments. Use the review control in chat when offered or review the request on its destination. Shared devices require a grant and review. Apple Shortcuts always require review.
@@ -239,9 +239,9 @@ Watch the step list and check **Activity** for the destination and receipt. The 
 
 Try `On Studio, open Calendar then on Desk PC, set a 5 minute timer` with names that match your devices. Luma checks both destinations, installed capabilities and saved routing rules before starting a fully recognized list. Put a free-form note or other text last. Luma sends the next request only after the previous device reports success. If the second device becomes unavailable, the first result stays in chat. The list stops without automatically replaying it.
 
-If you choose a remote device for an open-ended task, Agent uses that selection for device actions and app searches. A provider cannot replace a selected remote device with a different one. You can explicitly name a destination in the request. The coordinator still runs the model and holds chat files. A device action reaches the chosen machine through the existing authorized connection. Check the exact proposal in chat or Activity before approving. Someone else’s machine requires that owner’s grant and review.
+If you choose a remote device for an open-ended task, Agent uses that selection for device actions and app searches. A provider cannot replace a selected remote device with a different one. You can explicitly name a destination in the request. The coordinator still runs the model and holds chat files. A device action reaches the chosen machine through the existing authorized connection. Check the exact proposal in chat or History before approving. Someone else’s machine requires that owner’s grant and review.
 
-**Stop** withdraws pending work. **Steer** replaces the unfinished task with new instructions. Neither undoes completed changes. An action already running can still finish. After an interruption or coordinator restart, check Activity and the workspace before repeating a request.
+**Stop** withdraws pending work. **Steer** replaces the unfinished task with new instructions. Neither undoes completed changes. An action already running can still finish. After an interruption or coordinator restart, check History and the workspace before repeating a request.
 
 ### Pause a task
 
@@ -251,7 +251,7 @@ Look for **Paused** in the conversation before closing the app. If the next acti
 
 ### Continue an incomplete task
 
-Open **Activity → Ready to continue** on the coordinator or [Activity → Ready to continue](https://luma.kaikoh.io/workspace#activity) in your linked web workspace. Each entry opens a conversation for review. Checkpoints are separate from running work. The list only includes available machines and the latest confirmed turn from a chat retained on this client. If an entry disappears, check that you are in the original pool and that the machine is online.
+Open **History → Ready to continue** on the coordinator or [History → Ready to continue](https://luma.kaikoh.io/workspace#activity) in your linked web workspace. Each entry opens a conversation for review. Checkpoints are separate from running work. The list only includes available machines and the latest confirmed turn from a chat retained on this client. If an entry disappears, check that you are in the original pool and that the machine is online.
 
 When Luma can safely reuse verified work, **Continue** appears on the latest incomplete Agent turn. For example, a task might save a table and lose the connection to its provider before writing the summary. Check the saved file and receipts first.
 
@@ -261,7 +261,7 @@ If the coordinator restarts while a model is planning the next step, Luma can ke
 2. Choose **Continue**. The coordinator and native apps open a separate follow-up review. Check the original task, target and provider. The portal prepares an editable message in an empty composer and preserves any existing draft. Edit the message, for example `Use the saved table and write just the missing summary.`
 3. Check the current Agent provider, tool permissions and machine. Choose **Send** to start a new turn. Opening Continue alone runs no tools.
 
-The coordinator brings forward the original goal, earlier follow-ups and retained evidence. It checks saved files again and guards against repeating verified actions. Your follow-up can refine what remains. Changing Agent settings while reviewing a continuation requires a fresh review. If an action is unresolved, the checkpoint is stale or **Continue** is absent, check **Activity** and the receiving machine before requesting more work.
+The coordinator brings forward the original goal, earlier follow-ups and retained evidence. It checks saved files again and guards against repeating verified actions. Your follow-up can refine what remains. Changing Agent settings while reviewing a continuation requires a fresh review. If an action is unresolved, the checkpoint is stale or **Continue** is absent, check **History** and the receiving machine before requesting more work.
 
 ## Files, privacy and usage
 

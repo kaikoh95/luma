@@ -52,7 +52,7 @@ test('offline, pending, approved and executing jobs update without replacing the
   assert.match(row().detail,/Approved/)
   assert.equal(scheduledRows(state,now+101)[0].badge,'Review')
   job.canReview=true
-  assert.match(scheduledRows(state,now+101)[0].detail,/in Activity/)
+  assert.match(scheduledRows(state,now+101)[0].detail,/in History/)
   job.status='running'
   assert.match(row().detail,/Awaiting receipt/)
   assert.equal(row().goalId,'active')

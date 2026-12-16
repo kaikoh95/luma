@@ -1,4 +1,4 @@
-# Install Luma v0.6.38
+# Install Luma v0.6.39
 
 [Copy the AI setup prompt](#ask-an-ai-assistant-for-help) · [Open the web workspace](https://luma.kaikoh.io/workspace)
 
@@ -11,14 +11,14 @@ Already set up? [Return to your workspace](#return-to-your-web-workspace) or [mo
 
 ## Choose your package
 
-The [public release](https://github.com/kaikoh95/luma/releases/tag/v0.6.38) includes the required runtimes. Downloads need no login or VPN.
+The [public release](https://github.com/kaikoh95/luma/releases/tag/v0.6.39) includes the required runtimes. Downloads need no login or VPN.
 
 | Computer | Download | Requirements |
 | --- | --- | --- |
-| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/luma/releases/download/v0.6.38/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.38/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
-| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/luma/releases/download/v0.6.38/Luma-Windows-x64.zip) | Windows x64 |
-| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.38/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
-| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.38/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
+| [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/luma/releases/download/v0.6.39/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/download/v0.6.39/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
+| [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/luma/releases/download/v0.6.39/Luma-Windows-x64.zip) | Windows x64 |
+| Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.39/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
+| Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/luma/releases/download/v0.6.39/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
 
 Linux requires kernel 4.18+, glibc 2.28+ and `xdg-open` for automatic browser launch.
 
@@ -26,8 +26,8 @@ Linux requires kernel 4.18+, glibc 2.28+ and `xdg-open` for automatic browser la
 
 Use the checksum list from the **same release** as your file.
 
-- Mac DMG and [optional icons](https://github.com/kaikoh95/luma/releases/download/v0.6.38/Luma-App-Icons.zip) — [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.38/Luma-Extras-SHA256SUMS)
-- Mac ZIP, Windows ZIP and Linux archives — [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.38/SHA256SUMS)
+- Mac DMG and [optional icons](https://github.com/kaikoh95/luma/releases/download/v0.6.39/Luma-App-Icons.zip) — [Luma-Extras-SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.39/Luma-Extras-SHA256SUMS)
+- Mac ZIP, Windows ZIP and Linux archives — [SHA256SUMS](https://github.com/kaikoh95/luma/releases/download/v0.6.39/SHA256SUMS)
 
 In your downloads folder, run the matching command with your exact filename.
 
@@ -96,7 +96,7 @@ Use the coordinator’s Tailscale IPv4 address in the [direct pairing steps](#di
 - **Windows** — Paste the app invitation on the connection screen, name the PC and choose **Connect to coordinator**. Leave Luma running.
 - **Another desktop dashboard** — Choose **Accounts → Join another coordinator**, name the machine and paste its invitation. Choose **Open linked workspace** to see requests for that account.
 
-Choose the new machine in **Companion** and try `Set a 5 minute timer`. Check **Activity** and the receiving machine before retrying a timed-out request.
+Choose the new machine in **Companion** and try `Set a 5 minute timer`. Check **History** and the receiving machine before retrying a timed-out request.
 
 ## On your phone
 
@@ -107,7 +107,7 @@ Open the [web workspace](https://luma.kaikoh.io/workspace) in your browser. Sign
 Sign in with the same verified identity, select your pool and choose a machine under **Run on**. A matching email through another sign-in provider can represent a different account.
 
 - Resume a web conversation in **Recent chats**. Installed app chats stay separate.
-- Bookmark [Activity](https://luma.kaikoh.io/workspace#activity), [Usage](https://luma.kaikoh.io/workspace#usage) or [Schedules](https://luma.kaikoh.io/workspace#schedules). Check the pool before starting work.
+- Bookmark [History](https://luma.kaikoh.io/workspace#activity), [Usage](https://luma.kaikoh.io/workspace#usage) or [Schedules](https://luma.kaikoh.io/workspace#schedules). Check the pool before starting work.
 - **Sign out** ends this login. **Settings → Remove pool access for this account** revokes the link across browsers. If the coordinator is offline, ask its owner to remove the pairing under **Accounts** too.
 
 The coordinator stores encrypted web chats and pool access. The portal retains account and routing records and can derive the workspace key at sign-in. Use a trusted portal. [Account privacy and older pairings](portal-accounts.md)
@@ -155,11 +155,11 @@ Enable automatic text sharing on the sending computer, then copy a new harmless 
 
 ## Ask an AI assistant for help
 
-Copy this prompt into your assistant, or choose **Accounts → Install on another device → Copy AI prompt** in Luma.
+Copy this prompt into your assistant, or choose **Accounts → Install on another device → AI prompt → Copy AI prompt** in Luma.
 
 ```text
-Help me install Luma v0.6.38 from the public GitHub release at
-https://github.com/kaikoh95/luma/releases/tag/v0.6.38
+Help me install Luma v0.6.39 from the public GitHub release at
+https://github.com/kaikoh95/luma/releases/tag/v0.6.39
 
 Choose the installer for my operating system and processor. Use the Apple
 silicon DMG, Windows x64 ZIP, or Linux x64 or Arm64 archive.

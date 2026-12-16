@@ -177,7 +177,7 @@ try{
   await click('header [data-do="sidebar"]')
   await doIt('activity')
   await see('Device requests')
-  assert.equal(await page.locator('#page').innerText(),'Activity')
+  assert.equal(await page.locator('#page').innerText(),'History')
   assert.equal(await page.locator('[data-do=target-list],.stats').count(),0)
   await shot('activity')
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))

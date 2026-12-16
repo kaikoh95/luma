@@ -87,7 +87,7 @@ await portalFixture(async({page,hub,web,desk,cloud,chats,chatId,turnId,other,ope
   assert.doesNotMatch(await panel.innerText(),/Replacement text/)
   changed=false
   await page.setViewportSize({width:1160,height:820})
-  await actionCard.getByRole('button',{name:'View in Activity'}).click()
+  await actionCard.getByRole('button',{name:'View in History'}).click()
   await page.locator('#jobs article:focus').waitFor()
   assert.equal(await page.locator('#jobs article:focus').getAttribute('data-job'),job.id)
   assert.equal(await panel.count(),0)
@@ -125,4 +125,4 @@ await portalFixture(async({page,hub,web,desk,cloud,chats,chatId,turnId,other,ope
   assert.equal(reads.length,4)
   assert(!await page.evaluate(()=>[localStorage,sessionStorage,history.state].some(x=>JSON.stringify(x).includes('Only in the preview'))))
 })
-console.log('Portal Agent outputs passed scoped receipts, explicit verified file reads, keyboard, 320px, Activity, stale scope and privacy checks.')
+console.log('Portal Agent outputs passed scoped receipts, explicit verified file reads, keyboard, 320px, History, stale scope and privacy checks.')

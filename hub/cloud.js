@@ -383,7 +383,7 @@ export class CloudTasks {
         // process restart can only retrieve a conflict, never repeat an action.
         if(!shortRead(msg)){
           peer.history=(peer.history||[]).filter(r=>r.until>Date.now())
-          requireThat(peer.history.length<120 && !peer.history.some(r=>r.id===request),409,'Duplicate or too many requests. Check activity.')
+          requireThat(peer.history.length<120 && !peer.history.some(r=>r.id===request),409,'Duplicate or too many requests. Check History.')
           peer.history.push({id:request,until:msg.at+61000})
           hub.save()
         }else{
@@ -463,7 +463,7 @@ export class CloudTasks {
           browsers:d.capabilities.includes('browse')?names(d.browsers):[]}
       }
       case 'approve': {
-        requireThat(hub.clipOwner(self)?.platform==='web' && uuid.test(id) && !Object.keys(data).length,403,'Review the original request in Activity.')
+        requireThat(hub.clipOwner(self)?.platform==='web' && uuid.test(id) && !Object.keys(data).length,403,'Review the original request in History.')
         return hub.approveOwn(self,id)
       }
       case 'organizer': return handleOrganizer(hub,self,data,metrics)

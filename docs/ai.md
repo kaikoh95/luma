@@ -54,11 +54,11 @@ Luma encrypts saved API keys on the coordinator. The Mac package keeps the wrapp
 1. Pick **Run on** or name an authorized machine. Try `On my Mac, open Calendar then on my laptop, set a 5 minute timer`. Substitute your devices. A name that matches multiple machines needs clarification.
 2. Inspect the destination of each step. Start the plan or schedule it. An eligible routine waits for each receipt before proceeding. A failed or uncertain step pauses the goal for review.
 3. While a task is active, steer it with new instructions. In the web workspace choose **Steer** and send your change. On the coordinator type your update in the active chat. The new instruction replaces unfinished work. Use **New chat** for an independent request.
-4. **Stop** cancels generation and withdraws pending work. An action already running on a machine can still finish. A previous action is not undone. Check **Activity** before repeating it. Pause a recurring schedule separately to prevent future runs.
+4. **Stop** cancels generation and withdraws pending work. An action already running on a machine can still finish. A previous action is not undone. Check **History** before repeating it. Pause a recurring schedule separately to prevent future runs.
 
 The coordinator keeps the conversation alive when a tab closes. Keep it awake with Luma running. The receiving device must be reachable and able to run the action. On a phone, open the web workspace and choose a paired desktop as the destination. Reopen the same chat to retrieve a result. The coordinator never automatically retries an uncertain action after a restart.
 
-For an incomplete Agent task with a saved checkpoint, choose [**Continue**](agent.md#continue-an-incomplete-task) on the latest result. Review the follow-up and send it in the same chat on the original machine. Luma checks prior evidence and current permissions before doing further work. Check **Activity** first if a machine’s result is uncertain.
+For an incomplete Agent task with a saved checkpoint, choose [**Continue**](agent.md#continue-an-incomplete-task) on the latest result. Review the follow-up and send it in the same chat on the original machine. Luma checks prior evidence and current permissions before doing further work. Check **History** first if a machine’s result is uncertain.
 
 A chat session has access to supported Luma actions within its pairing. Agent’s file tools operate inside that chat’s private workspace. Chat does not grant general filesystem or shell access, override saved destinations or bypass screen consent. Other accounts need explicit grants on the receiving machine. The owner can withdraw access at any time. See the [control guide](control.md) for supervised screen sessions.
 

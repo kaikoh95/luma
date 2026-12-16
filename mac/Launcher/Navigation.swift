@@ -18,17 +18,24 @@ final class DashboardNavigation {
     }
 
     // The web sidebar uses the button position for its guarded click handler.
-    // Keep the menu key separate: Advanced is button 10, while ⌘0 opens Usage.
+    // Button 10 uses ⇧⌘9 because ⌘0 opens Usage.
     struct SidebarShortcut {
         let page: Screen
         let detail: String
-        var key: String { page == .advanced ? "9" : detail }
-        var modifiers: NSEvent.ModifierFlags { page == .advanced ? [.command, .shift] : .command }
+        var key: String { detail == "10" ? "9" : detail }
+        var modifiers: NSEvent.ModifierFlags { detail == "10" ? [.command, .shift] : .command }
+        var title: String {
+            switch page {
+            case .pool: return "Machine pool"
+            case .activity: return "History"
+            default: return page.rawValue.capitalized
+            }
+        }
     }
 
     static let sidebar: [SidebarShortcut] = {
-        let pages: [Screen] = [.chats, .notes, .goals, .schedules, .workflows, .activity,
-                               .clipboard, .pool, .accounts, .advanced, .usage]
+        let pages: [Screen] = [.chats, .notes, .goals, .schedules, .workflows, .clipboard,
+                               .pool, .accounts, .advanced, .activity, .usage]
         return pages.enumerated().map { index, page in
             SidebarShortcut(page: page, detail: page == .usage ? "0" : String(index + 1))
         }

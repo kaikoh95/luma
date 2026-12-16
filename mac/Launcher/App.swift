@@ -3,8 +3,8 @@ import WebKit
 import UserNotifications
 import UniformTypeIdentifiers
 
-// Only sign-in, the two fixed Help destinations and reviewed browser handoffs may
-// open in the default browser. Never navigate the dashboard web view there.
+// Open sign-in, release pages, Help and reviewed handoffs in the default
+// browser. Never navigate the dashboard web view there.
 private enum DashboardLink {
     static let guide = URL(string: "https://github.com/kaikoh95/luma/blob/main/docs/self-hosting.md")!
     static let support = URL(string: "https://buymeacoffee.com/kaikoh")!
@@ -48,6 +48,10 @@ private enum DashboardLink {
                 if (link.matches('main[data-page="chat"] #agent-handoff #handoff-site > a#handoff-open-site[href]')) return true
                 if (link.matches('dialog#dialog[open] #modal .modal-body a#workspace-signin[href]'))
                     return link.href.split('#')[0] === 'https://luma.kaikoh.io/workspace' && (!link.hash || /^#(device=|pair=)/.test(link.hash))
+                if (link.matches('dialog#dialog[open] #modal .modal-body a#link-release[href]')) {
+                    const prefix = 'https://github.com/kaikoh95/luma/releases/tag/v'
+                    return link.href.startsWith(prefix) && /^[0-9]+[.][0-9]+[.][0-9]+$/.test(link.href.slice(prefix.length))
+                }
                 if (!link.matches('dialog#dialog[open] #modal .modal-body > footer.settings-help > a[href]')) return false
                 return (link.id === 'self-hosting-guide' && link.href === '\(guide.absoluteString)') ||
                     (link.id === 'support-luma' && link.href === '\(support.absoluteString)')
@@ -210,6 +214,8 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
                 : NSImage(systemSymbolName: "circle.inset.filled", accessibilityDescription: "Luma")
             self.updateBadge(self.pending)
         }
+        let chats = shortcut("All Chats", symbol: "bubble.left.and.bubble.right", action: #selector(openChats))
+        chats.keyEquivalent = "1"
         let history = shortcut("Clipboard History", symbol: "doc.on.clipboard", action: #selector(openHistory(_:)))
         if shortcuts.history {
             history.keyEquivalent = "v"
@@ -221,9 +227,6 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         if #available(macOS 15, *) {
             statusMenu.addItem(.separator())
             shortcut("Record Meeting or Screen…", symbol: "record.circle", action: #selector(openMeeting))
-        }
-        if #available(macOS 26, *) {
-            shortcut("Transcribe Recording…", symbol: "waveform", action: #selector(transcribeNote))
         }
         #endif
         workItem = shortcut(activity.summary, symbol: "chart.bar", action: #selector(openWork))
@@ -271,6 +274,11 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         #endif
         file.addItem(withTitle: "Show Luma", action: #selector(openDashboard), keyEquivalent: "").target = self
         file.addItem(withTitle: "Open Web Dashboard", action: #selector(openBrowser), keyEquivalent: "").target = self
+        #if compiler(>=6.0)
+        if #available(macOS 26, *) {
+            file.addItem(withTitle: "Transcribe Recording…", action: #selector(transcribeNote), keyEquivalent: "").target = self
+        }
+        #endif
         file.addItem(.separator())
         file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         let edit = submenu("Edit")
@@ -283,14 +291,13 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         let view = submenu("View")
         for shortcut in DashboardNavigation.sidebar {
             let page = shortcut.page
-            let title = page == .pool ? "Machine pool" : page.rawValue.capitalized
-            let item = view.addItem(withTitle: title, action: #selector(openSidebar(_:)), keyEquivalent: shortcut.key)
+            let item = view.addItem(withTitle: shortcut.title, action: #selector(openSidebar(_:)), keyEquivalent: shortcut.key)
             item.keyEquivalentModifierMask = shortcut.modifiers
             item.target = self
             item.representedObject = page.rawValue
             // Status-item key equivalents only work while that menu is open.
             // Keep the application shortcut without duplicating the command in View.
-            if page == .schedules {
+            if page == .chats || page == .schedules {
                 item.isHidden = true
                 item.allowsKeyEquivalentWhenHidden = true
             }
@@ -360,7 +367,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
 
     // AppKit can restore the previous application when a status menu closes.
     // Defer activation until tracking ends and only then present a sheet or route.
-    private enum MenuRequest { case show, history, schedules, record, transcribe, activity }
+    private enum MenuRequest { case show, clipboard, schedules, record, screen(DashboardNavigation.Screen) }
     private var pendingMenu: MenuRequest?
     private var openingFromMenu = false
     private func fromStatus(_ request: MenuRequest) {
@@ -393,22 +400,18 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         }
         switch request {
         case .show: show(pending > 0 ? .review : nil)
-        case .history: show(.history)
+        case .clipboard: show(.history)
         case .schedules: show(.schedules)
-        case .activity: showCoordinator(.screen(.activity))
+        case .screen(let screen): showCoordinator(.screen(screen))
         case .record:
             show()
             guard window.attachedSheet == nil else { return }
             meeting?.openSetup()
-        case .transcribe:
-            show()
-            guard window.attachedSheet == nil else { return }
-            if audio.active { NSSound.beep(); return }
-            transcriber.open(from: window)
         }
     }
 
-    @objc private func openHistory(_ sender: Any?) { fromStatus(.history) }
+    @objc private func openChats() { fromStatus(.screen(.chats)) }
+    @objc private func openHistory(_ sender: Any?) { fromStatus(.clipboard) }
     @objc private func openSchedules() { fromStatus(.schedules) }
     @objc private func openMeeting() { fromStatus(.record) }
     @objc private func openSidebar(_ sender: NSMenuItem) {
@@ -423,12 +426,17 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     @objc private func openPermissions() { permissions.open() }
     @objc private func openDashboard() { show() }
     @objc private func cancelTranscription(_ notification: Notification) { transcriber.cancel() }
-    @objc private func transcribeNote() { fromStatus(.transcribe) }
+    @objc private func transcribeNote() {
+        show()
+        guard window.attachedSheet == nil else { return }
+        if audio.active { NSSound.beep(); return }
+        transcriber.open(from: window)
+    }
     @objc private func openSettings() { showCoordinator(.screen(.settings)) }
     @objc private func openGuide() { NSWorkspace.shared.open(DashboardLink.guide) }
     @objc private func openSupport() { NSWorkspace.shared.open(DashboardLink.support) }
     @objc private func openAgent() { showCoordinator(.agentSetup) }
-    @objc private func openWork() { fromStatus(.activity) }
+    @objc private func openWork() { fromStatus(.screen(.activity)) }
 
     private func installAwakeOption(in menu: NSMenu) {
         let entry = menu.addItem(withTitle: "Keep Mac awake during Agent work", action: #selector(toggleAwake), keyEquivalent: "")

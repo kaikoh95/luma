@@ -97,12 +97,14 @@ struct NavigationTests {
             precondition(Screen(url: URL(string: "luma://open/" + name)!)?.rawValue == name)
         }
         let shortcuts = DashboardNavigation.sidebar
-        precondition(shortcuts.map(\.page) == [.chats, .notes, .goals, .schedules, .workflows, .activity,
-                                                .clipboard, .pool, .accounts, .advanced, .usage])
+        precondition(shortcuts.map(\.page) == [.chats, .notes, .goals, .schedules, .workflows, .clipboard,
+                                                .pool, .accounts, .advanced, .activity, .usage])
+        precondition(shortcuts.map(\.title) == ["Chats", "Notes", "Goals", "Schedules", "Workflows", "Clipboard",
+                                                 "Machine pool", "Accounts", "Advanced", "History", "Usage"])
         precondition(shortcuts.map(\.key) == ["1","2","3","4","5","6","7","8","9","9","0"])
         precondition(shortcuts.map(\.detail) == ["1","2","3","4","5","6","7","8","9","10","0"])
         for shortcut in shortcuts {
-            let expected: NSEvent.ModifierFlags = shortcut.page == .advanced ? [.command, .shift] : .command
+            let expected: NSEvent.ModifierFlags = shortcut.page == .activity ? [.command, .shift] : .command
             precondition(shortcut.modifiers == expected)
         }
         for invalid in [
@@ -208,6 +210,12 @@ struct NavigationTests {
         _ = try await page.evaluateJavaScript(script)
         try await expect("goals")
         _ = try await page.evaluateJavaScript("history.pushState(null, '', '/goals')")
+        routes.request(.screen(.chats))
+        try await expect("chats")
+        _ = try await page.evaluateJavaScript("history.pushState(null, '', '/chats')")
+        routes.request(.screen(.activity))
+        try await expect("activity")
+        _ = try await page.evaluateJavaScript("history.pushState(null, '', '/activity')")
         routes.request(.screen(.workflows))
         try await expect("workflows")
         _ = try await page.evaluateJavaScript("history.pushState(null, '', '/workflows')")
