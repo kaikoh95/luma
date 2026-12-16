@@ -128,13 +128,76 @@ try{
       await alert.filter({hasText:text}).waitFor()
     }
     await submit.click()
-    await update({machines:machines.slice(1),rows:[]})
+    await update({machines:[{...machines[0],online:false}],rows:[]})
     await page.evaluate(()=>finishScan({}))
     await alert.filter({hasText:/unavailable/}).waitFor()
     await update({machines,rows:[]})
     await submit.click()
     await page.evaluate(()=>{library.dispose();finishScan({})})
     assert.deepEqual(await actions(),Array(5).fill('studio'))
+    // Discovery may check capabilities, but must neither send the address
+    // nor start a job when the selected computer drops offline.
+    await page.evaluate(async machines=>{
+      const {mountBrowsers}=await import('/browser-review.js')
+      const {libraryHeader,libraryBlank}=await import('/sidebar.js')
+      window.events=[]
+      window.scans=[]
+      window.library=mountBrowsers(document.querySelector('main>div'),{machines,rows:[]},{
+        libraryHeader,libraryBlank,settings(){},open(){events.push('opened')},
+        discover:(request,signal)=>new Promise(resolve=>{
+          scans.push({request,signal,finish:patch=>resolve({host:request.target,browserStart:true,
+            revision:'rev',providers:[{id:'test'}],defaultProvider:'test',...patch})})
+        }),
+        submit:async(text,a,b,options)=>events.push(options)
+      })
+    },machines)
+    const suggestion=page.locator('.bl-suggest')
+    const offline=[{...machines[0],online:false},machines[1]]
+    const old={id:'old',name:'Laptop',online:true}
+    let next=0
+    const finish=async (target='desk',patch={})=>{
+      const index=next++
+      await page.waitForFunction(index=>!!scans[index],index)
+      assert.deepEqual(await page.evaluate(index=>scans[index].request,index),{op:'chatProviders',target})
+      await page.evaluate(({index,patch})=>scans[index].finish(patch),{index,patch})
+    }
+    await url.fill('example.org/guide')
+    await update({machines:offline,rows:[]})
+    await page.waitForFunction(()=>scans.length===1)
+    await update({machines,rows:[]})
+    assert(await page.evaluate(()=>scans[0].signal.aborted))
+    await finish()
+    assert(await suggestion.isHidden())
+    assert.equal(await picker.inputValue(),'studio')
+    await update({machines:offline,rows:[]})
+    await finish('desk',{defaultProvider:''})
+    assert(await suggestion.isHidden())
+    assert(await submit.isDisabled())
+    await update({machines:offline,rows:[]})
+    assert.equal(await page.evaluate(()=>scans.length),next)
+    await update({machines:[offline[0],old,offline[1]],rows:[]})
+    await finish('old',{browserStart:false})
+    await finish()
+    await suggestion.waitFor()
+    assert.equal(await suggestion.textContent(),'Use Work <desk>')
+    assert(await submit.isDisabled())
+    await check()
+    await picker.selectOption('desk')
+    assert(await suggestion.isHidden())
+    await update({machines,rows:[]})
+    await picker.selectOption('studio')
+    await update({machines:machines.slice(1),rows:[]})
+    await finish()
+    await suggestion.click()
+    assert(await suggestion.isHidden())
+    assert.equal(await picker.inputValue(),'desk')
+    assert.equal(await url.inputValue(),'example.org/guide')
+    assert.deepEqual(await actions(),[])
+    await submit.click()
+    await finish()
+    assert.deepEqual(await actions(),[{target:'desk',browserStart:'https://example.org/guide',
+      agentChoice:{id:'test',revision:'rev'}},'opened'])
+    await page.evaluate(()=>library.dispose())
     assert.deepEqual(errors,[])
     await page.close()
   }

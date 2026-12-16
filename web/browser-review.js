@@ -341,7 +341,13 @@ export function mountBrowsers(host,data,{discover,submit,open,settings,libraryHe
   const controller=new AbortController()
   let current=data
   const live=()=>!controller.signal.aborted && host.isConnected && !host.hidden && !document.hidden
+  const readyProvider=view=>view?.revision && view.providers?.find(p=>p.id===view.defaultProvider && p.available!==false)
   const library=browserLibrary(host,{...data,libraryHeader,libraryBlank,open,settings,
+    async checkMachine(target,signal){
+      // Check only capabilities. The draft address stays here until Open browser.
+      const view=await discover({op:'chatProviders',target},signal)
+      return view?.host===target && view.browserStart===true && !!readyProvider(view)
+    },
     async start({target,url}){
       const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(20000)])
       let view
@@ -352,8 +358,8 @@ export function mountBrowsers(host,data,{discover,submit,open,settings,libraryHe
         throw Error('This machine is unavailable. Check its connection and try again.')
       if(view?.host!==target) throw Error('Enable AI sharing on this machine or choose another computer.')
       if(view.browserStart!==true) throw Error('Update Luma and check for a supported browser on this machine.')
-      const provider=view.providers?.find(p=>p.id===view.defaultProvider && p.available!==false)
-      if(!provider || !view.revision) throw Error('Choose a default AI provider on this machine first.')
+      const provider=readyProvider(view)
+      if(!provider) throw Error('Choose a default AI provider on this machine first.')
       const agentChoice={id:provider.id,revision:view.revision}
       const ref=await submit('Browse '+url,undefined,undefined,{target,browserStart:url,agentChoice})
       if(live()) open(ref)
@@ -361,7 +367,7 @@ export function mountBrowsers(host,data,{discover,submit,open,settings,libraryHe
   return {update(next){current=next;library.update(next)},dispose(){controller.abort();library.dispose()}}
 }
 
-export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start,open,settings,libraryHeader,libraryBlank}){
+export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start,checkMachine,open,settings,libraryHeader,libraryBlank}){
   const root=element('section',null,'browser-library chat-library')
   const header=libraryHeader('browsers',create),add=header.lastElementChild
   const blank=libraryBlank('browsers'),title=blank.querySelector('h2'),emptyTitle=title.textContent
@@ -400,7 +406,13 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
   setup.onclick=()=>{if(!disposed && !pending) settings()}
   const status=element('p',null,'bl-status')
   status.role='status'
-  form.append(inputs,hint,alert,status,setup)
+  const suggest=element('button',null,'bl-suggest')
+  suggest.type='button'
+  suggest.hidden=true
+  const recovery=element('div',null,'bl-recovery')
+  recovery.setAttribute('aria-live','polite')
+  recovery.append(suggest)
+  form.append(inputs,hint,alert,status,recovery,setup)
   blank.append(form)
   const list=element('ul',null,'cl-list')
   list.setAttribute('aria-label','Browser sessions')
@@ -410,6 +422,40 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
   const labels={opening:'Opening',review:'Review needed',manual:'Your turn',working:'Luma working',complete:'Complete',stopped:'Stopped'}
   const date=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
   let expanded=!rows.length,pending=false,disposed=false,target='',machineStamp,rowStamp
+  let search,suggestion
+  function cancelSearch(){
+    search?.abort()
+    search=undefined
+    suggestion=undefined
+    suggest.hidden=true
+  }
+  async function findAlternative(){
+    // Only run once for a given outage and set of choices, even while
+    // the workspace polls or the user edits the draft.
+    if(search || !checkMachine) return
+    search=new AbortController()
+    const {signal}=search
+    for(const item of machines){
+      if(!item.online || item.id===target) continue
+      const probe=AbortSignal.any([signal,AbortSignal.timeout(5000)])
+      let ready
+      try{ready=await checkMachine(item.id,probe)}
+      catch{ready=false}
+      if(signal.aborted) return
+      if(!ready || probe.aborted) continue
+      suggestion=item.id
+      suggest.textContent='Use '+item.name
+      suggest.hidden=false
+      return
+    }
+  }
+  suggest.onclick=()=>{
+    if(disposed || pending || disabledReason || !suggestion || !machines.some(m=>m.id===suggestion && m.online)) return
+    machine.value=suggestion
+    machine.dispatchEvent(new Event('change',{bubbles:true}))
+    const next=address.value.trim()?submit:address
+    next.focus({preventScroll:true})
+  }
   function create(){
     if(disposed || pending) return
     expanded=true
@@ -428,7 +474,8 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
     title.textContent=rows.length?'Start a browser':emptyTitle
     list.hidden=!rows.length
     const ready=machines.some(m=>m.online)
-    const selected=machines.some(m=>m.id===target && m.online)
+    const choice=machines.find(m=>m.id===target)
+    const selected=choice?.online
     inputs.hidden=hint.hidden=add.hidden=!available
     add.disabled=pending
     machine.disabled=address.disabled=pending
@@ -438,8 +485,10 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
       disabledReason?disabledReason:
       !machines.length?'Set up a machine with a browser and an AI provider to get started.':
       !ready?'Bring a machine online to open a browser.':
-      !selected?'Choose an available machine to continue.':''
+      !selected?(choice?choice.name+' is offline.':'This machine is unavailable.')+' Choose another machine or wait for it to reconnect.':''
     if(status.textContent!==text) status.textContent=text
+    if(available && ready && !selected && !pending && !blank.hidden) void findAlternative()
+    else if(search) cancelSearch()
     setup.hidden=pending || (available && ready && !alert.textContent)
   }
   address.oninput=()=>{clearError();display()}
@@ -496,6 +545,7 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
     rows=nextRows
     const choices=JSON.stringify(machines),sessions=JSON.stringify(rows)
     if(choices!==machineStamp){
+      cancelSearch()
       machineStamp=choices
       // Never silently send a draft to a different machine after a reconnect.
       if(!target) target=machines[0]?.id || ''
@@ -517,6 +567,7 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
   update({disabledReason})
   return {update,dispose(){
     disposed=true
+    cancelSearch()
     address.value=''
     root.remove()
   }}

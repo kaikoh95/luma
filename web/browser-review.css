@@ -111,6 +111,11 @@ main[data-page=browsers] #content{padding:var(--library-top) max(var(--library-g
 .bl-start .bl-alert{color:var(--error,#a23727)}
 .bl-start .bl-settings{padding:10px 14px;border-radius:12px;min-height:44px;background:var(--mint);color:var(--ink);font-weight:550}
 .bl-start .bl-settings:hover{background:var(--line)}
+.bl-recovery:has(.bl-suggest[hidden]){display:none}
+.bl-recovery{max-width:100%;min-width:0}
+.bl-suggest{display:block;max-width:100%;min-height:44px;padding:10px 18px;border-radius:14px;
+  background:var(--mint);color:var(--ink);font-weight:600;white-space:normal;overflow-wrap:anywhere}
+.bl-suggest:hover{background:color-mix(in srgb,var(--mint),var(--teal) 12%)}
 .browser-library .cl-info small{overflow-wrap:anywhere;unicode-bidi:plaintext}
 @container browser-library (max-width:615px){
   .bl-start{padding:14px}

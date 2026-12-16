@@ -32,6 +32,8 @@ The Mac activity indicator counts requests waiting for you separately from activ
 
 **Browse first** from **Browsers → New browser**. Choose a computer and enter a public HTTPS address without a query or fragment. Luma opens a chat for the tab. Choose **Run in background** to use the page controls in chat or **Open in window** if available on the host. Return through **Browsers** in the same app or portal. Select **Hand back to agent** and describe the task. Only then does the model receive your instructions and the current public page. Completed entries reopen the chat after the temporary tab closes.
 
+If your machine goes offline before you start, Luma keeps the address and checks which other computers can run the browser. Choose the suggested machine or pick another one, then select **Open browser**. An active tab stays on its original computer.
+
 **Start with a task** from chat.
 
 1. Choose the coordinator or an online computer on your account that hosts agent chats. For a paired computer, select its own provider and update both installations. The machine needs Chrome, Edge or Chromium.
