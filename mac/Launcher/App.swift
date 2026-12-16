@@ -747,6 +747,11 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         clipboard.stop()
     }
 
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        // The dashboard now owns the loading screen, including the mascot.
+        if DashboardNavigation.isDashboard(webView.url) { spinner.stopAnimation(nil) }
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         spinner.stopAnimation(nil)
         if hub?.ready == true {

@@ -855,48 +855,65 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
 // restore keyboard focus once the app is visible beneath the dissolve.
 let waking
 export function wakeLuma({immediate=false}={}){
-  if(waking){
-    if(immediate) waking.finish()
-    return waking?.ready
-  }
+  // A second snapshot must not bypass a wake that's already in progress.
+  if(waking) return waking
   const app=document.querySelector('body > [data-luma-pending]')
   if(!app) return
   const splash=document.querySelector('body > .la-splash')
   const face=splash?.querySelector('.la-sleeper')
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
   const reveal=()=>{
     app.removeAttribute('data-luma-pending')
     app.inert=false
   }
-  if(immediate || !face || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches){
+  if(immediate || !face || reduced.matches){
     reveal()
     splash?.remove()
     return
   }
-  splash.inert=true
-  splash.classList.add('la-awake')
-  face.dataset.mood='awake'
-  let resolve
-  const ready=new Promise(done=>{resolve=done})
-  const finish=()=>{
-    clearTimeout(timer)
-    document.removeEventListener('visibilitychange',finish)
-    if(app.inert) reveal()
-    splash.remove()
+
+  // A cached response can arrive before the first paint. Count time already
+  // spent sleeping on screen, but let a hidden window paint when it opens.
+  const frame=()=>new Promise(done=>requestAnimationFrame(done))
+  const delay=ms=>new Promise(done=>setTimeout(done,ms))
+  function animations(element,names){
+    return (element.getAnimations?.({subtree:true})||[]).filter(a=>names.includes(a.animationName))
+  }
+  async function play(names){
+    const steps=animations(splash,names)
+    if(!steps.length) return
+    // Use the actual effects, including CSS duration overrides. A suspended
+    // animation should not strand a visible app if a browser drops events.
+    const end=Math.max(...steps.map(a=>a.effect.getComputedTiming().endTime))
+    let guard
+    try{
+      await Promise.race([
+        Promise.allSettled(steps.map(a=>a.finished)),
+        new Promise(done=>{guard=setTimeout(done,(Number.isFinite(end)?end:0)+1500)})
+      ])
+    }finally{clearTimeout(guard)}
+  }
+  async function animate(){
+    splash.inert=true
+    const hidden=document.hidden
+    await frame()
+    const slept=hidden?0:animations(face,['la-breathe'])[0]?.currentTime||0
+    if(slept<210) await delay(210-slept)
+    await frame()
+    if(reduced.matches) return
+    splash.classList.add('la-awake')
+    face.dataset.mood='awake'
+    await play(['la-stretch','la-eyes-open','la-spark','la-reach','la-dream-away'])
+    // Give the open eyes a visible beat before fading to the workspace.
+    await frame()
+    await delay(130)
+    await frame()
+  }
+  waking=animate().catch(()=>{}).then(()=>{
+    reveal()
+    splash.classList.add('la-dissolve')
+    void play(['la-wake-out']).catch(()=>{}).finally(()=>splash.remove())
     waking=null
-    resolve()
-  }
-  const ended=event=>{
-    if(event.animationName==='la-stretch' && event.type==='animationend'){
-      reveal()
-      splash.classList.add('la-dissolve')
-      resolve()
-    }else if(event.animationName==='la-stretch' || event.animationName==='la-wake-out') finish()
-  }
-  // A missing animation or a suspended tab must never strand an inert app.
-  const timer=setTimeout(finish,850)
-  waking={ready,finish}
-  document.addEventListener('visibilitychange',finish)
-  splash.addEventListener('animationend',ended)
-  splash.addEventListener('animationcancel',ended)
-  return ready
+  })
+  return waking
 }

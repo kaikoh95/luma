@@ -4094,6 +4094,7 @@ window.addEventListener('offline',()=>{
   if(peer){
     recheck=true
     status('')
+    if(!latest) wakeLuma({immediate:true})
     health()
   }else status('Offline. Waiting for a connection.',true)
 })
@@ -4105,7 +4106,10 @@ window.addEventListener('focus',()=>{
   else if(!document.hidden && !working && !peer && !refreshRead) checkAccount()
 })
 await run(restore,false)
-if(!peer || !online || failures || !available || paused || document.hidden || $('desk').hidden) wakeLuma({immediate:true})
+if(!peer || !online || failures || !available || $('desk').hidden){
+  const ready=online && !failures && $('load-failed').hidden && (!$('signin').hidden || !$('connect').hidden)
+  wakeLuma({immediate:!ready})
+}
 if(!online && $('desk').hidden && $('connect').hidden && $('signin').hidden) $('load-failed').hidden=false
 if(startupRequest){
   showComputer(startupRequest)

@@ -1,5 +1,6 @@
 // All requests are intercepted. No live workspace, real devices or customer data.
 import assert from 'node:assert/strict'
+import {readFile} from 'node:fs/promises'
 import {site} from '../hub/cloud.js'
 import {portalFixture} from './portal-outbound-ui.js'
 
@@ -22,7 +23,19 @@ await portalFixture(async({page,settled})=>{
     pool:{id:'studio',coordinatorId:'mac',offers:[],reserve:{},machines:[{id:'mac',coordinator:true,status:'ready'}]}}
   await page.addInitScript(origin=>{
     if(location.origin===origin) sessionStorage.setItem('luma','synthetic')
+    window.didWake=false
+    document.addEventListener('readystatechange',()=>{
+      const splash=document.querySelector('.la-splash')
+      if(!splash) return
+      new MutationObserver(()=>{
+        if(splash.classList.contains('la-awake')) window.didWake=true
+      }).observe(splash,{attributeFilter:['class']})
+    },{once:true})
   },desktop)
+  async function noWake(){
+    assert.deepEqual(await page.evaluate(()=>[window.didWake,!!document.querySelector('.la-splash'),
+      document.querySelector('#app,.workspace').inert]),[false,false,false])
+  }
   let response
   await page.route(desktop+'/**',async route=>{
     const path=new URL(route.request().url()).pathname
@@ -43,6 +56,7 @@ await portalFixture(async({page,settled})=>{
     response.resolve({json:state})
     await page.locator('#input').waitFor()
     await complete()
+    await noWake()
     response=Promise.withResolvers()
     await page.evaluate(()=>window.lumaNavigate('notes'))
     await check('.nl-results .luma-skeleton')
@@ -81,6 +95,7 @@ await portalFixture(async({page,settled})=>{
     await settled()
     await page.locator('#chat-library').waitFor()
     await complete()
+    await noWake()
     await page.locator('[data-nav="advanced"]').first().evaluate(node=>node.click())
     await page.locator('#advanced').waitFor()
     // The terminal inventory mounts lazily on Advanced. Return to Chats
@@ -99,44 +114,68 @@ await portalFixture(async({page,settled})=>{
   }
   await page.goto('about:blank')
   await page.emulateMedia({reducedMotion:'no-preference'})
+  // A custom stretch longer than the old 850 ms timeout must still play
+  // to completion. Keep a normal-duration case for the signed-in portal.
+  const css=await readFile(new URL('../web/conductor.css',import.meta.url),'utf8')
+  const longStretch=()=>page.route('**/conductor.css',route=>route.fulfill({contentType:'text/css',
+    body:css+'\n.la-awake .la-sleeper>.run-luma{animation-duration:1.1s!important}'}),{times:1})
   // Inspect real animation events so even a fast local read must show the
   // wake. A mood attribute change alone doesn't guarantee a visible frame.
   await page.addInitScript(()=>{
     window.wakeFrames=[]
+    window.sleepPaints=[]
+    window.awakePaints=[]
+    requestAnimationFrame(function sample(time){
+      const splash=document.querySelector('.la-splash')
+      if(!splash && document.readyState!=='loading') return
+      const face=splash?.querySelector('.la-sleeper')
+      if(face?.getBoundingClientRect().width && getComputedStyle(splash).visibility==='visible' &&
+         getComputedStyle(splash).opacity==='1' && document.querySelector('[data-luma-pending]')?.inert){
+        if(face.dataset.mood==='sleeping') sleepPaints.push(time)
+        else if(wakeFrames.at(-1)?.phase==='stretched') awakePaints.push(time)
+      }
+      requestAnimationFrame(sample)
+    })
     function capture(event){
       const splash=event.target.closest('.la-splash')
       if(!splash) return
       const phase=event.animationName==='la-stretch' && event.type==='animationstart'?'stretch':
+        event.animationName==='la-stretch' && event.type==='animationend'?'stretched':
         event.animationName==='la-eyes-open' && event.pseudoElement==='::before' && event.type==='animationend'?'eyes':
         event.animationName==='la-wake-out' && event.type==='animationstart'?'dissolve':''
       if(!phase) return
       const app=document.querySelector('#app,.workspace')
       const eye=getComputedStyle(splash.querySelector('.run-luma i'),'::before')
-      window.wakeFrames.push({phase,opaque:getComputedStyle(splash).opacity==='1',
+      window.wakeFrames.push({phase,time:performance.now(),elapsed:event.elapsedTime,opaque:getComputedStyle(splash).opacity==='1',
         open:new DOMMatrix(eye.transform==='none'?undefined:eye.transform).d>.9,
         hidden:getComputedStyle(app).visibility==='hidden',inert:app.inert})
     }
     document.addEventListener('animationstart',capture)
     document.addEventListener('animationend',capture)
   })
-  async function checkWake(){
+  async function checkWake(extended=false){
     await page.locator('.la-splash').waitFor({state:'detached'})
-    const frames=await page.evaluate(()=>window.wakeFrames)
-    assert.deepEqual(frames.map(frame=>frame.phase),['stretch','eyes','dissolve'])
-    assert(frames.slice(0,2).every(frame=>frame.opaque && frame.hidden && frame.inert))
-    assert(frames[1].open && !frames[2].hidden && !frames[2].inert)
+    const {frames,sleep,awake}=await page.evaluate(()=>({frames:wakeFrames,sleep:sleepPaints,awake:awakePaints}))
+    assert.deepEqual(frames.map(frame=>frame.phase),['stretch','eyes','stretched','dissolve'])
+    assert(sleep.length>=2 && frames[0].time-sleep[0]>=155,'Sleep must span paints, even on fast reads')
+    assert(frames.slice(0,3).every(frame=>frame.opaque && frame.hidden && frame.inert))
+    if(extended) assert(frames[2].elapsed>=1.09,'The full custom stretch should complete before reveal')
+    assert(awake.length>0,'The awake pose needs a painted beat before the dissolve')
+    assert(frames[1].open && frames[2].open && !frames[3].hidden && !frames[3].inert)
   }
+  await longStretch()
   response=Promise.withResolvers()
   response.resolve({json:state})
   await page.goto(desktop)
   await page.locator('#input').waitFor()
-  await checkWake()
+  await checkWake(true)
   assert(await page.locator('#input').evaluate(input=>input===document.activeElement))
   response=Promise.withResolvers()
   response.resolve({status:503,json:{error:'Unavailable'}})
   await page.reload()
   await page.getByText('Open your private Luma link',{exact:true}).waitFor()
   assert.deepEqual(await page.evaluate(()=>window.wakeFrames),[])
+  await noWake()
   const waiting=Promise.withResolvers()
   await page.route('**/api/session',async route=>{await waiting.promise;return route.fallback()},{times:1})
   await page.goto(site+'/workspace',{waitUntil:'commit'})
@@ -146,10 +185,17 @@ await portalFixture(async({page,settled})=>{
   await page.locator('#overview').waitFor()
   await checkWake()
   await page.goto('about:blank')
+  await longStretch()
+  await page.route('**/api/session',route=>route.fulfill({json:{user:null}}),{times:1})
+  await page.goto(site+'/workspace')
+  await page.locator('#signin').waitFor()
+  await checkWake(true)
+  await page.goto('about:blank')
   await page.route('**/api/session',route=>route.fulfill({status:500,json:{error:'Unavailable'}}),{times:1})
   await page.goto(site+'/workspace')
   await page.locator('#load-failed').waitFor()
   await complete()
+  await noWake()
   assert.deepEqual(await page.evaluate(()=>window.wakeFrames),[])
 })
 // Empty results must not announce "No notes" while a new read is in flight.
