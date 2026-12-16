@@ -45,6 +45,8 @@ html:has(#auth-dialog[open]) {overflow:hidden}
 #auth-options button:hover {background:#f4f9f7; border-color:#91b3a5}
 #auth-options #auth-passport {background:var(--ink); color:var(--paper); border-color:transparent; min-height:48px}
 #auth-options #auth-passport:hover {background:var(--teal)}
+#auth-passport:not([aria-busy]) circle, #auth-passport[aria-busy] use {display:none}
+#auth-options #auth-passport[aria-busy] {cursor:progress; opacity:1}
 #passport-settings {
   container-type:inline-size; text-align:left; margin:0 0 22px; padding:14px 16px 6px;
   max-width:490px; border:1px solid var(--line); border-radius:18px; font-size:14px;
@@ -132,5 +134,7 @@ html:has(#auth-dialog[open]) {overflow:hidden}
 }
 @media(prefers-reduced-motion:no-preference) {
   #auth-dialog[open] {animation:auth-in .22s ease-out}
+  #auth-passport[aria-busy] svg {animation:passport-spin .85s linear infinite}
+  @keyframes passport-spin {to {transform:rotate(1turn)}}
   @keyframes auth-in {from {opacity:0; transform:translateY(8px) scale(.986)}}
 }

@@ -350,25 +350,52 @@ function changeView(next) {
   byId('auth-title').focus({preventScroll:true})
 }
 
-async function attempt(label, action) {
+// location.assign returns before the new document loads. Keep the button
+// busy through that gap, but let the user retry if navigation was stopped.
+function waitForNavigation() {
+  return new Promise((resolve, reject) => {
+    function leaving() {
+      clearTimeout(timer)
+      resolve()
+    }
+    const timer = setTimeout(() => {
+      window.removeEventListener('pagehide', leaving)
+      reject(new Error('Sign-in didn’t open. Please try again.'))
+    }, 15000)
+    window.addEventListener('pagehide', leaving, {once:true})
+  })
+}
+
+async function attempt(label, action, redirectButton) {
   if (busy || !dialog.open) return
   busy = true
-  authError()
+  if (redirectButton) {
+    redirectButton.setAttribute('aria-busy','true')
+    redirectButton.setAttribute('aria-description',label)
+  } else {
+    authError()
+    dialog.setAttribute('aria-busy','true')
+    byId('auth-progress').textContent = label
+  }
   const controls = dialog.querySelectorAll('button:not(:disabled),input:not(:disabled)')
   for (const el of controls) el.disabled = true
-  dialog.setAttribute('aria-busy','true')
-  byId('auth-progress').textContent = label
   const screen = mode
   try {
     await action()
+    if (redirectButton) await waitForNavigation()
   } catch (error) {
     authError(errorText(error))
   } finally {
     for (const el of controls) {
       if (el.tagName === 'BUTTON' || mode === screen) el.disabled = false
     }
-    byId('auth-progress').textContent = ''
-    dialog.removeAttribute('aria-busy')
+    if (redirectButton) {
+      redirectButton.removeAttribute('aria-busy')
+      redirectButton.removeAttribute('aria-description')
+    } else {
+      byId('auth-progress').textContent = ''
+      dialog.removeAttribute('aria-busy')
+    }
     busy = false
   }
 }
@@ -437,10 +464,10 @@ dialog.addEventListener('close', () => {
 byId('show-password').addEventListener('click', () => visibility(password.type === 'password'))
 byId('change-auth').addEventListener('click', () => changeView(mode === 'login' ? 'signup' : 'login'))
 byId('forgot-password').addEventListener('click', () => changeView('forgot'))
-byId('auth-passport').addEventListener('click', () => attempt('Opening kaikoh.io…', async () => {
+byId('auth-passport').addEventListener('click', event => attempt('Opening kaikoh.io…', async () => {
   const shared = await passportSession
   return shared ? shared.sequence(() => auth.passport()) : auth.passport()
-}))
+}, event.currentTarget))
 byId('auth-google').addEventListener('click', () => attempt('Opening Google…', () => auth.google()))
 byId('auth-passkey').addEventListener('click', () => attempt('Waiting for your passkey…', async () => {
   await finishLogin((await auth.passkeySignIn()).accessToken)
