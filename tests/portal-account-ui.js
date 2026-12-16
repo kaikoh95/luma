@@ -257,7 +257,7 @@ async function concurrentHistory(page,fresh){
   await page.waitForSelector('#ask:not([aria-busy])')
   assert(conflicts.some(c=>c.tab===page && c.recovered),'The stale writer must fetch the newer encrypted transcript')
   for(const tab of [page,fresh]){
-    await tab.click('#refresh[aria-busy=false]:enabled')
+    await tab.locator('#refresh[aria-busy=false]:enabled').evaluate(button=>button.click())
     const log=tab.locator('#transcript')
     await log.locator('.message.assistant').nth(2).waitFor()
     assert.equal(await log.locator('.message.assistant').count(),3)
@@ -1211,11 +1211,12 @@ try {
   assert.equal(await fresh.inputValue('#text'),'How about another regular reply?')
   await fresh.waitForSelector('#ask:not([aria-busy])')
   await fresh.reload()
-  await fresh.waitForSelector('#ask .la-attach[aria-haspopup=dialog]:visible')
+  await fresh.waitForSelector('#ask .la-attach[aria-haspopup=menu]:visible')
   const priorCount=hub.hub.data.chatRuns.length
   await fresh.fill('#text','Draft for later')
   await fresh.focus('#ask .la-attach')
   await fresh.keyboard.press('Enter')
+  await fresh.locator('#chat-files:focus').press('Enter')
   await fresh.waitForSelector('#chat-file-dialog[open] #chat-file-list button')
   await fresh.fill('#chat-file-search','RESULT')
   await accessibility(fresh,'chat-files')

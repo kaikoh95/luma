@@ -15,7 +15,8 @@ const wave='<span class="la-wave" aria-hidden="true"><i></i><i></i><i></i><i></i
 
 // The panel owns one foreground conversation. Replies reach it by exact turn,
 // never by title, arrival order, or the machine selected in another chat.
-export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,discover,references,settings}){
+export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,discover,references,settings,
+  currentChat=()=>undefined,readChat=()=>undefined}){
   const root=document.getElementById('luma-agent')
   root.innerHTML=`<button type="button" class="la-launch" aria-label="Luma" aria-controls="la-panel" aria-haspopup="dialog" aria-expanded="false">${face}</button>
     <button type="button" class="la-hangup" hidden title="End call" aria-label="End call"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c-1 0-2-3-1-5 4-6 16-6 20 0 1 2 0 5-1 5l-5-2v-3a15 15 0 0 0-8 0v3Z"/></svg></button>`
@@ -25,21 +26,27 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   panel.setAttribute('role','dialog')
   panel.setAttribute('aria-label','Luma')
   panel.innerHTML=`<div class="la-bar"><strong>Luma</strong>
+    <button class="la-chats" type="button" aria-expanded="false" aria-controls="la-list" hidden>Chats
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
     <button class="la-pin" data-luma-float type="button" aria-pressed="false" hidden>Float</button>
     <button class="la-new" type="button" hidden>New</button>
     <button class="la-collapse" aria-label="Minimize Luma" title="Minimize" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></div>
+    <div id="la-list" role="group" aria-label="Luma chats" hidden></div>
     <div class="la-body">
       <div class="la-hero"><div class="la-orb">${face}</div>
         <h2 role="status">How can I help?</h2>
         <p class="la-intro">Talk or type to take notes, build workflows and coordinate your machines.</p>
       </div>
       <div class="la-log" role="log" aria-label="Conversation" aria-live="polite"></div>
+      <div class="la-preview" role="region" aria-label="Recent messages" hidden></div>
       <p class="la-heard" dir="auto" hidden></p>
       <div class="la-progress" role="status" hidden></div>
       <div class="la-children"></div>
       <div class="la-actions">
         <button class="la-settings" type="button" hidden>Open Settings</button>
         <button class="la-view" type="button" hidden>Open chat</button>
+        <button class="la-back" type="button" hidden>Back to draft</button>
         <button class="la-reveal" type="button" hidden></button>
         <button class="la-stop" type="button" hidden>Stop task</button>
       </div>
@@ -79,6 +86,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   document.body.append(panel)
   const $=s=>panel.querySelector(s)
   const button=root.firstElementChild,hangup=root.lastElementChild,box=$('textarea'),log=$('.la-log'),body=$('.la-body')
+  const switcher=$('.la-chats'),list=$('#la-list'),preview=$('.la-preview')
   const trigger=document.createElement('button')
   trigger.setAttribute('aria-label','Call Luma')
   trigger.title='Call Luma'
@@ -158,6 +166,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   },true)
   document.addEventListener('focusin',event=>{
     if(!extras.hidden && !extras.contains(event.target) && event.target!==more) closeActions()
+    if(!list.hidden && !list.contains(event.target) && event.target!==switcher) closeList()
   })
   extras.addEventListener('keydown',event=>{
     if(event.key==='Tab' && event.shiftKey && event.target===actions()[0]){
@@ -238,16 +247,115 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     return children().find(needs) || (needs(current())?current():null)
   }
   function bottom(){body.scrollTop=body.scrollHeight}
-  function line(text,mine=false){
+  function message(text,mine){
     if(!text) return
     const p=document.createElement('p')
     p.dir='auto'
     p.className=mine?'la-mine':'la-reply'
     p.textContent=text
     if(mine) markReferences(p)
-    log.append(p)
+    return p
+  }
+  function line(text,mine=false){
+    if(!text) return
+    log.append(message(text,mine))
     while(log.childElementCount>12) log.firstChild.remove()
+    if(!reading) bottom()
+  }
+  // Looking at an existing chat never changes the foreground turn, draft,
+  // provider or machine. Continue and review in the full chat, via open().
+  let reading,lastPageChat,listKey='',previewKey=''
+  const selectable=row=>row.luma && row.chatId && row.turnId && !row.parentChatId
+  const selected=()=>reading && sessions.find(row=>selectable(row) && exact(reading,row))
+  const attentionFor=row=>needs(row) || row.delegates?.some(needs)
+  const stateLabel=row=>attentionFor(row)?'Needs you':active(row)?'Working':
+    row.state==='failed'?'Failed':row.state==='stopped'?'Stopped':'Complete'
+  const titleFor=(row,local)=>requestText(String(local?.title||row.scheduleName||'Luma chat')).split('\n')[0].trim().slice(0,88)
+  function closeList(focus=false){
+    if(list.hidden) return
+    list.hidden=true
+    listKey=''
+    list.replaceChildren()
+    switcher.setAttribute('aria-expanded','false')
+    if(focus) switcher.focus({preventScroll:true})
+  }
+  function showThread(row){
+    closeList()
+    reading=row && !exact(row,ticket)?{chatId:row.chatId,turnId:row.turnId}:undefined
+    draw()
     bottom()
+    ;(reading?$('.la-view'):box).focus({preventScroll:true})
+  }
+  function renderList(){
+    const id=currentChat(),rows=sessions.filter(selectable)
+    const groups=[['Current chat',rows.filter(r=>r.chatId===id)],
+      ['In progress',rows.filter(r=>r.chatId!==id && active(r))],
+      ['Recent',rows.filter(r=>r.chatId!==id && !active(r))]]
+    const entries=groups.map(([label,items])=>[label,items.sort((a,b)=>Date.parse(b.updatedAt)-Date.parse(a.updatedAt))
+      .slice(0,label==='Recent'?6:items.length).map(row=>({
+        chatId:row.chatId,turnId:row.turnId,title:titleFor(row,readChat(row)),state:stateLabel(row),
+        machine:devices.find(d=>d.id===(row.requestedTarget||row.target))?.name,
+        current:!!exact(reading||ticket,row)
+      }))])
+    const key=JSON.stringify(entries)
+    if(key===listKey) return
+    listKey=key
+    const focus=list.contains(document.activeElement),previous=document.activeElement?.dataset.turn
+    const nodes=[]
+    for(const [label,items] of entries){
+      if(!items.length) continue
+      const heading=document.createElement('strong')
+      heading.textContent=label
+      nodes.push(heading)
+      for(const row of items){
+        const entry=document.createElement('button'),title=document.createElement('bdi'),detail=document.createElement('small')
+        entry.type='button'
+        entry.dataset.turn=row.turnId
+        if(row.current) entry.setAttribute('aria-current','true')
+        title.textContent=row.title
+        detail.textContent=[row.state,row.machine].filter(Boolean).join(' · ')
+        entry.append(title,detail)
+        entry.onclick=()=>{
+          if(!list.contains(entry)) return
+          const latest=sessions.find(item=>selectable(item) && exact(item,row))
+          if(latest) showThread(latest)
+        }
+        nodes.push(entry)
+      }
+    }
+    list.replaceChildren(...nodes)
+    if(focus) (nodes.find(el=>previous && el.dataset.turn===previous)||list.querySelector('button')||switcher).focus()
+  }
+  function openList(last=false){
+    if(busy || desktop || switcher.hidden) return
+    closeActions()
+    if(call.state().active) end()
+    list.hidden=false
+    switcher.setAttribute('aria-expanded','true')
+    renderList()
+    ;([...list.querySelectorAll('button')].at(last?-1:0)||switcher).focus()
+  }
+  switcher.onclick=()=>list.hidden?openList():closeList(true)
+  switcher.onkeydown=event=>{
+    if(!['ArrowDown','ArrowUp'].includes(event.key)) return
+    event.preventDefault()
+    openList(event.key==='ArrowUp')
+  }
+  list.onkeydown=event=>{
+    if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key)) return
+    event.preventDefault()
+    const items=[...list.querySelectorAll('button')],index=items.indexOf(document.activeElement)
+    items.at(event.key==='Home'?0:event.key==='End'?-1:(index+(event.key==='ArrowDown'?1:-1))%items.length)?.focus()
+  }
+  function showMessages(row,local){
+    const rows=local?.messages?.slice(-6)||[]
+    const key=row?JSON.stringify([row.chatId,row.turnId,rows]):''
+    preview.hidden=!row
+    if(previewKey===key) return
+    previewKey=key
+    preview.replaceChildren(...rows.map(m=>message(m.role==='user'?requestText(m.text):m.text,m.role==='user')).filter(Boolean))
+    if(row && !rows.length) preview.textContent='Open the chat to see the latest messages.'
+    if(row) bottom()
   }
   let opener=button
   function fit(){
@@ -263,7 +371,15 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   window.visualViewport?.addEventListener('scroll',fit)
   function toggle(show,focusVoice=false){
     if(show && !scope) return
+    closeList()
     if(show){
+      const id=currentChat()
+      if(focusVoice) reading=undefined
+      else if(id && id!==lastPageChat && !ticket && !desktop && !hasDraft() && !call.state().active){
+        const row=sessions.find(r=>r.chatId===id && selectable(r))
+        if(row) reading={chatId:row.chatId,turnId:row.turnId}
+      }
+      lastPageChat=id
       syncTools()
       chosen=target.value
     }else{
@@ -278,13 +394,18 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       opener=focusVoice?trigger:button
       fit()
       draw()
-      const primary=focusVoice && !$('.la-start').hidden?$('.la-start'):desktop?goal:box
+      const primary=reading?$('.la-view'):focusVoice && !$('.la-start').hidden?$('.la-start'):desktop?goal:box
       ;(primary.disabled?$('.la-collapse'):primary).focus({preventScroll:true})
       bottom()
     }else if(panel.contains(document.activeElement)) (opener.getClientRects().length?opener:button).focus({preventScroll:true})
   }
   function clear(){
     closeActions()
+    closeList()
+    reading=undefined
+    showMessages()
+    $('h2').textContent='How can I help?'
+    $('.la-progress').textContent=$('.la-heard').textContent=$('.la-warning').textContent=''
     revision++
     if(localRun) native?.postMessage({op:'stopGoal',chatId:localRun})
     localRun=desktop=undefined
@@ -304,7 +425,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   }
   function controls(){
     if(busy) closeActions()
-    sendButton.disabled=!available || busy || !!tracking() || !box.value.trim()
+    sendButton.disabled=!available || busy || !!reading || !!tracking() || !box.value.trim()
     if(box.readOnly===busy) return
     box.readOnly=busy
     for(const el of fields) el.inert=busy
@@ -316,7 +437,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     const phase=handoff?'review':pending || localRun?'working':inCall?voice.phase:'idle'
     // The launcher reflects work throughout the workspace. The call retains
     // its own turn so a background task cannot interrupt a new conversation.
-    const attentionNeeded=visibleMood==='handback' || visibleMood==='waiting' || sessions.some(row=>active(row) && needs(row))
+    const attentionNeeded=visibleMood==='handback' || visibleMood==='waiting' || sessions.some(row=>active(row) && attentionFor(row))
     const other=attentionNeeded?'review':visibleMood==='working' || sessions.some(active)?'working':'idle'
     const headline=phase==='idle'?other:phase
     const mood=headline==='review'?(visibleMood==='handback'?'handback':'waiting'):
@@ -329,13 +450,20 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       button.title=headline==='idle'?'Ask Luma':label
       button.setAttribute('aria-label',label)
     }
-    if(panel.dataset.phase!==phase){
-      panel.dataset.phase=phase
-      $('.la-orb').dataset.mood=phase==='review'?'handback':phase==='listening'?'waiting':
-        phase==='working' || phase==='waiting'?'working':'idle'
-    }
+    if(panel.dataset.phase!==headline) panel.dataset.phase=headline
+    if($('.la-orb').dataset.mood!==mood) $('.la-orb').dataset.mood=mood
     if(hangup.hidden!==(!inCall || !panel.hidden)) hangup.hidden=!inCall || !panel.hidden
     if(panel.hidden) return
+    const row=selected()
+    if(reading && !row){
+      reading=undefined
+      issue='This chat changed. Choose its latest turn in Chats.'
+    }
+    switcher.hidden=!!desktop || !sessions.some(selectable)
+    switcher.disabled=busy
+    if(switcher.hidden || busy) closeList()
+    if(!list.hidden) renderList()
+    $('.la-foot').hidden=!!row
     const dest=machine()
     if(desktop && !localRun && desktop.key!==dest?.key){
       desktop=undefined
@@ -354,23 +482,29 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     review.hidden=!!localRun
     $('.la-cancel').hidden=!localRun
     $('.la-start').lastChild.textContent=desktop?'Dictate task':hasDraft()?'Dictate message':'Start voice'
-    const hasStory=!!log.childElementCount
+    const hasStory=!!row || !!log.childElementCount,local=row && readChat(row)
     panel.classList.toggle('la-used',hasStory)
-    $('h2').textContent=status==='Luma'?(hasStory?'Ready for more':'How can I help?'):status
+    const heading=row?titleFor(row,local):status==='Luma'?(hasStory?'Ready for more':'How can I help?'):status
+    if($('h2').textContent!==heading) $('h2').textContent=heading
     $('.la-intro').hidden=hasStory || inCall || !!desktop
     if(desktop && !inCall) $('h2').textContent=desktop.name
-    log.hidden=!!desktop
-    $('.la-actions').hidden=$('.la-children').hidden=!!desktop
-    $('.la-new').hidden=!hasStory || pending || !!desktop
-    const message=handoff?'Review the next step in chat.':pending?current()?.detail||'Connecting to your agent…':''
+    log.hidden=!!desktop || !!row
+    $('.la-actions').hidden=!!desktop
+    $('.la-children').hidden=!!desktop || !!row
+    $('.la-new').hidden=!hasStory || busy || !!desktop || hasDraft()
+    const message=row?[stateLabel(row),active(row) && row.detail!==stateLabel(row) && row.detail].filter(Boolean).join(' · '):
+      handoff?'Review the next step in chat.':pending?current()?.detail||'Connecting to your agent…':''
     $('.la-progress').hidden=!message || !!desktop
     if($('.la-progress').textContent!==message) $('.la-progress').textContent=message
-    $('.la-settings').hidden=available
-    $('.la-view').hidden=!ticket
-    $('.la-view').textContent=handoff?'Review in chat':'Open chat'
-    $('.la-reveal').hidden=!action
+    $('.la-settings').hidden=available || !!row
+    $('.la-view').hidden=!ticket && !row
+    $('.la-view').textContent=(row?attentionFor(row):handoff)?'Review in chat':'Open chat'
+    $('.la-back').hidden=!row || (!ticket && !hasDraft())
+    $('.la-back').textContent=hasDraft()?'Back to draft':'Back to my chat'
+    $('.la-reveal').hidden=!action || !!row
     if(action) $('.la-reveal').textContent=action.noteId?'View note':action.workflowId?'View workflow':'Open '+pages.get(action.page)
-    $('.la-stop').hidden=!tracking() || busy || !active(current())
+    $('.la-stop').hidden=!!row || !tracking() || busy || !active(current())
+    showMessages(row,local)
     const key=JSON.stringify(children())
     if(key!==childrenKey){
       childrenKey=key
@@ -427,10 +561,10 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     }
     speakingTurn=undefined
     draw()
-    bottom()
+    if(!reading) bottom()
     // Navigation only moves the workspace for a live request. A minimized
     // panel leaves an explicit result link instead of interrupting editing.
-    if(action && !panel.hidden && !document.hidden && !document.querySelector('dialog[open]')){
+    if(action && !reading && list.hidden && !panel.hidden && !document.hidden && !document.querySelector('dialog[open]')){
       const version=revision
       Promise.resolve().then(()=>version===revision && action && navigate(action)).catch(error=>{
         if(version===revision){issue=error.message||'Use the result link to open this page.';draw()}
@@ -440,7 +574,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   }
   async function send(raw,spoken){
     const text=raw.trim()
-    if(!text || !available || tracking() || busy || text.length>2000){
+    if(!text || !available || reading || tracking() || busy || text.length>2000){
       if(spoken){
         call.stop()
         issue=text.length>2000?'That phrase was too long. Try a shorter request.':'Wait for the current task, then try again.'
@@ -490,6 +624,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     available=!!data.scope && !!data.available
     if(scope!==data.scope){
       visibleMood=''
+      lastPageChat=undefined
       scope=data.scope||''
       clear()
       toggle(false)
@@ -573,11 +708,17 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   button.onclick=()=>toggle(panel.hidden)
   trigger.onclick=()=>toggle(true,true)
   hangup.onclick=$('.la-end').onclick=end
-  $('.la-new').onclick=()=>{clear();chosen=target.value;box.focus()}
+  $('.la-new').onclick=()=>{
+    if(busy || desktop || hasDraft()) return
+    clear()
+    chosen=target.value
+    box.focus({preventScroll:true})
+  }
+  $('.la-back').onclick=()=>showThread()
   $('.la-collapse').onclick=()=>toggle(false)
   $('.la-settings').onclick=()=>visit(()=>navigate({page:'settings'}))
   $('.la-view').onclick=()=>{
-    const ref=attention()||ticket
+    const ref=reading?selected():attention()||ticket
     if(ref) void visit(()=>open(ref.chatId,ref.turnId))
   }
   $('.la-reveal').onclick=()=>{if(action) void visit(()=>navigate(action))}
@@ -603,6 +744,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   $('form').onsubmit=event=>{event.preventDefault();void send(box.value,false)}
   box.oninput=()=>{
     controls()
+    $('.la-new').hidden=!log.childElementCount || busy || !!desktop || hasDraft()
     if(!desktop) $('.la-start').lastChild.textContent=hasDraft()?'Dictate message':'Start voice'
   }
   box.onkeydown=event=>{
@@ -613,6 +755,12 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   }
   document.addEventListener('keydown',event=>{
     if(event.defaultPrevented || event.isComposing || !scope || document.querySelector('dialog[open]')) return
+    if(event.key==='Escape' && !list.hidden){
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      closeList(true)
+      return
+    }
     if(event.key==='Escape' && !extras.hidden){
       event.preventDefault()
       event.stopImmediatePropagation()

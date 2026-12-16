@@ -39,9 +39,15 @@ async function check({portal=false,floating=false,width,height,colorScheme}){
       {id:'worker:a',name:'Studio',kind:'worker',external:true,options:{
         models:['small','deep','lite'],model:'small',customModel:true,effort:'low',efforts:['low','max'],
         byModel:{small:['low','high'],deep:['deep','max'],lite:[]},
-        permissionModes:[{id:'read',label:'Inspect'},{id:'confirm',label:'Ask first'}],permissions:{chat:'confirm'}}},
+        permissionModes:[{id:'read',label:'Inspect'},{id:'confirm',label:'Ask first'}],permissions:{chat:'confirm'},
+        cliOnlyPermissions:['Full access']}},
       {id:'server:a',name:'On-device',kind:'model',external:false},
       {id:'worker:b',name:'Notebook',kind:'cli',external:true,options:{customModel:true,models:[]}},
+      {id:'opaque:1',name:'Garden · Fern',service:'garden',serviceName:'Garden',kind:'model',external:false},
+      {id:'opaque:2',name:'Garden · Oak',service:'garden',serviceName:'Garden',kind:'model',external:false},
+      {id:'saved:one',name:'Studio API · Lite',service:'studio',serviceName:'Studio API',kind:'saved',external:true},
+      {id:'variant:key',name:'Studio API · Pro',service:'studio',serviceName:'Studio API',kind:'saved',external:true},
+      {id:'worker:info',name:'Flow',kind:'worker',external:true,options:{cliOnlyPermissions:['<i>Interactive</i>']}},
       {id:'offline',name:'Not available',available:false}
     ]}
     const f=window.f={context,catalog,queries:[],changes:0}
@@ -75,9 +81,12 @@ async function check({portal=false,floating=false,width,height,colorScheme}){
   await provider.waitFor()
   assert.equal(await dialog.evaluate(e=>e.classList.contains('ar-chat-floating')),floating)
   assert.equal(await provider.locator('option[value=offline]').count(),0)
+  assert.equal(await provider.locator('option:checked').textContent(),'Studio · CLI · Default')
   assert.equal(await model.inputValue(),'small')
   assert.equal(await effort.inputValue(),'low')
-  assert.match(await permission.locator('option:checked').textContent(),/Ask first/)
+  assert.deepEqual(await permission.locator('option').allTextContents(),['Use saved permissions','Inspect','Ask first'])
+  assert.equal(await dialog.locator('.ar-saved-permission').innerText(),'Saved for chat · Ask first')
+  assert.equal(await dialog.locator('.ar-cli-only').innerText(),'In the CLI only · Full access')
   assert(await fits())
   if(process.env.LUMA_SHOTS)
     await page.screenshot({path:process.env.LUMA_SHOTS+'/picker-'+width+'-'+colorScheme+'.png'})
@@ -87,6 +96,19 @@ async function check({portal=false,floating=false,width,height,colorScheme}){
   assert.deepEqual(await effort.locator('option').evaluateAll(items=>items.map(item=>item.value)),['','deep','max'])
   await effort.selectOption('max')
   await permission.selectOption('read')
+  assert(await dialog.locator('.ar-saved-permission').isHidden())
+  await model.selectOption('lite')
+  assert(await effort.isHidden())
+  await model.selectOption('deep')
+  assert.equal(await effort.inputValue(),'max')
+  await provider.selectOption('worker:info')
+  assert.equal(await dialog.locator('.ar-cli-only').innerText(),'In the CLI only · <i>Interactive</i>')
+  assert.equal(await dialog.locator('.ar-cli-only i').count(),0)
+  assert.equal(await dialog.locator('select,input').count(),1)
+  await provider.selectOption('worker:a')
+  assert.equal(await model.inputValue(),'deep')
+  assert.equal(await effort.inputValue(),'max')
+  assert.equal(await permission.inputValue(),'read')
   await apply.click()
   assert.equal(await page.evaluate(()=>document.activeElement.id),'settings')
   const pick={agentChoice:{id:'worker:a',revision:'scan-1',model:'deep',effort:'max',permission:'read'}}
@@ -94,6 +116,15 @@ async function check({portal=false,floating=false,width,height,colorScheme}){
   await update({chatId:'other'})
   assert.deepEqual(await fields(),{})
   await update({chatId:'first'})
+  assert.deepEqual(await fields(),pick)
+  await page.evaluate(()=>{f.catalog.providers[0].options.byModel.deep=['deep']})
+  await trigger.click()
+  assert(await apply.isDisabled())
+  assert.equal(await effort.getAttribute('aria-invalid'),'true')
+  await effort.selectOption('deep')
+  assert(await apply.isEnabled())
+  await page.keyboard.press('Escape')
+  await page.evaluate(()=>{f.catalog.providers[0].options.byModel.deep=['deep','max']})
   assert.deepEqual(await fields(),pick)
   await trigger.click()
   await model.selectOption('lite')
@@ -130,6 +161,30 @@ async function check({portal=false,floating=false,width,height,colorScheme}){
   await trigger.click()
   await dialog.getByRole('button',{name:'Use default'}).click()
   assert.deepEqual(await fields(),{})
+  await page.evaluate(()=>{
+    const options=f.catalog.providers[0].options
+    options.defaultPermission='read'
+    options.permissions={}
+  })
+  await trigger.click()
+  assert.deepEqual(await permission.locator('option').allTextContents(),['Provider default','Inspect','Ask first'])
+  await apply.click()
+  assert.deepEqual(await fields(),{},'The provider default does not force the planner permission')
+  await trigger.click()
+  assert.equal(await provider.locator('option').filter({hasText:'Garden · Local'}).count(),1)
+  await provider.selectOption('opaque:1')
+  assert.deepEqual(await model.locator('option').allTextContents(),['Fern','Oak'])
+  assert(await effort.isHidden() && await permission.isHidden())
+  await model.selectOption('opaque:2')
+  await apply.click()
+  assert.deepEqual(await fields(),{agentChoice:{id:'opaque:2',revision:'scan-1'}})
+  await trigger.click()
+  assert.equal(await model.inputValue(),'opaque:2')
+  await provider.selectOption('saved:one')
+  await model.selectOption('variant:key')
+  assert.match(await dialog.innerText(),/External provider charges/)
+  await apply.click()
+  assert.deepEqual(await fields(),{agentChoice:{id:'variant:key',revision:'scan-1'}})
   await update({target:'other-machine'})
   await page.evaluate(()=>{f.catalog.host='other-machine';f.catalog.revision='remote-scan'})
   await trigger.click()

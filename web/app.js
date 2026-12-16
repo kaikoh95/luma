@@ -2002,7 +2002,19 @@ $('#preview-open').onclick=async()=>{
 }
 // The foreground page and its draft are independent of the account agent.
 // Both the panel and ordinary chat read from the same durable turn journal.
-const assistant=mountConductor({references,discover,settings:requestAgentSetup,screen:()=>assist.appTask(),submit:submitLuma,stop:stopLuma,open:openLuma,navigate:navigateLuma})
+const assistant=mountConductor({references,discover,settings:requestAgentSetup,screen:()=>assist.appTask(),submit:submitLuma,stop:stopLuma,open:openLuma,navigate:navigateLuma,
+  currentChat:()=>view==='chat'?current?.id:undefined,readChat:row=>{
+    if(!online || !row.luma || !ownerRow(row) || latestLuma(row.chatId)?.turnId!==row.turnId) return
+    const chat=retainedChat(row.chatId,row.turnId)
+    if(!chat?.luma || chat.items.at(-1)?.turnId!==row.turnId) return
+    const messages=[]
+    for(const item of chat.items.slice(-3)){
+      if(!ownerRow(item)) continue
+      if(item.text) messages.push({role:'user',text:item.text})
+      if(item.received && item.reply) messages.push({role:'assistant',text:item.reply})
+    }
+    return {title:chat.title,messages}
+  }})
 const latestLuma=id=>state.chatSessions?.find(r=>r.chatId===id && ownerRow(r))
 const lumaError='The chat changed. Open Chats to see the latest turn.'
 function canUseLuma(){

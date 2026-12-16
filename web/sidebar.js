@@ -67,16 +67,15 @@ export function mountSidebar(){
   const host=rail?.querySelector('[data-sidebar]')
   if(!host) return
   const portal=rail.id==='rail'
-  const command=/Mac|iPhone|iPad/.test(navigator.platform)?'⌘':'Ctrl'
   const item=([key,label,symbol,alias=key])=>`<button type="button" ${portal?'data-nav="'+alias+'"':'data-do="'+key+'"'}
-    ${key==='usage'||key==='settings'?'class="settings"':''}>${icon(symbol)}${label}${key==='settings'?'<kbd>'+command+' ,</kbd>':''}</button>`
+    ${key==='usage'||key==='settings'?'class="settings"':''}>${icon(symbol)}${label}</button>`
   // Only static screen names and bundled Lucide paths enter this template.
   // Account data, machine names and drafts are rendered by their own controllers.
   const layout=document.createElement('template')
   layout.innerHTML=`
     <div class="side-scroll rail-scroll">
       <nav aria-label="Main">
-        <button type="button" class="new" ${portal?'id="new-chat"':'data-do="new"'}>${icon('SquarePen')}New chat<kbd>${command} K</kbd></button>
+        <button type="button" class="new" ${portal?'id="new-chat"':'data-do="new"'}>${icon('SquarePen')}New chat</button>
         ${pages.map(item).join('')}
       </nav>
       ${portal?'<div class="recents"><div class="side-heading rail-title">Recent chats</div><div id="recent-chats"></div></div>':'<div class="recents" id="recents"></div>'}
@@ -140,13 +139,39 @@ function bindShortcuts(){
   shortcuts.set('0',find('usage'))
   shortcuts.set(',',find('settings'))
   const fresh=rail.querySelector('#new-chat,[data-do=new]')
-  if(fresh) fresh.setAttribute('aria-keyshortcuts','Meta+K Control+K')
-  for(const [key,el] of shortcuts){
+  const toggle=document.querySelector(portal?'#sidebar-toggle':'header [data-do=sidebar]')
+  if(toggle) toggle.setAttribute('aria-keyshortcuts','Meta+B Control+B')
+  // A browser can consume Cmd/Ctrl + number before the page sees it.
+  // Advertise the alternate combination there, retaining existing bindings.
+  const main=apple?'⌘':'Ctrl ',alternate=apple?'⌥⇧':'Alt ⇧ '
+  if(toggle) toggle.dataset.sidebarKey=main+'B'
+  for(const [key,el] of [...shortcuts,['K',fresh]]){
     if(!el) continue
-    el.setAttribute('aria-keyshortcuts','Meta+'+key+' Control+'+key+' Alt+Shift+'+key)
-    el.dataset.hotkey=(apple?'⌘':'Ctrl ')+key
-    el.title=el.textContent.trim()+' · '+el.dataset.hotkey+' · '+(apple?'⌥⇧':'Alt + Shift + ')+key
+    el.setAttribute('aria-keyshortcuts','Meta+'+key+' Control+'+key+(el===fresh?'':' Alt+Shift+'+key))
+    const hint=document.createElement('kbd')
+    hint.setAttribute('aria-hidden','true')
+    hint.dataset.hotkey=(portal && el!==fresh?alternate:main)+key
+    if(el!==fresh) hint.dataset.alternate=alternate+key
+    el.append(hint)
   }
+  const root=document.documentElement
+  if(apple && window.webkit?.messageHandlers?.lumaFloat) root.dataset.lumaPanelKey=''
+  function hide(){if(root.hasAttribute('data-shortcuts')) root.removeAttribute('data-shortcuts')}
+  function show(e){
+    if(e.repeat || e.isComposing || e.defaultPrevented || e.getModifierState('AltGraph') ||
+       e.target.closest?.('.session-view') || document.querySelector('dialog[open]') || rail.closest('[hidden]')) return
+    if(e.key===(apple?'Meta':'Control') && !e.altKey) root.dataset.shortcuts=apple?'mac':'pc'
+    else if(e.key==='Alt' && !e.metaKey && !e.ctrlKey) root.dataset.shortcuts='alt'
+    else if(e.key==='Escape') hide()
+  }
+  document.addEventListener('keydown',show,true)
+  document.addEventListener('keyup',e=>{
+    if(e.key==='Meta' || e.key==='Control' || e.key==='Alt') hide()
+  },true)
+  window.addEventListener('blur',hide)
+  window.addEventListener('pagehide',hide)
+  document.addEventListener('visibilitychange',hide)
+  document.addEventListener('focusin',e=>{if(e.target.closest?.('dialog,.session-view')) hide()})
   function jump(key){
     const button=shortcuts.get(key)
     if(!button || button.disabled || button.hidden || document.querySelector('dialog[open]') ||
@@ -159,6 +184,19 @@ function bindShortcuts(){
     if(e.target.closest?.('.session-view') || e.isComposing || e.defaultPrevented || e.getModifierState('AltGraph')) return
     const backup=e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey
     if(!backup && (e.shiftKey || e.altKey || e.metaKey===e.ctrlKey)) return
+    if(!backup && e.key.toLowerCase()==='b' && toggle){
+      if(e.target.isContentEditable || e.target.closest?.('.note-editor,[role=textbox]') ||
+         document.querySelector('dialog[open]') || rail.closest('[hidden]') ||
+         portal && (document.querySelector('#desk')?.hidden || !document.querySelector('#connect')?.hidden)) return
+      e.preventDefault()
+      e.stopPropagation()
+      if(e.repeat) return
+      const hadFocus=rail.contains(document.activeElement)
+      if(portal && toggle.closest('[inert]')) rail.querySelector('#sidebar-close')?.click()
+      else toggle.click()
+      if(hadFocus) toggle.focus({preventScroll:true})
+      return
+    }
     const digit=/^(?:Digit|Numpad)([0-9])$/.exec(e.code)?.[1]
     const key=digit || (e.code==='Comma'?',':e.key)
     if(!shortcuts.has(key)) return
@@ -338,7 +376,9 @@ export function chatPermissions(select){
     if(signature!==rendered){
       rendered=signature
       const inherited=modes.find(m=>m.id===agent.chatPermission)?.label
-      select.replaceChildren(new Option(inherited?'Default · '+inherited:'Default permissions',''),
+      const initial=new Option(inherited?'Use saved permissions':'Provider default','')
+      if(inherited) initial.title='Saved for chat · '+inherited
+      select.replaceChildren(initial,
         ...modes.map(m=>new Option(m.label,m.id)))
     }
     const saved=choices.get(id)

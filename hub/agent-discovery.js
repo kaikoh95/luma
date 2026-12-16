@@ -120,7 +120,7 @@ export async function discoverServers(fetcher=baseFetch){
       const providers=ids.map(model=>{
         const id=(local?'local':service.id)+':'+model
         const name=local?'Ollama · '+model:serverModel(id).name
-        return {id,name,available:true,detected:true,kind:'model',external:!local,service:service.id,
+        return {id,name,available:true,detected:true,kind:'model',external:!local,service:service.id,serviceName:service.name,
           detail:local?'Installed Ollama model on this computer.':
             'Compatible server on port '+service.port+'. Trust this service before sending. It may forward requests or charge fees.'}
       })

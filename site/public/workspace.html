@@ -48,8 +48,7 @@
       <time id="sync-age" aria-live="off"></time>
     </div>
     <p id="status" role="status">Checking your session…</p>
-    <button type="button" class="linked" id="preview-open" aria-label="Preview a PDF, media, text or data file" title="Preview in chat" aria-controls="work-preview" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="m10 9 5 3-5 3Z"/></svg><span>Preview</span></button>
-    <button class="icon linked" id="refresh" title="Refresh workspace" aria-label="Refresh workspace"><i data-icon="refresh"></i></button>
+    <button class="icon linked" id="refresh" hidden title="Refresh workspace" aria-label="Refresh workspace"><i data-icon="refresh"></i></button>
     <div id="luma-agent" class="linked" hidden></div>
     <div id="account">
       <button id="account-button" aria-label="Account menu" title="Account menu" aria-controls="account-panel" aria-expanded="false" aria-describedby="update-status"><i data-icon="user"></i><span class="guest-only">Sign in</span></button>
@@ -258,6 +257,7 @@
               <label class="picker permissions"><i data-icon="shield"></i><select id="chat-permission" aria-label="Chat permissions" hidden></select><i data-icon="down"></i></label>
               <span class="grow">
                 <button id="chat-files" type="button" aria-haspopup="dialog" aria-controls="chat-file-dialog" hidden><i data-icon="note"></i>Chat files</button>
+                <button type="button" id="preview-open" aria-controls="work-preview" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="m10 9 5 3-5 3Z"/></svg><span>Preview file</span></button>
               </span>
               <button type="button" class="quiet" id="model" data-nav="settings" title="How chat works"></button>
               <button id="send" title="Send message" aria-label="Send message"><i data-icon="up"></i></button>

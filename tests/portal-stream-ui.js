@@ -42,7 +42,7 @@ await portalFixture(async({page,hub,cloud,web,desk,chatId,turnId,other,open,sett
     await settled()
     const start=Promise.withResolvers(),end=Promise.withResolvers()
     holds.push({entered:start.resolve,wait:end.promise})
-    await page.click('#refresh')
+    await page.locator('#refresh').evaluate(button=>button.click())
     await start.promise
     return end.resolve
   }
@@ -145,7 +145,7 @@ await portalFixture(async({page,hub,cloud,web,desk,chatId,turnId,other,open,sett
   offline(packet(6,'Disconnected update'))
   await panel.waitFor({state:'hidden'})
   await page.context().setOffline(false)
-  await page.waitForSelector('#sync-health[data-state=fresh]')
+  await page.waitForSelector('#sync-health[data-state=fresh]',{state:'attached'})
   const final=await nextWatch(0),releaseLate=await holdRefresh()
   turn.state='complete'
   turn.agent.serial=8

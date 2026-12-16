@@ -176,7 +176,8 @@ try{
     Array.from(document.querySelectorAll('dialog[open],#composer,.agent-trace')).every(e=>e.scrollWidth<=e.clientWidth+1))
   await page.goto(origin+'/#token='+app.token)
   await page.waitForSelector('#composer .la-options')
-  assert.ok(await page.isHidden('#composer .la-attach[aria-haspopup]'))
+  assert.ok(await page.isVisible('#composer .la-attach[aria-haspopup=menu]'))
+  assert.ok(await page.locator('#chat-files').evaluate(item=>item.hidden))
   assert.equal(scans,0)
   assert.equal(await page.locator('[data-do="mac-permissions"]:not([hidden])').count(),0)
   await page.evaluate(()=>window.dispatchEvent(new CustomEvent('lumaAgentSetup')))
@@ -594,7 +595,8 @@ try{
       await paperclip.click()
       if(await paperclip.getAttribute('aria-haspopup')==='menu') await page.click('#chat-files')
     }
-    await page.locator('#composer .la-attach[aria-haspopup=dialog]').press('Enter')
+    await paperclip.press('Enter')
+    await page.locator('#chat-files:focus').press('Enter')
     await see('#file-status','3 files')
     assert.ok(await page.isHidden('#file-add'),'Disabled Agent leaves the file browser read-only')
     assert.ok(await fits())
@@ -683,7 +685,7 @@ try{
         fileState='other'
         await page.evaluate(()=>dispatchEvent(new Event('focus')))
         await page.waitForSelector('#dialog',{state:'hidden'})
-        assert.ok(await page.isHidden('#composer .la-attach[aria-haspopup]'))
+        assert.ok(await page.locator('#chat-files').evaluate(item=>item.hidden))
       }else{
         await close()
         if(reason==='switch') await click('new')
@@ -694,10 +696,10 @@ try{
       fileState=null
       await page.evaluate(()=>dispatchEvent(new Event('focus')))
       if(reason==='switch'){
-        assert.ok(await page.isHidden('#composer .la-attach[aria-haspopup]'))
+        assert.ok(await page.locator('#chat-files').evaluate(item=>item.hidden))
         await page.evaluate(id=>document.querySelector('#recents [data-id="'+id+'"]').click(),thread)
       }
-      await page.waitForSelector('#composer .la-attach[aria-haspopup]')
+      await page.waitForSelector('#chat-files:not([hidden])',{state:'attached'})
       assert.equal(await page.evaluate(()=>window.nativeSave.length),2)
     }
     // A completed normal follow-up with hadAgent can accept one reviewed copy.

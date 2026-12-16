@@ -2,7 +2,7 @@
 // The app version describes this build. Installation links follow the latest public release.
 import {platforms,assistantSetup} from './builds.js'
 export const repository='https://github.com/kaikoh95/luma'
-export const releaseTag='v0.6.50'
+export const releaseTag='v0.6.51'
 export const releasePage=repository+'/releases/latest'
 export const assetRoot=releasePage+'/download/'
 export const macDiskImage='Luma-macOS-arm64.dmg'

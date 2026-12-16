@@ -7,6 +7,11 @@ import {site} from '../hub/cloud.js'
 import {handleOrganizer} from '../hub/organizer.js'
 import {portalFixture} from './portal-outbound-ui.js'
 
+const auditPanel=async(page,include=['#la-panel'])=>assert.deepEqual(await page.evaluate(async include=>{
+  const result=await window.axe.run({include},{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})
+  return result.violations.map(v=>[v.id,v.nodes.map(n=>n.target)])
+},include),[])
+
 await portalFixture(async({page,hub,web,desk,open,chatId,turnId,refresh,settled,chats})=>{
   await page.route(site+'/conductor.js',route=>route.fulfill({contentType:'text/javascript',body:`
     export function mountConductor(adapter){
@@ -180,10 +185,7 @@ await portalFixture(async({page,hub,web,settled,refresh})=>{
   await settled()
   const panel=page.getByRole('dialog',{name:'Luma'})
   const launcher=page.getByRole('button',{name:'Luma',exact:true})
-  const audit=async include=>assert.deepEqual(await page.evaluate(async include=>{
-    const result=await window.axe.run({include},{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})
-    return result.violations.map(v=>[v.id,v.nodes.map(n=>n.target)])
-  },include),[])
+  const audit=include=>auditPanel(page,include)
   await page.getByRole('combobox',{name:'Chat permissions'}).waitFor()
   await page.evaluate(()=>document.fonts.ready)
   for(const [width,height] of [[1024,768],[320,700],[390,844]]){
@@ -271,3 +273,70 @@ await portalFixture(async({page,hub,web,settled,refresh})=>{
   assert.equal(asks,3)
 },{hasTouch:true})
 console.log('Portal Luma layout, contrast, keyboard, phone, immediate navigation, minimized result and revoked-session checks passed.')
+
+// The popup reads only the current account's locally verified messages.
+// Switching its preview never replaces the current turn or either draft.
+await portalFixture(async({page,hub,web,chatId,turnId,chats,open,settled})=>{
+  const state=hub.state.bind(hub),activeId=randomUUID(),activeTurn=randomUUID()
+  const current={chatId,turnId,luma:true,target:'mac',updatedAt:new Date().toISOString(),state:'complete'}
+  const running={...current,chatId:activeId,turnId:activeTurn,state:'running',detail:'Reading calendar'}
+  const other={...current,self:'another-owner',chatId:randomUUID(),turnId:randomUUID(),detail:'Other account'}
+  await chats.append(chatId,{role:'assistant',text:'A private note from this workspace',turnId})
+  await chats.append(activeId,{role:'user',text:'Plan my next meeting',turnId:activeTurn})
+  await chats.append(other.chatId,{role:'user',text:'Other account',turnId:other.turnId})
+  hub.state=id=>{
+    const base=state(id)
+    return id===web.id?{...base,agent:{...base.agent,enabled:true,lumaAgent:true},chatSessions:[running,current,other]}:base
+  }
+  let asks=0,blocked=false
+  hub.sessions.ask=()=>{asks++;throw Error('No submission expected')}
+  await page.route(site+'/api/session',route=>blocked?route.fulfill({status:401}):route.fallback())
+  await page.goto(site+'/workspace')
+  await settled()
+  await open(chatId)
+  await page.setViewportSize({width:320,height:680})
+  await page.fill('#text','Unsent full chat draft')
+  await page.locator('.la-launch').click()
+  const panel=page.locator('#la-panel'),list=panel.locator('#la-list'),preview=panel.locator('.la-preview')
+  await preview.getByText('A private note from this workspace').waitFor()
+  await panel.locator('.la-orb[data-mood=working] .la-laptop').waitFor()
+  await panel.locator('.la-chats').tap()
+  await list.getByText('Current chat').waitFor()
+  await list.getByText('In progress').waitFor()
+  assert.equal(await list.getByRole('button').count(),2)
+  assert(!await list.getByText('Other account').count())
+  assert(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  await auditPanel(page)
+  await list.getByRole('button',{name:/Plan my next meeting/}).tap()
+  await preview.getByText('Plan my next meeting').waitFor()
+  assert.equal(await panel.locator('.la-progress').textContent(),'Working · Reading calendar')
+  assert(await panel.locator('form').isHidden() && await panel.locator('.la-stop').isHidden())
+  assert.equal(await page.inputValue('#text'),'Unsent full chat draft')
+  await auditPanel(page)
+  await panel.locator('.la-new').tap()
+  await panel.getByRole('textbox').fill('Unsent popup draft')
+  await panel.locator('.la-chats').tap()
+  await list.getByRole('button',{name:/Plan my next meeting/}).tap()
+  running.state='review'
+  await settled()
+  await page.evaluate(()=>document.querySelector('#refresh').click())
+  await page.locator('#la-panel[data-phase=review] .la-orb[data-mood=waiting]').waitFor()
+  await panel.getByRole('button',{name:'Review in chat'}).tap()
+  await page.locator('#transcript').getByText('Plan my next meeting').waitFor()
+  assert.equal(asks,0)
+  await page.setViewportSize({width:1080,height:780})
+  await open(chatId)
+  assert.equal(await page.inputValue('#text'),'Unsent full chat draft')
+  await page.locator('.la-launch').tap()
+  await panel.getByRole('button',{name:'Back to draft'}).tap()
+  assert.equal(await panel.getByRole('textbox').inputValue(),'Unsent popup draft')
+  await panel.locator('.la-chats').tap()
+  blocked=true
+  await page.evaluate(()=>document.querySelector('#refresh').click())
+  await page.waitForFunction(()=>document.querySelector('#luma-agent').hidden)
+  assert.equal(await list.textContent(),'')
+  assert.equal(await preview.textContent(),'')
+  assert.equal(await panel.locator('textarea').inputValue(),'')
+  assert(!/Plan my next meeting|Organize a note|private note/.test(await panel.textContent()))
+},{hasTouch:true})
+console.log('Portal Luma chat picker, progress, previews, account isolation, draft preservation and touch accessibility passed.')

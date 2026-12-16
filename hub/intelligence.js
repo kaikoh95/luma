@@ -2,6 +2,7 @@
 // client calls and paired workspaces cannot set a model or connection.
 import {dirname} from 'node:path'
 import {isIP} from 'node:net'
+import {createHash,randomUUID} from 'node:crypto'
 import {webURL} from './navigation.js'
 import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
@@ -14,6 +15,23 @@ const labels={openai:'OpenAI',anthropic:'Claude',gemini:'Gemini',xai:'Grok','oll
 const external=id=>typeof id==='string' && Object.hasOwn(labels,id)
 const modelName=n=>typeof n==='string' && /^[a-z0-9][a-z0-9_.:/@-]{0,199}$/i.test(n) &&
   !n.includes('..') && !n.includes('//') && !/^(?:sk-|xai-|AIza)[a-z0-9_-]{18,}$/i.test(n)
+const digest=values=>createHash('sha256').update(JSON.stringify(values)).digest('hex')
+// Only identifiers from this connection's own model list can become choices.
+// Keep the stored list small even with several long proxy model namespaces.
+function listedModels(models,endpoint){
+  const result=new Set(),host=endpoint && URL.parse(endpoint)?.hostname.toLowerCase()
+  let bytes=0
+  for(const model of models){
+    if(!modelName(model) || result.has(model) || model.includes('@') ||
+      /^(?:https?:|localhost:|\d+\.\d+\.\d+\.\d+)|^[\w.-]+\.[a-z]{2,}(?::\d+|\/)|(?:sk-|xai-|AIza)[a-z0-9_-]{18,}/i.test(model) ||
+      host && (model.toLowerCase()===host || model.toLowerCase().startsWith(host+'/'))) continue
+    if(bytes+model.length+3>4096) break
+    bytes+=model.length+3
+    result.add(model)
+    if(result.size===25) break
+  }
+  return [...result]
+}
 const string={type:'string'}
 const object=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false})
 
@@ -151,8 +169,13 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
     return {name,provider,model,enabled:provider!=='commands' && !!profile.intelligence,local,defaultProvider:'commands',appleAvailable}
   }
   function rates(self=baseId,base=false){
-    const provider=!base && chatRoute(self)?chatRoute(self).provider:selected(self)
-    try{return external(provider)?store.all()[provider]?.rates:undefined}catch{return undefined}
+    const route=!base && chatRoute(self)
+    const provider=route?route.provider:selected(self)
+    if(!external(provider) || route && route.id!=='saved:'+provider) return
+    try{
+      const saved=store.all()[provider]
+      return saved?.model===(route?route.model:profile.aiModel)?saved?.rates:undefined
+    }catch{return undefined}
   }
   function describe(){
     const configs={}
@@ -189,12 +212,75 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
   async function catalog(config){
     try{
       const found=await listModels(config,fetcher)
-      return [...new Set(found.filter(id=>modelName(id) && (!config.apiKey || !id.includes(config.apiKey))))].slice(0,500)
+      return [...new Set(found.filter(id=>modelName(id) && (!config.apiKey ||
+        !id.toLowerCase().includes(config.apiKey.toLowerCase()))))].slice(0,500)
     }catch(error){
       if(config.local) throw new Problem(503,'Ollama is unavailable on this computer. Start it with a local model or use the default.')
       if(error instanceof ProviderError) throw new Problem(503,error.message)
       throw new Problem(503,'Couldn’t load the model list. Check your connection or enter a model ID.')
     }
+  }
+  // A list request can precede Save. A preview can only seed that exact
+  // connection within five minutes, and never retains the key or endpoint.
+  const previews=new Map(),requests=new Map()
+  const identity=config=>digest([config.provider,config.endpoint,config.apiKey])
+  function forgetList(provider){
+    previews.delete(provider)
+    requests.delete(provider)
+  }
+  async function sameConnection(provider,saved,config,typedKey){
+    if(!saved || saved.endpoint!==config.endpoint) return false
+    if(!typedKey) return true
+    if(!saved.sealed) return false
+    try{return await store.open(provider,saved)===config.apiKey}catch{return false}
+  }
+  async function listConnection(provider,data){
+    requireThat(external(provider),400,'Choose a supported provider.')
+    const saved=store.all()[provider],request={}
+    requests.set(provider,request)
+    const config=await connection(provider,data)
+    const current=()=>requests.get(provider)===request
+    requireThat(current(),409,'This connection changed. Refresh the model list.')
+    const models=await catalog(config)
+    const matches=await sameConnection(provider,saved,config,data.apiKey)
+    requireThat(current(),409,'This connection changed. Refresh the model list.')
+    const clean=listedModels(models,config.endpoint)
+    if(matches){
+      previews.delete(provider)
+      if(JSON.stringify(saved.discovery?.models||[])!==JSON.stringify(clean)){
+        const discovery={scope:saved.discovery?.scope||randomUUID(),models:clean}
+        store.save({...store.all(),[provider]:{...saved,discovery}})
+      }
+    }else{
+      previews.set(provider,{identity:identity(config),models:clean,until:Date.now()+300000})
+    }
+    return models
+  }
+  // Explicit owner scan only. One unavailable provider must not discard
+  // another's results or invalidate a working model during an outage.
+  async function scanSavedModels(){
+    let saved
+    try{saved=store.all()}catch{return}
+    await Promise.allSettled(Object.keys(saved).filter(external).map(provider=>
+      listConnection(provider,{endpoint:saved[provider].endpoint})))
+  }
+  // Store writes replace the connection object. Index each version once
+  // so Notes can resolve every choice without repeatedly hashing the list.
+  const catalogs=new WeakMap()
+  function variants(provider,saved){
+    const {scope,models}=saved?.discovery||{}
+    if(!modelName(saved?.model) || typeof scope!=='string' || !Array.isArray(models)) return []
+    if(catalogs.has(saved)) return catalogs.get(saved)
+    const rows=listedModels(models,saved.endpoint).filter(model=>model!==saved.model).slice(0,24).map(model=>({
+      id:'saved:'+provider+':'+digest([scope,provider,saved.endpoint,model]).slice(0,24),
+      name:labels[provider]+' · '+model,model}))
+    catalogs.set(saved,rows)
+    return rows
+  }
+  function agentVariants(id){
+    if(typeof id!=='string' || !id.startsWith('saved:') || !external(id.slice(6))) return []
+    const provider=id.slice(6)
+    return variants(provider,store.all()[provider]).map(({id,name})=>({id,name}))
   }
   function setChat(choice,metrics){
     idle()
@@ -288,9 +374,15 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
       const model=id.slice(6)
       return {provider:'ollama',local:true,enabled:true,model,name:'Ollama · '+model}
     }
-    if(!id.startsWith('saved:') || !external(id.slice(6))) return
-    const provider=id.slice(6),config=store.all()[provider]
+    const match=/^saved:([a-z-]+)(?::([a-f0-9]{24}))?$/.exec(id)
+    if(!match || !external(match[1])) return
+    const provider=match[1],config=store.all()[provider]
     if(!config || !modelName(config.model)) return
+    if(match[2]){
+      const variant=variants(provider,config).find(item=>item.id===id)
+      if(!variant) return
+      return {provider,enabled:true,local:false,model:variant.model,name:variant.name}
+    }
     return {provider,enabled:true,local:false,model:config.model,name:labels[provider]+' · '+config.model,rates:config.rates}
   }
   async function agentCompletion(id,prompt,signal,self){
@@ -319,8 +411,12 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
     }
     if(selected.local) return completeOllama(selected.model,prompt,signal,fetcher)
     if(serverModel(id)) return completeFromServer(id,prompt,signal,fetcher)
-    const config=await connection(selected.provider,store.all()[selected.provider])
-    requireThat(owner(self) && agentModel(id)?.name===selected.name,403,'The agent connection changed.')
+    const saved=store.all()[selected.provider]
+    requireThat(saved && (id!=='current' || saved.model===selected.model),409,'Choose an available provider in Agent settings.')
+    const config=await connection(selected.provider,{model:selected.model,endpoint:saved.endpoint})
+    const current=store.all()[selected.provider]
+    requireThat(owner(self) && current && current.sealed===saved.sealed && current.endpoint===saved.endpoint &&
+      agentModel(id)?.name===selected.name,403,'The agent connection changed.')
     const response=await complete(config,prompt,fetcher,signal)
     if(config.apiKey && response.text.includes(config.apiKey))
       throw new ProviderError('The model returned an invalid response.',502,response.usage)
@@ -335,8 +431,8 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
     const {op,model,provider='ollama',consent}=data
     if(op==='describe') return describe()
     if(op==='list'){
-      const config=provider==='ollama'?classic():await connection(provider,data)
-      return {models:await catalog(config),...info()}
+      const models=provider==='ollama'?await catalog(classic()):await listConnection(provider,data)
+      return {models,...info()}
     }
     requireThat(!saving,409,'Another change is being saved.')
     requireThat(op==='set' || (op==='remove' && external(provider)),400,'Choose a supported provider setting.')
@@ -346,6 +442,7 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
     try{
       let next,active,local
       if(op==='remove'){
+        forgetList(provider)
         next={...store.all()}
         delete next[provider]
         if(profile.aiProvider!==provider){
@@ -369,11 +466,22 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
         const rates=priceTable(data.rates)
         const config=await connection(provider,data)
         const sealed=await store.seal(provider,config.endpoint,config.apiKey)
-        next={...store.all(),[provider]:{model,endpoint:config.endpoint,sealed,rates}}
+        const prior=store.all()[provider]
+        const matches=prior?.discovery && await sameConnection(provider,prior,config,data.apiKey)
+        const discovery=matches?store.all()[provider].discovery:undefined
+        const preview=previews.get(provider)
+        const item={model,endpoint:config.endpoint,sealed,rates}
+        if(preview && preview.until>Date.now() && preview.identity===identity(config))
+          item.discovery={scope:discovery?.scope||randomUUID(),models:preview.models}
+        else if(discovery) item.discovery=discovery
+        next={...store.all(),[provider]:item}
         active=provider
       }
       idle()
-      if(next) store.save(next)
+      if(next){
+        store.save(next)
+        forgetList(provider)
+      }
       delete profile.ollama
       delete profile.aiProvider
       delete profile.aiModel
@@ -387,5 +495,6 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
       return info()
     }finally{saving=false}
   }
-  return {info,settings,engine,enabled,ready,rates,setChat,agentModel,agentCompletion,discoverServers:()=>discoverServers(fetcher)}
+  return {info,settings,engine,enabled,ready,rates,setChat,agentModel,agentVariants,scanSavedModels,agentCompletion,
+    discoverServers:()=>discoverServers(fetcher)}
 }

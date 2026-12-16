@@ -123,6 +123,7 @@ async function pdf(blob,stage,controls,report,valid,dispose){
 
 export function workPreview({scope,list,read,verified=false}){
   const root=document.getElementById('work-preview'),opener=document.getElementById('preview-open')
+  const files=document.querySelector('[aria-controls="chat-file-menu"]')
   const card=el('section',null,'wp-card'),header=el('div',null,'wp-head')
   const title=el('bdi'),kind=el('span',null,'wp-badge'),detail=el('span',null,'wp-meta')
   const stage=el('div',null,'wp-stage'),foot=el('div',null,'wp-foot')
@@ -174,10 +175,11 @@ export function workPreview({scope,list,read,verified=false}){
     if(modal.open) expand()
     root.hidden=true
     opener.setAttribute('aria-expanded','false')
+    opener.querySelector('span').textContent='Preview file'
     key=null
     title.removeAttribute('title')
     title.textContent=detail.textContent=status.textContent=kind.textContent=''
-    if(focus && !opener.hidden) opener.focus({preventScroll:true})
+    if(focus) (files||opener).focus({preventScroll:true})
   }
   function sync(){if(key && key!==scope()) close()}
   function begin(){
@@ -321,6 +323,7 @@ export function workPreview({scope,list,read,verified=false}){
     if(!key) return
     root.hidden=false
     opener.setAttribute('aria-expanded','true')
+    opener.querySelector('span').textContent='Close preview'
     choose()
   }
   window.addEventListener('pagehide',()=>close())

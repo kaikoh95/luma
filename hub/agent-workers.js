@@ -232,11 +232,10 @@ const taskFailure='Could not verify the native agent’s result. Check what ran 
 const taskDenied='The native agent needs permission. Review its settings on this Mac.'
 
 function taskCommand(id,entry,choice){
-  // Only the trusted installation and existing preferences can set argv.
-  // Non-interactive provider defaults apply. Never turn an automatic
-  // planner preference into permission to run or edit on the machine.
+  // Keep the user's native profile when no permission was chosen. Do not
+  // substitute the planner's automatic default for an explicit choice.
   const options=cliFlags(id,entry.options,choice)
-  if(['read-only','plan','dontAsk'].includes(choice?.permissions?.default))
+  if(choice?.permissions?.default)
     options.push(...nativePermissions(id,entry.options,choice))
   const args=id==='codex'?['exec','--json','--ephemeral','--skip-git-repo-check',...options,'-']:
     id==='claude'?['--print','--input-format','text','--output-format','stream-json','--verbose','--no-session-persistence',...options]:

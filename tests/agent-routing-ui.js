@@ -107,6 +107,74 @@ async function exercise(portal,cli=false){
       .violations.map(v=>[v.id,v.nodes.map(n=>n.target)]))
     assert.deepEqual(issues,[])
   }
+  if(cli==='services'){
+    await page.evaluate(()=>{
+      const options=[
+        ['model','garden','Garden','Oak','local:a'],['model','garden','Garden','Fern','local:b'],
+        ['saved','studio','Studio Cloud','Lite','saved:a'],['saved','studio','Studio Cloud','Pro','variant:opaque']
+      ].map(([kind,service,serviceName,model,id])=>({id,kind,service,serviceName,
+        name:serviceName+' · '+model,external:kind==='saved',available:true}))
+      f.data.providers.push(...options)
+      f.data.routing.chatChoices.push(...options)
+      f.data.provider='local:b'
+      f.data.routing.chatProvider='saved:a'
+    })
+    await open()
+    await disclose()
+    const primary=by('cli-model'),fallback=by('chat-cli-model')
+    const scans=()=>page.evaluate(()=>f.calls.filter(c=>c.op==='scan'))
+    assert.deepEqual(await scans(),[{op:'scan'}],'Opening Settings does not contact saved APIs')
+    assert.match(await by('scan-note').textContent(),/saved APIs/)
+    assert.equal(await provider.locator('option').filter({hasText:'Garden · 2 models'}).count(),1)
+    assert.equal(await model.locator('option').filter({hasText:'Studio Cloud · 2 models'}).count(),1)
+    assert.equal(await primary.inputValue(),'local:b')
+    assert.equal(await fallback.inputValue(),'saved:a')
+    assert.deepEqual(await primary.locator('option').allTextContents(),['Oak','Fern'])
+    assert.deepEqual(await fallback.locator('option').allTextContents(),['Lite','Pro'])
+    assert.equal(await by('cli').locator('select').count(),1)
+    assert.equal(await by('chat-cli').locator('select').count(),1)
+    await primary.selectOption('local:a')
+    assert.equal(await provider.inputValue(),'local:a')
+    assert(await by('save').isEnabled())
+    await by('discovery').locator('summary').click()
+    await page.getByRole('button',{name:'Choose Garden · Fern'}).click()
+    assert.equal(await primary.inputValue(),'local:b')
+    assert(await by('save').isDisabled())
+    await fallback.selectOption('variant:opaque')
+    assert.equal(await model.inputValue(),'variant:opaque')
+    await fits()
+    await fits(by('cli'))
+    assert.deepEqual(await edits(),[])
+    await save.press('Enter')
+    await by('chat-saved').filter({hasText:'Fallback saved'}).waitFor()
+    assert.deepEqual(await edits(),[{op:'setChat',provider:'variant:opaque',revision:'v1',consent:true,workerConsent:false}])
+    await by('chat-scan').press('Enter')
+    await by('chat-scan').and(page.locator(':focus')).waitFor()
+    await by('scan').press('Enter')
+    await by('scan').and(page.locator(':focus')).waitFor()
+    assert.deepEqual(await scans(),[{op:'scan'},{op:'scan',includeSaved:true},{op:'scan',includeSaved:true}])
+    await primary.selectOption('local:a')
+    await by('save').click()
+    await page.waitForSelector('dialog[open]',{state:'detached'})
+    const [sent]=await page.evaluate(()=>f.calls.filter(c=>c.op==='set'))
+    assert.equal(sent.provider,'local:a')
+    assert(!('workerOptions' in sent))
+    await page.close()
+    return
+  }
+  if(cli==='info'){
+    await page.evaluate(()=>{
+      const p=f.data.providers.find(p=>p.kind==='worker')
+      f.data.provider=p.id
+      p.options={cliOnlyPermissions:['Full access','<b>Interactive</b>','Full access']}
+    })
+    await open()
+    assert.equal(await by('cli').innerText(),'In the CLI only · Full access · <b>Interactive</b>')
+    assert.equal(await by('cli').locator('b,input,select').count(),0)
+    await fits(by('cli'))
+    await page.close()
+    return
+  }
   if(cli==='manual'){
     await page.evaluate(()=>{
       const p=f.data.providers.find(p=>p.kind==='worker')
@@ -117,7 +185,7 @@ async function exercise(portal,cli=false){
     })
     await open()
     const model=by('cli-model'),other=by('cli-custom')
-    assert.deepEqual(await model.locator('option').allTextContents(),['CLI default','Other model…'])
+    assert.deepEqual(await model.locator('option').allTextContents(),['Provider default','Other model…'])
     assert.match(await by('cli').innerText(),/didn’t list model names/)
     const setup=page.locator('.ar-alternatives details')
     await setup.locator('summary').click()
@@ -193,7 +261,7 @@ async function exercise(portal,cli=false){
       option.options={models:['cobalt','jade','shell'],customModel:true,efforts:['low','medium','high'],
         byModel:{cobalt:['medium','high'],jade:['low'],shell:[]},model:'cobalt',effort:'high',
         ...(cliModes?{permissionModes:[{id:'project',label:'Workspace access'},{id:'read',label:'Read only'}],
-          defaultPermission:'project',permissions:{default:'',notes:'read'}}:{})}
+          defaultPermission:'project',permissions:{default:'',notes:'read'},cliOnlyPermissions:['Full access']}:{})}
       f.data.provider=option.id
       f.data.routing.chatProvider=option.id
       f.data.canCheck=true
@@ -202,7 +270,8 @@ async function exercise(portal,cli=false){
     await disclose()
     const agentModel=by('cli-model'),agentEffort=by('cli-effort')
     const chatModel=by('chat-cli-model'),chatEffort=by('chat-cli-effort')
-    assert.match(await provider.textContent(),/Command line/)
+    assert.match(await provider.locator('option:checked').getAttribute('title'),/Command line/)
+    assert.equal(await provider.locator('option:checked').textContent(),'Studio CLI · 3 models')
     assert.match(await provider.textContent(),/Local/)
     assert.equal(await agentModel.inputValue(),'cobalt')
     assert.equal(await agentEffort.inputValue(),'high')
@@ -213,7 +282,8 @@ async function exercise(portal,cli=false){
     const permission=(key,chat=false)=>by((chat?'chat-':'')+'cli-permission-'+key)
     const permissions=cli==='modes'?{permissions:{default:'',chat:'',notes:'read',schedules:'',goals:''}}:{}
     if(cli==='modes'){
-      assert.deepEqual(await permission('default').locator('option').allTextContents(),['Default · Workspace access','Workspace access','Read only'])
+      assert.deepEqual(await permission('default').locator('option').allTextContents(),['Provider default','Workspace access','Read only'])
+      assert.match(await by('cli').innerText(),/In the CLI only · Full access/)
       assert.equal(await permission('default').inputValue(),'')
       await by('chat-cli').locator('summary').click()
       assert.equal(await permission('notes',true).inputValue(),'read')
@@ -223,11 +293,11 @@ async function exercise(portal,cli=false){
       assert(await save.isEnabled())
       assert.deepEqual(await edits(),[])
     }else assert.equal(await permission('default').count(),0)
-    assert.deepEqual(await chatModel.locator('option').allTextContents(),['CLI default','cobalt','jade','shell','Other model…'])
+    assert.deepEqual(await chatModel.locator('option').allTextContents(),['Provider default','cobalt','jade','shell','Other model…'])
     assert.equal(await by('chat-cli-custom').isVisible(),false)
     await chatModel.selectOption('jade')
     assert.equal(await chatEffort.inputValue(),'')
-    assert.deepEqual(await chatEffort.locator('option').allTextContents(),['CLI default','low'])
+    assert.deepEqual(await chatEffort.locator('option').allTextContents(),['Provider default','low'])
     await chatEffort.selectOption('low')
     assert(await save.isEnabled())
     await chatModel.selectOption('*')
@@ -243,6 +313,7 @@ async function exercise(portal,cli=false){
     assert(await other.isHidden())
     assert(await chatEffort.isHidden())
     await chatModel.selectOption('jade')
+    assert.equal(await chatEffort.inputValue(),'low','Switching back restores this model’s effort')
     await chatEffort.selectOption('low')
     await fits()
     await save.press('Enter')
@@ -283,9 +354,9 @@ async function exercise(portal,cli=false){
     await by('scan').press('Enter')
     await by('scan').and(page.locator(':focus')).waitFor()
     assert.equal(await agentModel.inputValue(),'cobalt')
-    assert.deepEqual(await agentModel.locator('option').allTextContents(),['CLI default','cobalt','jade','new-model','Other model…'])
+    assert.deepEqual(await agentModel.locator('option').allTextContents(),['Provider default','cobalt','jade','new-model','Other model…'])
     await agentModel.selectOption('new-model')
-    assert.deepEqual(await agentEffort.locator('option').allTextContents(),['CLI default','high'])
+    assert.deepEqual(await agentEffort.locator('option').allTextContents(),['Provider default','high'])
     assert.equal(await agentEffort.inputValue(),'')
     await agentModel.selectOption('*')
     await by('cli-custom').fill('custom-1')
@@ -528,6 +599,10 @@ try{
   await exercise(true,'manual')
   await exercise(false,'fallback')
   await exercise(true,'fallback')
+  await exercise(false,'services')
+  await exercise(true,'services')
+  await exercise(false,'info')
+  await exercise(true,'info')
   assert.deepEqual(errors,[])
   console.log('PASS Chat + Agent settings • CLI models and effort, native permission overrides, skills and connectors, explicit saves, scan, save, reset, legacy, keyboard, axe and 320px')
 }finally{await browser.close()}

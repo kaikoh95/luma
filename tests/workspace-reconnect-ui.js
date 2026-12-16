@@ -87,8 +87,8 @@ async function intercept(route,login=binding){
   assert.match(path,/^[a-z0-9.-]+$/)
   return route.fulfill({path:'site/public/'+path})
 }
-const health=state=>page.waitForSelector('#sync-health[data-state="'+state+'"]:visible')
-const settled=()=>page.waitForSelector('#refresh[aria-busy=false]:enabled')
+const health=state=>page.waitForSelector('#sync-health[data-state="'+state+'"]',{state:state==='fresh'?'attached':'visible'})
+const settled=()=>page.waitForSelector('#refresh[aria-busy=false]:enabled',{state:'attached'})
 const selection=()=>page.locator('#text').evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection,el.scrollTop])
 const showHistory=async tab=>{
   await tab.click('#rail [data-nav=settings]')
@@ -140,8 +140,8 @@ async function signedInProfile(){
     return {ready:signal.promise,resume:wait.resolve}
   }
   client.fresh=async()=>{
-    await tab.waitForSelector('#sync-health[data-state=fresh]:visible')
-    await tab.waitForSelector('#refresh[aria-busy=false]:enabled')
+    await tab.waitForSelector('#sync-health[data-state=fresh]',{state:'attached'})
+    await tab.waitForSelector('#refresh[aria-busy=false]:enabled',{state:'attached'})
   }
   await tab.goto(site+'/workspace')
   await client.fresh()
@@ -171,7 +171,7 @@ async function concurrentProfiles(){
   await waitForStop()
   await main.fresh()
   const parked=main.hold('send')
-  await tab.click('#refresh')
+  await tab.locator('#refresh').evaluate(button=>button.click())
   await parked.ready
   const clicked=performance.now()
   await tab.click('#session-stop')
@@ -202,11 +202,11 @@ async function concurrentProfiles(){
   const reader=others[1]
   await reader.fresh()
   const held=reader.hold('transcript')
-  await reader.tab.click('#refresh')
+  await reader.tab.locator('#refresh').evaluate(button=>button.click())
   await held.ready
   await reader.fresh()
   const inProgress=reader.count.transcript
-  await reader.tab.click('#refresh')
+  await reader.tab.locator('#refresh').evaluate(button=>button.click())
   await reader.fresh()
   assert.equal(reader.count.transcript,inProgress,'Concurrent history pulls should coalesce')
   held.resume()
@@ -215,24 +215,24 @@ async function concurrentProfiles(){
   const observer=others[0]
   await observer.fresh()
   observer.limit='transcript'
-  await observer.tab.click('#refresh')
+  await observer.tab.locator('#refresh').evaluate(button=>button.click())
   await observer.fresh()
   await observer.tab.getByText('Chat history is waiting to sync.',{exact:true}).waitFor()
   assert.equal(await observer.tab.locator('#sync-label').textContent(),'Syncing chats')
   const historyReads=observer.count.transcript
-  await observer.tab.click('#refresh')
+  await observer.tab.locator('#refresh').evaluate(button=>button.click())
   await observer.fresh()
   assert.equal(observer.count.transcript,historyReads)
   await main.fresh()
   main.limit='send'
-  await tab.click('#refresh')
+  await tab.locator('#refresh').evaluate(button=>button.click())
   await tab.waitForSelector('#sync-health[data-state=retry]')
   const denied=main.count.send,checks=main.count.pools
   await tab.evaluate(()=>{
     window.dispatchEvent(new Event('online'))
     window.dispatchEvent(new Event('focus'))
   })
-  await tab.waitForSelector('#refresh[aria-busy=false]:enabled')
+  await tab.waitForSelector('#refresh[aria-busy=false]:enabled',{state:'attached'})
   assert.equal(main.count.send,denied)
   assert(main.count.pools>checks)
   await tab.click('#session-stop')
@@ -254,7 +254,7 @@ async function concurrentProfiles(){
   const {job}=hub.enqueue(self,hub.device('mac',self),'Only once',
     {action:'note',value:'One approval',summary:'Save a note'})
   await showHistory(tab)
-  await tab.click('#refresh')
+  await tab.locator('#refresh').evaluate(button=>button.click())
   await main.fresh()
   tab.once('dialog',dialog=>dialog.accept())
   drop=true
@@ -272,7 +272,7 @@ async function concurrentProfiles(){
   const state=hub.state.bind(hub)
   hub.state=id=>({...state(id),goals:[{id:'active-step',owner:self,state:'active',createdAt:new Date().toISOString(),
     brief:'Synthetic draft',target:self,index:0,mode:'write',steps:[{title:'Draft',kind:'draft',state:'running'}]}]})
-  await tab.click('#refresh')
+  await tab.locator('#refresh').evaluate(button=>button.click())
   await main.fresh()
   const stepPolls=main.count.send,priorHistory=main.count.transcript
   await tab.waitForTimeout(3250)
@@ -419,7 +419,7 @@ async function pauseFixture(){
     return {session:next,reply:'Completed on request.'}
   }
   const client=await signedInProfile(),{tab}=client
-  const refresh=async()=>{await tab.click('#refresh');await client.fresh()}
+  const refresh=async()=>{await tab.locator('#refresh').evaluate(button=>button.click());await client.fresh()}
   const pause=tab.getByRole('button',{name:/^Pause Agent and keep verified work/}),next=tab.locator('#agent-continue')
   const transcript=text=>tab.locator('#transcript').getByText(text,{exact:true})
   assert(await pause.isHidden())
@@ -503,7 +503,7 @@ async function resumeFixture(){
   const client=await signedInProfile(),{tab}=client
   const next=tab.locator('#agent-continue')
   const detail=text=>tab.locator('#session-detail').filter({hasText:text}).waitFor()
-  const refresh=async()=>{await tab.click('#refresh');await client.fresh()}
+  const refresh=async()=>{await tab.locator('#refresh').evaluate(button=>button.click());await client.fresh()}
   const send=async()=>{await tab.click('#send');await tab.waitForSelector('#ask:not([aria-busy])')}
   await detail('confirmed reply')
   assert(await next.isHidden())
@@ -637,7 +637,7 @@ async function progressFixture(row,self,target){
     await showHistory(page)
     await page.waitForSelector('#work-progress:visible')
   }
-  await page.click('#refresh')
+  await page.locator('#refresh').evaluate(button=>button.click())
   await fresh()
   await page.setViewportSize({width:340,height:720})
   await activity()
@@ -669,7 +669,7 @@ async function progressFixture(row,self,target){
   await activity()
   await work.getByRole('button',{name:/Next task/}).press('Enter')
   await add('Approve earlier note','waiting','Waiting for review',{jobId:older})
-  await page.click('#refresh')
+  await page.locator('#refresh').evaluate(button=>button.click())
   await fresh()
   await activity()
   await work.getByRole('button',{name:/Approve earlier note/}).press('Enter')
@@ -685,7 +685,7 @@ async function progressFixture(row,self,target){
   await page.click('#new-chat')
   hub.state=state
   hub.pool.state=poolState
-  await page.click('#refresh')
+  await page.locator('#refresh').evaluate(button=>button.click())
   await fresh()
   assert.equal(await work.locator('button').count(),0)
   assert.equal(hub.data.jobs.length,1)
@@ -766,7 +766,7 @@ try{
   console.log('Browser online to verified fresh state',wakeMs,'ms with one state request')
   // An old read may return after the user moves to an unrelated pool.
   const delay=deferNext()
-  await page.click('#refresh')
+  await page.locator('#refresh').evaluate(button=>button.click())
   await delay.ready
   const switchStart=performance.now()
   await switchPool(b,'Travel')
@@ -793,10 +793,14 @@ try{
   assert.equal(sends,startCount+1)
   assert.deepEqual(await selection(),before)
   fail=true
-  await page.click('#refresh')
+  await page.locator('#refresh').evaluate(button=>button.click())
   await health('retry')
   assert(await page.isDisabled('#send'))
+  assert(await page.locator('#refresh').isVisible())
+  await page.click('#refresh')
   await fresh()
+  assert(await page.locator('#refresh').isHidden())
+  assert(await page.locator('#sync-health').isHidden())
   assert.deepEqual(await selection(),before)
   a.source.hub.ai.enabled=()=>true
   a.source.hub.think=async query=>{
@@ -839,7 +843,7 @@ try{
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
   await page.fill('#text','Never show this draft in Travel')
   const pending=deferNext()
-  await page.click('#refresh')
+  await page.locator('#refresh').evaluate(button=>button.click())
   await pending.ready
   pools.delete(a.id)
   await page.evaluate(id=>{

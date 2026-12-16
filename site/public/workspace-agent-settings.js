@@ -1,6 +1,6 @@
 // Only use provider and tool IDs supplied by this coordinator. Connection
 // management stays on the computer that stores the credentials.
-import {agentRouting,agentRoutes,orderedProviders,fillProviders,providerAction,cliControls} from '/agent-routing.js'
+import {agentRouting,agentRoutes,orderedProviders,fillProviders,providerAction} from '/agent-routing.js'
 const $=id=>document.getElementById(id)
 const count=(n,label)=>n+' '+label+(n===1?'':'s')
 const connector=t=>t.id.startsWith('mcp.')
@@ -221,7 +221,7 @@ export function agentSettings({task,session,run,status,saved}){
           choose.className='quiet'
           choose.value=entry.id
           choose.onclick=()=>{
-            picker.value=entry.id
+            cli.select(entry.id)
             picker.dispatchEvent(new Event('input',{bubbles:true}))
             picker.focus()
           }
@@ -246,9 +246,8 @@ export function agentSettings({task,session,run,status,saved}){
     renderCoordinator()
     checkStatus()
     const initial=draft||data
-    fillProviders(picker,data,draft)
     cli?.dispose()
-    cli=cliControls(picker,data,draft)
+    cli=fillProviders(picker,data,draft)
     const open=$('agent-routing')?.open,routesOpen=$('agent-routes')?.open
     $('agent-routing')?.remove()
     $('agent-routes')?.remove()
@@ -404,7 +403,7 @@ export function agentSettings({task,session,run,status,saved}){
     $('agent-config-title').focus()
     void request({op:'scan'})
   }
-  scan.onclick=()=>request({op:'scan'})
+  scan.onclick=()=>request({op:'scan',includeSaved:true})
   check.onclick=()=>{
     if(canCheck()) void request({op:'check',provider:descriptor.provider,revision:descriptor.revision,consent:true})
   }

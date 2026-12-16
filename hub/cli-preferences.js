@@ -22,34 +22,40 @@ async function catalog(home){
 // callback or a different command. Only advertise modes this headless runner
 // can apply within its existing workspace. Never splice help text into argv.
 const scopes=['default','chat','notes','goals','schedules']
-function permissions(id,help){
-  const modes=[]
-  function add(code,label){modes.push({id:code,label})}
+// Each adapter recognizes the invocation it can actually perform. Discover
+// choices only inside the declaring option, never prose elsewhere in help.
+function permissions(id,lines){
+  const modes=[],cliOnly=[]
   function choices(flag){
-    const line=help.split('\n').findIndex(l=>l.trimStart().startsWith(flag+' '))
-    if(line<0) return []
-    const block=help.split('\n').slice(line,line+10).join('\n').split(/\n\s*-/)[0]
-    const values=block.match(/(?:possible values|choices):\s*([^\])]+)/i)?.[1]||''
-    return values.split(',').map(s=>s.trim().replace(/^["']|["']$/g,''))
+    const text=optionHelp(lines,flag)
+    return new Set(listedValues(text)||[])
   }
+  const add=(id,label)=>modes.push({id,label})
   if(id==='codex'){
-    const items=choices('--sandbox').length?choices('--sandbox'):choices('-s, --sandbox')
-    if(/^\s*--approve-for-me(?:\s|$)/m.test(help) && items.includes('workspace-write')) add('automatic','Automatic review')
-    if(items.includes('read-only')) add('read-only','Read only')
-    if(items.includes('workspace-write')) add('workspace-write','Workspace write')
+    const items=choices('--sandbox')
+    if(optionHelp(lines,'--approve-for-me')!==undefined && items.has('workspace-write')) add('automatic','Automatic review')
+    if(items.has('read-only')) add('read-only','Read only')
+    if(items.has('workspace-write')) add('workspace-write','Workspace write')
+    if(items.has('danger-full-access')) cliOnly.push('Full access')
+    if(optionHelp(lines,'--dangerously-bypass-approvals-and-sandbox')!==undefined) cliOnly.push('Bypass approvals and sandbox')
   }else if(id==='claude'){
     const items=choices('--permission-mode')
-    if(items.includes('dontAsk')) add('dontAsk','Don’t ask · deny prompts')
-    if(items.includes('auto')) add('auto','Automatic review')
-    if(items.includes('plan')) add('plan','Plan only')
-    if(items.includes('acceptEdits')) add('acceptEdits','Accept edits')
+    if(items.has('dontAsk')) add('dontAsk','Don’t ask · deny prompts')
+    if(items.has('auto')) add('auto','Automatic review')
+    if(items.has('plan')) add('plan','Plan only')
+    if(items.has('acceptEdits')) add('acceptEdits','Accept edits')
+    if(items.has('manual')) cliOnly.push('Manual review')
+    if(items.has('bypassPermissions') || optionHelp(lines,'--dangerously-skip-permissions')!==undefined)
+      cliOnly.push('Bypass permissions')
   }else if(id==='gemini'){
     const items=choices('--approval-mode')
-    if(items.includes('auto_edit')) add('auto_edit','Automatic edits')
-    if(items.includes('plan')) add('plan','Plan only')
-    if(items.includes('default')) add('default','Provider default')
+    if(items.has('auto_edit')) add('auto_edit','Automatic edits')
+    if(items.has('plan')) add('plan','Plan only')
+    if(items.has('default')) add('default','Standard review')
+    if(items.has('yolo')) cliOnly.push('Allow all actions')
   }
-  return modes.length?{permissionModes:modes,defaultPermission:modes[0].id}:{}
+  return {...(modes.length?{permissionModes:modes,defaultPermission:modes[0].id}:{}),
+    ...(cliOnly.length?{cliOnlyPermissions:cliOnly}:{})}
 }
 
 export function activeOptions(saved,feature='chat',permission){
@@ -82,20 +88,24 @@ export function nativePermissions(id,support,choice){
 // Read only a declared option and its wrapped description. In particular,
 // a usage example or the help for --fallback-model is not a model catalog.
 function optionHelp(lines,flag){
+  let listed=false
   for(const [index,line] of lines.entries()){
     const head=line.trimStart().replace(/^-\w,\s*/,'')
-    if(head.split(/[\s=]/,1)[0]!==flag){
-      // Some clients also print a compact list of supported switches.
-      if(/^--[\w-]+(?:\s+--[\w-]+)+\s*$/.test(head) && head.split(/\s+/).includes(flag)) return ''
+    // A compact index may precede the actual declaration and its choices.
+    if(/^--[\w-]+(?:\s+--[\w-]+)+\s*$/.test(head)){
+      if(head.split(/\s+/).includes(flag)) listed=true
       continue
     }
+    if(head.split(/[\s=]/,1)[0]!==flag) continue
     const block=[head.slice(flag.length)]
     for(const next of lines.slice(index+1,index+17)){
+      if(!next.trim()) continue
       if(!/^\s+\S/.test(next) || /^\s*(?:-|(?:commands|examples|arguments|options):)/i.test(next)) break
       block.push(next.trim())
     }
     return block.join(' ').slice(0,8192).split(/(?<![,\s])\s+--[\w-]/,1)[0]
   }
+  if(listed) return ''
 }
 
 const splitList=list=>list.split(',').map(v=>v.trim().replace(/^(['"])(.*)\1$/,'$2'))
@@ -138,9 +148,9 @@ function claudeAliases(block){
 }
 
 export async function cliOptions(id,help,home,native=true){
-  const policy=native?permissions(id,help):{}
   const lines=help.split(/\r?\n/),model=optionHelp(lines,'--model')
-  if(model===undefined) return policy.permissionModes?
+  const policy=native?permissions(id,lines):{}
+  if(model===undefined) return policy.permissionModes || policy.cliOnlyPermissions?
     {models:[],efforts:[],byModel:{},customModel:false,...policy}:undefined
   const models=listedValues(model)??(id==='claude'?claudeAliases(model):[]),byModel={}
   let efforts=[]
@@ -150,7 +160,7 @@ export async function cliOptions(id,help,home,native=true){
     if(optionHelp(lines,'--config')!==undefined){
       for(const m of entries) if(Array.isArray(m.supported_reasoning_levels) && m.slug!=='__proto__')
         byModel[m.slug]=levels.filter(v=>m.supported_reasoning_levels.some(l=>l?.effort===v))
-      efforts=levels.filter(v=>['low','medium','high'].includes(v) || Object.values(byModel).some(a=>a.includes(v)))
+      efforts=levels.filter(v=>Object.values(byModel).some(a=>a.includes(v)))
     }
   }else if(id==='claude'){
     efforts=claudeEffort(optionHelp(lines,'--effort')||'')

@@ -121,6 +121,14 @@ dialog:has(.note-editor)>div{padding:22px}
   font-family:inherit;font-weight:500;font-size:16px;line-height:1;color:inherit
 }
 .note-editor .ne-tools [data-format=heading]{font-weight:650}
+.note-editor .ne-tools [data-shortcut]{position:relative}
+:root:is([data-shortcuts=mac],[data-shortcuts=pc]) .note-editor:focus-within .ne-tools [data-shortcut]:enabled::after{
+  content:'⌘' attr(data-shortcut) / '';position:absolute;inset:1px;border-radius:6px;
+  display:grid;place-items:center;font:600 11px/1 system-ui;color:var(--ne-accent);background:var(--ne-tint)
+}
+:root[data-shortcuts=pc] .note-editor:focus-within .ne-tools [data-shortcut]:enabled::after{
+  content:'Ctrl ' attr(data-shortcut) / '';font-size:10px
+}
 .note-editor .ne-tools [data-format=bold]{font-weight:800}
 .note-editor .ne-tools [data-format=italic]{font:italic 600 18px Georgia,serif}
 .note-editor .ne-tools [data-format=code]{font:550 13px ui-monospace,monospace}

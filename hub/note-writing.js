@@ -58,7 +58,10 @@ function choices(hub,self){
   add('apple','model',apple,ai?.agentCompletion)
   for(const provider of saved){
     const id='saved:'+provider
-    try{add(id,'saved',ai?.agentModel?.(id),ai?.agentCompletion)}
+    try{
+      add(id,'saved',ai?.agentModel?.(id),ai?.agentCompletion)
+      for(const item of ai?.agentVariants?.(id)||[]) add(item.id,'saved',ai.agentModel(item.id),ai.agentCompletion)
+    }
     catch{ /* A locked connection store need not prevent local edits. */ }
   }
   const cache=agent?.cache

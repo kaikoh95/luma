@@ -121,7 +121,8 @@ await portalFixture(async({hub,cloud,web,page,chats,chatId,turnId,open,refresh,s
   await refresh()
   await page.setViewportSize({width:320,height:630})
   const library=async()=>{
-    await page.click('#ask .la-attach[aria-haspopup=dialog]')
+    await page.click('#ask .la-attach[aria-haspopup=menu]')
+    await page.click('#chat-files')
     await page.locator('#chat-file-list button').filter({hasText:table.name}).click()
     await preview.locator('table tbody tr').first().waitFor()
   }

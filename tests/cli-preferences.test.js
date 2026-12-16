@@ -118,7 +118,7 @@ test('Codex exposes only listed model IDs and their advertised effort choices',p
     {...model('hidden','max'),visibility:'hide'},model('not a model','max'),null)
   const options=await cliOptions('codex',codexHelp,home)
   assert.deepEqual(options,{models:[choice.model,'compact','fixed'],customModel:true,
-    byModel:{[choice.model]:['low','xhigh'],compact:['medium'],fixed:[]},efforts:['low','medium','high','xhigh']})
+    byModel:{[choice.model]:['low','xhigh'],compact:['medium'],fixed:[]},efforts:['low','medium','xhigh']})
   assert.deepEqual(cliFlags('codex',options,choice),['--model',choice.model,'-c','model_reasoning_effort="xhigh"'])
   for(const model of ['compact','fixed']) assert.throws(()=>cliFlags('codex',options,{...choice,model}),{status:400})
   const noConfig=await cliOptions('codex','--model <id>',home)
@@ -256,4 +256,27 @@ test('only advertised headless permissions can be saved, overridden and passed t
   assert.equal(gemini.customModel,false)
   assert.throws(()=>nativePermissions('gemini',gemini,activeOptions(policy,'notes')),{status:400})
   assert.equal((await cliOptions('codex','--model <id>')).permissionModes,undefined)
+})
+
+test('provider-specific help distinguishes CLI-only controls from selectable native modes',async()=>{
+  const codex=await cliOptions('codex',[
+    '  -s, --sandbox <MODE>  Choose a mode',
+    '    ',
+    '       [possible values: read-only, workspace-write, danger-full-access]',
+    '  --dangerously-bypass-approvals-and-sandbox',
+    '  --other <id> Use --approve-for-me to approve',
+    '  --model <id>','  --config <value>'
+  ].join('\r\n'))
+  assert.deepEqual(codex.permissionModes.map(m=>m.id),['read-only','workspace-write'])
+  assert.deepEqual(codex.cliOnlyPermissions,['Full access','Bypass approvals and sandbox'])
+  assert.deepEqual(codex.efforts,[])
+  const claude=await cliOptions('claude','--permission-mode <name> (choices: "manual", "bypassPermissions",\n   "acceptEdits")')
+  assert.deepEqual(claude.permissionModes,[{id:'acceptEdits',label:'Accept edits'}])
+  assert.deepEqual(claude.cliOnlyPermissions,['Manual review','Bypass permissions'])
+  const gemini=await cliOptions('gemini','--approval-mode [choices: "default", "yolo", "plan"]')
+  assert.deepEqual(gemini.cliOnlyPermissions,['Allow all actions'])
+  for(const [options,invalid] of [[codex,'danger-full-access'],[claude,'bypassPermissions'],[gemini,'yolo']])
+    assert.throws(()=>validateOptions(options,{model:'',effort:'',permissions:{chat:invalid}}),{status:400})
+  assert.equal(await cliOptions('codex','--sandbox-help <mode> [choices: workspace-write]'),undefined)
+  assert.equal(await cliOptions('claude','--permission-mode <mode> [choices: "auto"\n  --next ]'),undefined)
 })

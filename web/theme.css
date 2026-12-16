@@ -44,7 +44,13 @@ aside .side-scroll button.new{
   border:1px solid var(--edge,#e2e6e1);margin:3px 0 10px;color:var(--ink);font-weight:550;min-height:42px
 }
 aside .side-scroll button.new svg{color:var(--ink)}
-aside kbd{margin-left:auto;font:500 11px Inter,sans-serif;color:var(--rail-dim,#616c65)}
+aside kbd[data-hotkey]{display:none;margin-inline-start:auto;white-space:nowrap;pointer-events:none;
+  font:550 11px/1.5 Inter,sans-serif;letter-spacing:0;color:inherit;border-radius:5px;
+  background:color-mix(in srgb,currentColor 8%,transparent);padding:1px 5px}
+:root[data-shortcuts] aside button:enabled kbd[data-hotkey]{display:inline-block}
+:root[data-shortcuts] aside kbd[data-hotkey]::after{content:attr(data-hotkey)}
+:root[data-shortcuts=alt] aside button:enabled kbd:not([data-alternate]){display:none}
+:root[data-shortcuts=alt] aside kbd[data-alternate]::after{content:attr(data-alternate)}
 aside #count{margin-left:auto}
 aside .recents{margin-top:24px;flex:1;overflow-y:auto;min-height:66px;scrollbar-width:thin}
 aside .recents:empty,aside .recents:has(#recent-chats:empty){min-height:0;margin-top:0}
@@ -82,11 +88,16 @@ aside .rail-bottom::before,aside>button.settings[data-do=usage]::before{content:
   aside .side-heading .icon{width:40px;height:40px}
 }
 
-/* Sidebar shortcuts appear on the item being explored. Badges keep priority. */
-@media(min-width:801px){
-  aside button[data-hotkey]:is(:hover,:focus-visible):not(:has(kbd,.badge:not(:empty),#count:not(:empty)))::after{
-    content:attr(data-hotkey);margin-inline-start:auto;font-size:11px;font-weight:520;white-space:nowrap;color:var(--dim,#53635e)
-  }
+/* Show the app menu shortcut only where the native Luma panel exists. */
+:root:is([data-shortcuts=mac],[data-shortcuts=pc]) [data-sidebar-key]{position:relative}
+:root:is([data-shortcuts=mac],[data-shortcuts=pc]) [data-sidebar-key]::after{
+  content:attr(data-sidebar-key) / '';position:absolute;top:calc(100% - 4px);z-index:2;
+  white-space:nowrap;pointer-events:none;border-radius:5px;padding:2px 4px;
+  font:600 11px/1.25 system-ui;color:var(--ink);background:var(--raised,#fff);box-shadow:0 0 0 1px var(--line)
+}
+:root[data-shortcuts=mac][data-luma-panel-key] #luma-agent .la-launch::after{
+  content:'⌘⇧L' / '';position:absolute;bottom:0;right:0;pointer-events:none;border-radius:5px;
+  padding:2px 4px;font:600 11px/1.25 system-ui;color:var(--ink);background:var(--raised);box-shadow:0 0 0 1px var(--line)
 }
 /* Shared libraries in the coordinator and the signed-in portal. */
 :root{--library-top:24px;--library-gap:clamp(20px,2.25vw,36px);--library-copy:#53635d}

@@ -154,7 +154,7 @@ export function previewTable(pre,name){
   }
 }
 
-// Retained files and new uploads have independent eligibility. Opening the
+// Preview, retained files and uploads have independent eligibility. Opening the
 // menu itself must never read files or send a request to a coordinator.
 const fileMenus=new WeakMap()
 export function chatFileAccess(opener,available,disabled=false){
@@ -170,16 +170,23 @@ function fileMenu(trigger,library,choose){
   menu.setAttribute('role','menu')
   menu.setAttribute('aria-label','Files')
   attach.type='button'
+  attach.hidden=true
   attach.append(trigger.firstElementChild.cloneNode(true),'Attach files')
   attach.onclick=choose
-  const items=[attach,library]
+  const items=[attach,library,library.parentElement.querySelector('#preview-open')].filter(Boolean)
+  const choices=()=>items.filter(item=>!item.hidden && !item.disabled)
   for(const item of items){
     item.tabIndex=-1
     item.setAttribute('role','menuitem')
   }
   menu.append(...items)
   document.body.append(menu)
-  let listeners,mode,key,enabled=false
+  trigger.title='Files'
+  trigger.setAttribute('aria-label','Files')
+  trigger.setAttribute('aria-haspopup','menu')
+  trigger.setAttribute('aria-expanded','false')
+  trigger.setAttribute('aria-controls',menu.id)
+  let listeners,key
   function close(focus=false){
     if(!listeners) return
     listeners.abort()
@@ -189,7 +196,8 @@ function fileMenu(trigger,library,choose){
     if(focus) trigger.focus({preventScroll:true})
   }
   function open(index){
-    if(listeners || mode!=='menu') return
+    const first=choices().at(index)
+    if(listeners || !first) return
     listeners=new AbortController()
     const {signal}=listeners,viewport=window.visualViewport
     function place(){
@@ -209,7 +217,7 @@ function fileMenu(trigger,library,choose){
     trigger.setAttribute('aria-expanded','true')
     menu.hidden=false
     place()
-    items[index].focus({preventScroll:true})
+    first.focus({preventScroll:true})
   }
   // Restore the invoker before the native file chooser or dialog captures it.
   menu.addEventListener('click',e=>{if(e.target.closest('button')) close(true)},true)
@@ -219,47 +227,27 @@ function fileMenu(trigger,library,choose){
     e.preventDefault()
     e.stopPropagation()
     if(e.key==='Escape') return close(true)
-    const index=e.key==='Home'?0:e.key==='End'?1:Number(e.target===attach)
-    items[index].focus()
+    const list=choices(),current=list.indexOf(document.activeElement)
+    const index=e.key==='Home'?0:e.key==='End'?-1:(current+(e.key==='ArrowUp'?-1:1))%list.length
+    list.at(index)?.focus()
   }
   trigger.onkeydown=e=>{
-    if(mode!=='menu' || !['ArrowDown','ArrowUp'].includes(e.key)) return
+    if(!['ArrowDown','ArrowUp'].includes(e.key)) return
     e.preventDefault()
-    open(e.key==='ArrowUp'?1:0)
+    open(e.key==='ArrowUp'?-1:0)
   }
-  trigger.onclick=()=>{
-    if(mode==='menu') return listeners?close(true):open(0)
-    if(enabled) return choose()
-    if(!library.hidden && !library.disabled){
-      trigger.focus({preventScroll:true})
-      library.click()
-    }
-  }
+  trigger.onclick=()=>listeners?close(true):open(0)
   function update(){
-    const next=enabled?(!library.hidden && !library.disabled?'menu':'upload'):library.hidden?'hidden':'library'
-    if(next===mode && trigger.disabled===(next==='library' && library.disabled)) return
-    close()
-    mode=next
-    trigger.hidden=mode==='hidden'
-    trigger.disabled=mode==='library' && library.disabled
-    trigger.title=mode==='menu'?'Attach files or open chat files':enabled?'Attach text, Markdown, CSV or JSON files':'Chat files'
-    trigger.setAttribute('aria-label',mode==='menu'?'Files':enabled?'Attach files':'Chat files')
-    if(mode==='menu'){
-      trigger.setAttribute('aria-haspopup','menu')
-      trigger.setAttribute('aria-expanded','false')
-      trigger.setAttribute('aria-controls',menu.id)
-    }else{
-      trigger.removeAttribute('aria-expanded')
-      trigger.removeAttribute('aria-controls')
-      if(mode==='library') trigger.setAttribute('aria-haspopup','dialog')
-      else trigger.removeAttribute('aria-haspopup')
-    }
+    const hidden=items.every(item=>item.hidden),disabled=!choices().length
+    if(trigger.hidden!==hidden) trigger.hidden=hidden
+    if(trigger.disabled!==disabled) trigger.disabled=disabled
+    if(listeners && !choices().includes(document.activeElement)) close(true)
   }
   fileMenus.set(library,update)
   return (active,chat)=>{
     if(key!==chat) close()
     key=chat
-    enabled=active
+    if(attach.hidden===active) attach.hidden=!active
     update()
   }
 }

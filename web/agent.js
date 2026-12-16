@@ -1,7 +1,7 @@
 // This module is loaded only by the local coordinator dashboard. Discovery,
 // connector registration and every file read require a separate user action.
 import {fileList,previewTable,verifyFile,validFile,prepareImport,importRequest,verifyImport,agentChecks,chatFileAccess} from './agent-files.js'
-import {agentRouting,agentRoutes,orderedProviders,fillProviders,providerAction,cliControls} from './agent-routing.js'
+import {agentRouting,agentRoutes,orderedProviders,fillProviders,providerAction} from './agent-routing.js'
 const connector=tool=>tool.id.startsWith('mcp.')
 const welcomeKey='luma.agent.intro.v1'
 const count=(n,label)=>n+' '+label+(n===1?'':'s')
@@ -743,8 +743,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       const anchor=get('agent-discovery')||get('agent-servers')
       agentRouting(anchor,data,change,routingOpen,chatSaved)
       agentRoutes(anchor,data,change,routesOpen)
-      fillProviders(get('agent-provider'),data,draft)
-      cli=cliControls(get('agent-provider'),data,draft)
+      cli=fillProviders(get('agent-provider'),data,draft)
       explain()
       root.oninput=e=>{
         if(e.target.id==='agent-provider' || e.target.closest('.ar-cli')) forgetCheck()
@@ -754,12 +753,12 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       }
       for(const btn of all('[data-choose-model]')) btn.onclick=()=>{
         const select=get('agent-provider')
-        select.value=btn.dataset.chooseModel
+        cli.select(btn.dataset.chooseModel)
         select.dispatchEvent(new Event('input',{bubbles:true}))
         select.focus()
       }
       if(get('agent-check')) get('agent-check').onclick=checkConnection
-      get('agent-scan').onclick=()=>change({op:'scan'})
+      get('agent-scan').onclick=()=>change({op:'scan',includeSaved:true})
       get('agent-save').onclick=()=>{
         const fields=options()
         const worker=provider()?.kind==='worker'

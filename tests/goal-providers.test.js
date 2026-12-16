@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {setTimeout as delay} from 'node:timers/promises'
 import {fixture} from './cloud-fixture.js'
-import {PairedAgents} from '../hub/paired-agents.js'
+import {GoalHost,PairedAgents} from '../hub/paired-agents.js'
 
 async function setup(t){
   const {hub,pair,close}=await fixture()
@@ -195,6 +195,28 @@ test('browser, shared and other-account devices cannot host or consume a goal',t
     assert.throws(()=>poll(inventory),{status:403})
     assert.throws(()=>hosts.inventory(target),stale)
   }
+})
+
+test('a large model list preserves the default, other providers and native choices on paired machines',async t=>{
+  const providers=Array.from({length:150},(_,i)=>({id:'local:'+i,service:'local',serviceName:'Local',
+    name:'Local · '+'模型'.repeat(24)+i,kind:'model',external:false}))
+  providers.push({id:'agent',kind:'worker',name:'Native',external:true,options:{models:['one','two'],
+    efforts:['high'],permissionModes:[{id:'plan',label:'Plan only'}],cliOnlyPermissions:['Manual review']}},
+    {id:'saved:example',kind:'saved',name:'Example · A',service:'saved:example',serviceName:'Example',external:true})
+  const view={revision:'a'.repeat(64),defaultProvider:'local:149',providers}
+  const agent={state:()=>({enabled:true}),chatProviders:async()=>view,revision:randomUUID()}
+  const host=new GoalHost({sessions:{},agent})
+  t.after(()=>host.disconnect())
+  let packet
+  const link={info:{hostGoals:true,id:'mac2'},call:async(op,data)=>{packet=data;return {active:[]}}}
+  await host.poll(link,{self:'mac2',account:{id:'owner',role:'owner'},devices:[{id:'mac2',platform:'macos',accountId:'owner'}]})
+  assert.ok(Buffer.byteLength(JSON.stringify(packet.providers))<=15000)
+  assert.equal(packet.providers[0].id,view.defaultProvider)
+  assert.equal(packet.providers.find(p=>p.id==='saved:example').serviceName,'Example')
+  const native=packet.providers.find(p=>p.id==='agent')
+  assert.deepEqual(native.options.models,['one','two'])
+  assert.deepEqual(native.options.cliOnlyPermissions,['Manual review'])
+  assert.equal(native.options.permissionModes[0].id,'plan')
 })
 
 test('removing a paired machine immediately invalidates its provider list',async t=>{

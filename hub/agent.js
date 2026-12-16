@@ -249,7 +249,7 @@ export class AgentRuntime{
     return {enabled:ready,startInAgent:startInAgent===true,provider,name:model?.name||name||'Unavailable',
       ...(ready && canConfigure && Object.hasOwn(workerNames,provider)?{nativeTasks:true}:{}),
       ...(support?.permissionModes?.length?{permissionModes:support.permissionModes,
-        chatPermission:permissions?.chat||permissions?.default||support.defaultPermission}:{}),
+        chatPermission:permissions?.chat||permissions?.default}:{}),
       external:model?.local===false,tools,
       ...(ready && canConfigure?{toolNames:this.toolNames,lumaAgent:true,chatProviders:true}:{}),modelLed:true,autoSteps:true,canConfigure,canImport:ready && canConfigure,
       ...(ready?{runRevision:this.revision}:{}),
@@ -337,10 +337,11 @@ export class AgentRuntime{
     this.cancelCheck()
     this.revision=randomUUID()
     const selection=this.settings().provider
-    if(!(current && selection==='current') && selection!=='saved:'+provider){
+    const matches=id=>id==='saved:'+provider || id?.startsWith('saved:'+provider+':')
+    if(!(current && selection==='current') && !matches(selection)){
       for(const row of this.running){
         const picked=row.chatSelection||row.goalSelection
-        if((picked?.host||picked?.target)===baseId && (picked.id==='saved:'+provider || current && picked.id==='current'))
+        if((picked?.host||picked?.target)===baseId && (matches(picked.id) || current && picked.id==='current'))
           this.hub.sessions.stop(row)
       }
       return
@@ -375,7 +376,8 @@ export class AgentRuntime{
     const writer=noteWriter(this.hub,self)
     const describe=(name,external)=>name+' · '+(external?'External':'Local')
     const chatChoices=providers.filter(p=>p.available && ['saved','cli','model','worker'].includes(p.kind))
-      .map(({id,kind,name,external,options})=>({id,kind,name,external:!!external,...(options?{options}:{})}))
+      .map(({id,kind,name,external,options,service,serviceName})=>({id,kind,name,external:!!external,
+        ...(service?{service,serviceName}:{}),...(options?{options}:{})}))
     const match=current.route && chatChoices.find(p=>p.id===current.route && p.name===current.name)
     return {host:host.name,platform:host.platform,chatProvider:current.route||'default',chatChoices,
       canSetChat:!!this.hub.ai.setChat,chat:current.route && !match?'Unavailable · Choose a model':
@@ -394,9 +396,13 @@ export class AgentRuntime{
       detail:current.enabled?(current.local?'Runs on this coordinator.':'Uses the external connection in AI settings.'):'Enable a model under AI provider.'}]
     const saved=await this.hub.ai.settings({op:'describe'}).catch(()=>({configs:{}}))
     for(const id of Object.keys(saved.configs)){
-      const selection=this.model('saved:'+id)
-      if(selection) providers.push({id:'saved:'+id,kind:'saved',detected:true,external:true,name:selection.name,
-        available:true,detail:'Saved external connection. Provider charges may apply.'})
+      const primary='saved:'+id,selection=this.model(primary)
+      if(!selection) continue
+      const serviceName=selection.name.split(' · ')[0]
+      const variants=this.hub.ai.agentVariants?.(primary)||[]
+      for(const model of [{id:primary,name:selection.name},...variants])
+        providers.push({id:model.id,kind:'saved',service:primary,serviceName,detected:true,external:true,name:model.name,
+          available:true,detail:'Saved external connection. Provider charges may apply.'})
     }
     // Avoid two conflicting choices for the same installed program. Claude
     // can offer both text-only and native planning, distinctly labelled.
@@ -421,8 +427,8 @@ export class AgentRuntime{
     // Send only display values. Connector addresses, schemas, executable
     // paths and provider configuration always stay on the coordinator.
     return {...selected,interactive,routing,routes,coordinatorVersion,revision,canCheck:true,connectors:[],
-      providers:providers.map(({id,name,kind,service,detected,available,external,detail,options,nativeTasks})=>
-        ({id,name,kind,service,detected,available,external,detail,...(options?{options}:{}),...(nativeTasks?{nativeTasks}:{})})),
+      providers:providers.map(({id,name,kind,service,serviceName,detected,available,external,detail,options,nativeTasks})=>
+        ({id,name,kind,service,serviceName,detected,available,external,detail,...(options?{options}:{}),...(nativeTasks?{nativeTasks}:{})})),
       catalog:catalog.map(({id,name,description,group,available,detail})=>({id,name,group,available,detail,
         description:id.startsWith('mcp.')?'Registered read-only connector tool.':description})),
       discovery:{scannedAt:discovery.scannedAt,apps:discovery.apps.map(({id,name,detected})=>({id,name,detected})),
@@ -460,8 +466,9 @@ export class AgentRuntime{
   }
   rememberChatProviders(catalog,view){
     requireThat(catalog===this.cache && view.revision===this.revision,409,'Providers changed. Reopen chat settings.')
-    const providers=view.providers.filter(p=>p.available).map(({id,name,kind,external,options})=>
-      ({id,name:id==='current'?this.model(id).name:name,kind,external:!!external,available:true,...(options?{options}:{})}))
+    const providers=view.providers.filter(p=>p.available).map(({id,name,kind,external,options,service,serviceName})=>
+      ({id,name:id==='current'?this.model(id).name:name,kind,external:!!external,available:true,
+        ...(service?{service,serviceName}:{}),...(options?{options}:{})}))
     const defaultProvider=view.enabled && providers.some(p=>p.id===view.provider)?view.provider:''
     this.chatCatalog={catalog,providers,defaultProvider,revision:this.revision}
   }
@@ -546,7 +553,9 @@ export class AgentRuntime{
     this.changing=true
     try{
       if(op==='scan'){
-        await this.scan()
+        // Settings also scans local installations on open. Only a deliberate
+        // rescan should contact existing external connections.
+        await Promise.all([this.scan(),data.includeSaved===true && this.hub.ai.scanSavedModels?.()])
         const catalog=this.cache,view=await this.describe(self)
         // Opening Settings refreshes discovery. Keep existing chat choices
         // valid when their provider catalog and settings are unchanged.
@@ -694,7 +703,8 @@ export class AgentRuntime{
     return hub.withModel(()=>{
       check()
       const model=this.model(settings.provider)
-      const selected=settings.options?.model?{...model,model:settings.options.model}:model
+      const modelId=settings.options?.model || this.hub.data.workerPreferences?.[settings.provider]?.model
+      const selected=modelId?{...model,model:modelId}:model
       return this.metrics.agent(self,selected,prompt,()=>Object.hasOwn(workerNames,settings.provider)?
         this.worker(settings.provider,prompt,signal,settings.feature,settings.permission,settings.options):Object.hasOwn(cliNames,settings.provider)?
         this.cli(settings.provider,prompt,signal,settings.options):hub.ai.agentCompletion(settings.provider,prompt,signal,self))

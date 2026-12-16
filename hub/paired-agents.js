@@ -20,7 +20,9 @@ function displayOptions(options){
     optionID(mode?.id) && label(mode.label)).map(({id,label})=>({id,label})):[]
   const allowed=id=>modes.some(mode=>mode.id===id)
   const models=ids(options.models),efforts=ids(options.efforts)
+  const extra=Array.isArray(options.cliOnlyPermissions)?options.cliOnlyPermissions.filter(label).slice(0,8):[]
   return {models,efforts,model:optionID(model)?model:'',effort:optionID(effort)?effort:'',customModel:customModel===true,
+    ...(extra.length?{cliOnlyPermissions:extra}:{}),
     byModel:Object.fromEntries(models.filter(id=>Object.hasOwn(byModel||{},id)).map(id=>[id,ids(byModel[id])])),
     ...(modes.length?{permissionModes:modes,defaultPermission:allowed(defaultPermission)?defaultPermission:undefined,
       permissions:Object.fromEntries(['default','chat'].filter(key=>allowed(permissions?.[key])).map(key=>[key,permissions[key]]))}:{})}
@@ -28,10 +30,39 @@ function displayOptions(options){
 function publicList(providers,chat){
   requireThat(Array.isArray(providers) && providers.every(p=>label(p?.id) && label(p.name) &&
     typeof p.external==='boolean') && new Set(providers.map(p=>p.id)).size===providers.length,400,'Check the provider list.')
-  return providers.map(({id,name,external,kind,options})=>({id,name,external,
+  return providers.map(({id,name,external,kind,options,service,serviceName})=>({id,name,external,
     ...(chat?{available:true}:{}),
+    ...(chat && ['model','saved'].includes(kind) && label(service) && label(serviceName)?{service,serviceName}:{}),
     ...(chat && options && ['cli','worker'].includes(kind)?{options:displayOptions(options)}:{}),
     ...(['worker','model','current','saved','cli'].includes(kind)?{kind}:{})}))
+}
+
+// The relay has a fixed packet budget. Keep the default and one model
+// from each service before spending the rest on additional models.
+function advertisedProviders(view){
+  const rows=publicList(view.providers,true).sort((a,b)=>Number(b.id===view.defaultProvider)-Number(a.id===view.defaultProvider))
+  const budget=15000
+  if(Buffer.byteLength(JSON.stringify(rows))<=budget) return rows
+  const groups=new Map(),items=[]
+  for(const row of rows){
+    const group=row.service||row.id
+    const rank=groups.get(group)||0
+    groups.set(group,rank+1)
+    items.push({row,rank})
+  }
+  let remaining=budget-2
+  const result=[]
+  for(const {row} of items.sort((a,b)=>a.rank-b.rank)){
+    let size=Buffer.byteLength(JSON.stringify(row))
+    if(size+1>remaining && row.options){
+      delete row.options
+      size=Buffer.byteLength(JSON.stringify(row))
+    }
+    if(size+1>remaining) continue
+    remaining-=size+1
+    result.push(row)
+  }
+  return result
 }
 
 export class PairedAgents {
@@ -281,12 +312,7 @@ export class GoalHost {
     const publish=this.advertised!==view.revision
     const data={op:'machinePoll',instance,revision:view.revision}
     if(publish){
-      const providers=publicList(view.providers,true).sort((a,b)=>Number(b.id===view.defaultProvider)-Number(a.id===view.defaultProvider))
-      // Very large model catalogs can exceed the heartbeat envelope. Keep
-      // the providers usable with their local defaults in that case.
-      for(let i=providers.length-1;i>=0 && Buffer.byteLength(JSON.stringify(providers))>15000;i--)
-        delete providers[i].options
-      while(providers.length && Buffer.byteLength(JSON.stringify(providers))>15000) providers.pop()
+      const providers=advertisedProviders(view)
       Object.assign(data,{providers,defaultProvider:view.defaultProvider,chatV1:true})
     }else{
       data.done=this.receipt()

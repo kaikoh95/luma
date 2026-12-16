@@ -137,6 +137,15 @@
 #agent-config .ar-cli :is(select,input):focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 #agent-config .ar-cli p{grid-column:1/-1;color:var(--copy,#4a6057);font-size:12.5px;line-height:1.5;margin:0}
 #agent-config .ar-cli p:empty{display:none}
+#agent-config .ar-cli .ar-cli-only,dialog.ar-chat-picker .ar-cli-only{
+  padding:7px 10px;border-inline-start:2px solid var(--teal);overflow-wrap:anywhere
+}
+#agent-config .ar-cli .ar-cli-only{background:var(--surface,#fff)}
+dialog.ar-chat-picker .ar-cli-only{background:var(--paper,#f5f8f7)}
+#agent-config p.ar-scan-note,dialog.ar-chat-picker .ar-saved-permission{
+  font-size:12.5px;line-height:1.45;color:var(--copy,#455c53);margin:4px 0 8px
+}
+:root[data-theme=dark] #agent-config p.ar-scan-note,:root[data-theme=dark] dialog.ar-chat-picker .ar-saved-permission{color:var(--dim)}
 #agent-config .ar-cli p[role=status]{color:var(--danger,#a23c33)}
 :root[data-theme=dark] #agent-config .ar-cli p{color:var(--dim)}
 :root[data-theme=dark] #agent-config .ar-cli p[role=status]{color:#ffada6}

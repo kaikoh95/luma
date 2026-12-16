@@ -145,7 +145,11 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
     button.title=label
     if(key==='workflow') button.title='Choose a workflow for this selection or the full note'
     button.setAttribute('aria-label',label)
-    if(key==='bold' || key==='italic') button.setAttribute('aria-keyshortcuts','Control+'+symbol+' Meta+'+symbol)
+    const shortcut=({bold:'B',italic:'I',undo:'Z',redo:'Shift+Z'})[key]
+    if(shortcut){
+      button.setAttribute('aria-keyshortcuts','Control+'+shortcut+' Meta+'+shortcut)
+      button.dataset.shortcut=shortcut.replace('Shift+','⇧')
+    }
     on(button,'mousedown',event=>event.preventDefault())
     on(button,'click',()=>command(key))
     bar.append(button)

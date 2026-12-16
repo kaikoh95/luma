@@ -12,7 +12,9 @@ Luma looks for common installation markers for Codex, Claude, Gemini, ChatGPT, O
 
 ## Model servers
 
-Discovery requests only the public model lists at the following fixed addresses on the coordinator. Luma sends no key, cookie or prompt and follows no redirects. It waits up to one second for each list, in parallel. Registered MCP connectors and command-line checks run separately and can take longer.
+Automatic server discovery requests public model lists at the local addresses below. Luma sends no key, cookie or prompt to these addresses and follows no redirects. It waits up to one second per list, in parallel.
+
+Choosing **Scan** also refreshes saved API connections using their configured credentials on the coordinator. The picker includes the saved model and up to 24 alternatives per connection. A failed refresh keeps the last list. Only model labels and identifiers go to linked clients. Prices entered for the saved model apply to that model alone.
 
 | Service | Model list | What to check |
 | --- | --- | --- |

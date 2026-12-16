@@ -42,7 +42,6 @@
       <header><button class="icon" data-do="sidebar" title="Toggle sidebar" aria-label="Toggle sidebar" data-icon="PanelLeft"></button>
         <span class="divider"></span><span id="page">New chat</span>
         <div class="flex"></div>
-        <button type="button" id="preview-open" aria-label="Preview a PDF, media, text or data file" title="Preview in chat" aria-controls="work-preview" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="m10 9 5 3-5 3Z"/></svg><span>Preview</span></button>
         <div id="luma-agent" hidden></div>
         <div id="account">
           <button type="button" id="account-button" aria-label="Account menu" title="Account menu" aria-controls="account-panel" aria-expanded="false">
@@ -116,6 +115,7 @@
               <button class="la-options" type="button" hidden></button>
               <div class="flex">
                 <button type="button" id="chat-files" data-do="agent-files" aria-haspopup="dialog" hidden><i data-icon="File"></i>Chat files</button>
+                <button type="button" id="preview-open" aria-controls="work-preview" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="m10 9 5 3-5 3Z"/></svg><span>Preview file</span></button>
               </div>
               <button type="submit" id="send" title="Send" aria-label="Send message" data-icon="ArrowUp" disabled></button>
             </div>

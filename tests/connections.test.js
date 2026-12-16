@@ -7,8 +7,10 @@ import {chmodSync,existsSync,mkdtempSync,readFileSync,rmSync,statSync,writeFileS
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {Hub} from '../hub/core.js'
+import {AgentRuntime} from '../hub/agent.js'
 import {localModels,ollamaEndpoint} from '../hub/intelligence.js'
 import {Metrics} from '../hub/metrics.js'
+import {noteWriter,previewNote,selectNoteWriter} from '../hub/note-writing.js'
 import {providerStore} from '../hub/provider-store.js'
 import {start} from '../hub/server.js'
 
@@ -71,6 +73,174 @@ function fakeHelper(){
   }
   return {helper,requests,keys}
 }
+
+test('listed models survive restart, run in Agent and Chat, and never borrow the primary model price',async t=>{
+  const dir=directory(t),model='studio:medium'
+  const names=[custom.model,model,model,fixtureKey,'alias-'+fixtureKey.toUpperCase(),'../escape',
+    address,'fixture-server.invalid/project','https:private','model@example.invalid']
+  const fetcher=transport({models:names.map(name=>({name}))},answer,answer,answer)
+  const setup=fixture(dir,fetcher)
+  await setup.change({...custom,op:'list'})
+  const base='saved:'+custom.provider
+  assert.deepEqual(setup.ai.agentVariants(base),[])
+  await setup.change({...custom,rates})
+  const choices=setup.ai.agentVariants(base)
+  assert.equal(choices.length,1)
+  const [{id,name}]=choices
+  assert.match(id,/^saved:ollama-custom:[a-f0-9]{24}$/)
+  assert.equal(name,'Ollama endpoint · '+model)
+  const {ai,hub,metrics,chat}=fixture(dir,fetcher)
+  hub.agent={model:ai.agentModel}
+  assert.deepEqual(ai.agentVariants(base),choices)
+  assert.deepEqual(ai.agentVariants(id),[])
+  assert.deepEqual(ai.agentModel(id),{provider:custom.provider,name,model,enabled:true,local:false})
+  assert.equal(ai.agentModel('saved:openai:'+id.split(':')[2]),undefined)
+  assert.deepEqual(ai.agentModel(base).rates,rates)
+  assert.equal(fetcher.calls.length,1,'reading a saved catalog is offline')
+  const request={system:'Fixture',user:'Hello'}
+  await assert.rejects(ai.agentCompletion(id,request,undefined,'guest'),problem(403))
+  await assert.rejects(ai.agentCompletion(id+'0',request,undefined,'mac'),problem(409))
+  await metrics.track('mac',randomUUID(),'Agent',()=>metrics.agent('mac',ai.agentModel(id),request,
+    ()=>ai.agentCompletion(id,request,undefined,'mac')))
+  assert.equal(ai.info().model,custom.model)
+  assert.deepEqual(ai.rates(),rates)
+  ai.setChat({id,name,kind:'saved',external:true},metrics)
+  assert.equal(ai.rates(),undefined)
+  assert.equal(ai.agentModel('current').model,custom.model)
+  assert.deepEqual(ai.agentModel('current').rates,rates)
+  assert.equal((await chat('mac')).reply,answer.message.content)
+  const {total}=metrics.view('mac')
+  assert.equal(total.model,name)
+  assert.equal(total.cost,0)
+  assert.equal(total.unpriced,2)
+  ai.setChat(undefined,metrics)
+  assert.equal((await chat('mac')).reply,answer.message.content)
+  assert.deepEqual(fetcher.calls.slice(1).map(c=>c.body.model),[model,model,custom.model])
+  for(const call of fetcher.calls){
+    assert.equal(call.headers.get('authorization'),'Bearer '+fixtureKey)
+    assert.ok(call.url.startsWith(address+'/api/'))
+  }
+  sanitized([ai.agentVariants(base),ai.agentModel(id),metrics.view('mac'),readFileSync(hub.file,'utf8')])
+})
+
+test('explicit model scans are bounded, independent and leave identical or failed results intact',async t=>{
+  const dir=directory(t),path=join(dir,'secrets','ai-connections.json')
+  const names=Array.from({length:100},(_,i)=>'test-'+i+'x'.repeat(175))
+  const rows={data:[paid.model,...names].map(id=>({id}))}
+  const alternate={models:[{name:'alternate'}]}
+  const fetcher=transport(rows,alternate,rows,new Error('offline'),{data:[]},alternate)
+  const {ai,change}=fixture(dir,fetcher)
+  await change(paid)
+  await change(custom)
+  assert.equal(fetcher.calls.length,0)
+  await ai.scanSavedModels()
+  const services=ai.agentVariants('saved:openai'),[local]=ai.agentVariants('saved:ollama-custom')
+  assert(services.length>0 && services.length<=24)
+  assert.equal(ai.agentModel(services[0].id).model,names[0])
+  assert.equal(ai.agentModel(local.id).model,'alternate')
+  const before=statSync(path).ino
+  await ai.scanSavedModels()
+  assert.equal(statSync(path).ino,before)
+  assert.deepEqual(ai.agentVariants('saved:openai'),services)
+  assert.deepEqual(ai.agentVariants('saved:ollama-custom'),[local])
+  await ai.scanSavedModels()
+  assert.equal(ai.agentModel(services[0].id),undefined)
+  assert.equal(ai.agentModel('saved:openai').model,paid.model)
+  assert.equal(fetcher.calls.length,6)
+  for(const call of fetcher.calls){
+    const official=call.url==='https://api.openai.com/v1/models'
+    if(!official) assert.equal(call.url,address+'/api/tags')
+    assert.equal(call.headers.get('authorization'),'Bearer '+(official?otherKey:fixtureKey))
+    assert.equal(call.body,undefined)
+  }
+  sanitized(services)
+})
+
+test('only an explicit owner scan adds a saved provider’s models to chat, goals and Notes',async t=>{
+  const model='test-writer',name='OpenAI · '+model
+  const fetcher=transport({data:[{id:paid.model},{id:model}]},
+    {output_text:'Fixture preview',usage:{input_tokens:21,output_tokens:4}},{data:[{id:paid.model}]})
+  const {ai,change,hub,metrics,pair}=fixture(directory(t),fetcher)
+  await change({...paid,rates})
+  const none=async()=>[]
+  ai.discoverServers=async()=>({providers:[],servers:[]})
+  const agent=hub.agent=new AgentRuntime(hub,metrics,{scanCLI:none,scanWorkers:none,scanApps:none,browser:{detect:()=>false}})
+  const scan={op:'scan',includeSaved:true}
+  const first=await agent.handle('mac',{op:'scan'})
+  await agent.handle('mac',{op:'set',provider:'saved:openai',consent:true,enabled:true,revision:first.revision})
+  assert.deepEqual(ai.agentVariants('saved:openai'),[])
+  await assert.rejects(agent.handle(pair(),scan),problem(403))
+  assert.equal(fetcher.calls.length,0)
+  const settings=await agent.handle('mac',scan)
+  const [{id}]=ai.agentVariants('saved:openai')
+  assert.equal(settings.providers.find(p=>p.id===id)?.name,name)
+  assert.equal(settings.routing.chatChoices.find(p=>p.id===id)?.name,name)
+  const chat=await agent.chatProviders('mac','mac')
+  assert.equal(agent.chatSelection('mac','mac',{id,revision:chat.revision}).name,name)
+  assert.equal((await agent.goalProviders('mac','mac')).providers.find(p=>p.id===id)?.name,name)
+  const writer=noteWriter(hub,'mac').providers.find(p=>p.id===id)
+  assert.equal(writer.name,name)
+  const pin={provider:id,revision:writer.revision}
+  selectNoteWriter(hub,'mac',pin)
+  const request={...pin,mode:'brief',text:'A fixture draft',consent:true}
+  assert.deepEqual(await previewNote(hub,'mac',request,metrics),{text:'Fixture preview',model:name})
+  assert.equal(fetcher.calls[1].body.model,model)
+  assert.equal(metrics.view('mac').total.model,name)
+  assert.equal(metrics.view('mac').total.unpriced,1)
+  assert.equal(ai.info().model,paid.model)
+  await agent.handle('mac',scan)
+  assert.equal(noteWriter(hub,'mac').unavailable,true)
+  await assert.rejects(previewNote(hub,'mac',request,metrics),problem(409))
+  assert.throws(()=>agent.chatSelection('mac','mac',{id,revision:chat.revision}),problem(409))
+  assert.equal(fetcher.calls.length,3)
+  sanitized([settings,chat,writer])
+})
+
+test('draft and saved model lists follow the exact connection and cannot resurrect a retired selection',async t=>{
+  const dir=directory(t),list={models:[{name:'alternate'}]}
+  const fetcher=transport(list,list,list,list,list)
+  const {ai,change}=fixture(dir,fetcher),base='saved:ollama-custom'
+  await change({...custom,op:'list'})
+  await change({...custom,apiKey:otherKey})
+  assert.deepEqual(ai.agentVariants(base),[])
+  await change({...custom,op:'list',apiKey:otherKey})
+  const [original]=ai.agentVariants(base)
+  await change({...custom,apiKey:otherKey,rates})
+  assert.deepEqual(ai.agentVariants(base),[original])
+  await change(custom)
+  assert.equal(ai.agentModel(original.id),undefined)
+  await ai.scanSavedModels()
+  const [next]=ai.agentVariants(base)
+  assert.notEqual(next.id,original.id)
+  await change({...custom,endpoint:address+'/elsewhere'})
+  assert.equal(ai.agentModel(next.id),undefined)
+  await ai.scanSavedModels()
+  const [moved]=ai.agentVariants(base)
+  await change({op:'remove',provider:custom.provider})
+  await change({...custom,endpoint:address+'/elsewhere'})
+  await ai.scanSavedModels()
+  const [recreated]=ai.agentVariants(base)
+  assert.notEqual(recreated.id,moved.id)
+  await assert.rejects(ai.agentCompletion(moved.id,{system:'Fixture',user:'Test'},undefined,'mac'),problem(409))
+  assert.equal(fetcher.calls.length,5)
+})
+
+test('a late listing cannot replace a newer, saved connection',async t=>{
+  const started=Promise.withResolvers(),finish=Promise.withResolvers()
+  const {ai,change}=fixture(directory(t),async()=>{
+    started.resolve()
+    await finish.promise
+    return Response.json({data:[{id:'old-list'}]})
+  })
+  await change(paid)
+  const scan=ai.scanSavedModels()
+  await started.promise
+  await change({...paid,apiKey:fixtureKey,model:'new-selection'})
+  finish.resolve()
+  await scan
+  assert.deepEqual(ai.agentVariants('saved:openai'),[])
+  assert.equal(ai.agentModel('saved:openai').model,'new-selection')
+})
 
 test('custom Ollama normalizes API, reverse proxy and compatible model URLs, with HTTPS for public servers',()=>{
   for(const [raw,normalized] of [

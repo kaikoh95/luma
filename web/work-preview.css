@@ -1,10 +1,5 @@
-#preview-open {
-  display:inline-flex; align-items:center; gap:6px; border:0; border-radius:12px;
-  background:transparent; color:var(--teal); min-height:36px; min-width:36px; padding:5px 9px;
-  font-size:13px; font-weight:550; line-height:1.25
-}
-#preview-open:is(:hover,[aria-expanded=true]) {background:var(--mint)}
-#preview-open svg {height:17px;width:17px;stroke-width:1.75}
+#chat-file-menu #preview-open svg {stroke-width:1.75}
+#chat-file-menu #preview-open[aria-expanded=true] {color:var(--teal)}
 #work-preview {
   flex:none; align-self:center; margin:6px auto; width:min(var(--col),100%); z-index:1;
   container-type:inline-size
@@ -60,7 +55,6 @@ dialog.wp-dialog::backdrop {background:#0f2325b8}
   .wp-card button {font-size:12px; padding-inline:7px}
   .wp-paging {order:2;flex-basis:100%;justify-content:center}
 }
-@media(max-width:800px){#preview-open span{display:none}}
 @media(max-height:550px){.wp-card{max-height:35dvh}}
 @media(prefers-reduced-motion:no-preference){
   #work-preview:not([hidden]) .wp-card {animation:wp-reveal .19s ease-out}

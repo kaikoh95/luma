@@ -59,8 +59,8 @@ export async function portalFixture(test,{hasTouch=false}={}){
       await route.abort()
     })
     const open=id=>page.locator('#recent-chats [data-chat="'+id+'"]').click()
-    const settled=()=>page.waitForSelector('#refresh[aria-busy=false]:enabled')
-    const refresh=async()=>{await settled();await page.click('#refresh');await settled()}
+    const settled=()=>page.waitForSelector('#refresh[aria-busy=false]:enabled',{state:'attached'})
+    const refresh=async()=>{await settled();await page.locator('#refresh').evaluate(button=>button.click());await settled()}
     await test({fixture,page,hub,web,desk,cloud:source.cloud,chatId,turnId,other,open,settled,refresh,chats,history:()=>history})
     assert.deepEqual(errors,[])
   }finally{

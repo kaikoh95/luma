@@ -224,7 +224,14 @@ const agent=workspaceAgent({task,run,session,status,screenCommand,showProvider,r
 const handoff=agentHandoff()
 // Luma starts a separate coordinator conversation. Only an explicit Open
 // switches the visible machine chat, including its draft and permissions.
-const assistant=mountConductor({discover,settings,references,screen:()=>screen?.appTask(),submit:submitLuma,open:openLuma,navigate:navigateLuma,stop:stopLuma})
+const assistant=mountConductor({discover,settings,references,screen:()=>screen?.appTask(),submit:submitLuma,open:openLuma,navigate:navigateLuma,stop:stopLuma,
+  currentChat:()=>feed.hidden?undefined:chatId,readChat:row=>{
+    const {chatId:id,turnId}=row
+    if(!currentHistory() || !row.luma || !ownTurn(row) || turns.get(id)?.turnId!==turnId ||
+       !(chats.atTurn(id,turnId,true) || chats.atTurn(id,turnId,false))) return
+    const messages=chats.messages(id)
+    return {title:messages.find(m=>m.role==='user')?.text,messages:messages.slice(-6)}
+  }})
 let deliveredTurn
 const readyToNavigate=new Set()
 const lumaUnavailable='This Luma run changed. Refresh the workspace and open the latest chat.'
@@ -590,7 +597,7 @@ function health(){
   handoff.sync()
   if(progress) elapsedRun()
   const bar=$('sync-health'),label=$('sync-label'),age=$('sync-age'),refresh=$('refresh')
-  bar.hidden=!peer
+  if(!peer) bar.hidden=refresh.hidden=true
   refresh.setAttribute('aria-busy',String(!!refreshRead))
   if(!peer){
     label.textContent=age.textContent=''
@@ -604,6 +611,9 @@ function health(){
   const state=!online?'offline':failures?'retry':!lastSync || recheck?'connecting':elapsed>=20?'stale':'fresh'
   if(bar.dataset.state!==state){
     bar.dataset.state=state
+    // Poll silently while healthy. The retry control is useful only when
+    // the coordinator is slow or unreachable and the browser has a network.
+    refresh.hidden=state!=='stale' && state!=='retry'
     $('usage-sync').hidden=state==='fresh'
     renderAdvanced()
     if(continuation || resumable(turns.get(chatId)) || turns.get(chatId)?.scheduleDraft) paintTurn()
@@ -617,9 +627,11 @@ function health(){
   const historyLabel=assistance?.session && !handoff.manual()?'Chat sync paused':'Syncing chats'
   const nextLabel=({offline:'Offline',retry:'Reconnecting',connecting:lastSync?'Checking access':'Connecting',
     stale:'Waiting for coordinator',fresh:staleHistory || Date.now()-lastHistory>=20000?historyLabel:'Synced'})[state]
+  const quiet=state==='fresh' && !staleHistory
+  if(bar.hidden!==quiet) bar.hidden=quiet
   if(label.textContent!==nextLabel) label.textContent=nextLabel
   const since=elapsed<10?'just now':elapsed<60?Math.floor(elapsed/5)*5+'s ago':elapsed<3600?Math.floor(elapsed/60)+'m ago':Math.floor(elapsed/3600)+'h ago'
-  const relative=lastSync?(state==='fresh'?'':'Last sync ')+since:''
+  const relative=!quiet && lastSync?(state==='fresh'?'':'Last sync ')+since:''
   if(age.textContent!==relative) age.textContent=relative
   if(lastSync && age.dateTime!==new Date(lastSync).toISOString()){
     age.dateTime=new Date(lastSync).toISOString()

@@ -2,7 +2,7 @@
 // tools, network and system clipboard are never accessed.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
+import {mkdtempSync,mkdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
 import {spawn} from 'node:child_process'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -29,6 +29,11 @@ const events=['Using a native tool','Reviewing tool results']
 function fixture(t,id,program,{signature=0,changed=false,childStarted}={}){
   const home=mkdtempSync(join(tmpdir(),'luma-task-test-')),marker=join(home,'keep')
   writeFileSync(marker,'unchanged')
+  if(id==='codex'){
+    mkdirSync(join(home,'.codex'))
+    writeFileSync(join(home,'.codex','models_cache.json'),JSON.stringify({models:[
+      {slug:'model-1',visibility:'list',supported_reasoning_levels:[{effort:'high'}]}]}))
+  }
   const file='/synthetic/bin/'+id,script='/synthetic/gemini.js',calls=[],progress=[]
   let stamp=0
   const find=async name=>{
@@ -60,7 +65,7 @@ function fixture(t,id,program,{signature=0,changed=false,childStarted}={}){
     assert.equal(options.cwd,home)
     assert.equal(options.env.HOME,home)
     assert.doesNotMatch(Object.keys(options.env).join(' '),/TOKEN|PASSWORD|API_KEY|NODE_OPTIONS|LUMA|SSH|CREDENTIAL|SAFE_MODE|DEBUG/)
-    assert.doesNotMatch(JSON.stringify(args),/--extra-flag|@project|private|--ignore-user-config|--disable|--restricted|--tools|--extensions|--approve-for-me|--trust|--allowedTools/)
+    assert.doesNotMatch(JSON.stringify(args),/--extra-flag|@project|private|--ignore-user-config|--disable|--restricted|--tools|--extensions|--trust|--allowedTools|bypass|dangerous/)
     return args
   }
   return {nativeTask,task,invocation,calls,progress}
@@ -81,7 +86,11 @@ test('Codex runs a normal task on stdin with discovered settings and streamed to
   await f.task({model:'',effort:'',permissions:{default:'read-only'}})
   assert.deepEqual(f.invocation().slice(-3),['--sandbox','read-only','-'])
   await f.task({model:'',effort:'',permissions:{default:'automatic'}})
-  assert(!f.invocation().includes('--sandbox'))
+  assert.deepEqual(f.invocation().slice(-2),['--approve-for-me','-'])
+  await f.task({model:'',effort:'',permissions:{default:'workspace-write'}})
+  assert.deepEqual(f.invocation().slice(-3),['--sandbox','workspace-write','-'])
+  await f.task({model:'',effort:''})
+  assert(!f.invocation().some(arg=>['--approve-for-me','--sandbox'].includes(arg)))
 })
 
 test('Claude Code keeps configured tools, accounts for cache and cost, and reports permission denial',posix,async t=>{
@@ -91,6 +100,8 @@ test('Claude Code keeps configured tools, accounts for cache and cost, and repor
   assert.deepEqual(await f.task(),{text:'Done',usage,reportedCost:0.025})
   assert.deepEqual(f.progress,events)
   assert.deepEqual(f.invocation(),['--print','--input-format','text','--output-format','stream-json','--verbose','--no-session-persistence'])
+  await f.task({model:'',effort:'',permissions:{default:'auto'}})
+  assert.deepEqual(f.invocation().slice(-2),['--permission-mode','auto'])
   const denied=fixture(t,'claude',print(stream({...report,result:'private response',permission_denials:[{tool_name:'private tool'}]})))
   await assert.rejects(denied.task(),e=>{
     assert.deepEqual(e.usage,usage)
@@ -108,6 +119,8 @@ test('Gemini uses the user profile for real tasks, retaining only the final assi
   assert.deepEqual(await f.task(),{text:'Checks passed',usage:{input:49,output:19,cached:17}})
   assert.deepEqual(f.invocation(),['/synthetic/gemini.js','--output-format','stream-json'])
   assert.deepEqual(f.progress,events)
+  await f.task({model:'',effort:'',permissions:{default:'auto_edit'}})
+  assert.deepEqual(f.invocation().slice(-2),['--approval-mode','auto_edit'])
 })
 
 test('Long tasks stream beyond the planner buffer without retaining tool logs',posix,async t=>{

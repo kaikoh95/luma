@@ -4,7 +4,9 @@ Start a **New chat** in the app or owner portal. Luma can save notes, create wor
 
 **Run on** selects the destination. The coordinator runs the model by default. To use a provider installed on a paired machine, enable hosting there, then choose its provider in **Chat settings**. Model, effort and permission options depend on the installation. Overrides apply to that chat and machine in the current window. Reloading restores the defaults.
 
-Select the header mascot to open Luma on any page. In the panel, **More actions** opens chat settings, files, diagrams and references. Choose **Start voice** to speak.
+Select the header mascot on any page. **Chats** shows the current conversation, work in progress and recent chats. Choose a conversation to preview its messages, then **Open chat** to continue or review a request. **New** starts a separate conversation. Use **More actions** for chat settings, files, diagrams and references, or **Start voice** to speak.
+
+Hold **⌘** on Mac or **Ctrl** on Windows and Linux for shortcut hints. Press **⌘B** or **Ctrl+B** to toggle the sidebar. Notes keeps Bold in the editor. In the portal, use **Alt+Shift** with a number if your browser reserves numbered shortcuts for tabs.
 
 Use **@** for references or draw a diagram. With a coordinator provider, attach UTF-8 text, Markdown, CSV or JSON files up to 16 KiB each and 32 KiB combined. Files stay in the draft until you send. The selected provider can then read them. Reopen them with the paperclip → **Chat files** in that conversation.
 
@@ -36,9 +38,9 @@ Open **Settings → AI provider** on the computer hosting the pool. Only the loc
 
 The pool owner can open **Settings → Agent settings** on the coordinator or **Settings → Agent settings → Models by feature** in a linked owner browser. **Current model** follows the regular AI choice. Selecting another assistant affects Agent tasks across the owner’s linked clients. The portal can select a saved connection or available model and manage approved MCP tools. Credentials, endpoint changes and local server registration stay on the coordinator.
 
-Open **Agent settings** to scan the coordinator. Choose an **AI provider** and a **Model** from the list it reports. **Other model…** accepts a model ID when the tool supports it. Effort and permission choices depend on the tool and model. Scan again after installing a tool or model. Changes take effect when you save.
+In **Agent settings**, choose **AI provider** first. Pick a model, reasoning effort and permissions where available. **Other model…** accepts a model ID when supported. A manual scan also asks saved API connections for available models. Opening settings checks local installations only. Save to change defaults.
 
-Use **Native permissions** for defaults and **Permissions by feature** for exceptions. A chat override applies to one conversation on that machine. Native tasks use the CLI’s own configuration and operating system access.
+Native tasks inherit the installed tool’s settings unless you choose a supported permission mode. Feature defaults and chat overrides take precedence over the global choice. Modes marked **CLI only** are informational. The machine’s operating system and managed policies still apply.
 
 Agent chooses how many steps to take. You can leave chat and return to [live progress](agent.md#follow-a-long-running-task). Keep the coordinator awake and connected. Provider costs can accrue in the background. Luma stops on completion, lost permission or stalled progress. A step can involve multiple model requests. See [how a run finishes](agent.md#how-a-run-finishes) and [usage limits](agent-cli.md#usage-and-limits).
 
