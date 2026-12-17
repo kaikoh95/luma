@@ -2,6 +2,11 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
+## Version 0.6.69
+
+- Click **View note**, copy text, switch apps, return and press Escape. The button should regain focus without a ring. Tab and Shift+Tab should show the ring on the next control.
+- Click the chat input and use the keyboard to select text. Check that only the caret or selection appears. Verify keyboard shortcuts that move focus still show where it went.
+
 ## Version 0.6.68
 
 - Sign in from **Local** and from the desktop account menu. Verify the same confirmation code flow. Check **Settings → Account** on desktop and web, refresh an earlier desktop sign-in and confirm signing out clears the status. While returning to the web workspace, check that only the loading screen appears before the workspace.

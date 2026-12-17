@@ -101,12 +101,17 @@
       if(!editing && !ctrlKey && !metaKey && !altKey && !shiftKey) event.preventDefault()
       return
     }
-    // Escape restores the original focus without changing how the dialog was
-    // opened. Tab, keyboard activation and navigation bring the ring back.
-    if(key==='Tab' || ctrlKey || metaKey || altKey ||
+    // Keep the current mode across Escape, app switching and text shortcuts.
+    // Only keyboard navigation or activation should undo a pointer choice.
+    const command=ctrlKey!==metaKey && !altKey && !shiftKey
+    const alternate=altKey && shiftKey && !ctrlKey && !metaKey
+    const shortcut=(command || alternate) && !event.getModifierState('AltGraph') &&
+      (/^(Digit[0-9]|Numpad[0-9]|Comma|Key[KL])$/.test(event.code) || (command && !editing && event.code==='KeyB')) &&
+      !document.querySelector('dialog[open]')
+    if(shortcut || (key==='Tab' && !altKey && !ctrlKey && !metaKey) || key==='F6' ||
        !editing && /^(Enter| |Arrow|Home|End|Page)/.test(key)) keyboardFocus()
   },true)
-  for(const type of ['blur','lumaFocus','lumaHistory']) window.addEventListener(type,keyboardFocus)
+  for(const type of ['lumaFocus','lumaHistory','lumaSidebar']) window.addEventListener(type,keyboardFocus)
 
   // All surfaces load this script before their dialogs (including dynamically
   // created ones). Dialog backgrounds and padding share the same event target.

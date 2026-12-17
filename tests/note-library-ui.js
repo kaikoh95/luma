@@ -115,6 +115,17 @@ async function exercise(portal){
   await preview.waitFor({state:'detached'})
   assert.deepEqual(await view(0).evaluate(el=>[document.activeElement===el,getComputedStyle(el).outlineStyle]),
     [true,'none'],'Escape after a pointer-opened preview restores quiet focus')
+  await view(0).click()
+  await preview.locator('.ne-line').first().waitFor()
+  for(const key of ['Meta','Control','Alt','Control+c']){
+    await page.keyboard.press(key)
+    assert.deepEqual(await focusRing('Close preview'),[true,'none'],key+' did not move focus')
+  }
+  await page.evaluate(()=>window.dispatchEvent(new Event('blur')))
+  await page.keyboard.press('Escape')
+  await preview.waitFor({state:'detached'})
+  assert.deepEqual(await view(0).evaluate(el=>[document.activeElement===el,getComputedStyle(el).outlineStyle]),
+    [true,'none'],'A shortcut or an app switch should not turn on the focus ring')
   await page.keyboard.press('Tab')
   assert.ok(await page.evaluate(()=>getComputedStyle(document.activeElement).outlineStyle!=='none'),'Tab restores keyboard focus')
   await view(0).click()

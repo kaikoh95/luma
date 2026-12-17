@@ -86,6 +86,13 @@ async function composer(surface,touch=false){
   if(touch) await field.tap()
   else await field.click()
   await ring(box,false)
+  // Modifiers, text selection and returning to the app do not navigate.
+  for(const key of ['Meta','Alt','Control+a','Control+ArrowLeft']){
+    await page.keyboard.press(key)
+    await ring(box,false)
+  }
+  await page.evaluate(()=>window.dispatchEvent(new Event('blur')))
+  await ring(box,false)
   // The composer stays active even when the former palette shortcut is pressed.
   await field.evaluate(el=>el.setSelectionRange(1,3,'backward'))
   await page.keyboard.press('Control+/')
