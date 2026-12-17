@@ -4024,7 +4024,7 @@ function syncPanel(start=false){
     <div id="sync-signin">${start?'<p role="status">Getting a matching code…</p>':
       button('cloud-sign-in','Sign in','primary')}</div>${fallback}`
   const pairedView=`<p><strong id="sync-connection" role="status">${workspaceConnection(live)}</strong></p>
-    ${state.beamSetup && !state.beams?.length?'<p><a href="/remotes/beams">Set up Beam in Chrome</a></p>':''}
+    ${state.beamSetup && !state.beams?.length?'<p><a href="/remotes/beams">Set up Beam in your browser</a></p>':''}
     <p>New work syncs automatically. Keep Luma running to continue in your browser.</p>
     <div class="row">${workspaceLink('Open workspace')}${button('pair','Add a computer')}</div>
     ${handlers?.lumaPermissions && Number.isInteger(state.assistance?.trustedCount)?
@@ -4618,7 +4618,7 @@ function placeScreen(){
 const beamSend=data=>api('beam',data)
 const beamChat=chatBeams({send:beamSend,go:navigate,context:()=>{
   const chat=reviewChat()?.id||screenChatID
-  return {chat,enabled:!!(online && state.account?.id==='owner' && (popup || view==='chat' || view==='home')),active:state.beamChats?.includes(chat)}
+  return {chat,scope:scopeOf(state),target:popup?.target||target||'mac',enabled:!!(online && state.account?.id==='owner' && (popup || view==='chat' || view==='home')),active:state.beamChats?.includes(chat)}
 }})
 const remotes=chatRemotes({
   context:()=>(popup || ['chat','home'].includes(view)) && state?.self && JSON.stringify([scopeOf(state),reviewChat()?.id||screenChatID,popup?.target]),

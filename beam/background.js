@@ -100,7 +100,7 @@ async function connect(code,name){
   const stored=await grants()
   if(!stored.enabled && !code) return
   profile=stored.profile||crypto.randomUUID()
-  await chrome.storage.local.set({profile,name:name||stored.name||'Chrome profile',enabled:true})
+  await chrome.storage.local.set({profile,name:name||stored.name||'Browser profile',enabled:true})
   const p=port=chrome.runtime.connectNative(native)
   p.onDisconnect.addListener(()=>{
     const failed=chrome.runtime.lastError?.message
@@ -135,7 +135,7 @@ async function connect(code,name){
     if(port===p) p.postMessage({type:'result',id:message.id,...result})
   })
   status='Connecting to Luma…'
-  p.postMessage({type:'hello',profile,code,name:name||stored.name||'Chrome profile'})
+  p.postMessage({type:'hello',profile,code,name:name||stored.name||'Browser profile'})
 }
 async function drain(id){
   const entries=await page(id,'drain').catch(()=>[])
@@ -195,10 +195,21 @@ chrome.runtime.onMessage.addListener((request,sender,respond)=>{
       if(!checked?.safe) fail('Preview is unavailable on this private or changing page.')
       let bitmap
       try{
-        const image=await chrome.tabs.captureVisibleTab(tab.windowId,{format:'jpeg',quality:44})
-        const after=await chrome.tabs.query({windowId:tab.windowId,active:true})
-        if(after[0]?.id!==tab.id || after[0]?.url!==tab.url || allowed.private)
-          fail('The active tab changed. Open the Beam menu again.')
+        const active=async()=>{
+          const [visible]=await chrome.tabs.query({windowId:tab.windowId,active:true})
+          if(visible?.id!==tab.id || visible.url!==tab.url || allowed.private)
+            fail('The active tab changed. Open the Beam menu again.')
+        }
+        const grab=()=>chrome.tabs.captureVisibleTab(tab.windowId,{format:'jpeg',quality:44})
+        let image
+        await active()
+        try{image=await grab()}catch(error){
+          if(!/readback failed/i.test(error.message)) throw error
+          await delay(560)
+          await active()
+          image=await grab()
+        }
+        await active()
         bitmap=await createImageBitmap(await (await fetch(image)).blob())
         for(const width of [360,280,200]){
           const canvas=new OffscreenCanvas(width,Math.round(width*bitmap.height/bitmap.width))

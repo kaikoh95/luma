@@ -152,3 +152,57 @@ test('Beam records public controls, suppresses private input and replays the sam
   const corrected=await beam.replay({id:changed.id,key:paused.tab.key,verified:true})
   assert.equal(corrected.done,true)
 })
+
+test('Beam serializes foreground operations while keeping the waiting chat visible',async t=>{
+  const f=await fixture(t)
+  if(!f) return
+  const [first,second]=await Promise.all([f.open(),f.open()])
+  const {beam,calls}=f
+  const started=awaitResult(),complete=awaitResult()
+  f.hook=async message=>{
+    if(message.op==='focus' && message.tab===first.id){
+      started.resolve()
+      await complete.wait()
+    }
+    return false
+  }
+  const a=beam.control(first,'takeover')
+  await started.wait()
+  const b=beam.control(second,'takeover')
+  await delay(0)
+  assert.deepEqual(beam.publicTab(second).windowWaiting,[second.chat])
+  assert.equal(calls.filter(call=>call.op==='focus').length,1)
+  complete.resolve()
+  await Promise.all([a,b])
+  assert.equal(calls.filter(call=>call.op==='focus').length,2)
+})
+
+test('Beam chat steering reuses the active exact tab and verifies the current page',async t=>{
+  const f=await fixture(t)
+  if(!f) return
+  const {runBeamTurn}=await import('../hub/beam-turn.js')
+  const current=await f.open()
+  current.run=randomUUID()
+  current.active=true
+  current.controller='agent'
+  const row={self:'mac',chatId:current.chat,turnId:randomUUID(),agent:{provider:'Test provider'}}
+  const steer=f.beam.steering(current.chat,current.run)
+  current.active=false
+  current.controller='human'
+  const signal=new AbortController().signal
+  const response=await runBeamTurn({
+    hub:{beams:f.beam,device:()=>({name:'Fixture Mac'})},row,
+    beam:beamRequest('Instead, report the current result.',undefined,steer),
+    check:()=>signal.throwIfAborted(),signal,progress(){},engine:{name:'Test provider'},add(){},
+    fail:reply=>({failed:true,reply}),
+    plan:async prompt=>{
+      const {observation}=JSON.parse(prompt.user)
+      assert.equal(observation.url,address)
+      assert.match(observation.pageText,/result is available/)
+      return {tool:'finish',input:{},answer:'The result is available.'}
+    }
+  })
+  assert.equal(response.reply,'The result is available.')
+  assert.equal(f.beam.tabs.size,1)
+  assert.equal(f.beam.tabs.get(current.key).run,row.turnId)
+})

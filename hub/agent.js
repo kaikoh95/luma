@@ -1044,7 +1044,7 @@ export class AgentRuntime{
     return {actionKind:action.action,receipt:job.result,text:JSON.stringify({machine:device.name,status:'done',receipt:job.result,summary:job.summary,
       ...(opensBrowser?{pageObserved:false}:{})})}
   }
-  async run(self,{text,context,knowledge,advise,inventorySession,modelFirst,attachments,browserStart,retainBrowser,held},row,prior){
+  async run(self,{text,context,knowledge,advise,inventorySession,modelFirst,attachments,browserStart,retainBrowser,held,beamSteer},row,prior){
     const {hub}=this
     const universeContext=joinUniverse(knowledge)
     const universeImage=knowledge?.find(item=>item.image)?.image
@@ -1108,12 +1108,12 @@ export class AgentRuntime{
       }
     }
     try{
-      const beam=beamRequest(brief,followUp)
+      const beam=beamRequest(brief,followUp && requestText(followUp),beamSteer)
       if(beam){
         requireThat(row.luma && row.account==='owner' && row.requestedTarget===baseId &&
           (!selection?.host || selection.host===baseId) && !row.scheduleId && !row.agentGoalId &&
           !row.parentChatId && !browserStart && settings.canConfigure,403,
-          'Use Beam from an interactive owner chat on the Mac hosting the connected browser.')
+          'Beam is available in an owner chat running on the workspace’s coordinator Mac. Choose that Mac to use Beam.')
         return await runBeamTurn({hub,self,row,beam,check,signal,progress,engine,fail,
           plan:async prompt=>decode((await this.planStep(self,settings,{...prompt,format:agentSchema},
             check,session,progress,'Planning the Beam step',signal)).text),

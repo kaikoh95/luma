@@ -9,7 +9,7 @@ export function pageOperation(op,input){
   const login='input[type=password],input[autocomplete^=cc-],input[autocomplete=one-time-code],input[autocomplete=username],input[type=email]'
   const visible=e=>{
     const box=e.getBoundingClientRect(),css=getComputedStyle(e)
-    return box.width>0 && box.height>0 && css.visibility!=='hidden' && css.display!=='none' && !e.closest('[hidden],[inert],[aria-hidden=true]')
+    return box.width>0 && box.height>0 && css.visibility==='visible' && css.display!=='none' && css.opacity!=='0' && !e.closest('[hidden],[inert],[aria-hidden=true]')
   }
   const privatePage=()=>[...document.querySelectorAll(login)].some(visible) ||
     /(?:^|\/)(?:login|signin|sign-in|checkout|password|security|billing|account)(?:\/|$)/i.test(location.pathname)
@@ -41,7 +41,7 @@ export function pageOperation(op,input){
     }
   }
   const controls=()=>[...document.querySelectorAll('a[href],button,[role=button],input')].slice(0,850)
-    .flatMap(e=>{const item=describe(e);return item?[{e,item}]:[]}).slice(0,24)
+    .flatMap(e=>{const item=describe(e);return item?[{e,item,target:item.role==='link'?e.href:undefined}]:[]}).slice(0,24)
   const stop=()=>{
     if(state.record){document.removeEventListener('click',state.record,true);document.removeEventListener('input',state.record,true)}
     delete state.record
@@ -92,7 +92,7 @@ export function pageOperation(op,input){
     delete state.last
     const list=controls(),entry=list[input.ref],expected=prior?.list[input.ref]
     if(prior?.revision!==input.revision || !entry || !expected ||
-      entry.e!==expected.e || JSON.stringify(entry.item)!==JSON.stringify(expected.item) || entry.item.op!==input.action)
+      entry.e!==expected.e || entry.target!==expected.target || JSON.stringify(entry.item)!==JSON.stringify(expected.item) || entry.item.op!==input.action)
       return {error:'The page changed. Inspect the current controls before continuing.'}
     if(input.action==='click'){
       if(entry.item.role==='link'){

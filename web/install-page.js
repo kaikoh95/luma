@@ -62,7 +62,7 @@ export function installPage(host,{platform,privateAccess=false,pool}={}){
         </section>
         <section class="install-card">
           <h2>Luma Beam</h2>
-          <p>Connect a Chrome profile on your Mac after pairing Luma. In the app, open <strong>Remotes → Beams</strong> for the extension folder and profile code.</p>
+          <p>Connect a Google Chrome or Comet profile on your coordinator Mac after pairing Luma. In the app, open <strong>Remotes → Beams</strong> for the extension folder and profile code.</p>
           <div class="install-actions"><a href="luma://open/remotes/beams">Open Beam setup</a></div>
         </section>
         <section class="install-card">
