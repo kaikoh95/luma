@@ -653,8 +653,11 @@ function bindShortcuts(){
   const portal=rail.id==='rail'
   const items=[...rail.querySelectorAll('nav button:is([data-do],[data-nav]):not([data-do=new])')]
   const find=key=>rail.querySelector(`[data-nav="${key}"],[data-do="${key}"]`)
-  // Number the main destinations in the order shown in this sidebar.
-  const shortcuts=new Map(items.map((el,i)=>[String(i+1),el]))
+  // Preserve the existing destination shortcuts when showing Universe above Advanced.
+  const universe=find('universe')
+  const numbered=items.filter(el=>el!==universe)
+  if(universe) numbered.push(universe)
+  const shortcuts=new Map(numbered.map((el,i)=>[String(i+1),el]))
   shortcuts.set('H',portal?document.getElementById('workspace-home'):find('overview'))
   shortcuts.set('0',find('usage'))
   shortcuts.set(',',find('settings')||document.querySelector('#account-panel :is([data-nav=settings],[data-do=settings])'))

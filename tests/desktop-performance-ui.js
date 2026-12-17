@@ -128,17 +128,17 @@ async function chatIndex(){
     assert.equal(await library.getByRole('status').textContent(),count+' of 35')
   }
   assert.deepEqual(await page.locator('aside nav [data-do]').evaluateAll(nodes=>nodes.map(n=>n.dataset.do)),
-    ['new','chats','browsers','notes','goals','schedules','workflows','clipboard','advanced'])
+    ['new','chats','browsers','notes','goals','schedules','workflows','clipboard','universe','advanced'])
   const numbered=page.locator('aside nav [data-do]:not([data-do=new])')
   assert.deepEqual(await numbered.evaluateAll(nodes=>nodes.map(el=>el.getAttribute('aria-keyshortcuts'))),
-    [1,2,3,4,5,6,7,8].map(n=>`Meta+${n} Control+${n} Alt+Shift+${n}`))
+    [1,2,3,4,5,6,7,9,8].map(n=>`Meta+${n} Control+${n} Alt+Shift+${n}`))
   const hints=page.locator('aside kbd[data-hotkey]:visible')
   const mod=await page.evaluate(()=>/Mac|iPhone|iPad/.test(navigator.platform)?'Meta':'Control')
   assert.equal(await hints.count(),0)
   await page.keyboard.down(mod)
-  assert.equal(await hints.count(),12)
+  assert.equal(await hints.count(),13)
   assert.deepEqual(await hints.evaluateAll(nodes=>nodes.map(el=>getComputedStyle(el,'::after').content.replaceAll('"',''))),
-    [mod==='Meta'?'⌘⇧H':'Ctrl ⇧ H',...['K','1','2','3','4','5','6','7','8','0',','].map(key=>(mod==='Meta'?'⌘':'Ctrl ')+key)])
+    [mod==='Meta'?'⌘⇧H':'Ctrl ⇧ H',...['K','1','2','3','4','5','6','7','9','8','0',','].map(key=>(mod==='Meta'?'⌘':'Ctrl ')+key)])
   await page.keyboard.press('b')
   assert(await page.locator('#app.folded').count())
   await page.keyboard.press('b')

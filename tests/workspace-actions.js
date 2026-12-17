@@ -34,22 +34,22 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other,fixtur
   await wide('#ask')
   const navButtons=page.locator('#rail nav button')
   assert.deepEqual(await navButtons.evaluateAll(items=>items.map(item=>[...item.childNodes].find(n=>n.nodeType===3)?.textContent)),
-    ['New chat','Chats','Remotes','Notes','Goals','Schedules','Workflows','Clipboard','Advanced'])
+    ['New chat','Chats','Remotes','Notes','Goals','Schedules','Workflows','Clipboard','Universe','Advanced'])
   const numbered=page.locator('#rail nav [data-nav]')
   assert.deepEqual(await numbered.evaluateAll(nodes=>nodes.map(el=>el.getAttribute('aria-keyshortcuts'))),
-    [1,2,3,4,5,6,7,8].map(n=>`Meta+${n} Control+${n} Alt+Shift+${n}`))
+    [1,2,3,4,5,6,7,9,8].map(n=>`Meta+${n} Control+${n} Alt+Shift+${n}`))
   assert.equal(await page.locator('#rail [data-nav=chat]').count(),0)
   const toggle=page.locator('#sidebar-toggle')
   assert.equal(await toggle.getAttribute('aria-expanded'),'true')
   assert.equal(await page.locator('#rail kbd:visible').count(),0)
   const hints=()=>page.locator('#rail kbd:visible').evaluateAll(items=>
     items.map(el=>getComputedStyle(el,'::after').content.replaceAll('"','')))
-  const destinations=['1','2','3','4','5','6','7','8','0',',']
+  const destinations=['1','2','3','4','5','6','7','9','8','0',',']
   await page.keyboard.down('Meta')
-  assert.deepEqual(await hints(),['⌘K',...destinations.map(key=>'⌘'+key)])
+  assert.deepEqual(await hints(),['⌘⇧H','⌘K',...destinations.map(key=>'⌘'+key)])
   await page.keyboard.up('Meta')
   await page.keyboard.down('Alt')
-  assert.deepEqual(await hints(),destinations.map(key=>'⌥⇧'+key))
+  assert.deepEqual(await hints(),['⌥⇧H','⌘K',...destinations.map(key=>'⌥⇧'+key)])
   await page.keyboard.up('Alt')
   await page.keyboard.press('Alt+Shift+2')
   await page.locator('#browsers h1').filter({hasText:/^Remotes$/}).waitFor()

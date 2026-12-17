@@ -24,11 +24,12 @@ export async function checkMachineRail(page,{canPair=true}={}){
         const icon=row.querySelector('img,svg,#profile-avatar').getBoundingClientRect()
         const text=document.createRange()
         text.selectNodeContents(row.querySelector('bdi') || [...row.childNodes].find(node=>node.nodeType===3 && node.textContent.trim()))
-        const hint=row.querySelector('kbd')?.getBoundingClientRect()
+        // The home shortcut lives beside the workspace brand, outside the numbered rail.
+        const hint=row.matches('[data-do=overview],#workspace-home')?null:row.querySelector('kbd')?.getBoundingClientRect()
         return {icon:icon.x+icon.width/2,label:text.getBoundingClientRect().x,shortcut:hint?.right}
       })
     })
-    assert.equal(columns.filter(row=>row.shortcut).length,11)
+    assert.equal(columns.filter(row=>row.shortcut).length,12)
     for(const column of ['icon','label','shortcut']){
       const values=columns.map(row=>row[column]).filter(n=>n!=null)
       assert(Math.max(...values)-Math.min(...values)<=1,column+' column should align across the whole sidebar')

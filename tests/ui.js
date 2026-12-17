@@ -54,7 +54,7 @@ try{
     assert.ok(rows.every(row=>row.centered && row.top===row.bottom && parseFloat(row.top)>=8 && Math.abs(row.left-rows[0].left)<=5))
     assert.ok(await page.locator('aside').evaluate(el=>el.scrollWidth<=el.clientWidth))
     assert.deepEqual(await page.locator('aside nav button').evaluateAll(list=>list.map(b=>b.dataset.do)),
-      ['new','chats','browsers','notes','goals','schedules','workflows','clipboard','advanced'])
+      ['new','chats','browsers','notes','goals','schedules','workflows','clipboard','universe','advanced'])
     assert.equal(await page.locator('aside #account-panel luma-appearance').count(),1)
     assert.equal(await page.locator('aside [data-do=pair]').count(),1)
   }
@@ -148,6 +148,7 @@ try{
   await prompt('Set a timer for 5 minutes')
   await doIt('run')
   await see('Timer started.')
+  await click('[data-notification-control] .banner-toggle[aria-expanded=false]')
   await doIt('stop-timer')
   await doIt('pair')
   await page.click('#pair-options > summary')
