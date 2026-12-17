@@ -57,11 +57,18 @@ export class ScreenRelay {
     return new Promise((resolve,reject)=>{
       const abort=()=>finish()
       const cancel=()=>{
-        if(command.op==='activate' && s[slot]?.delivered) return abort()
         if(s[slot]?.delivered) return
         finish({ok:false})
       }
-      const timer=setTimeout(()=>read && !s[slot]?.delivered?finish({ok:false}):abort(),5000)
+      const timer=setTimeout(()=>{
+        const pending=s[slot]
+        if(command.op==='activate' && pending?.delivered){
+          s.uncertainReply=pending.key
+          return finish({ok:false})
+        }
+        if(read && !pending?.delivered) return finish({ok:false})
+        abort()
+      },5000)
       function finish(value){
         if(s[slot]?.finish!==finish) return
         clearTimeout(timer)
@@ -84,6 +91,13 @@ export class ScreenRelay {
     let host=this.hosts.get(self)
     const current=service.session
     const s=current?.remote && current.target===self?current:null
+    if(data.taskControl){
+      const {op,chatId,before}=data.taskControl
+      requireThat(s?.id===data.id && s.active && s.remote===host && host.device===device && host.instance===data.instance &&
+        device.accountId==='owner' && s.automation && !s.manual && s.task &&
+        ['takeover','resumeGoal','stopGoal','moveGoal'].includes(op),403,'The desktop task is unavailable.')
+      return s.task.handle({op,chatId,before})
+    }
     if(Object.hasOwn(data,'directCheck')) return checkDirect(host,data,device,now)
     if(Object.hasOwn(data,'inventoryCheck')){
       // Confirm only the live request, without fetching a whole device
@@ -162,7 +176,11 @@ export class ScreenRelay {
         s.terminalRef=state.terminalRef
         s.terminalRefs=state.terminalRefs
       }
-      if(data.reply){
+      if(data.reply?.key && data.reply.key===s.uncertainReply){
+        // A late receipt for an already uncertain activation cannot consume
+        // the next command. This key is valid only within this live grant.
+        s.uncertainReply=undefined
+      }else if(data.reply){
         const cmd=s.inventory?.key===data.reply.key?s.inventory:s.command
         const softFailure=(terminalOp(cmd?.command?.op) || ['inspect','activate','inventory'].includes(cmd?.command?.op)) && data.reply.result?.ok===false
         if(!cmd?.delivered || cmd.key!==data.reply.key || !(data.reply.result?.ok===true || softFailure)){
@@ -184,8 +202,13 @@ export class ScreenRelay {
     }
     service.expire()
     if(service.session!==s) return {session:null}
+    const control=service.taskControl(s)
+    const queue=s.task?.queue()
     const session={id:s.id,name:s.name,account:s.account,until:s.until,active:s.active,manual:!!s.manual,canAutomate:s.canAutomate,
       ...(s.ownerRequest?{ownerRequest:true}:{}),...(s.trustedOnly?{trustedOnly:true}:{}),
+      ...(control?.stage==='waiting'?{taskPaused:true}:{}),
+      ...(control?{taskControl:{chatId:control.chatId,stage:control.stage}}:{}),
+      ...(queue?.length?{taskQueue:queue.map(task=>task.chatId)}:{}),
       ...(s.terminalOffer && !s.manual?{terminalOffer:true,terminalInline:true}:{}),
       ...(s.inventoryV1 && !s.manual?{inventoryV1:true}:{})}
     const cmd=s.command||s.inventory
@@ -412,6 +435,16 @@ export class LinkedScreen {
       requireThat(offer.id===s.id,409,gone)
       requireThat(!s.ownerRequest || offer.ownerRequest===true,409,gone)
       if(offer.manual===true) service.manualOnly(s)
+      const active=offer.taskControl
+      s.upstreamControl=!s.manual && uuid(active?.chatId) && ['running','waiting'].includes(active.stage)?
+        {...active,detail:active.stage==='waiting'?'Waiting for handback':'Working in the approved window'}:undefined
+      s.upstreamQueue=!s.manual && Array.isArray(offer.taskQueue)?offer.taskQueue.filter(uuid).slice(0,16)
+        .map(chatId=>({chatId,stage:'queued',detail:'Waiting for desktop control'})):undefined
+      if(offer.taskPaused===true || s.taskPaused){
+        s.taskPaused=offer.taskPaused===true
+        s.match=s.offered=null
+        s.taskCheckedAt=0
+      }
       if(this.current!==s) return
       s.reply=null
       s.viewer=service.now()

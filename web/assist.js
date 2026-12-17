@@ -259,7 +259,8 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   // the initiating view and its new receipt without touching the prior chat.
   const controlsWork=()=>!!work && (work.chatId===chatId() ||
     taskContext?.id===work.chatId && taskContext.source===chatId())
-  const locked=()=>workBusy || work?.stage==='running' || (work?.stage==='waiting' && !controlsWork())
+  const locked=()=>workBusy || session()?.control?.stage==='running' || work?.stage==='running' ||
+    (work?.stage==='waiting' && !controlsWork())
   const send=(op,extra={},guard)=>{
     const s=session()
     if(owner && ['access','upstream','terminalAccess'].includes(op)) return api('assist',{op,...extra})
@@ -1127,6 +1128,8 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   }
   return {status,command,chat,appTask,sessionFor,get reviewing(){return !!currentReview()},
     get taskActive(){return workBusy || liveWork() && controlsWork()},
+    get chatDesktopActive(){return viewer(session()) && (controlsWork() && liveWork() ||
+      session()?.control?.chatId===chatId() || session()?.queue?.some(task=>task.chatId===chatId()))},
     canOpenTask:id=>!workBusy && savedTask?.saved && savedTask.chatId===id && work?.chatId===savedTask.thread,
-    changeChat:()=>clearPlan(true)}
+    changeChat:()=>{clearPlan(true);clearFrame();epoch++}}
 }

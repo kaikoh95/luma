@@ -87,7 +87,6 @@ export class LiveTurn{
   async run(tool,input,limit){
     if(tool==='liveBrowser'){
       requireThat(this.live && !this.blocked && !this.tabs.version,400,invalid)
-      requireThat(!held.has(this.hub) || this.held,409,busy)
       // A named coordinator can differ from the default in the picker.
       // Bind subsequent reviews and the run display to the actual host.
       this.check()

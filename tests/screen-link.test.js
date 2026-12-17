@@ -316,3 +316,37 @@ test('trusted sharing resumes after Mac permissions return and removing the link
   assert.equal(host.hub.data.screenLinkTrust,undefined)
   assert.equal(host.link.enabled,false)
 })
+
+test('a delivered activation with a lost reply is never replayed and can be checked on the same grant',async t=>{
+  const f=await fixture()
+  t.after(f.close)
+  const host=await f.pair(),viewer=await f.pair('owner','web')
+  const service=f.hub.assistance
+  const call=data=>host.call('assist',{op:'host',instance,enabled:true,automation:true,...data})
+  const instance=randomUUID(),target=host.id
+  await call()
+  const {session:{id}}=await viewer.call('assist',{op:'request',target})
+  const active={id,active:true,agent:true,automation:true,until:Date.now()+60000}
+  const s=service.session
+  const initial=call(active)
+  const frame=viewer.call('assist',{op:'frame',id})
+  const capture=(await initial).task
+  const acknowledgement=call({...active,reply:{key:capture.key,result:{ok:true,image:'data:image/jpeg;base64,TEST'}}})
+  await frame
+  const input=service.dispatch(s,{op:'activate',scope:'a'.repeat(64),signature:'b'.repeat(64)})
+  const sent=(await acknowledgement).task
+  assert.equal(sent.command.op,'activate')
+  const poll=await call(active)
+  assert.equal(poll.task,undefined)
+  assert.deepEqual(await input,{ok:false})
+  assert.equal(service.session,s)
+  const inspection=service.dispatch(s,{op:'inspect'})
+  const {task}=await call({...active,reply:{key:sent.key,result:{ok:true}}})
+  assert.equal(task.command.op,'inspect')
+  const inspected={ok:true,application:'Studio',scope:'a'.repeat(64),controls:[]}
+  const completed=call({...active,reply:{key:task.key,result:inspected}})
+  assert.deepEqual(await inspection,inspected)
+  assert.equal(service.session.id,id)
+  service.stop()
+  await completed
+})

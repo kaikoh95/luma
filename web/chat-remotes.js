@@ -63,7 +63,8 @@ export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browse
   }
   const refreshIndicators=()=>{
     const live=!!slot.querySelector('.live-stage')
-    const vision=live && !!slot.querySelector('#live-work[data-vision]:not([hidden])')
+    const active=!!screen()?.chatDesktopActive
+    const vision=live && active && !!slot.querySelector('#live-work[data-vision]:not([hidden])')
     const review=!!find('#chat-browser-review .br-panel')
     const browser=review || !!find('#chat-browser-live .br-panel')
     for(const button of buttons){
@@ -73,7 +74,7 @@ export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browse
         const name=button.querySelector('span')
         if(name.textContent!==label) name.textContent=label
       }
-      const status=desktop?(vision?'Sharing desktop screenshots with Luma Intelligence. Open to take over or end the task.':live?'Desktop connected':''):review?'Review needed':browser?'Browser active':''
+      const status=desktop?(vision?'Sharing desktop screenshots with Luma Intelligence. Open to take over or end the task.':active?'Desktop active':''):review?'Review needed':browser?'Browser active':''
       button.classList.toggle('active',!!status)
       button.classList.toggle('review',!desktop && review)
       button.title=status
@@ -85,15 +86,16 @@ export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browse
   observer.observe(slot,{childList:true,subtree:true,attributes:true,attributeFilter:['data-vision','hidden']})
   for(const el of current.children) observer.observe(el,{childList:true})
   function sync(){
+    refreshIndicators()
     if(!kind) return
     if(!showing(kind)) return close()
     if(kind==='desktops'){
       const live=!!slot.querySelector('.live-stage')
-      machines.hidden=live
-      if(!live){
-        updateMachines??=remoteDesktops(machines,navigate,true)
-        updateMachines(desktopCards())
-      }
+      const devices=desktopCards()
+      const busy=devices.filter(device=>device.session?.control || device.session?.queue?.length)
+      machines.hidden=live && !busy.length
+      updateMachines??=remoteDesktops(machines,navigate,true)
+      updateMachines(live?busy:devices)
     }else{
       const data=browserData()
       data.rows=data.rows.filter(row=>row.tab && (!row.browserChatId || row.browserChatId===data.chatId))

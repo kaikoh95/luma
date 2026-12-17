@@ -1853,6 +1853,7 @@ export class AgentRuntime{
           step={tool,title:title||spec.name,detail:'',state:'running',...(title?{browserOp:input.op}:{})}
           addStep(session,step)
           progress(step.title+' · Step '+(index+1))
+          if(!desktopTool) desktop?.release()
           const result=takeover?await takeover:tool==='route'?await suggested.run(live,input,maxObservation):
             desktopTool?await desktop.run(tool,input):
             interaction?await live.run(tool,input,maxObservation):
@@ -1924,6 +1925,7 @@ export class AgentRuntime{
       }
     }finally{
       this.running.delete(row)
+      desktop?.release()
       await live?.close()
     }
   }

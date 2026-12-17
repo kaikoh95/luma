@@ -443,3 +443,55 @@ test('a repeated selection pauses for a person, and approval for reviewed steps 
   await ready('stopped')
   await assert.rejects(call('resumeGoal'),{status:409})
 })
+
+test('desktop admission queues later chats, supports cancellation and order, and hands back from the host',async t=>{
+  const planning=Promise.withResolvers(),entered=Promise.withResolvers()
+  const {call,host,ready,calls,inputs,hub,viewer,chatId}=await setup(t,{model:(_,n)=>{
+    if(n===1){entered.resolve();return planning.promise}
+    return n===2 || n===4?press:done
+  },inspect:()=>({...inspection,controls:[{...control,role:'checkbox',checked:calls.filter(c=>c.op==='activate').length%2===1}]})})
+  const next=randomUUID(),cancelled=randomUUID(),last=randomUUID()
+  await call('frame')
+  const first=await call('goal',{text:goal})
+  assert.equal(first.work.stage,'running')
+  await entered.promise
+  for(const id of [next,cancelled,last]){
+    const {work}=await call('goal',{chatId:id,text:goal})
+    assert.equal(work.stage,'queued')
+  }
+  await host('stopGoal',{chatId:cancelled})
+  await host('moveGoal',{chatId:last,before:next})
+  assert.deepEqual(hub.assistance.status(viewer.id).session.queue.map(task=>task.chatId),[last,next])
+  assert.equal(calls.filter(c=>c.op==='inspect').length,1)
+  await assert.rejects(call('input',{input:{op:'key',key:'tab'}}),{status:409})
+  await host('takeover',{chatId})
+  planning.resolve(press)
+  await ready('waiting')
+  assert.equal(inputs.length,1)
+  await assert.rejects(host('resumeGoal',{chatId:next}),{status:409})
+  await host('resumeGoal',{chatId})
+  for(let n=0;n<200 && hub.assistance.status(viewer.id).session.work?.chatId!==next;n++) await delay(10)
+  assert.equal(hub.assistance.status(viewer.id).session.work?.chatId,next)
+  assert.equal(calls.filter(c=>c.op==='activate').length,2)
+  assert.match(inputs[1].completed[0],/Human returned/)
+})
+
+test('an uncertain desktop press is observed before handback can choose another action',async t=>{
+  const dispatched=Promise.withResolvers(),reply=Promise.withResolvers()
+  const {call,ready,calls,inputs}=await setup(t,{activate:()=>{dispatched.resolve();return reply.promise},
+    inspect:()=>inspection})
+  await call('frame')
+  await call('goal',{text:goal})
+  await dispatched.promise
+  await call('takeover')
+  await assert.rejects(call('resumeGoal'),{status:409})
+  reply.resolve({ok:true})
+  for(let n=0;n<100;n++){
+    try{await call('resumeGoal');break}
+    catch(e){assert.equal(e.status,409);await delay(10)}
+  }
+  await ready('waiting')
+  assert.equal(calls.filter(c=>c.op==='activate').length,1)
+  assert.equal(calls.at(-1).op,'inspect')
+  assert.equal(inputs.length,2)
+})

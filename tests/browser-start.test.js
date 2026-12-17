@@ -701,3 +701,35 @@ test('manual startup caps unstable reads and fails closed when the approved orig
   assert.deepEqual(f.calls,[])
   await f.read('stop',ids)
 })
+
+test('two isolated background tabs make progress while a visible window is held',async t=>{
+  const f=await local(t)
+  await f.start()
+  const visible=await f.wait('approval')
+  await f.respond(visible,'approve',{browserMode:'visible'})
+  await f.wait('browser')
+  const backgrounds=[0,1].map(()=>({chatId:randomUUID(),turnId:randomUUID()}))
+  await Promise.all(backgrounds.map(ids=>f.start(ids)))
+  const wait=async(ids,kind)=>{
+    for(let n=0;n<100;n++){
+      const {session}=await f.read('status',ids)
+      if(session.agent?.handoff?.kind===kind) return session.agent.handoff
+      await delay(10)
+    }
+    assert.fail('No '+kind+' for background tab')
+  }
+  for(const ids of backgrounds){
+    const approval=await wait(ids,'approval')
+    assert.equal(approval.canOpenWindow,false)
+    await f.respond(approval,'approve',ids)
+  }
+  const [first,second]=await Promise.all(backgrounds.map(ids=>wait(ids,'browser')))
+  assert.deepEqual(f.state.opened.map(([,mode])=>mode),['visible','background','background'])
+  await f.respond(first,'continue',backgrounds[0])
+  await wait(backgrounds[0],'question')
+  assert.equal((await wait(backgrounds[1],'browser')).id,second.id)
+  await f.read('stop',backgrounds[0])
+  assert.equal((await wait(backgrounds[1],'browser')).id,second.id)
+  await f.read('stop',backgrounds[1])
+  await f.read('stop')
+})

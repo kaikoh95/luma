@@ -2289,6 +2289,12 @@ function browserActions(visible,back){
       }else toast('This chat changed. Open Chats to see the latest turn.')
     }}
 }
+async function desktopQueueAction(session,op,chatId,before){
+  if(!online || state.assistance?.session?.id!==session.id) return
+  try{await api('assist',{op,id:session.id,target:session.target,chatId,...(before?{before}:{})})}
+  catch(error){toast(error.message)}
+  finally{void refresh(true)}
+}
 function desktopCards(){
   const a=state.assistance
   if(!ownerRow({}) || state.account.role!=='owner') return []
@@ -2297,7 +2303,7 @@ function desktopCards(){
     const device={...d,online:!!(online && d.online)}
     const session=assist.sessionFor(d.id)
     if(!access.local) return desktopControl(device,{
-      session,ready:!requestingDesktop && (!remotes.showing('desktops') || reviewTarget()===d.id ||
+      session,queueAction:desktopQueueAction,chatTitle:id=>historyList.find(chat=>chat.id===id)?.title,ready:!requestingDesktop && (!remotes.showing('desktops') || reviewTarget()===d.id ||
         !popup && !(input.value || uploads.pending || visibleTurn() || input.dataset.reviewTarget)),
       available:access.screen,occupied:!!a?.session || remotes.showing('desktops') && !!handoffRequest()?.device,
       trusted:screenFor(a,d.id)?.trusted,blocked:desktopBlocked(screenFor(a,d.id)?.blocked),
@@ -2340,7 +2346,7 @@ function desktopCards(){
       else if(state.cloud) add('cloud-info','Connect workspace')
       add('assist-access','Manage access',state.account.id,'soft')
     }
-    return {...device,local:true,message,actions}
+    return {...device,local:true,message,actions,session,queueAction:desktopQueueAction,chatTitle:id=>historyList.find(chat=>chat.id===id)?.title}
   })
 }
 function useWorkflow(kind,brief,diagram){
@@ -3152,9 +3158,6 @@ function navigate(next,id,push=true) {
   if(manualShare && manualShare.id===state.assistance?.session?.id && manualShare.key===handoffRequest()?.key &&
     (next==='new' || next==='home' || (next==='chat' && current?.id!==id)))
     return toast('Stop screen control before switching chats.')
-  if(assist.taskActive && (next==='new' || (next==='home' && current) ||
-    (next==='chat' && id && (current?.id||screenChatID)!==id && !assist.canOpenTask(id))))
-    return toast('End the app task before switching chats.')
   if(notebook?.editor && !notebook.editor.parked && (next==='notes' || !notebook.editor.park?.()))
     return notebook.editor.requestClose(()=>navigate(next,id,push))
   openingSchedule++
@@ -3180,6 +3183,7 @@ function navigate(next,id,push=true) {
     position=restoreFirstDraft()
   }
   if(next==='chat' && id && (view!=='chat' || current?.id!==id)){
+    assist.changeChat()
     current=historyList.find(c=>c.id===id)
     const dst=current?.target||current?.items.at(-1)?.target||'mac'
     position=drafts.get(id)
