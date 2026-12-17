@@ -1,7 +1,6 @@
 import {explicitButton,nativeDesktopStep,macConnection,connectionMessage} from '/desktop-button.js'
 import {chatAgent,chatProviderPicker,phoneTurn} from './agent-routing.js'
-import {chatRemotes} from '/chat-remotes.js'
-import {beamDialog,mountBeams} from '/beam-view.js'
+import {chatBeams,chatRemotes} from '/chat-remotes.js'
 import {phonePreview} from '/phone-preview.js'
 import {composerFiles,checkChatSize,composerMenu} from './agent-files.js'
 import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers,returnedBrowsers,browserMonitor} from '/browser-review.js'
@@ -2466,9 +2465,12 @@ function pagePatch(){
     if(stale) return ()=>{void library?.reload()}
   }
   if(view==='beams') return ()=>{
-    if(!beamPage){
+    if(replace && !beamPage){
       content.replaceChildren(document.createElement('section'))
-      beamPage=mountBeams(content.firstChild,{send:beamSend,go:navigate,openChat:id=>navigate('chat',id)})
+      const host=content.firstChild
+      import('/beam-view.js').then(({mountBeams})=>{
+        if(view==='beams' && host.isConnected && !beamPage) beamPage=mountBeams(host,{send:beamSend,go:navigate,openChat:id=>navigate('chat',id)})
+      }).catch(()=>{if(host.isConnected) host.textContent='Could not open Beams. Reopen Remotes to try again.'})
     }
   }
   if(view==='desktops') return ()=>{
@@ -2543,9 +2545,12 @@ function pagePatch(){
       media.prune()
     }
     workflowPage.render(state.workflows,workflowScope(state),schedules.canGoal(),state)
-    if(!beamWorkflows){
+    if(!beamWorkflows && (state.beams?.length || state.beamWorkflowCount) && !$('#beam-workflows')){
       const host=content.appendChild(document.createElement('section'))
-      beamWorkflows=mountBeams(host,{send:beamSend,go:navigate,workflows:true})
+      host.id='beam-workflows'
+      import('/beam-view.js').then(({mountBeams})=>{
+        if(view==='workflows' && host.isConnected) beamWorkflows=mountBeams(host,{send:beamSend,go:navigate,workflows:true})
+      }).catch(()=>{if(host.isConnected) host.remove()})
     }
   }:undefined
   if(view==='activity') return activityPatch(replace)
@@ -3684,7 +3689,7 @@ async function ask(message,resume=null){
   if(prior?.linkedStopOnly && steering) return toast(browserHint)
   if(browserTask(prior) && steering) return toast(browserHint)
   if(!useAgent && (resume || /^agent:/i.test(text))) return toast('Agent is unavailable. Check Luma intelligence before sending.')
-  const chat=fresh?{id:crypto.randomUUID(),title:text.split('\n')[0].slice(0,72),items:[]}:current
+  const chat=fresh?{id:state.beamChats?.includes(screenChatID)?screenChatID:crypto.randomUUID(),title:text.split('\n')[0].slice(0,72),items:[]}:current
   const turnId=crypto.randomUUID()
   const luma=useAgent && (chat.luma || !resume && agentChat(permission))
   if(chat.luma && !canUseLuma() && !(online && phone)) return toast(online?
@@ -4017,6 +4022,7 @@ function syncPanel(start=false){
     <div id="sync-signin">${start?'<p role="status">Getting a matching code…</p>':
       button('cloud-sign-in','Sign in','primary')}</div>${fallback}`
   const pairedView=`<p><strong id="sync-connection" role="status">${workspaceConnection(live)}</strong></p>
+    ${state.beamSetup && !state.beams?.length?'<p><a href="/remotes/beams">Set up Beam in Chrome</a></p>':''}
     <p>New work syncs automatically. Keep Luma running to continue in your browser.</p>
     <div class="row">${workspaceLink('Open workspace')}${button('pair','Add a computer')}</div>
     ${handlers?.lumaPermissions && Number.isInteger(state.assistance?.trustedCount)?
@@ -4608,7 +4614,7 @@ function placeScreen(){
   }else remotes.place(liveScreen,screenAnchor)
 }
 const beamSend=data=>api('beam',data)
-const beamChat=beamDialog({send:beamSend,go:navigate,context:()=>{
+const beamChat=chatBeams({send:beamSend,go:navigate,context:()=>{
   const chat=reviewChat()?.id||screenChatID
   return {chat,enabled:!!(online && state.account?.id==='owner' && (popup || view==='chat' || view==='home')),active:state.beamChats?.includes(chat)}
 }})

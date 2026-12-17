@@ -6,9 +6,10 @@ import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
+import {beamAddress} from '../beam/rules.js'
+import {sensitive} from './agent-handoffs.js'
 import {beamHost,beamOrigin,beamPackets,sendBeam} from './beam-host.js'
 
-const hostname=/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i
 const idPattern=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
 const text=(s,n=90)=>typeof s==='string'?s.replace(/[\p{C}]/gu,'').slice(0,n).toWellFormed():''
 const clean=(s,n)=>text(s,n).replace(/\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b|\b\d{5,}\b|\b[A-Za-z0-9_-]{24,}\b/gi,'[redacted]')
@@ -16,14 +17,7 @@ const browserLocations=[
   {id:'chrome',name:'Google Chrome',folder:'Google/Chrome',app:'Google Chrome.app'},
   {id:'comet',name:'Comet',folder:'Perplexity/Comet',app:'Comet.app'}
 ]
-export function beamURL(value){
-  try{
-    if(typeof value!=='string' || value.length>1500 || /[\\\s\p{C}]/u.test(value)) return
-    const u=new URL(value)
-    if(u.protocol==='https:' && !u.username && !u.password && !u.port && !u.search && !u.hash &&
-      hostname.test(u.hostname) && !/\.(?:local|internal|localhost|lan|home|arpa|onion)$/i.test(u.hostname)) return u.href
-  }catch{}
-}
+export const beamURL=raw=>beamAddress(raw)?.href
 
 const tabKey=(beam,tab)=>beam+':'+tab
 const stale='The Beam tab changed. Inspect it again before sending input.'
@@ -40,20 +34,21 @@ const integer=value=>Number.isSafeInteger(value) && value>=0
 function view(value){
   if(value?.private) return {private:true,controls:[],headings:[]}
   requireThat(typeof value?.revision==='string' && idPattern.test(value.revision),409,stale)
-  const {url,title,headings,controls,status}=value
+  const {url,title,headings,controls,status,pageText}=value
   const filtered=Array.isArray(controls)?controls.slice(0,24).filter(c=>integer(c?.ref) &&
     ['link','button','checkbox','radio','textbox','searchbox'].includes(c.role) &&
     ['read','click','fill'].includes(c.op)).map(({ref,role,label,op})=>({ref,role,label:clean(label),op})):[]
   const href=beamURL(url)
-  return {revision:value.revision,...(href?{url:href}:{}),title:clean(title),headings:Array.isArray(headings)?
-    headings.slice(0,12).map(s=>clean(s,120)).filter(Boolean):[],controls:filtered,
+  return {revision:value.revision,...(href?{url:href}:{}),title:typeof title==='string' && !sensitive(title)?clean(title):'',pageText:Array.isArray(pageText)?
+      pageText.slice(0,24).filter(line=>typeof line==='string' && !sensitive(line)).map(line=>clean(line,180)).join('\n').slice(0,2400):'',headings:Array.isArray(headings)?
+    headings.slice(0,12).filter(s=>typeof s==='string' && !sensitive(s)).map(s=>clean(s,120)).filter(Boolean):[],controls:filtered,
     ...(typeof status==='string'?{status:clean(status,120)}:{})}
 }
 
 export class Beams {
   constructor(hub,dir,{home=homedir(),platform=process.platform,chrome=true,location='/Applications'}={}){
     Object.assign(this,{hub,dir,home,platform,location,chrome,links:new Map(),tabs:new Map(),queues:new Map(),
-      workflows:new Map(),chats:new Map(),recordings:new Map()})
+      chats:new Map(),recordings:new Map()})
   }
   get profiles(){return this.hub.data.beams??={}}
   detected(){
@@ -138,6 +133,7 @@ export class Beams {
         clearTimeout(request.timer)
         request.reject(new Problem(409,offline))
       }
+      if(this.links.has(link.profile)) return
       for(const tab of this.tabs.values()) if(tab.beam===link.profile){
         delete tab.frame
         delete tab.view
@@ -202,7 +198,7 @@ export class Beams {
   summary(self){
     if(this.hub.identity(self).id!=='owner') return {}
     return {beams:[...this.links.keys()].map(id=>({id,name:this.profiles[id]?.name})),
-      beamChats:[...this.tabs.values()].filter(t=>this.links.has(t.beam)).map(t=>t.chat)}
+      beamWorkflowCount:Object.keys(this.hub.data.beamWorkflows||{}).length,beamSetup:this.detected().some(browser=>browser.supported),beamChats:[...this.tabs.values()].filter(t=>this.links.has(t.beam)).map(t=>t.chat)}
   }
   inventory(self,chat){
     this.owner(self)
@@ -230,7 +226,7 @@ export class Beams {
   async open({chat,url,wanted,agent,run,controller='human'}){
     requireThat(idPattern.test(chat),400,'Choose a current chat.')
     url=beamURL(url)
-    requireThat(url,400,'Use a public HTTPS address without query parameters or a fragment.')
+    requireThat(url,400,'Use a public HTTPS address without private credentials or access codes.')
     const beam=this.choose(chat,wanted)
     requireThat(this.tabs.size<80,409,'Remove an old tab from Beam before opening another.')
     const result=await this.send(beam,'open',{url})
@@ -243,6 +239,7 @@ export class Beams {
   async inspect(tab){
     if(tab.private) return {private:true,controls:[],headings:[]}
     const snapshot=view(await this.send(tab.beam,'inspect',{tab:tab.id}))
+    if(tab.private) return {private:true,controls:[],headings:[]}
     tab.view=snapshot
     delete tab.uncertain
     return snapshot
@@ -268,22 +265,31 @@ export class Beams {
     })
   }
   async control(tab,op){
+    if(op==='takeover' || op==='private'){
+      const wasPrivate=tab.private
+      tab.controller='human'
+      tab.private=wasPrivate || op==='private'
+      delete tab.view
+      delete tab.frame
+      const recording=this.recordings.get(tab.key)
+      if(tab.private && !wasPrivate && recording?.steps.length<36)
+        recording.steps.push({op:'manual',label:'Private step'})
+      return this.queue(tab.key,'human',()=>this.queue(tab.beam+':window:'+tab.window,tab.chat,
+        ()=>this.send(tab.beam,'focus',{tab:tab.id,private:tab.private})))
+    }
     return this.queue(tab.key,'human',async()=>{
       delete tab.view
       delete tab.frame
-      if(op==='takeover' || op==='private'){
-        tab.controller='human'
-        tab.private=op==='private'
-        if(tab.private && this.recordings.has(tab.key)) this.recordings.get(tab.key).steps.push({op:'manual',label:'Private step'})
-        return await this.queue(tab.beam+':window:'+tab.window,tab.chat,()=>this.send(tab.beam,'focus',{tab:tab.id,private:tab.private}))
-      }
-      if(op==='handback'){
-        tab.private=false
+      tab.private=false
+      try{
         await this.send(tab.beam,'resume',{tab:tab.id})
         const state=await this.inspect(tab)
         requireThat(!state.private,409,'Complete the private step in the browser before handing back.')
         tab.controller='agent'
         return state
+      }catch(error){
+        tab.private=true
+        throw error
       }
     })
   }
@@ -327,6 +333,7 @@ export class Beams {
       requireThat(!this.queues.has(key) && !tab.active,409,'Wait for Beam to finish its current action.')
       this.tabs.delete(key)
       this.recordings.delete(key)
+      if(this.links.has(tab.beam)) await this.send(tab.beam,'release',{tab:tab.id}).catch(()=>{})
       return {ok:true}
     }
     if(['takeover','private','handback'].includes(op)) {await this.control(tab,op);return {tab:this.publicTab(tab)}}

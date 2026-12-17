@@ -326,7 +326,7 @@ export function remoteHeader(key,create,go){
   const links=document.createElement('nav')
   links.className='remote-tabs'
   links.setAttribute('aria-label','Remotes')
-  for(const [id,label,glyph] of [['browsers','Browsers','Globe'],['desktops','Desktops','Monitor'],['beams','Beams','Layers']]){
+  for(const [id,label,glyph] of [['browsers','Browsers','Globe'],['desktops','Desktops','Monitor'],['beams','Beams','Layers3']]){
     const link=document.createElement('a')
     link.href=(rail?.id==='rail'?'/workspace':'')+'/remotes/'+id
     link.innerHTML=icon(glyph)+label

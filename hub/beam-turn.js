@@ -5,10 +5,10 @@ import {beamURL} from './beam.js'
 export function beamRequest(text,followUp){
   const match=/(?<![\p{L}\d_])@Beam(?:\[([^\]\r\n]{1,80})\])?(?![\p{L}\d_])/iu.exec(followUp||text) ||
     /(?<![\p{L}\d_])@Beam(?:\[([^\]\r\n]{1,80})\])?(?![\p{L}\d_])/iu.exec(text)
-  if(!match) return
   const message=followUp||text
+  if(!match && !/^(?:please )?use (?:luma )?beam\b/i.test(message)) return
   const address=/https:\/\/[^\s<>"']+/i.exec(message)?.[0]?.replace(/[),.!?]+$/,'')
-  return {wanted:match[1]==='Beam'?undefined:match[1],url:address,goal:message}
+  return {wanted:match?.[1]==='Beam'?undefined:match?.[1],url:address,goal:message}
 }
 
 export async function runBeamTurn({hub,row,beam,check,signal,progress,engine,fail,plan,add}){
@@ -26,7 +26,7 @@ export async function runBeamTurn({hub,row,beam,check,signal,progress,engine,fai
     const profile=service.choose(row.chatId,beam.wanted)
     const present=[...service.tabs.values()].filter(t=>t.chat===row.chatId && t.beam===profile)
     requireThat(beam.url || present.length===1,409,'Give Beam the HTTPS address to open, or choose its current tab in Remotes.')
-    if(beam.url) requireThat(beamURL(beam.url),400,'Use a public HTTPS address without query parameters or a fragment.')
+    if(beam.url) requireThat(beamURL(beam.url),400,'Use a public HTTPS address without private credentials or access codes.')
     let handoff=false
     const take=async message=>{
       if(tab.controller!=='human') await service.control(tab,'takeover').catch(()=>{})

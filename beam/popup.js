@@ -27,7 +27,7 @@ $('preview').addEventListener('click',async()=>{
   const [tab]=await chrome.tabs.query({active:true,currentWindow:true})
   const out=await send('preview',{tab:tab.id})
   if(out.error) return notice(out.error)
-  draft={tab:tab.id,image:out.image}
+  draft={tab:tab.id,id:out.id}
   $('image').src='data:image/jpeg;base64,'+out.image
   $('image').hidden=false
   $('publish').hidden=false
@@ -47,4 +47,5 @@ await status()
 setInterval(async()=>{
   const state=await send('status')
   if($('connect').hidden!==state.connected) await status()
+  else if(!state.connected && $('status').textContent==='Connecting to Luma…' && state.status!==$('status').textContent) notice(state.status)
 },350)

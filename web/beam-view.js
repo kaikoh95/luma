@@ -1,5 +1,14 @@
 import {remoteHeader} from '/sidebar.js'
 
+function styles(){
+  if(document.getElementById('beam-style')) return
+  const sheet=document.createElement('link')
+  sheet.id='beam-style'
+  sheet.rel='stylesheet'
+  sheet.href='/beam.css'
+  document.head.append(sheet)
+}
+
 const el=(tag,text,className)=>{
   const node=document.createElement(tag)
   if(text) node.textContent=text
@@ -16,6 +25,7 @@ const path=(portal,screen)=>(portal?'/workspace':'')+(screen==='install'?'/insta
 const link=(href,label)=>{const node=el('a',label);node.href=href;return node}
 
 export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workflows=false,openChat}){
+  styles()
   const status=el('p','','meta'),listing=el('div','','beam-list'),viewer=el('div','','beam-viewer')
   status.setAttribute('role','status')
   const toggle=button('Refresh',()=>void refresh())
@@ -205,6 +215,7 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
       actions.append(button('Release tab',action('release',{key:tab.key},()=>{current=null;viewer.replaceChildren()})))
     if(tab.private || view?.private) controls.append(el('p','Private step. Complete it in Chrome, then hand back.','meta'))
     else if(view){
+      if(view.pageText) controls.append(el('p',view.pageText,'beam-page-text'))
       for(const title of view.headings||[]) controls.append(el('p',title))
       if(tab.controller==='human') for(const item of view.controls||[]){
         if(item.op==='click') controls.append(button(item.label,action('click',{key:tab.key,ref:item.ref,revision:view.revision})))
@@ -247,7 +258,7 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
 }
 
 export function beamDialog({send,context,portal=false,go}){
-  const trigger=document.querySelector('#use-beams')
+  styles()
   const dialog=el('dialog','','beam-dialog')
   const heading=el('h2','Beams')
   heading.id='chat-beams-title'
@@ -257,17 +268,15 @@ export function beamDialog({send,context,portal=false,go}){
   dialog.append(heading,button('Close',()=>dialog.close()),body)
   document.body.append(dialog)
   let mounted,key
-  trigger.onclick=()=>{
+  function open(){
     if(!context()?.enabled || document.querySelector('dialog[open]')) return
     key=context().chat
     dialog.showModal()
     mounted=mountBeams(body,{send,portal,go,embedded:true,chat:key})
   }
   dialog.addEventListener('close',()=>{mounted?.stop();mounted=undefined;body.replaceChildren()})
-  return {sync(){
+  return {open,sync(){
     const state=context()
-    trigger.disabled=!state?.enabled
-    trigger.classList.toggle('active',!!state?.active)
     if(dialog.open && (!state?.enabled || state.chat!==key)) dialog.close()
   }}
 }

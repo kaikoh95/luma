@@ -61,7 +61,7 @@ test('portal versions appearance, usage charts and their shared assets together'
   })
   const paths={account:'account','settings/account':'account',install:'install','settings/install':'install','settings/history':'activity','settings/accounts':'machines','settings/machine-pool':'machines',history:'activity',
     chat:'chat',home:'overview',overview:'overview',chats:'chats',goals:'goals',schedules:'schedules',workflows:'workflows',
-    browsers:'remotes/browsers',remotes:'remotes/browsers','remotes/desktops':'remotes/desktops',
+    browsers:'remotes/browsers',remotes:'remotes/browsers','remotes/desktops':'remotes/desktops','remotes/beams':'remotes/beams',
     accounts:'machines','settings/pool':'machines','settings/activity':'activity',activity:'activity',notes:'organizer',clipboard:'clips',pool:'machines',advanced:'advanced',settings:'settings',usage:'usage'}
   const page=await get('/workspace')
   for(const [path,panel] of Object.entries(paths)){
@@ -195,7 +195,7 @@ test('only exact static revisions persist in the browser, and optional previews 
   const hints=Array.from(home.body.matchAll(/rel="modulepreload" href="([^"]+)"/g),m=>m[1])
   const expected=['browser-review','phone-preview','chat-remotes','conductor','voice-session','workspace-accounts','icons','workspace-agent','workspace-agent-settings','workspace-automations','workspace-clips',
     'workspace-organizer','workspace-progress','workspace-view','workspace-routes','sidebar','workflows','workflow-plan','diagram-export','tmux-card','chat-rich','chat-history','desktop-button','workspace-chat',
-    'workspace-pools','agent-files','agent-routing','schedule-time','usage-report','usage-chart','usage-search']
+    'workspace-pools','agent-files','agent-routing','schedule-time','usage-report','usage-chart','usage-search','universe-client']
   assert.deepEqual(hints.sort(),expected.map(file=>'/'+file+'.js'+version).sort())
   assert.ok(!hints.some(path=>/^\/(?:table-|note-|pdf-|session-view|work-preview|host-move|host-plan)/.test(path)))
   for(const path of [...hints,'/workspace.js'+version,'/table-preview.css'+version,'/table-data.js'+version]){

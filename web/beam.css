@@ -9,4 +9,5 @@
 .beam-card code{overflow-wrap:anywhere}
 .beam-profile{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:5px 0}
 .beam-profile .meta{min-width:0;overflow-wrap:anywhere}
+.beam-page-text{white-space:pre-line;overflow-wrap:anywhere}
 .beam-frame{display:block;width:min(100%,540px);border-radius:8px;image-rendering:auto}

@@ -126,7 +126,7 @@ test('workerd serves workspace deep links with the same private shell and header
   })
   await start()
   const note=randomUUID()
-  const pages=['','/chat','/chats','/remotes/browsers','/remotes/desktops','/notes','/notes/new','/notes/'+note,'/goals','/schedules',
+  const pages=['','/chat','/chats','/remotes/browsers','/remotes/desktops','/remotes/beams','/notes','/notes/new','/notes/'+note,'/goals','/schedules',
     '/workflows','/clipboard','/advanced','/usage','/settings','/account','/constellation','/history','/install']
   const aliases=[['/',''],['/home',''],['/organizer','/notes'],['/organizer/note/'+note,'/notes/'+note],
     ['/browsers','/remotes/browsers'],['/remotes','/remotes/browsers'],

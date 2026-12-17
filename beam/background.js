@@ -1,19 +1,12 @@
 import {pageOperation} from './page.js'
+import {beamAddress as safeURL} from './rules.js'
 
 const native='com.kaikoh.luma_beam'
-const session=new Map()
+const session=new Map(),previews=new Map()
 const grants=()=>chrome.storage.local.get(['profile','name','enabled'])
 let port,connected=false,status='Disconnected',profile
 const emit=(event,tab,value)=>{if(connected) port.postMessage({type:'event',event,tab,value})}
 const fail=message=>{throw new Error(message)}
-const safeURL=raw=>{
-  try{
-    const u=new URL(raw)
-    if(u.protocol==='https:' && !u.username && !u.password && !u.port && !u.search && !u.hash &&
-      /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(u.hostname) &&
-      !/\.(?:local|internal|localhost|lan|home|arpa|onion)$/i.test(u.hostname)) return u
-  }catch{}
-}
 const pattern=u=>u.origin+'/*'
 async function grant(url){
   if(!url || !await chrome.permissions.contains({origins:[pattern(url)]}))
@@ -54,6 +47,12 @@ async function command(message){
     return {id:tab.id,window:tab.windowId}
   }
   const {tab,allowed}=await current(id)
+  if(op==='release'){
+    await page(id,'private').catch(()=>{})
+    session.delete(id)
+    previews.delete(id)
+    return true
+  }
   if(op==='focus'){
     if(message.private){
       if(allowed.recording){
@@ -82,6 +81,7 @@ async function command(message){
     const result=await page(id,'record')
     if(result!==true) fail('Take over and choose a public page before recording.')
     allowed.recording=true
+    allowed.recordURL=tab.url
     return true
   }
   if(op==='stopRecord'){
@@ -103,11 +103,12 @@ async function connect(code,name){
   await chrome.storage.local.set({profile,name:name||stored.name||'Chrome profile',enabled:true})
   const p=port=chrome.runtime.connectNative(native)
   p.onDisconnect.addListener(()=>{
-    void chrome.runtime.lastError
+    const failed=chrome.runtime.lastError?.message
     if(port!==p) return
     port=null
     connected=false
-    if(status==='Connected') status='Luma app disconnected. Reconnecting when available.'
+    if(failed && code && status==='Connecting to Luma…') status='Could not reach Luma. Keep the app open and check Beam setup.'
+    else if(status==='Connected') status='Luma app disconnected. Reconnecting when available.'
     if(!code) reconnect=setTimeout(()=>connect(),5000)
   })
   p.onMessage.addListener(async message=>{
@@ -145,11 +146,16 @@ chrome.tabs.onReplaced.addListener((added,removed)=>{if(session.delete(removed))
 chrome.tabs.onUpdated.addListener((id,change)=>{
   const allowed=session.get(id)
   if(!allowed) return
-  if(change.status==='loading' || change.url) emit('changed',id)
+  if(change.status==='loading' || change.url){previews.delete(id);emit('changed',id)}
   if(change.status==='complete' && allowed.recording && !allowed.private){
-    const url=safeURL(change.url)
-    if(url && allowed.origin===url.origin) emit('step',id,{op:'visit',url:url.href})
-    page(id,'record').catch(()=>{})
+    chrome.tabs.get(id).then(tab=>{
+      const url=safeURL(tab.url)
+      if(url && allowed.origin===url.origin && url.href!==allowed.recordURL){
+        emit('step',id,{op:'visit',url:url.href})
+        allowed.recordURL=url.href
+      }
+      return page(id,'record')
+    }).catch(()=>{})
   }
 })
 chrome.permissions.onRemoved.addListener(()=>{for(const id of session.keys()) emit('changed',id)})
@@ -157,7 +163,14 @@ chrome.alarms.create('reconnect',{periodInMinutes:.5})
 chrome.alarms.onAlarm.addListener(()=>connect())
 setInterval(()=>{for(const [id,entry] of session) if(entry.recording && !entry.private) void drain(id)},250)
 chrome.runtime.onMessage.addListener((request,sender,respond)=>{
-  if(sender.id!==chrome.runtime.id || sender.url!==chrome.runtime.getURL('popup.html')) return
+  if(sender.id!==chrome.runtime.id) return
+  if(request.op==='recordingStep'){
+    const id=sender.tab?.id,assignment=session.get(id),source=safeURL(sender.url)
+    if(sender.frameId===0 && assignment?.recording && !assignment.private && source?.origin===assignment.origin)
+      emit('step',id,request.value)
+    return
+  }
+  if(sender.url!==chrome.runtime.getURL('popup.html')) return
   ;(async()=>{
     if(request.op==='status') return {status,connected}
     if(request.op==='connect'){
@@ -177,30 +190,45 @@ chrome.runtime.onMessage.addListener((request,sender,respond)=>{
     }
     if(request.op==='preview'){
       const {tab,allowed}=await current(request.tab)
+      if(!connected || allowed.private || !tab.active) fail('Open the assigned Beam tab before sharing a preview.')
       const checked=await page(tab.id,'preview')
-      if(!connected || allowed.private || !tab.active || !checked?.safe)
-        fail('Preview is available on active, granted Beam pages without fields or private content.')
-      const image=await chrome.tabs.captureVisibleTab(tab.windowId,{format:'jpeg',quality:40})
-      const after=await chrome.tabs.query({windowId:tab.windowId,active:true})
-      if(after[0]?.id!==tab.id || after[0]?.url!==tab.url) fail('The active tab changed. Open the Beam menu again.')
-      const bitmap=await createImageBitmap(await (await fetch(image)).blob())
-      for(const width of [360,280,200]){
-        const canvas=new OffscreenCanvas(width,Math.round(width*bitmap.height/bitmap.width))
-        canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height)
-        const blob=await canvas.convertToBlob({type:'image/jpeg',quality:.38})
-        if(blob.size<=6900){
-          bitmap.close()
-          const bytes=new Uint8Array(await blob.arrayBuffer())
-          return {image:btoa(String.fromCharCode(...bytes))}
+      if(!checked?.safe) fail('Preview is unavailable on this private or changing page.')
+      let bitmap
+      try{
+        const image=await chrome.tabs.captureVisibleTab(tab.windowId,{format:'jpeg',quality:44})
+        const after=await chrome.tabs.query({windowId:tab.windowId,active:true})
+        if(after[0]?.id!==tab.id || after[0]?.url!==tab.url || allowed.private)
+          fail('The active tab changed. Open the Beam menu again.')
+        bitmap=await createImageBitmap(await (await fetch(image)).blob())
+        for(const width of [360,280,200]){
+          const canvas=new OffscreenCanvas(width,Math.round(width*bitmap.height/bitmap.width))
+          const ctx=canvas.getContext('2d')
+          ctx.drawImage(bitmap,0,0,canvas.width,canvas.height)
+          ctx.fillStyle='#47484b'
+          for(const rect of checked.masks){
+            const left=rect.x*canvas.width,top=rect.y*canvas.height
+            ctx.fillRect(left-3,top-3,rect.width*canvas.width+6,rect.height*canvas.height+6)
+          }
+          const blob=await canvas.convertToBlob({type:'image/jpeg',quality:.38})
+          if(blob.size<=6900){
+            const bytes=new Uint8Array(await blob.arrayBuffer()),image=btoa(String.fromCharCode(...bytes))
+            const id=crypto.randomUUID()
+            previews.clear()
+            previews.set(tab.id,{id,image,url:tab.url,until:Date.now()+20000})
+            return {id,image}
+          }
         }
-      }
-      bitmap.close()
-      fail('This page did not fit the preview limit.')
+        fail('This page did not fit the preview limit.')
+      }finally{bitmap?.close()}
     }
     if(request.op==='publish'){
-      const {tab,allowed}=await current(request.tab)
-      if(!tab.active || allowed.private || !connected) fail('The tab changed before the preview could be sent.')
-      emit('frame',request.tab,request.image)
+      const {tab,allowed}=await current(request.tab),draft=previews.get(tab.id)
+      previews.delete(tab.id)
+      if(!draft || draft.id!==request.id || draft.until<Date.now() || draft.url!==tab.url ||
+        !tab.active || allowed.private || !connected) fail('The preview expired or the tab changed. Review a fresh preview.')
+      const checked=await page(tab.id,'preview')
+      if(!checked?.safe) fail('The tab changed before the preview could be sent.')
+      emit('frame',request.tab,draft.image)
       return {status:'Preview sent to Luma.'}
     }
   })().then(respond,error=>respond({error:error.message}))
