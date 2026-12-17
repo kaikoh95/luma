@@ -82,7 +82,7 @@ Choose one of your online devices in an owner Agent chat. If Agent needs you to 
 
 In an owner chat, eligible pending actions display the destination and exact value. Use **Approve once** to release the original action, **Take over** to cancel that proposal and handle it yourself, or **Steer** to change unfinished work. Handing back a manual step does not create a verified device receipt. Already-started work can still complete.
 
-The signed-in workspace can offer a manual screen request on a device card or when taking over a public live tab. It rechecks the original target and grant. Private steps should be handled at the computer with sharing off. End screen sharing before handing back. For an independent task in a supported app, see [Run an app task](control.md#run-an-app-task).
+The signed-in workspace can offer a manual screen request on a device card or when taking over a public live tab. It rechecks the original target and grant. Private steps should be handled at the computer with sharing off. End screen sharing before handing back. For an independent task in a supported app, [hand the desktop to Luma](control.md#run-an-app-task). Each handoff starts a new conversation. You can choose to save it before the task starts.
 
 ## Write without a chat
 

@@ -238,7 +238,8 @@ final class PermissionGuideState: ObservableObject {
         }
         if selectSingle, let devices {
             selectSingle = false
-            if devices.devices.count == 1, let device = devices.devices.first { choose(device) }
+            if let pending = devices.devices.first(where: { $0.requestId != nil }) { choose(pending) }
+            else if devices.devices.count == 1, let device = devices.devices.first { choose(device) }
         }
     }
 
@@ -765,9 +766,10 @@ private struct PermissionPanel: View {
                     HStack {
                         VStack(alignment: .leading) {
                             Text(device.name).fontWeight(.medium)
-                            Text((device.platform == "web" ? "Signed-in workspace" : device.platform) + " · " +
+                            Text((device.platform == "web" ? "Signed-in workspace" :
+                                  device.platform == "coordinator" ? "Linked coordinator" : device.platform) + " · " +
                                  (device.trusted ? (device.agent ? "Full control + Agent" : "Full control") :
-                                 list.requests ? "Ask each time" : "Off"))
+                                 (device.requests ?? list.requests) ? "Ask each time" : "Off"))
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -803,11 +805,19 @@ private struct PermissionPanel: View {
                     } else if ready {
                         Label(state.helperMessage, systemImage: "checkmark.shield").foregroundStyle(.teal)
                         displayOptions
-                        Text(device.platform == "web" ?
-                             "Every browser signed in to this linked portal account can view and control your unlocked Mac. This includes viewing and typing in existing tmux sessions, even when they’re off screen." :
-                             "This paired computer can view and control your unlocked Mac, including Terminal.")
+                        if device.requestId != nil {
+                            Label("Allow this connection and future requests from this pairing.", systemImage: "display")
+                                .font(.headline)
+                        }
+                        if device.platform == "coordinator" {
+                            Text("Your linked coordinator and its signed-in owner workspace can see and control this unlocked Mac. Separate terminal grants stay unchanged.")
+                        } else if device.platform == "web" {
+                            Text("Every browser signed in to this linked portal account can view and control your unlocked Mac. This includes viewing and typing in existing tmux sessions, even when they’re off screen.")
+                        } else {
+                            Text("This paired computer can view and control your unlocked Mac, including Terminal.")
+                        }
                         Text("Private windows and notifications are visible. Connections start without a prompt here. Stop Sharing ends a session. Choose Require approval to remove full control.")
-                        Toggle("Also allow reviewed Agent steps and app tasks", isOn: $agentAccess)
+                        Toggle("Also allow Luma to run reviewed steps and app tasks", isOn: $agentAccess)
                         if agentAccess {
                             Text("App tasks can send app and control names to the selected AI provider and activate controls.")
                                 .font(.callout).foregroundStyle(.secondary)
@@ -829,7 +839,7 @@ private struct PermissionPanel: View {
                     .keyboardShortcut(.cancelAction)
                 Spacer()
                 if ready {
-                    Button("Confirm with macOS…") {
+                    Button(device.requestId == nil ? "Confirm with macOS…" : "Connect and remember…") {
                         let agent = agentAccess
                         Task { await state.changeTrust(device, agent: agent) }
                     }.buttonStyle(.borderedProminent)

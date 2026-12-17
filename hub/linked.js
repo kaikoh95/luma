@@ -35,6 +35,11 @@ export class LinkedMac {
     }
     this.pending=state.jobs.filter(j=>j.target===state.self && j.status==='pending').length
     this.online=true
+    // A linked Mac may offer repeat access only for the current owner
+    // pairing. The machine name and account label are display data only.
+    const machine=state.devices?.find(d=>d.id===state.self)
+    this.ownerLink=state.account?.id==='owner' && state.account.role==='owner' &&
+      machine?.accountId==='owner' && !machine.shared && machine.platform==='macos'?state.self:undefined
     // Capture must come from a capable local adapter, never the upstream state.
     return {...state,localTimers:this.hub.data.timers,linkedCapture:this.link.captureState?.(state)}
   }
@@ -89,6 +94,7 @@ export class LinkedMac {
       }
     }catch(error){
       if(error?.status===401 || error?.status===403) this.goals.disconnect()
+      if(error?.status===401 || error?.status===403) this.ownerLink=undefined
       this.online=false
       this.pending=0
     }

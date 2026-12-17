@@ -19,6 +19,11 @@ const recent=16000
 export class ScreenRelay {
   hosts=new Map()
   constructor(service){this.service=service}
+  ownerViewer(viewer,host){
+    const {hub}=this.service
+    return host.device.accountId==='owner' && host.device.platform==='macos' && inventoryOwner(hub,viewer) &&
+      (viewer===baseId || hub.workspaceOwner?.(viewer)===true)
+  }
   eligible(viewer,target){
     const {hub,now}=this.service
     const host=this.hosts.get(target)
@@ -110,6 +115,7 @@ export class ScreenRelay {
     host.terminalV1=host.inventoryV1 && data.terminalV1===true
     host.terminalInline=host.terminalV1 && data.terminalInline===true
     host.screenRequests=data.screenRequests!==false
+    host.ownerAccess=host.screenRequests && typeof data.ownerAccess==='boolean'?data.ownerAccess:undefined
     if(host.terminalGrant!==data.terminalGrant) host.direct?.finish()
     host.terminalGrant=data.terminalGrant
     host.terminalDirect=host.terminalInline && data.terminalDirect===true && uuid(host.terminalGrant)
@@ -132,7 +138,10 @@ export class ScreenRelay {
       return {session:null}
     }
     if(s.terminalV1 && (!s.terminalOffer || data.terminalApproved!==true)){service.stop();return {session:null}}
-    if(data.id===s.id && !s.active) s.permissionRequired=data.permissionRequired===true
+    if(data.id===s.id && !s.active){
+      s.permissionRequired=data.permissionRequired===true
+      s.connecting=s.ownerRequest && data.connecting===true && !s.permissionRequired
+    }
     if(data.id===s.id && data.active===true){
       requireThat(Number.isSafeInteger(data.until) && data.until>now(),409,gone)
       s.hostUntil=data.until
@@ -173,6 +182,7 @@ export class ScreenRelay {
     service.expire()
     if(service.session!==s) return {session:null}
     const session={id:s.id,name:s.name,account:s.account,until:s.until,active:s.active,manual:!!s.manual,canAutomate:s.canAutomate,
+      ...(s.ownerRequest?{ownerRequest:true}:{}),
       ...(s.terminalOffer && !s.manual?{terminalOffer:true,terminalInline:true}:{}),
       ...(s.inventoryV1 && !s.manual?{inventoryV1:true}:{})}
     const cmd=s.command||s.inventory
@@ -204,6 +214,26 @@ export class LinkedScreen {
     const s=this.service.session
     return s?.upstream && this.enabled && s.upstream===this.link.info.id?s:undefined
   }
+  // Remember only an authenticated native choice for this coordinator.
+  // The linked computer can revoke screen access independently of tmux.
+  setTrust(enabled,agent){
+    const {hub}=this.service
+    const wasEnabled=this.enabled
+    if(enabled){
+      if(!this.listening) this.instance=randomUUID()
+      hub.data.screenLink=this.link.info.id
+      hub.data.screenLinkTrust={id:this.link.info.id,agent}
+    }else{
+      delete hub.data.screenLinkTrust
+      if(this.current) this.service.stop()
+    }
+    try{hub.save()}catch(error){
+      delete hub.data.screenLinkTrust
+      if(!wasEnabled) delete hub.data.screenLink
+      throw error
+    }
+    if(!this.current) this.poll()
+  }
   setTerminal(allow){
     const {hub}=this.service
     requireThat(this.terminal.available && typeof allow==='boolean',409,'Connect a desktop with tmux first.')
@@ -226,6 +256,7 @@ export class LinkedScreen {
       if(this.current) this.service.stop()
       if(!this.terminal.enabled) return this.disconnect()
       delete this.service.hub.data.screenLink
+      delete this.service.hub.data.screenLinkTrust
       this.service.hub.save()
       this.poll()
       return
@@ -243,9 +274,10 @@ export class LinkedScreen {
     this.directReply=null
     this.instance=randomUUID()
     clearTimeout(this.timer)
-    if(this.service.hub.data.screenLink || this.service.hub.data.terminalLink){
+    if(this.service.hub.data.screenLink || this.service.hub.data.terminalLink || this.service.hub.data.screenLinkTrust){
       delete this.service.hub.data.terminalLink
       delete this.service.hub.data.screenLink
+      delete this.service.hub.data.screenLinkTrust
       this.service.hub.save()
     }
   }
@@ -262,9 +294,11 @@ export class LinkedScreen {
   }
   send(data){
     const {adapter}=this.service
+    const pairing=this.enabled && this.service.linkedPairing()
     const directRefs=this.terminal.enabled?this.terminal.localRefs:undefined
     return this.link.call('assist',{op:'host',instance:this.instance,enabled:true,
       ...(!this.enabled?{screenRequests:false}:{}),
+      ...(pairing?{ownerAccess:pairing.trusted}:{}),
       ...(directRefs?{terminalDirect:true,terminalGrant:this.terminal.grant,directRef:directRefs.at(-1),directRefs}:{}),
       automation:adapter?.automation===true,namedButtons:adapter?.namedButtons!==false,
       ...(this.inventoryV1?{inventoryV1:true}:{}),
@@ -327,6 +361,7 @@ export class LinkedScreen {
       const directReply=this.directReply
       this.directReply=null
       const r=await this.send(s?{id:s.id,active:s.active,agent:s.agent,automation:s.automation,until:s.until,
+        ...(s.trusted && !s.active?{connecting:true}:{}),
         ...(s.permissionRequired?{permissionRequired:true}:{}),
         ...(s.terminalV1?{terminalApproved:true,...service.hub.terminal?.status(s)}:{}),
         ...(s.reply?{reply:s.reply}:{})}:this.terminal.enabled?{wait:true,directReply}:{})
@@ -352,7 +387,8 @@ export class LinkedScreen {
           await this.send({id:offer.id,stop:true})
           return
         }
-        service.incoming({id:offer.id,upstream:device,name:offer.name,account:offer.account,
+        await service.incoming({id:offer.id,upstream:device,name:offer.name,account:offer.account,
+          ownerRequest:offer.ownerRequest===true,
           terminalOffer:!!(service.hub.terminal && offer.terminalOffer===true && offer.terminalInline===true && this.inventoryV1 && offer.inventoryV1===true && offer.manual!==true),
           inventoryV1:this.inventoryV1 && offer.inventoryV1===true && offer.manual!==true,
           until:Math.min(offer.until,service.now()+60000),manual:offer.manual===true,canAutomate:offer.canAutomate===true && offer.manual!==true})
@@ -361,6 +397,7 @@ export class LinkedScreen {
       }
       if(this.current!==s) return
       requireThat(offer.id===s.id,409,gone)
+      requireThat(!s.ownerRequest || offer.ownerRequest===true,409,gone)
       s.reply=null
       s.viewer=service.now()
       next=s.active?0:1000

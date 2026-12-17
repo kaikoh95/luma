@@ -103,6 +103,7 @@ function displayOverview(){
     usageChart,
     go:page=>go(page==='pool'?'machines':page),
     create:()=>$('new-chat').click(),
+    openReviews:()=>{go('chats');library?.showReviews()},
     openChat:id=>openThread?.(id)
   })
   overview({state:overviewState,name:overviewName,chats:libraryRows,
@@ -117,13 +118,13 @@ function displayLibrary(){
   if(active!=='chats' || !$('chat-library')) return
   library??=chatLibrary($('chat-library'),{open:id=>openThread?.(id),create:()=>$('new-chat').click(),
     archive:(id,value)=>archiveThread(id,value)})
-  if(libraryRows) library(libraryRows)
+  if(libraryRows) library.update(libraryRows)
 }
 function recent(threads,turns,showChat,paused,waiting=new Map(),review,archive){
   archiveThread=archive
-  libraryRows=threads.map(({id,title,time,archived})=>{
+  libraryRows=threads.map(({id,title,time,archived,review:needsReview})=>{
     const turn=turns.get(id)
-    return {id,title,archived,time:turn?.updatedAt||time,mode:turn?.agent?'Agent':turn?'Chat':'',input:waiting.get(id)?.label,
+    return {id,title,archived,review:needsReview,time:turn?.updatedAt||time,mode:turn?.agent?'Agent':turn?'Chat':'',input:waiting.get(id)?.label,
       phase:paused.has(id)?'paused':turn?.state||(!time?'draft':'')}
   })
   openThread=id=>{

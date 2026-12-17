@@ -193,8 +193,9 @@ export function createChats({pool,key,load,save,conditional=false}){
       if(result.text===reply) return view
       return newest(view.map(row=>row===result?{...row,text:reply}:row))
     }
-    // A late progress signal must never recreate a deleted conversation.
-    if(savedScreen===id) throw conflict()
+    // A new task can only create a fresh thread. A late progress signal
+    // must never recreate a deleted conversation or enter another one.
+    if(savedScreen===id || display.some(row=>row.chat===chat)) throw conflict()
     const time=Date.now(),target='Screen task'
     const prompt={chat,id,text,time,target,role:'user'}
     const receipt={chat,id:answer,text:reply,time,target,role:'assistant'}

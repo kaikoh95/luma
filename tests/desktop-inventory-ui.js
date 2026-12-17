@@ -15,7 +15,7 @@ const stateFor=(patch={})=>{
     assistance:{terminalV1:patch.terminal,terminalInline:patch.inline??patch.terminal,
       terminalRefs:patch.localRefs,
       ...(patch.host?{hostPlatform:'macos',hostAvailable:true,trustedCount:patch.trustedCount,accounts:patch.allow?['owner']:[]}:{}),
-      targets:[{id:'peer',name:'Linux peer',platform:'linux',canRequest:!patch.direct,inventoryV1:true,
+      targets:[{id:'peer',name:'Linux peer',platform:'linux',canRequest:!patch.direct,inventoryV1:true,trusted:patch.trusted,
         ...(patch.direct?{terminalDirect:true,terminalInline:true,sessionManage:true,terminalRefs:patch.directRefs}:{})}],session:patch.screen},
     pool:{id:patch.pool||'first',coordinatorId:patch.coordinator||'mac',offers:[],reserve:{},
       machines:[{id:'mac',status:patch.status||'ready',coordinator:true,pressure:patch.pressure},{id:'peer',status:'ready'}]},
@@ -311,6 +311,10 @@ try{
   await machine.selectOption('peer')
   await closed()
   assert.match(await page.innerText('#advanced-status'),/Request screen access/)
+  await set({trusted:true})
+  await page.locator('#advanced-sharing').getByRole('button',{name:'Connect',exact:true}).waitFor()
+  assert.match(await page.innerText('#advanced-status'),/Connect to the desktop/)
+  await set({trusted:false})
   assert.deepEqual(await page.evaluate(()=>fixture.requests),[])
   await page.getByRole('button',{name:'Request control'}).press('Enter')
   assert.deepEqual(await page.evaluate(()=>fixture.requests),[{op:'request',target:'peer'}])
@@ -389,6 +393,8 @@ try{
   const sharing=page.locator('#advanced-sharing')
   const control=name=>sharing.getByRole('button',{name,exact:true})
   const start=(await calls()).length
+  await set({trusted:true,screen:{...screen,active:false,connecting:true}})
+  await sharing.getByText('Connecting to the desktop…').waitFor()
   await set({screen:{...screen,active:false}})
   await control('Cancel request').click()
   assert.deepEqual(await page.evaluate(()=>fixture.stopped),{op:'stop',target:'peer',id:'first'})

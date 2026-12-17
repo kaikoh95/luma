@@ -2,6 +2,12 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
+## Version 0.6.71
+
+- On the app and portal dashboards, select **Reviews needed**. Match the count to **Chats → Needs you**. Confirm normal running, archived and paused chats stay out of the count.
+- From **Remotes → Desktops**, connect to a Mac, try **Share once**, end sharing and request again. Choose **Connect and remember…** on the Mac and confirm using macOS. Check the Stop Sharing indicator appears before input. Reconnect from the same owner pairing. Repeat with a linked Mac. Check other pairings still require review, revocation stops the session and missing permissions block input.
+- Test with and without Luma access. Leave a draft in a chat, then hand off a desktop task. Confirm the task has a fresh context, the draft survives, and only tasks you chose to save appear in their own chats.
+
 ## Version 0.6.70
 
 - Throttle the account lookup on the public homepage and Account. Check for placeholders on first paint and a single transition to the correct view. Refocusing a signed-in page should leave its content visible.

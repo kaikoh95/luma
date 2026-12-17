@@ -94,6 +94,7 @@ function resetHost(data){
   data.destinations=[]
   for(const row of data.devices){
     delete row.screenTrusted
+    delete row.trustAgent
     if(!row.cloudPin) delete row.host
   }
   for(const s of data.schedules||[]){
@@ -101,7 +102,7 @@ function resetHost(data){
   }
   data.profile={name:data.profile.name,clipSync:false,autoClip:false,autoMedia:false,intelligence:false}
   if(data.pool) delete data.pool.autoRun
-  for(const key of ['agentSettings','featureRoutes','agentConnectors','chatRoute','linkAttempts','noteWriter','noteWriterPreference','screenLink','terminalLink'])
+  for(const key of ['agentSettings','featureRoutes','agentConnectors','chatRoute','linkAttempts','noteWriter','noteWriterPreference','screenLink','screenLinkTrust','terminalLink'])
     delete data[key]
 }
 

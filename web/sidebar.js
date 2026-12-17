@@ -582,8 +582,19 @@ export function bindAccountMenu(){
 const clock=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
 const fold=text=>text.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase()
 const categories=[['all','All'],['busy','Running'],['attention','Needs you'],['paused','Paused'],['archived','Archived']]
+// An agent waiting for a device approval can still report "running". Use
+// only the current sender's actionable jobs, never an old chat receipt.
+export function pendingReview(workspace){
+  const ids=new Set()
+  if(workspace?.self) for(const job of workspace.jobs||[]){
+    if(job.id && job.from===workspace.self && job.status==='pending' && !job.approvedUntil &&
+      (job.target===workspace.self || job.canReview===true)) ids.add(job.id)
+  }
+  return turn=>!!turn && !turn.linked && (turn.state==='running' || turn.state==='waiting') &&
+    ids.has(turn.agent?.pending || turn.jobId)
+}
 function state(row){
-  if(row.input || row.phase==='review') return ['attention',row.input || 'Needs you']
+  if(row.input || row.review || row.phase==='review') return ['attention',row.input || 'Needs you']
   if(row.phase==='paused') return ['paused','Paused']
   if(['running','queued','checking','sending','waiting'].includes(row.phase))
     return ['busy',row.phase==='queued'?'Queued':row.phase==='waiting'?'Waiting':'Running']
@@ -640,8 +651,15 @@ export function chatLibrary(host,{open,create,archive}){
     controls.hidden=first
     blank.hidden=!first
     empty.hidden=first || !!matched
-    if(!empty.hidden) empty.textContent=total?'No chats match. Try another filter or search.':
+    if(!empty.hidden) empty.textContent=selected==='attention' && !search.value.trim()?'No chats need your review.':
+      total?'No chats match. Try another filter or search.':
       selected==='archived'?'No archived chats yet.':'All your chats are in Archived.'
+  }
+  function select(key){
+    selected=key
+    error.hidden=true
+    for(const tab of group.children) tab.setAttribute('aria-pressed',String(tab.dataset.filter===key))
+    filter()
   }
   for(const [key,label] of categories){
     const tab=document.createElement('button')
@@ -653,12 +671,7 @@ export function chatLibrary(host,{open,create,archive}){
     count.setAttribute('aria-hidden','true')
     tab.append(count)
     tab.setAttribute('aria-pressed',String(key===selected))
-    tab.onclick=()=>{
-      selected=key
-      error.hidden=true
-      for(const b of group.children) b.setAttribute('aria-pressed',String(tab===b))
-      filter()
-    }
+    tab.onclick=()=>select(key)
     group.append(tab)
   }
   search.oninput=filter
@@ -670,7 +683,7 @@ export function chatLibrary(host,{open,create,archive}){
       filter()
     }
   }
-  return rows=>{
+  function update(rows){
     const signature=JSON.stringify(rows)
     if(stamp===signature) return
     stamp=signature
@@ -732,6 +745,11 @@ export function chatLibrary(host,{open,create,archive}){
     if(focused && keep!==document.activeElement)
       (keep.isConnected && !keep.closest('[hidden]')?keep:search).focus({preventScroll:true})
   }
+  return {update,showReviews(){
+    search.value=''
+    select('attention')
+    group.querySelector('[aria-pressed=true]').focus({preventScroll:true})
+  }}
 }
 
 // Load artwork only for a visible map. Keep a presentation snapshot
@@ -773,11 +791,11 @@ export function chartView(host,state){
 
 // The opening view uses only the workspace snapshot and the same chat metadata
 // as Chats. Keep the chart and keyed chat buttons mounted across refreshes.
-export function workspaceHome(root,{go,create,openChat,usageChart}){
+export function workspaceHome(root,{go,create,openChat,openReviews,usageChart}){
   const home=document.createElement('div')
   home.className='workspace-home'
   const summary=[
-    ['chats','Active chats','MessageSquareText'],
+    ['reviews','Reviews needed','Inbox'],
     ['goals','Active goals','ListChecks'],
     ['schedules','Enabled schedules','CalendarClock'],
     ['pool','Machines online','Monitor']
@@ -813,7 +831,8 @@ export function workspaceHome(root,{go,create,openChat,usageChart}){
     </section>`
   const find=q=>home.querySelector(q)
   find('.library-head').append(createButton('chats',create))
-  for(const button of home.querySelectorAll('[data-home]')) button.onclick=()=>go(button.dataset.home)
+  for(const button of home.querySelectorAll('[data-home]'))
+    button.onclick=button.dataset.home==='reviews'?openReviews:()=>go(button.dataset.home)
   root.replaceChildren(home)
   const list=find('ul'),map=find('[data-constellation]')
   const chart=find('.wh-chart'),totals=find('.wh-totals'),empty=find('.wh-usage .wh-empty')
@@ -828,7 +847,7 @@ export function workspaceHome(root,{go,create,openChat,usageChart}){
     text(find('.wh-greeting span'),date.format(now))
     text(find('h1'),'Good '+day+(first && !first.includes('@')?', '+first:''))
     const counts=[
-      chats.filter(row=>['attention','busy'].includes(state(row)[0])).length,
+      chats.filter(row=>!row.archived && state(row)[0]==='attention').length,
       (workspace.goals||[]).filter(g=>g.state==='active' && !g.scheduleId).length+
         (workspace.linkedWork?.goals||[]).filter(g=>g.state==='active').length,
       (workspace.schedules||[]).filter(s=>s.status==='active').length+

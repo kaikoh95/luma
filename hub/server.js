@@ -193,6 +193,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   const packages=downloads(releaseDir|| (existsSync(join(root,'releases'))?join(root,'releases'):join(dir,'Installers')))
   const linked=new LinkedMac(dir,hub)
   assistance.attach(linked.link)
+  assistance.link.isOwnerLink=id=>linked.ownerLink===id
   retireOwnerPlans(hub)
   const goals=new Goals(hub)
   hub.goalRunner=goals
@@ -349,7 +350,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
         const review=req.headers['x-luma-mac-permission-review']
         if(review!==undefined) pool.observeMacPermissions(review)
         // Pairing can change while the number of authorized accounts stays the same.
-        status.screenPaired=hub.data.assistAccounts.includes('owner') && assistance.candidates().length>0
+        status.screenPaired=hub.data.assistAccounts.includes('owner') && assistance.candidates().length>0 ||
+          !!(assistance.link.enabled && assistance.linkedPairing())
         if(current && !current.remote && !current.nativeTask && !current.checking){
           if(current.trusted || current.active) status.trustedSession=current.id
           else status.screenRequest=current.id

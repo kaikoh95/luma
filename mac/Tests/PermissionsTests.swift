@@ -50,6 +50,13 @@ struct PermissionTests {
         restart.prepareControl(true)
         restart.updatePairings(.init(devices: [web, mac], requests: false))
         precondition(restart.configuring == nil)
+        let requesting = Hub.ScreenPairings.Device(id: "linked:studio", name: "Studio", platform: "coordinator",
+            trusted: false, agent: false, requestId: "pending-request")
+        restart.prepareControl(true)
+        restart.updatePairings(.init(devices: [web, requesting, mac], requests: true))
+        precondition(restart.configuring == requesting && prompts.isEmpty)
+        restart.updatePairings(.init(devices: [web, mac], requests: false))
+        precondition(restart.configuring == nil && restart.trustHint != nil)
         restart.choose(web)
         precondition(restart.configuring == web)
         restart.prepareControl(false)

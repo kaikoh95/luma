@@ -11,7 +11,7 @@ import {clipboardPanel,attachment} from '/workspace-clips.js'
 import {organizer} from '/workspace-organizer.js'
 import {workPanel,pausedByUser,resumable,readyRows} from '/workspace-progress.js'
 import {view} from '/workspace-view.js'
-import {remoteHeader,remoteDesktops,desktopControl,inputQueue,libraryHeader,libraryBlank,profileName} from '/sidebar.js'
+import {remoteHeader,remoteDesktops,desktopControl,inputQueue,pendingReview,libraryHeader,libraryBlank,profileName} from '/sidebar.js'
 import {tmuxReceipt,tmuxCard,chatReply,loadSessionView} from '/tmux-card.js'
 import {renderOutputs,chatResults} from '/chat-rich.js'
 import {createChats} from '/workspace-chat.js'
@@ -1350,8 +1350,9 @@ const screenReady=()=>online && !document.hidden && !paused && !recheck && !fail
 const advancedReady=()=>screenReady() && !advancedPage.hidden
 // Selecting a machine never sends a request. Bind an explicit click to its
 // visible machine and the current account again after sign-in verification.
-function canRequestAccess(target,source){
-  return screenReady() && !working && !!screen && target===screenDestination() &&
+function canRequestAccess(target,source,thread){
+  return screenReady() && !working && !!screen && !!chats &&
+    (!thread || thread===chatId && target===screenDestination()) &&
     (source==='desktops'?view.route()==='desktops' && !$('desktops').hidden:
       source==='pool'?!$('machines').closest('[data-page]').hidden:
       !advancedPage.hidden && target===advancedTarget && $('advanced-machine').value===target) &&
@@ -1384,6 +1385,7 @@ function renderAdvanced(){
     screenTarget(assistance,device.id)?.canRequest===true
   const occupied=assistance?.session || latest.assistance?.session || handoff.manual()
   const current=authorized && assistance.session?.target===device.id && assistance.session
+  const trusted=authorized && screenTarget(assistance,device.id)?.trusted===true
   const live=here && terminalScreen(device.id)
   const browse=here && inventoryDevice(device.id)
   set('advanced-status',!ready?'Waiting for a connection':!device?'Choose an online computer':
@@ -1403,20 +1405,21 @@ function renderAdvanced(){
   }
   control.hidden=!authorized || (!!occupied && !current)
   control.disabled=!!accessRequest || working
-  control.textContent=current?'View screen':'Request control'
+  control.textContent=current?'View screen':trusted?'Connect':'Request control'
   stop.hidden=!current
   stop.textContent=current?.active?'Stop sharing':'Cancel request'
-  set('advanced-guide',current?.permissionRequired?'Open Luma → Mac permissions on the selected Mac, then review this request.':
-    !supported?(authorized?'Either person can stop sharing at any time.':''):
+  const sharingHint=trusted?'Full control · Connect without another approval.':'Either person can stop sharing at any time.'
+  set('advanced-guide',current?.permissionRequired?'Open Luma → Mac permissions on the selected Mac.':
+    current && !current.active?current.connecting?'Connecting to the desktop…':'Waiting for screen approval on the selected machine.':
+    !supported?(current?'Screen sharing is on.':authorized?sharingHint:''):
     live?.direct?'Attach directly as the Constellation owner. Detach leaves the session running.':
     !authorized?'Screen control is unavailable for this computer.':
-    current && !current.active?current.connecting?'Connecting to the desktop…':'Waiting for screen approval on the selected machine.':
     live?'Screen sharing is on. Attach to see and type in tmux. Keep private steps off screen.':
     current && latest.assistance?.session?.terminalV1 && !latest.assistance.session.terminalInline?'Update Luma to use an inline terminal.':
     current && latest.assistance?.session?.terminalV1?'Finish Agent work and any handoff before attaching.':
     current?'Browsing only. Ask for tmux access with your next screen request.':
     occupied?'Finish the current screen session or handoff in chat first.':
-    'A trusted machine can connect automatically. Either person can stop sharing.')
+    sharingHint)
   $('advanced-guide').classList.toggle('terminal-ready',!!live)
   if(inventory && !inventory.active()) clearInventory()
   if(inventory) inventory.view?.sync()
@@ -1442,26 +1445,22 @@ function viewScreen(){
 async function requestControl(target,source='advanced'){
   if(working || accessRequest || !screenReady() || !target || !screenTarget(assistance,target)?.canRequest) return
   if(assistance?.session?.target===target && assistance.session.id===initiatedScreen) return viewScreen()
-  if(assistance?.session || latest?.assistance?.session || handoff.manual()) return
-  if(target!==screenDestination()){
-    if(editor.value || inFlight(turns.get(chatId))){
-      view.go('chat')
-      $('target').focus()
-      return notice('Keep your current draft or task on its machine. Choose a destination in chat before requesting control.')
-    }
-    $('target').value=target
-    $('target').dispatchEvent(new Event('change'))
-  }
-  const scope=generation
   if(!canRequestAccess(target,source)) return
+  // A standalone connection has its own composer, even on the same machine.
+  // Keep the previous draft and its destination together in the chat list.
+  const scope=generation,thread=blankChat()
+  destinations.set(thread,target)
+  showChat(thread,null)
+  const current=()=>canRequestAccess(target,source,thread)
+  if(!current()) return
   accessRequest=target
   cancelRead()
   screenChoice()
   renderAdvanced()
   try{
-    await screenAPI('assist',{op:'request',target},()=>canRequestAccess(target,source))
+    await screenAPI('assist',{op:'request',target},current)
     if(scope!==generation) return
-    if(source==='pool' && assistance?.session?.target===target && !$('machines').closest('[data-page]').hidden) viewScreen()
+    if(source==='pool' && thread===chatId && assistance?.session?.target===target && !$('machines').closest('[data-page]').hidden) viewScreen()
     await refreshState()
     if(advancedReady() && !$('advanced-stop').hidden) $('advanced-stop').focus({preventScroll:true})
   }catch{
@@ -1799,24 +1798,32 @@ const screenName=()=>{
   return latest?.devices.find(d=>d.id===item?.id)?.name||item?.name||'Coordinator Mac'
 }
 const screenSelected=()=>!!screenTarget() && (!assistance?.session || (assistance.session.target||'mac')===screenDestination())
+function labelScreenControl(button,target,live){
+  const trusted=target?.canRequest && target.trusted===true
+  button.textContent=live?'View screen':trusted?'Connect':'Request control'
+  button.title=live?'View screen':trusted?'Full control · Connect without another approval.':
+    target?.canRequest?'Request screen control. Either person can stop sharing.':
+    'The owner can allow screen requests in Settings → Constellation on this machine.'
+}
 function screenChoice(){
   showDesktops()
   for(const button of $('machines').querySelectorAll('[data-screen-target]')){
     const id=button.dataset.screenTarget
     const live=assistance?.session?.target===id && assistance.session.id===initiatedScreen
-    button.textContent=live?'View screen':'Request control'
-    button.disabled=!screen || !!accessRequest || !screenTarget(assistance,id)?.canRequest ||
+    const target=screenTarget(assistance,id)
+    labelScreenControl(button,target,live)
+    button.disabled=!screen || !!accessRequest || !target?.canRequest ||
       !live && !!(assistance?.session || latest?.assistance?.session || handoff.manual())
   }
 }
 function addScreenControl(card,id,access){
-  if(!screenTarget(access,id)) return
-  const control=node('button','Request control')
+  const target=screenTarget(access,id)
+  if(!target) return
+  const control=node('button')
   control.className='minor'
   control.dataset.screenTarget=id
   control.disabled=true
-  control.title=screenTarget(access,id).canRequest?'Request screen control. Either person can stop sharing.':
-    'The owner can allow screen requests in Settings → Constellation on this machine.'
+  labelScreenControl(control,target)
   control.onclick=()=>{if(control.isConnected && !control.disabled) void requestControl(id,'pool')}
   card.append(control)
 }
@@ -1866,7 +1873,7 @@ async function screenAPI(path,data,guard,signal){
         identity!==binding || email!==account?.email) return false
     if(!screenSelected() || data.target!==screenDestination()) return false
     if(taskControls.includes(op) && (!assistance.session?.automation || live?.id===manualScreen?.id ||
-       handoff.manual() || data.chatId!==chatId)) return false
+       handoff.manual() || !guard?.(data.chatId))) return false
     if(op==='request') return !assistance.session && (guided?guided.valid():!handoff.manual())
     if(op!=='stop' && !handoff.sameScreen(id)) return false
     if((op==='plan'||op==='run') && (id===manualScreen?.id || handoff.manual())) return false
@@ -1954,12 +1961,11 @@ import('/assist.js').then(({assistancePanel,desktopGuide:guide})=>{
   desktopGuide=guide
   screen=assistancePanel({
     relay:true,
-    canSaveScreenChat:id=>!!chats && !working && !loadingChats && !queued.get(id) &&
-      !linkedBusy(id) && !inFlight(turns.get(id)) && !latest?.chatSessions?.some(t=>t.chatId===id && inFlight(t)),
+    canSaveScreenChat:()=>!!chats && !loadingChats,
     async screenChat(data){
       const source=chats,session=assistance?.session
       if(!source || !peer || peer.id!==latest?.self || peer.expires<=Date.now() || !session?.active ||
-        session.hosting || session.manual || data.chatId!==chatId || data.target!==(session.target||'mac')) return false
+        session.hosting || session.manual || data.target!==(session.target||'mac')) return false
       const turn=screenTaskTurn(data)
       historyWrites++
       try{
@@ -1981,7 +1987,7 @@ import('/assist.js').then(({assistancePanel,desktopGuide:guide})=>{
     },
     state:()=>({assistance,self:peer?.id}),destination:screenDestination,selected:screenSelected,machineName:screenName,api:screenAPI,refresh:refreshState,button:screenButton,esc,modal,
     before:$('screen-notice'),$:selector=>document.querySelector(selector),
-    toast:notice,close:closeDialog,chatId:()=>chatId,chatTitle:()=>chats?.list().find(c=>c.id===chatId)?.title,
+    toast:notice,close:closeDialog,chatId:()=>chatId,
     terminal:{
       open:live=>openInventory(null,live),
       async detach(live){
@@ -2766,12 +2772,15 @@ function agentHandoff(){
   function guide(item,busy){
     const live=sharing(),local=assistance?.session,matched=selected(item),eligible=canShare(item)
     const browser=returning(item)
-    const requestLabel=browser?'Request control':'Request screen'
+    const trusted=screenTarget(assistance,item.target)?.trusted===true
+    const requestLabel=trusted?'Connect':browser?'Request control':'Request screen'
     if(askScreen.textContent!==requestLabel) askScreen.textContent=requestLabel
     const status=live?local?
-      (local.active?'Sharing is on. Stop sharing before handing back.':'Waiting for approval on the selected computer. Cancel the request to work at the device instead.'):
+      (local.active?'Sharing is on. Stop sharing before handing back.':local.permissionRequired?'Waiting for Mac permissions.':
+        local.connecting?'Connecting to the desktop…':'Waiting for approval on the selected computer. Cancel the request to work at the device instead.'):
       'End the screen session on the selected computer before handing back.':
       !matched?'Select '+item.details.machine+' in the machine picker to hand back this task.':
+      eligible && trusted?'Optional · Connect for manual control. Stop sharing before handing back to Agent. Keep private steps off screen.':
       eligible && browser?'Optional · Request manual control. Someone at the computer must approve. Stop sharing, then hand back to Agent. Keep private steps off screen.':
       eligible?'Optional · Request screen control. Someone at that computer must approve.':''
     if(hint.textContent!==status) hint.textContent=status
@@ -3467,8 +3476,9 @@ function drawProgress(threads){
     local.push({id,title:'Unsent draft'+(local.length?' '+(local.length+1):'')+' · '+name})
   }
   const archived=latest?.archivedChatIds && new Set(latest.archivedChatIds)
-  const saved=threads.map(row=>({...row,archived:archived?.has(row.id)}))
-  view.recent([...local.reverse(),...saved],visibleTurns(),showChat,onHold,waiting,handoff.review,archiveChat)
+  const current=visibleTurns(),review=pendingReview(currentHistory() && latest)
+  const saved=threads.map(row=>({...row,archived:archived?.has(row.id),review:review(current.get(row.id))}))
+  view.recent([...local.reverse(),...saved],current,showChat,onHold,waiting,handoff.review,archiveChat)
 }
 function blankChat(){
   return crypto.randomUUID()
@@ -3481,7 +3491,7 @@ function showChat(id,page='chat'){
   keepDraft()
   id??=blankChat()
   if(assistance?.session && id!==chatId){
-    if(screen?.taskActive || (manualScreen?.key && manualScreen.id===assistance.session.id))
+    if(screen?.taskActive && !screen.canOpenTask(id) || (manualScreen?.key && manualScreen.id===assistance.session.id))
       return notice('Stop screen control before switching chats.')
     const destination=destinations.get(id)||head(id)?.requestedTarget||head(id)?.target
     if(destination && destination!==(assistance.session.target||'mac')){
@@ -3507,7 +3517,7 @@ function showChat(id,page='chat'){
   $('reply').textContent=''
   drawChats()
   if(latest) view.render(latest,{chatId,name:account.name||latest.account.name})
-  view.go(page)
+  if(page) view.go(page)
   loadDraft()
   if(page==='chat') focusEditor()
   health()
@@ -4364,7 +4374,7 @@ $('ask').onsubmit=e=>{
     }
     if(!target || target!==$('target').value) throw new Error('Select an available machine.')
     if(!latest.devices.some(d=>d.id===target && d.online && d.capabilities.length))
-      throw new Error('This selection allows screen requests only. Choose Request control to connect.')
+      throw new Error('This machine supports screen sharing only. Open Remotes → Desktops to connect.')
     if(linkedBusy(chatId)) throw Error(linkedNotice)
     const prior=head(chatId),previousTurnId=steering
     if(inFlight(prior) && !previousTurnId) throw new Error('This task changed. Review your follow-up.')

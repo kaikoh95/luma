@@ -19,14 +19,15 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
   }
   function render(){
     const data=state(),host=data.assistance?.hostAvailable??data.assistance?.available,upstream=data.assistance?.upstream
+    const directCount=(data.assistance?.trustedCount||0)-Number(!!upstream?.trusted)
     return listTitle('People',button('people-add',icon('Plus')+'Add member'))+
       '<p class="meta">Each member has their own chats, notes and clipboard. Choose which computers they can use.</p>'+
       (host && upstream?`<section class="intro-panel">
         <strong>Linked account · Screen control</strong>
-        <p>Allow my linked account to request this screen. Each session needs approval on this computer.</p>
+        <p>Choose how your linked account can access this screen.</p>
         <button class="account-device screen-access" data-do="assist-upstream" ${upstream.enabled || data.linkedMac?.online?'':'disabled'}>
           ${icon('Monitor')}<span class="cut">${esc(data.linkedMac?.accountName||'Linked account')}${data.linkedMac?.online?'':' · Offline'}</span>
-          <span class="flex"></span><b>${upstream.enabled?'Ask each time':'Off'}</b>${icon('ChevronRight')}</button></section>`:'')+
+          <span class="flex"></span><b>${upstream.trusted?'Full control':upstream.enabled?'Ask each time':'Off'}</b>${icon('ChevronRight')}</button></section>`:'')+
       (upstream?.terminalAvailable?`<section class="intro-panel">
         <strong>Linked account · tmux access</strong>
         <p>Allow the linked account owner to manage terminals on this computer without sharing its screen.</p>
@@ -49,7 +50,7 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
           ${small('people-edit','Pencil',me?'Rename owner':'Rename member',a.id)}${me?'':small('people-remove','Trash2','Remove member',a.id)}</div>
           ${devices.map(d=>connection(d,a,email)).join('')}
           ${grants.map(s=>`<button class="account-device grant" data-do="people-grant" data-id="${a.id}/${s.deviceId}">${icon('Link2')}<span class="cut">${esc(own().find(d=>d.id===s.deviceId)?.name)} · ${s.capabilities.length} allowed</span>${icon('ChevronRight')}</button>`).join('')}
-          ${host?`<button class="account-device screen-access" data-do="assist-access" data-id="${a.id}">${icon('Monitor')}<span>This machine · Screen control</span><span class="flex"></span><b>${me && data.assistance?.trustedCount?'Full control · '+data.assistance.trustedCount:screen?'Ask each time':'Off'}</b>${icon('ChevronRight')}</button>`:''}
+          ${host?`<button class="account-device screen-access" data-do="assist-access" data-id="${a.id}">${icon('Monitor')}<span>This machine · Screen control</span><span class="flex"></span><b>${me && directCount?'Full control · '+directCount:screen?'Ask each time':'Off'}</b>${icon('ChevronRight')}</button>`:''}
           ${me?'':`<div class="row">${button('people-pair','Add a computer','',a.id)}${data.webOrigin?button('link-browser','Link browser','',a.id):''}${button('people-grant','Manage access','',a.id)}</div>`}
         </article>`
       }).join('')+listTitle('Connections')+connections.render()+

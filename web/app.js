@@ -14,7 +14,7 @@ import {tmuxReceipt,tmuxCard,chatReply,loadSessionView} from './tmux-card.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute,notePathId} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel,screenFor,desktopGuide,refreshDisplaySettings} from './assist.js'
-import {remoteHeader,remoteDesktops,desktopControl,linkedAutomation,workspaceHome,chartView,chatLibrary,mountSidebar,inputQueue,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,libraryHeader,libraryBlank,openingNotePage} from './sidebar.js'
+import {remoteHeader,remoteDesktops,desktopControl,linkedAutomation,workspaceHome,chartView,chatLibrary,pendingReview,mountSidebar,inputQueue,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,libraryHeader,libraryBlank,openingNotePage} from './sidebar.js'
 import {currentUsage,conversationUsage,usageTotals,usageInfo,sessionPanel} from './metrics.js'
 import {actorTotals,delegatedUsage} from './usage-report.js'
 import {usageChart} from './usage-chart.js'
@@ -51,6 +51,8 @@ let state={profile:{},devices:[],jobs:[],timers:[],notes:[],goals:[],clips:[],ad
 let view='home',target='mac',current=null,toastTimer,online=false,invite=null
 const submitting=new Set(),statusRequests=new WeakMap(),drafts=new Map()
 const homeDraft=Symbol('unsent first message')
+const screenDraft=Symbol('unsent screen message')
+const firstDraft=()=>state.assistance?.session?.hosting===false?screenDraft:homeDraft
 const scopeOf=s=>JSON.stringify([s.self,s.account?.id,s.pool?.coordinatorId,s.pool?.id])
 const workflowScope=s=>JSON.stringify([scopeOf(s),s.cloud?.machineId,s.cloud?.signedIn])
 const turnStates={sending:'Sending',checking:'Checking status',running:'Running',queued:'Queued',waiting:'Waiting',review:'Review',complete:'Complete',stopped:'Stopped',failed:'Failed'}
@@ -191,7 +193,7 @@ function reconcileHistory(){
   historyBase=raw
   if(portalTurns.length) projectHistory()
   const retained=new Set(historyList)
-  if(!retained.size){drafts.delete(homeDraft);permissions.clear()}
+  if(!retained.size){drafts.delete(homeDraft);drafts.delete(screenDraft);permissions.clear()}
   for(const c of previous.values()) if(!retained.has(c)){drafts.delete(c.id);permissions.forget(c.id);queuedMessages.remove(c.id)}
   if(current && !retained.has(current)){
     current=null
@@ -333,7 +335,10 @@ async function readState() {
       uploads.restore()
       chatRefs.restore()
     }
+    const previousDraft=firstDraft()
     state=updated
+    if(previousDraft===screenDraft && firstDraft()===homeDraft && view==='home' &&
+      !input.value && !uploads.pending && drafts.has(homeDraft)) restoreFirstDraft()
     if(finished) celebrate()
     if(!targetDevice(target)){
       target='mac'
@@ -449,7 +454,7 @@ function renderConnection(){
   button.querySelector('svg').outerHTML=icon(symbol)
   $('#privacy-status').textContent=status
 }
-let updateLibrary,updateOverview
+let chatIndex,updateOverview
 let methodsVersion=0
 async function renderAccountMethods(){
   const panel=$('#passport-settings')
@@ -1032,7 +1037,8 @@ function advanced(){
     !reachable?'This machine is offline. Reconnect it and try again.':
     !supported?'Choose a Mac or Linux computer to use tmux.':
     inspect?'':!local && screenFor(state.assistance,advancedMachine)?.inventoryV1?
-      (screen?'Request screen access for this session or enable linked tmux access in Settings → Constellation on that computer.':
+      (screen && screenFor(state.assistance,advancedMachine)?.trusted===true?'Connect to the desktop to check sessions.':
+        screen?'Request screen access for this session or enable linked tmux access in Settings → Constellation on that computer.':
         'Waiting for a compatible screen session on this machine.'):
     local?'Session information is unavailable on this computer.':'On this computer, open Settings → Constellation and enable linked tmux access.'
   return listTitle('Advanced')+`<section class="advanced-tools">
@@ -1063,15 +1069,18 @@ function renderScreenCard(){
   let status,actions=''
   if(s){
     status=local?s.active?'Sharing with '+s.name:s.connecting?'Connecting to '+s.name:s.name+' requests screen control.':
-      s.active?'You’re viewing this screen.':s.permissionRequired?'Waiting for Mac permissions.':'Waiting for approval on this computer.'
+      s.active?'You’re viewing this screen.':s.permissionRequired?'Waiting for Mac permissions.':
+      s.connecting?'Connecting to the desktop…':'Waiting for approval on this computer.'
     if(local && !s.active && !s.connecting) actions=button('assist-review','Review request','primary',s.id)
     if(!local && s.active) actions=button('assist-view','View screen','primary',s.id)
     actions+=button('assist-stop',s.active?'Stop sharing':local && !s.connecting?'Decline':'Cancel request','danger',s.id)
   }else if(a?.session){
     status='Finish the current screen session before starting another.'
   }else if(!local){
-    status=screen?'Either person can stop sharing.':'Screen control is unavailable. Check linked screen requests in Settings → Constellation on that computer.'
-    if(screen) actions=button('advanced-screen','Request control','primary',device.id)
+    const trusted=screen && screenFor(a,device.id)?.trusted===true
+    status=trusted?'Full control · Connect without another approval.':
+      screen?'Either person can stop sharing.':'Screen control is unavailable. Check linked screen requests in Settings → Constellation on that computer.'
+    if(screen) actions=button('advanced-screen',trusted?'Connect':'Request control','primary',device.id)
   }else if(!(a?.hostAvailable??a?.available)){
     status='Screen sharing is unavailable on this computer. Check the installed Luma app and its screen permissions.'
     if(handlers?.lumaPermissions) actions=button('mac-permissions','Mac permissions…','primary')
@@ -1101,7 +1110,7 @@ async function shareScreen(){
   const name=advancedAccess("mac").device.name
   modal('Share this screen',`<p>Scan on another device and sign in to your paired workspace.</p>
     <div id="screen-qr" role="status">Preparing link…</div>
-    <p>In <b>Remotes → Desktops</b>, find ${state.pool.configured?'<b>'+esc(name)+'</b>':'the coordinator'} and choose <b>Request control</b>. Review the request here unless the workspace is trusted.</p>
+    <p>In <b>Remotes → Desktops</b>, find ${state.pool.configured?'<b>'+esc(name)+'</b>':'the coordinator'} and choose <b>Connect</b> or <b>Request control</b>. Review any request here.</p>
     <p class="meta">The link opens Desktops. It doesn’t grant access or start sharing.</p>`)
   const panel=$('#screen-qr')
   const current=()=>dialog.open && panel.isConnected && scope===hostShareScope()
@@ -1120,10 +1129,10 @@ async function openScreenControls(id){
     screenFor(state.assistance,id)?.canRequest && !state.assistance.session:
     view==='advanced' && id===advancedMachine && advancedAccess().screen
   if(!chosen) return toast('Review the selected machine and screen access first.')
-  if(handoffRequest()?.device || input.dataset.reviewTarget || (target!==id && input.value)){
-    return toast('Review your draft and the selected machine in chat before requesting access.')
-  }
-  // This is an explicit access request. The picker alone never starts sharing.
+  if(handoffRequest()?.device || assist.taskActive) return toast('Finish the current handoff before requesting access.')
+  // Navigation already kept the previous draft under its own conversation.
+  // Use a new composer for this connection without retargeting that draft.
+  startBlankChat(screenDraft)
   target=id
   renderControls()
   return assist.command('assist-request')
@@ -1631,8 +1640,13 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
     decline.disabled=blocked
     if(device){
       const live=state.assistance?.session,connected=live?.id && live.id===manualShare?.id
-      const note=live?connected?(live.active?'Stop sharing before handing back.':'Waiting for approval. Cancel to work at the device instead.'):
+      const trusted=screenFor(state.assistance,device.id)?.trusted===true
+      const requestLabel=trusted?'Connect':'Request screen'
+      if(request.textContent!==requestLabel) request.textContent=requestLabel
+      const note=live?connected?(live.active?'Stop sharing before handing back.':live.permissionRequired?'Waiting for Mac permissions.':
+        live.connecting?'Connecting to the desktop…':'Waiting for approval. Cancel to work at the device instead.'):
         'End screen sharing before handing back.':offered && target!==device.id?'Select '+device.name+' in the machine picker.':
+        eligible() && trusted?'Optional · Connect for manual control. Stop sharing before handing back to Agent. Keep private steps off screen.':
         eligible()?'Optional · Request manual control. Someone at the other computer must approve. Sign in only with sharing off.':''
       if(get('screen-note').textContent!==note) get('screen-note').textContent=note
       get('screen').hidden=!note
@@ -1994,7 +2008,7 @@ function pagePatch(){
     sections.delete('usage-total')
   }
   const names=state.devices.map(d=>[d.id,d.name,d.shared,d.accountName])
-  if(view!=='chats') updateLibrary=null
+  if(view!=='chats') chatIndex=null
   if(view!=='overview') updateOverview=null
   if(view==='chat'){
     sections.delete('page')
@@ -2109,16 +2123,18 @@ function pagePatch(){
     const turns=new Map(displayedSessions().map(row=>[row.chatId,row]))
     const waiting=new Map(needsInput().map(h=>[h.chatId,h.label]))
     const archived=state.archivedChatIds && new Set(state.archivedChatIds)
+    const review=pendingReview(online && state)
     const entries=recentChats().map(c=>{
       const row=turns.get(c.id),item=activeTurn(c)||c.items.at(-1)
       const turn=row?.turnId===item?.turnId?row:null
       return {id:c.id,title:c.title,input:waiting.get(c.id),mode:item?.linked?'Portal':turn?.agent?.provider||item?.agent?.provider||(turn?.agent||item?.agent?'Agent':'Chat'),time:turn?.updatedAt,
-        archived:archived?.has(c.id),phase:item?.agent?.paused?'paused':turn?.state||item?.phase}
+        archived:archived?.has(c.id),review:review(turn),phase:item?.agent?.paused?'paused':turn?.state||item?.phase}
     })
     if(view==='overview') return ()=>{
       if(replace || !updateOverview){
         media.prune()
-        updateOverview=workspaceHome(content,{go:page=>navigate(page),create:()=>navigate('new'),openChat:id=>navigate('chat',id),usageChart})
+        updateOverview=workspaceHome(content,{go:page=>navigate(page),create:()=>navigate('new'),openChat:id=>navigate('chat',id),
+          openReviews:()=>{navigate('chats');chatIndex?.showReviews()},usageChart})
       }
       updateOverview({state,chats:entries,devices:state.devices.filter(d=>d.platform!=='web'),name:state.profile?.name||state.account?.name})
     }
@@ -2127,7 +2143,7 @@ function pagePatch(){
     return ()=>{
       if(replace){
         content.innerHTML='<section id="chat-library"></section>'
-        updateLibrary=chatLibrary($('#chat-library'),{
+        chatIndex=chatLibrary($('#chat-library'),{
           create:()=>navigate('new'),
           open:id=>{
             if(view==='chats' && historyList.some(c=>c.id===id)) navigate('chat',id)
@@ -2136,7 +2152,7 @@ function pagePatch(){
         })
         media.prune()
       }
-      updateLibrary(entries)
+      chatIndex.update(entries)
     }
   }
   if(view==='workflows') return replace?()=>{
@@ -2677,10 +2693,36 @@ function focusComposer(position){
     input.scrollTop=range.scroll
   }
 }
+function startBlankChat(key){
+  screenChatID=crypto.randomUUID()
+  assist.changeChat()
+  drafts.delete(key)
+  permissions.forget()
+  uploads.restore()
+  chatRefs.restore()
+  delete input.dataset.reviewTarget
+  current=null
+  input.value=''
+}
+function restoreFirstDraft(){
+  const key=firstDraft(),position=drafts.get(key)
+  drafts.delete(key)
+  input.value=position?.value||''
+  chatRefs.restore(position?.refs)
+  uploads.restore(position?.files)
+  if(position){
+    const valid=targetDevice(position.target)
+    target=valid?position.target:'mac'
+    if(position.review || !valid) input.dataset.reviewTarget='required'
+    else delete input.dataset.reviewTarget
+  }
+  return position
+}
 function navigate(next,id,push=true) {
   if(manualShare && manualShare.id===state.assistance?.session?.id && (next==='new' || next==='home' || (next==='chat' && current?.id!==id)))
     return toast('Stop screen control before switching chats.')
-  if(assist.taskActive && (next==='new' || (next==='home' && current) || (next==='chat' && id && (current?.id||screenChatID)!==id)))
+  if(assist.taskActive && (next==='new' || (next==='home' && current) ||
+    (next==='chat' && id && (current?.id||screenChatID)!==id && !assist.canOpenTask(id))))
     return toast('End the app task before switching chats.')
   if(notebook?.editor){
     notebook.editor.requestClose()
@@ -2695,36 +2737,18 @@ function navigate(next,id,push=true) {
   // A first message has no chat ID. Keep it separate from every retained
   // conversation when the user visits a list, opens a chat and goes Back.
   if(view==='home' && (next==='chat'?!!id:!['home','new'].includes(next))){
-    drafts.set(homeDraft,{...selection(),target,review:input.dataset.reviewTarget})
+    drafts.set(firstDraft(),{...selection(),target,review:input.dataset.reviewTarget})
   }
   if(view==='chat' && current && (next!=='chat' || id && current.id!==id)){
     if(input.value || uploads.pending) drafts.set(current.id,selection())
     else drafts.delete(current.id)
   }
   if(next==='new') {
-    screenChatID=crypto.randomUUID()
-    assist.changeChat()
-    drafts.delete(homeDraft)
-    permissions.forget()
-    uploads.restore()
-    chatRefs.restore()
-    delete input.dataset.reviewTarget
-    current=null
-    input.value=''
+    startBlankChat(firstDraft())
     next='home'
   }else if(next==='home' && view!=='home'){
     current=null
-    position=drafts.get(homeDraft)
-    drafts.delete(homeDraft)
-    input.value=position?.value||''
-    chatRefs.restore(position?.refs)
-    uploads.restore(position?.files)
-    if(position){
-      const valid=targetDevice(position.target)
-      target=valid?position.target:'mac'
-      if(position.review || !valid) input.dataset.reviewTarget='required'
-      else delete input.dataset.reviewTarget
-    }
+    position=restoreFirstDraft()
   }
   if(next==='chat' && id && (view!=='chat' || current?.id!==id)){
     current=historyList.find(c=>c.id===id)
@@ -3958,18 +3982,11 @@ const pool=poolPanel({...ui,owner:true,api,loadSessionView,
   }
 }})
 let screenChatID=crypto.randomUUID(),savedScreenTask
-function canSaveScreenChat(id){
-  const chat=historyList.find(c=>c.id===id)
-  return !queuedMessages.get(id) && (!chat || !chatBusy(chat) && !activePhase(chat.items.at(-1)?.phase)) &&
-    !state.chatSessions?.some(row=>row.chatId===id && activePhase(row.state))
-}
 const assist=assistancePanel({...ui,api,owner:true,destination:()=>target,
-  canSaveScreenChat,
   screenChat(data){
     const session=state.assistance?.session
     if(!session?.active || session.hosting || session.manual || session.target!==data.target ||
-      !resumeHistory() || data.chatId!==(current?.id||screenChatID) ||
-      savedScreenTask!==data.taskId && !canSaveScreenChat(data.chatId)) return false
+      !resumeHistory()) return false
     const turn=screenTaskTurn(data)
     const {chat,item}=recordScreenTask(historyList,turn,savedScreenTask===turn.turnId)
     changedTurn(chat,item)
@@ -4006,8 +4023,7 @@ const assist=assistancePanel({...ui,api,owner:true,destination:()=>target,
   },
   selected:()=>online && !input.dataset.reviewTarget && target!=='mac' && target!==state.self && !!targetDevice(target)?.online &&
     (!manualShare || state.assistance?.session?.id!==manualShare.id || manualShare.key===handoffRequest()?.key),
-  machineName:()=>targetDevice(target)?.name||'Selected computer',chatId:()=>current?.id||screenChatID,
-  chatTitle:()=>(current||historyList.find(c=>c.id===screenChatID))?.title})
+  machineName:()=>targetDevice(target)?.name||'Selected computer',chatId:()=>current?.id||screenChatID})
 // Preserve the one live viewer, its toolbar and stop button when switching
 // between the desktop page and the compact chat view.
 const liveScreen=$('#live-assist'),screenAnchor=document.createComment('Shared desktop')

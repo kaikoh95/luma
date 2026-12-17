@@ -53,6 +53,7 @@ test('an opted-in remote task creates one local turn and updates it without reco
   assert.equal(history.length,1)
   assert.doesNotMatch(JSON.stringify(history),/private|pixels|image/i)
   assert.throws(()=>recordScreenTask(history,{...update,text:'Different prompt'}))
+  assert.throws(()=>recordScreenTask(history,{...update,turnId:crypto.randomUUID()}))
   assert.throws(()=>recordScreenTask(history,{...update,turnId:follow.turnId}))
   assert.throws(()=>recordScreenTask([],{...update},true))
   assert.throws(()=>screenTaskTurn({...input,stage:'private pixels'}))

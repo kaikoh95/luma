@@ -73,15 +73,63 @@ export class Assistance {
   trusted(id){
     return this.allowed(id) && this.candidates().some(d=>d.id===id && d.screenTrusted===true)
   }
-  trustList(){
-    return {devices:this.candidates().map(d=>({id:d.id,name:d.name,platform:d.platform,
-      trusted:this.trusted(d.id),agent:this.trusted(d.id) && !!d.trustAgent})),
-      requests:this.hub.data.assistAccounts.includes('owner')}
+  linkedPairing(){
+    const peer=this.link?.link.info
+    if(!this.trustEligible || !peer?.id || !this.link.isOwnerLink?.(peer.id)) return
+    const grant=this.hub.data.screenLinkTrust
+    const trusted=this.link.enabled && grant?.id===peer.id
+    return {id:'linked:'+peer.id,name:peer.accountName||'Linked account',platform:'coordinator',
+      trusted,agent:trusted && grant.agent===true}
   }
-  setTrust({deviceId,enabled,agent}){
+  // A native grant can cover the live request only when the authenticated
+  // pairing, request ID and permissions still match at confirmation time.
+  pairingFor(s){
+    if(!s || s.remote || s.nativeTask) return
+    if(s.upstream){
+      if(s.ownerRequest && this.link?.current===s) return this.linkedPairing()
+      return
+    }
+    const d=this.candidates().find(d=>d.id===s.sender)
+    if(d) return {id:d.id,trusted:this.trusted(d.id),agent:!!d.trustAgent}
+  }
+  pendingPairing(){
+    const s=this.session
+    if(s && !s.active && !s.opening && !s.checking && !s.trusted && s.until>this.now()){
+      const pairing=this.pairingFor(s)
+      if(pairing && !pairing.trusted) return pairing.id
+    }
+  }
+  trustList(){
+    const direct=this.hub.data.assistAccounts.includes('owner')
+    const linked=this.linkedPairing()
+    const devices=this.candidates().map(d=>({id:d.id,name:d.name,platform:d.platform,
+      ...(linked?{requests:direct}:{}),
+      trusted:this.trusted(d.id),agent:this.trusted(d.id) && !!d.trustAgent}))
+    if(linked) devices.push({...linked,requests:this.link.enabled})
+    const pending=this.pendingPairing()
+    for(const d of devices) if(d.id===pending) d.requestId=this.session.id
+    return {devices,requests:direct || !!(linked && this.link.enabled)}
+  }
+  setTrust({deviceId,enabled,agent,requestId}){
+    this.expire()
+    const linked=this.linkedPairing()
+    const upstream=!!linked && deviceId===linked.id
     const d=this.candidates().find(d=>d.id===deviceId)
-    requireThat(d && typeof enabled==='boolean' && typeof agent==='boolean',400,'Check the selected pairing.')
-    requireThat(!enabled || !this.session,409,'End sharing before trusting another device.')
+    requireThat((d || upstream) && typeof enabled==='boolean' && typeof agent==='boolean',400,'Check the selected pairing.')
+    const pending=enabled && typeof requestId==='string' && requestId===this.session?.id && this.pendingPairing()===deviceId
+    requireThat(!enabled || pending || (!this.session && requestId===undefined),409,'Screen request changed. Review the current pairing.')
+    if(upstream){
+      this.link.setTrust(enabled,agent)
+    }else{
+      this.setDeviceTrust(d,enabled,agent)
+    }
+    if(pending){
+      this.session.trusted=true
+      this.session.permissionRequired=false
+    }
+    return this.trustList()
+  }
+  setDeviceTrust(d,enabled,agent){
     if(enabled){
       if(!this.hub.data.assistAccounts.includes('owner')) this.hub.data.assistAccounts.push('owner')
       d.screenTrusted=true
@@ -89,14 +137,13 @@ export class Assistance {
     }else{
       delete d.screenTrusted
       delete d.trustAgent
-      if(this.session?.sender===deviceId) this.stop()
+      if(this.session?.sender===d.id) this.stop()
     }
     try{this.hub.save()}catch(error){
       delete d.screenTrusted
       delete d.trustAgent
       throw error
     }
-    return this.trustList()
   }
   // Native display preparation is a read-only preflight. It cannot approve
   // an offer, begin capture or renew the Stop Sharing indicator heartbeat.
@@ -106,7 +153,7 @@ export class Assistance {
       this.expire()
       requireThat(s && this.session===s && s.id===id && s.target===baseId && !s.remote && !s.nativeTask &&
         !s.checking && !s.opening && !s.permissionRequired && !s.cancel.signal.aborted &&
-        (s.active || (!s.upstream && s.trusted && this.trusted(s.sender))) && this.adapter?.checkAccess,
+        (s.active || (s.trusted && this.pairingFor(s)?.trusted)) && this.adapter?.checkAccess,
         403,'This screen session is no longer authorized.')
     }
     current()
@@ -125,10 +172,11 @@ export class Assistance {
       s.host=this.now()
       return {ok:true}
     }
-    requireThat(s && s.id===id && s.trusted && !s.checking && !s.remote && !s.upstream && this.trusted(s.sender),
+    const pairing=this.pairingFor(s)
+    requireThat(s && s.id===id && s.trusted && !s.checking && !s.remote && pairing?.trusted,
       403,'Trusted sharing is no longer available.')
     if(!s.active){
-      const agent=!s.manual && !!this.hub.clipOwner(s.sender).trustAgent
+      const agent=!s.manual && pairing.agent
       await this.handle(baseId,{op:'approve',id,agent,automation:agent},s)
     }
     requireThat(this.session===s && s.active,409,'Sharing stopped.')
@@ -176,16 +224,34 @@ export class Assistance {
     if(mode==='manual'){s.manual=true;s.canAutomate=false}
     const authorized=s.upstream?this.link.current===s:s.remote?
       this.relay.eligible(s.sender,s.target)===s.remote:this.allowed(s.sender)
-    if(s.until<=now || !authorized || (s.trusted && !this.trusted(s.sender)) ||
+    if(s.until<=now || !authorized || (s.trusted && !this.pairingFor(s)?.trusted) ||
+      (s.remote && s.ownerRequest && !this.relay.ownerViewer(s.sender,s.remote)) ||
       (s.active && (now-s.host>9000 || now-s.viewer>15000))) return this.stop()
     // Keep a bounded deadline on the wire for stale clients. A state read
     // alone never extends it. Both sides must still be in contact.
     if(s.active) s.until=Math.min(s.host,s.viewer)+60000
     if(s.active && s.remote) s.until=Math.min(s.until,s.hostUntil)
   }
-  incoming(offer){
+  async incoming(offer){
     this.interruption=undefined
     this.session={...offer,target:baseId,used:new Map(),cancel:new AbortController(),active:false,agent:false,automation:false}
+    this.session.trusted=!!this.pairingFor(this.session)?.trusted
+    await this.checkPermissions(this.session)
+  }
+  async checkPermissions(offer){
+    if(!offer.trusted || !this.adapter.checkAccess) return
+    offer.checking=true
+    try{
+      if(!await this.adapter.checkAccess(offer.cancel.signal)){
+        offer.permissionRequired=true
+        offer.trusted=false
+      }
+    }catch{
+      if(this.session===offer) this.stop()
+      throw new Problem(409,'Check screen and input permissions on the Mac.')
+    }finally{offer.checking=false}
+    this.expire()
+    requireThat(this.session===offer,409,'Screen request ended.')
   }
   status(self){
     this.expire()
@@ -210,6 +276,7 @@ export class Assistance {
       const direct=directOwner(this,self,host)
       if(!host.screenRequests && !direct) continue
       targets.push({id,name,platform,canRequest:host.screenRequests,namedButtons:host.namedButtons,automation:host.automation,
+        ...(host.ownerAccess!==undefined && this.relay.ownerViewer(self,host)?{trusted:host.ownerAccess}:{}),
         ...(direct?{terminalDirect:true,terminalInline:true,sessionManage:true,
           ...(owner?terminalState(host.terminalRef,host.terminalRefs):{})}:{}),
         ...(host.inventoryV1?{inventoryV1:true}:{})})
@@ -221,13 +288,15 @@ export class Assistance {
       namedButtons:visible && s.remote?s.remote.namedButtons:namedButtons,targets,
       automation:!!(hostAvailable && this.adapter.automation && (!s || hosting && s.canAutomate)),
       ...(owner && this.link?.link.info && (hostAvailable || this.link.terminal.available)?{upstream:{enabled:this.link.enabled,
+        ...(this.linkedPairing()?.trusted?{trusted:true}:{}),
         ...(this.link.terminal.available?{terminalAvailable:true,terminalDirect:this.link.terminal.enabled}:{})}}:{}),
       ...(owner && this.hub.terminal?{sessionManage:true,terminalV1:true,terminalInline:true,...this.hub.terminal.status(this.hub)}:{}),
-      ...(owner && this.trustEligible?{trustedCount:this.candidates().filter(d=>d.screenTrusted).length}:{}),
+      ...(owner && this.trustEligible?{trustedCount:this.candidates().filter(d=>d.screenTrusted).length+Number(!!this.linkedPairing()?.trusted)}:{}),
       ...(owner?{accounts:this.hub.data.assistAccounts}:{canRequest:this.allowed(self)}),
       session:visible?{id:s.id,sender:s.sender,name:s.name,account:s.account,until:s.until,active:s.active,agent:s.agent,
         ...(s.active?{started:s.started}:{}),...(s.permissionRequired?{permissionRequired:true}:{}),
-        ...(!s.active && s.trusted?{connecting:true}:{}),
+        ...(hosting && visible && this.pendingPairing()?{canRemember:true}:{}),
+        ...(!s.active && (s.trusted || s.connecting)?{connecting:true}:{}),
         automation:!!s.automation,hosting,target:s.target,...(s.manual?{manual:true}:{}),
         ...(s.terminalOffer && !s.manual && hosting && !s.active?{terminalOffer:true}:{}),
         ...(s.terminalV1 && !s.manual && s.active?{terminalV1:true,terminalInline:true,...this.terminalStatus(s)}:{}),
@@ -393,21 +462,15 @@ export class Assistance {
       this.interruption=undefined
       const offer=this.session={terminalOffer,id:randomUUID(),cancel:new AbortController(),target,remote,sender:self,name:d.name,
         account:d.accountName,trusted:!remote && this.trusted(self),active:false,agent:false,automation:false,manual,canAutomate,providerRevision:revision,until:this.now()+60000}
+      if(remote && this.relay.ownerViewer(self,remote)){
+        offer.ownerRequest=true
+        offer.connecting=remote.ownerAccess===true
+      }
       remote?.wake?.()
       // A trusted pairing may outlive macOS permissions. Avoid showing a
       // momentary Stop panel before discovering that capture is unavailable.
       // A failed check falls back to an explicit local review for this call.
-      if(offer.trusted && this.adapter.checkAccess){
-        offer.checking=true
-        try{
-          if(!await this.adapter.checkAccess(offer.cancel.signal)){
-            offer.permissionRequired=true
-            offer.trusted=false
-          }
-        }finally{offer.checking=false}
-        this.expire()
-        requireThat(this.session===offer,409,'Screen request ended.')
-      }
+      await this.checkPermissions(offer)
       return this.status(self)
     }
     const hosting=owner && s && !s.remote
@@ -417,7 +480,7 @@ export class Assistance {
     if(op==='approve'){
       requireThat(hosting && !s.active && !s.opening && (!s.trusted || nativeApproval===s),403,'Approve only at the receiving desktop.')
       requireThat(!hub.terminal?.current,409,'Detach the local tmux client before sharing this screen.')
-      s.terminalV1=!!(s.terminalOffer && !s.manual && hub.terminal && (data.terminal===true || s.trusted && nativeApproval===s))
+      s.terminalV1=!!(s.terminalOffer && !s.manual && hub.terminal && (data.terminal===true || !s.upstream && s.trusted && nativeApproval===s))
       s.agent=!s.manual && data.agent===true
       s.automation=!!(s.agent && data.automation===true && s.canAutomate && this.adapter.automation)
       const until=s.until

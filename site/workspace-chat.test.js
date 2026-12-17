@@ -52,6 +52,7 @@ test('one encrypted screen task survives a concurrent follow-up without leaking 
   await b.refresh()
   assert.deepEqual(b.messages(one).map(m=>m.text),[input.text,'Calendar · Complete · 2 steps','What happens next?','Review the calendar.'])
   assert.ok(b.atTurn(one,turnId,true))
+  await assert.rejects(save({taskId:crypto.randomUUID()}),{status:409})
   await assert.rejects(save({text:'Another prompt'}),{status:409})
   await assert.rejects(save({chatId:two}),{status:409})
   await assert.rejects(save({taskId:turnId,text:'What happens next?'}),{status:409})

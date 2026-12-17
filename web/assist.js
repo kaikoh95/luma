@@ -35,7 +35,7 @@ export function screenFor(a,id){
   if(Array.isArray(a?.targets)) return a.targets.find(d=>d.id===id)
   if(id==='mac' && a?.available) return {id,platform:'macos',canRequest:a.canRequest,namedButtons:a.namedButtons}
 }
-export function assistancePanel({owner=false,relay=false,state,api,refresh,button,esc,icon,modal,$,toast,close,handlers,chatId,chatTitle,terminal,before,screenChat,openScreenChat,
+export function assistancePanel({owner=false,relay=false,state,api,refresh,button,esc,icon,modal,$,toast,close,handlers,chatId,terminal,before,screenChat,openScreenChat,
   canSaveScreenChat=()=>true,destination=()=>'mac',selected=()=>true,machineName=()=>'Coordinator Mac'}){
   const main=$('main'), host=document.createElement('section')
   host.id='live-assist'
@@ -67,7 +67,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     row.append(message,done)
     host.append(row)
   }
-  let work=null,workStamp='',workBusy=false,workVersion=0,hostActive=false,formChat='',savedTask
+  let work=null,workStamp='',workBusy=false,workVersion=0,hostActive=false,formChat='',taskContext,savedTask
   const wrongMachine='Choose an available computer in the machine picker to request its screen.'
   const access=()=>state()?.assistance
   const session=()=>access()?.session
@@ -79,7 +79,11 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   const viewer=s=>!!s && !hosting(s) && !s.hosting && s.until>Date.now() &&
     (!s.sender || !state()?.self || s.sender===state().self) && assigned(s)===destination() &&
     selected() && target()?.canRequest===true && (!owner || destination()!==state().self)
-  const locked=()=>workBusy || work?.stage==='running' || (work?.stage==='waiting' && work.chatId!==chatId())
+  // A desktop task has its own conversation. Keep controls available from
+  // the initiating view and its new receipt without touching the prior chat.
+  const controlsWork=()=>!!work && (work.chatId===chatId() ||
+    taskContext?.id===work.chatId && taskContext.source===chatId())
+  const locked=()=>workBusy || work?.stage==='running' || (work?.stage==='waiting' && !controlsWork())
   const send=(op,extra={},guard)=>{
     const s=session()
     if(owner && ['access','upstream','terminalAccess'].includes(op)) return api('assist',{op,...extra})
@@ -142,7 +146,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     const s=session(),local=hosting(s)
     const visible=s && (local || viewer(s))
     const id=s?.active && visible && s.until>Date.now()?s.id:''
-    if($('dialog[open] #assist-consent') && (!local || s.active || $('[data-do="assist-approve"]')?.dataset.id!==s.id && canReview())) close()
+    if($('dialog[open] #assist-consent') && (!local || s.active || s.connecting || $('[data-do="assist-approve"]')?.dataset.id!==s.id && canReview())) close()
     if(s?.permissionRequired && $('dialog[open] #assist-setup')) $('#assist-setup').hidden=false
     if($('dialog[open] #live-goal') && (formChat!==chatId() || !s?.automation)) close()
     const current=id?identity(s):''
@@ -154,6 +158,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       minimum=170
       clearFrame()
       work=null
+      taskContext=undefined
       savedTask=undefined
       workStamp=''
       workBusy=false
@@ -232,8 +237,8 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   function saveProgress(retry=false){
     const task=savedTask
     if(!task || work?.chatId!==task.chatId || (task.done && !retry)) return
-    const {stage,detail,steps,application}=work
-    const stamp=JSON.stringify([stage,detail,steps,application])
+    const {stage,steps,application}=work
+    const stamp=JSON.stringify([stage,steps,application])
     if(!retry && task.stamp===stamp) return
     task.stamp=stamp
     task.done=!liveWork()
@@ -242,10 +247,8 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     task.chain=task.chain.then(async()=>{
       if(savedTask!==task || !session()?.active || scope!==identity(session()) || !viewer(session())) return
       try{
-        // A chat can become busy between confirmation and the first frame.
-        // Later updates replace this same receipt without moving the tail.
-        if(!task.saved && !canSaveScreenChat(chatId)) throw Error()
-        if(await screenChat({taskId,text,chatId,target,stage,detail,steps,application})===false) throw Error()
+        if(!task.saved && !canSaveScreenChat()) throw Error()
+        if(await screenChat({taskId,text,chatId,target,stage,steps,application})===false) throw Error()
         task.saved=true
         if(task.done && stamp===task.stamp) task.text=''
       }catch{
@@ -296,7 +299,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     if(!area) return
     const s=session()
     if(!s?.automation || !s.agent || s.manual || s.terminalRef){area.hidden=true;return}
-    const same=work?.chatId===chatId(),stage=same?work.stage:''
+    const same=controlsWork(),stage=same?work.stage:''
     const detail=same?[work.application,work.detail,Number.isInteger(work.steps)?work.steps+' '+(work.steps===1?'step':'steps'):''].filter(Boolean).join(' · '):
       liveWork()?'Return to the original chat for task controls.':'Run a task in the current app.'
     if(area.hidden){
@@ -339,15 +342,13 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     if(op==='task'){
       if(liveWork()) return
       formChat=chat
-      const title=chatTitle?.()
-      const thread=typeof title==='string' && title.trim()?`<bdi>“${esc(title.trim())}”</bdi>`:'a new chat'
-      const busy=screenChat && !canSaveScreenChat(chat)
+      const busy=screenChat && !canSaveScreenChat()
       modal('Hand to Luma',`<p><strong>${esc(machineName())}</strong></p><label for="live-goal">What should Luma do in the current app?</label>
         <textarea id="live-goal" rows="3" maxlength="1000" autocomplete="off" spellcheck="false" placeholder="For example, switch to the week view"></textarea>
         <p>The coordinator’s AI provider receives your task, app name and visible control labels in one foreground window. Luma can activate buttons there without asking at each step. It skips text fields.</p>
         <p class="meta">Keep private details out. You can take over or end the task at any time.</p>
-        ${screenChat?`<label class="toggle"><input type="checkbox" id="live-save-chat" ${busy?'disabled aria-describedby="live-save-hint"':''}><span>Save task, app name and progress in ${thread}</span></label>
-          <p class="meta" id="live-save-hint" role="status" ${busy?'':'hidden'}>This chat is busy. Start without saving, or wait until the chat is ready.</p>`:''}
+        ${screenChat?`<label class="toggle"><input type="checkbox" id="live-save-chat" ${busy?'disabled aria-describedby="live-save-hint"':''}><span>Save task, app name and progress in a new chat</span></label>
+          <p class="meta" id="live-save-hint" role="status" ${busy?'':'hidden'}>Chat history is unavailable. Start without saving, or try again later.</p>`:''}
         <div class="row">${button('assist-goal','Start task','primary',id)}${button('close','Cancel')}</div>`)
       const field=$('dialog[open] #live-goal')
       if(field){
@@ -361,7 +362,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     if(op==='goal'){
       if(liveWork() || chat!==formChat || !$('dialog[open] #live-goal')) return
       if(!text || text.length>1000) return toast('Enter a task of up to 1,000 characters.')
-      if(save && !canSaveScreenChat(chat)){
+      if(save && !canSaveScreenChat()){
         const choice=$('#live-save-chat')
         choice.checked=false
         choice.disabled=true
@@ -370,17 +371,21 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
         return
       }
       close()
-    }else if(!liveWork() || work.chatId!==chat || (op==='takeover' && work.stage!=='running') ||
+    }else if(!liveWork() || !controlsWork() || (op==='takeover' && work.stage!=='running') ||
         (op==='resumeGoal' && work.stage!=='waiting')) return
     const version=++workVersion
+    const thread=op==='goal'?crypto.randomUUID():work.chatId
+    if(op==='goal') taskContext={id:thread,source:chat}
+    const current=(requested=thread)=>requested===thread && version===workVersion && id===active && chat===chatId() && viewer(session()) &&
+      (op==='goal'?taskContext?.id===thread:work?.chatId===thread && controlsWork())
     workBusy=true
     clearPlan(true)
     renderWork()
     try{
-      const result=await send(op,{chatId:chat,...(text?{text}:{})})
-      if(version!==workVersion || id!==active || chat!==chatId() || !viewer(session())) return
-      if(result?.ok!==true || result.work?.chatId!==chat) throw new Error()
-      if(op==='goal') savedTask=save?{taskId:crypto.randomUUID(),chatId:chat,target:assigned(s),text,chain:Promise.resolve()}:undefined
+      const result=await send(op,{chatId:thread,...(text?{text}:{})},current)
+      if(!current()) return
+      if(result?.ok!==true || result.work?.chatId!==thread) throw new Error()
+      if(op==='goal') savedTask=save?{taskId:crypto.randomUUID(),chatId:thread,target:assigned(s),text,chain:Promise.resolve()}:undefined
       setWork(result.work)
     }catch{
       if(version===workVersion && id===active) feedback('Task update unconfirmed. Check the screen before trying again.')
@@ -558,7 +563,8 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     if(action==='assist-upstream' && owner && a?.upstream && (a.upstream.enabled || state().linkedMac?.online)){
       const allowed=a.upstream.enabled
       return modal('Linked screen requests',`<p>Allow my linked account to request this screen.</p>
-        <p class="setup-notice">Review every request here. A viewer can see the main display, type, scroll and click until either side stops or disconnects. You decide whether to allow app tasks each time.</p>
+        <p class="setup-notice">${a.upstream.trusted?'Full control is on for your linked coordinator and its signed-in owner workspace. Turning off requests removes this access.':'Requests need approval here unless you grant full control.'} A viewer can see the main display, type, scroll and click until either side stops or disconnects.</p>
+        ${mac && handlers?.lumaPermissions?button('mac-full-control',a.upstream.trusted?'Manage full control…':'Set up full control…'):''}
         <div class="row">${button(allowed?'assist-disconnect':'assist-connect',allowed?'Turn off':'Allow requests',allowed?'danger':'primary')}${button('close','Cancel')}</div>`)
     }
     if(['assist-connect','assist-disconnect'].includes(action) && owner && a?.upstream && (action==='assist-disconnect' || state().linkedMac?.online))
@@ -568,7 +574,8 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       if(!account) return
       const allowed=a?.accounts?.includes(id)
       const trust=mac && id==='owner' && Number.isInteger(a.trustedCount)
-      return modal('Screen control · This '+(mac?'Mac':'computer'),`<p>${esc(account.name)} · ${!allowed?'Off':trust && a.trustedCount?'Full control for '+a.trustedCount+' trusted pairing'+(a.trustedCount===1?'':'s'):'Ask each time'}</p>
+      const count=a.trustedCount-Number(!!a.upstream?.trusted)
+      return modal('Screen control · This '+(mac?'Mac':'computer'),`<p>${esc(account.name)} · ${!allowed?'Off':trust && count?'Full control for '+count+' trusted pairing'+(count===1?'':'s'):'Ask each time'}</p>
         <p class="setup-notice">${allowed?'Turning off screen requests also ends an active session.':'Allow paired devices and signed-in browsers on this account to request screen control. This permission is separate from shared actions.'}</p>
         <p>Ask each time requires approval here. The viewer can see the main display, click, scroll and type until either side stops or disconnects.</p>
         ${trust?'<p>Full control skips future prompts for one pairing. For a web workspace, that includes every browser signed into the linked account. Finish setup on this Mac.</p>'+
@@ -590,18 +597,21 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       return notify('request')
     }
     if(action==='assist-review' && local && id===s.id && !s.connecting && !s.active && s.until>Date.now()){
+      const remember=mac && handlers?.lumaPermissions && s.canRemember
       return modal(mac?'Share the main display?':'Share a window or screen?',`<p id="assist-consent">${esc(s.name)} on ${esc(s.account)} wants to see and control this ${mac?'Mac':'computer'} until either side stops or disconnects.</p>
         ${mac && handlers?.lumaPermissions?`<div id="assist-setup" ${s.permissionRequired?'':'hidden'}><p class="setup-notice">Check Screen Recording and Accessibility for Luma and its helper on this Mac. Return here to approve again.</p>${button('mac-permissions','Mac permissions…')}</div>`:''}
         ${s.inventoryV1===true?'<p>The Constellation owner can check tmux counts and session names during this session.</p>':''}
         <p class="setup-notice">Close private windows first. This person can click, type and scroll. Stay nearby and use Stop${mac?' Sharing in the menu bar':''} at any time.</p>
-        ${canReview()?`${s.manual?'<p>Manual control only. Agent stays paused during this handoff.</p>':`<label class="toggle"><input type="checkbox" id="allow-agent">Also allow reviewed agent steps</label>
+        ${canReview()?`${remember?`<p>Connect without asking again for this pairing. Choose Luma access separately when you confirm on this Mac.</p>
+          ${button('mac-full-control','Connect and remember…','primary')}<hr><p>For this session only</p>`:''}
+          ${s.manual?'<p>Manual control only. Agent stays paused during this handoff.</p>':`<label class="toggle"><input type="checkbox" id="allow-agent">Also allow reviewed agent steps</label>
           <p class="meta">The viewer must confirm each plan before Luma sends input.</p>`}
           ${a.automation===true?`<label class="toggle"><input type="checkbox" id="allow-automation">Allow app tasks</label>
             <p class="meta">Includes reviewed steps. The coordinator’s AI provider can receive app and control names. Luma may activate ordinary buttons in one foreground window without approval at each step. It skips text fields.</p>`:''}
           ${s.terminalOffer && !s.manual?`<label class="toggle"><input type="checkbox" id="allow-terminal">Allow tmux attachment</label>
             <p class="meta">The owner can view and type in an existing tmux session inside Luma, including content outside your shared window. Agent screen actions pause while attached. Stopping sharing disconnects this client.</p>`:''}
           ${mac?'':'<p class="meta">Choose what to share in the system picker after approval. The session starts only when you confirm there.</p>'}
-          <div class="row">${button('assist-approve','Share screen','primary',s.id)}${button('assist-stop','Decline','danger',s.id)}</div>`:
+          <div class="row">${button('assist-approve',remember?'Share once':'Share screen',remember?'soft':'primary',s.id)}${button('assist-stop','Decline','danger',s.id)}</div>`:
           '<p>Review this request in the Luma Mac app. macOS Screen Recording and Accessibility permission are required.</p>'}`)
     }
     if(action==='assist-approve' && local && canReview() && !s.connecting && !s.active && s.id===id && s.until>Date.now() && $('dialog[open] #assist-consent')){
@@ -707,5 +717,8 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     const s=session()
     if(s?.id && assigned(s)===id && s.until>Date.now() && (hosting(s) || viewer(s))) return s
   }
-  return {status,command,chat,appTask,sessionFor,get reviewing(){return !!currentReview()},get taskActive(){return workBusy || (liveWork() && work.chatId===chatId())},changeChat:()=>clearPlan(true)}
+  return {status,command,chat,appTask,sessionFor,get reviewing(){return !!currentReview()},
+    get taskActive(){return workBusy || liveWork() && controlsWork()},
+    canOpenTask:id=>!workBusy && savedTask?.saved && savedTask.chatId===id && work?.chatId===id,
+    changeChat:()=>clearPlan(true)}
 }

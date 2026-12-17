@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
+import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {test} from 'node:test'
 import {fixture} from './cloud-fixture.js'
 import {Assistance} from '../hub/assist.js'
+import {Hub} from '../hub/core.js'
+import {LinkedMac} from '../hub/linked.js'
 
 test('an authenticated workspace controls a same-account host over sealed messages, without relaying the frame to other members',async t=>{
   const f=await fixture()
@@ -79,4 +82,139 @@ test('screen stop reasons from a paired receiver are bound to that receiver inst
   assert.equal((await other.call('state')).assistance.ended,undefined)
   await call({instance:randomUUID()})
   assert.equal((await viewer.call('state')).assistance.ended,undefined)
+})
+
+async function linkedMac(t){
+  const f=await fixture()
+  t.after(f.close)
+  const peer=await f.pair('owner','macos','Linked Mac'),web=await f.pair('owner','web')
+  const unbound=await f.pair('owner','web')
+  const target=peer.id,coordinator=f.hub.assistance
+  f.hub.data.cloud.machineId=randomUUID().replaceAll('-','')
+  assert.equal(f.cloud.workspace.run(f.hub.clipOwner(web.id),{op:'bind',pool:randomUUID().replaceAll('-',''),
+    access:Buffer.alloc(64,12).toString('base64url')}).status,200)
+  const dir=join(f.dir,'receiver'),hub=new Hub(dir,{hostPlatform:'macos'})
+  const linked=new LinkedMac(dir,hub)
+  linked.link={info:{id:target},call:(path,data)=>path==='assist'?coordinator.handle(target,data):peer.call(path,data)}
+  await linked.snapshot()
+  assert.equal(linked.ownerLink,target)
+  const starts=[]
+  const adapter=Object.assign(async()=>assert.fail('Unexpected screen capture'),{
+    automation:true,checkAccess:async()=>true,begin:async grant=>{starts.push(grant);return {ok:true}}
+  })
+  const host=new Assistance(hub,adapter)
+  host.trustEligible=()=>true
+  host.attach(linked.link)
+  host.link.isOwnerLink=id=>linked.ownerLink===id
+  t.after(()=>host.close())
+  // Drive each real relay exchange explicitly, without timer races.
+  const poll=host.link.poll.bind(host.link)
+  host.link.poll=()=>{}
+  const upstream=allow=>host.handle('mac',{op:'upstream',allow})
+  await upstream(true)
+  await poll()
+  const trust=(enabled,agent=false,requestId)=>host.setTrust({deviceId:'linked:'+target,enabled,agent,requestId})
+  const request=async viewer=>{
+    const {session}=await coordinator.handle(viewer,{op:'request',target})
+    await poll()
+    assert.equal(host.status('mac').session.id,session.id)
+    return session
+  }
+  return {f,coordinator,target,web,unbound,starts,host,trust,poll,request,upstream}
+}
+
+test('remembering an owner request authorizes the coordinator and its linked workspace, with separate agent consent',async t=>{
+  const {coordinator,web,starts,host,trust,poll,request,target}=await linkedMac(t)
+  const first=await request('mac')
+  assert.equal(first.connecting,undefined)
+  assert.equal(host.status('mac').session.canRemember,true)
+  assert.equal(host.trustList().requests,true)
+  assert.equal(host.trustList().devices[0].requests,true)
+  assert.equal(host.trustList().devices[0].requestId,first.id)
+  await assert.rejects(host.confirmIndicator(first.id),{status:403})
+  assert.throws(()=>trust(true,false,randomUUID()),{status:409})
+  trust(true,false,first.id)
+  assert.deepEqual(host.hub.data.screenLinkTrust,{id:target,agent:false})
+  assert.equal(host.status('mac').session.connecting,true)
+  await host.displayReady(first.id)
+  assert.equal(starts.length,0)
+  await host.confirmIndicator(first.id)
+  const sharing=poll()
+  assert.equal(coordinator.status('mac').session.active,true)
+  await assert.rejects(coordinator.handle('mac',{op:'plan',id:first.id,text:'Press tab'}),{status:403})
+  await coordinator.handle('mac',{op:'stop',id:first.id})
+  await sharing
+  assert.equal(host.session,null)
+  assert.equal(coordinator.status(web.id).targets.find(d=>d.id===target).trusted,true)
+  const again=await request(web.id)
+  assert.equal(again.connecting,true)
+  assert.equal(host.status('mac').session.canRemember,undefined)
+  await assert.rejects(host.handle('mac',{op:'approve',id:again.id,agent:true}),{status:403})
+  await host.confirmIndicator(again.id)
+  const resumed=poll()
+  assert.equal(coordinator.status(web.id).session.agent,false)
+  await host.handle('mac',{op:'stop',id:again.id})
+  await resumed
+  assert.equal(coordinator.session,null)
+  // A configured provider and an explicit grant are both required for app tasks.
+  coordinator.hub.agent.state=()=>({runRevision:'test'})
+  trust(true,true)
+  const agent=await request(web.id)
+  await host.confirmIndicator(agent.id)
+  const active=poll()
+  assert.equal(coordinator.status(web.id).session.automation,true)
+  assert.deepEqual((await web.call('assist',{op:'plan',id:agent.id,text:'Press tab'})).steps,['Press tab'])
+  assert.deepEqual(starts.map(g=>g.agent),[false,false,true])
+  trust(false)
+  await active
+  assert.equal(host.session,null)
+  assert.equal(coordinator.session,null)
+  await assert.rejects(host.confirmIndicator(agent.id),{status:403})
+  assert.equal((await request(web.id)).connecting,undefined)
+  assert.equal(host.status('mac').session.canRemember,true)
+})
+
+test('a linked owner grant excludes other desktops, unbound browsers and guests',async t=>{
+  const {f,coordinator,target,host,trust,starts,poll,request,unbound}=await linkedMac(t)
+  const desktop=await f.pair()
+  const guest=await f.pair(f.hub.manage({op:'create',name:'Guest'}).account.id,'web')
+  trust(true,true)
+  await poll()
+  await assert.rejects(guest.call('assist',{op:'request',target}),{status:403})
+  for(const viewer of [desktop.id,unbound.id]){
+    assert.equal(coordinator.status(viewer).targets.find(d=>d.id===target).trusted,undefined)
+    const session=await request(viewer)
+    assert.equal(session.connecting,undefined)
+    assert.equal(host.status('mac').session.canRemember,undefined)
+    await assert.rejects(host.confirmIndicator(session.id),{status:403})
+    assert.throws(()=>trust(true,true,session.id),{status:409})
+    await coordinator.handle(viewer,{op:'stop',id:session.id})
+    await poll()
+  }
+  assert.equal(starts.length,0)
+})
+
+test('missing Mac permissions require review and disabling or disconnecting the link clears its grant',async t=>{
+  const {coordinator,host,trust,poll,request,upstream,web}=await linkedMac(t)
+  trust(true,true)
+  await poll()
+  host.adapter.checkAccess=async()=>false
+  const {id}=await request(web.id)
+  await poll()
+  assert.equal(coordinator.status(web.id).session.permissionRequired,true)
+  assert.equal(coordinator.status(web.id).session.connecting,undefined)
+  await assert.rejects(host.confirmIndicator(id),{status:403})
+  await upstream(false)
+  assert.equal(host.session,null)
+  assert.equal(coordinator.session,null)
+  assert.equal(host.hub.data.screenLinkTrust,undefined)
+  assert.equal(host.trustList().requests,false)
+  await upstream(true)
+  await poll()
+  assert.equal((await request(web.id)).connecting,undefined)
+  host.stop()
+  trust(true,true)
+  host.link.disconnect()
+  assert.equal(host.hub.data.screenLinkTrust,undefined)
+  assert.equal(host.link.enabled,false)
 })

@@ -158,6 +158,14 @@ async function chatIndex(){
   assert.equal(new URL(page.url()).pathname,'/activity')
   await page.evaluate(()=>window.lumaNavigate('home'))
   await page.fill('#input','A draft stays here')
+  // Thirteen running chats and one paused chat need no review. Only the
+  // actionable conversation should appear under Reviews needed.
+  await page.evaluate(()=>window.lumaNavigate('overview'))
+  await page.getByRole('button',{name:'1 Reviews needed'}).press('Enter')
+  assert.equal(await rows.count(),1)
+  assert.match(await rows.innerText(),/Chat 18/)
+  assert.equal(await library.locator('[aria-pressed=true]').getAttribute('data-filter'),'attention')
+  await page.evaluate(()=>window.lumaNavigate('home'))
   await page.keyboard.press('Control+1')
   assert.equal(new URL(page.url()).pathname,'/chats')
   assert.match(await page.getAttribute('nav [data-do=chats]','aria-keyshortcuts'),/Control\+1/)

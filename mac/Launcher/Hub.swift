@@ -152,6 +152,8 @@ final class Hub {
         struct Device: Decodable, Equatable, Identifiable {
             let id, name, platform: String
             let trusted, agent: Bool
+            var requestId: String? = nil
+            var requests: Bool? = nil
         }
         let devices: [Device]
         let requests: Bool
@@ -161,7 +163,9 @@ final class Hub {
         try JSONDecoder().decode(ScreenPairings.self, from: await hostData("trust"))
     }
     func trust(_ device: ScreenPairings.Device, enabled: Bool, agent: Bool) async throws {
-        let body = try JSONSerialization.data(withJSONObject: ["deviceId": device.id, "enabled": enabled, "agent": agent])
+        var change: [String: Any] = ["deviceId": device.id, "enabled": enabled, "agent": agent]
+        if enabled, let request = device.requestId { change["requestId"] = request }
+        let body = try JSONSerialization.data(withJSONObject: change)
         _ = try await hostData("trust", body: body)
     }
     // Preparing a display never acknowledges the Stop panel or authorizes

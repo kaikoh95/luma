@@ -7,7 +7,7 @@ import {cloudExchange,site} from '../hub/cloud.js'
 import assert from 'node:assert/strict'
 export const sha=s=>createHash('sha256').update(s).digest('hex')
 export const reading={cpuPercent:94,cores:10,memoryTotalBytes:16*2**30,memoryAvailableBytes:6*2**30,diskTotalBytes:512*2**30,diskAvailableBytes:350*2**30}
-export async function fixture(){
+export async function fixture({hostPlatform='linux',execute=null,instance,permissionsProof}={}){
   const dir=mkdtempSync(join(tmpdir(),'luma-mail-'))
   const deliveries=new Map(),pins=new Set()
   const key=randomBytes(32).toString('base64url')
@@ -31,7 +31,7 @@ export async function fixture(){
     if(r.op==='receive') return {tasks:[]}
     return {ok:true}
   }
-  server=await start({dir,port:0,hostPlatform:'linux',hosts:()=>[],execute:null,think:null,cloudSend:send,sample:()=>reading})
+  server=await start({dir,port:0,hostPlatform,hosts:()=>[],execute,instance,permissionsProof,think:null,cloudSend:send,sample:()=>reading})
   const {hub,cloud,port,token}=server
   hub.data.profile.name='Alex'
   hub.manage({op:'rename',accountId:'owner',name:'Alex'})

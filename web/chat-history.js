@@ -140,11 +140,9 @@ export function recordScreenTask(list,{chatId,turnId,target,text,reply},known=fa
     existing.reply=reply
     return {chat,item:existing}
   }
-  if(known || list.some(c=>c.items.some(m=>m.turnId===turnId))) throw Error('Screen task removed.')
-  if(!chat){
-    chat={id:chatId,title:titleFor(text),target,items:[]}
-    list.unshift(chat)
-  }
+  if(chat || known || list.some(c=>c.items.some(m=>m.turnId===turnId))) throw Error('Screen task changed or removed.')
+  chat={id:chatId,title:titleFor(text),target,items:[]}
+  list.unshift(chat)
   // Screen progress is delivered by the sharing session. A coordinator
   // turn ID for a follow-up will only exist when the person sends it.
   const item={turnId,target,text,reply,screenTask:true,received:true,model:'Screen task'}

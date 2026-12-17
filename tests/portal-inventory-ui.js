@@ -159,7 +159,8 @@ await portalFixture(async({page,hub,cloud,desk,web,settled,refresh})=>{
   }
   const approval={id:'fixture-screen',target,sender:web.id,hosting:false,active:true,inventoryV1:true,until:Date.now()+90000}
   session={...approval,id:'other-browser'}
-  const status=()=>({available:true,targets:[{id:target,platform:'linux',canRequest:true,inventoryV1:true}],session})
+  let trusted=false
+  const status=()=>({available:true,targets:[{id:target,platform:'linux',canRequest:true,inventoryV1:true,trusted}],session})
   cloud.services.assistance.status=status
   cloud.handle=async(self,req,signal)=>{
     if(req.op==='assist'){
@@ -187,9 +188,19 @@ await portalFixture(async({page,hub,cloud,desk,web,settled,refresh})=>{
   assert.equal(await list.count(),0)
   assert.deepEqual(actions,[])
   session=undefined
+  trusted=true
+  await refresh()
+  await page.locator('#advanced').getByRole('button',{name:'Connect',exact:true}).waitFor()
+  assert.match(await page.innerText('#advanced-guide'),/without another approval/)
+  assert.deepEqual(actions,[])
+  trusted=false
   await refresh()
   await page.getByRole('button',{name:'Request control',exact:true}).click()
   await page.waitForSelector('#advanced-stop')
+  assert.match(await page.innerText('#advanced-guide'),/Waiting for screen approval/)
+  session.connecting=true
+  await refresh()
+  assert.match(await page.innerText('#advanced-guide'),/Connecting to the desktop/)
   assert.equal(await page.inputValue('#target'),target)
   assert.equal(await list.count(),0)
   for(const restriction of [{inventoryV1:false},{manual:true},{sender:'different-member'}]){
@@ -265,15 +276,10 @@ await portalFixture(async({page,hub,cloud,desk,web,settled,refresh,history,chats
   busy=true
   await refresh()
   await action('task').click()
-  await page.locator('#live-save-hint').waitFor()
-  assert(await page.isDisabled('#live-save-chat'))
-  assert.match(await page.innerText('dialog[open]'),/Plan <sample>/)
-  await page.keyboard.press('Escape')
-  busy=false
-  await refresh()
-  await action('task').click()
+  assert(await page.isEnabled('#live-save-chat'))
+  assert.doesNotMatch(await page.innerText('dialog[open]'),/Plan <sample>/)
   assert.equal(history().revision,revision)
-  const checkbox=page.getByRole('checkbox',{name:'Save task, app name and progress in “'+title+'”'})
+  const checkbox=page.getByRole('checkbox',{name:'Save task, app name and progress in a new chat'})
   await checkbox.waitFor()
   assert(await checkbox.evaluate(el=>el.parentElement.scrollWidth<=el.parentElement.clientWidth+1))
   assert(!await page.isChecked('#live-save-chat'))
@@ -282,16 +288,18 @@ await portalFixture(async({page,hub,cloud,desk,web,settled,refresh,history,chats
   await page.click('dialog[open] [data-do=assist-goal]')
   await action('open-chat').waitFor()
   const {chatId}=session.work
-  assert.equal(chatId,thread)
-  const rows=()=>chats.messages(chatId).map(m=>[m.role,m.text])
-  const original=rows()
+  assert(chatId && chatId!==thread)
+  const rows=id=>chats.messages(id).map(m=>[m.role,m.text])
+  const original=rows(thread)
   const saved=()=>page.waitForResponse(r=>r.url()===site+'/api/tasks' && r.request().postDataJSON().op==='saveTranscript')
+  await action('open-chat').click()
+  const transcript=page.locator('#transcript'),reply='Calendar · Complete · 2 steps'
+  await transcript.getByText(prompt,{exact:true}).waitFor()
+  assert.doesNotMatch(await transcript.innerText(),/Plan <sample>/)
   for(const op of ['takeover','resumeGoal']) await Promise.all([saved(),action(op).click()])
   const completed=saved()
   session.work={...session.work,stage:'complete',steps:2}
   await completed
-  await action('open-chat').click()
-  const transcript=page.locator('#transcript'),reply='Calendar · Complete · 2 steps'
   await transcript.getByText(reply,{exact:true}).waitFor()
   assert.doesNotMatch(await transcript.innerText(),/Private control label/)
   assert.equal(await page.inputValue('#target'),target)
@@ -300,14 +308,16 @@ await portalFixture(async({page,hub,cloud,desk,web,settled,refresh,history,chats
   assert.deepEqual(commands.map(c=>c.op),['request','goal','takeover','resumeGoal','stop'])
   assert(commands.every(c=>c.target===target && (!c.chatId || c.chatId===chatId)))
   await chats.refresh()
-  assert.deepEqual(rows(),[...original,['user',prompt],['assistant',reply]])
+  assert.deepEqual(rows(thread),original)
+  assert.deepEqual(rows(chatId),[['user',prompt],['assistant',reply]])
+  busy=false
   await page.reload()
   await settled()
   await transcript.getByText(reply,{exact:true}).waitFor()
 })
 // An owner link can browse the coordinator before it has any screen rights.
 // Only this tab's approved, human-operated screen can display a live pane.
-for(const coordinator of [true,false]) await portalFixture(async({page,hub,cloud,desk,web,settled,refresh,history})=>{
+for(const coordinator of [true,false]) await portalFixture(async({page,hub,cloud,desk,web,settled,refresh,history,chatId,open})=>{
   const target=coordinator?'mac':desk.id,ref='a'.repeat(32),id='fixture-screen',requests=[],reads=[]
   const state=hub.state.bind(hub),handle=cloud.handle.bind(cloud),revision=history().revision
   const image=await page.evaluate(()=>document.createElement('canvas').toDataURL('image/jpeg'))
@@ -357,6 +367,7 @@ for(const coordinator of [true,false]) await portalFixture(async({page,hub,cloud
   }
   await page.goto(site+'/workspace#chat')
   await settled()
+  await open(chatId)
   await page.selectOption('#target',target)
   await page.fill('#text','Keep this draft')
   const advanced=page.locator('#rail [data-nav=advanced]'),picker=page.locator('#advanced-machine')
@@ -445,7 +456,7 @@ for(const coordinator of [true,false]) await portalFixture(async({page,hub,cloud
     ...chunks.map(text=>({op:'terminalInput',id,target,ref,input:{pane:frame.pane,text}})),
     {op:'terminalInput',id,target,ref,input:{pane:frame.pane,key:'Left'}}])
   const sentCount=requests.length,oldKey=await keyA.elementHandle()
-  assert.equal(await page.inputValue('#text'),'Keep this draft')
+  assert.equal(await page.inputValue('#text'),'')
   assert.equal(history().revision,revision)
   assert(!await page.evaluate(()=>/private-only|private-frame|sample-input/.test(JSON.stringify([localStorage,sessionStorage]))))
   if(coordinator){
@@ -502,6 +513,9 @@ for(const coordinator of [true,false]) await portalFixture(async({page,hub,cloud
     await refresh()
     assert.equal(await list.count(),0)
   }
+  await open(chatId)
+  assert.equal(await page.inputValue('#text'),'Keep this draft')
+  assert.equal(await page.inputValue('#target'),target)
 },{hasTouch:!coordinator})
 // A signed-in owner uses a separate, scoped terminal on each machine. Both
 // terminal clients, all inventories and the create/end operations are fakes.

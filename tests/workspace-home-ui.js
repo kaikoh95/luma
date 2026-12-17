@@ -45,7 +45,7 @@ async function check({page,refresh,origin,hub,self='mac'}){
   await usage.getByText('No activity yet.').waitFor()
   assert.equal(await chart.count(),0)
   assert.deepEqual(await home.locator('.wh-summary span').allTextContents(),
-    ['Active chats','Active goals','Enabled schedules','Machines online'])
+    ['Reviews needed','Active goals','Enabled schedules','Machines online'])
   assert.deepEqual(await home.locator('.wh-summary strong').allTextContents(),
     ['0','1','1',portal?'2 of 2':'1 of 1'])
   assert.equal(await home.locator('li button').count(),portal?2:4)
@@ -110,6 +110,7 @@ async function check({page,refresh,origin,hub,self='mac'}){
   assert.equal(await page.locator('.cs-map').count(),1)
   await home.getByRole('button',{name:'View all chats'}).click()
   await page.locator('#chat-library').waitFor()
+  assert.equal(await page.locator('#chat-library [aria-pressed=true]').getAttribute('data-filter'),'all')
   await logo.click()
   await map.waitFor()
   await first.click()
@@ -130,6 +131,13 @@ async function check({page,refresh,origin,hub,self='mac'}){
     runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
   })).violations.map(issue=>issue.id))
   assert.deepEqual(issues,[])
+  await home.getByRole('button',{name:'0 Reviews needed'}).press('Enter')
+  const library=page.locator('#chat-library')
+  await library.getByText('No chats need your review.').waitFor()
+  assert.equal(await library.locator('[aria-pressed=true]:focus').getAttribute('data-filter'),'attention')
+  assert.equal(await library.getByRole('listitem').count(),0)
+  await page.goBack()
+  await home.waitFor()
   for(const [name,title,status] of [['Active goals','Outline the event & <b>agenda</b>','In progress'],['Enabled schedules','Weekly round-up','Active · Next']]){
     await home.getByRole('button',{name:new RegExp(name)}).click()
     const shared=page.locator('.linked-automation:visible')

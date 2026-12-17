@@ -192,6 +192,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
     const d=device(row.id)
     if(!d) return ''
     const own=!d.shared
+    const target=state().assistance?.targets?.find(t=>t.id===d.id)
     const tag=[names[d.platform]||'Computer',row.coordinator?'Main computer':d.id===state().self?'This machine':'',own?'':d.accountName+' shared'].filter(Boolean).join(' · ')
     return `<article class="machine-card ${row.status}">
       <div class="machine-head"><span class="machine-icon">${icon('Laptop')}</span>
@@ -203,7 +204,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
       <footer><span class="meta">${row.sampledAt && row.metrics?'Updated '+esc(new Date(row.sampledAt).toLocaleTimeString()):''}</span>
       <div class="row">
       ${owner && d.id!==state().self && d.online && !state().assistance?.session &&
-          state().assistance?.targets?.some(t=>t.id===d.id && t.canRequest)?button('advanced-screen','Request control','primary',d.id):''}
+          target?.canRequest?button('advanced-screen',target.trusted===true?'Connect':'Request control','primary',d.id):''}
       ${own && owner?button('people-grant','Manage access','','/'+d.id):linked && d.id===state().self?button('mac-share','Share'):''}
       ${d.capabilities.length && d.online?button(owner?'select':'device','Use machine '+icon('ArrowUpRight'),'',d.id):''}</div></footer>
     </article>`
