@@ -11,7 +11,6 @@ const seen = new Set()
 export function cloudFixture(packet) {
   const outer = JSON.parse(packet)
   assert.deepEqual(Object.keys(outer).sort(), ['box','op','pin'])
-  assert.equal(outer.op, 'send')
   assert.equal(outer.pin, fixturePin)
   const hash = value => createHash('sha256').update(value).digest('hex')
   let message, key
@@ -20,17 +19,25 @@ export function cloudFixture(packet) {
     try { message = unseal(outer.box, key, fixturePin, 'request'); break } catch {}
   }
   assert.ok(message, 'Native task failed to open')
+  const write = message.op === 'clipboard' && message.data.op === 'write'
+  assert.equal(outer.op, write ? 'clipFile' : 'send')
   assert.match(message.request, /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/)
   assert.ok(Number.isSafeInteger(message.at) && Math.abs(message.at - Date.now()) < 60000)
   assert.ok(!seen.has(message.request))
   seen.add(message.request)
   const data = {
     pair:{code,name:'Fixture',platform:'ios',capabilities:['note']},
+    clipboard:write ? {op:'write',id:job,offset:0,bytes:'_wE'} : {text:'Note Café'},
     ask:{text:'Note Café'}, state:{}, resolve:{status:'running'},
     sessions:{op:'stop',chatId:'8f4e0d98-2b9e-4b83-9eb7-b9e1d9c33ab7',turnId:job}
   }
   if (message.op === 'state' && message.data.report) data.state = {report:{cores:4,autoRun:true}}
   const watch = message.op === 'sessions' && message.data.op === 'watch'
+  if (message.op === 'sessions' && message.data.op === 'phoneFrame')
+    data.sessions = {op:'phoneFrame', jobId:job, ...(message.data.stop === true ? {stop:true} : {image:'/9j/2Q=='})}
+  if (message.op === 'sessions' && message.data.op === 'phoneScreen')
+    data.sessions = {op:'phoneScreen', id:job, ...(message.data.action === 'stop'
+      ? {action:'stop'} : {action:'frame', scope:message.data.scope==='app'?'app':'screen', image:'/9j/2Q=='})}
   if (watch) data.sessions = {...data.sessions,op:'watch',after:2}
   if (message.op === 'sessions' && message.data.op === 'pause') data.sessions.op = 'pause'
   if (message.op === 'ask' && message.data.resumeTurnId) data.ask = {

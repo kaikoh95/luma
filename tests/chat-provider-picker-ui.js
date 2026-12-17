@@ -22,7 +22,7 @@ async function check({portal=false,floating=false,width,height,colorScheme}){
         '<body><main id="'+(floating?'la-panel':portal?'ask':'composer')+'" style="position:fixed;left:10px;right:10px;bottom:10px;top:auto;width:auto;padding:12px">'+
         '<form><button id="settings" class="la-options" type="button"></button></form></main></body></html>'})
       if([...styles,'theme.js','agent-routing.js','sidebar.js','icons.js','inter.woff2',
-        'conductor.js','browser-review.js','chat-rich.js','agent-files.js','voice-session.js','workflows.js','workflow-plan.js','diagram-export.js','diagram.js','orb.png'].includes(name))
+        'conductor.js','phone-preview.js','browser-review.js','chat-rich.js','agent-files.js','voice-session.js','workflows.js','workflow-plan.js','diagram-export.js','diagram.js','orb.png'].includes(name))
         return route.fulfill({path:fileURLToPath(new URL((name.startsWith('workspace')?'../site/public/':'../web/')+name,import.meta.url))})
     }
     errors.push('Unexpected request '+url.pathname)

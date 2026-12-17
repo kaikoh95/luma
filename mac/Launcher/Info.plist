@@ -8,8 +8,8 @@
     <key>CFBundleExecutable</key><string>Luma</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-    <key>CFBundleVersion</key><string>87</string>
-    <key>CFBundleShortVersionString</key><string>0.6.75</string>
+    <key>CFBundleVersion</key><string>88</string>
+    <key>CFBundleShortVersionString</key><string>0.6.76</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>

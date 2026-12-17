@@ -203,3 +203,53 @@ test('large encrypted desktop replies are bounded, transient and restricted to a
     assert.equal((await pending).box,reply)
   }
 })
+
+test('clipboard file chunks are opaque, bounded and share the native frame upload slot',async t=>{
+  const {request,key,route,receive,signed,dir}=await isolated(t)
+  const chunk={op:'clipFile',pin:route.pin,box:box(570000)}
+  const frame={...chunk,op:'screen'}
+  assert.equal(chunk.box.length,760000)
+  await request(chunk,{},403)
+  await request({op:'activate',...route})
+  await request(chunk,signed,403)
+  await request(chunk,{origin},403)
+  await request(chunk,{'x-luma-binding':box(32)},403)
+  await request({...chunk,box:box(570001)},{},400)
+  await request({...chunk,name:'file'},{},400)
+  await request({...chunk,op:'send'},{},400)
+  const file=join(dir,'tasks.json'),before=await readFile(file,'utf8')
+  const pending=request(chunk)
+  await request(frame,{},429)
+  const {tasks:[task]}=await request(receive)
+  assert.deepEqual(task,{id:task.id,pinHash:digest(route.pin),box:chunk.box})
+  await request(chunk,{},429)
+  const result=box()
+  await request({op:'result',key,id:task.id,box:result})
+  assert.deepEqual(await pending,{box:result})
+  assert.equal(await readFile(file,'utf8'),before)
+  const next=request(frame,{},403)
+  await request(chunk,{},429)
+  await request({op:'remove',...route})
+  await next
+  await request(chunk,{},403)
+})
+
+test('one native pairing can send 86 clipboard chunks and is limited to 100 per minute',async t=>{
+  const {request,key,route,receive}=await isolated(t)
+  await request({op:'activate',...route})
+  const chunk={op:'clipFile',pin:route.pin,box:box()}
+  for(let n=0;n<100;n++){
+    const pending=request(chunk)
+    const {tasks:[task]}=await request(receive)
+    const result=box()
+    await request({op:'result',key,id:task.id,box:result})
+    assert.equal((await pending).box,result)
+  }
+  await request(chunk,{},429)
+  const other={key,pin:pin()}
+  await request({op:'create',...other})
+  await request({op:'activate',...other})
+  const pending=request({...chunk,pin:other.pin}, {}, 403)
+  await request({op:'remove',...other})
+  await pending
+})

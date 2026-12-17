@@ -4,6 +4,7 @@ import SwiftUI
 struct LumaApp: App {
     private enum Tab { case workspace, phone }
     @State private var selected: Tab = .workspace
+    @State private var portalLink = PortalLink()
     @State private var workspace = Workspace()
     @State private var route = NavigationPath()
     @Environment(\.scenePhase) private var phase
@@ -11,13 +12,23 @@ struct LumaApp: App {
     var body: some Scene {
         WindowGroup {
             TabView(selection: $selected) {
-                PortalView()
+                PortalView(link: portalLink)
                     .tabItem { Label("Workspace", systemImage: "square.grid.2x2") }
                     .tag(Tab.workspace)
                 phone
                     .tabItem { Label("This iPhone", systemImage: "iphone") }
                     .badge(workspace.requests.count)
                     .tag(Tab.phone)
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if let request = workspace.screen.request {
+                    PhoneScreenBar(screen: workspace.screen, request: request)
+                } else if workspace.previews.enabled, workspace.snapshot?.canShareTaskPreviews == true {
+                    PhonePreviewBar(previews: workspace.previews)
+                } else if !workspace.previews.reviewed, workspace.online,
+                          workspace.snapshot?.canShareTaskPreviews == true {
+                    PhonePreviewOffer(previews: workspace.previews)
+                }
             }
             .tint(.lagoon)
             .alert("Luma", isPresented: Binding(get: { workspace.issue != nil },
@@ -32,7 +43,29 @@ struct LumaApp: App {
                     do { try await Task.sleep(for: .seconds(workspace.cloud ? 8 : 3)) } catch { return }
                 }
             }
-            .onChange(of: phase) { _, value in if value != .active { workspace.pauseReporting() } }
+            .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in
+                if phase == .active { workspace.checkPasteboard() }
+            }
+            .task(id: phase == .active && workspace.online && (workspace.copied.text || workspace.copied.files)
+                    ? workspace.connection : nil) {
+                // iOS can coalesce notifications when another app owns the pasteboard.
+                guard phase == .active, workspace.online, workspace.copied.text || workspace.copied.files else { return }
+                while !Task.isCancelled {
+                    workspace.checkPasteboard()
+                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                }
+            }
+            .onChange(of: phase) { _, value in
+                if value != .active {
+                    workspace.previews.pause()
+                    workspace.screen.deactivate(value)
+                    workspace.pauseReporting()
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in
+                workspace.screen.stop()
+                workspace.previews.pause()
+            }
             .onChange(of: workspace.connection) { _, value in if value == nil { route = NavigationPath() } }
             .onChange(of: ShortcutDraft.shared.text, initial: true) { _, incoming in
                 guard let incoming else { return }
@@ -50,6 +83,9 @@ struct LumaApp: App {
                 guard let link = LumaURL(url, paired: workspace.connection != nil) else { return }
                 switch link {
                 case .screen(let screen): navigate(to: screen)
+                case .portal(let page):
+                    portalLink = PortalLink(page: page)
+                    selected = .workspace
                 case .widget(let action): handleWidget(action)
                 }
             }
@@ -69,9 +105,7 @@ struct LumaApp: App {
                         ToolbarItemGroup(placement: .topBarTrailing) {
                             NavigationLink(value: "notes") { Label("Notes", systemImage: "note.text") }
                             if workspace.connection != nil {
-                                if !workspace.cloud {
-                                    NavigationLink(value: "clipboard") { Label("Clipboard history", systemImage: "clipboard") }
-                                }
+                                NavigationLink(value: "clipboard") { Label("Clipboard history", systemImage: "clipboard") }
                                 NavigationLink(value: "devices") { Label("Devices", systemImage: "laptopcomputer.and.iphone") }
                             }
                         }
@@ -109,10 +143,6 @@ struct LumaApp: App {
                     .navigationDestination(for: String.self) { path in
                         if path == "notes" { NotesView(workspace: workspace) }
                         else if path == "usage" { UsageView(workspace: workspace) }
-                        else if path == "clipboard" && workspace.cloud {
-                            ContentUnavailableView("Direct pairing required", systemImage: "clipboard",
-                                description: Text("Luma sync excludes shared clipboard history and attachments. Pair over Wi-Fi or Tailscale to use them."))
-                        }
                         else if path == "clipboard" { ClipboardView(workspace: workspace) }
                         else { DevicesView(workspace: workspace) }
                     }
@@ -123,7 +153,9 @@ struct LumaApp: App {
         selected = screen == .workspace ? .workspace : .phone
         var path = NavigationPath()
         switch screen {
-        case .workspace: return
+        case .workspace:
+            portalLink = PortalLink()
+            return
         case .home: break
         case .notes, .devices, .clipboard, .usage: path.append(screen.rawValue)
         case .goals: path.append(GoalPage.board)

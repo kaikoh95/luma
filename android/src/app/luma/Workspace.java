@@ -35,6 +35,8 @@ import java.util.ArrayList;
 final class Workspace {
     private static final int PICK_DOCUMENT = 7130;
     final LinearLayout root;
+    final TaskPreview preview;
+    final PhoneScreen screen;
     private final Activity activity;
     private final View phone;
     private final LinearLayout pane, fallback;
@@ -42,6 +44,9 @@ final class Workspace {
     private final Button workspaceTab, phoneTab, browser, loginHelp;
     private final ProgressBar progress;
     private WebView web;
+    // Only an exact ScreenLink can change the entry point. Do not forward
+    // the current web view address, which may contain a sign-in callback.
+    private String entry = WorkspacePolicy.HOME;
     private WorkspaceDownload download;
     private ValueCallback<Uri[]> files;
 
@@ -54,13 +59,17 @@ final class Workspace {
         d.pad(bar, 8, 5);
         workspaceTab = d.button("Workspace", TEAL, MINT, v -> select(true));
         phoneTab = d.button("This phone", TEAL, PAPER, v -> select(false));
-        browser = d.button("↗", TEAL, MINT, v -> external(WorkspacePolicy.HOME));
+        browser = d.button("↗", TEAL, MINT, v -> external(entry));
         browser.setContentDescription("Open workspace in your browser");
         browser.setTooltipText("Open workspace in your browser");
         d.inline(bar, workspaceTab, 0, true);
         d.inline(bar, phoneTab, 4, true);
         d.inline(bar, browser, 4, false);
         d.add(root, bar, 0);
+        screen = new PhoneScreen(activity, d);
+        d.add(root, screen.panel, 0);
+        preview = new TaskPreview(activity, d);
+        d.add(root, preview.band, 0);
         pane = d.layout(false);
         loginHelp = d.button("Use Google or a passkey in browser ↗", TEAL, MINT, v -> browserLogin());
         loginHelp.setSingleLine(false);
@@ -75,8 +84,8 @@ final class Workspace {
         notice.setGravity(Gravity.CENTER);
         notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         d.add(fallback, notice, 0);
-        d.add(fallback, d.button("Retry workspace", WHITE, TEAL, v -> open(WorkspacePolicy.HOME)), 20);
-        d.add(fallback, d.button("Open in browser", TEAL, MINT, v -> external(WorkspacePolicy.HOME)), 8);
+        d.add(fallback, d.button("Retry workspace", WHITE, TEAL, v -> open()), 20);
+        d.add(fallback, d.button("Open in browser", TEAL, MINT, v -> external(entry)), 8);
         fallback.setVisibility(View.GONE);
         pane.addView(fallback, new LinearLayout.LayoutParams(MATCH, 0, 1));
         root.addView(pane, new LinearLayout.LayoutParams(MATCH, 0, 1));
@@ -87,7 +96,7 @@ final class Workspace {
 
     void select(boolean workspace) { select(workspace, null); }
 
-    void select(boolean workspace, String destination) {
+    void select(boolean workspace, ScreenLink link) {
         if (selected() != workspace) {
             activity.getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(), 0);
         }
@@ -97,16 +106,18 @@ final class Workspace {
         phoneTab.setSelected(!workspace);
         workspaceTab.setBackgroundTintList(android.content.res.ColorStateList.valueOf(workspace ? MINT : PAPER));
         phoneTab.setBackgroundTintList(android.content.res.ColorStateList.valueOf(workspace ? PAPER : MINT));
-        if (workspace && (web == null || destination != null))
-            open(destination == null ? WorkspacePolicy.HOME : destination);
+        if (workspace) {
+            if (link != null && link.workspace != null) entry = link.workspace;
+            if (web == null || link != null && (!entry.equals(web.getUrl()) || fallback.isShown())) open();
+        }
         if (web != null) {
             if (workspace) web.onResume();
             else web.onPause();
         }
     }
 
-    void open(String url) {
-        if (WorkspacePolicy.destination(url) != Destination.IN_APP) return;
+    private void open() {
+        if (!WorkspacePolicy.workspace(entry)) return;
         if (web == null) {
             try {
                 web = new WebView(activity);
@@ -120,7 +131,7 @@ final class Workspace {
         fallback.setVisibility(View.GONE);
         progress.setVisibility(View.VISIBLE);
         web.setVisibility(View.VISIBLE);
-        web.loadUrl(url);
+        web.loadUrl(entry);
     }
 
     private void fail(String message) {
@@ -142,7 +153,7 @@ final class Workspace {
         // Never forward an OAuth request, authorization code or private URL to another browser.
         new AlertDialog.Builder(activity).setTitle("Continue in your browser?")
                 .setMessage("For Google or a passkey, sign in and use the workspace in your browser. Return to Luma to receive tasks on this phone.")
-                .setPositiveButton("Open workspace", (dialog, which) -> external(WorkspacePolicy.HOME))
+                .setPositiveButton("Open workspace", (dialog, which) -> external(entry))
                 .setNegativeButton("Cancel", null).show();
     }
 

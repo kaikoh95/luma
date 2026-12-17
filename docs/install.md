@@ -184,7 +184,7 @@ Choose **Paste** to insert text from the phone or computer you're using. If the 
 
 Check **Clipboard → Manage** before copying sensitive items. New supported desktop pairings enable sync by default. Existing opt-outs remain. In the portal, open **Clipboard → Refresh** to copy text, preview media or download files from enabled senders on your account.
 
-Use an installed app to add or delete items. Windows file uploads require a direct connection. **Keep shared history** defaults to 90 days. Shortening retention deletes older clips. The coordinator allows 32 MiB per file and 256 MiB of attachments per account.
+Use an installed app to add or delete items. [Paired phones](mobile.md#sync-copied-items) support file transfers over a direct connection and Luma sync. Windows file uploads require a direct connection. **Keep shared history** defaults to 90 days. Shortening retention deletes older clips. The coordinator allows 32 MiB per file and 256 MiB of attachments per account.
 
 ### Check an incoming copy
 

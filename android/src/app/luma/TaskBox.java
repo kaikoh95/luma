@@ -35,7 +35,7 @@ final class TaskBox {
             if (token == null || token.isEmpty()) throw new IOException();
             secret = token;
             fields.put("token", token);
-            if (path.matches("/v1/(state|resources|ask|sessions|placement|shares|unpair|destinations|goals|schedules)")) {
+            if (path.matches("/v1/(state|resources|ask|sessions|placement|shares|unpair|destinations|goals|schedules|clipboard)")) {
                 fields.put("op", path.substring(4));
             } else if (path.matches("/v1/jobs/[A-Za-z0-9_-]+/resolve")) {
                 fields.put("op", "resolve");
@@ -47,6 +47,12 @@ final class TaskBox {
     }
 
     Map<String, Object> fields() { return fields; }
+
+    String route(String operation, int length) throws IOException {
+        boolean file = "clipboard".equals(fields.get("op")) && "write".equals(operation);
+        if (length > (file ? 760000 : 32768)) throw new IOException("Luma sync request too large");
+        return file ? "clipFile" : "send";
+    }
 
     private Cipher cipher(int mode, byte[] iv, String direction) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");

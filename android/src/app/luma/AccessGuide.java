@@ -21,8 +21,9 @@ final class AccessGuide {
                 + (maps ? "A maps app handles place searches." : "Maps unavailable. Use a web search instead.") + "\n"
                 + (web ? "Your browser handles HTTPS links." : "No browser found. Open links on another device.") + "\n\n"
                 + "Optional access\n"
-                + (cloud ? "Shared history and attachments are unavailable with Luma sync."
-                         : "On a direct connection, open Clipboard and choose Enable on this phone to share history. Pick individual files or photos, or cancel to skip.")
+                + "Open Clipboard and choose Enable on this phone to share history. Sync copied text and Sync copied images and files are separate choices while Luma has focus."
+                + (cloud ? " Update older coordinators for file support over Luma sync." : "")
+                + " Task previews show only the Luma task card. Sharing an app or your screen requires Android approval each time."
                 + " Add a widget only if you want a home screen shortcut.\n\n";
         return text + AI;
     }

@@ -1,5 +1,6 @@
 // Run with "node ios/Tests/check.mjs" on macOS after installing hub dependencies.
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -70,9 +71,13 @@ try {
         // and iOS job protocol on a Mac without Apple Intelligence.
         const phone = server.hub.state('mac').devices.find(d=>d.platform === 'ios' && d.accountId === 'owner')
         assert.ok(phone && !phone.capabilities.includes('ask_ai'))
-        server.hub.pool.record(phone.id, {capabilities:[...phone.capabilities,'ask_ai'],mobileAI:{apple:true}})
-        dashboard('ask',{text:'Ask device AI Rewrite this, then open Maps tomorrow', target:phone.id})
-          .then(({job})=>smoke.stdin.write(job.id + '\n'))
+        server.hub.pool.record(phone.id, {phoneScreen:true, capabilities:[...phone.capabilities,'ask_ai'],mobileAI:{apple:true}})
+        const turn = {chatId:randomUUID(),turnId:randomUUID()}
+        dashboard('ask',{text:'Ask device AI Rewrite this, then open Maps tomorrow', target:phone.id, ...turn})
+          .then(async ({job})=>{
+            await dashboard('sessions',{op:'requestPhoneScreen', ...turn, jobId:job.id})
+            smoke.stdin.write(job.id + '\n')
+          })
           .catch(error=>{smoke.kill(); reject(error)})
       }
       if (line === 'owner-invite') {

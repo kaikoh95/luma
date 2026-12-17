@@ -39,15 +39,29 @@ Choose **This phone → Check on-device AI** during setup, or **••• → Ph
 
 When the model is available, the owner can choose the phone and send a single line such as **Ask device AI Suggest a short title for my travel notes**. Keep Luma in the foreground. The device returns text and any reported token counts to the coordinator. Model-generated requests require owner review. A failed device request stays on that route. Ordinary chats use your configured provider. No additional Luma subscription is required. Your provider’s rates and limits apply. Find providers on the coordinator under **Settings → Luma intelligence → Scan this computer**.
 
-Use your camera app to scan the invitation or paste it into Luma. You can skip adding a widget or enabling clipboard history. To share a file over a direct connection, use the [system picker](https://developer.android.com/training/data-storage/shared/documents) and confirm the selected item. You can cancel or choose another file if access is denied.
+Use your camera app to scan the invitation or paste it into Luma. You can skip adding a widget or enabling clipboard history. To share a file, use the [system picker](https://developer.android.com/training/data-storage/shared/documents) and confirm the selected item. You can cancel or choose another file if access is denied.
 
 Pair only with a trusted coordinator and account. While Luma is open, devices and signed-in browsers paired to **your account** can send supported commands that run without another prompt. This includes opening HTTPS links and writing text to the clipboard. The operating system may ask for permission. Requests from a different account always require your review.
 
-Luma checks the destination and action when claiming a request. Automatic authorization lasts one minute. Expired requests need manual review. Eligible routines can run unattended after you start or schedule them. Clipboard writes, reminders and Apple Shortcuts are excluded from unattended routines. Screen sessions have a separate consent process on supported Macs.
+Luma checks the destination and action when claiming a request. Automatic authorization lasts one minute. Expired requests need manual review. Eligible routines can run unattended after you start or schedule them. Clipboard writes, reminders and Apple Shortcuts are excluded from unattended routines.
+
+### Phone previews in chat
+
+When paired as the owner, open **This phone**. Choose **Share task previews** or **Not now**. You can change this later under **•••**. The choice applies to this pairing until you turn it off or disconnect. For eligible tasks sent from your computer or web workspace, the originating chat shows the phone’s Luma task card and elapsed time. The card excludes commands, replies and other apps. Tap **Stop** in the preview strip to turn off this option.
+
+Sharing an app or the display requires a separate request in chat. On your phone, check the viewer’s name and choose **Share screen** or **Decline**. Allow notifications so the stop button stays available. Choose what to share in the [Android screen capture prompt](https://developer.android.com/media/grow/media-projection) each session. On Android 14 and later the system can offer a single app window. Sharing the entire screen can reveal notifications and other private information.
+
+While sharing, the chat receives temporary images about once a second. Luma captures no audio and gives the viewer no touch or keyboard control. Sharing can continue across apps and turns in that chat. Tap **Stop sharing** in Luma or the notification to end it. Locking your phone or losing the connection also ends sharing.
 
 ## Screen links
 
 Use these exact links in a shortcut or a message to open Luma. Each opens a screen only. Extra paths, query parameters, fragments and alternate spellings are ignored.
+
+For a workspace page, use `luma://open/workspace/` followed by a page name. For example, `luma://open/workspace/remotes/desktops` opens **Remotes → Desktops**. The same links work on iOS and Android, even before pairing. The workspace may ask you to sign in.
+
+- Chat and planning pages include `chat`, `chats`, `notes`, `notes/new`, `goals`, `schedules` and `workflows`.
+- Device pages include `remotes` (Browsers), `remotes/browsers`, `remotes/desktops`, `clipboard`, `advanced` and `constellation`.
+- Account and setup pages include `usage`, `settings`, `account`, `history` and `install`.
 
 | Link | Screen |
 |---|---|
@@ -67,7 +81,7 @@ Use these exact links in a shortcut or a message to open Luma. Each opens a scre
 | `luma://open/usage` | Chat and account usage |
 | `luma://open/pair` | Connection screen for an unpaired phone |
 
-An unpaired phone shows the connection screen for Goals, Schedules, Clipboard and Usage. Opening a screen never sends a command, approves a request, reads the phone clipboard, enables sharing or changes accounts. A private `luma://pair?…` invitation still requires explicit confirmation.
+An unpaired phone shows the connection screen for Goals, Schedules, Clipboard and Usage. Opening a screen never sends a command, approves a request, enables sharing or changes accounts. If you already enabled copied item sync, returning to Luma can sync the current item. A private `luma://pair?…` invitation still requires explicit confirmation.
 
 ## Chat tasks
 
@@ -107,7 +121,7 @@ Ask your coordinator owner for a Luma sync invitation and pair using the same st
 
 The phone uses system HTTPS trust for this exact host. Task requests and responses are also encrypted between the phone and the coordinator. The relay sees a private routing value and network metadata such as timing and message sizes. The coordinator can read task contents. Resource readings travel inside the encrypted foreground refresh.
 
-Luma sync excludes shared clipboard history, attachments and screen control. An explicit text command such as `Copy welcome home` still sends the text as part of your task. For shared history or file transfer, unpair and use a new direct invitation over Wi-Fi or Tailscale. If a Luma sync response is interrupted, check activity and the destination before sending the command again. Luma does not automatically resend it.
+With an up-to-date coordinator, Luma sync supports shared clipboard history, file transfer and phone previews. If a response is interrupted, check activity and the destination before sending the command again. Luma does not automatically resend it.
 
 ## Tailscale
 
@@ -129,9 +143,16 @@ Open **Goals → Schedules** to see upcoming runs and the last result, run now, 
 
 ## Shared clipboard
 
-Tap **Clipboard** and select **Enable on this phone**. Enable sharing separately on your other devices in the same account. Sharing a device across accounts keeps the two histories separate. Tap **Paste** or type up to 1,800 characters, review the text, then tap **Share** to add it to history on the coordinator. The coordinator keeps the latest 50 entries per account for up to 24 hours. Tap a long entry for its full text, **Copy** for the Android clipboard, or **Delete** to remove that entry across your account. **Disable on this phone** hides the history here. Android never reads your clipboard in the background. Sharing starts off.
+Open **This phone → Clipboard → Enable on this phone**. Enable sharing separately on other devices in your account. Each account has its own history. Tap **Paste** or type up to 1,800 characters, review the text, then tap **Share**. The coordinator stores shared items according to your account’s retention setting. Tap a long entry to read it, **Copy** to use it here or **Delete** to remove it from shared history. **Disable on this phone** hides history and turns off automatic sharing here.
 
-Tap **Choose file or media** to open Android’s [system document picker](https://developer.android.com/training/data-storage/shared/documents-files/), or tap **Paste** when your clipboard contains an image or file URI. Check the filename and size before **Share file**. Luma sends one nonempty file up to 32 MiB at a time. Each account can store up to 256 MiB within the 50-item, 24-hour limit.
+Automatic sharing starts off for every pairing. Two independent choices are available in Clipboard.
+
+- **Sync copied text** shares new plain text. Luma skips known sensitive patterns such as passcodes, pairing links and URLs with query strings.
+- **Sync copied images and files** shares one file at a time with a known size and an [explicit Android read grant](https://developer.android.com/reference/android/content/Context#checkUriPermission(android.net.Uri,%20int,%20int,%20int)). Luma skips local paths, its own copies and inaccessible items.
+
+Luma checks the [Android clipboard](https://developer.android.com/reference/android/content/ClipboardManager#getPrimaryClip()) only while focused. When you return from another app, only the latest eligible item copied within the past hour can sync. Luma skips items [marked sensitive](https://developer.android.com/develop/ui/views/touch-and-input/copy-paste), but filters can miss private content. Keep automatic sharing off for manual review. Use **Paste** or **Choose file or media** if automatic sharing skips an item.
+
+Tap **Choose file or media** to open Android’s [system document picker](https://developer.android.com/training/data-storage/shared/documents-files/), or tap **Paste** when your clipboard contains an image or file URI. Check the filename and size before **Share file**. Luma sends one nonempty file up to 32 MiB at a time. Each account can store up to 256 MiB. Luma sync transfers files in encrypted chunks and verifies the SHA-256 digest before offering the download.
 
 - **Preview image** samples supported raster images on demand. Luma never launches a downloaded file automatically.
 - **Copy** puts a [content URI on Android’s clipboard](https://developer.android.com/develop/ui/views/touch-and-input/copy-paste) for apps that accept files. The private read-only provider serves just the most recently copied file, for up to one hour. Disabling sync or disconnecting invalidates it. Android may evict cached files sooner.
@@ -170,11 +191,11 @@ The standalone `./build.sh` uses the installed SDK directly and creates `build/L
 
 Run `node test/workspace.mjs` with the project’s Playwright Chromium installed to check browser key, note attachment and diagram downloads under the workspace content policy. Use a supported physical device to test AICore discovery and generation. The host suite uses a simulated phone response.
 
-With the parent project’s npm dependencies installed, run `node test/transport.mjs` for a host-JVM integration check against a temporary loopback coordinator. The test exercises delayed replies, recovery by chat and turn ID, steering, stopping and rejection of stale instructions. It checks the Android manifest and all 16 navigation links, including rejection of arguments and unknown screens. It also covers offline Luma sync packet validation against the coordinator’s encryption code, resource reports, device choices, remote approval with two test phones, chat identity and estimated usage across two conversations, Tailscale address boundaries, HTTPS and certificate pinning, invitation reuse, two accounts, limited sharing, sender details and revocation, clipboard opt-in, text posting, byte-for-byte PNG transfer, Unicode filenames, size checks, removal, polling, sending, claiming once, completion and unpairing. It also exercises the goal runner, ordered approvals, retry, stopping and removal, and all five schedule frequencies. The writing test substitutes fixed responses for the coordinator language model.
+With the parent project’s npm dependencies installed, run `node test/transport.mjs` for a host-JVM integration check against a temporary loopback coordinator. The test exercises delayed replies, recovery by chat and turn ID, steering, stopping and rejection of stale instructions. It checks the Android manifest and all navigation links, including rejection of arguments and unknown screens. It also covers offline Luma sync packet validation against the coordinator’s encryption code, resource reports, device choices, remote approval with two test phones, chat identity and estimated usage across two conversations, Tailscale address boundaries, HTTPS and certificate pinning, invitation reuse, two accounts, limited sharing, sender details and revocation, clipboard opt-in, text posting, copied item filtering, screen request scope and expiry, relay chunk offsets, cancellation and SHA-256 checks, byte-for-byte PNG transfer, Unicode filenames, size checks, removal, polling, sending, claiming once, completion and unpairing. It also exercises the goal runner, ordered approvals, retry, stopping and removal, and all five schedule frequencies. The writing test substitutes fixed responses for the coordinator language model.
 
 ## Behavior and limits
 
 - Luma saves notes in private app storage and writes approved text to the system clipboard. It hands timers to Clock, map searches to a maps app and HTTPS links to Android. These actions appear as the corresponding handlers become available. A handoff receipt means the intent was sent. The receiving app may require another tap.
-- All requests, including self-targeted requests, require a reachable coordinator. There is no background polling, accessibility service, continuous screen access, or silent widget installation.
+- All requests, including self-targeted requests, require a reachable coordinator. Luma polls for tasks in the foreground. Only an approved screen share can keep sending frames after you switch apps. Luma uses no accessibility service and always asks before adding a widget.
 - For direct pairing the phone checks the coordinator’s certificate fingerprint before sending data. It stores both direct and Luma sync connections in AES-GCM encrypted preferences using Android Keystore. Unpairing leaves local notes on this phone. Anyone using this installation can see those notes. Clear them before handing off the phone. Clearing local notes does not erase the coordinator's request history. To switch networks or replace an unreachable coordinator, forget the local connection and remove this phone on the old coordinator when available.
 - Android [custom deep links](https://developer.android.com/training/app-links/create-deeplinks) can be handled by multiple apps. Choose Luma or use paste. The [launcher controls widget pinning](https://developer.android.com/reference/android/appwidget/AppWidgetManager#requestPinAppWidget(android.content.ComponentName,%20android.os.Bundle,%20android.app.PendingIntent)). Timer handoff uses [AlarmClock](https://developer.android.com/reference/android/provider/AlarmClock#ACTION_SET_TIMER). See [Android Keystore](https://developer.android.com/privacy-and-security/keystore) for the local key model.

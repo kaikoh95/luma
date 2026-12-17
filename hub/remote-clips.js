@@ -6,6 +6,64 @@ import {requireThat} from './core.js'
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
 const unavailable='This attachment is no longer available.'
 
+function attachment({kind,size,fingerprint,name,mime}){
+  return ['file','audio','video','image'].includes(kind) && Number.isSafeInteger(size) && size>0 &&
+      size<=maxFile && /^[0-9a-f]{64}$/.test(fingerprint) && typeof name==='string' && name.length<=240 &&
+      !/[\\/\p{C}]/u.test(name) && typeof mime==='string' && /^[a-z]+\/[\w.+-]{1,48}$/.test(mime)
+}
+
+function exact(data,...keys){
+  return Object.keys(data).length===keys.length+1 && keys.every(k=>Object.hasOwn(data,k))
+}
+
+// Only a phone can change its own opt-in. Verify the original sender on
+// every read, including when sync changes in the middle of a download.
+export function phoneClipboard(hub,self,data){
+  hub.maintain()
+  const device=hub.clipOwner(self)
+  requireThat(device?.cloudPin && ['ios','android'].includes(device.platform) &&
+    hub.data.cloud?.expires>Date.now(),403,'Open Clipboard on your paired phone.')
+  if(data.op==='begin' && exact(data,'name','mime','size')) return hub.files.beginUpload(hub,self,data)
+  if((data.op==='write' && exact(data,'id','offset','bytes')) || (data.op==='cancel' && exact(data,'id')))
+    return hub.files.transfer(hub,self,data)
+  if((data.op==='read' && exact(data,'id','offset')) || (Object.keys(data).length===1 && data.delete)){
+    const account=hub.files.access(hub,self)
+    const id=data.op==='read'?data.id:data.delete
+    requireThat(typeof id==='string' && uuid.test(id),400,'Choose a clipboard item.')
+    const clip=hub.data.clips.find(c=>c.id===id && c.accountId===account)
+    requireThat(clip && hub.clipSenders(account).has(clip.from),404,unavailable)
+    if(data.op==='read'){
+      requireThat(attachment(clip),404,unavailable)
+      return readChunk(hub.files,clip,data.offset)
+    }
+  }else{
+    requireThat(Object.keys(data).length===1 && (typeof data.enabled==='boolean' ||
+      typeof data.text==='string'),400,'Choose a clipboard setting or item.')
+  }
+  return hub.clipboard(self,data)
+}
+
+export function phoneClips(hub,self,state){
+  const result={clipSyncV1:true,clipFilesV1:true,clips:[]}
+  if(!state.clipSync) return result
+  const account=hub.identity(self).id
+  const senders=hub.clipSenders(account)
+  let remaining=128*1024
+  for(const clip of hub.data.clips){
+    const {accountId,id,from,kind='text',text,createdAt,name,size,mime,fingerprint}=clip
+    if(accountId!==account || !senders.has(from) || !uuid.test(id)) continue
+    const item={id,from,kind,createdAt}
+    if(kind==='text' && typeof text==='string' && text.length<=1800) item.text=text
+    else if(attachment(clip) && hub.files.saved.has(id)) Object.assign(item,{name,text:name,size,mime,fingerprint})
+    else continue
+    remaining-=Buffer.byteLength(JSON.stringify(item))
+    if(remaining<0) break
+    result.clips.push(item)
+    if(result.clips.length===50) break
+  }
+  return result
+}
+
 export function handleClips(hub,self,data){
   hub.maintain()
   const account=hub.identity(self)
@@ -41,9 +99,7 @@ export function handleClips(hub,self,data){
     const {id,from,kind='text',text,createdAt,name,mime,size,fingerprint}=clip
     if(kind==='text'){
       if(list && typeof text==='string' && text.length<=1800) clips.push({id,from,kind,text,createdAt})
-    }else if(['file','audio','video','image'].includes(kind) && Number.isSafeInteger(size) && size>0 &&
-      size<=maxFile && /^[0-9a-f]{64}$/.test(fingerprint) && typeof name==='string' && name.length<=240 &&
-      !/[\\/\p{C}]/u.test(name) && typeof mime==='string' && /^[a-z]+\/[\w.+-]{1,48}$/.test(mime)){
+    }else if(attachment(clip)){
       if(!list && id===data.id) return readChunk(hub.files,clip,data.offset)
       if(list && hub.files.saved.has(id)) clips.push({id,from,kind,name,mime,size,fingerprint,createdAt})
     }

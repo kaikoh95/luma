@@ -180,14 +180,14 @@ public final class AgentProgressTest {
         String ack = client.request("/v1/ask",ask,token).body;
         check(ack.contains("\"background\":true") && ack.contains("\"live\":true"));
         String query = packet(progress.request());
-        String first = client.watch(query,token,new PinnedHttps.Cancellation()).body;
+        String first = client.sessions(query,token,new PinnedHttps.Cancellation()).body;
         check(first.contains("Planning step 1") && !first.contains("held greeting"));
         check(first.contains("\"startedAt\"") && first.contains("\"ended\":false"));
-        check(client.watch(query.replace(chat,ChatSession.restore(null)),token,new PinnedHttps.Cancellation()).status == 404);
+        check(client.sessions(query.replace(chat,ChatSession.restore(null)),token,new PinnedHttps.Cancellation()).status == 404);
         String waiting = query.replace("\"after\":0", "\"after\":" + field(first,"cursor"));
         PinnedHttps.Cancellation cancel = new PinnedHttps.Cancellation();
         CompletableFuture<Boolean> held = CompletableFuture.supplyAsync(() -> {
-            try { client.watch(waiting,token,cancel); return false; }
+            try { client.sessions(waiting,token,cancel); return false; }
             catch (IOException cancelled) { return true; }
             catch (Exception unexpected) { return false; }
         });
@@ -197,7 +197,7 @@ public final class AgentProgressTest {
         check(held.get(4, TimeUnit.SECONDS));
         check(client.request("/v1/sessions",packet(ChatSession.task(chat,turn,false)),token).body.contains("\"state\":\"running\""));
         CompletableFuture<String> end = CompletableFuture.supplyAsync(() -> {
-            try { return client.watch(waiting,token,new PinnedHttps.Cancellation()).body; }
+            try { return client.sessions(waiting,token,new PinnedHttps.Cancellation()).body; }
             catch (Exception failed) { throw new AssertionError(failed); }
         });
         System.out.println("TEST_WATCH_HELD");
@@ -212,7 +212,7 @@ public final class AgentProgressTest {
         Map<String,Object> request = new AgentProgress(chat,next).request();
         String packet = "";
         for (int i=0; i<10 && !packet.contains("\"ended\":true"); i++) {
-            packet = client.watch(packet(request),token,new PinnedHttps.Cancellation()).body;
+            packet = client.sessions(packet(request),token,new PinnedHttps.Cancellation()).body;
             check(!packet.contains("Verified fixture answer"));
             request.put("after",Long.parseLong(field(packet,"cursor")));
         }

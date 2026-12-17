@@ -11,6 +11,9 @@
 		1547F514D11FDA464E994324 /* Sharing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 433276E651BDA2FEDF5F2DBE /* Sharing.swift */; };
 		176914EE6414CF0EE31F308A /* Library.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6435A70F05A4764D686AA310 /* Library.swift */; };
 		1B474DC020E11775A2B2F183 /* Companion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BD7F827EAC2CD0F66E48A62 /* Companion.swift */; };
+		A026E01DA9266319F125AAB4 /* CopiedItems.swift in Sources */ = {isa = PBXBuildFile; fileRef = 587499B89C1B7B6CE25F80DB /* CopiedItems.swift */; };
+		328595DB92C0AC9697D6F465 /* PhoneScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A16E5AF41924735B211349A /* PhoneScreen.swift */; };
+		32E5989A32652D51C41A7114 /* PhonePreviews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51BA76AFABE9861CAD9EF8C2 /* PhonePreviews.swift */; };
 		391804E4F066B57EDAFEFAE7 /* LumaQuick.appex in Embed Widget */ = {isa = PBXBuildFile; fileRef = 1FD28B120D8ABC219B53345E /* LumaQuick.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		419F0B52C30B5F993ED48938 /* Hub.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2904735606C81772BFB8AA3 /* Hub.swift */; };
 		4701E2C7E242864C013976F2 /* LumaQuick.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD184167BFD099F54F91A0C0 /* LumaQuick.swift */; };
@@ -74,6 +77,9 @@
 		2ACBDBFE9A27FEF63ACE5FF7 /* Media.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Media.swift; sourceTree = "<group>"; };
 		433276E651BDA2FEDF5F2DBE /* Sharing.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Sharing.swift; sourceTree = "<group>"; };
 		4BD7F827EAC2CD0F66E48A62 /* Companion.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Companion.swift; sourceTree = "<group>"; };
+		587499B89C1B7B6CE25F80DB /* CopiedItems.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CopiedItems.swift; sourceTree = "<group>"; };
+		1A16E5AF41924735B211349A /* PhoneScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PhoneScreen.swift; sourceTree = "<group>"; };
+		51BA76AFABE9861CAD9EF8C2 /* PhonePreviews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PhonePreviews.swift; sourceTree = "<group>"; };
 		6435A70F05A4764D686AA310 /* Library.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Library.swift; sourceTree = "<group>"; };
 		70425ADF7EB8D1687BACDE22 /* Schedules.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Schedules.swift; sourceTree = "<group>"; };
 		74C5C73D72C525E770789E88 /* LocalStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LocalStore.swift; sourceTree = "<group>"; };
@@ -194,6 +200,9 @@
 				C7B021573F35B92677F3920E /* Shortcuts.swift */,
 				1B3CC29C932001568D221344 /* ClipboardView.swift */,
 				4BD7F827EAC2CD0F66E48A62 /* Companion.swift */,
+				587499B89C1B7B6CE25F80DB /* CopiedItems.swift */,
+				1A16E5AF41924735B211349A /* PhoneScreen.swift */,
+				51BA76AFABE9861CAD9EF8C2 /* PhonePreviews.swift */,
 				A9BE915B7B09A5423C2696C0 /* Goals.swift */,
 				433276E651BDA2FEDF5F2DBE /* Sharing.swift */,
 				70425ADF7EB8D1687BACDE22 /* Schedules.swift */,
@@ -325,6 +334,9 @@
 				F39C3BB8A640BD2BAA07E635 /* Shortcuts.swift in Sources */,
 				0FE4F7F4882A120CEE07F5B5 /* ClipboardView.swift in Sources */,
 				1B474DC020E11775A2B2F183 /* Companion.swift in Sources */,
+				A026E01DA9266319F125AAB4 /* CopiedItems.swift in Sources */,
+				328595DB92C0AC9697D6F465 /* PhoneScreen.swift in Sources */,
+				32E5989A32652D51C41A7114 /* PhonePreviews.swift in Sources */,
 				DDCEDC7124B97F3AF14E5950 /* Goals.swift in Sources */,
 				1547F514D11FDA464E994324 /* Sharing.swift in Sources */,
 				B1055FD8DDD3E83AAC25FD01 /* Schedules.swift in Sources */,
@@ -350,11 +362,11 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 75;
+				CURRENT_PROJECT_VERSION = 76;
 				INFOPLIST_FILE = Widget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				MARKETING_VERSION = 0.6.75;
+				MARKETING_VERSION = 0.6.76;
 				PRODUCT_BUNDLE_IDENTIFIER = local.luma.companion.quick;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -372,11 +384,11 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 75;
+				CURRENT_PROJECT_VERSION = 76;
 				INFOPLIST_FILE = Widget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				MARKETING_VERSION = 0.6.75;
+				MARKETING_VERSION = 0.6.76;
 				PRODUCT_BUNDLE_IDENTIFIER = local.luma.companion.quick;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -456,11 +468,11 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 75;
+				CURRENT_PROJECT_VERSION = 76;
 				INFOPLIST_FILE = Luma/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				MARKETING_VERSION = 0.6.75;
+				MARKETING_VERSION = 0.6.76;
 				PRODUCT_BUNDLE_IDENTIFIER = local.luma.companion;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -533,11 +545,11 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 75;
+				CURRENT_PROJECT_VERSION = 76;
 				INFOPLIST_FILE = Luma/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				MARKETING_VERSION = 0.6.75;
+				MARKETING_VERSION = 0.6.76;
 				PRODUCT_BUNDLE_IDENTIFIER = local.luma.companion;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;

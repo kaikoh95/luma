@@ -8,7 +8,7 @@ import {sessionInventory} from './session-inventory.js'
 import {handleOrganizer} from './organizer.js'
 import {noteUpload} from './note-files.js'
 import {outline} from './outline.js'
-import {handleClips} from './remote-clips.js'
+import {handleClips,phoneClips,phoneClipboard} from './remote-clips.js'
 import {workspaceStore,fingerprint} from './workspace-store.js'
 import {workspaceSnapshot} from './state-sync.js'
 import {hasReferences,referenceBytes} from './reference-payload.js'
@@ -74,7 +74,7 @@ export async function service(payload,{signal,timeout=50000}={}){
     throw error
   }
 }
-const typed=['state','pair','ask','sessions','agent','resources','shares','placement','unpair','destinations','goals','schedules','resolve','assist']
+const typed=['state','pair','clipboard','ask','sessions','agent','resources','shares','placement','unpair','destinations','goals','schedules','resolve','assist']
 export async function cloudExchange(peer,path,body,send=service){
   const job=/^jobs\/([0-9a-f-]{36})\/resolve$/.exec(path)
   const op=job?'resolve':path
@@ -83,9 +83,10 @@ export async function cloudExchange(peer,path,body,send=service){
   const pin=peer.pin,key=hash(peer.token||data.code),request=randomUUID()
   const box=seal({op,data,id:job?.[1],request,at:Date.now(),token:peer.token},key,pin,'request')
   const screen=op==='assist' && data.op==='host' && !!data.reply?.result?.image && box.length>32768
-  requireThat(box.length<=(screen?760000:hasReferences(op,data)?65536:32768),413,'Shorten your request.')
+  const clipFile=op==='clipboard' && data.op==='write'
+  requireThat(box.length<=(screen || clipFile?760000:hasReferences(op,data)?65536:32768),413,'Shorten your request.')
   try{
-    const res=await send({op:screen?'screen':'send',pin,box})
+    const res=await send({op:clipFile?'clipFile':screen?'screen':'send',pin,box})
     const message=unseal(res.box,key,pin,'response')
     requireThat(message.request===request && Number.isInteger(message.status) && message.data && typeof message.data==='object',502,'Unexpected response.')
     if(message.status!==200) throw new Problem(message.status,String(message.data.error||'Request rejected.').slice(0,360))
@@ -101,9 +102,9 @@ const batchSize=8,capacity=24
 const retryDelay=attempt=>Math.min(15000,300*2**Math.min(attempt,6))
 const shortRead=({op,data})=>(op==='workspaceTerminal' && data.op!=='sessionManage') || ['resources','state','catalog','inventory'].includes(op) ||
   (op==='agent' && data.op==='machineWatch') ||
-  (op==='clips' && (data.op==='list'||data.op==='read')) ||
+  (op==='clips' && (data.op==='list'||data.op==='read')) || (op==='clipboard' && data.op==='read') ||
   (op==='organizer' && (['list','draft','published','previewHistory','previewRead'].includes(data.op)||(data.op==='attachment' && data.action==='read'))) ||
-  (op==='sessions' && (data.op==='status'||data.op==='history'||data.op==='watch'||data.op==='browserPreview')) ||
+  (op==='sessions' && (data.op==='status'||data.op==='history'||data.op==='watch'||data.op==='browserPreview'||data.op==='phonePreview'||data.op==='phoneFrame'||data.op==='phoneScreen')) ||
   (op==='assist' && ['frame','heartbeat','host'].includes(data.op))
 // Serialize changes from a pairing. Independent chats have their own worker
 // and turn IDs. Never queue Pause, Stop or a receipt behind a waiting turn.
@@ -170,6 +171,7 @@ export class CloudTasks {
     this.keepAfter=0
   }
   close(){
+    this.hub.files?.cancelUploads?.()
     this.stopped=true
     this.cancel()
   }
@@ -467,9 +469,11 @@ export class CloudTasks {
       const screen=msg.op==='assist' && msg.data?.op==='host' && !!msg.data?.reply?.result?.image && peer && peer.platform!=='web'
       const webOwner=peer?.platform==='web' && peer.accountId==='owner'
       const refs=webOwner && task.box.length<=65536 && hasReferences(msg.op,msg.data)
-      const upload=webOwner && msg.op==='organizer' && noteUpload(msg.data)
+      const upload=webOwner && msg.op==='organizer' && noteUpload(msg.data) ||
+        ['ios','android'].includes(peer?.platform) && msg.op==='clipboard' && msg.data?.op==='write'
       requireThat(task.box.length<=32768 || screen || upload || refs,413,'Shorten your request.')
-      const limit=screen || upload?550000:refs?referenceBytes:msg.op==='agent' && msg.data?.op==='import'?importBodyLimit:msg.op==='organizer' && ['insights','previewStart'].includes(msg.data?.op)?20480:16384
+      const frame=msg.op==='sessions' && (msg.data?.op==='phoneFrame' || msg.data?.op==='phoneScreen' && msg.data.action==='frame') && ['ios','android'].includes(peer?.platform)
+      const limit=screen || upload?550000:frame?22000:refs?referenceBytes:msg.op==='agent' && msg.data?.op==='import'?importBodyLimit:msg.op==='organizer' && ['insights','previewStart'].includes(msg.data?.op)?20480:16384
       requireThat(msg.data && typeof msg.data==='object' && !Array.isArray(msg.data) && JSON.stringify(msg.data).length<=limit,400,'Invalid task data.')
       if(pending){
         requireThat(!i.browser || i.accountId!=='owner' || !this.signIn,409,'Finish signing in before pairing your workspace.')
@@ -493,9 +497,9 @@ export class CloudTasks {
         requireThat(self===peer.id,403,'Device mismatch.')
         // Persist mutation IDs before execution. A delayed duplicate across a
         // process restart can only retrieve a conflict, never repeat an action.
-        // Uploads are bound to a live staging file, offset and note version.
+        // Uploads are bound to a live staging file and offset.
         // Reject pre-start packets and duplicates without persisting a new
-        // history row for every chunk. Only the final chunk commits a note.
+        // history row for every chunk. Only the final chunk commits an attachment.
         if(!shortRead(msg) && !upload){
           peer.history=(peer.history||[]).filter(r=>r.until>Date.now())
           requireThat(peer.history.length<120 && !peer.history.some(r=>r.id===request),409,'Duplicate or too many requests. Check History.')
@@ -563,8 +567,9 @@ export class CloudTasks {
         const visible=state.jobs.filter((j,n)=>n<18 || ['pending','running'].includes(j.status))
         const jobs=state.browserSession?hub.reviewJobs(self,visible):visible
         const native=['windows','macos','linux'].includes(hub.clipOwner(self)?.platform)
-        const clips=native?{clipSyncV1:true}:{clipSync:false,clipRevision:undefined,clipRetentionDays:undefined}
-        return workspaceSnapshot({...state,intelligence:hub.ai?.info(self),...clips,clips:[],clipCursor:undefined,jobs,metrics:metrics.view(self),pool:hub.pool.state(self),assistance:assistance.status(self)},data)
+        const phone=['ios','android'].includes(hub.clipOwner(self)?.platform)
+        const clips=phone?phoneClips(hub,self,state):native?{clipSyncV1:true}:{clipSync:false,clipRevision:undefined,clipRetentionDays:undefined}
+        return workspaceSnapshot({...state,intelligence:hub.ai?.info(self),clips:[],...clips,clipCursor:undefined,jobs,metrics:metrics.view(self),pool:hub.pool.state(self),assistance:assistance.status(self)},data)
       }
       case 'assist': {
         const status=data.op!=='host' && assistance.status(self)
@@ -592,6 +597,7 @@ export class CloudTasks {
       }
       case 'organizer': return handleOrganizer(hub,self,data,metrics)
       case 'clips': return handleClips(hub,self,data)
+      case 'clipboard': return phoneClipboard(hub,self,data)
       case 'outline': return metrics.track(self,data.chatId,'Plan',()=>outline(hub,data,self))
       case 'placement': return hub.pool.decide(self,data)
       case 'resources': return hub.pool.record(self,data)

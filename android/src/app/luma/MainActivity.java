@@ -144,8 +144,14 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (workspace.screen.result(requestCode, resultCode, data)) return;
         if (workspace.documentResult(requestCode, resultCode, data)) return;
         if (clipboard != null) clipboard.documentResult(requestCode, resultCode, data);
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        workspace.screen.permission(requestCode);
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -159,7 +165,7 @@ public final class MainActivity extends Activity {
             ScreenLink screen = ScreenLink.parse(raw);
             if (screen != null) {
                 dismissPanels();
-                workspace.select(screen.workspace != null, screen.workspace);
+                workspace.select(screen.workspace != null, screen);
                 pendingScreen = screen;
                 composeOnOpen = false;
                 if (screen.workspace != null) pendingScreen = null;
@@ -229,8 +235,7 @@ public final class MainActivity extends Activity {
             case GOALS: goals.browse(false); break;
             case SCHEDULES: goals.browse(true); break;
             case CLIPBOARD:
-                if (hub.cloud()) toast("Clipboard history requires a direct Wi-Fi or Tailscale pairing.");
-                else clipboard.open();
+                clipboard.open();
                 break;
             case HOME:
             case PAIR: break;
@@ -291,6 +296,8 @@ public final class MainActivity extends Activity {
 
     @Override protected void onPause() {
         active = false;
+        if (clipboard != null) clipboard.pause();
+        workspace.preview.pause();
         workspace.pause();
         ownerSynced = false;
         if (chats != null) chats.busy(working, false);
@@ -359,9 +366,9 @@ public final class MainActivity extends Activity {
         try { link = Pairing.parse(invite.getText().toString()); }
         catch (Exception invalid) { message("Paste the complete luma://pair link from your coordinator."); return; }
         String details = link.cloud()
-                ? "The Luma sync relay can see routing and connection details. Task content is encrypted between this phone and your coordinator. Shared clipboard, files and screen control are unavailable.\n\n" : "";
+                ? "The Luma sync relay can see routing and connection details. Content is encrypted between this phone and your coordinator.\n\n" : "";
         String access = "\n\nAccess on this phone\nLuma connects over the internet or your private network. Clock, maps and browser apps handle requests when available. The owner can send text to Gemini Nano when available. Replies return to the coordinator. You can skip widgets and decline requests from other accounts."
-                + (link.cloud() ? "" : " Clipboard history starts off. You choose the files and photos to share.");
+                + " Clipboard history and automatic sharing of copied items start off. Screen sharing requires approval on this phone.";
         new AlertDialog.Builder(this).setTitle(link.cloud() ? "Pair with Luma sync?" : "Pair with this coordinator?")
             .setMessage(link.origin + "\n\n" + details + "Confirm the address and account with the coordinator owner. The coordinator stores requests. While Luma is open, this phone shares core count, memory and storage readings. Supported requests from your account can run automatically, including clipboard writes." + access)
             .setNegativeButton("Cancel", null)
@@ -377,6 +384,7 @@ public final class MainActivity extends Activity {
         invitation = "";
         header();
         connection.setText("Connecting");
+        d.add(page, workspace.preview.offer(), 8);
         LinearLayout greeting = d.layout(true);
         d.inline(greeting, d.label("What can I do?", 29, INK, true), 0, true);
         greeting.addView(character, new LinearLayout.LayoutParams(d.dp(84), d.dp(84)));
@@ -453,7 +461,7 @@ public final class MainActivity extends Activity {
             Hub current = hub;
             if (current != null) work(() -> { current.schedule(command); return true; }, ignored -> done.run());
         });
-        clipboard = new ClipboardHistory(this, d, (key, value, done) -> {
+        clipboard = new ClipboardHistory(this, d, hub, this::refresh, (key, value, done) -> {
             Hub current = hub;
             if (current != null) work(() -> current.clipboard(key, value), response -> done.run());
         }, this::name, goals::fromClip, new ClipFiles.Worker() {
@@ -465,8 +473,7 @@ public final class MainActivity extends Activity {
         });
         LinearLayout shortcuts = d.layout(true);
         d.inline(shortcuts, goals.entry, 0, true);
-        if (!hub.cloud()) d.inline(shortcuts, clipboard.entry, 9, true);
-        else d.inline(shortcuts, d.button("Luma sync", TEAL, MINT, v -> sharing.open()), 9, true);
+        d.inline(shortcuts, clipboard.entry, 9, true);
         d.add(page, shortcuts, 12);
         LinearLayout chatLinks = d.layout(true);
         d.inline(chatLinks, usage.entry, 0, true);
@@ -488,12 +495,16 @@ public final class MainActivity extends Activity {
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (clipboard != null) clipboard.focus();
         if (hasFocus) followProgress();
         else progress.stop();
         if (hasFocus) focusIfRequested();
     }
 
     @Override protected void onDestroy() {
+        if (clipboard != null) clipboard.close();
+        workspace.screen.clear();
+        workspace.preview.close();
         progress.close();
         workspace.destroy();
         ui.removeCallbacks(tick);
@@ -1075,6 +1086,7 @@ public final class MainActivity extends Activity {
                 receipt(current, claimed, "failed", "Remote approval expired or changed. Nothing was run.");
                 return;
             }
+            workspace.preview.begin(current, claimed);
             if (localAI) {
                 String prompt = claimed.optString("value");
                 work(() -> {
@@ -1140,11 +1152,15 @@ public final class MainActivity extends Activity {
     }
 
     private void settings() {
-        String[] entries = hub == null ? new String[]{"Saved notes", "Add home widget", "Phone access"} :
-            new String[]{"Saved notes", "Add home widget", "Phone access", "Account & sharing", "Usage",
-                    "Remote approval · " + (hub.autoRun(this) ? "On" : "Off"), "Disconnect phone"};
+        ArrayList<String> entries = new ArrayList<>();
+        java.util.Collections.addAll(entries, "Saved notes", "Add home widget", "Phone access");
+        if (hub != null) {
+            java.util.Collections.addAll(entries, "Account & sharing", "Usage",
+                    "Remote approval · " + (hub.autoRun(this) ? "On" : "Off"), "Disconnect phone");
+            if (ownerSynced) entries.add(workspace.preview.sharing() ? "Stop sharing task previews" : "Share task previews");
+        }
         settingsMenu = new AlertDialog.Builder(this).setTitle("Luma")
-            .setItems(entries, (dialog, which) -> {
+            .setItems(entries.toArray(new String[0]), (dialog, which) -> {
                 if (which == 0) notes();
                 if (which == 1) pinWidget();
                 if (which == 2) phoneAccess();
@@ -1152,6 +1168,7 @@ public final class MainActivity extends Activity {
                 if (which == 4 && usage != null) usage.open();
                 if (which == 5) remoteApproval();
                 if (which == 6) disconnect();
+                if (which == 7 && ownerSynced) workspace.preview.choose();
             }).setNegativeButton("Close", null).show();
         settingsMenu.setOnDismissListener(menu -> { if (settingsMenu == menu) settingsMenu = null; });
     }
@@ -1215,6 +1232,8 @@ public final class MainActivity extends Activity {
     }
 
     private void forget() {
+        workspace.screen.clear();
+        workspace.preview.available(null);
         Hub.clear(getApplicationContext());
         ClipProvider.clear(getApplicationContext());
         ui.removeCallbacks(tick);
@@ -1276,6 +1295,7 @@ public final class MainActivity extends Activity {
     private void setWorking(boolean busy) {
         working = busy;
         if (busy) progress.stop();
+        else workspace.preview.finish();
         if (goals != null) goals.setBusy(busy);
         if (clipboard != null) clipboard.setBusy(busy);
         updateComposer();
@@ -1343,9 +1363,13 @@ public final class MainActivity extends Activity {
                     JSONObject identity = state.optJSONObject("account");
                     accountId = identity == null ? "" : identity.optString("id");
                     ownerSynced = active && "owner".equals(accountId) && "owner".equals(identity.optString("role"));
+                    if (active) {
+                        workspace.screen.update(ownerSynced ? current : null, state.optJSONObject("phoneScreen"));
+                        workspace.preview.available(ownerSynced ? current : null);
+                    }
                     placement.update(state);
                     sharing.update(state);
-                    clipboard.update(state);
+                    clipboard.update(state, active);
                     goals.update(state);
                     usage.update(state);
                     JSONObject agent = state.optJSONObject("agent");
@@ -1383,6 +1407,9 @@ public final class MainActivity extends Activity {
                     if (hub != current || isDestroyed() || isFinishing()) { refresh(); return; }
                     if (unauthorized(e)) return;
                     ownerSynced = false;
+                    if (clipboard != null) clipboard.pause();
+                    if (active) workspace.screen.clear();
+                    workspace.preview.available(null);
                     progress.stop();
                     if (chats != null) chats.busy(working, false);
                     showMode();

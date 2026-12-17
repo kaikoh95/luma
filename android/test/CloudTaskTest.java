@@ -49,7 +49,7 @@ public final class CloudTaskTest {
         invalid(link + "x");
         invalid(link.substring(0, link.length() - 1));
         invalid(link.replace(pin, pin.toUpperCase()));
-        for (String path : new String[]{"clipboard", "clips", "assist", "accounts", "jobs/a/resolve/extra"}) {
+        for (String path : new String[]{"clipboard/history", "clips", "assist", "accounts", "jobs/a/resolve/extra"}) {
             try { new TaskBox("/v1/" + path, pin, token, null, "{}"); throw new AssertionError(); }
             catch (IOException expected) { }
         }
@@ -63,7 +63,15 @@ public final class CloudTaskTest {
         for (TaskBox item : new TaskBox[]{pause, resume}) {
             System.out.println("TEST_RECOVERY_BOX " + item.seal(fixture(item.fields())));
         }
+        String job = "a45d09d2-a6fc-42ca-b95e-0a27c4c6ef29";
+        byte[] testJpeg = {(byte)255, (byte)216, (byte)255, (byte)217};
         String[][] samples = {
+            {"sessions", fixture(ChatSession.phoneFrame(job, testJpeg))},
+            {"sessions", fixture(ChatSession.phoneFrame(job, null))},
+            {"sessions", fixture(ChatSession.phoneScreen(job, testJpeg))},
+            {"sessions", fixture(ChatSession.phoneScreen(job, null))},
+            {"clipboard", "{\"text\":\"Note Café\"}"},
+            {"clipboard", fixture(CloudClips.write(job, 0, new byte[]{-1,1})), "write"},
             {"pair", "{\"name\":\"Fixture\",\"platform\":\"android\",\"capabilities\":[\"note\"],\"code\":\"" + code + "\"}"},
             {"state", "{}"}, {"state", "{\"report\":{\"cores\":4,\"autoRun\":true}}"}, {"ask", "{\"text\":\"Note Café\"}"},
             {"jobs/a45d09d2-a6fc-42ca-b95e-0a27c4c6ef29/resolve", "{\"status\":\"running\"}"}
@@ -81,7 +89,8 @@ public final class CloudTaskTest {
             boolean pair = "pair".equals(entry[0]);
             TaskBox task = new TaskBox("/v1/" + entry[0], pin, pair ? null : token, pair ? code : null, entry[1]);
             String box = task.seal(fixture(task.fields()));
-            System.out.println("TEST_CLOUD {\"op\":\"send\",\"pin\":\"" + pin + "\",\"box\":\"" + box + "\"}");
+            String route = task.route(entry.length > 2 ? entry[2] : "", box.length());
+            System.out.println("TEST_CLOUD {\"op\":\"" + route + "\",\"pin\":\"" + pin + "\",\"box\":\"" + box + "\"}");
             for (int i = 0; i < 4; i++) {
                 String sample = field(reader.readLine(), "box");
                 try {

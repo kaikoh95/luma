@@ -19,7 +19,8 @@ final class Actions {
         JSONArray features = capabilities(context);
         boolean gemini = OnDeviceModel.check(false) == PhoneAI.State.AVAILABLE;
         if (gemini) features.put("ask_ai");
-        report.put("capabilities", features).put("mobileAI", new JSONObject().put("gemini", gemini));
+        report.put("capabilities", features).put("mobileAI", new JSONObject().put("gemini", gemini))
+                .put("phoneScreen", context.getSystemService(android.media.projection.MediaProjectionManager.class) != null);
     }
 
     static JSONArray capabilities(Context context) {

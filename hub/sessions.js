@@ -12,6 +12,7 @@ import {agentHost,runUsage} from './metrics.js'
 import {execution} from '../web/usage-report.js'
 import {RunEvents,delegateActivity} from './run-events.js'
 import {AgentHandoffs} from './agent-handoffs.js'
+import {PhonePreviews} from './phone-previews.js'
 import {prepareWorkflow,runWorkflow} from './workflow-run.js'
 import {updateAgentGoal} from './agent-goals.js'
 import {recordAgentRun} from './agent-schedules.js'
@@ -90,6 +91,7 @@ export class ChatSessions {
     this.active=new Map()
     this.events=new RunEvents(this)
     this.handoffs=new AgentHandoffs(this)
+    this.phonePreviews=new PhonePreviews(this)
     this.goals=new Map()
     this.closed=false
     hub.data.chatRuns??=[]
@@ -510,6 +512,7 @@ export class ChatSessions {
     this.prune(old)
   }
   remove(self){
+    this.phonePreviews.clear(self)
     this.handoffs.clearApprovals(self)
     this.hub.agent?.cancelCheck?.(self)
     for(const [key,item] of this.#closedBrowsers) if(item.self===self) this.#closedBrowsers.delete(key)
@@ -524,6 +527,7 @@ export class ChatSessions {
   }
   close(){
     this.closed=true
+    this.phonePreviews.clear()
     this.hub.agent?.machines?.close?.()
     this.events.notify()
     this.hub.agent?.cancelCheck?.()
@@ -537,6 +541,8 @@ export class ChatSessions {
     }
     this.hub.maintain()
     const account=this.hub.identity(self).id
+    if(op==='phoneScreen') return this.phonePreviews.control(self,data)
+    if(op==='phoneFrame') return this.phonePreviews.publish(self,data)
     if(op==='history') return readLinkedHistory(this,self,data)
     if(op==='archive') return archiveChat(this,self,data)
     requireThat((valid(chatId) || op==='forget' && archiveId(chatId)) && (turnId===undefined||valid(turnId)),400,'Choose a chat session.')
@@ -565,6 +571,12 @@ export class ChatSessions {
       requireThat(turnId===row.turnId && valid(data.handoffId) && Object.keys(data).length===5 &&
         data.input && typeof data.input==='object' && !Array.isArray(data.input),400,'Choose the exact browser handoff.')
       return this.handoffs.surface(row,data.handoffId,data.input,signal)
+    }
+    if(op==='phonePreview' || op==='requestPhoneScreen'){
+      const heartbeat=op==='phonePreview' && data.heartbeat===true
+      requireThat(turnId===row.turnId && valid(data.jobId) && Object.keys(data).length===(heartbeat?5:4),400,'Choose the exact phone action.')
+      if(op==='requestPhoneScreen') return this.phonePreviews.request(row,data.jobId)
+      return this.phonePreviews.read(row,data.jobId,heartbeat)
     }
     if(op==='browserPreview'){
       requireThat(turnId===row.turnId && valid(data.handoffId) && Object.keys(data).length===4,

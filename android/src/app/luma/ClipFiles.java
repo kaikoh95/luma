@@ -6,6 +6,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ContentResolver;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -17,6 +18,8 @@ import android.widget.Toast;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.FilterInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Locale;
@@ -95,13 +98,17 @@ final class ClipFiles {
     }
 
     /** Called only by tapping Paste in the shared clipboard. */
-    void paste(EditText text) {
+    void paste(EditText text, boolean filesAvailable) {
         try {
             ClipData primary = activity.getSystemService(ClipboardManager.class).getPrimaryClip();
             if (primary == null || primary.getItemCount() == 0) { toast("Clipboard is empty."); return; }
             ClipData.Item first = primary.getItemAt(0);
             Uri uri = first.getUri();
-            if (uri != null && "content".equals(uri.getScheme())) { inspect(uri); return; }
+            if (uri != null && "content".equals(uri.getScheme())) {
+                if (filesAvailable) inspect(uri);
+                else toast("Update your coordinator to share files.");
+                return;
+            }
             CharSequence raw = first.getText();
             if (raw == null && uri != null && "https".equals(uri.getScheme())) raw = uri.toString();
             if (raw == null) { toast("Use Choose file to share this item."); return; }
@@ -123,28 +130,30 @@ final class ClipFiles {
         }
     }
 
-    private void inspect(Uri uri) {
-        worker.perform(hub -> {
-            String name = "attachment";
-            long bytes = -1;
-            try (Cursor c = resolver.query(uri, new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE},
-                    null, null, null)) {
-                if (c != null && c.moveToFirst()) {
-                    int n = c.getColumnIndex(OpenableColumns.DISPLAY_NAME), s = c.getColumnIndex(OpenableColumns.SIZE);
-                    if (n >= 0 && !c.isNull(n)) name = c.getString(n);
-                    if (s >= 0 && !c.isNull(s)) bytes = c.getLong(s);
-                }
-                if (bytes == 0 || bytes > ClipTransfer.LIMIT)
-                    throw new Hub.Error(0, "Choose a nonempty file no larger than 32 MiB.");
-                return new Document(name, resolver.getType(uri), bytes);
-            } catch (SecurityException denied) {
-                throw new Hub.Error(0, "Access denied. Use Choose file to select a readable copy or cancel to skip.");
-            } catch (RuntimeException error) {
-                throw new Hub.Error(0, "Can’t read this item. Choose a file with a short, valid name.");
+    private Document describe(Uri uri) throws Hub.Error {
+        String name = "attachment";
+        long bytes = -1;
+        try (Cursor c = resolver.query(uri, new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE},
+                null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int n = c.getColumnIndex(OpenableColumns.DISPLAY_NAME), s = c.getColumnIndex(OpenableColumns.SIZE);
+                if (n >= 0 && !c.isNull(n)) name = c.getString(n);
+                if (s >= 0 && !c.isNull(s)) bytes = c.getLong(s);
             }
-        }, doc -> dialog = new AlertDialog.Builder(activity).setTitle("Share with your account?")
+            if (bytes == 0 || bytes > ClipTransfer.LIMIT)
+                throw new Hub.Error(0, "Choose a nonempty file no larger than 32 MiB.");
+            return new Document(name, resolver.getType(uri), bytes);
+        } catch (SecurityException denied) {
+            throw new Hub.Error(0, "Access denied. Use Choose file to select a readable copy or cancel to skip.");
+        } catch (RuntimeException error) {
+            throw new Hub.Error(0, "Can’t read this item. Choose a file with a short, valid name.");
+        }
+    }
+
+    private void inspect(Uri uri) {
+        worker.perform(hub -> describe(uri), doc -> dialog = new AlertDialog.Builder(activity).setTitle("Share with your account?")
             .setMessage(doc.name + "\n" + doc.mime + "  ·  " + size(doc.size) +
-                    "\n\nThe coordinator stores this file in clipboard history for up to 24 hours. Enabled devices on your account can download a copy.")
+                    "\n\nThe coordinator stores this file according to your clipboard retention setting. Enabled devices on your account can download a copy.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Share file", (a,w) -> upload(uri, doc)).show());
     }
@@ -161,10 +170,39 @@ final class ClipFiles {
                 } catch (Exception error) {
                     throw new Hub.Error(0, "Could not read the complete file. Choose a nonempty item up to 32 MiB.");
                 }
-                hub.upload(doc.name, doc.mime, file);
+                try (InputStream data = new FileInputStream(file)) {
+                    hub.upload(doc.name, doc.mime, file.length(), data, null);
+                }
                 return true;
             } finally { file.delete(); }
         }, success -> toast("File shared"));
+    }
+
+    private boolean granted(Uri uri) {
+        // The four-argument check requires an explicit URI grant. Provider-wide access is insufficient.
+        return CopyPolicy.content(uri.getScheme(), uri.getEncodedAuthority(), uri.getPath(), uri.getQuery(), uri.getFragment())
+                && activity.checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    void copied(Hub hub, Uri uri, PinnedHttps.Cancellation call) throws Exception {
+        call.check();
+        if (!granted(uri)) throw new IOException();
+        Document doc = describe(uri);
+        if (doc.size < 1 || !CopyPolicy.file(doc.name) || !granted(uri)) throw new IOException();
+        call.check();
+        // A source must supply a size. Automatic transfers never spool clipboard content to storage.
+        try (InputStream data = resolver.openInputStream(uri)) {
+            if (data == null) throw new IOException();
+            InputStream checked = new FilterInputStream(data) {
+                @Override public int read() throws IOException { call.check(); return super.read(); }
+                @Override public int read(byte[] bytes, int start, int length) throws IOException {
+                    call.check();
+                    return super.read(bytes, start, length);
+                }
+            };
+            hub.upload(doc.name, doc.mime, doc.size, checked, call);
+        }
     }
 
     void copy(JSONObject clip) { download(clip, null, false); }

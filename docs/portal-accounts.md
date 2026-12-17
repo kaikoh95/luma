@@ -36,7 +36,7 @@ Opening a chat restores its draft and selection in that tab. A new conversation 
 
 **History → Scheduled work** shows blocked runs first. Open one to inspect the exact step, including a draft you reopened from an earlier run. A pending approval stays available even after ten newer results arrive. Selecting an approval opens the request for review. Confirm it only after checking its device and contents.
 
-**Clipboard** retrieves that Luma account’s shared clips directly from the coordinator through encrypted tasks. Senders must be installed devices with clipboard sync enabled. The browser can copy text and download attachments. Adding and deleting clips requires a direct client. See the [workspace guide](install.md#use-clipboard-across-devices).
+**Clipboard** retrieves that Luma account’s shared clips directly from the coordinator through encrypted tasks. Senders must be installed devices with clipboard sync enabled. The browser can copy text and download attachments. Add or delete clips in the installed app, including [paired phones](mobile.md#sync-copied-items). See the [workspace guide](install.md#use-clipboard-across-devices).
 
 Sign-out ends the current login. **Remove Constellation access for this account** revokes the selected link across browsers and removes older copies on the portal. If the coordinator is offline, ask its owner to remove the web pairing under **Settings → Constellation → People** and check active work. Web pairings remain until revoked or disconnected. Update the coordinator and portal together to renew active links from older versions. Expired links require a new invitation.
 

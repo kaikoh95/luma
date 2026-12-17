@@ -1,7 +1,16 @@
 import SwiftUI
 import WebKit
 
+// Reopening the same link should work after navigating within the tab.
+// Ordinary tab switches should leave the current workspace page untouched.
+struct PortalLink: Equatable {
+    let id = UUID()
+    var page: LumaURL.WorkspacePage?
+    var url: URL { page?.url ?? PortalNavigation.home }
+}
+
 struct PortalView: View {
+    let link: PortalLink
     @StateObject private var portal = PortalController()
 
     var body: some View {
@@ -18,7 +27,7 @@ struct PortalView: View {
                 Menu {
                     Button("Show workspace", systemImage: "square.grid.2x2") { portal.home() }
                     Button("Reload", systemImage: "arrow.clockwise") { portal.reload() }
-                    Link("Open workspace in browser", destination: PortalNavigation.home)
+                    Link("Open workspace in browser", destination: portal.entry)
                 } label: {
                     Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
                 }.accessibilityLabel("Workspace options")
@@ -32,8 +41,8 @@ struct PortalView: View {
                         } description: {
                             Text(message)
                         } actions: {
-                            Button("Try again") { portal.home() }.buttonStyle(.borderedProminent)
-                            Link("Open workspace in browser", destination: PortalNavigation.home)
+                            Button("Try again") { portal.retry() }.buttonStyle(.borderedProminent)
+                            Link("Open workspace in browser", destination: portal.entry)
                         }.background(.background)
                     } else if portal.starting {
                         VStack(spacing: 14) {
@@ -45,8 +54,9 @@ struct PortalView: View {
                     }
                 }
         }
+        .onChange(of: link, initial: true) { _, next in portal.follow(next) }
         .alert("Continue in your browser", isPresented: $portal.useBrowser) {
-            Button("Open workspace") { UIApplication.shared.open(PortalNavigation.home) }
+            Button("Open workspace") { UIApplication.shared.open(portal.entry) }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("For sign-in methods that require your browser, sign in there and use the workspace in that tab. You can also return here and choose another method.")
@@ -59,11 +69,7 @@ struct PortalView: View {
 
 private struct PortalSurface: UIViewRepresentable {
     let controller: PortalController
-    func makeUIView(context: Context) -> WKWebView {
-        let web = controller.web
-        if web.url == nil && !web.isLoading { controller.home() }
-        return web
-    }
+    func makeUIView(context: Context) -> WKWebView { controller.web }
     func updateUIView(_ view: WKWebView, context: Context) {}
 }
 
@@ -126,6 +132,8 @@ private final class PublicConfiguration: NSObject, URLSessionTaskDelegate {
     @Published private(set) var canGoBack = false
     @Published private(set) var host = PortalNavigation.home.host!
     @Published private(set) var failure: String?
+    @Published private(set) var entry = PortalNavigation.home
+    private var lastLink: UUID?
     @Published var useBrowser = false
     @Published var export: WorkspaceExport?
     private var pending: [ObjectIdentifier: WorkspaceExport] = [:]
@@ -153,9 +161,19 @@ private final class PublicConfiguration: NSObject, URLSessionTaskDelegate {
         }
     }
 
+    func follow(_ link: PortalLink) {
+        guard link.id != lastLink else { return }
+        lastLink = link.id
+        entry = link.url
+        if web.url != entry || failure != nil { retry() }
+    }
     func home() {
+        entry = PortalNavigation.home
+        retry()
+    }
+    func retry() {
         if failure != nil { failure = nil; starting = true }
-        web.load(URLRequest(url: PortalNavigation.home))
+        web.load(URLRequest(url: entry))
     }
     func back() { if web.canGoBack { web.goBack() } }
     func reload() {

@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 
 @main
 struct ProtocolSmoke {
@@ -544,6 +545,24 @@ struct ProtocolSmoke {
             precondition(LumaURL(url, paired: false) == .screen([.notes, .workspace].contains(screen) ? screen : .home))
             precondition((try? Invitation(link)) == nil)
         }
+        let pagesToOpen = ["chat", "chats", "remotes", "remotes/browsers", "remotes/desktops",
+                           "notes", "notes/new", "goals", "schedules", "workflows", "clipboard", "advanced",
+                           "usage", "settings", "account", "constellation", "history", "install"]
+        precondition(Set(LumaURL.WorkspacePage.allCases.map(\.rawValue)) == Set(pagesToOpen))
+        for name in pagesToOpen {
+            let link = "luma://open/workspace/" + name
+            let page = LumaURL.WorkspacePage(rawValue: name)!
+            let slug = name == "remotes" ? "remotes/browsers" : name
+            precondition(page.url.absoluteString == "https://luma.kaikoh.io/workspace/" + slug)
+            precondition(PortalNavigation.destination(page.url) == .workspace)
+            precondition((try? Invitation(link)) == nil)
+            for paired in [false, true] {
+                precondition(LumaURL(URL(string: link)!, paired: paired) == .portal(page))
+                for extra in ["/", "/run", "?", "?action=run", "#", "#pair", "%00"] {
+                    precondition(LumaURL(URL(string: link + extra)!, paired: paired) == nil)
+                }
+            }
+        }
         for widget in LumaURL.Widget.allCases {
             let url = URL(string: "lumaquick://" + widget.rawValue)!
             precondition(LumaURL(url, paired: true) == .widget(widget))
@@ -555,6 +574,9 @@ struct ProtocolSmoke {
             "luma://open/notes%2F", "luma://open/notes?", "luma://open/notes#", "luma://open/notes#run",
             "luma://open/notes?text=hello", "luma://user@open/notes", "luma://open:80/notes",
             "luma://open.example/notes", "luma://%6Fpen/notes", "luma:///open/notes", "luma:open/notes",
+            "luma://open/workspace/", "luma://open/workspace//notes", "luma://open/workspace/../goals",
+            "luma://open/workspace/notes/1", "luma://open/workspace/%63hat", "luma://open/workspace/remotes%2Fbrowsers",
+            "luma://open/workspace/https://example.test", "luma://open/workspace/clipboard/paste",
             "luma://pair?url=x&code=y", "luma://open/pair?code=y", "luma://open/timer", "luma://open/run",
             "https://open/notes", "lumaquick://note?text=x", "lumaquick://timer/5", "lumaquick://open/home"
         ]
@@ -632,6 +654,34 @@ struct ProtocolSmoke {
         else { throw LumaError("Incorrect device AI authorization or prompt") }
         let claim = try await hub.resolve(id, status: "running", approval: job.approvedUntil)
         precondition(claim.isClaim(of: job, by: me) && snapshot.permitsPhoneAI(claim))
+        precondition(!snapshot.permitsTaskPreview(job) && snapshot.permitsTaskPreview(claim))
+        var invalid = claim
+        invalid.previewAllowed = nil
+        precondition(!snapshot.permitsTaskPreview(invalid))
+        invalid.previewAllowed = true
+        invalid.fromAccountId = "member"
+        precondition(!snapshot.permitsTaskPreview(invalid))
+        let url = URL(fileURLWithPath: CommandLine.arguments[1])
+        let jpeg = NSMutableData()
+        let options: [CFString: Any] = [kCGImageSourceThumbnailMaxPixelSize: 84, kCGImageSourceCreateThumbnailFromImageAlways: true]
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+              let target = CGImageDestinationCreateWithData(jpeg, "public.jpeg" as CFString, 1, nil)
+        else { throw LumaError("Missing preview fixture") }
+        CGImageDestinationAddImage(target, image, nil)
+        precondition(CGImageDestinationFinalize(target))
+        try await hub.phoneFrame(jobID: id, jpeg: jpeg as Data)
+        try await hub.phoneFrame(jobID: id, jpeg: nil)
+        let late: Void? = try? await hub.phoneFrame(jobID: id, jpeg: jpeg as Data)
+        precondition(late == nil)
+        guard let pending = snapshot.phoneScreen, pending.pending(),
+              !(pending.pending(at: .now.addingTimeInterval(181))) else { throw LumaError("Missing screen request") }
+        let accepted = try await hub.phoneScreen(id: pending.id, frame: jpeg as Data)
+        let active = try await hub.state()
+        precondition(accepted && active.phoneScreen?.id == pending.id && active.phoneScreen?.state == "sharing")
+        let stopped = try await hub.phoneScreen(id: pending.id)
+        let cleared = try await hub.state()
+        precondition(stopped && cleared.phoneScreen == nil)
         let answer = PhoneModel.bounded(String(repeating: "🌸", count: 2100))
         let receipt = try await hub.resolve(id, status: "done", result: answer)
         precondition(receipt.result == answer && receipt.result.utf16.count == 4000)
@@ -753,13 +803,48 @@ struct ProtocolSmoke {
                       link.replacingOccurrences(of: pin, with: pin.uppercased())] {
             precondition((try? Invitation(wrong)) == nil)
         }
-        for wrong in ["clipboard", "clips", "assist", "accounts", "jobs/a/resolve/extra"] {
+        precondition(CopiedItemPolicy.permits(["public.utf8-plain-text"]))
+        for marker in ["org.nspasteboard.ConcealedType", "io.kaikoh.luma.local", "com.apple.passwords"] {
+            precondition(!CopiedItemPolicy.permits(["public.utf8-plain-text", marker]))
+        }
+        precondition(CopiedItemPolicy.fileType(["public.image", "public.png"])?.identifier == "public.png")
+        precondition(CopiedItemPolicy.fileType(["com.adobe.pdf"])?.identifier == "com.adobe.pdf")
+        precondition(CopiedItemPolicy.fileType(["public.file-url", "public.data"]) == nil)
+        precondition(CopiedItemPolicy.fileType(["public.rtf", "public.utf8-plain-text", "public.data"]) == nil)
+        precondition(CopiedItemPolicy.permitsName("sample.pdf"))
+        precondition(!CopiedItemPolicy.permitsName("client.pem"))
+        precondition(CopiedItemPolicy.permitsText("Note Café"))
+        for unsafe in [" ", "012345", "Your code is 21 43 67", "https://example.org/?token=t", "file:///item",
+                       "https://example.org/#code%3D123", "LUMA://pair", "Bearer example", String(repeating: "a", count: 1801)] {
+            precondition(!CopiedItemPolicy.permitsText(unsafe))
+        }
+        let item = Clip(id: "test", from: "sender", text: "a", createdAt: "", kind: "file", mime: nil, name: "a", size: 2)
+        var downloaded = Data()
+        for wrong in [ClipChunk(id:"other", offset:0, bytes:"_wE"), ClipChunk(id:"test", offset:1, bytes:"_wE"),
+                      ClipChunk(id:"test", offset:0, bytes:"_wE="), ClipChunk(id:"test", offset:0, bytes:"_wEA")] {
+            precondition((try? wrong.append(to: &downloaded, for: item)) == nil && downloaded.isEmpty)
+        }
+        try ClipChunk(id:"test", offset:0, bytes:"_wE").append(to: &downloaded, for: item)
+        precondition(downloaded == Data([255, 1]))
+        let attachment = try Attachment(name: "sample.bin", data: downloaded)
+        precondition(attachment.fingerprint == "437cb43a30226e639b33d84533cfc3ddd970a40055b9c8c0bf7e3795cf184eb6")
+        let bytes = CloudTask.encode(Data(repeating: 255, count: ClipChunk.limit))
+        let chunk = try CloudTask(path:"clipboard", json:["op":"write", "bytes":bytes], token:token, pin:pin)
+        precondition(chunk.body.count < 760_000)
+        precondition((try? CloudTask(path:"clipboard", json:["text":bytes], token:token, pin:pin)) == nil)
+        for wrong in ["clips", "assist", "accounts", "jobs/a/resolve/extra"] {
             precondition((try? CloudTask(path: wrong, json: [:], token: token, pin: pin)) == nil)
         }
         let jobs = "jobs/a45d09d2-a6fc-42ca-b95e-0a27c4c6ef29/resolve"
         let samples: [(String, [String:Any]?)] = [
             ("pair", ["name":"Fixture", "code":code, "platform":"ios", "capabilities":["note"]]),
             ("state", nil), ("state", ["report":["cores":4, "autoRun":true]]), ("ask", ["text":"Note Café"]), (jobs, ["status":"running"]),
+            ("sessions", ["op":"phoneFrame", "jobId":"a45d09d2-a6fc-42ca-b95e-0a27c4c6ef29", "image":"/9j/2Q=="]),
+            ("sessions", ["op":"phoneFrame", "jobId":"a45d09d2-a6fc-42ca-b95e-0a27c4c6ef29", "stop":true]),
+            ("sessions", ["op":"phoneScreen", "id":"a45d09d2-a6fc-42ca-b95e-0a27c4c6ef29", "action":"frame", "scope":"app", "image":"/9j/2Q=="]),
+            ("sessions", ["op":"phoneScreen", "id":"a45d09d2-a6fc-42ca-b95e-0a27c4c6ef29", "action":"stop"]),
+            ("clipboard", ["text":"Note Café"]),
+            ("clipboard", ["op":"write", "id":"a45d09d2-a6fc-42ca-b95e-0a27c4c6ef29", "offset":0, "bytes":"_wE"]),
             ("sessions", ["op":"stop", "chatId":"8f4e0d98-2b9e-4b83-9eb7-b9e1d9c33ab7",
                           "turnId":"a45d09d2-a6fc-42ca-b95e-0a27c4c6ef29"]),
             ("sessions", ["op":"pause", "chatId":"8f4e0d98-2b9e-4b83-9eb7-b9e1d9c33ab7",

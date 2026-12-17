@@ -48,6 +48,7 @@ extension Attachment: Transferable {
             return nil
         }
         UIPasteboard.general.setItemProviders([provider], localOnly: true, expirationDate: nil)
+        CopiedItems.markLocal()
     }
 }
 
@@ -165,10 +166,10 @@ struct AttachmentComposer: View {
                     Spacer()
                 }.font(.subheadline.weight(.medium)).frame(minHeight: 36)
                 HStack {
-                    PasteButton(supportedContentTypes: [.image]) { providers in
-                        if let provider = providers.first { importImage(provider) }
+                    PasteButton(supportedContentTypes: [.data]) { providers in
+                        if let provider = providers.first { importItem(provider) }
                     }.buttonBorderShape(.capsule)
-                    Text("Paste an image").font(.subheadline).foregroundStyle(Color.muted)
+                    Text("Paste an image or file").font(.subheadline).foregroundStyle(Color.muted)
                 }
             }
             if working || workspace.working { ProgressView().frame(maxWidth: .infinity) }
@@ -211,19 +212,15 @@ struct AttachmentComposer: View {
         return ["image","audio","video"].contains(kind) ? kind : "file"
     }
 
-    private func importImage(_ provider: NSItemProvider) {
-        guard let type = provider.registeredTypeIdentifiers.first(where: {
-            UTType($0)?.conforms(to: .image) == true
-        }) else { workspace.issue = "Paste an image from the clipboard."; return }
+    private func importItem(_ provider: NSItemProvider) {
+        guard let type = CopiedItemPolicy.fileType(provider.registeredTypeIdentifiers) else {
+            workspace.issue = "Choose Files if the source only provided a link."
+            return
+        }
         working = true
-        provider.loadFileRepresentation(forTypeIdentifier: type) { url, error in
-            // The provider owns the URL only for the duration of this callback.
-            let result = Result<Attachment, Error> {
-                guard let url else { throw error ?? LumaError("Couldn’t read this image.") }
-                let ext = UTType(type)?.preferredFilenameExtension ?? "png"
-                return try Attachment.read(url, name: "Pasted image." + ext)
-            }
-            Task { @MainActor in await prepare(result) }
+        Task {
+            do { await prepare(.success(try await CopiedItems.read(provider, type: type))) }
+            catch { await prepare(.failure(error)) }
         }
     }
 

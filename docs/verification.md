@@ -2,6 +2,13 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
+## Version 0.6.76
+
+- [Pair each phone](mobile.md). Check that history and automatic capture start off. Try text only, files only and both together. Copy one new item, return to Luma and check the recipient in desktop, portal and phone views. Verify image and document bytes on both direct and encrypted connections.
+- Test denied paste access, an unreadable item and the system file picker. Cancel a partial upload, disable sync, then unpair during another transfer. Verify no partial file appears. Check the quota, same-account visibility and a second account with no access.
+- Enable task previews for an owner phone. Check the originating chat during a supported task. Request a screen share, decline once, then accept a new request. Check scope, next turn, page changes, Stop, phone lock, connection loss and unpairing. Verify that no preview enters a receipt, a saved chat or a model request.
+- Open fixed workspace links on both platforms and recheck native links. Test invalid paths and logged-out navigation.
+
 ## Version 0.6.75
 
 - Start a native task in the app and portal. Have the worker request a device check, then a preference, then approval for one action. Open another page, return via **Chats → Needs you** and complete each request. Check the same chat, destination, elapsed time and usage.

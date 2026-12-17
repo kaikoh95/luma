@@ -52,6 +52,18 @@ struct DevicesView: View {
                 } footer: {
                     Text("Check Apple Intelligence and review permissions for timers and Reminders.")
                 }
+                if workspace.snapshot?.canShareTaskPreviews == true, workspace.previews.reviewed {
+                    Section {
+                        if workspace.previews.enabled {
+                            Button("Stop sharing task previews") { workspace.previews.choose(false) }
+                        } else {
+                            Button("Share task previews") { workspace.previews.choose(true) }
+                                .disabled(!workspace.online)
+                        }
+                    } footer: {
+                        Text(PhonePreviews.explanation)
+                    }
+                }
                 Section {
                     Toggle("Run approved notes and timers", isOn: Binding(
                         get: { workspace.autoRun }, set: { workspace.setAutoRun($0) }
@@ -91,7 +103,7 @@ struct DevicesView: View {
                 if workspace.cloud {
                     Section("Luma sync") {
                         Label("Encrypted tasks", systemImage: "lock.icloud")
-                        Text("For native clipboard history and file transfers, pair directly over Wi-Fi or Tailscale. For screen control, open Remotes in Workspace.")
+                        Text("Open Clipboard to choose what you share. For remote access to a computer, open Remotes in Workspace.")
                             .font(.footnote).foregroundStyle(Color.muted)
                     }
                 } else {

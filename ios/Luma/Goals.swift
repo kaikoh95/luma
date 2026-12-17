@@ -310,7 +310,7 @@ struct GoalDetail: View {
                 Text("Final draft").font(.headline)
                 Spacer()
                 Button {
-                    UIPasteboard.general.setItems([["public.utf8-plain-text": text]], options: [.localOnly: true])
+                    CopiedItems.copy(text)
                     copied = true
                 } label: {
                     Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")

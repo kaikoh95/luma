@@ -131,7 +131,7 @@ final class SharingScreen {
         d.add(identity, d.label(phone.optString("name") + "  ·  " + (Pairing.CLOUD.equals(origin) ? "Luma sync" : tailnet ? "Tailscale" : "Local network"), 14, MUTED, false), 5);
         d.add(identity, d.label(origin, 13, MUTED, false), 3);
         if (Pairing.CLOUD.equals(origin)) {
-            d.add(identity, d.label("Luma sync excludes shared clipboard history, file transfers and screen control. Unpair and use a Wi-Fi or Tailscale invitation for a direct connection.", 14, MUTED, false), 9);
+            d.add(identity, d.label("Enable Clipboard to share text, images and files through Luma sync.", 14, MUTED, false), 9);
         }
         d.add(body, identity, 7);
         d.add(body, d.label("Share this phone", 20, INK, true), 21);

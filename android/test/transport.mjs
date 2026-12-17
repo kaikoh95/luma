@@ -102,7 +102,9 @@ async function owner(path, body) {
 }
 try {
   await run('javac', ['-d',dir,'src/app/luma/AccessGuide.java','src/app/luma/Pairing.java','src/app/luma/ClipTransfer.java','src/app/luma/PinnedHttps.java','src/app/luma/ScreenLink.java','src/app/luma/ChatSession.java','src/app/luma/ResourceReading.java','src/app/luma/RemoteApproval.java','src/app/luma/TaskBox.java','test/CloudTaskTest.java','test/TransportTest.java','test/ScreenLinkTest.java',
+    'src/app/luma/CopyPolicy.java','src/app/luma/CloudClips.java','src/app/luma/ScreenRequest.java','test/PhoneSharingTest.java',
     'src/app/luma/WorkspacePolicy.java','src/app/luma/PhoneAI.java','src/app/luma/AgentUsage.java','test/AgentUsageTest.java','src/app/luma/AgentProgress.java','test/AgentProgressTest.java'])
+  await run('java', ['-cp',dir,'app.luma.PhoneSharingTest'])
   await run('java', ['-cp',dir,'app.luma.AgentUsageTest'])
   await run('java', ['-cp',dir,'app.luma.ScreenLinkTest'])
   await run('java', ['-cp',dir,'app.luma.CloudTaskTest'])

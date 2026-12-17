@@ -28,6 +28,17 @@ final class Workspace {
     var draft = ""
     var focusTrigger = 0
 
+    let previews = PhonePreviews()
+    let screen = PhoneScreen()
+    let copied = CopiedItems()
+    var clipboardAvailable: Bool { !cloud || snapshot?.clipSyncV1 == true }
+    var filesAvailable: Bool { !cloud || snapshot?.clipFilesV1 == true }
+
+    func checkPasteboard() {
+        guard online, let hub, let snapshot, snapshot.me == connection?.id else { return }
+        copied.poll(hub: hub, state: snapshot)
+    }
+
     private var hub: Hub?
     @ObservationIgnored private var resources = ResourceSampler()
     @ObservationIgnored private var reportTask: Task<Void, Never>?
@@ -78,6 +89,9 @@ final class Workspace {
     }
 
     private func connect(_ saved: Connection) {
+        screen.stop()
+        previews.configure(for: saved.id)
+        copied.configure(for: saved.id)
         pauseReporting()
         if saved.id != connection?.id {
             resources = ResourceSampler()
@@ -135,6 +149,9 @@ final class Workspace {
     }
 
     func forget() {
+        screen.stop()
+        previews.forget()
+        copied.forget()
         pauseReporting()
         resources = ResourceSampler()
         revision += 1
@@ -162,6 +179,10 @@ final class Workspace {
     }
 
     private func accept(_ incoming: Snapshot) {
+        if incoming.clipSync != true { copied.disable() }
+        else if cloud, incoming.clipFilesV1 != true, copied.files { copied.set(.files, false) }
+        if !incoming.canShareTaskPreviews { previews.pause() }
+        if let hub { screen.refresh(incoming, hub: hub) }
         var state = incoming
         if snapshot?.me == state.me && snapshot?.account?.id == state.account?.id {
             state.preserveProgress(chat)
@@ -264,6 +285,7 @@ final class Workspace {
             if revision == start, !Task.isCancelled { await recoverChat(on: hub) }
         } catch {
             guard revision == start, !Task.isCancelled else { return }
+            screen.stop()
             if error is Hub.Unauthorized { handle(error) }
             else { online = false }
         }
@@ -281,7 +303,7 @@ final class Workspace {
     func updateClipboard(_ change: ClipboardChange) async -> Bool {
         guard !working, online, let hub else { return false }
         switch change {
-        case .enabled: break
+        case .enabled: guard clipboardAvailable else { return false }
         case .share, .delete: guard snapshot?.clipSync == true else { return false }
         }
         revision += 1
@@ -291,7 +313,7 @@ final class Workspace {
             switch change {
             case .enabled(let enabled):
                 snapshot?.clipSync = enabled
-                if !enabled { snapshot?.clips = [] }
+                if !enabled { copied.disable(); snapshot?.clips = [] }
             case .delete(let id):
                 snapshot?.clips?.removeAll { $0.id == id }
             case .share:
@@ -308,7 +330,7 @@ final class Workspace {
     }
 
     func upload(_ file: Attachment) async -> Bool {
-        guard online, !working, snapshot?.clipSync == true, let hub else { return false }
+        guard filesAvailable, online, !working, snapshot?.clipSync == true, let hub else { return false }
         working = true
         revision += 1
         defer { working = false }
@@ -320,7 +342,7 @@ final class Workspace {
     }
 
     func download(_ clip: Clip) async -> Attachment? {
-        guard online, !working, snapshot?.clipSync == true, let hub else { return nil }
+        guard filesAvailable, online, !working, snapshot?.clipSync == true, let hub else { return nil }
         working = true
         revision += 1
         defer { working = false }
@@ -735,6 +757,9 @@ final class Workspace {
                         throw LumaError("Remote approval expired or changed. Nothing was run.")
                     }
                 }
+                if snapshot?.permitsTaskPreview(claim) == true {
+                    previews.begin(id: claim.id, action: claim.action, label: command.label, hub: hub)
+                }
                 let message = try await command.run(approvedUntil: automatic ? job.approvedUntil : nil,
                                                     accountRun: automatic && job.accountRun == true) { value in
                     try local.commit { $0.notes.insert(Note(text: value), at: 0) }
@@ -744,6 +769,7 @@ final class Workspace {
                 let message = (error as? LumaError)?.message ?? "iOS couldn’t complete this request."
                 receipt = Receipt(id: job.id, target: connection.id, status: "failed", result: message)
             }
+            previews.finish(id: job.id, success: receipt.status == "done")
             if job.action == "timer" { await refreshTimers() }
             // Only direct pairings retry interrupted receipt delivery.
             if !connection.cloud {

@@ -107,9 +107,9 @@ export class MachinePool {
   record(self,sample){
     const d=this.hub.device(self,self)
     requireThat(d.platform!=='web',403,'Browsers cannot report machine capacity.')
-    const phone=phoneActions(d.platform) && (Array.isArray(sample?.capabilities) ||
+    const phone=phoneActions(d.platform) && (Array.isArray(sample?.capabilities) || typeof sample?.phoneScreen==='boolean' ||
       typeof sample?.mobileAI?.[d.platform==='ios'?'apple':'gemini']==='boolean')
-    if(phone && Object.keys(sample).every(k=>['capabilities','mobileAI','autoRun'].includes(k))){
+    if(phone && Object.keys(sample).every(k=>['capabilities','mobileAI','phoneScreen','autoRun'].includes(k))){
       this.hub.reportPhone(self,sample)
       return {ok:true}
     }

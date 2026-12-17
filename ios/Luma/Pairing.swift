@@ -43,7 +43,7 @@ struct PairingView: View {
                             Button("Clear") { input = "" }.font(.subheadline)
                         }
                         if invite.cloud {
-                            Text("The Luma sync relay can see routing and connection details. Task content is encrypted between your iPhone and coordinator. Shared clipboard, files and screen control are unavailable.")
+                            Text("The Luma sync relay can see routing and connection details. Task content is encrypted between your iPhone and coordinator. Clipboard sharing starts off. Screen sharing needs your approval here.")
                                 .font(.footnote).foregroundStyle(Color.muted)
                         }
                         Text("Only pair with a coordinator you trust. While Luma is open, this iPhone shares CPU and memory readings and whether on-device AI is available.")
@@ -208,9 +208,15 @@ struct PhoneAccessView: View {
                     Label("Local Network", systemImage: "wifi")
                     Text("iOS may ask when you connect to your coordinator. If you declined, allow Local Network for Luma in Settings before pairing again.")
                         .font(.footnote).foregroundStyle(Color.muted)
-                    Text("Clipboard history starts off. Select individual photos or files in the system picker to share them.")
-                        .font(.footnote).foregroundStyle(Color.muted)
                 }
+            }
+            Section("Sharing") {
+                Label("Clipboard history", systemImage: "clipboard")
+                Text("Open Clipboard after pairing to enable history and choose whether to sync copied items. iOS may ask for paste access.")
+                    .font(.footnote).foregroundStyle(Color.muted)
+                Label("Screen sharing", systemImage: "rectangle.on.rectangle")
+                Text("Review each request on this iPhone. You can share task names and progress separately without sharing your screen.")
+                    .font(.footnote).foregroundStyle(Color.muted)
             }
             Section("On the coordinator") {
                 Label(Self.aiHint, systemImage: "sparkles")

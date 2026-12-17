@@ -6,6 +6,7 @@ import java.text.NumberFormat;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Base64;
 import java.util.Locale;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -61,6 +62,32 @@ final class ChatSession {
         data.put("op", stop ? "stop" : "status");
         data.put("chatId", chat);
         data.put("turnId", turn);
+        return data;
+    }
+
+    // A preview belongs to one claimed job. Never include the command or its result.
+    static Map<String,Object> phoneFrame(String job, byte[] jpeg) {
+        return preview(false, job, jpeg);
+    }
+
+    static Map<String,Object> phoneScreen(String request, byte[] jpeg) {
+        return preview(true, request, jpeg);
+    }
+
+    private static Map<String,Object> preview(boolean screen, String job, byte[] jpeg) {
+        if (!valid(job)) throw new IllegalArgumentException();
+        Map<String,Object> data = new LinkedHashMap<>();
+        data.put("op", screen ? "phoneScreen" : "phoneFrame");
+        data.put(screen ? "id" : "jobId", job);
+        if (screen) data.put("action", jpeg == null ? "stop" : "frame");
+        else if (jpeg == null) data.put("stop", true);
+        if (jpeg != null) {
+            if (jpeg.length < 4 || jpeg.length > 15000 || jpeg[0] != (byte)0xff || jpeg[1] != (byte)0xd8
+                    || jpeg[jpeg.length - 2] != (byte)0xff || jpeg[jpeg.length - 1] != (byte)0xd9)
+                throw new IllegalArgumentException();
+            if (screen) data.put("scope", "screen");
+            data.put("image", Base64.getEncoder().encodeToString(jpeg));
+        }
         return data;
     }
 

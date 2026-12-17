@@ -12,6 +12,14 @@ struct ClipboardView: View {
     private var enabled: Bool { workspace.snapshot?.clipSync == true }
     private var history: [Clip] { enabled ? workspace.snapshot?.clips ?? [] : [] }
     private var busy: Bool { workspace.working || !workspace.online }
+    private var retention: String {
+        switch workspace.snapshot?.clipRetentionDays {
+        case 0: "History stays until deleted."
+        case 1: "History is kept for 1 day."
+        case let days?: "History is kept for \(days) days."
+        case nil: "Your coordinator sets the retention period."
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -20,21 +28,38 @@ struct ClipboardView: View {
                     Toggle("Shared history", isOn: Binding(
                         get: { enabled },
                         set: { value in Task { await workspace.updateClipboard(.enabled(value)) } }
-                    )).font(.headline).disabled(busy)
-                    Text("Devices on your account with history enabled can see these items. The coordinator keeps up to 50 entries for 24 hours, with 256 MiB of files per account.")
+                    )).font(.headline).disabled(busy || !workspace.clipboardAvailable)
+                    Text("Devices on your account with history enabled can see shared items. " + retention)
                         .font(.footnote).foregroundStyle(Color.muted)
-                    if !workspace.online {
+                    if enabled {
+                        Toggle("Sync copied text", isOn: Binding(
+                            get: { workspace.copied.text }, set: { workspace.copied.set(.text, $0) }
+                        )).disabled(!workspace.copied.text && busy)
+                        if workspace.filesAvailable {
+                            Toggle("Sync copied images and files", isOn: Binding(
+                                get: { workspace.copied.files }, set: { workspace.copied.set(.files, $0) }
+                            )).disabled(!workspace.copied.files && busy)
+                        }
+                        Text("When enabled, Luma shares new copies automatically while open, including the latest copy from other apps when you return. iOS may ask to allow pasting. Keep private items out of history.")
+                            .font(.footnote).foregroundStyle(Color.muted)
+                        if let notice = workspace.copied.notice { Text(notice).font(.footnote) }
+                    }
+                    if workspace.online && !workspace.clipboardAvailable {
+                        Text("Update your coordinator to share clipboard history over Luma sync.").font(.footnote)
+                    } else if !workspace.online {
                         Label("Reconnect to the coordinator to make changes.", systemImage: "wifi.exclamationmark")
                             .font(.footnote)
                     }
                 }.card()
                 if enabled {
                     VStack(alignment: .leading, spacing: 16) {
-                        Picker("Share", selection: $media) {
-                            Text("Text").tag(false)
-                            Text("Files & media").tag(true)
-                        }.pickerStyle(.segmented).disabled(workspace.working)
-                        if media { AttachmentComposer(workspace: workspace) }
+                        if workspace.filesAvailable {
+                            Picker("Share", selection: $media) {
+                                Text("Text").tag(false)
+                                Text("Files & media").tag(true)
+                            }.pickerStyle(.segmented).disabled(workspace.working)
+                        }
+                        if media && workspace.filesAvailable { AttachmentComposer(workspace: workspace) }
                         else { composer }
                     }.card()
                     Text("History").font(.headline)
@@ -60,7 +85,7 @@ struct ClipboardView: View {
                         }
                     }
                 } else {
-                    Label("Luma only reads text when you tap Paste. Review it before sharing.",
+                    Label("Enable shared history to paste and review items or turn on automatic sync.",
                           systemImage: "hand.raised").font(.subheadline).foregroundStyle(Color.muted)
                 }
             }.padding(20)
@@ -92,7 +117,7 @@ struct ClipboardView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         HStack {
             Button {
-                UIPasteboard.general.setItems([["public.utf8-plain-text": clip.text]], options: [.localOnly: true])
+                CopiedItems.copy(clip.text)
                 copied = clip.id
             } label: {
                 Label(copied == clip.id ? "Copied" : "Copy", systemImage: copied == clip.id ? "checkmark" : "doc.on.doc")

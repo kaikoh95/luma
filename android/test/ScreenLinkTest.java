@@ -27,12 +27,22 @@ public final class ScreenLinkTest {
         Set<String> paths = new HashSet<>(Arrays.asList("/home", "/goals", "/schedules",
                 "/clipboard", "/pair", "/usage", "/settings", "/workspace", "/chats", "/notes",
                 "/workflows", "/remotes", "/remotes/browsers", "/remotes/desktops", "/constellation", "/account"));
+        for (String page : new String[]{"chat", "chats", "remotes", "remotes/browsers", "remotes/desktops",
+                "notes", "notes/new", "goals", "schedules", "workflows", "clipboard", "advanced", "usage",
+                "settings", "account", "constellation", "history", "install"})
+            paths.add("/workspace/" + page);
         check(paths.size() == ScreenLink.values().length);
         for (String path : paths) {
             String url = "luma://open" + path;
             ScreenLink route = ScreenLink.parse(url);
-            check(route == ScreenLink.valueOf(path.substring(path.lastIndexOf('/') + 1).toUpperCase(Locale.ROOT)));
-            if (route.workspace != null) {
+            if (path.startsWith("/workspace/")) {
+                String target = path.equals("/workspace/remotes") ? path + "/browsers" : path;
+                check(("https://luma.kaikoh.io" + target).equals(route.workspace));
+                check(WorkspacePolicy.workspace(route.workspace));
+            } else {
+                check(route == ScreenLink.valueOf(path.substring(path.lastIndexOf('/') + 1).toUpperCase(Locale.ROOT)));
+            }
+            if (route.workspace != null && !path.startsWith("/workspace/")) {
                 String suffix = path.equals("/workspace") ? "" : path.equals("/remotes") ? "/remotes/browsers" : path;
                 check(route.workspace.equals("https://luma.kaikoh.io/workspace" + suffix));
             }
@@ -49,19 +59,32 @@ public final class ScreenLinkTest {
         }
         for (String invalid : new String[]{null, "", "luma://pair?code=example", "luma://open", "luma://open/",
                 "luma://open/%68ome", "luma://open/approve", "luma://open/ask", "luma://open/clipboard/paste",
-                "luma://open/execute", "luma://open/Goals", "luma://open//home"})
+                "luma://open/execute", "luma://open/Goals", "luma://open//home", "luma://open/workspace//notes",
+                "luma://open/workspace/../goals", "luma://open/workspace/notes/1", "luma://open/workspace/%63hat",
+                "luma://open/workspace/remotes%2Fbrowsers", "luma://open/workspace/https://example.test",
+                "luma://open/workspace/clipboard/paste"})
             check(ScreenLink.parse(invalid) == null);
 
         // The OS should offer only these paths, with invitations in a separate filter.
         Element manifest = DocumentBuilderFactory.newInstance().newDocumentBuilder()
                 .parse(new File("AndroidManifest.xml")).getDocumentElement();
         check(values(manifest, "uses-permission", "name").equals(Set.of("android.permission.INTERNET",
+                "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
+                "android.permission.POST_NOTIFICATIONS",
                 "com.android.alarm.permission.SET_ALARM")));
+        NodeList services = manifest.getElementsByTagName("service");
+        check(services.getLength() == 1);
+        Element screen = (Element)services.item(0);
+        check(screen.getAttribute("android:name").equals(".PhoneScreenService")
+                && screen.getAttribute("android:exported").equals("false")
+                && screen.getAttribute("android:foregroundServiceType").equals("mediaProjection")
+                && screen.getAttribute("android:stopWithTask").equals("true"));
         check(values(manifest, "uses-permission-sdk-23", "name").isEmpty());
         String direct = AccessGuide.describe(false, true, true, true);
         check(direct.contains("Clock") && direct.contains("HTTPS") && direct.contains("Enable on this phone"));
         String cloud = AccessGuide.describe(true, false, false, false);
-        check(!cloud.contains("Enable on this phone") && cloud.contains("unavailable with Luma sync"));
+        check(cloud.contains("Enable on this phone") && cloud.contains("Sync copied images and files"));
+        check(cloud.contains("Sync copied text") && cloud.contains("Android approval each time"));
         check(cloud.contains("No timer app") && cloud.contains("Maps unavailable") && cloud.contains("No browser"));
         check(cloud.contains("Luma intelligence") && direct.contains("rates and limits apply"));
         check(AccessGuide.failure("timer").contains("manually"));

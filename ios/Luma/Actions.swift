@@ -102,7 +102,7 @@ extension Command {
             try save(text)
             return "Saved in Luma on this iPhone."
         case .clipboard(let value):
-            UIPasteboard.general.setItems([["public.utf8-plain-text": value]], options: [.localOnly: true])
+            CopiedItems.copy(value)
             return "Copied to this iPhone."
         case .timer(let seconds):
             let center = UNUserNotificationCenter.current()

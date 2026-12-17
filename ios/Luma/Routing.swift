@@ -6,11 +6,24 @@ enum LumaURL: Equatable {
         case home, workspace, notes, goals, schedules, clipboard, devices, accounts, usage
     }
 
+    // Each destination is a fixed portal page. Never forward a URL supplied
+    // by the caller, a note identifier or a query string into the web view.
+    enum WorkspacePage: String, CaseIterable {
+        case chat, chats, remotes, browsers = "remotes/browsers", desktops = "remotes/desktops"
+        case notes, newNote = "notes/new", goals, schedules, workflows, clipboard, advanced
+        case usage, settings, account, constellation, history, install
+
+        var url: URL {
+            PortalNavigation.home.appending(path: self == .remotes ? Self.browsers.rawValue : rawValue)
+        }
+    }
+
     enum Widget: String, CaseIterable {
         case compose, note, timer, inbox
     }
 
     case screen(Screen)
+    case portal(WorkspacePage)
     case widget(Widget)
 
     init?(_ url: URL, paired: Bool) {
@@ -24,6 +37,11 @@ enum LumaURL: Equatable {
         let prefix = "luma://open/"
         guard link.hasPrefix(prefix) else { return nil }
         let name = String(link.dropFirst(prefix.count))
+        if name.hasPrefix("workspace/") {
+            guard let page = WorkspacePage(rawValue: String(name.dropFirst("workspace/".count))) else { return nil }
+            self = .portal(page)
+            return
+        }
         let destination: Screen
         switch name {
         case "settings", "pair": destination = .devices

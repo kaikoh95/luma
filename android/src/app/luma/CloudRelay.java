@@ -23,8 +23,8 @@ final class CloudRelay {
     PinnedHttps.Response request(String path, JSONObject data, String token, PinnedHttps.Cancellation read) throws Exception {
         TaskBox task = new TaskBox(path, pin, token, data.optString("code", null), data);
         String box = task.seal(new JSONObject(task.fields()).toString());
-        if (box.length() > 32768) throw new Hub.Error(0, "Shorten this Luma sync request.");
-        byte[] packet = new JSONObject().put("op", "send").put("pin", pin).put("box", box)
+        String route = task.route(data.optString("op"), box.length());
+        byte[] packet = new JSONObject().put("op", route).put("pin", pin).put("box", box)
                 .toString().getBytes(StandardCharsets.UTF_8);
         URL endpoint = new URL(Pairing.CLOUD + "/api/tasks");
         HttpsURLConnection c = (HttpsURLConnection)endpoint.openConnection();

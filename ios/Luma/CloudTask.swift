@@ -27,28 +27,36 @@ struct CloudTask {
             secret = token
             packet["token"] = token
             switch path {
-            case "state", "resources", "ask", "sessions", "placement", "shares", "unpair", "destinations", "goals", "schedules":
+            case "state", "resources", "ask", "sessions", "clipboard", "placement", "shares", "unpair", "destinations", "goals", "schedules":
                 packet["op"] = path
             default:
                 guard let match = path.wholeMatch(of: /jobs\/([A-Za-z0-9_-]+)\/resolve/) else {
-                    throw LumaError("Luma sync supports tasks only. Pair directly for shared clipboard history.")
+                    throw LumaError("This request is unavailable over Luma sync.")
                 }
                 packet["op"] = "resolve"
                 packet["id"] = String(match.1)
             }
         }
         key = SymmetricKey(data: SHA256.hash(data: Data(secret.utf8)))
-        let clear = try JSONSerialization.data(withJSONObject: packet)
+        let clear = try JSONSerialization.data(withJSONObject: packet, options: .withoutEscapingSlashes)
         let sealed = try AES.GCM.seal(clear, using: key, authenticating: Data(("luma.task.v1:request:" + pin).utf8))
         guard let combined = sealed.combined else { throw Self.invalid }
         let box = Self.encode(combined)
-        guard box.utf8.count <= 32768 else { throw LumaError("Shorten this Luma sync request.") }
-        body = try JSONSerialization.data(withJSONObject: ["op":"send", "pin":pin, "box":box])
+        let file = path == "clipboard" && json?["op"] as? String == "write"
+        guard box.utf8.count <= (file ? 760_000 : 32_768) else { throw LumaError("Shorten this Luma sync request.") }
+        body = try JSONSerialization.data(withJSONObject: ["op":file ? "clipFile" : "send", "pin":pin, "box":box])
     }
 
-    private static func encode(_ data: Data) -> String {
+    static func encode(_ data: Data) -> String {
         data.base64EncodedString().replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+
+    static func decode(_ box: String) -> Data? {
+        let base64 = box.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        let padded = base64 + String(repeating: "=", count: (4 - base64.utf8.count % 4) % 4)
+        guard let bytes = Data(base64Encoded: padded), encode(bytes) == box else { return nil }
+        return bytes
     }
 
     private struct Envelope: Decodable { let box: String }
@@ -57,9 +65,7 @@ struct CloudTask {
     func open(_ data: Data) throws -> (Int, Data) {
         guard data.count <= Self.limit,
               let box = try? JSONDecoder().decode(Envelope.self, from: data).box else { throw Self.invalid }
-        let base64 = box.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        let padded = base64 + String(repeating: "=", count: (4 - base64.utf8.count % 4) % 4)
-        guard let combined = Data(base64Encoded: padded), Self.encode(combined) == box,
+        guard let combined = Self.decode(box),
               let sealed = try? AES.GCM.SealedBox(combined: combined),
               let clear = try? AES.GCM.open(sealed, using: key, authenticating: Data(("luma.task.v1:response:" + pin).utf8)),
               let response = try? JSONDecoder().decode(Response.self, from: clear),
@@ -88,5 +94,25 @@ struct CloudTask {
             data.append(byte)
         }
         return try open(data)
+    }
+}
+
+extension Attachment {
+    var fingerprint: String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
+}
+
+struct ClipChunk: Decodable {
+    static let limit = 393_216
+    let id: String
+    let offset: Int
+    let bytes: String
+
+    func append(to data: inout Data, for clip: Clip) throws {
+        guard id == clip.id, offset == data.count, let size = clip.size, size <= Attachment.limit,
+              offset < size, bytes.utf8.count <= Self.limit * 4 / 3,
+              let block = CloudTask.decode(bytes), (1...min(Self.limit, size - offset)).contains(block.count) else {
+            throw LumaError("Unexpected attachment data. Refresh history and try again.")
+        }
+        data.append(block)
     }
 }

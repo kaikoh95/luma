@@ -21,13 +21,17 @@ import java.util.function.Consumer;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** A shared list of deliberately posted text and attachments. No clipboard observers or automatic reads. */
+/** History access, automatic text and automatic attachments each require a separate opt-in. */
 final class ClipboardHistory {
     interface Send { void request(String key, Object value, Runnable onSuccess); }
     private final Activity activity;
     private final Design d;
     private final Send send;
     private final ClipFiles files;
+    private final ClipboardSync copies;
+    private final boolean direct;
+    private boolean supported, media;
+    private int retention;
     private TextView activityLabel;
     private final Consumer<String> write;
     private final Function<String, String> deviceName;
@@ -39,23 +43,43 @@ final class ClipboardHistory {
     private int limit = 12;
     final Button entry;
 
-    ClipboardHistory(Activity activity, Design style, Send send, Function<String, String> name, Consumer<String> write, ClipFiles.Worker worker) {
+    ClipboardHistory(Activity activity, Design style, Hub hub, Runnable refresh, Send send,
+                     Function<String, String> name, Consumer<String> write, ClipFiles.Worker worker) {
         this.activity = activity;
         d = style;
         this.send = send;
         this.write = write;
         files = new ClipFiles(activity, worker);
+        direct = supported = media = !hub.cloud();
+        copies = new ClipboardSync(activity, hub, files, refresh, this::inHistory);
         deviceName = name;
         entry = d.button("Clipboard", INK, SOFT, v -> open());
     }
 
-    void update(JSONObject state) {
-        boolean next = state.optBoolean("clipSync", false);
+    private boolean inHistory(String text) {
+        for (int i = 0; i < clips.length(); i++) {
+            JSONObject item = clips.optJSONObject(i);
+            if (item != null && text.equals(item.opt("text"))) return true;
+        }
+        return false;
+    }
+
+    void update(JSONObject state, boolean active) {
+        boolean available = direct || Boolean.TRUE.equals(state.opt("clipSyncV1"));
+        boolean next = available && Boolean.TRUE.equals(state.opt("clipSync"));
         JSONArray data = state.optJSONArray("clips");
         clips = next && data != null ? data : new JSONArray();
         entry.setText(next && clips.length() > 0 ? "Clipboard · " + clips.length() : "Clipboard");
         entry.setContentDescription("Shared clipboard. " + (next ? clips.length() + " items" : "Off"));
-        boolean changed = next != enabled;
+        boolean attachments = direct || Boolean.TRUE.equals(state.opt("clipFilesV1"));
+        boolean changed = next != enabled || supported != available || media != attachments;
+        supported = available;
+        media = attachments;
+        retention = state.optInt("clipRetentionDays", -1);
+        if (!next || (!media && copies.enabled(true))) copies.active(false);
+        if (!next && copies.enabled(false)) copies.choose(false, false);
+        if ((!next || !media) && copies.enabled(true)) copies.choose(true, false);
+        copies.active(active && next);
         if (enabled && !next) { files.close(); ClipProvider.clear(activity); }
         enabled = next;
         if (dialog != null && dialog.isShowing()) {
@@ -64,13 +88,16 @@ final class ClipboardHistory {
         }
     }
 
+    void pause() { copies.active(false); }
+    void focus() { copies.focus(); }
+
     void setBusy(boolean active) {
         if (activityLabel != null)
             activityLabel.setVisibility(active ? android.view.View.VISIBLE : android.view.View.GONE);
     }
 
     void documentResult(int request, int result, android.content.Intent data) {
-        if (enabled) files.result(request, result, data);
+        if (enabled && media) files.result(request, result, data);
     }
 
     void dismiss() {
@@ -79,6 +106,7 @@ final class ClipboardHistory {
     }
 
     void close() {
+        copies.close();
         dismiss();
         clips = new JSONArray();
         enabled = false;
@@ -102,6 +130,24 @@ final class ClipboardHistory {
             dialog.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
     }
 
+    private void syncOption(boolean attachments) {
+        String title = attachments ? "Sync copied images and files" : "Sync copied text";
+        String items = attachments ? "newly copied files and images up to 32 MiB with Android access" : "new plain text";
+        Button toggle = d.button("", TEAL, MINT, null);
+        Runnable label = () -> toggle.setText(title + " · " + (copies.enabled(attachments) ? "On" : "Off"));
+        label.run();
+        toggle.setOnClickListener(v -> {
+            if (copies.enabled(attachments)) { copies.choose(attachments, false); label.run(); return; }
+            new AlertDialog.Builder(activity).setTitle(title + "?")
+                .setMessage("When Luma has focus, including when you return from another app, Luma shares " +
+                    items + " with your enabled devices. Luma skips items marked sensitive, but private content can still be shared. You can turn this off here.")
+                .setPositiveButton("Turn on", (dialog, which) -> {
+                    if (enabled && toggle.isAttachedToWindow()) { copies.choose(attachments, true); label.run(); }
+                }).setNegativeButton("Not now", null).show();
+        });
+        d.add(content, toggle, 10);
+    }
+
     private void panel() {
         content.removeAllViews();
         activityLabel = d.label("Working…", 14, TEAL, true);
@@ -109,14 +155,24 @@ final class ClipboardHistory {
         setBusy(false);
         displayed = null;
         limit = 12;
+        if (!supported) {
+            d.add(content, d.label("Update your coordinator to share clipboard text over Luma sync.", 15, MUTED, false), 4);
+            return;
+        }
+        String keep = retention == 0 ? "History stays until deleted." :
+                retention > 0 ? "Your account keeps history for up to " + retention + " days." :
+                "Your coordinator controls how long history is kept.";
         if (!enabled) {
-            d.add(content, d.label("Share text and files", 18, INK, true), 4);
-            d.add(content, d.label("Only devices with sharing enabled on your account see this history. The coordinator stores up to 50 entries for 24 hours. This phone only shares items you send.", 15, MUTED, false), 10);
+            d.add(content, d.label(media ? "Share text and files" : "Share text", 18, INK, true), 4);
+            d.add(content, d.label("Only enabled devices on your account see this history. " + keep +
+                    " Syncing copied items is a separate choice.", 15, MUTED, false), 10);
             d.add(content, d.button("Enable on this phone", WHITE, TEAL,
                     v -> send.request("enabled", true, () -> {})), 19);
             return;
         }
-        d.add(content, d.label("Visible on your account’s enabled devices. Keep passwords and private codes out of history.", 14, MUTED, false), 0);
+        d.add(content, d.label(keep + " Keep passwords and private codes out of history.", 14, MUTED, false), 0);
+        syncOption(false);
+        if (media) syncOption(true);
         EditText input = d.field("Paste or type text", 1800);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         input.setBackground(d.shape(PAPER, 14, true));
@@ -134,7 +190,7 @@ final class ClipboardHistory {
             }
         });
         LinearLayout row = d.layout(true);
-        d.inline(row, d.button("Paste", INK, SOFT, v -> files.paste(input)), 0, true);
+        d.inline(row, d.button("Paste", INK, SOFT, v -> files.paste(input, media)), 0, true);
         d.inline(row, d.button("Share", WHITE, TEAL, v -> {
             String text = input.getText().toString();
             if (text.trim().isEmpty()) { input.setError("Enter text to share."); return; }
@@ -145,10 +201,18 @@ final class ClipboardHistory {
             });
         }), 8, true);
         d.add(content, row, 8);
-        d.add(content, d.button("Choose file or media", WHITE, TEAL, v -> files.pick()), 9);
-        d.add(content, d.label("Up to 32 MiB per item · 256 MiB per account", 12, MUTED, false), 6);
+        if (media) {
+            d.add(content, d.button("Choose file or media", WHITE, TEAL, v -> files.pick()), 9);
+            d.add(content, d.label("Up to 32 MiB per item · 256 MiB per account", 12, MUTED, false), 6);
+        } else d.add(content, d.label("Update your coordinator to share files and media.", 13, MUTED, false), 8);
         d.add(content, d.button("Disable on this phone", TEAL, MINT,
-                v -> send.request("enabled", false, () -> {})), 9);
+                v -> {
+                    copies.active(false);
+                    copies.choose(false, false);
+                    copies.choose(true, false);
+                    panel();
+                    send.request("enabled", false, () -> {});
+                }), 9);
         history = d.layout(false);
         d.add(content, history, 10);
         renderClips();
@@ -173,6 +237,7 @@ final class ClipboardHistory {
             LinearLayout card = d.card();
             d.add(card, d.label(from, 13, MUTED, true), 0);
             boolean file = !"text".equals(clip.optString("kind", "text"));
+            if (file && !media) continue;
             if (file) d.add(card, d.label(ClipFiles.description(clip), 13, TEAL, true), 8);
             TextView value = d.label(file ? clip.optString("name", text) : text, 16, INK, file);
             value.setMaxLines(5);

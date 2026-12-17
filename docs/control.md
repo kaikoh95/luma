@@ -13,7 +13,7 @@ The coordinator keeps Luma accounts, pairing records and permissions. Joining a 
 | Request a screen | Off for every account, including the owner | Under **Settings → Constellation → People** on the host choose **This machine · Screen control** for a local account or **Linked account · Screen control** for your own linked account. Choose **Allow requests**. |
 | Agent input on a shared screen | Off unless explicitly granted | Choose **Also allow reviewed agent steps** for one plan at a time. **Allow app tasks** also allows the selected model to activate ordinary controls in a single supported window. |
 | Remote tmux attachment | Off for ordinary screen requests | On a Mac or Linux desktop, select **Allow tmux attachment** when approving an owner session. A trusted owner web workspace with **Full control** on a Mac coordinator can receive this access automatically. |
-| Share clipboard history | On for new supported desktop pairings | Check capture switches on each device. The portal reads clips from enabled devices on the same account. The default retention is 90 days. |
+| Share clipboard history | On for new supported desktop pairings, off on phones | [Choose text and file sync separately on phones](mobile.md#sync-copied-items). Check capture switches on each device. The portal reads clips from enabled devices on the same account. The default retention is 90 days. |
 
 Granting screen control gives someone much broader access than allowing a specific app action. Close private windows before sharing. Do not enter passwords or codes during a session. Turning off screen control prevents future requests from that account and ends its active session. Revoke regular action permissions separately.
 

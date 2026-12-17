@@ -1,7 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.luma"
-    android:versionCode="75" android:versionName="0.6.75">
+    android:versionCode="76" android:versionName="0.6.76">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM"/>
     <queries>
         <intent><action android:name="android.intent.action.SET_TIMER"/></intent>
@@ -35,6 +38,24 @@
                 <data android:scheme="luma"/>
                 <data android:host="open"/>
                 <data android:path="/workspace"/>
+                <data android:path="/workspace/chat"/>
+                <data android:path="/workspace/chats"/>
+                <data android:path="/workspace/remotes"/>
+                <data android:path="/workspace/remotes/browsers"/>
+                <data android:path="/workspace/remotes/desktops"/>
+                <data android:path="/workspace/notes"/>
+                <data android:path="/workspace/notes/new"/>
+                <data android:path="/workspace/goals"/>
+                <data android:path="/workspace/schedules"/>
+                <data android:path="/workspace/workflows"/>
+                <data android:path="/workspace/clipboard"/>
+                <data android:path="/workspace/advanced"/>
+                <data android:path="/workspace/usage"/>
+                <data android:path="/workspace/settings"/>
+                <data android:path="/workspace/account"/>
+                <data android:path="/workspace/constellation"/>
+                <data android:path="/workspace/history"/>
+                <data android:path="/workspace/install"/>
                 <data android:path="/chats"/>
                 <data android:path="/notes"/>
                 <data android:path="/workflows"/>
@@ -52,6 +73,8 @@
                 <data android:path="/pair"/>
             </intent-filter>
         </activity>
+        <service android:name=".PhoneScreenService" android:foregroundServiceType="mediaProjection"
+            android:exported="false" android:stopWithTask="true"/>
         <provider android:name=".ClipProvider" android:authorities="app.luma.clips"
             android:exported="false" android:grantUriPermissions="true"/>
         <receiver android:name=".LumaWidget" android:exported="false"

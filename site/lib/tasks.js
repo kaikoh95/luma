@@ -28,7 +28,7 @@ const fields = {
   issue: [], register: ['ticket'], persist: ['key'], create: ['key', 'pin'], activate: ['key', 'pin'],
   remove: ['key', 'pin'], disable: ['key'], peek: ['key'], receive: ['key'],
   legacy: ['key','pin'], migrated: ['key','pin','id','baseHash'], stored: ['key','id','result'],
-  result: ['key', 'id', 'box'], send: ['pin', 'box'], screen: ['pin','box'], noteFile: ['pin','box'],
+  result: ['key', 'id', 'box'], send: ['pin', 'box'], screen: ['pin','box'], clipFile: ['pin','box'], noteFile: ['pin','box'],
   pools: [], link: ['pin', 'receipt', 'box'], leave: ['id'],
   transcript: ['id'], saveTranscript: ['id', 'revision', 'box']
 }
@@ -66,7 +66,7 @@ function valid(body) {
     if (name === 'id') return identifier(value)
     if (name === 'pin' || name === 'baseHash') return hash(value)
     if (name !== 'box') return /^[A-Za-z0-9_-]{43}$/.test(value)
-    return box(value, {send:65536, screen:760000, noteFile:760000, result:maxResult, link:4096, saveTranscript:131072}[body.op])
+    return box(value, {send:65536, screen:760000, clipFile:760000, noteFile:760000, result:maxResult, link:4096, saveTranscript:131072}[body.op])
   })
 }
 
@@ -619,7 +619,8 @@ export function tasks({clientId, secret, supabase, origin, dir, store, receiveMs
     if (accountOps.has(op)) {
       return poolRequest(b,await account(req),res)
     }
-    if (op === 'send' || op === 'screen' || op === 'noteFile') {
+    const nativeUpload = op === 'screen' || op === 'clipFile'
+    if (op === 'send' || nativeUpload || op === 'noteFile') {
       const pin = proof('pin', b.pin)
       // Legacy native clients send no cookie or binding. They retain access
       // only on unlinked routes. Always re-read the route after verifying a cookie.
@@ -639,12 +640,12 @@ export function tasks({clientId, secret, supabase, origin, dir, store, receiveMs
         requireThat(![...pending.values()].some(item=>item.pin===pin && item.noteFile),429)
         limit('noteFile:'+pin,100)
       }
-      // Only established native pairings may return an encrypted frame.
-      // Keep at most one large upload per pairing in volatile memory.
-      if(op==='screen'){
+      // Frames and clipboard chunks share a single in-memory upload slot per
+      // active native pairing. Only the coordinator can inspect their contents.
+      if(nativeUpload){
         requireThat(grant.active && !bound && !grant.link && !req.headers.origin && !user)
-        requireThat(![...pending.values()].some(item=>item.pin===pin && item.screen),429)
-        limit('screen:'+pin,90)
+        requireThat(![...pending.values()].some(item=>item.pin===pin && item.nativeUpload),429)
+        limit(op+':'+pin,op==='clipFile'?100:90)
       }
       limit('send:'+pin, 150)
       limit('inbox:'+key, 300)
@@ -652,7 +653,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, receiveMs
         const ids = await membership(auth)
         requireThat(routes.pin(pin) === grant && ids.has(grant.link.id))
       }
-      return deliver(res,{key,pin,screen:op==='screen',noteFile:op==='noteFile',pinHash:digest(b.pin),box:b.box,expires:Date.now()+sendMs,
+      return deliver(res,{key,pin,nativeUpload,noteFile:op==='noteFile',pinHash:digest(b.pin),box:b.box,expires:Date.now()+sendMs,
         user,active:grant.active && !grant.link ? grant : null})
     }
     routes.sweep()

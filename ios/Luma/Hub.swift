@@ -100,7 +100,7 @@ final class Hub: Sendable {
         if let json {
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try JSONSerialization.data(withJSONObject: json)
+            request.httpBody = try JSONSerialization.data(withJSONObject: json, options: .withoutEscapingSlashes)
         }
         if path == "sessions", json?["op"] as? String == "watch" {
             request.timeoutInterval = 16
@@ -135,7 +135,7 @@ final class Hub: Sendable {
         let phone = await PhoneInventory.discover()
         let pair: Paired = try await hub.request("pair", [
             "name": name, "platform": "ios", "code": invite.code, "capabilities": phone.capabilities,
-            "mobileAI": phone.model.report
+            "mobileAI": phone.model.report, "phoneScreen": true
         ])
         guard !pair.token.isEmpty, !pair.deviceId.isEmpty else { throw LumaError("Incomplete pairing response.") }
         return Connection(base: invite.base, pin: invite.pin, token: pair.token, id: pair.deviceId)
@@ -146,6 +146,7 @@ final class Hub: Sendable {
         if cloudPin != nil, let report, !report.isEmpty {
             let phone = await PhoneInventory.discover()
             var reading: [String: Any] = report
+            reading["phoneScreen"] = true
             reading["mobileAI"] = phone.model.report
             reading["capabilities"] = phone.capabilities
             if autoRun { reading["autoRun"] = true }
@@ -153,8 +154,10 @@ final class Hub: Sendable {
         }
         var state: Snapshot = try await request("state", body)
         if cloudPin != nil {
-            state.clipSync = false
-            state.clips = []
+            state.clipSync = state.clipSyncV1 == true && state.clipSync == true
+            let files = state.clipFilesV1 == true
+            state.clips = state.clipSync == true
+                ? Array((state.clips ?? []).filter { files || $0.isText }.prefix(50)) : []
         }
         return state
     }
@@ -163,6 +166,7 @@ final class Hub: Sendable {
         guard token != nil, !sample.isEmpty else { return }
         let phone = await PhoneInventory.discover()
         var body: [String: Any] = sample
+        body["phoneScreen"] = true
         body["mobileAI"] = phone.model.report
         body["capabilities"] = phone.capabilities
         if autoRun { body["autoRun"] = true }
@@ -244,6 +248,30 @@ final class Hub: Sendable {
         return nil
     }
 
+    func phoneScreen(id: String, frame: Data? = nil, fullDisplay: Bool = false) async throws -> Bool {
+        var data: [String: Any] = ["op": "phoneScreen", "id": id, "action": "stop"]
+        if let frame {
+            guard (1...15_000).contains(frame.count) else { return false }
+            data["action"] = "frame"
+            data["image"] = frame.base64EncodedString()
+            data["scope"] = fullDisplay ? "screen" : "app"
+        }
+        let response: Acknowledgement = try await request("sessions", data)
+        return response.ok
+    }
+
+    func phoneFrame(jobID: String, jpeg: Data?) async throws {
+        var data: [String: Any] = ["op": "phoneFrame", "jobId": jobID]
+        if let jpeg {
+            guard (1...15_000).contains(jpeg.count) else { throw LumaError("Preview unavailable.") }
+            data["image"] = jpeg.base64EncodedString()
+        } else {
+            data["stop"] = true
+        }
+        let response: Acknowledgement = try await request("sessions", data)
+        guard response.ok else { throw LumaError("Preview unavailable.") }
+    }
+
     func resolve(_ id: String, status: String, result: String? = nil, approval: Int64? = nil) async throws -> Job {
         guard id.wholeMatch(of: /[A-Za-z0-9_-]+/) != nil else { throw LumaError("Invalid request ID.") }
         var json: [String:Any] = ["status": status]
@@ -285,7 +313,39 @@ final class Hub: Sendable {
         return request
     }
 
+    private struct Transfer: Decodable { let id: String }
+    private struct Written: Decodable { let ok: Bool; let offset: Int; let clip: Clip? }
+
+    private func cloudUpload(_ item: Attachment) async throws -> Clip {
+        let transfer: Transfer = try await request("clipboard", [
+            "op": "begin", "name": item.name, "size": item.data.count, "mime": item.mime
+        ])
+        let id = transfer.id
+        guard UUID(uuidString: id)?.uuidString.lowercased() == id else { throw LumaError("Invalid transfer ID.") }
+        do {
+            var offset = 0
+            while offset < item.data.count {
+                try Task.checkCancellation()
+                let end = min(offset + ClipChunk.limit, item.data.count)
+                let saved: Written = try await request("clipboard", [
+                    "op": "write", "id": id, "offset": offset, "bytes": CloudTask.encode(item.data.subdata(in: offset..<end))
+                ])
+                guard saved.ok, saved.offset == end else { throw LumaError("The upload was interrupted.") }
+                if end == item.data.count, let clip = saved.clip, !clip.isText,
+                   clip.size == end, clip.fingerprint == item.fingerprint { return clip }
+                guard saved.clip == nil else { throw LumaError("The file changed during upload.") }
+                offset = end
+            }
+            throw LumaError("Incomplete upload.")
+        } catch {
+            // A cancelled caller cannot make a final request on its own task.
+            Task { let _: Acknowledgement? = try? await self.request("clipboard", ["op":"cancel", "id":id]) }
+            throw error
+        }
+    }
+
     func upload(_ item: Attachment) async throws -> Clip {
+        if cloudPin != nil { return try await cloudUpload(item) }
         var request = try fileRequest("")
         request.httpMethod = "POST"
         request.setValue(item.mime, forHTTPHeaderField: "Content-Type")
@@ -307,6 +367,18 @@ final class Hub: Sendable {
         guard !clip.isText, UUID(uuidString: clip.id) != nil, let name = clip.name,
               let size = clip.size, (1...Attachment.limit).contains(size) else {
             throw LumaError("This attachment is unavailable.")
+        }
+        if cloudPin != nil {
+            var data = Data()
+            data.reserveCapacity(size)
+            while data.count < size {
+                try Task.checkCancellation()
+                let packet: ClipChunk = try await request("clipboard", ["op":"read", "id":clip.id, "offset":data.count])
+                try packet.append(to: &data, for: clip)
+            }
+            let item = try Attachment(name: name, data: data, mime: clip.mime)
+            guard item.fingerprint == clip.fingerprint else { throw LumaError("The file changed during download.") }
+            return item
         }
         let request = try fileRequest("/" + clip.id)
         let (bytes, response) = try await session.bytes(for: request)

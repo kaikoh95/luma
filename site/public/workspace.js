@@ -1,4 +1,5 @@
 import {chatAgent,chatProviderPicker,phoneTurn} from '/agent-routing.js'
+import {phonePreview} from '/phone-preview.js'
 import {composerFiles,checkChatSize} from '/agent-files.js'
 import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers,browserResults,returnedBrowsers,browserMonitor} from '/browser-review.js'
 import {workflowLibrary,referenceSource,mentionField,promptLimit} from '/workflows.js'
@@ -262,8 +263,22 @@ async function readBrowser(data,signal){
 }
 const syncBrowserResults=browserResults(readBrowser)
 const monitor=browserMonitor($('chat-browser-live'),readBrowser)
+const phone=phonePreview((floating,shown)=>{
+  if(!currentHistory() || wakeQueued || (!floating && feed.hidden)) return
+  const row=floating?shown:turns.get(chatId)
+  if(!ownTurn(row) || chats.linkedTurn(row.chatId) || !chats.hasLocal(row.chatId)) return
+  // Sending a follow-up briefly leaves no committed turn. Only an existing
+  // phone share can remain visible in that same chat while it syncs.
+  const exact=chats.atTurn(row.chatId,row.turnId,false) || chats.atTurn(row.chatId,row.turnId,true)
+  return {scope:[generation,peer.id,peer.pool],state:latest,chatId:row.chatId,turnId:exact?row.turnId:undefined}
+},async(data,signal)=>{
+  if(data.op!=='phonePreview') await session(false,signal)
+  const result=await task('sessions',data,undefined,signal)
+  await session(false,signal)
+  return result
+})
 const assistant=mountConductor({discover,settings,references,screen:()=>screen?.appTask(),submit:submitLuma,open:openLuma,navigate:navigateLuma,stop:stopLuma,
-  readBrowser,
+  readBrowser,phonePanel:phone.panel,
   async voiceRequest(data,signal){
     if(document.hidden || lumaReason()) throw Error(lumaUnavailable)
     const result=await task('sessions',data,undefined,signal)
@@ -341,6 +356,7 @@ function syncLuma(){
   const checking=!!scope && latest.account?.id==='owner' && latest.account.role==='owner' &&
     latest.agent?.enabled===true && latest.agent?.lumaAgent===true && !!reason
   assistant.sync({scope,returned:resultTabs(),agent:latest?.agent,devices:latest?.devices,defaultTarget:$('target').value,available:!!scope && !reason,checking,reason,sessions,archivedChatIds:latest?.archivedChatIds})
+  phone.sync()
 }
 function tracking(t){
   const ref=assistant.tracking()
@@ -720,6 +736,7 @@ function updatePageLoading(){
 }
 document.querySelector('.workspace').addEventListener('workspacepage',({detail})=>{
   initialPage=detail
+  phone.sync()
   refreshMethods()
   updatePageLoading()
   if(detail==='desktops') showDesktops()

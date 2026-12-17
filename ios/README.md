@@ -12,7 +12,7 @@ Luma Intelligence uses the providers you configure on your machines. Your provid
 
 ## Development build
 
-The source project uses iPhone app and widget version **0.6.75**, build **75**. Running `./package-ipa.sh` locally creates **Luma-iOS-unsigned.ipa** with an arm64 Release build for iOS 17 or later. Installation requires signing and provisioning **both** the app and the embedded widget with your own team. The widget identifier must be the app identifier plus `.quick`. The simplest way to run on your own phone is to open the source project in Xcode and follow the steps below. Apple explains [development device registration and distribution](https://developer.apple.com/documentation/xcode/distributing-apps-to-your-development-devices).
+The source project uses iPhone app and widget version **0.6.76**, build **76**. Running `./package-ipa.sh` locally creates **Luma-iOS-unsigned.ipa** with an arm64 Release build for iOS 17 or later. Installation requires signing and provisioning **both** the app and the embedded widget with your own team. The widget identifier must be the app identifier plus `.quick`. The simplest way to run on your own phone is to open the source project in Xcode and follow the steps below. Apple explains [development device registration and distribution](https://developer.apple.com/documentation/xcode/distributing-apps-to-your-development-devices).
 
 The unsigned archive supports personal re-signing. It includes the light Luma icon in iPhone 2× and 3× sizes using Apple’s [bundle icon files](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleicons/cfbundleprimaryicon/cfbundleiconfiles). For dark icons or App Store distribution, use Xcode with the full asset catalog and the appropriate signing and distribution workflow.
 
@@ -55,9 +55,24 @@ Pair only with a trusted coordinator and account. While Luma is open, devices an
 
 Luma checks the destination and action when claiming a request. Automatic authorization lasts one minute. Expired requests need manual review. Eligible routines can run unattended after you start or schedule them. Clipboard writes, reminders and Apple Shortcuts are excluded from unattended routines. Screen sessions have a separate consent process on supported Macs.
 
+## Phone previews in chat
+
+For a paired owner device, choose **Share task previews** on your iPhone or select **Not now**. Change this later in **This iPhone → Devices**. The setting lasts for this pairing. During an eligible action the originating chat sees the task name and progress shown in Luma’s status panel. The panel excludes message text, answers and the rest of your screen. Tap **Stop** to turn off previews.
+
+Screen sharing requires a separate decision for each session. Open Luma on the phone, check who is requesting access, and tap **Share screen** or **Decline**. Follow the iOS prompt. Keep private information off screen until sharing ends. This sends a low-rate video preview without audio or remote touch input. Tap **Stop** in Luma to end the session. The session also ends if the viewer disconnects or capture is interrupted.
+
+- Builds made with Xcode 26 use [ReplayKit](https://developer.apple.com/documentation/replaykit/rpscreenrecorder) to share Luma while it’s in the foreground. Leaving Luma ends the share.
+- When built with the iOS 27 SDK and run on iOS 27 or later, Luma uses Apple’s [ScreenCaptureKit picker](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios). Display sharing can show other apps. Follow the system sharing indicator when outside Luma.
+
 ## Links to screens
 
 Use Luma’s [custom URL scheme](https://developer.apple.com/documentation/xcode/defining-a-custom-url-scheme-for-your-app) from Shortcuts or another app. Luma accepts only the exact spellings below. Links change the visible screen without sending a request, approving an action, changing settings or filling in a draft.
+
+For a workspace page, use `luma://open/workspace/` followed by a page name. For example, `luma://open/workspace/remotes/desktops` opens **Remotes → Desktops**. The same links work on iOS and Android, even before pairing. The workspace may ask you to sign in.
+
+- Chat and planning pages include `chat`, `chats`, `notes`, `notes/new`, `goals`, `schedules` and `workflows`.
+- Device pages include `remotes` (Browsers), `remotes/browsers`, `remotes/desktops`, `clipboard`, `advanced` and `constellation`.
+- Account and setup pages include `usage`, `settings`, `account`, `history` and `install`.
 
 | Link | Paired iPhone |
 | --- | --- |
@@ -92,7 +107,7 @@ Ask your coordinator owner for a Luma sync invitation and pair using the same st
 
 The phone uses system HTTPS trust for this exact host. Task requests and responses are also encrypted between the phone and the coordinator. The relay sees a private routing value and network metadata such as timing and message sizes. The coordinator can read task contents. Resource readings travel inside the encrypted foreground refresh.
 
-The **This iPhone** sync connection excludes shared clipboard history, attachments and screen control. An explicit text command such as `Copy welcome home` still sends the text as part of your task. For native shared history or file transfer, use a direct invitation over Wi-Fi or Tailscale. If a Luma sync response is interrupted, check activity and the destination before sending the command again. Luma does not automatically resend it. Use **Workspace → Remotes** to work on supported paired computers.
+The **This iPhone** connection supports optional clipboard history, attachments and phone previews with an updated coordinator. Luma sync encrypts these transfers between your phone and coordinator. An explicit command such as `Copy welcome home` still writes to your phone with history off. If a Luma sync response is interrupted, check activity and the destination before sending the command again. Luma does not automatically resend it. Use **Workspace → Remotes** to work on supported paired computers.
 
 ## Connecting over Tailscale
 
@@ -146,9 +161,13 @@ Leave the coordinator running. Writing starts automatically. Keep Luma open on r
 
 ## Clipboard history
 
-Open the clipboard icon and enable **Shared history** separately on each device. The iPhone never reads clipboard contents automatically. Tap the [system Paste button](https://developer.apple.com/documentation/swiftui/pastebutton), review the text and choose **Share**. You can also type text directly. The coordinator holds up to 50 entries per account for 24 hours. Devices on that account with history enabled can see them. Sharing a device with another account does not include clipboard history. The limit per item is 1,800 UTF-16 units. Keep sensitive text out of shared history.
+In **This iPhone**, tap the clipboard icon and enable **Shared history** separately on each device. This works with direct pairing and Luma sync. Devices on your account with history enabled can see shared items. The phone shows recent history and the coordinator’s retention setting. Sharing a device with another account keeps the clipboard private to your account.
 
-Choose **Files & media** to select a photo, video or file, or explicitly paste an image. Check the name and size, then tap **Share file**. Each attachment can be up to 32 MiB. The 50-item, 24-hour history allows 256 MiB of files per account. Images and videos may include location metadata.
+- Tap the [system Paste button](https://developer.apple.com/documentation/swiftui/pastebutton) or type text, review it and choose **Share**. The limit is 1,800 UTF-16 units.
+- Choose **Files & media** to select a photo, video or file, or paste a supported item. Check the name and size, then tap **Share file**. Each attachment can be up to 32 MiB, with up to 256 MiB per account. Originals can include location and other metadata. Luma verifies the file’s SHA-256 digest after transferring it through Luma sync.
+- To share new copies automatically, enable **Sync copied text** or **Sync copied images and files**. Each starts off. Your choices last for this pairing until you switch them or shared history off. Luma checks while it’s in the foreground, including the latest copy when you return. iOS can ask you to allow pasting from another app. If denied, use **Paste** or review iOS Settings before enabling sync again.
+
+Luma skips copies it made, known sensitive markers and likely private text such as verification codes. These checks can miss private data. Turn off automatic sharing before copying anything sensitive. Automatic sync supports one item at a time. If an app provides only a file path or link, use the Files picker.
 
 In history, tap the eye to preview supported images or the share icon to use the iOS share sheet and **Save to Files**. Luma only downloads a shared file when you request it. Previews use a thumbnail of the first raster image frame, capped at 600 pixels. Original images over 50 megapixels or 16,384 pixels per side can still be saved. Temporary export files use complete file protection and are removed after sharing or at the next launch.
 
@@ -196,7 +215,7 @@ For a private signed development build, first configure your team, app identifie
 
 ## Verify from macOS
 
-Install the root Node dependencies first. Run `./ios/check.sh` from the project root for an unsigned arm64 simulator build or `./ios/check.sh iphoneos` for the device SDK. Both verify the registered URL schemes, navigation destinations, malformed links and widget routes. Both also run an isolated test against a temporary loopback coordinator with the real Swift client, including chat recovery, duplicate turn detection, Stop, Steer, offline Luma sync packet validation against the coordinator’s encryption code, resource reports, device choices, remote approval with two test phones, a mismatched certificate check, two-account pairing, per-action sharing, sender identity, revocation, Tailscale address parsing, approval, results, clipboard isolation, byte-for-byte PNG and binary file transfers, routine retries, a writing workflow with a mock writer, weekly schedule creation and controls, cancellation and unpair. The script skips icon catalog compilation when Xcode has no simulator runtime. A regular Xcode build with a runtime includes the catalog.
+Install the root Node dependencies first. Run `./ios/check.sh` from the project root for an unsigned arm64 simulator build or `./ios/check.sh iphoneos` for the device SDK. Both verify the registered URL schemes, navigation destinations, malformed links and widget routes. Both also run an isolated test against a temporary loopback coordinator with the real Swift client, including chat recovery, duplicate turn detection, Stop, Steer, offline Luma sync packet validation against the coordinator’s encryption code, resource reports, device choices, remote approval with two test phones, a mismatched certificate check, two-account pairing, per-action sharing, sender identity, revocation, Tailscale address parsing, approval, results, clipboard isolation, byte-for-byte PNG and binary file transfers, partial clip validation, task preview and screen sharing protocol checks, routine retries, a writing workflow with a mock writer, weekly schedule creation and controls, cancellation and unpair. The script skips icon catalog compilation when Xcode has no simulator runtime. A regular Xcode build with a runtime includes the catalog.
 
 The test coordinator also sends a literal question to a simulated Apple Intelligence device. The Swift client checks owner authorization, claims the job, submits a bounded fixture answer and reports when the model becomes unavailable. The test does not invoke a live model.
 

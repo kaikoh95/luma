@@ -146,6 +146,7 @@ export class Hub {
         dirty=true
       }
       if (job.status==='running' && Date.now()-Date.parse(job.startedAt)>300000) {
+        this.sessions?.phonePreviews?.release(job)
         Object.assign(job,{status:'failed', result:'No receipt. Check the device before trying again.'})
         dirty=true
       }
@@ -211,6 +212,7 @@ export class Hub {
       if(!shared && viewer.id==='owner' && phoneActions(device.platform)){
         const ai=localAI(device.platform,this.clipOwner(device.id)?.mobileAI)
         if(ai) device.mobileAI=ai
+        if(this.clipOwner(device.id)?.phoneScreen===true) device.phoneScreen=true
       }
       if(device.id===baseId && self!==baseId) device.name=this.data.pool?.name||defaultName(this.hostPlatform)
       list.push({...device,shared,accountName:this.account(device.accountId).name})
@@ -262,7 +264,7 @@ export class Hub {
       profile.autoMedia??=true
     }
   }
-  pair({name,platform,capabilities,code,catalog,clipSync,mobileAI},browser=false) {
+  pair({name,platform,capabilities,code,catalog,clipSync,mobileAI,phoneScreen},browser=false) {
     const i=this.invite
     requireThat(i && i.expires>Date.now() && i.code===code,403,'This invite is invalid or has expired. Create a fresh code on the coordinator.')
     const supported=browser?platform==='web' && i.browser===true && []:
@@ -275,6 +277,7 @@ export class Hub {
     const expiry=i.cloudPin && this.data.cloud?.expires===Date.UTC(9999,11,31)?this.data.cloud.expires:Date.now()+30*86400000
     const extra=browser?{expiresAt:new Date(expiry).toISOString()}:{}
     if(ai) extra.mobileAI=ai
+    if(phoneActions(platform) && i.accountId==='owner' && phoneScreen===true) extra.phoneScreen=true
     if(platform==='macos'){
       const names=list=>Array.isArray(list)?[...new Set(list.filter(n=>typeof n==='string' && n.trim() && n.length<=180 && !/[\p{C}\/\\]/u.test(n)))].slice(0,300):[]
       extra.catalog={apps:names(catalog?.apps),browsers:names(catalog?.browsers)}
@@ -296,15 +299,23 @@ export class Hub {
   }
   // Only the paired endpoint can update its own discovered actions. Changes
   // never extend an existing share or resurrect a withdrawn request.
-  reportPhone(self,{capabilities,mobileAI}){
+  reportPhone(self,{capabilities,mobileAI,phoneScreen}){
     const device=this.clipOwner(self),supported=phoneActions(device?.platform)
     requireThat(supported,403,'Only paired phones can update these actions.')
     const ai=device.accountId==='owner'?localAI(device.platform,mobileAI):undefined
     const advertised=Array.isArray(capabilities)?capabilities:device.capabilities
     const allowed=supportedActions(supported,device.platform,device.accountId,advertised,ai||device.mobileAI)
     const changed=allowed.join()!==device.capabilities.join()
-    if(!changed && (!ai || ai.apple===device.mobileAI?.apple && ai.gemini===device.mobileAI?.gemini)) return
+    const canShare=device.accountId==='owner' && (phoneScreen===true ||
+      (!Array.isArray(capabilities) && phoneScreen===undefined && device.phoneScreen===true))
+    const sharingChanged=canShare!==(device.phoneScreen===true)
+    if(!changed && !sharingChanged && (!ai || ai.apple===device.mobileAI?.apple && ai.gemini===device.mobileAI?.gemini)) return
     if(ai) device.mobileAI=ai
+    if(canShare) device.phoneScreen=true
+    else if(sharingChanged){
+      delete device.phoneScreen
+      this.sessions?.phonePreviews?.clear(self)
+    }
     if(changed){
       device.capabilities=allowed
       for(const grant of this.data.shares) if(grant.deviceId===self)
@@ -341,6 +352,7 @@ export class Hub {
     this.data.devices=this.data.devices.filter(d=>d.id!==id)
     this.data.destinations=this.data.destinations.filter(d=>d.sender!==id)
     forgetArchive(this,id)
+    this.files.cancelUploads(id)
     this.sessions?.remove(id)
     this.agent?.machines?.remove?.(id)
     this.seen.delete(id)
@@ -366,7 +378,8 @@ export class Hub {
     const devices=this.devices(self).filter(d=>d.id===self || d.platform!=='web')
     const clipSync=!!this.clipOwner(self).clipSync
     const work=linkedWork(this,self)
-    return {self,account,accounts:this.data.accounts,devices,destinations:destinations(this,self),
+    const phoneScreen=this.sessions?.phonePreviews?.status(self)
+    return {self,account,accounts:this.data.accounts,devices,...(phoneScreen?{phoneScreen}:{}),destinations:destinations(this,self),
       ...(this.sessions?{chatSessions:this.sessions.list(self),browserSessions:this.sessions.browsers(self),
         ...historyState(this.sessions,self)}:{}),
       ...(work?{linkedWork:work}:{}),
@@ -439,6 +452,7 @@ export class Hub {
         this.data.clipRetention??={}
         this.data.clipRetention[account.id]=data.retentionDays
       }
+      if(data.enabled===false) this.files.cancelUploads(self)
       if(typeof data.enabled==='boolean') owner.clipSync=data.enabled
       if(self===baseId){
         if(!owner.clipSync) owner.autoClip=owner.autoMedia=false
@@ -793,11 +807,19 @@ export class Hub {
     }
     job.status=status
     if (status==='running') job.startedAt=timestamp()
+    if(receipt && phoneActions(this.clipOwner(self)?.platform)){
+      job.finishedAt=timestamp()
+      this.sessions?.phonePreviews?.finish(job)
+    }
     // Commit the phone's receipt and usage together, before notifying any
     // agent waiting on the action. Metrics.record persists the same hub.
     if(receipt && job.action==='ask_ai' && this.sessions?.metrics) this.sessions.metrics.recordPhone(job,usage)
     else this.save()
     if (self===baseId && status==='running') await this.runLocal(job)
+    // Tell only the claiming phone that this job has an eligible viewer.
+    // This is a routing hint. Sharing must still be enabled on the phone.
+    else if(status==='running' && this.sessions?.phonePreviews?.claim(job))
+      return {job:{...job,previewAllowed:true}}
     return {job}
   }
   async runLocal(job) {

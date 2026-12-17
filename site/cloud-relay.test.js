@@ -222,6 +222,18 @@ test('workerd relays concurrent requests once, checks membership and preserves g
   await send(personal,403)
   await send(personal,403,owner)
   allowed=true
+  // The full native clipboard envelope fits the worker and Durable Object.
+  // A signed-in owner still cannot use it on their web route.
+  const chunk={op:'clipFile',pin:a,box:randomBytes(570000).toString('base64url')}
+  await post({...chunk,pin:personal},403)
+  await post({...chunk,pin:personal},403,owner)
+  await post(chunk,403,owner)
+  const upload=post(chunk)
+  const {tasks:[part]}=await receive(key)
+  assert.ok(part.box===chunk.box)
+  const acceptedPart=token()
+  await reply(key,part.id,acceptedPart)
+  assert.deepEqual(await upload,{box:acceptedPart})
   const pending=send(personal,200,owner)
   const {tasks:[personalTask]}=await receive(key)
   const result=token()

@@ -15,7 +15,7 @@ export async function fixture({hostPlatform='linux',execute=null,instance,permis
   let server
   const send=async r=>{
     if(r.op==='register') return {key,expires:Date.now()+86400000}
-    if(r.op==='send' || r.op==='screen' || r.op==='noteFile'){
+    if(r.op==='send' || r.op==='screen' || r.op==='noteFile' || r.op==='clipFile'){
       assert.ok(pins.has(r.pin))
       assert.deepEqual(Object.keys(r).sort(),['box','op','pin'])
       wire.push(r)

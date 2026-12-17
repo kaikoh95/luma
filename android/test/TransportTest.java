@@ -453,7 +453,7 @@ public final class TransportTest {
         check(state.contains("\"clipSync\":false") && state.contains("\"clips\":[]"));
         check(client.request(clipboard, share, token).status == 403);
         ok(client.request(clipboard, "{\"enabled\":true}", token));
-        ok(client.request(clipboard, share, token));
+        ok(client.clipboard(share, token, new PinnedHttps.Cancellation()));
         attachments(client, token);
         String shared = ok(client.request("/v1/state", null, token));
         check(shared.contains("\"clipSync\":true") && shared.contains("This is shared"));

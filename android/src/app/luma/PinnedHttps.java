@@ -21,7 +21,7 @@ import javax.net.ssl.X509TrustManager;
 
 /** Trust is scoped to the exact certificate printed in the invitation, including on the first POST. */
 final class PinnedHttps {
-    /** A single foreground read can be abandoned without touching any other connection. */
+    /** A foreground exchange can be abandoned without touching any other connection. */
     static final class Cancellation {
         private static final Executor RELEASE = Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "Luma disconnect");
@@ -90,13 +90,21 @@ final class PinnedHttps {
         return exchange(path, json, token, null, null, 0, null, null, null);
     }
 
-    Response watch(String json, String token, Cancellation read) throws Exception {
+    Response sessions(String json, String token, Cancellation read) throws Exception {
         return exchange("/v1/sessions", json, token, null, null, 0, null, null, read);
     }
 
+    Response clipboard(String json, String token, Cancellation call) throws Exception {
+        return exchange("/v1/clipboard", json, token, null, null, 0, null, null, call);
+    }
+
     Response upload(String token, String name, String mime, long size, InputStream source) throws Exception {
+        return upload(token, name, mime, size, source, null);
+    }
+
+    Response upload(String token, String name, String mime, long size, InputStream source, Cancellation call) throws Exception {
         if (size < 1 || size > ClipTransfer.LIMIT || source == null) throw new IllegalArgumentException();
-        return exchange("/v1/clips", null, token, source, null, size, ClipTransfer.encoded(name), ClipTransfer.mime(mime), null);
+        return exchange("/v1/clips", null, token, source, null, size, ClipTransfer.encoded(name), ClipTransfer.mime(mime), call);
     }
 
     Response download(String token, String id, long size, OutputStream destination) throws Exception {

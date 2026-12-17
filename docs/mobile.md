@@ -38,7 +38,26 @@ Confirm the phone and ask before installing or replacing an app. Leave sign-in, 
 4. From a desktop or the portal, choose the phone in a new chat. Try **Note buy coffee** or **Set a 5 minute timer**. Check the destination and result. Phones perform supported actions through their operating systems. Remote desktop control is available for supported computers.
 5. Sign in under **Workspace** to use chats, Notes, workflows, Remotes and settings on the phone. Pairing the phone and signing into the workspace are independent. Signing out leaves the phone paired. Disconnect it in the native device settings to stop receiving tasks.
 
-For shared clipboard history, use a direct Wi-Fi or Tailscale connection and enable sharing for each device on your account. Use the phone’s paste and share controls for private text. Native Luma sync supports explicit commands such as **Copy welcome home**. Use the direct connection for native clipboard history and file transfers.
+## Sync copied items
+
+1. Open **Clipboard** on the paired phone. On iPhone, turn on **Shared history**. On Android, tap **Enable on this phone**. This works with both direct pairing and encrypted Luma sync.
+2. Choose **Sync copied text**, **Sync copied images and files**, or both. These switches start off and apply only to this pairing. Leave them off to share individual items manually.
+3. Copy one image or file, then return to Luma. Allow pasting if prompted. Open **Clipboard** on another enabled device or refresh it in the linked portal. Choose an item to copy or download it.
+
+Luma checks the latest accessible copy while the app is active. It can miss earlier copies made while you were away. [Android limits clipboard access to the focused app](https://developer.android.com/about/versions/10/privacy/changes#clipboard-data). [iOS reports clipboard changes when Luma becomes active](https://developer.apple.com/documentation/uikit/uipasteboard/changecount). If an app supplies only a link, a private item or multiple files, use **Files & media** on iPhone or **Choose file or media** on Android.
+
+Keep private content out of shared history. The coordinator keeps items for 90 days by default. Text is limited to 1,800 characters. Files can be up to 32 MiB each, with 256 MiB per account. Turning off sync leaves previous copies on the coordinator until you delete them or they expire.
+
+## See a phone task in chat
+
+Enable **Share task previews** on your paired owner phone to show the current task panel above the composer in the originating desktop or portal chat. This setting lasts for the pairing. It shares the task status only.
+
+For a live view, request screen sharing in that chat and accept on the phone. Choose what to share in the system prompt. The same session can continue across chat turns. Use **Stop** on the phone or **Stop sharing** in chat. An interruption, lock or lost connection can end the session. Each new session needs approval.
+
+- Android uses the [system screen sharing prompt](https://developer.android.com/media/grow/media-projection#user-consent).
+- iPhone builds using Xcode 26 share Luma while it stays in the foreground. The [full-display picker](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios) requires both Xcode 27 and iOS 27 or later.
+
+Screen sharing is view-only. The coordinator keeps preview frames in memory briefly and leaves them out of chat history and model input. Luma can perform actions that the phone advertises, such as setting timers. Other apps and system prompts may require your touch.
 
 ## Discover on-device AI
 

@@ -54,6 +54,8 @@ final class Hub {
         byte[] record = Arrays.copyOf(cipher.getIV(), 12 + encrypted.length);
         System.arraycopy(encrypted, 0, record, 12, encrypted.length);
         if (!storage(context).edit().remove("chatId").remove("chatTarget").remove("chatModes").remove("autoRunId").remove("attempts")
+                .remove("previewOffered").remove("previewEnabled").remove("copySyncId").remove("copyTime")
+                .remove("fileSyncId").remove("fileTime")
                 .putString("session", Base64.encodeToString(record, Base64.NO_WRAP)).commit())
             throw new Error(0, "Could not store this connection. Unpair the phone on your coordinator and retry.");
         return hub;
@@ -71,6 +73,30 @@ final class Hub {
 
     static void clear(Context context) {
         storage(context).edit().clear().apply();
+    }
+
+    // Task card opt-in is specific to this pairing. Screen consent is never stored.
+    boolean offeredPreview(Context context) {
+        return id.equals(storage(context).getString("previewOffered", null));
+    }
+
+    boolean previewEnabled(Context context) {
+        return id.equals(storage(context).getString("previewEnabled", null));
+    }
+
+    void previewEnabled(Context context, boolean enabled) {
+        storage(context).edit().putString("previewOffered", id).putString("previewEnabled", enabled ? id : null).apply();
+    }
+
+    long copiedAfter(Context context, boolean files) {
+        SharedPreferences prefs = storage(context);
+        return id.equals(prefs.getString(files ? "fileSyncId" : "copySyncId", null)) ?
+                prefs.getLong(files ? "fileTime" : "copyTime", 0) : 0;
+    }
+
+    void copiedAfter(Context context, boolean files, long timestamp) {
+        storage(context).edit().putString(files ? "fileSyncId" : "copySyncId", timestamp > 0 ? id : null)
+                .putLong(files ? "fileTime" : "copyTime", timestamp).apply();
     }
 
     boolean autoRun(Context context) {
@@ -156,7 +182,7 @@ final class Hub {
     JSONObject state(JSONObject report) throws Exception {
         JSONObject state = cloud() ? post("/v1/state", new JSONObject().put("report", report))
                 : response(https.request("/v1/state", null, token));
-        if (cloud()) state.put("clipSync", false).put("clips", new JSONArray());
+        if (cloud() && !Boolean.TRUE.equals(state.opt("clipSyncV1"))) state.put("clipSync", false).put("clips", new JSONArray());
         if (!id.equals(state.getString("self"))) throw new Error(401, "This connection has changed.");
         state.getJSONArray("devices");
         state.getJSONArray("jobs");
@@ -180,10 +206,24 @@ final class Hub {
     }
 
     JSONObject watch(JSONObject request, PinnedHttps.Cancellation read) throws Exception {
-        read.check();
         if (!"watch".equals(request.getString("op"))) throw new IllegalArgumentException();
+        return sessions(request, read);
+    }
+
+    void phoneFrame(String job, byte[] image, PinnedHttps.Cancellation upload) throws Exception {
+        JSONObject request = new JSONObject(ChatSession.phoneFrame(job, image));
+        if (!Boolean.TRUE.equals(sessions(request, upload).opt("ok"))) throw new Error(0, "Preview unavailable.");
+    }
+
+    boolean phoneScreen(String requestId, byte[] image, PinnedHttps.Cancellation upload) throws Exception {
+        JSONObject request = new JSONObject(ChatSession.phoneScreen(requestId, image));
+        return Boolean.TRUE.equals(sessions(request, upload).opt("ok"));
+    }
+
+    private JSONObject sessions(JSONObject request, PinnedHttps.Cancellation read) throws Exception {
+        read.check();
         return response(cloud() ? relay.request("/v1/sessions", request, token, read)
-                : https.watch(request.toString(), token, read));
+                : https.sessions(request.toString(), token, read));
     }
 
     JSONObject choose(String id, String target, boolean approve) throws Exception {
@@ -224,21 +264,40 @@ final class Hub {
     }
 
     JSONObject clipboard(String key, Object value) throws Exception {
-        if (cloud()) throw new Error(0, "Clipboard history requires direct pairing.");
+        if (!"enabled".equals(key) && !"delete".equals(key) && !"text".equals(key)) throw new IllegalArgumentException();
         return post("/v1/clipboard", new JSONObject().put(key, value));
     }
 
-    void upload(String name, String mime, java.io.File file) throws Exception {
-        if (cloud()) throw new Error(0, "Files require direct pairing.");
-        try (java.io.InputStream data = new java.io.FileInputStream(file)) {
-            JSONObject result = response(https.upload(token, name, mime, file.length(), data));
-            if (!result.optBoolean("ok")) throw new Error(0, "Upload did not finish.");
-        }
+    void copiedText(String text, PinnedHttps.Cancellation call) throws Exception {
+        call.check();
+        JSONObject body = new JSONObject().put("text", text);
+        JSONObject reply = response(cloud() ? relay.request("/v1/clipboard", body, token, call)
+                : https.clipboard(body.toString(), token, call));
+        if (!Boolean.TRUE.equals(reply.opt("ok"))) throw new Error(0, "Text couldn’t be shared.");
+    }
+
+    private CloudClips cloudClips(PinnedHttps.Cancellation call) {
+        return new CloudClips(fields -> {
+            PinnedHttps.Cancellation check = "cancel".equals(fields.get("op")) ? new PinnedHttps.Cancellation() : call;
+            if (check != null) check.check();
+            JSONObject response = response(relay.request("/v1/clipboard", new JSONObject(fields), token, check));
+            return key -> "clip.fingerprint".equals(key) && response.optJSONObject("clip") != null ?
+                    response.optJSONObject("clip").opt("fingerprint") : response.opt(key);
+        });
+    }
+
+    void upload(String name, String mime, long size, java.io.InputStream data, PinnedHttps.Cancellation call) throws Exception {
+        if (cloud()) { cloudClips(call).upload(name, mime, size, data); return; }
+        JSONObject result = response(https.upload(token, name, mime, size, data, call));
+        if (!result.optBoolean("ok")) throw new Error(0, "Upload did not finish.");
     }
 
     void download(JSONObject clip, java.io.File file) throws Exception {
-        if (cloud()) throw new Error(0, "Files require direct pairing.");
         try (java.io.OutputStream data = new java.io.FileOutputStream(file)) {
+            if (cloud()) {
+                cloudClips(null).download(clip.getString("id"), clip.getLong("size"), clip.getString("fingerprint"), data);
+                return;
+            }
             PinnedHttps.Response r = https.download(token, clip.getString("id"), clip.getLong("size"), data);
             if (r.status != 200) {
                 response(r);

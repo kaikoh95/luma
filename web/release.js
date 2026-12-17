@@ -3,7 +3,7 @@
 import {platforms,installSteps,setupPrompt} from './builds.js'
 export const repository='https://github.com/kaikoh95/luma'
 export const installOrigin='https://luma.kaikoh.io/install'
-export const releaseTag='v0.6.75'
+export const releaseTag='v0.6.76'
 export const releasePage=repository+'/releases/latest'
 export const assetRoot=releasePage+'/download/'
 export const macDiskImage='Luma-macOS-arm64.dmg'
@@ -34,7 +34,7 @@ export function phoneSetup(key){
   if(!Object.hasOwn(phones,key)) return
   const {title,requirements,steps,build}=phones[key]
   const device=key==='ios'?'iPhone':'Android phone'
-  const pairing='On your main computer, choose Machines → + to create an invitation. In Luma on your phone, open '+(key==='ios'?'This iPhone':'This phone')+' and scan the QR code or paste the private link. Confirm your account and review phone access. Keep Luma open on your phone to receive tasks.'
+  const pairing='On your main computer, choose Machines → + to create an invitation. In Luma on your phone, open '+(key==='ios'?'This iPhone':'This phone')+' and scan the QR code or paste the private link. Confirm your account and review phone access. Keep Luma open on your phone to receive tasks. In Clipboard, enable shared history and choose whether to sync copied text, images and files. You can also enable task previews on the phone.'
   const agent='Paste this into a coding agent on the connected '+(key==='ios'?'Mac':'computer')+'. In Luma, choose the connected Mac and its native agent in Chat settings.'
   const prompt=[
     'Help me install Luma on my '+device+' connected to this computer. Check the device and build tools. If several devices are connected, ask me which one to use.',

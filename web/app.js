@@ -1,4 +1,5 @@
 import {chatAgent,chatProviderPicker,phoneTurn} from './agent-routing.js'
+import {phonePreview} from '/phone-preview.js'
 import {composerFiles,checkChatSize,composerMenu} from './agent-files.js'
 import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers,browserResults,returnedBrowsers,browserMonitor} from '/browser-review.js'
 import {mountConductor,wakeLuma} from './conductor.js'
@@ -386,6 +387,7 @@ async function readState() {
     wakeLuma({immediate:true})
     if(online || !routed) toast(e.message)
     online=false
+    phone.sync()
     previews?.close()
     assist.status()
     progress?.stop()
@@ -2336,8 +2338,16 @@ async function readBrowser(data,signal){
 }
 const syncBrowserResults=browserResults(readBrowser)
 const monitor=browserMonitor($('#chat-browser-live'),readBrowser)
+const phone=phonePreview((floating,shown)=>{
+  if(!online || !ownerRow({}) || state.cloud?.paired && !state.cloud.signedIn) return
+  const chat=floating?shown && !shown.linked && retainedChat(shown.chatId,shown.turnId):view==='chat' && current
+  const item=chat?.items?.at(-1)
+  if(!item?.turnId || item.linked || !ownerRow(item) || !ownerRow(chat) || !historyList.includes(chat) ||
+      floating && item.turnId!==shown.turnId) return
+  return {state,scope:workflowScope(state),chatId:chat.id,turnId:item.turnId}
+},(data,signal)=>api('sessions',data,signal))
 const assistant=mountConductor({references,discover,settings:requestAgentSetup,screen:()=>assist.appTask(),submit:submitLuma,stop:stopLuma,open:openLuma,navigate:navigateLuma,
-  readBrowser,
+  readBrowser,phonePanel:phone.panel,
   async voiceRequest(data,signal){
     if(!canUseLuma() || document.hidden || dialog.open || !ownerRow({})) throw Error(lumaError)
     const result=await api('sessions',data,signal)
@@ -2650,6 +2660,7 @@ function render(scroll=false) {
   renderControls()
   agent.syncFiles()
   renderAlerts(waiting,attention)
+  phone.sync()
   if(patch){
     const details=new Map(sameActivity?$$('#content details[data-key]').map(n=>[n.dataset.key,n.open]):[])
     const checked=new Set($$('.approve-steps input:checked').map(n=>n.id))
