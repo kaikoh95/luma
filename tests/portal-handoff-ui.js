@@ -222,7 +222,7 @@ await portalFixture(async({page,hub,web,desk,pair,cloud,open,refresh,settled,his
   assert.equal(await attention.locator('.cl-state').textContent(),'Question')
   assert.doesNotMatch(await attention.innerText(),/Reconnect safely/)
   await open(other)
-  assert(await next.isVisible())
+  assert(await next.isHidden())
   await checkBannerStack(page)
   // The queue and health alerts stay outside the scrolling page. A new
   // permission warning precedes storage and leaves both actions available.

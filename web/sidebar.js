@@ -135,6 +135,9 @@ export function bannerStack(container){
       const text=count+' notifications'
       if(toggle.firstChild.textContent!==text) toggle.firstChild.textContent=text
       if(container.firstElementChild!==toggle) container.prepend(toggle)
+      if(!expanded && (rows.some(row=>row.contains(focused)) ||
+        focused?.parentElement===container && focused.matches('.banner-dismiss')))
+        toggle.focus({preventScroll:true})
     }else toggle.remove()
     if(expanded){
       if(toggle.nextElementSibling!==clear) toggle.after(clear)

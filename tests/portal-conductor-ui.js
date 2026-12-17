@@ -1023,7 +1023,7 @@ await portalFixture(async({page,hub,cloud,web,desk,chatId,turnId,open,settled,ot
   const panel=page.locator('#la-panel')
   await panel.locator('.la-chats').click()
   await panel.locator('#la-list').getByRole('button',{name:/Organize a note/}).click()
-  await panel.getByRole('button',{name:'Check connection again'}).waitFor()
+  await panel.getByRole('button',{name:'Continue setup'}).waitFor()
   const draft=panel.locator('.la-compose textarea')
   await draft.fill('Please check the Mac for me')
   const reply=panel.getByRole('button',{name:'Send follow-up'})
