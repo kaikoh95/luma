@@ -156,6 +156,43 @@ test('a linked share observes manual takeover in place and keeps heartbeat pixel
   assert.equal(host.session,null)
 })
 
+test('a paired task refresh permits only fresh scoped controls and never advances the viewer frame',async t=>{
+  const {coordinator,web,host,trust,poll,request}=await linkedMac(t)
+  const scope='a'.repeat(64),signature='b'.repeat(64),image='data:image/jpeg;base64,/9j/Af/Z'
+  const calls=[]
+  host.adapter=Object.assign(async cmd=>{
+    calls.push(cmd.op)
+    if(cmd.op==='frame') return {ok:true,image}
+    if(cmd.op==='inspect') return {ok:true,application:'Studio',scope,controls:[{label:'Next',role:'button',signature}]}
+    assert.deepEqual(cmd,{op:'activate',scope,signature})
+    return {ok:true}
+  },host.adapter)
+  coordinator.hub.agent.state=()=>({runRevision:'fixture'})
+  trust(true,true)
+  const {id}=await request(web.id)
+  await host.confirmIndicator(id)
+  const active=poll()
+  const s=host.session
+  const receive=raw=>host.receive(s,raw)
+  const check={op:'frame',checkOnly:true}
+  assert.deepEqual(await receive(check),{ok:true})
+  await assert.rejects(receive({op:'inspect'}),{status:409})
+  assert.deepEqual(await receive({...check,taskOnly:true}),{ok:true,taskOnly:true})
+  await assert.rejects(receive({op:'key',key:'return'}),{status:409})
+  await assert.rejects(receive({op:'activate',scope,signature}),{status:403})
+  await receive({op:'inspect'})
+  assert.deepEqual(await receive({...check,taskOnly:true,vision:true}),{ok:true,taskOnly:true,image})
+  await assert.rejects(receive({op:'activate',scope,signature}),{status:403})
+  await receive({op:'inspect'})
+  await receive({op:'activate',scope,signature})
+  assert.deepEqual(calls,['frame','frame','inspect','frame','inspect','activate'])
+  assert.equal(s.frameAt,undefined)
+  assert.equal(s.sentTag,undefined)
+  assert.equal(s.sentDigest,undefined)
+  await web.call('assist',{op:'stop',id})
+  await active
+})
+
 test('remembering an owner request authorizes the coordinator and its linked workspace, with separate agent consent',async t=>{
   const {coordinator,web,starts,host,trust,poll,request,target}=await linkedMac(t)
   const first=await request('mac')

@@ -154,7 +154,7 @@ Screen Recording and Accessibility permissions are required. The Mac sends scale
 
 When reviewed steps are enabled, a request such as **Click “Compose”** highlights a unique visible button for review. Luma checks the foreground app, window, focus and button again before pressing it through Accessibility. If the button has changed or is covered, review the screen again.
 
-For one-time sharing, **Allow app tasks** applies to the current session. It lets the selected Agent model choose ordinary controls in one foreground app window without another approval for every press. The provider receives the goal, app name, filtered control labels, roles, checked states and recent steps. This can include an external provider. Screen pixels and editable field values are excluded from that request.
+For one-time sharing, **Allow app tasks** applies to the current session. It lets the selected Agent model choose ordinary controls in one foreground app window without another approval for every press. The provider receives the goal, app name, filtered control labels, roles, checked states and recent steps. This can include an external provider. The owner can also opt in to sending the shared display to a supported provider for that task. Screenshots may include other apps, visible field values and notifications.
 
 For example, ask to switch to a week view. Luma can consider up to 40 uniquely named visible buttons, tabs, checkboxes and radio buttons at once. Browser content, security dialogs, terminals, Luma itself and windows with secure controls are excluded. Some apps expose too little accessibility information or have overly complex windows. If Luma pauses, take over and return to the same window before resuming. Check the outcome on the screen.
 

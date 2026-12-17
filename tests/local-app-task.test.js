@@ -33,7 +33,10 @@ async function setup(t){
     assert.deepEqual(args,['--assist'])
     calls.push(command)
     if(command.op==='inspect') return device.view
-    if(command.op==='activate') return {ok:true}
+    if(command.op==='activate'){
+      device.view={...device.view,controls:[{...control,checked:true}]}
+      return {ok:true}
+    }
     assert.fail('Unexpected native operation')
   }
   const app=await start({dir,port:0,lanPort:0,browserOrigin:'loopback',hostPlatform:'macos',sample:()=>reading,
@@ -172,7 +175,7 @@ test('a local named button press uses the approved window once without a planner
   assert.equal(work.steps,1)
   assert.doesNotMatch(JSON.stringify(work),/Next|Gallery|scope|signature/)
   assert.equal(screen.session,null)
-  assert.deepEqual(calls.map(c=>c.op),['inspect','inspect','inspect','activate'])
+  assert.deepEqual(calls.map(c=>c.op),['inspect','inspect','inspect','activate','inspect'])
   assert.deepEqual(calls[3],{op:'activate',scope,signature:target.signature})
   assert.deepEqual(prompts,[])
 })
@@ -313,7 +316,7 @@ test('a late finish decision cannot certify controls changed while the provider 
   await call(preview)
   await call(goal)
   await until(()=>prompts.length===2)
-  device.view={...window,controls:[{...control,checked:true}]}
+  device.view=window
   pending.resolve(success)
   await until(()=>status()?.stage==='waiting')
   assert.equal((await call('heartbeat')).work.stage,'waiting')

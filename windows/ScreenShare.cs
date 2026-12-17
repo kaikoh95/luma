@@ -79,7 +79,7 @@ sealed class ScreenShare : Form {
         Line("Account   ·   "+invite.Account,82,25,11,true);
         Line("They can see, click, scroll and type in this window. Close private content and notifications first. Either of you can stop sharing.",113,55,10);
         var extra=Line(invite.Automation
-            ? "Agent may send supported button labels to the AI provider and use those controls without a prompt for each step."
+            ? "Luma can press buttons and send labels to the AI provider. The owner can also share window images for each task."
             : invite.Agent ? "The viewer can run reviewed typing, key and scroll steps. Automatic app tasks are off."
             : "Manual control only. You can stop at any time. Switching to another window ends sharing.",173,54,10,true);
         extra.ForeColor=invite.Agent?red:Color.FromArgb(8,112,103);

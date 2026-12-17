@@ -187,16 +187,69 @@ dialog.br-expanded .br-heading{position:sticky;top:0;z-index:5;background:var(--
   .bl-tab .bl-task input{font-size:16px}
 }
 
-/* The transcript scrolls independently of the active browser and desktop.
-   Keep the composer reachable even when a phone is in landscape. */
+/* Keep the composer and the transcript independent of live image size. */
 #chat-remotes{
   flex:0 1 auto;min-height:0;width:var(--workspace-width);margin:0 auto 8px;
   max-height:46dvh;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain
 }
-#chat-remotes:not(:has(.phone-task,.br-panel,#live-assist:not(:empty),#screen-notice:not([hidden]))),
+#chat-remotes:not(:has(.phone-task,dialog[open],#live-assist:not(:empty),#screen-notice:not([hidden]))),
 main[data-view=list] #chat-remotes:has(.live-stage):not(:has(.expanded)),#chat-browser-review:not(:empty)+#chat-browser-live{display:none}
 #chat-remotes:has(#live-assist.expanded){overflow:visible}
-#chat-remotes:has(.phone-task):not(:has(.br-panel,#live-assist:not(:empty))){flex-shrink:0}
+#chat-remotes:has(.phone-task){flex-shrink:0}
+#chat-remotes:has(.cr-screen .live-stage):not(:has(.phone-task,#screen-notice:not([hidden]))){margin-bottom:0}
+#chat-remote-tools{display:flex;align-items:center;gap:6px;margin:0 0 7px;min-width:0}
+#chat-remote-tools button,#chat-remote-dialog .cr-back{
+  display:inline-flex;align-items:center;justify-content:center;min-width:0;gap:7px;
+  border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);
+  font-size:13px;font-weight:550;line-height:1.3;white-space:nowrap;padding:7px 12px;min-height:36px;cursor:pointer
+}
+#chat-remote-tools svg,#chat-remote-dialog h2 svg{width:17px;height:17px;flex:none;color:var(--teal)}
+#chat-remote-tools svg:last-child{color:inherit;opacity:.7;width:14px;height:14px}
+#chat-remote-tools button.active{background:var(--mint);border-color:transparent}
+#chat-remote-tools button.active::after{content:"";height:7px;width:7px;border-radius:50%;background:var(--teal)}
+#chat-remote-tools button.review::after{background:var(--amber,#bf791a)}
+#chat-remote-tools button.active svg:last-child{display:none}
+#chat-remote-tools button:hover,#chat-remote-dialog .cr-back:hover{background:var(--mint);border-color:var(--teal)}
+#chat-remote-dialog{
+  position:fixed;inset:0;margin:auto;box-sizing:border-box;padding:0;width:min(1560px,98vw);max-width:98vw;
+  height:96dvh;max-height:96dvh;border-radius:20px;border:1px solid var(--line);background:var(--paper);color:var(--ink);
+  box-shadow:0 20px 80px #0003;overflow:hidden
+}
+#chat-remote-dialog::backdrop{background:#071b2266;backdrop-filter:blur(5px)}
+#chat-remote-dialog[open]{display:flex;flex-direction:column}
+#chat-remote-dialog .cr-header{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none;
+  padding:10px 16px;border-bottom:1px solid var(--line)
+}
+#chat-remote-dialog h2#chat-remote-title{display:flex;align-items:center;gap:9px;font-size:18px;font-weight:620;margin:0}
+#chat-remote-dialog .cr-header svg{height:20px;width:20px}
+#chat-remote-dialog .cr-body{min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+#chat-remote-dialog :is(.cr-machines,.cr-tabs:not(:has(.bl-tab))){width:min(100%,1024px);margin:0 auto;padding:18px;box-sizing:border-box}
+#chat-remote-dialog .cr-machines .library-info{font-size:14px;line-height:1.5;color:var(--dim);margin:0 0 16px}
+#chat-remote-dialog .library-head h1{display:none}
+#chat-remote-dialog .library-head{margin:0 0 12px;justify-content:flex-end}
+#chat-remote-dialog :is(.cr-screen,.cr-current):empty{display:none}
+#chat-remote-dialog .cr-screen #live-assist{max-height:none;margin:0;width:100%;box-sizing:border-box;border:none;border-radius:0}
+#chat-remote-dialog .cr-screen #live-frame{max-height:max(140px,calc(96dvh - 258px));max-width:100%;width:auto}
+#chat-remote-dialog .cr-screen [data-do=assist-zoom]{display:none}
+#chat-remote-dialog .cr-screen #live-assist .live-bar{position:static}
+#chat-remote-dialog .cr-screen .live-picture{background:color-mix(in srgb,var(--paper),#0a1720 7%)}
+#chat-remote-dialog .cr-screen .live-stage{padding-top:0}
+#chat-remote-dialog .cr-screen .live-picture:has(#live-frame:not([src])){min-height:24dvh}
+#chat-remote-dialog .cr-screen .live-picture:has(#live-frame:not([src]))::after{
+  content:"Connecting to desktop…";position:absolute;inset:0;display:grid;place-items:center;font-size:14px;color:var(--ink)
+}
+@media(pointer:coarse){
+  #chat-remote-tools button,#chat-remote-dialog .cr-back{min-height:44px}
+}
+@media(max-width:540px){
+  #chat-remote-dialog{width:100%;max-width:100%;height:100dvh;max-height:100dvh;border-radius:0;
+    padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+  #chat-remote-dialog .cr-header{padding:7px 10px}
+  #chat-remote-dialog :is(.cr-machines,.cr-tabs:not(:has(.bl-tab))){padding:12px}
+  #chat-remote-tools button{flex:1;font-size:12px;gap:5px;padding:6px}
+}
+@media(max-width:370px){#chat-remote-tools svg:last-child{display:none}}
 #chat-remotes .br-panel{margin:0;padding:9px 12px;gap:8px}
 #chat-remotes .br-mode{min-width:0;margin-right:auto;overflow-wrap:anywhere}
 #chat-remotes .br-pending{display:flex;align-items:center;flex-wrap:wrap}
@@ -204,11 +257,10 @@ main[data-view=list] #chat-remotes:has(.live-stage):not(:has(.expanded)),#chat-b
 #chat-remotes .br-viewport[aria-busy=true]:empty{
   height:24dvh;border-radius:12px;background:linear-gradient(125deg,var(--mint),var(--surface))
 }
-#chat-remotes .br-frame{max-width:54dvh;margin-inline:auto}
-#chat-remotes .bs-page:not(.bs-zoom) .bs-photo{max-width:52dvh;margin-inline:auto}
+#chat-remotes .br-frame{max-width:120dvh;margin-inline:auto}
+#chat-remotes .bs-page:not(.bs-zoom) .bs-photo{max-width:115dvh;margin-inline:auto}
 #chat-remotes .br-result+.br-result{margin-top:8px}
 #chat-remotes #live-assist:not(.expanded){width:100%;margin:0;max-height:none}
-#chat-remotes #live-assist:not(.expanded) #live-frame{max-height:30dvh}
 #chat-remotes .br-panel button{cursor:pointer}
 @media(max-height:540px){#chat-remotes{max-height:32dvh}}
 

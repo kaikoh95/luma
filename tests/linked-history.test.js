@@ -8,6 +8,7 @@ import {Hub} from '../hub/core.js'
 import {ChatSessions} from '../hub/sessions.js'
 import {CloudTasks} from '../hub/cloud.js'
 import {Metrics} from '../hub/metrics.js'
+import {checkLinkedTurn} from '../hub/linked-history.js'
 
 const hex=()=>randomBytes(16).toString('hex')
 const untilRemoved=Date.UTC(9999,11,31)
@@ -79,6 +80,18 @@ test('the read-only projection requires a single live, bound web owner and an en
   device.expiresAt=new Date(0).toISOString()
   deny('mac',stamp)
   assert.throws(()=>read(web,stamp),{status:401})
+})
+
+test('a browser handoff cannot skip a newer completed turn in the linked owner transcript',t=>{
+  const {sessions,web}=fixture(t)
+  const prior=stored(web),{chatId}=prior,other=stored('mac',{chatId})
+  sessions.rows.push(prior,other)
+  const check=()=>checkLinkedTurn(sessions,web,chatId,randomUUID(),()=>'',prior)
+  check()
+  sessions.rows.reverse()
+  assert.throws(check,{status:409})
+  other.historyCleared=true
+  check()
 })
 
 test('linked turns include only sanitized execution details and keep a stable revision for private changes',t=>{

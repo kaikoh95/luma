@@ -122,11 +122,28 @@ export class ChatSessions {
     return [...this.#manual].filter(r=>r.self===self && r.luma && r.browserOnly && busy(r.state))
       .map(row=>this.summary(row,true))
   }
-  promoteBrowser(row,prompt){
+  promoteBrowser(row,prompt,source,binding){
     requireThat(this.#manual.has(row) && row.browserOnly && row.browserReturned,409,
       'Finish browsing before handing the tab to Luma.')
     const hosted=row.goalSelection?.paired===true
-    if(!hosted) checkLinkedTurn(this,row.self,row.chatId,row.turnId,retiredId)
+    if(source!==undefined){
+      requireThat(!hosted && row.luma && row.account==='owner' && valid(source?.chatId) && valid(source.turnId) &&
+        Object.keys(source).length===2,400,'Choose the current chat and its latest turn.')
+      const {self,account}=row
+      const thread=this.rows.filter(t=>t.self===self && t.account===account && t.chatId===source.chatId)
+      const prior=thread[0]
+      requireThat(prior?.turnId===source.turnId && interactive(prior) && !prior.goalSelection?.paired &&
+        !prior.historyCleared && !this.hub.data.chatArchives?.[self]?.includes(source.chatId) &&
+        (!row.browserChatId || row.browserChatId===source.chatId &&
+          thread.some(t=>t.turnId===row.browserTurnId && !t.historyCleared)) && !this.hub.agent.importing.has(prior) &&
+        thread.every(t=>!this.active.has(t) && !current(this.summary(t,true).state)) &&
+        ['complete','stopped','failed'].includes(this.summary(prior,true).state),409,
+        'The original chat changed or is still working. Check the latest turn before handing back this tab.')
+      checkLinkedTurn(this,self,source.chatId,row.turnId,retiredId,prior)
+      // Rebind the live handoff before remember() publishes it. All sender,
+      // provider, device and turn checks remain pinned to the same worker.
+      binding.chatId=row.chatId=source.chatId
+    }else if(!hosted) checkLinkedTurn(this,row.self,row.chatId,row.turnId,retiredId)
     delete row.browserOnly
     delete row.browserAddress
     delete row.browserOrigin

@@ -183,8 +183,17 @@ export function createChats({pool,key,load,save,conditional=false}){
     update()
     if(conflicts.size) throw conflict()
   }
+  // Inline receipts belong to the visible end of this exact conversation.
+  // An uncommitted edit or a newer message must detach the old results.
+  function atTurn(chat,id,answered){
+    if(linkedHeads.has(chat) || typeof id!=='string' || !uuid.test(id) || id[14]==='8' || pending.some(r=>r.chat===chat)) return false
+    const last=view.findLast(r=>r.chat===chat)
+    return answered ? last?.role==='assistant' && last.id===answerId(id) &&
+      view.findLast(r=>r.chat===chat && r.role==='user')?.id===id :
+      last?.role==='user' && last.id===id
+  }
   let savedScreen
-  function screenRows({chatId:chat,turnId:id,text,reply}){
+  function screenRows({chatId:chat,turnId:id,text,reply,previousTurnId}){
     const answer=answerId(id)
     const prior=view.find(row=>row.id===id),result=view.find(row=>row.id===answer)
     if(prior || result){
@@ -193,10 +202,14 @@ export function createChats({pool,key,load,save,conditional=false}){
       if(result.text===reply) return view
       return newest(view.map(row=>row===result?{...row,text:reply}:row))
     }
-    // A new task can only create a fresh thread. A late progress signal
-    // must never recreate a deleted conversation or enter another one.
-    if(savedScreen===id || display.some(row=>row.chat===chat)) throw conflict()
-    const time=Date.now(),target='Screen task'
+    // Recheck after every rebase. A stale initial save cannot create a
+    // thread after deletion or follow a newer prompt from another tab.
+    if(savedScreen===id) throw conflict()
+    const last=display.findLast(row=>row.chat===chat)
+    if(previousTurnId!==undefined){
+      if(!atTurn(chat,previousTurnId,true)) throw conflict()
+    }else if(last) throw conflict()
+    const time=Math.max(Date.now(),last?.time||0),target='Screen task'
     const prompt={chat,id,text,time,target,role:'user'}
     const receipt={chat,id:answer,text:reply,time,target,role:'assistant'}
     if(!valid(prompt) || !valid(receipt)) throw invalid()
@@ -246,11 +259,13 @@ export function createChats({pool,key,load,save,conditional=false}){
     refresh:()=>queue(()=>sync()),
     // Commit the opted-in task and its single progress line in the same
     // encrypted revision. Always rebase against concurrent chat edits.
-    screenTask({chatId,turnId,text,reply}){
+    screenTask({chatId,turnId,text,reply,previousTurnId}){
       if(typeof turnId!=='string' || !uuid.test(turnId) || turnId[14]==='8' ||
+        previousTurnId!==undefined && (typeof previousTurnId!=='string' || !uuid.test(previousTurnId) ||
+          previousTurnId[14]==='8' || previousTurnId===turnId) ||
         !string(reply,160) || !reply.trim()) throw invalid()
       return queue(async()=>{
-        await sync(undefined,false,{chatId,turnId,text,reply})
+        await sync(undefined,false,{chatId,turnId,text,reply,previousTurnId})
         savedScreen=turnId
       })
     },
@@ -266,15 +281,7 @@ export function createChats({pool,key,load,save,conditional=false}){
       return view.some(r=>r.chat===chat && r.role==='user' && r.id===id) &&
         !view.some(r=>r.chat===chat && r.id===answerId(id))
     },
-    // Inline receipts belong to the visible end of this exact conversation.
-    // An uncommitted edit or a newer message must detach the old results.
-    atTurn(chat,id,answered){
-      if(linkedHeads.has(chat) || typeof id!=='string' || !uuid.test(id) || id[14]==='8' || pending.some(r=>r.chat===chat)) return false
-      const last=view.findLast(r=>r.chat===chat)
-      return answered ? last?.role==='assistant' && last.id===answerId(id) &&
-        view.findLast(r=>r.chat===chat && r.role==='user')?.id===id :
-        last?.role==='user' && last.id===id
-    },
+    atTurn,
     // needsReply() is also false when the prompt was deleted or pruned.
     // Continue needs both sides of the exact turn, visible and committed.
     receiptIndex(chat,id){

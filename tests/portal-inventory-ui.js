@@ -252,6 +252,7 @@ await portalFixture(async({page,hub,cloud,desk,web,settled,refresh,history,chats
     if(req.op!=='assist') return handle(self,req,signal)
     const {op,chatId}=req.data
     if(op==='frame') return {image,work:session?.work}
+    if(op==='heartbeat') return {ok:true}
     commands.push(req.data)
     if(op==='request'){
       session={id:'fixture-screen',target,sender:web.id,hosting:false,active:false,agent:true,automation:true,until:Date.now()+90000}
@@ -300,6 +301,9 @@ await portalFixture(async({page,hub,cloud,desk,web,settled,refresh,history,chats
   const transcript=page.locator('#transcript'),reply='Calendar · Complete · 2 steps'
   await transcript.getByText(prompt,{exact:true}).waitFor()
   assert.doesNotMatch(await transcript.innerText(),/Plan <sample>/)
+  assert(await live.isHidden())
+  await page.locator('[data-chat-remote=desktops]').click()
+  await page.waitForFunction(()=>document.querySelector('#live-frame[src]')?.naturalWidth)
   for(const op of ['takeover','resumeGoal']) await Promise.all([saved(),action(op).click()])
   const completed=saved()
   session.work={...session.work,stage:'complete',steps:2}
@@ -307,13 +311,33 @@ await portalFixture(async({page,hub,cloud,desk,web,settled,refresh,history,chats
   await transcript.getByText(reply,{exact:true}).waitFor()
   assert.doesNotMatch(await transcript.innerText(),/Private control label/)
   assert.equal(await page.inputValue('#target'),target)
+
+  // A new task from inside this conversation should reuse both the live
+  // desktop and this chat. The execution can still have its own task ID.
+  const follow='Switch to week view',followReply='Calendar · Complete · 3 steps'
+  await action('task').click()
+  const same=page.getByRole('checkbox',{name:'Save task, app name and progress in this chat'})
+  assert(await same.isEnabled() && await same.isChecked())
+  await page.fill('#live-goal',follow)
+  await Promise.all([saved(),page.click('#screen-dialog [data-do=assist-goal]')])
+  await action('takeover').waitFor()
+  const finished=saved()
+  session.work={...session.work,stage:'complete',steps:3}
+  await finished
+  await action('open-chat').click()
+  await transcript.getByText(followReply,{exact:true}).waitFor()
+  assert(await transcript.getByText(prompt,{exact:true}).isVisible())
+  assert(await transcript.getByText(follow,{exact:true}).isVisible())
+  await page.locator('[data-chat-remote=desktops]').click()
   await action('stop').click()
+  await page.locator('#chat-remote-dialog .cr-back').click()
   await live.waitFor({state:'hidden'})
-  assert.deepEqual(commands.map(c=>c.op),['request','goal','takeover','resumeGoal','stop'])
-  assert(commands.every(c=>c.target===target && (!c.chatId || c.chatId===chatId)))
+  assert.deepEqual(commands.map(c=>c.op),['request','goal','takeover','resumeGoal','goal','stop'])
+  assert(commands.every(c=>c.target===target))
+  assert(commands.slice(1,4).every(c=>c.chatId===chatId))
   await chats.refresh()
   assert.deepEqual(rows(thread),original)
-  assert.deepEqual(rows(chatId),[['user',prompt],['assistant',reply]])
+  assert.deepEqual(rows(chatId),[['user',prompt],['assistant',reply],['user',follow],['assistant',followReply]])
   busy=false
   await page.reload()
   await settled()
@@ -491,6 +515,8 @@ for(const coordinator of [true,false]) await portalFixture(async({page,hub,cloud
   await page.evaluate(()=>location.hash='chat')
   await list.waitFor({state:'detached'})
   assert(!await page.evaluate(()=>/private-frame|private-only/.test(document.body.textContent)))
+  const desktops=page.locator('[data-chat-remote=desktops]')
+  await desktops.click()
   await sessions.press('Enter')
   // The initial panel is visible before the fresh listing unlocks Detach.
   await output.filter({hasText:'private-frame'}).waitFor()
@@ -499,6 +525,7 @@ for(const coordinator of [true,false]) await portalFixture(async({page,hub,cloud
   assert.equal(await page.locator('dialog[open]').count(),0)
   if(coordinator){
     await page.evaluate(()=>location.hash='chat')
+    await desktops.click()
     await detach.press('Enter')
   }else{
     await button('Detach').press('Enter')

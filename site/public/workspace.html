@@ -271,9 +271,25 @@
         </div>
         <section id="work-preview" aria-label="Preview in chat" hidden></section>
         <div id="chat-remotes">
-          <div id="chat-browser-review"></div>
-          <div id="chat-browser-live"></div>
-          <div id="chat-browser-results"></div>
+          <dialog id="chat-remote-dialog" aria-labelledby="chat-remote-title">
+            <div class="cr-header">
+              <h2 id="chat-remote-title"></h2>
+              <button type="button" class="cr-back" autofocus>Back to chat</button>
+            </div>
+            <div class="cr-body">
+              <section id="chat-desktops" hidden>
+                <div class="cr-screen"></div>
+                <div class="cr-machines"></div>
+              </section>
+              <section id="chat-browsers" hidden>
+                <div class="cr-current">
+                  <div id="chat-browser-review"></div>
+                  <div id="chat-browser-live"></div>
+                </div>
+                <div class="cr-tabs"></div>
+              </section>
+            </div>
+          </dialog>
           <div class="assisted">
             <p id="screen-notice" role="status" hidden></p>
           </div>
@@ -294,6 +310,10 @@
             <button id="cancel-follow-up" type="button">Cancel</button>
           </div>
           <span id="queue-help" class="sr-only">Press Enter to queue a follow-up after this task. Keep this tab open.</span>
+          <div id="chat-remote-tools" role="group" aria-label="Chat remotes">
+            <button type="button" data-chat-remote="desktops" aria-haspopup="dialog" aria-controls="chat-remote-dialog">Use desktops</button>
+            <button type="button" data-chat-remote="browsers" aria-haspopup="dialog" aria-controls="chat-remote-dialog">Use browsers</button>
+          </div>
           <form id="ask" class="la-composer">
             <label for="text" class="sr-only">Message Luma</label>
             <textarea id="text" maxlength="2000" placeholder="Ask Luma…" required rows="1"></textarea>

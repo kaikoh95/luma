@@ -1050,7 +1050,7 @@ test('a native button proposal needs an exact in-chat decision and a fresh appro
         }
         assert.equal(op,'inspect')
         const signature=(mode==='different' && commands.length>1?'a':'b').repeat(64)
-        return {ok:true,application:'Calendar',scope:'e'.repeat(64),controls:[{label:'Next',role:'button',signature}]}
+        return {ok:true,application:'Calendar',scope:'e'.repeat(64),controls:[{label:commands.includes('activate')?'Previous':'Next',role:'button',signature}]}
       }
       adapter.automation=true
       share=hub.assistance=new Assistance(hub,adapter,()=>now)
@@ -1085,7 +1085,7 @@ test('a native button proposal needs an exact in-chat decision and a fresh appro
     await wait(s=>s.state==='complete')
     assert.equal(prompts.length,2)
     if(mode==='press'){
-      assert.deepEqual(commands,['inspect','inspect','activate'])
+      assert.deepEqual(commands,['inspect','inspect','activate','inspect'])
       assert.match(prompts[1],/Luma pressed that exact button once/)
     }else assert.match(prompts[1],/handled the step/)
     assert.equal(commands.filter(op=>op==='activate').length,['press','lost receipt'].includes(mode)?1:0)

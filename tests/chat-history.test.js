@@ -74,6 +74,8 @@ test('an opted-in remote task creates one local turn and updates it without reco
   const update=screenTaskTurn({...input,stage:'complete',steps:1})
   assert.equal(recordScreenTask(history,update,true).item,item)
   assert.equal(item.reply,'Calendar · Complete · 1 step')
+  assert.equal(screenTaskTurn({...input,stage:'complete',steps:1,result:'Tab selected'}).reply,'Calendar · Complete · 1 step · Tab selected')
+  assert.equal(screenTaskTurn({...input,stage:'complete',steps:1,result:'private label'}).reply,item.reply)
   assert.equal(chat.items.at(-1),follow)
   assert.equal(chat.items.length,2)
   assert.equal(history.length,1)
@@ -94,6 +96,29 @@ test('a concurrent refresh recovers the real prompt instead of an in-memory plac
   assert.equal(updated[0].items[0],item)
   assert.equal(item.text,'Find the next train')
   assert.equal(row.title,item.text)
+})
+
+test('a desktop task can append to an exact local receipt without replacing a newer turn',()=>{
+  const id=crypto.randomUUID(),previousTurnId=crypto.randomUUID()
+  const input={chatId:id,previousTurnId,taskId:crypto.randomUUID(),target:'desk',text:'Open week view',stage:'running'}
+  const append=(history,fields)=>recordScreenTask(history,screenTaskTurn({...input,...fields}))
+  const prior=done(message(previousTurnId)),history=[chat(id,prior)]
+  assert.throws(()=>append([]))
+  for(const changed of [{linked:true},{phase:'waiting'},{received:false},{text:''},{turnId:crypto.randomUUID()}]){
+    assert.throws(()=>append([chat(id,{...prior,...changed})]))
+  }
+  for(const previousTurnId of [null,input.taskId,'unknown',crypto.randomUUID()]) assert.throws(()=>append(history,{previousTurnId}))
+  const {item}=append(history)
+  assert.equal(history.length,1)
+  assert.equal(history[0].title,'Hello')
+  assert.equal(history[0].target,'mac')
+  assert.deepEqual(history[0].items,[prior,item])
+  const follow=message(crypto.randomUUID(),'Next')
+  history[0].items.push(follow)
+  assert.equal(append(history,{stage:'complete',steps:2}).item,item)
+  assert.equal(item.reply,'Screen task · Complete · 2 steps')
+  assert.equal(history[0].items.at(-1),follow)
+  assert.throws(()=>append(history,{taskId:crypto.randomUUID()}))
 })
 
 test('pending callbacks keep their live object and a stale tab cannot erase another window’s result',()=>{

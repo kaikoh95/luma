@@ -27,12 +27,12 @@ import {eligible,matchesIntent,separateSteps} from './requests.js'
 import {phoneAI,plan,routeCommand,windowsApps} from './planner.js'
 import {checkTarget,routing} from './destinations.js'
 import {deviceSequence,verifyDeviceStep} from './agent-actions.js'
-import {ProviderError} from './providers.js'
+import {ProviderError,supportsImageInput} from './providers.js'
 import {resultPage,noteMatches,noteExcerpt} from './agent-results.js'
 import {runUsage} from './metrics.js'
 import {discoverCLI,cliComplete} from './agent-cli.js'
 import {validateOptions,activeOptions,chatOptions} from './cli-preferences.js'
-import {workerNames,discoverWorkers,workerComplete,nativeTask} from './agent-workers.js'
+import {workerNames,workerSupportsImages,discoverWorkers,workerComplete,nativeTask} from './agent-workers.js'
 import {prepareDesktopButton} from './desktop-task.js'
 import {nativeReviewInstructions,nativeReview,continuation} from './native-review.js'
 import {discoverApps} from './agent-installations.js'
@@ -233,6 +233,19 @@ export class AgentRuntime{
     }
     if(Object.hasOwn(cliNames,provider)) return {name:cliNames[provider],provider:provider==='gemini'?'geminiCLI':provider,enabled:true,local:false}
     return this.hub.ai.agentModel(provider)
+  }
+  // Resolve the selected connection only. Discovery describes the transport,
+  // and model metadata can narrow it further. No trial prompts or failover.
+  async imageInput(provider){
+    const model=this.model(provider)
+    if(!model?.enabled || model.imageInput===false) return false
+    if(Object.hasOwn(workerNames,provider)){
+      if(!this.cache && this.scanning) await this.scanning
+      const worker=this.cache?.workers?.find(w=>w.id===provider && w.available)
+      return !!worker && workerSupportsImages(provider,worker.options)
+    }
+    if(Object.hasOwn(cliNames,provider)) return false
+    return this.hub.ai.imageInput(provider,model)
   }
   // Built-ins follow this coordinator's current capabilities. A saved list
   // from an older client cannot hide new tools or authorize an MCP server.
@@ -764,6 +777,13 @@ export class AgentRuntime{
     return hub.withModel(()=>{
       check()
       const model=this.model(settings.provider)
+      if(prompt.desktopImage!==undefined){
+        const selected=this.state(self)
+        requireThat(selected?.enabled && selected.provider===settings.provider &&
+          selected.runRevision===settings.runRevision && !Object.hasOwn(cliNames,settings.provider) &&
+          (Object.hasOwn(workerNames,settings.provider) || supportsImageInput(model)),403,
+          'The selected provider changed. Review the desktop task again.')
+      }
       // An explicit empty model means the CLI decides. It must not inherit
       // a model from a different run or a saved preference.
       const options=settings.options??activeOptions(hub.data.workerPreferences?.[settings.provider],settings.feature,settings.permission)
@@ -1414,6 +1434,9 @@ export class AgentRuntime{
         }
       }
       const choices=live && !browserStart && this.featureRoutes.turn(brief)
+      // Promotion can move a manual tab's receipt into a conversation.
+      // Keep that conversation's existing files outside this tab's scope.
+      const readable=workspace.chatId===row.chatId?afterReading:id=>id==='math.calculate'
       for(let index=0;;index++){
         // Even a fast in-process provider must yield to Stop and revocation.
         if(index) await delay(0,undefined,{signal})
@@ -1421,7 +1444,7 @@ export class AgentRuntime{
         session.rounds=index+1
         const suggested=choices && !live.version?choices:undefined
         const interactive=[...(live?.options()||[]),...(suggested?.options||[])]
-        const availableTools=canRunNative()?[nativeTool,...available]:live?.version?available.filter(([id])=>afterReading(id)):
+        const availableTools=canRunNative()?[nativeTool,...available]:live?.version?available.filter(([id])=>readable(id)):
           (createSession || createWorkflow) && session.stepCount?
             available.filter(([id])=>id!=='sessions.create' && (id!=='workflows.create' || maySaveWorkflow())):available
         const goal=JSON.stringify({goal:drawing?.goal||text,diagrams:drawing?.diagrams,
@@ -1654,7 +1677,7 @@ export class AgentRuntime{
             return {reply,engine,job:null}
           }
           const interaction=interactive.find(t=>t.id===tool)
-          const spec=interaction||tools.find(t=>t.id===tool && (!live?.version || afterReading(t.id)))
+          const spec=interaction||tools.find(t=>t.id===tool && (!live?.version || readable(t.id)))
           requireThat(spec,400,'Choose a tool from availableTools or interactive.')
           const {input}=decision
           if(tool==='machines.act' || tool==='apps.search'){

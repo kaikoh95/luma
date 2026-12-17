@@ -221,7 +221,8 @@ document.addEventListener('keydown',event=>{
   const expanded=$('live-assist')?.classList.contains('expanded')
   if(expanded){
     if(event.key==='Tab'){
-      const controls=$('live-assist').querySelectorAll('button:enabled,select:enabled')
+      const controls=[...$('live-assist').querySelectorAll('button:enabled:not([tabindex="-1"]),select:enabled,#live-frame[tabindex="0"]')]
+        .filter(el=>el.getClientRects().length)
       const first=controls[0],last=controls[controls.length-1]
       if(!$('live-assist').contains(document.activeElement) || document.activeElement===(event.shiftKey?first:last)){
         event.preventDefault()

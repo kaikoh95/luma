@@ -584,6 +584,9 @@ async function backgroundBrowser(){
   assert.deepEqual(await responses(first),[{op:'respond',...ids,handoffId:'ephemeral-id',decision:'approve'}])
   await first.close()
   const page=await open('approval',{background:true,liveTab:'b3',width:320})
+  const browse=page.locator('[data-chat-remote=browsers]')
+  assert.equal(await page.evaluate(()=>fixture.requests.filter(r=>r.op==='browserPreview').length),0)
+  await browse.click()
   await page.click('.br-transcript summary')
   await page.waitForSelector('.br-list button')
   assert.equal(await page.locator('.br-frame').count(),0)
@@ -636,6 +639,8 @@ async function interactiveBackground(){
   })
   const view={op:'browserSurface',...ids,handoffId:'public-tab'}
   const inspect={...view,input:{op:'inspect'}}
+  assert.deepEqual(await operations(),[],'The tab waits for the user to open the viewer')
+  await page.locator('[data-chat-remote=browsers]').click()
   await surface.locator('.bs-controls summary').click()
   await surface.getByRole('button',{name:/View results/}).click()
   await surface.getByRole('button',{name:'Click once',exact:true}).waitFor()
@@ -647,7 +652,8 @@ async function interactiveBackground(){
   assert.deepEqual(await operations(),[inspect,{...view,input:{op:'click',
     viewId:'b642c5ee-1b29-47db-be48-bb7434538fd8',ref:'bfc7b1ed-8834-4757-947d-a07462056a76'}}])
   assert.deepEqual(await responses(page),[take])
-  await card.getByRole('button',{name:'Hand back to agent',exact:true}).click()
+  await page.locator('#chat-browser-review').getByRole('button',{name:'Hand back to agent',exact:true}).click()
+  await page.locator('#chat-remote-dialog').waitFor({state:'hidden'})
   await card.locator('#handoff-status').filter({hasText:'Sending your response'}).waitFor()
   assert.deepEqual(await responses(page),[take,{...take,handoffId:'public-tab',decision:'continue'}])
   assert.equal(await surface.locator('.bs-text').count(),0)

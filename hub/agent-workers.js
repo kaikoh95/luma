@@ -7,12 +7,25 @@ import {userInfo} from 'node:os'
 import {rootCertificates} from 'node:tls'
 import {cliFlags,cliOptions,nativePermissions} from './cli-preferences.js'
 import {locate,run,trustedFile} from './agent-cli.js'
-import {claudeCodeReport,ProviderError,reportedExecution,singleModel} from './providers.js'
+import {claudeCodeReport,desktopJPEG,ProviderError,reportedExecution,singleModel} from './providers.js'
 import {execution} from '../web/usage-report.js'
 import {codexLookup} from './codex-defaults.js'
 import {codexTask} from './codex-task.js'
 
 export const workerNames=Object.freeze({'worker:codex':'Codex agent','worker:claude':'Claude Code agent','worker:gemini':'Gemini agent'})
+export function workerSupportsImages(id,options){
+  return (id==='worker:codex' || id==='worker:claude') && options?.desktopImages===true
+}
+function imageTransport(id,help){
+  if(id==='codex') return /(?:^|\s)--image(?:\s|=|$)/.test(help)
+  // The restricted Claude planner accepts a single streaming user message.
+  // Gemini @file would require a file tool, and its ACP mode persists images.
+  return id==='claude' && /(?:^|\s)--verbose(?:\s|$)/.test(help) &&
+    ['--input-format','--output-format'].every(flag=>{
+      const option=help.split(/\n(?=\s*(?:-\w,\s+)?--)/).find(s=>s.trimStart().startsWith(flag+' '))
+      return /\bstream-json\b/.test(option)
+    })
+}
 const names=Object.keys(workerNames)
 const runner='/usr/bin/sandbox-exec'
 const off='Native agent unavailable. Check its installation and sign-in on the Mac, then scan again.'
@@ -67,7 +80,7 @@ const vendor={
 const codexOptions=['exec','--json','--ephemeral','--ignore-user-config','--skip-git-repo-check',
   ...['shell_tool','unified_exec','view_image','apps','hooks','plugins','computer_use','memories','multi_agent',
     'image_generation','browser_use_external'].flatMap(f=>['--disable',f]),'-c','web_search="disabled"']
-const claudeOptions=['--print','--input-format','text','--output-format','json','--safe-mode','--restricted',
+const claudeOptions=['--safe-mode','--restricted',
   '--disable-slash-commands','--no-chrome','--tools','TodoWrite','--strict-mcp-config','--mcp-config','{"mcpServers":{}}',
   '--permission-prompts','none','--settings','{"disableAllHooks":true,"autoMemoryEnabled":false}',
   '--no-session-persistence','--system-prompt',instruction]
@@ -139,7 +152,7 @@ function invocation(id,support,choice,task=false,defaults){
   return {flags:task?[...options,...mode]:[...mode,...options],configured}
 }
 
-export async function nativeCommand(id,entry,work,format,choice,{lookup=false,defaults}={}){
+export async function nativeCommand(id,entry,work,format,choice,{lookup=false,defaults,image}={}){
   const {flags:selection,configured}=format?invocation(id,entry.options,choice,false,defaults):{}
   const {file,home,script,root}=entry
   const policy=join(work,'policy.json'),schema=join(work,'schema.json')
@@ -148,6 +161,7 @@ export async function nativeCommand(id,entry,work,format,choice,{lookup=false,de
   const params={HOME:env.HOME,WORK:work,RUNNER:runner,BINARY:file,PACKAGE:root||work,POLICY:policy,SCHEMA:schema,ROOTS:join(work,'roots.pem')}
   let flags
   if(id==='codex'){
+    const attachment=[]
     if(format){
       await writeFile(schema,JSON.stringify(format),{flag:'wx',mode:0o400})
       // The worker has no access to personal keychain files. Keep HTTPS
@@ -155,16 +169,25 @@ export async function nativeCommand(id,entry,work,format,choice,{lookup=false,de
       await writeFile(params.ROOTS,rootCertificates.join('\n')+'\n',{flag:'wx',mode:0o400})
       env.CODEX_CA_CERTIFICATE=params.ROOTS
       env.SSL_CERT_FILE=params.ROOTS
+      if(image){
+        // run() owns this private working directory and removes it even
+        // on abort. Only a fixed relative filename reaches the CLI.
+        const name='desktop.jpg'
+        await writeFile(join(work,name),image,{flag:'wx',mode:0o400})
+        attachment.push('--image',name)
+      }
     }
     env.CODEX_HOME=join(env.HOME,'.codex')
     const local=['-c','sqlite_home='+JSON.stringify(work),'-c','log_dir='+JSON.stringify(work)]
     flags=probe?['exec','--help']:lookup?
       ['app-server','--listen','stdio://',...local,'-c','analytics.enabled=false','--disable','hooks','--disable','plugins']:
-      [...codexOptions,...selection,...local,'--output-schema',schema,'-']
+      [...codexOptions,...selection,...local,...attachment,'--output-schema',schema,'-']
   }else if(id==='claude'){
     Object.assign(env,{CLAUDE_CODE_TMPDIR:work,CLAUDE_CODE_SAFE_MODE:'1',CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:'1',
       CLAUDE_CODE_SKIP_PROMPT_HISTORY:'1',CLAUDE_CODE_DISABLE_AUTO_MEMORY:'1'})
-    flags=probe?['--help']:[...claudeOptions,...selection]
+    const io=image?['--input-format','stream-json','--output-format','stream-json','--verbose']:
+      ['--input-format','text','--output-format','json']
+    flags=probe?['--help']:['--print',...io,...claudeOptions,...selection]
   }else if(id==='gemini'){
     await writeFile(policy,JSON.stringify(geminiPolicy),{flag:'wx',mode:0o400})
     Object.assign(env,{GEMINI_CLI_NO_RELAUNCH:'true',GEMINI_CLI_SYSTEM_SETTINGS_PATH:policy,
@@ -219,7 +242,7 @@ function metadata(id,event,prior){
   if(!current) return prior
   return execution({...prior,...current,reported:{...prior?.reported,...current.reported}})
 }
-export function workerResult(id,{code,output},configured){
+export function workerResult(id,{code,output},configured,streaming=false){
   let text,tokens,reportedCost,providerFailure,snapshot=configured,success=false
   try{
     if(id==='codex'){
@@ -246,12 +269,16 @@ export function workerResult(id,{code,output},configured){
       }
       success=success && !unexpected
     }else if(id==='claude'){
-      const result=JSON.parse(output),report=claudeCodeReport(result)
+      const events=streaming?output.split('\n').filter(l=>l.trim()).map(l=>JSON.parse(l)):[]
+      const result=streaming?events.pop():JSON.parse(output),report=claudeCodeReport(result)
+      const unexpected=events.some(event=>!['system','assistant','user','rate_limit_event'].includes(event.type) ||
+        event.parent_tool_use_id || event.message?.content?.some(part=>part.type?.endsWith('tool_use') &&
+          (part.type!=='tool_use' || part.name!=='TodoWrite')))
       if(report.execution) snapshot=execution({...snapshot,...report.execution})
       if(result.is_error) providerFailure=result.result
       tokens=report.usage
       reportedCost=report.reportedCost
-      success=result.type==='result' && result.subtype==='success' && result.is_error===false &&
+      success=!unexpected && result.type==='result' && result.subtype==='success' && result.is_error===false &&
         !result.permission_denials?.length && !Object.values(result.usage?.server_tool_use||{}).some(Boolean)
       text=result.result
     }else if(id==='gemini'){
@@ -422,7 +449,11 @@ export function nativeWorkers({find=installation,start=spawn}={}){
       verified.set(id,{...entry,help:probe.output})
     }
     const probe=verified.get(id)
-    if(refresh || !Object.hasOwn(probe,'options')) probe.options=await cliOptions(id,probe.help,entry.home)
+    if(refresh || !Object.hasOwn(probe,'options')){
+      const options=await cliOptions(id,probe.help,entry.home)
+      probe.options=imageTransport(id,probe.help)?
+        {...(options||{models:[],efforts:[],byModel:{},customModel:false}),desktopImages:true}:options
+    }
     if(!matches(probe) || !matches(await find(id))) throw new ProviderError(off,503)
     return {...entry,options:probe.options}
   }
@@ -442,20 +473,31 @@ export function nativeWorkers({find=installation,start=spawn}={}){
     const id=key.slice(7)
     if(!request?.format || typeof request.format!=='object' || Array.isArray(request.format) ||
        typeof request.system!=='string' || typeof request.user!=='string' || !request.user.trim()) throw new ProviderError(invalid,400)
-    let input
+    let input,image
+    if(request.desktopImage!==undefined){
+      if(id!=='codex' && id!=='claude') throw new ProviderError(invalid,400)
+      image=desktopJPEG(request.desktopImage)
+      if(!image) throw new ProviderError(invalid,400)
+    }
     try{input=JSON.stringify({instructions:instruction+' '+request.system,user:request.user,schema:request.format}).replaceAll('@','\\u0040')}
     catch{throw new ProviderError(invalid,400)}
     if(Buffer.byteLength(input)>128*1024) throw new ProviderError('Choose a shorter request.',400)
     try{
       signal?.throwIfAborted()
       const entry=await check(id,signal)
-      if(entry.ready===false) throw new ProviderError(off,503)
+      if(entry.ready===false || (image && !workerSupportsImages(key,entry.options))) throw new ProviderError(off,503)
+      // Claude's image block goes over stdin only, never to argv, a file,
+      // or the normal native-task interface. Keep the text budget unchanged.
+      const streaming=!!image && id==='claude'
+      if(streaming) input=JSON.stringify({type:'user',message:{role:'user',content:[
+        {type:'text',text:input},{type:'image',source:{type:'base64',media_type:'image/jpeg',data:image.toString('base64')}}
+      ]}})+'\n'
       let configured
       const result=await withDefaults(id,entry,choice,signal,false,defaults=>run(start,runner,[],{input,signal,timeout:120000,prepare:async work=>{
-        const command=await nativeCommand(id,entry,work,request.format,choice,{defaults})
+        const command=await nativeCommand(id,entry,work,request.format,choice,{defaults,image})
         configured=command.configured
         return command
-      },parseResult:output=>workerResult(id,output,configured)}))
+      },parseResult:output=>workerResult(id,output,configured,streaming)}))
       if(signal?.aborted) throw ProviderError.fromReport(off,408,result)
       return result
     }catch(error){

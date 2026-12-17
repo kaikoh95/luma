@@ -23,7 +23,7 @@ Choose a device below or open [Install Luma](https://luma.kaikoh.io/install). De
 1. Choose your main computer (the coordinator). Keep it awake and online for remote work and schedules.
 2. [Scan for AI tools](docs/install.md#discover-ai-on-this-computer), choose a provider and review permissions.
 3. Start a chat. Try *Calculate 18% of 120 and save the result in tip.md.* Check the file in the reply.
-4. Select an online computer under **Machines** to chat on it. Open **Settings → Constellation** to see your computers, who owns them and what’s shared. For access from the portal, [link your workspace](docs/install.md#encrypted-luma-sync-across-networks).
+4. Choose an online computer or phone under **Machines**. Each machine offers the actions it supports. Open **Settings → Constellation** to check ownership and sharing. For access from the portal, [link your workspace](docs/install.md#encrypted-luma-sync-across-networks).
 5. To add your own computer with Luma sync, choose **Add a computer → My computer** in the app or linked owner portal. On the new computer, select **+** beside **Machines**, then **I have a code**. Enter the pairing code or private link. [Windows and direct Wi-Fi setup](docs/install.md#connect-another-device)
 
 **Inviting someone else?** On your main computer, use **Settings → Constellation → People → Add member**. Keep **My computer** codes private. They grant owner access, including shared clipboard history. [Invite a member and manage access](docs/sharing.md#pair-then-grant-access)
@@ -44,13 +44,13 @@ The call stays with its original chat when you navigate. Luma can read a follow-
 
 In **Chats**, choose **Archive chat** on a row to move it to **Archived**. You can open it there or choose **Restore chat**. Archiving leaves tasks running, and the banner still shows requests that need your input. Usual history retention applies.
 
-## With the monitor off
+## Use a browser or desktop in chat
 
-In the app or portal, open **Remotes → Browsers → New browser**. Choose a machine and enter a public HTTPS address. You can browse without starting a chat. To give Luma a task in the same tab, enter it and choose **Hand to Luma**. You can also [start browsing from chat](docs/agent.md#work-in-a-live-tab).
+Above the message box in the app or portal, choose **Use browsers** or **Use desktops**. Select a machine or reopen the active session. **Back to chat** closes the viewer and leaves the connection open. Choose **Hand to Luma** in an available chat to continue there.
 
-Keep the machine awake and connected. It needs a configured AI provider and an installed copy of Chrome, Edge, Chromium or Comet (macOS). Luma prefers the machine’s default browser and shows the selected app under Remotes. The same isolated tab stays open when you hand it to Luma. Review proposed actions and take over the tab inside Luma. Use your own browser for private steps or sites that block access.
-
-To [share a screen](docs/control.md#work-together-on-screen), choose **Remotes → Desktops → Request control**. Screen sharing needs an unlocked desktop with an active display.
+- [Open a public website](docs/agent.md#work-in-a-live-tab) in a temporary tab on an awake computer. Its monitor can be off. Luma prefers the default browser when supported. Use **Remotes → Browsers → New browser** to browse outside chat. Use your personal browser for private steps.
+- [Share an unlocked desktop](docs/control.md#work-together-on-screen) with **Connect** or **Request control**. Click, scroll or type, or open **Keyboard** for on-screen keys. [App tasks](docs/control.md#run-an-app-task) can share screenshots with a compatible provider only when you opt in for that task.
+- [Follow a phone task](docs/mobile.md#see-a-phone-task-in-chat) by choosing a phone under **Machines**. Screen sharing needs approval on the phone and provides a view-only preview.
 
 ## Your machines and your data
 

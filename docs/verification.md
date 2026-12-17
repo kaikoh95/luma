@@ -2,6 +2,12 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
+## Remote controls in chat
+
+- In both workspaces, try **Use browsers** and **Use desktops** at phone and desktop widths. Reopen each viewer after **Back to chat**. Check that the draft, scroll position and session survive. Start from a completed chat and verify **Hand to Luma** adds one task there. Compare with starting from **Remotes**.
+- On a test desktop, check click, tap, wheel, vertical swipe, physical typing and **Keyboard**. Verify Tab and Escape stay local on a physical keyboard. Hide the viewer during delayed input, reopen it promptly and check that stale commands never replay. A review needs a fresh frame.
+- Use a test screen without private content. Check that **Share desktop screenshots** starts off for each task and appears only for supported connections. Verify **Screenshots on**, takeover, resuming, task completion and provider changes. Check that images never enter chat history. Confirm phone previews stay view-only.
+
 ## Version 0.6.76
 
 - [Pair each phone](mobile.md). Check that history and automatic capture start off. Try text only, files only and both together. Copy one new item, return to Luma and check the recipient in desktop, portal and phone views. Verify image and document bytes on both direct and encrypted connections.

@@ -1,0 +1,123 @@
+import icons from '/icons.js'
+import {libraryHeader,libraryBlank,remoteDesktops} from '/sidebar.js'
+import {mountBrowsers} from '/browser-review.js'
+
+// The chat owns the two entry points. A session outlives its viewer. Only
+// the open viewer may fetch pixels, and only for its original chat scope.
+export function chatRemotes({context,desktopCards,screen,go,browserData,browserActions}){
+  const dialog=document.getElementById('chat-remote-dialog')
+  const buttons=document.querySelectorAll('#chat-remote-tools button')
+  const find=selector=>dialog.querySelector(selector)
+  const machines=find('.cr-machines'),tabs=find('.cr-tabs'),current=find('.cr-current')
+  const slot=find('.cr-screen'),desktops=find('#chat-desktops'),browsers=find('#chat-browsers')
+  const title=find('#chat-remote-title')
+  const glyph=name=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">'+icons[name]+'</svg>'
+  const icon={desktops:glyph('Monitor'),browsers:glyph('Globe')}
+  let key,kind,library,updateMachines
+  const showing=name=>dialog.open && kind===name && key===context()
+  function dispose(){
+    kind=key=undefined
+    library?.dispose()
+    library=updateMachines=undefined
+    tabs.replaceChildren()
+    machines.replaceChildren()
+    current.hidden=false
+    desktops.hidden=browsers.hidden=true
+    screen()?.status()
+  }
+  function close(){
+    if(dialog.open) dialog.close()
+    if(kind) dispose()
+  }
+  dialog.addEventListener('cancel',event=>{
+    if(event.defaultPrevented) return
+    event.preventDefault()
+    close()
+  })
+  dialog.addEventListener('close',()=>{if(!dialog.open && kind) dispose()})
+  find('.cr-back').onclick=close
+  function navigate(page){
+    close()
+    go(page)
+  }
+  const refreshIndicators=()=>{
+    const live=!!slot.querySelector('.live-stage')
+    const vision=live && !!slot.querySelector('#live-work[data-vision]:not([hidden])')
+    const review=!!find('#chat-browser-review .br-panel')
+    const browser=review || !!find('#chat-browser-live .br-panel')
+    for(const button of buttons){
+      const desktop=button.dataset.chatRemote==='desktops'
+      if(desktop){
+        const label=vision?'Screenshots on':'Use desktops'
+        const name=button.querySelector('span')
+        if(name.textContent!==label) name.textContent=label
+      }
+      const status=desktop?(vision?'Sharing desktop screenshots with Luma Intelligence. Open to take over or end the task.':live?'Desktop connected':''):review?'Review needed':browser?'Browser active':''
+      button.classList.toggle('active',!!status)
+      button.classList.toggle('review',!desktop && review)
+      button.title=status
+      if(status) button.setAttribute('aria-description',status)
+      else button.removeAttribute('aria-description')
+    }
+  }
+  const observer=new MutationObserver(refreshIndicators)
+  observer.observe(slot,{childList:true,subtree:true,attributes:true,attributeFilter:['data-vision','hidden']})
+  for(const el of current.children) observer.observe(el,{childList:true})
+  function sync(){
+    if(!kind) return
+    if(!showing(kind)) return close()
+    if(kind==='desktops'){
+      const live=!!slot.querySelector('.live-stage')
+      machines.hidden=live
+      if(!live){
+        updateMachines??=remoteDesktops(machines,navigate,true)
+        updateMachines(desktopCards())
+      }
+    }else{
+      const data=browserData()
+      data.rows=data.rows.filter(row=>row.tab && (!row.browserChatId || row.browserChatId===data.chatId))
+      if(library) library.update(data)
+      else library=mountBrowsers(tabs,data,{
+        ...browserActions(()=>showing('browsers'),close),libraryHeader,libraryBlank,
+        settings:()=>navigate('settings'),
+        activeTab:active=>{
+          current.hidden=active
+          find('.cr-body').scrollTop=0
+        }
+      })
+    }
+  }
+  function open(name){
+    if(!context() || document.hidden || dialog.open || document.querySelector('dialog[open]')) return
+    kind=name
+    key=context()
+    desktops.hidden=name!=='desktops'
+    browsers.hidden=!desktops.hidden
+    title.innerHTML=icon[name]+(desktops.hidden?'Browsers':'Desktops')
+    dialog.showModal()
+    find('.cr-body').scrollTop=0
+    sync()
+    if(name==='desktops') screen()?.status()
+  }
+  for(const button of buttons){
+    const name=button.dataset.chatRemote
+    const label=document.createElement('span')
+    label.textContent=button.textContent
+    button.replaceChildren(label)
+    button.insertAdjacentHTML('afterbegin',icon[name])
+    button.insertAdjacentHTML('beforeend',glyph('ChevronRight'))
+    button.onclick=()=>open(name)
+  }
+  // Leave incoming grants and reconnect notices accessible even when the
+  // viewer is closed. Move the single viewer only when its location changes.
+  function place(viewer,anchor){
+    const inChat=context() && viewer.querySelector('.live-stage')
+    if(inChat){
+      if(viewer.parentNode!==slot) slot.append(viewer)
+      else return
+    }else if(viewer.previousSibling!==anchor) anchor.after(viewer)
+    else return
+    screen()?.status()
+  }
+  return {sync,open,close,showing,place}
+}

@@ -120,9 +120,25 @@
         <section id="content" aria-label="Workspace"></section>
         <section id="work-preview" aria-label="Preview in chat" hidden></section>
         <div id="chat-remotes">
-          <div id="chat-browser-review"></div>
-          <div id="chat-browser-live"></div>
-          <div id="chat-browser-results"></div>
+          <dialog id="chat-remote-dialog" aria-labelledby="chat-remote-title">
+            <div class="cr-header">
+              <h2 id="chat-remote-title"></h2>
+              <button type="button" class="cr-back" autofocus>Back to chat</button>
+            </div>
+            <div class="cr-body">
+              <section id="chat-desktops" hidden>
+                <div class="cr-screen"></div>
+                <div class="cr-machines"></div>
+              </section>
+              <section id="chat-browsers" hidden>
+                <div class="cr-current">
+                  <div id="chat-browser-review"></div>
+                  <div id="chat-browser-live"></div>
+                </div>
+                <div class="cr-tabs"></div>
+              </section>
+            </div>
+          </dialog>
         </div>
         <div id="controls">
           <button type="button" class="btn" id="session-takeover" hidden>Take over tab</button>
@@ -137,6 +153,10 @@
           <div id="agent-intro" hidden>
             <button type="button" data-do="agent-setup"><i data-icon="Sparkles"></i>Set up Luma intelligence<i data-icon="ChevronRight"></i></button>
             <button type="button" data-do="agent-dismiss" aria-label="Dismiss Luma intelligence introduction" data-icon="X"></button>
+          </div>
+          <div id="chat-remote-tools" role="group" aria-label="Chat remotes">
+            <button type="button" data-chat-remote="desktops" aria-haspopup="dialog" aria-controls="chat-remote-dialog">Use desktops</button>
+            <button type="button" data-chat-remote="browsers" aria-haspopup="dialog" aria-controls="chat-remote-dialog">Use browsers</button>
           </div>
           <form id="composer" class="la-composer">
             <textarea id="input" aria-label="Message Luma" maxlength="2000" rows="1" placeholder="Ask Luma…" autofocus></textarea>

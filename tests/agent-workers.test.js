@@ -4,7 +4,7 @@ import {spawn} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import {existsSync,readFileSync,realpathSync,statSync} from 'node:fs'
 import {join} from 'node:path'
-import {nativeWorkers,workerResult} from '../hub/agent-workers.js'
+import {nativeWorkers,workerResult,workerSupportsImages} from '../hub/agent-workers.js'
 import {ProviderError} from '../hub/providers.js'
 import {Metrics} from '../hub/metrics.js'
 
@@ -42,6 +42,8 @@ function fixture(t,{find=async id=>entry(id),signature=0,probe=help,program,onCh
       const path=join(cwd,name+'.json')
       if(existsSync(path)) call[name]={data:JSON.parse(readFileSync(path,'utf8')),mode:statSync(path).mode&0o777}
     }
+    const image=join(cwd,'desktop.jpg')
+    if(existsSync(image)) call.image={data:readFileSync(image),mode:statSync(image).mode&0o777}
     calls.push(call)
     const script=check?'process.exit('+signature+')':stage==='probe'?print(probe[id]):
       "const raw=require('node:fs').readFileSync(0,'utf8');if(raw.includes('@'))process.exit(11);"+(program||echo[id])
@@ -91,6 +93,84 @@ test('discovery verifies signatures, uses disposable probe homes and caches only
   stamp='v2'
   await f.workerComplete('worker:codex',prompt)
   assert.deepEqual(f.calls.slice(5).map(c=>c.stage),['verify','probe','request'])
+})
+
+test('only the opted-in Codex planner receives a private disposable JPEG',posix,async t=>{
+  const probe={...help,codex:help.codex+' -i, --image <FILE>...'}
+  const data=Buffer.from('ffd8ffe1000142ffd9','hex')
+  const desktopImage='data:image/jpeg;base64,'+data.toString('base64')
+  const f=fixture(t,{probe})
+  const response=await f.workerComplete('worker:codex',{...prompt,desktopImage})
+  const call=f.calls.at(-1)
+  assert.deepEqual(call.image,{data,mode:0o400})
+  assert.deepEqual(call.args.slice(-5),['--image','desktop.jpg','--output-schema',join(call.cwd,'schema.json'),'-'])
+  assert.ok(!JSON.stringify([call.args,call.options.env,response]).includes(data.toString('base64')))
+  assert.ok(!response.text.includes('desktop.jpg'))
+  assert.equal(existsSync(call.cwd),false)
+  const text=await f.workerComplete('worker:codex',prompt)
+  assert.equal(text.text,response.text)
+  for(const other of f.calls.filter(c=>c!==call)){
+    assert.equal(other.image,undefined)
+    assert.ok(!other.args.includes('--image'))
+  }
+  const failed=fixture(t,{probe,program:"console.log(process.cwd()+'/desktop.jpg');process.exit(1)"})
+  await assert.rejects(failed.workerComplete('worker:codex',{...prompt,desktopImage}),
+    e=>safe(e) && !/desktop\.jpg|luma-text-/.test(e.message))
+  assert.deepEqual(failed.calls.at(-1).image,call.image)
+  assert.equal(existsSync(failed.calls.at(-1).cwd),false)
+})
+
+test('Claude image input uses restricted stream-json over stdin with no file or native tool access',posix,async t=>{
+  const probe={...help,claude:help.claude+'\n  --input-format <format>\n    text or stream-json'+
+    '\n  --output-format <format> json or stream-json\n  --verbose',
+    codex:help.codex+'\n  -i, --image <FILE>...',gemini:help.gemini+' --acp --image'}
+  const desktopImage='data:image/jpeg;base64,/9j/4QABQv/Z'
+  const program=`
+    const packet=JSON.parse(raw)
+    const [body,image]=packet.message.content
+    if(!raw.endsWith('\\n') || raw.trim().includes('\\n') || packet.type!=='user' || packet.message.role!=='user' ||
+       packet.message.content.length!==2 || body.type!=='text' || image.type!=='image' ||
+       image.source.type!=='base64' || image.source.media_type!=='image/jpeg' || image.source.data!=='/9j/4QABQv/Z') process.exit(12)
+    console.log(JSON.stringify({type:'system',subtype:'init'}))
+    console.log(JSON.stringify({type:'assistant',message:{content:[{type:'text',text:'Private draft'}]}}))
+    console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,result:body.text}))`
+  const f=fixture(t,{probe,program})
+  const rows=await f.discoverWorkers()
+  assert.deepEqual(rows.map(r=>workerSupportsImages(r.id,r.options)),[true,true,false])
+  assert.equal(workerSupportsImages('worker:gemini',{desktopImages:true}),false)
+  const result=await f.workerComplete('worker:claude',{...prompt,desktopImage})
+  assert.equal(JSON.parse(result.text).user,prompt.user)
+  assert.doesNotMatch(result.text,/Private draft|base64|image\/jpeg/)
+  const call=f.calls.at(-1)
+  assert.equal(call.image,undefined)
+  assert.equal(existsSync(call.cwd),false)
+  assert.ok(!JSON.stringify([call.args,call.options.env]).includes('/9j/4QABQv/Z'))
+  for(const flag of ['--verbose','--restricted','--safe-mode','--no-session-persistence','--strict-mcp-config'])
+    assert.ok(call.args.includes(flag),flag)
+  for(const [flag,value] of [['--input-format','stream-json'],['--output-format','stream-json'],
+    ['--tools','TodoWrite'],['--permission-prompts','none']]) assert.equal(call.args[call.args.indexOf(flag)+1],value)
+  const text=fixture(t,{probe})
+  await text.workerComplete('worker:claude',prompt)
+  assert.ok(!text.calls.at(-1).args.includes('stream-json'))
+  const decision={type:'result',subtype:'success',is_error:false,result:'{}'}
+  for(const event of [decision,{type:'control_request'},{type:'assistant',message:{content:[{type:'tool_use',name:'Read'}]}}]){
+    const output=[event,decision].map(e=>JSON.stringify(e)).join('\n')
+    assert.throws(()=>workerResult('claude',{code:0,output},undefined,true),safe)
+  }
+})
+
+test('invalid or unsupported frames cannot launch a planner or fall back to text',posix,async t=>{
+  const f=fixture(t),desktopImage='data:image/jpeg;base64,/9j/2Q=='
+  await assert.rejects(f.workerComplete('worker:gemini',{...prompt,desktopImage}),{status:400})
+  for(const image of [null,{},'','file:///tmp/fixture.jpg',desktopImage+'\n',desktopImage.slice(0,-4),desktopImage+'A'.repeat(650000)]){
+    await assert.rejects(f.workerComplete('worker:codex',{...prompt,desktopImage:image}),{status:400})
+  }
+  assert.equal(f.calls.length,0)
+  await assert.rejects(f.workerComplete('worker:codex',{...prompt,desktopImage}),{status:503})
+  assert.deepEqual(f.calls.map(c=>c.stage),['verify','probe'])
+  await assert.rejects(f.workerComplete('worker:claude',{...prompt,desktopImage}),{status:503})
+  assert.ok(!f.calls.some(c=>c.stage==='request'))
+  assert.ok((await f.workerComplete('worker:codex',prompt)).text)
 })
 
 test('each planner receives the request on stdin, with fixed arguments and private configuration',posix,async t=>{

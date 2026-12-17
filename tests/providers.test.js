@@ -1,7 +1,7 @@
 // Deterministic response fixtures only. Every request gets an injected transport.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {complete,listModels,ProviderError} from '../hub/providers.js'
+import {complete,listModels,ProviderError,supportsImageInput} from '../hub/providers.js'
 import {localModels} from '../hub/intelligence.js'
 
 const key='synthetic_fixture_key'
@@ -16,6 +16,72 @@ const openai=cfg('openai','gpt-4.1-mini')
 const claude=cfg('anthropic','claude-sonnet-4-6')
 const gemini=cfg('gemini','gemini-2.5-flash')
 const grok=cfg('xai','grok-4')
+
+const desktopImage='data:image/jpeg;base64,/9j/2Q=='
+test('image transport is available for supported HTTP adapters and their saved or local routes',()=>{
+  for(const provider of ['openai','anthropic','gemini','xai','ollama','ollama-custom','compatible','lmstudio','llamacpp']){
+    assert.equal(supportsImageInput({provider}),true)
+    assert.equal(supportsImageInput({provider,enabled:false}),false)
+  }
+  for(const config of [null,undefined,{},'openai',{provider:'apple'},{provider:'claude'},{provider:'unknown'}])
+    assert.equal(supportsImageInput(config),false)
+})
+test('desktop image input uses one private OpenAI request and never falls through to a different adapter',async()=>{
+  const fetcher=transport({status:'completed',output_text:'{}'})
+  await complete(openai,{...structured,desktopImage},fetcher)
+  const body=fetcher.calls[0].json
+  assert.equal(body.store,false)
+  assert.deepEqual(body.input,[{role:'user',content:[{type:'input_text',text:prompt.user},
+    {type:'input_image',image_url:desktopImage,detail:'auto'}]}])
+  for(const [provider,image] of [[{...claude,enabled:false},desktopImage],[openai,'https://example.com/'],[openai,desktopImage+'a'.repeat(650000)],
+    [openai,desktopImage+'\n'],[openai,'data:image/jpeg;base64,/9j/AAAA'],[openai,desktopImage.replace('2Q','2R')]]){
+    await assert.rejects(complete(provider,{...structured,desktopImage:image},fetcher),ProviderError)
+  }
+  assert.equal(fetcher.calls.length,1)
+})
+test('each adapter carries one bounded inline screenshot in its user message and preserves the JSON response schema',async()=>{
+  const compatible={provider:'ollama',endpoint:'https://fixture.invalid/v1/',model:'local-vision'}
+  const native={...compatible,endpoint:'https://fixture.invalid/api/'}
+  const data=desktopImage.split(',')[1],message={role:'assistant',content:'{}'}
+  for(const [config,path,response] of [
+    [claude,'messages',{content:[{type:'text',text:'{}'}]}],
+    [gemini,'models/'+gemini.model+':generateContent',{candidates:[{content:{parts:[{text:'{}'}]}}]}],
+    [grok,'chat/completions',{choices:[{message}]}],
+    [compatible,'chat/completions',{choices:[{message}]}],
+    [native,'chat',{done:true,message}]
+  ]){
+    const fetcher=transport(response)
+    assert.equal((await complete(config,{...structured,desktopImage},fetcher)).text,'{}')
+    assert.equal(fetcher.calls.length,1)
+    const body=inspect(fetcher,config,path)
+    assert.equal(fetcher.calls[0].body.split(data).length,2)
+    if(config===claude){
+      assert.deepEqual(body.messages,[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data}},
+        {type:'text',text:prompt.user}]}])
+      assert.ok(body.system.includes(JSON.stringify(schema)))
+    }else if(config===gemini){
+      assert.deepEqual(body.contents,[{role:'user',parts:[{inlineData:{mimeType:'image/jpeg',data}},{text:prompt.user}]}])
+      assert.deepEqual(body.generationConfig.responseJsonSchema,schema)
+    }else if(config===native){
+      assert.deepEqual(body.messages[1],{role:'user',content:prompt.user,images:[data]})
+      assert.deepEqual(body.format,schema)
+    }else{
+      assert.deepEqual(body.messages[1],{role:'user',content:[{type:'text',text:prompt.user},{type:'image_url',image_url:{url:desktopImage}}]})
+      assert.ok(body.messages[0].content.includes(JSON.stringify(schema)))
+    }
+    await assert.rejects(complete(config,{...structured,desktopImage:'https://other.invalid/image.jpeg'},fetcher),safeFailure(400))
+    assert.equal(fetcher.calls.length,1)
+  }
+})
+test('large valid desktop JPEGs fit without raising the text budget, and rejected image requests never retry as text',async()=>{
+  const image='data:image/jpeg;base64,/9j/'+('A'.repeat(540000))+'/9j/2Q=='
+  const fetcher=transport({output_text:'{}'},Response.json({error:{message:desktopImage}},{status:400}))
+  await complete(openai,{...structured,desktopImage:image},fetcher)
+  assert.equal(fetcher.calls[0].json.input[0].content[1].image_url,image)
+  await assert.rejects(complete(claude,{...structured,desktopImage:image,user:'x'.repeat(128*1024)},fetcher),safeFailure(413))
+  await assert.rejects(complete(openai,{...structured,desktopImage},fetcher),safeFailure(400))
+  assert.equal(fetcher.calls.length,2)
+})
 
 test('routed owner Chat retains envelope accounting after errors, stale routes and malformed answers',async()=>{
   const usage={input:22,output:11,cached:4}

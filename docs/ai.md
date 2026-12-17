@@ -27,6 +27,7 @@ A native agent can also pause by returning a request at the end of its run. Your
 Each Mac, Windows or Linux coordinator checks its own compatible installations when Luma starts. Choose a Constellation in the owner portal, then open **Settings → Luma intelligence → Models by feature**. Scan again after installing software or starting a model server. Discovery checks availability. It does not submit a test prompt or prove a provider account can run a task.
 
 - **Chat** uses the primary agent automatically. The fallback model handles messages when no primary agent is configured.
+- **[Desktop app tasks](control.md#run-an-app-task)** use the coordinator’s selected provider. Luma Intelligence can send screenshots through supported local models, signed-in command-line tools or provider APIs. Check the provider named in **Hand to Luma**. Both the connection and model need image support. Screenshot sharing starts off for every task.
 - **Goals** use the selected machine’s default provider. In **New goal**, choose **AI provider** to use a different available provider for that goal only.
 - **Schedules** use the agent on the coordinator. Changes to access can pause scheduled work for review.
 - **Notes** follows a compatible Agent provider when possible. Use **Writing tools → Make default for Notes** to choose another one for this coordinator. A missing preference requires review. Each preview needs confirmation.

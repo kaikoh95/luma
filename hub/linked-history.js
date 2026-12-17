@@ -214,10 +214,19 @@ export function readLinkedHistory(sessions,self,{revision,offset,...rest}){
   requireThat(false,400,'Choose a current history page.')
 }
 
-export function checkLinkedTurn(sessions,self,chatId,turnId,retiredId){
+export function checkLinkedTurn(sessions,self,chatId,turnId,retiredId,prior){
   const link=binding(sessions.hub,self)
   if(!link) return
   const {other}=link
+  if(prior){
+    // A handoff can only extend the exact visible turn the viewer selected.
+    // Check admission order, including completed work from the other owner.
+    for(const row of sharedRows(sessions,self,other)){
+      if(row.chatId!==chatId) continue
+      requireThat(row===prior,409,'The chat changed on the other device. Review the latest turn.')
+      break
+    }
+  }
   const duplicate='This turn was already sent.',key=turnId.toLowerCase()
   for(const row of sessions.rows){
     if(row.self!==other || row.account!=='owner') continue

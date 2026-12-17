@@ -7,7 +7,7 @@ import {chromium} from 'playwright'
 
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
 try{
-  const page=await browser.newPage({offline:true,serviceWorkers:'block'})
+  const page=await browser.newPage({offline:true,serviceWorkers:'block',hasTouch:true})
   const errors=[],origin='https://synthetic.invalid'
   page.on('pageerror',e=>errors.push(e.message))
   page.setDefaultTimeout(14000)
@@ -15,6 +15,7 @@ try{
     const url=route.request().url()
     if(url===origin+'/') return route.fulfill({contentType:'text/html',body:'<main><header></header></main>'})
     if(url===origin+'/assist.js') return route.fulfill({path:fileURLToPath(new URL('../web/assist.js',import.meta.url))})
+    if(url===origin+'/inter.woff2') return route.fulfill({path:'web/inter.woff2'})
     errors.push('Unexpected request')
     return route.abort()
   })
@@ -42,23 +43,32 @@ try{
         }
         if(data.op==='input'){
           if(f.switchUser) state.account.id='switched'
+          if(f.interactive) await new Promise(resolve=>setTimeout(resolve,55))
           if(!guard?.()) throw Error('Input cancelled')
-          f.inputs.push({now,id:data.id,op:data.input.op})
+          f.inputs.push({now,id:data.id,...data.input})
           return {ok:true}
         }
+        if(data.op==='plan' && f.interactive) return {plan:'one',steps:['Press Tab']}
         if(data.op!=='frame') throw Error('Unexpected operation')
         const count=f.times.push(now)
+        if(f.throttle){
+          f.throttle=false
+          throw Object.assign(Error('Frame throttled'),{status:429})
+        }
         // Four moving frames then a stationary desktop. Hold the tenth
         // and later reads to model a click landing mid-capture.
+        if(f.interactive) return {...frames[0],frameTag:crypto.randomUUID()}
         if(count<10) await new Promise(resolve=>setTimeout(resolve,20))
         else await new Promise(resolve=>{f.release=mode=>{f.release=null;resolve();f.mode=mode}})
         if(f.mode==='fail') throw Error('Fixture unavailable')
         const frame=frames[f.mode==='change'?0:Math.min(count,4)-1]
+        if(f.mode==='retag') return {...frame,frameTag:crypto.randomUUID()}
         return data.frameTag===frame.frameTag?{unchanged:true,frameTag:frame.frameTag}:frame
       }finally{f.inFlight--}
     }
     f.panel=assistancePanel({relay:true,state:()=>state,api,$:selector=>document.querySelector(selector),
-      icon:()=>'',button:()=>'',esc:String,chatId:()=>'fixture',refresh:()=>{}})
+      icon:()=>'',button:action=>action==='assist-run'?'<button data-do="assist-run">Run</button>':'',
+      esc:String,chatId:()=>'fixture',refresh:()=>{}})
     f.panel.status()
   })
   const waiting=()=>page.waitForFunction(()=>typeof fixture.release==='function')
@@ -68,7 +78,7 @@ try{
   await click()
   await page.waitForTimeout(220)
   assert.equal(await page.evaluate(()=>fixture.inputs.length),0)
-  await release('same')
+  await release('retag')
   await waiting()
   const {times,inputs}=await page.evaluate(()=>({times:fixture.times,inputs:fixture.inputs}))
   assert.deepEqual(inputs.map(i=>[i.id,i.op]),[['synthetic','click']])
@@ -155,6 +165,97 @@ try{
   assert.equal(await page.locator('#live-frame').count(),0)
   await page.evaluate(()=>{fixture.state.assistance=null;fixture.panel.status()})
   assert.equal(await page.locator('#live-frame').count(),0)
+
+  // A busy transport preserves physical input order. A tag rotation with
+  // identical pixels should not invalidate a tap. No real keyboard or OS.
+  for(const path of ['web/app.css','web/panels.css','web/theme.css']) await page.addStyleTag({path})
+  await page.evaluate(()=>{
+    const main=document.querySelector('main')
+    main.hidden=false
+    main.style.height='100dvh'
+    fixture.inputs=[]
+    fixture.interactive=true
+    fixture.switchUser=false
+    fixture.state.assistance={available:true,canRequest:true,session:{
+      id:'interactive',sender:fixture.state.self,active:true,agent:true,until:Date.now()+30000}}
+    fixture.panel.status()
+    document.querySelector('#live-assist').classList.add('expanded')
+  })
+  const image=page.locator('#live-frame[src]'),deck=page.locator('#live-keyboard')
+  const key=name=>deck.locator('[data-key="'+name+'"]')
+  const sent=()=>page.evaluate(()=>fixture.inputs.map(i=>i.text||i.key||i.op).join(''))
+  // A quick return for a new review keeps the previous frame rate limit.
+  // A throttle on that first read must not erase or enable the new review.
+  await image.waitFor()
+  await page.evaluate(async()=>{
+    const main=document.querySelector('main')
+    main.hidden=true
+    fixture.panel.status()
+    main.hidden=false
+    fixture.throttle=true
+    fixture.panel.status()
+    await fixture.panel.chat('Agent: press Tab')
+  })
+  await page.waitForFunction(()=>document.querySelector('#live-feedback').textContent==='Frame throttled')
+  assert(await page.evaluate(()=>fixture.times.at(-1)-fixture.times.at(-2)>=165))
+  const run=page.locator('[data-do=assist-run]')
+  assert.equal(await run.getAttribute('aria-disabled'),'true')
+  await page.waitForFunction(()=>document.querySelector('[data-do=assist-run]')?.getAttribute('aria-disabled')==='false')
+  assert.equal(await sent(),'')
+  await image.click()
+  assert(await image.evaluate(el=>el===document.activeElement))
+  await page.keyboard.type('Fast')
+  for(const name of ['ArrowLeft','Backspace','Enter','Escape','Tab']) await page.keyboard.press(name)
+  await page.waitForFunction(()=>fixture.inputs.at(-1)?.key==='return')
+  assert.equal(await sent(),'clickFastleftbackspacereturn')
+  await page.locator('#live-key').click()
+  assert.equal(await deck.locator('button[tabindex="0"]').count(),1)
+  await key('escape').press('ArrowRight')
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.key),'\x60')
+  for(const name of ['shift','q','w','shift','2','tab','escape']) await key(name).click()
+  await page.waitForFunction(()=>fixture.inputs.at(-1)?.key==='escape')
+  assert.equal(await sent(),'clickFastleftbackspacereturnQw@tabescape')
+  await page.setViewportSize({width:320,height:690})
+  await key('mode').tap()
+  await key('1').tap()
+  await page.waitForFunction(()=>fixture.inputs.at(-1)?.text==='1')
+  assert(await deck.evaluate(el=>el.clientWidth>=el.scrollWidth && el.getBoundingClientRect().bottom<=innerHeight))
+  assert(await image.evaluate(el=>el.getBoundingClientRect().top>=0))
+  await image.evaluate(el=>{
+    const {left,top,width,height}=el.getBoundingClientRect()
+    for(const deltaY of [3,9,22]) el.dispatchEvent(new WheelEvent('wheel',{clientX:left+width/4,clientY:top+height/2,deltaY}))
+  })
+  await page.waitForFunction(()=>fixture.inputs.at(-1)?.op==='scroll')
+  const scroll=await page.evaluate(()=>fixture.inputs.at(-1))
+  assert.ok(Math.abs(scroll.x-.25)<.01 && Math.abs(scroll.y-.5)<.01)
+  assert.equal(scroll.dy,34)
+  const bounds=await image.boundingBox()
+  await image.tap({position:{x:bounds.width*.75,y:bounds.height*.25}})
+  await page.waitForFunction(()=>fixture.inputs.at(-1)?.op==='click')
+  const tap=await page.evaluate(()=>fixture.inputs.at(-1))
+  assert.ok(Math.abs(tap.x-.75)<.02 && Math.abs(tap.y-.25)<.02)
+  await image.evaluate(el=>{
+    const {left,top,width,height}=el.getBoundingClientRect()
+    const pointer=(type,x,y)=>el.dispatchEvent(new PointerEvent(type,{pointerType:'touch',
+      isPrimary:true,pointerId:2,clientX:left+width/2+x,clientY:top+height/2+y}))
+    for(const [dx,dy] of [[24,0],[0,-28]]){
+      pointer('pointerdown',0,0)
+      pointer('pointerup',dx,dy)
+      el.click()
+    }
+  })
+  await page.waitForFunction(()=>fixture.inputs.at(-1)?.dy===28)
+  // Closing the viewer during an input burst cancels unsent keys.
+  await page.evaluate(()=>{
+    const image=document.querySelector('#live-frame')
+    image.focus()
+    for(const key of ['x','ArrowUp']) image.dispatchEvent(new KeyboardEvent('keydown',{key}))
+    document.querySelector('main').hidden=true
+    fixture.panel.status()
+  })
+  await page.waitForTimeout(150)
+  assert.equal(await sent(),'clickFastleftbackspacereturnQw@tabescape1scrollclickscroll')
+  assert.equal(await page.evaluate(()=>fixture.peak),1)
   assert.deepEqual(errors,[])
   console.log('PASS Synthetic desktop · active mean %d ms, idle %d ms, input acknowledgement to next capture %d ms, no overlap or stale input',
     Math.round(active),Math.round(idle),Math.round(postInput))

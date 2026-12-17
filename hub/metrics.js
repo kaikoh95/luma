@@ -171,8 +171,10 @@ function usage(query,output,local,rates,ms,reportedCost){
   const exact=inputKnown && outputKnown
   const failed=!output || output.available===false || !!output.error
   const unavailable=output?.available===false && !exact
-  const missing=failed && !exact
-  const input=inputKnown?actual.input:failed?0:estimate(query)
+  // JPEG transport bytes are not text tokens. Without a provider count,
+  // mark visual input unmeasured instead of serializing the captured frame.
+  const missing=failed && !exact || !inputKnown && query?.desktopImage!==undefined
+  const input=inputKnown?actual.input:missing?0:estimate(query)
   const outputCount=outputKnown?actual.output:failed?0:estimate({...output,usage:undefined,reportedCost:undefined,execution:undefined})
   const read=actual?.cached??0,write=actual?.cacheWrite??0
   const breakdown=measured(read) && measured(write) && read+write<=input
@@ -361,6 +363,9 @@ export class Metrics {
     const entry=this.browsers.get(turn)
     if(!entry) return
     this.browsers.delete(turn)
+    // A tab launched from chat can join it only at the human handoff.
+    // Keep this worker's run and route, but charge the receiving chat.
+    if(entry.row.id!==turn.chatId.toLowerCase()) entry.row=this.entry(turn.self,turn.chatId,'Chat').row
     this.record(entry,{requests:1})
   }
   async track(self,chatId,category,fn,options={}){

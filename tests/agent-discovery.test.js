@@ -8,12 +8,13 @@ import {Readable} from 'node:stream'
 import {EventEmitter} from 'node:events'
 import http from 'node:http'
 import {agentAdapters} from '../hub/agent-cli.js'
-import {discoverServers,completeFromServer,serverModel} from '../hub/agent-discovery.js'
+import {discoverServers,completeFromServer,completeOllama,serverModel,serverSupportsImages} from '../hub/agent-discovery.js'
 import {installations} from '../hub/agent-installations.js'
 import {start} from '../hub/server.js'
 
 const tags='http://127.0.0.1:11434/api/tags',studio='http://127.0.0.1:1234/v1/',llama='http://127.0.0.1:8080/v1/'
 const prompt={system:'Private instructions',user:'Private input',format:{type:'object'}}
+const visual={...prompt,desktopImage:'data:image/jpeg;base64,/9j/2Q=='}
 const model=(id,extra={})=>({object:'model',id,...extra})
 const list=(...data)=>({object:'list',data})
 const response=content=>({choices:[{message:{role:'assistant',content:JSON.stringify(content)},finish_reason:'stop'}],
@@ -84,6 +85,99 @@ test('fixed loopback transport bypasses proxy dispatch, rejects redirects and ne
   }
   assert.deepEqual(servers.map(s=>s.count),[1,1,0])
   assert.deepEqual(providers.map(p=>[p.id,p.external]),[['local:gemma:4b',false],['lmstudio:studio-text',true]])
+})
+
+test('only a selected local Ollama model uses show, with the installed tag and vision checked before sending a screenshot',async()=>{
+  const calls=[],choice={provider:'ollama',local:true,model:'studio:3b'}
+  const base='http://127.0.0.1:11434/api/'
+  const installed={name:choice.model,size:30000000}
+  let entry=installed,details={capabilities:['completion','vision']}
+  const fetcher=async(url,options)=>{
+    calls.push({url,...options})
+    if(url===tags) return Response.json({models:[entry]})
+    if(url===base+'show') return Response.json(details)
+    if(url===base+'chat') return Response.json({done:true,message:{content:'{}'}})
+    throw Error('Unexpected request')
+  }
+  for(const invalid of [null,{},'ollama',{...choice,local:false},{...choice,provider:'not-local'},
+    {...choice,enabled:false},{...choice,model:'../bad'},{...choice,model:'untrusted:cloud'}])
+    assert.equal(await serverSupportsImages(invalid,fetcher),false)
+  assert.equal(calls.length,0)
+  assert.equal(await serverSupportsImages(choice,fetcher),true)
+  assert.deepEqual(calls.map(c=>c.url),[tags,base+'show'])
+  assert.equal(calls[1].method,'POST')
+  assert.deepEqual(JSON.parse(calls[1].body),{model:choice.model})
+  for(const item of calls){
+    assert.equal(item.redirect,'error')
+    assert.equal(item.credentials,'omit')
+    assert.equal(item.cache,'no-store')
+    assert.equal(item.headers.authorization,undefined)
+    assert.doesNotMatch(String(item.body),/Private|base64|9j/)
+  }
+  for(details of [{},{capabilities:['completion']},{capabilities:'vision'},{capabilities:['vision'],remote_host:'outside'}]){
+    assert.equal(await serverSupportsImages(choice,fetcher),false)
+    await assert.rejects(completeOllama(choice.model,visual,undefined,fetcher),{status:404})
+  }
+  entry={...installed,remote_model:'remote'}
+  details={capabilities:['vision']}
+  const before=calls.length
+  assert.equal(await serverSupportsImages(choice,fetcher),false)
+  await assert.rejects(completeOllama(choice.model,visual,undefined,fetcher),{status:404})
+  assert.deepEqual(calls.slice(before).map(c=>c.url),[tags,tags])
+  assert.ok(calls.every(c=>c.url!==base+'chat'))
+  entry=installed
+  await completeOllama(choice.model,visual,undefined,fetcher)
+  assert.deepEqual(calls.slice(-3).map(c=>c.url),[tags,base+'show',base+'chat'])
+  assert.deepEqual(JSON.parse(calls.at(-1).body).messages[1],{role:'user',content:prompt.user,images:['/9j/2Q==']})
+  await completeOllama(choice.model,prompt,undefined,fetcher)
+  assert.deepEqual(calls.slice(-2).map(c=>c.url),[tags,base+'chat'])
+  assert.equal(JSON.parse(calls.at(-1).body).messages[1].images,undefined)
+})
+
+test('compatible image transport uses explicit model metadata and rechecks capability at dispatch',async()=>{
+  const calls=[],id='studio-vision',choice=serverModel('lmstudio:'+id)
+  const studioDetails='http://127.0.0.1:1234/api/v1/models'
+  let catalog=list(model(id,{capabilities:{vision:true}})),details={models:[]}
+  const fetcher=async(url,options)=>{
+    calls.push({url,...options})
+    if(url===tags) return Response.json({models:[]})
+    if(url===studio+'models') return Response.json(catalog)
+    if(url===llama+'models') return Response.json(list(model(exampleFile,{architecture:{input_modalities:['text','image']}})))
+    if(url===studioDetails) return Response.json(details)
+    if(url===studio+'chat/completions' || url===llama+'chat/completions') return Response.json(response(answer))
+    throw Error('Unexpected endpoint')
+  }
+  const found=await discoverServers(fetcher)
+  assert.deepEqual(calls.map(c=>c.url),[tags,studio+'models',llama+'models'])
+  assert.equal(found.providers.length,2)
+  assert.ok(found.providers.every(p=>p.imageInput===true))
+  assert.doesNotMatch(JSON.stringify(found),/private-user|gguf/)
+  for(const p of found.providers) assert.equal(await serverSupportsImages(serverModel(p.id),fetcher),true)
+  assert.equal(calls.length,5)
+  for(catalog of [
+    list(model('another',{capabilities:{vision:true}})),
+    list(model(id,{capabilities:{vision:'true'}})),
+    list(model(id,{architecture:{input_modalities:['text']},capabilities:{vision:true}})),
+    list(model(id,{remote:true,capabilities:{vision:true}})),
+    list(model(id,{capabilities:{vision:false}}),model(id,{capabilities:{vision:true}}))
+  ]){
+    assert.equal(await serverSupportsImages(choice,fetcher),false)
+    await assert.rejects(completeFromServer('lmstudio:'+id,visual,undefined,fetcher),{status:409})
+  }
+  assert.ok(calls.every(c=>c.method==='GET' && !c.body && c.url!==studioDetails))
+  catalog=list(model(id))
+  assert.equal(await serverSupportsImages(choice,fetcher),false)
+  assert.equal(calls.at(-1).url,studioDetails)
+  details={models:[{type:'llm',key:'installed',loaded_instances:[{id}],capabilities:{vision:true}}]}
+  assert.equal(await serverSupportsImages(choice,fetcher),true)
+  await completeFromServer('lmstudio:'+id,visual,undefined,fetcher)
+  assert.deepEqual(calls.slice(-3).map(c=>c.url),[studio+'models',studioDetails,studio+'chat/completions'])
+  await completeFromServer(found.providers[1].id,visual,undefined,fetcher)
+  assert.deepEqual(calls.slice(-2).map(c=>c.url),[llama+'models',llama+'chat/completions'])
+  for(const call of calls.filter(c=>c.method==='POST')){
+    const content=JSON.parse(call.body).messages[1].content
+    assert.deepEqual(content[1],{type:'image_url',image_url:{url:visual.desktopImage}})
+  }
 })
 
 test('safe IDs, text modality filtering, no path disclosure and exact revalidation before chat',async()=>{
@@ -173,7 +267,7 @@ test('real coordinator requires separate consent, keeps discovery private, meter
   const dir=mkdtempSync(join(tmpdir(),'luma-local-agent-')),calls=[]
   const providerFetch=async(url,init)=>{
     calls.push({url,method:init.method})
-    if(url===studio+'models') return Response.json(list(model('my-model')))
+    if(url===studio+'models') return Response.json(list(model('my-model',{architecture:{input_modalities:['image','text']}})))
     if(url===studio+'chat/completions') return Response.json(response(answer))
     if(url===tags) return Response.json({models:[]})
     return Response.json(list())
@@ -220,4 +314,6 @@ test('real coordinator requires separate consent, keeps discovery private, meter
   const refresh=await app.hub.agent.handle('mac',{op:'scan'})
   assert.equal(refresh.discovery.servers.length,3)
   assert.equal(calls.length,8)
+  assert.equal(await app.hub.agent.imageInput(select.provider),true)
+  assert.deepEqual(calls.pop(),{url:studio+'models',method:'GET'})
 })

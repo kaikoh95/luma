@@ -1,8 +1,9 @@
 import {explicitButton,nativeDesktopStep} from '/desktop-button.js'
 import {chatAgent,chatProviderPicker,phoneTurn} from '/agent-routing.js'
+import {chatRemotes} from '/chat-remotes.js'
 import {phonePreview} from '/phone-preview.js'
 import {composerFiles,checkChatSize} from '/agent-files.js'
-import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers,browserResults,returnedBrowsers,browserMonitor} from '/browser-review.js'
+import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers,returnedBrowsers,browserMonitor} from '/browser-review.js'
 import {workflowLibrary,referenceSource,mentionField,promptLimit} from '/workflows.js'
 import {mountConductor,wakeLuma} from '/conductor.js'
 import {workspaceAccounts} from '/workspace-accounts.js'
@@ -269,7 +270,6 @@ async function readBrowser(data,signal){
   if(data.op==='stop') void refreshState(true)
   return result
 }
-const syncBrowserResults=browserResults(readBrowser)
 const monitor=browserMonitor($('chat-browser-live'),readBrowser)
 const phone=phonePreview((floating,shown)=>{
   if(!currentHistory() || wakeQueued || (!floating && feed.hidden)) return
@@ -529,6 +529,8 @@ let browserPage,updateDesktops
 // The same authorized screen follows the viewer between Desktops and
 // chat. Never create another frame reader or another access grant.
 const assisted=$('screen-notice').parentElement
+const screenAnchor=document.createComment('Desktop viewer')
+$('screen-notice').before(screenAnchor)
 const assistAnchor=document.createComment('Shared screen in chat')
 assisted.before(assistAnchor)
 function closeDesktops(){
@@ -544,23 +546,28 @@ function showDesktops(){
     updateDesktops=remoteDesktops(host,page=>view.go(page==='pool'?'machines':page))
     host.querySelector('.remote-desktops').before(assisted)
   }
+  updateDesktops(desktopCards('desktops'))
+}
+function desktopCards(source='chat'){
+  if(!peer || !latest || latest.self!==peer.id) return []
   const owner=latest.account.id==='owner' && latest.account.role==='owner'
   const computers=latest.devices.filter(d=>owner && d.shared===false && d.accountId===latest.account.id &&
     ['macos','linux','windows'].includes(d.platform))
-  updateDesktops(computers.map(d=>{
+  return computers.map(d=>{
     const session=screen?.sessionFor(d.id)
     return desktopControl(d,{
       session:session?.id===initiatedScreen?session:null,
-      ready:!!screen && !working && !accessRequest && screenReady(),
+      ready:!!screen && !working && !accessRequest && screenReady() &&
+        (source!=='chat' || screenDestination()===d.id || !editor.value && !inFlight(head(chatId)) && !continuation),
       trusted:screenTarget(assistance,d.id)?.trusted,
       available:screenTarget(latest.assistance,d.id)?.canRequest===true && screenTarget(assistance,d.id)?.canRequest===true,
       occupied:!!(assistance?.session || latest.assistance?.session || handoff.manual()),
       pending:accessRequest===d.id,
-      request:()=>requestControl(d.id,'desktops'),
+      request:()=>requestControl(d.id,source),
       view:id=>screen.command('assist-view',id),
       stop:id=>screen.command('assist-stop',id).catch(()=>notice('Could not confirm the end of sharing. Check the selected computer.'))
     })
-  }))
+  })
 }
 function closeBrowsers(){
   browserPage?.dispose()
@@ -568,11 +575,25 @@ function closeBrowsers(){
 }
 function showBrowsers(){
   if(!peer || !chats || !latest || latest.self!==peer.id || $('browsers')?.hidden || view.route()!=='browsers') return
-  const data=browserIndex(latest,chats.list(),visibleTurns(),lumaReason())
+  const data=browserData()
   if(browserPage) return browserPage.update(data)
+  browserPage=mountBrowsers($('browsers'),data,{libraryHeader:(key,create)=>remoteHeader(key,create,page=>view.go(page)),
+    libraryBlank,...browserActions(()=>view.route()==='browsers')})
+}
+function browserData(){
+  return browserIndex(latest,chats.list(),visibleTurns(),lumaReason())
+}
+function browserActions(visible,back){
   const version=generation,sender=peer.id,history=chats
-  const connected=()=>version===generation && peer?.id===sender && history===chats && view.route()==='browsers'
-  browserPage=mountBrowsers($('browsers'),data,{libraryHeader:(key,create)=>remoteHeader(key,create,page=>view.go(page)),libraryBlank,discover,
+  const source=back && (chats.hasLocal(chatId) || head(chatId))?chatId:null
+  const connected=()=>version===generation && peer?.id===sender && history===chats && visible()
+  function continueChat(){
+    const t=head(source)
+    if(!connected() || !currentHistory() || chatId!==source || !ownTurn(t,source) || inFlight(t) ||
+      t.parentChatId || working || !chats.hasReceipt(source,t.turnId)) return null
+    return {chatId:source,turnId:t.turnId}
+  }
+  return {discover,continueChat:source?continueChat:undefined,
     call:(path,body,signal)=>{
       if(!connected()) throw Error(lumaUnavailable)
       if(path==='sessions' && body.op==='stop') holdFollowUp(body.chatId,body.turnId)
@@ -581,17 +602,18 @@ function showBrowsers(){
     refresh:()=>{if(connected()) void refreshState()},
     promote:async({session:t,result})=>{
       const {chatId:id,turnId,browserPrompt:message}=t
-      if(!connected() || !ownerLumaTurn(t,id,turnId)) throw Error(lumaUnavailable)
+      if(!connected() || !ownerLumaTurn(t,id,turnId) || source && source!==id) throw Error(lumaUnavailable)
       if(!chats.atTurn(id,turnId,true) && !chats.atTurn(id,turnId,false)){
-        if(chats.messages(id).length) throw Error(lumaUnavailable)
+        if(!source && chats.messages(id).length) throw Error(lumaUnavailable)
         await append('user',message,'Luma',undefined,turnId,id)
       }
       if(!connected()) return
-      destinations.set(id,t.requestedTarget||t.target)
+      if(!source) destinations.set(id,t.requestedTarget||t.target)
       rememberTurn(t)
       if(result) await recordResult(t,result)
       if(!connected()) return
       if(inFlight(t)) fastThrough=Date.now()+4800
+      back?.()
       showChat(id)
       void refreshState()
     },
@@ -599,8 +621,19 @@ function showBrowsers(){
     open:({chatId:id,turnId})=>{
       if(working) return status('Finish the current request before opening this chat.',true)
       if(!ownTurn(head(id),id,turnId)) return status('This chat changed. Open Chats to see the latest turn.',true)
+      back?.()
       showChat(id)
-    }})
+    }}
+}
+const remotes=chatRemotes({
+  context:()=>!feed.hidden && peer && chats && latest?.self===peer.id && JSON.stringify([generation,peer.id,chatId]),
+  desktopCards,screen:()=>screen,go:page=>view.go(page==='pool'?'machines':page),
+  browserActions,browserData:()=>({...browserData(),chatId})
+})
+function syncRemotes(){
+  const viewer=$('live-assist')
+  if(viewer) remotes.place(viewer,screenAnchor)
+  remotes.sync()
 }
 const workflowPage=workflowLibrary($('workflows'),{libraryHeader,libraryBlank,notify:status,discover,
   async run(text,workflow){
@@ -750,7 +783,7 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
   if(detail==='desktops') showDesktops()
   else closeDesktops()
   screen?.status()
-  if(detail!=='chat') syncBrowserResults()
+  syncRemotes()
   if(detail==='browsers') showBrowsers()
   else closeBrowsers()
   if(move && move.page!==detail) closeMove()
@@ -1048,6 +1081,7 @@ function cancelRead(){
   clearTimeout(timer)
 }
 function reset(keepDrafts=false){
+  remotes.close()
   accountView.reset()
   closeMove()
   closeComputer()
@@ -1380,12 +1414,13 @@ const advancedReady=()=>screenReady() && !advancedPage.hidden
 function canRequestAccess(target,source,thread){
   return screenReady() && !working && !!screen && !!chats &&
     (!thread || thread===chatId && target===screenDestination()) &&
-    (source==='desktops'?view.route()==='desktops' && !$('desktops').hidden:
+    (source==='chat'?remotes.showing('desktops'):source==='desktops'?view.route()==='desktops' && !$('desktops').hidden:
       source==='pool'?!$('machines').closest('[data-page]').hidden:
       !advancedPage.hidden && target===advancedTarget && $('advanced-machine').value===target) &&
     latest.devices.find(d=>d.id===target)?.online!==false &&
     screenTarget(latest.assistance,target)?.canRequest===true && screenTarget(assistance,target)?.canRequest===true &&
-    !assistance.session && !latest.assistance.session && !handoff.manual() && !document.querySelector('dialog[open]')
+    !assistance.session && !latest.assistance.session && !handoff.manual() &&
+    !document.querySelector(source==='chat'?'dialog[open]:not(#chat-remote-dialog)':'dialog[open]')
 }
 let desktopGuide
 function renderAdvanced(){
@@ -1466,8 +1501,7 @@ $('advanced-machine').onchange=()=>{
 }
 function viewScreen(){
   view.go('chat')
-  const bar=$('live-assist')?.querySelector('.live-bar')
-  if(bar){bar.tabIndex=-1;bar.focus();bar.scrollIntoView({block:'nearest'})}
+  remotes.open('desktops')
 }
 async function requestControl(target,source='advanced'){
   if(working || accessRequest || !screenReady() || !target || !screenTarget(assistance,target)?.canRequest) return
@@ -1475,9 +1509,17 @@ async function requestControl(target,source='advanced'){
   if(!canRequestAccess(target,source)) return
   // A standalone connection has its own composer, even on the same machine.
   // Keep the previous draft and its destination together in the chat list.
-  const scope=generation,thread=blankChat()
-  destinations.set(thread,target)
-  showChat(thread,null)
+  const scope=generation,thread=source==='chat'?chatId:blankChat()
+  if(source==='chat'){
+    if(target!==screenDestination()){
+      if(editor.value || inFlight(head(chatId)) || continuation || ![...$('target').options].some(o=>o.value===target)) return
+      $('target').value=target
+      $('target').dispatchEvent(new Event('change'))
+    }
+  }else{
+    destinations.set(thread,target)
+    showChat(thread,null)
+  }
   const current=()=>canRequestAccess(target,source,thread)
   if(!current()) return
   accessRequest=target
@@ -1628,6 +1670,7 @@ function clearScreen(){
   $('live-frame')?.removeAttribute('src')
   closeDialog()
   screen?.status()
+  syncRemotes()
   screenChoice()
   if(!latest) editor.placeholder=previewText
 }
@@ -1902,6 +1945,7 @@ function renderScreen(next){
     if(editor.placeholder!==placeholder) editor.placeholder=placeholder
   }
   screen.status()
+  syncRemotes()
 }
 
 const taskControls=['goal','takeover','resumeGoal','stopGoal']
@@ -2007,9 +2051,16 @@ let latestAccess
 import('/assist.js').then(({assistancePanel,desktopGuide:guide})=>{
   desktopGuide=guide
   screen=assistancePanel({
-    relay:true,
+    relay:true,explicitButton,
     canReconnect:ended=>ended.id===initiatedScreen && ended.target===initiatedTarget && !handoff.manual() && screenReady(),
     canSaveScreenChat:()=>!!chats && !loadingChats,
+    taskChat(){
+      if(!remotes.showing('desktops')) return
+      if(!chats || !chatId || chats.linkedTurn(chatId) || inFlight(head(chatId)) || historyWrites) return null
+      if(!chats.hasLocal(chatId)) return {chatId}
+      const previousTurnId=chats.latestReceipts().get(chatId)
+      return previousTurnId && chats.hasReceipt(chatId,previousTurnId)?{chatId,previousTurnId}:null
+    },
     async screenChat(data){
       const source=chats,session=assistance?.session
       if(!source || !peer || peer.id!==latest?.self || peer.expires<=Date.now() || !session?.active ||
@@ -2031,15 +2082,16 @@ import('/assist.js').then(({assistancePanel,desktopGuide:guide})=>{
     },
     openScreenChat(id){
       if(!chats?.hasLocal(id) || peer?.id!==latest?.self) return notice('This chat is no longer available.')
+      remotes.close()
       showChat(id)
     },
     state:()=>({assistance,self:peer?.id}),destination:screenDestination,selected:screenSelected,machineName:screenName,api:screenAPI,refresh:refreshState,button:screenButton,esc,modal,
     before:$('screen-notice'),$:selector=>document.querySelector(selector),
     toast:notice,close:closeDialog,chatId:()=>chatId,
     terminal:{
-      open:live=>openInventory(null,live),
+      open(live){remotes.close();openInventory(null,live)},
       async detach(live){
-        const chat=chatId,active=()=>!feed.hidden && chat===chatId && !document.querySelector('dialog[open]')
+        const chat=chatId,active=()=>!feed.hidden && chat===chatId && !document.querySelector('dialog[open]:not(#chat-remote-dialog)')
         await terminalCommand('terminalDetach',live,live.terminalRef,active)
         if(active()) notice('Detached the Luma client. Screen sharing is still on.',true)
       }
@@ -3109,9 +3161,7 @@ function agentHandoff(){
     const bar=$('live-assist')?.querySelector('.live-bar')
     if(!bar || !assistance?.session?.active || !guided(active) || !valid(active)) return
     follow=false
-    bar.tabIndex=-1
-    bar.focus({preventScroll:true})
-    bar.scrollIntoView({block:'start'})
+    remotes.open('desktops')
   }
   stopScreen.onclick=async event=>{
     const item=active
@@ -3462,10 +3512,7 @@ function drawChats(){
     const text=job.result || (job.status==='pending' && job.approvedUntil?row.text:job.summary||note)
     return {...row,target:[row.target,note].filter(Boolean).join(' · '),text}
   }))
-  syncBrowserResults(!feed.hidden?resultTabs():[],tab=>{
-    if(tab.browserChatId!==chatId) return
-    return $('chat-browser-results')
-  })
+  remotes.sync()
   agent.syncOutputs()
   // A synced transcript is not evidence of a live read. Match this tab's
   // receipt to the confirmed latest prompt and answer before mounting.
@@ -4456,6 +4503,7 @@ $('ask').onsubmit=e=>{
     }
     if(screenInput && (viewer?.id!==assistance?.session?.id || viewer && viewer.target!==screenDestination()))
       throw Error('The shared desktop changed. Clear the draft and enter the command again on the intended screen.')
+    if(screenInput && assistance?.session?.active && assistance.session.agent && !assistance.session.manual && !handoff.manual()) remotes.open('desktops')
     const screenReply=screenInput && !resume && message===raw.trim()?await screen?.chat(button?'Agent: Click “'+button+'”':message):undefined
     if(screenInput && screenReply===undefined) throw new Error('Screen assistance is unavailable.')
     if(screenReply!==undefined){

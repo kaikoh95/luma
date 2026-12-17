@@ -176,6 +176,22 @@ test('long delegated chats retain their parent and every counter when older mode
   assert(!meter.view('another').sessions[0].work.some(item=>item.parentChatId))
 })
 
+test('visual desktop tasks count reported tokens without estimating a charge from the image bytes',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-visual-usage-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const hub=new Hub(dir),meter=new Metrics(hub)
+  const provider={provider:'openai',local:false,rates:{input:1,output:2}}
+  const query={user:'Choose a tab',desktopImage:'data:image/jpeg;base64,'+'A'.repeat(1000)}
+  for(const usage of [undefined,{input:20,output:15}])
+    await meter.track('mac',randomUUID(),'Chat',()=>meter.agent('mac',provider,query,async()=>({text:'Next',usage})))
+  const {total}=meter.view('mac')
+  assert.equal(total.input,20)
+  assert.equal(total.unpriced,1)
+  assert.equal(total.missingUsage,1)
+  assert.equal(total.cost,0.00005)
+  assert.doesNotMatch(JSON.stringify(hub.data.usage),/base64|Choose a tab/)
+})
+
 test('only supported provider envelopes can supply a USD charge and other rates stay estimated',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'luma-charge-'))
   t.after(()=>rmSync(dir,{recursive:true,force:true}))

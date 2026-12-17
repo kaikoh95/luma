@@ -19,7 +19,7 @@ Granting screen control gives someone much broader access than allowing a specif
 
 ### Keeping a screen connected
 
-Switching pages in Luma keeps an approved desktop connected. Return to **Remotes → Desktops** or chat for a fresh view. An idle chat can keep the manual connection. Use **Stop** to disconnect. If the host locks, unlock it there and choose **Reconnect** for a new request. Closing or hiding the workspace, losing connectivity or revoking access can end the session.
+Choose **Back to chat** to close the viewer. Switching pages in Luma or waiting for a reply keeps an approved desktop connected. For a fresh view, choose **Use desktops** above the message box or open **Remotes → Desktops**. Use **Stop** to disconnect. If the host locks, unlock it there and choose **Reconnect** for a new request. Closing or hiding the workspace, losing connectivity or revoking access can end the session.
 
 ## When an action runs
 
@@ -33,7 +33,7 @@ If an automatic authorization expires or the coordinator restarts with an unclai
 
 ## Target a specific destination
 
-Choose an installed device next to the composer, or say “On Studio Mac, open Safari” using a unique paired name. Only installed devices can receive actions. A linked browser is a sender. It can still use clipboard history.
+**Machines** includes paired computers and phones. Choose a machine next to the message box, or say “On Studio Mac, open Safari” using a unique paired name. Each machine advertises its own actions. A [phone screen](mobile.md#see-a-phone-task-in-chat) provides a view-only preview. A linked browser can send requests and use clipboard history.
 
 To always send a particular kind of request to one machine, open **Settings → Constellation → Saved destinations** on the hub or **Settings → Saved destinations** in a direct browser or linked Mac. In the portal use **Settings → Action destinations**. Choose the action and destination. For example, route notes to one machine and timers to another. A rule belongs to the sending client. The local dashboard and native coordinator share one sender. Direct browser profiles have independent rules. Browsers signed in to the same linked Constellation share that link’s rules.
 
@@ -42,9 +42,9 @@ If a pinned machine is offline, unpaired or no longer allowed, the request stops
 ## Work together on screen
 
 1. On the receiving desktop, use its local Luma dashboard to enable requests in **Settings → Constellation → People**. For a linked host, pair that dashboard to the main computer first. Its screen is available only to the same paired account. A native task receiver by itself does not start a screen host. A coordinator can also accept requests from a different account if explicitly granted. Pair only with a trusted coordinator. It relays your screen and input.
-2. In **Remotes → Desktops**, find the computer and choose **Connect** if it already trusts your pairing, or **Request control** to ask for access. A coordinator can request a linked desktop, a paired workspace can request its coordinator, and a linked peer can request another eligible desktop. The request expires after one minute.
+2. In the app or portal, choose **Use desktops** above the message box or open **Remotes → Desktops**. Find the computer and choose **Connect** if it already trusts your pairing, or **Request control** to ask for access. A coordinator can request a linked desktop, a paired workspace can request its coordinator, and a linked peer can request another eligible desktop. The request expires after one minute.
 3. If prompted, review the requester on the sharing computer. Choose **Share screen** or **Share once** for one session. On Mac, use **Review screen request** to bring Luma forward. Mac approval requires the Luma app and macOS Screen Recording and Accessibility permissions. Windows uses a supported foreground window. On [compatible Linux desktops](linux-screen.md) confirm the display and input in the Wayland portal. Leave the host dashboard running.
-4. Click, scroll, send a named key or type a short line. **Expand** keeps the same session. Refreshes speed up after input and slow down on still screens. The relay and network can limit the rate. An unchanged frame can use a short acknowledgement. A stale frame blocks input.
+4. Click or tap the screen to focus it. Type, press Enter, Backspace or the arrow keys, and scroll with the wheel or a vertical swipe. Open **Keyboard** for on-screen keys, including Tab and Esc. Physical Tab and Escape stay in Luma for navigation. **Type** sends a short line. A stale frame blocks input until the screen refreshes.
 5. With reviewed steps enabled, try `Agent: scroll down then press tab` in this chat. Check the plan before sending input. Each plan lasts up to 30 seconds and can include up to six scroll, key or text steps. The selected model may receive the instruction to interpret. Screenshots stay out of its prompt.
 6. Choose **Stop** at either end or **Stop Sharing** on Mac. An active session has no fixed time limit. Revocation, loss of contact or an uncertain input delivery ends it. Check the result before retrying. To stop receiving requests use **Turn off** on the host, even when offline.
 
@@ -80,11 +80,15 @@ The agent receives the task, app name and ordinary control labels from one foreg
 
 ### Run an app task
 
-In **Remotes → Desktops**, connect to a shared screen as the owner with Agent enabled on the coordinator. Enable app tasks when setting up full control on the Mac or choose **Allow app tasks** when approving a single session. Bring the app to the front and choose **Hand to Luma**. Try “Switch to week view” in an app with a labeled Week tab. The coordinator’s selected AI provider gets your instruction, app name and filtered accessible labels, roles and selected states. Names can contain private information. Keep sensitive windows closed.
+Connect as the owner with Agent enabled on the coordinator. Enable app tasks when setting up full control on the Mac or choose **Allow app tasks** when approving a session. Bring the app to the front and choose **Hand to Luma**. Try “Switch to week view” in an app with a labeled Week tab.
 
-Each handoff starts with a fresh conversation. Before choosing **Start task**, you can opt to save the task, app name and progress in a new chat. Choose **Open chat** to continue with a follow-up. The chat receives a short status with a step count. Screen images and remote keystrokes stay out of the transcript.
+Luma Intelligence sends your instruction, app name and filtered control labels, roles and selected states to the coordinator’s selected provider. Labels can contain private information. Luma rechecks the foreground window and exact control before pressing an ordinary labeled button. It does not type or click arbitrary coordinates for the model. A different window, uncertain step, repeated action or changed provider can pause or stop the task.
 
-Luma rechecks the window and exact control after each model decision. It can press ordinary labeled controls, with no automatic typing or model-directed pixel clicks. Support varies by app. If a step needs a person, select **Take over** and finish it. Choose **Hand back to Luma** from that same session and window to inspect it again, or **End task**. The result still needs your review. A different window, uncertain step, repeated action or changed provider can pause or stop the task.
+**Screenshot sharing is off for each new task.** When available, **Share desktop screenshots** lets Luma Intelligence send the entire shared display to the named provider at each step, even after you return to chat. Hide sensitive windows and notifications first. The provider connection and model must both accept images. A local model, signed-in CLI or API connection can support different features.
+
+Before choosing **Start task**, check the save option. Opening **Use desktops** from an available chat selects that chat by default. Starting from **Remotes → Desktops** lets you opt into a new chat. **Open chat** shows the saved task, app name, progress and result when available. Screen images and keystrokes stay out of the transcript.
+
+During a visual task, **Screenshots on** above the message box reopens the viewer. **Take over** pauses the task and stops new screenshots going to the provider. Finish the step yourself, then choose **Resume with screenshots** or **Hand back to Luma** in the same window. **End task** stops the task and leaves the desktop connected. Check the result before continuing.
 
 The host and viewer must remain present. A guided manual step inside an Agent conversation keeps Agent input off in that view. The host must approve any other session separately.
 

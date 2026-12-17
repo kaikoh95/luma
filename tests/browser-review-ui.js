@@ -72,7 +72,7 @@ try{
           anchor.append(term,value)
         }
         takeover.hidden=kind!=='approval'
-        test.handle=browserReview({anchor,confirm,takeover,kind,ref:test.ref,details:test.details,
+        test.handle=browserReview({dock:test.dock,anchor,confirm,takeover,kind,ref:test.ref,details:test.details,
           read:test.read,valid:test.valid,reply:()=>{throw Error('No reply expected')}})
       }
     }
@@ -161,6 +161,40 @@ try{
   assert.equal(await page.evaluate(()=>test.reads.length),4)
   await page.evaluate(()=>{test.handle.dispose();test.reads[3].resolve(test.response)})
   assert.equal(await card.count(),0)
+  // The main chat only retains the request. A hidden viewer may neither
+  // inspect the page nor retain references from its last visible preview.
+  await page.evaluate(()=>{
+    const dialog=document.createElement('dialog')
+    dialog.style.width='95vw'
+    test.dock=document.createElement('div')
+    dialog.append(test.dock)
+    document.body.append(dialog)
+    test.decisions=[]
+    const confirm=document.getElementById('confirm')
+    confirm.textContent='Approve once'
+    confirm.onclick=()=>test.decisions.push('approved')
+    test.open=()=>dialog.showModal()
+  })
+  await show('approval',{canPreview:true})
+  assert.equal(await page.evaluate(()=>test.reads.length),4)
+  await page.evaluate(()=>test.open())
+  assert.equal(await page.evaluate(()=>test.reads.length),5)
+  await page.keyboard.press('Escape')
+  assert(await page.evaluate(()=>test.reads[4].signal.aborted))
+  await page.evaluate(()=>{test.reads[4].resolve(test.response);test.open()})
+  assert.equal(await page.evaluate(()=>test.reads.length),6)
+  await page.evaluate(()=>test.reads[5].resolve(test.response))
+  const viewer=page.locator('dialog')
+  await viewer.locator('.br-transcript summary').waitFor()
+  const approve=viewer.getByRole('button',{name:'Approve once'})
+  await page.evaluate(()=>document.getElementById('confirm').disabled=true)
+  assert(await approve.isDisabled())
+  await page.evaluate(()=>document.getElementById('confirm').disabled=false)
+  await approve.click()
+  assert(await viewer.isHidden())
+  assert.deepEqual(await page.evaluate(()=>test.decisions),['approved'])
+  assert.equal(await viewer.locator('.br-copy').count(),0)
+  await page.evaluate(()=>test.handle.dispose())
   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0])
   assert.deepEqual(errors,[])
   console.log('PASS Browser review · 320px, inert advice, exact public preview, current tab, stale reads and cleanup')

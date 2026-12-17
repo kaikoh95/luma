@@ -343,7 +343,7 @@ test('a coordinator sees only opted-in paired desktops, relays one current frame
   }
 })
 
-test('a paired desktop revalidates a scoped app task and never sends screenshots or control identifiers to the planner',async t=>{
+test('a paired desktop revalidates a controls-only app task and sends no screenshots or control identifiers to the planner',async t=>{
   const trace=[],model=[],signature='8'.repeat(64),scope='9'.repeat(64)
   const adapter=async cmd=>{
     trace.push(cmd)
@@ -379,7 +379,7 @@ test('a paired desktop revalidates a scoped app task and never sends screenshots
   const chatId='334b03b5-5b4e-46bb-a49b-86e34da577cb'
   await primary.api('assist',{op:'goal',id,chatId,text:'Switch to Gallery'})
   await wait(()=>service.status('mac').session?.work?.stage==='complete')
-  assert.deepEqual(trace.map(c=>c.op),['frame','inspect','inspect','activate','inspect'])
+  assert.deepEqual(trace.map(c=>c.op),['frame','inspect','inspect','activate','inspect','inspect'])
   assert.equal(model.length,2)
   assert.doesNotMatch(JSON.stringify(model),/signature|base64|Buy|scope/)
   assert.equal(model[1].controls[0].checked,true)

@@ -62,6 +62,31 @@ test('one encrypted screen task survives a concurrent follow-up without leaking 
   assert.deepEqual(a.list(),[])
 })
 
+test('desktop receipts join an encrypted chat only at its exact committed local turn',async()=>{
+  const {server,client}=fixture(),a=client(),b=client()
+  const previousTurnId=crypto.randomUUID(),taskId=crypto.randomUUID(),next=crypto.randomUUID()
+  const input={chatId:one,previousTurnId,taskId,target:'mac',text:'Show week view',stage:'running'}
+  const record=change=>a.screenTask(screenTaskTurn({...input,...change}))
+  await assert.rejects(record(),{status:409})
+  await b.append(one,{...user('Existing conversation',1),turnId:previousTurnId})
+  await assert.rejects(record(),{status:409})
+  await b.append(one,{...assistant('Ready',2),turnId:previousTurnId})
+  await assert.rejects(record({previousTurnId:crypto.randomUUID()}),{status:409})
+  await record()
+  assert.equal(a.list().length,1)
+  assert.equal(a.list()[0].title,'Existing conversation')
+  assert(a.atTurn(one,taskId,true))
+  await b.append(one,{...user('Follow-up',Date.now()+100),turnId:next})
+  await assert.rejects(record({taskId:crypto.randomUUID()}),{status:409})
+  await record({stage:'complete'})
+  await b.refresh()
+  assert.deepEqual(b.messages(one).map(m=>m.text),['Existing conversation','Ready','Show week view','Screen task · Complete','Follow-up'])
+  assert.doesNotMatch(server.box,/Show week view|Existing conversation/)
+  await b.clear(one)
+  await assert.rejects(record({stage:'waiting'}),{status:409})
+  await assert.rejects(record({taskId:crypto.randomUUID()}),{status:409})
+})
+
 test('retained execution details attach to earlier replies without changing encrypted v1 rows',async()=>{
   const {client,server}=fixture(),a=client(),b=client()
   const first=crypto.randomUUID(),second=crypto.randomUUID()

@@ -127,16 +127,18 @@ export function followUps(){
 const screenStages={running:'In progress',waiting:'Waiting for you',complete:'Complete',stopped:'Stopped',failed:'Needs attention'}
 // An explicit screen task is a transcript entry, never a request to the
 // planner. Rebuild the receipt instead of saving untrusted screen details.
-export function screenTaskTurn({chatId,taskId,target,text,stage,steps,application}){
+const screenResults=new Set(['Checkbox checked','Checkbox cleared','Tab selected','Option selected','New controls appeared','Window controls changed'])
+export function screenTaskTurn({chatId,taskId,target,text,stage,steps,application,previousTurnId,result}){
   const id=value=>typeof value==='string' && /^[\w-]{1,96}$/.test(value)
   if(!id(chatId) || !uuid(taskId) || taskId[14]==='8' || !id(target) || !Object.hasOwn(screenStages,stage) ||
+    previousTurnId!==undefined && (!uuid(previousTurnId) || previousTurnId[14]==='8' || previousTurnId===taskId) ||
     typeof text!=='string' || !text.trim() || text.length>1000) throw Error('Invalid screen task.')
   const app=typeof application==='string' && /^[\p{L}][\p{L} .()\-]{0,47}$/u.test(application)?application.trim():''
   const count=Number.isSafeInteger(steps) && steps>=0 && steps<=100?steps+' '+(steps===1?'step':'steps'):''
-  const reply=[app || 'Screen task',screenStages[stage],count].filter(Boolean).join(' · ')
-  return {chatId,turnId:taskId,target,text:text.trim(),reply}
+  const reply=[app || 'Screen task',screenStages[stage],count,stage==='complete' && screenResults.has(result)?result:''].filter(Boolean).join(' · ')
+  return {chatId,turnId:taskId,target,text:text.trim(),reply,...(previousTurnId?{previousTurnId}:{})}
 }
-export function recordScreenTask(list,{chatId,turnId,target,text,reply},known=false){
+export function recordScreenTask(list,{chatId,turnId,target,text,reply,previousTurnId},known=false){
   let chat=list.find(c=>c.id===chatId)
   const existing=chat?.items.find(m=>m.turnId===turnId)
   if(existing){
@@ -144,9 +146,18 @@ export function recordScreenTask(list,{chatId,turnId,target,text,reply},known=fa
     existing.reply=reply
     return {chat,item:existing}
   }
-  if(chat || known || list.some(c=>c.items.some(m=>m.turnId===turnId))) throw Error('Screen task changed or removed.')
-  chat={id:chatId,title:titleFor(text),target,items:[]}
-  list.unshift(chat)
+  if(known || list.some(c=>c.items.some(m=>m.turnId===turnId))) throw Error('Screen task changed or removed.')
+  if(previousTurnId!==undefined){
+    // Pin the first append to the exact local receipt the user saw. Later
+    // progress updates only change this task, even after another follow-up.
+    const head=chat?.items.at(-1)
+    if(!uuid(previousTurnId) || head?.turnId!==previousTurnId || head.linked || !head.text ||
+      !head.received || !(head.screenTask || finished(head))) throw Error('Screen task changed or removed.')
+  }else{
+    if(chat) throw Error('Screen task changed or removed.')
+    chat={id:chatId,title:titleFor(text),target,items:[]}
+    list.unshift(chat)
+  }
   // Screen progress is delivered by the sharing session. A coordinator
   // turn ID for a follow-up will only exist when the person sends it.
   const item={turnId,target,text,reply,screenTask:true,received:true,model:'Screen task'}

@@ -32,13 +32,15 @@ The Mac activity indicator counts requests waiting for you separately from activ
 
 ## Work in a live tab
 
-Open **Remotes → Browsers → New browser** in the app or portal. Choose an online computer and enter a public HTTPS address. Search terms, filters and section links can be part of that address. Keep private links and sign-in codes out. The site runs on the selected computer, which must stay awake and online. Its monitor can be off.
+In an app or portal chat, choose **Use browsers** above the message box. Reopen a tab or choose **New browser**. To start outside chat, use **Remotes → Browsers → New browser**. Choose an online computer and enter a public HTTPS address. Keep private links and sign-in codes out. The computer must stay awake and online. Its monitor can be off.
 
-The computer needs a default provider for agent chats and an installed browser. Luma checks standard installation locations for Chrome or Edge on Mac, Windows and Linux, and Chromium on Mac and Linux. It uses the first supported installation with fresh, temporary storage. Your usual profile stays separate.
+The computer needs a default provider for agent chats and an installed browser. Luma looks for Chrome or Edge on Mac, Windows and Linux, Chromium on Mac and Linux, and Comet on Mac. It prefers the default browser when supported and shows the chosen app before opening a temporary profile. Your usual profile stays separate.
 
 Browse before you start a chat. Follow supported links, select a search field or use **Back** and **Forward**. The address bar accepts pages on the same origin. If a redirect asks to change sites, check the new address first. To visit another site yourself, choose **All browsers → New browser**. Browsing manually makes no model request and closing the tab leaves no chat.
 
-To give Luma the tab, enter a task and choose **Hand to Luma**. This starts a chat and shares the task and current public page with the selected provider. After a successful task, Luma can return the active public tab to **Remotes → Browsers**. Choose **Open browser** in the reply or Luma panel to view it again. Choose **Close tab** or say “close this tab” in the same chat on the same machine. If several tabs match, choose one in **Remotes → Browsers**.
+To give Luma the tab, enter a task and choose **Hand to Luma**. The selected provider receives the task and current public page. From an existing chat, finish the current turn first. Luma continues in that chat. Starting from **Remotes** creates a new chat. Check the destination shown before handing over.
+
+**Back to chat** leaves the tab open. Reopen it with **Use browsers**. After a successful task, Luma can return the public tab to **Remotes → Browsers**. Choose **Close tab** or say “close this tab” in the same chat on the same machine. If several tabs match, choose one in **Remotes → Browsers**.
 
 If your machine goes offline before you start, Luma keeps the address and checks which other computers can run the browser. Choose the suggested machine or pick another one, then select **Open browser**. An active tab stays on its original computer.
 
@@ -52,7 +54,7 @@ Luma checks the owner, machine, provider and active request before showing a pai
 
 An installed agent using its own tools receives the same instructions to pause for a decision. Its own permissions govern those tools. Luma cannot intercept every native command.
 
-**Review an action.** Check the proposed action and the public preview in chat. A preview can include a snapshot, text and available controls. Use **Refresh preview** if it expires. If the target changes, check the latest page before proceeding. If an action could have run, verify the result before trying again.
+Choose **Use browsers** to review a proposed action and check the public preview. A preview can include a snapshot, text and available controls. A protected page may have no image. Check **Page details** for available information. Browser images stay out of chat history. If the target changes, check the latest page before proceeding. If an action could have run, verify the result before trying again.
 
 **Take over tab** pauses the agent. Choose **Expand browser** for a larger view. **Back to chat** keeps control with you. Scroll, activate supported controls and fill ordinary public fields. **Text view** lists available controls. Controls expire after 30 seconds. If needed, use **Refresh browser controls** to load the latest view. Choose **Hand back to agent** when ready to share the updated public page with your provider.
 
@@ -69,8 +71,6 @@ For a simple public article, use the reader below. Each turn uses one browsing m
 Select the coordinator and try `Use Luma Browser to read https://example.com/ and summarize the page.` Review the address and provider. Each new address proposed independently gets its own review. Luma can follow same-site links, compare tabs and save findings in chat.
 
 Each chat can have up to eight temporary tabs. Background chats run independently. Reader tabs close at the end of the turn. The reader identifies itself to sites and reads anonymous, static HTTPS text up to 1 MiB per page. Scripts, forms, downloads, redirects, query strings and private sessions are outside its scope.
-
-In **Remotes → Browsers**, choose a computer and check the browser name. Luma uses its default browser when supported and opens a separate profile. **Hand to Luma** keeps that tab in the new chat. The view above the message box follows planning, review and your turn. You can expand it or take control. A protected page may have no image. Open **Page text** or **Page details** for the available alternative. Browser images stay out of chat history.
 
 ### Take over a private step
 

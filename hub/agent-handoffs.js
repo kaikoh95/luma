@@ -1,5 +1,5 @@
 // An owner decision belongs to one live turn. Do not save review prompts,
-// answers or resolvers. The initial browser task is the new chat's prompt.
+// answers or resolvers. The initial browser task becomes a chat prompt.
 import {randomUUID} from 'node:crypto'
 import {Problem,requireThat} from './core.js'
 import {publicPage,browserPage} from './agent-public-page.js'
@@ -502,7 +502,8 @@ export class AgentHandoffs {
       entry.finish({decision,ref:choice.refs.get(data.controlId)})
       return {ok:true}
     }
-    requireThat(Object.keys(data).every(k=>['op','chatId','turnId','handoffId','decision','answer','browserMode'].includes(k)) &&
+    requireThat(Object.keys(data).every(k=>['op','chatId','turnId','handoffId','decision','answer','browserMode','continueChat'].includes(k)) &&
+      (!Object.hasOwn(data,'continueChat') || decision==='answer' && row.browserOnly && row.luma) &&
       (!Object.hasOwn(data,'browserMode') || (decision==='approve' && entry.prompt.canOpenWindow===true &&
         data.browserMode==='visible')) &&
       (decision==='decline' || decision===(entry.prompt.localButton?'continue':decisions.get(entry.kind)) ||
@@ -527,7 +528,8 @@ export class AgentHandoffs {
       requireThat(plain(answer,1000,true),400,'Write a plain-text answer of up to 1,000 characters.')
       requireThat(!sensitive(answer),400,privateAnswer)
       const promote=row.browserOnly
-      if(promote) this.sessions.promoteBrowser(row,answer.trim())
+      if(data.continueChat!==undefined) this.#computer(row,this.sessions.hub.device(row.target,row.self),row.target)
+      if(promote) this.sessions.promoteBrowser(row,answer.trim(),data.continueChat,this.#turns.get(row))
       entry.finish({decision,answer:answer.trim()})
       if(promote) return {ok:true,session:{...this.sessions.summary(row),browserPrompt:row.text}}
     }else if(decision==='decline') entry.finish(null,'You declined the request.')

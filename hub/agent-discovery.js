@@ -3,7 +3,7 @@
 import {createHash} from 'node:crypto'
 import http from 'node:http'
 import {Readable} from 'node:stream'
-import {complete,listModels,ProviderError} from './providers.js'
+import {complete,listModels,localOllamaSupportsImages,ProviderError} from './providers.js'
 
 const services=[
   {id:'ollama',name:'Ollama',port:11434},
@@ -11,6 +11,7 @@ const services=[
   {id:'llamacpp',name:'llama.cpp',port:8080}
 ]
 const endpoint=service=>'http://127.0.0.1:'+service.port+(service.id==='ollama'?'/api/':'/v1/')
+const studioDetails='http://127.0.0.1:1234/api/v1/models'
 const maxModels=60,maxResponse=512*1024
 const waiting='Start the server on this computer, then scan again.'
 const unavailable='This model is unavailable. Check the server and scan again.'
@@ -21,7 +22,13 @@ const baseFetch=fetch
 function transport(service,fetcher){
   const base=endpoint(service),ollama=service.id==='ollama'
   return async(url,{method,headers,body,signal,...options})=>{
-    if(!((method==='GET' && url===base+(ollama?'tags':'models') && !body) ||
+    const show=ollama && method==='POST' && url===base+'show'
+    if(show){
+      const {model}=JSON.parse(body)
+      if(!textName(model) || body!==JSON.stringify({model})) throw new ProviderError(unavailable)
+    }
+    if(!(show || (method==='GET' && !body && (url===base+(ollama?'tags':'models') ||
+      service.id==='lmstudio' && url===studioDetails)) ||
       (method==='POST' && url===base+(ollama?'chat':'chat/completions') && body)) ||
       headers.authorization || options.redirect!=='error' || options.credentials!=='omit') throw new ProviderError(unavailable)
     if(fetcher!==baseFetch) return fetcher(url,{method,headers,body,signal,...options})
@@ -61,8 +68,8 @@ function compatibleId(service,row){
   if(textName(id) && !fileLabel.test(id)) return id
 }
 
-async function listCompatible(service,fetcher,signal){
-  const response=await fetcher(endpoint(service)+'models',{method:'GET',headers:{accept:'application/json'},
+async function metadata(url,fetcher,signal){
+  const response=await fetcher(url,{method:'GET',headers:{accept:'application/json'},
     redirect:'error',credentials:'omit',cache:'no-store',signal})
   if(response.status!==200 || response.redirected || Number(response.headers.get('content-length'))>maxResponse ||
     !/^application\/(?:[\w.-]+\+)?json(?:;|$)/i.test(response.headers.get('content-type')||'')){
@@ -77,17 +84,58 @@ async function listCompatible(service,fetcher,signal){
     chunks.push(chunk)
   }
   const data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)))
-  if(data?.error || !Array.isArray(data?.data) || (data.object!==undefined && data.object!=='list') ||
+  if(data?.error) throw new ProviderError(unavailable)
+  return data
+}
+
+// Require positive evidence. A text-only declaration, conflicting fields
+// or ambiguous duplicate must never enable a screenshot.
+function imageCapability(row){
+  const inputs=[row.architecture?.input_modalities,row.input_modalities].filter(v=>v!==undefined)
+  const vision=row.capabilities?.vision
+  if(inputs.some(list=>!Array.isArray(list) || !list.includes('image'))) return false
+  if(vision!==undefined && vision!==true) return false
+  if(inputs.length || vision) return true
+}
+async function listCompatible(service,fetcher,signal){
+  const data=await metadata(endpoint(service)+'models',fetcher,signal)
+  if(!Array.isArray(data?.data) || (data.object!==undefined && data.object!=='list') ||
     !data.data.every(row=>typeof row?.id==='string' &&
       (row.object===undefined?data.object==='list':row.object==='model'))) throw new ProviderError(unavailable)
   const ids=new Map()
   for(const row of data.data){
     if(row.id.length>256) continue
     const id=compatibleId(service,row)
-    if(id) ids.set(id,row.id)
+    if(id) ids.set(id,{model:row.id,vision:ids.has(id)?false:imageCapability(row)})
     if(ids.size>=maxModels) break
   }
   return ids
+}
+
+async function compatibleModel(service,choice,send,signal,images){
+  const entry=(await listCompatible(service,send,signal)).get(choice.model)
+  if(!entry || !images || entry.vision) return entry?.model
+  if(entry.vision===false || service.id!=='lmstudio') return
+  // Some LM Studio versions list IDs on /v1/models and describe their
+  // capabilities only in the native catalog. Never infer from a filename.
+  const {models}=await metadata(studioDetails,send,signal)
+  if(!Array.isArray(models)) return
+  const matches=models.filter(row=>row?.key===entry.model || Array.isArray(row?.loaded_instances) &&
+    row.loaded_instances.some(instance=>instance?.id===entry.model))
+  if(matches.length===1 && matches[0].type==='llm' && matches[0].capabilities?.vision===true &&
+    !matches[0].remote && !matches[0].remote_host && !matches[0].remote_model) return entry.model
+}
+
+// Reuse only the fixed loopback service for the exact authorized selection.
+// This is separate from generic discovery, which never probes model details.
+export async function serverSupportsImages(choice,fetcher=baseFetch){
+  const service=services.find(s=>s.id===choice?.provider)
+  if(!service || choice.enabled===false || choice.imageInput===false || !textName(choice.model)) return false
+  const send=transport(service,fetcher),signal=AbortSignal.timeout(2500)
+  try{
+    if(service.id==='ollama') return choice.local===true && await localOllamaSupportsImages(choice.model,send,signal)
+    return !!await compatibleModel(service,choice,send,signal,true)
+  }catch{return false}
 }
 
 export function completeOllama(model,prompt,signal,fetcher=baseFetch){
@@ -111,9 +159,10 @@ export async function discoverServers(fetcher=baseFetch){
     const local=service.id==='ollama',send=transport(service,fetcher)
     const timeout=AbortSignal.timeout(1000)
     try{
+      const compatible=local?undefined:await listCompatible(service,send,timeout)
       const ids=local?(await listModels({provider:'ollama',local:true},
         (url,options)=>send(url,{...options,signal:AbortSignal.any([timeout,options.signal])})))
-        .filter(textName).slice(0,maxModels):[...(await listCompatible(service,send,timeout)).keys()]
+        .filter(textName).slice(0,maxModels):[...compatible.keys()]
       const count=ids.length
       const detail=count?count+(count===1?' model':' models')+' available.':
         'Server found. Load a text model with a simple name, then scan again.'
@@ -121,6 +170,7 @@ export async function discoverServers(fetcher=baseFetch){
         const id=(local?'local':service.id)+':'+model
         const name=local?'Ollama · '+model:serverModel(id).name
         return {id,name,available:true,detected:true,kind:'model',external:!local,service:service.id,serviceName:service.name,
+          ...(compatible?.get(model).vision?{imageInput:true}:{}),
           detail:local?'Installed Ollama model on this computer.':
             'Compatible server on port '+service.port+'. Trust this service before sending. It may forward requests or charge fees.'}
       })
@@ -140,7 +190,7 @@ export async function completeFromServer(id,prompt,signal,fetcher=baseFetch){
   let model
   try{
     check.throwIfAborted()
-    model=(await listCompatible(service,send,check)).get(choice.model)
+    model=await compatibleModel(service,choice,send,check,prompt.desktopImage!==undefined)
     check.throwIfAborted()
   }catch{
     if(check.aborted) throw new ProviderError('The model request stopped or timed out.',408)

@@ -6,9 +6,9 @@ import {createHash,randomUUID} from 'node:crypto'
 import {webURL} from './navigation.js'
 import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
-import {listModels,complete,ProviderError} from './providers.js'
+import {listModels,complete,ProviderError,supportsImageInput} from './providers.js'
 import {providerStore} from './provider-store.js'
-import {completeFromServer,completeOllama,discoverServers,serverModel} from './agent-discovery.js'
+import {completeFromServer,completeOllama,discoverServers,serverModel,serverSupportsImages} from './agent-discovery.js'
 
 const localEndpoint='http://127.0.0.1:11434/api/'
 const labels={openai:'OpenAI',anthropic:'Claude',gemini:'Gemini',xai:'Grok','ollama-custom':'Ollama endpoint'}
@@ -389,6 +389,13 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
     }
     return {provider,enabled:true,local:false,model:config.model,name:labels[provider]+' · '+config.model,rates:config.rates}
   }
+  function imageInput(id,model){
+    if(!supportsImageInput(model)) return false
+    // Use the same machine, adapter and transport as a real completion.
+    // Query capabilities only on the chosen local service. No test prompts.
+    if(model.local || serverModel(id)) return serverSupportsImages(model,fetcher)
+    return true
+  }
   async function agentCompletion(id,prompt,signal,self){
     requireThat(owner(self),403,'This agent connection is for the owner account.')
     const selected=agentModel(id)
@@ -499,6 +506,6 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
       return info()
     }finally{saving=false}
   }
-  return {info,settings,engine,enabled,ready,rates,setChat,agentModel,agentVariants,scanSavedModels,agentCompletion,
+  return {info,settings,engine,enabled,ready,rates,setChat,agentModel,agentVariants,scanSavedModels,agentCompletion,imageInput,
     discoverServers:()=>discoverServers(fetcher)}
 }

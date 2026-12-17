@@ -35,15 +35,174 @@ export function screenFor(a,id){
   if(Array.isArray(a?.targets)) return a.targets.find(d=>d.id===id)
   if(id==='mac' && a?.available) return {id,platform:'macos',canRequest:a.canRequest,namedButtons:a.namedButtons}
 }
+
+// Only keys understood by all three desktop helpers. Tab and Escape on a
+// physical keyboard remain local so the viewer never traps keyboard focus.
+const desktopKeys={Enter:'return',Backspace:'backspace',ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'}
+function desktopKeyboard(image,toggle,deck,send){
+  const symbols=Object.fromEntries([..."1234567890-=[]\\;',./\x60"].map((c,i)=>[c,'!@#$%^&*()_+{}|:"<>?~'[i]]))
+  let shift=false,caps=false,numbers=false,small=false
+  function update(){
+    for(const button of deck.querySelectorAll('[data-char]')){
+      const c=button.dataset.char
+      const label=shift && symbols[c] || (caps!==shift?c.toUpperCase():c)
+      if(button.textContent!==label) button.textContent=label
+    }
+    for(const button of deck.querySelectorAll('[data-key=shift]')) button.setAttribute('aria-pressed',String(shift))
+    deck.querySelector('[data-key=caps]')?.setAttribute('aria-pressed',String(caps))
+  }
+  function layout(){
+    const active=deck.contains(document.activeElement) && document.activeElement.dataset.key
+    deck.replaceChildren()
+    deck.toggleAttribute('data-compact',small)
+    let line
+    const row=()=>{
+      line=document.createElement('div')
+      deck.append(line)
+    }
+    const key=(name,label,description)=>{
+      const button=document.createElement('button')
+      button.type='button'
+      button.tabIndex=-1
+      button.dataset.key=name
+      button.textContent=label
+      if(description){
+        button.title=description
+        button.setAttribute('aria-label',description)
+      }
+      line.append(button)
+      return button
+    }
+    const chars=text=>{for(const c of text) key(c,c).dataset.char=c}
+    const back=()=>key('backspace','⌫','Backspace')
+    const arrows=()=>{
+      key('left','←','Left arrow')
+      key('down','↓','Down arrow')
+      key('right','→','Right arrow')
+    }
+    row()
+    key('escape','Esc','Esc · Escape')
+    if(small){
+      key('tab','Tab')
+      key('left','←','Left arrow')
+      key('up','↑','Up arrow')
+      key('down','↓','Down arrow')
+      key('right','→','Right arrow')
+      row()
+      chars(numbers?'1234567890':'qwertyuiop')
+      row()
+      chars(numbers?"\x60-=[]\\;'":'asdfghjkl')
+      row()
+      key('shift','⇧','Shift')
+      chars(numbers?',./':'zxcvbnm')
+      back()
+      row()
+      key('mode',numbers?'ABC':'123')
+      chars(',')
+      key('space','Space')
+      chars('.')
+      key('return','↵','Enter')
+    }else{
+      chars('\x601234567890-=')
+      back()
+      row()
+      key('tab','Tab')
+      chars('qwertyuiop[]\\')
+      row()
+      key('caps','Caps','Caps lock')
+      chars("asdfghjkl;'")
+      key('return','Enter')
+      row()
+      key('shift','⇧ Shift','Shift')
+      chars('zxcvbnm,./')
+      key('up','↑','Up arrow')
+      row()
+      key('space','Space')
+      arrows()
+    }
+    update()
+    const first=[...deck.querySelectorAll('button')].find(b=>b.dataset.key===active)||deck.querySelector('button')
+    first.tabIndex=0
+    if(active) first.focus({preventScroll:true})
+  }
+  function show(open){
+    shift=caps=numbers=false
+    toggle.setAttribute('aria-expanded',String(open))
+    deck.hidden=!open
+    if(!open) return deck.replaceChildren()
+    small=deck.clientWidth<580
+    layout()
+    deck.scrollIntoView({block:'nearest'})
+  }
+  toggle.onclick=()=>show(deck.hidden)
+  deck.onmousedown=e=>{if(document.activeElement===image) e.preventDefault()}
+  // The entire keyboard is one tab stop. Navigate by key position, including
+  // uneven rows and the inverted T of arrow keys on larger screens.
+  deck.onfocusin=e=>{
+    const old=deck.querySelector('[tabindex="0"]')
+    if(old) old.tabIndex=-1
+    e.target.tabIndex=0
+  }
+  deck.onkeydown=e=>{
+    if(!e.key.startsWith('Arrow') || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return
+    e.preventDefault()
+    e.stopPropagation()
+    const button=e.target,line=button.parentElement
+    let next=e.key==='ArrowLeft'?button.previousElementSibling:button.nextElementSibling
+    if(e.key==='ArrowUp'||e.key==='ArrowDown'){
+      const row=e.key==='ArrowUp'?line.previousElementSibling:line.nextElementSibling
+      if(!row) return
+      const center=b=>b.offsetLeft+b.offsetWidth/2,x=center(button)
+      next=[...row.children].sort((a,b)=>Math.abs(center(a)-x)-Math.abs(center(b)-x))[0]
+    }
+    next?.focus()
+  }
+  deck.onclick=e=>{
+    const button=e.target.closest('button')
+    if(!button || deck.hidden || toggle.disabled || !deck.isConnected) return
+    const {key,char}=button.dataset
+    if(key==='mode'){
+      numbers=!numbers
+      shift=false
+      return layout()
+    }
+    if(key==='shift') shift=!shift
+    else if(key==='caps') caps=!caps
+    else {
+      send(char || key==='space'?{op:'type',text:char?button.textContent:' '}:{op:'key',key})
+      shift=false
+    }
+    update()
+  }
+  image.onkeydown=e=>{
+    if(document.activeElement!==image || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || toggle.disabled) return
+    const key=desktopKeys[e.key]
+    if(!key && ([...e.key].length!==1 || /[\p{C}\p{Zl}\p{Zp}]/u.test(e.key))) return
+    e.preventDefault()
+    e.stopPropagation()
+    if(key==='return' && e.repeat) return
+    send(key?{op:'key',key}:{op:'type',text:e.key})
+  }
+  return {
+    close(){if(!deck.hidden) show(false)},
+    resize(){
+      if(deck.hidden || !deck.clientWidth || small===(deck.clientWidth<580)) return
+      small=deck.clientWidth<580
+      numbers=shift=caps=false
+      layout()
+    }
+  }
+}
+
 export function assistancePanel({owner=false,relay=false,state,api,refresh,button,esc,icon,modal,$,toast,close,handlers,chatId,terminal,before,screenChat,openScreenChat,
-  canSaveScreenChat=()=>true,canReconnect=()=>true,destination=()=>'mac',selected=()=>true,machineName=()=>'Coordinator Mac'}){
+  taskChat=()=>undefined,explicitButton=()=>undefined,canSaveScreenChat=()=>true,canReconnect=()=>true,destination=()=>'mac',selected=()=>true,machineName=()=>'Coordinator Mac'}){
   const main=$('main'), host=document.createElement('section')
   host.id='live-assist'
   if(before) before.before(host)
   else main.querySelector('header').after(host)
   const bridge=owner ? handlers?.lumaAssist : undefined
-  let active='',signature='',pending=null,latest=null,plan=null,revision=0
-  let resize,expires,sending=false,frameTag='',nextRead=0
+  let active='',signature='',pending=null,latest=null,plan=null,revision=0,awaitingFrame
+  let resize,keyboard,expires,sending=false,appendInput,frameTag='',nextRead=0
   let timer,stale,epoch=0,pictureVersion=0,stopping='',scope=''
   let idle=0,idleUntil=0,budget=0,minimum=170
   let dismissed,away=false,nextPulse=0
@@ -79,7 +238,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     row.append(done)
     host.append(row)
   }
-  let work=null,workStamp='',workBusy=false,workVersion=0,hostActive=false,formChat='',taskContext,savedTask
+  let work=null,workStamp='',workBusy=false,workVersion=0,hostActive=false,formChat='',formSource,taskContext,savedTask
   const wrongMachine='Choose an available computer in the machine picker to request its screen.'
   const access=()=>state()?.assistance
   const session=()=>access()?.session
@@ -135,7 +294,8 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     if(away) expand(false) // Release the keyboard focus trap on Back or Forward.
     epoch++
     clearFrame()
-    idle=idleUntil=nextRead=nextPulse=budget=0
+    // Opening and closing the same desktop must not reset its frame limit.
+    idle=idleUntil=nextPulse=0
     return true
   }
   function fresh(){
@@ -147,9 +307,11 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     frameTag=''
     pictureVersion++
     $('#live-frame')?.removeAttribute('src')
+    updateTaskButtons()
     clearPlan()
   }
   function clearPlan(discard=false){
+    awaitingFrame?.()
     const old=plan
     revision++
     plan=null
@@ -187,7 +349,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       scope=current
       active=id
       stopping=''
-      idle=idleUntil=0
+      idle=idleUntil=nextRead=budget=0
       minimum=170
       clearFrame()
       work=null
@@ -214,6 +376,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     epoch++
     if(latest!==null || plan) clearFrame()
     resize?.disconnect()
+    keyboard=undefined
     signature=signatureNext
     host.classList.remove('expanded')
     if(!s){
@@ -239,30 +402,71 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     if(!active || local) return schedule()
     host.insertAdjacentHTML('beforeend',`<div class="live-stage">
       <div class="live-picture">
-        <img alt="Live desktop on ${esc(machineName())}. Click to interact." id="live-frame" draggable="false">
+        <img alt="Live desktop on ${esc(machineName())}. Click to control or focus to type. Use the onscreen keyboard for Tab and Escape." id="live-frame" tabindex="0" draggable="false">
         <span hidden id="live-marker" aria-hidden="true"></span>
       </div>
       <div id="live-work" hidden></div>
       <div class="live-tools">
         <button class="btn" data-do="assist-zoom">Expand</button>
         <button class="btn" data-do="assist-type">Type</button>
-        <select id="live-key" aria-label="Send a key"><option value="">Key…</option>${['return','escape','tab','backspace','left','right','up','down'].map(k=>`<option>${k}</option>`).join('')}</select>
+        <button class="btn" type="button" id="live-key" aria-controls="live-keyboard" aria-expanded="false" title="Keyboard">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM6 9h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 12h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M8 15h8"/></svg>Keyboard</button>
         <button class="btn" data-do="assist-up" aria-label="Scroll up">↑</button><button class="btn" data-do="assist-down" aria-label="Scroll down">↓</button>
-      </div><div id="live-terminal" class="row" hidden></div><div id="live-feedback" role="status">Connecting…</div>
+      </div>
+      <div id="live-keyboard" role="toolbar" aria-label="Remote desktop keyboard" hidden></div>
+      <div id="live-terminal" class="row" hidden></div><div id="live-feedback" role="status">Connecting…</div>
       <div id="live-plan"></div>
     </div>`)
     const image=$('#live-frame')
-    resize=new ResizeObserver(positionMarker)
+    const deck=$('#live-keyboard')
+    keyboard=desktopKeyboard(image,$('#live-key'),deck,step=>input(step,true))
+    resize=new ResizeObserver(()=>{positionMarker();keyboard?.resize()})
     resize.observe(image)
     resize.observe(image.parentElement)
-    image.addEventListener('click',e=>{
+    resize.observe(deck)
+    function point(e){
       const r=image.getBoundingClientRect()
-      if(r.width&&r.height) input({op:'click',x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height})
-    })
-    $('#live-key').onchange=e=>{
-      if(e.target.value) input({op:'key',key:e.target.value})
-      e.target.value=''
+      if(!r.width || !r.height) return
+      const x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height
+      if(x>=0 && x<=1 && y>=0 && y<=1) return {x,y}
     }
+    let gesture
+    image.addEventListener('pointerdown',e=>{
+      if(!e.isPrimary || e.button!==0 || locked()) return
+      gesture={id:e.pointerId,frame:pictureVersion,at:point(e),left:e.clientX,top:e.clientY}
+      // Leave a short gap for a tap before beginning the next capture.
+      idleUntil=Math.max(idleUntil,performance.now()+160)
+    })
+    image.addEventListener('pointercancel',()=>{gesture=null})
+    image.addEventListener('pointerup',e=>{
+      if(!gesture || gesture.id!==e.pointerId || e.pointerType!=='touch') return
+      const dx=gesture.left-e.clientX,dy=Math.round(gesture.top-e.clientY)
+      if(Math.max(Math.abs(dx),Math.abs(dy))<9) return
+      gesture.scrolled=true
+      if(Math.abs(dx)>Math.abs(dy)) return
+      if(gesture.frame!==pictureVersion) return feedback('Screen changed. Check the view before trying again.')
+      if(gesture.at)
+        input({op:'scroll',...gesture.at,dy:Math.max(-1200,Math.min(1200,dy))},true)
+    })
+    image.addEventListener('click',e=>{
+      const press=gesture
+      gesture=null
+      if(!image.isConnected || press?.scrolled || locked()) return
+      if(press && press.frame!==pictureVersion) return feedback('Screen changed. Check the view before trying again.')
+      const at=e.detail?point(e):{x:.5,y:.5}
+      if(!at) return
+      image.focus({preventScroll:true})
+      input({op:'click',...at})
+    })
+    image.addEventListener('wheel',e=>{
+      if(e.ctrlKey || e.metaKey || locked() || !e.deltaY || !fresh()) return
+      const at=point(e)
+      if(!at) return
+      e.preventDefault()
+      const scale=e.deltaMode===1?16:e.deltaMode===2?image.clientHeight:1
+      const dy=Math.round(e.deltaY*scale)
+      if(dy) input({op:'scroll',...at,dy:Math.max(-1200,Math.min(1200,dy))},true)
+    },{passive:false})
     syncWork(s)
     schedule()
   }
@@ -273,19 +477,19 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   // one message and never replay a screen command on a history write failure.
   function saveProgress(retry=false){
     const task=savedTask
-    if(!task || work?.chatId!==task.chatId || (task.done && !retry)) return
-    const {stage,steps,application}=work
-    const stamp=JSON.stringify([stage,steps,application])
+    if(!task || work?.chatId!==task.thread || (task.done && !retry)) return
+    const {stage,steps,application,result}=work
+    const stamp=JSON.stringify([stage,steps,application,result])
     if(!retry && task.stamp===stamp) return
     task.stamp=stamp
     task.done=!liveWork()
     task.failed=false
-    const {taskId,text,chatId,target}=task
+    const {taskId,text,chatId,target,previousTurnId}=task
     task.chain=task.chain.then(async()=>{
       if(savedTask!==task || !session()?.active || scope!==identity(session()) || !viewer(session())) return
       try{
         if(!task.saved && !canSaveScreenChat()) throw Error()
-        if(await screenChat({taskId,text,chatId,target,stage,steps,application})===false) throw Error()
+        if(await screenChat({taskId,text,chatId,target,stage,steps,application,result,...(previousTurnId?{previousTurnId}:{})})===false) throw Error()
         task.saved=true
         if(task.done && stamp===task.stamp) task.text=''
       }catch{
@@ -335,7 +539,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     renderTerminal(session())
     if(!area) return
     const s=session()
-    if(!s?.automation || !s.agent || s.manual || s.terminalRef){area.hidden=true;return}
+    if(!s?.automation || !s.agent || s.manual || s.terminalRef){area.hidden=true;area.removeAttribute('data-vision');return}
     const same=controlsWork(),stage=same?work.stage:''
     const detail=same?[work.application,work.detail,Number.isInteger(work.steps)?work.steps+' '+(work.steps===1?'step':'steps'):''].filter(Boolean).join(' · '):
       liveWork()?'Return to the original chat for task controls.':'Run a task in the current app.'
@@ -347,14 +551,16 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     const mood=stage==='waiting'?'handback':stage==='running'?'working':''
     if(area.dataset.mood!==mood) area.dataset.mood=mood
     const label=({running:'Working',waiting:'Your turn',complete:'Complete',stopped:'Stopped',failed:'Needs attention'})[stage]
-    const text=[label,detail].filter(Boolean).join(' · ')
+    const text=[label,same && work.vision && stage==='running'?'Sharing screenshots':'',detail].filter(Boolean).join(' · ')
     if(info.textContent!==text) info.textContent=text
-    info.dataset.stage=stage
+    if(info.dataset.stage!==stage) info.dataset.stage=stage
+    const vision=liveWork() && work.vision===true
+    area.toggleAttribute('data-vision',vision && work.stage==='running')
     const key=[liveWork()?(same?stage:'other'):'idle',savedTask?.taskId,savedTask?.failed,savedTask?.saved].join(':')
     if(actions.dataset.stage!==key){
       const focused=actions.contains(document.activeElement) && document.activeElement.dataset.do
       const controls=liveWork()?same?
-        (stage==='running'?button('assist-takeover','Take over','primary',active):button('assist-resumeGoal','Hand back to Luma','primary',active))+
+        (stage==='running'?button('assist-takeover','Take over','primary',active):button('assist-resumeGoal',vision?'Resume with screenshots':'Hand back to Luma','primary',active))+
           button('assist-stopGoal','End task','danger',active):'':
         button('assist-task','Hand to Luma','primary',active)
       actions.dataset.stage=key
@@ -367,9 +573,16 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
         ;(next||info).focus({preventScroll:true})
       }
     }
-    for(const b of actions.children) b.disabled=workBusy
-    for(const el of host.querySelectorAll('.live-tools button:not([data-do=assist-zoom]), #live-key')) el.disabled=locked()
+    updateTaskButtons()
+    if(locked()) keyboard?.close()
+    for(const el of host.querySelectorAll('.live-tools button:not([data-do=assist-zoom])')) el.disabled=locked()
     $('#live-frame')?.setAttribute('aria-disabled',String(locked()))
+  }
+  function updateTaskButtons(){
+    for(const b of host.querySelectorAll('#live-work .work-actions button')){
+      const needsFrame=b.dataset.do==='assist-task' || b.dataset.do==='assist-resumeGoal'
+      b.disabled=workBusy || needsFrame && !fresh()
+    }
   }
   async function taskControl(op,id,initialText){
     const s=session(),chat=chatId()
@@ -379,27 +592,44 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     if(op==='task'){
       if(liveWork()) return
       formChat=chat
-      const busy=screenChat && !canSaveScreenChat()
+      formSource=taskChat()
+      const busy=screenChat && (!canSaveScreenChat() || formSource===null)
       modal('Hand to Luma',`<p><strong>${esc(machineName())}</strong></p><label for="live-goal">What should Luma do in the current app?</label>
-        <textarea id="live-goal" rows="3" maxlength="1000" autocomplete="off" spellcheck="false" placeholder="For example, switch to the week view"></textarea>
-        <p>The coordinator’s AI provider receives your task, app name and visible control labels in one foreground window. Luma can activate buttons there without asking at each step. It skips text fields.</p>
-        <p class="meta">Keep private details out. You can take over or end the task at any time.</p>
-        ${screenChat?`<label class="toggle"><input type="checkbox" id="live-save-chat" ${busy?'disabled aria-describedby="live-save-hint"':''}><span>Save task, app name and progress in a new chat</span></label>
+        <textarea id="live-goal" rows="2" maxlength="1000" autocomplete="off" spellcheck="false" placeholder="For example, switch to the week view"></textarea>
+        <p>The AI provider receives your task, app name and visible control labels. Luma can press buttons in this window without asking again. It skips text fields.</p>
+        <p class="meta">Keep private details out. Take over or stop at any time.</p>
+        ${s.vision===true?`<label class="toggle"><input type="checkbox" id="live-vision" aria-describedby="live-vision-hint"><span>Share desktop screenshots with ${esc(s.visionName||'the AI provider')} for this task</span></label>
+          <p class="meta" id="live-vision-hint">Requires image support. This sends your entire display, including notifications, even in the background. Take over or end the task to stop.</p>`:''}
+        ${screenChat?`<label class="toggle"><input type="checkbox" id="live-save-chat" ${busy?'disabled aria-describedby="live-save-hint"':formSource?'checked':''}><span>Save task, app name and progress in ${formSource!==undefined?'this chat':'a new chat'}</span></label>
           <p class="meta" id="live-save-hint" role="status" ${busy?'':'hidden'}>Chat history is unavailable. Start without saving, or try again later.</p>`:''}
         <div class="row">${button('assist-goal','Start task','primary',id)}${button('close','Cancel')}</div>`)
       const field=$('dialog[open] #live-goal')
       if(field){
         if(initialText) field.value=initialText
+        const choice=$('#live-vision')
+        if(choice){
+          const hint=$('#live-vision-hint'),original=hint.textContent
+          const update=()=>{
+            const exact=!!explicitButton(field.value.trim())
+            choice.disabled=exact
+            if(exact) choice.checked=false
+            hint.textContent=exact?'Luma checks an exact button name directly. This step sends no screenshots.':original
+          }
+          field.addEventListener('input',update)
+          update()
+        }
         field.focus({preventScroll:true})
       }
       return
     }
     const text=op==='goal'?$('#live-goal')?.value.trim():undefined
     const save=text && screenChat && $('#live-save-chat')?.checked
+    const vision=!!text && s.vision===true && $('#live-vision')?.checked===true
     if(op==='goal'){
       if(liveWork() || chat!==formChat || !$('dialog[open] #live-goal')) return
       if(!text || text.length>1000) return toast('Enter a task of up to 1,000 characters.')
-      if(save && !canSaveScreenChat()){
+      if(save && (!canSaveScreenChat() || formSource===null ||
+        JSON.stringify(formSource)!==JSON.stringify(taskChat()))){
         const choice=$('#live-save-chat')
         choice.checked=false
         choice.disabled=true
@@ -419,10 +649,11 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     clearPlan(true)
     renderWork()
     try{
-      const result=await send(op,{chatId:thread,...(text?{text}:{})},current)
+      const result=await send(op,{chatId:thread,...(text?{text}:{}),...(vision?{vision:true}:{})},current)
       if(!current()) return
       if(result?.ok!==true || result.work?.chatId!==thread) throw new Error()
-      if(op==='goal') savedTask=save?{taskId:crypto.randomUUID(),chatId:thread,target:assigned(s),text,chain:Promise.resolve()}:undefined
+      if(op==='goal') savedTask=save?{thread,taskId:crypto.randomUUID(),chatId:formSource?.chatId||thread,
+        previousTurnId:formSource?.previousTurnId,target:assigned(s),text,chain:Promise.resolve()}:undefined
       setWork(result.work)
     }catch{
       if(version===workVersion && id===active) feedback('Task update unconfirmed. Check the screen before trying again.')
@@ -526,7 +757,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       if(frame.work && !workBusy && taskVersion===workVersion) setWork(frame.work)
       const same=seen && frame.unchanged===true && seen===frame.frameTag && !frame.image
       const unchanged=picture.complete && picture.naturalWidth && (same && seen===frameTag ||
-        !seen && typeof frame.image==='string' && picture.getAttribute('src')===frame.image)
+        typeof frame.image==='string' && picture.getAttribute('src')===frame.image)
       if(!unchanged){
         if(typeof frame.image!=='string' || !frame.image.startsWith('data:image/jpeg;base64,'))
           throw new Error('The screen changed. Refreshing the view.')
@@ -534,13 +765,15 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
         next.src=frame.image
         await next.decode()
         if(!watching(version) || !picture.isConnected) return
-        if(!latest) feedback(s.agent?'Click to control or try Agent: click “Compose” in chat.':'Click to control. Agent steps are off.')
+        if(!latest) feedback(s.agent?'Click to control. Keep passwords private.':'Click to control. Agent steps are off.')
         pictureVersion++
         picture.src=frame.image
-        frameTag=typeof frame.frameTag==='string' && /^[a-f0-9-]{36}$/i.test(frame.frameTag)?frame.frameTag:''
       }
+      frameTag=typeof frame.frameTag==='string' && /^[a-f0-9-]{36}$/i.test(frame.frameTag)?frame.frameTag:''
       latest=started
+      updateTaskButtons()
       if(!fresh()) throw new Error('Screen delayed. Waiting for a fresh view.')
+      awaitingFrame?.()
       clearTimeout(stale)
       stale=setTimeout(()=>{
         if(version!==epoch) return
@@ -551,22 +784,42 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       idleUntil=performance.now()+[12,180,380,750,1250,1900][idle]
     }catch(e){
       if(!watching(version)) return
-      clearFrame()
+      // On reopen there is no picture to invalidate yet. A newly requested
+      // review stays disabled until a fresh frame arrives after the throttle.
+      if(e.status!==429 || latest!==null) clearFrame()
       if(e.status===429) minimum=450 // Compatible with older coordinators.
       idleUntil=performance.now()+1000
       feedback(e.message)
     }
   }
-  async function input(command){
-    if(!active || sending) return
+  async function input(command,continuous=false){
+    if(!active) return
     if(locked()) return feedback('Take over the app task before sending input.')
     if(!watching(epoch)) return feedback(wrongMachine)
+    if(sending){
+      if(continuous && appendInput?.(command)) return
+      return feedback('Wait for the previous input to finish.')
+    }
     if(command) clearPlan()
     if(!command && !currentReview()) return reviewState()
     if(!command && pending) return feedback('Screen updating. Review the new frame before running these steps.')
     if(!fresh()) return feedback('Wait for a fresh screen.')
     const version=epoch,review=plan,chat=chatId(),request=revision,frame=pictureVersion
     const start=performance.now(),terminal=session().terminalRef
+    const steps=[{command,at:start}]
+    // Only coalesce typing and scrolling for the same uninterrupted view.
+    // Pointer clicks and reviewed plans never wait in an input queue.
+    if(continuous || command?.op==='click') appendInput=next=>{
+      if(frame!==pictureVersion || version!==epoch || chat!==chatId() || request!==revision ||
+        !fresh() || terminal!==session().terminalRef) return false
+      const last=steps.at(-1)?.command
+      if(last?.op==='type' && next.op==='type' && last.text.length+next.text.length<=500) last.text+=next.text
+      else if(last?.op==='scroll' && next.op==='scroll' && Math.sign(last.dy)===Math.sign(next.dy) &&
+          Math.abs(last.x-next.x)<.02 && Math.abs(last.y-next.y)<.02) last.dy=Math.max(-1200,Math.min(1200,last.dy+next.dy))
+      else if(steps.length>=16) return false
+      else steps.push({command:next,at:performance.now()})
+      return true
+    }
     sending=true
     clearTimeout(timer)
     reviewState()
@@ -576,7 +829,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       if(pending){
         feedback('Checking screen…')
         await pending
-      }
+      }else if(continuous && command.op!=='key') await new Promise(resolve=>setTimeout(resolve,42))
       if(!watching(version) || request!==revision || chat!==chatId() || locked()) return
       if(!command && (review!==plan || !currentReview())) return
       if(!fresh() || performance.now()-start>1200) return feedback('Screen delayed. Check the view before trying again.')
@@ -588,14 +841,21 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       const ready=revision
       const current=()=>watching(version) && !locked() && chat===chatId() && frame===pictureVersion &&
         ready===revision && fresh() && session().terminalRef===terminal && (!!command || review.until>Date.now())
-      feedback('Sending…')
-      if(command) await send('input',{input:command},current)
-      else await send('run',{plan:review.id,chatId:review.chat},current)
+      if(!continuous) feedback('Sending…')
+      if(command){
+        while(steps.length){
+          const {command:step,at}=steps.shift()
+          const readyToSend=()=>current() && performance.now()-at<1200
+          if(!readyToSend()) return feedback('Input paused. Check the current screen before continuing.')
+          await send('input',{input:step},readyToSend)
+        }
+      }else await send('run',{plan:review.id,chatId:review.chat},current)
       if(!watching(version)) return
-      idle=idleUntil=0
+      idle=0
+      idleUntil=continuous && Date.now()-latest<600?performance.now()+110:0
       feedback(command?'Input sent':'Steps sent. Check the screen.')
     }catch(e){if(watching(version)) feedback(e.message)}
-    finally{sending=false;reviewState();schedule()}
+    finally{sending=false;appendInput=null;reviewState();schedule()}
   }
   async function command(action,id){
     const a=state()?.assistance, s=a?.session
@@ -660,7 +920,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
           ${s.manual?'<p>Manual control only. Agent stays paused during this handoff.</p>':`<label class="toggle"><input type="checkbox" id="allow-agent">Also allow reviewed agent steps</label>
           <p class="meta">The viewer must confirm each plan before Luma sends input.</p>`}
           ${a.automation===true?`<label class="toggle"><input type="checkbox" id="allow-automation">Allow app tasks</label>
-            <p class="meta">Includes reviewed steps. The coordinator’s AI provider can receive app and control names. Luma may activate ordinary buttons in one foreground window without approval at each step. It skips text fields.</p>`:''}
+            <p class="meta">Includes reviewed steps. Luma can press buttons in one window without asking at each step. The AI provider receives app and control names. The owner can also share screenshots for each task.</p>`:''}
           ${s.terminalOffer && !s.manual?`<label class="toggle"><input type="checkbox" id="allow-terminal">Allow tmux attachment</label>
             <p class="meta">The owner can view and type in an existing tmux session inside Luma, including content outside your shared window. Agent screen actions pause while attached. Stopping sharing disconnects this client.</p>`:''}
           ${mac?'':'<p class="meta">Choose what to share in the system picker after approval. The session starts only when you confirm there.</p>'}
@@ -726,6 +986,20 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     const instruction=text.slice(text.indexOf(':')+1).trim()
     if(/^(?:please\s+)?(?:click|tap)\b/i.test(instruction) && !target()?.namedButtons)
       return 'Update Luma on this computer for reviewed buttons. You can still click in the live preview.'
+    // Named button lookup needs the current frame. A viewer reopened
+    // from chat may still be waiting for it. Never defer actual input.
+    if(!fresh() && watching(epoch)){
+      await new Promise(resolve=>{
+        const timer=setTimeout(()=>awaitingFrame?.(),4500)
+        awaitingFrame=()=>{
+          clearTimeout(timer)
+          awaitingFrame=undefined
+          resolve()
+        }
+      })
+    }
+    if(request!==revision || chat!==chatId() || !watching(epoch) || locked()) return 'Screen review cancelled.'
+    if(!fresh()) return 'Wait for a fresh screen and ask again.'
     const result=await send('plan',{text:instruction,chatId:chat})
     if(!id || id!==active || !$('#live-plan')) return 'Screen session ended.'
     if(request!==revision || chat!==chatId() || !viewer(session()) || locked()) return 'Screen review cancelled.'
@@ -774,6 +1048,6 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   }
   return {status,command,chat,appTask,sessionFor,get reviewing(){return !!currentReview()},
     get taskActive(){return workBusy || liveWork() && controlsWork()},
-    canOpenTask:id=>!workBusy && savedTask?.saved && savedTask.chatId===id && work?.chatId===id,
+    canOpenTask:id=>!workBusy && savedTask?.saved && savedTask.chatId===id && work?.chatId===savedTask.thread,
     changeChat:()=>clearPlan(true)}
 }

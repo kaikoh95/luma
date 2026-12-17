@@ -310,6 +310,8 @@ export class Assistance {
         ...(s.active?{started:s.started}:{}),...(s.permissionRequired?{permissionRequired:true}:{}),
         ...(hosting && visible && this.pendingPairing()?{canRemember:true}:{}),
         ...(!s.active && (s.trusted || s.connecting)?{connecting:true}:{}),
+        ...(s.active && s.automation && s.agent && !hosting && s.vision && !s.manual?
+          {vision:true,visionName:s.visionName}:{}),
         automation:!!s.automation,hosting,target:s.target,...(s.manual?{manual:true}:{}),
         ...(s.terminalOffer && !s.manual && hosting && !s.active?{terminalOffer:true}:{}),
         ...(s.terminalV1 && !s.manual && s.active?{terminalV1:true,terminalInline:true,...this.terminalStatus(s)}:{}),
@@ -357,14 +359,27 @@ export class Assistance {
       }
       s.offered=null
     }else command=control(raw)
-    if(op!=='frame') requireThat(s.frameAt && this.now()-s.frameAt<6500,409,'Wait for a fresh screen.')
+    // Only the control inspection/activation pair may rely on a task
+    // refresh. It never qualifies a manual click, key or reviewed plan.
+    const taskControl=op==='inspect' || op==='activate'
+    if(op!=='frame') requireThat(s.frameAt && this.now()-s.frameAt<6500 ||
+      taskControl && s.taskCheckedAt && this.now()-s.taskCheckedAt<6000,409,'Wait for a fresh screen.')
     const result=await this.dispatch(s,command)
     if(this.link.current===s && (op==='inspect' || op==='activate') && !result?.ok) return {ok:false}
     requireThat(result?.ok && this.link.current===s,409,'Screen input unavailable.')
     if(op==='frame'){
       requireThat(typeof result.image==='string' && result.image.length<=530000 &&
         result.image.startsWith('data:image/jpeg;base64,'),409,'Screen unavailable.')
-      if(raw.checkOnly===true) return {ok:true}
+      if(raw.checkOnly===true){
+        if(raw.taskOnly!==true) return {ok:true}
+        requireThat(s.active && !s.manual && s.agent && s.automation && this.adapter.automation &&
+          !this.attached(s) && !s.terminalBusy,403,'App tasks are off.')
+        s.taskCheckedAt=this.now()
+        s.offered=null
+        // A visual task needs a fresh image every time. Do not read or
+        // update the viewer cache, or send pixels on the health check.
+        return {ok:true,taskOnly:true,...(raw.vision===true?{image:result.image}:{})}
+      }
       s.frameAt=this.now()
       // Suppress an unchanged picture before it traverses the first link.
       // Never let a stale or reloaded viewer skip its initial full image.
@@ -472,7 +487,8 @@ export class Assistance {
       const manual=mode==='manual'
       if(data.handoffId!==undefined) requireThat(manual && hub.sessions.handoffs.manualScreen(self,target,data.handoffId),
         409,'That request changed. Check the current step before opening the desktop.')
-      const revision=hub.agent?.state(self)?.runRevision
+      const agent=hub.agent?.state(self)
+      const revision=agent?.runRevision
       const canAutomate=!!(!manual && d.accountId==='owner' && revision && (remote||this.adapter).automation===true)
       const terminalOffer=!manual && !!(remote?remote.terminalInline:hub.terminal) && inventoryOwner(hub,self)
       this.interruption=undefined
@@ -483,10 +499,16 @@ export class Assistance {
         offer.connecting=remote.ownerAccess===true
       }
       remote?.wake?.()
-      // A trusted pairing may outlive macOS permissions. Avoid showing a
-      // momentary Stop panel before discovering that capture is unavailable.
-      // A failed check falls back to an explicit local review for this call.
+      // Pin the recipient alongside the provider revision. Discovery
+      // advertises image support only. Each task opts in independently.
+      const images=canAutomate && hub.agent.imageInput?.(agent.provider).catch(()=>false)
+      // Check that the trusted pairing still has macOS permissions.
       await this.checkPermissions(offer)
+      if(await images && this.session===offer && !offer.manual &&
+          hub.agent.state(self)?.runRevision===revision){
+        offer.vision=true
+        offer.visionName=agent.name
+      }
       return this.status(self)
     }
     const hosting=owner && s && !s.remote

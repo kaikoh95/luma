@@ -18,6 +18,15 @@ const origins={
   gemini:'https://generativelanguage.googleapis.com/v1beta/',
   xai:'https://api.x.ai/v1/'
 }
+// This describes transport support, not the selected model's abilities.
+// The same adapter can have several IDs before a saved or discovered
+// connection is resolved. Capability checks must not need an API key.
+const imageAdapters=new Set(['openai','anthropic','gemini','xai','ollama','ollama-custom',
+  'lmstudio','llamacpp','compatible'])
+export function supportsImageInput(config){
+  return config?.enabled!==false && config?.imageInput!==false && imageAdapters.has(config?.provider) &&
+    (config.inputModalities===undefined || Array.isArray(config.inputModalities) && config.inputModalities.includes('image'))
+}
 const localBase='http://127.0.0.1:11434/api/'
 const maxRequest=128*1024, maxResponse=512*1024, maxModels=256, maxPages=6
 const invalid='The model returned an unusable response. Check the model and try again.'
@@ -143,11 +152,13 @@ function adapter({provider,endpoint,apiKey,local}){
   return {base,kind,headers,local:ollama && local===true}
 }
 
-async function request(client,path,payload,fetcher,signal){
+async function request(client,path,payload,fetcher,signal,imageBytes=0){
   let body
   if(payload){
     try{body=JSON.stringify(payload)}catch{throw new ProviderError(badSettings,400)}
-    if(Buffer.byteLength(body)>maxRequest) throw failure(413)
+    // Preserve the text request limit. Only validated, inline JPEG data
+    // has a separate allowance, even on adapters that accept larger files.
+    if(Buffer.byteLength(body)>maxRequest+imageBytes) throw failure(413)
   }
   let response,data
   try{
@@ -245,7 +256,27 @@ export async function listModels(config,fetcher=fetch){
   return discover(client,fetcher,AbortSignal.timeout(client.local?2500:7500))
 }
 
-function buildRequest(kind,model,{system,user,format}){
+// Only the selected, locally installed tag is eligible for a capability
+// check. The show request contains exactly the model ID and no user input.
+export async function localOllamaSupportsImages(model,fetcher,signal){
+  const client=adapter({provider:'ollama',local:true})
+  if(!validId(model) || !localName(model) || !(await discover(client,fetcher,signal)).includes(model)) return false
+  const details=await request(client,'show',{model},fetcher,signal)
+  return !details.remote_host && !details.remote_model && Array.isArray(details.capabilities) &&
+    details.capabilities.includes('vision')
+}
+
+// Accept one bounded, inline JPEG only. Node's base64 decoder also accepts
+// whitespace, URL-safe variants and trailing bytes, so require a round trip.
+const jpegPrefix='data:image/jpeg;base64,'
+export function desktopJPEG(value){
+  if(typeof value!=='string' || value.length>650000 || !value.startsWith(jpegPrefix+'/9j/')) return
+  const data=value.slice(jpegPrefix.length)
+  const image=Buffer.from(data,'base64')
+  if(image.at(-2)===255 && image.at(-1)===217 && image.toString('base64')===data) return image
+}
+
+function buildRequest(kind,model,{system,user,format},desktopImage){
   if(!validId(model) || typeof system!=='string' || typeof user!=='string' || !user.trim() ||
      (format!=null && (typeof format!=='object' || Array.isArray(format)))) throw new ProviderError(badSettings,400)
   const limit=2048
@@ -256,21 +287,29 @@ function buildRequest(kind,model,{system,user,format}){
     try{schema=JSON.stringify(format)}catch{throw new ProviderError(badSettings,400)}
     system+='\nReturn only valid JSON matching the following JSON schema. Do not include markdown.\n'+schema
   }
+  const data=desktopImage?.slice(jpegPrefix.length)
   const messages=[{role:'system',content:system},{role:'user',content:user}]
+  if(desktopImage && (kind==='xai' || kind==='compatible'))
+    messages[1].content=[{type:'text',text:user},{type:'image_url',image_url:{url:desktopImage}}]
   switch(kind){
     case 'openai':
-      return ['responses',{model,instructions:system,input:user,store:false,max_output_tokens:limit,
+      return ['responses',{model,instructions:system,store:false,max_output_tokens:limit,
+        input:desktopImage?[{role:'user',content:[{type:'input_text',text:user},
+          {type:'input_image',image_url:desktopImage,detail:'auto'}]}]:user,
         ...(format?{text:{format:{type:'json_schema',name:'luma_response',schema:format,strict:true}}}:{})}]
     case 'anthropic':
+      if(data) messages[1].content=[{type:'image',source:{type:'base64',media_type:'image/jpeg',data}},{type:'text',text:user}]
       return ['messages',{model,system,messages:[messages[1]],max_tokens:limit}]
     case 'gemini': {
       const id=model.replace(/^models\//,'')
       if(!/^[a-z0-9][\w.-]*$/i.test(id)) throw new ProviderError(badSettings,400)
+      const parts=data?[{inlineData:{mimeType:'image/jpeg',data}},{text:user}]:[{text:user}]
       return ['models/'+id+':generateContent',{systemInstruction:{parts:[{text:system}]},
-        contents:[{role:'user',parts:[{text:user}]}],generationConfig:{maxOutputTokens:limit,
+        contents:[{role:'user',parts}],generationConfig:{maxOutputTokens:limit,
           ...(format?{responseMimeType:'application/json',responseJsonSchema:format}:{})}}]
     }
     case 'ollama':
+      if(data) messages[1].images=[data]
       return ['chat',{model,stream:false,think:false,messages,format:format??undefined,
         options:{num_predict:700,temperature:0.2}}]
     case 'xai':
@@ -345,13 +384,18 @@ function content(kind,data,report){
 export async function complete(config,prompt,fetcher=fetch,interrupt){
   const client=adapter(config),timeout=AbortSignal.timeout(27000)
   const signal=interrupt?AbortSignal.any([timeout,interrupt]):timeout
-  const [path,payload]=buildRequest(client.kind,config.model,prompt)
+  const {desktopImage}=prompt
+  if(desktopImage!==undefined && (!supportsImageInput(config) || !desktopJPEG(desktopImage)))
+    throw new ProviderError(badSettings,400)
+  const [path,payload]=buildRequest(client.kind,config.model,prompt,desktopImage)
   if(client.local){
     // A tag can be replaced with a cloud model after the owner chose it.
-    const present=await discover(client,fetcher,AbortSignal.any([signal,AbortSignal.timeout(2500)]))
-    if(!present.includes(config.model)) throw new ProviderError('This local model is unavailable. Refresh the installed model list.',404)
+    const check=AbortSignal.any([signal,AbortSignal.timeout(2500)])
+    const present=desktopImage?await localOllamaSupportsImages(config.model,fetcher,check):
+      (await discover(client,fetcher,check)).includes(config.model)
+    if(!present) throw new ProviderError('This local model is unavailable. Refresh the installed model list.',404)
   }
-  const data=await request(client,path,payload,fetcher,signal)
+  const data=await request(client,path,payload,fetcher,signal,desktopImage?desktopImage.length-jpegPrefix.length:0)
   const usage=usageFor(client.kind,data)
   const model=client.kind==='gemini'?data.modelVersion:data.model
   const snapshot=reportedExecution(model,data.reasoning?.effort??data.reasoning_effort)

@@ -198,7 +198,7 @@ export function desktopControl(device,{session,ready,available,occupied,pending,
 }
 
 // Keep controls in place while state polls update individual machines.
-export function remoteDesktops(host,go){
+export function remoteDesktops(host,go,embedded=false){
   const description=document.createElement('p'),list=document.createElement('ul')
   description.className='library-info'
   description.textContent='Control a paired desktop or hand an app task to Luma. Either person can stop sharing.'
@@ -212,7 +212,7 @@ export function remoteDesktops(host,go){
   pair.textContent='Open Constellation'
   pair.onclick=()=>go('pool')
   empty.append(pair)
-  host.replaceChildren(remoteHeader('desktops',null,go),description,list,empty)
+  host.replaceChildren(...(embedded?[]:[remoteHeader('desktops',null,go)]),description,list,empty)
   const cards=new Map()
   return machines=>{
     const ids=new Set(machines.map(machine=>machine.id))

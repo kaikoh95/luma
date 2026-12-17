@@ -819,7 +819,7 @@ private struct PermissionPanel: View {
                         Text("Private windows and notifications are visible. Connections start without a prompt here. Stop Sharing ends a session. Choose Require approval to remove full control.")
                         Toggle("Also allow Luma to run reviewed steps and app tasks", isOn: $agentAccess)
                         if agentAccess {
-                            Text("App tasks can send app and control names to the selected AI provider and activate controls.")
+                            Text("Luma can activate controls and send their names to the AI provider. The owner can also share screenshots for each task.")
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                     } else {

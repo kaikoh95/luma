@@ -1,4 +1,14 @@
 .br-surface{container:surface / inline-size;display:grid;grid-template-columns:minmax(0,1fr);gap:10px;color:var(--ink);min-width:0}
+/* Keep task and tab controls accessible alongside the full chat viewer. */
+#chat-remote-dialog .br-mode small{font-weight:500;color:var(--dim)}
+#chat-remote-dialog .bl-tab .br-actions{flex:0 1 auto}
+#chat-remote-dialog .bl-tab .br-heading button.br-toggle{flex:1 1 auto}
+#chat-remote-dialog .bl-tab .bs-page:not(.bs-zoom) .bs-photo{
+  max-width:max(440px,calc((96dvh - 264px)*16/9))
+}
+@container browser-review (max-width:520px){
+  #chat-remote-dialog .bl-tab .br-heading .br-actions{width:100%}
+}
 .br-surface :is(.bs-top,.bs-tools,.bs-nav,.bs-choice){display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .br-surface .bs-tools{margin-inline-start:auto;gap:4px}
 .br-surface .bs-nav{gap:4px}

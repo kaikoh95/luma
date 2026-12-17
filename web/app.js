@@ -1,8 +1,9 @@
 import {explicitButton,nativeDesktopStep} from '/desktop-button.js'
 import {chatAgent,chatProviderPicker,phoneTurn} from './agent-routing.js'
+import {chatRemotes} from '/chat-remotes.js'
 import {phonePreview} from '/phone-preview.js'
 import {composerFiles,checkChatSize,composerMenu} from './agent-files.js'
-import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers,browserResults,returnedBrowsers,browserMonitor} from '/browser-review.js'
+import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers,returnedBrowsers,browserMonitor} from '/browser-review.js'
 import {mountConductor,wakeLuma} from './conductor.js'
 import {workflowLibrary,referenceSource,mentionField,referenceReceipt,promptLimit} from './workflows.js'
 import {modelPicker,providerBadge} from './model-settings.js'
@@ -1178,14 +1179,17 @@ async function shareScreen(){
   }
 }
 async function openScreenControls(id){
-  const chosen=view==='desktops'?id!==state.self && advancedAccess(id).screen:view==='pool'?online && id!==state.self && id!=='mac' && targetDevice(id)?.online &&
+  const fromChat=remotes.showing('desktops')
+  const chosen=fromChat || view==='desktops'?id!==state.self && advancedAccess(id).screen:view==='pool'?online && id!==state.self && id!=='mac' && targetDevice(id)?.online &&
     screenFor(state.assistance,id)?.canRequest && !state.assistance.session:
     view==='advanced' && id===advancedMachine && advancedAccess().screen
   if(!chosen) return toast('Review the selected machine and screen access first.')
   if(['computer','manual'].includes(handoffRequest()?.kind) || assist.taskActive) return toast('Finish the current handoff before requesting access.')
-  // Navigation already kept the previous draft under its own conversation.
-  // Use a new composer for this connection without retargeting that draft.
-  startBlankChat(screenDraft)
+  // Preserve the originating chat. Never redirect a draft to another machine.
+  if(fromChat){
+    if(target!==id && (input.value || uploads.pending || visibleTurn() || input.dataset.reviewTarget))
+      return toast('Finish the draft or active turn before choosing another machine.')
+  }else startBlankChat(screenDraft)
   target=id
   renderControls()
   const fromPool=view==='pool',thread=screenChatID
@@ -2084,6 +2088,50 @@ async function openScheduled(chatId,turnId,scheduleId,agentGoalId){
 // Only the visible page needs a comparison. Keep pool telemetry and the
 // complete clipboard out of chat snapshots, and vice versa.
 let workflowPage,browserPage,updateDesktops,requestingDesktop
+function browserData(){
+  const turns=new Map(displayedSessions().filter(r=>ownerRow(r)).map(r=>[r.chatId,r]))
+  return browserIndex(state,recentChats(),turns,online?'':'Reconnect to start a browser.')
+}
+function browserActions(visible,back){
+  const scope=scopeOf(state),source=back && view==='chat'?current:null
+  const connected=()=>scope===scopeOf(state) && ownerRow({}) && online && visible()
+  function continueChat(){
+    const row=displayedSessions().find(r=>r.chatId===source.id)
+    if(!connected() || current!==source || chatBusy(source) || !row?.turnId || !ownerRow(row) ||
+      row.linked || row.parentChatId || activePhase(row.state) || !retainedChat(source.id,row.turnId)) return null
+    return {chatId:source.id,turnId:row.turnId}
+  }
+  return {discover,continueChat:source?continueChat:undefined,
+    call:(path,body,signal)=>{
+      if(!connected()) throw Error(lumaError)
+      return api(path,body,signal)
+    },
+    refresh:()=>void refresh(true),
+    promote:({session,result})=>{
+      const {chatId,turnId,browserPrompt:text}=session
+      if(!connected() || !ownerRow(session) || !resumeHistory() || source && source.id!==chatId) throw Error(lumaError)
+      if(!retainedChat(chatId,turnId)){
+        if(source?current!==source || !historyList.includes(source) || chatBusy(source):historyList.some(c=>c.id===chatId))
+          throw Error(lumaError)
+        const target=session.requestedTarget||session.target,item={turnId,text,target}
+        const chat=source||{id:chatId,title:text.slice(0,72),target,luma:true,items:[]}
+        if(!receiveTurn(chat,item,session,result)) throw Error(lumaError)
+        chat.items.push(item)
+        if(!source) historyList.unshift(chat)
+        persist()
+      }
+      back?.()
+      navigate('chat',chatId)
+      void refresh(true)
+    },
+    settings:()=>navigate('settings'),
+    open:({chatId,turnId})=>{
+      if(connected() && retainedChat(chatId,turnId)){
+        back?.()
+        navigate('chat',chatId)
+      }else toast('This chat changed. Open Chats to see the latest turn.')
+    }}
+}
 function desktopCards(){
   const a=state.assistance
   if(!ownerRow({}) || state.account.role!=='owner') return []
@@ -2092,7 +2140,9 @@ function desktopCards(){
     const device={...d,online:!!(online && d.online)}
     const session=assist.sessionFor(d.id)
     if(!access.local) return desktopControl(device,{
-      session,ready:!requestingDesktop,available:access.screen,occupied:!!a?.session,
+      session,ready:!requestingDesktop && (!remotes.showing('desktops') || target===d.id ||
+        !(input.value || uploads.pending || visibleTurn() || input.dataset.reviewTarget)),
+      available:access.screen,occupied:!!a?.session || remotes.showing('desktops') && !!handoffRequest()?.device,
       trusted:screenFor(a,d.id)?.trusted,
       pending:requestingDesktop===d.id,
       async request(){
@@ -2238,39 +2288,14 @@ function pagePatch(){
     updateDesktops(desktopCards())
   }
   if(view==='browsers'){
-    const turns=new Map(displayedSessions().filter(r=>ownerRow(r)).map(r=>[r.chatId,r]))
-    const data=browserIndex(state,recentChats(),turns,online?'':'Reconnect to start a browser.')
+    const data=browserData()
     if(!replace && browserPage) return ()=>browserPage.update(data)
     return ()=>{
       browserPage?.dispose()
       media.prune()
       content.innerHTML='<section id="browsers"></section>'
-      const scope=scopeOf(state)
-      browserPage=mountBrowsers($('#browsers'),data,{libraryHeader:(key,create)=>remoteHeader(key,create,navigate),libraryBlank,discover,
-        call:(path,body,signal)=>{
-          if(scope!==scopeOf(state) || !ownerRow({}) || !online || view!=='browsers') throw Error(lumaError)
-          return api(path,body,signal)
-        },
-        refresh:()=>void refresh(true),
-        promote:({session,result})=>{
-          const {chatId,turnId,browserPrompt:text}=session
-          if(scope!==scopeOf(state) || !ownerRow(session) || view!=='browsers' || !resumeHistory()) throw Error(lumaError)
-          if(!retainedChat(chatId,turnId)){
-            if(historyList.some(c=>c.id===chatId)) throw Error(lumaError)
-            const target=session.requestedTarget||session.target,item={turnId,text,target}
-            const chat={id:chatId,title:text.slice(0,72),target,luma:true,items:[item]}
-            if(!receiveTurn(chat,item,session,result)) throw Error(lumaError)
-            historyList.unshift(chat)
-            persist()
-          }
-          navigate('chat',chatId)
-          void refresh(true)
-        },
-        settings:()=>navigate('settings'),
-        open:({chatId,turnId})=>{
-          if(view==='browsers' && retainedChat(chatId,turnId)) navigate('chat',chatId)
-          else toast('This chat changed. Open Chats to see the latest turn.')
-        }})
+      browserPage=mountBrowsers($('#browsers'),data,{libraryHeader:(key,create)=>remoteHeader(key,create,navigate),
+        libraryBlank,...browserActions(()=>view==='browsers')})
     }
   }
   if(view==='chats'||view==='overview'){
@@ -2423,7 +2448,6 @@ async function readBrowser(data,signal){
   if(data.op==='stop') void refresh(true)
   return result
 }
-const syncBrowserResults=browserResults(readBrowser)
 const monitor=browserMonitor($('#chat-browser-live'),readBrowser)
 const phone=phonePreview((floating,shown)=>{
   if(!online || !ownerRow({}) || state.cloud?.paired && !state.cloud.signedIn) return
@@ -2720,7 +2744,6 @@ function render(scroll=false) {
   pool.syncInventory()
   if(notePlan && !ownerRow({})) close(false)
   if(dialog.open && $('#screen-qr') && !hostShareScope()) close(false)
-  if(view!=='desktops' && liveScreen.previousSibling!==screenAnchor) screenAnchor.after(liveScreen)
   const was=main.dataset.page
   const lastDecision=view==='chat' && $('#agent-decision')?.dataset.job
   const sameActivity=view!=='activity' || mountedActivity?.scope===scopeOf(state)
@@ -2734,6 +2757,7 @@ function render(scroll=false) {
     main.dataset.view=['home','chat'].includes(view)?view:'list'
   }
   assist.status()
+  if(view!=='desktops') remotes.place(liveScreen,screenAnchor)
   if(changed('title',[view,current?.title])){
     $('#page').textContent=view==='chat'?current?.title:titles[view]||'New chat'
     $('#page').className='cut'
@@ -2759,11 +2783,7 @@ function render(scroll=false) {
     renderScreenCard()
     void pool.inspect($('#advanced-sessions'))
   }
-  syncBrowserResults(view==='chat'?resultTabs():[],tab=>{
-    if(tab.browserChatId!==current?.id) return
-    const message=current.items.find(m=>m.turnId===tab.browserTurnId && m.received && m.phase==='complete')
-    return message && $('#chat-browser-results')
-  })
+  remotes.sync()
   followRun()
   syncHandoff()
   if(scroll || follow || !sameActivity){
@@ -3351,6 +3371,7 @@ async function ask(message,resume=null){
       return toast('Finish the current task before reviewing a screen action.')
     try{
       if(uploads.pending) return toast('Remove attachments before sending a screen command.')
+      if(share.active && share.agent && !share.manual && share.id!==manualShare?.id) remotes.open('desktops')
       const message=await assist.chat(button?'Agent: Click “'+button+'”':text)
       if(message) toast(message)
       if(input.value.trim()===text && assist.reviewing){input.value='';adjust()}
@@ -3896,6 +3917,7 @@ async function command(action,id='',checkpointId,pointer=false){
   if(action==='continue-agent') return continueAgent(id)
   if(action.startsWith('agent-')) return agent.command(action,id)
   for(const [screen,key] of sheets) if(key===action || (screen==='pair' && action==='people-pair')) writeRoute(screenPath(screen))
+  if(action==='assist-view' && ['chat','home'].includes(view)) return remotes.open('desktops')
   if(action==='assist-request'){
     const request=handoffRequest()
     if(request?.kind==='manual') return toast('Finish the current step on your device before requesting access.')
@@ -4206,7 +4228,14 @@ const pool=poolPanel({...ui,owner:true,api,loadSessionView,
   }
 }})
 let screenChatID=crypto.randomUUID(),savedScreenTask
-const assist=assistancePanel({...ui,api,owner:true,before:$('#controls'),destination:()=>target,
+const assist=assistancePanel({...ui,api,explicitButton,owner:true,before:$('#controls'),destination:()=>target,
+  taskChat(){
+    if(!remotes.showing('desktops')) return
+    if(!current) return {chatId:screenChatID}
+    const last=current.items.at(-1)
+    if(!ownerRow(current) || !last?.turnId || !ownerRow(last) || !last.received || last.linked || chatBusy(current)) return null
+    return {chatId:current.id,previousTurnId:last.turnId}
+  },
   screenChat(data){
     const session=state.assistance?.session
     if(!session?.active || session.hosting || session.manual || session.target!==data.target ||
@@ -4218,16 +4247,19 @@ const assist=assistancePanel({...ui,api,owner:true,before:$('#controls'),destina
     const saved=readChats(historyBase).find(c=>c.id===chat.id)?.items.find(m=>m.turnId===item.turnId)
     if(!saved?.screenTask || saved.reply!==item.reply) return false
     savedScreenTask=turn.turnId
-    render(view==='chat' && current===chat)
+    if(view==='home' && chat.id===screenChatID && !input.value && !uploads.pending) navigate('chat',chat.id)
+    else render(view==='chat' && current===chat)
   },
   openScreenChat(id){
     if(!resumeHistory() || !historyList.some(c=>c.id===id && c.items.some(m=>m.screenTask)))
       return toast('This chat is no longer available.')
+    remotes.close()
     navigate('chat',id)
   },
   terminal:{
     open(s){
       if(s.id!==state.assistance?.session?.id || s.target!==target || s.id===manualShare?.id) return
+      remotes.close()
       if(view!=='advanced' || advancedMachine!==s.target) navigate('advanced')
       if(view==='advanced' && advancedMachine===s.target) $('#advanced-sessions')?.scrollIntoView({block:'nearest'})
     },
@@ -4252,6 +4284,11 @@ const assist=assistancePanel({...ui,api,owner:true,before:$('#controls'),destina
 // between the desktop page and the compact chat view.
 const liveScreen=$('#live-assist'),screenAnchor=document.createComment('Shared desktop')
 $('#chat-remotes').append(screenAnchor,liveScreen)
+const remotes=chatRemotes({
+  context:()=>['chat','home'].includes(view) && state?.self && JSON.stringify([scopeOf(state),current?.id||screenChatID]),
+  screen:()=>assist,go:navigate,desktopCards,browserActions,
+  browserData:()=>({...browserData(),chatId:current?.id})
+})
 function fileDraft(thread,name){
   if(view!=='chat' || current!==thread || !online || !state.agent?.enabled || chatBusy(thread))
     return 'Wait until this chat is ready and try again.'

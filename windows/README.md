@@ -30,7 +30,7 @@ Luma checks the destination and action when claiming a request. Automatic author
 
 The viewer can click, scroll, send navigation keys and type plain text in supported fields. Never enter secrets during a session. Luma uses [Windows UI Automation](https://learn.microsoft.com/en-us/dotnet/api/system.windows.automation.automationelement.ispasswordproperty) to check focused controls. If Windows reports protected input or Luma cannot verify the window, sharing stops. Luma excludes elevated windows, browsers, command shells and system dialogs.
 
-Reviewed Agent steps are optional. **Allow app tasks** separately permits the Agent to choose from a small set of visible English formatting and view controls. Their labels, state and the app name can go to the selected provider. A control must still match when pressed. Windows does not offer named-button commands in chat. The helper communicates only with the local coordinator over temporary pipes. It does not save frames or remember consent.
+Reviewed Agent steps are optional. **Allow app tasks** separately permits the Agent to choose from a small set of visible English formatting and view controls. Their labels, state and the app name can go to the selected provider. The owner can also share window screenshots for an individual task. A control must still match when pressed. Windows does not offer named-button commands in chat. The helper communicates only with the local coordinator over temporary pipes. It does not save frames or remember consent.
 
 ## Pair directly
 

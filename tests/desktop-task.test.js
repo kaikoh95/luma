@@ -12,7 +12,8 @@ const inspection={ok:true,scope:'2'.repeat(64),application:'Studio',controls:[co
 const press={text:JSON.stringify({tool:'activate',input:'{"ref":1}',answer:''})}
 const done={text:JSON.stringify({tool:'finish',input:'{}',answer:''})}
 const goal='Choose the gallery in the sample'
-async function setup(t,{inspect=()=>inspection,activate=()=>({ok:true}),model=()=>press,automation=true}={}){
+async function setup(t,{inspect,activate=()=>({ok:true}),model=()=>press,automation=true,provider,
+  frame=()=>({ok:true,image:'data:image/jpeg;base64,TEST'})}={}){
   const f=await fixture()
   t.after(f.close)
   const {hub}=f
@@ -20,19 +21,23 @@ async function setup(t,{inspect=()=>inspection,activate=()=>({ok:true}),model=()
   const calls=[],inputs=[],controller=hub.assistance,chatId=randomUUID()
   const adapter=async cmd=>{
     calls.push(cmd)
-    if(cmd.op==='inspect') return inspect()
+    if(cmd.op==='inspect'){
+      const pressed=calls.some(c=>c.op==='activate')
+      return inspect?inspect(pressed):pressed?{...inspection,controls:[{...control,checked:true}]}:inspection
+    }
     if(cmd.op==='activate') return activate()
-    if(cmd.op==='frame') return {ok:true,image:'data:image/jpeg;base64,TEST'}
+    if(cmd.op==='frame') return frame()
     return {ok:true}
   }
   controller.adapter=Object.assign(adapter,{automation:true})
-  const settings={enabled:true,runRevision:'fixture'}
+  const settings={enabled:true,runRevision:'fixture',provider}
+  hub.agent.cache={workers:['worker:codex','worker:claude'].map(id=>({id,available:true,options:{desktopImages:true}}))}
   hub.agent.state=()=>settings
   hub.agent.callModel=(self,_,prompt,check,signal)=>{
     assert.equal(viewer.id,self)
     check()
     inputs.push(JSON.parse(prompt.user))
-    return model(signal,inputs.length)
+    return model(signal,inputs.length,prompt)
   }
   const host=(op,options={})=>controller.handle('mac',{op,id:controller.session?.id,...options})
   await host('access',{accountId:'owner',allow:true})
@@ -47,7 +52,7 @@ async function setup(t,{inspect=()=>inspection,activate=()=>({ok:true}),model=()
   return {call,host,ready,status,chatId,calls,settings,inputs,hub,viewer,cloud:f.cloud}
 }
 test('approved remote click uses the exact button once with no model or further steps',async t=>{
-  const {call,ready,calls,inputs,status}=await setup(t,{inspect:()=>({...inspection,controls:[control,next]})})
+  const {call,ready,calls,inputs,status}=await setup(t,{inspect:pressed=>pressed?inspection:{...inspection,controls:[control,next]}})
   const text='Click “Next”'
   await assert.rejects(call('goal',{text}),{status:409})
   await call('frame')
@@ -55,8 +60,9 @@ test('approved remote click uses the exact button once with no model or further 
   await ready('complete')
   await assert.rejects(call('goal',{text}),{status:409})
   assert.equal(status().steps,1)
+  assert.equal(status().result,'Window controls changed')
   assert.doesNotMatch(JSON.stringify(status()),/Gallery|Next|signature|scope/)
-  assert.deepEqual(calls.map(c=>c.op),['frame','inspect','inspect','activate'])
+  assert.deepEqual(calls.map(c=>c.op),['frame','inspect','inspect','activate','inspect'])
   assert.deepEqual(calls[3],{op:'activate',scope:inspection.scope,signature:next.signature})
   assert.deepEqual(inputs,[])
 })
@@ -125,14 +131,14 @@ test('two model decisions activate one verified UI element, account for the chat
   const extra=['Delete forever','Publish','Password','Select account','Select account','Page 2325567','Private@fixture.example']
   const {call,status,ready,calls,inputs,chatId,hub,viewer}=await setup(t,{
     model:(_,i)=>i===1?press:done,
-    inspect:()=>({...inspection,controls:[control,...extra.map((label,i)=>({...control,label,signature:String(i+2).repeat(64)}))]})
+    inspect:pressed=>({...inspection,controls:[pressed?{...control,checked:true}:control,...extra.map((label,i)=>({...control,label,signature:String(i+2).repeat(64)}))]})
   })
   await assert.rejects(call('goal',{text:goal}),{status:409})
   await call('frame')
   await assert.rejects(call('goal',{text:'Enter my password'}),{status:400})
   await call('goal',{text:goal})
   await ready('complete')
-  assert.deepEqual(calls.map(c=>c.op),['frame','inspect','inspect','activate','inspect'])
+  assert.deepEqual(calls.map(c=>c.op),['frame','inspect','inspect','activate','inspect','inspect'])
   assert.deepEqual(calls[3],{op:'activate',signature:control.signature,scope:inspection.scope})
   assert.equal(inputs.length,2)
   assert.deepEqual(inputs[0].controls,[{ref:1,label:'Gallery',role:'tab'}])
@@ -197,6 +203,216 @@ test('a requested handoff and task completion preserve the approved share while 
   await call('stop')
   assert.equal(service.session,null)
 })
+test('an active task refreshes its own observation while the viewer is collapsed, never authorizing manual input',async t=>{
+  const step=Promise.withResolvers()
+  const {call,host,hub,viewer,calls,ready,status,inputs}=await setup(t,{model:(_,i)=>i===1?step.promise:done})
+  const service=hub.assistance,{id,started}=service.session
+  let now=started
+  service.now=()=>now
+  await call('frame')
+  await call('goal',{text:goal})
+  for(let i=0;i<3;i++){
+    now+=4000
+    await host('heartbeat')
+    await viewer.call('assist',{op:'heartbeat',target:'mac',id})
+  }
+  const n=calls.length
+  step.resolve(press)
+  await ready('complete')
+  assert.deepEqual(calls.slice(n).map(c=>c.op),['frame','inspect','activate','inspect','inspect'])
+  assert.match(inputs[1].completed[0],/Tab selected/)
+  assert.match(status().detail,/Tab selected.*Rechecked/)
+  assert.equal(status().result,'Tab selected')
+  assert.equal(service.session.frameAt,started)
+  await assert.rejects(call('input',{input:{op:'key',key:'return'}}),{status:409})
+  await assert.rejects(call('goal',{text:goal}),{status:409})
+})
+test('a task rechecks the result without replaying a click when the app is slow or unchanged',async t=>{
+  for(const slow of [true,false]){
+    let checks=0
+    const {call,calls,status,ready,inputs}=await setup(t,{inspect:pressed=>{
+      if(pressed && ++checks===2 && slow) return inspection
+      return {...inspection,controls:[control,{...next,signature:String(5+checks).repeat(64)}]}
+    }})
+    await call('frame')
+    await call('goal',{text:'Click “Next”'})
+    await ready(slow?'complete':'failed')
+    assert.equal(checks,slow?2:3)
+    assert.equal(calls.filter(c=>c.op==='activate').length,1)
+    assert.match(status().detail,slow?/controls changed/:/without a visible control change/)
+    assert.equal(status().result,slow?'Window controls changed':undefined)
+    assert.equal(inputs.length,0)
+  }
+})
+test('the final decision rechecks the same approved controls and stops on takeover during verification',async t=>{
+  for(const takeover of [true,false]){
+    const pending=Promise.withResolvers(),started=Promise.withResolvers()
+    let changed=false
+    const {call,calls,ready,status}=await setup(t,{
+      inspect:pressed=>pressed?{...inspection,controls:[{...control,checked:!changed}]}:inspection,
+      model:(_,i)=>{if(i===1) return press;started.resolve();return pending.promise}
+    })
+    await call('frame')
+    await call('goal',{text:goal})
+    await started.promise
+    assert.equal(status().result,undefined)
+    if(takeover) await call('takeover')
+    else changed=true
+    pending.resolve(done)
+    await ready('waiting')
+    assert.equal(status().result,undefined)
+    assert.equal(calls.filter(c=>c.op==='activate').length,1)
+  }
+})
+test('Luma Intelligence resolves the selected image input from machine discovery, without making a trial prompt',async t=>{
+  const f=await fixture()
+  t.after(f.close)
+  const runtime=f.hub.agent
+  const workers=['worker:codex','worker:claude'].map(id=>({id,available:true,options:{desktopImages:true}}))
+  runtime.cache={workers}
+  for(const worker of workers){
+    assert.equal(await runtime.imageInput(worker.id),true)
+    worker.options.desktopImages=false
+    assert.equal(await runtime.imageInput(worker.id),false)
+    worker.available=false
+    worker.options.desktopImages=true
+    assert.equal(await runtime.imageInput(worker.id),false)
+  }
+  for(const id of ['claude','worker:gemini','phone:example','missing']) assert.equal(await runtime.imageInput(id),false)
+  for(const provider of ['gemini','anthropic','xai','openai','ollama-custom']){
+    const choice={provider,enabled:true,model:'example',local:false}
+    f.hub.ai.agentModel=()=>choice
+    assert.equal(await runtime.imageInput('current'),true)
+    choice.inputModalities=['text']
+    assert.equal(await runtime.imageInput('current'),false)
+    choice.inputModalities=['text','image']
+    choice.enabled=false
+    assert.equal(await runtime.imageInput('current'),false)
+  }
+})
+
+const photograph=n=>'data:image/jpeg;base64,'+Buffer.from([0xff,0xd8,0xff,n,0xff,0xd9]).toString('base64')
+test('vision requires explicit opt-in on each supported goal and uses a new uncached screen for each decision',async t=>{
+  const unsupported=await setup(t)
+  await unsupported.call('frame')
+  await assert.rejects(unsupported.call('goal',{text:goal,vision:true}),{status:403})
+  let captures=0
+  const seen=[],images=[]
+  const {call,calls,hub,status,ready,inputs}=await setup(t,{provider:'worker:codex',
+    frame:()=>({ok:true,image:photograph(++captures)}),
+    model:(_,i,prompt)=>{
+      seen.push(prompt)
+      images.push(prompt.desktopImage)
+      return i===1?press:done
+    }})
+  await call('frame')
+  for(const options of [{text:goal,vision:'yes'},{text:'Click “Next”',vision:true}])
+    await assert.rejects(call('goal',options),{status:403})
+  await call('goal',{text:goal,vision:true})
+  await ready('complete')
+  assert.deepEqual(images,[photograph(2),photograph(3)])
+  assert.deepEqual(calls.map(c=>c.op),['frame','inspect','frame','inspect','inspect','activate','inspect','frame','inspect','inspect'])
+  assert.ok(seen.every(prompt=>!Object.hasOwn(prompt,'desktopImage')))
+  await call('goal',{text:goal,chatId:randomUUID()})
+  await ready('waiting')
+  assert.equal(captures,3)
+  assert.equal(images[2],undefined)
+  hub.save()
+  assert.doesNotMatch(JSON.stringify([status(),inputs,hub.assistance.session.task.work])+readFileSync(hub.file,'utf8'),/base64|\/9j\//)
+})
+test('an app change or takeover during capture discards the image before sending anything to a planner',async t=>{
+  for(const takeover of [true,false]){
+    const actual=Promise.withResolvers(),started=Promise.withResolvers()
+    let captures=0
+    const {call,calls,ready,inputs}=await setup(t,{provider:'worker:codex',
+      frame:()=>{
+        if(++captures===1) return {ok:true,image:photograph(1)}
+        started.resolve()
+        return actual.promise
+      },
+      inspect:()=>captures>1?{...inspection,controls:[control,next]}:inspection
+    })
+    await call('frame')
+    await call('goal',{text:goal,vision:true})
+    await started.promise
+    if(takeover) await call('takeover')
+    actual.resolve({ok:true,image:photograph(2)})
+    await ready(takeover?'waiting':'failed')
+    assert.equal(inputs.length,0)
+    assert.ok(!calls.some(c=>c.op==='activate'))
+  }
+})
+test('a visual provider error reports the failed step without sending to a second model or repeating input',async t=>{
+  const {call,calls,ready,inputs,status}=await setup(t,{provider:'worker:claude',
+    frame:()=>({ok:true,image:photograph(1)}),model:()=>{throw Error('provider diagnostics')}})
+  await call('frame')
+  await call('goal',{text:goal,vision:true})
+  await ready('failed')
+  assert.equal(inputs.length,1)
+  assert.match(status().detail,/image support/)
+  assert.doesNotMatch(JSON.stringify(status()),/diagnostics|jpeg/)
+  assert(!calls.some(c=>c.op==='activate'))
+})
+test('an unavailable picture cannot silently fall back to text or reach the selected provider',async t=>{
+  const {call,calls,ready,inputs}=await setup(t,{provider:'worker:codex'})
+  await call('frame')
+  await call('goal',{text:goal,vision:true})
+  await ready('failed')
+  assert.equal(inputs.length,0)
+  assert.deepEqual(calls.map(c=>c.op),['frame','inspect','frame'])
+})
+test('a protected screen stops a visual task before sending an observation or pressing anything',async t=>{
+  let count=0
+  const {call,hub,viewer,calls,inputs}=await setup(t,{provider:'worker:codex',
+    frame:()=>++count===1?{ok:true,image:photograph(1)}:{ok:false,screenReason:'locked'}})
+  await call('frame')
+  await call('goal',{text:goal,vision:true})
+  for(let i=0;i<100 && hub.assistance.session;i++) await delay(5)
+  assert.equal(hub.assistance.status(viewer.id).ended.reason,'locked')
+  assert.equal(hub.assistance.session,null)
+  assert.equal(inputs.length,0)
+  assert.deepEqual(calls.map(c=>c.op),['frame','inspect','frame'])
+})
+test('the original visual goal alone keeps its opt-in on handback and text tasks cannot add vision at resume',async t=>{
+  const handoff={text:JSON.stringify({tool:'handoff',input:'{}',answer:''})}
+  let captures=0
+  const images=[]
+  const {call,ready,status}=await setup(t,{provider:'worker:claude',
+    frame:()=>({ok:true,image:photograph(++captures)}),
+    model:(_,i,prompt)=>{
+      images.push(prompt.desktopImage)
+      return i===2?press:i===3?done:handoff
+    }})
+  await call('frame')
+  await call('goal',{text:goal,vision:true})
+  await ready('waiting')
+  assert.equal(status().vision,true)
+  await assert.rejects(call('resumeGoal',{chatId:randomUUID()}),{status:409})
+  await call('resumeGoal')
+  await ready('complete')
+  assert.equal(status().vision,undefined)
+  const other={chatId:randomUUID()}
+  await call('goal',{text:goal,...other})
+  await ready('waiting')
+  await assert.rejects(call('resumeGoal',{...other,vision:true}),{status:403})
+  assert.deepEqual(images,[photograph(2),photograph(3),photograph(4),undefined])
+})
+test('a task that loses its active viewer lease cannot wake itself or click',async t=>{
+  const pending=Promise.withResolvers()
+  const {call,host,hub,calls}=await setup(t,{model:()=>pending.promise})
+  const service=hub.assistance
+  let now=service.session.started
+  service.now=()=>now
+  await call('frame')
+  await call('goal',{text:goal})
+  now+=8000
+  await host('heartbeat')
+  now+=8000
+  pending.resolve(press)
+  await delay(10)
+  assert.equal(service.session,null)
+  assert.deepEqual(calls.map(c=>c.op),['frame','inspect'])
+})
 test('no autonomous input after a window change, replaced control, provider change or revoked session',async t=>{
   for(const change of ['app','control','provider','revoke']){
     let now=inspection
@@ -218,7 +434,7 @@ test('a repeated selection pauses for a person, and approval for reviewed steps 
   const restricted=await setup(t,{automation:false})
   await restricted.call('frame')
   await assert.rejects(restricted.call('goal',{text:goal}),{status:403})
-  const {call,ready,calls}=await setup(t)
+  const {call,ready,calls}=await setup(t,{inspect:()=>inspection})
   await call('frame')
   await call('goal',{text:goal})
   await ready('waiting')

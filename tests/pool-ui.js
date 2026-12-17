@@ -196,8 +196,10 @@ try{
     ctx.fillText('Studio · Test desktop',64,104)
     return canvas.toDataURL('image/jpeg')
   })
+  let frameChecks=0
   assistance.adapter=async command=>{
     if(command.op==='frame'){
+      frameChecks++
       if(signOutOnFrame) signedIn=false
       return {ok:true,image}
     }
@@ -223,7 +225,7 @@ try{
       return r.fulfill({json:signedIn?{user:{name:'Alex',email},sync:true,binding,
         ...(pools?{poolKey:account().key}:{})}:{user:null}})
     }
-    if(['/constellation.js','/constellation.css','/assist.js','/run-stream.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/phone-preview.js','/browser-review.js','/browser-review.css','/conductor.js','/conductor.css','/voice-session.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/workspace-home.css','/chat-history.js','/desktop-button.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/workflow-plan.js','/diagram-export.js','/workflow-canvas.js','/workflow-canvas.css','/diagram.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-previews.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(url.pathname)) return r.fulfill({path:'web'+url.pathname})
+    if(['/constellation.js','/constellation.css','/assist.js','/run-stream.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/phone-preview.js','/chat-remotes.js','/browser-review.js','/browser-review.css','/conductor.js','/conductor.css','/voice-session.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/workspace-home.css','/chat-history.js','/desktop-button.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/workflow-plan.js','/diagram-export.js','/workflow-canvas.js','/workflow-canvas.css','/diagram.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-previews.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(url.pathname)) return r.fulfill({path:'web'+url.pathname})
     if(url.pathname==='/api/tasks'){
       return tasks(r).catch(e=>{errors.push(e.message);return r.fulfill({status:500,json:{error:'Fixture failed'}})})
     }
@@ -309,6 +311,16 @@ try{
   assert.equal(await guest.locator('#screen-access,#request-screen').count(),0)
   const screen=guest.locator('#machines [data-screen-target=mac]')
   const frame=guest.locator('#live-frame')
+  const viewer=guest.locator('#chat-remote-dialog')
+  async function backToChat(){
+    if(await viewer.isVisible()) await viewer.getByRole('button',{name:'Back to chat'}).click()
+  }
+  async function screenCommand(message){
+    await backToChat()
+    await guest.fill('#text',message)
+    await guest.click('#send')
+    await viewer.waitFor()
+  }
   // Click once, immediately after observing a new preview. A click during
   // refresh must be discarded (covered separately in assist-ui.js).
   async function runAfterPreview(){
@@ -351,8 +363,9 @@ try{
   assert.equal(assistance.status('mac').session,null)
   await screen.click()
   await guest.locator('#live-time').waitFor()
-  await cmd('stop')
+  await viewer.getByRole('button',{name:'Cancel request'}).click()
   await guest.locator('#live-time').waitFor({state:'detached'})
+  await backToChat()
   assert.equal(assistance.status('mac').session,null)
 
   await requestScreen(false)
@@ -361,10 +374,18 @@ try{
   await guest.locator('#live-assist').evaluate(el=>el.scrollIntoView({block:'start'}))
   await shot(guest,'workspace-screen-phone')
   await guest.setViewportSize({width:1072,height:850})
+  await backToChat()
+  await guest.locator('#live-frame[src]').waitFor({state:'detached'})
+  const paused=frameChecks
   await guest.fill('#text','Agent: press tab')
   await guest.click('#send')
   await guest.locator('#screen-notice').filter({hasText:'agent steps enabled'}).waitFor()
   assert.equal(controls.length,0)
+  assert(await viewer.isHidden())
+  assert(assistance.status('mac').session?.active)
+  assert.equal(frameChecks,paused)
+  await guest.locator('[data-chat-remote=desktops]').click()
+  await guest.waitForFunction(()=>document.querySelector('#live-frame[src]')?.naturalWidth===1024)
   const beforeClick=sessionChecks
   await frame.click({position:{x:50,y:40}})
   await guest.locator('#live-feedback').filter({hasText:'Input sent'}).waitFor()
@@ -378,12 +399,12 @@ try{
   assert.deepEqual(controls[1],{op:'type',text:'Fixture'})
   await cmd('stop')
   await guest.locator('#live-time').waitFor({state:'detached'})
+  await backToChat()
   assert.deepEqual(controls.map(c=>c.op),['click','type'])
   assert.equal(assistance.status('mac').session,null)
 
   await requestScreen(true)
-  await guest.fill('#text','Agent: scroll down then press tab')
-  await guest.click('#send')
+  await screenCommand('Agent: scroll down then press tab')
   await guest.locator('[data-do=assist-run]').waitFor()
   assert.equal(await guest.locator('#live-plan li').count(),2)
   assert.equal(controls.length,2)
@@ -391,13 +412,11 @@ try{
   await shot(guest,'workspace-screen')
   await cmd('discard')
   assert.equal(await guest.locator('#live-plan li').count(),0)
-  await guest.fill('#text','Agent: press tab')
-  await guest.click('#send')
+  await screenCommand('Agent: press tab')
   await runAfterPreview()
   await guest.locator('#live-feedback').filter({hasText:'Steps sent'}).waitFor()
   assert.deepEqual(controls[2],{op:'key',key:'tab'})
-  await guest.fill('#text','Agent: click “Compose”')
-  await guest.click('#send')
+  await screenCommand('Agent: click “Compose”')
   await guest.locator('#live-plan').filter({hasText:'Click “Compose” in Studio Mail'}).waitFor()
   await guest.locator('#live-marker').waitFor()
   await guest.selectOption('#target',pc.id)
@@ -409,6 +428,7 @@ try{
   assert.deepEqual(controls[3],{op:'pressLabel',label:'Compose',signature:'c'.repeat(64)})
   await access(false)
   await frame.waitFor({state:'detached'})
+  await backToChat()
   assert.equal(await guest.locator('#live-plan').count(),0)
   await guest.locator('#machines [data-screen-target=mac]:disabled').waitFor({state:'attached',timeout:15000})
   assert(await guest.locator('#refresh').isHidden())

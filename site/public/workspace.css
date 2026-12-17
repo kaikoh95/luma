@@ -110,10 +110,10 @@ label{font-size:13px;font-weight:540}
 #chat{isolation:isolate;position:relative;overflow:auto;overflow-x:hidden;padding:0 var(--gutter);scrollbar-width:thin}
 #chat-feed,#controls{width:min(100%,var(--col));margin:0 auto;flex:none}
 #chat-feed{padding-top:12px}
-#chat:has(#transcript:empty):not(:has(#live-assist:not(:empty),#work-preview:not([hidden]))) #chat-feed{
+#chat:has(#transcript:empty):not(:has(.assisted #live-assist:not(:empty),#work-preview:not([hidden]))) #chat-feed{
   display:flex;flex-direction:column;flex:1;min-height:0;padding:0
 }
-#chat:has(#transcript:empty):not(:has(#live-assist:not(:empty),#work-preview:not([hidden]))) #welcome:not([hidden]){
+#chat:has(#transcript:empty):not(:has(.assisted #live-assist:not(:empty),#work-preview:not([hidden]))) #welcome:not([hidden]){
   flex:1;min-height:0;container:salutation / size;
   display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0
 }
@@ -179,9 +179,9 @@ label{font-size:13px;font-weight:540}
 #ask #session-stop:hover{filter:brightness(.92)}
 #ask #session-stop svg{width:20px;height:20px;stroke:none}
 #ask:has(#text:placeholder-shown) #send{background:#23302b}
-#chat:has(#live-assist:not(:empty)) #welcome{display:none}
-#chat:has(#live-assist:not(:empty)) #chat-feed{margin-top:0}
-#chat:has(#live-assist:not(:empty)) #controls{margin-bottom:0;padding-bottom:8px;position:static}
+#chat:has(.assisted #live-assist:not(:empty)) #welcome{display:none}
+#chat:has(.assisted #live-assist:not(:empty)) #chat-feed{margin-top:0}
+#chat:has(.assisted #live-assist:not(:empty)) #controls{margin-bottom:0;padding-bottom:8px;position:static}
 #chat:has(.expanded){overflow:visible;isolation:auto}
 
 .page{width:var(--workspace-width);margin:clamp(12px,5vh,56px) auto 56px}
@@ -463,10 +463,10 @@ progress.high{--fill:#d99c42}
 #live-assist:not(:empty){margin:12px 0}
 #live-assist.expanded{inset:max(10px,env(safe-area-inset-top)) 10px max(10px,env(safe-area-inset-bottom));margin:0}
 #chat #chat-remotes{width:min(100%,var(--col));margin-bottom:0}
-#chat:has(#chat-remotes :is(.phone-task,.br-panel,#live-assist:not(:empty))) #chat-feed{
+#chat:has(#chat-remotes .phone-task) #chat-feed{
   flex:1 1 auto;overflow:auto;scrollbar-width:thin;min-height:4rem;scroll-padding-block:8px
 }
-#chat:has(#chat-remotes :is(.phone-task,.br-panel,#live-assist:not(:empty))) #controls{position:static;margin-top:0;box-shadow:none}
+#chat:has(#chat-remotes .phone-task) #controls{position:static;margin-top:0;box-shadow:none}
 #desk:has(#live-assist.expanded) .stage{overflow:visible}
 #legacy-link{margin-top:16px}
 .quiet,small,#status:not(.warn),.page-title span{color:#616c65}
