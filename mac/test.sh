@@ -56,21 +56,21 @@ if [[ -f VirtualMonitor.m ]]; then
     "$tmp/virtual-monitor-tests"
 fi
 if [[ ${1:-} != --desktop ]]; then
-"${compiler[@]}" Action/Catalog.swift Action/Request.swift Action/Window.swift Launcher/Hub.swift Launcher/ClipboardBridge.swift Launcher/MediaBridge.swift Tests/AdapterTests.swift -o "$tmp/adapter-tests"
+"${compiler[@]}" Action/Catalog.swift Action/Request.swift Action/Window.swift Launcher/Hub.swift Launcher/ShareDisplay.swift Launcher/ClipboardBridge.swift Launcher/MediaBridge.swift Tests/AdapterTests.swift -o "$tmp/adapter-tests"
 "$tmp/adapter-tests"
-"${compiler[@]}" Launcher/Hub.swift Launcher/ClipboardBridge.swift Launcher/MediaBridge.swift Tests/MediaTests.swift -o "$tmp/media-tests"
+"${compiler[@]}" Launcher/Hub.swift Launcher/ShareDisplay.swift Launcher/ClipboardBridge.swift Launcher/MediaBridge.swift Tests/MediaTests.swift -o "$tmp/media-tests"
 "$tmp/media-tests"
 node Tests/check.mjs
 fi
 "${compiler[@]}" Launcher/Desktop.swift Tests/DesktopTests.swift -o "$tmp/desktop-tests"
 "$tmp/desktop-tests"
-"${compiler[@]}" Launcher/Hub.swift Launcher/AgentActivity.swift Tests/AgentActivityTests.swift -o "$tmp/activity-tests"
+"${compiler[@]}" Launcher/Hub.swift Launcher/ShareDisplay.swift Launcher/AgentActivity.swift Tests/AgentActivityTests.swift -o "$tmp/activity-tests"
 "$tmp/activity-tests"
 "${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/VoiceCall.swift Launcher/AgentWindow.swift Launcher/Desktop.swift Launcher/AssistIndicator.swift Launcher/ShareDisplay.swift Launcher/SharingDisplayPower.swift Launcher/LocalAppTask.swift Tests/NavigationTests.swift -o "$tmp/navigation-tests"
 "$tmp/navigation-tests"
 "${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/AssistIndicator.swift Launcher/ShareDisplay.swift Launcher/SharingDisplayPower.swift Tests/AssistIndicatorTests.swift -o "$tmp/indicator-tests"
 "$tmp/indicator-tests"
-"${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/NoteTranscriber.swift Launcher/MeetingCapture.swift Launcher/NoteAudio.swift Tests/NoteAudioTests.swift -o "$tmp/note-audio-tests"
+"${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/ShareDisplay.swift Launcher/NoteTranscriber.swift Launcher/MeetingCapture.swift Launcher/NoteAudio.swift Tests/NoteAudioTests.swift -o "$tmp/note-audio-tests"
 "$tmp/note-audio-tests"
 "${compiler[@]}" Launcher/NoteTranscriber.swift Tests/NoteTranscriberTests.swift -o "$tmp/note-transcriber-tests"
 "$tmp/note-transcriber-tests"
@@ -80,6 +80,6 @@ fi
 "$tmp/permission-tests"
 codesign --verify --deep --strict bin/Luma.app
 if [[ ${1:-} == --hub || ${1:-} == --web ]]; then
-    "${compiler[@]}" Launcher/Hub.swift Launcher/ClipboardBridge.swift Launcher/MediaBridge.swift Launcher/Dashboard.swift Launcher/TimerBridge.swift Tests/HubTests.swift Tests/WebSmoke.swift -o "$tmp/hub-tests"
+    "${compiler[@]}" Launcher/Hub.swift Launcher/ShareDisplay.swift Launcher/ClipboardBridge.swift Launcher/MediaBridge.swift Launcher/Dashboard.swift Launcher/TimerBridge.swift Tests/HubTests.swift Tests/WebSmoke.swift -o "$tmp/hub-tests"
     LUMA_HOME="$tmp/test-home" "$tmp/hub-tests" "$1"
 fi
