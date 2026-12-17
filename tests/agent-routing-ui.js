@@ -177,6 +177,41 @@ async function exercise(portal,cli=false){
     await page.close()
     return
   }
+  if(cli==='defaults'){
+    await page.evaluate(()=>{
+      const worker=f.data.providers.find(p=>p.kind==='worker')
+      f.data.provider=f.data.routing.chatProvider=worker.id
+      worker.options={models:['teal-6','fern'],customModel:true,efforts:['low','medium','high'],
+        byModel:{'teal-6':['medium','high'],fern:['low','high']},
+        permissionModes:[{id:'read',label:'Read only'},{id:'auto',label:'Automatic review'}],
+        cliDefaults:{model:'teal-6',effort:'high',permission:'auto'}}
+    })
+    await open()
+    await disclose()
+    const labels=field=>field.locator('option').allTextContents()
+    for(const prefix of ['cli-','chat-cli-']){
+      const model=by(prefix+'model'),effort=by(prefix+'effort'),mode=by(prefix+'permission-default')
+      assert.equal((await labels(model))[0],'Default · teal-6')
+      assert.deepEqual(await labels(effort),['Default · high','medium','high'])
+      assert.deepEqual(await labels(mode),['Default · Automatic review','Read only','Always use Automatic review'])
+      for(const field of [model,effort,mode]) assert.equal(await field.inputValue(),'')
+      await model.selectOption('fern')
+      assert.deepEqual(await labels(effort),['Provider default','low','high'])
+      await model.selectOption('')
+      assert.equal((await labels(effort))[0],'Default · high')
+    }
+    assert.match(await by('cli').innerText(),/Luma coordinates tasks and checks approvals/)
+    await fits(by('cli'))
+    assert(await by('save').isDisabled())
+    await by('cli-permission-default').selectOption('auto')
+    assert(await by('save').isEnabled())
+    await by('save').click()
+    await page.waitForSelector('dialog[open]',{state:'detached'})
+    const saved=await page.evaluate(()=>f.calls.find(c=>c.op==='set').workerOptions)
+    assert.deepEqual(saved,{model:'',effort:'',permissions:{default:'auto',chat:'',notes:'',schedules:'',goals:''}})
+    await page.close()
+    return
+  }
   if(cli==='manual'){
     await page.evaluate(()=>{
       const p=f.data.providers.find(p=>p.kind==='worker')
@@ -597,6 +632,8 @@ try{
   await exercise(true,true)
   await exercise(false,'modes')
   await exercise(true,'modes')
+  await exercise(false,'defaults')
+  await exercise(true,'defaults')
   await exercise(false,'manual')
   await exercise(true,'manual')
   await exercise(false,'fallback')

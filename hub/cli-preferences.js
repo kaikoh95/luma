@@ -75,8 +75,8 @@ export function chatOptions(support,choice){
     ...(permission?{permissions:{default:permission}}:{})})
 }
 
-export function nativePermissions(id,support,choice){
-  const value=choice?.permissions?.default || support?.defaultPermission
+export function nativePermissions(id,support,choice,inherited){
+  const value=choice?.permissions?.default || inherited || support?.defaultPermission
   if(value && !support?.permissionModes?.some(mode=>mode.id===value))
     throw new ProviderError('This permission is unavailable. Scan the provider again.',400)
   if(id==='codex') return value==='automatic'?['--approve-for-me']:['--sandbox',value||'read-only']
@@ -190,9 +190,23 @@ export function validateOptions(support,choice){
   }
   return {model:choice.model,effort:choice.effort,...(Object.keys(configured).length?{permissions:configured}:{})}
 }
-export function cliFlags(id,support,choice){
-  if(!choice) return []
-  const {model,effort}=validateOptions(support,choice)
+// Prefer the tool's current catalog over the picker's cached list. Inherit
+// only fields left blank and keep the validation of explicit choices separate.
+export function codexDefaults(support,choice,config,catalog){
+  const model=!choice?.model && modelID(config.model)?config.model:''
+  const selected=choice?.model || model
+  const supported=catalog?.levels??(Object.hasOwn(support.byModel||{},selected)?support.byModel[selected]:undefined)
+  if(model && choice?.effort && supported && !supported.includes(choice.effort))
+    throw new ProviderError('The default Codex model does not support this effort. Choose a model or change the effort in Chat settings.',400)
+  const effort=!choice?.effort && levels.includes(config.effort) &&
+    (supported??support.efforts).includes(config.effort)?config.effort:''
+  const permission=!choice?.permissions?.default && support.permissionModes?.some(mode=>mode.id===config.permission)?
+    config.permission:undefined
+  return {model,effort,permission}
+}
+export function cliFlags(id,support,choice,defaults){
+  const selected=validateOptions(support,choice)
+  const model=selected?.model || defaults?.model,effort=selected?.effort || defaults?.effort
   return [...(model?['--model',model]:[]),...(effort?id==='codex'?
     ['-c','model_reasoning_effort='+JSON.stringify(effort)]:['--effort',effort]:[])]
 }

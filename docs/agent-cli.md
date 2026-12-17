@@ -48,6 +48,10 @@ For **machine tasks** like working on a local project, the selected agent can ru
 
 For **Luma actions** like saving a workflow, the model proposes an action and Luma checks and performs it. These planning calls use a temporary workspace and can take up to two minutes each. The planning timeout does not limit a native machine task.
 
+For Codex planning on Mac, Luma uses the model and supported reasoning effort from the standard Codex profile when available. It can also follow **Read only** and **Workspace write** within its temporary workspace. Full access, approval bypass, personal instructions, hooks and connectors stay out of planning. If a value is missing or unsupported, the planner uses its built-in default for that field. A scan shows the available defaults in **Luma intelligence**.
+
+Your explicit **Chat settings** take priority over saved provider choices. Leaving a field on **Default** follows the machine for that field. Luma never writes these changes to your CLI profile.
+
 The provider can receive the request, conversation context and information the agent reads while working. Provider fees may apply. Luma shows progress and the final answer. Check the actual result before repeating interrupted work.
 
 ## Using Claude Code for text only

@@ -22,8 +22,16 @@ function displayOptions(options){
     optionID(mode?.id) && label(mode.label)).map(({id,label})=>({id,label})):[]
   const allowed=id=>modes.some(mode=>mode.id===id)
   const models=ids(options.models),efforts=ids(options.efforts)
+  // Only display hints cross the link. An empty choice is resolved again
+  // by the machine at execution time, never by the requesting browser.
+  const defaults=execution(options.cliDefaults)
+  const cliDefaults={}
+  if(optionID(defaults?.model)) cliDefaults.model=defaults.model
+  if(defaults?.effort) cliDefaults.effort=defaults.effort
+  if(allowed(defaults?.permission)) cliDefaults.permission=defaults.permission
   const extra=Array.isArray(options.cliOnlyPermissions)?options.cliOnlyPermissions.filter(label).slice(0,8):[]
   return {models,efforts,model:optionID(model)?model:'',effort:optionID(effort)?effort:'',customModel:customModel===true,
+    ...(Object.keys(cliDefaults).length?{cliDefaults}:{}),
     ...(extra.length?{cliOnlyPermissions:extra}:{}),
     byModel:Object.fromEntries(models.filter(id=>Object.hasOwn(byModel||{},id)).map(id=>[id,ids(byModel[id])])),
     ...(modes.length?{permissionModes:modes,defaultPermission:allowed(defaultPermission)?defaultPermission:undefined,

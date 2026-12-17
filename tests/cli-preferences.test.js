@@ -152,10 +152,8 @@ test('invalid or stale preferences cannot add arguments or select unsupported le
   assert.throws(()=>validateOptions(undefined,choice),{status:400})
 })
 
-// Use the real coordinator, saved settings, native command builder and result
-// decoder. Replace discovery and process creation with an in-memory CLI.
-test('native Codex defaults follow the task profile, selected model and provider reports in that order',()=>{
-  const reader=codexLookup(true)
+test('Codex defaults follow the profile, selected model and provider reports in that order',()=>{
+  const reader=codexLookup()
   let requests,closed=false
   const input={write:data=>{requests=data.trim().split('\n').map(line=>JSON.parse(line))},end:()=>{closed=true}}
   function send(id,result){
@@ -184,8 +182,9 @@ test('incomplete, ambiguous and invalid CLI defaults never replace the run snaps
   const defaults={model:'candidate',isDefault:true,defaultReasoningEffort:'low'}
   for(const result of [{data:[]},{data:[defaults,defaults]},{data:[{...defaults,model:'/a/private/path'}]},
     {data:[defaults],nextCursor:'more'},null]){
-    const reader=codexLookup(false)
-    const reply=Buffer.from([JSON.stringify({id:1,result:{}}),JSON.stringify({id:2,result}),''].join('\n'))
+    const reader=codexLookup()
+    const reply=Buffer.from([JSON.stringify({id:1,result:{}}),JSON.stringify({id:3,result:{config:{}}}),
+      JSON.stringify({id:2,result}),''].join('\n'))
     const read=()=>reader.read(reply,{write(){},end(){}})
     if(!result || result.nextCursor) assert.throws(read)
     else read()
@@ -193,9 +192,15 @@ test('incomplete, ambiguous and invalid CLI defaults never replace the run snaps
   }
 })
 
-test('saved CLI model and effort reach Chat and Agent after restart and reset cleanly',posix,async t=>{
+const plannerRequest={system:'',user:JSON.stringify({text:'Test'}),format:{properties:{}}}
+// Use the real command builder and result decoder with an in-memory CLI.
+// Discovery reads only a fixture catalog and the profile can differ from it.
+function codexFixture(t,cancel){
   const {home,write}=fixture(t)
-  write(model(choice.model,'medium','xhigh'))
+  const catalog=[model('default-v2','low','medium'),model('profile-v2','high','medium'),
+    model(choice.model,'xhigh','medium'),model('compact','low')]
+  write(...catalog)
+  const config={},report={}
   const calls=[],lookups=[],file=join(home,'synthetic-codex'),provider='worker:codex'
   const adapters=nativeWorkers({
     find:async id=>id==='codex'?{home,file,stamp:'fixture-1',root:home,signature:'fixture'}:undefined,
@@ -204,15 +209,21 @@ test('saved CLI model and effort reach Chat and Agent after restart and reset cl
       if(args.includes('app-server')){
         assert(args.includes('stdio://'))
         assert.match(args[args.indexOf('-p')+1],/deny network/)
-        assert.doesNotMatch(args[args.indexOf('-p')+1],/config\.toml/)
+        assert.match(args[args.indexOf('-p')+1],/config\.toml/)
         child.stdin.on('data',data=>{
           for(const line of data.toString().trim().split('\n')){
             const {method,id}=JSON.parse(line)
             lookups.push(method)
             if(!id) continue
-            const result=id===1?{}:{data:[
-              {model:'other-model',isDefault:false,defaultReasoningEffort:'high'},
-              {model:'default-v2',isDefault:true,defaultReasoningEffort:'medium'}]}
+            if(method==='config/read' && cancel){
+              cancel.abort()
+              child.emit('close',1)
+              return
+            }
+            const result=id===1?{}:method==='config/read'?{config}:{data:catalog.map(m=>({
+              model:m.slug,isDefault:m.slug==='default-v2',defaultReasoningEffort:m.supported_reasoning_levels[0].effort,
+              supportedReasoningEfforts:m.supported_reasoning_levels.map(({effort})=>({reasoningEffort:effort}))
+            }))}
             queueMicrotask(()=>child.stdout.write(JSON.stringify({id,result})+'\n'))
           }
         }).on('end',()=>child.emit('close',0))
@@ -222,19 +233,132 @@ test('saved CLI model and effort reach Chat and Agent after restart and reset cl
       child.stdin.setEncoding('utf8').on('data',chunk=>{stdin+=chunk})
       child.stdin.on('end',()=>{
         if(_runner==='/usr/bin/codesign') child.stdout.end()
-        else if(args.includes('--help')) child.stdout.end(codexHelp+'\n  --sandbox <MODE> [possible values: read-only, workspace-write]\n  --approve-for-me\n')
+        else if(args.includes('--help')) child.stdout.end(codexHelp+'\n  --sandbox <MODE> [possible values: read-only, workspace-write, danger-full-access]\n  --approve-for-me\n')
         else{
+          assert(args.includes('--ignore-user-config'))
+          assert.doesNotMatch(args[args.indexOf('-p')+1],/config\.toml/)
+          assert.doesNotMatch(JSON.stringify([args,options.env,stdin]),/private fixture/)
+          assert.doesNotMatch(args.join(' '),/danger-full-access|--dangerously-bypass|approval_policy|--ask-for-approval/)
           const request=JSON.parse(stdin)
           calls.push({flags:args.slice(args.indexOf(file)+1),shell:options.shell,user:JSON.parse(request.user)})
           const agent=!!request.schema.properties.tool
           const text=JSON.stringify(agent?{tool:'finish',input:'{}',answer:'Agent answer'}:{action:'chat',value:'',reply:'Chat answer'})
-          child.stdout.end(JSON.stringify({type:'item.completed',item:{type:'agent_message',text}})+'\n'+JSON.stringify({type:'turn.completed'}))
+          child.stdout.end(JSON.stringify({type:'item.completed',item:{type:'agent_message',text}})+'\n'+JSON.stringify({type:'turn.completed',...report}))
         }
         child.emit('close',0)
       })
       return child
     }
   })
+  return {home,adapters,provider,config,report,calls,lookups}
+}
+
+test('isolated Codex planning inherits model and effort, with per-field overrides and accurate receipts',posix,async t=>{
+  const {adapters,provider,config,report,calls}=codexFixture(t)
+  Object.assign(config,{model:'profile-v2',model_reasoning_effort:'medium',sandbox_mode:'danger-full-access',
+    model_provider:'openai',instructions:'private fixture'})
+  const ask=async (selection,expected,flags)=>{
+    const {execution}=await adapters.workerComplete(provider,plannerRequest,undefined,selection)
+    const call=calls.at(-1)
+    const permission=selection?.permissions?.default||'automatic'
+    if(permission==='automatic') assert(call.flags.includes('--approve-for-me'))
+    else assert.equal(call.flags[call.flags.indexOf('--sandbox')+1],permission)
+    assert(!call.flags.includes('workspace-write'))
+    const values=call.flags.filter((flag,i,all)=>all[i-1]==='--model'||flag.startsWith('model_reasoning_effort='))
+    assert.deepEqual(values,flags)
+    assert.deepEqual(execution,{...expected,permission})
+  }
+  const defaults={model:'profile-v2',effort:'medium',cliDefault:{model:true,effort:true}}
+  const inherited=['profile-v2','model_reasoning_effort="medium"']
+  await ask(undefined,defaults,inherited)
+  await ask({model:'',effort:'',permissions:{default:'read-only'}},defaults,inherited)
+  await ask({model:choice.model,effort:''},{model:choice.model,effort:'medium',cliDefault:{effort:true}},
+    [choice.model,'model_reasoning_effort="medium"'])
+  await ask({model:'',effort:'high'},{model:'profile-v2',effort:'high',cliDefault:{model:true}},
+    ['profile-v2','model_reasoning_effort="high"'])
+  await ask({model:'compact',effort:''},{model:'compact',effort:'low',cliDefault:{effort:true}},['compact'])
+  report.model='served-v3'
+  await ask(undefined,{model:'served-v3',effort:'medium',reported:{model:true},cliDefault:{effort:true}},inherited)
+  report.reasoning_effort='high'
+  await ask(undefined,{model:'served-v3',effort:'high',reported:{model:true,effort:true}},inherited)
+})
+
+test('Codex discovery and isolated planning share only supported profile defaults',posix,async t=>{
+  const {adapters,provider,config,calls,lookups,report}=codexFixture(t)
+  const profile={model:'profile-v2',effort:'medium'}
+  Object.assign(config,{model:profile.model,model_reasoning_effort:profile.effort,approval_policy:'never',
+    instructions:'private fixture',mcp_servers:{helper:{command:'private fixture'}}})
+  const run=async selection=>(await adapters.workerComplete(provider,plannerRequest,undefined,selection)).execution
+  for(const permission of ['read-only','workspace-write']){
+    config.sandbox_mode=permission
+    const before=calls.length
+    const [worker]=await adapters.discoverWorkers()
+    assert.equal(calls.length,before)
+    assert.deepEqual(worker.options.cliDefaults,{...profile,permission})
+    assert.doesNotMatch(JSON.stringify(worker),/private fixture|approval_policy|mcp_servers/)
+    const execution=await run()
+    assert.deepEqual(execution,{...profile,permission,cliDefault:{model:true,effort:true,permission:true}})
+    const {flags}=calls.at(-1)
+    assert.equal(flags[flags.indexOf('--sandbox')+1],permission)
+    assert(!flags.includes('--approve-for-me'))
+  }
+  // A selected model and effort alone still leave permissions to the CLI.
+  assert.deepEqual(await run(choice),{...choice,permission:'workspace-write',cliDefault:{permission:true}})
+  const before=lookups.length
+  assert.deepEqual(await run({...choice,permissions:{default:'read-only'}}),{...choice,permission:'read-only'})
+  assert.equal(lookups.length,before)
+  assert(calls.at(-1).flags.includes('read-only'))
+  assert(!calls.at(-1).flags.includes('workspace-write'))
+  report.sandbox_mode='read-only'
+  assert.deepEqual(await run(),{...profile,permission:'read-only',reported:{permission:true},cliDefault:{model:true,effort:true}})
+})
+
+test('CLI-only and unknown sandbox modes cannot become Luma planner permissions',posix,async t=>{
+  const {adapters,provider,config,calls}=codexFixture(t)
+  for(const mode of ['danger-full-access','unrecognized-mode']){
+    config.sandbox_mode=mode
+    const [worker]=await adapters.discoverWorkers()
+    assert.equal(worker.options.cliDefaults?.permission,'automatic')
+    const {execution}=await adapters.workerComplete(provider,plannerRequest)
+    assert.equal(execution.permission,'automatic')
+    assert.equal(execution.cliDefault?.permission,undefined)
+    assert(calls.at(-1).flags.includes('--approve-for-me'))
+    assert(!calls.at(-1).flags.includes(mode))
+  }
+})
+
+test('unsupported profiles and invalid values leave the isolated planner on built-in defaults',posix,async t=>{
+  const {adapters,provider,config,calls}=codexFixture(t)
+  for(const profile of [
+    {model_provider:'other',model:'profile-v2',model_reasoning_effort:'medium'},
+    {model_provider:'openai',model:'/tmp/model',model_reasoning_effort:'not a level'},
+    {model_provider:'openai',model:'org/model',model_reasoning_effort:42}
+  ]){
+    Object.assign(config,profile)
+    const {execution}=await adapters.workerComplete(provider,plannerRequest)
+    assert(!calls.at(-1).flags.some(flag=>flag==='--model'||flag.startsWith('model_reasoning_effort=')))
+    assert.deepEqual(execution,{model:'default-v2',effort:'low',permission:'automatic',cliDefault:{model:true,effort:true}})
+  }
+})
+
+test('an effort incompatible with the inherited model is rejected before sending a prompt',posix,async t=>{
+  const {adapters,provider,config,calls}=codexFixture(t)
+  config.model='compact'
+  await assert.rejects(adapters.workerComplete(provider,plannerRequest,undefined,{model:'',effort:'high'}),
+    {status:400,message:/default Codex model/})
+  assert.equal(calls.length,0)
+})
+
+test('cancelling the offline profile lookup prevents a planner request',posix,async t=>{
+  const cancel=new AbortController()
+  const {adapters,provider,lookups,calls}=codexFixture(t,cancel)
+  await assert.rejects(adapters.workerComplete(provider,plannerRequest,cancel.signal),{status:408})
+  assert(lookups.includes('config/read'))
+  assert.equal(calls.length,0)
+})
+
+test('saved CLI model and effort reach Chat and Agent after restart and reset cleanly',posix,async t=>{
+  const {home,adapters,provider,calls,config}=codexFixture(t)
   function boot(){
     const hub=new Hub(home,{hostPlatform:'macos'})
     const ai=hub.ai=localModels(hub,null,{keychain:null,fetcher:async()=>assert.fail('No external requests')})
@@ -262,6 +386,7 @@ test('saved CLI model and effort reach Chat and Agent after restart and reset cl
   const selected=restored.routing.chatChoices.find(c=>c.id===provider)
   assert.equal(selected.options.model,choice.model)
   assert.equal(selected.options.effort,choice.effort)
+  assert.deepEqual(selected.options.cliDefaults,{model:'default-v2',effort:'low',permission:'automatic'})
   const ask=agent=>second.sessions.ask('mac',{text:'Synthetic question',target:'mac',modelFirst:true,agent,
     chatId:randomUUID(),turnId:randomUUID()})
   assert.equal((await ask(false)).reply,'Chat answer')
@@ -289,14 +414,25 @@ test('saved CLI model and effort reach Chat and Agent after restart and reset cl
   await ask(true)
   assert.deepEqual(latest().execution,{...choice,permission:'read-only'})
   assert(calls.at(-1).flags.includes('read-only'))
-  assert.equal(lookups.length,0)
   await second.agent.handle('mac',{...chat,revision:perm.revision,workerOptions:{model:'',effort:'',permissions:{}}})
   assert.equal(second.data.workerPreferences[provider],undefined)
   assert.equal((await ask(false)).reply,'Chat answer')
   assert(!calls.at(-1).flags.some(flag=>flag==='--model'||flag.startsWith('model_reasoning_effort=')))
-  assert.deepEqual(lookups,['initialize','initialized','model/list'])
-  assert.deepEqual(latest().execution,{model:'default-v2',effort:'medium',permission:'automatic',cliDefault:{model:true,effort:true}})
+  assert.deepEqual(latest().execution,{model:'default-v2',effort:'low',permission:'automatic',cliDefault:{model:true,effort:true}})
   assert.deepEqual(latest().work[0].execution,latest().execution)
+  // Changes in the CLI apply to future turns without rewriting prior receipts
+  // or becoming a permanent Luma override.
+  const earlier=latest()
+  Object.assign(config,{model:'profile-v2',model_reasoning_effort:'medium',sandbox_mode:'read-only'})
+  for(const agent of [true,false]){
+    await ask(agent)
+    assert.deepEqual(latest().execution,{model:'profile-v2',effort:'medium',permission:'read-only',
+      cliDefault:{model:true,effort:true,permission:true}})
+    assert.deepEqual(latest().work[0].execution,latest().execution)
+  }
+  assert.equal(earlier.execution.model,'default-v2')
+  assert.equal(earlier.execution.permission,'automatic')
+  assert.equal(second.data.workerPreferences[provider],undefined)
 })
 
 test('only advertised headless permissions can be saved, overridden and passed to the matching CLI',async()=>{

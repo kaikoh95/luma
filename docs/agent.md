@@ -295,7 +295,9 @@ Download important files before deleting a chat. In the portal, stop active work
 
 Expand **Run usage** on a reply or open **Usage** to see the model, reasoning effort and permissions recorded for that run. A plain value comes from the provider’s report. **Configured** means Luma supplied it. A value marked **CLI default** comes from the installed tool’s defaults at the time of the run. If the value is unavailable, you’ll see only **CLI default**. Older runs keep their original details.
 
-On a Mac with a supported Codex CLI, Luma checks defaults locally without sending another prompt. Luma plans in an isolated environment. Tasks delegated to Codex use your CLI profile, so they can have different defaults. You can choose settings for future runs in **Chat settings**.
+Luma coordinates your machines, asks for decisions and checks results. The provider you choose supplies the reasoning. On a Mac with a supported Codex CLI, Luma reads the model, reasoning effort and supported sandbox mode locally. It keeps its own instructions and approval checks. A native task handed to Codex runs with that tool’s setup.
+
+In the app or portal, open **Settings → Luma intelligence** to tune this provider. **Chat settings** overrides those choices for a conversation. Choose **Default** to follow the machine again. Run a scan to refresh the displayed values after changing your CLI settings. New planning calls check the profile again.
 
 ## Compare days in Usage
 

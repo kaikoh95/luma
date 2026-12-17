@@ -188,6 +188,37 @@ async function check({portal=false,floating=false,width,height,colorScheme}){
   assert.deepEqual(await permission.locator('option').allTextContents(),['Provider default','Inspect','Ask first'])
   await apply.click()
   assert.deepEqual(await fields(),{},'The provider default does not force the planner permission')
+  await page.evaluate(()=>{
+    Object.assign(f.catalog.providers[0].options,{model:'',effort:'',
+      cliDefaults:{model:'small',effort:'high',permission:'read'}})
+  })
+  await trigger.click()
+  assert.equal(await model.locator('option:checked').innerText(),'Default · small')
+  assert.deepEqual(await effort.locator('option').allTextContents(),['Default · high','low','high'])
+  assert.deepEqual(await permission.locator('option').allTextContents(),['Default · Inspect','Always use Inspect','Ask first'])
+  assert(await fits())
+  await apply.click()
+  assert.deepEqual(await fields(),{},'Following CLI defaults must not pin them to the chat')
+  await trigger.click()
+  await model.selectOption('deep')
+  assert.deepEqual(await effort.locator('option').allTextContents(),['Provider default','deep','max'])
+  await model.selectOption('small')
+  await effort.selectOption('high')
+  await permission.selectOption('read')
+  await apply.click()
+  assert.deepEqual(await fields(),{agentChoice:{id:'worker:a',revision:'scan-1',model:'small',effort:'high',permission:'read'}})
+  await trigger.click()
+  await dialog.getByRole('button',{name:'Use default'}).click()
+  assert.deepEqual(await fields(),{})
+  await page.evaluate(()=>{
+    const options=f.catalog.providers[0].options
+    options.cliDefaults.effort='max'
+    options.cliDefaults.permission='gone'
+  })
+  await trigger.click()
+  assert.deepEqual(await effort.locator('option').allTextContents(),['Provider default','low','high'])
+  assert.deepEqual(await permission.locator('option').allTextContents(),['Provider default','Inspect','Ask first'])
+  await page.keyboard.press('Escape')
   await trigger.click()
   assert.equal(await provider.locator('option').filter({hasText:'Garden · Local'}).count(),1)
   await provider.selectOption('opaque:1')

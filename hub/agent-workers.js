@@ -125,16 +125,17 @@ async function installation(id){
 
 // Capture what this invocation passed, including planner defaults. Native
 // tasks inherit the user's CLI profile unless a mode was explicitly chosen.
-function invocation(id,support,choice,task=false){
-  const options=cliFlags(id,support,choice)
-  const mode=task && !choice?.permissions?.default?[]:nativePermissions(id,support,choice)
+function invocation(id,support,choice,task=false,defaults){
+  const options=cliFlags(id,support,choice,defaults)
+  const mode=task && !choice?.permissions?.default?[]:nativePermissions(id,support,choice,defaults?.permission)
   const permission=mode[0]==='--approve-for-me'?'automatic':mode[1]??(!task && id==='claude'?'restricted':undefined)
-  const configured=execution({model:choice?.model,effort:choice?.effort,permission,defaults:'cli'})
+  const configured=execution({model:choice?.model,effort:choice?.effort,permission,defaults:'cli',
+    cliDefault:{permission:!!defaults?.permission}})
   return {flags:task?[...options,...mode]:[...mode,...options],configured}
 }
 
-export async function nativeCommand(id,entry,work,format,choice,lookup){
-  const {flags:selection,configured}=format?invocation(id,entry.options,choice):{}
+export async function nativeCommand(id,entry,work,format,choice,{lookup=false,defaults}={}){
+  const {flags:selection,configured}=format?invocation(id,entry.options,choice,false,defaults):{}
   const {file,home,script,root}=entry
   const policy=join(work,'policy.json'),schema=join(work,'schema.json')
   const probe=!format && !lookup
@@ -173,13 +174,12 @@ export async function nativeCommand(id,entry,work,format,choice,lookup){
   }
   let access=probe?'(allow file-read-data (subpath (param "PACKAGE")))':vendor[id]
   if(lookup){
+    // Only the offline reader sees the profile during planning. Keep its
+    // instructions, connectors and approval rules out of the planner process.
     access+=`(deny network*)(deny file-write* (subpath (param "HOME")))
       (allow file-read-data file-read-metadata file-test-existence
-        (literal (string-append (param "HOME") "/.codex/models_cache.json")))`
-    // Only native tasks load a user profile. This exception applies to
-    // the offline metadata reader, never to the planner or a model turn.
-    if(lookup==='task') access+=`(allow file-read-data file-read-metadata file-test-existence
-      (literal (string-append (param "HOME") "/.codex/config.toml")))`
+        (literal (string-append (param "HOME") "/.codex/models_cache.json"))
+        (literal (string-append (param "HOME") "/.codex/config.toml")))`
   }
   return {file:runner,configured,args:[...Object.entries(params).flatMap(([key,value])=>['-D',key+'='+value]),
     '-p',profile+access+'(allow file-read-data '+parents+')',file,...flags],env}
@@ -374,23 +374,31 @@ const checks={codex:['--json','--output-schema','--ignore-user-config','--sandbo
   gemini:['--approval-mode','--allowed-mcp-server-names','--extensions','--output-format']}
 export function nativeWorkers({find=installation,start=spawn}={}){
   const verified=new Map()
+  function readDefaults(id,entry,signal){
+    if(id!=='codex' || !entry.root || !entry.signature || !entry.options?.customModel) return
+    const exchange=codexLookup()
+    return run(start,runner,[],{signal,timeout:4000,exchange,
+      prepare:work=>nativeCommand(id,entry,work,undefined,undefined,{lookup:true})})
+      .then(result=>result.code===0?exchange:undefined,()=>undefined)
+  }
   async function withDefaults(id,entry,choice,signal,task,launch){
-    if(id!=='codex' || !entry.root || !entry.signature || !entry.options?.customModel ||
-       choice?.model && choice?.effort) return launch()
-    // Read concurrently with the one real invocation. Cold catalogs can take
-    // a few seconds. A CLI without this protocol must still run normally.
-    const exchange=codexLookup(task)
-    const lookup=run(start,runner,[],{signal,timeout:4000,exchange,
-      prepare:work=>nativeCommand(id,entry,work,undefined,undefined,task?'task':'planner')})
-      .then(result=>result.code===0,()=>false)
+    if(choice?.model && choice?.effort && choice?.permissions?.default) return launch()
+    const lookup=readDefaults(id,entry,signal)
+    if(!lookup) return launch()
+    // Native tasks already load the profile, so their lookup can overlap the
+    // turn. Isolated planners must resolve defaults before sending a prompt.
+    const defaults=task?undefined:(await lookup)?.planner(choice,entry.options)
+    signal?.throwIfAborted()
     // Preserve the original result or provider error even if the reader
     // fails. Never hold up an interrupt or a fully reported response.
     async function enrich(result){
-      if(result.execution?.defaults && !signal?.aborted && await lookup)
-        result.execution=exchange.resolve(result.execution)
+      if(result.execution?.defaults && !signal?.aborted){
+        const reader=await lookup
+        if(reader) result.execution=reader.resolve(result.execution,defaults)
+      }
       return result
     }
-    return launch().then(enrich,async error=>{
+    return launch(defaults).then(enrich,async error=>{
       if(error instanceof ProviderError) await enrich(error)
       throw error
     })
@@ -416,9 +424,11 @@ export function nativeWorkers({find=installation,start=spawn}={}){
   async function discoverWorkers(){
     return (await Promise.all(names.map(async key=>{
       try{
-        const {ready,options}=await check(key.slice(7),undefined,true)
+        const id=key.slice(7),entry=await check(id,undefined,true)
+        const {ready,options}=entry
+        const cliDefaults=(await readDefaults(id,entry))?.display(options)
         return {id:key,name:workerNames[key],kind:'worker',detected:true,available:ready!==false,external:true,
-          ...(options?{options}:{}),detail:ready===false?geminiSetup:setup}
+          ...(options?{options:cliDefaults?{...options,cliDefaults}:options}:{}),detail:ready===false?geminiSetup:setup}
       }catch{return null}
     }))).filter(Boolean)
   }
@@ -436,8 +446,8 @@ export function nativeWorkers({find=installation,start=spawn}={}){
       const entry=await check(id,signal)
       if(entry.ready===false) throw new ProviderError(off,503)
       let configured
-      const result=await withDefaults(id,entry,choice,signal,false,()=>run(start,runner,[],{input,signal,timeout:120000,prepare:async work=>{
-        const command=await nativeCommand(id,entry,work,request.format,choice)
+      const result=await withDefaults(id,entry,choice,signal,false,defaults=>run(start,runner,[],{input,signal,timeout:120000,prepare:async work=>{
+        const command=await nativeCommand(id,entry,work,request.format,choice,{defaults})
         configured=command.configured
         return command
       },parseResult:output=>workerResult(id,output,configured)}))
@@ -447,7 +457,7 @@ export function nativeWorkers({find=installation,start=spawn}={}){
       const report=error instanceof ProviderError?error:{}
       if(signal?.aborted || report.status===408)
         throw ProviderError.fromReport('The native agent stopped or timed out.',408,report)
-      if(error instanceof ProviderError && (error.message===invalid || [401,429].includes(error.status))) throw error
+      if(error instanceof ProviderError && (error.message===invalid || [400,401,429].includes(error.status))) throw error
       throw ProviderError.fromReport(off,report.status===503?503:502,report)
     }
   }

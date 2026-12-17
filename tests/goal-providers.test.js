@@ -201,6 +201,7 @@ test('a large model list preserves the default, other providers and native choic
   const providers=Array.from({length:150},(_,i)=>({id:'local:'+i,service:'local',serviceName:'Local',
     name:'Local · '+'模型'.repeat(24)+i,kind:'model',external:false}))
   providers.push({id:'agent',kind:'worker',name:'Native',external:true,options:{models:['one','two'],
+    cliDefaults:{model:'two',effort:'high',permission:'plan',instructions:'private setup',profile:'/local/path'},
     efforts:['high'],permissionModes:[{id:'plan',label:'Plan only'}],cliOnlyPermissions:['Manual review']}},
     {id:'saved:example',kind:'saved',name:'Example · A',service:'saved:example',serviceName:'Example',external:true})
   const view={revision:'a'.repeat(64),defaultProvider:'local:149',providers}
@@ -215,6 +216,8 @@ test('a large model list preserves the default, other providers and native choic
   assert.equal(packet.providers.find(p=>p.id==='saved:example').serviceName,'Example')
   const native=packet.providers.find(p=>p.id==='agent')
   assert.deepEqual(native.options.models,['one','two'])
+  assert.deepEqual(native.options.cliDefaults,{model:'two',effort:'high',permission:'plan'})
+  assert.doesNotMatch(JSON.stringify(packet.providers),/private setup|local\/path/)
   assert.deepEqual(native.options.cliOnlyPermissions,['Manual review'])
   assert.equal(native.options.permissionModes[0].id,'plan')
 })

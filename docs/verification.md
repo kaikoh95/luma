@@ -2,6 +2,12 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
+## Version 0.6.66
+
+- On a Mac with a supported Codex profile, scan in **Luma intelligence**. Compare the default values in desktop and portal settings with the chat picker. Pin a different value, change the local profile, then return the field to **Default**.
+- Verify the planner inherits supported model, effort and sandbox settings without loading personal instructions, connectors or approval policies. Check that a native task still uses its normal profile.
+- Compare **Run usage** before and after the change. Check that an explicit chat choice wins, reported values take priority, and previous runs keep their original values.
+
 ## Version 0.6.65
 
 - Open **Chat settings** in the app, floating panel and web workspace. Check that provider, model, effort and permission options appear one per row. Try a narrow window, long labels, keyboard navigation, Escape and both themes.

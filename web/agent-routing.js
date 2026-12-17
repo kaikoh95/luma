@@ -190,8 +190,16 @@ export function providerAction(picker,descriptor,cli,connectors,button,note){
 
 const features=[['default','Permissions'],['chat','Chat'],['notes','Notes'],['schedules','Schedules'],['goals','Goals']]
 const choices=items=>Array.isArray(items)?[...new Set(items.filter(item=>typeof item==='string' && item))]:[]
+// A discovered default is display information. The empty value continues to
+// follow the CLI even after the user changes it outside Luma.
+const defaultLabel=value=>value?'Default · '+value:'Provider default'
+function modelChoices(config){
+  const models=choices(config?.models),current=label(config?.cliDefaults?.model)
+  if(current && config.customModel && !models.includes(current)) models.unshift(current)
+  return models
+}
 function modelCount(provider,models){
-  const n=models.length || choices(provider.options?.models).length
+  const n=models.length || modelChoices(provider.options).length
   return n?' · '+n+(n===1?' model':' models'):''
 }
 function cliNotice(parent,options){
@@ -206,10 +214,11 @@ function permissionList(options){
   const modes=Array.isArray(options.permissionModes)?options.permissionModes:[]
   return new Map(modes.filter(mode=>label(mode?.id) && label(mode.label)).map(mode=>[mode.id,mode.label]))
 }
-function permissionOptions(select,list,value,inherit='Provider default'){
-  const duplicate=list.get(value)===inherit
-  select.append(new Option(duplicate?'Clear override':inherit,''))
-  for(const [id,name] of list) if(name!==inherit || value===id) select.append(new Option(name,id))
+function permissionOptions(select,list,value,inherit='Provider default',cliMode){
+  const current=list.get(cliMode)
+  select.append(new Option(current?defaultLabel(current):list.get(value)===inherit?'Clear override':inherit,''))
+  for(const [id,name] of list) if(current || name!==inherit || value===id)
+    select.append(new Option(id===cliMode?'Always use '+name:name,id))
   if(value && !list.has(value)){
     const missing=new Option('Unavailable · choose a mode',value)
     missing.disabled=true
@@ -224,10 +233,12 @@ function effortChoices(select,config,initial,markSaved=false){
   let previous
   return id=>{
     if(previous!==undefined) memory.set(previous,select.value)
-    const list=choices(Object.hasOwn(config.byModel||{},id)?config.byModel[id]:config.efforts)
+    const defaults=config.cliDefaults,model=id||defaults?.model||''
+    const list=choices(Object.hasOwn(config.byModel||{},model)?config.byModel[model]:config.efforts)
+    const inherited=(!id || id===defaults?.model) && list.includes(defaults?.effort)?defaults.effort:''
     const value=previous===undefined?initial:memory.get(id)??select.value
     const missing=value && !list.includes(value) && (previous===undefined || memory.has(id))
-    select.replaceChildren(new Option('Provider default',''))
+    select.replaceChildren(new Option(defaultLabel(inherited),''))
     for(const item of list) select.append(new Option(item+(markSaved && item===config.effort?' · Saved':''),item))
     if(missing){
       const option=new Option('Unavailable · '+value,value)
@@ -342,7 +353,7 @@ function cliControls(picker,descriptor,draft,menu){
       const select=field(title,'permission-'+key,el('select'),main?group:grid)
       permissions.set(key,select)
       const value=initial.permissions?.[key]||''
-      permissionOptions(select,list,value,main?'Provider default':'Use default')
+      permissionOptions(select,list,value,main?'Provider default':'Use default',main?options.cliDefaults?.permission:undefined)
       if(!main && value && !list.has(value)) more.open=true
     }
     function count(){
@@ -354,7 +365,7 @@ function cliControls(picker,descriptor,draft,menu){
     group.append(more)
   }
   function fill(list,items,value){
-    list.replaceChildren(new Option('Provider default',''))
+    list.replaceChildren(new Option(defaultLabel(options.cliDefaults?.model),''))
     for(const item of items) list.append(new Option(item,item))
     list.value=items.includes(value)?value:''
   }
@@ -378,7 +389,7 @@ function cliControls(picker,descriptor,draft,menu){
     if(model){group.hidden=false;return}
     if(!options) return
     const initial=drafts.get(current)||options
-    const models=choices(options.models)
+    const models=modelChoices(options)
     if(models.length || options.customModel===true || initial.model){
       model=field('Model','model',el('select'))
       fill(model,models,initial.model)
@@ -412,9 +423,14 @@ function cliControls(picker,descriptor,draft,menu){
     modes(initial)
     const hasNotice=cliNotice(group,options)
     if(!model && !effort && !permissions.size){options=undefined;group.hidden=!hasNotice;return}
-    const hint=el('p',model && !models.length && custom?
+    let help=model && !models.length && custom?
       'This tool didn’t list model names. Use its default or choose Other model to enter an ID.':
-      model || effort?'These defaults apply wherever you use this provider.':'')
+      model || effort?'These defaults apply wherever you use this provider.':''
+    if(prefix==='agent-cli' && options.cliDefaults){
+      const controls=model && effort && permissions.size?'the model, effort and permissions':'these settings'
+      help='Luma coordinates tasks and checks approvals. Keep your CLI defaults or customize '+controls+'.'
+    }
+    const hint=el('p',help)
     error=el('p')
     error.id=prefix+'-error'
     error.setAttribute('role','status')
@@ -953,12 +969,12 @@ export function chatProviderPicker({button,discover,settings,changed}){
 }
 
 function renderChatOptions(parent,field,config,pick,update){
-  const models=choices(config.models),modes=permissionList(config)
+  const models=modelChoices(config),modes=permissionList(config)
   const modelValue=pick?.model??config.model??''
   let model,custom,effort,permission,inheritedNote,refreshEffort
   if(models.length){
     model=field(parent,'Model',el('select'))
-    model.append(new Option('Provider default',''))
+    model.append(new Option(defaultLabel(config.cliDefaults?.model),''))
     for(const id of models) model.append(new Option(id===config.model?id+' · Saved':id,id))
     if(config.customModel) model.append(new Option('Other model…','*'))
     model.value=modelValue && !models.includes(modelValue) && config.customModel?'*':modelValue
@@ -979,7 +995,8 @@ function renderChatOptions(parent,field,config,pick,update){
     permission=field(parent,'Permissions',el('select'))
     const inherited=config.permissions?.chat||config.permissions?.default
     const name=modes.get(inherited)
-    permissionOptions(permission,modes,pick?.permission||'',name?'Use saved permissions':'Provider default')
+    permissionOptions(permission,modes,pick?.permission||'',name?'Use saved permissions':'Provider default',
+      name?undefined:config.cliDefaults?.permission)
     if(name){
       inheritedNote=el('p','Saved for chat · '+name)
       inheritedNote.className='ar-saved-permission'
