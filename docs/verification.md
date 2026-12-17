@@ -2,6 +2,12 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
+## Version 0.6.74
+
+- Follow the iOS and Android cards on the homepage. Reopen each guide from its link, check the steps and copy its prompt. Compare the prompt with **Settings → Install Luma** in the app and portal.
+- Open the shared phone setup link on a computer. Check the platform, source link and pairing steps. Deny clipboard access and copy manually. Switch back to a desktop download.
+- Sign out in another tab with an update available. Confirm that the workspace shows the sign-in page without a session warning or stale account controls.
+
 ## Version 0.6.73
 
 - In both workspaces, clear an existing note, navigate away and reopen the draft. Check that **Publish** updates your private notebook. Verify that conflicting changes from another device leave your draft intact.

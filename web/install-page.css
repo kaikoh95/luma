@@ -1,7 +1,7 @@
 @font-face{font-family:InstallInter;src:url('/inter.woff2') format('woff2');font-weight:100 900;font-display:swap}
 .install-public{
   --paper:#f8faf9;--surface:#fff;--ink:#142622;--dim:#506561;--line:#dce6e2;--mint:#d9f4ec;--teal:#096958;
-  font:15px/1.5 InstallInter,system-ui,sans-serif;margin:0;background:var(--paper);color:var(--ink)
+  font:15px/1.5 InstallInter,system-ui,sans-serif;margin:0;background:var(--paper);color:var(--ink);min-height:100dvh
 }
 :root[data-theme=dark] .install-public{
   --paper:#101617;--surface:#1a2426;--ink:#eef5f3;--dim:#bccbc8;--line:#344446;--mint:#1d403a;--teal:#85e1c4
@@ -28,19 +28,21 @@
 #install-page [hidden]{display:none!important}
 #install-page h1{font-size:clamp(28px,3vw,35px);font-weight:600;line-height:1.25;letter-spacing:-.05em;margin:6px 0}
 #install-page h2{margin:0;font-size:19px;font-weight:600;letter-spacing:-.03em;line-height:1.35}
+#install-page h3{margin:0;font-size:16px;font-weight:600;letter-spacing:-.02em;line-height:1.4}
 #install-page p{font-size:14px;line-height:1.55;color:var(--dim);margin:6px 0 0;overflow-wrap:anywhere}
 #install-page .install-intro{font-size:15px;margin:0 0 22px}
 #install-page .install-grid,#install-page .install-side{display:grid;gap:16px;align-items:start;grid-template-columns:minmax(0,1fr)}
 #install-page .install-grid{grid-template-columns:minmax(0,1.65fr) minmax(280px,1fr)}
 #install-page .install-card{border-radius:20px;border:1px solid var(--line);background:var(--surface);padding:clamp(16px,2.1cqi,28px)}
-#install-page .install-choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:24px}
+#install-page .install-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:24px}
 #install-page :is(a,button){display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px;
   font:inherit;font-size:14px;font-weight:560;letter-spacing:-.01em;line-height:1.35;background:var(--paper);
   border:1px solid var(--line);border-radius:13px;color:var(--ink);padding:9px 13px;text-decoration:none;cursor:pointer}
 #install-page :is(a,button):hover{border-color:var(--teal)}
-#install-page :is(a,button,pre):focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+#install-page :is(a,button,pre,#share-address):focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 #install-page svg{width:17px;height:17px;flex:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round;fill:none}
-#install-page [data-platform]{flex-direction:column;align-items:flex-start;text-align:left;background:transparent;padding:13px}
+#install-page [data-platform]{justify-content:flex-start;text-align:left;background:transparent;padding:10px 12px;gap:10px}
+#install-page [data-platform] svg{width:20px;height:20px}
 #install-page [data-platform] small{display:block;color:var(--dim);font-size:12px;font-weight:450;margin-top:3px}
 #install-page [aria-pressed=true]{border-color:var(--teal);color:var(--teal);background:var(--mint)}
 #install-page [aria-pressed=true] small{color:inherit}
@@ -51,16 +53,26 @@
 #install-page li{margin-top:7px;padding-left:3px}
 #install-page li::marker{color:var(--teal);font-weight:620}
 #install-page .install-actions{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-top:18px}
-#install-page :is(#install-pool,#link-release,[data-do=link-private],#review-prompt){
+#install-page :is(#install-pool,#link-release,#phone-source,[data-do=link-private],#review-prompt){
   background:none;padding-inline:0;border-color:transparent;color:var(--teal);margin:9px 14px 0 0
 }
 #install-page #review-prompt{margin:0;padding-inline:8px}
-#install-page :is(#install-pool,#link-release,[data-do=link-private],#review-prompt):hover{text-decoration:underline;text-underline-offset:3px}
-#install-page #prompt{white-space:pre-wrap;overflow-wrap:anywhere;max-height:280px;overflow:auto;border-radius:12px;
+#install-page :is(#install-pool,#link-release,#phone-source,[data-do=link-private],#review-prompt):hover{text-decoration:underline;text-underline-offset:3px}
+#install-page #phone-source{margin:4px 0 0}
+#install-page #download[hidden]+ol{margin-top:16px}
+#install-page #phone-agent{border-top:1px solid var(--line);margin-top:14px;padding-top:18px}
+#install-page #phone-agent:not([hidden])+.install-actions{margin-top:12px}
+#install-page #phone-agent:not([hidden])+.install-actions #copy-prompt{background:var(--mint);color:var(--teal);border-color:transparent}
+#install-page #phone-agent:not([hidden])+.install-actions #copy-prompt:hover{border-color:currentColor}
+#install-page :is(#prompt,#share-address){white-space:pre-wrap;overflow-wrap:anywhere;max-height:280px;overflow:auto;border-radius:12px;
   background:var(--paper);font:inherit;font-size:13px;padding:14px;margin:10px 0 0;user-select:text}
 #install-page [role=status]:empty{display:none}
 #install-page #install-code{padding:14px 0 0}
 #install-page #install-code img{display:block;width:min(192px,100%);height:auto;background:white;padding:7px;border-radius:12px;margin:0}
+@container installer (min-width:1240px){
+  #install-page .install-choices{grid-template-columns:repeat(6,minmax(0,1fr))}
+  #install-page [data-platform]{flex-direction:column;gap:7px;text-align:center}
+}
 @container installer (max-width:850px){
   #install-page .install-grid{grid-template-columns:minmax(0,1fr)}
   #install-page .install-side{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -68,7 +80,8 @@
 @container installer (max-width:545px){
   #install-page .install-side{grid-template-columns:minmax(0,1fr)}
   #install-page .install-choices{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:16px}
-  #install-page [data-platform]{flex-direction:row;justify-content:flex-start;align-items:center;padding:10px 8px}
+  #install-page [data-platform]{gap:7px;padding:9px 8px}
+  #install-page [data-platform] svg{width:17px;height:17px}
   #install-page .install-actions>*{font-size:13px;padding:9px;min-height:44px}
 }
 @container installer (max-width:305px){

@@ -33,6 +33,10 @@ export function workspaceRoute(path){
   if(path==='/workspace') return parse('')
   if(path.startsWith('/workspace/')) return parse(path.slice(11))
 }
+// Public install links select a device on the same page on both portal hosts.
+export function installPlatformRoute(path){
+  return /^\/install\/(?:macos|windows|linux-x64|linux-arm64|ios|android)$/.test(path)
+}
 // Convert old bookmarks in place so Back never revisits a redirect.
 export function currentWorkspace(){
   const old=location.hash && parse(location.hash.slice(1))

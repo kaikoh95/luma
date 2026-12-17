@@ -1,6 +1,6 @@
 // Generate both offline copies from the same installer used by the app and portal.
 import {readFileSync,writeFileSync} from 'node:fs'
-import {releaseBuild,releasePage,releasePrompt,webSetup,repository} from '../web/release.js'
+import {releaseBuild,releasePage,releasePrompt,webSetup,phoneSetup} from '../web/release.js'
 
 const prompt=releasePrompt('',{dmg:true})
 if(!prompt || prompt.split(releasePage).length!==2) throw Error('Check the public setup prompt and release link.')
@@ -10,8 +10,30 @@ const systems=[['Mac','macos'],['Windows','windows'],['Linux','linux-x64']].map(
   const {familyRequirements,requirements,steps}=releaseBuild(key,{dmg:true})
   return '            <dt>'+label+'</dt><dd><strong>'+html(familyRequirements||requirements)+'</strong>. '+html(steps.join(' '))+'</dd>'
 })
-systems.push('            <dt>iOS</dt><dd><strong>iOS 17+ · Mac with Xcode 26.1+</strong>. Open the <a href="'+repository+'/tree/main/ios">iOS project</a>, select your signing team and run it on your iPhone. A free Apple Account works with Personal Team. Rebuild and install every 7 days.</dd>')
-systems.push('            <dt>Android</dt><dd><strong>Android 8+</strong>. Open the <a href="'+repository+'/tree/main/android">Android project</a> in Android Studio, select your phone and click Run. Or build a locally signed debug APK with Gradle and install it with adb.</dd>')
+const guides=['ios','android'].map(key=>{
+  const {title,requirements,steps,agent,pairing,prompt,source}=phoneSetup(key)
+  systems.push(`            <dt>${title}</dt><dd><strong>${html(requirements)}</strong>. <a href="#install-${key}">${title} steps and AI prompt</a></dd>`)
+  return `        <details id="install-${key}" class="phone-guide">
+          <summary>How do I install Luma on ${title}?</summary>
+          <div class="phone-requirements">
+            <strong>${html(requirements)}</strong>
+            <a class="text-link" href="${source}" target="_blank" rel="noopener noreferrer">View source on GitHub <svg aria-hidden="true"><use href="#external"/></svg></a>
+          </div>
+          <ol>
+${steps.map(step=>'            <li>'+html(step)+'</li>').join('\n')}
+          </ol>
+          <div class="setup-helper">
+            <p>${html(agent)}</p>
+            <button type="button" class="setup-copy" hidden>Copy AI prompt</button>
+            <span role="status"></span>
+            <details>
+              <summary>View prompt</summary>
+              <pre tabindex="0" aria-label="${title} installation prompt">${html(prompt)}</pre>
+            </details>
+          </div>
+          <p><strong>Pair your phone.</strong> ${html(pairing)}</p>
+        </details>`
+})
 systems.push('            <dt>Web</dt><dd><span id="web-install-note">'+html(webSetup)+'</span> <a href="/workspace">Open the web workspace</a>.</dd>')
 function sync(path,parts){
   const file=new URL('../'+path,import.meta.url)
@@ -30,5 +52,6 @@ sync('docs/install.md',[
 ])
 sync('site/public/index.html',[
   [/(<dl class="systems">\n)[\s\S]*?(\n +<\/dl>)/,systems.join('\n')],
+  [/(<!-- Phone installation guides -->\n)[\s\S]*?( +<!-- End phone installation guides -->)/,guides.join('\n')+'\n'],
   [/(<pre id="setup-prompt"[^>]*>)[\s\S]*?(<\/pre>)/,html(prompt)]
 ])

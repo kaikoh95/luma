@@ -62,7 +62,19 @@ test('setup links contain only verified-format private numeric origins and canon
   }
 })
 
-test('only supported desktop builds have routes, installer URLs and setup prompts',()=>{
+test('phone guides use public install pages and are excluded from private package links',()=>{
+  for(const name of ['ios','android']){
+    const path='/install/'+name
+    assert.equal(installerPath(name),path)
+    assert.deepEqual(parsePage(path),{page:'install',platform:name,guide:false})
+    assert.equal(parsePage(path,true),null)
+    assert.equal(parsePage(path+'/tailscale'),null)
+    assert.equal(installerURL('http://100.64.0.1:9443',name),'')
+    assert.equal(packages[name],undefined)
+  }
+})
+
+test('only supported desktop builds have private package routes and installer URLs',()=>{
   const origin='http://100.64.0.1:9443'
   assert.deepEqual(installerPlatforms,['macos','windows','linux-x64','linux-arm64'])
   assert.deepEqual(Object.keys(packages),installerPlatforms)

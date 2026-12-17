@@ -738,16 +738,17 @@ window.addEventListener('pageshow', event => {
   if (event.persisted) location.reload()
 })
 byId('retry').addEventListener('click', () => location.reload())
-function offerSetupPrompt(){
-  const copy=byId('copy-setup'),prompt=byId('setup-prompt'),status=byId('setup-copy-status')
+function offerSetupPrompt(helper){
+  const copy=helper.querySelector('button'),prompt=helper.querySelector('pre'),status=helper.querySelector('[role=status]')
   if(!copy || !prompt?.textContent.trim()) return
   copy.hidden=false
   copy.addEventListener('click',async()=>{
     try{
       await navigator.clipboard.writeText(prompt.textContent.trim())
-      status.textContent='Prompt copied. Paste it into your assistant on the new device.'
+      status.textContent=helper.closest('.phone-guide')?'Prompt copied. Paste it on the connected computer.':
+        'Prompt copied. Paste it into your assistant on the new device.'
     }catch{
-      byId('setup-guide').open=true
+      helper.querySelector('details').open=true
       prompt.focus()
       const selection=window.getSelection(),range=document.createRange()
       range.selectNodeContents(prompt)
@@ -759,7 +760,13 @@ function offerSetupPrompt(){
 }
 if (home) {
   bindLogin()
-  offerSetupPrompt()
+  document.querySelectorAll('.setup-helper').forEach(offerSetupPrompt)
+  // A second click on the same fragment scrolls again without firing hashchange.
+  for(const link of document.querySelectorAll('a[href^="#install-"]')){
+    link.addEventListener('click',event=>{
+      if(location.hash===link.hash && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) revealAnswer()
+    })
+  }
   recommend()
   revealAnswer()
   window.addEventListener('hashchange', revealAnswer)

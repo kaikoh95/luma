@@ -33,10 +33,16 @@ try {
       assert.deepEqual(await source.locator('strong').allTextContents(),['iOS','Android'])
       assert.deepEqual(await source.locator('small').allTextContents(),['Sign with Xcode on a Mac','Build with Android Studio or Gradle'])
       const instructions=await page.locator('#installation .systems').textContent()
-      assert.match(instructions,/Personal Team.*7 days/)
-      assert.match(instructions,/Android Studio.*Gradle.*adb/)
+      assert.match(instructions,/iOS 17\+.*Xcode 26\.1\+.*Android 8\+.*Android Studio or Gradle/s)
+      for(const key of ['ios','android']){
+        const guide=page.locator('#install-'+key)
+        assert.equal(await page.locator('#installation a[href="#install-'+key+'"]').count(),1)
+        assert.equal(await guide.locator('a').getAttribute('href'),repo+'/tree/main/'+key)
+        assert.match(await guide.locator('ol').textContent(),key==='ios'?/Personal Team.*7 days/:/Android Studio.*Gradle.*adb/s)
+        assert.match(await guide.locator('pre').textContent(),/device trust.*pairing/)
+      }
       assert.equal(await page.locator('#downloads a.build[href]').count(),6)
-      assert.deepEqual(await source.evaluateAll(rows=>rows.map(r=>r.pathname)),['/kaikoh95/luma/tree/main/ios','/kaikoh95/luma/tree/main/android'])
+      assert.deepEqual(await source.evaluateAll(rows=>rows.map(r=>r.getAttribute('href'))),['#install-ios','#install-android'])
       assert.match(await page.locator('#public-home p').first().textContent(),
         /Use Luma to take notes, delegate multi-step tasks, schedule recurring work, and share your clipboard across paired machines\. No Luma subscription required\./)
       assert.match(await page.locator('#member-home p').first().textContent(),

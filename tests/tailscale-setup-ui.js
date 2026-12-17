@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
 import QRCode from 'qrcode'
 import {start} from '../hub/server.js'
-import {releasePrompt} from '../web/release.js'
+import {releasePrompt,phoneSetup,installOrigin} from '../web/release.js'
 
 const root=mkdtempSync(join(tmpdir(),'luma-setup-ui-'))
 const releaseDir=join(root,'releases')
@@ -137,7 +137,7 @@ try {
     const choices=page.locator('button[data-platform]:visible')
     await choices.first().waitFor()
     assert.match(await page.locator('#install-page').innerText(),/Scan this computer.*Scan coordinator/)
-    assert.deepEqual(await choices.evaluateAll(buttons=>buttons.map(el=>el.dataset.platform)),Object.keys(installers))
+    assert.deepEqual(await choices.evaluateAll(buttons=>buttons.map(el=>el.dataset.platform)),[...Object.keys(installers),'ios','android'])
     const review=page.locator('#review-prompt'),preview=page.locator('#prompt')
     assert(await preview.isHidden())
     const count=await page.evaluate(()=>window.writes.length)
@@ -188,6 +188,24 @@ try {
     const copied=await page.evaluate(()=>window.writes)
     assert.equal(copied.length,count+Object.keys(installers).length+1)
     assert.equal(copied.at(-1),github)
+    for(const key of ['ios','android']){
+      const info=phoneSetup(key)
+      await page.locator('#install-page [data-platform='+key+']').press('Enter')
+      assert(await page.isHidden('#download'))
+      assert(await page.isHidden('#show-qr'))
+      assert.equal(await page.getAttribute('#phone-source','href'),info.source)
+      assert.deepEqual(await page.locator('#release-steps li').allTextContents(),info.steps)
+      assert.equal(await page.locator('#phone-pairing p').innerText(),info.pairing)
+      await page.click('#copy-prompt')
+      assert.equal(await page.evaluate(()=>window.writes.at(-1)),info.prompt)
+      await page.click('#copy-release')
+      assert.equal(await page.evaluate(()=>window.writes.at(-1)),installOrigin+'/'+key)
+      await checkWidth(320)
+      await accessibleInstall()
+    }
+    await page.locator('#install-page [data-platform=macos]').click()
+    assert(await page.isVisible('#download'))
+    assert(await page.isHidden('#phone-source'))
   }
 
   for(const connected of [false,true]){
@@ -374,6 +392,23 @@ try {
   await phone.locator('.providers a[href="#pricing"]').press('Enter')
   await phone.waitForSelector('#pricing[open]')
   assert.match(await phone.locator('#pricing').innerText(),/Luma charges no subscription or AI fees.*your own AI account.*Your provider’s rates and limits still apply/s)
+  for(const key of ['ios','android']){
+    const info=phoneSetup(key)
+    const card=phone.locator('#downloads a[href="#install-'+key+'"]')
+    const guide=phone.locator('#install-'+key)
+    await card.click()
+    await guide.locator('.setup-copy').waitFor()
+    assert.equal(new URL(phone.url()).hash,'#install-'+key)
+    assert.deepEqual(await guide.locator('ol li').allTextContents(),info.steps)
+    await guide.locator('.setup-copy').click()
+    await phone.waitForFunction(text=>window.copiedPrompt===text,info.prompt)
+    await guide.locator('details summary').click()
+    await fits(320)
+    await accessible()
+    await guide.locator(':scope > summary').click()
+    await card.press('Enter')
+    await guide.locator('pre').waitFor()
+  }
   await phone.click('#setup a[href="#installation"]')
   await phone.waitForSelector('#installation[open]')
   assert.match(await phone.locator('#installation').innerText(),/ad hoc.*notarization.*unsigned.*web workspace/is)

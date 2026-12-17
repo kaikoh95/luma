@@ -4,6 +4,7 @@ export const sharedScreens = ['home','pool','goals','activity','clipboard','sche
 export const ownerScreens = [...sharedScreens,'overview','workflows','chats','browsers','desktops','notes','advanced','settings','account','install','tailscale','pair','join']
 export const overlays = ['tailscale','pair','join']
 export const installerPlatforms = ['macos','windows','linux-x64','linux-arm64']
+const phoneGuides = ['ios','android']
 
 export function screenPath(screen,linked=false){
   const base=linked?'/linked':''
@@ -14,6 +15,7 @@ export function screenPath(screen,linked=false){
   return base+'/'+screen
 }
 export function installerPath(platform='',guide=false){
+  if(!guide && phoneGuides.includes(platform)) return '/install/'+platform
   const suffix=installerPlatforms.includes(platform)?'/'+platform:''
   return '/install'+suffix+(guide?'/tailscale':'')
 }
@@ -25,6 +27,9 @@ export function parsePage(path,privateBrowser=false){
   const installer=/^\/install(?:\/(macos|windows|linux-x64|linux-arm64))?(\/tailscale)?$/.exec(path)
   if(installer) return {page:'install',platform:installer[1]||'',guide:!!installer[2]}
   if(!privateBrowser){
+    // Phones use the public source guide. Private package manifests are desktop-only.
+    const phone=phoneGuides.find(key=>path==='/install/'+key)
+    if(phone) return {page:'install',platform:phone,guide:false}
     if(notePathId(path)) return {page:'index',screen:'notes',linked:false}
     if(path==='/browsers' || path==='/remotes') return {page:'index',screen:'browsers',linked:false}
     const child=new Map([['/settings/account','account'],['/settings/install','install'],['/settings/history','activity'],['/settings/activity','activity'],['/settings/accounts','pool'],['/accounts','pool'],

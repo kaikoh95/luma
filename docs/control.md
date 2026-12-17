@@ -115,6 +115,7 @@ Messages in Chat and Agent use the selected model. Luma uses reported provider c
 | Second Mac workspace | `/linked/goals`, `/linked/usage` |
 | Install Luma | App `/setup` or `luma://open/install` · Portal `/workspace/install` · Public `/install` |
 | Platform downloads | `/install/macos`, `/install/windows`, `/install/linux-x64`, `/install/linux-arm64` |
+| Phone setup and AI prompts | `/install/ios`, `/install/android` |
 | Expanded setup | `/install/macos/tailscale` or `/install/tailscale` |
 | Web portal | `/workspace/notes`, `/workspace/workflows`, `/workspace/advanced`, `/workspace/clipboard` |
 | Installed app | `luma://open/advanced`, `luma://open/workflows`, `luma://open/home`, `luma://open/goals`, `luma://open/schedules`, `luma://open/clipboard`, `luma://open/usage`, `luma://open/pair` |

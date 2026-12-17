@@ -27,6 +27,7 @@ test('cloud release publishes just the current public portal and routes HTML thr
   assert.equal(config.assets.directory,'./build/cloud/static')
   assert.ok(config.assets.run_worker_first.includes('/api/*'))
   assert.ok(config.assets.run_worker_first.includes('/workspace/*'))
+  assert.ok(config.assets.run_worker_first.includes('/install/*'))
   assert.equal(config.workers_dev,false)
   assert.equal(config.preview_urls,false)
   const routes=await import('data:text/javascript;base64,'+readFileSync(join(out,'generated.js')).toString('base64'))

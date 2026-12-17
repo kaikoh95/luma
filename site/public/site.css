@@ -174,8 +174,9 @@ h2+p {margin-top:10px}
 .heading {display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:25px}
 .providers {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(22px,5vw,80px);align-items:center;padding:clamp(36px,4vw,54px) 0;border-top:1px solid var(--line)}
 .providers p {max-width:440px}
-.providers .text-link {margin-top:7px;color:var(--teal)}
-.providers .text-link:hover {text-decoration:underline;text-underline-offset:4px}
+:is(.providers,.downloads,.phone-guide) .text-link {color:var(--teal)}
+:is(.providers,.downloads,.phone-guide) .text-link:hover {text-decoration:underline;text-underline-offset:4px}
+.providers .text-link {margin-top:7px}
 .providers ul {display:grid;gap:20px;padding:0;margin:0;list-style:none}
 .providers li {display:flex;align-items:center;gap:16px}
 .providers li p {font-size:15px}
@@ -195,9 +196,9 @@ a.build:hover>svg {color:var(--teal)}
 .violet {color:#774ba4;background:#f2ebfb}
 
 .setup {padding:clamp(32px,4vw,56px);border-radius:30px;background:#edf6f1}
-ol {padding:0;list-style:none;counter-reset:setup;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(24px,4vw,70px);margin-top:40px}
-ol>li {counter-increment:setup}
-ol>li::before {content:counter(setup,decimal-leading-zero);display:block;font-size:14px;font-weight:620;color:var(--teal);border-bottom:1px solid #c7dcd1;padding-bottom:12px;margin-bottom:20px;font-variant-numeric:tabular-nums}
+.setup ol {padding:0;list-style:none;counter-reset:setup;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(24px,4vw,70px);margin-top:40px}
+.setup ol>li {counter-increment:setup}
+.setup ol>li::before {content:counter(setup,decimal-leading-zero);display:block;font-size:14px;font-weight:620;color:var(--teal);border-bottom:1px solid #c7dcd1;padding-bottom:12px;margin-bottom:20px;font-variant-numeric:tabular-nums}
 h3 {font-size:21px;font-weight:595;letter-spacing:-.04em;margin-bottom:12px}
 ol>li p {font-size:15px;line-height:1.65}
 .hosting {padding-top:clamp(48px,6vw,78px);overflow-wrap:anywhere}
@@ -223,6 +224,14 @@ ol>li p {font-size:15px;line-height:1.65}
 .systems {display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px 24px;margin-bottom:24px;line-height:1.65;font-size:15px}
 .systems dt {font-weight:600}
 .systems dd {color:var(--copy)}
+.systems a {color:var(--teal);text-decoration:underline;text-underline-offset:3px}
+.phone-guide {font-size:15px;line-height:1.65;overflow-wrap:anywhere}
+.phone-requirements {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0 16px}
+.phone-requirements .text-link {font-size:14px;gap:6px}
+.phone-guide ol {padding-left:1.3em;color:var(--copy);margin:10px 0 20px}
+.phone-guide li {padding-left:6px}
+.phone-guide li+li {margin-top:10px}
+.phone-guide li::marker {font-weight:620;color:var(--teal)}
 footer {padding:28px 0 38px;border-top:1px solid var(--line);display:flex;align-items:center;gap:26px;flex-wrap:wrap;color:var(--soft);font-size:14px}
 footer>span {margin-right:auto;font-weight:600;color:var(--ink)}
 footer a {display:flex;align-items:center;gap:5px;min-height:44px}
@@ -293,9 +302,9 @@ footer .appearance>span {padding-inline-start:3px}
   .portal-options .platform {width:40px;height:40px;border-radius:13px}
   .portal-options .platform svg {width:22px;height:22px}
   .portal-access {gap:10px;margin-inline:0}
-  ol {display:block;margin-top:32px}
-  ol>li+li {margin-top:27px}
-  ol>li::before {margin-bottom:14px;padding-bottom:9px}
+  .setup ol {display:block;margin-top:32px}
+  .setup ol>li+li {margin-top:27px}
+  .setup ol>li::before {margin-bottom:14px;padding-bottom:9px}
   h3 {font-size:20px;margin-bottom:8px}
   .faq {padding:58px 0}
   .faq h2 {padding-bottom:24px}
@@ -371,7 +380,7 @@ footer .appearance>span {padding-inline-start:3px}
   #unavailable {background:light-dark(#fff9,#192926)}
   .setup,.privacy-summary {background:light-dark(#edf6f1,#1a302a)}
   .setup-helper {background:light-dark(#eff6f2,#1a302a)}
-  ol>li::before {border-color:light-dark(#c7dcd1,#344c45)}
+  .setup ol>li::before {border-color:light-dark(#c7dcd1,#344c45)}
   .setup-helper summary {color:light-dark(#086654,#84e4cc)}
   :root #signin,.primary {color:light-dark(white,#102e27);background:light-dark(#182e28,#84e4cc)}
   :root #signin:hover,.primary:hover {background:light-dark(#0a7364,#a4f3da)}

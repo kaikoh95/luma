@@ -83,6 +83,34 @@ async function browser(sub){
   return {origin,'sec-fetch-site':'same-origin','x-luma-binding':binding,cookie:[session,proof].join('; ')}
 }
 
+test('workerd serves public install guides without redirecting or exposing the workspace',async t=>{
+  const assets=[]
+  const {start,get}=await runtime(t,()=>Response.error(),request=>{
+    assets.push([request.method,request.url])
+    return new Response(request.method==='HEAD'?null:'Install Luma',{headers:{'Content-Type':'text/html'}})
+  })
+  await start()
+  const common=await get(origin+'/install')
+  assert.equal(await common.text(),'Install Luma')
+  assert.deepEqual(assets.shift(),['GET',origin+'/install'])
+  for(const method of ['GET','HEAD']){
+    for(const device of ['ios','android','macos','windows','linux-x64','linux-arm64']){
+      const res=await get(origin+'/install/'+device,method)
+      assert.equal(res.status,200,method+' '+device)
+      assert.deepEqual(assets.shift(),[method,origin+'/install'])
+      assert.equal(await res.text(),method==='HEAD'?'':'Install Luma')
+      assert.equal(res.headers.get('Cache-Control'),'no-store, no-transform')
+      for(const header of ['Content-Security-Policy','Permissions-Policy','Referrer-Policy'])
+        assert.equal(res.headers.get(header),common.headers.get(header))
+    }
+    for(const path of ['android?pair=example','ios/private','ios/','%69os','unknown']){
+      const res=await get(origin+'/install/'+path,method)
+      assert.equal(res.status,404,path)
+    }
+    assert.deepEqual(assets,[])
+  }
+})
+
 test('workerd serves workspace deep links with the same private shell and headers for GET and HEAD',async t=>{
   const html=readFileSync(new URL('./public/workspace.html',import.meta.url),'utf8')
   const assets=[],outbound=[]

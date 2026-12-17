@@ -1,4 +1,4 @@
-import {releasePage,releasePrompt,assetRoot,packages} from './release.js'
+import {installOrigin,releasePage,releasePrompt,assetRoot,packages} from './release.js'
 import icons from './icons.js'
 
 const $ = id => document.getElementById(id)
@@ -17,6 +17,7 @@ function detect() {
   return ''
 }
 
+for(const key of ['ios','android']) $(key+'-setup').href=installOrigin+'/'+key
 const recommended = detect()
 let selected
 const guide = $('tailscale-guide')

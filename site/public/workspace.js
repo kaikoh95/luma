@@ -878,6 +878,9 @@ function lostSession(problem){
   throw new Error(signInError)
 }
 function status(value,warn=false){
+  // A late operation may still report a sign-in requirement after reset.
+  // The guest page already presents that action.
+  if(!account && value===signInError) return
   if($('status').textContent!==value) $('status').textContent=value
   $('status').classList.toggle('warn',warn)
 }
@@ -4556,14 +4559,17 @@ function checkAccount(){
     try{
       const response=await fetch('/api/session',{cache:'no-store',redirect:'error',
         headers:{'X-Luma-Workspace':'1'},signal:signalFor(8000)})
-      if(!response.ok) return
-      const next=await response.json()
+      // A confirmed expired session follows the same quiet guest transition
+      // as a successful session check with no user. Keep transient failures separate.
+      const expired=response.status===401 || response.status===403
+      if(!expired && !response.ok) return
+      const next=expired?{user:null}:await response.json()
       if(version!==accountCheckVersion) return
       if(snapshot!==generation || previous!==binding) return checkAccount()
       if(working || document.hidden || !online){accountCheckQueued=true;return}
       if(next.user===null){
         if(account && next.supabase) configureLogin(next.supabase)
-        if(account) lostSession()
+        if(account) clearAccount()
         return
       }
       if(!next.user?.email || typeof next.binding!=='string' || !next.binding || next.binding===binding) return

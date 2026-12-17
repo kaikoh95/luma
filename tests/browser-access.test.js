@@ -211,6 +211,10 @@ test('install page publishes only desktop packages before pairing, with accurate
     const page=await request(origin,'/install')
     assert.match(page.headers['content-type'],/^text\/html/)
     assert.match(page.bytes.toString(),/Install Luma/)
+    for(const platform of ['ios','android']){
+      const guide=await request(origin,'/install/'+platform,{status:origin===mac?200:401})
+      if(origin===mac) assert.deepEqual(guide.bytes,page.bytes)
+    }
     const manifest=(await request(origin,'/releases/manifest.json')).json
     assert.equal(manifest.files.length,2)
     for(const name of old) await request(origin,'/releases/'+name,{status:404})

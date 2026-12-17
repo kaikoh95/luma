@@ -10,7 +10,7 @@ import {gzipSync,brotliCompressSync,constants as zlib} from 'node:zlib'
 import {tasks} from './lib/tasks.js'
 import {identity,publicSupabase} from './lib/auth.js'
 import {headers} from './lib/headers.js'
-import {workspaceRoute} from './public/workspace-routes.js'
+import {installPlatformRoute,workspaceRoute} from './public/workspace-routes.js'
 
 export const origin='https://luma.kaikoh.io'
 const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',txt:'text/plain; charset=utf-8',xml:'application/xml',png:'image/png',webp:'image/webp',ico:'image/x-icon',woff2:'font/woff2',webmanifest:'application/manifest+json'}
@@ -138,11 +138,12 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
   const server=createServer({maxHeaderSize:16384,requestTimeout:18000,headersTimeout:12000},async(req,res)=>{
     const path=req.url.split('?')[0]
     const workspace=path===req.url && workspaceRoute(path)
+    const assetPath=installPlatformRoute(req.url)?'/install':path
     const fail=status=>{res.statusCode=status;res.end()}
-    headers(res,path==='/',supabase,!!workspace || path==='/workspace',origin,path==='/privacy'||path==='/install'||path==='/account')
+    headers(res,path==='/',supabase,!!workspace || path==='/workspace',origin,path==='/privacy'||assetPath==='/install'||path==='/account')
     if(req.headers.host!==new URL(origin).host) return fail(404)
     if(trustTunnel && req.headers['x-forwarded-proto']!=='https'){
-      if(req.headers['x-forwarded-proto']==='http' && req.method==='GET' && (pages.has(path) || workspace)){
+      if(req.headers['x-forwarded-proto']==='http' && req.method==='GET' && (pages.has(assetPath) || workspace)){
         res.setHeader('Location',origin+path)
         return fail(308)
       }
@@ -184,7 +185,7 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
         res.setHeader('Location',workspace.path)
         return fail(302)
       }
-      const asset=pages.get(workspace?'/workspace':path)
+      const asset=pages.get(workspace?'/workspace':assetPath)
       if(!asset) return fail(404)
       const {type,files,versioned,pdf}=asset
       if(pdf) res.setHeader('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'; base-uri 'none'")

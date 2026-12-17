@@ -3,7 +3,7 @@ import {isIP} from 'node:net'
 import {createTaskStore,tasks} from '../lib/tasks.js'
 import {identity,publicSupabase} from '../lib/auth.js'
 import {headers as portalHeaders} from '../lib/headers.js'
-import {workspaceRoute} from '../public/workspace-routes.js'
+import {installPlatformRoute,workspaceRoute} from '../public/workspace-routes.js'
 import {origin,version} from '../build/cloud/generated.js'
 
 const api=new Set(['/api/session','/api/tasks'])
@@ -44,11 +44,13 @@ export default {
       if(workspace && workspace.path!==path)
         return new Response(null,{status:302,headers:{Location:workspace.path,'Cache-Control':'no-store'}})
       if(path.startsWith('/workspace/') && !workspace) return error(404)
-      const response=await env.ASSETS.fetch(workspace && path!=='/workspace'
-        ?new Request(origin+'/workspace',request):request)
+      const installer=!url.search && installPlatformRoute(path)
+      if(path.startsWith('/install/') && !installer) return error(404)
+      const assetPath=workspace?'/workspace':installer?'/install':path
+      const response=await env.ASSETS.fetch(assetPath===path?request:new Request(origin+assetPath,request))
       if(!response.headers.get('content-type')?.startsWith('text/html')) return response
       const headers=new Headers(response.headers)
-      portalHeaders({setHeader:(name,value)=>headers.set(name,value)},path==='/',publicSupabase(options(env).supabase),!!workspace || path==='/workspace',origin,path==='/privacy'||path==='/install'||path==='/account')
+      portalHeaders({setHeader:(name,value)=>headers.set(name,value)},path==='/',publicSupabase(options(env).supabase),!!workspace || path==='/workspace',origin,path==='/privacy'||assetPath==='/install'||path==='/account')
       headers.set('Cache-Control','no-store, no-transform')
       return new Response(response.body,{status:response.status,headers})
     }catch{return error(503)}

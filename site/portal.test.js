@@ -77,6 +77,10 @@ test('portal versions appearance, usage charts and their shared assets together'
     assert.deepEqual(await nav('/workspace/'+path),[404,undefined])
   const version=page.match(/src="\/workspace\.js(\?v=[a-f0-9]+)"/)[1]
   const install=await get('/install')
+  for(const platform of ['ios','android','macos','windows','linux-x64','linux-arm64'])
+    assert.ok(await get('/install/'+platform)===install,platform)
+  for(const path of ['android?pair=example','ios/private','ios/','%69os','unknown'])
+    assert.deepEqual(await nav('/install/'+path),[404,undefined])
   assert.ok(install.includes('/install-page.js'+version) && install.includes('/install-page.css'+version))
   assert.ok((await get('/workspace-view.js'+version)).includes('/install-page.js'+version))
   assert.ok((await get('/install-page.js'+version)).includes('/release.js'+version))

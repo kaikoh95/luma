@@ -52,7 +52,9 @@
       "operatingSystem": [
         "macOS",
         "Windows",
-        "Linux"
+        "Linux",
+        "iOS",
+        "Android"
       ],
       "description": "Use your own AI to run tasks across paired machines, coordinate multiple agents and schedule recurring work on desktop or web. No Luma subscription required.",
       "downloadUrl": "https://luma.kaikoh.io/install",
@@ -292,8 +294,9 @@
       <div class="heading">
         <div>
           <h2 id="download-title">Get Luma</h2>
-          <p>Free development builds. No sign-in required.</p>
+          <p>Download a desktop build or follow the steps to build the app for your phone.</p>
         </div>
+        <a class="text-link" href="/install">Install Luma <svg aria-hidden="true"><use href="#arrow"/></svg></a>
       </div>
       <div class="builds">
         <a id="macos" class="build" href="https://github.com/kaikoh95/luma/releases/latest/download/Luma-macOS-arm64.dmg">
@@ -316,15 +319,15 @@
           <span><strong>Linux Arm64</strong><small>Arm processors · Desktop Linux</small></span>
           <svg aria-hidden="true"><use href="#download"/></svg>
         </a>
-        <a class="build mobile-source" href="https://github.com/kaikoh95/luma/tree/main/ios" target="_blank" rel="noopener noreferrer">
+        <a class="build mobile-source" href="#install-ios">
           <span class="platform violet"><svg aria-hidden="true"><use href="#phone"/></svg></span>
           <span><strong>iOS</strong><small>Sign with Xcode on a Mac</small></span>
-          <svg aria-hidden="true"><use href="#external"/></svg>
+          <svg aria-hidden="true"><use href="#arrow"/></svg>
         </a>
-        <a class="build mobile-source" href="https://github.com/kaikoh95/luma/tree/main/android" target="_blank" rel="noopener noreferrer">
+        <a class="build mobile-source" href="#install-android">
           <span class="platform teal"><svg aria-hidden="true"><use href="#phone"/></svg></span>
           <span><strong>Android</strong><small>Build with Android Studio or Gradle</small></span>
-          <svg aria-hidden="true"><use href="#external"/></svg>
+          <svg aria-hidden="true"><use href="#arrow"/></svg>
         </a>
       </div>
     </section>
@@ -335,7 +338,7 @@
       <ol>
         <li><h3>Pick a computer</h3><p>Install Luma on a Mac, Windows PC or Linux computer. This is your coordinator. Keep it awake with Luma running so scheduled tasks can start on time.</p></li>
         <li><h3>Choose your AI</h3><p>Open <strong>Settings → Luma intelligence</strong> and scan your computer. Choose a provider, review its permissions and save.</p></li>
-        <li><h3>Connect your devices</h3><p>Use Luma locally or pair computers on trusted Wi-Fi without an account. To receive actions on your phone, build and sign the iOS or Android app and pair it. The app checks available actions and on-device AI. For browser access, <a href="#hosting">choose a web portal</a>.</p></li>
+        <li><h3>Connect your devices</h3><p>Use Luma locally or pair computers on trusted Wi-Fi without an account. To receive actions on your phone, build and sign the <a href="#install-ios">iOS</a> or <a href="#install-android">Android</a> app and pair it. The app checks available actions and on-device AI. For browser access, <a href="#hosting">choose a web portal</a>.</p></li>
       </ol>
     </section>
 
@@ -379,16 +382,74 @@
         </details>
         <details id="installation">
           <summary>How do I install Luma?</summary>
-          <p>Choose the <a href="/install">download for your device</a>. Keep system protections on. If your system blocks the app, stop the installation.</p>
+          <p>Choose your device on the <a href="/install">Install Luma page</a>. Keep system protections on. If your system blocks the app, stop the installation.</p>
           <dl class="systems">
             <dt>Mac</dt><dd><strong>Apple silicon · macOS 14 or later</strong>. Open the DMG, drag Luma to Applications and eject the disk image. Open Luma from Applications and check for its Dock icon. This development build is ad hoc signed without Apple notarization. Stop if macOS blocks it.</dd>
             <dt>Windows</dt><dd><strong>Windows x64 · Unsigned development build</strong>. On Windows, extract the entire ZIP under your user profile. Keep the coordinator folder beside Luma.exe. Open Luma.exe. Choose Start coordinator to host a dashboard here, or Connect to coordinator to join an existing one. Stop if Windows blocks this build.</dd>
             <dt>Linux</dt><dd><strong>Linux x64 or arm64 · Kernel 4.18+ · glibc 2.28+</strong>. On Linux, check uname -m. Choose x64 for x86_64 or arm64 for aarch64. Extract the archive under your home directory. Run ./Luma.sh in the extracted folder as a regular user. Keep the terminal open. Automatic browser launch needs xdg-open.</dd>
-            <dt>iOS</dt><dd><strong>iOS 17+ · Mac with Xcode 26.1+</strong>. Open the <a href="https://github.com/kaikoh95/luma/tree/main/ios">iOS project</a>, select your signing team and run it on your iPhone. A free Apple Account works with Personal Team. Rebuild and install every 7 days.</dd>
-            <dt>Android</dt><dd><strong>Android 8+</strong>. Open the <a href="https://github.com/kaikoh95/luma/tree/main/android">Android project</a> in Android Studio, select your phone and click Run. Or build a locally signed debug APK with Gradle and install it with adb.</dd>
+            <dt>iOS</dt><dd><strong>iOS 17+ · Mac with Xcode 26.1+</strong>. <a href="#install-ios">iOS steps and AI prompt</a></dd>
+            <dt>Android</dt><dd><strong>Android 8+ · Android Studio or Gradle and the Android SDK</strong>. <a href="#install-android">Android steps and AI prompt</a></dd>
             <dt>Web</dt><dd><span id="web-install-note">Use Luma in your browser. No installation needed, you just need to pair the machines you want to control.</span> <a href="/workspace">Open the web workspace</a>.</dd>
           </dl>
         </details>
+        <!-- Phone installation guides -->
+        <details id="install-ios" class="phone-guide">
+          <summary>How do I install Luma on iOS?</summary>
+          <div class="phone-requirements">
+            <strong>iOS 17+ · Mac with Xcode 26.1+</strong>
+            <a class="text-link" href="https://github.com/kaikoh95/luma/tree/main/ios" target="_blank" rel="noopener noreferrer">View source on GitHub <svg aria-hidden="true"><use href="#external"/></svg></a>
+          </div>
+          <ol>
+            <li>Connect your iPhone to the Mac by USB. Trust the Mac and enable Developer Mode if prompted.</li>
+            <li>Get the source from GitHub and open ios/Luma.xcodeproj in Xcode. In Signing &amp; Capabilities, choose your team for Luma and LumaQuick.</li>
+            <li>Choose your iPhone, select the Luma scheme and click Run. With a free Apple Account, choose Personal Team and reinstall every 7 days.</li>
+          </ol>
+          <div class="setup-helper">
+            <p>Paste this into a coding agent on the connected Mac. In Luma, choose the connected Mac and its native agent in Chat settings.</p>
+            <button type="button" class="setup-copy" hidden>Copy AI prompt</button>
+            <span role="status"></span>
+            <details>
+              <summary>View prompt</summary>
+              <pre tabindex="0" aria-label="iOS installation prompt">Help me install Luma on my iPhone connected to this computer. Check the device and build tools. If several devices are connected, ask me which one to use.
+
+Use the source from https://github.com/kaikoh95/luma and follow docs/mobile.md. Ask before downloading or changing files. Use Xcode 26.1 or later on this Mac. Open ios/Luma.xcodeproj and build the Luma scheme for my iPhone with my configured signing team for Luma and LumaQuick. If signing needs attention, tell me which target to check. Explain the 7-day renewal if I use Personal Team.
+
+Confirm the target with me before installing or updating. Keep existing data and system protections intact. Leave sign-in, signing choices, device trust, permissions and pairing to me. Never ask for credentials or a pairing link.
+
+Verify the installed version. Guide me through pairing. On your main computer, choose Machines → + to create an invitation. In Luma on your phone, open This iPhone and scan the QR code or paste the private link. Confirm your account and review phone access. Keep Luma open on your phone to receive tasks. Check available actions and only offer on-device AI if the phone reports it as ready.</pre>
+            </details>
+          </div>
+          <p><strong>Pair your phone.</strong> On your main computer, choose Machines → + to create an invitation. In Luma on your phone, open This iPhone and scan the QR code or paste the private link. Confirm your account and review phone access. Keep Luma open on your phone to receive tasks.</p>
+        </details>
+        <details id="install-android" class="phone-guide">
+          <summary>How do I install Luma on Android?</summary>
+          <div class="phone-requirements">
+            <strong>Android 8+ · Android Studio or Gradle and the Android SDK</strong>
+            <a class="text-link" href="https://github.com/kaikoh95/luma/tree/main/android" target="_blank" rel="noopener noreferrer">View source on GitHub <svg aria-hidden="true"><use href="#external"/></svg></a>
+          </div>
+          <ol>
+            <li>Connect your phone by USB. Enable USB debugging in Developer options and approve the computer on your phone.</li>
+            <li>Get the source from GitHub. Open the android folder in Android Studio and let Gradle finish syncing.</li>
+            <li>Select your phone and click Run. From a terminal, you can also build with gradle assembleDebug and install the debug APK with adb.</li>
+          </ol>
+          <div class="setup-helper">
+            <p>Paste this into a coding agent on the connected computer. In Luma, choose the connected Mac and its native agent in Chat settings.</p>
+            <button type="button" class="setup-copy" hidden>Copy AI prompt</button>
+            <span role="status"></span>
+            <details>
+              <summary>View prompt</summary>
+              <pre tabindex="0" aria-label="Android installation prompt">Help me install Luma on my Android phone connected to this computer. Check the device and build tools. If several devices are connected, ask me which one to use.
+
+Use the source from https://github.com/kaikoh95/luma and follow docs/mobile.md. Ask before downloading or changing files. Check for the Android SDK, Gradle and adb. Follow android/README.md to build the locally signed debug APK with ML Kit. Use adb to install it on the selected Android phone only. Stop if the signing key does not match an existing installation.
+
+Confirm the target with me before installing or updating. Keep existing data and system protections intact. Leave sign-in, signing choices, device trust, permissions and pairing to me. Never ask for credentials or a pairing link.
+
+Verify the installed version. Guide me through pairing. On your main computer, choose Machines → + to create an invitation. In Luma on your phone, open This phone and scan the QR code or paste the private link. Confirm your account and review phone access. Keep Luma open on your phone to receive tasks. Check available actions and only offer on-device AI if the phone reports it as ready.</pre>
+            </details>
+          </div>
+          <p><strong>Pair your phone.</strong> On your main computer, choose Machines → + to create an invitation. In Luma on your phone, open This phone and scan the QR code or paste the private link. Confirm your account and review phone access. Keep Luma open on your phone to receive tasks.</p>
+        </details>
+        <!-- End phone installation guides -->
         <details id="setup-assistant">
           <summary>Can an AI assistant help me install Luma?</summary>
           <div class="setup-helper">

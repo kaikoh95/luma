@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {randomBytes} from 'node:crypto'
 import {setTimeout as delay} from 'node:timers/promises'
 import {site} from '../hub/cloud.js'
+import {phoneSetup} from '../web/release.js'
 import {pairingSecrets} from '../hub/pairing-code.js'
 import {portalFixture} from './portal-outbound-ui.js'
 import {checkMachineRail} from './sidebar-layout.js'
@@ -68,6 +69,13 @@ await portalFixture(async({page,hub,web,desk,cloud,settled,refresh})=>{
   assert.match(await install.locator('#download').getAttribute('href'),/releases\/latest\/download\/Luma-Windows-x64.zip$/)
   await install.locator('#review-prompt').click()
   assert.match(await install.locator('#prompt').innerText(),/Luma-Windows-x64.zip/)
+  for(const key of ['ios','android']){
+    await install.locator('[data-platform='+key+']').click()
+    assert.equal(await install.locator('#prompt').textContent(),phoneSetup(key).prompt)
+    assert.equal(await install.locator('#phone-source').getAttribute('href'),phoneSetup(key).source)
+    assert(await install.locator('#phone-pairing').isVisible())
+    assert.equal(new URL(page.url()).pathname,'/workspace/install')
+  }
   assert(!hub.invite)
   for(const width of [1280,320]){
     await page.setViewportSize({width,height:780})
