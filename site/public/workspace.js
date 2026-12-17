@@ -18,7 +18,7 @@ import {phoneSummary,remoteHeader,remoteDesktops,desktopControl,inputQueue,banne
 import {tmuxReceipt,tmuxCard,chatReply,loadSessionView} from '/tmux-card.js'
 import {renderOutputs,chatResults,chatApprovalScope,chatAvatar} from '/chat-rich.js'
 import {createChats} from '/workspace-chat.js'
-import {followUps,linkedSession,linkedProgress,linkedChatFeed,mergeLinkedTurns,screenTaskTurn} from '/chat-history.js'
+import {followUps,linkedSession,linkedChildTurn,linkedProgress,linkedChatFeed,mergeLinkedTurns,screenTaskTurn} from '/chat-history.js'
 import * as poolAPI from '/workspace-pools.js'
 
 const {accountKey,openPools,exchange,linkPool,invitation,legacyAccess,removeLegacy}=poolAPI
@@ -550,7 +550,7 @@ async function stopLuma(id,turnId){
 async function openLuma(id,turnId){
   const row=head(id),source=chats,page=location.href
   const linked=t=>{
-    if(t?.linked) return linkedLuma(id,turnId)
+    if(t?.linked) return t.turnId===turnId && (linkedLuma(id,turnId) || linkedChildTurn(t,head(t.parentChatId)))
     if(!ownTurn(t,id,turnId) || turns.get(id)?.turnId!==turnId) return false
     if(row.luma) return t.luma===true
     const parent=turns.get(row.parentChatId)
@@ -562,7 +562,7 @@ async function openLuma(id,turnId){
   if(working || !valid()) throw Error(lumaUnavailable)
   if(assistance?.session && id!==chatId) throw Error('Finish screen control before switching chats.')
   // A delegation has no browser transcript until the owner chooses it.
-  if(!row.luma && !source.messages(id).length){
+  if(!row.linked && !row.luma && !source.messages(id).length){
     await lumaRequest(async version=>{
       if(!valid()) throw Error(lumaUnavailable)
       const {session:t,result,delegatedPrompt:prompt}=await task('sessions',{op:'status',chatId:id,turnId})
@@ -3474,7 +3474,7 @@ function paintTurn(){
   renderMachineWarning()
   handoff.sync()
   const t=head(chatId),active=inFlight(t)
-  results.sync(t && ownTurn(t)?t:null,latest?.devices)
+  results.sync(t && (ownTurn(t) || t.linked && linkedLuma(t.chatId,t.turnId))?t:null,latest?.devices)
   if(!active || t.browserStart || t.turnId!==steering || t.linked && !controlsLinked(t,true)) steering=null
   const bar=$('chat-session')
   const next=$('agent-continue')

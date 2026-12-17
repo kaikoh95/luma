@@ -17,7 +17,7 @@ const enrolled=id=>typeof id==='string' && /^[0-9a-f]{32}$/.test(id)
 const uuid=id=>typeof id==='string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)
 const active=state=>state==='running'||state==='queued'||state==='waiting'
 const states=new Set(['running','queued','waiting','complete','stopped','failed','review'])
-const readable=row=>interactive(row) && !row.historyCleared && states.has(row.state) && uuid(row.chatId) && uuid(row.turnId) &&
+const readable=row=>!row.historyCleared && states.has(row.state) && uuid(row.chatId) && uuid(row.turnId) &&
   (row.target===baseId || uuid(row.target)) && Number.isFinite(Date.parse(row.updatedAt)) &&
   typeof row.text==='string' && row.text.isWellFormed() && !!row.text.trim()
 
@@ -98,6 +98,7 @@ function answer(row,state){
   // A live task has no assistant reply yet. Its current stage comes from state.
   if(active(state)) return state==='waiting'?'Waiting for input.':''
   if(state==='stopped') return 'Stopped.'
+  if(row.parentChatId) return state==='complete'?'Delegated task finished.':'Delegated task needs attention.'
   if(row.engine?.name==='tmux' || row.liveQuery?.kind==='tmux' || row.agent?.steps?.some(step=>step.tool==='live.tmux'))
     return 'Check tmux on the original device.'
   if(row.jobId || row.offerId) return state==='failed'?'Action failed.':'Check the action on the original device.'
@@ -112,14 +113,14 @@ function visible(sessions,row){
   const last=cache.get(row)
   const time=active(state)?last?.runningSince||row.updatedAt:row.updatedAt
   const reply=answer(row,state),luma=row.luma===true
-  const settings=execution(row.agent?.execution)
+  const settings=row.parentChatId?undefined:execution(row.agent?.execution)
   if(last && last.time===time && last.text===row.text && last.value.reply===reply && last.value.state===state &&
       JSON.stringify(last.value.agent?.execution)===JSON.stringify(settings) &&
       last.value.target===target && last.value.requestedTarget===requestedTarget && last.value.luma===luma &&
       last.value.chatId===chatId && last.value.turnId===turnId)
     return last
-  const agent=active(state)?settings && {execution:settings}:activity(row,settings)
-  const value={chatId,turnId,text:requestText(row.text),reply,state,updatedAt:new Date(time).toISOString(),target,luma,
+  const agent=row.parentChatId?undefined:active(state)?settings && {execution:settings}:activity(row,settings)
+  const value={chatId,turnId,text:row.parentChatId?'Delegated task':requestText(row.text),reply,state,updatedAt:new Date(time).toISOString(),target,luma,
     ...(requestedTarget?{requestedTarget}:{}),...(agent?{agent}:{})}
   const digest=createHash('sha256').update(JSON.stringify(value)).digest('base64url')
   const entry={value,digest,text:row.text,time,runningSince:active(state)?time:undefined}
@@ -131,17 +132,38 @@ function visible(sessions,row){
 // and archive flags for a mixed chat could disclose local IDs and turn order.
 function* sharedRows(sessions,self,other){
   const held=new Set(sessions.hub.data.cloud.localWork?.chatIds)
-  for(const row of sessions.rows){
-    if(row.account==='owner' && (row.self===self || row.self===other) && !held.has(row.chatId) && readable(row)) yield row
+  const rows=sessions.rows.filter(row=>row.account==='owner' && (row.self===self || row.self===other) &&
+    !held.has(row.chatId) && readable(row))
+  const parentKey=(sender,chat,turn)=>JSON.stringify([sender,chat,turn])
+  const parents=new Set(rows.filter(row=>interactive(row) && row.luma && row.delegating).map(row=>parentKey(row.self,row.chatId,row.turnId)))
+  const owned=parents.size && new Set(sessions.hub.devices(self).filter(device=>!device.shared && device.accountId==='owner').map(device=>device.id))
+  for(const row of rows) if(interactive(row) || (!row.scheduleId && !row.agentGoalId && !row.goalId &&
+    owned && owned.has(row.target) && parents.has(parentKey(row.self,row.parentChatId,row.parentTurnId)))) yield row
+}
+
+// Only links between exact rows already visible in this owner projection.
+// Keep prompts, provider settings and job details in their original turns.
+function delegationLinks(sessions,rows,other){
+  const visible=new Map(rows.filter(row=>row.self===other).map(row=>[row.turnId,row]))
+  const links=new Map()
+  for(const row of visible.values()){
+    if(!row.luma || !row.delegating) continue
+    const delegates=sessions.delegates(row,child=>visible.get(child.turnId)===child).map(task=>({
+      chatId:task.chatId,turnId:task.turnId,target:task.target,state:task.state,detail:task.detail,
+      ...(task.needsInput?{needsInput:true}:{})}))
+    if(!delegates.length) continue
+    links.set(row,{delegates})
+    for(const {turnId} of delegates) links.set(visible.get(turnId),{parentChatId:row.chatId,parentTurnId:row.turnId})
   }
+  return links
 }
 
 // Admission order, not timestamps, determines the head. A newer private
 // turn or competing worker must never let a stale control reach older work.
-function linkedControls(sessions,self,other){
+function linkedControls(sessions,self,other,shared=[...sharedRows(sessions,self,other)]){
   const seen=new Set(),controls=new Map()
   if(sessions.closed) return controls
-  const held=new Set(sessions.hub.data.cloud.localWork?.chatIds)
+  const visible=new Set(shared)
   const pending=row=>row.jobId && row.state!=='stopped' &&
     ['pending','running'].includes(sessions.references(row).job?.status)
   for(const row of sessions.liveRows){
@@ -154,7 +176,7 @@ function linkedControls(sessions,self,other){
       continue
     }
     seen.add(chatId)
-    if(row.self!==other || held.has(chatId) || row.browserOnly || row.goalSelection?.paired || !readable(row)) continue
+    if(row.self!==other || !visible.has(row) || row.browserOnly || row.goalSelection?.paired) continue
     const running=active(row.state) && sessions.active.get(row)?.signal.aborted===false
     if(running || pending(row)) controls.set(chatId,row)
   }
@@ -260,7 +282,7 @@ export async function respondLinkedDevice(sessions,self,row,{handoffId,decision,
   return {ok:true}
 }
 
-export function linkedSession(sessions,self,row,handoffId){
+export function linkedSession(sessions,self,row,handoffId,delegation){
   const marker=sessions.handoffs.view(row)
   const prompt=marker && sessions.handoffs.view(row,true)
   const allowed=marker?prompt && review(sessions,self,row,prompt):deviceReview(sessions,self,row)
@@ -270,19 +292,21 @@ export function linkedSession(sessions,self,row,handoffId){
   const jobId=row.agent?.pending||row.jobId
   const job=jobId && sessions.hub.data.jobs.find(j=>j.id===jobId && j.from===row.self)
   const pending=job?.status==='pending' && !job.approvedUntil
-  const agent=activity(row,execution(row.agent?.execution),true)
+  const agent=row.parentChatId && row.agent?{steps:linkedSteps(row.agent.steps),files:[],stepCount:row.agent.stepCount}:
+    activity(row,execution(row.agent?.execution),true)
   if(agent){
     agent.live=true
     agent.serial=sessions.events.serial(row)
     if(allowed) agent.handoff=handoffId?allowed:{id:allowed.id,kind:allowed.kind}
   }
-  const delegated=row.delegating && sessions.delegates(row).some(child=>child.needsInput)
+  const links=delegation??delegationLinks(sessions,[...sharedRows(sessions,self,row.self)],row.self).get(row)
+  const delegated=links?.delegates?.some(child=>child.needsInput)
   const linkedReview=pending && !allowed || delegated || marker && !allowed
   const detail=linkedReview || marker || allowed?'Waiting for your input':
     delegateActivity(row,job) || (job?.status==='running'?'Running on the machine':job?'Waiting for the machine':'Working on your request')
   return {chatId,turnId,target,updatedAt,detail,luma:row.luma===true,state:active(row.state)?row.state:'waiting',
-    linked:true,linkedControl:true,...(row.browserStart?{linkedStopOnly:true,browserStart:true}:{}),
-    ...(linkedReview?{linkedReview:true}:{}),
+    linked:true,linkedControl:true,...(row.browserStart || row.parentChatId?{linkedStopOnly:true}:{}),...(row.browserStart?{browserStart:true}:{}),
+    ...(linkedReview?{linkedReview:true}:{}),...links,
     ...(requestedTarget?{requestedTarget}:{}),...(agent?{agent}:{})}
 }
 
@@ -358,13 +382,14 @@ export function linkedHistory(sessions,self,archives){
   const link=binding(sessions.hub,self)
   if(!link) return
   const {other,scope}=link
-  const controls=linkedControls(sessions,self,other)
+  const shared=[...sharedRows(sessions,self,other)],delegations=delegationLinks(sessions,shared,other)
+  const controls=linkedControls(sessions,self,other,shared)
   const archived=archives && new Set(sessions.hub.data.chatArchives?.[other])
   const rows=[],live=[],older=new Map(),newer=new Map(),ordinals=new Map()
   const anchors=[],hash=createHash('sha256').update(JSON.stringify(['luma.history.v1',...scope]))
   // Source order is admission order. A long task can finish later than its
   // neighbors, and device clocks need not agree. Supply both local anchors.
-  for(const row of sharedRows(sessions,self,other)){
+  for(const row of shared){
     const {chatId,turnId}=row
     const order=ordinals.get(chatId)||0
     ordinals.set(chatId,order+1)
@@ -374,16 +399,18 @@ export function linkedHistory(sessions,self,archives){
     }else{
       if(archived?.has(chatId)) archives.add(chatId)
       const {value,digest}=visible(sessions,row),after=newer.get(chatId)
-      const item={...value,order,...(after?{after}:{})}
+      const links=delegations.get(row)
+      const item={...value,...links,order,...(after?{after}:{})}
       if(controls.get(chatId)===row){
-        if(archives) live.push(linkedSession(sessions,self,row))
+        if(archives) live.push(linkedSession(sessions,self,row,undefined,links||{}))
         item.linkedControl=true
-        if(row.browserStart) item.linkedStopOnly=true
-        hash.update(row.browserStart?'stop':'steer')
+        if(row.browserStart || row.parentChatId) item.linkedStopOnly=true
+        hash.update(item.linkedStopOnly?'stop':'steer')
       }
       anchors.push(item)
       rows.push(item)
       hash.update(digest)
+      if(links) hash.update(JSON.stringify(links))
     }
   }
   for(let i=anchors.length-1;i>=0;i--){
@@ -423,6 +450,7 @@ export function checkLinkedTurn(sessions,self,chatId,turnId,retiredId,prior){
   if(!link) return
   const {other}=link
   if(prior){
+    requireThat(!prior.parentChatId,409,'Continue delegated work in its original workspace.')
     // A handoff can only extend the exact visible turn the viewer selected.
     // Check admission order, including completed work from the other owner.
     for(const row of sharedRows(sessions,self,other)){
@@ -435,6 +463,7 @@ export function checkLinkedTurn(sessions,self,chatId,turnId,retiredId,prior){
   for(const row of sessions.rows){
     if(row.self!==other || row.account!=='owner') continue
     requireThat(!uuid(row.turnId) || row.turnId.toLowerCase()!==key,409,duplicate)
+    if(row.chatId===chatId) requireThat(!row.parentChatId,409,'Continue delegated work in its original workspace.')
     if(row.chatId===chatId && row!==prior) requireThat(!active(sessions.summary(row,true).state),409,
       'This conversation is active on the other device. Wait for it to finish there.')
   }

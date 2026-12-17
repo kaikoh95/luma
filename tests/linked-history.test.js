@@ -126,6 +126,29 @@ test('linked surfaces decide the same pending machine action and hand back the o
   assert.deepEqual(hub.data.jobs.map(job=>job.status).sort(),['cancelled','done'])
 })
 
+test('a linked parent exposes only its visible child turn references and safe status',async t=>{
+  const {hub,mac,web,history}=await ownerAgent(t)
+  const parent=stored(mac.id,{text:'Delegate a checklist',luma:true,delegating:true})
+  const relation={parentChatId:parent.chatId,parentTurnId:parent.turnId}
+  const child=stored(mac.id,{...relation,text:'Shared child task',agent:{provider:'Private provider metadata',steps:[]}})
+  const hidden=stored(mac.id,{...relation,text:'Private local child'})
+  const foreign=stored(web.id,{...relation,text:'Other sender child'})
+  const guest=stored(mac.id,{...relation,account:'guest',text:'Other account child'})
+  hub.sessions.rows.unshift(guest,foreign,hidden,child,parent)
+  const publicHistory=await history(web)
+  const summary=publicHistory.rows.find(row=>row.turnId===parent.turnId)
+  assert.deepEqual(summary.delegates,[{chatId:child.chatId,turnId:child.turnId,target:'mac',state:'complete',detail:'Finished'},
+    {chatId:hidden.chatId,turnId:hidden.turnId,target:'mac',state:'complete',detail:'Finished'}])
+  assert.doesNotMatch(JSON.stringify(publicHistory.rows),/Other sender child|Other account child|Private provider metadata|Shared child task|Private local child/)
+  hub.data.cloud.localWork={chatIds:[hidden.chatId]}
+  const filtered=await history(web)
+  assert.notEqual(filtered.revision,publicHistory.revision)
+  assert.deepEqual(filtered.rows.find(row=>row.turnId===parent.turnId).delegates,[summary.delegates[0]])
+  assert.doesNotMatch(JSON.stringify(filtered),new RegExp(hidden.chatId+'|Private local child'))
+  assert.deepEqual(Object.fromEntries(Object.entries(filtered.rows.find(row=>row.turnId===child.turnId))
+    .filter(([key])=>key.startsWith('parent'))),relation)
+})
+
 test('a browser handoff cannot skip a newer completed turn in the linked owner transcript',t=>{
   const {sessions,web}=fixture(t)
   const prior=stored(web),{chatId}=prior,other=stored('mac',{chatId})

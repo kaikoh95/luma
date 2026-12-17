@@ -262,7 +262,7 @@ export class ChatSessions {
     return this.rows.filter(child=>child.self===row.self && child.account===row.account &&
       child.parentChatId===row.chatId && child.parentTurnId===row.turnId)
   }
-  delegates(row){
+  delegates(row,include=()=>true){
     const children=this.children(row)
     if(!children.length || !this.hub.agent.canConfigure(row.self)) return []
     const visible=new Set(this.hub.devices(row.self).map(d=>d.id))
@@ -271,6 +271,7 @@ export class ChatSessions {
       const {chatId,turnId,target}=child
       if(latest.has(chatId) || !visible.has(target)) continue
       latest.add(chatId)
+      if(!include(child)) continue
       const pending=child.agent?.pending
       const job=pending && this.hub.data.jobs.find(j=>j.id===pending && j.from===row.self)
       const needsInput=busy(child.state) && (this.handoffs.has(child) || job?.status==='pending' && !job.approvedUntil)

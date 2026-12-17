@@ -124,8 +124,9 @@ export function createChats({pool,key,load,save,conditional=false}){
       })
       const last=heads.get(combined.at(-1))
       if(last){
-        const {turnId,target,requestedTarget,luma,state,updatedAt,agent}=last
+        const {turnId,target,requestedTarget,luma,state,updatedAt,agent,delegates,parentChatId,parentTurnId}=last
         linkedHeads.set(chat,{chatId:chat,turnId,target,luma,state,updatedAt,linked:true,
+          ...(parentChatId?{parentChatId,parentTurnId}:{}),...(delegates?{delegates}:{}),
           ...(requestedTarget?{requestedTarget}:{}),...(agent?{agent}:{}),
           ...(last.linkedControl===true?{linkedControl:true}:{}),...(last.linkedStopOnly===true?{linkedStopOnly:true}:{})})
       }

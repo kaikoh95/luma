@@ -190,9 +190,15 @@ try{
   const run=hub.agent.run.bind(hub.agent),responses=[]
   const prompt={question:'Which weekday works?',manual:'Check the open window on your Mac.',
     approval:'Open this public page in Luma Browser?'}
+  const delegatedParent='Delegate the timetable check',delegatedPrompt='Confirm the delegated date'
   hub.agent.run=async(self,task,row,...rest)=>{
     if(self!==deviceId) return run(self,task,row,...rest)
-    const kind=task.text==='Choose a workshop day'?'question':
+    if(task.text===delegatedParent){
+      row.agent={provider:'Fixture assistant',files:[],steps:[]}
+      await hub.sessions.delegate(row,[{machine:'mac',prompt:delegatedPrompt}])
+      return {reply:'The delegated timetable check finished.'}
+    }
+    const kind=['Choose a workshop day',delegatedPrompt].includes(task.text)?'question':
       task.text==='Review a page from the portal'?'approval':'manual'
     const review={tool:'askUser',title:'Private review detail',state:'running'}
     row.agent={provider:'Fixture assistant',modelLed:true,startedAt:new Date().toISOString(),rounds:2,
@@ -270,6 +276,21 @@ try{
   assert(requests.some(r=>r.op==='respond' && r.chatId===browserChat && r.turnId===browserTurn &&
     r.handoffId===browserSession.agent.handoff.id && r.linked && r.decision==='approve'))
   assert.deepEqual(responses.at(-1),{decision:'approve'})
+  const parent={chatId:randomUUID(),turnId:randomUUID(),text:delegatedParent,target:'mac',luma:true,
+    agent:true,modelFirst:true,background:true}
+  await hub.sessions.ask(deviceId,parent)
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+  await open(delegatedParent)
+  await page.click('.la-launch')
+  await popup.locator('.la-task').getByText('Needs you').click()
+  await transcript.getByText('Delegated task',{exact:true}).waitFor()
+  await page.locator('#handoff-message').getByText(prompt.question).waitFor()
+  await page.fill('#handoff-answer','Friday')
+  await page.click('#handoff-confirm')
+  await transcript.getByText('Delegated task finished.',{exact:true}).waitFor()
+  const child=hub.sessions.rows.find(r=>r.parentTurnId===parent.turnId)
+  assert(requests.some(r=>r.op==='respond' && r.turnId===child.turnId && r.linked && r.answer==='Friday'))
+  assert(!(await page.evaluate(()=>localStorage.getItem('chats')||'')).includes(delegatedPrompt))
   await open(ready.text)
   await transcript.getByText(ready.reply,{exact:true}).waitFor()
   hub.unpair(deviceId)

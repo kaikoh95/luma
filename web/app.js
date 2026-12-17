@@ -11,7 +11,7 @@ import {modelPicker,providerBadge} from './model-settings.js'
 import {agentPanel} from './agent.js'
 import {liveSessions,resumableSession,ownerRow as belongsToOwner,waitingChats,manualDevice} from './live-sessions.js'
 import {renderRich,renderOutputs,chatResults,chatApprovalScope,chatAvatar} from './chat-rich.js'
-import {readChats,mergeChats,linkedSession,linkedChatFeed,localConversation,projectPortalChats,screenTaskTurn,recordScreenTask,followUps} from './chat-history.js'
+import {readChats,mergeChats,linkedSession,linkedChildTurn,linkedChatFeed,localConversation,projectPortalChats,screenTaskTurn,recordScreenTask,followUps} from './chat-history.js'
 import {localReader} from './local-snapshot.js'
 import {poolPanel} from './pool.js'
 import {tmuxReceipt,tmuxCard,chatReply,loadSessionView} from './tmux-card.js'
@@ -187,9 +187,9 @@ function projectHistory(items=portalTurns){
 function linkedHead(chat){
   const end=chat?.items.at(-1)
   if(!end?.linked) return
-  const {turnId,updatedAt,target,requestedTarget,luma,phase,linkedControl,linkedStopOnly,agent}=end
+  const {turnId,updatedAt,target,requestedTarget,luma,phase,linkedControl,linkedStopOnly,agent,delegates,parentChatId,parentTurnId}=end
   return linkedSession(state,{chatId:chat.id,turnId,target,requestedTarget,luma,state:phase,updatedAt,
-    linked:true,linkedControl,linkedStopOnly,agent,detail:activePhase(phase) && !linkedControl?linkedMessage:''})
+    linked:true,linkedControl,linkedStopOnly,agent,delegates,parentChatId,parentTurnId,detail:activePhase(phase) && !linkedControl?linkedMessage:''})
 }
 const shownSession=chat=>linkedHead(chat) || state.chatSessions?.find(s=>s.chatId===chat?.id)
 function displayedSessions(){
@@ -2843,12 +2843,16 @@ async function openLuma(chatId,turnId){
   const scope=scopeOf(state),valid=()=>online && scope===scopeOf(state) && !dialog.open && resumeHistory()
   if(!valid()) throw Error(lumaError)
   const row=latestLuma(chatId)
-  const child=t=>t?.chatId===chatId && t.turnId===turnId && !!t.parentChatId && ownerRow(t) &&
-    latestLuma(t.parentChatId)?.luma && latestLuma(t.parentChatId).turnId===t.parentTurnId &&
-    latestLuma(t.parentChatId).delegates?.some(d=>d.chatId===chatId && d.turnId===turnId && d.target===(t.requestedTarget||t.target))
+  const child=t=>{
+    if(t?.chatId!==chatId || t.turnId!==turnId || !t.parentChatId || !ownerRow(t)) return false
+    const parent=latestLuma(t.parentChatId)
+    if(t.linked) return linkedChildTurn(t,parent)
+    return !parent?.linked && parent?.luma && parent.turnId===t.parentTurnId &&
+      parent.delegates?.some(d=>d.chatId===chatId && d.turnId===turnId && d.target===(t.requestedTarget||t.target))
+  }
   if(row?.turnId!==turnId || (!row.luma && !child(row))) throw Error(lumaError)
   if(!retainedChat(chatId,turnId)){
-    if(!child(row)) throw Error(lumaError)
+    if(row.linked || !child(row)) throw Error(lumaError)
     const {session,result,delegatedPrompt:text}=await api('sessions',{op:'status',chatId,turnId},AbortSignal.timeout(15000))
     if(!valid() || !child(session) || !child(latestLuma(chatId)) || !text?.trim()) throw Error(lumaError)
     if(!retainedChat(chatId,turnId)){

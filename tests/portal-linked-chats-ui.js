@@ -287,9 +287,15 @@ await portalFixture(async({page,hub,web,cloud,open,other,chats,history,refresh,s
   // coordinator's real handoff and replacement paths on a desktop turn.
   const responses=[]
   hub.sessions.grace=1
+  const delegatedParent='Delegate a colour check',delegatedPrompt='Choose a delegated colour'
   hub.agent.run=async(self,{text},row)=>{
     if(self===web.id) return {reply:'Updated instructions received.'}
-    const question=text==='Choose a colour'
+    if(text===delegatedParent){
+      row.agent={provider:'Codex agent',files:[],steps:[]}
+      await hub.sessions.delegate(row,[{machine:'mac',prompt:delegatedPrompt}])
+      return {reply:'The delegated colour check finished.'}
+    }
+    const question=['Choose a colour',delegatedPrompt].includes(text)
     const prompt=question?{kind:'question',message:'Which colour should I use?'}:
       text==='Read the public page'?{kind:'approval',message:'Open this public page in Luma Browser?',
         origin:'https://lnkd.in',action:'Open https://lnkd.in/p/gFgf4YjD',browserMode:'background',
@@ -303,7 +309,7 @@ await portalFixture(async({page,hub,web,cloud,open,other,chats,history,refresh,s
     const {session}=await hub.sessions.ask('mac',{chatId:randomUUID(),turnId:randomUUID(),target:'mac',
       text,agent:true,luma:true,background:true,modelFirst:true})
     await refresh()
-    return {chatId:session.chatId,turnId:session.turnId,linked:true,handoffId:session.agent.handoff.id}
+    return {chatId:session.chatId,turnId:session.turnId,linked:true,handoffId:session.agent.handoff?.id}
   }
   const question=await startOnDesktop('Choose a colour')
   await open(question.chatId)
@@ -337,5 +343,17 @@ await portalFixture(async({page,hub,web,cloud,open,other,chats,history,refresh,s
   await transcript.getByText('Colour selected.').waitFor()
   assert.deepEqual(operations.filter(op=>op.op==='respond').at(-1),{...browserReview,op:'respond',decision:'approve'})
   assert.deepEqual(responses.at(-1),{decision:'approve'})
+  const parent=await startOnDesktop(delegatedParent)
+  await open(parent.chatId)
+  await page.locator('.la-results .la-task').getByText('Needs you').click()
+  await transcript.getByText('Delegated task',{exact:true}).waitFor()
+  await page.locator('#handoff-message').getByText('Which colour should I use?').waitFor()
+  await page.fill('#handoff-answer','Green')
+  await page.click('#handoff-confirm')
+  await transcript.getByText('Delegated task finished.',{exact:true}).waitFor()
+  const child=hub.sessions.rows.find(r=>r.parentTurnId===parent.turnId)
+  assert(operations.some(r=>r.op==='respond' && r.turnId===child.turnId && r.linked && r.answer==='Green'))
+  await chats.refresh()
+  assert.deepEqual(chats.messages(child.chatId),[])
 })
 console.log('PASS linked desktop chats, live activity, queue delivery, owner handoffs, portal + popup controls, stale drafts and encrypted reload.')

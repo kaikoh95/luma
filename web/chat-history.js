@@ -94,6 +94,12 @@ export function linkedSession(state,head){
   return live?{...head,...live,linkedStopOnly:!!(head.linkedStopOnly || live.linkedStopOnly)}:head
 }
 
+export function linkedChildTurn(child,parent){
+  return !!(child?.linked && parent?.linked && parent.luma && child.parentChatId===parent.chatId &&
+    child.parentTurnId===parent.turnId && parent.delegates?.some(task=>task.chatId===child.chatId &&
+      task.turnId===child.turnId && task.target===(child.requestedTarget||child.target)))
+}
+
 // The original sender owns the long poll. Other clients receive coordinator
 // updates with each state snapshot, without a second stream.
 export function linkedProgress(session){
@@ -185,8 +191,13 @@ export function recordScreenTask(list,{chatId,turnId,target,text,reply,previousT
   return {chat,item}
 }
 const phases=new Set(['queued','running','waiting','complete','failed','stopped','review'])
+const machine=id=>id==='mac' || uuid(id)
+const delegationRefs=row=>((row.parentChatId===undefined && row.parentTurnId===undefined) ||
+  (!row.luma && uuid(row.parentChatId) && uuid(row.parentTurnId))) &&
+  (row.delegates===undefined || (row.luma && Array.isArray(row.delegates) && row.delegates.length<=32 &&
+    row.delegates.every(task=>uuid(task?.chatId) && uuid(task.turnId) && machine(task.target) && phases.has(task.state))))
 const projectionRow=row=>uuid(row?.chatId) && uuid(row.turnId) &&
-  (row.target==='mac' || uuid(row.target)) && phases.has(row.state) &&
+  machine(row.target) && phases.has(row.state) && delegationRefs(row) &&
   (row.requestedTarget===undefined || row.requestedTarget==='mac' || uuid(row.requestedTarget)) &&
   (row.linkedControl===undefined || row.linkedControl===true && ['queued','running','waiting'].includes(row.state)) &&
   (row.linkedStopOnly===undefined || row.linkedStopOnly===true && row.linkedControl===true) &&
@@ -289,9 +300,10 @@ export function projectPortalChats(list,rows,changed){
     if(!other.length && !chat.items.some(item=>item.linked)){result.push(chat);continue}
     const local=chat.items.filter(item=>!item.linked)
     const items=mergeLinkedTurns(local,other,item=>item.turnId,
-      ({turnId,target,requestedTarget,text,reply,state:phase,luma,updatedAt,agent,linkedControl,linkedStopOnly})=>[
+      ({turnId,target,requestedTarget,text,reply,state:phase,luma,updatedAt,agent,linkedControl,linkedStopOnly,delegates,parentChatId,parentTurnId})=>[
         {turnId,target,text,reply,phase,luma,updatedAt,linked:true,received:!['queued','running','waiting'].includes(phase),model:'Portal',
           ...(requestedTarget?{requestedTarget}:{}),...(agent?{agent}:{}),
+          ...(parentChatId?{parentChatId,parentTurnId}:{}),...(delegates?{delegates}:{}),
           ...(linkedControl===true?{linkedControl:true}:{}),...(linkedStopOnly===true?{linkedStopOnly:true}:{}),
           ...(agent?.execution?{linkedExecution:agent.execution}:{})}
       ])
