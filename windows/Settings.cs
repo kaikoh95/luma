@@ -12,16 +12,28 @@ sealed partial class MainWindow {
     // Form-local shortcuts only. Do not intercept keys in a modal review,
     // in a device picker or during pairing. Ignore auto-repeat.
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData) {
-        if (keyData==(Keys.Control | Keys.R) && ActiveForm==this && Enabled && hub!=null &&
-            !devices.DroppedDown && ActiveControl is not ComboBox { DroppedDown:true }) {
-            if (!busy && (msg.LParam.ToInt64() & (1L << 30))==0)
-                _ = Run(refreshOnly:true);
+        if (ActiveForm!=this || !Enabled || hub==null || devices.DroppedDown ||
+            ActiveControl is ComboBox { DroppedDown:true } || ActiveControl?.ContextMenuStrip?.Visible==true)
+            return base.ProcessCmdKey(ref msg,keyData);
+        bool repeat = (msg.LParam.ToInt64() & (1L << 30))!=0;
+        if (keyData==Keys.Escape && ViewingChat && turn is { Active:true } current && current.ChatId==hub.ChatId &&
+            feed.Controls.Find("TurnStop",true).FirstOrDefault() is Button { Visible:true, Enabled:true } stop &&
+            Equals(stop.Tag,current.ReceiptKey())) {
+            if (!busy && !repeat) stop.PerformClick();
             return true;
         }
-        if ((keyData & Keys.Modifiers)==Keys.Control && ActiveForm==this && Enabled &&
-            hub!=null && state!=null && !devices.DroppedDown &&
-            ScreenLinks.Shortcut((int)(keyData & Keys.KeyCode) - (int)Keys.D0) is {} destination) {
-            if ((msg.LParam.ToInt64() & 0x40000000)==0) {
+        if (keyData==(Keys.Control | Keys.R)) {
+            if (!busy && !repeat) _ = Run(refreshOnly:true);
+            return true;
+        }
+        var shortcut = keyData switch {
+            Keys.Control | Keys.Shift | Keys.H => ScreenPage.Home,
+            _ when (keyData & Keys.Modifiers)==Keys.Control =>
+                ScreenLinks.Shortcut((int)(keyData & Keys.KeyCode) - (int)Keys.D0),
+            _ => null
+        };
+        if (state!=null && shortcut is {} destination) {
+            if (!repeat) {
                 Activity();
                 OpenScreen(destination);
                 if (nav.TryGetValue(page,out var selected)) selected.Focus();

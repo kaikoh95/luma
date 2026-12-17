@@ -136,9 +136,9 @@ async function chatIndex(){
   const mod=await page.evaluate(()=>/Mac|iPhone|iPad/.test(navigator.platform)?'Meta':'Control')
   assert.equal(await hints.count(),0)
   await page.keyboard.down(mod)
-  assert.equal(await hints.count(),11)
+  assert.equal(await hints.count(),12)
   assert.deepEqual(await hints.evaluateAll(nodes=>nodes.map(el=>getComputedStyle(el,'::after').content.replaceAll('"',''))),
-    ['K','1','2','3','4','5','6','7','8','0',','].map(key=>(mod==='Meta'?'⌘':'Ctrl ')+key))
+    [mod==='Meta'?'⌘⇧H':'Ctrl ⇧ H',...['K','1','2','3','4','5','6','7','8','0',','].map(key=>(mod==='Meta'?'⌘':'Ctrl ')+key)])
   await page.keyboard.press('b')
   assert(await page.locator('#app.folded').count())
   await page.keyboard.press('b')
@@ -160,7 +160,8 @@ async function chatIndex(){
   await page.fill('#input','A draft stays here')
   // Thirteen running chats and one paused chat need no review. Only the
   // actionable conversation should appear under Reviews needed.
-  await page.evaluate(()=>window.lumaNavigate('overview'))
+  await page.keyboard.press(mod+'+Shift+h')
+  assert.equal(new URL(page.url()).pathname,'/overview')
   await page.getByRole('button',{name:'1 Reviews needed'}).press('Enter')
   assert.equal(await rows.count(),1)
   assert.match(await rows.innerText(),/Chat 18/)
@@ -197,6 +198,8 @@ async function chatIndex(){
   assert.equal(new URL(page.url()).pathname,'/usage')
   await page.evaluate(()=>window.lumaNavigate('home'))
   assert.equal(await page.inputValue('#input'),'A draft stays here')
+  await page.evaluate(()=>dispatchEvent(new CustomEvent('lumaSidebar',{detail:'H'})))
+  assert.equal(new URL(page.url()).pathname,'/overview')
   await page.evaluate(()=>dispatchEvent(new CustomEvent('lumaSidebar',{detail:'1'})))
   await library.locator('.cl-new').press('Enter')
   assert.equal(await page.inputValue('#input'),'')

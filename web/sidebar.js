@@ -349,6 +349,20 @@ export function sidebarMachine(device){
   return button
 }
 
+// Called only after the current surface has had a chance to dismiss its
+// menus and drawers. Use the live button so Stop keeps its exact turn ID.
+export function stopChatOnEscape(event){
+  if(event.key!=='Escape' || event.defaultPrevented || event.repeat || event.isComposing ||
+    event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || document.hidden ||
+    document.querySelector('dialog[open],#la-panel:not([hidden]),#live-assist.expanded') ||
+    event.target.closest?.('dialog,[role="dialog"],[role="menu"],.session-view,#live-assist,#chat-remotes,select') ||
+    event.target.matches?.(':read-write:not(#input,#text)')) return
+  const stop=document.getElementById('session-stop')
+  if(!stop || stop.disabled || stop.closest('[hidden],[inert]') || !stop.getClientRects().length) return
+  event.preventDefault()
+  stop.click()
+}
+
 export function mountSidebar(){
   const host=rail?.querySelector('[data-sidebar]')
   if(!host) return
@@ -425,6 +439,7 @@ function bindShortcuts(){
   const find=key=>rail.querySelector(`[data-nav="${key}"],[data-do="${key}"]`)
   // Number the main destinations in the order shown in this sidebar.
   const shortcuts=new Map(items.map((el,i)=>[String(i+1),el]))
+  shortcuts.set('H',portal?document.getElementById('workspace-home'):find('overview'))
   shortcuts.set('0',find('usage'))
   shortcuts.set(',',find('settings')||document.querySelector('#account-panel :is([data-nav=settings],[data-do=settings])'))
   const fresh=rail.querySelector('#new-chat,[data-do=new]')
@@ -436,10 +451,11 @@ function bindShortcuts(){
   if(toggle) toggle.dataset.sidebarKey=main+'B'
   for(const [key,el] of [...shortcuts,['K',fresh]]){
     if(!el) continue
-    el.setAttribute('aria-keyshortcuts','Meta+'+key+' Control+'+key+(el===fresh?'':' Alt+Shift+'+key))
+    const primary=key==='H'?'Shift+H':key
+    el.setAttribute('aria-keyshortcuts','Meta+'+primary+' Control+'+primary+(el===fresh?'':' Alt+Shift+'+key))
     const hint=document.createElement('kbd')
     hint.setAttribute('aria-hidden','true')
-    hint.dataset.hotkey=main+key
+    hint.dataset.hotkey=main+(key==='H'?(apple?'⇧H':'⇧ H'):key)
     if(el!==fresh) hint.dataset.alternate=alternate+key
     // Settings still has a direct shortcut when its menu is closed.
     const display=el.closest('#account-panel')?document.getElementById('account-button'):el
@@ -473,7 +489,9 @@ function bindShortcuts(){
   document.addEventListener('keydown',e=>{
     if(e.target.closest?.('.session-view') || e.isComposing || e.defaultPrevented || e.getModifierState('AltGraph')) return
     const backup=e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey
-    if(!backup && (e.shiftKey || e.altKey || e.metaKey===e.ctrlKey)) return
+    // Leave Command-H (Hide) and Control-H (browser history) alone.
+    const home=e.shiftKey && e.code==='KeyH'
+    if(!backup && (e.shiftKey && !home || e.altKey || e.metaKey===e.ctrlKey)) return
     if(!backup && e.key.toLowerCase()==='b' && toggle){
       if(e.target.isContentEditable || e.target.closest?.('.note-editor,[role=textbox]') ||
          document.querySelector('dialog[open]') || rail.closest('[hidden]') ||
@@ -488,7 +506,7 @@ function bindShortcuts(){
       return
     }
     const digit=/^(?:Digit|Numpad)([0-9])$/.exec(e.code)?.[1]
-    const key=digit || (e.code==='Comma'?',':e.key)
+    const key=home?'H':digit || (e.code==='Comma'?',':e.key.toLowerCase())
     if(!shortcuts.has(key)) return
     if(e.repeat || jump(key)){
       e.preventDefault()

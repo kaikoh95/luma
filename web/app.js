@@ -16,7 +16,7 @@ import {tmuxReceipt,tmuxCard,chatReply,loadSessionView} from './tmux-card.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute,notePathId} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel,screenFor,desktopGuide,refreshDisplaySettings} from './assist.js'
-import {remoteHeader,remoteDesktops,desktopControl,linkedAutomation,workspaceHome,chartView,chatLibrary,pendingReview,mountSidebar,inputQueue,manualStep,nativeHints,validNativeStep,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,libraryHeader,libraryBlank,openingNotePage} from './sidebar.js'
+import {remoteHeader,remoteDesktops,desktopControl,linkedAutomation,workspaceHome,chartView,chatLibrary,pendingReview,mountSidebar,stopChatOnEscape,inputQueue,manualStep,nativeHints,validNativeStep,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,libraryHeader,libraryBlank,openingNotePage} from './sidebar.js'
 import {currentUsage,conversationUsage,usageTotals,usageInfo,sessionPanel} from './metrics.js'
 import {actorTotals,delegatedUsage} from './usage-report.js'
 import {usageChart} from './usage-chart.js'
@@ -4144,6 +4144,7 @@ document.addEventListener('keydown',e=>{
     machinePicker.close()
     $('#app').classList.remove('nav-open')
     if(restore) focusComposer()
+    else if(view==='chat') stopChatOnEscape(e)
   }
   if((e.metaKey||e.ctrlKey) && ['k',','].includes(e.key.toLowerCase())){
     e.preventDefault()

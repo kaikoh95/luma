@@ -100,6 +100,8 @@
 - Start a voice call and watch the receiver lift. Check the listening tilt, speaking mouth, pause and hang-up in the header and panel. Try a question, a private review, switching pages and returning from the background. Repeat at phone width with reduced motion.
 - Open a public page from **Remotes → Browsers**, interact with a control and close the tab. Check that no chat was added. Try again with **Hand to Luma** and check that one chat opens, keeping the same tab through takeover, expansion and handback.
 - Compare the model, effort and permission settings in a run and in **Usage**. Check a provider that reports only some fields and an older run with no settings.
+- Press Escape with a running chat behind a dialog, the Chats list or the Luma popup. Each press should dismiss only the top surface. In the main chat, press Escape again and verify that only the current turn stops and unsent text stays in the composer.
+- Try ⌘⇧H on Mac or Ctrl+Shift+H on Windows and Linux with the sidebar folded. Confirm Workspace Home opens and the original chat keeps running.
 - Check that ⌘1 through ⌘8 follow the sidebar order from Chats to Advanced. Try Ctrl on Windows or Alt+Shift with the same numbers in the portal.
 
 ## Version 0.6.50

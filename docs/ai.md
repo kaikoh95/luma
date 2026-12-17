@@ -6,9 +6,9 @@ Luma uses your own AI account, API connection or local model. You don’t need a
 
 **Run on** selects the destination. By default, Luma uses the AI provider set up on your coordinator. To use a provider installed on a paired machine, enable hosting there, then choose its provider in **Chat settings**. Model, effort and permission options depend on the installation. Overrides apply to that chat and machine in the current window. Reloading restores the defaults.
 
-Select the header mascot on any page. **Chats** shows the current conversation, work in progress and recent chats. Choose a conversation to preview its messages, then **Open chat** to continue or review a request. **New** starts a separate conversation. Use **More actions** for chat settings, files, diagrams and references, or **Start voice** to speak.
+Select the header mascot on any page. **Chats** shows the current conversation, work in progress and recent chats. Choose a conversation to preview its messages, then **Open chat** to continue or review a request. **Chats → New chat** starts a separate conversation. Use **More actions** for chat settings, files, diagrams and references, or **Start voice** to speak.
 
-Hold **⌘** on Mac or **Ctrl** on Windows and Linux for shortcut hints. Press **⌘B** or **Ctrl+B** to toggle the sidebar. Notes keeps Bold in the editor. In the portal, use **Alt+Shift** with a number if your browser reserves numbered shortcuts for tabs.
+Hold **⌘** on Mac or **Ctrl** on Windows and Linux for shortcut hints. Press **⌘B** or **Ctrl+B** to toggle the sidebar. Notes keeps Bold in the editor. Press **⌘⇧H** or **Ctrl+Shift+H** to return to Workspace Home. **Alt+Shift+H** also works. Press **Esc** in the main chat to stop the current task. Escape dismisses an open menu, dialog or chat popup first. In the portal, use **Alt+Shift** with a number if your browser reserves numbered shortcuts for tabs.
 
 Use **@** for references or draw a diagram. With a coordinator provider, attach UTF-8 text, Markdown, CSV or JSON files up to 16 KiB each and 32 KiB combined. Files stay in the draft until you send. The selected provider can then read them. Reopen them with the paperclip → **Chat files** in that conversation.
 

@@ -107,7 +107,7 @@ Owner chats use the configured agent automatically. Check the destination and pr
 
 ## Stop, steer, pause and continue
 
-When a compatible coordinator is still working, **Companion** shows the current device and progress. Choose **Stop** to interrupt this request and cancel pending work. Actions already running on a machine may still finish. Review their receipts before sending another request.
+When a compatible coordinator is still working, **Companion** shows the current device and progress. Choose **Stop** or press **Esc** to interrupt this request and cancel pending work. If a dialog or picker is open, Escape leaves the task running. Actions already running on a machine may still finish. Review their receipts before sending another request.
 
 For a correction, select the destination and choose **Steer…**. Edit the instructions, check the device and AI provider, then choose **Steer and send**. The coordinator stops the earlier turn if it is still active and uses the recent conversation as context. **Back** keeps the earlier request running.
 
@@ -119,7 +119,7 @@ The original machine must be online and available to your account. If permission
 
 You can navigate away or reopen Luma. The coordinator keeps working and the client checks for the latest result without repeating your request. Keep Luma open to receive actions on this PC. **Chats** lists conversations the coordinator still retains for this pairing, with active work first. Opening a chat restores its latest result or progress. Older coordinators support ordinary requests.
 
-While the main Luma window is active, use **Ctrl+1** for Chats, **Ctrl+2** for Notes, **Ctrl+3** for Goals and **Ctrl+4** for Schedules. **Ctrl+5** through **Ctrl+9** open Clipboard, Companion, Usage, Account & sharing and Settings in sidebar order.
+Press **Ctrl+Shift+H** to return to the **Companion** home screen. While the main Luma window is active, use **Ctrl+1** for Chats, **Ctrl+2** for Notes, **Ctrl+3** for Goals and **Ctrl+4** for Schedules. **Ctrl+5** through **Ctrl+9** open Clipboard, Companion, Usage, Account & sharing and Settings in sidebar order.
 
 Press **Ctrl+R** to refresh the current page while keeping your chat and clipboard drafts. Refresh reads the latest information without resending a request or starting a device action. The shortcut is inactive during pairing, dialogs and other operations.
 

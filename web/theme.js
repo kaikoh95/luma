@@ -105,8 +105,10 @@
     // Only keyboard navigation or activation should undo a pointer choice.
     const command=ctrlKey!==metaKey && !altKey && !shiftKey
     const alternate=altKey && shiftKey && !ctrlKey && !metaKey
-    const shortcut=(command || alternate) && !event.getModifierState('AltGraph') &&
-      (/^(Digit[0-9]|Numpad[0-9]|Comma|Key[KL])$/.test(event.code) || (command && !editing && event.code==='KeyB')) &&
+    const home=event.code==='KeyH' && shiftKey && (alternate || !altKey && ctrlKey!==metaKey)
+    const shortcut=!event.getModifierState('AltGraph') && (home ||
+      (command || alternate) && /^(Digit[0-9]|Numpad[0-9]|Comma|Key[KL])$/.test(event.code) ||
+      command && !editing && event.code==='KeyB') &&
       !document.querySelector('dialog[open]')
     if(shortcut || (key==='Tab' && !altKey && !ctrlKey && !metaKey) || key==='F6' ||
        !editing && /^(Enter| |Arrow|Home|End|Page)/.test(key)) keyboardFocus()

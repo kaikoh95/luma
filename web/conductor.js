@@ -158,9 +158,11 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
     </button>
     <button class="la-pin" data-luma-float type="button" aria-pressed="false" hidden>Float</button>
-    <button class="la-new" type="button" hidden>New</button>
     <button class="la-collapse" aria-label="Minimize Luma" title="Minimize" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></div>
-    <div id="la-list" role="group" aria-label="Luma chats" hidden></div>
+    <div id="la-list" role="group" aria-label="Luma chats" hidden>
+      <button class="la-new" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>New chat</button>
+      <div class="la-threads"></div>
+    </div>
     <div class="la-body">
       <div class="la-hero"><div class="la-orb">${face}</div>
         <h2 role="status">How can I help?</h2>
@@ -219,6 +221,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   const $=s=>panel.querySelector(s)
   const button=root.firstElementChild,hangup=root.lastElementChild,box=$('textarea'),log=$('.la-log'),body=$('.la-body')
   const switcher=$('.la-chats'),list=$('#la-list'),preview=$('.la-preview')
+  const fresh=$('.la-new'),threads=$('.la-threads')
   const trigger=document.createElement('button')
   trigger.setAttribute('aria-label','Call Luma')
   trigger.title='Call Luma'
@@ -469,7 +472,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     if(list.hidden) return
     list.hidden=true
     listKey=''
-    list.replaceChildren()
+    threads.replaceChildren()
     switcher.setAttribute('aria-expanded','false')
     if(focus) switcher.focus({preventScroll:true})
   }
@@ -481,6 +484,13 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     draw()
     bottom()
     box.focus({preventScroll:true})
+  }
+  const listButtons=()=>[...list.querySelectorAll('button:not([hidden])')]
+  function syncSwitcher(){
+    fresh.hidden=busy || !!desktop || hasDraft() || !selected() && !log.childElementCount
+    switcher.hidden=!!desktop || fresh.hidden && !sessions.some(listed)
+    switcher.disabled=busy
+    if(switcher.hidden || busy) closeList()
   }
   function renderList(){
     const id=currentChat(),rows=sessions.filter(listed)
@@ -496,7 +506,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     const key=JSON.stringify(entries)
     if(key===listKey) return
     listKey=key
-    const focus=list.contains(document.activeElement),previous=document.activeElement?.dataset.turn
+    const focus=threads.contains(document.activeElement),previous=document.activeElement?.dataset.turn
     const nodes=[]
     for(const [label,items] of entries){
       if(!items.length) continue
@@ -519,8 +529,8 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
         nodes.push(entry)
       }
     }
-    list.replaceChildren(...nodes)
-    if(focus) (nodes.find(el=>previous && el.dataset.turn===previous)||list.querySelector('button')||switcher).focus()
+    threads.replaceChildren(...nodes)
+    if(focus) (nodes.find(el=>previous && el.dataset.turn===previous)||threads.querySelector('button')||switcher).focus()
   }
   function openList(last=false){
     if(busy || desktop || switcher.hidden) return
@@ -528,7 +538,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     list.hidden=false
     switcher.setAttribute('aria-expanded','true')
     renderList()
-    ;([...list.querySelectorAll('button')].at(last?-1:0)||switcher).focus()
+    ;(listButtons().at(last?-1:0)||switcher).focus()
   }
   switcher.onclick=()=>list.hidden?openList():closeList(true)
   switcher.onkeydown=event=>{
@@ -539,7 +549,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   list.onkeydown=event=>{
     if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key)) return
     event.preventDefault()
-    const items=[...list.querySelectorAll('button')],index=items.indexOf(document.activeElement)
+    const items=listButtons(),index=items.indexOf(document.activeElement)
     items.at(event.key==='Home'?0:event.key==='End'?-1:(index+(event.key==='ArrowDown'?1:-1))%items.length)?.focus()
   }
   function showMessages(row,local){
@@ -702,9 +712,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       steering=undefined
       issue='This task changed. Review your message before sending.'
     }
-    switcher.hidden=!!desktop || !sessions.some(listed)
-    switcher.disabled=busy
-    if(switcher.hidden || busy) closeList()
+    syncSwitcher()
     if(!list.hidden) renderList()
     const dest=machine()
     if(desktop && !localRun && desktop.key!==dest?.key){
@@ -733,7 +741,6 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     if(desktop && !inCall) $('h2').textContent=desktop.name
     log.hidden=!!desktop || !!row
     $('.la-actions').hidden=!!desktop
-    $('.la-new').hidden=!hasStory || busy || !!desktop || hasDraft()
     const message=row?[stateLabel(row),active(row) && row.detail!==stateLabel(row) && row.detail].filter(Boolean).join(' · '):
       handoff?(request?.message || 'Review the next step in chat.'):pending?current()?.detail||'Connecting to your agent…':''
     $('.la-progress').hidden=!message || !!desktop
@@ -988,8 +995,8 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   const inline=mainVoice?chatVoice(trigger,mainVoice,call,submit,()=>sessions,panel,()=>request?.label,syncRequest):
     {sync(){},stop(){},draw(){},draft(){},bound:()=>false}
   hangup.onclick=$('.la-end').onclick=end
-  $('.la-new').onclick=()=>{
-    if(busy || desktop || hasDraft()) return
+  fresh.onclick=()=>{
+    if(list.hidden || fresh.hidden || busy || desktop || hasDraft()) return
     clear(false)
     chosen=target.value
     box.focus({preventScroll:true})
@@ -1051,7 +1058,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   box.form.onsubmit=event=>{event.preventDefault();void send(box.value,false)}
   box.oninput=()=>{
     controls()
-    $('.la-new').hidden=(!reading && !log.childElementCount) || busy || !!desktop || hasDraft()
+    syncSwitcher()
     if(!desktop) $('.la-start').lastChild.textContent=hasDraft()?'Dictate message':'Start voice'
   }
   box.onkeydown=event=>{

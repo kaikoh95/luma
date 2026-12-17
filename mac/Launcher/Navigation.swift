@@ -32,14 +32,22 @@ final class DashboardNavigation {
         let detail: String
         var key: String { detail }
         var modifiers: NSEvent.ModifierFlags { .command }
-        var title: String { page == .browsers ? "Remotes" : page.rawValue.capitalized }
+        var title: String {
+            switch page {
+            case .overview: return "Workspace Home"
+            case .browsers: return "Remotes"
+            default: return page.rawValue.capitalized
+            }
+        }
     }
 
     static let sidebar = [
         Screen.chats, .browsers, .notes, .goals, .schedules, .workflows, .clipboard, .advanced
     ].enumerated().map { index, page in
         SidebarShortcut(page: page, detail: String(index + 1))
-    } + [SidebarShortcut(page: .usage, detail: "0")]
+    } + [SidebarShortcut(page: .usage, detail: "0"),
+         // Uppercase H adds Shift and leaves Command-H available for Hide.
+         SidebarShortcut(page: .overview, detail: "H")]
 
     // Keep Command-L local to the active Luma window, including Float.
     // Other apps use it for their address bar or their own commands.

@@ -340,6 +340,40 @@ try{
   assert.equal(await page.inputValue('#input'),'Recover this queued text')
   assert.ok(!asks.some(a=>a.text==='Recover this queued text'))
 
+  // Escape belongs to the open surface first. Only an unmodified press
+  // in the active chat interrupts the same turn as its visible Stop button.
+  await message(resume)
+  await task('Running')
+  const running=asks.at(-1),beforeEscape=asks.length,abortCount=aborted.length
+  const requestCount=sessions.length,stops=()=>sessions.slice(requestCount).filter(s=>s.op==='stop')
+  assert.equal(await page.getAttribute('#session-stop','data-id'),running.turnId)
+  assert(await page.isVisible('#session-stop'))
+  await message('Queued before Escape')
+  await page.locator('#queued-follow-up').filter({hasText:'Queued before Escape'}).waitFor()
+  await page.fill('#input','Keep this while stopping')
+  await page.click('#target')
+  await page.locator('#target-menu').waitFor()
+  await page.keyboard.press('Escape')
+  await page.locator('#target-menu').waitFor({state:'hidden'})
+  await page.click('#target')
+  await page.click('#target-menu [data-do=dest-edit]')
+  await page.locator('#dialog[open]').waitFor()
+  await page.keyboard.press('Escape')
+  await page.locator('#dialog').waitFor({state:'hidden'})
+  for(const modifier of ['Shift','Control','Alt','Meta']) await page.press('#input',modifier+'+Escape')
+  await page.waitForResponse(origin+'/v1/state')
+  assert.equal(await page.inputValue('#input'),'Keep this while stopping')
+  assert.ok(waits.has(resume))
+  assert.deepEqual(stops(),[])
+  await page.press('#input','Escape')
+  await idle()
+  assert.deepEqual(stops(),[{op:'stop',chatId:running.chatId,turnId:running.turnId}])
+  assert.deepEqual(aborted.slice(abortCount),[resume])
+  assert.equal(await page.inputValue('#input'),'Keep this while stopping')
+  await page.locator('#queued-follow-up').filter({hasText:'Needs review · Queued before Escape'}).waitFor()
+  assert.equal(asks.length,beforeEscape)
+  await page.click('#cancel-follow-up')
+
   // A missing device requires an explicit selection. Clearing local chats
   // still leaves a running coordinator task reachable without its transcript.
   app.hub.unpair(phone.deviceId)
@@ -387,7 +421,7 @@ try{
   assert.deepEqual(errors,[])
   assert.deepEqual(extra,[])
   await page.close()
-  console.log('PASS Desktop sessions · independent queue, steering, stop, reload, receipt recovery, review, routing and local history')
+  console.log('PASS Desktop sessions · independent queue, steering, Stop, Escape, reload, receipt recovery, review, routing and local history')
 }finally{
   for(const finish of waits.values()) finish('End fixture.')
   await browser?.close()

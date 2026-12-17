@@ -529,7 +529,12 @@ async function panelCheck(page){
   assert.equal(first.options.attachments[0].text,'Draft copy')
   assert.match(first.text,/Gather sources\.[\s\S]*Use Studio\.[\s\S]*Draft sketch/)
   assert.equal(await field.inputValue(),'')
-  await panel.locator('.la-new').click()
+  // The local reply may arrive before the first session list refresh.
+  assert(await panel.locator('.la-new').isHidden())
+  await panel.locator('.la-chats').click()
+  const chats=panel.locator('#la-list')
+  await chats.locator('button.la-new:first-child').click()
+  assert(await chats.isHidden())
   assert.equal(await target.inputValue(),'mac')
   await change('server:a')
   await field.fill('First')

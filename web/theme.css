@@ -146,7 +146,7 @@ aside .side-scroll button.new svg{color:var(--ink)}
 kbd[data-hotkey]{display:none;margin-inline-start:auto;white-space:nowrap;pointer-events:none;
   font:550 11px/1.5 Inter,sans-serif;letter-spacing:0;color:inherit;border-radius:5px;
   background:color-mix(in srgb,currentColor 8%,transparent);padding:1px 5px}
-:root[data-shortcuts] aside button:enabled kbd[data-hotkey]{display:inline-block}
+:root[data-shortcuts] aside :is(button:enabled,#workspace-home) kbd[data-hotkey]{display:inline-block}
 :root[data-shortcuts] aside kbd[data-hotkey]::after{content:attr(data-hotkey)}
 :root[data-shortcuts=alt] aside button:enabled kbd:not([data-alternate]){display:none}
 :root[data-shortcuts=alt] aside kbd[data-alternate]::after{content:attr(data-alternate)}
@@ -225,6 +225,8 @@ main:is([data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=n
   display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;
   min-width:0;margin:0 0 20px
 }
+/* Keep the title and tab strip aligned with or without New browser. */
+.library-head:has(>.remote-tabs)>h1{display:flex;align-items:center;min-height:44px}
 :root[data-theme=dark] :is(.remote-tabs,.remote-desktops){--rail-accent:var(--teal)}
 .remote-tabs{
   order:2;flex:1 0 100%;display:flex;gap:6px;margin-top:8px;border-bottom:1px solid var(--line)

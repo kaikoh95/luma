@@ -487,10 +487,10 @@ struct NavigationTests {
         checkRecordingMenus()
         let shortcuts = DashboardNavigation.sidebar
         precondition(shortcuts.map(\.page) == [.chats, .browsers, .notes, .goals, .schedules, .workflows, .clipboard,
-                                                .advanced, .usage])
+                                                .advanced, .usage, .overview])
         precondition(shortcuts.map(\.title) == ["Chats", "Remotes", "Notes", "Goals", "Schedules", "Workflows", "Clipboard",
-                                                 "Advanced", "Usage"])
-        precondition(shortcuts.map(\.key) == ["1","2","3","4","5","6","7","8","0"])
+                                                 "Advanced", "Usage", "Workspace Home"])
+        precondition(shortcuts.map(\.key) == ["1","2","3","4","5","6","7","8","0","H"])
         precondition(shortcuts.map(\.detail) == shortcuts.map(\.key))
         precondition(shortcuts.allSatisfy { $0.modifiers == .command })
         for invalid in [

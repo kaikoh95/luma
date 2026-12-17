@@ -49,6 +49,7 @@ async function check(page,portal){
     // Preserve the desktop cap and allow up to 36px of gutter on each side.
     assert(banner.width>=Math.min(1440,frame.width-72)-1 && banner.width<=1441,layout)
     assert(Math.abs(2*(banner.x-frame.x)+banner.width-frame.width)<=1,layout)
+    let browserHeader
     for(const [screen,appSelector,webSelector=appSelector] of screens){
       const key=portal?aliases[screen]||screen:screen
       // Invoke the same actions with the rail folded, without reopening it.
@@ -64,6 +65,15 @@ async function check(page,portal){
       })
       assert(Math.abs(box.left-box.start)<=1 && Math.abs(box.right-box.end)<=1 && box.overflow<=1,
         layout+' '+screen+' '+JSON.stringify(box))
+      if(screen==='browsers' || screen==='desktops'){
+        const positions=await content.locator('h1,.remote-tabs a').evaluateAll(nodes=>nodes.map(node=>{
+          const {x,y,width,height}=node.getBoundingClientRect()
+          return [x,y,width,height]
+        }))
+        assert.equal(positions.length,3)
+        if(screen==='browsers') browserHeader=positions
+        else assert.deepEqual(positions,browserHeader,layout+' Remotes title and tabs should stay in place')
+      }
       if(screen==='overview' && process.env.LUMA_SHOTS)
         await page.screenshot({path:join(process.env.LUMA_SHOTS,'width-'+layout+'.png')})
     }

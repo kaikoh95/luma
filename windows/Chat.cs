@@ -453,7 +453,9 @@ sealed partial class MainWindow {
                 pauseAction.Visible = connected && hub?.CanPause(state!,current,progress.Checkpoint)==true;
             }
             var stop = Btn(card,"Stop",width-222,12,90,38,async () => await StopTurn(current));
-            stop.AccessibleDescription = "End this request without saving a checkpoint.";
+            stop.AccessibleDescription = "Press Escape to end this request without saving a checkpoint.";
+            shortcuts.SetToolTip(stop,"Stop task (Esc)");
+            stop.Disposed += (_,_) => shortcuts.SetToolTip(stop,null);
             stop.ForeColor = ReceiptInk;
             stop.Name = "TurnStop";
             var steer = Btn(card,"Steer…",width-122,12,104,38,async () => await Steer(current),true);

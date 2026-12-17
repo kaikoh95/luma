@@ -283,6 +283,10 @@ Try `On Studio, open Calendar then on Desk PC, set a 5 minute timer` with names 
 
 If you choose a remote device for an open-ended task, Agent uses that selection for device actions and app searches. A provider cannot replace a selected remote device with a different one. You can explicitly name a destination in the request. The coordinator holds chat files. A goal can run through the selected machine’s provider. A device action reaches the chosen machine through the existing authorized connection. Check the exact proposal in chat or History before approving. Someone else’s machine requires that owner’s grant and review.
 
+In the Luma popup, open **Chats → New chat** to start a separate conversation. Finish your current draft first. Selecting another chat keeps your draft with its conversation.
+
+Press **Esc** in the main chat to stop the current task. If a dialog, menu or Luma popup is open, Escape dismisses it and keeps the chat running. To go to Workspace Home, press **⌘⇧H** on Mac or **Ctrl+Shift+H** on Windows and Linux. Use **Alt+Shift+H** if your browser reserves the shortcut.
+
 **Stop** withdraws pending work. **Steer** replaces the unfinished task with new instructions. Neither undoes completed changes. An action already running can still finish. After an interruption or coordinator restart, check History and the workspace before repeating a request.
 
 ### Pause a task

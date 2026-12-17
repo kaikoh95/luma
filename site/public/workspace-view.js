@@ -1,6 +1,6 @@
 // Presentation only. The workspace controller owns account, pool and chat state.
 import {referenceReceipt} from '/workflows.js'
-import {chartView,workspaceHome,chatLibrary,mountSidebar,sidebarMachine,chatMachine,selectSidebarPage,titles,workspaceRoutes,bindAccountMenu} from '/sidebar.js'
+import {chartView,workspaceHome,chatLibrary,mountSidebar,stopChatOnEscape,sidebarMachine,chatMachine,selectSidebarPage,titles,workspaceRoutes,bindAccountMenu} from '/sidebar.js'
 import {currentWorkspace,workspacePath} from '/workspace-routes.js'
 import glyphs from '/icons.js'
 import {usageChart} from '/usage-chart.js'
@@ -237,6 +237,7 @@ document.addEventListener('keydown',event=>{
       $('account-button').focus()
     }else if(!$('back-desk').hidden) link(false)
     else if(compact.matches && !root.classList.contains('compact')) $('sidebar-close').click()
+    else if(active==='chat' && !$('desk').hidden && $('connect').hidden) stopChatOnEscape(event)
   }
   if($('desk').hidden || !$('connect').hidden || event.repeat || event.isComposing) return
   if((event.metaKey || event.ctrlKey) && event.key.toLowerCase()==='k'){

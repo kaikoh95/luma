@@ -221,6 +221,7 @@ sealed partial class MainWindow : Form {
             var label = PageTitle(destination);
             var button = Btn(links,"    "+label,10,index*41,172,39,() => OpenScreen(destination));
             button.AccessibleDescription = $"Ctrl+{++index}";
+            if (destination==ScreenPage.Home) button.AccessibleDescription += " or Ctrl+Shift+H";
             shortcuts.SetToolTip(button,$"{label}    {button.AccessibleDescription}");
             button.TextAlign = ContentAlignment.MiddleLeft;
             if (destination!=ScreenPage.Settings) nav[label] = button;
