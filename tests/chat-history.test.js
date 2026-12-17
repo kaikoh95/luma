@@ -33,6 +33,32 @@ test('a follow-up waits for the right final receipt, with independent drafts and
   assert.equal(queue.get(entry.chatId),undefined)
 })
 
+test('a manual wait can release one queued message only for the verified conversation and device',()=>{
+  const queue=followUps()
+  const entry={chatId:'work',turnId:'one',scope:'owner',text:'Check again',target:'mac',provider:'Selected'}
+  const wait={...entry,phase:'running',manualHandoffId:'first'}
+  assert.ok(queue.add(entry))
+  for(const change of [{phase:'waiting'},{phase:'queued'},{phase:'complete',received:true},
+    {manualHandoffId:null},{manualHandoffId:''},{manualHandoffId:1},{manualHandoffId:undefined}]){
+    assert.equal(queue.check({...wait,...change}),undefined)
+    assert.equal(queue.get(entry.chatId).review,false)
+  }
+  const pending=queue.get(entry.chatId)
+  assert.equal(queue.check(wait),pending)
+  assert.equal(queue.check(wait),undefined)
+  for(const change of [{manualHandoffId:'second'},{manualHandoffId:undefined,phase:'complete',received:true},
+    {turnId:'two'},{target:'other'},{provider:'Changed'}]){
+    assert.ok(queue.add({...entry,manualHandoffId:'first'}))
+    assert.equal(queue.check({...wait,...change}),undefined)
+    assert.equal(queue.get(entry.chatId).review,true)
+    assert.equal(queue.check(wait),undefined)
+    queue.clear()
+  }
+  assert.ok(queue.add(entry))
+  assert.equal(queue.check({...wait,scope:'other account'}),undefined)
+  assert.equal(queue.get(entry.chatId),undefined)
+})
+
 test('an opted-in remote task creates one local turn and updates it without recording screen contents',()=>{
   const history=[],input={chatId:crypto.randomUUID(),taskId:crypto.randomUUID(),text:'Show this week',target:'desk',
     stage:'running',application:'Calendar',steps:0,detail:'Private screen text',image:'private pixels'}

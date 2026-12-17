@@ -84,6 +84,12 @@ Choose one of your online devices in an owner Agent chat. If Agent needs you to 
 
 In an owner chat, eligible pending actions display the destination and exact value. Use **Approve once** to release the original action, **Take over** to cancel that proposal and handle it yourself, or **Steer** to change unfinished work. **Approve for this chat** is available for saving notes and opening public links. Check the scope shown beside the choice. It applies to matching requests on the same machine and, for links, the same site. The grant ends when you stop the task, archive or remove the chat, or restart Luma. Sensitive actions and workflow checkpoints still need individual review. Handing back a manual step does not create a verified device receipt. Already-started work can still complete.
 
+For **Finish on your device**, use **Open desktop** or **Request screen** to work in chat when the selected computer supports it. A phone trust alert still needs your attention on the phone. Choose **I’ve done this · Continue** after completing the step. To change the instructions instead, send a follow-up. Luma keeps the step unconfirmed and starts a new turn in that chat. A queued message also sends when the agent reaches a manual wait. Questions and approval requests still require an explicit answer.
+
+On the Mac running Luma, choose **Review on Mac** to check the exact app and button in the native confirmation. Bring the named app forward when prompted. System permissions and device trust stay with you.
+
+During an approved app task session, a native agent can propose one ordinary button in the foreground app. Check the button and application in the review before approving. If Luma loses track of the window or cannot confirm the press, check the result in the viewer before acting.
+
 The signed-in workspace can offer a manual screen request on a device card or when taking over a public live tab. It rechecks the original target and grant. Private steps should be handled at the computer with sharing off. An approved manual share can stay connected when you hand back. Automation stays off until a new grant. For an independent task in a supported app, [hand the desktop to Luma](control.md#run-an-app-task). Each handoff starts a new conversation. You can choose to save it before the task starts.
 
 ## Write without a chat

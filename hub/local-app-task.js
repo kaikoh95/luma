@@ -14,6 +14,7 @@ export function localTaskReady(service,revision){
   const {hub}=service
   if(hub.hostPlatform!=='macos' || !service.adapter?.automation || !service.adapter.checkAccess ||
      hub.terminal?.current || hub.sessions.closed || hub.sessions.handoffs.desktopReserved(baseId)) return false
+  if(service.session?.button && !service.session.button.current()) return false
   const provider=hub.agent.state(baseId)
   return provider?.enabled && provider.canConfigure && provider.runRevision===revision
 }
@@ -25,13 +26,18 @@ export async function localAppTask(service,input){
     keys.every(k=>Object.hasOwn(input,k)),400,invalid)
   service.expire()
   if(op==='reserve'){
-    exact('providerRevision')
-    const {providerRevision}=input
+    const {providerRevision,handoffId}=input
+    if(handoffId===undefined) exact('providerRevision')
+    else{
+      exact('providerRevision','handoffId')
+      requireThat(uuid(handoffId),400,invalid)
+    }
     requireThat(!service.session && !service.busy && uuid(providerRevision) &&
       localTaskReady(service,providerRevision),409,'Check Luma intelligence and finish any screen sharing, private steps or attached terminals first.')
     // Reserve synchronously, before the launcher displays its consent sheet.
     // Only one preview and one start are possible on a reservation.
-    service.session={nativeTask:true,id,sender:baseId,target:baseId,providerRevision,
+    const button=handoffId && service.hub.sessions.handoffs.claimLocalButton(handoffId)
+    service.session={nativeTask:true,id,sender:baseId,target:baseId,providerRevision,button,
       active:false,cancel:new AbortController(),until:service.now()+60000}
     return {ok:true,id}
   }
@@ -71,10 +77,12 @@ export async function localAppTask(service,input){
     requireThat(!s.task && s.preview && service.now()-s.previewAt<lease && uuid(input.chatId) &&
       input.providerRevision===s.providerRevision && s.preview.scope===input.scope &&
       s.preview.application===input.application,409,expired)
+    if(s.button) requireThat(s.button.id===input.chatId && s.button.action===input.text &&
+      s.button.application===input.application && s.button.current(),409,expired)
     Object.assign(s,{active:true,agent:true,automation:true,until:service.now()+lease,chatId:input.chatId})
     s.task=new DesktopTask(service,s)
     try{
-      s.task.handle({op,chatId:s.chatId,text:input.text})
+      s.task.handle({op,chatId:s.chatId,text:s.button?'Click “'+s.button.label+'”':input.text})
     }catch(error){
       if(service.session===s) service.stop()
       throw error
@@ -89,6 +97,9 @@ export async function localAppTask(service,input){
     }
   }
   const work=s.task.status()
-  if(!['running','waiting'].includes(work.stage)) service.stop()
+  if(!['running','waiting'].includes(work.stage)){
+    service.stop()
+    if(work.stage==='complete' && work.steps===1) s.button?.pressed()
+  }
   return {ok:true,id,work}
 }

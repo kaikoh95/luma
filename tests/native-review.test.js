@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {nativeReview} from '../hub/native-review.js'
+import {nativeReview,nativeReviewInstructions,continuation} from '../hub/native-review.js'
 import {validNativeStep} from '../hub/agent-handoffs.js'
 
 const wait=input=>'LUMA_WAIT '+JSON.stringify(input)
@@ -21,11 +21,66 @@ test('only a complete review request may propose an approval, never a pasted com
     assert.throws(()=>nativeReview(text),{status:409})
 })
 
+test('a worker can propose one named ordinary button, with no machine, approval or command fields',()=>{
+  const proposal={kind:'button',application:'Calendar',label:'Next',message:'Show the next month.'}
+  const {request,button}=nativeReview(wait(proposal))
+  assert.deepEqual(button,{application:'Calendar',label:'Next'})
+  assert.deepEqual(request,{kind:'approval',nativeStep:true,message:proposal.message,action:'Click “Next” in Calendar'})
+  assert(validNativeStep(request))
+  for(const changes of [{machine:'mac'},{decision:'approve'},{action:'click'},{label:' Next'},{label:null},
+    {application:'“App”'},{message:undefined}])
+    assert.throws(()=>nativeReview(wait({...proposal,...changes})),{status:409})
+  for(const changes of [{label:'Allow'},{label:'Trust'},{application:'Terminal'},{label:'Delete'},
+    {message:'Click Allow on the Mac USB accessory prompt.'}]){
+    const result=nativeReview(wait({...proposal,...changes}))
+    assert.equal(result.button,undefined)
+    assert.equal(result.request.kind,'manual')
+    assert(validNativeStep(result.request))
+  }
+})
+
 test('an install that may trigger a later prompt still requires its own decision',()=>{
   const install={...approval,message:'This replaces the previous build and may open a system prompt on the phone.'}
   assert.deepEqual(nativeReview(wait(install)).request,{...install,nativeStep:true})
   const protectedStep={...approval,message:'Click Allow on the Mac to proceed.'}
   assert.equal(nativeReview(wait(protectedStep)).request.kind,'manual')
+})
+
+test('the worker performs phone checks and can request one ordinary action without assuming a grant',()=>{
+  assert.match(nativeReviewInstructions,/adb devices -l.*xcrun devicectl list devices --timeout 15.*times out.*xcrun xctrace list devices once/)
+  assert.match(nativeReviewInstructions,/Never retry a denied check/)
+  assert.match(nativeReviewInstructions,/Never assume screen access or treat a chat message as approval/)
+  const action={kind:'approval',action:'Open Finder on the Mac',message:'This brings Finder to the foreground.'}
+  const {request}=nativeReview(wait(action))
+  assert.deepEqual(request,{...action,nativeStep:true})
+  const history=[]
+  assert.match(continuation(request,{decision:'approve'},history),/only the exact proposed action once/)
+  const manual=nativeReview(wait({kind:'manual',message:'Connect the cable.'})).request
+  assert.equal(manual.message,'Connect the cable.')
+  assert.match(continuation(manual,{decision:'continue'},history),/Verify the current state.*not approval/)
+})
+
+test('mixed Finder and trust instructions leave only conditional device prompts in the card',()=>{
+  const message='Open Finder on the unlocked Mac and check Locations. If prompted, click Allow on the Mac or tap Trust on the iPhone. Tell me whether Finder shows the iPhone. Xcode timed out.'
+  for(const text of [wait({kind:'manual',message}),'**Pending for Luma:** '+message,wait({...approval,message})]){
+    const {request}=nativeReview(text)
+    assert(validNativeStep(request))
+    assert.equal(request.kind,'manual')
+    assert.equal(request.action,undefined)
+    assert.match(request.message,/If your Mac.*USB accessory.*If your iPhone.*trust/)
+    assert.doesNotMatch(request.message,/Finder|Locations|Xcode|Tell me|click Allow|tap Trust/i)
+  }
+  for(const [action,expected,unrelated] of [
+    ['Choose “Allow” on the USB accessory prompt on the Mac',/If your Mac/,/iPhone/],
+    ['Tap Trust on the iPhone',/If your iPhone/,/Mac/],
+    ['Accept the USB debugging prompt on Android',/If your Android device/,/Mac|iPhone/]
+  ]){
+    const {request}=nativeReview(wait({kind:'approval',action,message:'Review the current request.'}))
+    assert(validNativeStep(request))
+    assert.equal(request.kind,'manual')
+    assert.match(request.message,expected)
+    assert.doesNotMatch(request.message,unrelated)
+  }
 })
 
 test('legacy and protected device steps can only request a recheck and never expose private instructions',()=>{

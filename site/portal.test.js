@@ -192,7 +192,7 @@ test('only exact static revisions persist in the browser, and optional previews 
   assert.ok((await fetchPage('/workspace-view.js'+version)).body.includes('/sidebar.js'+version))
   const hints=Array.from(home.body.matchAll(/rel="modulepreload" href="([^"]+)"/g),m=>m[1])
   const expected=['browser-review','phone-preview','conductor','voice-session','workspace-accounts','icons','workspace-agent','workspace-agent-settings','workspace-automations','workspace-clips',
-    'workspace-organizer','workspace-progress','workspace-view','workspace-routes','sidebar','workflows','workflow-plan','diagram-export','tmux-card','chat-rich','chat-history','workspace-chat',
+    'workspace-organizer','workspace-progress','workspace-view','workspace-routes','sidebar','workflows','workflow-plan','diagram-export','tmux-card','chat-rich','chat-history','desktop-button','workspace-chat',
     'workspace-pools','agent-files','agent-routing','schedule-time','usage-report','usage-chart','usage-search']
   assert.deepEqual(hints.sort(),expected.map(file=>'/'+file+'.js'+version).sort())
   assert.ok(!hints.some(path=>/^\/(?:table-|note-|pdf-|session-view|work-preview|host-move|host-plan)/.test(path)))

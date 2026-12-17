@@ -5,6 +5,7 @@ import {promptLimit,referencePrompt,requestText} from '../web/workflows.js'
 import {randomUUID,createHash} from 'node:crypto'
 import {sessionFollowUp} from './observations.js'
 import {AsyncLocalStorage} from 'node:async_hooks'
+import {isDeepStrictEqual} from 'node:util'
 import {baseId} from './coordinator.js'
 import {devicePrompt} from './planner.js'
 import {Problem,requireThat} from './core.js'
@@ -47,7 +48,8 @@ function actionDetail(job){
 const recoverable=row=>!!(row.agent?.recovery && !row.jobId && !row.goalId && !row.offerId &&
   !row.agent.pending && !row.agent.steps.some(s=>s.state==='running'||(s.jobId && s.state!=='done')))
 const safeError=e=>e instanceof Problem?e.message:'This turn couldn’t finish. Check History before retrying.'
-const signature=({text,target,agent,resumeTurnId,modelFirst,agentPermission,luma,agentChoice,attachments,browserStart,browserOnly,workflow})=>createHash('sha256')
+const signature=({text,target,agent,resumeTurnId,modelFirst,agentPermission,luma,agentChoice,attachments,browserStart,browserOnly,workflow,previousHandoffId,previousTurnId})=>createHash('sha256')
+  .update(previousHandoffId?'manual:'+previousTurnId+':'+previousHandoffId+':':'')
   .update(workflow?'workflow:'+JSON.stringify([workflow.id,workflow.version,workflow.input])+':':'')
   .update(browserOnly?'inline:':browserStart?'browser:':'')
   .update(luma?'luma:':'').update(modelFirst?'model:':'')
@@ -662,7 +664,10 @@ export class ChatSessions {
     requireThat(typeof luma==='boolean' && (!luma || modelFirst && input.agent===true && !scheduled && !agentGoal && !parent),
       400,'Open a Luma chat to use account actions.')
     if(luma || parent) checkLuma(this.hub,self)
-    const {agentChoice,browserStart,browserOnly,workflow}=input
+    const {agentChoice,browserStart,browserOnly,workflow,previousHandoffId}=input
+    if(previousHandoffId!==undefined) requireThat(valid(previousHandoffId) && valid(previousTurnId) &&
+      steer===true && background===true && input.agent===true && !scheduled && !agentGoal && !parent &&
+      !continuation && !goalSelection,400,'Send a follow-up from the waiting chat.')
     if(workflow!==undefined) requireThat(luma && target===baseId && !steer && !resumeTurnId && !previousTurnId &&
       !browserStart && !input.attachments && !agentPermission && !agentChoice && valid(workflow?.id) && valid(workflow?.version) &&
       Object.keys(workflow).every(k=>['id','version','input'].includes(k)),400,'Start a saved workflow in its own Luma chat.')
@@ -707,7 +712,7 @@ export class ChatSessions {
     this.hub.maintain()
     const account=this.hub.identity(self).id
     const prev=this.liveRows.filter(r=>r.self===self && r.account===account)
-    const proofOfInput=signature({text,target,agent,resumeTurnId,modelFirst,agentPermission,luma,agentChoice,attachments,browserStart,browserOnly,workflow})
+    const proofOfInput=signature({text,target,agent,resumeTurnId,modelFirst,agentPermission,luma,agentChoice,attachments,browserStart,browserOnly,workflow,previousHandoffId,previousTurnId})
     const closed=this.#closedBrowsers.get(retiredId(self,turnId))
     if(closed){
       requireThat(closed.session.chatId===chatId && closed.session.turnId===turnId && closed.account===account &&
@@ -778,9 +783,22 @@ export class ChatSessions {
     if(resumeTurnId) requireThat(prior && prior.turnId===resumeTurnId &&
       (prior.requestedTarget||prior.target)===target && this.summary(prior).agent?.resume,
       409,'This checkpoint changed. Reopen the original chat and check its machine.')
+    let manualContext
     if(steer===true){
       requireThat(!prior?.browserStart,409,'Use the browser handoff or stop this task before sending a new request.')
       requireThat(prior && previousTurnId===prior.turnId && current(this.summary(prior).state),409,'The task changed. Check its result before steering.')
+      if(previousHandoffId){
+        // Recheck the exact owner request immediately before interrupting.
+        // A reply queued for a manual step must never cancel a newer review.
+        const wait=this.handoffs.view(prior,true)
+        requireThat(wait?.kind==='manual' && wait.nativeStep && wait.id===previousHandoffId &&
+          wait.machineId===target && !directPhone && !prior.workflow && !prior.scheduleId &&
+          !!prior.luma===luma && agentPermission===prior.agentPermission &&
+          isDeepStrictEqual(chatSelection,prior.chatSelection),409,
+          'The request, machine or provider changed. Review your follow-up before sending.')
+        manualContext='\nUnfinished step (context only): '+JSON.stringify(wait.message)+
+          '\nThe user sent a follow-up. No approval or completion was recorded. Verify the current state before acting.'
+      }
       this.stop(prior)
     }else requireThat(!prior || !(background?current(this.summary(prior).state):busy(prior.state)),409,'This chat is working. Steer it or stop the current turn.')
     requireThat(this.hasCapacity(self),429,'Finish one of your active turns first.')
@@ -853,7 +871,7 @@ export class ChatSessions {
       }
       return 'User: '+r.text+'\nLuma: '+(privateRead(r)?'Live session details omitted.':r.reply||r.detail)
     }).join('\n')
-    const context=(history+(steer?'\nThe previous task was interrupted. Updated instructions supersede it.':'')).slice(-1300)
+    const context=(history+(manualContext || (steer?'\nThe previous task was interrupted. Updated instructions supersede it.':''))).slice(-1300).toWellFormed()
     const worker=this.scope.run({row,controller},async()=>{
       let retained
       const retainBrowser=allowed?.canConfigure && account==='owner' && (luma || continuation?.offer) &&

@@ -33,6 +33,7 @@ import {runUsage} from './metrics.js'
 import {discoverCLI,cliComplete} from './agent-cli.js'
 import {validateOptions,activeOptions,chatOptions} from './cli-preferences.js'
 import {workerNames,discoverWorkers,workerComplete,nativeTask} from './agent-workers.js'
+import {prepareDesktopButton} from './desktop-task.js'
 import {nativeReviewInstructions,nativeReview,continuation} from './native-review.js'
 import {discoverApps} from './agent-installations.js'
 import {agentTools,validateSavedFormat} from './agent-tools.js'
@@ -1521,9 +1522,9 @@ export class AgentRuntime{
               last=step.detail=detail
               progress(detail)
             }
-            const review=async(request,abort)=>{
+            const review=async(request,abort,localButton)=>{
               check()
-              const reply=await hub.sessions.handoffs.request(row,{...request,nativeStep:true},abort||signal)
+              const reply=await hub.sessions.handoffs.request(row,{...request,nativeStep:true},abort||signal,undefined,localButton)
               check()
               requireThat(this.canConfigure(self) && hub.device(baseId,self).online,409,'The selected machine changed.')
               progress('Running the selected agent')
@@ -1532,7 +1533,7 @@ export class AgentRuntime{
             const history=[]
             let next=prompt
             for(;;){
-              const response=await this.runNative(self,settings,next,signal,update,interactiveTask?review:undefined)
+              const response=await this.runNative(self,settings,next,signal,update,interactiveTask?(request,abort)=>review(request,abort):undefined)
               check()
               requireThat(this.canConfigure(self) && typeof response?.text==='string' && response.text.trim(),
                 409,'The installed agent did not return a confirmed reply. Check its work before trying again.')
@@ -1544,8 +1545,26 @@ export class AgentRuntime{
               }
               // A CLI final answer ends its process. Keep the live turn and
               // start only its reviewed continuation, never retry a failure.
-              const reply=await review(wait.request)
-              next=prompt+'\n\n'+continuation(wait.request,reply,history)
+              let {request,button}=wait,reply
+              if(button && self===baseId && row.target===baseId && !row.parentChatId && !row.goalSelection?.paired &&
+                hub.hostPlatform==='macos' && hub.assistance?.adapter?.automation && !hub.assistance.session){
+                reply=await review(request,signal,button)
+                if(reply.decision==='continue') request={kind:'manual',nativeStep:true,message:request.action}
+              }else if(button){
+                const control=await prepareDesktopButton(hub.assistance,row,button,signal)
+                if(control){
+                  try{
+                    const answer=await review(request)
+                    if(answer.decision==='approve' && await control.press()) reply={decision:'pressed'}
+                  }finally{control.release()}
+                  check()
+                }
+                if(!reply) request={kind:'manual',nativeStep:true,message:
+                  'Check “'+button.label+'” in '+button.application+' on the desktop. '+
+                  (control?'Luma couldn’t confirm the click. Check the result before acting.':'Use the desktop to complete this step.')}
+              }
+              reply??=await review(request)
+              next=prompt+'\n\n'+continuation(request,reply,history)
               step.state='done'
               step.detail='Review received'
               step={tool,title:'Continue '+settings.name,state:'running',detail:'',target:baseId}

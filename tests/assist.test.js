@@ -214,7 +214,7 @@ test('no permission, invalid or ambiguous matches and mixed named steps never pr
   await assert.rejects(req(a,'plan',named),{status:403})
   await req('mac','stop')
   await start()
-  for(const text of ['click "Compose" then type hello','press tab then click Compose','click "Compose','click "'+'a'.repeat(97)+'"'])
+  for(const text of ['Click “Allow”','Tap “Trust”','click "Compose" then type hello','press tab then click Compose','click "Compose','click "'+'a'.repeat(97)+'"'])
     await assert.rejects(req(a,'plan',{...named,text}),{status:400})
   assert.deepEqual(calls.map(c=>c.op),['frame','frame'])
   const {plan}=await req(a,'plan',named)

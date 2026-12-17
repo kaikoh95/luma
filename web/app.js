@@ -1,3 +1,4 @@
+import {explicitButton,nativeDesktopStep} from '/desktop-button.js'
 import {chatAgent,chatProviderPicker,phoneTurn} from './agent-routing.js'
 import {phonePreview} from '/phone-preview.js'
 import {composerFiles,checkChatSize,composerMenu} from './agent-files.js'
@@ -53,6 +54,13 @@ let view='home',target='mac',current=null,toastTimer,online=false,invite=null
 const submitting=new Set(),statusRequests=new WeakMap(),drafts=new Map()
 const homeDraft=Symbol('unsent first message')
 const screenDraft=Symbol('unsent screen message')
+let screenCommandOrigin
+function bindScreenCommand(){
+  const share=state.assistance?.session
+  const text=input.value.trim()
+  if(!/^(?:(?:agent|control mac)\s*:|(?:please +)?(?:click|tap)\b)/i.test(text)) screenCommandOrigin=undefined
+  else if(!screenCommandOrigin && share?.hosting===false) screenCommandOrigin={id:share.id,target:share.target}
+}
 const firstDraft=()=>state.assistance?.session?.hosting===false?screenDraft:homeDraft
 const scopeOf=s=>JSON.stringify([s.self,s.account?.id,s.pool?.coordinatorId,s.pool?.id])
 const workflowScope=s=>JSON.stringify([scopeOf(s),s.cloud?.machineId,s.cloud?.signedIn])
@@ -103,7 +111,10 @@ async function readProgress(body,signal){
   const row=packet?.session
   if(!signal.aborted && scope===scopeOf(state) && row?.chatId===body.chatId && row.turnId===body.turnId &&
      row.agent?.live && Number.isSafeInteger(packet.cursor) && row.agent.serial===packet.cursor &&
-     (row.agent.handoff || row.agent.browserControl || handoff || handoffPulse || !$('#session-takeover').hidden)) syncHandoff(row)
+     (row.agent.handoff || row.agent.browserControl || handoff || handoffPulse || !$('#session-takeover').hidden)){
+    syncHandoff(row)
+    renderControls()
+  }
   return packet
 }
 let agentSetupQueued=false
@@ -550,7 +561,8 @@ function renderControls(){
   const proposal=task?.agent?.pending && state.jobs.find(j=>j.id===task.agent.pending)
   const reviewing=proposal?.status==='pending' && !proposal.approvedUntil
   const queue=view==='chat' && queuedMessages.get(current?.id)
-  if(!changed('controls',[view,ctx.chatId,state.devices,target,input.dataset.reviewTarget,task?.turnId,task?.phase,reviewing,task?.assigned,task?.target,browser,pausable,!!steering,queue?.turnId,queue?.review,locked(),canUseAgent(),state.agent,withAI(),state.profile.name,new Date().getHours()])){
+  const reply=active && manualReplyId()
+  if(!changed('controls',[view,ctx.chatId,state.devices,target,input.dataset.reviewTarget,task?.turnId,task?.phase,reviewing,task?.assigned,task?.target,browser,pausable,!!steering,reply,queue?.turnId,queue?.review,locked(),canUseAgent(),state.agent,withAI(),state.profile.name,new Date().getHours()])){
     if(view==='home' || view==='chat') uploads.sync(agentChat(ctx) && !ctx.agent.phoneOnly,ctx.chatId)
     return
   }
@@ -582,13 +594,14 @@ function renderControls(){
     const title=(reviewing?'Needs approval':turnStates[task.phase])+' · '+name
     if($('#session-state').textContent!==title) $('#session-state').textContent=title
     $('#session-hint').textContent=browser?browserHint:steering?$('#steer-help').textContent:
+      reply?'Press Enter to send new instructions now. Sending a message does not confirm the device step.':
       'Press Enter to send a follow-up when this task finishes. Choose Steer in More actions to change the task now.'
     stop.disabled=locked()
   }
   if((focus===pause || focus===steer || focus===stop) && (!active || focus.hidden || focus.disabled)) focusComposer()
   agent.controls(canUseAgent() || !!ctx.agent?.phoneOnly,view==='home')
   const hint=linkedWork()?'Reply when this task finishes…':steering?'What should I change?':
-    active?'Queue a follow-up…':'Ask Luma…'
+    reply?'Send a follow-up…':active?'Queue a follow-up…':'Ask Luma…'
   if(input.placeholder!==hint) input.placeholder=hint
   if(active) input.setAttribute('aria-describedby','session-hint')
   else input.removeAttribute('aria-describedby')
@@ -1507,6 +1520,25 @@ function openWaiting({id,turn,handoff:marker,kind}){
 // review, populated exclusively from an exact, owner-scoped status read.
 let handoff,handoffPulse,manualShare
 const responding=new Set()
+// Returning to the same chat must not offer a second click on a button
+// already submitted for native review. Never store the action in history.
+const submittedButtons=new WeakMap()
+const macTaskId=value=>typeof value==='string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value)
+function localMacHost(session,machine){
+  if(!session || session.target!=='mac' || state.self!=='mac' || session.parentChatId || session.agentGoalId ||
+    session.browserStart || location.pathname==='/linked' || location.pathname.startsWith('/linked/')) return false
+  const host=manualDevice(state,session,visibleTurn())
+  return host?.platform==='macos' && host.name===machine
+}
+function validLocalButton({localButton,...step},session){
+  if(!validNativeStep(step) || step.kind!=='approval' || step.machineId!=='mac' || !macTaskId(step.id) ||
+    !localMacHost(session,step.machine) || !localButton || typeof localButton!=='object' ||
+    Array.isArray(localButton) || Object.keys(localButton).length!==2) return false
+  const {label,application}=localButton
+  return [label,application].every(value=>typeof value==='string' && value.length>0 && value.length<=96 &&
+    value===value.trim() && value===value.normalize('NFC') && !/[\p{C}\p{Zl}\p{Zp}“”"]/u.test(value)) &&
+    step.action==='Click “'+label+'” in '+application
+}
 const handoffKinds={
   manual:manualStep,
   question:['Agent has a question','Send answer','answer','Your answer goes to the Agent provider. Never share passwords, keys, verification codes or other secrets.'],
@@ -1556,7 +1588,8 @@ function interactiveTurn(pulse){
 function handoffRequest(pulse){
   const {marker,item,row,scope,chatId,turnId}=interactiveTurn(pulse)||{}
   if(!marker || !Object.hasOwn(handoffKinds,marker.kind) || typeof marker.id!=='string' || !marker.id) return
-  const device=marker.kind==='computer'?manualDevice(state,row,item):null
+  const remoteManual=marker.kind==='manual' && row.target!==state.self
+  const device=marker.kind==='computer' || remoteManual?manualDevice(state,row,item):null
   if(marker.kind==='computer' && !device) return
   return {chatId,turnId,handoffId:marker.id,kind:marker.kind,device,
     key:JSON.stringify([scope,marker.id,marker.kind,device?.id,device?.name])}
@@ -1656,7 +1689,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
   const [title,label,decision,hint]=handoffKinds[kind]
   const currentCard=()=>handoff?.node===card && key===handoffRequest()?.key
   const validAnswer=()=>!!field.value.trim() && field.value.length<=1000
-  let browserPanel,read,phase='new',reviewed,website,liveTab,nativeStep,nextOpen=0,readingTab=false
+  let browserPanel,read,phase='new',reviewed,website,liveTab,nativeStep,nextOpen=0,readingTab=false,localButton
   const heading=get('heading')
   const symbol=device?deviceIcon(device):icon(kind==='browser'?'Globe':kind==='approval'?'ShieldCheck':kind==='manual'?'Monitor':'Sparkles')
   heading.innerHTML=symbol+title
@@ -1665,6 +1698,41 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
   get('question').hidden=kind!=='question'
   confirm.textContent=label
   const site=get('site')
+  function buttonMode(mode){
+    localButton.mode=mode
+    confirm.toggleAttribute('data-luma-app-task',mode==='review')
+    confirm.textContent=mode==='review'?'Review on Mac':mode==='pending'?'Waiting for Mac…':manualStep[1]
+    get('hint').textContent=mode==='review'?'Review the click on this Mac. Luma checks the foreground app and button before acting.':
+      mode==='pending'?'Check the confirmation on this Mac. Luma will continue after the click.':
+      'Finish this step yourself on the Mac, then continue. Luma will check the result.'
+  }
+  function buttonResult({detail}){
+    if(localButton?.mode!=='pending' || detail?.chatId!==handoffId || !['failed','stopped','complete'].includes(detail.stage)) return
+    window.removeEventListener('lumaAppTask',buttonResult)
+    if(!currentCard()) return
+    // Only the host can confirm the click and resume the worker.
+    if(detail.stage==='complete') return void refresh(true)
+    buttonMode('manual')
+    update()
+  }
+  function reviewButton(event){
+    if(!event.isTrusted || event.defaultPrevented || event.button!==0 || document.hidden || !document.hasFocus() ||
+      !confirm.isConnected || confirm.disabled || !currentCard() || !online || locked() || phase!=='ready' ||
+      responding.has(key) || localButton.mode==='pending') return
+    if(!localMacHost(interactiveTurn()?.row,localButton.machine) || state.agent.runRevision!==localButton.revision) return changed()
+    if(localButton.mode==='manual') return verify('continue')
+    const bridge=window.webkit?.messageHandlers?.lumaAppTask
+    if(!bridge?.postMessage) return buttonMode('manual')
+    // The launcher checks the original trusted click synchronously. No await
+    // or inferred approval between this gesture and the native confirmation.
+    submittedButtons.set(visibleTurn(),handoffId)
+    buttonMode('pending')
+    update()
+    window.addEventListener('lumaAppTask',buttonResult)
+    try{
+      bridge.postMessage({op:'goal',chatId:handoffId,handoffId,text:localButton.action,providerRevision:localButton.revision})
+    }catch{buttonResult({detail:{chatId:handoffId,stage:'failed'}})}
+  }
   function hideLink(){
     site.firstElementChild?.removeAttribute('href')
     site.replaceChildren()
@@ -1697,18 +1765,19 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
     else if(!blocked && website && !site.firstElementChild) enableLink()
     browserPanel?.block(blocked)
     field.readOnly=blocked
-    confirm.disabled=blocked || readingTab || (kind==='question' && !validAnswer())
+    confirm.disabled=blocked || readingTab || localButton?.mode==='pending' || (kind==='question' && !validAnswer())
     takeover.disabled=blocked || takeover.hidden
     decline.disabled=blocked
-    if(device){
+    if(device && (kind==='computer' || offered)){
       const live=state.assistance?.session,connected=connectedShare(),ready=manualReady()
       const trusted=screenFor(state.assistance,device.id)?.trusted===true
-      const requestLabel=trusted?'Connect':'Request screen'
+      const requestLabel=trusted?(kind==='manual'?'Open desktop':'Connect'):'Request screen'
       if(request.textContent!==requestLabel) request.textContent=requestLabel
-      const note=ready?'Sharing stays on. Hand back when you’re done.':live?connected?(live.active?'Stop sharing before handing back.':live.permissionRequired?'Waiting for Mac permissions.':
+      const note=ready?(kind==='manual'?'Sharing stays on. Continue when you’ve finished the step.':
+        'Sharing stays on. Hand back when you’re done.'):live?connected?(live.active?'Stop sharing before handing back.':live.permissionRequired?'Waiting for Mac permissions.':
         live.connecting?'Connecting to the desktop…':'Waiting for approval. Cancel to work at the device instead.'):
         'End screen sharing before handing back.':offered && target!==device.id?'Select '+device.name+' in the machine picker.':
-        eligible() && trusted?'Optional · Connect for manual control. Keep private steps off screen.':
+        eligible() && trusted?(kind==='manual'?'Use the desktop here. Some prompts require you at the device.':'Optional · Connect for manual control. Keep private steps off screen.'):
         eligible()?'Optional · Request manual control. Someone at the other computer must approve. Sign in only with sharing off.':''
       if(get('screen-note').textContent!==note) get('screen-note').textContent=note
       get('screen').hidden=!note
@@ -1719,7 +1788,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
       if(stop.textContent!==label) stop.textContent=label
       confirm.disabled=blocked || readingTab || (!!live && !ready) || (offered && target!==device.id)
       decline.disabled=blocked || (!!connected && !ready)
-    }
+    }else get('screen').hidden=true
   }
   function show(next,text){
     const pinned=content.scrollHeight-content.clientHeight-content.scrollTop<80
@@ -1729,6 +1798,10 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
     get('status').textContent=next==='ready'?heading.textContent:text
     retry.hidden=!['changed','error'].includes(next)
     update()
+    if(kind==='manual'){
+      if(next==='ready') checkFollowUps()
+      renderControls()
+    }
     if(pinned && card.isConnected){
       content.scrollTop=content.scrollHeight
       // For long requests show the start of the review before its controls.
@@ -1736,6 +1809,9 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
     }
   }
   function erase(){
+    window.removeEventListener('lumaAppTask',buttonResult)
+    confirm.removeAttribute('data-luma-app-task')
+    localButton=undefined
     browserPanel?.dispose()
     browserPanel=null
     field.value=''
@@ -1766,7 +1842,9 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
       if(!ownerRow(session) || session.chatId!==chatId || session.turnId!==turnId || session.state!=='running' ||
          h?.id!==handoffId || h.kind!==kind || typeof h.message!=='string' || !h.message.trim() || h.message.length>1000 ||
          [['origin',300],['action',500],['machine',100]].some(([k,max])=>h[k]!==undefined && (typeof h[k]!=='string' || h[k].length>max))) return changed()
-      if((kind==='manual' || h.nativeStep!==undefined) && !validNativeStep(h)) return changed()
+      if(h.localButton!==undefined){
+        if(!validLocalButton(h,session) || !localMacHost(interactiveTurn()?.row,h.machine)) return changed()
+      }else if((kind==='manual' || h.nativeStep!==undefined) && !validNativeStep(h)) return changed()
       if(h.website!==undefined && (kind!=='browser' || !handoffSite(h.website,h.origin))) return changed()
       if(h.machineId!==undefined && kind!=='computer'){
         const host=targetDevice(h.machineId)
@@ -1776,11 +1854,12 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
       if(h.liveTab!==undefined && (!['approval','browser'].includes(kind) || h.website!==undefined ||
           typeof h.liveTab!=='string' || !/^b[1-9]\d{0,7}$/.test(h.liveTab) ||
           !h.machine?.trim() || !h.action?.trim() || !h.origin?.trim())) return changed()
-      if(device && (h.machineId!==device.id || typeof h.canRequestScreen!=='boolean' || h.origin!==undefined ||
+      if(device && (h.machineId!==device.id || manualDevice(state,session,visibleTurn())?.id!==device.id)) return changed()
+      if(kind==='computer' && (typeof h.canRequestScreen!=='boolean' || h.origin!==undefined ||
         (h.canRequestScreen && (device.id==='mac' || !['macos','windows','linux'].includes(device.platform) || h.machine!==device.name)) ||
-        !h.machine?.trim() || !h.action?.trim() ||
-        manualDevice(state,session,visibleTurn())?.id!==device.id)) return changed()
-      const identity=JSON.stringify([h.message,h.machine,h.origin,h.action,h.website,h.machineId,h.canRequestScreen,h.liveTab,h.nativeStep,browserFields(h),session.target])
+        !h.machine?.trim() || !h.action?.trim())) return changed()
+      const identity=JSON.stringify([h.message,h.machine,h.origin,h.action,h.website,h.machineId,h.canRequestScreen,h.liveTab,h.nativeStep,
+        h.localButton?.label,h.localButton?.application,browserFields(h),session.target])
       if(reviewed && reviewed!==identity) return changed()
       // A live tab can change independently while the person is using it.
       // Recheck the exact private status before returning or taking control.
@@ -1788,7 +1867,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
         if(!online || locked() || document.hidden) return show('error','Check the request again before responding.')
         if(choice==='screen'){
           if(!eligible()) return changed()
-          const result=await api('assist',{op:'request',target:device.id},controller.signal)
+          const result=await api('assist',{op:'request',target:device.id,...(kind==='manual'?{handoffId}:{})},controller.signal)
           const next=result.session
           if(next?.id && next.target===device.id && next.sender===state.self && !next.hosting) manualShare={id:next.id,key}
           await refresh(true)
@@ -1803,7 +1882,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
         return respond(choice,extra)
       }
       reviewed=identity
-      offered=h.canRequestScreen===true
+      offered=h.canRequestScreen===true || !!device && nativeDesktopStep(h)
       website=h.website
       liveTab=h.liveTab
       nativeStep=h.nativeStep
@@ -1822,7 +1901,14 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
         liveTab?'Approve this action once or take over the same tab on the machine shown and complete the step yourself.':
         website?'Check the address yourself. Complete any private step in your own browser. Agent cannot see that browser or use your session. Never share passwords or codes in chat. Hand back to Agent only when ready.':hint
       get('message').textContent=h.message
-      if(device){
+      if(h.localButton){
+        const revision=state.agent.runRevision
+        localButton??={action:h.action,machine:h.machine,revision}
+        const available=typeof window.webkit?.messageHandlers?.lumaAppTask?.postMessage==='function' && macTaskId(revision) &&
+          submittedButtons.get(visibleTurn())!==handoffId
+        buttonMode(localButton.mode || (available?'review':'manual'))
+      }
+      if(kind==='computer'){
         const caption=document.createElement('span'),name=document.createElement('bdi')
         name.textContent=h.machine
         caption.append('Your turn on ',name)
@@ -1831,7 +1917,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
       }
       const details=card.querySelector('dl')
       details.replaceChildren()
-      const fields=device?[['Privacy',h.action]]:
+      const fields=kind==='computer'?[['Privacy',h.action]]:
         [['Machine',h.machine],website?['Website',website]:['Origin',h.origin],['Action',h.action]]
       for(const [label,value] of fields){
         if(!value) continue
@@ -1859,7 +1945,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
   }
   async function respond(choice,extra){
     if(!currentCard() || !online || locked() || phase!=='ready' || responding.has(key) ||
-      (choice==='answer' && !validAnswer()) || (device && choice==='continue' &&
+      (choice==='answer' && !validAnswer()) || (device && (kind==='computer' || offered) && choice==='continue' &&
         ((state.assistance?.session && !manualReady()) || (offered && target!==device.id)))) return
     responding.add(key)
     show('sending','Sending your response…')
@@ -1893,7 +1979,8 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
     finally{stop.disabled=false}
   }
   field.oninput=update
-  confirm.onclick=()=>liveTab || nativeStep?verify(decision):respond(decision)
+  confirm.onclick=event=>localButton?reviewButton(event):liveTab || nativeStep?verify(decision):respond(decision)
+  confirm.onkeydown=event=>{if(localButton && event.repeat) event.preventDefault()}
   takeover.onclick=()=>{if(!takeover.hidden && !takeover.disabled && kind==='approval') void verify('takeover')}
   decline.onclick=()=>respond('decline')
   retry.onclick=()=>verify()
@@ -1911,7 +1998,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
     }else if(online && ['new','offline'].includes(phase)) void verify()
     update()
   }
-  return {node:card,key,sync,dispose(){
+  return {node:card,key,sync,get canReply(){return phase==='ready' && !!nativeStep},dispose(){
     read?.abort()
     erase()
     card.remove()
@@ -2755,7 +2842,7 @@ window.lumaNavigate=screen=>{
   return true
 }
 function selection(){
-  return {value:input.value,refs:chatRefs.snapshot(),files:uploads.snapshot(),start:input.selectionStart,end:input.selectionEnd,direction:input.selectionDirection,scroll:input.scrollTop}
+  return {value:input.value,screenCommandOrigin,refs:chatRefs.snapshot(),files:uploads.snapshot(),start:input.selectionStart,end:input.selectionEnd,direction:input.selectionDirection,scroll:input.scrollTop}
 }
 // A mobile drawer stops being a dialog when the layout grows a fixed rail.
 // Clear it before restoring the caret or switching back to a narrow window.
@@ -2784,11 +2871,13 @@ function startBlankChat(key){
   delete input.dataset.reviewTarget
   current=null
   input.value=''
+  screenCommandOrigin=undefined
 }
 function restoreFirstDraft(){
   const key=firstDraft(),position=drafts.get(key)
   drafts.delete(key)
   input.value=position?.value||''
+  screenCommandOrigin=position?.screenCommandOrigin
   chatRefs.restore(position?.refs)
   uploads.restore(position?.files)
   if(position){
@@ -2835,6 +2924,7 @@ function navigate(next,id,push=true) {
     const dst=current?.target||current?.items.at(-1)?.target||'mac'
     position=drafts.get(id)
     input.value=position?.value||''
+    screenCommandOrigin=position?.screenCommandOrigin
     chatRefs.restore(position?.refs)
     uploads.restore(position?.files)
     if(targetDevice(dst)){
@@ -2878,6 +2968,7 @@ $('#composer').addEventListener('click',e=>{
   if(!e.target.closest('button,textarea,label,input,select')) focusComposer()
 })
 function adjust(){
+  if(!input.value) screenCommandOrigin=undefined
   chatRefs.refresh()
   sizeComposer()
   updateSubmit()
@@ -2886,11 +2977,12 @@ function updateSubmit(){
   const blank=!input.value.trim(),active=!$('#session-bar').hidden
   $('#send').disabled=active || locked() || blank
   const queue=$('#session-queue')
+  const reply=active && manualReplyId()
   queue.hidden=!active || blank || (!steering && !!queuedMessages.get(current?.id))
   queue.disabled=locked()
-  queue.textContent=steering?'Steer':'Queue'
-  queue.setAttribute('aria-label',steering?'Steer this chat':'Queue follow-up')
-  queue.title=steering?'Replace the running task':'Send after this task finishes'
+  queue.textContent=steering?'Steer':reply?'Send':'Queue'
+  queue.setAttribute('aria-label',steering?'Steer this chat':reply?'Send follow-up':'Queue follow-up')
+  queue.title=steering?'Replace the running task':reply?'Send without confirming the device step':'Send after this task finishes'
 }
 function setSteering(item){
   if(locked() || browserTask() || item && item!==visibleTurn()) return
@@ -3168,6 +3260,18 @@ async function verifyFollowUp(entry){
     render()
   }
 }
+// A manual pause can accept new instructions on its original machine. Never
+// turn chat text into a handoff response, approval or claim of completion.
+function manualReplyId(chat=current,item=visibleTurn(),row=state.chatSessions?.find(s=>s.chatId===chat?.id),machine=target){
+  if(!online || !canUseAgent() || !ownerRow(chat) || !ownerRow(item) || !ownerRow(row) ||
+    item!==chat.items.at(-1) || item.phase!=='running' || row.state!=='running' ||
+    row.turnId!==item.turnId || item.target!==machine || manualDevice(state,row,item)?.id!==machine ||
+    row.browserStart || row.browserOnly || row.agent?.browserControl) return
+  if(view==='chat' && chat===current){
+    const request=handoffRequest()
+    if(request?.kind==='manual' && handoff?.key===request.key && handoff.canReply && !responding.has(request.key)) return request.handoffId
+  }else if(row.agent?.handoff?.kind==='manual') return row.agent.handoff.id
+}
 function checkFollowUps(verified){
   for(const entry of queuedMessages.values()){
     if((verified || entry.checking) && entry!==verified) continue
@@ -3179,8 +3283,10 @@ function checkFollowUps(verified){
     const row=state.chatSessions?.find(s=>s.chatId===chatId)
     const here=chat===current && view==='chat'
     const provider=queueProvider(chat,machine)
+    const manualHandoffId=manualReplyId(chat,item,row,machine)
     if(!targetDevice(machine)?.online || (here && (target!==machine || input.dataset.reviewTarget)) ||
       item?.turnId!==entry.turnId || item.linked || !row || row.turnId!==entry.turnId ||
+      verified && entry.manualHandoffId!==manualHandoffId ||
       provider!==entry.provider || request.inventorySession && pool.inventoryAccess(machine)?.sessionId!==request.inventorySession)
       queuedMessages.review(chatId)
     if(entry.review || ['failed','stopped','review'].includes(item.phase)){
@@ -3193,25 +3299,39 @@ function checkFollowUps(verified){
       }
       continue
     }
-    if(!online || item.phase!=='complete' || !item.received || row.state!=='complete' ||
-      row.browserOnly || row.agent?.handoff || row.agent?.pending || row.agent?.browserControl) continue
-    if(!verified){void verifyFollowUp(entry);continue}
+    if(!online || row.browserOnly || row.agent?.pending || row.agent?.browserControl) continue
+    if(!manualHandoffId && (item.phase!=='complete' || !item.received || row.state!=='complete' || row.agent?.handoff)) continue
+    if(!verified){
+      entry.manualHandoffId=manualHandoffId
+      void verifyFollowUp(entry)
+      continue
+    }
+    if(manualHandoffId) Object.assign(request,{steer:true,previousTurnId:item.turnId,previousHandoffId:manualHandoffId})
     request.context=chatContext(chat)
     try{checkChatSize(request)}catch{queuedMessages.review(chatId);continue}
-    const ready=queuedMessages.check({chatId,turnId:item.turnId,scope:workspaceIdentity(),target:chat.target,
-      provider,phase:item.phase,received:item.received})
-    if(ready) void deliver(chat,request,{queued:ready})
+    const ready=queuedMessages.check({chatId,turnId:item.turnId,scope:workspaceIdentity(),target:chat.target||item.target,
+      provider,phase:item.phase,received:item.received,manualHandoffId})
+    if(ready){
+      if(manualHandoffId) statusRequests.delete(item)
+      void deliver(chat,request,{queued:ready,prior:manualHandoffId?item:null})
+    }
   }
 }
 async function ask(message,resume=null){
   let text=message.trim()
   if(!text) return
+  const share=state.assistance?.session
+  if(!resume && screenCommandOrigin && (explicitButton(text) || /^(?:agent|control mac)\s*:/i.test(text)) &&
+    (share?.id!==screenCommandOrigin.id ||
+    share?.target!==screenCommandOrigin.target || share?.hosting!==false))
+    return toast('The shared desktop changed. Clear this command and check the screen before trying again.')
+  const button=!resume && (!visibleTurn() || share?.hosting===false) && explicitButton(text)
   if(!resume){
     try{
       const expanded=chatRefs.read().trim()
       if(expanded!==text){
         if(!canUseAgent()) return toast('Choose an available provider in Luma intelligence to send references.')
-        if(state.assistance?.session?.hosting===false && /^(?:agent|control mac)\s*:/i.test(text))
+        if(button || state.assistance?.session?.hosting===false && /^(?:agent|control mac)\s*:/i.test(text))
           return toast('Send references separately from a screen command.')
         text=expanded
       }
@@ -3219,11 +3339,19 @@ async function ask(message,resume=null){
   }
   const destination=resume?.target||target
   if((!resume && input.dataset.reviewTarget) || !targetDevice(destination)) return toast('Choose a destination before sending this draft.')
-  const share=state.assistance?.session
-  if(!resume && share?.hosting===false && share.target===target && /^(?:agent|control mac)\s*:/i.test(text)){
+  if(button && !share && !locked() && destination===state.self && window.webkit?.messageHandlers?.lumaAppTask){
+    if(uploads.pending) return toast('Remove attachments before sending a screen command.')
+    if(!assistant.reviewLocalClick(text)) return toast('Finish the current task or draft in Work on screen first.')
+    if(input.value.trim()===text){input.value='';adjust()}
+    return
+  }
+  if(!resume && share?.hosting===false && (button || /^(?:agent|control mac)\s*:/i.test(text))){
+    if(share.target!==target) return toast('Select the shared computer to review a screen action.')
+    if(button && (locked() || visibleTurn() && !share.manual))
+      return toast('Finish the current task before reviewing a screen action.')
     try{
       if(uploads.pending) return toast('Remove attachments before sending a screen command.')
-      const message=await assist.chat(text)
+      const message=await assist.chat(button?'Agent: Click “'+button+'”':text)
       if(message) toast(message)
       if(input.value.trim()===text && assist.reviewing){input.value='';adjust()}
     }catch(error){toast(error.message)}
@@ -3264,6 +3392,7 @@ async function ask(message,resume=null){
     uploads.restore()
     chatRefs.restore()
     adjust()
+    if(manualReplyId()) checkFollowUps()
     renderControls()
     focusComposer()
     return
@@ -3302,7 +3431,8 @@ async function deliver(chat,request,{prior,resume,queued}){
     if(prior){
       changedTurn(chat,prior)
       prior.phase='stopped'
-      prior.detail='Stopped for your new instructions. Actions already running can still finish.'
+      prior.detail=request.previousHandoffId?'Stopped to follow your updated instructions.':
+        'Stopped for your new instructions. Actions already running can still finish.'
       // The new turn replaces the previous summary. Read its final steps by
       // turn ID so a withdrawn proposal never looks like it's still running.
       prior.received=!prior.agent
@@ -3310,6 +3440,14 @@ async function deliver(chat,request,{prior,resume,queued}){
   }catch(error){
     changedTurn(chat,item)
     if(error.status && error.status<500){
+      // A stale manual step rejected by the coordinator leaves its successor
+      // actionable. A failed placeholder would hide the current review.
+      if(queued && prior && historyList.includes(chat) && workspaceIdentity()===queued.scope && chat.items.at(-1)===item){
+        chat.items.pop()
+        rows.get(item)?.node.remove()
+        if(queuedMessages.add({...queued,checking:false})) queuedMessages.review(chat.id)
+        return
+      }
       item.phase='failed'
       item.received=true
       item.reply=error.message
@@ -3981,7 +4119,7 @@ document.addEventListener('click',async event=>{
   finally {if(disable) button.disabled=false}
 })
 document.addEventListener('input',e=>{
-  if(e.target.id==='input') adjust()
+  if(e.target.id==='input'){bindScreenCommand();adjust()}
   if(e.target.id==='search') media.search()
   if(e.target.id==='enabled') for(const field of $$('#automatic, #automatic-media')) field.disabled=!e.target.checked
 })

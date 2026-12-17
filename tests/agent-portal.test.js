@@ -3,6 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
+import {Assistance} from '../hub/assist.js'
 import {fixture} from './cloud-fixture.js'
 import {ProviderError} from '../hub/providers.js'
 import {releaseTag} from '../web/release.js'
@@ -1005,13 +1006,14 @@ test('native failure never replays and only eligible owner requests get this too
   assert.equal(executions,1)
 })
 
-async function nativeReviewChat(t,taskRunner){
+async function nativeReviewChat(t,taskRunner,prepare){
   const f=await setup(t)
   const {settings,agent,owner,choices}=f
   await settings(accept((await settings({op:'describe'})).revision))
   const input={...ask(),luma:true,modelFirst:true,background:true,text:'Check my phone, then install the selected build.'}
   const {chatId,turnId}=input
   agent.taskRunner=taskRunner
+  await prepare?.(f)
   choices.push(step('native.run'))
   await owner.call('ask',input)
   const status=async()=> (await owner.call('sessions',{op:'status',chatId,turnId})).session
@@ -1028,6 +1030,69 @@ async function nativeReviewChat(t,taskRunner){
   const respond=(handoffId,decision,extra={})=>owner.call('sessions',{op:'respond',chatId,turnId,handoffId,decision,...extra})
   return {...f,input,status,request,respond,wait}
 }
+
+test('a native button proposal needs an exact in-chat decision and a fresh approved screen',async t=>{
+  for(const mode of ['press','different','expired','no agent','decline','lost receipt','takeover']){
+    const commands=[],prompts=[]
+    let now=Date.now(),share
+    const proposal='LUMA_WAIT '+JSON.stringify({kind:'button',application:'Calendar',label:'Next',message:'Show the next month.'})
+    const {request,respond,wait}=await nativeReviewChat(t,async(id,prompt)=>{
+      prompts.push(prompt)
+      return {text:prompts.length===1?proposal:'I checked the view.'}
+    },async({hub,owner})=>{
+      const adapter=async command=>{
+        const {op}=command
+        if(op==='frame') return {ok:true,image:'data:image/jpeg;base64,TEST'}
+        commands.push(op)
+        if(op==='activate'){
+          if(mode==='lost receipt') throw Error('Interrupted')
+          return {ok:true}
+        }
+        assert.equal(op,'inspect')
+        const signature=(mode==='different' && commands.length>1?'a':'b').repeat(64)
+        return {ok:true,application:'Calendar',scope:'e'.repeat(64),controls:[{label:'Next',role:'button',signature}]}
+      }
+      adapter.automation=true
+      share=hub.assistance=new Assistance(hub,adapter,()=>now)
+      await share.handle('mac',{op:'access',accountId:'owner',allow:true})
+      const {session:{id}}=await share.handle(owner.id,{op:'request',target:'mac'})
+      await share.handle('mac',{op:'approve',id,agent:mode!=='no agent',automation:true})
+      await share.handle(owner.id,{op:'frame',id})
+    })
+    if(mode!=='no agent'){
+      const approval=await request('approval')
+      assert.equal(approval.action,'Click “Next” in Calendar')
+      assert.deepEqual(commands,['inspect'])
+      if(mode==='decline'){
+        await respond(approval.id,'decline')
+        await wait(s=>s.state!=='running')
+        assert.deepEqual(commands,['inspect'])
+        assert.equal(prompts.length,1)
+        continue
+      }
+      if(mode==='expired') now+=6100
+      if(mode==='takeover') share.manualOnly(share.session)
+      await respond(approval.id,'approve')
+      await assert.rejects(respond(approval.id,'approve'),{status:409})
+    }
+    if(mode!=='press'){
+      const manual=await request('manual')
+      assert.match(manual.message,/desktop/)
+      assert.equal(share.session.manual,true)
+      assert.equal(prompts.length,1)
+      await respond(manual.id,'continue')
+    }
+    await wait(s=>s.state==='complete')
+    assert.equal(prompts.length,2)
+    if(mode==='press'){
+      assert.deepEqual(commands,['inspect','inspect','activate'])
+      assert.match(prompts[1],/Luma pressed that exact button once/)
+    }else assert.match(prompts[1],/handled the step/)
+    assert.equal(commands.filter(op=>op==='activate').length,['press','lost receipt'].includes(mode)?1:0)
+    assert.doesNotMatch(prompts[1],/b{64}|e{64}|base64,TEST/)
+    share.stop()
+  }
+})
 
 test('native task keeps its owner turn through a device check, a question and a single approval',async t=>{
   const prompts=[]

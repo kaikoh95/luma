@@ -69,6 +69,19 @@ async function open(kind,options={}){
     }
     history.replaceState(options.start==='home'?{}:{chat:options.start||ids.chatId},'',location.pathname)
     const f=window.fixture={...options,data,row,handoff,requests:[],watch:[],unexpected:[]}
+    if(options.followUps) f.asks=[]
+    if(options.localButton){
+      f.posted=[]
+      marker.id=handoff.id='4cc12d95-7d01-4823-a3d4-a1622a4f41d6'
+      data.agent.runRevision='02a7bb98-3bd6-442d-84c8-d3957d675d93'
+      Object.assign(handoff,{action:'Click “Next” in Calendar',message:'Show the next month.',
+        localButton:{application:'Calendar',label:'Next'}},options.localButton)
+      if(!options.noBridge) window.webkit={messageHandlers:{lumaAppTask:{postMessage:data=>f.posted.push(data)}}}
+      document.addEventListener('click',event=>{
+        if(event.isTrusted && event.target.id==='handoff-confirm') f.duringGesture=f.posted.length
+      })
+      f.emit=(stage,chatId=marker.id)=>window.dispatchEvent(new CustomEvent('lumaAppTask',{detail:{chatId,stage}}))
+    }
     // Inspect what the card allowed, then cancel every navigation in this fixture.
     f.activations=[]
     document.addEventListener('click',e=>{
@@ -83,9 +96,17 @@ async function open(kind,options={}){
     window.fetch=async(path,init)=>{
       if(path==='/v1/state' && init.method==='GET'){
         if(f.offline) throw Error('Offline fixture')
+        f.onRead?.()
         return Response.json(data)
       }
       const body=JSON.parse(init.body||'{}')
+      if(path==='/v1/ask' && f.asks){
+        f.asks.push(body)
+        if(f.conflict) return Response.json({error:'Review changed'},{status:409})
+        Object.assign(row,{turnId:body.turnId,state:'complete',detail:'Finished'})
+        delete row.agent.handoff
+        return Response.json({session:row,reply:'Follow-up received.'})
+      }
       if(path!=='/v1/sessions' || init.method!=='POST'){
         f.unexpected.push(path)
         throw Error('Unexpected operation')
@@ -105,6 +126,9 @@ async function open(kind,options={}){
          {role:'button',label:'Another view',x:.7,y:.4,width:.15,height:.1,controlId:'d52bbb9a-3b7a-4e36-acaf-06e026581999'}]}})
       if(body.op==='watch') return new Promise(reply=>f.watch.push(reply))
       if(body.op==='status'){
+        if(f.asks && body.turnId===ids.turnId && row.turnId!==ids.turnId)
+          return Response.json({session:{...row,...ids,state:'stopped'},result:{reply:'Stopped for updated instructions.'}})
+        if(f.asks && row.state==='complete') return Response.json({session:row,result:{reply:'Original answer.'}})
         const session={...row,...f.mismatch,agent:{...row.agent,handoff:f.missing?undefined:handoff}}
         const reply=Response.json({session})
         if(f.hold) return new Promise(resolve=>{f.release=()=>resolve(reply)})
@@ -340,6 +364,171 @@ async function nativeSteps(){
   await card.locator('#handoff-status').filter({hasText:'changed'}).waitFor()
   assert.equal((await responses(page)).length,1)
   await page.close()
+}
+async function localButtonReviews(){
+  const review=(options={})=>open('approval',{nativeStep:true,width:320,localButton:{},...options})
+  const confirm=page=>page.locator('#handoff-confirm')
+  const posted=page=>page.evaluate(()=>fixture.posted)
+  const handoffId='4cc12d95-7d01-4823-a3d4-a1622a4f41d6'
+  const action='Click “Next” in Calendar'
+  const page=await review()
+  const button=page.getByRole('button',{name:'Review on Mac'})
+  await button.waitFor()
+  assert(await button.evaluate(el=>el.hasAttribute('data-luma-app-task')))
+  assert.match(await page.innerText('#handoff-facts'),/Click “Next” in Calendar/)
+  await button.evaluate(el=>el.click())
+  assert.deepEqual(await posted(page),[])
+  await button.press('Enter')
+  assert.equal(await page.evaluate(()=>fixture.duringGesture),1)
+  assert.deepEqual(await posted(page),[{op:'goal',chatId:handoffId,handoffId,text:action,
+    providerRevision:'02a7bb98-3bd6-442d-84c8-d3957d675d93'}])
+  await page.evaluate(()=>fixture.emit('failed','another request'))
+  await poll(page)
+  assert(await confirm(page).isDisabled())
+  assert(await page.isEnabled('#handoff-decline'))
+  await page.evaluate(()=>fixture.emit('complete'))
+  await poll(page,()=>{delete fixture.row.agent.handoff})
+  await page.locator('#agent-handoff').waitFor({state:'hidden'})
+  await page.evaluate(()=>fixture.emit('failed'))
+  assert.equal((await posted(page)).length,1)
+  assert.deepEqual(await responses(page),[])
+  await check(page)
+  await page.close()
+
+  const changed=await review()
+  await changed.getByRole('button',{name:'Review on Mac'}).waitFor()
+  await poll(changed,()=>{fixture.row.agent.handoff.id=crypto.randomUUID()})
+  await changed.locator('#handoff-status').filter({hasText:'changed'}).waitFor()
+  assert(await confirm(changed).isHidden())
+  assert.deepEqual(await posted(changed),[])
+  assert.deepEqual(await responses(changed),[])
+  await changed.close()
+
+  for(const stage of ['failed','stopped','unavailable']){
+    const fallback=await review({noBridge:stage==='unavailable'})
+    if(stage!=='unavailable'){
+      await fallback.getByRole('button',{name:'Review on Mac'}).click()
+      await fallback.evaluate(stage=>fixture.emit(stage),stage)
+    }
+    const done=fallback.getByRole('button',{name:'I’ve done this · Continue'})
+    await done.waitFor()
+    assert(!(await done.evaluate(el=>el.hasAttribute('data-luma-app-task'))))
+    assert.deepEqual(await responses(fallback),[])
+    await check(fallback)
+    if(stage==='stopped') await fallback.evaluate(()=>{fixture.handoff.action='Changed'})
+    await done.click()
+    if(stage==='stopped'){
+      await fallback.locator('#handoff-status').filter({hasText:'changed'}).waitFor()
+      assert.deepEqual(await responses(fallback),[])
+    }else{
+      await fallback.waitForFunction(()=>!!fixture.finish)
+      assert.deepEqual(await responses(fallback),[{op:'respond',...ids,handoffId,decision:'continue'}])
+      await fallback.evaluate(()=>fixture.finish())
+    }
+    assert.equal((await posted(fallback)).length,stage==='unavailable'?0:1)
+    await fallback.close()
+  }
+  for(const localButton of [{machineId:'other'},{action:'Different button'},{extra:true},
+    {localButton:{application:'Calendar',label:'Next',extra:true}},{localButton:{application:[],label:'Next'}}]){
+    const invalid=await review({localButton})
+    await invalid.locator('#handoff-status').filter({hasText:'changed'}).waitFor()
+    assert(await confirm(invalid).isHidden())
+    assert.deepEqual(await posted(invalid),[])
+    assert.deepEqual(await responses(invalid),[])
+    await invalid.close()
+  }
+}
+async function manualFollowUps(){
+  const openManual=()=>open('manual',{width:320,nativeStep:true,followUps:true})
+  const message='Can you check what is connected?'
+  const delivered=async(page,manual=true)=>{
+    await page.waitForFunction(()=>fixture.asks.length)
+    await poll(page)
+    await poll(page)
+    const asks=await page.evaluate(()=>fixture.asks)
+    assert.equal(asks.length,1)
+    const [request]=asks
+    assert.equal(request.chatId,ids.chatId)
+    assert.notEqual(request.turnId,ids.turnId)
+    assert.equal(request.target,'mac')
+    assert.equal(request.text,message)
+    assert.equal(request.steer,manual)
+    assert.equal(request.previousTurnId,manual?ids.turnId:undefined)
+    assert.equal(request.previousHandoffId,manual?'ephemeral-id':undefined)
+    assert.match(request.context,/Work on a sample/)
+    if(!manual) assert.match(request.context,/Original answer/)
+    assert.deepEqual(await responses(page),[])
+    assert.deepEqual(await page.evaluate(()=>fixture.requests.filter(r=>r.op==='stop')),[])
+    assert(await page.isHidden('#queued-follow-up'))
+    await check(page)
+  }
+  const now=await openManual()
+  await now.fill('#input',message)
+  await now.getByRole('button',{name:'Send follow-up'}).click()
+  await delivered(now)
+  await now.getByText('Follow-up received.',{exact:true}).waitFor()
+  await now.close()
+
+  // A message queued during execution can meet a manual pause later.
+  const later=await openManual()
+  await poll(later,()=>{delete fixture.row.agent.handoff})
+  await later.fill('#input',message)
+  await later.press('#input','Enter')
+  await later.locator('#queued-follow-up').filter({hasText:message}).waitFor()
+  await later.keyboard.press('Control+1')
+  await later.locator('#chat-library').waitFor()
+  await poll(later,()=>{fixture.row.agent.handoff={id:fixture.handoff.id,kind:'manual'}})
+  await delivered(later)
+  await later.close()
+
+  // An approval still needs an explicit decision. Wait for the real receipt.
+  const review=await open('approval',{followUps:true})
+  await review.fill('#input',message)
+  await review.press('#input','Enter')
+  await poll(review)
+  assert.deepEqual(await responses(review),[])
+  assert.deepEqual(await review.evaluate(()=>fixture.asks),[])
+  await poll(review,()=>{
+    delete fixture.row.agent.handoff
+    fixture.row.state='complete'
+  })
+  await poll(review) // Let the exact receipt and its deferred history write arrive.
+  await delivered(review,false)
+  await review.close()
+
+  for(const conflict of [false,true]){
+    const stale=await openManual()
+    await stale.locator('#handoff-confirm').waitFor()
+    await stale.evaluate(conflict=>{
+      fixture.conflict=conflict
+      if(!conflict) fixture.onRead=()=>{
+        fixture.row.agent.handoff.id='new-request'
+        fixture.handoff.id='new-request'
+      }
+    },conflict)
+    await stale.fill('#input',message)
+    await stale.press('#input','Enter')
+    await poll(stale)
+    await poll(stale)
+    await stale.waitForFunction(text=>document.querySelector('#input').value===text,message)
+    assert.equal(await stale.inputValue('#input'),message)
+    assert(await stale.isVisible('#handoff-confirm'))
+    assert.doesNotMatch(await stale.innerText('#content'),/Sending…/)
+    assert.equal(await stale.evaluate(()=>fixture.asks.length),conflict?1:0)
+    assert.deepEqual(await responses(stale),[])
+    await check(stale)
+    await stale.close()
+  }
+  const live=await open('manual',{watch:true,nativeStep:true,followUps:true})
+  await live.fill('#input',message)
+  await live.evaluate(()=>fixture.push(2,{id:fixture.handoff.id,kind:'manual'}))
+  await live.getByRole('button',{name:'Send follow-up'}).waitFor()
+  await poll(live)
+  await live.evaluate(()=>fixture.push(3))
+  await live.getByRole('button',{name:'Queue follow-up'}).waitFor()
+  assert.deepEqual(await live.evaluate(()=>fixture.asks),[])
+  await check(live)
+  await live.close()
 }
 async function planningTab(){
   const page=await open('approval',{width:320,watch:true})
@@ -762,6 +951,8 @@ async function failure(){
 }
 try{
   await nativeSteps()
+  await localButtonReviews()
+  await manualFollowUps()
   await priority('other')
   await priority('home')
   await requests()

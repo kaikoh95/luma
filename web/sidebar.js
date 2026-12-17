@@ -54,8 +54,8 @@ export const nativeHints={
   approval:'Approve only this action on the machine shown. Handle any system prompts on the device.',
   question:'Your answer goes to the selected agent. Keep passwords, keys and verification codes out of chat.'
 }
-// Native requests have a single host. They never offer browser or screen
-// control, and only an explicit approval can include a proposed action.
+// The worker cannot specify a screen or grant control. Only the verified
+// host and existing pairing can supply those independently.
 export function validNativeStep(h){
   return h.nativeStep===true && Object.hasOwn(nativeHints,h.kind) &&
     typeof h.machineId==='string' && !!h.machineId && !!h.machine?.trim() &&

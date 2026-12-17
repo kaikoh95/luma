@@ -86,7 +86,8 @@ export function mergeLinkedTurns(local,linked,turnOf,expand){
 
 const uuid=value=>typeof value==='string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value)
 // Keep explicit follow-ups local to this page. A poll, navigation or repeated
-// receipt can claim a draft only once and only after the final reply arrives.
+// receipt can claim a draft only once. An exact manual wait can also
+// accept a follow-up as a new turn. It never counts as a handback.
 export function followUps(){
   const pending=new Map()
   function review(chatId){
@@ -104,17 +105,20 @@ export function followUps(){
     clear:()=>pending.clear(),
     values:()=>pending.values(),
     review,
-    check({chatId,turnId,scope,target,provider,phase,received}){
+    check({chatId,turnId,scope,target,provider,phase,received,manualHandoffId}){
       const queued=pending.get(chatId)
       if(!queued) return
       if(scope!==queued.scope){pending.delete(chatId);return}
       if(queued.review) return
       if(turnId!==queued.turnId || target!==queued.target || provider!==queued.provider ||
+        queued.manualHandoffId && queued.manualHandoffId!==manualHandoffId ||
         !['sending','checking','queued','running','waiting','complete'].includes(phase)){
         review(chatId)
         return
       }
-      if(phase!=='complete' || received!==true) return
+      if(manualHandoffId!==undefined){
+        if(phase!=='running' || typeof manualHandoffId!=='string' || !manualHandoffId) return
+      }else if(phase!=='complete' || received!==true) return
       pending.delete(chatId)
       return queued
     }

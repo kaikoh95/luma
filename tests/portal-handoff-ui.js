@@ -609,7 +609,7 @@ await portalFixture(async({page,hub,web,desk,pair,cloud,open,refresh,settled,his
 await portalFixture(async({page,hub,web,desk,cloud,refresh,settled,open,history,chatId,turnId,other})=>{
   const phone={id:randomUUID(),name:'My phone',accountId:'owner',platform:'windows',online:true,shared:false,capabilities:['note']}
   const state=hub.state.bind(hub),handle=cloud.handle.bind(cloud),assist=cloud.services.assistance
-  const controls=[],decisions=[],ops=[]
+  const controls=[],decisions=[],ops=[],requests=[],asks=[]
   const image=await page.evaluate(()=>{
     const canvas=document.createElement('canvas')
     canvas.width=320
@@ -649,6 +649,15 @@ await portalFixture(async({page,hub,web,desk,cloud,refresh,settled,open,history,
     assert.equal(self,web.id)
     const {op,data}=request
     if(op==='assist') ops.push(data.op)
+    if(op==='assist' && data.op==='request') requests.push(data)
+    if(op==='ask'){
+      asks.push(data)
+      turn.turnId=data.turnId
+      turn.agent.serial++
+      delete turn.agent.handoff
+      details=undefined
+      return {background:true,session:turn}
+    }
     if(op!=='sessions') return handle(self,request,signal)
     if(data.op==='status'){
       const session=structuredClone(turn)
@@ -855,9 +864,123 @@ await portalFixture(async({page,hub,web,desk,cloud,refresh,settled,open,history,
   assert.deepEqual(decisions.slice(responded),[{op:'respond',chatId,turnId,handoffId:browserId,decision:'continue'}])
   assert.deepEqual(controls,[])
   assert.deepEqual(ops.filter(op=>op!=='frame'),['request','stop','request','stop','request','stop'])
+  assert(requests.every(data=>!Object.hasOwn(data,'handoffId')))
+  // A native manual step may offer the same embedded desktop. Simulate
+  // the pending agent request, leaving screen grants and the relay intact.
+  const nativeStep=(message='Check the device list in Finder on the Mac.')=>{
+    turn.agent.handoff={kind:'manual',id:randomUUID()}
+    turn.agent.serial++
+    details={...turn.agent.handoff,message,nativeStep:true,machine:'Studio Mac',machineId:'mac'}
+    return details.id
+  }
+  const done=button('I’ve done this · Continue')
+  const before=requests.length,answered=decisions.length
+  let current=true
+  hub.sessions.handoffs.screenMode=(self,target)=>self===web.id && target==='mac'?'manual':undefined
+  hub.sessions.handoffs.manualScreen=(self,target,id)=>current && self===web.id && target==='mac' && id===details.id
+  await access(false)
+  nativeStep()
+  await refresh()
+  await ready(done)
+  assert(await request.isHidden() && await done.isEnabled())
+  await access(true)
+  for(const message of ['Tap Trust This Computer on your iPhone.','Enter the password on the Mac.']){
+    nativeStep(message)
+    await refresh()
+    await ready(done)
+    assert(await card.locator('#handoff-screen').isHidden() && await done.isEnabled())
+  }
+  nativeStep()
+  await refresh()
+  await ready(request)
+  await page.selectOption('#target',desk.id)
+  assert(await request.isHidden())
+  await page.selectOption('#target','mac')
+  await ready(request)
+  await request.evaluate(el=>el.click())
+  assert.equal(requests.length,before)
+  details.message='Check your phone.'
+  await request.press('Enter')
+  await card.locator('#handoff-status').filter({hasText:'changed'}).waitFor()
+  assert.equal(requests.length,before)
+  // A replacement after the verified status read is still rejected by
+  // the coordinator. No old click is replayed against the next handoff.
+  const stale=nativeStep()
+  await refresh()
+  await ready(request)
+  current=false
+  await request.click()
+  await card.locator('#handoff-status').filter({hasText:'Screen access could not be confirmed'}).waitFor()
+  assert.deepEqual(requests.slice(before),[{op:'request',target:'mac',handoffId:stale}])
+  assert.equal(assist.status('mac').session,null)
+  const exact=nativeStep()
+  current=true
+  await refresh()
+  await ready(request)
+  await assertPhone()
+  assert.equal(requests.length,before+1)
+  await request.press('Enter')
+  await ready(button('Cancel request'))
+  assert.deepEqual(requests.at(-1),{op:'request',target:'mac',handoffId:exact})
+  const manual=assist.status('mac').session
+  assert(manual.manual && !manual.active && await done.isDisabled())
+  await assist.handle('mac',{op:'approve',id:manual.id,agent:true})
+  await refresh()
+  await page.waitForFunction(()=>document.getElementById('live-frame')?.naturalWidth===320)
+  await ready(stop)
+  assert(await done.isEnabled())
+  assert.match(await page.locator('#live-feedback').innerText(),/Agent steps are off/)
+  await button('View screen').press('Enter')
+  assert(await page.locator('.live-bar:focus').count())
+  assert.equal(decisions.length,answered)
   assert.equal(await entry.inputValue(),'Keep this unrelated draft')
+  // A literal screen command stays local even though the chat's manual
+  // wait is also ready to receive a follow-up.
+  const click='Click “Next”'
+  await entry.fill(click)
+  await page.click('#send')
+  await page.locator('#screen-notice').filter({hasText:'Use the shared desktop'}).waitFor()
+  await settled()
+  assert.equal(await entry.inputValue(),click)
+  assert.deepEqual(asks,[])
+  assert(!ops.includes('plan'))
+  await stop.press('Enter')
+  await ready(request)
+  assert.equal(assist.status('mac').session,null)
+  assert.equal(await frame.count(),0)
+  assert.deepEqual(controls,[])
+  assert.equal(decisions.length,answered)
+  // Saving the draft across chats must not bind it to a different share
+  // on the same machine, even for the same pending manual step.
+  await open(other)
+  await open(chatId)
+  await ready(request)
+  assert.equal(await entry.inputValue(),click)
+  await request.press('Enter')
+  await ready(button('Cancel request'))
+  const replacement=assist.status('mac').session
+  assert.notEqual(replacement.id,manual.id)
+  await assist.handle('mac',{op:'approve',id:replacement.id})
+  await refresh()
+  await ready(stop)
+  await page.click('#send')
+  await page.locator('#status').filter({hasText:'The shared desktop changed'}).waitFor({state:'attached'})
+  assert.equal(await entry.inputValue(),click)
+  assert.deepEqual(asks,[])
+  assert(!ops.includes('plan'))
   assert.equal(history().revision,saved)
   assert(!await page.evaluate(msg=>[localStorage,sessionStorage].some(s=>JSON.stringify(s).includes(msg)),message))
+  const follow='You should click for me right?'
+  await entry.fill(follow)
+  await page.getByRole('button',{name:'Send follow-up'}).click()
+  await page.locator('#transcript').getByText(follow,{exact:true}).waitFor()
+  assert.equal(asks.length,1)
+  assert.deepEqual([asks[0].text,asks[0].previousTurnId,asks[0].previousHandoffId],[follow,turnId,exact])
+  assert.equal(decisions.length,answered)
+  assert.equal(assist.status('mac').session.id,replacement.id)
+  assert(!await page.locator('#transcript').getByText(click,{exact:true}).count())
+  await page.locator('.live-bar [data-do=assist-stop]').click()
+  await page.locator('#live-frame').waitFor({state:'detached'})
   console.log('Portal computer handoffs passed local approval, manual controls, revocation, selection, stale requests, draft and privacy checks.')
 })
 

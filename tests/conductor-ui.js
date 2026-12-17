@@ -52,6 +52,15 @@ try{
   })
   const url='http://127.0.0.1:'+app.port
   await page.goto(url+'/#token='+app.token)
+  await page.fill('#input','Click “Next”')
+  await page.click('#send')
+  await page.locator('#la-goal:visible').waitFor()
+  assert.equal(await page.inputValue('#la-goal'),'Click “Next”')
+  assert.equal(await page.evaluate(()=>window.events.length),0)
+  assert.equal(requests.length,0)
+  await page.fill('#la-goal','')
+  await page.click('.la-context')
+  await page.press('#la-panel textarea','Escape')
   await page.fill('#input','Preserve my draft')
   const launch=page.locator('.la-launch')
   const headerFits=async()=>{

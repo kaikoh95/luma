@@ -19,14 +19,18 @@ import WebKit
 
     struct Goal {
         let chatId,text,revision: String
+        let handoffId: String?
         init?(_ body: [String:String]) {
-            guard body.count == 4, body["op"] == "goal", let chat = body["chatId"],
+            let handoff = body["handoffId"]
+            guard body.count == (handoff == nil ? 4 : 5), body["op"] == "goal", let chat = body["chatId"],
+                  handoff == nil || handoff == chat,
                   let revision = body["providerRevision"],
                   [chat,revision].allSatisfy({UUID(uuidString:$0)?.uuidString.lowercased() == $0}),
                   let value = body["text"]?.trimmingCharacters(in:.whitespacesAndNewlines),
                   !value.isEmpty, value.utf16.count <= 1000,
                   value.range(of:#"[\p{C}\p{Zl}\p{Zp}]"#, options:.regularExpression) == nil else { return nil }
             chatId = chat
+            handoffId = handoff
             self.revision = revision
             text = value
         }
@@ -132,7 +136,9 @@ import WebKit
                 return finish(item,"failed","Open Mac permissions to check Accessibility and Screen Recording.")
             }
             item.reserving = true
-            _ = try await send(item,"reserve",["providerRevision":item.goal.revision])
+            var reservation = ["providerRevision":item.goal.revision]
+            if let handoffId = item.goal.handoffId { reservation["handoffId"] = handoffId }
+            _ = try await send(item,"reserve",reservation)
             guard ready, let window = web?.window, window.isKeyWindow, window.attachedSheet == nil else {
                 return finish(item,"stopped","Return to Luma to start an app task.")
             }
@@ -141,8 +147,13 @@ import WebKit
                 if let item { self?.finish(item,"stopped","The confirmation expired. Start again when ready.") }
             }
             let alert = NSAlert()
-            alert.messageText = "Work in one app window?"
-            alert.informativeText = "Your chosen AI receives the task, app name and eligible control labels. It can press ordinary controls, including buttons that change data. No screen images are sent. Handle private steps yourself.\n\nSwitch to the intended window on your main display during the countdown. Pause or stop from the floating controls."
+            if item.goal.handoffId != nil {
+                alert.messageText = "Press this button once?"
+                alert.informativeText = "Luma will press the button once if the app name matches and exactly one button has the requested title. Luma checks this on your Mac without sending control labels or screen images to your AI.\n\nSwitch to the intended window on your main display during the countdown. You can stop from the floating controls."
+            } else {
+                alert.messageText = "Work in one app window?"
+                alert.informativeText = "Your chosen AI receives the task, app name and eligible control labels. It can press ordinary controls, including buttons that change data. No screen images are sent. Handle private steps yourself.\n\nSwitch to the intended window on your main display during the countdown. Pause or stop from the floating controls."
+            }
             let scroll = NSScrollView(frame:NSRect(x:0,y:0,width:286,height:74))
             let prompt = NSTextView(frame:scroll.bounds)
             prompt.string = item.goal.text

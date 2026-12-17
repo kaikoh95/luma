@@ -3,6 +3,7 @@
 import {randomUUID} from 'node:crypto'
 import {Problem,requireThat} from './core.js'
 import {publicPage,browserPage} from './agent-public-page.js'
+import {nativeDesktopStep} from '../web/desktop-button.js'
 import {baseId} from './coordinator.js'
 import {privatePairing} from './pairing-code.js'
 import {browserErrorStatus,validFrame} from './browser-frame.js'
@@ -216,6 +217,26 @@ export class AgentHandoffs {
     }
     return mode
   }
+  manualScreen(self,target,id){
+    for(const [row,entry] of this.#pending){
+      if(entry.id===id && row.self===self && row.target===target && entry.kind==='manual' &&
+        nativeDesktopStep({kind:entry.kind,...entry.prompt}) && entry.prompt.machineId===target) return this.#current(row)===entry
+    }
+    return false
+  }
+  // Only the authenticated Mac launcher can claim a chat button. The
+  // request stays live through confirmation, countdown and foreground check.
+  claimLocalButton(id){
+    for(const [row,entry] of this.#pending){
+      const button=entry.prompt.localButton
+      if(entry.id!==id || !button || entry.claimed || this.#current(row)!==entry) continue
+      entry.claimed=true
+      const current=()=>this.#current(row)===entry
+      return {id,action:entry.prompt.action,...button,current,
+        pressed(){if(current()) entry.finish({decision:'pressed'})}}
+    }
+    throw new Problem(409,expired)
+  }
   desktopReserved(target){
     for(const [row,entry] of this.#pending)
       if((entry.prompt.machineId||row.target)===target && ['browser','computer','manual'].includes(entry.kind)) return true
@@ -228,7 +249,7 @@ export class AgentHandoffs {
     const total=row.agent.inputWaitMs??0,start=this.#pending.get(row)?.started
     return start!==undefined && until>start?total+(until-start):total
   }
-  async request(row,input,signal,pairedTarget){
+  async request(row,input,signal,pairedTarget,localButton){
     const target=this.#check(row)
     requireThat(!signal?.aborted && !this.has(row),409,expired)
     const {kind,message,origin,action,machine,website}=input||{}
@@ -256,6 +277,12 @@ export class AgentHandoffs {
       prompt.nativeStep=true
       prompt.machineId=machineId
       prompt.machine=this.#computer(row,target,machineId)
+      if(localButton){
+        requireThat(!paired && row.self===baseId && target.id===baseId && target.platform==='macos' &&
+          !row.parentChatId && !row.goalSelection?.paired && kind==='approval' &&
+          action==='Click “'+localButton.label+'” in '+localButton.application,409,expired)
+        prompt.localButton={application:localButton.application,label:localButton.label}
+      }
     }else if(paired){
       const selection=row.chatSelection
       requireThat((kind==='browser' || kind==='approval') && origin && action && selection?.chat &&
@@ -316,7 +343,10 @@ export class AgentHandoffs {
       // Stop records the terminal wall clock before aborting its worker.
       const end=row.state==='running'?Date.now():Date.parse(row.updatedAt)
       if(row.agent===agent) agent.inputWaitMs=this.inputWaitMs(row,end)
+      const local=this.sessions.hub.assistance
+      const stopLocal=localButton && local?.session?.button?.id===this.#pending.get(row).id
       this.#pending.delete(row)
+      if(stopLocal) local.stop()
       abort.removeEventListener('abort',cancel)
       if(result) resolve(result)
       else reject(new Problem(409,error))
@@ -475,11 +505,11 @@ export class AgentHandoffs {
     requireThat(Object.keys(data).every(k=>['op','chatId','turnId','handoffId','decision','answer','browserMode'].includes(k)) &&
       (!Object.hasOwn(data,'browserMode') || (decision==='approve' && entry.prompt.canOpenWindow===true &&
         data.browserMode==='visible')) &&
-      (decision==='decline' || decision===decisions.get(entry.kind) ||
+      (decision==='decline' || decision===(entry.prompt.localButton?'continue':decisions.get(entry.kind)) ||
         (decision==='takeover' && entry.kind==='approval' && !!entry.prompt.liveTab)) &&
       (decision==='answer' || !Object.hasOwn(data,'answer')),400,'Choose a response for this request.')
     // The viewer may not see a competing request for the same host.
-    if((entry.kind==='computer' || entry.kind==='manual' || entry.prompt.liveTab) && decision==='continue'){
+    if((entry.kind==='computer' || entry.kind==='manual' || entry.prompt.liveTab || entry.prompt.localButton) && decision==='continue'){
       requireThat(!entry.reading,409,'Wait for the browser to finish the current step.')
       const assistance=this.sessions.hub.assistance
       assistance?.expire()

@@ -1,3 +1,4 @@
+import {explicitButton,nativeDesktopStep} from '/desktop-button.js'
 import {chatAgent,chatProviderPicker,phoneTurn} from '/agent-routing.js'
 import {phonePreview} from '/phone-preview.js'
 import {composerFiles,checkChatSize} from '/agent-files.js'
@@ -64,16 +65,20 @@ editor.after(chatRefs.element)
 const uploads=composerFiles(editor,$('ask').querySelector('.grow'))
 const results=chatResults(editor,{open:openLuma,navigate:navigateLuma,issue:message=>status(message,true)})
 const fine=matchMedia('(hover:hover) and (pointer:fine)')
-// A draft addressed to an approved screen must stay out of synced chats,
-// even if the screen session ends while its author is still typing.
-let screenDraft=false
+// Keep a screen command tied to its original viewer, including when the
+// share ends while someone is still typing a quoted button name.
+let screenDraft
+function typedScreenButton(){
+  if(screenDraft || assistance?.session) return explicitButton(editor.value.trim())
+}
 function screenCommand(){
-  return /^\s*control mac\s*:/i.test(editor.value) ||
+  return !!typedScreenButton() || /^\s*control mac\s*:/i.test(editor.value) ||
     (/^\s*agent\s*:/i.test(editor.value) && (!!assistance?.session || screenDraft || !latest?.agent?.enabled))
 }
 function refreshComposer(){
-  if(!/^\s*agent\s*:/i.test(editor.value)) screenDraft=false
-  else if(assistance?.session) screenDraft=true
+  const live=assistance?.session
+  if(!/^\s*(?:(?:agent|control mac)\s*:|(?:please +)?(?:click|tap)\b)/i.test(editor.value)) screenDraft=undefined
+  else if(live && !screenDraft) screenDraft={id:live.id,target:live.target||'mac'}
   agent.controls()
   syncSend()
 }
@@ -101,7 +106,7 @@ function loadDraft(){
   editor.value=item?.value||''
   chatRefs.restore(item?.refs)
   uploads.restore(item?.files)
-  screenDraft=!!item?.screenDraft
+  screenDraft=item?.screenDraft
   continuation=item?.continuation
   paintTurn()
   refreshComposer()
@@ -149,7 +154,10 @@ function showProgress(update){
   progress=update
   agent.checks(update?.session)
   handoff.sync()
-  if(chats && (lastInput?.id!==update?.session.agent?.handoff?.id)) drawProgress(chats.list())
+  if(chats && lastInput?.id!==update?.session.agent?.handoff?.id){
+    drawProgress(chats.list())
+    refreshComposer()
+  }
   elapsedRun()
   const panel=$('chat-live'),last=update?.events.at(-1)
   if(!last) panel.querySelector('details').open=false
@@ -985,11 +993,14 @@ function syncSend(){
   send.hidden=active && !screenCommand()
   stop.hidden=!send.hidden
   queue.hidden=!send.hidden || !typing || (!steering && !!queued.get(chatId))
-  const label=steering?'Steer':'Queue'
+  const reply=active && !steering && handoff.manualReply(chatId,$('target').value)
+  const label=steering?'Steer':reply?'Send':'Queue'
   if(queue.textContent!==label){
     queue.textContent=label
-    queue.setAttribute('aria-label',steering?'Steer task':'Queue follow-up')
-    queue.title=steering?'Send updated instructions':'Send after this task finishes'
+    queue.setAttribute('aria-label',steering?'Steer task':reply?'Send follow-up':'Queue follow-up')
+    queue.title=steering?'Send updated instructions':reply?'Send without confirming the device step':'Send after this task finishes'
+    $('queue-help').textContent=reply?'Press Enter to send new instructions now. Sending a message does not confirm the device step.':
+      'Press Enter to queue a follow-up after this task. Keep this tab open.'
   }
   if(!working && currentHistory() && !loadingChats && !historyWrites && !document.hidden) checkFollowUps()
   showFollowUp(queued.get(chatId))
@@ -1078,7 +1089,7 @@ function reset(keepDrafts=false){
   results.cancel()
   results.sync()
   permissions.clear()
-  screenDraft=false
+  screenDraft=undefined
   agent.reset()
   agentPreferences.reset()
   destinations.clear()
@@ -1922,7 +1933,8 @@ async function screenAPI(path,data,guard,signal){
       dismissed=id
       clearScreen()
     }
-    const result=await task('assist',data,undefined,signal)
+    const request=guided?.handoffId?{...data,handoffId:guided.handoffId}:data
+    const result=await task('assist',request,undefined,signal)
     // A relay round trip can outlast the website session. Recheck before showing sensitive content.
     if(op==='frame' || op==='heartbeat' || op==='plan' || taskControls.includes(op) || terminalOps.includes(op)) await session(false,signal)
     if(op!=='stop' && !valid()) throw new Error(screenError)
@@ -2104,7 +2116,8 @@ function showProvider(state,screenInput){
     else editor.removeAttribute('aria-describedby')
   }
   if(!assistance?.session){
-    const placeholder=steering?'Change the plan…':active?'Queue a follow-up…':previewText
+    const placeholder=steering?'Change the plan…':active?
+      handoff.manualReply(chatId,$('target').value)?'Send a follow-up…':'Queue a follow-up…':previewText
     if(editor.placeholder!==placeholder) editor.placeholder=placeholder
   }
 }
@@ -2788,7 +2801,8 @@ function agentHandoff(){
   // grant them. A live browser needs its own explicit exact-status grant.
   const manual=()=>[active?.kind,turns.get(chatId)?.agent?.handoff?.kind].some(kind=>['computer','browser','manual'].includes(kind))
   const returning=item=>item?.kind==='browser' && !!item.details?.liveTab && !item.details.website
-  const guided=item=>item?.kind==='computer' || returning(item)
+  const guided=item=>item?.kind==='computer' || returning(item) ||
+    item?.kind==='manual' && item.details?.canRequestScreen===true
   const selected=item=>selectedMachine===item.target && $('target').value===item.target
   const sharing=()=>assistance?.session || latest?.assistance?.session
   function canShare(item){
@@ -2804,7 +2818,8 @@ function agentHandoff(){
     const item=active,ticket=item?.screenTicket
     if(!ticket) return
     item.screenTicket=null
-    return {key:item.key,valid:()=>item.request===ticket && valid(item) && !working && canShare(item)}
+    return {key:item.key,handoffId:item.kind==='manual'?item.ref.handoffId:undefined,
+      valid:()=>item.request===ticket && valid(item) && !working && canShare(item)}
   }
   function sameScreen(id){
     // The viewer grant is bound to this signed-in tab and computer, not
@@ -2821,16 +2836,18 @@ function agentHandoff(){
     const live=sharing(),local=assistance?.session,matched=selected(item),eligible=canShare(item)
     const browser=returning(item)
     const trusted=screenTarget(assistance,item.target)?.trusted===true
-    const requestLabel=trusted?'Connect':browser?'Request control':'Request screen'
+    const requestLabel=trusted?(item.kind==='manual'?'Open desktop':'Connect'):browser?'Request control':'Request screen'
     if(askScreen.textContent!==requestLabel) askScreen.textContent=requestLabel
     const connected=manualReady(item)
-    const status=connected?'Sharing stays on. Hand back when you’re done.':live?local?
+    const status=connected?(item.kind==='manual'?'Sharing stays on. Continue when you’ve finished the step.':
+      'Sharing stays on. Hand back when you’re done.'):live?local?
       (local.active?'Sharing is on. Stop sharing before handing back.':local.permissionRequired?'Waiting for Mac permissions.':
         local.connecting?'Connecting to the desktop…':'Waiting for approval on the selected computer. Cancel the request to work at the device instead.'):
       'End the screen session on the selected computer before handing back.':
       !matched?'Select '+item.details.machine+' in the machine picker to hand back this task.':
-      eligible && trusted?'Optional · Connect for manual control. Keep private steps off screen.':
-      eligible && browser?'Optional · Request manual control. Someone at the computer must approve. Keep private steps off screen.':
+      eligible && trusted?(item.kind==='manual'?'Use the desktop here. Some prompts require you at the device.':
+        'Optional · Connect for manual control. Keep private steps off screen.'):
+      eligible && (browser || item.kind==='manual')?'Optional · Request manual control. Someone at the computer must approve. Keep private steps off screen.':
       eligible?'Optional · Request screen control. Someone at that computer must approve.':''
     if(hint.textContent!==status) hint.textContent=status
     askScreen.hidden=!eligible
@@ -2950,7 +2967,7 @@ function agentHandoff(){
       if(field!==undefined && (typeof field!=='string' || field.length>max)) return
     if(item.kind==='manual' || h.nativeStep!==undefined){
       if(!validNativeStep(h)) return
-      return {message,action,machine,machineId:h.machineId,nativeStep:true}
+      return {message,action,machine,machineId:h.machineId,nativeStep:true,canRequestScreen:nativeDesktopStep(h)}
     }
     if(liveTab!==undefined && (!['approval','browser'].includes(item.kind) || website!==undefined ||
         typeof liveTab!=='string' || !/^b[1-9]\d{0,7}$/.test(liveTab) ||
@@ -3049,6 +3066,7 @@ function agentHandoff(){
       if(same()){
         item.request=null
         controls()
+        if(item.kind==='manual') refreshComposer()
         if(sent.has(item.key) && !working) void refreshState()
       }
     }
@@ -3110,7 +3128,19 @@ function agentHandoff(){
   takeover.onclick=()=>{if(active && !body.hidden && !takeover.hidden && !takeover.disabled) void check(active,'takeover')}
   decline.onclick=()=>{if(active && !body.hidden && !decline.disabled) void check(active,'decline')}
   retry.onclick=()=>{if(active && !retry.hidden) void check(active)}
-  return {sync,reset,waiting,review,manual,screenGate,sameScreen}
+  // A chat message may replace a native manual wait on its original host.
+  // Approval, browser, screen handback and question controls stay separate.
+  function manualReply(id,target){
+    const row=head(id)
+    if(!ownTurn(row,id) || row.state!=='running' || row.target!==target || (row.requestedTarget||row.target)!==target ||
+      row.agent?.pending || row.agent?.browserControl || row.browserStart || row.browserOnly ||
+      row.goalId || row.jobId || row.scheduleId) return
+    const item=marker(id)
+    if(item?.kind!=='manual' || item.target!==target || sent.has(item.key) ||
+      active?.key===item.key && (active.request || !active.details)) return
+    return item.ref.handoffId
+  }
+  return {sync,reset,waiting,review,manual,manualReply,screenGate,sameScreen}
 }
 
 const canPause=t=>t?.agent?.canPause===true && !t.browserStart && !t.agent.pending && ['queued','running'].includes(t.state)
@@ -4310,6 +4340,15 @@ function readyFollowUp(entry){
     queued.review(id)
     return false
   }
+  const manualHandoffId=handoff.manualReply(id,target)
+  if(entry.manualHandoffId && entry.manualHandoffId!==manualHandoffId){
+    queued.review(id)
+    return false
+  }
+  if(manualHandoffId && chats.atTurn(id,turnId,false)){
+    entry.manualHandoffId=manualHandoffId
+    return true
+  }
   if(t.state!=='complete' || t.browserOnly || t.agent?.pending || t.agent?.handoff || t.agent?.browserControl ||
     chats.needsReply(id,turnId)) return false
   if(chats.atTurn(id,turnId,true) && chats.hasReceipt(id,turnId)) return true
@@ -4330,7 +4369,7 @@ async function deliverFollowUp(entry){
   if(working || loadingChats || historyWrites || !currentHistory() || document.hidden ||
     document.querySelector('dialog[open]') || queued.get(id)!==entry || entry.review || entry.checking || !readyFollowUp(entry)) return
   entry.checking=true
-  const version=generation
+  const version=generation,manualHandoffId=entry.manualHandoffId
   await run(async()=>{
     // Another tab can change the turn or transcript while a reply is arriving.
     await chats.refresh()
@@ -4340,12 +4379,13 @@ async function deliverFollowUp(entry){
     current(version)
     render(snapshot)
     if(queued.get(id)!==entry || entry.review || !currentHistory() || document.hidden ||
-      document.querySelector('dialog[open]') || !readyFollowUp(entry)) return
+      document.querySelector('dialog[open]') || !readyFollowUp(entry) || manualHandoffId!==entry.manualHandoffId) return
+    if(manualHandoffId) Object.assign(request,{steer:true,previousTurnId:entry.turnId,previousHandoffId:manualHandoffId})
     request.context=chatContext(id)
     checkChatSize(request)
     const turn=head(id)
     if(queued.check({chatId:id,turnId:turn.turnId,scope:followUpScope(),target,
-      provider:followUpProvider(id,target),phase:turn.state,received:true})!==entry) return
+      provider:followUpProvider(id,target),phase:turn.state,received:turn.state==='complete',manualHandoffId})!==entry) return
     await deliverMessage(request,entry)
   })
   if(queued.get(id)===entry){
@@ -4358,7 +4398,7 @@ $('ask').onsubmit=e=>{
   if(!peer || !chatId || working) return
   if(linkedBusy(chatId)) return status(linkedNotice,true)
   if(!latest || recheck || !online || failures) return status('Wait for the coordinator to finish connecting.',true)
-  const raw=editor.value,screenInput=screenCommand()
+  const raw=editor.value,screenInput=screenCommand(),button=typedScreenButton(),viewer=screenDraft
   const ctx=permissionContext()
   const useAgent=(latest.agent?.enabled || agentChat(ctx)) && !screenInput
   const version=generation,target=$('target').value,bindings=chatRefs.snapshot()
@@ -4400,7 +4440,7 @@ $('ask').onsubmit=e=>{
     const request={...fields,turnId:crypto.randomUUID(),background:true,context:chatContext(chatId)}
     try{checkChatSize(request)}catch(error){return status(error.message,true)}
     if(!queued.add({chatId,turnId:turn.turnId,text:raw,target,request,label,bindings,savedFiles,
-      scope:followUpScope(),provider:followUpProvider(chatId,target)}))
+      scope:followUpScope(),provider:followUpProvider(chatId,target),manualHandoffId:handoff.manualReply(chatId,target)}))
       return status('Edit or discard the earlier follow-up first.',true)
     destinations.set(chatId,target)
     clearSent()
@@ -4414,14 +4454,16 @@ $('ask').onsubmit=e=>{
         throw new Error('Continue on the original machine or cancel the continuation.')
       await verifyContinuation(resume,raw,version)
     }
-    const screenReply=screenInput && !resume && message===raw.trim()?await screen?.chat(message):undefined
+    if(screenInput && (viewer?.id!==assistance?.session?.id || viewer && viewer.target!==screenDestination()))
+      throw Error('The shared desktop changed. Clear the draft and enter the command again on the intended screen.')
+    const screenReply=screenInput && !resume && message===raw.trim()?await screen?.chat(button?'Agent: Click “'+button+'”':message):undefined
     if(screenInput && screenReply===undefined) throw new Error('Screen assistance is unavailable.')
     if(screenReply!==undefined){
       // Do not include screen input or live images in synced history.
       if(version!==generation) return
       $('reply').textContent=screenReply
       notice(screenReply)
-      clearSent()
+      if(!button || screen.reviewing) clearSent()
       return
     }
     if(!target || target!==$('target').value) throw new Error('Select an available machine.')
@@ -4447,19 +4489,29 @@ $('ask').onsubmit=e=>{
     await deliverMessage(request,{label,text:raw,bindings,savedFiles,resume})
   })
 }
-async function deliverMessage(request,{label,text:raw,bindings,savedFiles,resume,scope}){
-  const {turnId,chatId:id,text:message,previousTurnId,luma}=request,version=generation
+async function deliverMessage(request,entry){
+  const {label,text:raw,bindings,savedFiles,resume,scope}=entry
+  const {turnId,chatId:id,text:message,previousTurnId,previousHandoffId,luma}=request,version=generation
   const here=()=>id===chatId
   if(here() && luma) results.request(id,turnId)
   if(here()) $('reply').textContent=''
   status('Sending to '+label+'…')
-  const writing=append('user',message,label.slice(0,160),undefined,turnId,id)
+  // A stale handoff must not leave a phantom prompt hiding the current
+  // request. Wait for the coordinator before updating that transcript.
+  const writePrompt=()=>append('user',message,label.slice(0,160),undefined,turnId,id)
+  let writing=previousHandoffId?undefined:writePrompt()
   let answer,result
   try{
     result=await task('ask',request)
     answer=chatReply(result,result.job?.result||result.reply||'Sent. Review the request in History.')
   }catch(error){
     current(version)
+    if(previousHandoffId && error.status>=400 && error.status<500){
+      if(queued.add({...entry,checking:false})) holdFollowUp(id,previousTurnId)
+      status('The task changed. Review your follow-up before sending it again.',true)
+      return
+    }
+    writing??=writePrompt()
     if(here() && (scope || savedFiles.length || request.agentChoice) && error.status>=400 && error.status<500 && !editor.value && !uploads.pending){
       editor.value=raw
       chatRefs.restore(bindings)
@@ -4480,6 +4532,13 @@ async function deliverMessage(request,{label,text:raw,bindings,savedFiles,resume
   }
   // Background control is independent of the history queue. A slow
   // encrypted save must not leave Stop disabled on a running turn.
+  if(previousHandoffId && result){
+    current(version)
+    if(!ownTurn(result.session,id,turnId)) throw Error('This task changed. Check the chat before resending.')
+    if(chats.needsReply(id,previousTurnId))
+      void append('assistant','Stopped to follow your updated instructions.',undefined,undefined,previousTurnId,id)
+    writing=writePrompt()
+  }
   if(!result?.background) await writing
   current(version)
   await session()
@@ -4489,7 +4548,7 @@ async function deliverMessage(request,{label,text:raw,bindings,savedFiles,resume
     if(inFlight(result.session)) fastThrough=Date.now()+4800
     rememberTurn(result.session)
     rememberCheck(result.session,result)
-    if(previousTurnId && chats.needsReply(id,previousTurnId)){
+    if(previousTurnId && !previousHandoffId && chats.needsReply(id,previousTurnId)){
       const stopped=append('assistant','Stopped to follow your updated instructions.',undefined,undefined,previousTurnId,id)
       if(!result.background) await stopped
       current(version)

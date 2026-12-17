@@ -7,11 +7,12 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {fixture} from './cloud-fixture.js'
 
 const control={signature:'1'.repeat(64),label:'Gallery',role:'tab'}
+const next={signature:'3'.repeat(64),label:'Next',role:'button'}
 const inspection={ok:true,scope:'2'.repeat(64),application:'Studio',controls:[control]}
 const press={text:JSON.stringify({tool:'activate',input:'{"ref":1}',answer:''})}
 const done={text:JSON.stringify({tool:'finish',input:'{}',answer:''})}
 const goal='Choose the gallery in the sample'
-async function setup(t,{inspect=()=>inspection,model=()=>press,automation=true}={}){
+async function setup(t,{inspect=()=>inspection,activate=()=>({ok:true}),model=()=>press,automation=true}={}){
   const f=await fixture()
   t.after(f.close)
   const {hub}=f
@@ -20,6 +21,7 @@ async function setup(t,{inspect=()=>inspection,model=()=>press,automation=true}=
   const adapter=async cmd=>{
     calls.push(cmd)
     if(cmd.op==='inspect') return inspect()
+    if(cmd.op==='activate') return activate()
     if(cmd.op==='frame') return {ok:true,image:'data:image/jpeg;base64,TEST'}
     return {ok:true}
   }
@@ -44,6 +46,67 @@ async function setup(t,{inspect=()=>inspection,model=()=>press,automation=true}=
   }
   return {call,host,ready,status,chatId,calls,settings,inputs,hub,viewer,cloud:f.cloud}
 }
+test('approved remote click uses the exact button once with no model or further steps',async t=>{
+  const {call,ready,calls,inputs,status}=await setup(t,{inspect:()=>({...inspection,controls:[control,next]})})
+  const text='Click “Next”'
+  await assert.rejects(call('goal',{text}),{status:409})
+  await call('frame')
+  await call('goal',{text})
+  await ready('complete')
+  await assert.rejects(call('goal',{text}),{status:409})
+  assert.equal(status().steps,1)
+  assert.doesNotMatch(JSON.stringify(status()),/Gallery|Next|signature|scope/)
+  assert.deepEqual(calls.map(c=>c.op),['frame','inspect','inspect','activate'])
+  assert.deepEqual(calls[3],{op:'activate',scope:inspection.scope,signature:next.signature})
+  assert.deepEqual(inputs,[])
+})
+test('a denied, missing, ambiguous, wrong-role or changed button never falls back to another choice',async t=>{
+  let inspect
+  const {call,ready,calls,inputs}=await setup(t,{inspect:()=>inspect()})
+  await call('frame')
+  for(const label of ['Allow','Trust','Trust This Computer','Delete'])
+    await assert.rejects(call('goal',{text:'Click the '+label+' button'}),{status:403})
+  assert.deepEqual(calls.map(c=>c.op),['frame'])
+  const current={...inspection,controls:[control,next]}
+  const other={...next,signature:'4'.repeat(64)}
+  for(const states of [
+    [inspection],
+    [{...inspection,controls:[control,{...next,role:'tab'}]}],
+    [{...inspection,controls:[next,other]}],
+    [current,{...inspection,controls:[next,{...other,label:'NEXT'}]}],
+    [current,{...inspection,controls:[other]}],
+    [current,{...current,application:'Changed'}],
+    [current,{...current,scope:'5'.repeat(64)}]
+  ]){
+    inspect=()=>states.shift()
+    await call('goal',{text:'Tap button "Next"',chatId:randomUUID()})
+    await ready('failed')
+    assert.equal(states.length,0)
+  }
+  assert.deepEqual(inputs,[])
+  assert(!calls.some(c=>c.op==='activate'))
+})
+test('a click cannot be retried after a lost reply or takeover during dispatch',async t=>{
+  for(const takeover of [false,true]){
+    const started=Promise.withResolvers(),pending=Promise.withResolvers()
+    const {call,ready,calls,status,inputs}=await setup(t,{inspect:()=>({...inspection,controls:[next]}),
+      activate:()=>{started.resolve();return pending.promise}})
+    await call('frame')
+    const text='Click the Next button'
+    await call('goal',{text})
+    await started.promise
+    if(takeover){
+      await call('takeover')
+      pending.resolve({ok:true})
+    }else pending.reject(new Error('Reply lost'))
+    await ready(takeover?'stopped':'failed')
+    await assert.rejects(call('resumeGoal'),{status:409})
+    await assert.rejects(call('goal',{text}),{status:409})
+    assert.equal(status().stage,takeover?'stopped':'failed')
+    assert.equal(calls.filter(c=>c.op==='activate').length,1)
+    assert.deepEqual(inputs,[])
+  }
+})
 test('portal usage distinguishes a screen session from a routine plan',async t=>{
   const {call,hub,viewer,chatId,cloud}=await setup(t)
   await call('plan',{text:'Press tab'})

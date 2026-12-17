@@ -100,6 +100,83 @@ test('the native Mac app alone can reserve a task, authenticated browsers and ot
   await call('stopGoal')
 })
 
+test('a local chat button needs the launcher, the live review and its exact approved application',async t=>{
+  for(const mode of ['pressed','stop','different app','manual','declined']){
+    const {hub,device,call,reserve,preview,goal,status,calls,prompts,screen}=await setup(t)
+    const {sessions}=hub
+    const button={label:'Next',application}
+    const action='Click “Next” in '+application
+    device.view={...window,controls:[{signature:'c'.repeat(64),role:'button',label:'Next'}]}
+    sessions.grace=1
+    let result
+    hub.agent.run=async(self,data,row)=>{
+      row.agent={steps:[],files:[],provider:'Test AI',rounds:1,startedAt:new Date().toISOString()}
+      result=await sessions.handoffs.request(row,{kind:'approval',nativeStep:true,action,message:'Next page.'},
+        sessions.signal(),undefined,button)
+      return {reply:'Finished'}
+    }
+    const chatId=randomUUID(),turnId=randomUUID()
+    const {session}=await sessions.ask('mac',{chatId,turnId,target:'mac',agent:true,modelFirst:true,background:true,text:'Read more.'})
+    const {id:handoffId}=session.agent.handoff
+    const detail=sessions.handle('mac',{op:'status',chatId,turnId}).session.agent.handoff
+    assert.deepEqual(detail.localButton,button)
+    const respond=decision=>sessions.handle('mac',{op:'respond',decision,chatId,turnId,handoffId})
+    assert.throws(()=>respond('approve'),{status:400})
+    await call({...reserve,handoffId:randomUUID()},409)
+    await call({...reserve,handoffId})
+    if(mode==='declined' || mode==='stop'){
+      if(mode==='declined') respond('decline')
+      else sessions.handle('mac',{op:'stop',chatId,turnId})
+      assert.equal(screen.session,null)
+      await call(preview,409)
+    }else if(mode==='manual'){
+      await call('stopGoal')
+      await call({...reserve,handoffId},409)
+      respond('continue')
+    }else{
+      if(mode==='different app') device.view={...device.view,application:'Another Studio'}
+      await call(preview)
+      const start={...goal,chatId:handoffId,text:action,application:device.view.application}
+      await call({...start,text:'Click “Other”'},409)
+      await call({...start,chatId:randomUUID()},409)
+      if(mode==='different app'){
+        await call(start,409)
+        await call('stopGoal')
+        respond('continue')
+      }else{
+        await call(start)
+        await until(()=>status()?.stage==='complete')
+        await call('heartbeat')
+      }
+    }
+    await until(()=>!sessions.active.size)
+    assert.equal(result?.decision,mode==='pressed'?'pressed':['manual','different app'].includes(mode)?'continue':undefined)
+    assert.equal(calls.filter(c=>c.op==='activate').length,mode==='pressed'?1:0)
+    assert.deepEqual(prompts,[])
+    await call({...reserve,handoffId},409)
+  }
+})
+
+test('a local named button press uses the approved window once without a planner',async t=>{
+  const {device,call,reserve,preview,goal,status,calls,prompts,screen}=await setup(t)
+  const target={signature:'c'.repeat(64),role:'button',label:'Next'}
+  device.view={...window,controls:[control,target]}
+  const request={...goal,text:'Click the Next button'}
+  await call(reserve)
+  await call(request,409)
+  await call(preview)
+  await call(request)
+  await until(()=>status()?.stage==='complete')
+  await call(request,409)
+  const {work}=await call('heartbeat')
+  assert.equal(work.steps,1)
+  assert.doesNotMatch(JSON.stringify(work),/Next|Gallery|scope|signature/)
+  assert.equal(screen.session,null)
+  assert.deepEqual(calls.map(c=>c.op),['inspect','inspect','inspect','activate'])
+  assert.deepEqual(calls[3],{op:'activate',scope,signature:target.signature})
+  assert.deepEqual(prompts,[])
+})
+
 test('verified window controls only, no frames, labels or prompt in status or on disk',async t=>{
   const {hub,id,chatId,screen,call,reserve,preview,goal,status,calls,model,prompts,post,root}=await setup(t)
   await call(reserve)

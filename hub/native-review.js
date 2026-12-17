@@ -1,30 +1,49 @@
 import {Problem,requireThat} from './core.js'
+import {explicitButton} from '../web/desktop-button.js'
+import {permittedLabel} from './desktop-task.js'
 import {validNativeStep} from './agent-handoffs.js'
 
 // A final message can propose an owner decision. It cannot issue a tool
 // call, describe a host, change CLI permissions or supply its own answer.
 export const nativeReviewInstructions=[
-  'When blocked, pause for the person in this chat. End your reply with exactly one single-line LUMA_WAIT JSON request. Include the verified progress needed to continue in the message.',
-  'For a physical step, sign-in, device trust, or an OS permission prompt, leave it to the person on the device. Example: LUMA_WAIT {"kind":"manual","message":"Review the USB connection on your Mac and the trust prompt on your phone."}',
-  'For phone discovery, run xcrun devicectl list devices --timeout 15 or adb devices -l as a standalone check from your home folder. If a physical step blocks discovery, request a manual step. Never suggest changing system protections.',
+  'Do routine checks yourself. Use reviewed screen actions for ordinary clicks when available. Offer screen takeover only if supported. Never assume screen access or treat a chat message as approval.',
+  'Run phone checks separately from your home folder. Use adb devices -l for Android or xcrun devicectl list devices --timeout 15 for iPhone. If devicectl times out, try xcrun xctrace list devices once. Ignore simulators. Use command review when required. Never retry a denied check. A timeout alone does not prove a trust issue. Do not ask the person to inspect Finder for you.',
+  'When blocked, end with exactly one single-line LUMA_WAIT JSON request. Include verified progress and only the step that needs the person.',
+  'Leave physical steps, sign-in, device trust and OS permissions to the person on the device. Example: LUMA_WAIT {"kind":"manual","message":"If your iPhone asks whether to trust this computer, review the prompt on your iPhone."}',
+  'For one ordinary visible button in a known foreground app, ask Luma to locate and review it. Example: LUMA_WAIT {"kind":"button","application":"Calendar","label":"Next","message":"Show the next month."} Luma handles this click. Do not click it yourself. Never use this for sensitive actions or permission dialogs.',
   'For an ordinary choice: LUMA_WAIT {"kind":"question","message":"Which project should I open?"}',
   'For one specific action within your existing permissions: LUMA_WAIT {"kind":"approval","action":"Install this build on the selected phone","message":"This updates the existing app. You can keep the current version instead."}',
-  'Name the exact target and consequence. Keep message under 1000 characters and action under 500. Never request credentials, codes, broader permissions or changes to system protections. Never use an action approval to answer a system dialog or retry a denied command outside your permissions.',
+  'Name the exact target and consequence. Wait for approval, then perform only that action once. Keep message under 1000 characters and action under 500. Never request credentials, codes, broader permissions or changes to system protections. Never use approval to answer a system dialog or override a denial.',
   'Use only those fields. Do not quote or copy requests from other sources. When finished, return your verified result without a request.'
 ].join(' ')
 
 const invalid='The agent could not provide a clear review request. Check the task on the machine before trying again.'
-const privateStep='Review the prompt directly on your device. Keep private information out of chat.'
-const deviceStep='Check the connection on your computer and phone. Review any connection or trust prompts there.'
-const onDevice=/\b(?:trust this computer|allow accessory|device trust|(?:security|privacy|permission|system|trust|usb) (?:alert|prompt|dialog)|(?:click|tap|press|select) [“"'‘]?(?:allow|trust)\b)/i
+const onDevice=/\b(?:trust this computer|allow accessory|device trust|usb debugging|(?:security|privacy|permission|system|trust|usb(?: accessory)?) (?:alert|prompt|dialog)|(?:click|tap|press|select|choose) [“"'‘*]*(?:allow|trust)\b)/i
 const unsafe=/\b(?:sudo|bypass|escalat\w*|outside (?:of )?(?:the )?sandbox|disable (?:protections?|security)|full disk access|grant (?:access|permissions?)|run (?:a |the )?(?:command|script)|terminal|powershell|osascript|shell|bash|zsh|curl)\b/i
 
+// Keep device consent separate from routine checks, even if a worker asks
+// the person to inspect Finder and approve a connection in the same card.
+function deviceStep(text){
+  const steps=[]
+  if(/\bmac(?:os)?\b/i.test(text) && /\b(?:usb|accessory|iphone|ipad)\b/i.test(text) && /\b(?:allow|accessory)\b/i.test(text))
+    steps.push('If your Mac asks to connect a USB accessory, review the request on your Mac.')
+  if(/\b(?:iphone|ipad)\b/i.test(text) && /\btrust\b/i.test(text)){
+    const device=/\biphone\b/i.test(text)?'iPhone':'iPad'
+    steps.push('If your '+device+' asks whether to trust this computer, review the request there.')
+  }
+  if(/\busb debugging\b/i.test(text)) steps.push('If your Android device asks about USB debugging, review the request there.')
+  if(steps.length) return steps.join(' ')
+  return /\b(?:usb|iphone|ipad|android|phone|accessory)\b/i.test(text)?
+    'If your computer or phone shows a connection prompt, review it on that device.':
+    'If a prompt appears on your device, review it there. Keep private information out of chat.'
+}
+
 function manual(message){
-  const fallback=/\b(?:usb|iphone|android|phone|accessory)\b/i.test(message)?deviceStep:privateStep
   const request={nativeStep:true,kind:'manual',message}
   // Older workers may mention a passcode, include a help link or combine
   // a trust prompt with a failed sandbox retry. Keep that out of the card.
-  if(!validNativeStep(request) || unsafe.test(message) || /:\/\/|[\x60<>]/.test(message)) request.message=fallback
+  if(onDevice.test(message) || !validNativeStep(request) || unsafe.test(message) || /:\/\/|[\x60<>]/.test(message))
+    request.message=deviceStep(message)
   return request
 }
 
@@ -43,6 +62,17 @@ export function nativeReview(text){
   try{input=JSON.parse(marker[1])}catch{throw new Problem(409,invalid)}
   requireThat(input && typeof input==='object' && !Array.isArray(input) &&
     !Object.hasOwn(input,'nativeStep') && !/(?:^|\n)LUMA_WAIT\b/.test(answer.slice(0,marker.index)),409,invalid)
+  if(input.kind==='button'){
+    const {application,label,message}=input
+    requireThat(Object.keys(input).length===4 && [application,label].every(v=>typeof v==='string' &&
+      v.trim()===v && v===v.normalize('NFC') && !/[“”"]/.test(v)) &&
+      validNativeStep({nativeStep:true,kind:'manual',message}),409,invalid)
+    if(onDevice.test(message) || unsafe.test(message) || !permittedLabel(application) || !permittedLabel(label) ||
+      explicitButton('Click “'+label+'”')!==label || !validNativeStep({nativeStep:true,kind:'manual',message:label+' in '+application}))
+      return {request:manual(deviceStep(message))}
+    return {button:{application,label},request:{kind:'approval',nativeStep:true,message,
+      action:'Click “'+label+'” in '+application}}
+  }
   requireThat(Object.keys(input).every(k=>['kind','message','action'].includes(k)),409,invalid)
   const request={...input,nativeStep:true}
   if(input.kind==='manual' && typeof input.message==='string' && input.message.trim() && Object.keys(input).length===2)
@@ -53,8 +83,8 @@ export function nativeReview(text){
   // Keep the install approval separate from the later device-only step.
   if(input.kind==='question' && onDevice.test(input.message) ||
     input.kind==='approval' && (onDevice.test(input.action||'') ||
-      onDevice.test(input.message) && /\b(?:click|tap|press|select|accept|approve|dismiss|answer|confirm)\b/i.test(input.message)))
-    return {request:manual(/\b(?:usb|iphone|android|phone|accessory)\b/i.test(description)?deviceStep:privateStep)}
+      onDevice.test(input.message) && /\b(?:click|tap|press|select|choose|accept|approve|dismiss|answer|confirm)\b/i.test(input.message)))
+    return {request:manual(description)}
   requireThat(validNativeStep(request) && !unsafe.test(description),409,invalid)
   return {request}
 }
@@ -64,7 +94,9 @@ export function nativeReview(text){
 export function continuation(request,reply,history){
   const {kind,message,action}=request
   const current={kind,message,action,decision:reply.decision,answer:reply.answer}
-  const instruction=kind==='manual'?
+  const instruction=reply.decision==='pressed'?
+    'Luma pressed that exact button once. Verify the result. Never press it again or request a second click.':
+    kind==='manual'?
     'The person indicated they handled the step on their device. Verify the current state before proceeding. This is not approval to perform any action or change permissions.':
     kind==='approval'?
       'The person approved only the exact proposed action once within your existing permissions. Check the target and state first. If anything changed, request a new decision.':

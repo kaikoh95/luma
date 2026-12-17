@@ -90,7 +90,9 @@ The host and viewer must remain present. A guided manual step inside an Agent co
 
 ### Click a named button
 
-With the app already in front on the sharing Mac, type `Agent: click "Compose"` using the exact title of one button. Include the `Agent:` prefix during an approved screen session to keep this instruction out of chat history. Check the application, the marked position on the main display and any message or recipient. Choose **Run on Mac** once if you intend the action. A completed press confirms input only. Verify the result on screen before continuing.
+On your Mac, enter `Click “Next”` in Luma to open **Work on screen** with the command filled in. Choose **Review task** and follow the foreground app prompt. Luma looks for one matching ordinary button. If it cannot identify the button, it stops.
+
+While viewing an approved shared Mac with agent steps enabled, type `Click “Compose”` or `Click the Compose button` in chat. The older `Agent: click "Compose"` format also works. Luma keeps these screen commands out of chat history. Check the application, the marked position on the main display and any message or recipient. Choose **Run on Mac** once if you intend the action. A completed press confirms input only. Verify the result on screen before continuing.
 
 Luma checks the foreground Mac app with macOS Accessibility. The button title goes directly to the Mac without a model call. The preview marker shows the proposed location. At confirmation the Mac looks up the button again and checks the display, app, window, focus and button identity before pressing it. Switching chats, sending another input, discarding a plan or stopping a session clears the review. Stop a session before changing machines.
 

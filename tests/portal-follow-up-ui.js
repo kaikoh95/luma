@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {setTimeout as delay} from 'node:timers/promises'
 import {site} from '../hub/cloud.js'
+import {Problem} from '../hub/core.js'
 import {portalFixture} from './portal-outbound-ui.js'
 
 await portalFixture(async({page,hub,cloud,chatId,turnId,other,open,settled,refresh,chats,history})=>{
@@ -164,4 +165,123 @@ await portalFixture(async({page,hub,chatId,turnId,open,settled,refresh})=>{
   assert.equal(await page.inputValue('#text'),'Keep this follow-up')
   assert.deepEqual(asks,[])
 })
-console.log('Portal follow-ups passed queue, synced receipt, isolated drafts, mobile controls, stale turns and Stop.')
+// A manual native step keeps the task running while it waits. Follow-ups
+// replace that exact wait, never answer it or authorize a different step.
+await portalFixture(async({page,hub,web,cloud,chatId,turnId,other,open,settled,refresh,chats})=>{
+  const state=hub.state.bind(hub),handle=cloud.handle.bind(cloud),asks=[],decisions=[]
+  const turn={chatId,turnId,target:'mac',state:'running',luma:true,updatedAt:new Date().toISOString(),
+    agent:{provider:'Local',steps:[],serial:1}}
+  const wait=(kind='manual')=>{
+    turn.agent.serial++
+    turn.agent.handoff={kind,id:randomUUID()}
+    return turn.agent.handoff.id
+  }
+  let reject=false
+  hub.state=id=>{
+    const snapshot=state(id)
+    snapshot.agent={...snapshot.agent,enabled:true,canConfigure:true,lumaAgent:true,chatProviders:true,revision:'one'}
+    snapshot.chatSessions=[structuredClone(turn)]
+    return snapshot
+  }
+  cloud.handle=async(self,request,signal)=>{
+    const {op,data}=request
+    if(op==='sessions' && data.op==='status'){
+      const session=structuredClone(turn),h=session.agent.handoff
+      if(!h) return {session,result:{reply:'Finished normally.'}}
+      Object.assign(h,{nativeStep:true,machineId:'mac',machine:hub.device('mac',web.id).name,
+        message:'Check the connected device.',...(h.kind==='approval'?{action:'Install the selected build.'}:{})})
+      return {session}
+    }
+    if(op==='sessions' && data.op==='respond'){decisions.push(data);return {ok:true}}
+    if(op==='ask'){
+      asks.push(data)
+      if(reject){
+        wait('approval')
+        throw new Problem(409,'The step changed.')
+      }
+      turn.turnId=data.turnId
+      turn.state='running'
+      delete turn.agent.handoff
+      return {background:true,session:turn}
+    }
+    return handle(self,request,signal)
+  }
+  const first=wait()
+  await page.goto(site+'/workspace')
+  await settled()
+  await open(chatId)
+  const text=page.locator('#text'),queue=page.locator('#session-queue'),bar=page.locator('#queued-follow-up')
+  const manual=page.locator('#agent-handoff[data-handoff-kind="manual"] #handoff-confirm:enabled')
+  const assertSent=async(index,message,prior,handoff)=>{
+    for(let i=0;i<200 && asks.length<=index;i++) await delay(25)
+    await settled()
+    assert.equal(asks.length,index+1)
+    const sent=asks[index]
+    assert.deepEqual([sent.chatId,sent.text,sent.target,sent.steer,sent.previousTurnId,sent.previousHandoffId],
+      [chatId,message,'mac',true,prior,handoff])
+    assert.notEqual(sent.turnId,prior)
+    assert.deepEqual(decisions,[])
+  }
+  await manual.waitFor()
+  const viewport=page.viewportSize()
+  await page.setViewportSize({width:320,height:700})
+  const direct='Can you check Finder for me?'
+  await text.fill(direct)
+  assert.equal(await text.getAttribute('placeholder'),'Send a follow-up…')
+  assert.equal(await queue.innerText(),'Send')
+  assert(await page.locator('#ask').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  await page.getByRole('button',{name:'Send follow-up'}).click()
+  await assertSent(0,direct,turnId,first)
+  await page.setViewportSize(viewport)
+  await page.locator('#transcript').getByText(direct,{exact:true}).waitFor()
+  await refresh()
+  assert(await bar.isHidden())
+  await chats.refresh()
+  assert.deepEqual(chats.messages(chatId).map(m=>m.text),['Organize a note','Stopped to follow your updated instructions.',direct])
+
+  const early='Please check the cable too.'
+  await text.fill(early)
+  await text.press('Enter')
+  await bar.waitFor()
+  await open(other)
+  await text.fill('Keep this draft separate.')
+  const second=wait()
+  await refresh()
+  await assertSent(1,early,asks[0].turnId,second)
+  assert.equal(await text.inputValue(),'Keep this draft separate.')
+  await open(chatId)
+  await refresh()
+  assert(await bar.isHidden())
+
+  const previous=turn.turnId,third=wait()
+  reject=true
+  await refresh()
+  await manual.waitFor()
+  const follow='Ask before changing anything.'
+  await text.fill(follow)
+  await text.press('Enter')
+  await assertSent(2,follow,previous,third)
+  await page.locator('#agent-handoff[data-handoff-kind="approval"] #handoff-confirm:enabled').waitFor()
+  assert.equal(await text.inputValue(),follow)
+  assert.equal(await queue.innerText(),'Queue')
+  await chats.refresh()
+  assert.equal(chats.messages(chatId).at(-1).text,early)
+  assert(!chats.messages(chatId).some(m=>m.text===follow))
+  reject=false
+  await text.press('Enter')
+  await bar.waitFor()
+  await refresh()
+  assert.equal(asks.length,3)
+  assert.deepEqual(decisions,[])
+  delete turn.agent.handoff
+  turn.state='complete'
+  await refresh()
+  await bar.waitFor({state:'hidden'})
+  await settled()
+  assert.equal(asks.length,4)
+  assert.equal(asks[3].text,follow)
+  assert.match(asks[3].context,/Finished normally/)
+  assert(!asks[3].steer && !asks[3].previousTurnId && !asks[3].previousHandoffId)
+  assert.deepEqual(decisions,[])
+})
+console.log('Portal follow-ups passed queue, manual waits, approval isolation, synced receipt, isolated drafts, mobile controls, stale turns and Stop.')

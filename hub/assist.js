@@ -470,6 +470,8 @@ export class Assistance {
       const mode=hub.sessions?.handoffs?.screenMode?.(self,target)
       requireThat(mode!=='private',403,'Finish the private step at the computer with sharing off.')
       const manual=mode==='manual'
+      if(data.handoffId!==undefined) requireThat(manual && hub.sessions.handoffs.manualScreen(self,target,data.handoffId),
+        409,'That request changed. Check the current step before opening the desktop.')
       const revision=hub.agent?.state(self)?.runRevision
       const canAutomate=!!(!manual && d.accountId==='owner' && revision && (remote||this.adapter).automation===true)
       const terminalOffer=!manual && !!(remote?remote.terminalInline:hub.terminal) && inventoryOwner(hub,self)
@@ -575,6 +577,8 @@ export class Assistance {
         return {plan:ticket,steps,expires,...extra}
       }
       if(title){
+        requireThat(!/\b(?:allow|trust|authorize|grant access|unlock|sign in|password|passcode)\b/i.test(title.normalize('NFKC')),
+          400,'Review this prompt yourself on the device.')
         requireThat(s.frameAt && this.now()-s.frameAt<6000,409,'Wait for a current frame before choosing a button.')
         requireThat(!this.locating,409,'Wait for the previous button check to finish.')
         this.locating=true

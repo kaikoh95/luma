@@ -714,6 +714,9 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   async function chat(text){
     if(!/^(?:agent|control mac)\s*:/i.test(text)) return
     if(!selected() || (/^control mac/i.test(text) && destination()!=='mac')) return wrongMachine
+    if(session()?.active && viewer(session()) && (session().manual || !session().agent) &&
+      /:\s*(?:please\s+)?(?:click|tap)\b/i.test(text))
+      return 'You have control. Use the shared desktop here to click the button yourself.'
     if(!session()?.active || !viewer(session()) || !session()?.agent) return 'Start a screen session with agent steps enabled on the selected computer first.'
     if(session()?.terminalRef) return 'Detach tmux before starting Agent screen actions.'
     if(locked()) return 'Take over the app task before sending other input.'

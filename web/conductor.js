@@ -1109,7 +1109,20 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     visibleMood=mood
     draw()
   }
-  return {sync,receive,tracking,chatMood}
+  // Prefill only. The native bridge requires a real Review task gesture
+  // and confirms the foreground app before it starts a local action.
+  function reviewLocalClick(text){
+    const dest=machine()
+    if(!scope || !available || dest?.key!=='local' || busy || waiting() || localRun ||
+       call.state().active || goal.value.trim() && goal.value.trim()!==text) return false
+    desktop=dest
+    issue=''
+    goal.value=text
+    $('.la-desktop p').textContent='Review the button and switch to the app when prompted.'
+    toggle(true)
+    return true
+  }
+  return {sync,receive,tracking,chatMood,reviewLocalClick}
 }
 
 // Keep the first read and wake on the same opaque backdrop. The caller can

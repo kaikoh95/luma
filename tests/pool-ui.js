@@ -223,7 +223,7 @@ try{
       return r.fulfill({json:signedIn?{user:{name:'Alex',email},sync:true,binding,
         ...(pools?{poolKey:account().key}:{})}:{user:null}})
     }
-    if(['/constellation.js','/constellation.css','/assist.js','/run-stream.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/phone-preview.js','/browser-review.js','/browser-review.css','/conductor.js','/conductor.css','/voice-session.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/workspace-home.css','/chat-history.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/workflow-plan.js','/diagram-export.js','/workflow-canvas.js','/workflow-canvas.css','/diagram.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-previews.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(url.pathname)) return r.fulfill({path:'web'+url.pathname})
+    if(['/constellation.js','/constellation.css','/assist.js','/run-stream.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/phone-preview.js','/browser-review.js','/browser-review.css','/conductor.js','/conductor.css','/voice-session.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/workspace-home.css','/chat-history.js','/desktop-button.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/workflow-plan.js','/diagram-export.js','/workflow-canvas.js','/workflow-canvas.css','/diagram.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-previews.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(url.pathname)) return r.fulfill({path:'web'+url.pathname})
     if(url.pathname==='/api/tasks'){
       return tasks(r).catch(e=>{errors.push(e.message);return r.fulfill({status:500,json:{error:'Fixture failed'}})})
     }
@@ -234,7 +234,9 @@ try{
   await guest.goto(site+'/workspace')
   const nav=async page=>{
     const child=['machines','accounts','activity'].includes(page)
-    if(child || page==='settings') await guest.locator('#account-button').click()
+    // Pairing moves the account menu from setup into the rail, closing it.
+    // Wait for the linked workspace's button before opening Settings.
+    if(child || page==='settings') await guest.locator('#rail #account-button').click()
     if(child) await guest.locator('#rail [data-nav=settings]').click()
     await guest.locator((child?'#settings-links':'#rail')+' [data-nav="'+page+'"]').click()
     await guest.locator('[data-page="'+page+'"]').waitFor()

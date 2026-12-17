@@ -364,6 +364,56 @@ test('screen access stays opt-in and another sender’s pending or live session 
   assert.deepEqual(await remote,{decision:'continue'})
 })
 
+test('a desktop request bound to a native manual step requires the exact sender, host and live request',async t=>{
+  const {hub,sessions,pair}=open(t)
+  const self=pair(),other=pair(),target=pair('owner','windows')
+  const service=hub.assistance=new Assistance(hub,()=>assert.fail('unexpected adapter call'))
+  const prompt={kind:'manual',nativeStep:true,message:'Check the open window on your Mac.'}
+  const outcome=worker(hub,prompt),{session}=await sessions.ask(self,input())
+  const handoffId=session.agent.handoff.id
+  const request=(sender=self,host='mac',marker=handoffId)=>service.handle(sender,{op:'request',target:host,handoffId:marker})
+  const resume=()=>sessions.handle(self,reply(session,'continue'))
+  await assert.rejects(request(),{status:403})
+  await service.handle('mac',{op:'access',accountId:'owner',allow:true})
+  await service.handle(target,{op:'host',enabled:true,instance:randomUUID()})
+  const wrongKind=worker(hub,manual('mac')),{session:computer}=await sessions.ask(self,input())
+  const parallel=worker(hub,prompt),{session:another}=await sessions.ask(other,input())
+  const phone=worker(hub,{...prompt,message:'Check the open window on your iPhone.'})
+  const {session:mobile}=await sessions.ask(self,input())
+  assert.equal(sessions.handoffs.manualScreen(self,'mac',handoffId),true)
+  assert.equal(sessions.handoffs.manualScreen(self,target,handoffId),false)
+  assert.equal(sessions.handoffs.screenMode(other,'mac'),'manual')
+  await assert.rejects(request(other),{status:409})
+  await assert.rejects(request(self,target),{status:409})
+  await assert.rejects(request(self,'mac',computer.agent.handoff.id),{status:409})
+  await assert.rejects(request(self,'mac',mobile.agent.handoff.id),{status:409})
+  await assert.rejects(request(self,'mac',randomUUID()),{status:409})
+  assert.equal(service.session,null)
+  assert.equal(sessions.handle(self,status(session)).session.agent.handoff.id,handoffId)
+  const {session:{id}}=await request()
+  assert.throws(resume,{status:409})
+  await service.handle('mac',{op:'approve',id,agent:true,automation:true,terminal:true})
+  const live=()=>service.status(self).session
+  assert.equal(live().manual,true)
+  assert.equal(live().agent,false)
+  assert.equal(live().automation,false)
+  assert.equal(live().terminalV1,undefined)
+  await assert.rejects(service.handle(self,{op:'plan',id,text:'Press tab'}),{status:403})
+  assert.deepEqual(resume(),{ok:true})
+  assert.deepEqual(await outcome,{decision:'continue'})
+  assert.equal(live().id,id)
+  assert.equal(live().manual,true)
+  await service.handle(self,{op:'stop',id})
+  await assert.rejects(request(),{status:409})
+  assert.equal(service.session,null)
+  sessions.handle(self,reply(computer,'continue'))
+  sessions.handle(other,reply(another,'continue'))
+  sessions.handle(self,reply(mobile,'continue'))
+  assert.deepEqual(await wrongKind,{decision:'continue'})
+  assert.deepEqual(await parallel,{decision:'continue'})
+  assert.deepEqual(await phone,{decision:'continue'})
+})
+
 test('manual handback keeps the viewer connected, withdraws automated steps and waits for in-flight input',async t=>{
   const {hub,sessions,pair}=open(t)
   const self=pair(),finish=Promise.withResolvers()
@@ -489,6 +539,61 @@ test('a changed provider revision, revoked client, replaced sender, stale turn o
   }
 })
 
+const followUp=turn=>({...input(),text:'Can you check what is connected?',chatId:turn.chatId,steer:true,
+  previousTurnId:turn.turnId,previousHandoffId:turn.agent.handoff.id})
+
+test('a manual follow-up interrupts exactly its waiting turn, never answers it and is safe to retry',async t=>{
+  const {hub,sessions,handle,pair}=open(t)
+  const prompt={kind:'manual',nativeStep:true,message:'Check whether synthetic-marker appears on your phone.'}
+  const outcome=worker(hub,prompt)
+  const {session}=await sessions.ask('mac',input())
+  assert.equal(session.agent.handoff.kind,'manual')
+  const next=followUp(session),runs=[]
+  hub.agent.run=async(self,request)=>{
+    runs.push(request)
+    return {reply:'Checking the device.'}
+  }
+  for(const change of [{steer:false},{background:false},{agent:false},{previousTurnId:undefined},{previousHandoffId:null}])
+    await assert.rejects(sessions.ask('mac',{...next,...change}),{status:400})
+  for(const change of [{previousTurnId:randomUUID()},{previousHandoffId:randomUUID()},
+    {chatId:randomUUID()},{target:pair('owner','windows')}]){
+    await assert.rejects(sessions.ask('mac',{...next,...change}),{status:409})
+    assert.equal(handle(status(session)).session.agent.handoff.id,next.previousHandoffId)
+  }
+  assert.equal(runs.length,0)
+  const result=await sessions.ask('mac',next)
+  assert.equal(result.session.turnId,next.turnId)
+  assert.equal(result.reply,'Checking the device.')
+  assert.equal((await outcome).status,409)
+  assert.equal(handle(status(session)).session.state,'stopped')
+  assert.throws(()=>handle(reply(session,'continue')),{status:409})
+  assert.throws(()=>handle(reply(session,'decline')),{status:409})
+  assert.equal((await sessions.ask('mac',next)).reply,result.reply)
+  for(const change of [{previousHandoffId:randomUUID()},{previousTurnId:randomUUID()},{previousHandoffId:undefined}])
+    await assert.rejects(sessions.ask('mac',{...next,...change}),{status:409})
+  assert.equal(runs.length,1)
+  assert.equal(runs[0].text,next.text)
+  assert.ok(runs[0].context.includes(prompt.message))
+  assert.match(runs[0].context,/No approval or completion was recorded/)
+  safe([hub.state('mac'),hub.data,readFileSync(hub.file,'utf8')])
+})
+
+test('a manual follow-up cannot consume a question, approval, browser or screen handback',async t=>{
+  const {hub,sessions,handle}=open(t)
+  for(const [prompt,decision] of [[{...question,nativeStep:true},'answer'],
+    [{kind:'approval',nativeStep:true,message:'Review this device action.',action:'Install the app.'},'approve'],
+    [{kind:'browser',message:'Review the open page.'},'continue'],[manual('mac'),'continue']]){
+    const outcome=worker(hub,prompt)
+    const {session}=await sessions.ask('mac',input())
+    assert.equal(session.agent.handoff.kind,prompt.kind)
+    await assert.rejects(sessions.ask('mac',followUp(session)),{status:409})
+    const answer=decision==='answer'?{answer:'Blue'}:{}
+    assert.deepEqual(handle(reply(session,decision,answer)),{ok:true})
+    assert.deepEqual(await outcome,{decision,...answer})
+    await yieldLoop()
+  }
+})
+
 test('Stop, steering, caller abort and shutdown release the pending promise without resubmission',async t=>{
   const {hub,sessions,handle}=open(t)
   for(const mode of ['stop','steer','abort','close']){
@@ -520,6 +625,26 @@ test('request text and detail fields are bounded and plain, with no automatic se
     assert.equal((await outcome).status,400)
     assert.equal(session.agent.handoff,undefined)
   }
+})
+
+test('the encrypted workspace can send a manual follow-up only as the original Luma chat owner',async t=>{
+  const f=await fixture()
+  t.after(f.close)
+  const {hub}=f
+  hub.sessions.grace=1
+  hub.ai.agentModel=()=>model
+  const owner=await f.pair('owner','web')
+  const outcome=worker(hub,{kind:'manual',nativeStep:true,message:'Check synthetic-marker on the phone.'})
+  const mode={modelFirst:true,luma:true}
+  const {session}=await owner.call('ask',{...input(),...mode})
+  const next={...followUp(session),...mode,text:'Steer'}
+  await assert.rejects(hub.sessions.ask('mac',next),{status:409})
+  await assert.rejects(owner.call('ask',{...next,luma:false}),{status:409})
+  const result=await owner.call('ask',next)
+  assert.equal(result.reply,'Replacement')
+  assert.equal(result.session.chatId,session.chatId)
+  assert.equal((await outcome).status,409)
+  safe([f.wire,hub.data,await owner.call('state'),result])
 })
 
 test('an encrypted owner workspace can request the details and send one response',async t=>{
