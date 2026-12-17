@@ -545,7 +545,7 @@ struct ProtocolSmoke {
             precondition((try? Invitation(link)) == nil)
         }
         let pagesToOpen = ["chat", "chats", "remotes", "remotes/browsers", "remotes/desktops", "remotes/beams",
-                           "notes", "notes/new", "goals", "schedules", "workflows", "clipboard", "universe", "advanced",
+                           "notes", "notes/new", "goals", "schedules", "workflows", "clipboard", "universes", "advanced",
                            "usage", "settings", "account", "constellation", "history", "install"]
         precondition(Set(LumaURL.WorkspacePage.allCases.map(\.rawValue)) == Set(pagesToOpen))
         for name in pagesToOpen {
@@ -563,7 +563,7 @@ struct ProtocolSmoke {
             }
         }
         for node in ["system", "intelligence", "00000000-0000-4000-8000-000000000101"] {
-            let path = "luma://open/workspace/universe/" + node
+            let path = "luma://open/workspace/universes/" + node
             precondition(LumaURL(URL(string: path)!, paired: false) == .universeNode(node))
             for extra in ["/", "/run", "?action=run", "#", "%00"] {
                 precondition(LumaURL(URL(string: path + extra)!, paired: false) == nil)

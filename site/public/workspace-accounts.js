@@ -93,7 +93,7 @@ export function workspaceAccounts({host,send,link,computers,report}){
     member.replaceChildren(new Option('Select a member',''),...options.map(a=>new Option(a.name,a.id)))
     member.disabled=!options.length
     $('wa-member-info').textContent=options.length?'Members have separate clipboards. Only invite the person you choose.':
-      'Add a member first in Settings → Constellation → People on your main computer.'
+      'Add a member first in Constellation → People on your main computer.'
     const first=shared?(options.length?member:back):create
     if(dialog.open) first.focus()
   }
@@ -233,7 +233,7 @@ export function workspaceAccounts({host,send,link,computers,report}){
         return item
       }))
       $('wa-guide').textContent=owner?
-        'Invite members or change access in Settings → Constellation → People on your main computer.':
+        'Invite members or change access in Constellation → People on your main computer.':
         state.account.role==='owner'?'Update and link your main computer to pair more devices here.':
         'Ask the Constellation owner for a private pairing link. You choose which computers to share.'
     }

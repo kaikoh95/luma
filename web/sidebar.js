@@ -14,7 +14,7 @@ const pages=[
   ['workflows','Workflows','Layers3'],
   ['clipboard','Clipboard','Clipboard','clips']
 ]
-const machineViews=[['pool','Constellation','Sparkles','machines'],['universe','Universe','Globe']]
+const machineViews=[['universes','Universes','Globe'],['pool','Constellation','Sparkles','machines']]
 const screens=[...pages,...machineViews,['usage','Usage'],['settings','Settings'],['advanced','Advanced'],
   ['desktops','Remotes'],['beams','Beams'],['overview','Workspace'],['account','Account'],['activity','History'],['install','Install Luma']]
 export const titles=Object.fromEntries(screens.map(([key,label])=>[key,label]))
@@ -371,7 +371,7 @@ export function desktopControl(device,{session,ready,available,occupied,pending,
     actions.push({key:'reconnect',text:pending?'Reconnecting…':'Reconnect',disabled:!ready||pending,run:reconnect})
   }else if(occupied) message='Finish the current screen session before starting another.'
   else if(!available) message=trusted===false?'On this Mac, open Remotes → Desktops to set up full control.':
-    'Check screen access in Settings → Constellation on this computer.'
+    'Check screen access in Constellation on this computer.'
   else{
     message=trusted?'Full control · Connect without another approval.':trusted===false?
       'Ask each time · For repeat access, set up full control on this Mac.':'Approve the request on this computer.'
@@ -596,7 +596,7 @@ export function mountSidebar(){
   const host=rail?.querySelector('[data-sidebar]')
   if(!host) return
   const portal=rail.id==='rail'
-  const item=([key,label,symbol,alias=key])=>`<button type="button" ${portal?'data-nav="'+alias+'"':'data-do="'+key+'"'}>${icon(symbol)}${label}</button>`
+  const item=([key,label,symbol,alias=key],compact=false)=>`<button type="button" ${portal?'data-nav="'+alias+'"':'data-do="'+key+'"'}>${icon(symbol)}${compact?`<bdi class="cut">${label}</bdi>`:label}</button>`
   // Only static screen names and bundled Lucide paths enter this template.
   // Account data, machine names and drafts are rendered by their own controllers.
   const layout=document.createElement('template')
@@ -604,10 +604,10 @@ export function mountSidebar(){
     <div class="side-scroll rail-scroll">
       <nav aria-label="Main">
         <button type="button" class="new" ${portal?'id="new-chat"':'data-do="new"'}>${icon('SquarePen')}New chat</button>
-        ${pages.map(item).join('')}
+        ${pages.map(entry=>item(entry)).join('')}
       </nav>
       <div class="connected devices">
-        <div class="machine-links" role="group" aria-label="Machine views">${machineViews.map(item).join('')}</div>
+        <div class="machine-links" role="group" aria-label="Machine views">${machineViews.map(entry=>item(entry,true)).join('')}</div>
         <div class="side-heading rail-title">
           <span class="machine-heading"><svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m5 12 4-6m2 0 4 6M6 14h8"/><circle cx="10" cy="4" r="2.25"/><circle cx="4" cy="14" r="2.25"/><circle cx="16" cy="14" r="2.25"/></svg>Machines</span>
           <button type="button" class="icon" ${portal?'id="pair-device-add"':'data-do="pair"'} aria-label="Add a computer" title="Add a computer">${icon('Plus')}</button>
@@ -670,9 +670,10 @@ function bindShortcuts(){
     return rail.querySelector(selector)||document.getElementById('account-panel')?.querySelector(selector)
   }
   // These destinations keep their shortcuts when they move between groups.
-  const advanced=find('advanced'),universe=find('universe')
-  const numbered=[...items.filter(el=>el!==advanced && el!==universe),...[advanced,universe].filter(Boolean)]
+  const advanced=find('advanced'),universes=find('universes')
+  const numbered=[...items.filter(el=>el!==advanced && el!==universes),...[advanced,universes].filter(Boolean)]
   const shortcuts=new Map(numbered.map((el,i)=>[String(i+1),el]))
+  shortcuts.set('C',find(portal?'machines':'pool'))
   shortcuts.set('H',portal?document.getElementById('workspace-home'):find('overview'))
   shortcuts.set('0',find('usage'))
   shortcuts.set(',',find('settings'))
@@ -685,11 +686,12 @@ function bindShortcuts(){
   if(toggle) toggle.dataset.sidebarKey=main+'B'
   for(const [key,el] of [...shortcuts,['K',fresh]]){
     if(!el) continue
-    const primary=key==='H'?'Shift+H':key
+    const shifted=key==='H' || key==='C'
+    const primary=shifted?'Shift+'+key:key
     el.setAttribute('aria-keyshortcuts','Meta+'+primary+' Control+'+primary+(el===fresh?'':' Alt+Shift+'+key))
     const hint=document.createElement('kbd')
     hint.setAttribute('aria-hidden','true')
-    hint.dataset.hotkey=main+(key==='H'?(apple?'⇧H':'⇧ H'):key)
+    hint.dataset.hotkey=main+(shifted?(apple?'⇧':'⇧ ')+key:key)
     if(el!==fresh) hint.dataset.alternate=alternate+key
     const display=key===',' && el.closest('#account-panel')?document.getElementById('account-button'):el
     display.append(hint)
@@ -723,8 +725,8 @@ function bindShortcuts(){
     if(e.target.closest?.('.session-view') || e.isComposing || e.defaultPrevented || e.getModifierState('AltGraph')) return
     const backup=e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey
     // Leave Command-H (Hide) and Control-H (browser history) alone.
-    const home=e.shiftKey && e.code==='KeyH'
-    if(!backup && (e.shiftKey && !home || e.altKey || e.metaKey===e.ctrlKey)) return
+    const shifted=e.shiftKey && /^Key[CH]$/.test(e.code)
+    if(!backup && (e.shiftKey && !shifted || e.altKey || e.metaKey===e.ctrlKey)) return
     if(!backup && e.key.toLowerCase()==='b' && toggle){
       if(e.target.isContentEditable || e.target.closest?.('.note-editor,[role=textbox]') ||
          document.querySelector('dialog[open]') || rail.closest('[hidden]') ||
@@ -739,7 +741,7 @@ function bindShortcuts(){
       return
     }
     const digit=/^(?:Digit|Numpad)([0-9])$/.exec(e.code)?.[1]
-    const key=home?'H':digit || (e.code==='Comma'?',':e.key.toLowerCase())
+    const key=shifted?e.code.slice(3):digit || (e.code==='Comma'?',':e.key.toLowerCase())
     if(!shortcuts.has(key)) return
     if(e.repeat || jump(key)){
       e.preventDefault()

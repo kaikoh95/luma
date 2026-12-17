@@ -4,7 +4,7 @@
 
 1. Pick one computer to run Luma. This **coordinator** manages your machines, permissions and results.
 2. [Download its package](#choose-your-package) and [verify the checksum](#verify-the-download) before opening it.
-3. [Start Luma](#start-your-coordinator). Open **Settings → Constellation** to see connected computers, people and resource use. Choose **Resource settings** to rename the main computer or adjust reserves.
+3. [Start Luma](#start-your-coordinator). Open **Constellation** to see connected computers, people and resource use. Choose **Resource settings** to rename the main computer or adjust reserves.
 4. [Find the AI tools already on your computer](#discover-ai-on-this-computer) and choose a provider.
 5. To work from another computer or phone, [connect it](#connect-another-device). Keep the coordinator awake with Luma running for remote and scheduled work.
 
@@ -70,7 +70,7 @@ Keep the owner dashboard URL private. It authorizes local access. To test a devi
 
 ## Connect another device
 
-Select an online computer under **Machines** to chat on it. Selecting an offline computer opens **Constellation**. To manage access or disconnect a computer, open your sidebar profile and choose **Settings → Constellation**. Solid lines connect accounts to their computers. Dashed lines show shared access. Select a person or computer to highlight its connections. Drag a node or focus it and use the arrow keys. Pinch or use **+** and **−** to zoom, select the percentage to fit, or drag the bottom handle to resize. **Reset** restores the layout. Moving a node never changes access.
+Select an online computer under **Machines** to chat on it. Selecting an offline computer opens **Constellation**. To manage access or disconnect a computer, open **Constellation** in the sidebar. Solid lines connect accounts to their computers. Dashed lines show shared access. Select a person or computer to highlight its connections. Drag a node or focus it and use the arrow keys. Pinch or use **+** and **−** to zoom, select the percentage to fit, or drag the bottom handle to resize. **Reset** restores the layout. Moving a node never changes access.
 
 | Where you want to use Luma | Choose |
 | --- | --- |
@@ -83,14 +83,14 @@ Pair only trusted devices. **Invitations are single-use and expire in five minut
 ### Direct Wi-Fi
 
 1. Connect both computers to the same trusted network.
-2. On the main computer open **Settings → Constellation → Add a computer → More options**. For your own computer, select the reachable Wi-Fi address under **Direct connection** and choose **Create private link**. No portal account is required.
+2. On the main computer open **Constellation → Add a computer → More options**. For your own computer, select the reachable Wi-Fi address under **Direct connection** and choose **Create private link**. No portal account is required.
 3. Choose **Copy pairing link** and [paste it on the receiving computer](#open-the-receiving-app). For someone else, use a [member invitation](sharing.md#pair-then-grant-access).
 
 ### Encrypted Luma sync across networks
 
 1. In the coordinator’s sidebar profile menu, choose **Sign in or create account**. Check the account and compare the code in your browser.
 2. Choose **Pair this workspace** on the computer and confirm in your browser. Keep **Require a browser key** checked and choose **Save key file**. Store the encrypted `.lumakey` file privately. Signing in alone grants no machine access.
-3. For your own computer, open **Settings → Constellation → Add a computer → My computer** in the app or linked owner portal. The **+** beside **Machines** opens the same dialog.
+3. For your own computer, open **Constellation → Add a computer → My computer** in the app or linked owner portal. The **+** beside **Machines** opens the same dialog.
 4. [Enter the pairing code](#open-the-receiving-app) on the new computer. The private link works too, including when an older version shows only a link. Both redeem the same invitation.
 
 **My computer grants owner access**, including shared clipboard history. For another person, [add a member under People](sharing.md#pair-then-grant-access) and create a separate invitation for each app or web workspace.
@@ -124,7 +124,7 @@ If you have multiple Constellations, select one from the sidebar profile menu. C
 
 - Open **Chats** to continue a recent conversation on your signed-in coordinator or linked owner portal. Keep the coordinator online. For earlier local work, choose **Manage Luma sync → Sync to my account** on the coordinator.
 - Bookmark [History](https://luma.kaikoh.io/workspace/history), [Usage](https://luma.kaikoh.io/workspace/usage) or [Schedules](https://luma.kaikoh.io/workspace/schedules). Check the Constellation before starting work.
-- **Sign out** ends this login. **Settings → Remove Constellation access for this account** revokes the link across browsers. If the coordinator is offline, ask its owner to remove the pairing under **Settings → Constellation → People** too.
+- **Sign out** ends this login. **Settings → Remove Constellation access for this account** revokes the link across browsers. If the coordinator is offline, ask its owner to remove the pairing under **Constellation → People** too.
 
 New web pairings use a browser key by default. Existing links keep their settings. The coordinator stores encrypted access details and web chats. The portal keeps account and routing records and serves the workspace code. Use one you trust. For standard links, the portal operator can decrypt access details and web chats. [Account privacy and older pairings](portal-accounts.md)
 
@@ -161,7 +161,7 @@ In **Luma → Mac permissions**, select an owner pairing under **Full control**.
 Use tmux 3.4+ on a Mac or Linux desktop, with the default server under the same user as Luma. Windows cannot host tmux in Luma.
 
 1. As owner, open **Advanced**, choose a machine and expand **tmux sessions** to load its sessions. The coordinator and its linked owner workspace can use the coordinator’s tmux directly.
-2. For ongoing access on a paired desktop, turn on **Settings → Constellation → People → Linked account · tmux access** there. This allows the owner to use **New session**, **End** and **Attach** without sharing the screen. For one session, choose **Request control** and have the host select **Allow tmux attachment** instead.
+2. For ongoing access on a paired desktop, turn on **Constellation → People → Linked account · tmux access** there. This allows the owner to use **New session**, **End** and **Attach** without sharing the screen. For one session, choose **Request control** and have the host select **Allow tmux attachment** instead.
 3. Choose **Attach**. Attach another session on the same machine to collapse the first. Select its name above the terminal to switch back. Only the expanded session receives your typing. The active pane may be off screen on the host. Input can run commands as that user. Avoid secrets. Agent screen actions are blocked while attached.
 4. Focus the output to type, or tap **Keyboard**. Modifiers apply to the next key. **Fn** has F1–F12 and navigation keys. Use **Device keyboard** for your input language. **Tab** and **Shift+Tab** go to the terminal. Press **Esc** then **Tab** to move focus out.
 5. **Detach** leaves the session running without Luma. **End** closes the session for everyone.

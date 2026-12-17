@@ -49,8 +49,8 @@
                 <data android:path="/workspace/goals"/>
                 <data android:path="/workspace/schedules"/>
                 <data android:path="/workspace/workflows"/>
-                <data android:path="/workspace/universe"/>
-                <data android:pathPrefix="/workspace/universe/"/>
+                <data android:path="/workspace/universes"/>
+                <data android:pathPrefix="/workspace/universes/"/>
                 <data android:path="/workspace/clipboard"/>
                 <data android:path="/workspace/advanced"/>
                 <data android:path="/workspace/usage"/>

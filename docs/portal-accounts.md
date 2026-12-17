@@ -8,13 +8,13 @@ Supabase Auth is optional. Without `supabase.json`, the [Mac portal installer](s
 
 Open your profile at the bottom of the sidebar for **Settings** and **Sign out**. In a browser, signing out ends that browser session. On desktop it clears the local sign-in profile. Your computer stays paired and sync continues. Local data is still available to anyone using that OS account.
 
-To revoke access across browsers, open **Settings → Constellation → People** on the main computer and disconnect the portal for that person. Each portal link represents an account. Browsers do not count as computers.
+To revoke access across browsers, open **Constellation → People** on the main computer and disconnect the portal for that person. Each portal link represents an account. Browsers do not count as computers.
 
 **Sign-in methods.** On hosted Luma, open **Settings → Account** to check your passkey, email and password, and Google sign-in. Choose a method to set it up or manage it on kaikoh.io. Web pages check the current browser session. The desktop app shows the status from the last confirmed sign-in on this computer. Choose **Refresh status** and confirm the matching code in your browser to update it. Earlier installations show **Not checked** until you do this. Signing out clears the local account details.
 
 **Your computer.** Select **Local** in the desktop header or **Sign in** in the account menu. Check the account and compare the code in your browser. The computer appears under **Signed-in computers**. Choose **Pair this workspace** on the computer and confirm in the browser to use its machines. Already paired through a setup code? Sign in on the computer with the same verified account to keep the existing link.
 
-**Another person.** On the main computer, open **Settings → Constellation → People**. Choose **Add member** or select **Add a computer** on an existing member’s row. Choose **More options → Pair web workspace**. Send the private link only to that person. They sign in, paste it under **Pair your workspace** and choose **Pair workspace**. The first verified account to redeem the link claims it. Use **Manage access** to grant specific actions. [Installed apps need their own invitation](sharing.md#pair-then-grant-access).
+**Another person.** On the main computer, open **Constellation → People**. Choose **Add member** or select **Add a computer** on an existing member’s row. Choose **More options → Pair web workspace**. Send the private link only to that person. They sign in, paste it under **Pair your workspace** and choose **Pair workspace**. The first verified account to redeem the link claims it. Use **Manage access** to grant specific actions. [Installed apps need their own invitation](sharing.md#pair-then-grant-access).
 
 Setup codes and invitations last five minutes. Owners can still choose **Connect coordinator** for manual setup. Use **Settings → Link another Constellation** to add more. To migrate a saved browser pairing, choose **Link existing Constellation to my account** in the original browser.
 
@@ -38,7 +38,7 @@ Opening a chat restores its draft and selection in that tab. A new conversation 
 
 **Clipboard** retrieves that Luma account’s shared clips directly from the coordinator through encrypted tasks. Senders must be installed devices with clipboard sync enabled. The browser can copy text and download attachments. Add or delete clips in the installed app, including [paired phones](mobile.md#sync-copied-items). See the [workspace guide](install.md#use-clipboard-across-devices).
 
-Sign-out ends the current login. **Remove Constellation access for this account** revokes the selected link across browsers and removes older copies on the portal. If the coordinator is offline, ask its owner to remove the web pairing under **Settings → Constellation → People** and check active work. Web pairings remain until revoked or disconnected. Update the coordinator and portal together to renew active links from older versions. Expired links require a new invitation.
+Sign-out ends the current login. **Remove Constellation access for this account** revokes the selected link across browsers and removes older copies on the portal. If the coordinator is offline, ask its owner to remove the web pairing under **Constellation → People** and check active work. Web pairings remain until revoked or disconnected. Update the coordinator and portal together to renew active links from older versions. Expired links require a new invitation.
 
 ## Require a browser key
 

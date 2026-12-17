@@ -26,11 +26,11 @@ Restrict TCP 9443 to trusted devices. A connection to that port permits download
 
 ## Pair, then grant access
 
-On your main computer, open **Settings → Constellation → People → Add member**. Enter Sam’s name and choose **Add member**. For an existing member, choose **Add a computer** on their row. Check the selected name before creating an invitation.
+On your main computer, open **Constellation → People → Add member**. Enter Sam’s name and choose **Add member**. For an existing member, choose **Add a computer** on their row. Check the selected name before creating an invitation.
 
 | How Sam connects | What you choose |
 | --- | --- |
-| Installed app through Luma sync | **Create member code** on the main computer. From the linked owner portal, choose **Settings → Constellation → Add a computer → Someone else’s computer**, select Sam and choose **Create invitation**. |
+| Installed app through Luma sync | **Create member code** on the main computer. From the linked owner portal, choose **Constellation → Add a computer → Someone else’s computer**, select Sam and choose **Create invitation**. |
 | Installed app on your private network | On the main computer, open **More options**, choose the Wi-Fi or Tailscale address under **Direct connection**, then **Create private link**. |
 | Web portal | On the main computer, choose **More options → Pair web workspace**. Send Sam the private web link. |
 

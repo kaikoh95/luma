@@ -5,7 +5,7 @@ import WebKit
 @MainActor
 final class DashboardNavigation {
     enum Screen: String, CaseIterable {
-        case home, overview, chats, browsers, desktops, beams, pool, goals, clipboard, schedules, workflows, activity, notes, universe, advanced, usage, settings, account, install, tailscale, pair, join
+        case home, overview, chats, browsers, desktops, beams, pool, goals, clipboard, schedules, workflows, activity, notes, universes, advanced, usage, settings, account, install, tailscale, pair, join
 
         init?(url: URL) {
             // Match the canonical spelling before decoding. No credentials, ports,
@@ -36,16 +36,18 @@ final class DashboardNavigation {
             switch page {
             case .overview: return "Workspace Home"
             case .browsers: return "Remotes"
+            case .pool: return "Constellation"
             default: return page.rawValue.capitalized
             }
         }
     }
 
     static let sidebar = [
-        Screen.chats, .browsers, .notes, .goals, .schedules, .workflows, .clipboard, .universe, .advanced
+        Screen.chats, .browsers, .notes, .goals, .schedules, .workflows, .clipboard, .advanced, .universes
     ].enumerated().map { index, page in
         SidebarShortcut(page: page, detail: String(index + 1))
-    } + [SidebarShortcut(page: .usage, detail: "0"),
+    } + [SidebarShortcut(page: .pool, detail: "C"),
+         SidebarShortcut(page: .usage, detail: "0"),
          // Uppercase H adds Shift and leaves Command-H available for Hide.
          SidebarShortcut(page: .overview, detail: "H")]
 
@@ -94,7 +96,7 @@ final class DashboardNavigation {
     }
 
     static func isUniverse(_ url: URL?) -> Bool {
-        let base = LocalServer.origin.appendingPathComponent("universe").absoluteString
+        let base = LocalServer.origin.appendingPathComponent("universes").absoluteString
         guard let raw = url?.absoluteString else { return false }
         if raw == base { return true }
         guard raw.hasPrefix(base + "/") else { return false }
@@ -109,7 +111,7 @@ final class DashboardNavigation {
         if path == "/" || path == "/setup" || path == "/setup/tailscale" { return true }
         if path == "/remotes" || path == "/remotes/browsers" || path == "/remotes/desktops" || path == "/remotes/beams" { return true }
         if path.hasPrefix("/notes/") { return noteID(url) != nil }
-        if path.hasPrefix("/universe") { return isUniverse(url) }
+        if path.hasPrefix("/universes") { return isUniverse(url) }
         return Screen.allCases.contains { $0 != .install && path == "/" + $0.rawValue }
     }
 
@@ -230,7 +232,7 @@ enum DashboardLink {
                 if (link.matches('dialog#dialog[open] #modal .modal-body a#workspace-signin[href]'))
                     return link.href.split('#')[0] === 'https://luma.kaikoh.io/workspace' && (!link.hash || /^#(device=|pair=)/.test(link.hash))
                 if (link.matches('.universe-page a[data-universe-portal][href]'))
-                    return link.href === 'https://luma.kaikoh.io/workspace/universe'
+                    return link.href === 'https://luma.kaikoh.io/workspace/universes'
                 if (link.matches('#workspace-account #passport-settings li[data-method] > a[href]'))
                     return methods.has(link.href) && link.getAttribute('href') === link.href &&
                         link.hash === '#' + link.parentElement.dataset.method

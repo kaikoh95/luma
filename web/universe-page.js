@@ -84,7 +84,7 @@ export function universePage(host,{client,link,navigate,runtime,devices=()=>[],d
     return control
   }
   function updateTitle(){
-    header.replaceChildren(el('h1','Universe'))
+    header.replaceChildren(el('h1','Universes',{id:'universes-title'}))
     if(graph) header.append(button('Add entry',()=>edit()),button('Settings',settings),action('Lock',async()=>{
       locked=true
       client.lock()
@@ -457,7 +457,7 @@ export function universePage(host,{client,link,navigate,runtime,devices=()=>[],d
           needsSync=true
           const card=el('section','',{class:'universe-setup'})
           card.append(el('h2','Sync Universe to this Mac'),
-            el('p','Open Universe in your linked workspace. Once you unlock it there, it syncs to this paired Mac.'),
+            el('p','Open Universes in your linked workspace. Once you unlock your Universe, it syncs to this paired Mac.'),
             el('a','Open linked workspace',{class:'primary universe-setup-action',href:runtime.link,rel:'noopener noreferrer',target:'_blank','data-universe-portal':''}))
           main.replaceChildren(card)
         }

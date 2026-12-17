@@ -15,7 +15,7 @@ import {readChats,mergeChats,linkedSession,linkedChildTurn,linkedChatFeed,localC
 import {localReader} from './local-snapshot.js'
 import {poolPanel} from './pool.js'
 import {tmuxReceipt,tmuxCard,chatReply,loadSessionView} from './tmux-card.js'
-import {ownerScreens,overlays,screenPath,parsePage,writeRoute,notePathId,universePathId} from './routes.js'
+import {ownerScreens,overlays,screenPath,parsePage,writeRoute,notePathId,universeNodePathId} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel,screenFor,desktopGuide,desktopBlocked,refreshDisplaySettings} from './assist.js'
 import {remoteHeader,remoteDesktops,desktopControl,linkedAutomation,workspaceHome,chartView,chatLibrary,pendingReview,mountSidebar,stopChatOnEscape,inputQueue,bannerStack,manualStep,connectionStep,nativeHints,validNativeStep,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,libraryHeader,libraryBlank,openingNotePage} from './sidebar.js'
@@ -142,7 +142,7 @@ function permissionContext(){
       !row?.goalId && !(chatId && current?.automation)}
 }
 let universe
-const universeRuntime={link:'https://luma.kaikoh.io/workspace/universe',
+const universeRuntime={link:'https://luma.kaikoh.io/workspace/universes',
   unlock:()=>api('universe-unlock',{}),
   status:()=>api('universe-enrollment',{op:'status'}),remove:()=>api('universe-enrollment',{op:'remove'})}
 let universeView
@@ -1194,9 +1194,9 @@ function advanced(){
     !supported?'Choose a Mac or Linux computer to use tmux.':
     inspect?'':!local && screenFor(state.assistance,advancedMachine)?.inventoryV1?
       (screen && screenFor(state.assistance,advancedMachine)?.trusted===true?'Connect to the desktop to check sessions.':
-        screen?'Request screen access for this session or enable linked tmux access in Settings → Constellation on that computer.':
+        screen?'Request screen access for this session or enable linked tmux access in Constellation on that computer.':
         'Waiting for a compatible screen session on this machine.'):
-    local?'Session information is unavailable on this computer.':'On this computer, open Settings → Constellation and enable linked tmux access.'
+    local?'Session information is unavailable on this computer.':'On this computer, open Constellation and enable linked tmux access.'
   return listTitle('Advanced')+`<section class="advanced-tools">
     <label for="advanced-machine">Machine</label>
     <select id="advanced-machine" aria-describedby="advanced-status">${device?'':'<option value="" selected disabled>Choose a machine</option>'}
@@ -1247,7 +1247,7 @@ function renderScreenCard(){
     const access=screenFor(a,device.id),blocked=desktopBlocked(access?.blocked)
     const trusted=screen && access?.trusted===true
     status=blocked || (trusted?'Full control · Connect without another approval.':
-      screen?'Either person can stop sharing.':'Screen control is unavailable. Check linked screen requests in Settings → Constellation on that computer.')
+      screen?'Either person can stop sharing.':'Screen control is unavailable. Check linked screen requests in Constellation on that computer.')
     if(screen && !blocked) actions=button('advanced-screen',trusted?'Connect':'Request control','primary',device.id)
   }else if(!(a?.hostAvailable??a?.available)){
     status='Screen sharing is unavailable on this computer. Check the installed Luma app and its screen permissions.'
@@ -2380,7 +2380,7 @@ function pagePatch(){
   if(view!=='workflows' && beamWorkflows){beamWorkflows.stop();beamWorkflows=null}
   if(view!=='desktops') updateDesktops=null
   if(view!=='browsers' && browserPage){browserPage.dispose();browserPage=null}
-  if(view!=='universe' && universeView){universeView.dispose();universeView=undefined}
+  if(view!=='universes' && universeView){universeView.dispose();universeView=undefined}
   if(view!=='workflows' && workflowPage){workflowPage.reset();workflowPage=null}
   if(view!=='activity') mountedActivity=null
   if(view!=='usage' && sections.delete('usage-chart')){
@@ -2415,18 +2415,18 @@ function pagePatch(){
     case 'pool': data=[state.pool,state.devices,state.assistance?.targets,!!state.assistance?.session,online,scopeOf(state)];break
   }
   const replace=changed('page',[view,data])
-  if(view==='universe' && replace) return ()=>{
+  if(view==='universes' && replace) return ()=>{
     content.replaceChildren()
     import('./universe-page.js').then(({universePage,universeClient,universeHttp})=>{
-      if(view!=='universe' || universeView) return
+      if(view!=='universes' || universeView) return
       universe??=universeClient(universeHttp('/v1/universe',()=>({Authorization:'Bearer '+token})))
-      universeView=universePage(content,{client:universe,runtime:universeRuntime,link:id=>'/universe'+(id?'/'+id:''),
-        navigate:id=>navigate('universe',id),
+      universeView=universePage(content,{client:universe,runtime:universeRuntime,link:id=>screenPath('universes')+(id?'/'+id:''),
+        navigate:id=>navigate('universes',id),
         devices:()=>state.devices.filter(d=>d.platform!=='web' && !d.shared && d.accountId==='owner'),
         deviceScope:()=>state.cloud?.machineId,
         references:id=>(state.workflows||[]).filter(row=>universeReferences(JSON.stringify(row)).includes(id)).map(row=>row.name),
         classify:id=>api('universe-classify',{id})})
-      universeView.show(universePathId(location.pathname))
+      universeView.show(universeNodePathId(location.pathname))
     }).catch(()=>{content.textContent='Could not load Universe. Reopen this page to try again.'})
   }
   if(view==='install' && replace) return ()=>{
@@ -3132,7 +3132,7 @@ async function restoreRoute(){
     navigate('pool',null,false)
     return command(sheets.get(screen))
   }
-  navigate(screen,screen==='universe'?universePathId(location.pathname):null,false)
+  navigate(screen,screen==='universes'?universeNodePathId(location.pathname):null,false)
   if(screen==='browsers' && view===screen) writeRoute(screenPath(screen),true)
   if(screen==='notes') openLinkedNote()
 }
@@ -3259,8 +3259,8 @@ function navigate(next,id,push=true) {
     advancedMachine=id && desktopMachines().some(d=>d.id===id)?id:session?.active && session.hosting===false && session.target===target?target:'mac'
   }
   view=next
-  if(push) writeRoute(screenPath(next==='chat'?'home':next)+(next==='universe' && id?'/'+id:''),false,next==='chat'?{chat:current.id}:null)
-  if(next==='universe') universeView?.show(id)
+  if(push) writeRoute(screenPath(next==='chat'?'home':next)+(next==='universes' && id?'/'+id:''),false,next==='chat'?{chat:current.id}:null)
+  if(next==='universes') universeView?.show(id)
   document.title=titles[next]?'Luma · '+titles[next]:'Luma'
   render(true)
   if(view==='advanced' && id && id===advancedMachine) $('#advanced-tmux').open=true
@@ -4094,7 +4094,7 @@ function pairForm(accountId=state.account?.id){
   const member=accountId!==state.account.id
   const accounts=state.accounts.filter(a=>a.role==='member' && a.id!=='owner')
   if(accountId && (member?!accounts.some(a=>a.id===accountId):pairAccount(accountId)?.role!=='owner'))
-    return toast('This membership is no longer available. Check Settings → Constellation.')
+    return toast('This membership is no longer available. Check Constellation.')
   const hosts=state.addresses,enabled=state.cloud?.enabled
   const selected=hosts.find(h=>h.kind==='lan')?.host || state.network || hosts.find(h=>h.kind==='tailscale')?.host
   const advanced=`<details id="pair-options"><summary>More options</summary>
@@ -4260,7 +4260,7 @@ async function command(action,id='',checkpointId,pointer=false){
   if(action.startsWith('dest-')) return destinationCommand(action,id)
   if(action==='link-browser'){
     const selected=$('#dialog[open] #pair-account')?.value || id
-    if(selected && !pairAccount(selected)) throw Error('This membership is no longer available. Check Settings → Constellation.')
+    if(selected && !pairAccount(selected)) throw Error('This membership is no longer available. Check Constellation.')
     return connections.command(action,selected)
   }
   if(action==='install'){
@@ -4319,7 +4319,7 @@ async function command(action,id='',checkpointId,pointer=false){
     case 'stop-turn':await interruptTurn(id,'stop');break
     case 'advanced-screen':return openScreenControls(id)
     case 'share-screen':return shareScreen()
-    case 'workflows': case 'overview': case 'chats': case 'browsers': case 'desktops': case 'beams': case 'universe': case 'advanced': case 'pool': case 'usage': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
+    case 'workflows': case 'overview': case 'chats': case 'browsers': case 'desktops': case 'beams': case 'universes': case 'advanced': case 'pool': case 'usage': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
       if(action==='chat' && view==='activity' && !historyList.some(c=>c.id===id)){
         const row=state.chatSessions?.find(s=>s.chatId===id)
         if(scheduledRow(row)) return openScheduled(row.chatId,row.turnId,row.scheduleId)

@@ -91,8 +91,10 @@ test('two stable mentions are confined to their assigned diagram step and standi
   assert.equal(expandReferences(refs,new Map()),refs)
   assert.throws(()=>selectUniverse(graph,'@Universe['+randomUUID()+']'),/unavailable/)
   assert.equal(selectUniverse(graph,'Consult @System').system,true)
-  assert.equal(parsePage('/universe/'+one).screen,'universe')
-  assert.equal(workspaceRoute(workspacePath('universe',two)).id,two)
+  assert.equal(parsePage('/universes/'+one).screen,'universes')
+  assert.equal(workspaceRoute(workspacePath('universes',two)).id,two)
+  assert.equal(parsePage('/universe'),null)
+  assert.equal(workspaceRoute('/workspace/universe'),undefined)
 })
 
 test('a linked coordinator uses a one-use account lease and revocation closes storage',async t=>{

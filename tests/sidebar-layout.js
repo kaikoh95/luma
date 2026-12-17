@@ -17,6 +17,10 @@ export async function checkMachineRail(page,{canPair=true}={}){
   const modifier=await page.evaluate(()=>/Mac|iPhone|iPad/.test(navigator.platform)?'Meta':'Control')
   await page.keyboard.down(modifier)
   try{
+    const views=page.locator('aside .machine-links button')
+    assert.deepEqual(await views.allTextContents(),['Universes','Constellation'])
+    assert.equal(await views.nth(0).getAttribute('aria-keyshortcuts'),'Meta+9 Control+9 Alt+Shift+9')
+    assert.equal(await views.nth(1).getAttribute('aria-keyshortcuts'),'Meta+Shift+C Control+Shift+C Alt+Shift+C')
     const columns=await page.locator('aside').evaluate(rail=>{
       const rows=rail.querySelectorAll('[data-do=overview],#workspace-home,nav button,.machine-heading,.machine-links button,.rail-bottom button.settings')
       return [...rows].map(row=>{
@@ -25,13 +29,13 @@ export async function checkMachineRail(page,{canPair=true}={}){
         text.selectNodeContents(row.querySelector('bdi') || [...row.childNodes].find(node=>node.nodeType===3 && node.textContent.trim()))
         // The home shortcut lives beside the workspace brand, outside the numbered rail.
         const hint=row.matches('[data-do=overview],#workspace-home')?null:row.querySelector('kbd')?.getBoundingClientRect()
-        return {icon:icon.x+icon.width/2,label:text.getBoundingClientRect().x,shortcut:hint?.right}
+        return {labelText:row.textContent.trim(),icon:icon.x+icon.width/2,label:text.getBoundingClientRect().x,shortcut:hint?.right}
       })
     })
-    assert.equal(columns.filter(row=>row.shortcut).length,10)
+    assert.equal(columns.filter(row=>row.shortcut).length,11)
     for(const column of ['icon','label','shortcut']){
       const values=columns.map(row=>row[column]).filter(n=>n!=null)
-      assert(Math.max(...values)-Math.min(...values)<=1,column+' column should align across the whole sidebar')
+      assert(Math.max(...values)-Math.min(...values)<=1,column+' column should align across the whole sidebar '+JSON.stringify(columns))
     }
   }finally{await page.keyboard.up(modifier)}
 }

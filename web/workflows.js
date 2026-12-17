@@ -593,7 +593,7 @@ export function markReferences(node){
   for(const match of [...value.matchAll(marker),...value.matchAll(universeReference)].sort((a,b)=>a.index-b.index)){
     const id=match[0].startsWith('@Universe[')?match[1]:''
     const link=element(id?'a':'strong',id==='system'?'@System':id?'Universe reference':match[0],'lm-mark')
-    if(id) link.href=(location.pathname.startsWith('/workspace')?'/workspace':'')+'/universe/'+id
+    if(id) link.href=(location.pathname.startsWith('/workspace')?'/workspace':'')+'/universes/'+id
     parts.push(value.slice(cursor,match.index),link)
     cursor=match.index+match[0].length
   }

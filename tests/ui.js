@@ -55,7 +55,7 @@ try{
     assert.ok(await page.locator('aside').evaluate(el=>el.scrollWidth<=el.clientWidth))
     assert.deepEqual(await page.locator('aside nav button').evaluateAll(list=>list.map(b=>b.dataset.do)),
       ['new','chats','browsers','notes','goals','schedules','workflows','clipboard'])
-    assert.deepEqual(await page.locator('aside .machine-links button').evaluateAll(list=>list.map(b=>b.dataset.do)),['pool','universe'])
+    assert.deepEqual(await page.locator('aside .machine-links button').evaluateAll(list=>list.map(b=>b.dataset.do)),['universes','pool'])
     assert.equal(await page.locator('aside #account-panel luma-appearance').count(),1)
     assert.equal(await page.locator('aside [data-do=pair]').count(),1)
   }

@@ -948,20 +948,20 @@ function updatePageLoading(){
 }
 document.querySelector('.workspace').addEventListener('workspacepage',({detail})=>{
   initialPage=detail
-  if(!peer && account && detail!=='universe'){
+  if(!peer && account && detail!=='universes'){
     $('desk').hidden=true
     $('connect').hidden=false
   }
-  if(detail==='universe'){
+  if(detail==='universes'){
     const scopeAtOpen=generation
-    const host=$('universe')
+    const host=$('universes')
     const node=currentWorkspace().id
     if(universeView) universeView.show(node)
     else import('/universe-page.js').then(({universePage,universeClient,universeHttp})=>{
-      if(view.route()!=='universe' || generation!==scopeAtOpen || $('desk').hidden || universeView) return
+      if(view.route()!=='universes' || generation!==scopeAtOpen || $('desk').hidden || universeView) return
       universe??=universeClient(universeHttp())
-      universeView=universePage(host,{client:universe,runtime:peer?universeRuntime:undefined,link:id=>workspacePath('universe',id),
-        navigate:id=>view.go('universe',true,id),
+      universeView=universePage(host,{client:universe,runtime:peer?universeRuntime:undefined,link:id=>workspacePath('universes',id),
+        navigate:id=>view.go('universes',true,id),
         classify:peer?id=>task('universeClassify',{id}):undefined,
         devices:()=>(latest?.devices||[]).filter(d=>d.platform!=='web' && !d.shared && d.accountId==='owner'),
         deviceScope:()=>peer?.pool,
@@ -2167,7 +2167,7 @@ function labelScreenControl(button,target,live){
   button.textContent=live?'View screen':trusted?'Connect':'Request control'
   button.title=desktopBlocked(target?.blocked) || (live?'View screen':trusted?'Full control · Connect without another approval.':
     target?.canRequest?'Request screen control. Either person can stop sharing.':
-    'The owner can allow screen requests in Settings → Constellation on this machine.')
+    'The owner can allow screen requests in Constellation on this machine.')
 }
 function screenChoice(){
   showDesktops()
@@ -4334,10 +4334,10 @@ async function restore(){
   if(matching) removeLegacy(old)
   await selectPool(matching||firstPool())
   if(!pools.length) status('No Constellations linked yet.')
-  if(!peer && account && view.route()==='universe'){
+  if(!peer && account && view.route()==='universes'){
     $('connect').hidden=true
     $('desk').hidden=false
-    view.go('universe',false)
+    view.go('universes',false)
   }
   if(old && !matching){
     const box=node('article')

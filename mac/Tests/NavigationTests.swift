@@ -466,7 +466,7 @@ struct NavigationTests {
     }
 
     static func run() async throws {
-        let names = ["home", "overview", "chats", "browsers", "desktops", "beams", "pool", "goals", "clipboard", "schedules", "workflows", "activity", "notes", "universe", "advanced",
+        let names = ["home", "overview", "chats", "browsers", "desktops", "beams", "pool", "goals", "clipboard", "schedules", "workflows", "activity", "notes", "universes", "advanced",
                      "usage", "settings", "account", "install", "tailscale", "pair", "join"]
         precondition(Set(Screen.allCases.map(\.rawValue)) == Set(names))
         for name in names {
@@ -484,7 +484,7 @@ struct NavigationTests {
         precondition(Screen(url: URL(string: "luma://open/settings/history")!) == .activity)
         precondition(Screen(url: URL(string: "luma://open/settings/history?show=1")!) == nil)
         precondition(Screen(url: URL(string: "luma://open/accounts?show=1")!) == nil)
-        let universe = LocalServer.origin.appendingPathComponent("universe")
+        let universe = LocalServer.origin.appendingPathComponent("universes")
         let node = universe.appendingPathComponent("00000000-0000-4000-8000-000000000601")
         precondition(DashboardNavigation.isDashboard(universe))
         precondition(DashboardNavigation.isDashboard(node))
@@ -495,10 +495,10 @@ struct NavigationTests {
         checkRecordingMenus()
         let shortcuts = DashboardNavigation.sidebar
         precondition(shortcuts.map(\.page) == [.chats, .browsers, .notes, .goals, .schedules, .workflows, .clipboard,
-                                                .universe, .advanced, .usage, .overview])
+                                                .advanced, .universes, .pool, .usage, .overview])
         precondition(shortcuts.map(\.title) == ["Chats", "Remotes", "Notes", "Goals", "Schedules", "Workflows", "Clipboard",
-                                                 "Universe", "Advanced", "Usage", "Workspace Home"])
-        precondition(shortcuts.map(\.key) == ["1","2","3","4","5","6","7","8","9","0","H"])
+                                                 "Advanced", "Universes", "Constellation", "Usage", "Workspace Home"])
+        precondition(shortcuts.map(\.key) == ["1","2","3","4","5","6","7","8","9","C","0","H"])
         precondition(shortcuts.map(\.detail) == shortcuts.map(\.key))
         precondition(shortcuts.allSatisfy { $0.modifiers == .command })
         for invalid in [

@@ -93,6 +93,12 @@ export async function checkNoteCommands(page){
   await press('Enter')
   await universe.waitFor({state:'detached'})
   assert.equal(await value(),'See @Universe['+id+'] ')
+  assert.equal(await draft.evaluate(async el=>{
+    const {notePreview}=await import('/note-rich.js')
+    const preview=document.createElement('div')
+    await notePreview(preview,el.value)
+    return preview.querySelector('a')?.getAttribute('href')
+  }),'/universes/'+id)
   await mount('See ',true)
   await command('reference')
   await universe.getByRole('button',{name:'Cancel'}).click()

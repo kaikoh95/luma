@@ -104,7 +104,7 @@ Use **Advanced** for a fresh list, attachment status and [terminal access](insta
 
 ### Check Agent access
 
-Open **Settings → Luma intelligence** to see the selected provider and available connections. **Settings → Constellation** shows current resource use. You can ask Agent to check a machine during a task.
+Open **Settings → Luma intelligence** to see the selected provider and available connections. **Constellation** shows current resource use. You can ask Agent to check a machine during a task.
 
 New coordinator versions let the model decide how long a task needs. There is no fixed step count. A repeated action or a missing receipt can still pause a task. Stop and Steer stay available while Agent works.
 
@@ -207,7 +207,7 @@ For a reusable prompt, choose **Instructions only**. Existing prompts still supp
 
 In **Goals → New goal**, choose a machine. Leave **AI provider** on **Machine default** or choose an available provider for just this goal. **Start goal** runs it immediately. Use **Schedules** to start later. **View chat** opens the agent conversation with progress, usage, steering and stop controls.
 
-On a second desktop, choose a provider in **Luma intelligence** and pair with **Connect with AI**. The Constellation owner can see provider names and results, run chats and goals, approve browser actions and take over public task tabs. Change AI sharing in **Settings → Constellation → Manage connection**.
+On a second desktop, choose a provider in **Luma intelligence** and pair with **Connect with AI**. The Constellation owner can see provider names and results, run chats and goals, approve browser actions and take over public task tabs. Change AI sharing in **Constellation → Manage connection**.
 
 ## Use references
 

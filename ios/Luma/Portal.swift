@@ -8,7 +8,7 @@ struct PortalLink: Equatable {
     var page: LumaURL.WorkspacePage?
     var universeNode: String?
     var url: URL {
-        if let universeNode { return LumaURL.WorkspacePage.universe.url.appending(path: universeNode) }
+        if let universeNode { return LumaURL.WorkspacePage.universes.url.appending(path: universeNode) }
         return page?.url ?? PortalNavigation.home
     }
 }

@@ -52,12 +52,21 @@ await portalFixture(async({page,local,hub,desk,settled})=>{
     return route.fulfill({status:204})
   }
   for(const path of [site+'/api/universe**',local.origin+'/v1/universe**']) await page.route(path,storage)
+  const checkShortcuts=async(prefix,constellationPath)=>{
+    const universe=page.locator('aside .machine-links button').first()
+    await universe.waitFor()
+    await page.keyboard.press('Control+Shift+C')
+    await page.waitForURL('**'+prefix+constellationPath)
+    await page.keyboard.press('Control+9')
+    await page.waitForURL('**'+prefix+'universes')
+    await page.getByRole('heading',{name:'Universes',exact:true}).waitFor()
+  }
   const button=(name)=>page.getByRole('button',{name,exact:true})
-  await page.goto(site+'/workspace/universe')
+  await page.goto(site+'/workspace/universes')
   await settled()
   try{await button('Create Universe').click()}
   catch(error){
-    throw Error('Universe setup was unavailable at '+new URL(page.url()).pathname+' · '+await page.locator('#universe').textContent(),
+    throw Error('Universe setup was unavailable at '+new URL(page.url()).pathname+' · '+await page.locator('#universes').textContent(),
       {cause:error})
   }
   recovery=await page.getByRole('textbox',{name:'Universe recovery key'}).inputValue()
@@ -91,14 +100,15 @@ await portalFixture(async({page,local,hub,desk,settled})=>{
   await page.getByRole('link',{name:'System',exact:true}).click()
   assert.equal(await page.getByRole('dialog',{name:'System'}).getByRole('button',{name:'Delete'}).count(),0)
   await button('Close').click()
-  await page.waitForURL('**/workspace/universe')
+  await page.waitForURL('**/workspace/universes')
+  await checkShortcuts('/workspace/','constellation')
   hub.unpair(desk.id)
   await page.reload()
   await settled()
   try{await page.getByLabel('Recovery key',{exact:true}).fill(recovery)}
   catch(error){
     throw Error('Universe unlock was unavailable at '+new URL(page.url()).pathname+' · '+
-      JSON.stringify(await page.evaluate(()=>({universe:document.getElementById('universe')?.textContent,
+      JSON.stringify(await page.evaluate(()=>({universe:document.getElementById('universes')?.textContent,
         hidden:document.getElementById('desk')?.hidden,stage:document.getElementById('page')?.textContent})))+scriptErrors.join(' · '),{cause:error})
   }
   await button('Unlock').click()
@@ -115,7 +125,9 @@ await portalFixture(async({page,local,hub,desk,settled})=>{
   await deletion.waitFor()
   await deletion.getByRole('listitem').filter({hasText:'Related fixture'}).waitFor()
   await button('Delete entry').click()
-  await page.waitForURL('**/universe')
+  await page.waitForURL('**/universes')
   assert.equal(await page.getByRole('link',{name:title}).count(),0)
+  await page.setViewportSize({width:1180,height:760})
+  await checkShortcuts('/','pool')
 })
 console.log('PASS Universe portal and desktop · byte-exact encrypted upload, node deep link, retained machine and private System')

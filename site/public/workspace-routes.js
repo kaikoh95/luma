@@ -3,7 +3,7 @@
 const paths=new Map([
   ['overview',''],['chat','chat'],['chats','chats'],['browsers','remotes/browsers'],['desktops','remotes/desktops'],['beams','remotes/beams'],
   ['organizer','notes'],['goals','goals'],
-  ['schedules','schedules'],['workflows','workflows'],['clips','clipboard'],['universe','universe'],['advanced','advanced'],
+  ['schedules','schedules'],['workflows','workflows'],['clips','clipboard'],['universes','universes'],['advanced','advanced'],
   ['usage','usage'],['settings','settings'],['account','account'],['machines','constellation'],['activity','history'],['install','install']
 ])
 const names=new Map([
@@ -22,14 +22,14 @@ export function workspacePath(page,id){
   const slug=paths.get(page)
   if(!slug) return '/workspace'
   const note=page==='organizer' && typeof id==='string' && validNote.test(id)
-  const universe=page==='universe' && typeof id==='string' && validUniverse.test(id)
+  const universe=page==='universes' && typeof id==='string' && validUniverse.test(id)
   return '/workspace/'+slug+(note||universe?'/'+id:'')
 }
 function parse(name){
   const page=names.get(name)
   if(page) return {page,path:workspacePath(page)}
-  const universe=/^universe\/(.+)$/.exec(name)?.[1]
-  if(universe && validUniverse.test(universe)) return {page:'universe',id:universe,path:workspacePath('universe',universe)}
+  const universe=/^universes\/(.+)$/.exec(name)?.[1]
+  if(universe && validUniverse.test(universe)) return {page:'universes',id:universe,path:workspacePath('universes',universe)}
   const id=/^(?:notes|organizer\/note)\/(.+)$/.exec(name)?.[1]
   if(id && validNote.test(id)) return {page:'organizer',id,path:workspacePath('organizer',id)}
 }

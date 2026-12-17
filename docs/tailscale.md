@@ -17,7 +17,7 @@ Install [Tailscale](https://tailscale.com/download) on every device, including t
 
 1. **Owner** — Find the hub Mac in [Machines](https://login.tailscale.com/admin/machines). Choose **… → Share → Copy invite link**, leave **Reusable link** off and send it privately.
 2. **Recipient** — Accept the share. Both sides need the Owner, Admin or IT admin role on their own networks. Before using links, confirm both see the same [Tailscale IPv4 address](https://tailscale.com/docs/concepts/tailscale-ip-addresses) for the Mac.
-3. **Owner** — Create a member in **Luma → Settings → Constellation → People → Add member**. [Machine sharing](https://tailscale.com/docs/features/sharing) can expose other services on the Mac under existing network rules. Share only with trusted people.
+3. **Owner** — Create a member in **Luma → Constellation → People → Add member**. [Machine sharing](https://tailscale.com/docs/features/sharing) can expose other services on the Mac under existing network rules. Share only with trusted people.
 
 ## 2. Get the installer
 
@@ -34,7 +34,7 @@ For a native app, select your platform and download the build. Expand the filena
 
 ## 3. Pair privately
 
-On the hub, open **Settings → Constellation**. For another person, select **Add a computer** on their row under **People**. For your own computer, choose **Add a computer** at the top. Leave each invite displayed until used. Only the latest invite works, once within five minutes.
+On the hub, open **Constellation**. For another person, select **Add a computer** on their row under **People**. For your own computer, choose **Add a computer** at the top. Leave each invite displayed until used. Only the latest invite works, once within five minutes.
 
 - **Installed apps** — Choose **More options**, select the Tailscale address under **Direct connection** and choose **Create private link**. [Paste the invitation in the receiving app](install.md#open-the-receiving-app). Apps use TCP 9044 and automatically verify the hub certificate.
 - **Browser** — Choose **More options → Link browser → Create browser invite**. Open that private invitation in a trusted browser and choose **Connect this browser**. The profile can stay signed in for up to 30 days.

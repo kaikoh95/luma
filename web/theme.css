@@ -221,7 +221,8 @@ aside .side-scroll .machine-choice:not(.icon){
 }
 aside .side-heading svg{width:16px}
 aside .connected{margin-top:auto;padding-top:16px}
-aside .machine-links{display:grid;gap:3px;margin-bottom:8px}
+aside .machine-links{display:grid;grid-template-columns:minmax(0,1fr);gap:3px;margin-bottom:8px}
+aside .machine-links .cut{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 aside .side-scroll .connected button:not(.icon){font-size:13px}
 aside .machine-heading{display:flex;align-items:center;gap:12px}
 aside .machine-heading svg{width:18px;height:18px;color:var(--rail-accent,#0b6052)}
@@ -276,10 +277,10 @@ aside .rail-bottom::before,aside>button.settings[data-do=usage]::before{content:
 .linked-automation bdi{font-weight:550;min-width:0}
 :root{--library-top:24px;--library-copy:#53635d}
 :root[data-theme=dark]{--library-copy:#b5c6c2}
-main:is([data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=beams],[data-page=notes],[data-page=goals],[data-page=schedules],[data-page=workflows],[data-page=universe],[data-page=clipboard]) #content{
+main:is([data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=beams],[data-page=notes],[data-page=goals],[data-page=schedules],[data-page=workflows],[data-page=universes],[data-page=clipboard]) #content{
   padding-block:var(--library-top) 32px
 }
-.page:is([data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=beams],[data-page=organizer],[data-page=goals],[data-page=schedules],[data-page=workflows],[data-page=universe],[data-page=clips]){
+.page:is([data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=beams],[data-page=organizer],[data-page=goals],[data-page=schedules],[data-page=workflows],[data-page=universes],[data-page=clips]){
   margin-block:var(--library-top) 32px
 }
 .library-head{

@@ -93,7 +93,7 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
     }
     if(action==='people-add' || action==='people-edit') {
       modal(account?'Edit display name':'Add member',`<p>${account?'This changes the name shown in Constellation.':'Create a local membership for someone you trust. They start without access to your computers.'}</p>
-        ${account?'':'<p class="meta">Next, send them a private invitation. They use their own web sign-in. You can share a computer later in Settings → Constellation.</p>'}
+        ${account?'':'<p class="meta">Next, send them a private invitation. They use their own web sign-in. You can share a computer later in Constellation.</p>'}
         <label for="account-name">Name</label><input id="account-name" maxlength="40" placeholder="Person’s name" value="${esc(account?.name)}">
         <div class="row">${button('people-commit',account?'Save name':'Add member','primary',person)}</div>`)
       $('#account-name').focus()

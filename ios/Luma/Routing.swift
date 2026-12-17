@@ -10,7 +10,7 @@ enum LumaURL: Equatable {
     // by the caller, a note identifier or a query string into the web view.
     enum WorkspacePage: String, CaseIterable {
         case chat, chats, remotes, browsers = "remotes/browsers", desktops = "remotes/desktops", beams = "remotes/beams"
-        case notes, newNote = "notes/new", goals, schedules, workflows, clipboard, universe, advanced
+        case notes, newNote = "notes/new", goals, schedules, workflows, clipboard, universes, advanced
         case usage, settings, account, constellation, history, install
 
         var url: URL {
@@ -38,7 +38,7 @@ enum LumaURL: Equatable {
         let prefix = "luma://open/"
         guard link.hasPrefix(prefix) else { return nil }
         let name = String(link.dropFirst(prefix.count))
-        let universe = "workspace/universe/"
+        let universe = "workspace/universes/"
         if name.hasPrefix(universe) {
             let node = String(name.dropFirst(universe.count))
             guard node == "system" || node == "intelligence" ||

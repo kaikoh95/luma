@@ -10,7 +10,7 @@ enum ScreenLink {
     WORKSPACE_BROWSERS("remotes/browsers"), WORKSPACE_DESKTOPS("remotes/desktops"), WORKSPACE_BEAMS("remotes/beams"),
     WORKSPACE_NOTES("notes"), WORKSPACE_NEW_NOTE("notes/new"), WORKSPACE_GOALS("goals"),
     WORKSPACE_SCHEDULES("schedules"), WORKSPACE_WORKFLOWS("workflows"), WORKSPACE_CLIPBOARD("clipboard"),
-    WORKSPACE_UNIVERSE("universe"), WORKSPACE_ADVANCED("advanced"), WORKSPACE_USAGE("usage"), WORKSPACE_SETTINGS("settings"),
+    WORKSPACE_UNIVERSES("universes"), WORKSPACE_ADVANCED("advanced"), WORKSPACE_USAGE("usage"), WORKSPACE_SETTINGS("settings"),
     WORKSPACE_ACCOUNT("account"), WORKSPACE_CONSTELLATION("constellation"),
     WORKSPACE_HISTORY("history"), WORKSPACE_INSTALL("install"),
     HOME("home", false), GOALS("goals", true), CLIPBOARD("clipboard", true),
@@ -45,11 +45,11 @@ enum ScreenLink {
     }
 
     static String universeNode(String raw) {
-        String prefix = "luma://open/workspace/universe/";
+        String prefix = "luma://open/workspace/universes/";
         if (raw == null || !raw.startsWith(prefix)) return null;
         String node = raw.substring(prefix.length());
         if (!node.equals("system") && !node.equals("intelligence") &&
                 !node.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) return null;
-        return WorkspacePolicy.HOME + "/universe/" + node;
+        return WorkspacePolicy.HOME + "/universes/" + node;
     }
 }

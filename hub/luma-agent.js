@@ -9,7 +9,7 @@ import {handleOrganizer} from './organizer.js'
 import {sensitive} from './agent-handoffs.js'
 
 const pages={chats:'Chats',browsers:'Browsers',desktops:'Desktops',organizer:'Notes',goals:'Goals',schedules:'Schedules',
-  workflows:'Workflows',clips:'Clipboard',machines:'Constellation',universe:'Universe',advanced:'Advanced',
+  workflows:'Workflows',clips:'Clipboard',machines:'Constellation',universes:'Universes',advanced:'Advanced',
   activity:'History',settings:'Settings',account:'Account',usage:'Usage'}
 
 export const lumaInstructions=[

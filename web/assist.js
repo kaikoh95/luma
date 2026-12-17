@@ -986,7 +986,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
         return
       }
       if(!selected()) return modal('Screen control',wrongMachine)
-      if(!target()?.canRequest) return modal('Screen control is off','Ask the owner to allow screen control requests for your account in Settings → Constellation on the selected computer.')
+      if(!target()?.canRequest) return modal('Screen control is off','Ask the owner to allow screen control requests for your account in Constellation on the selected computer.')
       return notify('request')
     }
     if(action==='assist-review' && local && id===s.id && !s.resumesAfterPermissions && !s.connecting && !s.active && s.until>Date.now()){

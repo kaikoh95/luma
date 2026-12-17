@@ -102,7 +102,7 @@ function lineView({raw,offset,fenced,opensFence,closesFence},parts,marks,cell){
       for(const match of value.matchAll(universeReference)){
         append(parent,value.slice(cursor,match.index),start+cursor)
         const link=node('a','ne-link')
-        link.href=(location.pathname.startsWith('/workspace')?'/workspace':'')+'/universe/'+match[1]
+        link.href=(location.pathname.startsWith('/workspace')?'/workspace':'')+'/universes/'+match[1]
         link.title=match[1]==='system'?'System in Universe':'Open Universe reference'
         link.setAttribute('aria-label',link.title)
         append(link,match[0],start+match.index)
