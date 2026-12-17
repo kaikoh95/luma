@@ -6,7 +6,7 @@ import {join} from 'node:path'
 import test from 'node:test'
 import {selectUniverse,universeRuntime} from '../hub/universe.js'
 import {universeClient,newUniverse} from '../web/universe-client.js'
-import {createUniverseRecovery,openUniverseGraph,sealUniverseGraph,universeEncode,universeKey,universeKeyBytes,
+import {createUniverseRecovery,openUniverseGraph,sealUniverseBytes,sealUniverseGraph,universeEncode,universeKey,universeKeyBytes,
   universeOriginalLimit} from '../web/universe-crypto.js'
 import {expandReferences} from '../web/workflows.js'
 import {parsePage} from '../web/routes.js'
@@ -100,7 +100,17 @@ test('a linked coordinator uses a one-use account lease and revocation closes st
   t.after(()=>rm(dir,{recursive:true,force:true}))
   const project={url:new URL(scope).origin,publishableKey:'sb_publishable_fixture_key'}
   const subject=scope.split('/').at(-1),recovery=createUniverseRecovery()
-  const version=randomUUID(),ciphertext=await sealUniverseGraph(await universeKey(recovery,scope),version,newUniverse())
+  const version=randomUUID(),textId=randomUUID(),imageId=randomUUID(),privateKey=await universeKey(recovery,scope)
+  const graph=newUniverse(),originalText='﻿Line one\r\nLine two\r\n'
+  const image=Buffer.from([255,216,255,224,0,2,255,217])
+  graph.entries.push(makeEntry({id:textId,text:'Keep secrets out of fixtures.',original:{id:textId,type:'text/plain'}}),
+    makeEntry({id:imageId,text:'JPEG fixture',original:{id:imageId,type:'image/jpeg'}}))
+  const ciphertext=await sealUniverseGraph(privateKey,version,graph)
+  let encrypted={version,ciphertext},calls=0
+  const originals=new Map([
+    [textId,await sealUniverseBytes(privateKey,'original',textId,Buffer.from(originalText))],
+    [imageId,await sealUniverseBytes(privateKey,'original',imageId,image)]
+  ])
   const expires=Date.now()+60000
   // Fixture JWT fields are used only for the runtime's fast account check.
   // The stubbed Supabase response stands in for real RLS and JWT verification.
@@ -109,10 +119,16 @@ test('a linked coordinator uses a one-use account lease and revocation closes st
   const hub={file:join(dir,'luma.json'),data:{cloud:{machineId:'fixture',key:'opaque fixture'}},save(){}}
   let request,live=true
   const cloud={signedIn:true,pairingOwner:self=>self==='owner-link',async send(message){request=message;return {ok:true}}}
-  const runtime=universeRuntime(hub,cloud,{fetcher:async(url,{headers})=>{
+  const runtime=universeRuntime(hub,cloud,{fetcher:async(url,{headers,method,body})=>{
     assert.equal(headers.Authorization,'Bearer '+jwt)
     assert.ok(url.startsWith(project.url))
-    return Response.json(url.endsWith('/session_active')?live:[{version,ciphertext}])
+    if(url.includes('/storage/')) return new Response(originals.get(url.split('/').at(-1)))
+    if(method==='PATCH'){
+      assert.ok(url.endsWith('version=eq.'+encrypted.version))
+      encrypted=JSON.parse(body)
+      return Response.json([{version:encrypted.version}])
+    }
+    return Response.json(url.endsWith('/session_active')?live:[encrypted])
   }})
   await assert.rejects(runtime.enrollment('guest',{op:'start'}),/owner workspace/)
   const {challenge}=await runtime.enrollment('owner-link',{op:'start'})
@@ -133,6 +149,36 @@ test('a linked coordinator uses a one-use account lease and revocation closes st
   await assert.rejects(runtime.enrollment('owner-link',finish),/Start enrollment again/)
   const {store,verify}=await runtime.connection('mac')
   assert.equal((await store.read()).row.version,version)
+  const text=await runtime.retrieve('mac','Use @Universe['+textId+']')
+  assert.equal(text[0].text,'Keep secrets out of fixtures.\n\n'+originalText)
+  await assert.rejects(runtime.retrieve('mac','Use @Universe['+imageId+']'),/image-capable/)
+  const photo=await runtime.retrieve('mac','Use @Universe['+imageId+']',[],{allowImage:true})
+  assert.equal(photo[0].image,'data:image/jpeg;base64,'+image.toString('base64'))
+  hub.agent={settings:()=>({provider:'local:fixture-mini'}),
+    metrics:{track:async(self,id,category,execute)=>{assert.equal(category,'Universe');return execute()},
+      agent:async(self,model,prompt,execute)=>execute()}}
+  hub.withModel=async execute=>execute()
+  hub.ai={agentModel:()=>({enabled:true,model:'fixture-mini'}),agentVariants:()=>[],
+    async agentCompletion(id,prompt){
+      calls++
+      assert.deepEqual(Object.keys(JSON.parse(prompt.user)),['request','result','receipts','themes'])
+      return {text:JSON.stringify({useful:true,title:'Keep the sample boundary',text:'Review the fixture receipts.',
+        evidence:'The test verified the outcome.',theme:'Verification',tags:['fixture']})}
+    }}
+  const done={self:'mac',luma:true,state:'complete',turnId:randomUUID(),chatId:randomUUID(),
+    text:'Verify the sample.',agent:{steps:[{title:'Check local fixture',state:'done'}]}}
+  await runtime.review(done,{reply:'The test verified the outcome.'})
+  await runtime.review(done,{reply:'The test verified the outcome.'})
+  const learned=await openUniverseGraph(privateKey,encrypted)
+  assert.equal(learned.proposals.length,1)
+  assert.equal(learned.proposals[0].evidence,'The test verified the outcome.')
+  assert.equal(learned.proposals[0].use,undefined)
+  assert.equal(calls,1)
+  learned.settings.learning=false
+  encrypted={version:randomUUID()}
+  encrypted.ciphertext=await sealUniverseGraph(privateKey,encrypted.version,learned)
+  await runtime.review({...done,turnId:randomUUID()},{reply:'The test verified the outcome.'})
+  assert.equal(calls,1)
   live=false
   await assert.rejects(store.read(),error=>error.status===401)
   await runtime.enrollment('owner-link',{op:'remove'})

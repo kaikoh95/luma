@@ -42,7 +42,8 @@ guard="$PWD/scripts"
 (cd "$base/app" && /usr/bin/sandbox-exec -D "HOME_DIR=$home" -D "APP_DIR=$base/app" -D "STATE_DIR=$base/state" \
   -f "$guard/portal-web.sb" ./node --input-type=module -e "$verify" "$home" "$base" web)
 # Run registration, pairing, revocation and restart tests under both layers.
-mkdir -p "$base/app/site/node_modules" "$base/app/hub" "$base/app/web"
+mkdir -p "$base/app/site/node_modules" "$base/app/site/public" "$base/app/hub" "$base/app/web"
+cp "$guard/../site/public/passport-session.js" "$base/app/site/public/"
 cp "$guard/../hub/universe-store.js" "$base/app/hub/"
 cp "$guard/../web/universe-crypto.js" "$base/app/web/"
 cp -R "$guard/../site/lib" "$guard/../site/tasks.test.js" "$guard/../site/history.test.js" "$guard/../site/package.json" "$base/app/site/"

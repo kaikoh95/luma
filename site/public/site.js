@@ -99,7 +99,7 @@ const workspacePanels = new Map([
   ['install','install'],['chats','chats'],['browsers','remotes/browsers'],['desktops','remotes/desktops'],
   ['goals','goals'],['schedules','schedules'],
   ['workflows','workflows'],['clips','clipboard'],['organizer','notes'],['machines','constellation'],
-  ['accounts','constellation'],['activity','history'],['usage','usage'],['advanced','advanced'],['settings','settings'],['account','account']
+  ['accounts','constellation'],['activity','history'],['usage','usage'],['universe','universe'],['advanced','advanced'],['settings','settings'],['account','account']
 ])
 const panel = value => workspacePanels.has(value) ? value : ''
 const authHash = location.hash.startsWith('#signup-workspace') ? '#signup-workspace' : '#signin-workspace'

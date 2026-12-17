@@ -248,7 +248,8 @@ export function universeRuntime(hub,cloud,{fetcher=fetch,keychain}={}){
     const selected=settings.provider || hub.agent.settings().provider
     const base=hub.ai.agentModel(selected)
     if(!base?.enabled) return
-    const group=selected.startsWith('saved:')?selected.split(':').slice(0,2).join(':'):selected
+    const group=selected.startsWith('saved:')?selected.split(':').slice(0,2).join(':'):
+      selected==='current'?'saved:'+base.provider:selected
     const choices=[...(hub.ai.agentVariants(group)||[]).map(row=>row.id),selected]
     const catalog=choices.map(id=>({id,model:hub.ai.agentModel(id)})).filter(row=>row.model?.enabled)
     if(settings.model) return catalog.find(row=>row.model.model===settings.model)
@@ -260,8 +261,9 @@ export function universeRuntime(hub,cloud,{fetcher=fetch,keychain}={}){
     const scope=await connection(self)
     scope.verify()
     const task={...prompt,maxOutput:500,effort:settings.effort||'low'}
-    const result=await hub.withModel(()=>hub.agent.metrics.agent(self,selected.model,task,
-      ()=>hub.ai.agentCompletion(selected.id,task,AbortSignal.timeout(30000),self)))
+    const metrics=hub.agent.metrics
+    const result=await metrics.track(self,undefined,'Universe',()=>hub.withModel(()=>metrics.agent(self,selected.model,task,
+      ()=>hub.ai.agentCompletion(selected.id,task,AbortSignal.timeout(30000),self))))
     scope.verify()
     return JSON.parse(result.text.trim().replace(/^```(?:json)?\s*|\s*```$/g,''))
   }

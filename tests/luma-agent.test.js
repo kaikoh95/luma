@@ -8,6 +8,7 @@ import {fixture,sha} from './cloud-fixture.js'
 import {ProviderError} from '../hub/providers.js'
 import {encodeDiagram,parseDiagram} from '../web/diagram.js'
 import {expandReferences} from '../web/workflows.js'
+import {selectUniverse} from '../hub/universe.js'
 
 const ask=(text,extra={})=>({agent:true,luma:true,modelFirst:true,text,chatId:randomUUID(),turnId:randomUUID(),...extra})
 const decide=(tool,input={},answer='')=>({text:JSON.stringify({tool,input:JSON.stringify(input),answer}),usage:{input:12,output:7}})
@@ -682,6 +683,38 @@ test('delegated drawing work keeps the selected object, its incoming instruction
   assert.match(calls[1].goal,/"from":"A","to":"B".*Check totals/)
   assert.match(calls[1].goal,/"from":"B","to":"C"/)
   assert.doesNotMatch(calls[1].goal,/Private|Future directions|Visual only/)
+})
+
+test('a delegated drawing node receives its two Universe originals and only the scoped standing instruction',async t=>{
+  const {hub,portal,calls,decisions}=await open(t)
+  const [left,right,outside,skill,other]=Array.from({length:5},randomUUID)
+  const entry=(id,text,options)=>({id,title:text,text,tags:[],themes:[],use:'reference',apply:'mention',...options})
+  const graph={themes:[],entries:[entry(left,'Left original'),entry(right,'Right original'),entry(outside,'Other node original'),
+    entry(skill,'Scoped instruction',{use:'instruction',apply:'always',scope:'fixture engineering'}),
+    entry(other,'Unrelated instruction',{use:'instruction',apply:'always',scope:'unrelated topic'})]}
+  const prepared=new WeakMap(),reviewed=[]
+  hub.universe={wants:()=>true,async prepare(row,text,parent){
+    const inherited=prepared.get(parent)?.filter(value=>value.instruction)||[]
+    const {always,explicit}=selectUniverse(graph,text,inherited)
+    const knowledge=[...inherited,...[...always,...explicit].map(value=>({...value,instruction:value.use==='instruction'}))]
+    prepared.set(row,knowledge)
+    return knowledge
+  },async review(row){reviewed.push(row.turnId)}}
+  const node={kind:'box',x:20,y:10,w:100,h:64}
+  const mention=id=>'@Universe['+id+']'
+  const source=encodeDiagram([
+    {...node,id:'A',label:'Other phase',instructions:mention(outside)},
+    {...node,id:'B',x:240,label:'Review',instructions:mention(left)+' '+mention(right)}
+  ])
+  const diagram='@Diagram[Drawing 1]'
+  const prompt=expandReferences('Do fixture engineering in '+diagram,new Map([[diagram,{kind:'Diagram',name:'Drawing 1',text:source}]]))
+  const request=ask(prompt)
+  decisions.push(dispatch({machine:'mac',prompt:'Review the original material.',diagram,node:'B'}),finish('Reviewed.'))
+  const result=await portal.call('ask',request)
+  assert.equal(result.session.state,'complete',result.reply)
+  assert.deepEqual(calls[0].universe.map(row=>row.text),['Scoped instruction'])
+  assert.deepEqual(calls[1].universe.map(row=>row.text),['Scoped instruction','Left original','Right original'])
+  assert.deepEqual(reviewed,[request.turnId])
 })
 
 test('resuming with a replacement drawing delegates only the new node and incoming arrow',async t=>{
