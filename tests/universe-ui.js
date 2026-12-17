@@ -1,20 +1,39 @@
 // Both application shells use synthetic ciphertext and a disposable coordinator.
 import assert from 'node:assert/strict'
+import {setTimeout as delay} from 'node:timers/promises'
 import {site} from '../hub/cloud.js'
 import {portalFixture} from './portal-outbound-ui.js'
+import {universeEncode,universeKeyBytes} from '../web/universe-crypto.js'
 
 const sample=Buffer.from([0,255,204,141,66,9,71])
 const title='Fixture document'
 const fixtureScope='https://universe-fixture.supabase.co/auth/v1/00000000-0000-4000-8000-000000000501'
 
 await portalFixture(async({page,local,hub,desk,settled})=>{
-  let row=null
+  let row=null,recovery,expires
+  const enrolled=Promise.withResolvers()
+  hub.universe.enrollment=async(_self,input)=>{
+    if(input.op==='status') return {expires}
+    if(input.op==='start'){
+      assert.equal(input.automatic,true)
+      return {challenge:'fixture'}
+    }
+    assert.equal(input.op,'finish')
+    assert.equal(input.dataKey,universeEncode(await universeKeyBytes(recovery,fixtureScope)))
+    expires=Date.now()+3600000
+    enrolled.resolve()
+    return {expires}
+  }
+  await page.route(site+'/api/tasks',route=>route.request().method()==='POST' && route.request().postDataJSON()?.op==='authorizeUniverse'?
+    route.fulfill({json:{key:'fixture',box:'fixture'}}):route.fallback())
   const scriptErrors=[]
   page.on('pageerror',error=>scriptErrors.push(error.message))
   const objects=new Map()
   async function storage(route){
     const req=route.request(),id=new URL(route.request().url()).pathname.split('/').at(-1)
     const method=req.method()
+    if(id==='universe-unlock')
+      return route.fulfill({json:{dataKey:universeEncode(await universeKeyBytes(recovery,fixtureScope))}})
     if(id==='universe'){
       if(method==='GET') return route.fulfill({json:{scope:fixtureScope,row}})
       const value=req.postDataJSON()
@@ -41,8 +60,9 @@ await portalFixture(async({page,local,hub,desk,settled})=>{
     throw Error('Universe setup was unavailable at '+new URL(page.url()).pathname+' · '+await page.locator('#universe').textContent(),
       {cause:error})
   }
-  const recovery=await page.getByRole('textbox',{name:'Universe recovery key'}).inputValue()
+  recovery=await page.getByRole('textbox',{name:'Universe recovery key'}).inputValue()
   await button('I saved the key').click()
+  await Promise.race([enrolled.promise,delay(6000,undefined,{ref:false}).then(()=>{throw Error('Automatic sync did not run')})])
   await button('Add entry').click()
   await page.getByLabel('Title',{exact:true}).fill(title)
   await page.getByLabel('Type',{exact:true}).selectOption('File')
@@ -88,9 +108,8 @@ await portalFixture(async({page,local,hub,desk,settled})=>{
     return new URL(route.request().url()).pathname.startsWith('/v1/universe')?storage(route):route.continue()
   })
   await page.goto(local.origin+deep.replace('/workspace','')+'#token='+local.token)
-  await page.getByLabel('Recovery key',{exact:true}).fill(recovery)
-  await button('Unlock').click()
   await page.getByRole('dialog',{name:title}).waitFor()
+  assert.equal(await page.getByLabel('Recovery key',{exact:true}).count(),0)
   await button('Delete').click()
   const deletion=page.getByRole('dialog',{name:'Delete '+title+'?'})
   await deletion.waitFor()

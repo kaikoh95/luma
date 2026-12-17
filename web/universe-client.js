@@ -1,5 +1,5 @@
 import {createUniverseRecovery,openUniverseBytes,openUniverseGraph,sealUniverseBytes,sealUniverseGraph,
-  importUniverseKey,universeEncode,universeId,universeKeyBytes,universeOriginalLimit} from './universe-crypto.js'
+  importUniverseKey,universeDecode,universeEncode,universeId,universeKeyBytes,universeOriginalLimit} from './universe-crypto.js'
 
 export const newUniverse=()=>({schema:1,entries:[],themes:[],machines:[],proposals:[],reviewed:[],garbage:[],
   settings:{learning:true,provider:'',model:'',effort:''}})
@@ -131,7 +131,20 @@ export function universeClient(storage){
       await change(current=>{current.garbage=current.garbage.filter(value=>value!==id)})
     }
   }
-  return {unlock,add,change,original,clean,createRecovery:createUniverseRecovery,
+  async function unlockWithDataKey(readKey){
+    const current=++epoch
+    const {scope,row}=await storage.read()
+    if(!row || current!==epoch) return
+    const {dataKey}=await readKey()
+    if(current!==epoch) return
+    const raw=universeDecode(dataKey)
+    try{
+      const key=await importUniverseKey(raw)
+      await openUniverseGraph(key,row)
+      if(current===epoch) active={scope,key,raw}
+    }finally{if(active?.raw!==raw) raw.fill(0)}
+  }
+  return {unlock,unlockWithDataKey,add,change,original,clean,createRecovery:createUniverseRecovery,
     snapshot:signal=>read(signal).then(({graph})=>graph),
     status:async()=>({exists:!!(await storage.read()).row}),
     unlocked:()=>!!active,

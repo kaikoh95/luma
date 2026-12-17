@@ -315,6 +315,12 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       requireThat(++counter.n<=180,429,'Please wait a minute.')
     }
     const universe=/^\/v1\/universe(?:\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}))?$/.exec(path)
+    if(local && path==='/v1/universe-unlock' && req.method==='POST'){
+      requireThat(req.headers.authorization==='Bearer '+token,401,'Reopen the dashboard from Luma on this computer.')
+      const {dataKey}=await hub.universe.connection(baseId)
+      res.setHeader('Cache-Control','no-store')
+      return {dataKey}
+    }
     if(local && universe){
       requireThat(req.headers.authorization==='Bearer '+token,401,'Reopen the dashboard from Luma on this computer.')
       const {method}=req,id=universe[1]
@@ -500,6 +506,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(!get && local && path==='/v1/pool') return pool.configure(self,data)
     if (!get && path==='/v1/shares') return hub.share(self,data)
     if(local && !get && path==='/v1/intelligence') return ai.settings(data,metrics)
+    if(local && !get && path==='/v1/universe-enrollment')
+      return hub.universe.enrollment(baseId,data)
     if(!get && path==='/v1/beam') return hub.beams.handle(self,data,{local})
     if (get && path==='/v1/state'){
       const snapshot={...hub.state(self),...hub.beams.summary(self),intelligence:ai.info(self),pool:pool.state(self),metrics:metrics.view(self),assistance:assistance.status(self),...(local?{cloud:cloud.status,linkedMac:linked.info,webOrigin:browsers.origin,unattended:[...unattended],addresses:hosts(),network:networks.has(lastHost)?lastHost:null,activeNetworks:[...networks.keys()],

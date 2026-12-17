@@ -35,7 +35,21 @@ export function universePage(host,{client,link,navigate,runtime,devices=()=>[],d
   const search=el('input','',{type:'search',placeholder:'Search Universe','aria-label':'Search Universe'})
   root.append(header,status,toolbar,main)
   host.replaceChildren(root)
-  let graph,mode='graph',expanded=new Set(),pending,dialog,opened,revision=0,disposed=false
+  let graph,mode='graph',expanded=new Set(),pending,dialog,opened,revision=0,disposed=false,needsSync=false,checkedSync=false,locked=false
+  async function syncCoordinator(){
+    if(disposed || !runtime?.enroll || checkedSync) return
+    checkedSync=true
+    try{
+      const {expires,paused}=await runtime.status()
+      if(!disposed && client.unlocked() && !paused && !(expires>Date.now()+60000)) await runtime.enroll(true)
+    }catch(err){
+      if(!disposed && client.unlocked()) status.textContent='Could not sync Universe to this machine. '+err.message
+    }
+  }
+  function resumeSync(){
+    if(needsSync && !disposed) void load().catch(error)
+  }
+  if(runtime?.link) window.addEventListener('focus',resumeSync)
   const error=err=>{if(!disposed) status.textContent=err.message}
   const perform=run=>async()=>{
     if(pending) return
@@ -71,7 +85,11 @@ export function universePage(host,{client,link,navigate,runtime,devices=()=>[],d
   }
   function updateTitle(){
     header.replaceChildren(el('h1','Universe'))
-    if(graph) header.append(button('Add entry',()=>edit()),button('Settings',settings),action('Lock',async()=>{client.lock();await load()}))
+    if(graph) header.append(button('Add entry',()=>edit()),button('Settings',settings),action('Lock',async()=>{
+      locked=true
+      client.lock()
+      await load()
+    }))
   }
   const visible=()=>graph.entries.filter(entry=>matchUniverse(entry,search.value))
   function paint(){
@@ -267,25 +285,25 @@ export function universePage(host,{client,link,navigate,runtime,devices=()=>[],d
     group.append(el('h3','Coordinator access'),statusLine)
     sheet.append(group)
     let checking=false
-    function show({expires}={}){
+    function show({expires,paused}={}){
       if(dialog!==sheet) return
       const live=expires>Date.now()
       statusLine.textContent=live?'Authorized until '+new Date(expires).toLocaleString():
-        expires?'Coordinator access expired.':'This coordinator has no Universe access.'
+        paused?'Sync is paused on this coordinator.':'Universe sync renews when you open it in your linked workspace.'
       group.replaceChildren(group.firstElementChild,statusLine)
-      if(runtime.enroll) group.append(button(live||expires?'Renew access':'Authorize coordinator',async()=>{
+      if(runtime.enroll && (paused || !live)) group.append(button(paused?'Resume sync':'Sync now',async()=>{
         if(checking) return
         checking=true
-        statusLine.textContent='Authorizing this coordinator…'
+        statusLine.textContent='Syncing to this coordinator…'
         try{show(await runtime.enroll())}
         catch(err){statusLine.textContent=err.message}
         finally{checking=false}
       }),el('p','This computer can use knowledge in scheduled runs until the current account session expires.'))
-      else if(runtime.link) group.append(el('a','Manage access in the linked workspace',{href:runtime.link,rel:'noopener noreferrer',target:'_blank','data-universe-portal':''}))
-      if(expires && runtime.remove) group.append(button('Remove coordinator access',async()=>{
+      if(runtime.link) group.append(el('a','Manage sync in the linked workspace',{href:runtime.link,rel:'noopener noreferrer',target:'_blank','data-universe-portal':''}))
+      if(expires && runtime.remove) group.append(button('Pause sync',async()=>{
         if(checking) return
         checking=true
-        try{await runtime.remove();show()}
+        try{await runtime.remove();show({paused:true})}
         catch(err){statusLine.textContent=err.message}
         finally{checking=false}
       }))
@@ -411,23 +429,42 @@ export function universePage(host,{client,link,navigate,runtime,devices=()=>[],d
   async function load(){
     const current=++revision
     if(disposed) return
+    needsSync=false
     close()
     graph=undefined
     updateTitle()
     toolbar.replaceChildren()
     main.replaceChildren()
-    const ready=client.unlocked()
-    if(!ready){
+    if(!client.unlocked()) main.append(el('div','',{class:'luma-skeleton page-load',role:'status','aria-label':'Loading Universe'}))
+    if(!client.unlocked() && runtime?.unlock && !locked){
+      try{await client.unlockWithDataKey(runtime.unlock)}catch{/* A new Mac still needs the account unlock. */}
+      if(disposed || current!==revision) return
+    }
+    if(!client.unlocked()){
+      if(runtime?.unlock && locked){
+        const unlock=action('Unlock on this Mac',async()=>{locked=false;await load()})
+        main.replaceChildren(unlock)
+        return
+      }
       let exists
       try{({exists}=await client.status())}
       catch(err){
-        if(!runtime?.link) throw err
-        if(!disposed && current===revision)
-          main.append(el('p','Authorize this coordinator to open Universe.'),
-            el('a','Open Universe in the linked workspace',{href:runtime.link,rel:'noopener noreferrer',target:'_blank','data-universe-portal':''}))
+        if(!runtime?.link){
+          if(!disposed && current===revision) main.replaceChildren()
+          throw err
+        }
+        if(!disposed && current===revision){
+          needsSync=true
+          const card=el('section','',{class:'universe-setup'})
+          card.append(el('h2','Sync Universe to this Mac'),
+            el('p','Open Universe in your linked workspace. Once you unlock it there, it syncs to this paired Mac.'),
+            el('a','Open linked workspace',{class:'primary universe-setup-action',href:runtime.link,rel:'noopener noreferrer',target:'_blank','data-universe-portal':''}))
+          main.replaceChildren(card)
+        }
         return
       }
       if(disposed || current!==revision) return
+      const card=el('section','',{class:'universe-setup'})
       const recovery=el('input','',{type:'password',autocomplete:'off','aria-label':'Universe recovery key',spellcheck:'false'})
       recovery.maxLength=43
       const create=()=>{
@@ -439,8 +476,10 @@ export function universePage(host,{client,link,navigate,runtime,devices=()=>[],d
       }
       const unlock=action('Unlock',async()=>{await client.unlock(recovery.value.trim());await load()})
       recovery.onkeydown=event=>{if(event.key==='Enter') unlock.click()}
-      main.append(exists?control('Recovery key',recovery):el('p','Create Universe to store encrypted account knowledge.'),
+      card.append(el('h2',exists?'Unlock Universe':'Create your Universe'),
+        exists?control('Recovery key',recovery):el('p','Save knowledge, files, and standing instructions for Luma.'),
         exists?unlock:button('Create Universe',create))
+      main.replaceChildren(card)
       return
     }
     let contents=await client.snapshot()
@@ -459,9 +498,12 @@ export function universePage(host,{client,link,navigate,runtime,devices=()=>[],d
     }
     graph=contents
     paint()
+    void syncCoordinator()
     if(opened) detail(opened)
     if(graph.garbage.length) void client.clean().catch(()=>{})
   }
   void load().catch(error)
-  return {show(id){opened=id;if(graph){if(id) detail(id);else close()}},dispose(){disposed=true;revision++;close();host.replaceChildren()}}
+  return {show(id){opened=id;if(graph){if(id) detail(id);else close()}},dispose(){
+    disposed=true;revision++;window.removeEventListener('focus',resumeSync);close();host.replaceChildren()
+  }}
 }

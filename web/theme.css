@@ -272,10 +272,10 @@ aside .rail-bottom::before,aside>button.settings[data-do=usage]::before{content:
 .linked-automation bdi{font-weight:550;min-width:0}
 :root{--library-top:24px;--library-copy:#53635d}
 :root[data-theme=dark]{--library-copy:#b5c6c2}
-main:is([data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=notes],[data-page=goals],[data-page=schedules],[data-page=workflows]) #content{
+main:is([data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=beams],[data-page=notes],[data-page=goals],[data-page=schedules],[data-page=workflows]) #content{
   padding-block:var(--library-top) 32px
 }
-.page:is([data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=organizer],[data-page=goals],[data-page=schedules],[data-page=workflows]){
+.page:is([data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=beams],[data-page=organizer],[data-page=goals],[data-page=schedules],[data-page=workflows]){
   margin-block:var(--library-top) 32px
 }
 .library-head{

@@ -34,9 +34,17 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
   styles()
   const status=el('p','','meta'),listing=el('div','','beam-list'),viewer=el('div','','beam-viewer')
   status.setAttribute('role','status')
-  const toggle=button('Refresh',()=>void refresh())
-  host.replaceChildren(...(embedded||workflows?[]:[remoteHeader('beams',null,go)]),status,toggle,listing,viewer)
-  let current,stopped=false,request=0,loading=false,ops=0,last,frame,editor,setup,claim,browserChoice
+  const header=embedded||workflows?null:remoteHeader('beams',async()=>{
+    setupOpen=true
+    last=undefined
+    await refresh(current)
+    listing.querySelector('.beam-setup select')?.focus()
+  },go)
+  const skeleton=el('div','','luma-skeleton page-load')
+  skeleton.setAttribute('aria-label','Loading Beams')
+  listing.append(skeleton)
+  host.replaceChildren(...(header?[header]:[]),status,listing,viewer)
+  let current,stopped=false,request=0,loading=false,ops=0,last,frame,editor,setup,claim,browserChoice,setupOpen=false
   const tell=message=>{if(!stopped) status.textContent=message||''}
   const timer=setInterval(()=>{if(!document.hidden && !loading && !ops) void refresh(current)},1800)
   function stop(){
@@ -125,7 +133,7 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
     return form
   }
   function setupForm(state){
-    const section=el('section','','beam-card'),machine=el('select'),browser=el('select')
+    const section=el('section','','beam-card beam-setup'),machine=el('select'),browser=el('select')
     const devices=machines?.().filter(device=>device.platform!=='web')||[]
     const coordinator=devices.find(device=>device.id==='mac')
     machine.setAttribute('aria-label','Machine for Beam setup')
@@ -139,13 +147,14 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
     browser.setAttribute('aria-label','Browser for Beam setup')
     const supported=state.browsers.filter(entry=>entry.supported)
     const preferred=supported.find(entry=>entry.name===state.preferredBrowser)
-    browser.append(new Option('Choose a compatible browser',''))
+    const placeholder=new Option('Choose a compatible browser','')
+    placeholder.disabled=true
+    browser.append(placeholder)
     for(const entry of supported)
       browser.append(new Option(entry.name+(entry===preferred?' · System default':''),entry.id))
     browser.value=browserChoice ?? preferred?.id ?? ''
     const help=el('p',supported.length?
-      preferred?'Use the system default or choose another browser.':
-        state.preferredBrowser?'Choose a compatible browser. The system default is '+state.preferredBrowser+'.':'Choose a compatible browser on this machine.':
+      preferred?'':state.preferredBrowser?'The system default is '+state.preferredBrowser+'. Choose a compatible browser.':'Choose a compatible browser on this machine.':
       'Set up Beam from the Luma desktop app on a machine with a compatible browser.','meta')
     const assisted=button('Set up with Luma',async event=>{
       const control=event.currentTarget
@@ -158,10 +167,18 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
     })
     const manual=button('Manual setup',event=>void action('install',{browser:browser.value},result=>{
       setup?.remove()
-      setup=el('section','','beam-card')
-      setup.append(el('h2','Connect the browser profile'),el('p','In '+result.browser+', open Manage extensions. Turn on Developer mode, choose Load unpacked and select this folder.'),
-        el('code',result.folder),el('p','Open Luma Beam from the Extensions menu and enter this five-minute code.'),
-        el('strong',result.code))
+      setup=el('section','','beam-card beam-enrollment')
+      const steps=el('ol')
+      const install=el('li'),pair=el('li')
+      install.append(el('strong','Load the extension'),
+        el('p','In '+result.browser+', open Manage extensions, turn on Developer mode, then choose Load unpacked. Select this folder.'),
+        el('code',result.folder,'beam-enrollment-folder'))
+      pair.append(el('strong','Pair the browser profile'),
+        el('p','Open Luma Beam from the Extensions menu and enter this one-use code.'),
+        el('code',result.code,'beam-enrollment-code'),
+        el('p','Expires at '+new Date(result.expires).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit',second:'2-digit'}),'meta'))
+      steps.append(install,pair)
+      setup.append(el('h2','Connect '+result.browser),steps)
       section.after(setup)
     })(event))
     function choose(){
@@ -171,10 +188,15 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
     manual.disabled=!browser.value
     browser.onchange=choose
     assisted.disabled=coordinator?.online===false
-    section.append(el('h2','Set up Beam'),machine,browser,help)
-    if(startSetup) section.append(assisted)
+    const actions=el('div','','remote-actions'),fields=el('div','','beam-setup-fields')
+    const machineLabel=el('label','Machine'),browserLabel=el('label','Browser')
+    machineLabel.append(machine)
+    browserLabel.append(browser)
+    fields.append(machineLabel,browserLabel)
+    section.append(el('h2','Connect a browser profile'),fields,...(help.textContent?[help]:[]),actions)
+    if(startSetup) actions.append(assisted)
     if(portal) section.append(el('p','For manual setup, open Remotes → Beams in the Luma app on '+(state.machine||'the coordinator')+'.','meta'))
-    else section.append(manual)
+    else{manual.classList.add('soft');actions.append(manual)}
     return section
   }
   function renderList(state){
@@ -186,7 +208,7 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
       nodes.push(el('h2','Beam workflows'))
     }else{
       const browsers=el('div','','beam-card')
-      browsers.append(el('h2',state.machine||'Connected profiles'),el('p','These profiles run on this workspace’s coordinator.','meta'))
+      browsers.append(el('h2','Browser profiles'))
       for(const entry of state.beams){
         const profile=el('div','','beam-profile')
         profile.append(el('strong',entry.name),el('span',entry.browser+(entry.connected?' · Connected':' · Disconnected')+(entry.default?' · Default':''),'meta'))
@@ -199,10 +221,10 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
         profile.append(revoke)
         browsers.append(profile)
       }
-      if(!state.beams.length) browsers.append(el('p','No Beam connected.','meta'))
+      if(!state.beams.length) browsers.append(el('p','No browser profile connected.','meta'))
       if(embedded) browsers.append(link(path(portal,'beams'),'Manage Beam connections'))
-      else nodes.push(setupForm(state))
-      nodes.push(browsers)
+      else if(setupOpen || !state.beams.length) nodes.push(setupForm(state))
+      if(embedded || state.beams.length) nodes.push(browsers)
       if(state.beams.some(entry=>entry.connected)) nodes.push(startForm(state))
       const tabs=el('section','','beam-card')
       tabs.append(el('h2','Active tabs'))
@@ -216,7 +238,7 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
         if(openChat && !chat && tab.run) row.append(button('Open chat',()=>openChat(tab.chat,tab.run)))
         tabs.append(row)
       }
-      nodes.push(tabs)
+      if(embedded || state.beams.length || state.tabs.length) nodes.push(tabs)
     }
     if(workflows || state.workflows.length){
       const section=el('section','','beam-card')
@@ -297,6 +319,7 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
       }
     }catch(error){
       if(!stopped && id===request) tell(error.message)
+      skeleton.remove()
     }finally{if(request===id) loading=false}
   }
   void refresh()

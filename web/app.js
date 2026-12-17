@@ -143,6 +143,7 @@ function permissionContext(){
 }
 let universe
 const universeRuntime={link:'https://luma.kaikoh.io/workspace/universe',
+  unlock:()=>api('universe-unlock',{}),
   status:()=>api('universe-enrollment',{op:'status'}),remove:()=>api('universe-enrollment',{op:'remove'})}
 let universeView
 const references=referenceSource(()=>state,(query,signal)=>api('organizer',query,signal),(query,signal)=>universe?.search(query,signal)||[])

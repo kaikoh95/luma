@@ -42,6 +42,7 @@ export function selectSidebarPage(screen){
 const libraryCopy={
   chats:['chat','Start a chat','Ask a question or give your agent a task.'],
   browsers:['browser','Open a browser','Browse a site yourself, then hand the tab to Luma with a task.'],
+  beams:['Beam','Set up Beam','Connect a browser profile.'],
   notes:['note','Write a note','Capture an idea, make a checklist or record a meeting.'],
   goals:['goal','Set a goal','Describe the outcome and follow progress in chat.'],
   schedules:['schedule','Schedule a task','Run a task once or on a recurring schedule.'],
@@ -305,8 +306,8 @@ function createButton(key,create,first=false){
   button.type='button'
   button.className='library-create'
   button.innerHTML=icon('Plus')
-  button.append(first?libraryCopy[key][1]:'New '+libraryCopy[key][0])
-  if(key!=='chats' && key!=='notes') button.setAttribute('aria-haspopup','dialog')
+  button.append(first || key==='beams'?libraryCopy[key][1]:'New '+libraryCopy[key][0])
+  if(!['chats','notes','beams'].includes(key)) button.setAttribute('aria-haspopup','dialog')
   if(typeof create==='function') button.onclick=create
   else if(create) button.dataset.do=create
   return button
@@ -323,6 +324,7 @@ export function libraryHeader(key,create){
 // another tab work. Following a URL never initiates a control request.
 export function remoteHeader(key,create,go){
   const header=libraryHeader(key,create)
+  if(key==='beams') header.querySelector('h1').textContent='Remotes'
   const links=document.createElement('nav')
   links.className='remote-tabs'
   links.setAttribute('aria-label','Remotes')

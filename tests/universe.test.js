@@ -133,7 +133,7 @@ test('a linked coordinator uses a one-use account lease and revocation closes st
   await assert.rejects(runtime.enrollment('guest',{op:'start'}),/owner workspace/)
   assert.match((await runtime.retrieve('mac','Consult @System'))[0].text,/Luma workspace pages/)
   await assert.rejects(runtime.retrieve('guest','Consult @System'),/owner workspace/)
-  const {challenge}=await runtime.enrollment('owner-link',{op:'start'})
+  const {challenge}=await runtime.enrollment('owner-link',{op:'start',automatic:true})
   assert.equal(challenge,request.challenge)
   const pub=await crypto.subtle.importKey('spki',Buffer.from(request.publicKey,'base64url'),
     {name:'RSA-OAEP',hash:'SHA-256'},false,['wrapKey'])
@@ -184,6 +184,8 @@ test('a linked coordinator uses a one-use account lease and revocation closes st
   live=false
   await assert.rejects(store.read(),error=>error.status===401)
   await runtime.enrollment('owner-link',{op:'remove'})
+  assert.deepEqual(await runtime.enrollment('mac',{op:'status'}),{paused:true})
+  await assert.rejects(runtime.enrollment('owner-link',{op:'start',automatic:true}),/sync is paused/)
   assert.throws(verify,/access changed/)
-  await assert.rejects(runtime.connection('mac'),/authorize or renew/)
+  await assert.rejects(runtime.connection('mac'),/Unlock Universe/)
 })

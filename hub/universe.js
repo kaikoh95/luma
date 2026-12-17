@@ -11,7 +11,7 @@ import {groupedCode} from './pairing-code.js'
 import {providerStore} from './provider-store.js'
 import {desktopJPEG} from './providers.js'
 
-const installed='Open Universe settings in the linked workspace to authorize or renew this coordinator.'
+const installed='Unlock Universe in the linked workspace to sync it to this coordinator.'
 const unavailable='Universe knowledge is unavailable on this coordinator.'
 const shortModel=/(?:^|[-_/])(?:mini|nano|haiku|flash|lite|small|[0-4]b)(?:$|[-_:.\/])/i
 const words=text=>String(text||'').normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]
@@ -102,28 +102,31 @@ export function universeRuntime(hub,cloud,{fetcher=fetch,keychain}={}){
   async function enrollment(self,data){
     if(!owner(self)) throw new Problem(403,'Sign in on this coordinator and link its owner workspace.')
     if(data.op==='status'){
-      const saved=vault.all().runtime
+      const {runtime:saved,paused}=vault.all()
       const expires=saved?.binding===hub.data.cloud.universeAccount?saved?.expires:undefined
-      return expires?{expires}:{}
+      return expires?{expires}:paused?{paused:true}:{}
     }
     if(data.op==='remove'){
       requests.clear()
       revision++
-      vault.save({})
-      return {ok:true}
+      vault.save({paused:true})
+      return {ok:true,paused:true}
     }
     if(self===baseId) throw new Problem(403,'Use the linked owner workspace to enroll this coordinator.')
     if(data.op==='start'){
+      if(data.automatic===true && vault.all().paused)
+        throw new Problem(409,'Universe sync is paused for this coordinator.')
       for(const [id,row] of requests) if(row.until<=Date.now() || row.self===self) requests.delete(id)
       if(requests.size>=3) throw new Problem(429,'Wait for the current enrollment.')
-      const machine=hub.data.cloud.machineId
+      const machine=hub.data.cloud.machineId,startedAt=revision
       const challenge=createHash('sha256').update(randomUUID()).digest('hex')
       const pair=await crypto.subtle.generateKey({name:'RSA-OAEP',modulusLength:2048,
         publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},false,['unwrapKey','wrapKey'])
       const publicKey=Buffer.from(await crypto.subtle.exportKey('spki',pair.publicKey)).toString('base64url')
       const value=await cloud.send({op:'provisionUniverse',key:hub.data.cloud.key,challenge,publicKey})
-      if(!value?.ok || !owner(self) || hub.data.cloud.machineId!==machine) throw new Problem(409,'Coordinator enrollment changed.')
-      requests.set(challenge,{self,machine,until:Date.now()+180000,privateKey:pair.privateKey,revision})
+      if(!value?.ok || !owner(self) || hub.data.cloud.machineId!==machine || revision!==startedAt)
+        throw new Problem(409,'Coordinator enrollment changed.')
+      requests.set(challenge,{self,machine,until:Date.now()+180000,privateKey:pair.privateKey,revision:startedAt})
       return {challenge}
     }
     const {challenge,key,box,dataKey}=data,request=requests.get(challenge)

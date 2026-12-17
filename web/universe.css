@@ -1,6 +1,14 @@
 .universe-page{max-width:68rem;margin:auto;padding:1rem}
 .universe-page header,.universe-modal header,.universe-tools{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
 .universe-page h1,.universe-modal h2{margin:0 auto 0 0}
+.universe-page>header{padding:0;margin:0 0 clamp(16px,2vw,24px)}
+.universe-setup,.universe-runtime{border:1px solid var(--line);border-radius:16px;padding:clamp(16px,3vw,24px);background:var(--surface,var(--paper))}
+.universe-setup{display:grid;justify-items:start;gap:12px;max-width:36rem}
+.universe-setup h2,.universe-setup p{margin:0}
+.universe-setup p{color:var(--dim);line-height:1.55}
+.universe-setup label{display:grid;gap:6px;width:100%}
+.universe-setup button,.universe-setup-action{display:inline-flex;align-items:center;min-height:44px;margin:0;padding:8px 16px;border-radius:12px;font-weight:600;color:var(--accent-ink,white);background:var(--teal);text-decoration:none}
+.universe-runtime{margin-top:12px}
 .universe-page button,.universe-modal button{margin:.25rem}
 .universe-page [role=status]:empty,.universe-modal [role=alert]:empty{display:none}
 .universe-tools{margin-block:1rem}
@@ -29,3 +37,9 @@
 .universe-modal form{margin-top:.8rem}
 .universe-modal a{display:block;margin-block:.5rem}
 .universe-content{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(prefers-reduced-motion:no-preference){
+  .universe-setup{animation:universe-enter 180ms ease-out both}
+  .universe-node{transition:background-color 150ms ease,transform 150ms ease}
+  .universe-node:is(:hover,:focus-visible){background-color:#6e84ab42;transform:translateY(-2px)}
+  @keyframes universe-enter{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+}

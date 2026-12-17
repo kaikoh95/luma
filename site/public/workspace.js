@@ -69,12 +69,12 @@ const editor=$('text')
 let universe
 const universeRuntime={
   status:()=>task('universeEnrollment',{op:'status'}),
-  async enroll(){
+  async enroll(automatic=false){
     const target=peer,login=binding
     const unchanged=()=>{if(peer!==target || binding!==login || !universe.unlocked()) throw Error('The workspace changed. Reopen Universe.')}
     const dataKey=await universe.enrollmentKey()
     unchanged()
-    const {challenge}=await task('universeEnrollment',{op:'start'})
+    const {challenge}=await task('universeEnrollment',{op:'start',...(automatic?{automatic:true}:{})})
     unchanged()
     const {key,box}=await sender()({op:'authorizeUniverse',challenge})
     unchanged()

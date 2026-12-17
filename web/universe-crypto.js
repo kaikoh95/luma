@@ -16,6 +16,7 @@ function fromBase64(text){
   if(universeEncode(bytes)!==text) throw Error('Invalid Universe encoding.')
   return bytes
 }
+export {fromBase64 as universeDecode}
 export const createUniverseRecovery=()=>universeEncode(crypto.getRandomValues(new Uint8Array(32)))
 export async function universeKeyBytes(recovery,scope){
   if(typeof recovery!=='string' || recovery.length!==43 || typeof scope!=='string' || !scope)

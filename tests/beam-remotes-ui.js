@@ -25,9 +25,10 @@ function browserFixture(hub){
 }
 
 async function exercise(page,prefix){
-  await page.getByRole('heading',{name:'Beams',exact:true}).waitFor()
+  await page.getByRole('heading',{name:'Remotes',exact:true}).waitFor()
   await page.getByText('Work browser',{exact:true}).waitFor()
   assert.equal(new URL(page.url()).pathname,prefix+'/remotes/beams')
+  await page.getByRole('button',{name:'Set up Beam',exact:true}).click()
   assert.equal(await page.getByRole('combobox',{name:'Browser for Beam setup'}).inputValue(),process.platform==='darwin'?'chrome':'')
   await page.getByRole('combobox',{name:'Browser for Beam setup'}).selectOption('comet')
   await page.getByRole('button',{name:'Set up with Luma'}).waitFor()
@@ -63,7 +64,18 @@ try{
   assert.equal(await page.getByRole('button',{name:'Open Beam setup'}).count(),0)
   await page.goto(source.origin+'/settings/install#token='+source.token)
   await page.getByRole('button',{name:'Open Beam setup'}).click()
-  await page.getByRole('heading',{name:'Set up Beam'}).waitFor()
+  await page.getByRole('button',{name:'Set up Beam',exact:true}).click()
+  await page.getByRole('heading',{name:'Connect a browser profile'}).waitFor()
+  await page.route('**/v1/beam',async route=>{
+    if(route.request().postDataJSON().op!=='install') return route.continue()
+    return route.fulfill({json:{browser:'Google Chrome',code:'12345678',expires:Date.now()+300000,folder:'/fixture/Luma.app/Resources/beam/'}})
+  })
+  await page.getByRole('combobox',{name:'Browser for Beam setup'}).selectOption('chrome')
+  await page.getByRole('button',{name:'Manual setup',exact:true}).click()
+  const enrollment=page.getByRole('heading',{name:'Connect Google Chrome',exact:true}).locator('..')
+  await enrollment.getByText('Pair the browser profile',{exact:true}).waitFor()
+  assert.equal(await enrollment.getByText('12345678',{exact:true}).count(),1)
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
 }finally{
   await browser?.close()
   source.close()
