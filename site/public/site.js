@@ -240,7 +240,7 @@ function showMember(user, provider) {
     const greet = first.length > 0 && first.length <= 24 && !name.includes('@')
     byId('name').textContent = greet ? first : ''
     byId('greeting-name').hidden = !greet
-    home.hidden = true
+    home.inert = true
     byId('member-home').hidden = false
   }
   selectedUserEmail = user.email
@@ -291,7 +291,7 @@ function clearMember() {
   if (home) {
     byId('name').textContent = ''
     byId('member-home').hidden = true
-    home.hidden = false
+    home.inert = false
   }
 }
 
@@ -771,6 +771,7 @@ initialize().finally(() => {
   // sleeping mascot until the workspace takes over and plays its wake.
   if (!openingWorkspace && !(workspaceLogin && dialog?.open))
     document.documentElement.removeAttribute('data-signing-in')
+  document.documentElement.removeAttribute('data-account-loading')
   account.removeAttribute('aria-busy')
   initialized = true
   if (checkPending) checkAccount()

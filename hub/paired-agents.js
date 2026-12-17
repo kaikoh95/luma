@@ -30,10 +30,8 @@ function displayOptions(options){
   if(optionID(defaults?.model)) cliDefaults.model=defaults.model
   if(defaults?.effort) cliDefaults.effort=defaults.effort
   if(allowed(defaults?.permission)) cliDefaults.permission=defaults.permission
-  const extra=Array.isArray(options.cliOnlyPermissions)?options.cliOnlyPermissions.filter(label).slice(0,8):[]
   return {models,efforts,model:optionID(model)?model:'',effort:optionID(effort)?effort:'',customModel:customModel===true,
     ...(Object.keys(cliDefaults).length?{cliDefaults}:{}),
-    ...(extra.length?{cliOnlyPermissions:extra}:{}),
     byModel:Object.fromEntries(models.filter(id=>Object.hasOwn(byModel||{},id)).map(id=>[id,ids(byModel[id])])),
     ...(modes.length?{permissionModes:modes,defaultPermission:allowed(defaultPermission)?defaultPermission:undefined,
       permissions:Object.fromEntries(['default','chat'].filter(key=>allowed(permissions?.[key])).map(key=>[key,permissions[key]]))}:{})}

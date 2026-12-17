@@ -22,10 +22,17 @@ luma-appearance .luma-palette{box-sizing:border-box;background:var(--choice-bg);
 @media (prefers-reduced-motion:reduce){:root luma-appearance .luma-palette button[data-theme-choice]{transition:none}}
 @media (forced-colors:active){:root luma-appearance .luma-palette button[data-theme-choice][aria-pressed=true]{border-color:Highlight}}
 
-/* Keep action and machine notices aligned with the composer on both surfaces. */
+/* Scrollable panels use padding. Their contents and the centered rows
+   above and below them share the same edges, even as the sidebar moves. */
+:root{
+  --col:1440px;
+  --gutter:clamp(16px,2.25vw,36px);
+  --workspace-width:min(var(--col),100% - 2 * var(--gutter));
+  --workspace-inset:max(var(--gutter),(100% - var(--col))/2)
+}
 #alerts{
   display:grid;flex:none;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;container:alerts / inline-size;
-  width:min(var(--col),100% - 2 * var(--gutter,var(--gap)));margin:0 auto 10px;gap:10px;
+  width:var(--workspace-width);margin:0 auto 10px;gap:10px;
   max-height:clamp(112px,30dvh,250px);overflow:auto;scrollbar-width:thin;overscroll-behavior:contain
 }
 #alerts:not(:has(>.alert:not([hidden]))){display:none}
@@ -87,6 +94,32 @@ dialog.input-queue button small{display:block;font-size:13px;font-weight:450;col
 }
 
 /* One rail for the linked workspace, local dashboard and direct device view. */
+:root{--rail:235px;--rail-padding:15px;--rail-drawer:min(298px,88vw)}
+@media(max-width:990px){
+  :root{--rail:204px;--rail-padding:10px}
+}
+#app>aside,#rail{
+  flex-direction:column;flex-shrink:0;background:var(--paper);width:var(--rail);border-right:1px solid var(--line);
+  padding:0 var(--rail-padding) max(14px,env(safe-area-inset-bottom));overflow:auto;scrollbar-width:thin
+}
+/* The app and portal switch from docked to overlay navigation at different widths. */
+@media(max-width:800px){
+  #rail{--rail:var(--rail-drawer);--rail-padding:15px;padding-top:env(safe-area-inset-top)}
+}
+@media(max-width:760px){
+  #app>aside{--rail:var(--rail-drawer);--rail-padding:15px;padding-top:env(safe-area-inset-top)}
+}
+/* All rows put the icon centre 21px in, with the label starting at 42px. */
+aside>:is(.brand,.rail-brand){
+  display:flex;align-items:center;height:82px;flex:none;
+  padding-left:5px;gap:5px;font-size:23px;font-weight:620;letter-spacing:-1.15px
+}
+aside :is(.close-nav,#sidebar-close){margin-left:auto}
+aside :is([data-do=overview],.rail-brand .brand){
+  display:inline-flex;align-items:center;gap:5px;min-height:44px;padding:0;border-radius:10px;
+  background:none;color:inherit;font:inherit;letter-spacing:inherit
+}
+aside .brand img{width:32px;height:32px;filter:drop-shadow(0 2px 4px #1ca99825)}
 aside .side-scroll{display:flex;flex-direction:column;flex:1;min-height:70px;overflow:auto;scrollbar-width:thin;margin:-4px;padding:4px}
 aside :is(nav,.connected){display:flex;flex-direction:column;gap:3px}
 aside :is(nav,.rail-bottom,.connected){flex:none}
@@ -105,7 +138,7 @@ aside :is(.side-scroll,.rail-bottom) button:is(.selected,[aria-current=page]),as
 aside :is(.side-scroll,.rail-bottom) button:is(.selected,[aria-current=page]) svg,aside>button.settings.selected svg{color:currentColor}
 aside .side-scroll button.new{
   background:var(--raised,white);box-shadow:0 1px 3px #21362d08,0 1px 1px #15281f06;
-  border:1px solid var(--edge,#e2e6e1);margin:3px 0 10px;color:var(--ink);font-weight:550;min-height:42px
+  border:1px solid var(--edge,#e2e6e1);padding-inline:11px;margin:3px 0 10px;color:var(--ink);font-weight:550;min-height:42px
 }
 aside .side-scroll button.new svg{color:var(--ink)}
 /* The account control moves between the rail and the standalone header.
@@ -138,23 +171,26 @@ aside .machine-choice .cut{min-width:0;text-align:start}
 aside .rail-bottom button.settings,aside>button.settings{min-height:42px;padding-block:9px}
 aside .rail-bottom,aside>button.settings[data-do=usage]{position:relative;margin-top:13px}
 aside .rail-bottom::before,aside>button.settings[data-do=usage]::before{content:"";position:absolute;inset:-7px 4px auto;height:1px;background:var(--line)}
-:root[data-theme=dark] aside{--rail-copy:#c7d3d1;--rail-icon:var(--dim);--rail-dim:var(--dim);--rail-accent:var(--teal)}
+:root[data-theme=dark] aside{--rail-copy:#c7d3d1;--rail-icon:#b1bfbd;--rail-dim:var(--rail-icon);--rail-accent:var(--teal)}
+:root[data-theme=dark] aside kbd[data-hotkey]{color:var(--rail-dim)}
+:root[data-theme=dark] aside .machine-choice .dot.online{background:#56d6a3;box-shadow:0 0 0 3px #56d6a315}
 @media(max-height:895px){
-  aside :is(.rail-brand,.brand){height:64px}
+  aside>:is(.rail-brand,.brand){height:64px}
   aside .side-scroll nav,aside .connected{gap:1px}
   aside .side-scroll button:not(.icon,.new){min-height:34px}
   aside .rail-bottom button.settings,aside>button.settings{min-height:40px}
   aside .connected{padding-top:12px}
 }
 @media(max-height:650px),(max-width:800px){
-  aside :is(.rail-brand,.brand){height:55px}
+  aside>:is(.rail-brand,.brand){height:55px}
   aside .side-scroll nav,aside .connected{gap:0}
   aside .side-scroll button.new{margin-bottom:5px;min-height:36px}
 }
-@media(max-width:800px){
+@media(max-width:800px),(pointer:coarse){
   aside .side-scroll button:not(.icon),aside .rail-bottom>button.settings{font-size:14px;min-height:44px}
   aside .side-scroll button.new{min-height:46px}
   aside .connected{--machine-action:44px;--machine-inset:0px}
+  aside .close-nav{width:44px;height:44px}
 }
 
 /* Match the active platform’s sidebar and Luma panel shortcuts. */
@@ -177,13 +213,13 @@ aside .rail-bottom::before,aside>button.settings[data-do=usage]::before{content:
 .linked-automation li{display:flex;align-items:baseline;justify-content:space-between;gap:6px 16px;flex-wrap:wrap;padding:15px 18px}
 .linked-automation li+li{border-top:1px solid var(--line)}
 .linked-automation bdi{font-weight:550;min-width:0}
-:root{--library-top:24px;--library-gap:clamp(20px,2.25vw,36px);--library-copy:#53635d}
+:root{--library-top:24px;--library-copy:#53635d}
 :root[data-theme=dark]{--library-copy:#b5c6c2}
-main:is([data-page=chats],[data-page=notes],[data-page=goals],[data-page=schedules],[data-page=workflows]) #content{
-  padding:var(--library-top) max(var(--library-gap),(100% - var(--col))/2) 32px
+main:is([data-page=chats],[data-page=browsers],[data-page=notes],[data-page=goals],[data-page=schedules],[data-page=workflows]) #content{
+  padding-block:var(--library-top) 32px
 }
-.page:is([data-page=chats],[data-page=organizer],[data-page=goals],[data-page=schedules],[data-page=workflows]){
-  width:min(var(--col),100% - 2 * var(--library-gap));margin:var(--library-top) auto 32px
+.page:is([data-page=chats],[data-page=browsers],[data-page=organizer],[data-page=goals],[data-page=schedules],[data-page=workflows]){
+  margin-block:var(--library-top) 32px
 }
 .library-head{
   display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;
@@ -266,7 +302,7 @@ main:is([data-page=chats],[data-page=notes],[data-page=goals],[data-page=schedul
 .chat-library [data-state=attention] .cl-state{padding:5px 9px;background:#fff1d7;color:#794c0c}
 .chat-library .cl-empty{padding:24px 0;font-size:14px;color:var(--cl-dim)}
 @media(max-width:800px){
-  :root{--library-gap:16px;--library-top:16px}
+  :root{--gutter:16px;--library-top:16px}
   .library-head{margin-bottom:16px}
   :is(.library-head,.library-blank) button.library-create{min-height:44px;font-size:13.5px;padding-inline:13px;gap:6px}
   .chat-library input.cl-search{font-size:16px}
@@ -304,14 +340,14 @@ main:is([data-page=chats],[data-page=notes],[data-page=goals],[data-page=schedul
 #account-button .profile-info{display:none}
 .rail-bottom #account-button{
   display:flex;gap:6px;align-items:center;justify-content:flex-start;width:100%;height:auto;min-height:46px;
-  padding:8px;border-radius:12px;text-transform:none;color:var(--ink);text-align:left;font:550 14px/1.4 Inter,sans-serif;
+  padding:9px 12px 9px 7px;border-radius:12px;text-transform:none;color:var(--ink);text-align:left;font:550 14px/1.4 Inter,sans-serif;
   border:0;background:transparent;overflow:hidden
 }
 .rail-bottom #account-button:is(:hover,[aria-expanded=true],.selected){background:var(--hover,#ebeeea)}
 .rail-bottom #account-button>:is(svg,i){display:none}
-.rail-bottom #account-button .profile-info{display:flex;align-items:center;gap:9px;flex:1;min-width:0}
+.rail-bottom #account-button .profile-info{display:flex;align-items:center;gap:7px;flex:1;min-width:0}
 .rail-bottom #profile-avatar{
-  display:grid;place-items:center;flex:none;width:30px;height:30px;overflow:hidden;border-radius:50%;
+  display:grid;place-items:center;flex:none;width:28px;height:28px;overflow:hidden;border-radius:50%;
   color:var(--rail-accent,#0b6052);background:var(--mint);font-size:12px;font-weight:650
 }
 .rail-bottom #profile-avatar::before{content:attr(data-initials)}
@@ -448,7 +484,7 @@ button.settings-back svg{width:16px;height:16px}
 }
 .luma-skeleton.note-opening::before{left:0;top:10px;width:min(48%,210px);height:21px;box-shadow:none}
 .luma-skeleton.note-opening::after{left:0;top:86px;width:min(86%,610px);height:12px;box-shadow:0 28px currentColor,0 56px currentColor}
-.luma-skeleton.page-load{width:min(calc(100% - 32px),var(--col,1080px));margin:24px auto;max-height:55dvh}
+.luma-skeleton.page-load{width:var(--workspace-width);margin:24px auto;max-height:55dvh}
 .luma-skeleton.welcome-load{
   width:min(calc(100% - 32px),800px);height:318px;max-height:62dvh;margin:auto;
   background:radial-gradient(circle at 50% 14%,var(--sk-strong) min(36px,7dvh),transparent min(37px,7.2dvh))

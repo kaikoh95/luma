@@ -1889,8 +1889,12 @@ function providerInfo(state,useAgent,selection){
   if(useAgent){
     const {name,external}=selection||state.agent
     const engine=name||'Agent provider'
+    // The task destination can differ from the computer providing the AI.
+    const host=selection?.host||state.pool?.coordinatorId||'mac'
+    const machine=state.devices?.find(d=>d.id===host && d.platform!=='web')?.name||'your paired computer'
     return {engine,external:!!external,
-      disclosure:engine+' receives your prompt, recent messages and tool results. Provider charges may apply.'}
+      disclosure:'Luma Intelligence sends your prompt, recent messages and tool results to '+
+        engine+', your selected provider on '+machine+'. Your provider’s rates and limits apply.'}
   }
   const model=state.intelligence
   const enabled=state.canThink && model?.enabled!==false

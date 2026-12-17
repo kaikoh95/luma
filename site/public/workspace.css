@@ -2,7 +2,7 @@
 :root{
   --run-orb:url('/orb.webp');
   --ink:#222724;--dim:#69726c;--copy:#536059;--line:#e4e9e4;--teal:#087e71;--mint:#e9f6f1;
-  --paper:#f7f8f6;--rail:235px;--col:1440px;--gap:clamp(16px,2.25vw,36px);
+  --paper:#f7f8f6;
   font:14px Inter,-apple-system,BlinkMacSystemFont,sans-serif;color:var(--ink);letter-spacing:-.018em;
   -webkit-font-smoothing:antialiased;background:#fff
 }
@@ -80,8 +80,14 @@ label{font-size:13px;font-weight:540}
   #sync-health:has(+#status.warn){display:none}
   .topbar:has(#account-button[aria-expanded=true]) #sync-health{visibility:hidden}
 }
-#account-button[data-update]:after{content:'';position:absolute;top:-1px;right:-1px;width:9px;height:9px;border:2px solid white;border-radius:50%;background:#08766a}
-@media(forced-colors:active){#account-button[data-update]:after{background:Highlight;border-color:Canvas;forced-color-adjust:none}}
+#account-button[data-update]::after{
+  content:'';position:absolute;box-sizing:border-box;top:0;right:0;width:12px;height:12px;
+  border:2px solid var(--paper);border-radius:50%;background:var(--teal)
+}
+/* The same control moves from the top bar into the rail. Keep the update
+   badge on the avatar, clear of both the rounded button and the shortcut. */
+#rail #account-button[data-update]::after{inset:calc(50% - 16px) auto auto 25px}
+@media(forced-colors:active){#account-button[data-update]::after{background:Highlight;border-color:Canvas;forced-color-adjust:none}}
 .appearance{display:grid;justify-items:center;gap:8px;color:var(--copy);font-size:13px;font-weight:540}
 .appearance:has(luma-appearance:empty){display:none}
 #account-login{border-radius:24px;min-height:44px;padding:10px 18px;gap:9px;font-size:14px}
@@ -97,16 +103,14 @@ label{font-size:13px;font-weight:540}
 #sidebar-close,.veil{display:none}
 #desk,.stage,#chat{display:flex;flex-direction:column;min-height:0;flex:1}
 .stage{overflow:auto}
-#rail{position:fixed;inset:0 auto 0 0;display:flex;flex-direction:column;width:var(--rail);background:var(--paper);border-right:1px solid var(--line);padding:0 15px max(14px,env(safe-area-inset-bottom));overflow:auto;scrollbar-width:thin;z-index:8}
+#rail{position:fixed;inset:0 auto 0 0;display:flex;z-index:8}
 .compact #rail{display:none}
-.rail-brand{display:flex;align-items:center;justify-content:space-between;padding-left:8px;height:82px;flex:none}
-.rail-brand .brand{letter-spacing:-1.15px;font-weight:620}
 #rail .badge{margin-left:auto;font-size:11px;background:#e1f2ea;color:#0a7863;border-radius:16px;padding:3px 7px}
 .badge:empty{display:none}
 #handoff-title{scroll-margin-top:18px}
 #rail #device-list .dot{margin-left:auto}
 
-#chat{isolation:isolate;position:relative;overflow:auto;overflow-x:hidden;padding:0 var(--gap);scrollbar-width:thin}
+#chat{isolation:isolate;position:relative;overflow:auto;overflow-x:hidden;padding:0 var(--gutter);scrollbar-width:thin}
 #chat-feed,#controls{width:min(100%,var(--col));margin:0 auto;flex:none}
 #chat-feed{padding-top:12px}
 #chat:has(#transcript:empty):not(:has(#live-assist:not(:empty),#work-preview:not([hidden]))) #chat-feed{
@@ -179,7 +183,7 @@ label{font-size:13px;font-weight:540}
 #chat:has(#live-assist:not(:empty)) #controls{margin-bottom:0;padding-bottom:8px;position:static}
 #chat:has(.expanded){overflow:visible;isolation:auto}
 
-.page{width:min(var(--col),100% - 2 * var(--gap));margin:clamp(12px,5vh,56px) auto 56px}
+.page{width:var(--workspace-width);margin:clamp(12px,5vh,56px) auto 56px}
 .page-title{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px}
 .page-title span{font-size:13px;color:var(--dim)}
 .page>p{font-size:15px;margin-bottom:24px}
@@ -339,7 +343,7 @@ progress.high{--fill:#d99c42}
 :is(#signin,#load-failed){text-align:center;padding:15vh 20px 40px}
 :is(#signin,#load-failed) h1{margin:20px 0 10px}
 :is(#signin,#load-failed) p{margin:0 0 26px;font-size:15px}
-.setup-page{width:min(635px,100% - 2 * var(--gap));margin:28px auto 45px}
+.setup-page{width:min(635px,100% - 2 * var(--gutter));margin:28px auto 45px}
 .intro{text-align:center;margin-bottom:28px}
 .intro p{margin-top:9px;font-size:15px}
 #show-computers{margin-top:14px}
@@ -486,7 +490,7 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
 }
 @media(max-width:800px){
   .workspace:has(#desk:not([hidden])):has(#connect[hidden]):not(.compact){padding:0}
-  #rail{width:min(298px,88vw);padding-top:env(safe-area-inset-top);box-shadow:0 5px 36px #132b2030}
+  #rail{box-shadow:0 5px 36px #132b2030}
   .workspace:not(.compact) .veil{display:block;position:fixed;inset:0;width:100%;height:100%;background:#14261f65;border-radius:0;z-index:7}
   #sidebar-close{display:inline-flex}
   .topbar, .topbar:has(.standalone){padding: max(10px,env(safe-area-inset-top)) 12px 10px;min-height:60px;gap:4px}
@@ -507,7 +511,6 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   .topbar #page,.divider{display:none}
   #status:not(.warn),.topbar #status:not(.warn){order:10;max-width:100%;flex-basis:100%;padding:0 6px;gap:7px;font-size:11.5px}
   #status.warn{font-size:13px;max-height:25dvh;overflow:auto}
-  .brand{margin:0 5px}
   .setup-page{margin-top:15px}
   .setup-step,.setting{gap:12px;padding:17px}
   .setting>svg,.setup-step .step{width:28px;height:28px;padding:5px}
@@ -872,7 +875,6 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   & :is(#signin-next,#device-code,#computer-reply,#computer-list small,#computer-review a,.setting p a,#connect p a,.workspace-resources p a){color:var(--teal)}
   & .connect-mark svg{background:var(--surface)}
   & :is(#refresh[aria-busy=true],#workspace-update,#rail .badge){background:var(--mint);color:var(--teal);border-color:#31584f}
-  & #account-button[data-update]:after{border-color:var(--paper);background:var(--teal)}
   & #account-panel #signout,& #computer-reply.warn{color:var(--error)}
   & #update-hint,& #sync-health,& #sync-health[data-state=connecting]{color:var(--copy)}
   & #account-panel #workspace-update a{color:var(--teal)}

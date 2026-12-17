@@ -301,8 +301,8 @@ function bindShortcuts(){
   const fresh=rail.querySelector('#new-chat,[data-do=new]')
   const toggle=document.querySelector(portal?'#sidebar-toggle':'header [data-do=sidebar]')
   if(toggle) toggle.setAttribute('aria-keyshortcuts','Meta+B Control+B')
-  // A browser can consume Cmd/Ctrl + number before the page sees it.
-  // Advertise the alternate combination there, retaining existing bindings.
+  // Match the held modifier on both surfaces. Holding Option/Alt reveals
+  // the alternate bindings when a browser reserves numbered shortcuts.
   const main=apple?'⌘':'Ctrl ',alternate=apple?'⌥⇧':'Alt ⇧ '
   if(toggle) toggle.dataset.sidebarKey=main+'B'
   for(const [key,el] of [...shortcuts,['K',fresh]]){
@@ -310,7 +310,7 @@ function bindShortcuts(){
     el.setAttribute('aria-keyshortcuts','Meta+'+key+' Control+'+key+(el===fresh?'':' Alt+Shift+'+key))
     const hint=document.createElement('kbd')
     hint.setAttribute('aria-hidden','true')
-    hint.dataset.hotkey=(portal && el!==fresh?alternate:main)+key
+    hint.dataset.hotkey=main+key
     if(el!==fresh) hint.dataset.alternate=alternate+key
     // Settings still has a direct shortcut when its menu is closed.
     const display=el.closest('#account-panel')?document.getElementById('account-button'):el

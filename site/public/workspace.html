@@ -78,6 +78,11 @@
       <div id="account-panel" hidden>
         <small>Signed in</small>
         <strong id="account-name"></strong>
+        <div id="workspace-update" hidden>
+          <strong>Workspace update available</strong>
+          <p id="update-hint">Opens in a new tab. Unsent drafts stay here.</p>
+          <a href="/workspace" target="_blank" rel="noopener noreferrer" aria-describedby="update-hint">Open latest workspace <i data-icon="arrow"></i></a>
+        </div>
         <div class="pool-choice linked">
           <label for="pool-picker">Constellation</label>
           <div class="picker"><i data-icon="layers"></i><select id="pool-picker"></select><i data-icon="down"></i></div>
@@ -86,11 +91,6 @@
         <button class="linked" data-nav="machines"><i data-icon="Laptop"></i>Constellation</button>
         <button class="linked" data-nav="settings"><i data-icon="Settings"></i>Settings</button>
         <a id="open-desktop" class="linked" hidden><i data-icon="monitor"></i>Open in Luma</a>
-        <div id="workspace-update" hidden>
-          <strong>Workspace update available</strong>
-          <p id="update-hint">Opens in a new tab. Unsent drafts stay here.</p>
-          <a href="/workspace" target="_blank" rel="noopener noreferrer" aria-describedby="update-hint">Open latest workspace <i data-icon="arrow"></i></a>
-        </div>
         <div class="appearance"><span>Appearance</span></div>
         <small id="logout-scope" hidden>Signing out here also signs you out of kaikoh.io in this browser. Other apps stay signed in.</small>
         <button id="signout"><i data-icon="logout"></i>Sign out</button>

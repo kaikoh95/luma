@@ -2,6 +2,14 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
+## Version 0.6.70
+
+- Throttle the account lookup on the public homepage and Account. Check for placeholders on first paint and a single transition to the correct view. Refocusing a signed-in page should leave its content visible.
+- At 360 and 1,440 px in both workspaces, open the provider, model, effort and permission menus. Check that options fill separate rows. In portal chat, verify that the external provider notice names the computer running the model.
+- Hold Command on a Mac or Control on a PC in both workspaces. Compare the sidebar labels and shortcut columns. Hold Option or Alt for the alternate shortcuts. Try Option+Shift+2 or Alt+Shift+2 when the browser reserves the number keys.
+- With a workspace update available, check that the portal account indicator fits on the avatar at phone and desktop widths. Open the account menu to review the update.
+- Open and fold the sidebar at 1,505 px. The overview cards and page content should line up with both edges of a workspace banner. Check Settings, Account and the libraries again at 810, 780 and 320 px.
+
 ## Version 0.6.69
 
 - Click **View note**, copy text, switch apps, return and press Escape. The button should regain focus without a ring. Tab and Shift+Tab should show the ring on the next control.

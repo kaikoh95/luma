@@ -1,6 +1,6 @@
 .workspace-home{
   container:workspace-home / inline-size;
-  width:100%;max-width:1200px;margin-inline:auto;min-width:0;text-align:start;color:var(--ink)
+  width:100%;min-width:0;text-align:start;color:var(--ink)
 }
 .workspace-home .library-head{gap:12px 24px;margin-bottom:24px}
 .workspace-home .wh-greeting{min-width:0;overflow-wrap:anywhere}

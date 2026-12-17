@@ -24,11 +24,11 @@
 :root[data-theme=dark] :is(button,input,textarea,select,summary):focus-visible {outline-color:var(--teal)}
 :root[data-theme=dark] :is(input,textarea)::placeholder {color:var(--light);opacity:1}
 :root[data-theme=dark] :is(input,textarea) {caret-color:var(--teal)}
-:root[data-theme=dark] :is(kbd,.side-heading,#tip) {color:var(--light)}
+:root[data-theme=dark] :is(kbd:not([data-hotkey]),#tip) {color:var(--light)}
 :root[data-theme=dark] #tip kbd {border-color:var(--edge)}
 
 /* Navigation and privacy */
-:root[data-theme=dark] :is(.icon,aside button svg) {color:var(--dim)}
+:root[data-theme=dark] .icon {color:var(--dim)}
 :root[data-theme=dark] .icon:hover {color:var(--ink);background:var(--hover)}
 :root[data-theme=dark] .dot {background:#788887}
 :root[data-theme=dark] .dot.online {background:#56d6a3;box-shadow:0 0 0 3px #56d6a315}

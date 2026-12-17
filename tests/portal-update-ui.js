@@ -34,6 +34,14 @@ await portalFixture(async({page,settled,refresh,history})=>{
   const menu=page.getByRole('button',{name:/Account menu/})
   const card=page.locator('#workspace-update'),link=card.getByRole('link',{name:'Open latest workspace'})
   const dot=()=>menu.evaluate(el=>getComputedStyle(el,'::after').content!=='none')
+  const checkBadge=async()=>assert(await menu.evaluate(el=>{
+    const style=getComputedStyle(el,'::after')
+    const button=el.getBoundingClientRect(),avatar=el.querySelector('#profile-avatar').getBoundingClientRect()
+    const left=button.x+parseFloat(style.left),top=button.y+parseFloat(style.top)
+    const right=left+parseFloat(style.width),bottom=top+parseFloat(style.height)
+    return top>button.top && left>avatar.left && left<avatar.right && right>avatar.right &&
+      top<avatar.top && bottom>avatar.top && right<el.querySelector('#profile-name').getBoundingClientRect().left
+  }),'The workspace update indicator overlaps the avatar and clears the button edge and name')
   const editor=page.locator('#text')
   const selection=()=>editor.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection])
   const check=async value=>{
@@ -51,6 +59,7 @@ await portalFixture(async({page,settled,refresh,history})=>{
   await page.goto(url)
   await settled()
   assert(await dot())
+  await checkBadge()
   await check(base)
   assert.equal(await dot(),false)
   for(const header of ['',newer.toUpperCase(),newer+'0','abcdefgh12345678']){
@@ -80,21 +89,25 @@ await portalFixture(async({page,settled,refresh,history})=>{
   assert.equal(await page.locator('#workspace-update').count(),1)
   await page.setViewportSize({width:320,height:568})
   await page.click('#sidebar-toggle')
+  await checkBadge()
   await menu.press('ArrowDown')
+  await card.locator('a:focus').waitFor()
+  await page.keyboard.press('Tab')
   assert(await page.locator('#account-panel [data-nav=account]:focus').isVisible())
   await page.keyboard.press('Tab')
   assert(await page.locator('#account-panel [data-nav=machines]:focus').isVisible())
   await page.keyboard.press('Tab')
   assert(await page.locator('#account-panel [data-nav=settings]:focus').isVisible())
-  await page.keyboard.press('Tab')
-  // Supported desktops have a native handoff before the update link.
+  // Supported desktops have a native handoff after Settings.
   const native=page.locator('#open-desktop')
   if(await native.isVisible()){
+    await page.keyboard.press('Tab')
     assert(await native.evaluate(el=>el===document.activeElement))
     assert.equal(await native.getAttribute('href'),'luma://open/home')
-    await page.keyboard.press('Tab')
+    await page.keyboard.press('Shift+Tab')
   }
   assert.equal(await page.locator('#account-panel a[href="/install"]').count(),0)
+  for(let i=0;i<3;i++) await page.keyboard.press('Shift+Tab')
   await card.locator('a:focus').waitFor()
   assert.equal(await link.getAttribute('href'),'/workspace')
   assert.equal(await link.getAttribute('target'),'_blank')

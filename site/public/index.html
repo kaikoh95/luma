@@ -202,6 +202,9 @@
   <main id="main">
     <section id="portal-settings" class="wrap portal-settings" hidden>
       <h1>Account settings</h1>
+      <div class="settings-skeleton" role="status" aria-label="Loading account">
+        <span></span><span></span><span></span>
+      </div>
       <p id="settings-guest">Log in to manage your account.</p>
       <div id="settings-member" hidden>
         <div class="workspace-profile">
@@ -222,6 +225,12 @@
     </section>
     <div id="luma-landing">
     <section class="hero wrap" aria-label="Luma Companion">
+      <div class="intro" id="home-skeleton" role="status" aria-label="Loading account">
+        <div class="eyebrow"><span class="signal"></span>Luma Companion</div>
+        <div class="skeleton-heading"><span></span><span></span></div>
+        <p><span></span><span></span><span></span></p>
+        <div class="actions"><span></span><span></span></div>
+      </div>
       <div class="intro" id="public-home">
         <div class="eyebrow"><span class="signal"></span>Luma Companion</div>
         <h1>Your AI. Your machines. <br><em>One Luma.</em></h1>

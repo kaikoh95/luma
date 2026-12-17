@@ -15,6 +15,7 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other,fixtur
     return handle(self,request,signal)
   }
   await page.addInitScript(()=>{
+    Object.defineProperty(navigator,'platform',{value:'MacIntel'})
     Object.defineProperty(navigator,'userAgent',{value:'Mozilla/5.0 (Macintosh) Desktop'})
     Object.defineProperty(navigator,'maxTouchPoints',{value:1})
   })
@@ -41,10 +42,14 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other,fixtur
   const toggle=page.locator('#sidebar-toggle')
   assert.equal(await toggle.getAttribute('aria-expanded'),'true')
   assert.equal(await page.locator('#rail kbd:visible').count(),0)
+  const hints=()=>page.locator('#rail kbd:visible').evaluateAll(items=>
+    items.map(el=>getComputedStyle(el,'::after').content.replaceAll('"','')))
+  const destinations=['1','2','3','4','5','6','7','8','0',',']
+  await page.keyboard.down('Meta')
+  assert.deepEqual(await hints(),['⌘K',...destinations.map(key=>'⌘'+key)])
+  await page.keyboard.up('Meta')
   await page.keyboard.down('Alt')
-  assert.equal(await page.locator('#rail kbd:visible').count(),10)
-  assert.deepEqual(await numbered.locator('kbd:visible').evaluateAll(nodes=>nodes.map(el=>el.dataset.hotkey.at(-1))),
-    ['1','2','3','4','5','6','7','8'])
+  assert.deepEqual(await hints(),destinations.map(key=>'⌥⇧'+key))
   await page.keyboard.up('Alt')
   await page.keyboard.press('Alt+Shift+2')
   await page.locator('#browsers h1').filter({hasText:/^Browsers$/}).waitFor()

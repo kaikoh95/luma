@@ -137,8 +137,8 @@ async function chatIndex(){
   assert.equal(await hints.count(),0)
   await page.keyboard.down(mod)
   assert.equal(await hints.count(),11)
-  assert.deepEqual(await numbered.locator('kbd:visible').evaluateAll(nodes=>nodes.map(el=>el.dataset.hotkey.at(-1))),
-    ['1','2','3','4','5','6','7','8'])
+  assert.deepEqual(await hints.evaluateAll(nodes=>nodes.map(el=>getComputedStyle(el,'::after').content.replaceAll('"',''))),
+    ['K','1','2','3','4','5','6','7','8','0',','].map(key=>(mod==='Meta'?'⌘':'Ctrl ')+key))
   await page.keyboard.press('b')
   assert(await page.locator('#app.folded').count())
   await page.keyboard.press('b')

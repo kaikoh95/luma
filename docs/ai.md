@@ -42,7 +42,7 @@ The Constellation owner can open **Settings → Luma intelligence** on the coord
 
 In **Luma intelligence**, choose **AI provider** first. Pick a model, reasoning effort and permissions where available. **Other model…** accepts a model ID when supported. A manual scan also asks saved API connections for available models. Opening settings checks local installations only. Save to change defaults.
 
-Native tasks inherit the installed tool’s settings unless you choose a supported permission mode. Feature defaults and chat overrides take precedence over the global choice. Modes marked **CLI only** are informational. The machine’s operating system and managed policies still apply.
+Native tasks inherit the installed tool’s settings unless you choose a supported permission mode. Feature defaults and chat overrides take precedence over the global choice. Luma only lists permission modes it can apply. The machine’s operating system and managed policies still apply.
 
 Agent chooses how many steps to take. You can leave chat and return to [live progress](agent.md#follow-a-long-running-task). Keep the coordinator awake and connected. Provider costs can accrue in the background. Luma stops on completion, lost permission or stalled progress. A step can involve multiple model requests. See [how a run finishes](agent.md#how-a-run-finishes) and [usage limits](agent-cli.md#usage-and-limits).
 

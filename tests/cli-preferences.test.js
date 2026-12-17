@@ -460,7 +460,7 @@ test('only advertised headless permissions can be saved, overridden and passed t
   assert.equal((await cliOptions('codex','--model <id>')).permissionModes,undefined)
 })
 
-test('provider-specific help distinguishes CLI-only controls from selectable native modes',async()=>{
+test('provider discovery only publishes usable permissions',async()=>{
   const codex=await cliOptions('codex',[
     '  -s, --sandbox <MODE>  Choose a mode',
     '    ',
@@ -470,15 +470,15 @@ test('provider-specific help distinguishes CLI-only controls from selectable nat
     '  --model <id>','  --config <value>'
   ].join('\r\n'))
   assert.deepEqual(codex.permissionModes.map(m=>m.id),['read-only','workspace-write'])
-  assert.deepEqual(codex.cliOnlyPermissions,['Full access','Bypass approvals and sandbox'])
   assert.deepEqual(codex.efforts,[])
   const claude=await cliOptions('claude','--permission-mode <name> (choices: "manual", "bypassPermissions",\n   "acceptEdits")')
   assert.deepEqual(claude.permissionModes,[{id:'acceptEdits',label:'Accept edits'}])
-  assert.deepEqual(claude.cliOnlyPermissions,['Manual review','Bypass permissions'])
   const gemini=await cliOptions('gemini','--approval-mode [choices: "default", "yolo", "plan"]')
-  assert.deepEqual(gemini.cliOnlyPermissions,['Allow all actions'])
-  for(const [options,invalid] of [[codex,'danger-full-access'],[claude,'bypassPermissions'],[gemini,'yolo']])
+  for(const [options,invalid] of [[codex,'danger-full-access'],[claude,'bypassPermissions'],[gemini,'yolo']]){
+    assert(!Object.hasOwn(options,'cliOnlyPermissions'))
     assert.throws(()=>validateOptions(options,{model:'',effort:'',permissions:{chat:invalid}}),{status:400})
+  }
+  assert.equal(await cliOptions('codex','--sandbox <mode> [choices: danger-full-access]'),undefined)
   assert.equal(await cliOptions('codex','--sandbox-help <mode> [choices: workspace-write]'),undefined)
   assert.equal(await cliOptions('claude','--permission-mode <mode> [choices: "auto"\n  --next ]'),undefined)
 })

@@ -58,9 +58,33 @@ nav a:hover, footer a:hover, .text-link:hover {color:var(--teal)}
 #unavailable {display:flex;align-items:center;gap:7px;font-size:13px;color:var(--soft);border:1px solid var(--line);border-radius:30px;padding:9px 15px;background:#fff9}
 #unavailable:hover {color:var(--ink);border-color:#a9c5bb}
 #google-signin:empty {display:none}
-#account[aria-busy=true]:has(#google-signin:empty):not(:has(> :is(button,a):not([hidden])))::before {
-  content:'';width:96px;height:38px;border-radius:24px;background:color-mix(in srgb,currentColor 10%,transparent)
+/* Reserve space on first paint. Background account checks keep the current view. */
+:root:not([data-account-loading]) :is(#home-skeleton,.settings-skeleton),
+:root[data-account-loading] :is(#member-home,#settings-member,#settings-guest) {display:none}
+/* The guest copy sizes the same grid cell in all three states, keeping the orb
+   and the next section still. Hidden actions stay out of the tab order. */
+:root[data-account-loading] #public-home,#public-home[inert] {visibility:hidden}
+:is(:root[data-account-loading] #account,#account[aria-busy=true]):has(#google-signin:empty):not(:has(> :is(button,a):not([hidden])))::before {
+  content:'';width:var(--account-width,108px);height:44px;border-radius:24px
 }
+#home-skeleton span:not(.signal),.settings-skeleton span {border-radius:8px}
+#account::before,#home-skeleton span:not(.signal),.settings-skeleton span {
+  display:block;background:color-mix(in srgb,currentColor 12%,transparent);
+  animation:account-pulse 1.6s ease-in-out infinite alternate
+}
+@keyframes account-pulse {from {opacity:.6} to {opacity:1}}
+#home-skeleton .skeleton-heading {display:grid;gap:.24em}
+#home-skeleton .skeleton-heading span {height:.86em;width:88%}
+#home-skeleton .skeleton-heading span+span {width:46%}
+#home-skeleton p {display:grid;gap:.8em}
+#home-skeleton p span {height:.8em;width:98%}
+#home-skeleton p span:last-child {width:62%}
+#home-skeleton .actions span:first-child {height:54px;width:196px;border-radius:30px}
+#home-skeleton .actions span+span {height:16px;width:112px}
+.settings-skeleton {display:grid;gap:14px;grid-template-columns:56px 1fr;align-items:center;padding:18px}
+.settings-skeleton span:first-child {grid-row:span 2;height:56px;border-radius:50%}
+.settings-skeleton span+span {height:16px;width:min(72%,220px)}
+.settings-skeleton span:last-child {width:min(94%,320px)}
 #account #account-button {
   display:inline-flex;align-items:center;justify-content:center;gap:8px;
   width:auto;height:44px;border-radius:24px;padding:0 13px;
@@ -87,11 +111,11 @@ nav a:hover, footer a:hover, .text-link:hover {color:var(--teal)}
 #notice button {flex:none;font-weight:620;text-decoration:underline;text-underline-offset:4px}
 
 .hero {display:grid;align-items:center;grid-template-columns:minmax(0,1.14fr) minmax(0,1fr);gap:16px;position:relative;isolation:isolate;padding:clamp(32px,4vw,72px) 0 clamp(56px,6vw,100px)}
-.intro {min-width:0;position:relative;z-index:1}
+.intro {grid-area:1/1;min-width:0;position:relative;z-index:1}
 .eyebrow {display:flex;align-items:center;gap:10px;color:var(--teal);font-size:14px;font-weight:570}
 .signal {display:block;width:8px;height:8px;background:#24a988;box-shadow:0 0 0 4px #29b7931e;border-radius:50%;margin-left:4px}
 h1, h2, h3, #member-title {line-height:1.1;text-wrap:balance}
-h1, #member-title {margin:21px 0 24px;font-size:clamp(38px,4.55vw,60px);font-weight:565;letter-spacing:-.067em;line-height:1.06}
+h1, #member-title, .skeleton-heading {margin:21px 0 24px;font-size:clamp(38px,4.55vw,60px);font-weight:565;letter-spacing:-.067em;line-height:1.06}
 h1 em, #member-title em {color:var(--teal);font-style:normal}
 .intro p strong {display:block;margin-top:4px}
 .intro p {font-size:clamp(17px,1.38vw,19px);line-height:1.6;letter-spacing:-.026em;max-width:490px}
@@ -231,7 +255,7 @@ footer .appearance>span {padding-inline-start:3px}
   nav {order:3;justify-content:center;width:100%;gap:clamp(14px,5vw,28px);font-size:13px}
   .hero {grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
   .intro p {font-size:16px}
-  h1 {font-size:5vw}
+  h1, .skeleton-heading {font-size:5vw}
   ol {gap:20px}
   h3 {font-size:19px}
   .build {padding:18px;gap:12px}
@@ -253,9 +277,10 @@ footer .appearance>span {padding-inline-start:3px}
   .inner {inset:16% 16%}
   .note {left:14%}
   .phone {right:7%;bottom:8%}
-  .intro {text-align:center}
+  .intro {grid-row:2;text-align:center}
+  #home-skeleton :is(p,.skeleton-heading) {justify-items:center}
   .eyebrow {justify-content:center;font-size:13px}
-  h1, #member-title {font-size:clamp(28px,8.8vw,51px);margin:14px 0 17px}
+  h1, #member-title, .skeleton-heading {font-size:clamp(28px,8.8vw,51px);margin:14px 0 17px}
   .intro p {margin-inline:auto;text-wrap:balance}
   .actions {justify-content:center}
   .actions {margin-top:23px;gap:9px 22px}
@@ -293,11 +318,17 @@ footer .appearance>span {padding-inline-start:3px}
 @media(max-width:440px){
   .actions {flex-direction:column;gap:5px}
   .primary {min-width:88%}
+  #home-skeleton .actions span:first-child {width:88%}
+  #home-skeleton .actions span+span {margin-block:14px}
+  #account {--account-width:94px}
   #open-app {font-size:14px;padding-inline:15px}
   .intro .caption {margin-top:3px}
   .build {gap:12px}
 }
 @media(max-width:364px){
+  .bar {column-gap:4px}
+  .bar .public-actions {gap:4px}
+  .bar .header-divider {display:none}
   .brand {font-size:21px}
   .brand img {width:29px;height:29px}
   nav {gap:18px}
@@ -360,7 +391,8 @@ footer .appearance>span {padding-inline-start:3px}
 }
 
 .public-actions { margin-left:auto; display:flex; align-items:center; gap:7px; min-width:0 }
-.public-actions #account { margin-left:0 }
+.public-actions #account { margin-left:0; min-width:var(--account-width,108px) }
+.public-actions #account :is(#account-button,#signin) {min-width:var(--account-width,108px)}
 .public-actions :is(.header-support,#account-button,#signin) {
   display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:44px;
   padding:0 12px; border-radius:24px; white-space:nowrap; font-size:14px; font-weight:650; text-decoration:none
@@ -392,5 +424,5 @@ footer .appearance>span {padding-inline-start:3px}
 @media(max-width:440px){
   .public-actions{gap:5px}
   .public-actions :focus-visible{outline-offset:0}
-  .public-actions :is(#account-button,#signin){padding-inline:8px;font-size:12.5px}
+  .public-actions #account :is(#account-button,#signin){padding-inline:8px;font-size:12.5px;gap:6px}
 }

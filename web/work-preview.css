@@ -4,7 +4,7 @@
   flex:none; align-self:center; margin:6px auto; width:min(var(--col),100%); z-index:1;
   container-type:inline-size
 }
-#workspace #work-preview {width:min(var(--col),calc(100% - 36px))}
+#workspace #work-preview {width:var(--workspace-width)}
 #workspace:has(#work-preview:not([hidden])) #welcome,
 #chat:has(#work-preview:not([hidden])) #welcome {display:none}
 .wp-card {

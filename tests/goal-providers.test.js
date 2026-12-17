@@ -276,7 +276,7 @@ test('a large model list preserves the default, other providers and native choic
   assert.deepEqual(native.options.models,['one','two'])
   assert.deepEqual(native.options.cliDefaults,{model:'two',effort:'high',permission:'plan'})
   assert.doesNotMatch(JSON.stringify(packet.providers),/private setup|local\/path/)
-  assert.deepEqual(native.options.cliOnlyPermissions,['Manual review'])
+  assert(!Object.hasOwn(native.options,'cliOnlyPermissions'),'Drop unsupported labels from older machines')
   assert.equal(native.options.permissionModes[0].id,'plan')
 })
 

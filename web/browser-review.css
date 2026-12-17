@@ -88,8 +88,6 @@
 @media(max-width:480px){.desktop-card .screen-actions{width:100%}}
 
 /* The same browser library and session rows in the portal and desktop app. */
-main[data-page=browsers] #content{padding:var(--library-top) max(var(--library-gap),(100% - var(--col))/2) 32px}
-.page[data-page=browsers]{width:min(var(--col),100% - 2 * var(--library-gap));margin:var(--library-top) auto 32px}
 .browser-library{container:browser-library / inline-size}
 .browser-library [hidden]{display:none!important}
 .browser-library .library-blank{padding:clamp(20px,10dvh,140px) 0 24px}

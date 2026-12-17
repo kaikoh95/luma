@@ -25,7 +25,7 @@ const scopes=['default','chat','notes','goals','schedules']
 // Each adapter recognizes the invocation it can actually perform. Discover
 // choices only inside the declaring option, never prose elsewhere in help.
 function permissions(id,lines){
-  const modes=[],cliOnly=[]
+  const modes=[]
   function choices(flag){
     const text=optionHelp(lines,flag)
     return new Set(listedValues(text)||[])
@@ -36,26 +36,19 @@ function permissions(id,lines){
     if(optionHelp(lines,'--approve-for-me')!==undefined && items.has('workspace-write')) add('automatic','Automatic review')
     if(items.has('read-only')) add('read-only','Read only')
     if(items.has('workspace-write')) add('workspace-write','Workspace write')
-    if(items.has('danger-full-access')) cliOnly.push('Full access')
-    if(optionHelp(lines,'--dangerously-bypass-approvals-and-sandbox')!==undefined) cliOnly.push('Bypass approvals and sandbox')
   }else if(id==='claude'){
     const items=choices('--permission-mode')
     if(items.has('dontAsk')) add('dontAsk','Don’t ask · deny prompts')
     if(items.has('auto')) add('auto','Automatic review')
     if(items.has('plan')) add('plan','Plan only')
     if(items.has('acceptEdits')) add('acceptEdits','Accept edits')
-    if(items.has('manual')) cliOnly.push('Manual review')
-    if(items.has('bypassPermissions') || optionHelp(lines,'--dangerously-skip-permissions')!==undefined)
-      cliOnly.push('Bypass permissions')
   }else if(id==='gemini'){
     const items=choices('--approval-mode')
     if(items.has('auto_edit')) add('auto_edit','Automatic edits')
     if(items.has('plan')) add('plan','Plan only')
     if(items.has('default')) add('default','Standard review')
-    if(items.has('yolo')) cliOnly.push('Allow all actions')
   }
-  return {...(modes.length?{permissionModes:modes,defaultPermission:modes[0].id}:{}),
-    ...(cliOnly.length?{cliOnlyPermissions:cliOnly}:{})}
+  return modes.length?{permissionModes:modes,defaultPermission:modes[0].id}:{}
 }
 
 export function activeOptions(saved,feature='chat',permission){
@@ -150,7 +143,7 @@ function claudeAliases(block){
 export async function cliOptions(id,help,home,native=true){
   const lines=help.split(/\r?\n/),model=optionHelp(lines,'--model')
   const policy=native?permissions(id,lines):{}
-  if(model===undefined) return policy.permissionModes || policy.cliOnlyPermissions?
+  if(model===undefined) return policy.permissionModes?
     {models:[],efforts:[],byModel:{},customModel:false,...policy}:undefined
   const models=listedValues(model)??(id==='claude'?claudeAliases(model):[]),byModel={}
   let efforts=[]

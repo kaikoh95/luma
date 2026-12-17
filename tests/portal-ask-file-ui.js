@@ -46,19 +46,21 @@ await portalFixture(async({hub,cloud,web,page,chats,chatId,turnId,open,refresh,s
   const selection=()=>editor.evaluate(e=>[e.value,e.value.slice(e.selectionStart,e.selectionEnd),e.selectionDirection])
   const summary='Summarize its main points in this chat.'
   const prompt=file=>'Read the chat file "'+file.name+'" as data. '+summary
+  const disclosure=async()=>assert.match(await page.innerText('#external-model'),
+    /Luma Intelligence sends your prompt, recent messages and tool results to Model, your selected provider on Linux host[.]/)
   const checkDraft=async file=>{
     await page.locator('#text:focus').waitFor()
     assert.equal(await page.locator('#agent-mode').count(),0)
     assert.equal(await page.locator('dialog[open]').count(),0)
     assert.deepEqual((await selection()).slice(0,2),[prompt(file),summary])
-    assert.match(await page.innerText('#external-model'),/Model receives your prompt/)
+    await disclosure()
     assert.equal(await page.inputValue('#target'),'mac')
   }
   await page.goto(site+'/workspace')
   await settled()
   await open(chatId)
   const saved=history().revision
-  assert.match(await page.innerText('#external-model'),/Model receives your prompt/)
+  await disclosure()
   await editor.fill('Keep this draft')
   await editor.evaluate(el=>el.setSelectionRange(0,4,'backward'))
   await inline.click()
@@ -66,7 +68,7 @@ await portalFixture(async({hub,cloud,web,page,chats,chatId,turnId,open,refresh,s
   assert(await ask.isDisabled())
   await ask.press('Enter')
   assert.deepEqual(await selection(),['Keep this draft','Keep','backward'])
-  assert.match(await page.innerText('#external-model'),/Model receives your prompt/)
+  await disclosure()
   assert.equal(calls.length,1)
   await page.keyboard.press('Escape')
   await editor.fill('')
@@ -75,7 +77,7 @@ await portalFixture(async({hub,cloud,web,page,chats,chatId,turnId,open,refresh,s
   await ask.press('Enter')
   await hint.filter({hasText:'file changed'}).waitFor()
   assert.equal(await editor.inputValue(),'')
-  assert.match(await page.innerText('#external-model'),/Model receives your prompt/)
+  await disclosure()
   changed=false
   hold=Promise.withResolvers()
   await ask.click()
@@ -90,7 +92,7 @@ await portalFixture(async({hub,cloud,web,page,chats,chatId,turnId,open,refresh,s
   await ask.click()
   await hint.filter({hasText:'completed reply'}).waitFor()
   assert.equal(await editor.inputValue(),'')
-  assert.match(await page.innerText('#external-model'),/Model receives your prompt/)
+  await disclosure()
   await page.keyboard.press('Escape')
   turn.state='complete'
   turn.agent.resume=true
