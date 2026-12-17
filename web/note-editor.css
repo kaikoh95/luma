@@ -506,3 +506,13 @@ dialog:has(.note-editor)>div{padding:22px}
 .note-editor .ne-link-dialog input:focus{outline:2px solid var(--ne-focus);outline-offset:1px}
 .note-editor .ne-link-error{color:var(--ne-error);font-size:13px}
 .note-editor .ne-link-dialog .ne-buttons{justify-content:flex-end;margin-top:18px}
+
+.note-editor .ne-sections:not([hidden]){
+  display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;
+  font-size:13px;color:var(--ne-copy);border-block-end:1px solid var(--ne-line)
+}
+.ne-reference{
+  display:inline;color:inherit;background:color-mix(in srgb,currentColor 10%,transparent);
+  border-radius:5px;padding:.08em .34em;font-weight:600;box-decoration-break:clone;overflow-wrap:anywhere
+}
+.note-editor .ne-commands [role="option"] svg{width:16px;height:16px;vertical-align:middle}

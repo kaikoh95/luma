@@ -1,14 +1,13 @@
 .universe-modal header,.universe-tools{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
 .universe-page h1,.universe-modal h2{margin:0 auto 0 0}
 .universe-page>.library-head{min-height:44px}
-.universe-setup,.universe-runtime{border:1px solid var(--line);border-radius:16px;padding:clamp(16px,3vw,24px);background:var(--surface,var(--paper))}
+.universe-setup{border:1px solid var(--line);border-radius:16px;padding:clamp(16px,3vw,24px);background:var(--surface,var(--paper))}
 .universe-setup{display:grid;justify-items:start;gap:12px}
 .universe-setup h2,.universe-setup p{margin:0}
 .universe-setup h2{font-size:18px;font-weight:600;letter-spacing:-.02em}
 .universe-setup p{max-width:65ch;color:var(--library-copy,var(--dim));line-height:1.55}
 .universe-setup label{display:grid;gap:6px;width:min(100%,36rem)}
 .universe-setup button,.universe-setup-action{display:inline-flex;align-items:center;min-height:44px;margin:0;padding:8px 16px;border-radius:12px;font-weight:600;color:var(--accent-ink,white);background:var(--teal);text-decoration:none}
-.universe-runtime{margin-top:12px}
 .universe-page button,.universe-modal button{margin:.25rem}
 .universe-page [role=status]:empty,.universe-modal [role=alert]:empty{display:none}
 .universe-tools{margin-block:1rem}
@@ -96,3 +95,66 @@
 .universe-switch button[aria-pressed=true]{background:color-mix(in srgb,var(--orbit) 16%,transparent)}
 .universe-switch button small{font:inherit;opacity:.85}
 .universe-sun{display:block;width:32px;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 32% 28%,#fff2c2,#f6bd55 48%,#b55422);box-shadow:0 0 14px #f6bd5566}
+
+.universe-tools{
+  position:relative;z-index:3;display:flex;align-items:center;gap:12px;
+  margin:0;padding:14px;border-bottom:1px solid color-mix(in srgb,var(--orbit) 24%,transparent);
+  background:color-mix(in srgb,var(--sky) 84%,transparent)
+}
+.universe-search{
+  display:flex;align-items:center;flex:1 1 16rem;gap:9px;min-height:44px;min-width:0;
+  padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface)
+}
+.universe-search-icon svg{display:block;width:17px;height:17px;stroke-width:1.8}
+.universe-tools .universe-search input{min-width:0;width:100%;margin:0;padding:8px 0;border:0;border-radius:0;box-shadow:none;background:transparent;color:inherit;font:inherit}
+.universe-search:focus-within{outline:2px solid var(--orbit);outline-offset:2px}
+.universe-search input:focus{outline:none}
+.universe-control-group,.universe-form-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px}
+.universe-page :is(button.universe-primary,button.universe-secondary){
+  min-height:42px;margin:0;padding:8px 13px;border:1px solid transparent;
+  border-radius:11px;font:inherit;font-weight:600;cursor:pointer
+}
+.universe-page button.universe-primary{color:#fff;background:#087765}
+:root[data-theme=dark] .universe-page button.universe-primary{color:#0d342e;background:#83dfc5}
+.universe-page button.universe-secondary{color:inherit;background:var(--surface);border-color:var(--line)}
+.universe-page :is(button.universe-primary,button.universe-secondary):hover{filter:brightness(1.1)}
+.universe-page :is(button.universe-primary,button.universe-secondary):focus-visible{outline:2px solid var(--orbit,var(--teal));outline-offset:2px}
+.universe-page button:disabled{cursor:default;opacity:.55}
+.universe-surface .universe-list{padding:14px}
+.universe-graph{position:relative}
+.universe-viewport{min-height:242px;max-height:min(64dvh,650px);overflow:hidden;outline-offset:-3px;touch-action:none}
+.universe-viewport:focus-visible{outline:2px solid var(--orbit)}
+.universe-graph .universe-reset{position:relative;display:block;margin:0 14px 14px auto}
+.universe-constellations{display:flex;flex-wrap:wrap;justify-content:center;gap:18px}
+.universe-cluster{
+  width:fit-content;max-width:100%;min-width:min(100%,9rem);padding:10px 14px;
+  border:1px dashed color-mix(in srgb,var(--orbit) 55%,transparent);border-radius:24px
+}
+.universe-planets{display:flex;flex-wrap:wrap;justify-content:center;gap:12px}
+.universe-canvas .universe-node{width:max-content;max-width:min(100%,9rem)}
+.universe-modal{padding:clamp(16px,4vw,26px)}
+.universe-page .universe-modal header{padding:0;margin:0 0 14px;border:0}
+.universe-page .universe-modal h2{font-size:clamp(21px,5vw,26px);letter-spacing:-.025em}
+.universe-modal form{gap:14px}
+.universe-page .universe-modal .universe-toggle{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.universe-page .universe-modal .universe-toggle input[type=checkbox]{
+  order:0;flex:none;width:18px;height:18px;min-width:0;margin:0;accent-color:var(--teal)
+}
+.universe-modal :is(input:not([type=checkbox]),select,textarea){
+  box-sizing:border-box;width:100%;min-height:42px;border:1px solid var(--line);border-radius:10px;
+  background:var(--surface);color:inherit;padding:8px 10px;font:inherit
+}
+.universe-modal .universe-entry-details{border:1px solid var(--line);border-radius:12px;padding:10px 13px}
+.universe-entry-details summary{cursor:pointer;font-weight:600}
+.universe-entry-details label{margin-top:12px}
+.universe-writeup .ne-rich{min-height:9rem}
+.universe-content{line-height:1.6}
+@media(max-width:560px){
+  .universe-control-group{justify-content:flex-start;width:100%}
+  .universe-tools{padding:10px}
+}
+.universe-map-controls{margin-inline-start:auto}
+.universe-canvas{transform-origin:center center}
+.universe-page :is(.universe-primary,.universe-secondary):has(svg){display:inline-flex;align-items:center;gap:6px}
+.universe-control-group svg{display:block;width:16px;height:16px;stroke-width:1.8}
+.universe-tools .universe-map-controls button{margin:0}

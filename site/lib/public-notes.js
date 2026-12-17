@@ -45,7 +45,7 @@ export function notesStore(storage){
       }
       const id=slug||randomBytes(18).toString('base64url')
       // A public snapshot includes note text, without private workspace reference IDs.
-      const value=text.replace(/@Universe\[(?:system|[a-f0-9-]{36})\]/gi,'[Universe reference]')
+      const value=text.replace(/@Universe\[(?:system|[a-f0-9-]{36})(?:;[^\]\r\n]*)?\]/gi,'[Universe reference]')
       const metadata=preview(value)
       const heading=/^#[ \t]+([^\r\n]+)(?:\r\n?|\n|$)/.exec(value)
       const body=heading?.[1].trim()===metadata.title?value.slice(heading[0].length):value

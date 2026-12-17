@@ -24,7 +24,7 @@ async function exercise(portal){
       if(!name) return r.fulfill({contentType:'text/html',body:`<!doctype html><html lang="en"><meta charset="utf-8">
         <title>Notes</title>${styles.map(s=>'<link rel="stylesheet" href="/'+s+'">').join('')}
         <script src="/theme.js"></script><body>${body}</body></html>`})
-      if([...styles,'theme.js','note-lines.js','note-library.js','note-rich.js','note-attachments.js','diagram.js','diagram-export.js','workflow-plan.js','inter.woff2'].includes(name))
+      if([...styles,'theme.js','workflows.js','note-lines.js','note-library.js','note-rich.js','note-attachments.js','diagram.js','diagram-export.js','workflow-plan.js','inter.woff2'].includes(name))
         return r.fulfill({path:fileURLToPath(new URL((name.startsWith('workspace')?'../site/public/':'../web/')+name,import.meta.url))})
     }
     errors.push('Unexpected network request')
@@ -38,7 +38,15 @@ async function exercise(portal){
     '# Plan\n**Next**\n| One | Two |\n| --- | --- |\n| Now | Later |\n```luma-diagram\ncanvas 960 600\nA box 22 24 120 60 "Start"\n```',
     ...Array.from({length:7},(_,i)=>'Draft '+(i+1))].map((text,id)=>({
       id:String(id),text,createdAt:'2026-06-05T17:03:00Z',...(id===2?{pinned:true}:{})}))}
-  const hub={data,identity:()=>({id:'owner'}),save(){}}
+  const slug='a'.repeat(24)
+  let publicLink=null,failStatus=true
+  const hub={data,identity:()=>({id:'owner'}),save(){},publicNotes:{signedIn:true,async publicNote(_self,op,id,text){
+    assert.equal(id,'0')
+    if(op==='publicNoteStatus' && failStatus){failStatus=false;throw Error('Public linking is temporarily unavailable.')}
+    if(op==='sharePublicNote'){assert.equal(text,literal);publicLink=slug}
+    if(op==='revokePublicNote') publicLink=null
+    return {slug:publicLink}
+  }}}
   const list=options=>handleOrganizer(hub,'browser',{op:'list',...options})
   const requests=[]
   let hold
@@ -94,6 +102,18 @@ async function exercise(portal){
   assert.equal(await cards.first().getAttribute('data-note'),'2')
   assert.equal(await note(0).locator('.org-note').innerText(),literal)
   assert.equal(await note(0).locator('.org-note .nl-tag').textContent(),'#workshop')
+  await btn('Share note',note(0)).click()
+  const share=page.getByRole('dialog',{name:'Share note'})
+  await share.getByText('Public linking is temporarily unavailable.').waitFor()
+  assert(await btn('Create public link',share).isDisabled())
+  await btn('Retry',share).click()
+  await btn('Create public link',share).click()
+  await share.getByLabel('Public link').waitFor()
+  assert.equal(await share.getByLabel('Public link').inputValue(),'https://luma.kaikoh.io/workspace/public/notes/'+slug)
+  await btn('Stop sharing',share).click()
+  await share.getByText('Sharing stopped.').waitFor()
+  await btn('Close',share).click()
+  await share.waitFor({state:'detached'})
   const rich=note(4).locator('.nl-body')
   await rich.getByRole('img',{name:/Diagram.*Start/}).waitFor()
   assert.doesNotMatch(await rich.innerText(),/canvas 960|luma-diagram|\*\*Next|# Plan/)

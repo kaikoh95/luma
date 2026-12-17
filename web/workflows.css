@@ -297,3 +297,25 @@ dialog.wf-builder{width:min(1160px,calc(100vw - 32px));max-width:100%;max-height
   .wf-edit .wf-actions > .diagram-exports{flex-basis:100%;justify-content:flex-end}
   .wf-edit .wf-confirmation{width:100%}
 }
+
+dialog.wf-edit:has(.wf-footer){
+  --wf-pad:clamp(12px,2vw,22px);
+  box-sizing:border-box;padding:0;overflow:hidden
+}
+.wf-edit form:has(>.wf-footer){
+  display:grid;gap:0;grid-template-rows:minmax(0,1fr) auto;max-height:min(90dvh,calc(100dvh - 2px))
+}
+.wf-edit.wf-builder form:has(>.wf-footer){max-height:min(96dvh,calc(100dvh - 2px))}
+.wf-edit .wf-form-body{min-height:0;overflow:auto;padding:var(--wf-pad);scrollbar-gutter:stable}
+.wf-edit:is(.wf-builder,.wf-review) .wf-form-body{display:grid;gap:14px}
+.wf-edit:is(.wf-edit,.wf-builder,.wf-review) form>.wf-footer{
+  position:static;display:flex;flex-wrap:wrap;gap:8px;padding:10px var(--wf-pad);margin:0;
+  border-block-start:1px solid var(--line);background:var(--surface,#fff)
+}
+.wf-edit .wf-footer .wf-confirmation{width:auto;grid-auto-columns:minmax(76px,max-content);grid-template-columns:repeat(2,minmax(76px,max-content))}
+.wf-edit .wf-footer .wf-confirmation button{width:auto;min-height:40px;padding:7px 15px;white-space:nowrap}
+@media(max-width:380px){
+  .wf-edit .wf-footer>.diagram-exports{flex-basis:auto;justify-content:start}
+  .wf-edit .wf-footer .wf-confirmation{grid-template-columns:repeat(2,minmax(64px,max-content))}
+  .wf-edit .wf-footer .wf-confirmation button{padding-inline:10px}
+}

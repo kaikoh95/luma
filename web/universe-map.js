@@ -14,7 +14,7 @@ function element(tag,className,text=''){
 }
 
 export function universeMap({entries,machines,themes,node,editTheme}){
-  const board=element('div','universe-graph cs-map')
+  const board=element('div','universe-graph')
   board.setAttribute('role','group')
   board.setAttribute('aria-label','Universe map')
   const canvas=element('div','universe-canvas')
@@ -25,13 +25,27 @@ export function universeMap({entries,machines,themes,node,editTheme}){
   root.append(hole,sun)
   const constellation=element('div','universe-constellations')
   canvas.append(lines,root,constellation)
-  board.append(canvas)
+  canvas.classList.add('cs-sky')
+  const viewport=element('div','universe-viewport')
+  viewport.tabIndex=0
+  viewport.setAttribute('aria-label','Universe canvas. Arrow keys pan.')
+  const controls=element('div','universe-map-controls cs-controls')
+  const zoomOut=element('button','cs-control','−'),zoomIn=element('button','cs-control','+')
+  const reset=element('button','cs-control','100%')
+  zoomOut.setAttribute('aria-label','Zoom out')
+  zoomIn.setAttribute('aria-label','Zoom in')
+  reset.setAttribute('aria-label','Reset view')
+  for(const button of [zoomOut,reset,zoomIn]) button.type='button'
+  controls.append(zoomOut,reset,zoomIn)
+  viewport.append(canvas)
+  board.append(viewport)
 
   const positions=new Map([['intelligence',sun],['system',hole]])
+  // Connect context sources toward whoever consumes that context.
   const edges=[['system','intelligence','guidance']]
   const groups=new Map()
   function addGroup(key,name,theme){
-    groups.set(key,{name,theme,entries:[],count:0})
+    groups.set(key,{name,theme,entries:[]})
   }
   addGroup('personal','Personal knowledge')
   for(const machine of machines)
@@ -45,14 +59,10 @@ export function universeMap({entries,machines,themes,node,editTheme}){
     if(groups.has(machine)) memberships.push(machine)
     if(!memberships.length) memberships.push('personal')
     groups.get(memberships[0]).entries.push(entry)
-    for(const [index,key] of memberships.entries()){
-      groups.get(key).count++
-      edges.push([key,entry.id,index?'membership':'entry'])
-    }
-    for(const other of entry.related) edges.push([entry.id,other,'related'])
+    for(const other of entry.related) edges.push([other,entry.id,'related'])
   }
   for(const [key,group] of groups){
-    if(!group.count && !group.theme) continue
+    if(!group.entries.length && !group.theme) continue
     const cluster=element('section','universe-cluster')
     const summary=element(group.theme?'button':'div','universe-cluster-title')
     if(group.theme){
@@ -61,9 +71,9 @@ export function universeMap({entries,machines,themes,node,editTheme}){
       summary.setAttribute('aria-label','Manage theme '+group.name)
     }
     summary.append(element('span','universe-cluster-orbit'),element('span','universe-cluster-name',group.name),
-      element('span','universe-cluster-count',String(group.count)))
+      element('span','universe-cluster-count',String(group.entries.length)))
     positions.set(key,summary)
-    edges.push(['intelligence',key,'cluster'])
+    edges.push([key,'intelligence','cluster'])
     cluster.append(summary)
     if(group.entries.length){
       const leaves=element('div','universe-planets')
@@ -82,7 +92,74 @@ export function universeMap({entries,machines,themes,node,editTheme}){
   const arrow=svg('marker',{id:marker,viewBox:'0 0 8 8',refX:7,refY:4,markerWidth:6,markerHeight:6,orient:'auto'})
   arrow.append(svg('path',{d:'M1 1 L7 4 L1 7',class:'universe-arrow-head'}))
   def.append(arrow)
-  let frame=0
+  let frame=0,drag,ignoreClick=false,zoom=1
+  const offsets=new Map()
+  function move(target,x,y){
+    const width=viewport.clientWidth,height=viewport.clientHeight
+    const pan=target===canvas
+    const minX=pan?Math.min(-width*.35,width-canvas.offsetWidth*zoom-width*.2):-width*.68
+    const minY=pan?Math.min(-height*.35,height-canvas.offsetHeight*zoom-height*.2):-height*.68
+    const maxX=width*(pan ? .35 : .68),maxY=height*(pan ? .35 : .68)
+    const next=[Math.max(minX,Math.min(maxX,x)),Math.max(minY,Math.min(maxY,y))]
+    offsets.set(target,next)
+    target.style.translate=next[0]+'px '+next[1]+'px'
+    schedule()
+  }
+  function zoomTo(value){
+    zoom=Math.min(1.75,Math.max(.5,Math.round(value*100)/100))
+    canvas.style.scale=String(zoom)
+    reset.textContent=Math.round(zoom*100)+'%'
+    zoomOut.disabled=zoom<=.5
+    zoomIn.disabled=zoom>=1.75
+    schedule()
+  }
+  zoomOut.onclick=()=>zoomTo(zoom-.1)
+  zoomIn.onclick=()=>zoomTo(zoom+.1)
+  reset.onclick=()=>{
+    for(const target of offsets.keys()) target.style.removeProperty('translate')
+    offsets.clear()
+    zoomTo(1)
+  }
+  viewport.ondragstart=event=>event.preventDefault()
+  viewport.onpointerdown=event=>{
+    if(!event.isPrimary || event.button!==0) return
+    if(event.target.closest('button,a') && !event.target.closest('.universe-node')) return
+    const target=event.target.closest('.universe-node') || canvas
+    drag={id:event.pointerId,target,x:event.clientX,y:event.clientY,origin:offsets.get(target)||[0,0],moved:false}
+    ignoreClick=false
+  }
+  viewport.onpointermove=event=>{
+    if(drag?.id!==event.pointerId) return
+    const dx=event.clientX-drag.x,dy=event.clientY-drag.y
+    if(!drag.moved){
+      if(Math.hypot(dx,dy)<5) return
+      drag.moved=true
+      viewport.setPointerCapture(event.pointerId)
+      viewport.classList.add('cs-dragging')
+    }
+    const scale=drag.target===canvas?1:zoom
+    move(drag.target,drag.origin[0]+dx/scale,drag.origin[1]+dy/scale)
+  }
+  viewport.onpointerup=viewport.onpointercancel=viewport.onlostpointercapture=event=>{
+    if(drag?.id!==event.pointerId) return
+    ignoreClick=drag.moved
+    drag=undefined
+    viewport.classList.remove('cs-dragging')
+  }
+  viewport.addEventListener('click',event=>{
+    if(!ignoreClick) return
+    ignoreClick=false
+    event.preventDefault()
+    event.stopPropagation()
+  },true)
+  viewport.onkeydown=event=>{
+    if(event.target!==viewport || !event.key.startsWith('Arrow')) return
+    event.preventDefault()
+    const [x,y]=offsets.get(canvas)||[0,0],step=24
+    const nextX=x+({ArrowLeft:step,ArrowRight:-step}[event.key]||0)
+    const nextY=y+({ArrowUp:step,ArrowDown:-step}[event.key]||0)
+    move(canvas,nextX,nextY)
+  }
   function draw(){
     frame=0
     if(!canvas.isConnected) return
@@ -107,17 +184,9 @@ export function universeMap({entries,machines,themes,node,editTheme}){
       if(kind==='guidance'){
         path=`M ${x} ${y} L ${ex} ${ey}`
       }else if(kind==='cluster'){
-        const start=(a.left+a.right)/2,stop=(b.left+b.right)/2,top=a.bottom+2,end=b.top-5
-        if(narrow){
-          const rail=11
-          path=`M ${a.left} ${top-8} Q ${rail} ${top-8} ${rail} ${top+9} V ${b.y-9} Q ${rail} ${b.y} ${rail+9} ${b.y} H ${b.left-5}`
-        }else{
-          const middle=(top+end)/2
-          path=`M ${start} ${top} C ${start} ${middle}, ${stop} ${middle}, ${stop} ${end}`
-        }
-      }else if(kind==='entry'){
-        const start=(a.left+a.right)/2,top=a.bottom+1,end=b.y-b.r-4,mid=(top+end)/2
-        path=`M ${start} ${top} C ${start} ${mid}, ${b.x} ${mid}, ${b.x} ${end}`
+        const start=(a.left+a.right)/2,stop=(b.left+b.right)/2,top=a.top-4,end=b.bottom+5
+        const middle=(top+end)/2
+        path=`M ${start} ${top} C ${start} ${middle}, ${stop} ${middle}, ${stop} ${end}`
       }else if(narrow){
         const rail=bounds.width-11,side=b.x+b.r+5
         path=`M ${a.right+2} ${a.y} H ${rail-7} Q ${rail} ${a.y} ${rail} ${a.y+(dy>0?7:-7)} V ${b.y+(dy>0?-7:7)} Q ${rail} ${b.y} ${rail-7} ${b.y} H ${side}`
@@ -132,5 +201,6 @@ export function universeMap({entries,machines,themes,node,editTheme}){
   const schedule=()=>{if(!frame && canvas.isConnected) frame=requestAnimationFrame(draw)}
   const observer=new ResizeObserver(schedule)
   observer.observe(canvas)
-  return {board,dispose(){observer.disconnect();cancelAnimationFrame(frame)}}
+  observer.observe(viewport)
+  return {board,controls,dispose(){observer.disconnect();cancelAnimationFrame(frame)}}
 }

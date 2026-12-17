@@ -206,7 +206,7 @@ try{
   await page.getByRole('button',{name:'Instructions only',exact:true}).click()
   await page.locator('.wf-edit[open] input').fill('Daily review')
   await page.locator('.wf-edit[open] textarea').fill('Highlight open decisions.')
-  await page.getByRole('button',{name:'Save workflow'}).click()
+  await page.getByRole('button',{name:'Save'}).click()
   const library=page.locator('.wf-library')
   await library.getByText('Daily review').waitFor()
   await library.getByRole('button',{name:'Use in chat'}).click()

@@ -161,9 +161,9 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
     head.append(title)
     form.append(head)
     const name=element('input'),brief=element('textarea'),canvas=element('div',null,'wf-map')
-    const error=element('div',null,'wf-error'),footer=element('div',null,'wf-actions')
+    const error=element('div',null,'wf-error'),footer=element('footer',null,'wf-actions wf-footer')
     const cancel=action('Cancel',()=>dialog.close())
-    const submit=element('button',review?'Run in chat':'Save workflow','wf-primary')
+    const submit=element('button',review?'Run in chat':'Save','wf-primary')
     const controller=new AbortController()
     let busy=false,view,dirty=!!draft
     const alert=message=>{error.textContent=message}
@@ -211,7 +211,9 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
     const confirmation=element('div',null,'wf-confirmation')
     confirmation.append(cancel,submit)
     footer.append(confirmation)
-    form.append(error,footer)
+    const content=element('div',null,'wf-form-body')
+    content.append(...form.children,error)
+    form.append(content,footer)
     dialog.append(form)
     document.body.append(dialog)
     dialog.onclose=()=>{
@@ -224,6 +226,11 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
     dialog.oncancel=e=>{
       if(busy) return e.preventDefault()
       if(dirty && !e.defaultPrevented) keep(item,review,{name:name.value,brief:brief.value,graph:view?.read()??draft?.graph})
+    }
+    const briefMentions=references && instructionMentions(brief,references)
+    if(briefMentions){
+      brief.closest('label').after(briefMentions.element)
+      controller.signal.addEventListener('abort',briefMentions.dispose,{once:true})
     }
     const changed=()=>{dirty=true;alert('')}
     form.oninput=changed
@@ -305,6 +312,11 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
       field('Name (optional)',name,60,draft?.name??item?.name,'Use the first line')
       field('Instructions',prompt,2000,draft?.prompt??original.text,'Review the brief, find open questions and end with next steps.')
       prompt.rows=7
+      if(references){
+        const mentions=instructionMentions(prompt,references)
+        form.append(mentions.element)
+        controller.signal.addEventListener('abort',mentions.dispose,{once:true})
+      }
       const area=element('div',null,'wf-canvas'),preview=element('div'),bar=element('div',null,'wf-actions')
       const drop=action('Remove diagram',()=>{block='';paint()},'wf-remove')
       const draw=action('Add diagram',async()=>{
@@ -313,7 +325,7 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
         try{
           const {editDiagram}=await import('/diagram.js')
           if(!dialog.open) return
-          const result=await editDiagram({block,devices,maxLength:2000-prompt.value.trim().length-(prompt.value.trim()?2:0),signal:controller.signal})
+          const result=await editDiagram({block,devices,maxLength:2000-prompt.value.trim().length-(prompt.value.trim()?2:0),signal:controller.signal,references})
           if(result && dialog.open){block=result;paint();error.textContent=''}
         }catch{error.textContent='Could not open the diagram. Check the source or reconnect.'}
         finally{draw.disabled=false;if(dialog.open) draw.focus()}
@@ -330,13 +342,16 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
       paint()
       form.append(element('small','Each task gets an editable copy. Keep passwords and keys out of workflows.'))
     }
-    const buttons=element('div',null,'wf-actions wf-confirmation'),error=element('p',null,'wf-error')
+    const buttons=element('div',null,'wf-confirmation'),footer=element('footer',null,'wf-footer wf-actions'),error=element('p',null,'wf-error')
     error.setAttribute('role','alert')
-    const submit=element('button',remove?'Remove':'Save workflow',remove?'wf-remove':'wf-primary')
+    const submit=element('button',remove?'Remove':'Save',remove?'wf-remove':'wf-primary')
     submit.type='submit'
     const cancel=action('Cancel',()=>dialog.close())
     buttons.append(cancel,submit)
-    form.append(error,buttons)
+    const content=element('div',null,'wf-form-body')
+    content.append(...form.children,error)
+    footer.append(buttons)
+    form.append(content,footer)
     dialog.append(form)
     document.body.append(dialog)
     dialog.onclose=()=>{controller.abort();dialog.remove();if(editor===dialog) editor=null}
@@ -458,23 +473,36 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
 // time, no resolution of pasted text, no recursive expansion of notes or AI output.
 // Keep the snapshot readable in plain text receipts and older clients.
 const separator='\n\nLuma references\n'
-const marker=/@(Workflow|Goal|Schedule|Note|Machine|Tool|Diagram|Beam)\[([^\]\r\n]{1,96})\]/gu
+export const referenceMarker=/@(Workflow|Goal|Schedule|Note|Machine|Tool|Diagram|Beam)\[([^\]\r\n]{1,96})\]/gu
 const headline=value=>Array.from(String(value||'').trim().split(/\r?\n/)[0]
   .replace(/\p{C}/gu,' ').replaceAll('[','(').replaceAll(']',')').replace(/\s+/g,' ').trim()).slice(0,46).join('')
-export const universeReference=/@Universe\[([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|system)\]/gu
+export const universeReference=/@Universe\[([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|system)(?:;([^;\]\r\n]{1,960});([^;\]\r\n]{1,960}))?\]/gu
 export const universeReferences=text=>{
   const value=String(text||'')
   const ids=[...value.matchAll(universeReference)].map(match=>match[1])
   if(/(^|\s)@System(?:$|[\s.,!?])/i.test(value)) ids.push('system')
   return [...new Set(ids)]
 }
-const token=row=>row.kind==='Beam'?(row.id==='beam'?'@Beam':'@Beam['+row.name+']'):row.kind==='Universe'?'@Universe['+row.id+']':'@'+row.kind+'['+row.name+']'
-export function universeMentionSource(references){
-  if(!references?.universe) return
-  const source=()=>[]
-  source.allowed=references.allowed
-  source.universe=references.universe
-  return source
+function decodeLabel(value){
+  try{return decodeURIComponent(value||'')}catch{return ''}
+}
+export function referenceLabel(match){
+  if(!match[0].startsWith('@Universe[')) return '@'+match[2]
+  return '@'+(decodeLabel(match[2]) || (match[1]==='system'?'System':'Universe entry'))+(match[3]?' · '+decodeLabel(match[3]):'')
+}
+export function universeReferenceHref(match){
+  const scope=/ · ([a-z0-9]{8})$/i.exec(decodeLabel(match[3]))?.[1]
+  return (location.pathname.startsWith('/workspace')?'/workspace':'')+'/universes/'+match[1]+(scope?'?space='+scope:'')
+}
+const referencePart=value=>encodeURIComponent(Array.from(String(value).toWellFormed().trim()).slice(0,80).join(''))
+  .replace(/[!*'()_~]/g,char=>'%'+char.charCodeAt(0).toString(16))
+function token(row){
+  if(row.kind==='Beam') return row.id==='beam'?'@Beam':'@Beam['+row.name+']'
+  if(row.kind==='Universe'){
+    const label=row.universe && [row.name,row.universe].map(referencePart)
+    return '@Universe['+row.id+(label && label.every(Boolean)?';'+label.join(';'):'')+']'
+  }
+  return '@'+row.kind+'['+row.name+']'
 }
 export function referencePrompt(text){
   if(typeof text!=='string') return false
@@ -503,7 +531,15 @@ export function referenceSource(state,loadNotes,searchUniverse){
     }
     rows.push({kind:'Beam',id:'beam',name:'Beam',text:'Use the connected Beam profile.',detail:'Browser capability'})
     for(const beam of s.beams||[]) add('Beam',beam,beam.name,'Use this Beam profile.','Connected browser profile')
-    for(const w of s.workflows||[]) if(!w.graph) add('Workflow',w,w.name,w.prompt)
+    for(const w of s.workflows||[]){
+      let prompt=w.prompt||''
+      if(w.graph) try{
+        const {route}=workflowPlan(w.graph)
+        prompt=[prompt,...route.map(node=>[node.label,node.text,node.instructions].filter(Boolean).join(' · '))]
+          .filter(Boolean).join('\n')
+      }catch{}
+      add('Workflow',w,w.name,prompt)
+    }
     for(const d of s.devices||[]){
       if(d.online && d.platform!=='web' && d.capabilities?.length)
         add('Machine',d,d.name,'Use this selected machine for device actions.',
@@ -541,10 +577,8 @@ export function referenceSource(state,loadNotes,searchUniverse){
     if(!source.allowed()) return []
     const entries=await searchUniverse(query,signal)
     if(signal.aborted || !source.allowed()) return []
-    const rows=entries.map(row=>({kind:'Universe',id:row.id,name:headline(row.title),detail:row.kind,text:''}))
-    if(!query || 'system'.includes(query.toLowerCase()))
-      rows.unshift({kind:'Universe',id:'system',name:'System',detail:'Luma Intelligence guidance',text:''})
-    return rows
+    return entries.map(row=>({kind:'Universe',id:row.id,name:headline(row.title),universe:row.universe,
+      detail:[row.kind,row.universe].filter(Boolean).join(' · '),text:''}))
   }
   return source
 }
@@ -568,7 +602,7 @@ function activeTokens(raw){
   // A saved snapshot may itself be the starting point of a new schedule.
   // Its existing prompt and all quoted text remain literal.
   if(referencePrompt(raw)) return []
-  return [...new Set([...raw.matchAll(marker),...raw.matchAll(universeReference)].map(m=>m[0]))]
+  return [...new Set([...raw.matchAll(referenceMarker),...raw.matchAll(universeReference)].map(m=>m[0]))]
 }
 
 export function expandReferences(raw,bindings,checkLength=true){
@@ -590,10 +624,10 @@ export function markReferences(node){
   if(!node || node.childElementCount || !node.textContent.includes('@')) return node
   const value=node.textContent,parts=[]
   let cursor=0
-  for(const match of [...value.matchAll(marker),...value.matchAll(universeReference)].sort((a,b)=>a.index-b.index)){
+  for(const match of [...value.matchAll(referenceMarker),...value.matchAll(universeReference)].sort((a,b)=>a.index-b.index)){
     const id=match[0].startsWith('@Universe[')?match[1]:''
-    const link=element(id?'a':'strong',id==='system'?'@System':id?'Universe reference':match[0],'lm-mark')
-    if(id) link.href=(location.pathname.startsWith('/workspace')?'/workspace':'')+'/universes/'+id
+    const link=element(id?'a':'strong',id?referenceLabel(match):match[0],'lm-mark')
+    if(id) link.href=universeReferenceHref(match)
     parts.push(value.slice(cursor,match.index),link)
     cursor=match.index+match[0].length
   }
@@ -601,10 +635,25 @@ export function markReferences(node){
   return node
 }
 
-export function mentionField(field,{references,machine,buttonHost,enabled=()=>true,checkLength=true,inlineSearch=false}={}){
+export function instructionMentions(field,references){
+  return mentionField(field,{references,chooseReference(from,to,value,item){
+    const addition=item?.text?value+'\n'+item.text+'\n':value
+    const size=field.value.length-(to-from)+addition.length
+    if(field.maxLength>0 && size>field.maxLength){
+      field.setCustomValidity('The selected reference does not fit in this instruction.')
+      field.reportValidity()
+      field.setCustomValidity('')
+      return
+    }
+    field.setRangeText(addition,from,to,'end')
+    field.dispatchEvent(new InputEvent('input',{bubbles:true}))
+  }})
+}
+export function mentionField(field,{references,machine,buttonHost,enabled=()=>true,checkLength=true,inlineSearch=false,anchor,chooseReference,searchKind=''}={}){
   const root=element('div',null,'lm-refs')
   const chips=element('div',null,'lm-chips'),feedback=element('div',null,'lm-status')
   const preview=element('div',null,'lm-preview'),menu=element('div',null,'lm-menu')
+  const target=()=>anchor?.()||field
   let drawing,drawController
   if(buttonHost){
     drawing=action('',()=>draw(),'lm-trigger lm-draw')
@@ -658,7 +707,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
     menu.hidden=true
     menu.replaceChildren()
     items=[]
-    for(const attr of ['aria-activedescendant','aria-controls','aria-autocomplete']) field.removeAttribute(attr)
+    for(const attr of ['aria-activedescendant','aria-controls','aria-autocomplete']) target().removeAttribute(attr)
     trigger.setAttribute('aria-expanded','false')
   }
   function addDiagram(block){
@@ -710,6 +759,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
     void showDrawings(body)
   }
   function paint(){
+    if(chooseReference) return
     const keys=activeTokens(field.value)
     for(const k of snapshots.keys()) if(!keys.includes(k)) snapshots.delete(k)
     if(shown && !snapshots.has(shown)) show()
@@ -739,7 +789,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
   }
   function refresh(){
     const ok=available()
-    trigger.hidden=inlineSearch || !ok || field.readOnly || field.disabled || referencePrompt(field.value)
+    trigger.hidden=inlineSearch || !!anchor || !ok || field.readOnly || field.disabled || referencePrompt(field.value)
     if(drawing) drawing.hidden=trigger.hidden
     root.hidden=!ok && !snapshots.size
     if(range && (!ok || field.readOnly || field.disabled || !field.isConnected)) close()
@@ -763,12 +813,14 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
     if(item.search){
       const {from,to}=range
       close()
-      field.setRangeText('@note ',from,to,'end')
-      changed(from+6)
+      if(!chooseReference || inlineSearch) field.setRangeText('@note ',from,to,'end')
+      if(chooseReference && !inlineSearch) chooseReference(from,to,'@note ')
+      else changed(from+6)
       return
     }
     const {from,to}=range,raw=field.value
     close()
+    if(chooseReference) return chooseReference(from,to,token(item)+' ',item)
     let key=token(item)
     const old=snapshots.get(key)
     if(old && (old.id!==item.id || old.text!==item.text)){
@@ -804,8 +856,10 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
   }
   function position(){
     if(inlineSearch || !range || menu.hidden) return
-    if(!field.isConnected || !field.getClientRects().length) return close()
-    const box=field.getBoundingClientRect(),viewport=window.visualViewport
+    if(!field.isConnected || !target().getClientRects().length) return close()
+    const selection=anchor && target()!==field && getSelection()
+    const caret=selection?.rangeCount && target().contains(selection.anchorNode) && selection.getRangeAt(0).getBoundingClientRect()
+    const box=caret?.height?caret:target().getBoundingClientRect(),viewport=window.visualViewport
     const x=viewport?.offsetLeft||0,y=viewport?.offsetTop||0
     const w=viewport?.width||innerWidth,h=viewport?.height||innerHeight
     const width=Math.min(w-24,Math.max(Math.min(300,w-24),Math.min(424,box.width)))
@@ -820,14 +874,14 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
     const option=menu.children[index]
     if(!option || !items.length) return
     for(const node of menu.children) node.setAttribute('aria-selected',String(node===option))
-    field.setAttribute('aria-activedescendant',option.id)
+    target().setAttribute('aria-activedescendant',option.id)
     option.scrollIntoView({block:'nearest'})
   }
   function present(rows,message){
     if(!range) return
     items=rows
     menu.replaceChildren()
-    field.removeAttribute('aria-activedescendant')
+    target().removeAttribute('aria-activedescendant')
     for(const [i,row] of rows.entries()){
       const entry=element('div',null,'lm-option')
       entry.setAttribute('role','option')
@@ -841,8 +895,8 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
     if(!items.length) menu.append(element('p',message||'No matches. Try @note or another name.'))
     menu.hidden=false
     if(menu.popover && !menu.matches(':popover-open')) menu.showPopover()
-    field.setAttribute('aria-controls',menu.id)
-    field.setAttribute('aria-autocomplete','list')
+    target().setAttribute('aria-controls',menu.id)
+    target().setAttribute('aria-autocomplete','list')
     trigger.setAttribute('aria-expanded','true')
     position()
     highlight(0)
@@ -857,7 +911,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
     const listen=(host,name,fn)=>host?.addEventListener(name,fn,{signal:watch.signal,capture:true})
     if(!inlineSearch){
       listen(document,'pointerdown',e=>{if(!menu.contains(e.target) && e.target!==trigger) close()})
-      listen(document,'focusin',e=>{if(e.target!==field && !menu.contains(e.target)) close()})
+      listen(document,'focusin',e=>{if(e.target!==target() && !menu.contains(e.target)) close()})
       listen(window,'resize',position)
       listen(window.visualViewport,'resize',position)
       listen(document,'scroll',e=>{if(e.target!==menu) position()})
@@ -875,7 +929,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
       },220)
       return
     }
-    const candidates=references().filter(r=>r.kind!=='Machine'||option(r.id))
+    const candidates=references().filter(r=>r.kind!=='Machine'||!!chooseReference||option(r.id))
     if(references.notes) candidates.splice(Math.min(2,candidates.filter(r=>r.kind==='Workflow').length),0,
       {kind:'Note',name:'Search Notes',detail:'Type @note and a word from your note',search:true})
     const terms=filter.split(/\s+/)
@@ -883,7 +937,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
     if(category) terms.shift()
     const matches=candidates.filter(r=>(!category || r.kind.toLowerCase()===category) &&
       terms.every(term=>(r.kind+' '+r.name+(r.kind==='Tool'?' '+r.id:'')).toLowerCase().includes(term)))
-    const universe=/^universe(?:\s+(.*))?$/u.exec(filter)
+    const universe=/^universes?(?:\s+(.*))?$/u.exec(filter)
     if(references.universe && (!category || universe)){
       const controller=search=new AbortController()
       if(universe) present([],'Searching Universe…')
@@ -892,8 +946,8 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
         try{
           const rows=await references.universe(universe?.[1]??(universe?'':filter),controller.signal)
           if(!controller.signal.aborted && field.isConnected)
-            present(universe?rows:[...matches,...rows],universe?'No accessible Universe entries. Unlock Universe and try again.':undefined)
-        }catch{if(!controller.signal.aborted && universe) present([],'Could not search Universe. Unlock Universe and try again.')}
+            present(universe?rows:[...matches,...rows],universe?'No matching entries in available universes.':undefined)
+        }catch{if(!controller.signal.aborted && universe) present([],'Could not search Universes. Try again.')}
       },220)
     }else present(matches)
   }
@@ -908,10 +962,10 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
       for(const b of chips.children) b.setAttribute('aria-expanded','false')
     }
     paint()
-    if(composing || event.isComposing || document.activeElement!==field) return close()
+    if(composing || event.isComposing || document.activeElement!==target()) return close()
     if(inlineSearch){
       if(field.value.startsWith('@Universe[')) return close()
-      return suggest(0,field.value.length,'Universe '+field.value)
+      return suggest(0,field.value.length,[searchKind,field.value].filter(Boolean).join(' '))
     }
     if(!field.value.includes('@')) return close()
     const {selectionStart:from,selectionEnd:to}=field
@@ -922,9 +976,9 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
   on(field,'input',change)
   on(field,'compositionstart',()=>{composing=true;close()})
   on(field,'compositionend',e=>{composing=false;change(e)})
-  on(field,'keydown',e=>{
+  const keydown=e=>{
     if(e.isComposing || composing) return
-    if(!range && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !field.readOnly &&
+    if(!chooseReference && !range && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !field.readOnly &&
        e.key==='Backspace' && field.selectionStart===field.selectionEnd){
       const end=field.selectionStart,before=field.value.slice(0,end)
       for(const key of snapshots.keys()){
@@ -946,8 +1000,10 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
       if(items[index]) insert(items[index])
       else close()
     }else if(items.length) highlight((index+(e.key==='ArrowDown'?1:-1)+items.length)%items.length)
-  },true)
+  }
+  on(field,'keydown',keydown,true)
+  if(anchor) on(anchor(true),'keydown',keydown,true)
   refresh()
-  return {element:root,open,read,refresh,restore,addDiagram,snapshot:()=>new Map(snapshots),
+  return {element:root,open,close,read,refresh,restore,addDiagram,snapshot:()=>new Map(snapshots),
     dispose(){drawController?.abort();drawing?.remove();events.abort();close();snapshots.clear();trigger.remove();root.remove()}}
 }

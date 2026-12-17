@@ -1,9 +1,10 @@
+import icons from '/icons.js'
 import {previewHistory} from '/note-previews.js'
 import {noteRich,notePreview} from '/note-rich.js'
 import {noteSource} from '/note-source.js'
 import {noteRecorder} from '/note-recorder.js'
 import {fitsNoteDocument,noteDocumentBytes,noteDocumentMessage,noteRows,longNoteSource,moveNoteAnchor} from '/note-lines.js'
-import {mentionField,promptLimit,universeMentionSource} from '/workflows.js'
+import {mentionField,promptLimit} from '/workflows.js'
 import {writingOptions} from '/agent-routing.js'
 
 const editors=new WeakMap()
@@ -1081,6 +1082,7 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
     media.dispose()
     mentions?.dispose()
     noteMention?.close()
+    noteReferences?.dispose()
     recorder.dispose()
     transcript.dispose()
     rich.dispose()
@@ -1220,58 +1222,18 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
   shareButton.hidden=!publicShare
   shareButton.onclick=async()=>{
     if(blocked() || sharing) return
-    const panel=sharing=document.createElement('dialog')
-    panel.className='ne-link-dialog'
-    panel.setAttribute('aria-label','Share note')
-    panel.innerHTML='<h3>Share note</h3><p>Anyone with the link can read the shared text. Files and future edits stay private until you update the shared version.</p><label hidden>Public link<input readonly></label><p role="status"></p><div class="ne-buttons"><button type="button" class="ne-btn" data-copy hidden>Copy link</button><button type="button" class="ne-btn" data-revoke hidden>Stop sharing</button><button type="button" class="ne-btn ne-primary" data-share>Create public link</button><button type="button" class="ne-btn" data-close>Close</button></div>'
-    root.append(panel)
-    const input=panel.querySelector('input'),feedback=panel.querySelector('[role=status]')
-    const create=panel.querySelector('[data-share]'),revoke=panel.querySelector('[data-revoke]'),copy=panel.querySelector('[data-copy]')
-    let slug,busy=false,viewOnly=false
-    function show(){
-      const live=typeof slug==='string' && /^[\w-]{24}$/.test(slug)
-      input.parentElement.hidden=copy.hidden=revoke.hidden=!live
-      input.value=live?'https://luma.kaikoh.io/workspace/public/notes/'+slug:''
-      create.textContent=live?'Update shared note':'Create public link'
-      create.disabled=viewOnly || busy
-      copy.disabled=revoke.disabled=busy
-    }
-    async function run(op){
-      if(busy) return
-      busy=true
-      feedback.textContent=op==='publicNoteStatus'?'Checking link…':'Updating link…'
-      show()
-      try{
+    const {openNoteShare}=await import('/note-library.js')
+    if(blocked() || sharing || !shareButton.isConnected) return
+    sharing=openNoteShare(root,{trigger:shareButton,onClose:()=>{sharing=undefined},
+      request:async op=>{
         if(op==='sharePublicNote'){
           if(!draft.value.trim()) throw Error('Write something before sharing.')
           if(saver) await saver.flush()
           else if(draft.value!==original) throw Error('Save the note before sharing.')
         }
-        if(disposed || !panel.open) return
-        ;({slug}=await publicShare(op))
-        feedback.textContent=op==='revokePublicNote'?'Sharing stopped.':''
-      }catch(error){
-        if(op==='publicNoteStatus') viewOnly=true
-        feedback.textContent=error.message||'Couldn’t update sharing.'
-      }finally{busy=false;show()}
-    }
-    panel.querySelector('[data-close]').onclick=()=>panel.close()
-    panel.addEventListener('keydown',event=>{
-      if(event.key==='Escape' && !event.isComposing){event.preventDefault();panel.close()}
-    })
-    panel.onclose=()=>{
-      panel.remove()
-      if(sharing===panel) sharing=undefined
-      if(!disposed) shareButton.focus({preventScroll:true})
-    }
-    create.onclick=()=>run('sharePublicNote')
-    revoke.onclick=()=>run('revokePublicNote')
-    copy.onclick=async()=>{
-      try{await navigator.clipboard.writeText(input.value);feedback.textContent='Link copied.'}
-      catch{input.select();feedback.textContent='Copy the selected link.'}
-    }
-    panel.showModal()
-    await run('publicNoteStatus')
+        if(disposed) throw Error('Reopen the note to share.')
+        return publicShare(op)
+      }})
   }
   let selectingCommand=false
   const saver=autosave?noteSaver({
@@ -1311,9 +1273,12 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
     uploadAt=rich.selection()?.end??draft.selectionEnd
     filePicker.click()
   }:undefined
-  const rich=noteRich(draft,{announce,blocked,insertChecklist,workflow,devices:references?.devices,attach,
+  const rich=noteRich(draft,{announce,blocked,insertChecklist,workflow,devices:references?.devices,attach,references,
     askDiagram:tools.hidden?undefined:(range,event)=>selectNote(range,event,false,true)})
-  const universeSource=universeMentionSource(references)
+  const noteReferences=references && mentionField(draft,{references,enabled:()=>!blocked(),
+    anchor:always=>always || !rich.surface.hidden?rich.surface:draft,
+    chooseReference:(from,to,value)=>rich.replaceRange(from,to,value)})
+  if(noteReferences) rich.surface.after(noteReferences.element)
   let noteMention
   async function insertUniverse({text,start,end}){
     if(blocked() || noteMention || draft.value!==text) return
@@ -1336,19 +1301,14 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
         if(!event.repeat) panel.close()
       }
     })
-    const picker=mentionField(search,{references:universeSource,inlineSearch:true})
+    let reference
+    const picker=mentionField(search,{references,inlineSearch:true,searchKind:'Universe',
+      chooseReference:(_from,_to,value)=>{reference=value;panel.close()}})
     noteMention=panel
     actions.append(cancel)
     panel.append(heading,search,picker.element,actions)
     root.append(panel)
     const closed=new Promise(resolve=>{panel.onclose=resolve})
-    let reference
-    search.addEventListener('input',()=>{
-      const token=/^@Universe\[([a-f0-9-]{36}|system)\]\s*$/.exec(search.value)?.[0]?.trim()
-      if(!token) return
-      reference=token
-      panel.close()
-    })
     try{
       panel.showModal()
       picker.open('Universe')
@@ -1360,7 +1320,7 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
     }
     if(!current() || blocked()) return
     if(draft.value!==text) return announce('The note changed. Choose the reference again.',true)
-    if(reference) rich.replaceRange(start,end,reference+' ')
+    if(reference) rich.replaceRange(start,end,reference)
     else rich.focus({preventScroll:true})
   }
   media=noteMedia(root,draft,rich,recorder,transcript,blocked,highlight,id=>{
@@ -1411,7 +1371,7 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
     },true)
   }
   const commands=noteCommands(root,rich,draft,{id:radioGroup+'-commands',announce,blocked,workflow,media,attach,onActivity,
-    universe:universeSource?insertUniverse:undefined,
+    universe:references?.universe?insertUniverse:undefined,
     pause:()=>{selectingCommand=true;saver?.idle()},
     resume:()=>{selectingCommand=false;saver?.changed()},
     write:tools.hidden?null:()=>{
@@ -1654,7 +1614,7 @@ function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,wo
     ['☑','Checklist','todo task checkbox',block('- [ ] ')],
     ['▦','Table','grid columns rows',{block:true,value:'| Heading 1 | Heading 2 |\n| --- | --- |\n|  |  |\n',select:[2,11]}],
     ['◇','Diagram','flowchart chart draw boxes arrows canvas',rich.diagram],
-    ['@','Universe reference','mention knowledge base link',universe],
+    [null,'Universe reference','mention knowledge base link',universe],
     ['✧','Ask AI','write summarize custom task prompt model',write],
     ['↳','Workflow','apply saved instructions',workflow],
     ['◉','Record audio','microphone meeting start recording',()=>record('record')],
@@ -1772,7 +1732,8 @@ function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,wo
       if(title==='Record screen') item.dataset.command='screen'
       item.setAttribute('role','option')
       symbol.setAttribute('aria-hidden','true')
-      symbol.textContent=icon
+      if(icon===null) symbol.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">'+icons.Globe+'</svg>'
+      else symbol.textContent=icon
       item.append(symbol,title)
       item.onpointermove=e=>{if(e.pointerType==='mouse' && selected!==i) mark(i)}
       item.onclick=()=>choose(i)

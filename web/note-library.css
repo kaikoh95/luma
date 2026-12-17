@@ -232,3 +232,22 @@
 .ne-files .nf-confirm{background:var(--ne-alert)}
 .ne-files :is(button,a):hover{text-decoration:underline}
 .ne-files .nf-preview{flex:1 0 100%;width:100%;min-width:0;max-height:45vh;border-radius:10px;object-fit:contain;margin:5px auto 0}
+
+dialog.nl-share-dialog{
+  box-sizing:border-box;position:fixed;inset:0;width:min(400px,calc(100vw - 28px));max-height:calc(100dvh - 28px);
+  margin:auto;padding:20px;overflow:auto;border:1px solid var(--line,#d8e2e0);border-radius:20px;
+  color:var(--ink,#192523);background:var(--surface,#fff);text-align:start
+}
+.nl-share-dialog::backdrop{background:#071d1c66}
+.nl-share-dialog h3{margin:0 0 12px;font-size:18px;font-weight:650}
+.nl-share-dialog p{margin:0 0 10px;font-size:14px;line-height:1.55}
+.nl-share-dialog [role=status]:empty,.nl-share-dialog [hidden]{display:none!important}
+.nl-share-dialog label{display:grid;gap:6px;margin-block:10px;font-size:13px}
+.nl-share-dialog input{box-sizing:border-box;width:100%;min-height:42px;padding:8px 10px;border:1px solid var(--line);border-radius:10px}
+.nl-share-dialog .nl-share-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:16px}
+.nl-share-dialog .nl-share-actions button{
+  min-height:40px;margin:0;padding:7px 12px;border:1px solid var(--line,#d8e2e0);border-radius:10px;
+  background:var(--surface,#fff);color:inherit;font:inherit;font-size:14px;font-weight:600
+}
+.nl-share-dialog .nl-share-actions .nl-share-primary{background:#83dfc5;color:#0d342e;border-color:transparent}
+.nl-share-dialog button:disabled{opacity:.58}

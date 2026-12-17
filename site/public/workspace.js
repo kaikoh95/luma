@@ -84,7 +84,28 @@ const universeRuntime={
   remove:()=>task('universeEnrollment',{op:'remove'})
 }
 let universeView
-const references=referenceSource(()=>latest,(query,signal)=>task('organizer',query,undefined,signal),(query,signal)=>universe?.search(query,signal)||[])
+function coordinatorUniverseSender(target,scope){
+  return (data,signal)=>{
+    if(!target || peer!==target || generation!==scope) throw Error('Reopen Universes in the current workspace.')
+    return task('localUniverse',data,undefined,signal)
+  }
+}
+const references=referenceSource(()=>latest,(query,signal)=>task('organizer',query,undefined,signal),async(query,signal)=>{
+  const target=peer,scope=generation, login=binding
+  const send=coordinatorUniverseSender(target,scope)
+  const [local,{universeClient,universeRelay,searchUniverses}]=await Promise.all([
+    target?send({op:'status'},signal).catch(()=>null):null,import('/universe-client.js')
+  ])
+  if(signal.aborted || scope!==generation || target!==peer || login!==binding) return []
+  const available=[]
+  if(local?.available){
+    coordinatorUniverse??=universeClient(universeRelay(send))
+    available.push({label:'Coordinator · '+local.id,client:coordinatorUniverse,unlock:()=>send({op:'key'})})
+  }
+  if(accountUniverse?.unlocked())
+    available.push({label:'Linked workspace'+(local?.linkedId?' · '+local.linkedId:''),client:accountUniverse})
+  return searchUniverses(available,query,signal)
+})
 const chatRefs=mentionField(editor,{references,checkLength:false,buttonHost:$('ask').querySelector('.grow'),
   enabled:()=>!!latest?.agent?.enabled,machine:$('target')})
 editor.after(chatRefs.element)
@@ -966,15 +987,12 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
       loader.setAttribute('aria-label','Loading Universes')
       host.replaceChildren(loader)
       const target=peer
-      const send=(data,signal)=>{
-        if(!target || peer!==target || generation!==scopeAtOpen) throw Error('Reopen Universes in the current workspace.')
-        return task('localUniverse',data,undefined,signal)
-      }
+      const send=coordinatorUniverseSender(target,scopeAtOpen)
       const localState=target?send({op:'status',entry:node}).catch(()=>null):null
       Promise.all([import('/universe-page.js'),localState]).then(([{universePage,universeClient,universeHttp,universeRelay},localState])=>{
         if(view.route()!=='universes' || generation!==scopeAtOpen || $('desk').hidden || universeView) return
         accountUniverse??=universeClient(universeHttp())
-        if(localState?.available) coordinatorUniverse=universeClient(universeRelay(send))
+        if(localState?.available) coordinatorUniverse??=universeClient(universeRelay(send))
         function open(choice){
           universeView?.dispose()
           universeChoice=choice
@@ -995,10 +1013,12 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
             classify:target?id=>task('universeClassify',{id,...(local?{scope:'local'}:{})}):undefined,
             devices:()=>(latest?.devices||[]).filter(d=>d.platform!=='web' && !d.shared && d.accountId==='owner'),
             deviceScope:()=>local?localState.id:target?.pool,
-            references:id=>(latest?.workflows||[]).filter(row=>universeReferences(JSON.stringify(row)).includes(id)).map(row=>row.name)})
+            mentionReferences:references,discover,references:id=>(latest?.workflows||[]).filter(row=>universeReferences(JSON.stringify(row)).includes(id)).map(row=>row.name)})
           universeView.show(currentWorkspace().id)
         }
-        open(localState?.available && (universeChoice==='local' || localState.entryLocal)?'local':'linked')
+        const requested=new URLSearchParams(location.search).get('space')
+        open(localState?.available && (requested===localState.id || localState.entryLocal ||
+          (!requested && universeChoice==='local'))?'local':'linked')
       }).catch(error=>{if(loader.isConnected) host.textContent=error.message||'Could not load Universes. Reopen this page to try again.'})
     }
   }else if(universeView){

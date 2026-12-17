@@ -189,7 +189,18 @@ export class CloudTasks {
   async publicNote(self,op,note,text){
     requireThat(this.signedIn && (self===baseId || this.pairingOwner(self)),403,'Sign in on the coordinator to share a note.')
     const {key}=this.hub.data.cloud
-    const result=await this.send({op,key,note,...(text===undefined?{}:{text})},{signal:this.controller.signal,timeout:12000})
+    let result
+    try{
+      result=await this.send({op,key,note,...(text===undefined?{}:{text})},{signal:this.controller.signal,timeout:12000})
+    }catch(error){
+      if([400,404,405,501].includes(error.relayStatus))
+        throw Object.assign(new Problem(503,'This portal version does not support public note links yet.'),{definitelyUnpublished:true})
+      if(error.relayStatus===401 || error.relayStatus===403)
+        throw Object.assign(new Problem(403,'Sign in to Luma on the coordinator to manage public links.'),{definitelyUnpublished:true})
+      if(error.relayStatus===429)
+        throw Object.assign(new Problem(429,'Too many public link requests. Try again in a moment.'),{definitelyUnpublished:true})
+      throw new Problem(503,'The portal could not be reached to manage this public link. Try again.')
+    }
     requireThat(result?.slug===null || typeof result?.slug==='string' && /^[\w-]{24}$/.test(result.slug),503,'Could not verify the public link.')
     return result
   }

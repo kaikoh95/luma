@@ -67,7 +67,7 @@ test('complete binary original at the supported limit survives another surface a
   assert.equal(retrieved.name,'sample.bin')
   assert.equal(createHash('sha256').update(new Uint8Array(await retrieved.blob.arrayBuffer())).digest('hex'),
     createHash('sha256').update(input).digest('hex'))
-  await assert.rejects(b.add(makeEntry({}),new File([input,new Uint8Array(1)],'larger.bin')),/25 MB/)
+  await assert.rejects(b.add(makeEntry({}),new File([input,new Uint8Array(1)],'larger.bin')),/25 MiB/)
   await b.change(graph=>{graph.garbage.push(entry.id);graph.entries=[]})
   await b.clean()
   assert.equal(db.originals.size,0)
@@ -136,7 +136,7 @@ test('a linked coordinator uses a one-use account lease and revocation closes st
   await writeFile(join(dir,'universe-system-guidance.txt'),'Internal prompt fixture',{mode:0o600})
   const guidance=(await runtime.retrieve('mac','Consult @System'))[0].text
   assert.match(guidance,/Luma workspace pages/)
-  assert.doesNotMatch(guidance,/Internal prompt fixture/)
+  assert.match(guidance,/Internal prompt fixture/)
   await assert.rejects(runtime.retrieve('guest','Consult @System'),/owner workspace/)
   const {challenge}=await runtime.enrollment('owner-link',{op:'start',automatic:true})
   assert.equal(challenge,request.challenge)

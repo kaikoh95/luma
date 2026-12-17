@@ -238,7 +238,7 @@ export function prepareNotePreview(hub,self,data,metrics,{receipt,guard}={}){
   }
   const run=async()=>{
     check()
-    const entries=receipt?.universe??await hub.universe?.retrieve(self,[instructions,data.text].filter(Boolean).join('\n\n'))
+    const entries=receipt?.universe??await hub.universe?.retrieve(self,[instructions,data.text].filter(Boolean).join('\n\n'),[],{includeDiagramReferences:true})
     check()
     let result
     try{

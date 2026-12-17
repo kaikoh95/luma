@@ -1,4 +1,4 @@
-import {mentionField,universeMentionSource} from '/workflows.js'
+import {instructionMentions} from '/workflows.js'
 import {constellationArt} from '/constellation.js'
 import {workflowTarget,workflowAnnotation as note,workflowStep as step,workflowShapeSize as shapeSize,workflowSize} from '/workflow-plan.js'
 import icons from '/icons.js'
@@ -487,7 +487,6 @@ export function workflowCanvas(host,{graph,devices=[],configure,references,onCha
     }
   }
   let mentions
-  const universeSource=universeMentionSource(references)
   function inspect(){
     mentions?.dispose()
     inspector.replaceChildren()
@@ -566,8 +565,8 @@ export function workflowCanvas(host,{graph,devices=[],configure,references,onCha
         actions.append(settings(n))
     }
     editText(instructions,link||n,'instructions',refreshActions)
-    if(universeSource){
-      mentions=mentionField(instructions,{references:universeSource})
+    if(references){
+      mentions=instructionMentions(instructions,references)
       extra.append(mentions.element)
     }
     refreshActions()

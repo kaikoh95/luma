@@ -120,6 +120,7 @@ export function handleOrganizer(hub,self,data,metrics){
   const notebook=owner?hub.data.notes:hub.data.memberNotes?.[account.id]??[]
   const readable=()=>owner?visibleNotes(hub,self):notebook
   const writing=()=>owner?noteWriter(hub,self):{enabled:false}
+  const publicShareV1=owner && hub.publicNotes?.signedIn===true
   const files=owner && !!hub.noteFiles && canAttach(hub,self)
   const project=row=>item('notes',row,files)
   if(['publicNoteStatus','sharePublicNote','revokePublicNote'].includes(op)){
@@ -131,15 +132,25 @@ export function handleOrganizer(hub,self,data,metrics){
     return withShareChange(hub,id,async()=>{
       const current=readable().find(row=>row.id===id)
       requireThat(current,404,'This note is no longer available.')
+      const newShare=op==='sharePublicNote' && !hub.data.sharedNoteIds?.includes(id)
       if(op==='sharePublicNote'){
         requireThat(version===project(current).version && current.text.trim(),409,'Save the latest note before sharing.')
         hub.data.sharedNoteIds??=[]
-        if(!hub.data.sharedNoteIds.includes(id)){
+        if(newShare){
           hub.data.sharedNoteIds.push(id)
           try{hub.save()}catch(error){hub.data.sharedNoteIds.pop();throw error}
         }
       }
-      return hub.publicNotes.publicNote(self,op,id,op==='sharePublicNote'?current.text:undefined)
+      try{
+        return await hub.publicNotes.publicNote(self,op,id,op==='sharePublicNote'?current.text:undefined)
+      }catch(error){
+        if(newShare && error.definitelyUnpublished){
+          const tracked=hub.data.sharedNoteIds
+          hub.data.sharedNoteIds=tracked.filter(value=>value!==id)
+          try{hub.save()}catch{hub.data.sharedNoteIds=tracked}
+        }
+        throw error
+      }
     })
   }
   if(op==='published' || op==='publish'){
@@ -188,7 +199,7 @@ export function handleOrganizer(hub,self,data,metrics){
       requireThat(!task.checked,409,'This task is complete. Choose an open task.')
       return {note:{id,version},openLine:data.checkLine}
     }
-    return {autosave:true,publishV1:true,previewHistoryV1:owner,publicShareV1:owner && hub.publicNotes?.signedIn===true,writing:writing(),...(files?{attachmentsV1:noteFileLimits}:{}),...(note?{note:project(note)}:{})}
+    return {autosave:true,publishV1:true,previewHistoryV1:owner,publicShareV1,writing:writing(),...(files?{attachmentsV1:noteFileLimits}:{}),...(note?{note:project(note)}:{})}
   }
   const {noteFilter='all',noteQuery=''}=data
   requireThat(['all','pinned','drafts','tasks'].includes(noteFilter),400,'Choose all notes, pinned notes, drafts or open tasks.')
@@ -284,6 +295,6 @@ export function handleOrganizer(hub,self,data,metrics){
   const notes=library(readable(),notePage,noteFilter,noteQuery.trim(),op==='create' && kind==='notes',project)
   const clockRows=owner?hub.data.timers:[]
   const timers=page(clockRows,timerPage,'timers')
-  return {now,autosave:true,writing:writing(),pageSize:size,...notes,
+  return {now,autosave:true,writing:writing(),publicShareV1,pageSize:size,...notes,
     timers:timers.items,timerPage:timers.index,totalTimers:clockRows.length}
 }

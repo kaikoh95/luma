@@ -31,7 +31,7 @@ await portalFixture(async({page,hub,web,chatId,open,settled,refresh,history,chat
   async function save(name,prompt){
     await editor.getByLabel('Name (optional)').fill(name)
     await editor.getByLabel('Instructions').fill(prompt)
-    await button(editor,'Save workflow').evaluate(el=>{el.click();el.click()})
+    await button(editor,'Save').evaluate(el=>{el.click();el.click()})
     await editor.waitFor({state:'detached'})
     await card.getByRole('heading',{name,exact:true}).waitFor()
     await settled()
@@ -341,7 +341,7 @@ await portalFixture(async({page,hub,web,settled,refresh})=>{
     await button(editor,'Export PNG').scrollIntoViewIfNeeded()
     await page.screenshot({path:process.env.LUMA_SHOTS+'/flow-portal-exports-320.png'})
   }
-  await button(editor,'Save workflow').click()
+  await button(editor,'Save').click()
   await button(library,'Run workflow').waitFor()
   await settled()
   const [item]=hub.data.workflows

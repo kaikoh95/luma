@@ -8,7 +8,6 @@ Install Docker and the [Supabase CLI](https://supabase.com/docs/guides/local-dev
 
 ```sh
 supabase start
-docker exec -i supabase_db_luma-standalone psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/universe-storage.sql
 docker exec -i supabase_db_luma-standalone psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/tests/installation.sql
 supabase stop
 ```
@@ -33,7 +32,7 @@ supabase db push --linked
 ```
 
 4. [Expose the Luma schema and configure sign-in](../docs/portal-accounts.md#database-access-checks). The CLI has already applied the SQL in step 1 of that guide. Add `luma` to the Data API's exposed schemas and preserve existing entries. Use the exact callbacks for your portal domain. Give the portal the canonical HTTPS Supabase project URL and publishable key. Enable `acl` before linking a pool.
-5. Apply [the Universe Storage setup](universe-storage.sql) as the project database owner after Storage is available. The script can be reapplied. Ensure the project upload limit permits at least 25 MiB plus 28 bytes.
+5. Ensure the project upload limit permits at least 25 MiB plus 28 bytes. The migrations create the private Universe bucket and its account policies.
 6. [Verify a fresh installation](../docs/self-hosting.md#verify-a-fresh-installation) using your portal and coordinator.
 
 Keep [config.toml](config.toml) for local development. Hosted Auth, SMTP and provider settings belong to your own project. Keep secrets out of Git. The portal expects a hosted Supabase URL even when you test the SQL locally.

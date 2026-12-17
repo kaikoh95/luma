@@ -135,32 +135,49 @@ export function universeClient(storage){
       return value
     })
   }
-  async function add(input,file,{unique=false}={}){
-    const key=verify(active),id=crypto.randomUUID()
-    if(file && file.size>universeOriginalLimit) throw Error('Choose an original up to 25 MB.')
+  async function withOriginal(file,id,update){
+    const key=verify(active)
+    if(file && file.size>universeOriginalLimit) throw Error('Choose an original up to 25 MiB.')
     const original=file?{id,name:universeName(file.name,220)||'Original',type:file.type}:undefined
-    if(file){
-      const boxed=await sealUniverseBytes(key.key,'original',id,await file.arrayBuffer())
-      verify(key)
-      await storage.original('PUT',id,boxed)
+    try{
+      if(original){
+        const boxed=await sealUniverseBytes(key.key,'original',id,await file.arrayBuffer())
+        verify(key)
+        await storage.original('PUT',id,boxed)
+      }
+      return await change(graph=>{verify(key);return update(graph,original)})
+    }catch(error){
+      // A lost acknowledgement can follow a successful write. Only delete
+      // an upload after checking that the current graph does not reference it.
+      if(original && key===active) try{
+        const {graph}=await read()
+        if(!graph.entries.some(entry=>entry.original?.id===id)) await storage.original('DELETE',id)
+      }catch{}
+      throw error
     }
-    try{return await change(graph=>{
-      verify(key)
+  }
+  function add(input,file,{unique=false}={}){
+    const id=crypto.randomUUID()
+    return withOriginal(file,id,(graph,original)=>{
       if(unique && graph.entries.some(entry=>entry.kind===input.kind && entry.title===input.title && entry.text===input.text))
         throw Error('This entry is already in the destination Universe.')
       const entry={...input,id,design:planetDesigns[crypto.getRandomValues(new Uint32Array(1))[0]%planetDesigns.length],
         ...(original?{original}:{}),createdAt:new Date().toISOString()}
       graph.entries.push(entry)
       return entry
-    })}catch(error){
-      // A timeout can happen after a commit. Read the current graph before
-      // removing the upload to avoid deleting a successfully linked object.
-      if(file && key===active) try{
-        const {graph}=await read()
-        if(!graph.entries.some(e=>e.id===id)) await storage.original('DELETE',id)
-      }catch{}
-      throw error
-    }
+    })
+  }
+  function edit(id,input,file,{removeOriginal=false}={}){
+    return withOriginal(file,crypto.randomUUID(),(graph,original)=>{
+      const entry=graph.entries.find(row=>row.id===id)
+      if(!entry) throw Error('This entry was removed. Reload Universe.')
+      if(original || removeOriginal){
+        if(entry.original) graph.garbage.push(entry.original.id)
+        if(original) entry.original=original
+        else delete entry.original
+      }
+      Object.assign(entry,input)
+    })
   }
   async function original(id){
     const {graph,entry}=await read()
@@ -193,7 +210,7 @@ export function universeClient(storage){
       if(current===epoch) active={scope,key,raw}
     }finally{if(active?.raw!==raw) raw.fill(0)}
   }
-  return {unlock,unlockWithDataKey,add,change,original,clean,createRecovery:createUniverseRecovery,
+  return {unlock,unlockWithDataKey,add,edit,change,original,clean,createRecovery:createUniverseRecovery,
     snapshot:signal=>read(signal).then(({graph})=>graph),
     status:async()=>({exists:!!(await storage.read()).row}),
     unlocked:()=>!!active,
@@ -208,4 +225,27 @@ export function universeClient(storage){
       const {graph}=await read(signal)
       return graph.entries.filter(entry=>matchUniverse(entry,query)).slice(0,20)
     }}
+}
+
+// Include the origin alongside each result. Entries with the same title in
+// different universes stay distinct, including each universe's System node.
+const pendingSearchUnlocks=new WeakMap()
+export async function searchUniverses(spaces,query,signal){
+  const results=await Promise.allSettled(spaces.map(async({label,client,unlock})=>{
+    signal?.throwIfAborted()
+    if(!client.unlocked() && unlock){
+      let pending=pendingSearchUnlocks.get(client)
+      if(!pending){
+        pending=client.unlockWithDataKey(unlock).finally(()=>pendingSearchUnlocks.delete(client))
+        pendingSearchUnlocks.set(client,pending)
+      }
+      await pending
+    }
+    const entries=await client.search(query,signal)
+    if(!query || 'system luma intelligence guidance'.includes(query.toLowerCase()))
+      entries.unshift({id:'system',title:'System',kind:'Luma Intelligence guidance'})
+    return entries.map(entry=>({...entry,universe:label}))
+  }))
+  signal?.throwIfAborted()
+  return results.flatMap(result=>result.status==='fulfilled'?result.value:[])
 }

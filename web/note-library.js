@@ -8,6 +8,7 @@ const icons={
   view:'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
   clip:'m20 11-8.8 8.8a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 1 1-2.8-2.8l8.5-8.5',
   edit:'m16 4 4 4M4 20l5-1L21 7a1.5 1.5 0 0 0 0-2l-2-2a1.5 1.5 0 0 0-2 0L5 15l-1 5Z',
+  share:'M12 15V3m-4 4 4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7',
   copy:'M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2Zm-5 5V5a2 2 0 0 1 2-2h10',
   remove:'M4 6h16M9 6V3h6v3M6 6l1 14a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7',
   tasks:'m3 6 2 2 4-5m3 3h9M3 16l2 2 4-5m3 3h9',
@@ -206,6 +207,65 @@ export function noteExcerpt(body,text,options){
     .catch(()=>{body.textContent='Open the note to view its contents.'})
 }
 
+export function openNoteShare(host,{request,trigger,onClose}){
+  const panel=document.createElement('dialog')
+  panel.className='nl-share-dialog'
+  panel.setAttribute('aria-label','Share note')
+  panel.innerHTML='<h3>Share note</h3><p>Anyone with the link can read this snapshot. Your files and future edits stay private.</p>'+
+    '<label hidden>Public link<input readonly></label><p role="status"></p><div class="nl-share-actions">'+
+    '<button type="button" data-retry hidden>Retry</button><button type="button" data-copy hidden>Copy link</button>'+
+    '<button type="button" data-revoke hidden>Stop sharing</button><button type="button" data-share class="nl-share-primary">Create public link</button>'+
+    '<button type="button" data-close>Close</button></div>'
+  host.append(panel)
+  const input=panel.querySelector('input'),feedback=panel.querySelector('[role=status]')
+  const get=name=>panel.querySelector('[data-'+name+']')
+  const create=get('share'),revoke=get('revoke'),copy=get('copy'),retry=get('retry')
+  let slug,busy=false,lastError
+  function show(){
+    const live=typeof slug==='string' && /^[\w-]{24}$/.test(slug)
+    input.parentElement.hidden=copy.hidden=revoke.hidden=!live
+    input.value=live?'https://luma.kaikoh.io/workspace/public/notes/'+slug:''
+    create.textContent=live?'Update shared note':'Create public link'
+    retry.hidden=!lastError || live
+    create.disabled=busy || !!lastError && !live
+    copy.disabled=revoke.disabled=retry.disabled=busy
+  }
+  async function run(op){
+    if(busy) return
+    busy=true
+    feedback.textContent=op==='publicNoteStatus'?'Checking link…':'Updating link…'
+    show()
+    try{
+      ;({slug}=await request(op))
+      if(!panel.open) return
+      lastError=undefined
+      feedback.textContent=op==='revokePublicNote'?'Sharing stopped.':''
+    }catch(error){
+      if(!panel.open) return
+      if(op==='publicNoteStatus') lastError=error
+      feedback.textContent=error.message||'Couldn’t update the public link.'
+    }finally{busy=false;if(panel.open) show()}
+  }
+  get('close').onclick=()=>panel.close()
+  panel.addEventListener('keydown',event=>event.stopPropagation())
+  panel.onclose=()=>{
+    panel.remove()
+    onClose?.()
+    if(trigger?.isConnected)
+      trigger.focus({preventScroll:true})
+  }
+  create.onclick=()=>run('sharePublicNote')
+  revoke.onclick=()=>run('revokePublicNote')
+  retry.onclick=()=>run('publicNoteStatus')
+  copy.onclick=async()=>{
+    try{await navigator.clipboard.writeText(input.value);feedback.textContent='Link copied.'}
+    catch{input.select();feedback.textContent='Copy the selected link.'}
+  }
+  panel.showModal()
+  void run('publicNoteStatus')
+  return panel
+}
+
 export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule,blank}){
   mounted.get(host)?.dispose()
   const root=make('div'),search=make('input','query')
@@ -235,7 +295,7 @@ export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule,
   root.append(field,tools,warning,results)
   clear.hidden=empty.hidden=warning.hidden=pages.hidden=true
   host.replaceChildren(root)
-  let filter='all',page=0,disposed=false,composing=false,version=0,timer,queued,running,loaded=false,planner
+  let filter='all',page=0,disposed=false,composing=false,version=0,timer,queued,running,loaded=false,planner,sharing
   const active=()=>!disposed && root.parentNode===host && root.isConnected
   const query=()=>search.value.trim()
   const blocked=()=>!active() || !!queued || !!running || !warning.hidden
@@ -502,7 +562,7 @@ export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule,
     ;(tasks.length>1?pick:draft).focus()
   }
 
-  function card(note,expanded,publishV1){
+  function card(note,expanded,publishV1,publicShareV1){
     const pinned=!!note.pinned
     const pin=button(pinned?'Unpin note':'Pin note','pin',()=>mutate(note,{op:'pin',pinned:!pinned}),'pin')
     pin.setAttribute('aria-pressed',String(pinned))
@@ -517,7 +577,17 @@ export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule,
     pencil.append(make('span','','Edit'))
     const node=make('article','card')
     const view=viewNoteButton(node,note,{edit,copy,status,blocked,load,publishV1})
-    const head=make('div','head',pin,noteMeta(note,publishV1),view,pencil,action('Delete','remove',remove))
+    const head=make('div','head',pin,noteMeta(note,publishV1),view,pencil)
+    if(publicShareV1){
+      const share=button('Share note','share',()=>{
+        if(blocked() || sharing || document.querySelector('dialog[open]')) return
+        sharing=openNoteShare(root,{trigger:share,onClose:()=>{sharing=undefined},request:op=>
+          load({op,kind:'notes',id:note.id,version:note.version})})
+      },'share')
+      share.setAttribute('aria-haspopup','dialog')
+      head.append(share)
+    }
+    head.append(action('Delete','remove',remove))
     const tasks=noteLines(note.text),tags=new Set(noteTags(note.text).slice(0,3))
     node.append(head)
     node.classList.add('note')
@@ -613,12 +683,12 @@ export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule,
     const focus=document.activeElement
     const old=[...cards.children],byId=new Map(old.map(row=>[row.dataset.note,row]))
     const focused=old.find(row=>row.contains(focus))
-    const publishV1=snapshot.publishV1===true
+    const publishV1=snapshot.publishV1===true,publicShareV1=snapshot.publicShareV1===true
     const order=notes.map(note=>{
       const row=byId.get(note.id)
       const state=publishV1?(note.draft===true?'draft':'published'):undefined
-      if(row && row.dataset.version===note.version && row.dataset.state===state) return row
-      return card(note,row?.querySelector('.nl-more')?.getAttribute('aria-expanded')==='true',publishV1)
+      if(row && row.dataset.version===note.version && row.dataset.state===state && !!row.querySelector('.nl-share')===publicShareV1) return row
+      return card(note,row?.querySelector('.nl-more')?.getAttribute('aria-expanded')==='true',publishV1,publicShareV1)
     })
     if(planner && !order.includes(planner.row)){
       planner.close()
@@ -677,6 +747,7 @@ export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule,
     if(disposed) return
     disposed=true
     planner?.close()
+    sharing?.close()
     cards.querySelector('.nl-preview[open]')?.close()
     clearTimeout(timer)
     queued=null

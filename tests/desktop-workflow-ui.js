@@ -118,7 +118,7 @@ try{
   assert.deepEqual(draft.steps[1].handoffs,['Use verified items','Retain the original order.'])
   assert.equal(hub.data.workflows?.length??0,0)
   assert(await editor.isVisible())
-  await button(editor,'Save workflow').click()
+  await button(editor,'Save').click()
   await card.getByRole('heading',{name:'Weekly report'}).waitFor()
   assert.equal(hub.data.workflows.length,1)
   const [saved]=hub.data.workflows

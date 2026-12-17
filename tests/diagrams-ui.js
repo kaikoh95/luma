@@ -166,7 +166,7 @@ await portalFixture(async ({page,hub,settled})=>{
   assert(Number(fitted.split(' ')[2])<960)
   await tool('Insert diagram')
   await form.locator('.wf-canvas svg.dg-surface').waitFor()
-  await button(form,'Save workflow').click()
+  await button(form,'Save').click()
   await form.waitFor({state:'detached'})
   await settled()
   const diagram=hub.data.workflows[0].prompt.split('\n\n')[1]

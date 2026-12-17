@@ -1,4 +1,4 @@
-import {mentionField,universeMentionSource} from './workflows.js'
+import {instructionMentions} from './workflows.js'
 import {exportControls} from './diagram-export.js'
 
 // The Markdown block is also the model input. Positions are top-left pixels,
@@ -327,8 +327,8 @@ export function editDiagram({block='',maxLength=5000,signal,allowDelete=false,de
     '<div class="dg-footer"><span role="status"></span><span class="dg-count"></span>'+zoomControls+'</div>'+
     '<div class="dg-discard" hidden><strong>Discard your changes?</strong><button type="button" data-dg="keep">Keep editing</button><button type="button" data-dg="discard">Discard</button></div>'
   const find=q=>d.querySelector(q),tools=find('.dg-tools'),palette=find('.dg-palette'),canvas=surface(),field=find('input'),select=find('select')
-  const instructions=find('textarea'),universe=universeMentionSource(references)
-  const mentions=universe && mentionField(instructions,{references:universe})
+  const instructions=find('textarea')
+  const mentions=references && instructionMentions(instructions,references)
   if(mentions) instructions.after(mentions.element)
   const btn=k=>find('[data-dg="'+k+'"]'),hint=find('[role=status]'),confirm=find('.dg-discard')
   const downloads=exportControls(()=>({kind:'diagram',shapes}))

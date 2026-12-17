@@ -147,7 +147,21 @@ const universeRuntime={link:'https://luma.kaikoh.io/workspace/universes',
   unlock:()=>api('universe-unlock',{}),
   status:()=>api('universe-enrollment',{op:'status'}),remove:()=>api('universe-enrollment',{op:'remove'})}
 let universeView
-const references=referenceSource(()=>state,(query,signal)=>api('organizer',query,signal),(query,signal)=>universe?.search(query,signal)||[])
+function universeClients(universeClient,universeHttp){
+  const headers=()=>({Authorization:'Bearer '+token})
+  localUniverse??=universeClient(universeHttp('/v1/local-universe',headers))
+  linkedUniverse??=universeClient(universeHttp('/v1/universe',headers))
+}
+const references=referenceSource(()=>state,(query,signal)=>api('organizer',query,signal),async(query,signal)=>{
+  const [spaces,{universeClient,universeHttp,searchUniverses}]=await Promise.all([
+    api('universe-spaces',{},signal),import('./universe-client.js')
+  ])
+  signal.throwIfAborted()
+  universeClients(universeClient,universeHttp)
+  const available=[{label:'Coordinator · '+spaces.id,client:localUniverse,unlock:localUniverseRuntime.unlock}]
+  if(spaces.ready) available.push({label:'Linked workspace · '+spaces.linkedId,client:linkedUniverse,unlock:universeRuntime.unlock})
+  return searchUniverses(available,query,signal)
+})
 const chatRefs=mentionField(input,{references,checkLength:false,buttonHost:$('#composer .flex'),
   enabled:()=>canUseAgent() && ['home','chat'].includes(view),
   machine:{
@@ -1558,7 +1572,7 @@ async function mountLibrary(host){
       plan,canSchedule:schedules.canSchedule,blank:libraryBlank('notes','edit-note'),
       load:async data=>{
         if(!active()) throw Error('Reopen Notes.')
-        const read=['list','published','attachment'].includes(data.op)
+        const read=['list','published','attachment','publicNoteStatus'].includes(data.op)
         const snapshot=await api('organizer',data,read?signal:undefined)
         if(active() && !read) void refresh(true)
         return snapshot
@@ -2426,9 +2440,7 @@ function pagePatch(){
     content.append(loader)
     Promise.all([import('./universe-page.js'),api('universe-spaces',{entry:universeNodePathId(location.pathname)})]).then(([{universePage,universeClient,universeHttp},spaces])=>{
       if(view!=='universes' || universeView || !loader.isConnected) return
-      const headers=()=>({Authorization:'Bearer '+token})
-      localUniverse??=universeClient(universeHttp('/v1/local-universe',headers))
-      linkedUniverse??=universeClient(universeHttp('/v1/universe',headers))
+      universeClients(universeClient,universeHttp)
       function open(choice){
         universeView?.dispose()
         universeChoice=choice
@@ -2447,11 +2459,12 @@ function pagePatch(){
           navigate:id=>navigate('universes',id),
           devices:()=>state.devices.filter(d=>d.platform!=='web' && !d.shared && d.accountId==='owner'),
           deviceScope:()=>local?spaces.id:state.cloud?.machineId,
-          references:id=>(state.workflows||[]).filter(row=>universeReferences(JSON.stringify(row)).includes(id)).map(row=>row.name),
+          mentionReferences:references,discover,references:id=>(state.workflows||[]).filter(row=>universeReferences(JSON.stringify(row)).includes(id)).map(row=>row.name),
           classify:id=>api('universe-classify',{id,...(local?{scope:'local'}:{})})})
         universeView.show(universeNodePathId(location.pathname))
       }
-      open(spaces.entryLocal?'local':spaces.linkedId && universeChoice==='linked'?'linked':spaces.ready && !universeChoice?'linked':'local')
+      const requested=new URLSearchParams(location.search).get('space')
+      open(requested===spaces.id || spaces.entryLocal?'local':requested && requested===spaces.linkedId?'linked':spaces.linkedId && universeChoice==='linked'?'linked':spaces.ready && !universeChoice?'linked':'local')
     }).catch(error=>{if(loader.isConnected) content.textContent=error.message||'Could not load Universes. Reopen this page to try again.'})
   }
   if(view==='install' && replace) return ()=>{
