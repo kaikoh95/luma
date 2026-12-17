@@ -342,13 +342,14 @@ try {
   await phone.goto(landing)
   await phone.waitForSelector('#unavailable')
   const assertHome=async()=>{
-    const links=await phone.locator('#downloads a[id]').evaluateAll(items=>items.map(a=>[a.id,a.href]))
-    assert.equal(links.length,4)
-    assert.deepEqual(Object.fromEntries(links),Object.fromEntries(Object.entries(installers).map(([id,name])=>[id,release+name])))
+    const downloads=phone.locator('#downloads')
+    const links=await downloads.locator('a.build').evaluateAll(items=>items.map(a=>a.href))
+    assert.deepEqual(links,[...Object.keys(installers),'ios','android'].map(key=>landing+'/install/'+key))
+    assert.equal(await downloads.locator('a[download]').count(),0)
+    assert.equal(await downloads.getByRole('link',{name:'Instructions',exact:true}).getAttribute('href'),'/install')
     assert.doesNotMatch(await phone.locator('#downloads').innerText(),/checksum|source|icons|Tailscale|GitHub|setup prompt/i)
     assert.equal(await phone.locator('a[href*="SHA256"],a[href*="source.zip"],a[href*="App-Icons"],a[href*="arm64.zip"]').count(),0)
     assert.match(await phone.locator('#windows').innerText(),/unsigned/i)
-    assert.equal(await phone.locator('#downloads a.build').count(),6)
     assert.deepEqual(await phone.locator('#downloads a.mobile-source strong').allTextContents(),['iOS','Android'])
     assert.ok(await phone.locator('#faq #copy-setup').isHidden())
   }
@@ -394,9 +395,9 @@ try {
   assert.match(await phone.locator('#pricing').innerText(),/Luma charges no subscription or AI fees.*your own AI account.*Your provider’s rates and limits still apply/s)
   for(const key of ['ios','android']){
     const info=phoneSetup(key)
-    const card=phone.locator('#downloads a[href="#install-'+key+'"]')
+    const anchor=phone.locator('#setup a[href="#install-'+key+'"]')
     const guide=phone.locator('#install-'+key)
-    await card.click()
+    await anchor.click()
     await guide.locator('.setup-copy').waitFor()
     assert.equal(new URL(phone.url()).hash,'#install-'+key)
     assert.deepEqual(await guide.locator('ol li').allTextContents(),info.steps)
@@ -406,7 +407,7 @@ try {
     await fits(320)
     await accessible()
     await guide.locator(':scope > summary').click()
-    await card.press('Enter')
+    await anchor.press('Enter')
     await guide.locator('pre').waitFor()
   }
   await phone.click('#setup a[href="#installation"]')
@@ -459,6 +460,7 @@ try {
   for(const [id,ua] of Object.entries({macos:'Macintosh',windows:'Windows NT 10.0','linux-x64':'X11; Linux x86_64','linux-arm64':'X11; Linux aarch64'})){
     await phone.goto(landing+'/?fixture='+encodeURIComponent(ua))
     await phone.waitForSelector('#unavailable')
+    await assertHome()
     assert.equal(await phone.getAttribute('#recommended','href'),release+installers[id])
   }
   await phone.close()

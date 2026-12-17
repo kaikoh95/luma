@@ -100,7 +100,11 @@ export function assets(supabase){
     const versioned=type==='js'||type==='css'?path+'?v='+version:null
     pages.set(path,{type,files,versioned,pdf:entry.pdf})
   }
-  return {pages,version}
+  // Use the public installer links shipped by this portal, independent of
+  // the incoming origin, user, pool and any private pairing invitations.
+  const release=pages.get('/').files.identity.toString('utf8')
+    .match(/data-download="(https:\/\/github\.com\/[\w-]+\/[\w.-]+\/releases\/latest)\/download\//)?.[1]
+  return {pages,version,release}
 }
 async function read(req,limit){
   if(Number(req.headers['content-length'])>limit) throw new Error()
@@ -127,11 +131,7 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
   }:{})}:supabase
   const settings={clientId,secret,dir,origin,keys,sync:true,supabase:project}
   const auth=identity(settings),inbox=tasks(settings)
-  const {pages,version}=assets(supabase)
-  // Use the public installer links shipped by this portal, independent of
-  // the incoming origin, user, pool and any private pairing invitations.
-  const release=pages.get('/').files.identity.toString('utf8')
-    .match(/href="(https:\/\/github\.com\/[\w-]+\/[\w.-]+\/releases\/latest)\/download\//)?.[1]
+  const {pages,version,release}=assets(supabase)
   let releaseQR
   const byIP=new Map()
   let reset=0

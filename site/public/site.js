@@ -160,7 +160,7 @@ function returned() {
 window.addEventListener('focus', returned)
 document.addEventListener('visibilitychange', returned)
 
-// All packages remain available without JavaScript, an account or a working API.
+// Keep the recommended desktop download independent of the platform guide links.
 function desktopPlatform() {
   const ua = navigator.userAgent
   if (navigator.userAgentData?.mobile || /\bMobile\b/i.test(ua)) return ''
@@ -188,9 +188,9 @@ function recommend() {
     byId('open-app').hidden = true
     byId('member-home').querySelector('.caption').hidden = true
   }
-  const file = byId(platform)
-  link.href = file.href
-  link.querySelector('span').textContent = 'Download for ' + file.querySelector('strong').textContent
+  const card = byId(platform)
+  link.href = card.dataset.download
+  link.querySelector('span').textContent = 'Download for ' + card.querySelector('strong').textContent
   const requirements = {
     macos: 'Apple silicon · macOS 14 or later',
     windows: 'Windows x64 · Unsigned ZIP',

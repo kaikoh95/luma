@@ -94,7 +94,7 @@
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-    <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+    <symbol id="download-icon" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
     <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
     <symbol id="logout" viewBox="0 0 24 24"><path d="M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5M9 12h12m-4-4 4 4-4 4"/></symbol>
     <symbol id="external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
@@ -238,7 +238,7 @@
         <h1>Your AI. Your machines. <br><em>One Luma.</em></h1>
         <p>Use Luma to take notes, delegate multi-step tasks, schedule recurring work, and share your clipboard across paired machines. <strong>No Luma subscription required.</strong></p>
         <div class="actions">
-          <a class="primary" id="recommended" href="#downloads"><svg aria-hidden="true"><use href="#download"/></svg><span>Choose a download</span></a>
+          <a class="primary" id="recommended" href="#downloads"><svg aria-hidden="true"><use href="#download-icon"/></svg><span>Choose a download</span></a>
           <a class="text-link" id="all-platforms" href="#downloads">All platforms <svg aria-hidden="true"><use href="#arrow"/></svg></a>
         </div>
         <p class="caption" id="build-note">Free to download. No sign-in required.</p>
@@ -294,37 +294,37 @@
       <div class="heading">
         <div>
           <h2 id="download-title">Get Luma</h2>
-          <p>Download a desktop build or follow the steps to build the app for your phone.</p>
+          <p>Choose your device for setup steps and an AI installation prompt.</p>
         </div>
-        <a class="text-link" href="/install">Install Luma <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+        <a class="text-link" href="/install">Instructions <svg aria-hidden="true"><use href="#arrow"/></svg></a>
       </div>
       <div class="builds">
-        <a id="macos" class="build" href="https://github.com/kaikoh95/luma/releases/latest/download/Luma-macOS-arm64.dmg">
+        <a id="macos" class="build" href="/install/macos" data-download="https://github.com/kaikoh95/luma/releases/latest/download/Luma-macOS-arm64.dmg">
           <span class="platform teal"><svg aria-hidden="true"><use href="#laptop"/></svg></span>
           <span><strong>macOS</strong><small>Apple silicon · macOS 14+</small></span>
-          <svg aria-hidden="true"><use href="#download"/></svg>
+          <svg aria-hidden="true"><use href="#arrow"/></svg>
         </a>
-        <a id="windows" class="build" href="https://github.com/kaikoh95/luma/releases/latest/download/Luma-Windows-x64.zip">
+        <a id="windows" class="build" href="/install/windows" data-download="https://github.com/kaikoh95/luma/releases/latest/download/Luma-Windows-x64.zip">
           <span class="platform blue"><svg aria-hidden="true"><use href="#desktop"/></svg></span>
           <span><strong>Windows</strong><small>x64 · Unsigned ZIP</small></span>
-          <svg aria-hidden="true"><use href="#download"/></svg>
+          <svg aria-hidden="true"><use href="#arrow"/></svg>
         </a>
-        <a id="linux-x64" class="build" href="https://github.com/kaikoh95/luma/releases/latest/download/Luma-Linux-x64.tar.gz">
+        <a id="linux-x64" class="build" href="/install/linux-x64" data-download="https://github.com/kaikoh95/luma/releases/latest/download/Luma-Linux-x64.tar.gz">
           <span class="platform amber"><svg aria-hidden="true"><use href="#terminal"/></svg></span>
           <span><strong>Linux x64</strong><small>Intel or AMD · Desktop Linux</small></span>
-          <svg aria-hidden="true"><use href="#download"/></svg>
+          <svg aria-hidden="true"><use href="#arrow"/></svg>
         </a>
-        <a id="linux-arm64" class="build" href="https://github.com/kaikoh95/luma/releases/latest/download/Luma-Linux-arm64.tar.gz">
+        <a id="linux-arm64" class="build" href="/install/linux-arm64" data-download="https://github.com/kaikoh95/luma/releases/latest/download/Luma-Linux-arm64.tar.gz">
           <span class="platform violet"><svg aria-hidden="true"><use href="#terminal"/></svg></span>
           <span><strong>Linux Arm64</strong><small>Arm processors · Desktop Linux</small></span>
-          <svg aria-hidden="true"><use href="#download"/></svg>
+          <svg aria-hidden="true"><use href="#arrow"/></svg>
         </a>
-        <a class="build mobile-source" href="#install-ios">
+        <a class="build mobile-source" href="/install/ios">
           <span class="platform violet"><svg aria-hidden="true"><use href="#phone"/></svg></span>
           <span><strong>iOS</strong><small>Sign with Xcode on a Mac</small></span>
           <svg aria-hidden="true"><use href="#arrow"/></svg>
         </a>
-        <a class="build mobile-source" href="#install-android">
+        <a class="build mobile-source" href="/install/android">
           <span class="platform teal"><svg aria-hidden="true"><use href="#phone"/></svg></span>
           <span><strong>Android</strong><small>Build with Android Studio or Gradle</small></span>
           <svg aria-hidden="true"><use href="#arrow"/></svg>
@@ -383,6 +383,7 @@
         <details id="installation">
           <summary>How do I install Luma?</summary>
           <p>Choose your device on the <a href="/install">Install Luma page</a>. Keep system protections on. If your system blocks the app, stop the installation.</p>
+          <noscript><p id="install-help"><a href="https://github.com/kaikoh95/luma/releases/latest">Download a desktop build from GitHub</a></p></noscript>
           <dl class="systems">
             <dt>Mac</dt><dd><strong>Apple silicon · macOS 14 or later</strong>. Open the DMG, drag Luma to Applications and eject the disk image. Open Luma from Applications and check for its Dock icon. This development build is ad hoc signed without Apple notarization. Stop if macOS blocks it.</dd>
             <dt>Windows</dt><dd><strong>Windows x64 · Unsigned development build</strong>. On Windows, extract the entire ZIP under your user profile. Keep the coordinator folder beside Luma.exe. Open Luma.exe. Choose Start coordinator to host a dashboard here, or Connect to coordinator to join an existing one. Stop if Windows blocks this build.</dd>

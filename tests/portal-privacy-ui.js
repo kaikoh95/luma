@@ -41,8 +41,14 @@ try {
         assert.match(await guide.locator('ol').textContent(),key==='ios'?/Personal Team.*7 days/:/Android Studio.*Gradle.*adb/s)
         assert.match(await guide.locator('pre').textContent(),/device trust.*pairing/)
       }
-      assert.equal(await page.locator('#downloads a.build[href]').count(),6)
-      assert.deepEqual(await source.evaluateAll(rows=>rows.map(r=>r.getAttribute('href'))),['#install-ios','#install-android'])
+      const downloads=page.locator('#downloads')
+      assert.deepEqual(await downloads.locator('a.build').evaluateAll(rows=>rows.map(a=>
+        [a.querySelector('strong').textContent,a.getAttribute('href')])),[
+        ['macOS','/install/macos'],['Windows','/install/windows'],
+        ['Linux x64','/install/linux-x64'],['Linux Arm64','/install/linux-arm64'],
+        ['iOS','/install/ios'],['Android','/install/android']
+      ])
+      assert.equal(await downloads.getByRole('link',{name:'Instructions',exact:true}).getAttribute('href'),'/install')
       assert.match(await page.locator('#public-home p').first().textContent(),
         /Use Luma to take notes, delegate multi-step tasks, schedule recurring work, and share your clipboard across paired machines\. No Luma subscription required\./)
       assert.match(await page.locator('#member-home p').first().textContent(),
@@ -199,7 +205,7 @@ try {
       const rect=await support.boundingBox()
       assert.ok(rect.x>=0&&rect.x+rect.width<=width&&rect.height>=44&&rect.y>=0&&rect.y+rect.height<=801)
       assert.ok(await page.evaluate(()=>[document.documentElement,document.querySelector('.stage')].every(el=>!el||el.scrollWidth<=el.clientWidth)))
-      const scope=file==='workspace'?'[data-page=settings]':file==='privacy'?'header,main,footer':'header,.hero,.providers,#setup,#hosting,#pricing,#multiple-agents,#recurring-work,#privacy,#self-hosting,footer'
+      const scope=file==='workspace'?'[data-page=settings]':file==='privacy'?'header,main,footer':'header,.hero,.providers,#downloads,#setup,#hosting,#pricing,#multiple-agents,#recurring-work,#privacy,#self-hosting,footer'
       const violations=await page.evaluate(async selector=>(await window.axe.run(document.querySelectorAll(selector),{
         runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
       })).violations.map(v=>[v.id,v.nodes.map(n=>n.target)]),scope)
