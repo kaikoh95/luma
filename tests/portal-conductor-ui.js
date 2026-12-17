@@ -1044,7 +1044,7 @@ await portalFixture(async({page,hub,cloud,web,desk,chatId,turnId,open,settled,ot
   }))
   await auditPanel(page)
   assert.deepEqual(requests,[])
-  await panel.getByRole('button',{name:'Request screen'}).click()
+  await panel.getByRole('button',{name:'Request desktop access'}).click()
   await panel.getByRole('button',{name:'Cancel request'}).waitFor()
   assert.deepEqual(requests,[{op:'request',target:'mac',handoffId:step.id}])
   const session=assist.status('mac').session
@@ -1059,6 +1059,6 @@ await portalFixture(async({page,hub,cloud,web,desk,chatId,turnId,open,settled,ot
   assert.equal(await page.inputValue('#text'),'Keep this draft')
   await page.locator('.la-launch').click()
   await panel.getByRole('button',{name:'Stop sharing'}).click()
-  await panel.getByRole('button',{name:'Request screen'}).waitFor()
+  await panel.getByRole('button',{name:'Request desktop access'}).waitFor()
 })
 console.log('Portal popup requested only the matching manual desktop and preserved the page destination and draft.')

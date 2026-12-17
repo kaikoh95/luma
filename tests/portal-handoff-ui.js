@@ -279,7 +279,7 @@ await portalFixture(async({page,hub,web,desk,pair,cloud,open,refresh,settled,his
   await next.press('Enter')
   await ready(submit)
   assert(await page.locator('#handoff-title:focus').count())
-  assert(await next.isVisible(),'A pending request remains visible while reviewing its chat')
+  assert(await next.isHidden(),'The matching chat already shows the pending request')
   assert.equal(await editor.inputValue(),'Keep my chat draft')
   await page.setViewportSize({width:1160,height:820})
   await open(other)
