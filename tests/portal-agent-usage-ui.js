@@ -16,7 +16,7 @@ const markup=readFileSync(new URL('../site/public/workspace.html',import.meta.ur
 const filesButton=markup.match(/<button id="chat-files"[\s\S]*?<\/button>/)[0]
 const dialogs=markup.match(/<dialog id="(?:chat-file-dialog|agent-preview)"[\s\S]*?<\/dialog>/g).join('')
 const html=`<!doctype html><html lang="en"><meta charset="utf-8"><title>Agent test</title>
-  <link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/table-preview.css">
+  <link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/table-preview.css"><link rel="stylesheet" href="/theme.css">
   <main id="chat"><div id="chat-feed">
   <section id="agent-log" aria-label="Agent activity" hidden></section></div>
   <p id="agent-description" hidden></p>
@@ -27,7 +27,7 @@ await page.route('**/*',route=>{
   if(url.origin===origin){
     if(url.pathname==='/') return route.fulfill({contentType:'text/html',body:html})
     if(url.pathname==='/inter.woff2') return route.fulfill({path:'site/public/inter.woff2'})
-    if(['/agent-files.js','/agent-routing.js','/usage-report.js','/table-preview.js','/table-preview.css','/table-data.js'].includes(url.pathname))
+    if(['/agent-files.js','/agent-routing.js','/usage-report.js','/table-preview.js','/table-preview.css','/table-data.js','/theme.css'].includes(url.pathname))
       return route.fulfill({path:fileURLToPath(new URL('../web'+url.pathname,import.meta.url))})
     if(['/workspace.css','/workspace-agent.js'].includes(url.pathname)){
       return route.fulfill({path:fileURLToPath(new URL('../site/public'+url.pathname,import.meta.url))})
@@ -46,7 +46,7 @@ const text=async locator=>(await locator.innerText()).replace(/\s+/g,' ')
 async function checkLayout(width){
   await page.setViewportSize({width,height:800})
   const overflow=await page.locator('#agent-log, #chat, #agent-log *').evaluateAll(nodes=>
-    nodes.filter(n=>n.clientWidth && n.scrollWidth>n.clientWidth+1).map(n=>n.tagName+'.'+n.className))
+    nodes.filter(n=>n.clientWidth && !n.matches('details:not([open]) .agent-activity-meta') && n.scrollWidth>n.clientWidth+1).map(n=>n.tagName+'.'+n.className))
   assert.deepEqual(overflow,[],'No horizontal clipping at '+width+'px')
   const issues=await page.evaluate(async()=>{
     const result=await axe.run('#agent-log',{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})

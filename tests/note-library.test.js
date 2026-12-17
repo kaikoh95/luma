@@ -223,6 +223,25 @@ test('encrypted owner portal and local edits compete on the same version and sur
   await assert.rejects(request(mutation(checked,'pin',{pinned:false})),{status:404})
 })
 
+test('long drafts round trip without truncation and the library searches the full text',async t=>{
+  const {exchange}=await portalClient()
+  const f=await fixture()
+  t.after(f.close)
+  const web=await f.pair('owner','web')
+  const request=async data=>(await exchange(web.peer,'organizer',data,undefined,f.send)).data
+  const text='文'.repeat(35000)+'\nUnique long note footer'
+  const draftId=crypto.randomUUID()
+  const {saved}=await request({op:'create',kind:'notes',text,draftId,checkpoint:true,draft:true})
+  assert.equal(saved.text.length,text.length)
+  const {notes}=await request({op:'list',noteQuery:'unique long note footer'})
+  assert.equal(notes[0].excerpt,true)
+  assert.equal(notes[0].version,saved.version)
+  assert.equal((await request({op:'draft',id:draftId})).note.text===text,true)
+  const {saved:published}=await request({op:'publish',kind:'notes',id:draftId,version:saved.version})
+  assert.equal(published.text===text,true)
+  assert.equal(handleOrganizer(new Hub(f.dir),'mac',{op:'published',id:draftId}).note.text===text,true)
+})
+
 test('planning a task checks the exact open line and never returns note text or writes',()=>{
   const source=note('one','🪴 Private heading\r\n- [ ] Review map\r\n[x] Sent\n~~~\n[ ] Example\n~~~')
   const {call,hub,list}=memory([source])

@@ -24,6 +24,7 @@ import * as poolAPI from '/workspace-pools.js'
 const {accountKey,openPools,exchange,linkPool,invitation,legacyAccess,removeLegacy}=poolAPI
 let startupRequest=poolAPI.takeComputerRequest?.(true)
 const $=id=>document.getElementById(id)
+const agentLog=$('agent-log')
 $('chat-live').insertAdjacentHTML('afterbegin',chatAvatar)
 const dialog=$('screen-dialog')
 const previewText='Ask Luma…'
@@ -65,7 +66,7 @@ const permissions=chatProviderPicker({button:$('ask').querySelector('.la-options
   changed:refreshComposer})
 const editor=$('text')
 const references=referenceSource(()=>latest,(query,signal)=>task('organizer',query,undefined,signal))
-const chatRefs=mentionField(editor,{references,buttonHost:$('ask').querySelector('.grow'),
+const chatRefs=mentionField(editor,{references,checkLength:false,buttonHost:$('ask').querySelector('.grow'),
   enabled:()=>!!latest?.agent?.enabled,machine:$('target')})
 editor.after(chatRefs.element)
 const uploads=composerFiles(editor,$('ask').querySelector('.grow'))
@@ -102,7 +103,7 @@ function focusEditor(){
   editor.focus({preventScroll:true})
 }
 function keepDraft(){
-  if(!chatId) return
+  if(!chatId || $('chat').hidden) return
   if(!editor.value && !continuation && !uploads.pending){drafts.delete(chatId);return}
   drafts.set(chatId,{value:editor.value,refs:chatRefs.snapshot(),files:uploads.snapshot(),screenDraft,continuation,start:editor.selectionStart,end:editor.selectionEnd,
     direction:editor.selectionDirection,top:editor.scrollTop})
@@ -214,7 +215,7 @@ const followTail=()=>{
   const area=scroller()
   // A phone may fit the request or the composer but not both. Keep the
   // question visible without moving focus or interrupting a steering draft.
-  const card=$('agent-handoff').hidden ? $('agent-log').querySelector('.agent-request:not(.awaiting)') :
+  const card=$('agent-handoff').hidden ? agentLog.querySelector('.agent-request:not(.awaiting)') :
     !$('handoff-body').hidden && $('agent-handoff')
   if(card && !(document.activeElement===editor && (editor.value || steering))){
     if(!card.contains(document.activeElement))
@@ -236,7 +237,7 @@ function revealFocusedOutput(){
   const box=card && card.height<=bottom-top?card:focus
   scroller().scrollTop+=box.top<top?box.top-top:box.bottom-bottom
 }
-$('agent-log').addEventListener('focusin',revealFocusedOutput)
+agentLog.addEventListener('focusin',revealFocusedOutput)
 window.addEventListener('resize',()=>{sizeEditor();followTail();revealFocusedOutput()})
 const tailWatcher=new ResizeObserver(followTail)
 tailWatcher.observe($('chat-feed'))
@@ -327,7 +328,7 @@ const assistant=mountConductor({discover,settings,references,screen:()=>screen?.
       syncSend()
     }
   },
-  renderMessages:(log,row,local)=>view.renderMessages(log,local.messages),
+  renderMessages:(log,row,local)=>view.renderMessages(log,local.messages,portalActivity(row.chatId,true)),
   async voiceRequest(data,signal){
     if(document.hidden || lumaReason()) throw Error(lumaUnavailable)
     const result=await task('sessions',data,undefined,signal)
@@ -352,6 +353,29 @@ const assistant=mountConductor({discover,settings,references,screen:()=>screen?.
         const last=chats.messages(id).at(-1)
         if(last?.role==='assistant') return last.text
       }
+    }
+  },
+  chatDraft:{
+    editor,
+    read(id){
+      if(!id || !currentHistory() || !head(id)?.luma) return
+      if(!feed.hidden && chatId===id){
+        if(continuation || steering || screenDraft || screenCommand()) return
+        return {value:editor.value,refs:chatRefs.snapshot(),files:uploads.snapshot(),
+          start:editor.selectionStart,end:editor.selectionEnd,direction:editor.selectionDirection}
+      }
+      const saved=drafts.get(id)
+      if(!saved?.screenDraft && !saved?.continuation) return saved||{}
+    },
+    write(id,draft){
+      if(!feed.hidden && chatId===id){
+        editor.value=draft.value
+        chatRefs.restore(draft.refs)
+        uploads.restore(draft.files)
+        if(draft.start!==undefined) editor.setSelectionRange(draft.start,draft.end,draft.direction)
+        editor.dispatchEvent(new Event('input',{bubbles:true}))
+      }else if(draft.value || draft.files.length) drafts.set(id,draft)
+      else drafts.delete(id)
     }
   },
   currentChat:()=>feed.hidden?undefined:chatId,readChat:row=>{
@@ -445,7 +469,7 @@ async function lumaRequest(send,refresh=true){
 }
 async function submitLuma(text,id,previous,options={},freshId){
   const message=text.trim(),turnId=crypto.randomUUID()
-  if(!message || message.length>promptLimit(message)) throw Error('Enter a message of up to 2,000 characters.')
+  if(!message) throw Error('Enter a message.')
   return lumaRequest(async version=>{
     const reason=lumaReason()
     if(reason) throw Error(reason)
@@ -544,7 +568,7 @@ async function openLuma(id,turnId){
       const {session:t,result,delegatedPrompt:prompt}=await task('sessions',{op:'status',chatId:id,turnId})
       await session()
       current(version)
-      if(!valid() || !linked(t) || typeof prompt!=='string' || !prompt.trim() || prompt.length>promptLimit(prompt))
+      if(!valid() || !linked(t) || typeof prompt!=='string' || !prompt.trim())
         throw Error(lumaUnavailable)
       turns.set(id,t)
       const name=latest.devices.find(d=>d.id===(t.requestedTarget||t.target))?.name
@@ -578,7 +602,7 @@ function chatContext(id){
 
 // Keep the real, exact-status controls directly under the live chat turn.
 // Reuse this single form, including any unsent answer and its current focus.
-$('agent-log').before($('agent-handoff'))
+agentLog.before($('agent-handoff'))
 const options={task,run,go:view.go,status,chatId:()=>chatId}
 const agentPreferences=agentSettings({task,session,run,status,
   // New Chat is available immediately after Save, even if the following
@@ -710,13 +734,14 @@ function popupChat({row,host,remoteTools,target}={}){
   remotes.mount(remoteTools)
   // A dialog below the hidden Chat page cannot open from other pages.
   const remote=$('chat-remote-dialog')
-  if(popup && remote.parentNode!==$('desk')){
-    $('desk').append(remote)
-    host.append($('chat-live'),$('agent-log'))
+  if(popup){
+    if(remote.parentNode!==$('desk')) $('desk').append(remote)
+    if(!host.contains($('chat-live'))) host.append($('chat-live'))
+    if(!host.closest('#la-panel').contains(agentLog)) host.append(agentLog)
   }else if(!popup){
     $('chat-remotes').prepend(remote)
     $('reply').before($('chat-live'))
-    $('offers').before($('agent-log'))
+    $('offers').before(agentLog)
   }
   if(chats && latest){
     drawAgent()
@@ -826,7 +851,7 @@ const work=workPanel({open:({id,route,goalId,jobId,turnId,scheduleId,input})=>{
   }
   showChat(id)
   if(route==='proposal'){
-    const card=$('agent-log').querySelector('.agent-request')
+    const card=agentLog.querySelector('.agent-request')
     if(card){card.tabIndex=-1;card.focus();card.scrollIntoView({block:'nearest'})}
   }
 }})
@@ -897,7 +922,7 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
     $('machines').before($('offers'))
     if(latest) view.showMap(latest)
   }
-  else if($('offers').previousElementSibling!==$('agent-log')) $('agent-log').after($('offers'))
+  else if(!popup && !agentLog.closest('.message') && $('offers').previousElementSibling!==agentLog) $('offers').before(agentLog)
   if(!peer || !latest) return
   if(chats) handoff.waiting(chats.list())
   renderMachineWarning()
@@ -1379,14 +1404,14 @@ function sender(stop,operation){
     if(!response.ok){
       // A portal-level denial is a revoked account grant. An encrypted
       // per-action denial from the coordinator is handled separately.
-      if(response.status===403 && peer && operation!=='unpair' && (payload.pin===peer.pin && ['send','noteFile'].includes(payload.op) ||
+      if(response.status===403 && peer && operation!=='unpair' && (payload.pin===peer.pin && ['send','chatMessage','noteFile'].includes(payload.op) ||
           payload.id===peer.pool && ['transcript','saveTranscript'].includes(payload.op))){
         invalidate(revoked)
         throw new Error(revoked)
       }
       if(response.status===429) throw throttled(response)
       const error=new Error(response.status===403?'Access has changed. Refresh to check your account.':
-        payload.op==='send'?'No delivery confirmation. Check your coordinator and activity before resending.':
+        ['send','chatMessage'].includes(payload.op)?'No delivery confirmation. Check your coordinator and activity before resending.':
         'Could not sync this account. Try refreshing.')
       error.status=response.status
       throw error
@@ -2717,7 +2742,7 @@ function render(state){
     return d?(d.shared?d.accountName+' · ':'')+d.name:'Unavailable'
   }
   renderSettings(state,devices,name)
-  workflowPage.render(state.account?.role==='owner' && state.agent?.canConfigure?state.workflows:undefined,
+  workflowPage.render(state.account?.role==='owner'?state.workflows:undefined,
     JSON.stringify([generation,state.self,state.account?.id]),state.agent?.enabled,state)
   automation.render(state)
   clipboard.render(state)
@@ -3190,6 +3215,7 @@ function agentHandoff(){
     item.details=details
     browserPanel?.dispose()
     browserPanel=browserReview({dock:$('chat-browser-review'),anchor:facts,kind:item.kind,confirm,takeover,ref:item.ref,details,
+      openDesktop:website=>remotes.open('desktops',{website}),
       busy:value=>{readingTab=value;if(active===item) controls()},
       valid:()=>active===item && ready() && !working && !item.request && valid(item) && !sent.has(item.key),
       read:async(data,signal)=>{
@@ -3341,7 +3367,8 @@ function agentHandoff(){
     assistant.chatMood(mood)
     if(active && next?.key!==active.key) clear()
     if(!popup || next){
-      if(card.nextElementSibling!==$('agent-log')) $('agent-log').before(card)
+      const anchor=agentLog.closest('.message')?(popup?.host.firstChild || $('offers')):agentLog
+      if(anchor.isConnected && card.nextElementSibling!==anchor) anchor.before(card)
     }else if(card.parentNode!==transcript) $('offers').before(card)
     if(assistance) screenChoice()
     if(!next) return
@@ -3716,9 +3743,25 @@ function transcriptMessages(id){
     return {...row,target:[row.target,note].filter(Boolean).join(' · '),text}
   })
 }
+function portalActivity(id,floating=false){
+  const turn=head(id)
+  const panel=agentLog
+  if(floating?!popup || popup.id!==id:!!popup) return
+  return {panel,park:()=>floating?popup.host.append(panel):$('offers').before(panel),
+    turnId:!panel.hidden && turn?.agent && matchesPopup(turn)?turn.turnId:undefined}
+}
 function drawAgent(){
   const id=activeChat(),turn=head(id)
   agent.render(latest,id,matchesPopup(turn)?turn:undefined,!turn?.linked && chats.hasLocal(id),progress?.session,!!popup)
+  const activity=portalActivity(id,!!popup)
+  if(activity?.turnId){
+    const log=popup?popup.host.closest('#la-panel'):$('transcript')
+    const body=log.querySelector('[data-activity-turn="'+CSS.escape(activity.turnId)+'"] .body')
+    if(body && body.previousElementSibling!==agentLog){
+      body.parentElement.querySelector('.agent-history-receipt')?.remove()
+      body.before(agentLog)
+    }
+  }
 }
 function drawChats(){
   syncLuma()
@@ -3743,7 +3786,7 @@ function drawChats(){
     view.sessions(latest.metrics?.sessions,permitted?threads:[],chatId,id=>openUsageChat(source,id),
       exact?turn:null,threads.some(t=>t.id===chatId))
   }
-  view.chat(transcriptMessages(chatId))
+  view.chat(transcriptMessages(chatId),portalActivity(chatId))
   remotes.sync()
   agent.syncOutputs()
   // A synced transcript is not evidence of a live read. Match this tab's

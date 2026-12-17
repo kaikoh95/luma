@@ -26,7 +26,7 @@ const reader=new Map([
   ['manual',['Your button choice','Checking your button','Your button was clicked','Your click stopped']],
   ['fill',['Fill field','Reviewing text entry','Field filled','Text entry stopped']],
   ['select',['Choose option','Reviewing a selection','Option selected','Selection stopped']],
-  ['open',   ['Open page','Preparing to open a page','Page opened','Page opening stopped']],
+  ['open',   ['Open in Luma Browser','Preparing to open a page','Page opened','Page unavailable']],
   ['read',   ['Read text','Reading page text','Page text read','Text reading stopped']],
   ['links',  ['List links','Listing page links','Page links listed','Link listing stopped']],
   ['follow', ['Follow link','Following a link','Link followed','Navigation stopped']],

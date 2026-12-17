@@ -42,9 +42,8 @@ struct ProtocolSmoke {
         precondition((try? mode.request("No grant", in: guest)) == nil)
         precondition(!mode.usesAgent("Steer", replacing: regular))
         precondition(mode.usesAgent("Agent: New plan", replacing: regular))
-        let limit = String(repeating: "🌱", count: 1000)
-        precondition((try? mode.request(limit, in: state))?.text == limit)
-        precondition((try? mode.request(limit + "x", in: state)) == nil)
+        let longPrompt = String(repeating: "🌱", count: 4000)
+        precondition((try? mode.request(longPrompt, in: state))?.text == longPrompt)
         state.chatSessions = [regular]
         mode.enter(id, in: state, fresh: false, carryingDraft: false)
         precondition(!mode.selected)

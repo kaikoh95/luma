@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises'
 import {site} from '../hub/cloud.js'
 import {portalFixture} from './portal-outbound-ui.js'
 
-await portalFixture(async({page,settled})=>{
+await portalFixture(async({page,settled,hub,web,chatId,turnId})=>{
   const check=async selector=>{
     const loader=page.locator(selector)
     await loader.waitFor({state:'visible'})
@@ -123,6 +123,11 @@ await portalFixture(async({page,settled})=>{
   // wake. A mood attribute change alone doesn't guarantee a visible frame.
   await page.addInitScript(()=>{
     window.wakeFrames=[]
+    window.launcherAnimations=[]
+    document.addEventListener('animationstart',event=>{
+      if(event.target.closest('.la-launch') && ['la-launch-stretch','la-launch-yawn','la-think'].includes(event.animationName))
+        launcherAnimations.push(event.animationName)
+    })
     window.sleepPaints=[]
     window.awakePaints=[]
     requestAnimationFrame(function sample(time){
@@ -162,6 +167,18 @@ await portalFixture(async({page,settled})=>{
     if(extended) assert(frames[2].elapsed>=1.09,'The full custom stretch should complete before reveal')
     assert(awake.length>0,'The awake pose needs a painted beat before the dissolve')
     assert(frames[1].open && frames[2].open && !frames[3].hidden && !frames[3].inert)
+  }
+  async function checkLauncherWake(){
+    await page.waitForFunction(()=>launcherAnimations.includes('la-launch-yawn'))
+    await page.locator('.la-launch[data-wake]').waitFor({state:'detached'})
+    assert.deepEqual(await page.evaluate(()=>launcherAnimations.filter(name=>name!=='la-think').sort()),
+      ['la-launch-stretch','la-launch-yawn'])
+  }
+  async function checkWorkingLauncher(){
+    await page.locator('.la-launch[data-mood=working]').waitFor()
+    await page.locator('.la-splash').waitFor({state:'detached'})
+    await page.waitForFunction(()=>launcherAnimations.includes('la-think'))
+    assert.deepEqual(await page.evaluate(()=>launcherAnimations),['la-think'])
   }
   async function checkBlink(){
     await page.locator('.la-launch').click()
@@ -204,7 +221,15 @@ await portalFixture(async({page,settled})=>{
   await page.locator('#input').waitFor()
   await checkWake(true)
   assert(await page.locator('#input').evaluate(input=>input===document.activeElement))
+  await checkLauncherWake()
   await checkBlink()
+  await page.evaluate(()=>window.lumaNavigate('usage'))
+  assert.equal(await page.evaluate(()=>launcherAnimations.filter(name=>name==='la-launch-yawn').length),1)
+  const running={chatId,turnId,luma:true,target:'mac',state:'running',updatedAt:new Date().toISOString()}
+  response=Promise.withResolvers()
+  response.resolve({json:{...state,chatSessions:[running]}})
+  await page.goto(desktop)
+  await checkWorkingLauncher()
   response=Promise.withResolvers()
   response.resolve({status:503,json:{error:'Unavailable'}})
   await page.reload()
@@ -219,7 +244,13 @@ await portalFixture(async({page,settled})=>{
   waiting.resolve()
   await page.locator('#overview').waitFor()
   await checkWake()
+  await checkLauncherWake()
   await checkBlink()
+  const snapshot=hub.state.bind(hub)
+  hub.state=id=>id===web.id?{...snapshot(id),chatSessions:[running]}:snapshot(id)
+  await page.goto(site+'/workspace')
+  await checkWorkingLauncher()
+  hub.state=snapshot
   await page.goto('about:blank')
   await longStretch()
   await page.route('**/api/session',route=>route.fulfill({json:{user:null}}),{times:1})

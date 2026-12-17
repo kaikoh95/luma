@@ -38,7 +38,7 @@ function permissions(id,lines){
     if(items.has('workspace-write')) add('workspace-write','Workspace write')
   }else if(id==='claude'){
     const items=choices('--permission-mode')
-    if(items.has('dontAsk')) add('dontAsk','Don’t ask · deny prompts')
+    if(items.has('dontAsk')) add('dontAsk','Don’t ask')
     if(items.has('auto')) add('auto','Automatic review')
     if(items.has('plan')) add('plan','Plan only')
     if(items.has('acceptEdits')) add('acceptEdits','Accept edits')
@@ -140,12 +140,37 @@ function claudeAliases(block){
   return aliases
 }
 
+// Help can put exact IDs in prose after an alias example. Only accept
+// versioned IDs for the named provider, inside its declared model option.
+function versionedHelpModels(id,block){
+  const pattern=id==='claude'?/\bclaude-[a-z][a-z0-9-]*-\d+(?:[.-]\d+){0,3}\b/g:
+    id==='gemini'?/\bgemini-\d+(?:\.\d+)?(?:-[a-z0-9]+)+\b/g:
+    /\bgpt-\d+(?:\.\d+)?(?:-[a-z0-9]+)*\b/g
+  return (block.match(pattern)||[]).filter(modelID)
+}
+
+export function discoveredModelOptions(options,entries){
+  if(!options?.customModel || !entries?.length) return options
+  const modelList=new Map()
+  for(const {model,levels:supported} of entries){
+    if(!modelID(model) || Object.hasOwn(Object.prototype,model)) continue
+    modelList.set(model,Array.isArray(supported)?levels.filter(level=>supported.includes(level)):undefined)
+    if(modelList.size===80) break
+  }
+  if(!modelList.size) return options
+  const models=[...new Set([...modelList.keys(),...options.models])].slice(0,80)
+  const byModel={...options.byModel}
+  for(const [model,supported] of modelList) if(supported) byModel[model]=supported
+  return {...options,models,byModel,efforts:levels.filter(level=>options.efforts.includes(level) ||
+    Object.values(byModel).some(supported=>supported.includes(level)))}
+}
+
 export async function cliOptions(id,help,home,native=true){
   const lines=help.split(/\r?\n/),model=optionHelp(lines,'--model')
   const policy=native?permissions(id,lines):{}
   if(model===undefined) return policy.permissionModes?
     {models:[],efforts:[],byModel:{},customModel:false,...policy}:undefined
-  const models=listedValues(model)??(id==='claude'?claudeAliases(model):[]),byModel={}
+  const models=[...versionedHelpModels(id,model),...(listedValues(model)??(id==='claude'?claudeAliases(model):[]))],byModel={}
   let efforts=[]
   if(id==='codex'){
     const entries=await catalog(home)

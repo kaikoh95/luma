@@ -50,8 +50,9 @@ final class TaskBox {
 
     String route(String operation, int length) throws IOException {
         boolean file = "clipboard".equals(fields.get("op")) && "write".equals(operation);
-        if (length > (file ? 760000 : 32768)) throw new IOException("Luma sync request too large");
-        return file ? "clipFile" : "send";
+        boolean longChat = "ask".equals(fields.get("op")) && length > 32768;
+        if (length > (file ? 760000 : longChat ? 96 * 1024 : 32768)) throw new IOException("Luma sync request too large");
+        return file ? "clipFile" : longChat ? "chatMessage" : "send";
     }
 
     private Cipher cipher(int mode, byte[] iv, String direction) throws Exception {

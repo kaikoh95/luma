@@ -106,6 +106,12 @@ async function exercise(portal){
   assert.equal(await root.locator('.wc-summary').innerText(),'Luma default')
   await act('AI settings')
   await act('Phase 1')
+  if(!portal){
+    const bounds=await root.locator('.wc-inspector :is(textarea,.wc-ai)').evaluateAll(elements=>
+      elements.map(el=>{const {top,height}=el.getBoundingClientRect();return [top,height]}))
+    assert.deepEqual(bounds[0],bounds[1])
+    assert.deepEqual(bounds[0],bounds[2])
+  }
   assert.equal(await instructions.evaluate(el=>el.maxLength),400)
   await instructions.fill('Read each report.')
   await act('Arrow from Desk to Phase 1')

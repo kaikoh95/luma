@@ -44,11 +44,25 @@ export function browserFields(h){
   }
   return fields
 }
-export function browserReview({dock,anchor,confirm,takeover,ref,details,kind,read,reply,valid,busy}){
+export function browserReview({dock,anchor,confirm,takeover,ref,details,kind,read,reply,valid,busy,openDesktop}){
   const {browserMode,canPreview,liveTab}=details
-  if(!['visible','background'].includes(browserMode) || !['approval','browser'].includes(kind)) return
   const approval=kind==='approval',background=browserMode==='background'
   const start=approval && background && !liveTab && !canPreview
+  const website=kind==='browser'?details.website:start?/^(?:Read|Open) (https:\/\/\S+)$/.exec(details.action)?.[1]:undefined
+  let desktop
+  if(openDesktop && publicStart(website) && new URL(website).origin===details.origin){
+    desktop=element('button','Open in Desktops','minor br-open-desktop')
+    desktop.type='button'
+    desktop.setAttribute('aria-haspopup','dialog')
+    desktop.setAttribute('aria-controls','chat-remote-dialog')
+    desktop.onclick=event=>{
+      if(event.isTrusted && desktop.isConnected && !confirm.disabled && valid() && !document.hidden)
+        openDesktop(website)
+    }
+    confirm.after(desktop)
+  }
+  if(!['visible','background'].includes(browserMode) || !['approval','browser'].includes(kind))
+    return desktop?{block(value){desktop.disabled=value},dispose(){desktop.remove()}}:undefined
   const sameTab=background && details.canControl===true && !!liveTab && !details.website
   const interactive=sameTab && !approval
   const previewable=approval && background && canPreview===true && !!liveTab && !details.website
@@ -383,6 +397,7 @@ export function browserReview({dock,anchor,confirm,takeover,ref,details,kind,rea
         return
       }
       blocked=value
+      if(desktop) desktop.disabled=value
       if(value){minimize();pause()}
       else resume()
       controls()
@@ -390,6 +405,7 @@ export function browserReview({dock,anchor,confirm,takeover,ref,details,kind,rea
     dispose(){
       if(disposed) return
       disposed=true
+      desktop?.remove()
       visibility?.disconnect()
       decisions?.disconnect()
       if(activeReview?.ref===ref) activeReview=undefined

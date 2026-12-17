@@ -378,6 +378,8 @@ export class Hub {
     const devices=this.devices(self).filter(d=>d.id===self || d.platform!=='web')
     const clipSync=!!this.clipOwner(self).clipSync
     const work=linkedWork(this,self)
+    const workflows=workflowsFor(this,self)
+    const localWorkflowCount=self!==baseId && workflows?Math.max(0,(this.data.workflows?.length||0)-workflows.length):0
     const phoneScreen=this.sessions?.phonePreviews?.status(self)
     return {self,account,accounts:this.data.accounts,devices,...(phoneScreen?{phoneScreen}:{}),destinations:destinations(this,self),
       ...(this.sessions?{chatSessions:this.sessions.list(self),browserSessions:this.sessions.browsers(self),
@@ -388,7 +390,7 @@ export class Hub {
       shares:this.data.shares.filter(s=>devices.some(d=>d.id===s.deviceId && !d.shared)),
       clipSync,clipRetentionDays:clipDays(this.data.clipRetention?.[account.id]),clipRevision:this.data.clipRevisions?.[account.id]||0,
       ...(clipSync?this.clipPage(account.id):{clips:[]}),
-      workflows:workflowsFor(this,self),
+      workflows,...(localWorkflowCount?{localWorkflowCount}:{}),
       schedules:this.data.schedules.filter(s=>s.owner===self),
       goals:this.data.goals.filter(goal=>(goal.owner||baseId)===self),
       canThink:this.ai?(self===baseId?this.ai.ready(self):this.ai.enabled(self)):!!this.think && (self===baseId || profile.intelligence),
@@ -514,7 +516,7 @@ export class Hub {
   // Interactive Chat is one model turn. Keep the existing command protocol
   // for older clients and explicitly invoked machine operations only.
   async conversation(self,{text:raw,target=self,context='',advise,inventorySession}){
-    const message=text(raw)
+    const message=text(raw,Infinity)
     const device=this.device(target,self)
     const setup=this.agent?.state(self)?.enabled?'Switch to Agent to use the configured assistant, or choose a Chat model in Settings → Luma intelligence.':
       this.agent?.canConfigure(self)?'Choose a model in Settings → Luma intelligence to start chatting.':'Ask the coordinator owner to enable a Chat model for this account.'
@@ -561,7 +563,7 @@ export class Hub {
     return {...await this.dispatch(self,chosen,message,proposal),engine}
   }
   async planRequest(self,{text:raw,target=self,context='',advise=false,inventorySession,modelFirst}) {
-    const original=text(raw)
+    const original=text(raw,Infinity)
     // A direct phone question goes to the selected device as one literal
     // prompt, including words like "then" or "tomorrow". Never fall back.
     if(devicePrompt(original)){

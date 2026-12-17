@@ -5,7 +5,7 @@ import {access,constants,realpath,stat,writeFile} from 'node:fs/promises'
 import {dirname,join} from 'node:path'
 import {userInfo} from 'node:os'
 import {rootCertificates} from 'node:tls'
-import {cliFlags,cliOptions,nativePermissions} from './cli-preferences.js'
+import {cliFlags,cliOptions,discoveredModelOptions,nativePermissions} from './cli-preferences.js'
 import {locate,run,trustedFile} from './agent-cli.js'
 import {claudeCodeReport,desktopJPEG,ProviderError,reportedExecution,singleModel} from './providers.js'
 import {execution} from '../web/usage-report.js'
@@ -461,8 +461,11 @@ export function nativeWorkers({find=installation,start=spawn}={}){
     return (await Promise.all(names.map(async key=>{
       try{
         const id=key.slice(7),entry=await check(id,undefined,true)
-        const {ready,options}=entry
-        const cliDefaults=(await readDefaults(id,entry))?.display(options)
+        const {ready}=entry
+        const lookup=await readDefaults(id,entry)
+        const options=discoveredModelOptions(entry.options,lookup?.catalog())
+        if(options!==entry.options) verified.get(id).options=options
+        const cliDefaults=lookup?.display(options)
         return {id:key,name:workerNames[key],kind:'worker',detected:true,available:ready!==false,external:true,
           ...(options?{options:cliDefaults?{...options,cliDefaults}:options}:{}),detail:ready===false?geminiSetup:setup}
       }catch{return null}

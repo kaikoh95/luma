@@ -239,7 +239,7 @@ try{
   const permission=page.locator('#alerts .mac-permission-warning'),storage=page.locator('#alerts .pool-warning')
   await set({pressure:['disk']})
   await go('home')
-  const toggle=page.locator('#alerts .banner-toggle')
+  const toggle=page.locator('[data-notification-control] .banner-toggle')
   await toggle.waitFor()
   assert(await permission.isHidden())
   assert.match(await permission.textContent(),/Accessibility and Screen Recording/)

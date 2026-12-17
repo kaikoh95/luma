@@ -282,7 +282,7 @@ test('a linked owner grant excludes other desktops, unbound browsers and guests'
   assert.equal(starts.length,0)
 })
 
-test('missing Mac permissions require review and disabling or disconnecting the link clears its grant',async t=>{
+test('trusted sharing resumes after Mac permissions return and removing the link clears its grant',async t=>{
   const {coordinator,host,trust,poll,request,upstream,web}=await linkedMac(t)
   trust(true,true)
   await poll()
@@ -292,6 +292,16 @@ test('missing Mac permissions require review and disabling or disconnecting the 
   assert.equal(coordinator.status(web.id).session.permissionRequired,true)
   assert.equal(coordinator.status(web.id).session.connecting,undefined)
   await assert.rejects(host.confirmIndicator(id),{status:403})
+  assert.equal(host.status('mac').session.resumesAfterPermissions,true)
+  assert.equal(coordinator.status(web.id).session.resumesAfterPermissions,true)
+  assert.equal(host.status('mac').session.canRemember,undefined)
+  host.adapter.checkAccess=async()=>true
+  host.session.permissionCheckedAt=host.now()-2000
+  await host.refreshPendingPermissions()
+  assert.equal(host.status('mac').session.connecting,true)
+  await host.confirmIndicator(id)
+  await poll()
+  assert.equal(coordinator.status(web.id).session.active,true)
   await upstream(false)
   assert.equal(host.session,null)
   assert.equal(coordinator.session,null)

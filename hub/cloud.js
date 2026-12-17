@@ -7,11 +7,12 @@ import {workspaceTerminal} from './workspace-terminal.js'
 import {sessionInventory} from './session-inventory.js'
 import {handleOrganizer} from './organizer.js'
 import {noteUpload} from './note-files.js'
+import {noteDocumentWrite,notePreviewRequest} from '../web/note-lines.js'
 import {outline} from './outline.js'
 import {handleClips,phoneClips,phoneClipboard} from './remote-clips.js'
 import {workspaceStore,fingerprint} from './workspace-store.js'
 import {workspaceSnapshot} from './state-sync.js'
-import {hasReferences,referenceBytes} from './reference-payload.js'
+import {chatEnvelopeBytes,chatRequestBytes,hasReferences,referenceBytes} from './reference-payload.js'
 import {importBodyLimit} from './agent-tools.js'
 import {Problem,requireThat} from './core.js'
 import {appInvitation} from './pairing-code.js'
@@ -84,9 +85,10 @@ export async function cloudExchange(peer,path,body,send=service){
   const box=seal({op,data,id:job?.[1],request,at:Date.now(),token:peer.token},key,pin,'request')
   const screen=op==='assist' && data.op==='host' && !!data.reply?.result?.image && box.length>32768
   const clipFile=op==='clipboard' && data.op==='write'
-  requireThat(box.length<=(screen || clipFile?760000:hasReferences(op,data)?65536:32768),413,'Shorten your request.')
+  const longChat=op==='ask' && box.length>32768
+  requireThat(box.length<=(screen || clipFile?760000:longChat?chatEnvelopeBytes:hasReferences(op,data)?65536:32768),413,'Shorten your request.')
   try{
-    const res=await send({op:clipFile?'clipFile':screen?'screen':'send',pin,box})
+    const res=await send({op:clipFile?'clipFile':screen?'screen':longChat?'chatMessage':'send',pin,box})
     const message=unseal(res.box,key,pin,'response')
     requireThat(message.request===request && Number.isInteger(message.status) && message.data && typeof message.data==='object',502,'Unexpected response.')
     if(message.status!==200) throw new Problem(message.status,String(message.data.error||'Request rejected.').slice(0,360))
@@ -452,7 +454,7 @@ export class CloudTasks {
     const hub=this.hub,i=hub.invite
     const pending=i?.cloudPin && hash(i.cloudPin)===task.pinHash && i.expires>Date.now()
     const peer=pending?null:hub.data.devices.find(d=>d.cloudPin && hash(d.cloudPin)===task.pinHash)
-    if((!pending && !peer) || (task.box.length>32768 && (!peer || peer.platform==='web' && peer.accountId!=='owner'))) return
+    if((!pending && !peer) || (task.box.length>32768 && !peer)) return
     const pin=pending?i.cloudPin:peer.cloudPin,secret=pending?hash(i.code):peer.hash
     const signal=AbortSignal.any([this.controller.signal,this.route(pin).controller.signal])
     let msg
@@ -468,13 +470,15 @@ export class CloudTasks {
       requireThat(Number.isSafeInteger(msg.at) && Math.abs(Date.now()-msg.at)<60000,409,'Request expired. Check your clock.')
       const screen=msg.op==='assist' && msg.data?.op==='host' && !!msg.data?.reply?.result?.image && peer && peer.platform!=='web'
       const webOwner=peer?.platform==='web' && peer.accountId==='owner'
+      const chat=!!peer && msg.op==='ask' && task.box.length<=chatEnvelopeBytes
+      requireThat(!task.chatMessage || chat,400,'Choose a chat message.')
       const refs=webOwner && task.box.length<=65536 && hasReferences(msg.op,msg.data)
-      const upload=webOwner && msg.op==='organizer' && noteUpload(msg.data) ||
+      const upload=webOwner && msg.op==='organizer' && (noteDocumentWrite(msg.data) || notePreviewRequest(msg.data) || noteUpload(msg.data)) ||
         ['ios','android'].includes(peer?.platform) && msg.op==='clipboard' && msg.data?.op==='write'
-      requireThat(task.box.length<=32768 || screen || upload || refs,413,'Shorten your request.')
+      requireThat(task.box.length<=32768 || chat || screen || upload || refs,413,'Shorten your request.')
       const frame=msg.op==='sessions' && (msg.data?.op==='phoneFrame' || msg.data?.op==='phoneScreen' && msg.data.action==='frame') && ['ios','android'].includes(peer?.platform)
-      const limit=screen || upload?550000:frame?22000:refs?referenceBytes:msg.op==='agent' && msg.data?.op==='import'?importBodyLimit:msg.op==='organizer' && ['insights','previewStart'].includes(msg.data?.op)?20480:16384
-      requireThat(msg.data && typeof msg.data==='object' && !Array.isArray(msg.data) && JSON.stringify(msg.data).length<=limit,400,'Invalid task data.')
+      const limit=screen || upload?550000:chat?chatRequestBytes:frame?22000:refs?referenceBytes:msg.op==='agent' && msg.data?.op==='import'?importBodyLimit:msg.op==='organizer' && ['insights','previewStart'].includes(msg.data?.op)?20480:16384
+      requireThat(msg.data && typeof msg.data==='object' && !Array.isArray(msg.data) && Buffer.byteLength(JSON.stringify(msg.data))<=limit,400,'Invalid task data.')
       if(pending){
         requireThat(!i.browser || i.accountId!=='owner' || !this.signIn,409,'Finish signing in before pairing your workspace.')
         requireThat(msg.op==='pair' && msg.data.code===i.code && (msg.data.platform==='web')===i.browser,403,'Wrong invitation type.')

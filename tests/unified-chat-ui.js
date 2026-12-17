@@ -108,6 +108,19 @@ async function check({page,hub,settled,url}){
       await page.locator('#luma-agent[data-phase=working] .la-launch .run-luma').waitFor()
     }finally{firstTurn.resolve()}
     await transcript.getByText('Brief started.',{exact:true}).waitFor()
+    async function checkActivity(surface){
+      const answer=surface.getByText('Brief started.',{exact:true})
+      const activity=surface.locator('details.agent-activity').first()
+      await activity.waitFor()
+      const selector=await activity.evaluate(el=>({
+        label:el.querySelector('summary strong').textContent,closed:!el.open,
+        height:el.querySelector('summary').getBoundingClientRect().height
+      }))
+      assert.deepEqual(selector,{label:'Agent activity',closed:true,height:44})
+      const handle=await answer.elementHandle()
+      assert(await activity.evaluate((el,reply)=>!!(el.compareDocumentPosition(reply)&Node.DOCUMENT_POSITION_FOLLOWING),handle))
+    }
+    await checkActivity(transcript)
     const avatar=transcript.locator('.luma-chat-avatar').first()
     assert.equal(await avatar.locator('img').getAttribute('src'),'/orb.png')
     assert.equal(await avatar.evaluate(el=>el.getBoundingClientRect().width),38)
@@ -135,6 +148,7 @@ async function check({page,hub,settled,url}){
     const viewport=page.viewportSize()
     const panel=page.locator('#la-panel')
     await header.locator('.la-launch').click()
+    await checkActivity(panel)
     assert.equal(await panel.getByRole('button',{name:'Chat files',exact:true}).count(),0)
     assert(await panel.locator('.la-tools button[type=submit]').evaluate(el=>{
       const {width,height}=el.getBoundingClientRect()
@@ -155,6 +169,17 @@ async function check({page,hub,settled,url}){
     await panel.waitFor({state:'hidden'})
     await checkHeader()
     await input.fill(follow)
+    await header.locator('.la-launch').click()
+    const popupInput=panel.locator('.la-compose textarea')
+    assert.equal(await popupInput.inputValue(),follow)
+    await popupInput.fill('Continue the same draft from the popup')
+    assert.equal(await input.inputValue(),'Continue the same draft from the popup')
+    await input.evaluate((el,text)=>{
+      el.value=text
+      el.dispatchEvent(new Event('input',{bubbles:true}))
+    },follow)
+    assert.equal(await popupInput.inputValue(),follow)
+    await panel.locator('.la-collapse').click()
     await input.evaluate(el=>el.setSelectionRange(2,6))
     assert(await form.locator('.la-voice').isVisible())
     assert.equal(await form.locator('.la-options:visible,.lm-trigger:visible,.la-attach:visible').count(),0)
@@ -197,6 +222,15 @@ async function check({page,hub,settled,url}){
     const picking=page.waitForEvent('filechooser')
     await attach.click()
     await (await picking).setFiles({name,mimeType:'text/markdown',buffer:Buffer.from(text)})
+    await remove.waitFor()
+    await input.fill(follow)
+    await header.locator('.la-launch').click()
+    await panel.getByRole('button',{name:'Remove '+name}).waitFor()
+    await page.click(portal?'aside [data-nav=usage]':'aside [data-do=usage]')
+    await popupInput.fill('Draft edited away from Chat')
+    await panel.locator('.la-collapse').click()
+    await switchTo(first)
+    assert.equal(await input.inputValue(),'Draft edited away from Chat')
     await remove.waitFor()
     await input.fill(follow)
     await newChat.click()

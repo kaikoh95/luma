@@ -78,6 +78,8 @@ const requestKinds={
 // Keep the original alert nodes and their actions in place. A dismissal only
 // hides the current occurrence, never its underlying timer, request or work.
 export function bannerStack(container){
+  const slot=container.isConnected?document.querySelector('[data-notification-control]'):null
+  const header=slot?.closest('.la-header-actions')
   const dismissed=new Set(),buttons=new Map()
   let scope,expanded=false
   const syncAttr=(node,name,value)=>{
@@ -92,15 +94,47 @@ export function bannerStack(container){
     button.innerHTML=content
     button.onclick=event=>{
       event.stopPropagation()
-      if(button.parentElement===container) run(button)
+      if(button.parentElement===container || button.parentElement===slot) run(button)
     }
     return button
   }
-  const toggle=control('toggle','<span></span>'+icon('ChevronDown'),()=>{
+  const toggle=control('toggle',icon('Bell')+'<span></span>',()=>{
     expanded=!expanded
     render()
     container.scrollTop=0
+    if(expanded && slot) clear.focus({preventScroll:true})
   })
+  function place(){
+    if(!expanded || !header) return
+    const edge=header.getBoundingClientRect(),trigger=toggle.getBoundingClientRect()
+    const top=Math.round(trigger.bottom+8)+'px'
+    const right=Math.max(8,Math.round(innerWidth-edge.right))+'px'
+    if(container.style.getPropertyValue('--notification-top')!==top)
+      container.style.setProperty('--notification-top',top)
+    if(container.style.getPropertyValue('--notification-right')!==right)
+      container.style.setProperty('--notification-right',right)
+  }
+  if(slot){
+    slot.append(toggle)
+    container.setAttribute('data-banner-floating','')
+    const observer=new ResizeObserver(place)
+    observer.observe(header)
+    window.addEventListener('resize',place)
+    function close(focus){
+      if(!expanded) return
+      expanded=false
+      render()
+      if(focus) toggle.focus({preventScroll:true})
+    }
+    document.addEventListener('pointerdown',event=>{
+      if(!container.contains(event.target) && !slot.contains(event.target)) close(false)
+    },true)
+    document.addEventListener('keydown',event=>{
+      if(!expanded || event.key!=='Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return
+      event.preventDefault()
+      close(container.contains(document.activeElement))
+    },true)
+  }
   if(container.id) toggle.setAttribute('aria-controls',container.id)
   const clear=control('clear','Clear all',()=>dismiss([...buttons.keys()],clear))
   clear.setAttribute('aria-label','Clear all notifications')
@@ -111,7 +145,8 @@ export function bannerStack(container){
     render()
     if(move){
       const next=container.querySelectorAll('.banner-dismiss')
-      const target=next[index]||next[next.length-1]||document.querySelector('.la-launch,header button:not([hidden]):not([disabled])')
+      const target=next[index]||next[next.length-1]||(slot && !slot.hidden?toggle:
+        document.querySelector('.la-launch,header button:not([hidden]):not([disabled])'))
       target?.focus({preventScroll:true})
     }
   }
@@ -124,31 +159,37 @@ export function bannerStack(container){
     for(const id of dismissed) if(!keys.has(id)) dismissed.delete(id)
     const visible=active.filter(row=>!dismissed.has(key(row)))
     const count=visible.length
-    if(count<2) expanded=false
-    const stack=count<2?count?'single':'empty':expanded?'expanded':'collapsed'
+    if(count<2 && (!slot || !count)) expanded=false
+    const grouped=slot?count>0:count>1 || expanded
+    const stack=expanded?'expanded':grouped?'collapsed':count?'single':'empty'
     syncAttr(container,'data-banner-stack',stack)
-    if(count>1){
-      const label=expanded?'Collapse notifications':'Show all '+count+' notifications'
+    if(slot && slot.hidden===grouped) slot.hidden=!grouped
+    if(grouped){
+      const label=expanded?'Collapse notifications':count===1?'Show 1 notification':'Show all '+count+' notifications'
       syncAttr(toggle,'aria-label',label)
       syncAttr(toggle,'aria-expanded',String(expanded))
       syncAttr(toggle,'title',label)
-      const text=count+' notifications'
-      if(toggle.firstChild.textContent!==text) toggle.firstChild.textContent=text
-      if(container.firstElementChild!==toggle) container.prepend(toggle)
+      const text=count+(count===1?' notification':' notifications')
+      syncAttr(toggle.lastChild,'data-count',String(count))
+      if(toggle.lastChild.textContent!==text) toggle.lastChild.textContent=text
+      if(!slot && container.firstElementChild!==toggle) container.prepend(toggle)
       if(!expanded && (rows.some(row=>row.contains(focused)) ||
         focused?.parentElement===container && focused.matches('.banner-dismiss')))
         toggle.focus({preventScroll:true})
-    }else toggle.remove()
+    }else if(!slot) toggle.remove()
     if(expanded){
-      if(toggle.nextElementSibling!==clear) toggle.after(clear)
+      if(slot){
+        if(container.firstElementChild!==clear) container.prepend(clear)
+        place()
+      }else if(toggle.nextElementSibling!==clear) toggle.after(clear)
     }else clear.remove()
     for(const [id,button] of buttons) if(!keys.has(id) || dismissed.has(id)){
       button.remove()
       buttons.delete(id)
     }
-    let line=count>1?2:1
+    let line=grouped?2:1
     for(const row of rows){
-      const id=key(row),show=!row.hidden && !dismissed.has(id) && (expanded || count===1)
+      const id=key(row),show=!row.hidden && !dismissed.has(id) && (expanded || !slot && count===1)
       row.toggleAttribute('data-banner-folded',!show)
       if(!show){
         buttons.get(id)?.remove()

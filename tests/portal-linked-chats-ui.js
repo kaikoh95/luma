@@ -291,6 +291,9 @@ await portalFixture(async({page,hub,web,cloud,open,other,chats,history,refresh,s
     if(self===web.id) return {reply:'Updated instructions received.'}
     const question=text==='Choose a colour'
     const prompt=question?{kind:'question',message:'Which colour should I use?'}:
+      text==='Read the public page'?{kind:'approval',message:'Open this public page in Luma Browser?',
+        origin:'https://lnkd.in',action:'Open https://lnkd.in/p/gFgf4YjD',browserMode:'background',
+        machine:hub.devices(self).find(device=>device.id==='mac').name}:
       {kind:'manual',nativeStep:true,message:'Check the open window on the computer.'}
     row.agent={provider:'Codex agent',files:[],steps:[{tool:question?'askUser':'native.run',state:'running'}]}
     responses.push(await hub.sessions.handoffs.request(row,prompt))
@@ -324,5 +327,15 @@ await portalFixture(async({page,hub,web,cloud,open,other,chats,history,refresh,s
   assert(replacement.linked && replacement.steer)
   assert.equal(operations.filter(op=>op.op==='respond').length,1,'A new instruction never confirms the manual step')
   assert.deepEqual(responses,[{decision:'answer',answer:'Blue'}])
+  await panel.locator('.la-collapse').click()
+  await settled()
+  await page.setViewportSize({width:390,height:844})
+  const browserReview=await startOnDesktop('Read the public page')
+  await open(browserReview.chatId)
+  await page.locator('#handoff-message').getByText('Open this public page in Luma Browser?').waitFor()
+  await page.getByRole('button',{name:'Open in Luma',exact:true}).click()
+  await transcript.getByText('Colour selected.').waitFor()
+  assert.deepEqual(operations.filter(op=>op.op==='respond').at(-1),{...browserReview,op:'respond',decision:'approve'})
+  assert.deepEqual(responses.at(-1),{decision:'approve'})
 })
 console.log('PASS linked desktop chats, live activity, queue delivery, owner handoffs, portal + popup controls, stale drafts and encrypted reload.')

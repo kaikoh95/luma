@@ -194,7 +194,7 @@ async function verify(portal){
   await editor.getByRole('button',{name:'Update diagram'}).click()
   await close()
   assert.equal(await value(),'Changed elsewhere')
-  await mount('x'.repeat(4970)+'\n')
+  await mount('x'.repeat(479970)+'\n')
   await draw()
   await editor.getByRole('button',{name:'Rectangle'}).click()
   await key('Enter')

@@ -142,6 +142,7 @@ export class ScreenRelay {
     if(s.terminalV1 && (!s.terminalOffer || data.terminalApproved!==true)){service.stop();return {session:null}}
     if(data.id===s.id && !s.active){
       s.permissionRequired=data.permissionRequired===true
+      s.resumeAfterPermissions=s.ownerRequest && host.ownerAccess===true && s.permissionRequired
       s.connecting=s.ownerRequest && data.connecting===true && !s.permissionRequired
     }
     if(data.id===s.id && data.active===true){

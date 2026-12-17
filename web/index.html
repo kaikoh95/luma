@@ -53,23 +53,26 @@
           <span class="divider"></span><span id="page">New chat</span>
         </div>
         <div id="luma-agent" hidden></div>
-        <button type="button" id="local-badge" data-do="cloud-sign-in" aria-haspopup="dialog" aria-label="Local · Sign in" title="Sign in to Luma" hidden><i data-icon="Laptop"></i>Local</button>
-        <div id="account">
-          <button type="button" id="account-button" aria-label="Account menu" title="Account menu" aria-controls="account-panel" aria-expanded="false">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2"/></svg>
-          </button>
-          <div id="account-panel" hidden>
-            <small id="account-status">Local account</small>
-            <strong id="account-identity">Luma</strong>
-            <button data-do="account-page"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M5 20a7 6 0 0 1 14 0M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0"/></svg>Account</button>
-            <button data-do="pool"><i data-icon="Laptop"></i>Constellation</button>
-            <button data-do="settings"><i data-icon="Settings"></i>Settings</button>
-            <div class="appearance"><span>Appearance</span><luma-appearance></luma-appearance></div>
-            <button type="button" id="account-signin" data-do="cloud-sign-in" aria-haspopup="dialog" hidden>
-              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round"><path d="M14 3h5q2 0 2 2v14q0 2-2 2h-5M3 12h12m-5-5 5 5-5 5"/></svg>Sign in</button>
-            <small id="desktop-signout-note" hidden>Sign out on this computer only. It stays linked, local data remains available and browser sessions stay signed in.</small>
-            <button type="button" id="signout" data-do="cloud-signout" aria-describedby="desktop-signout-note" hidden>
-              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round"><path d="M10 3H5q-2 0-2 2v14q0 2 2 2h5M9 12h12m-5-5 5 5-5 5"/></svg>Sign out</button>
+        <div class="la-header-actions">
+          <div data-notification-control hidden></div>
+          <button type="button" id="local-badge" data-do="cloud-sign-in" aria-haspopup="dialog" aria-label="Local · Sign in" title="Sign in to Luma" hidden><i data-icon="Laptop"></i>Local</button>
+          <div id="account">
+            <button type="button" id="account-button" aria-label="Account menu" title="Account menu" aria-controls="account-panel" aria-expanded="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2"/></svg>
+            </button>
+            <div id="account-panel" hidden>
+              <small id="account-status">Local account</small>
+              <strong id="account-identity">Luma</strong>
+              <button data-do="account-page"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M5 20a7 6 0 0 1 14 0M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0"/></svg>Account</button>
+              <button data-do="pool"><i data-icon="Laptop"></i>Constellation</button>
+              <button data-do="settings"><i data-icon="Settings"></i>Settings</button>
+              <div class="appearance"><span>Appearance</span><luma-appearance></luma-appearance></div>
+              <button type="button" id="account-signin" data-do="cloud-sign-in" aria-haspopup="dialog" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round"><path d="M14 3h5q2 0 2 2v14q0 2-2 2h-5M3 12h12m-5-5 5 5-5 5"/></svg>Sign in</button>
+              <small id="desktop-signout-note" hidden>Sign out on this computer only. It stays linked, local data remains available and browser sessions stay signed in.</small>
+              <button type="button" id="signout" data-do="cloud-signout" aria-describedby="desktop-signout-note" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round"><path d="M10 3H5q-2 0-2 2v14q0 2 2 2h5M9 12h12m-5-5 5 5-5 5"/></svg>Sign out</button>
+            </div>
           </div>
         </div>
       </header>
@@ -160,7 +163,7 @@
             <button type="button" data-chat-remote="browsers" aria-haspopup="dialog" aria-controls="chat-remote-dialog">Use browsers</button>
           </div>
           <form id="composer" class="la-composer">
-            <textarea id="input" aria-label="Message Luma" maxlength="2000" rows="1" placeholder="Ask Luma…" autofocus></textarea>
+            <textarea id="input" aria-label="Message Luma" rows="1" placeholder="Ask Luma…" autofocus></textarea>
             <div class="tools">
               <button id="target" type="button" data-do="target" aria-haspopup="menu"></button>
               <button class="la-options" type="button" hidden></button>

@@ -34,7 +34,7 @@ const timeline={today:'2026-03-03',since:'2026-02-27',days:[
   {date:'2026-03-02',input:480,output:21,calls:2,measured:1,missingUsage:1,external:2,cost:0.003245,unpriced:1},
   {date:'2026-03-03',input:310,output:80,calls:3,measured:3}
 ]}
-const render=(timeline,requests=10)=>page.evaluate(([data,q])=>window.paint(data,q),[timeline,requests])
+const render=(timeline,requests=10,models=[])=>page.evaluate(([data,q,rows])=>window.paint(data,q,rows),[timeline,requests,models])
 const plot=page.getByRole('slider'),chart=page.locator('.uc-card')
 const metric=name=>chart.locator('[data-metric="'+name+'"]')
 const selection=()=>chart.locator('[data-selected]').getAttribute('data-date')
@@ -323,7 +323,7 @@ try{
     document.getElementById('desk').hidden=false
     view.go('usage')
     const session={id:'current',here:true,calls:1,measured:1,input:82,output:18}
-    window.paint=(timeline,requests)=>view.render({metrics:{timeline,total:{...session,requests},sessions:[session]}},{chatId:'current'})
+    window.paint=(timeline,requests,models)=>view.render({metrics:{timeline,total:{...session,requests,models},sessions:[session]}},{chatId:'current'})
   })
   await render()
   assert.equal(await chart.count(),0)
@@ -331,6 +331,25 @@ try{
   await render(timeline)
   assert.equal(await page.textContent('#usage .stats'),totals)
   assert.match(await page.textContent('#usage .stats'),/100AI tokens/)
+  const models=Array.from({length:17},(_,i)=>({provider:i===16?'openai':'codex',model:'Example-'+i+'x'.repeat(65),
+    calls:i+1,measured:i+1,input:195,output:25,external:i+1,unpriced:i+1}))
+  await render(timeline,10,models)
+  await page.setViewportSize({width:320,height:700})
+  const tree=page.locator('[data-key=usage-models]'),providers=tree.locator('details')
+  assert.equal(await tree.evaluate(el=>el.open),false)
+  await tree.locator(':scope > summary').press('Enter')
+  assert.equal(await providers.count(),2)
+  const codex=providers.filter({hasText:'Codex CLI'}),itsSummary=codex.locator('summary')
+  await itsSummary.press('Enter')
+  assert.equal(await codex.locator('li').count(),16)
+  assert(await tree.locator('.usage-providers').evaluate(el=>el.scrollHeight>el.clientHeight && el.scrollWidth<=el.clientWidth+1))
+  await render(timeline,11,models)
+  assert(await codex.evaluate(el=>el.open))
+  assert(await itsSummary.evaluate(el=>el===document.activeElement))
+  await providers.filter({hasText:'OpenAI'}).locator('summary').press('Enter')
+  assert.equal(await codex.evaluate(el=>el.open),false)
+  await render(timeline)
+  await page.setViewportSize({width:1180,height:850})
   assert.equal(await chart.locator('[data-date]').count(),7)
   assert.equal(await selection(),timeline.today)
   assert.match(await value(),/Mar 3, 2026 · UTC, 390 tokens/)
@@ -422,6 +441,8 @@ await portalFixture(async({page,hub,web,desk,chatId,turnId,other,open,settled,re
   await open(chatId)
   const history=page.locator('#transcript .agent-history-receipt')
   assert.equal(await history.count(),1)
+  assert.equal(await history.evaluate(el=>el.nextElementSibling.className),'body')
+  assert.equal(await history.locator('summary strong').textContent(),'Agent activity')
   await history.locator('summary').press('Enter')
   assert.deepEqual(await history.locator('dd').allTextContents(),['before-v1','low (configured)','Not reported'])
   const card=page.locator('#conversation-usage')

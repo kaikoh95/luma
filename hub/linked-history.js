@@ -9,6 +9,7 @@ import {interactive} from './local-work.js'
 import {agentHost,runUsage} from './metrics.js'
 import {delegateActivity,linkedSteps} from './run-events.js'
 import {sensitive} from './agent-handoffs.js'
+import {publicPage} from './agent-public-page.js'
 import {macConnection} from '../web/desktop-button.js'
 
 const pageRows=24,pageBytes=192*1024
@@ -18,7 +19,7 @@ const active=state=>state==='running'||state==='queued'||state==='waiting'
 const states=new Set(['running','queued','waiting','complete','stopped','failed','review'])
 const readable=row=>interactive(row) && !row.historyCleared && states.has(row.state) && uuid(row.chatId) && uuid(row.turnId) &&
   (row.target===baseId || uuid(row.target)) && Number.isFinite(Date.parse(row.updatedAt)) &&
-  typeof row.text==='string' && row.text.length<=10000 && !!row.text.trim()
+  typeof row.text==='string' && row.text.isWellFormed() && !!row.text.trim()
 
 function binding(hub,self){
   const {cloud,devices}=hub.data
@@ -168,18 +169,35 @@ export function linkedTurnForControl(sessions,self,chatId,turnId){
   return row
 }
 
-// Browser and local app controls, shared screens and job grants belong to
-// the initiating sender. Never turn one of them into a plain "Approve".
+function browserReview(prompt){
+  const {kind,origin,action,browserMode,canOpenWindow,liveTab,website,canControl,canPreview,impact,alternative}=prompt
+  if(!['approval','browser'].includes(kind) || !origin) return
+  const address=liveTab?origin:website || /^(?:Open|Read) (https:\/\/\S+)$/u.exec(action)?.[1]
+  if(!address) return
+  try{
+    const page=publicPage(address)
+    if(page.origin!==origin || sensitive(decodeURIComponent(page.href))) return
+  }catch{return}
+  const mode=['background','visible'].includes(browserMode)
+  if(!mode && !website) return
+  return {origin,...(website?{website}:{}),...(mode?{browserMode}:{}),
+    ...(canOpenWindow===true?{canOpenWindow:true}:{}),...(liveTab?{liveTab}:{}),
+    ...(canControl===true?{canControl:true}:{}),...(canPreview===true?{canPreview:true}:{}),
+    ...(impact?{impact}:{}),...(alternative?{alternative}:{})}
+}
+
 function review(sessions,self,row,prompt){
   const {hub}=sessions
-  if(!hub.agent?.canConfigure(self) || row.browserStart || prompt.localButton || prompt.liveTab ||
-    prompt.browserMode || prompt.origin || prompt.website ||
-    !['question','manual','approval','computer'].includes(prompt.kind)) return
+  if(!hub.agent?.canConfigure(self) || prompt.localButton ||
+    !['question','manual','approval','computer','browser'].includes(prompt.kind)) return
+  const browser=browserReview(prompt)
+  if((prompt.kind==='browser' || prompt.browserMode || prompt.origin || row.browserStart) && !browser) return
   const devices=hub.devices(self),target=devices.find(d=>d.id===row.target)
   if(!target || target.shared || target.accountId!=='owner' || target.platform==='web') return
   const {id,kind,message,action,machineId,nativeStep}=prompt
   if(kind==='approval' && (!action || sensitive(message) || sensitive(action))) return
-  const result={id,kind,message}
+  if(browser && (!target.online || requested(row) || prompt.liveTab && (sensitive(message) || sensitive(action)))) return
+  const result={id,kind,message,...browser}
   if(machineId){
     if(!target.online || machineId!==target.id || requested(row)) return
     // The same host has different display names in its two owner views.
@@ -210,7 +228,7 @@ export function linkedManualScreen(sessions,self,row,prompt){
 
 export function linkedSession(sessions,self,row,handoffId){
   const marker=sessions.handoffs.view(row)
-  const prompt=marker && !row.browserStart && marker.kind!=='browser' && sessions.handoffs.view(row,true)
+  const prompt=marker && sessions.handoffs.view(row,true)
   const allowed=prompt && review(sessions,self,row,prompt)
   if(handoffId!==undefined) requireThat(allowed && allowed.id===handoffId,409,
     'The linked request changed. Refresh the chat and review the current step.')
@@ -226,7 +244,7 @@ export function linkedSession(sessions,self,row,handoffId){
   }
   const delegated=row.delegating && sessions.delegates(row).some(child=>child.needsInput)
   const linkedReview=pending || delegated || marker && !allowed
-  const detail=linkedReview?'Review this step on the machine where the task started.':marker?'Waiting for your input':
+  const detail=linkedReview || marker?'Waiting for your input':
     delegateActivity(row,job) || (job?.status==='running'?'Running on the machine':job?'Waiting for the machine':'Working on your request')
   return {chatId,turnId,target,updatedAt,detail,luma:row.luma===true,state:active(row.state)?row.state:'waiting',
     linked:true,linkedControl:true,...(row.browserStart?{linkedStopOnly:true,browserStart:true}:{}),

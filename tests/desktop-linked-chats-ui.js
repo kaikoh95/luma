@@ -90,7 +90,7 @@ try{
   await tab('Running').click()
   assert.deepEqual(hub.state(deviceId).archivedChatIds,[])
   await page.locator('#chat-library').getByText(active.text).click()
-  await page.locator('#alerts').getByText(/started in the portal/).waitFor()
+  await page.locator('#alerts').getByText(/started in the portal/).waitFor({state:'attached'})
   assert(await page.isHidden('#session-bar [data-do=stop-turn]'))
   await page.click('.la-launch')
   const popup=page.locator('#la-panel')
@@ -188,16 +188,20 @@ try{
   // Use the real coordinator and live review promises, including their exact
   // owner checks. Only the model's tool choices and answers are synthetic.
   const run=hub.agent.run.bind(hub.agent),responses=[]
-  const prompt={question:'Which weekday works?',manual:'Check the open window on your Mac.'}
+  const prompt={question:'Which weekday works?',manual:'Check the open window on your Mac.',
+    approval:'Open this public page in Luma Browser?'}
   hub.agent.run=async(self,task,row,...rest)=>{
     if(self!==deviceId) return run(self,task,row,...rest)
-    const kind=task.text==='Choose a workshop day'?'question':'manual'
+    const kind=task.text==='Choose a workshop day'?'question':
+      task.text==='Review a page from the portal'?'approval':'manual'
     const review={tool:'askUser',title:'Private review detail',state:'running'}
     row.agent={provider:'Fixture assistant',modelLed:true,startedAt:new Date().toISOString(),rounds:2,
       steps:[{tool:'files.read',title:'Private file name',state:'done'},review],files:[],usage:{calls:2,input:12}}
     hub.save()
     const value=await hub.sessions.handoffs.request(row,{kind,message:prompt[kind],
-      ...(kind==='manual'?{nativeStep:true}:{})},hub.sessions.signal())
+      ...(kind==='manual'?{nativeStep:true}:kind==='approval'?{
+        origin:'https://lnkd.in',action:'Open https://lnkd.in/p/gFgf4YjD',browserMode:'background',
+        machine:hub.devices(self).find(d=>d.id==='mac').name}: {})},hub.sessions.signal())
     responses.push(value)
     review.state='done'
     return {reply:'Workshop date confirmed.'}
@@ -255,6 +259,17 @@ try{
     const updated=(await assertPrivate()).find(chat=>chat.id===chatId)
     assert.deepEqual(updated.items.map(item=>item.text),[follow])
   }
+  const browserText='Review a page from the portal',browserChat=randomUUID(),browserTurn=randomUUID()
+  const {session:browserSession}=await hub.sessions.ask(deviceId,{chatId:browserChat,turnId:browserTurn,
+    text:browserText,target:'mac',luma:true,agent:true,modelFirst:true,background:true})
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+  await open(browserText)
+  await page.locator('#handoff-message').filter({hasText:prompt.approval}).waitFor()
+  await page.getByRole('button',{name:'Open in Luma',exact:true}).click()
+  await transcript.getByText('Workshop date confirmed.',{exact:true}).waitFor()
+  assert(requests.some(r=>r.op==='respond' && r.chatId===browserChat && r.turnId===browserTurn &&
+    r.handoffId===browserSession.agent.handoff.id && r.linked && r.decision==='approve'))
+  assert.deepEqual(responses.at(-1),{decision:'approve'})
   await open(ready.text)
   await transcript.getByText(ready.reply,{exact:true}).waitFor()
   hub.unpair(deviceId)

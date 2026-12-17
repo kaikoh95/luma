@@ -71,29 +71,32 @@
       <p id="status" role="status">Checking your session…</p>
       <button class="icon linked" id="refresh" hidden title="Refresh workspace" aria-label="Refresh workspace"><i data-icon="refresh"></i></button>
     </div>
-    <button id="account-login" type="button" class="primary" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5M3 12h12m-4-4 4 4-4 4"/></svg>Login</button>
-    <div id="account">
-      <button id="account-button" aria-label="Account" title="Account" aria-controls="account-panel" aria-expanded="false" aria-describedby="update-status"><i data-icon="user"></i><span class="member-account-label">Account</span></button>
-      <span class="sr-only" id="update-status" role="status" aria-atomic="true"></span>
-      <div id="account-panel" hidden>
-        <small>Signed in</small>
-        <strong id="account-name"></strong>
-        <div id="workspace-update" hidden>
-          <strong>Workspace update available</strong>
-          <p id="update-hint">Opens in a new tab. Unsent drafts stay here.</p>
-          <a href="/workspace" target="_blank" rel="noopener noreferrer" aria-describedby="update-hint">Open latest workspace <i data-icon="arrow"></i></a>
+    <div class="la-header-actions">
+      <div data-notification-control hidden></div>
+      <button id="account-login" type="button" class="primary" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5M3 12h12m-4-4 4 4-4 4"/></svg>Login</button>
+      <div id="account">
+        <button id="account-button" aria-label="Account" title="Account" aria-controls="account-panel" aria-expanded="false" aria-describedby="update-status"><i data-icon="user"></i><span class="member-account-label">Account</span></button>
+        <span class="sr-only" id="update-status" role="status" aria-atomic="true"></span>
+        <div id="account-panel" hidden>
+          <small>Signed in</small>
+          <strong id="account-name"></strong>
+          <div id="workspace-update" hidden>
+            <strong>Workspace update available</strong>
+            <p id="update-hint">Opens in a new tab. Unsent drafts stay here.</p>
+            <a href="/workspace" target="_blank" rel="noopener noreferrer" aria-describedby="update-hint">Open latest workspace <i data-icon="arrow"></i></a>
+          </div>
+          <div class="pool-choice linked">
+            <label for="pool-picker">Constellation</label>
+            <div class="picker"><i data-icon="layers"></i><select id="pool-picker"></select><i data-icon="down"></i></div>
+          </div>
+          <button class="linked" data-nav="account"><i data-icon="user"></i>Account</button>
+          <button class="linked" data-nav="machines"><i data-icon="Laptop"></i>Constellation</button>
+          <button class="linked" data-nav="settings"><i data-icon="Settings"></i>Settings</button>
+          <a id="open-desktop" class="linked" hidden><i data-icon="monitor"></i>Open in Luma</a>
+          <div class="appearance"><span>Appearance</span></div>
+          <small id="logout-scope" hidden>Signing out here also signs you out of kaikoh.io in this browser. Other apps stay signed in.</small>
+          <button id="signout"><i data-icon="logout"></i>Sign out</button>
         </div>
-        <div class="pool-choice linked">
-          <label for="pool-picker">Constellation</label>
-          <div class="picker"><i data-icon="layers"></i><select id="pool-picker"></select><i data-icon="down"></i></div>
-        </div>
-        <button class="linked" data-nav="account"><i data-icon="user"></i>Account</button>
-        <button class="linked" data-nav="machines"><i data-icon="Laptop"></i>Constellation</button>
-        <button class="linked" data-nav="settings"><i data-icon="Settings"></i>Settings</button>
-        <a id="open-desktop" class="linked" hidden><i data-icon="monitor"></i>Open in Luma</a>
-        <div class="appearance"><span>Appearance</span></div>
-        <small id="logout-scope" hidden>Signing out here also signs you out of kaikoh.io in this browser. Other apps stay signed in.</small>
-        <button id="signout"><i data-icon="logout"></i>Sign out</button>
       </div>
     </div>
   </div>
@@ -315,7 +318,7 @@
           </div>
           <form id="ask" class="la-composer">
             <label for="text" class="sr-only">Message Luma</label>
-            <textarea id="text" maxlength="2000" placeholder="Ask Luma…" required rows="1"></textarea>
+            <textarea id="text" placeholder="Ask Luma…" required rows="1"></textarea>
             <div class="tools">
               <label class="picker machine"><i data-icon="monitor"></i><select id="target" aria-label="Run on"></select><span id="no-target">No machines online</span><i data-icon="down"></i></label>
               <button class="la-options" type="button" hidden></button>

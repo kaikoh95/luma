@@ -111,6 +111,23 @@ test('a ticket registers once, pending pins pair, replies match and are consumed
   await request({op:'issue'},signed,429)
 })
 
+test('a long encrypted chat can only be sent after the pairing is active',async t=>{
+  const {request,key,route,receive,signed}=await isolated(t)
+  const message={op:'chatMessage',pin:route.pin,box:box(50000)}
+  await request(message,signed,403)
+  await request(message,{},403)
+  await request({op:'activate',...route})
+  await request(message,signed,403)
+  const reading=request(receive)
+  const waiting=request(message)
+  const {tasks:[chat]}=await reading
+  assert.equal(chat.chatMessage,true)
+  assert.equal(chat.box,message.box)
+  const response=box()
+  await request({op:'result',key,id:chat.id,box:response})
+  assert.deepEqual(await waiting,{box:response})
+})
+
 test('bounded batches, concurrent pollers, revocation and disabled coordinators', async t => {
   const {request,key,route,send,receive,peek} = await isolated(t)
   const senders = Array.from({length:9},()=>request({...send,box:box()}))

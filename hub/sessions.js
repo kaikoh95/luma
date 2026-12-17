@@ -1,7 +1,7 @@
 // A headless session is an account- and sender-bound conversation worker.
 // The coordinator outlives a browser tab. It never replays an uncertain
 // operation after restart. Only typed actions reach authorized machines.
-import {promptLimit,referencePrompt,requestText} from '../web/workflows.js'
+import {referencePrompt,requestText} from '../web/workflows.js'
 import {randomUUID,createHash} from 'node:crypto'
 import {sessionFollowUp} from './observations.js'
 import {AsyncLocalStorage} from 'node:async_hooks'
@@ -557,17 +557,31 @@ export class ChatSessions {
   handle(self,data,{signal}={}){
     const {chatId,turnId,op,after}=data
     if(data.linked!==undefined){
-      const {linked,handoffId,decision,answer}=data
+      const {linked,handoffId,decision,answer,browserMode,input,previewId,controlId}=data
       const length=Object.keys(data).length
       const status=op==='status' && (length===4 || length===5 && valid(handoffId))
       const respond=op==='respond' && valid(handoffId) && (
-        length===6 && ['decline','approve','continue'].includes(decision) ||
-        length===7 && decision==='answer' && typeof answer==='string')
+        length===6 && ['decline','approve','continue','takeover'].includes(decision) ||
+        length===7 && (decision==='answer' && typeof answer==='string' ||
+          decision==='approve' && browserMode==='visible') ||
+        length===8 && decision==='click' && valid(previewId) && valid(controlId))
+      const preview=op==='browserPreview' && length===5 && valid(handoffId)
+      const surface=op==='browserSurface' && length===6 && valid(handoffId) && input &&
+        typeof input==='object' && !Array.isArray(input)
       requireThat(linked===true && valid(chatId) && valid(turnId) && (op==='stop' && length===4 ||
-        status || respond),400,'Choose the exact linked turn and request.')
+        status || respond || preview || surface),400,'Choose the exact linked turn and request.')
       this.hub.maintain()
       const row=linkedTurnForControl(this,self,chatId,turnId)
       if(status) return {session:linkedSession(this,self,row,handoffId)}
+      if(preview || surface){
+        const exact=()=>linkedSession(this,self,linkedTurnForControl(this,self,chatId,turnId),handoffId).agent?.handoff
+        const handoff=exact()
+        requireThat(handoff?.liveTab && handoff.browserMode==='background' &&
+          (preview?handoff.canPreview===true:handoff.kind==='browser' && handoff.canControl===true),
+          409,'Check the current browser request.')
+        const view=preview?this.handoffs.preview(row,handoffId,signal):this.handoffs.surface(row,handoffId,input,signal)
+        return view.then(value=>{exact();return value})
+      }
       if(respond){
         // Validate the linked review first. The worker rechecks the same
         // pending ID, decision, provider and original sender synchronously.
@@ -658,7 +672,7 @@ export class ChatSessions {
     // Return the original task only for an exact review of this sender's
     // latest resumable turn. It never belongs in state polls or event feeds.
     if(op==='status' && turnId===row.turnId && status.session.agent?.resume && row===this.rows.find(matches) &&
-      typeof row.agent.goal==='string' && row.agent.goal.length<=promptLimit(row.agent.goal))
+      typeof row.agent.goal==='string')
       status.session.agent.goal=row.agent.goal
     return status
   }
@@ -753,7 +767,7 @@ export class ChatSessions {
     requireThat(input.agent===undefined || typeof input.agent==='boolean',400,'Choose a valid agent mode.')
     if(!valid(chatId) && !background && !steer && !agent)
       return this.metrics.track(self,chatId,'Chat',()=>this.hub.ask(self,input),{directPhone})
-    requireThat(valid(chatId) && valid(turnId) && typeof text==='string' && text.trim() && text.length<=(agent?promptLimit(text):2000),400,'Choose a chat and a short message.')
+    requireThat(valid(chatId) && valid(turnId) && typeof text==='string' && text.trim() && text.isWellFormed(),400,'Choose a chat and enter a message.')
     this.hub.maintain()
     const account=this.hub.identity(self).id
     const prev=this.liveRows.filter(r=>r.self===self && r.account===account)

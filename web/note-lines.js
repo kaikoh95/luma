@@ -1,3 +1,18 @@
+// Size guard for the document transport. Writing previews have their own budget.
+export const noteDocumentBytes=480_000
+const noteEncoder=new TextEncoder()
+export function noteWireBytes(text){
+  return noteEncoder.encode(JSON.stringify(text)).byteLength
+}
+export function fitsNoteDocument(text){
+  // A UTF-16 unit uses no more than six bytes in escaped JSON.
+  return text.length<=(noteDocumentBytes-2)/6 || noteWireBytes(text)<=noteDocumentBytes
+}
+export const noteDocumentMessage='This note is too large to save in one document.'
+export const notePreviewRequest=data=>['insights','previewStart'].includes(data?.op) && typeof data.text==='string'
+export const noteDocumentWrite=data=>data?.kind==='notes' && ['create','edit'].includes(data.op) &&
+  typeof data.text==='string'
+
 // Shared by the note editor, library and coordinator. Line numbers and
 // offsets always refer to the original string, including CRLF and indentation.
 export function* noteRows(text){

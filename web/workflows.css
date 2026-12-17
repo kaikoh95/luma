@@ -247,6 +247,14 @@ dialog.wf-builder{width:min(1160px,calc(100vw - 32px));max-width:100%;max-height
 .wf-edit .wf-fields :is(textarea,input){height:42px;min-height:42px;line-height:20px}
 .wf-edit .wf-top h2{font-size:clamp(20px,2vw,24px);text-wrap:balance}
 .wf-edit .wf-top button{border:none;font-size:13px;color:var(--wf-accent);padding:4px 8px}
+.wf-edit .wf-confirmation{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;
+  width:min(100%,18rem);margin-inline-start:auto;align-items:stretch
+}
+.wf-edit .wf-confirmation>button{
+  display:inline-flex;align-items:center;justify-content:center;min-height:44px;
+  text-align:center;line-height:1.4
+}
 .wf-edit .wf-error:empty{display:none}
 .wf-edit .wf-error{font-size:14px}
 .wf-edit:is(.wf-builder,.wf-review) .wf-actions{justify-content:flex-end;position:sticky;bottom:0;z-index:2;background:var(--surface,#fff);padding:4px 0}
@@ -285,4 +293,5 @@ dialog.wf-builder{width:min(1160px,calc(100vw - 32px));max-width:100%;max-height
 .wf-edit .wf-actions > .diagram-exports{margin-inline-end:auto}
 @media(max-width:380px){
   .wf-edit .wf-actions > .diagram-exports{flex-basis:100%;justify-content:flex-end}
+  .wf-edit .wf-confirmation{width:100%}
 }

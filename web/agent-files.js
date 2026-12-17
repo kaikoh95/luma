@@ -345,6 +345,7 @@ export function composerFiles(field,host){
       chip.append(name,' ×')
       chip.onclick=()=>{
         restore(files.filter(f=>f!==file))
+        field.dispatchEvent(new Event('lumaDraftChange'))
         field.focus({preventScroll:true})
       }
       return chip
@@ -386,6 +387,7 @@ export function composerFiles(field,host){
       files=files.concat(next)
       info.textContent=''
       paint()
+      field.dispatchEvent(new Event('lumaDraftChange'))
       field.focus({preventScroll:true})
     }catch(error){
       if(token===revision) info.textContent=error.message

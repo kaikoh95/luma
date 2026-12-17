@@ -93,20 +93,21 @@ export function viewNoteButton(row,note,{edit,copy,status,blocked,load,publishV1
       try{await handler(note,event)}
       catch(error){if(row.isConnected) status?.(error?.message||'Couldn’t complete this action.',true)}
     },name)
-    let shown=note,attachments
+    let shown=note,attachments,fullDraft=note.excerpt?undefined:note,published=false
     const versions=publishV1 && note.draft===true && note.hasPublished && load
     const editNote=action(versions?'Edit draft':'Edit note','edit',edit)
     editNote.append(make('span','',versions?'Edit draft':'Edit'))
     const dismiss=button('Close preview','dismiss',close,'clear')
     dismiss.autofocus=true
     const title=make('div','title',make('h2','','Note preview'))
-    const head=make('div','bar',title,action('Copy','copy',(_,event)=>copy(shown,event)),editNote,dismiss)
+    const copyNote=action('Copy','copy',(_,event)=>copy(shown,event))
+    const head=make('div','bar',title,copyNote,editNote,dismiss)
     dialog.append(head)
     if(versions){
       const message=make('span','revision-status','Private to your notebook')
       message.setAttribute('role','status')
       const toggle=button('View published','revision',async()=>{
-        if(shown===note){
+        if(!published){
           toggle.setAttribute('aria-disabled','true')
           message.textContent='Loading published version…'
           try{
@@ -115,16 +116,16 @@ export function viewNoteButton(row,note,{edit,copy,status,blocked,load,publishV1
             const prior=result?.note
             if(prior?.id!==note.id || typeof prior.text!=='string' || prior.draft)
               throw Error('Published version unavailable. Reopen the note to try again.')
-            display(prior)
+            display(prior,true)
           }catch(error){
             message.textContent=error?.message||'Couldn’t load the published version.'
             return
           }finally{toggle.removeAttribute('aria-disabled')}
-        }else display(note)
-        const label=shown===note?'View published':'View draft'
+        }else await displayDraft()
+        const label=!published?'View published':'View draft'
         toggle.textContent=toggle.title=label
         toggle.setAttribute('aria-label',label)
-        message.textContent=shown===note?'Private to your notebook':'Last published version'
+        message.textContent=!published?'Private to your notebook':'Last published version'
       })
       dialog.append(make('div','revisions',message,toggle))
     }
@@ -133,8 +134,27 @@ export function viewNoteButton(row,note,{edit,copy,status,blocked,load,publishV1
     view.focus({preventScroll:true})
     dialog.onclose=()=>{attachments?.dispose();dialog.remove()}
     dialog.showModal()
-    display(note)
-    async function display(revision){
+    void displayDraft()
+    async function displayDraft(){
+      if(fullDraft || !load) return display(fullDraft || note)
+      copyNote.disabled=true
+      const loading=make('div','read','Loading note…')
+      loading.setAttribute('role','status')
+      dialog.querySelector('.nl-read')?.remove()
+      dialog.append(loading)
+      try{
+        const result=await load({op:'draft',kind:'notes',id:note.id})
+        if(!dialog.open || !loading.isConnected) return
+        if(result?.note?.id!==note.id || typeof result.note.text!=='string') throw Error()
+        fullDraft=result.note
+        await display(fullDraft)
+      }catch{
+        if(dialog.open && loading.isConnected) loading.textContent='Couldn’t load this note. Reopen it to try again.'
+      }
+    }
+    async function display(revision,showPublished=false){
+      published=showPublished
+      copyNote.disabled=!!revision.excerpt
       attachments?.dispose()
       attachments=undefined
       shown=revision
@@ -172,7 +192,7 @@ export function viewNoteButton(row,note,{edit,copy,status,blocked,load,publishV1
                 block.after(group)
               }
             },
-            request:data=>load({op:'attachment',id:note.id,...data,...(revision===note?{}:{published:true})})})
+            request:data=>load({op:'attachment',id:note.id,...data,...(showPublished?{published:true}:{})})})
         }catch{slot.textContent='Reopen the note to load its files.'}
       }
     }
@@ -510,7 +530,11 @@ export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule,
     body.classList.add('org-note')
     node.append(body)
     const long=longNotePreview(note.text)
-    const more=button('Show full note','more',()=>{expanded=!expanded;drawBody()})
+    const more=button('Show full note','more',()=>{
+      if(note.excerpt) return view.click()
+      expanded=!expanded
+      drawBody()
+    })
     function tagButton(tag){
       const find=button(tag,'tag',()=>searchFor(tag))
       find.title='Find '+tag
@@ -534,7 +558,7 @@ export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule,
       const label=expanded?'Show less':'Show full note'
       more.textContent=more.title=label
       more.setAttribute('aria-label',label)
-      more.setAttribute('aria-expanded',String(expanded))
+      if(!note.excerpt) more.setAttribute('aria-expanded',String(expanded))
       node.classList.toggle('nl-compact',long && !expanded)
       noteExcerpt(body,note.text,{compact:long && !expanded,task:checkbox})
     }

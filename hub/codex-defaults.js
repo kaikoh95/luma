@@ -30,8 +30,8 @@ export function codexLookup(){
         }else if(initialized && id===2 && !models && Array.isArray(result.data)){
           // A partial list cannot establish whether the default is unique.
           if(result.nextCursor) throw Error()
-          models=result.data.map(({id,model,isDefault,defaultReasoningEffort,supportedReasoningEfforts})=>
-            ({id,model,isDefault,effort:defaultReasoningEffort,
+          models=result.data.map(({id,model,isDefault,defaultReasoningEffort,supportedReasoningEfforts,hidden})=>
+            ({id,model,isDefault,hidden,effort:defaultReasoningEffort,
               levels:supportedReasoningEfforts?.map(level=>level.reasoningEffort)}))
         }else if(initialized && id===3 && !config && result.config){
           const {model,model_reasoning_effort:effort,model_provider:provider,sandbox_mode:mode}=result.config
@@ -45,6 +45,9 @@ export function codexLookup(){
           return
         }
       }
+    },
+    catalog(){
+      return complete && standardProvider?models.filter(m=>m.hidden===false):[]
     },
     planner(choice,support){
       // Never forward another provider's model to the built-in endpoint.

@@ -243,7 +243,7 @@ test('agent can compare public task tabs, search, switch and close with a single
   const final=await result
   assert.equal(final.session.state,'complete')
   assert.deepEqual(final.session.agent.steps.map(step=>step.title),[
-    'Open page','List links','Follow link','List tabs','Find text','Switch tabs','Close tab','List tabs','Review page'])
+    'Open in Luma Browser','List links','Follow link','List tabs','Find text','Switch tabs','Close tab','List tabs','Review page'])
   assert.equal(f.browser.windows,0)
   assert.doesNotMatch(f.disk(),/Article ending|Synthetic article|example\.com/)
 })
@@ -279,6 +279,28 @@ test('a user-specified private handoff never sends the page to the agent or make
   assert.equal(final.session.state,'complete')
   assert.match(f.prompts.at(-1).observations,/No sign-in, site action or outcome was observed/)
   assert.doesNotMatch(f.prompts.at(-1).observations,/example.org/)
+})
+
+test('a failed public read leaves other approved sources available in the same turn',async t=>{
+  const other='https://example.com/another-guide'
+  const f=await setup(t,[open,browse('open',{url:other}),finish])
+  const read=f.browser.fetch
+  f.browser.fetch=async address=>{
+    if(address.href===url) throw Object.assign(new Problem(409,'Unavailable'),{readerUnavailable:true})
+    return read(address)
+  }
+  const result=f.run('Review '+url+' and '+other)
+  f.respond(await f.prompt('approval'),'approve')
+  const alternative=await f.prompt('approval')
+  assert.match(alternative.action,/another-guide/)
+  f.respond(alternative,'approve')
+  const final=await result
+  assert.equal(final.session.state,'complete')
+  assert.deepEqual(f.visits,[other])
+  assert.equal(final.session.agent.steps[0].title,'Open in Luma Browser')
+  assert.equal(final.session.agent.steps[0].state,'failed')
+  assert.match(f.prompts[1].observations,/Continue with other permitted sources/)
+  assert.match(f.prompts[2].observations,/Marker headline/)
 })
 
 test('site refusal transfers to a human once, closes task tabs and prevents further website automation',async t=>{

@@ -92,6 +92,23 @@ test('interactive chat passes every request to the selected agent before choosin
   assert.equal(hub.data.jobs.length,0)
 })
 
+test('long chat prompts reach the selected provider unchanged through web and native relay routes',async t=>{
+  const {owner,calls,choices,settings,send,wire,hub,origin,token}=await setup(t)
+  await settings(accept((await settings({op:'describe'})).revision))
+  const text='Summarize this draft.\n'+('長い内容'.repeat(4000))+'\nLast line of the draft.'
+  const input=()=>({...ask(),text,modelFirst:true})
+  choices.push(finish('Received all of it.'),finish('Received all of it.'),finish('Received all of it.'))
+  const web=(await exchange(owner.peer,'ask',input(),undefined,send)).data
+  const native=await owner.call('ask',input())
+  const local=await fetch(origin+'/v1/ask',{method:'POST',headers:{
+    authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(input())}).then(res=>res.json())
+  for(const reply of [web,native,local]) assert.equal(reply.reply,'Received all of it.')
+  assert.equal(calls.length,3)
+  for(const call of calls) assert.equal(call.task.goal===text,true)
+  assert.equal(wire.filter(message=>message.op==='chatMessage').length,2)
+  assert.equal(hub.sessions.rows.some(row=>row.text===text),true)
+})
+
 test('interactive chat without a configured model gives setup instructions, never executes a command',async t=>{
   const {owner,hub}=await setup(t)
   const answer=await owner.call('ask',{...ask(),agent:false,text:'Note do not save this',modelFirst:true})

@@ -51,9 +51,10 @@ export function actionDetails(job,device){
 
 export function workspaceAgent({task,run,session,current,connected,focus,status,screenCommand,showProvider,reviewAction,approvalScope=()=>'',outputs,fileQuestion}){
   const $=id=>document.getElementById(id)
-  const make=(tag,text)=>{
+  const make=(tag,text,className)=>{
     const element=document.createElement(tag)
     if(text) element.textContent=text
+    if(className) element.className=className
     return element
   }
   const panel=$('agent-log'),preview=$('agent-preview')
@@ -668,10 +669,11 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     if(!previous) panel.replaceChildren()
     if(!agent) return
     const detail=previous||make('details'),title=detail.querySelector('summary')||make('summary')
+    detail.classList.add('agent-activity')
     const steps=agent.steps
     const total=Number.isSafeInteger(agent.stepCount)?Math.max(steps.length,agent.stepCount):steps.length
     const elapsed=!live && Number.isSafeInteger(agent.elapsedMs) && agent.elapsedMs>=0?duration(agent.elapsedMs)+' elapsed':''
-    title.replaceChildren(make('strong','Agent activity'),make('span',[label,count(total,'step'),elapsed].filter(Boolean).join(' · ')))
+    title.replaceChildren(make('strong','Agent activity'),make('span',[label,count(total,'step'),elapsed].filter(Boolean).join(' · '),'agent-activity-meta'))
     if(previous){
       // Keep the native disclosure, its open state and keyboard focus as
       // steps arrive. Metric-only updates also leave review buttons intact.

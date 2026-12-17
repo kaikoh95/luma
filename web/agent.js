@@ -90,8 +90,8 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       .map(([label,value])=>metric(label,esc(value))).join('')
     const key=esc(msg.turnId||index)
     const usage=usageInfo(m)
-    if(!usage) return settings?`<details class="agent-usage" data-key="run-usage-${key}">
-      <summary><span>Agent activity</span><span>Run settings</span>${icon('ChevronDown')}</summary>
+    if(!usage) return settings?`<details class="agent-usage ${a?'':'agent-activity'}" data-key="run-usage-${key}">
+      <summary><strong>${a?'Run settings':'Agent activity'}</strong><span class="agent-activity-meta">${a?'':'Run settings'}</span>${a?icon('ChevronDown'):''}</summary>
       <dl>${settings}</dl></details>`:''
     const {n,format,total,missing,unknown,estimated,tokens,cost,priced,shortCost,noCalls}=usage
     const live=['sending','checking','queued','running','waiting'].includes(msg.phase)
@@ -135,7 +135,6 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     const files=(!msg.linked && Array.isArray(a.files)?a.files:[]).slice(0,16)
     const usage=runUsage(msg,index)
     const checks=agentChecks(a.checks)?.outerHTML||''
-    if(!steps.length && !files.length && !usage) return checks
     const total=Math.max(numeric(a.stepCount),steps.length)
     const progress=total?count(total,'step'):count(numeric(a.rounds),'round')
     const badges={done:['CircleCheck','Done'],failed:['CircleAlert','Failed'],running:['RefreshCw','Running']}
@@ -156,8 +155,10 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
     }
     // Only progress folds away. Keep file downloads, approval cards and
     // handoffs independently reachable even when the receipt is closed.
-    return `<details class="agent-trace" data-key="activity-${esc(msg.turnId||index)}">
-      <summary class="agent-line">${icon('Layers3')}<strong>Activity</strong><span dir="auto">${esc(turnLabel(msg,state?.()?.devices))}</span><span class="flex"></span>${progress}${icon('ChevronDown')}</summary>
+    const elapsed=Number.isSafeInteger(a.elapsedMs) && a.elapsedMs>=0?modelTime(a.elapsedMs)+' elapsed':''
+    const meta=[turnLabel(msg,state?.()?.devices),progress,elapsed].filter(Boolean).join(' · ')
+    return `<details class="agent-trace agent-activity" data-key="activity-${esc(msg.turnId||index)}">
+      <summary><strong>Agent activity</strong><span class="agent-activity-meta" dir="auto">${esc(meta)}</span></summary>
       ${total>steps.length?`<p class="meta">Showing the latest ${count(steps.length,'step')} of ${total}.</p>`:''}
       ${steps.length?'<ol>'+steps.map(step).join('')+'</ol>':''}
       ${usage}</details>${checks}${files.map(file).join('')}`

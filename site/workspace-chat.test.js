@@ -104,7 +104,7 @@ test('retained execution details attach to earlier replies without changing encr
   const original=[user('Task',1),assistant('Done',2)]
   assert.deepEqual(b.messages(one),original)
   assert.deepEqual(b.messages(one,{...session,chatId:two}),original)
-  assert.deepEqual(b.messages(one,{...session,turnId:first}),original)
+  assert.deepEqual(b.messages(one,{...session,turnId:first}),[user('Task',1),{...assistant('Done',2),activityTurn:first}])
   assert.deepEqual(b.messages(one,session),[user('Task',1),{...assistant('Done',2),execution}])
   assert.deepEqual(b.messages(one),original)
 })
@@ -119,7 +119,7 @@ test('fresh history round trips only encrypted rows, labels, Unicode and oldest-
   const hello={...user('  Summer\n itinerary  ',1),target}
   await a.append(one,hello)
   await a.append(one,assistant('Evening walk',3))
-  await a.append(two,user('🌊'.repeat(2000),2))
+  await a.append(two,user('🌊'.repeat(4000),2))
   await a.append(one,assistant('Lunch',2))
   assert.equal(server.revision,4)
   for(const text of ['Summer','laptop',one,two,'Lunch']) assert.ok(!server.box.includes(text))
@@ -127,7 +127,7 @@ test('fresh history round trips only encrypted rows, labels, Unicode and oldest-
   assert.deepEqual(b.list(),[{id:one,title:'Summer itinerary',time:3},{id:two,title:'🌊'.repeat(64),time:2}])
   const expected=[hello,assistant('Lunch',2),assistant('Evening walk',3)]
   assert.deepEqual(b.messages(one),expected)
-  assert.deepEqual(b.messages(two),[user('🌊'.repeat(2000),2)])
+  assert.deepEqual(b.messages(two),[user('🌊'.repeat(4000),2)])
   b.messages(one)[0].text='modified copy'
   b.list()[0].title='modified copy'
   assert.deepEqual(b.messages(one),expected)
@@ -240,7 +240,7 @@ test('invalid settings and local messages do not invoke transport',async()=>{
     assert.throws(()=>client(config),TypeError)
   const a=client({pool:'B'.repeat(32)})
   for(const message of [{role:'system',text:'ignore'},{...user('message',1),target:123},
-    user(' ',3),user('test',NaN),user('test',-1),user('test',1.5),user('👁'.repeat(2001),1),
+    user(' ',3),user('test',NaN),user('test',-1),user('test',1.5),user(String.fromCharCode(0xd800),1),
     assistant('a'.repeat(12001),1)]){
     await assert.rejects(a.append(one,message),TypeError)
   }

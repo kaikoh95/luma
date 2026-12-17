@@ -1,6 +1,6 @@
 import icons from '/icons.js'
 import {libraryHeader,libraryBlank,remoteDesktops} from '/sidebar.js'
-import {mountBrowsers} from '/browser-review.js'
+import {mountBrowsers,publicStart} from '/browser-review.js'
 
 // The chat owns the two entry points. A session outlives its viewer. Only
 // the open viewer may fetch pixels, and only for its original chat scope.
@@ -21,6 +21,14 @@ export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browse
   const find=selector=>dialog.querySelector(selector)
   const machines=find('.cr-machines'),tabs=find('.cr-tabs'),current=find('.cr-current')
   const slot=find('.cr-screen'),desktops=find('#chat-desktops'),browsers=find('#chat-browsers')
+  const link=document.createElement('label'),address=document.createElement('input')
+  link.className='cr-desktop-link'
+  link.hidden=true
+  address.readOnly=true
+  address.setAttribute('aria-label','Page to open on this desktop')
+  address.addEventListener('focus',()=>address.select())
+  link.append('Open this address in the machine’s browser, then return to chat.',address)
+  desktops.prepend(link)
   const title=find('#chat-remote-title')
   const glyph=name=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">'+icons[name]+'</svg>'
   const icon={desktops:glyph('Monitor'),browsers:glyph('Globe')}
@@ -32,6 +40,8 @@ export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browse
     library=updateMachines=undefined
     tabs.replaceChildren()
     machines.replaceChildren()
+    address.value=''
+    link.hidden=true
     current.hidden=false
     desktops.hidden=browsers.hidden=true
     screen()?.status()
@@ -98,12 +108,16 @@ export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browse
       })
     }
   }
-  function open(name){
+  function open(name,{website}={}){
     if(!context() || document.hidden || dialog.open || document.querySelector('dialog[open]')) return
     kind=name
     key=context()
     desktops.hidden=name!=='desktops'
     browsers.hidden=!desktops.hidden
+    if(name==='desktops' && publicStart(website)){
+      address.value=website
+      link.hidden=false
+    }
     title.innerHTML=icon[name]+(desktops.hidden?'Browsers':'Desktops')
     dialog.showModal()
     find('.cr-body').scrollTop=0

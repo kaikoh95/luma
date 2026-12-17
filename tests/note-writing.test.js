@@ -100,7 +100,7 @@ test('note preview rejects members, stale consent, incompatible options and miss
   await assert.rejects(send({...preview,accountId:'owner'},member),{status:403})
   const client=await f.pair('owner','windows')
   await assert.rejects(send(preview,client),{status:403})
-  for(const data of [{consent:false},{consent:'true'},{mode:'run'},{text:''},{text:'x'.repeat(5001)},{mode:'__proto__'}])
+  for(const data of [{consent:false},{consent:'true'},{mode:'run'},{text:''},{mode:'__proto__'}])
     await assert.rejects(send({...preview,...data}),{status:400})
   install()
   await assert.rejects(send(preview),{status:409})
@@ -137,17 +137,17 @@ test('local AI previews ignore action-shaped results and never expose internal p
 test('library search and draft reads keep write receipts available, pin and checklist changes retain them',async t=>{
   const {hub,owner,send}=await setup(t)
   const note=(await send({op:'create',kind:'notes',text:'- [ ] Draft map #field'})).notes[0]
-  const peer=hub.clipOwner(owner.id),writes=peer.history.length
+  const peer=hub.clipOwner(owner.id),writes=peer.history?.length||0
   for(let i=0;i<125;i++){
     const result=await send({op:'list',noteQuery:i%2?'#field':'map'})
     assert.equal(result.notes[0].id,note.id)
   }
   assert.equal((await send({op:'draft',id:note.id})).note.version,note.version)
-  assert.equal(peer.history.length,writes)
+  assert.equal(peer.history?.length||0,writes)
   const target={kind:'notes',id:note.id}
   const pinned=(await send({...target,op:'pin',version:note.version,pinned:true})).notes[0]
   const next=await send({...target,op:'toggle',line:0,checked:true,version:pinned.version,noteFilter:'tasks'})
-  assert.equal(peer.history.length,writes+2)
+  assert.equal(peer.history?.length||0,writes+2)
   assert.equal(next.totalNotes,0)
   assert.equal(next.pinnedCount,1)
   assert.equal(next.openTaskCount,0)
@@ -297,8 +297,10 @@ test('native planners require fresh dedicated consent and may return only a stri
   assert.deepEqual(Object.keys(prompt.format.properties),['text'])
   assert.deepEqual(Object.keys(prompt).sort(),['format','system','user'])
   assert.match(prompt.user,/friendly three-line/)
-  for(value of ['plain text','{}','["text"]','{"text":""}','{"text":"no","tool":"timer"}','{"text":42}',JSON.stringify({text:'x'.repeat(5001)})])
+  for(value of ['plain text','{}','["text"]','{"text":""}','{"text":"no","tool":"timer"}','{"text":42}'])
     await assert.rejects(send(request),{status:422})
+  value=JSON.stringify({text:'x'.repeat(5001)})
+  assert.equal((await send({...request,text:'文'.repeat(12000)})).text.length,5001)
   assert.equal((await send(select(cli))).text,'Text-only edit')
   assert.equal(invocations.at(-1).key,'claude')
   assert.equal(invocations.at(-1).prompt.format,undefined)
@@ -306,7 +308,7 @@ test('native planners require fresh dedicated consent and may return only a stri
   const usage=metrics.view(owner.id)
   assert.equal(usage.total.calls,9)
   assert.equal(usage.total.external,9)
-  assert.equal(usage.total.failed,7)
+  assert.equal(usage.total.failed,6)
   assert.equal(usage.total.measured,9)
   assert.equal(usage.total.models.find(m=>m.provider==='codex').input,176)
   assert.doesNotMatch(JSON.stringify([wire,hub.data]),/friendly three-line|Team violet|Preview in Markdown|Text-only edit/)
@@ -391,7 +393,8 @@ test('owner Notes preview uses the exact linked writer, returns usage and never 
   assert.equal(native.options.model,'maple')
   assert.equal(native.options.cliDefaults.model,'cedar')
   assert.equal(cli.id,'claude')
-  const request=select(native,{target,model:'cedar',effort:'high',workerConsent:true})
+  const wholeNote=thought+'\n'+'Long note context. '.repeat(1100)
+  const request=select(native,{target,model:'cedar',effort:'high',workerConsent:true,text:wholeNote})
   for(const patch of [{workerConsent:false},{model:'maple'},{effort:'unsupported'},{permission:'read-only'}])
     await assert.rejects(send({...request,...patch}),{status:400})
   for(const patch of [{provider:cli.id},{target:'mac'},{target:'unknown'}])
@@ -412,7 +415,7 @@ test('owner Notes preview uses the exact linked writer, returns usage and never 
   assert.equal(task.brief,'')
   assert.equal(task.chat,undefined)
   assert.equal(task.context,undefined)
-  assert.equal(task.notesV1.text,thought)
+  assert.equal(task.notesV1.text,wholeNote)
   assert.equal(task.notesV1.target,undefined)
   assert.equal(there.length,1)
   assert.equal(there[0].feature,'notes')

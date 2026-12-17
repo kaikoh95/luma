@@ -208,7 +208,9 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
       canvas.textContent='Loading workflow…'
       submit.disabled=true
     }
-    footer.append(cancel,submit)
+    const confirmation=element('div',null,'wf-confirmation')
+    confirmation.append(cancel,submit)
+    footer.append(confirmation)
     form.append(error,footer)
     dialog.append(form)
     document.body.append(dialog)
@@ -328,12 +330,12 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
       paint()
       form.append(element('small','Each task gets an editable copy. Keep passwords and keys out of workflows.'))
     }
-    const buttons=element('div',null,'wf-actions'),error=element('p',null,'wf-error')
+    const buttons=element('div',null,'wf-actions wf-confirmation'),error=element('p',null,'wf-error')
     error.setAttribute('role','alert')
     const submit=element('button',remove?'Remove':'Save workflow',remove?'wf-remove':'wf-primary')
     submit.type='submit'
     const cancel=action('Cancel',()=>dialog.close())
-    buttons.append(submit,cancel)
+    buttons.append(cancel,submit)
     form.append(error,buttons)
     dialog.append(form)
     document.body.append(dialog)
@@ -380,7 +382,8 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
     scope=key
     visual=state?.agent?.visualWorkflows===true
     devices=diagramDevices(state)
-    const next=JSON.stringify([enabled,visual,devices.map(d=>[d.id,d.name,d.online]),rows?.map(r=>[r.id,r.version])])
+    const localCount=Number.isSafeInteger(state?.localWorkflowCount)?state.localWorkflowCount:0
+    const next=JSON.stringify([enabled,visual,localCount,devices.map(d=>[d.id,d.name,d.online]),rows?.map(r=>[r.id,r.version])])
     if(stamp===next) return
     stamp=next
     if(drafts.size){
@@ -392,7 +395,14 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
       (visual?'Connect phases to machines, then run the workflow in chat.':'Type @ in chats, notes, goals or schedules to use a workflow.')+(enabled?'':' Choose a provider in Settings to run tasks.')
     list.replaceChildren()
     top.after(hint)
+    list.parentNode.querySelector('.wf-local')?.remove()
     if(add.disabled) return
+    if(localCount>0){
+      const local=element('p',localCount+(localCount===1?' workflow is':' workflows are')+
+        ' stored on the coordinator only. To share them, open Luma on that computer, then choose Review sync → Sync to my account.','meta')
+      list.before(local)
+      local.classList.add('wf-local')
+    }
     if(!rows.length){
       const empty=libraryBlank('workflows',create)
       empty.classList.add('wf-empty')
@@ -536,7 +546,7 @@ function activeTokens(raw){
   return [...new Set(Array.from(raw.matchAll(marker),m=>m[0]))]
 }
 
-export function expandReferences(raw,bindings){
+export function expandReferences(raw,bindings,checkLength=true){
   const selected=activeTokens(raw)
   if(!selected.length) return raw
   const contents=selected.map(key=>{
@@ -545,7 +555,7 @@ export function expandReferences(raw,bindings){
     return key+' →\n'+item.text
   })
   const prompt=raw.trimEnd()+separator+contents.join('\n\n')
-  const over=prompt.length-promptLimit(prompt)
+  const over=checkLength?prompt.length-promptLimit(prompt):0
   if(over>0) throw Error('Shorten the prompt or remove a reference. It is '+over.toLocaleString()+' characters over the limit.')
   return prompt
 }
@@ -563,7 +573,7 @@ export function markReferences(node){
   return node
 }
 
-export function mentionField(field,{references,machine,buttonHost,enabled=()=>true}={}){
+export function mentionField(field,{references,machine,buttonHost,enabled=()=>true,checkLength=true}={}){
   const root=element('div',null,'lm-refs')
   const chips=element('div',null,'lm-chips'),feedback=element('div',null,'lm-status')
   const preview=element('div',null,'lm-preview'),menu=element('div',null,'lm-menu')
@@ -592,7 +602,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
   const option=id=>machine && (machine.options?[...machine.options].some(o=>!o.disabled && o.value===id):machine.allows(id))
   const currentMachine=()=>machine?.options?machine.value:machine?.current()
   function read(){
-    const prompt=expandReferences(field.value,snapshots)
+    const prompt=expandReferences(field.value,snapshots,checkLength)
     if(prompt!==field.value){
       if(!available()) throw Error('Reconnect to the owner workspace to use references.')
       for(const key of activeTokens(field.value)){
@@ -640,7 +650,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
       if(!block || controller.signal.aborted || !field.isConnected || field.value!==before || !available()) return
       if(!row) return addDiagram(block)
       const next=new Map(snapshots).set(key,{...row,text:block})
-      expandReferences(before,next)
+      expandReferences(before,next,checkLength)
       snapshots=next
       show(key)
     }catch(e){feedback.textContent=e.message||'Could not open the drawing.'}
@@ -746,7 +756,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
       const used=activeTokens(next)
       if(used.filter(k=>nextMap.get(k)?.kind==='Machine').length>1)
         throw Error('Choose one destination per task. Remove the first machine to switch.')
-      if(used.every(k=>nextMap.has(k))) expandReferences(next,nextMap)
+      if(used.every(k=>nextMap.has(k))) expandReferences(next,nextMap,checkLength)
       if(item.kind==='Machine' && !option(item.id)) throw Error('This machine is no longer available.')
     }catch(e){feedback.textContent=e.message;return}
     snapshots=nextMap

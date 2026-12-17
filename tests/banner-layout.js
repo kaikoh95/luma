@@ -77,33 +77,41 @@ export async function checkBannerStack(page){
   await checkNotificationLifetime(page)
   const previous=page.viewportSize()
   const alerts=page.locator('#alerts')
-  const toggle=alerts.getByRole('button',{name:'Show all 2 notifications'})
+  const pill=page.locator('[data-notification-control]')
+  const toggle=pill.getByRole('button',{name:'Show all 2 notifications'})
   await toggle.waitFor()
   assert.match(await alerts.locator('.pool-warning').textContent(),/Low storage/)
   assert.equal(await alerts.locator('.alert:visible').count(),0)
   assert(await alerts.locator('.handoff-jump').isHidden())
   assert.equal(await alerts.locator('.pool-warning').getAttribute('hidden'),null)
   assert.equal(await alerts.locator('.banner-dismiss').count(),0)
+  const composer=page.locator('#controls')
+  const before=await composer.boundingBox()
   await toggle.click()
-  await alerts.getByRole('button',{name:'Collapse notifications'}).click()
+  assert.deepEqual(await composer.boundingBox(),before,'Opening notifications leaves the composer in place')
+  await page.keyboard.press('Escape')
+  assert(await toggle.evaluate(el=>document.activeElement===el))
   assert.equal(await alerts.locator('.alert:visible').count(),0)
   await toggle.press('Enter')
-  assert(await alerts.getByRole('button',{name:'Collapse notifications',expanded:true}).isVisible())
+  assert(await pill.getByRole('button',{name:'Collapse notifications',expanded:true}).isVisible())
   assert(await alerts.getByRole('button',{name:'Clear all notifications'}).isVisible())
   assert.equal(await alerts.locator('.banner-dismiss').count(),2)
   for(const width of [1160,320]){
     await page.setViewportSize({width,height:width===320?640:820})
-    const rows=await alerts.locator('.alert:visible').evaluateAll(els=>els.map(el=>{
-      const {left,width,top,bottom}=el.getBoundingClientRect()
-      return {left,width,top,bottom,overflow:el.scrollWidth-el.clientWidth}
-    }))
-    const box=await alerts.boundingBox()
-    const composer=await page.locator('#controls').boundingBox()
-    assert.ok(Math.abs(box.x-composer.x)<1 && Math.abs(box.width-composer.width)<1)
+    const {rows,box,button}=await alerts.evaluate(el=>{
+      const box=el.getBoundingClientRect().toJSON()
+      const button=document.querySelector('[data-notification-control]').getBoundingClientRect().toJSON()
+      const rows=[...el.querySelectorAll('.alert')].filter(row=>row.getClientRects().length).map(row=>{
+        const {left,width,top,bottom}=row.getBoundingClientRect()
+        return {left,width,top,bottom,overflow:row.scrollWidth-row.clientWidth}
+      })
+      return {rows,box,button}
+    })
+    assert.ok(box.left>=0 && box.right<=width+1 && box.top>=button.bottom,JSON.stringify({box,button}))
     assert.equal(rows.length,2)
     for(const row of rows){
-      assert.ok(Math.abs(row.left-box.x)<1 && Math.abs(row.width-box.width)<1)
-      assert.ok(row.overflow<=1 && row.bottom<=box.y+box.height+1)
+      assert.ok(row.left>=box.left-1 && row.left+row.width<=box.right+1,JSON.stringify({row,box}))
+      assert.ok(row.overflow<=1 && row.bottom<=box.bottom+1)
     }
     assert.equal(rows[1].top-rows[0].bottom,10)
     if(width===320){

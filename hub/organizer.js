@@ -4,13 +4,13 @@ import {noteWriter,previewNote,selectNoteWriter} from './note-writing.js'
 import {requireThat} from './core.js'
 import {canAttach,editableNote,noteFileLimits,replaceNoteText} from './note-files.js'
 import {markLocalNote,visibleNotes} from './local-work.js'
-import {noteRows,noteSearch} from '../web/note-lines.js'
+import {fitsNoteDocument,noteDocumentMessage,noteRows,noteSearch} from '../web/note-lines.js'
 
 // Only the coordinator's built-in Luma items. Project explicit fields and page
 // the response so unrelated records and large histories never enter the relay.
 const size=10
 const validDraftId=id=>typeof id==='string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)
-const validText=({op,text,checkpoint,draft})=>typeof text==='string' && text.isWellFormed() && text.length<=5000 &&
+const validText=({op,text,checkpoint,draft})=>typeof text==='string' && text.isWellFormed() && fitsNoteDocument(text) &&
   (op==='edit' || !!text.trim() || (checkpoint===true && draft===true))
 const publishedNote=row=>row.draft?row.published:row
 const stamp=row=>createHash('sha256').update(JSON.stringify(row)).digest('base64url')
@@ -70,7 +70,13 @@ function library(rows,index,noteFilter,noteQuery,created,project){
     if(!selected[i]) continue
     const offset=(rows[i].pinned===true?pin++:other++)-start
     if(offset<0 || offset>=size) continue
-    notes[offset]=project(rows[i])
+    const note=project(rows[i])
+    if(note.text.length>5000){
+      // The full revision and its attachments are fetched independently.
+      note.text=note.text.slice(0,5000).toWellFormed()
+      note.excerpt=true
+    }
+    notes[offset]=note
     needed--
   }
   return {libraryV1:true,publishV1:true,noteFilter,noteQuery,notes,notePage,totalNotes,noteCount:rows.length,pinnedCount,draftCount,openTaskCount}
@@ -166,7 +172,7 @@ export function handleOrganizer(hub,self,data,metrics){
   requireThat(data.draft===undefined || typeof data.draft==='boolean',400,'Choose a valid note revision.')
   if(checkpoint){
     requireThat(kind==='notes' && (op==='create'||op==='edit'),400,'Choose a note to save.')
-    requireThat(validText(data),400,'Write a note of up to 5,000 characters.')
+    requireThat(validText(data),400,typeof text==='string' && !fitsNoteDocument(text)?noteDocumentMessage:'Enter valid note text.')
     if(op==='create'){
       // Preserve one identity across retries if the reply was lost. Never
       // infer the new ID from a filtered or concurrently reordered list.
@@ -208,7 +214,7 @@ export function handleOrganizer(hub,self,data,metrics){
       toggle(current,data,now)
       rows[index]=current
     }else if(kind==='notes'){
-      requireThat(validText(data),400,'Write a note of up to 5,000 characters.')
+      requireThat(validText(data),400,typeof text==='string' && !fitsNoteDocument(text)?noteDocumentMessage:'Enter valid note text.')
       const time=new Date(now).toISOString()
       const value=checkpoint?text:text.trim()
       if(op==='edit'){

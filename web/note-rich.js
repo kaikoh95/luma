@@ -1,4 +1,4 @@
-import {noteRows} from '/note-lines.js'
+import {fitsNoteDocument,noteDocumentBytes,noteDocumentMessage,noteRows,noteWireBytes} from '/note-lines.js'
 
 // The textarea is the document. The editable surface is a view of its literal
 // Markdown, never a source of HTML for storage, generation or copy/paste.
@@ -251,7 +251,7 @@ export async function notePreview(surface,text,{card=false,compact=false,task,an
     const svg=diagramModule.diagramPreview(block)
     if(svg){
       drawing.replaceChildren(card?svg:diagramModule.diagramReader(svg))
-      fitDiagram(svg)
+      if(svg) fitDiagram(svg)
     }else drawing.textContent='Diagram unavailable'
   }
 }
@@ -391,7 +391,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
   draft.before(bar,surface)
   draft.hidden=true
   let lines=[],marks=[],parts=[],tables=[],rendered='',composition,pending='',lastEdit='',lastAt=0
-  let current=snapshot(draft),placed,loading,editing=false
+  let current=snapshot(draft),placed,loading,loadFailed=false,editing=false
   let diagrams=[]
   const unavailable=()=>events.signal.aborted || blocked()
   const active=()=>!surface.hidden && document.activeElement===surface
@@ -403,6 +403,13 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
     if(tables.length){
       surface.querySelector('.ne-cell-active')?.classList.remove('ne-cell-active')
       if(line?.block && line===rowAt(current.end)) line.line.classList.add('ne-cell-active')
+      for(const table of tables)
+        table.wrap.toggleAttribute('data-note-selected',current.start<current.end && current.start<=table.at && current.end>=table.end)
+    }
+    for(const item of diagrams){
+      const selected=current.start<item.end && current.end>item.start
+      item.line.toggleAttribute('data-note-selected',selected)
+      item.line.querySelector('.ne-select-diagram').setAttribute('aria-pressed',String(selected))
     }
     for(const [key,button] of Object.entries(buttons)){
       if(key==='undo' || key==='redo') button.disabled=!(key==='undo'?past:future).length
@@ -425,28 +432,38 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
       if(!loading) loading=import('/diagram.js').then(module=>{
         diagramModule=module
         if(!unavailable() && !surface.hidden && !composition && !editing){paint();restore(false)}
-      },()=>{if(!unavailable()) announce('Diagram preview unavailable. The Markdown is unchanged.',true)})
-      return
+      },()=>{
+        loadFailed=true
+        if(!unavailable() && !surface.hidden && !composition && !editing){paint();restore(false)}
+      })
     }
+    const settled=!!diagramModule || loadFailed
     const start=first.offset,end=rows[stop].offset+3
     const block=current.text.slice(start,end)
     // Typing near a drawing should not parse or rebuild its SVG on every key.
-    const line=previous?.source===block?previous.line:node('div','ne-line')
+    const line=previous?.source===block && previous.loaded===settled?previous.line:node('div','ne-line')
     let button=line.firstElementChild
     if(!button){
       let svg
-      try{svg=diagramModule.diagramPreview(block)}catch{return}
-      if(!svg) return
+      try{svg=diagramModule?.diagramPreview(block)}catch{}
       button=node('button','ne-diagram')
       line.dataset.block='diagram'
       button.type='button'
       button.contentEditable='false'
-      button.setAttribute('aria-label','Edit diagram')
-      button.setAttribute('aria-description',svg.getAttribute('aria-label')+' Enter to edit. Delete removes the diagram.')
+      button.setAttribute('aria-label',svg?'Edit diagram':settled?'View diagram source':'Loading diagram')
+      if(svg) button.setAttribute('aria-description',svg.getAttribute('aria-label')+' Enter to edit. Delete removes the diagram.')
       const caption=node('span')
-      caption.textContent='Edit diagram'
-      button.append(svg,caption)
+      caption.textContent=svg?'Edit diagram':settled?'Diagram unavailable · View source':'Loading diagram…'
+      if(svg) button.append(svg)
+      button.append(caption)
       line.append(button)
+      const select=node('button','ne-select-diagram')
+      select.type='button'
+      select.contentEditable='false'
+      select.textContent='Select'
+      select.setAttribute('aria-label','Select diagram')
+      select.setAttribute('aria-pressed','false')
+      line.append(select)
       if(askDiagram){
         const ask=node('button','ne-ask-diagram')
         ask.type='button'
@@ -455,16 +472,31 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
         ask.setAttribute('aria-label','Ask AI about this diagram')
         line.append(ask)
       }
-      fitDiagram(svg)
+      if(svg) fitDiagram(svg)
     }
     const part={node:line,start,end,diagram:true}
     parts.push(part)
-    const row={line,source:block,offset:start,start,end,first:part,last:part,type:'diagram',diagram:true,next:stop+1}
-    button.onclick=()=>diagram({text:current.text,start,end},block)
+    const row={line,source:block,offset:start,start,end,first:part,last:part,type:'diagram',diagram:true,loaded:settled,next:stop+1}
+    button.onclick=()=>{
+      if(button.querySelector('svg')) void diagram({text:current.text,start,end},block)
+      else if(settled){selectDiagram();command('source')}
+    }
+    function selectDiagram(toggle=false){
+      if(unavailable() || editing || composition) return
+      const clear=toggle && current.start===start && current.end===end
+      draft.setSelectionRange(start,clear?start:end)
+      current=snapshot(draft)
+      tools()
+      focus({preventScroll:true})
+      draft.dispatchEvent(new Event('select'))
+    }
+    line.querySelector('.ne-select-diagram').onclick=()=>selectDiagram(true)
     // Reused thumbnails can move when an earlier line is edited.
-    if(askDiagram) button.nextElementSibling.onclick=event=>{
-      if(!unavailable() && !editing && !composition && current.text===draft.value)
+    if(askDiagram) line.querySelector('.ne-ask-diagram').onclick=event=>{
+      if(!unavailable() && !editing && !composition && current.text===draft.value){
+        selectDiagram()
         askDiagram({text:current.text,start,end},event)
+      }
     }
     button.onkeydown=event=>{
       if(!['Backspace','Delete'].includes(event.key) || event.metaKey || event.ctrlKey || event.isComposing) return
@@ -479,7 +511,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
       return announce('Move outside the table to insert a diagram.',true)
     const before=!block && start && text[start-1]!=='\n'?'\n':''
     const after=!block && text[end]!=='\n'?'\n':''
-    const maxLength=draft.maxLength-(text.length-end+start)-before.length-after.length
+    const maxLength=Math.min(8000,noteDocumentBytes-noteWireBytes(text.slice(0,start)+before+after+text.slice(end)))
     if(maxLength<1) return announce('Shorten the note to make room for a diagram.',true)
     editing=true
     const signal=events.signal
@@ -536,7 +568,8 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
         nodes.push(entry.line)
       }
     }
-    surface.replaceChildren(...nodes)
+    surface.replaceChildren()
+    for(let i=0;i<nodes.length;i+=2048) surface.append(...nodes.slice(i,i+2048))
     surface.toggleAttribute('data-empty',!current.text)
     rendered=lines.map(visibleText).join('\n')
     // Switching back from Markdown can leave a caret inside the source
@@ -626,6 +659,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
   }
   function restore(scroll=true){
     if(!active()) return
+    tools()
     const {start,end,dir}=current,back=dir==='backward'
     getSelection().setBaseAndExtent(...endpoint(back?end:start),...endpoint(back?start:end))
     placed=positions()
@@ -640,9 +674,10 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
     }
   }
   function focus(options){
-    if(surface.hidden) return draft.focus(options)
-    surface.focus(options)
-    restore()
+    const field=surface.hidden?draft:surface
+    if(document.activeElement!==field) field.setAttribute('data-quiet-focus','')
+    field.focus(options)
+    if(field===surface) restore()
   }
   function record(group=''){
     const now=Date.now()
@@ -665,8 +700,8 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
     else tools()
   }
   function apply(text,start,end=start,dir='forward',group=''){
-    if(text.length>draft.maxLength){
-      announce('Type /transcript to review longer text. Notes hold up to 5,000 characters.',true)
+    if(!fitsNoteDocument(text)){
+      announce(noteDocumentMessage,true)
       return false
     }
     if(text!==current.text && group!=='history') record(group==='paste'?'':group)
@@ -883,7 +918,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
     function field(name,value,placeholder){
       const label=node('label'),input=node('input')
       label.textContent=name
-      Object.assign(input,{value,placeholder,autocomplete:'off',maxLength:draft.maxLength})
+      Object.assign(input,{value,placeholder,autocomplete:'off',maxLength:noteDocumentBytes})
       label.append(input)
       dialog.append(label)
       return input
@@ -914,8 +949,8 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
         return label.focus()
       }
       const value=remove?name:'['+name+']('+address+')',at=start+(remove?0:1)
-      if(text.length-end+start+value.length>draft.maxLength){
-        status.textContent='Shorten the link or the note to fit 5,000 characters.'
+      if(!fitsNoteDocument(text.slice(0,start)+value+text.slice(end))){
+        status.textContent=noteDocumentMessage
         return
       }
       replacement=[value,at,at+name.length]

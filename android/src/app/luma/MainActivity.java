@@ -426,7 +426,7 @@ public final class MainActivity extends Activity {
         agentHint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         agentHint.setVisibility(View.GONE);
         d.add(card, agentHint, 10);
-        composer = d.field("Ask Luma anything…", 1800);
+        composer = d.field("Ask Luma anything…", 0);
         composer.setMinLines(2);
         composer.setGravity(Gravity.TOP | Gravity.START);
         composer.setText(draft);

@@ -506,15 +506,19 @@ test('full control needs local native confirmation for an exact existing pairing
   assert.equal(unavailable.permissionRequired,true)
   assert.equal(screen.status("mac").session.canRemember,undefined)
   assert.equal(unavailable.active,false)
-  assert.equal((await status(true)).trustedSession,undefined)
-  assert.equal((await status(true)).screenRequest,unavailable.id)
+  const waiting=await status(true)
+  assert.equal(waiting.trustedSession,undefined)
+  assert.equal(waiting.screenRequest,undefined)
+  assert.equal(waiting.pending,0)
+  assert.equal(unavailable.resumesAfterPermissions,true)
   assert.equal((await native('indicator',{id:unavailable.id})).status,403)
   granted=true
-  await screen.handle('mac',{op:'approve',id:unavailable.id})
+  screen.session.permissionCheckedAt=screen.now()-2000
+  assert.equal((await status(true)).trustedSession,unavailable.id)
+  await assert.rejects(screen.handle('mac',{op:'approve',id:unavailable.id}),{status:403})
+  assert.equal((await native('indicator',{id:unavailable.id})).status,200)
   assert.equal(screen.status(deviceId).session.active,true)
   assert.equal(screen.status(deviceId).session.permissionRequired,undefined)
-  // Keep manually approved sharing alive even if WebKit is asleep. Only
-  // presence of the actual native Stop Sharing panel permits this heartbeat.
   assert.equal((await status(true)).trustedSession,unavailable.id)
   assert.equal((await status(false)).trustedSession,undefined)
   assert.equal((await native('indicator',{id:unavailable.id})).status,200)

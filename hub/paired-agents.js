@@ -192,7 +192,10 @@ export class PairedAgents {
     if(job?.sent && typeof done.reply==='string' && done.reply.trim()){
       if(done.failed===false && job.task.browserReturnV1 && typeof done.browserOrigin==='string' && done.browserOrigin.length<=300)
         retained={origin:done.browserOrigin,instance,previous:done.id}
-      job.end({reply:done.reply.slice(0,10000),failed:done.failed!==false,usage:runUsage(done.usage),execution:execution(done.execution),retained})
+      const note=!!job.task.notesV1
+      const noteError=note && done.failed!==false && [413,429].includes(done.noteError)?done.noteError:undefined
+      job.end({reply:note?done.reply:done.reply.slice(0,10000),failed:done.failed!==false,
+        usage:runUsage(done.usage),execution:execution(done.execution),retained,...(noteError?{noteError}:{})})
     }
     const running=update && host.jobs.get(update.id)
     if(running?.sent){
@@ -382,8 +385,9 @@ export class GoalHost {
         previewNote(hub,baseId,writer,hub.agent.metrics,report).then(({text})=>{
           requireThat(Buffer.byteLength(JSON.stringify(text))<=13000,413,stale)
           entry.preview={reply:text,failed:false}
-        }).catch(()=>{
-          entry.preview={reply:'The writing preview could not finish.',failed:true}
+        }).catch(error=>{
+          entry.preview={reply:'The writing preview could not finish.',failed:true,
+            ...([413,429].includes(error?.status)?{noteError:error.status}:{})}
         }).finally(()=>{
           entry.preview.usage=runUsage(report.usage)
           entry.preview.execution=execution(report.execution)

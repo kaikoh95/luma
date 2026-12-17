@@ -11,13 +11,14 @@ import {sessionInventory} from './session-inventory.js'
 import {localSnapshot} from './state-sync.js'
 import http from 'node:http'
 import {AgentRuntime} from './agent.js'
-import {hasReferences,referenceBytes} from './reference-payload.js'
+import {chatRequestBytes,hasReferences,referenceBytes} from './reference-payload.js'
 import {importBodyLimit} from './agent-tools.js'
 import {ChatSessions} from './sessions.js'
 import {retireOwnerPlans} from './agent-goals.js'
 import {assertNotMoving,readiness,recordingKey} from './move-coordinator.js'
 import {handleOrganizer} from './organizer.js'
 import {noteUpload} from './note-files.js'
+import {noteDocumentWrite,notePreviewRequest} from '../web/note-lines.js'
 import {installedRoutes} from './installed-routes.js'
 import { Metrics } from './metrics.js'
 import { Assistance } from './assist.js'
@@ -105,21 +106,21 @@ function listen(server,port,host) {
     server.listen(port,host,()=>{server.off('error',fail);resolve(server.address().port)})
   })
 }
-async function body(req,{allowImport=false,allowNote=false,phone=false,referenceOp,approvalOnly=false,screen=false}={}) {
+async function body(req,{allowImport=false,allowNote=false,chat=false,phone=false,referenceOp,approvalOnly=false,screen=false}={}) {
   const json=approvalOnly?/^application\/json(?:\s*;|$)/i:/^application\/json\b/i
   requireThat(json.test(req.headers['content-type']||''),415,'Please send JSON.')
   let raw='',size=0
   req.setEncoding('utf8')
   for await (const part of req) {
     size+=Buffer.byteLength(part)
-    requireThat(size<=(screen || allowNote?550000:phone?22000:allowImport?importBodyLimit:referenceOp?referenceBytes:16384),413,'Message too long.')
+    requireThat(size<=(screen || allowNote?550000:chat?chatRequestBytes:phone?22000:allowImport?importBodyLimit:referenceOp?referenceBytes:16384),413,'Message too long.')
     raw+=part
   }
   let value
   try { value=JSON.parse(raw||'{}') } catch { throw new Problem(400,'Invalid JSON.') }
   requireThat(value && typeof value==='object' && !Array.isArray(value),400,'Expected an object.')
   if(approvalOnly) requireThat(size>0 && (!Object.keys(value).length || Object.keys(value).length===1 && value.scope==='chat'),400,'Review the original request without changes.')
-  requireThat(size<=16384 || (phone && (value.op==='phoneFrame' || value.op==='phoneScreen' && value.action==='frame')) || (screen && value.op==='host' && value.reply?.result?.image) || (allowNote && (noteUpload(value) || (['insights','previewStart'].includes(value.op) && size<=24576))) || (referenceOp && size<=referenceBytes && hasReferences(referenceOp,value)) || (allowImport && value.op==='import'),413,'Message too long.')
+  requireThat(chat || size<=16384 || (phone && (value.op==='phoneFrame' || value.op==='phoneScreen' && value.action==='frame')) || (screen && value.op==='host' && value.reply?.result?.image) || (allowNote && (noteDocumentWrite(value) || noteUpload(value) || notePreviewRequest(value))) || (referenceOp && size<=referenceBytes && hasReferences(referenceOp,value)) || (allowImport && value.op==='import'),413,'Message too long.')
   return value
 }
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css',
@@ -344,6 +345,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(local && get && path==='/v1/host/status'){
       const native=nativeMac && req.headers['x-luma-host']===permissionsProof && !req.headers.origin
       if(native) assistance.observeDesktop(req.headers['x-luma-desktop-block'])
+      if(native) await assistance.refreshPendingPermissions().catch(()=>{})
       const status=hostStatus(hub,assistance,linked)
       if(native){
         const current=assistance.session
@@ -355,8 +357,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
         status.screenPaired=hub.data.assistAccounts.includes('owner') && assistance.candidates().length>0 ||
           !!(assistance.link.enabled && assistance.linkedPairing())
         if(current && !current.remote && !current.nativeTask && !current.checking){
-          if(current.trusted || current.active) status.trustedSession=current.id
-          else status.screenRequest=current.id
+          if(current.active || current.trusted && !current.permissionRequired) status.trustedSession=current.id
+          else if(!current.trusted) status.screenRequest=current.id
         }
       }
       return status
@@ -365,12 +367,12 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       const op=path.slice('/v1/linked/'.length)
       if(!get && op==='clips') return linked.link.upload(req)
       if(get && /^clips\/[a-f0-9-]{36}$/.test(op)) return linked.link.download(op.split('/')[1],res)
-      return linked.handle(op,get?undefined:await body(req))
+      return linked.handle(op,get?undefined:await body(req,{chat:op==='ask'}))
     }
     if(!get && path==='/v1/clips') return hub.files.upload(hub,self,req)
     if(get && /^\/v1\/clips\/[a-f0-9-]{36}$/.test(path)) return hub.files.download(hub,self,path.split('/')[3],res)
     const approval=local && !get && /^\/v1\/jobs\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/approve$/.exec(path)
-    const data=get?{}:await body(req,{phone:!local && !browser && path==='/v1/sessions',screen:!local && !browser && path==='/v1/assist',allowImport:local && path==='/v1/agent',allowNote:local && path==='/v1/organizer',
+    const data=get?{}:await body(req,{phone:!local && !browser && path==='/v1/sessions',screen:!local && !browser && path==='/v1/assist',allowImport:local && path==='/v1/agent',allowNote:path==='/v1/organizer',chat:path==='/v1/ask',
       referenceOp:local && /^\/v1\/(?:ask|goals|schedules|organizer)$/.test(path) && path.slice(4),approvalOnly:!!approval})
     if(approval) return hub.approveOwn(self,approval[1],{outboundOnly:true,scope:data.scope})
     if (pair) {

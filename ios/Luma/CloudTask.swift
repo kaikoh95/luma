@@ -43,8 +43,9 @@ struct CloudTask {
         guard let combined = sealed.combined else { throw Self.invalid }
         let box = Self.encode(combined)
         let file = path == "clipboard" && json?["op"] as? String == "write"
-        guard box.utf8.count <= (file ? 760_000 : 32_768) else { throw LumaError("Shorten this Luma sync request.") }
-        body = try JSONSerialization.data(withJSONObject: ["op":file ? "clipFile" : "send", "pin":pin, "box":box])
+        let longChat = path == "ask" && box.utf8.count > 32_768
+        guard box.utf8.count <= (file ? 760_000 : longChat ? 96 * 1024 : 32_768) else { throw LumaError("Shorten this Luma sync request.") }
+        body = try JSONSerialization.data(withJSONObject: ["op":file ? "clipFile" : longChat ? "chatMessage" : "send", "pin":pin, "box":box])
     }
 
     static func encode(_ data: Data) -> String {

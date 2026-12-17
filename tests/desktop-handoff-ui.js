@@ -30,6 +30,7 @@ async function open(kind,options={}){
     const handoff={...marker,message:'Private handoff <b>details</b> & next steps',...(kind==='question'?{}:{
       origin:'https://fixture.invalid',action:'Review <img src=x> '+ 'a'.repeat(62),machine:'Studio & Office'})}
     if(options.website!==undefined) Object.assign(handoff,{website:options.website,origin:options.origin||'https://example.com'})
+    if(options.openAddress) Object.assign(handoff,{origin:new URL(options.openAddress).origin,action:'Read '+options.openAddress})
     if(options.liveTab!==undefined) handoff.liveTab=options.liveTab
     if(options.background) Object.assign(handoff,{browserMode:'background',...(options.liveTab?{canPreview:true}:{canOpenWindow:true})})
     if(options.interactive) Object.assign(handoff,{canControl:true,impact:'Updates the public view.',alternative:'Review the results first.'})
@@ -203,7 +204,7 @@ async function priority(start){
   assert(await jump.isHidden(),'The exact chat already shows the request')
   assert.deepEqual(await page.evaluate(()=>fixture.requests),[{op:'status',...ids}])
   await page.goBack()
-  const notifications=page.locator('#alerts .banner-toggle[aria-expanded=false]')
+  const notifications=page.locator('[data-notification-control] .banner-toggle[aria-expanded=false]')
   if(await notifications.isVisible()) await notifications.click()
   await jump.waitFor()
   assert.deepEqual(await input.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection]),['Keep my draft',1,6,'backward'])
@@ -232,7 +233,7 @@ async function dismissNotifications(){
     fixture.data.pool.machines.push({id:'mac',status:'ready',pressure:['disk'],usage:{cpu:31,memory:67,disk:92}})
     fixture.data.timers.push({id:'timer-1',endsAt:Date.now()+20000})
   })
-  const alerts=page.locator('#alerts'),toggle=alerts.locator('.banner-toggle')
+  const alerts=page.locator('#alerts'),toggle=page.locator('[data-notification-control] .banner-toggle')
   const waiting=alerts.locator('#handoff-next'),warning=alerts.locator('.pool-warning')
   assert.equal(await toggle.getAttribute('aria-label'),'Show all 3 notifications')
   assert(await waiting.isHidden() && await warning.isHidden())
@@ -285,7 +286,7 @@ async function requests(){
     fixture.data.linkedMac={id:'peer',online:true,pending:2,accountName:'Linked'}
     fixture.data.pool.machines.push({id:'mac',status:'ready',pressure:['disk']})
   })
-  const notifications=page.locator('#alerts .banner-toggle')
+  const notifications=page.locator('[data-notification-control] .banner-toggle')
   assert(await notifications.evaluate(el=>el===document.activeElement))
   assert.match(await banner.textContent(),/4 requests need your input/)
   assert.equal(await page.locator('#alerts>.alert').count(),2)
@@ -702,7 +703,13 @@ async function planningTab(){
   await page.close()
 }
 async function backgroundBrowser(){
-  const first=await open('approval',{background:true})
+  const address='https://example.com/guide'
+  const first=await open('approval',{background:true,openAddress:address})
+  await first.getByRole('button',{name:'Open in Desktops'}).click()
+  const chooser=first.getByRole('dialog',{name:'Desktops'})
+  assert.equal(await chooser.getByRole('textbox',{name:'Page to open on this desktop'}).inputValue(),address)
+  assert.deepEqual(await responses(first),[])
+  await chooser.getByRole('button',{name:'Back to chat'}).click()
   await first.getByRole('button',{name:'Open in Luma'}).click()
   await first.waitForFunction(()=>!!fixture.finish)
   assert.deepEqual(await responses(first),[{op:'respond',...ids,handoffId:'ephemeral-id',decision:'approve'}])

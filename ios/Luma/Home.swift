@@ -282,9 +282,7 @@ struct Home: View {
         TextField(agent ? "Give Agent a task…" : "Ask Luma to do something…", text: $workspace.draft, axis: .vertical)
             .font(.title3).lineLimit(2...6).focused($focused)
             .accessibilityLabel("Request")
-        if workspace.draft.utf16.count > 2000 {
-            Text("Shorten your request to 2,000 characters.").font(.footnote).foregroundStyle(.red)
-        }
+
         HStack {
             Menu {
                 ForEach(workspace.snapshot?.devices ?? []) { device in
@@ -318,7 +316,7 @@ struct Home: View {
             .background(Color.lagoon, in: Circle())
             .accessibilityLabel(agent ? "Send Agent task" : "Send request")
             .disabled(!workspace.online || workspace.working || workspace.selected == nil ||
-                        (agent && workspace.snapshot?.ownerAgent == nil) || workspace.draft.utf16.count > 2000 ||
+                        (agent && workspace.snapshot?.ownerAgent == nil) ||
                         workspace.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         if let device = workspace.selected, device.shared == true {
@@ -445,9 +443,7 @@ private struct ContinueTurn: View {
                         Text("Follow-up instructions").font(.headline)
                         TextField("What should Agent do next?", text: $text, axis: .vertical)
                             .lineLimit(3...10).accessibilityLabel("Follow-up instructions").card()
-                        if text.utf16.count > 2000 {
-                            Text("Shorten your instructions to 2,000 characters.").font(.footnote).foregroundStyle(.red)
-                        }
+
                         Text("Agent will use this chat’s verified work. Your draft and device selection stay unchanged.")
                             .font(.footnote).foregroundStyle(Color.muted)
                         Button {
@@ -461,7 +457,7 @@ private struct ContinueTurn: View {
                             Label("Send follow-up", systemImage: "arrow.up")
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                            .disabled(workspace.working || phase != .active || text.utf16.count > 2000 ||
+                            .disabled(workspace.working || phase != .active ||
                                       text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     } else {
                         ProgressView("Checking verified work…")
@@ -541,9 +537,7 @@ private struct SteerTurn: View {
                     TextField("What should Luma do instead?", text: $text, axis: .vertical)
                         .lineLimit(4...10).focused($focused)
                         .accessibilityLabel("Replacement instructions").card()
-                    if text.utf16.count > 2000 {
-                        Text("Shorten your instructions to 2,000 characters.").font(.footnote).foregroundStyle(.red)
-                    }
+
                     Button {
                         Task {
                             if await workspace.steer(turn, text: text) { dismiss() }
@@ -552,7 +546,7 @@ private struct SteerTurn: View {
                         Label("Replace task", systemImage: "arrow.up")
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                        .disabled(workspace.working || !workspace.online || !canReplace || text.utf16.count > 2000 ||
+                        .disabled(workspace.working || !workspace.online || !canReplace ||
                                   (agent && workspace.snapshot?.ownerAgent == nil) ||
                                   text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }.padding(20)

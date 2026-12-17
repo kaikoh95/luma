@@ -2,13 +2,12 @@ import {previewHistory} from '/note-previews.js'
 import {noteRich,notePreview} from '/note-rich.js'
 import {noteSource} from '/note-source.js'
 import {noteRecorder} from '/note-recorder.js'
-import {noteRows,moveNoteAnchor} from '/note-lines.js'
+import {fitsNoteDocument,noteDocumentBytes,noteDocumentMessage,noteRows,moveNoteAnchor} from '/note-lines.js'
 import {mentionField,promptLimit} from '/workflows.js'
 import {writingOptions} from '/agent-routing.js'
 
 const editors=new WeakMap()
 let sequence=0
-const max=5000
 const modes={
   custom:['Custom','Describe the change or analysis you want. Review the result before using it.'],
   brief:['Meeting brief','Summarize the discussion, decisions, actions and open questions.'],
@@ -319,7 +318,7 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
         <button type="button" class="ne-btn ne-copy-note" hidden>Save a copy</button>
         <span class="ne-count" aria-live="off"></span>
       </div>
-      <textarea class="ne-draft" aria-label="Note" dir="auto" rows="6" maxlength="5000" autocomplete="off"
+      <textarea class="ne-draft" aria-label="Note" dir="auto" rows="6" autocomplete="off"
         placeholder="Write a note, or type / for commands…"></textarea>
       <div class="ne-media" hidden>
         <div class="note-audio" hidden></div>
@@ -377,7 +376,7 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
         <div class="ne-result" hidden>
           <div class="ne-caption"></div>
           <p class="ne-changed" hidden>The note has changed since this request. Review before adding text.</p>
-          <textarea aria-label="Writing preview" dir="auto" rows="5" maxlength="5000" autocomplete="off"></textarea>
+          <textarea aria-label="Writing preview" dir="auto" rows="5" autocomplete="off"></textarea>
           <p class="ne-placement"></p>
           <div class="ne-format" hidden>
             <button class="ne-btn" type="button"></button>
@@ -426,12 +425,12 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
   find('confirm p').id=radioGroup+'-warning'
   find('keep').setAttribute('aria-describedby',find('confirm p').id)
   let disposed=false,saving=false,generating=false,original,addition,source,added,confirming,formatted
-  let passage,fromPassage=false,transcript,mentions,reading,historyView,reviewed
+  let passage,fromPassage=false,transcript,mentions,reading,historyView,reviewed,media
   const current=()=>!disposed && root.isConnected && root.parentNode===host
-  const valid=()=>draft.value.length<=max && !!draft.value.trim()
+  const valid=()=>fitsNoteDocument(draft.value) && !!draft.value.trim()
   // A saved note keeps its identity and files even when all text is cleared.
   // Generation and saving a new copy still require nonempty text.
-  const canSave=()=>existing?draft.value.length<=max:valid()
+  const canSave=()=>existing?fitsNoteDocument(draft.value):valid()
   const hasPreview=()=>!find('result').hidden && (!reviewed || preview.value!==reviewed.text) && !!preview.value.trim() && added!==preview.value
   let transferring=false,attachments,publishing=false,pendingFiles=0
   const blocked=()=>!current() || saving || transferring || !!confirming
@@ -443,13 +442,12 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
   }
   const stalePreview=()=>!!reviewed && runs.row()?.version!==reviewed.version
   function paint(){
-    find('count').textContent=draft.value.length.toLocaleString()+' / 5,000'
+    find('count').textContent=draft.value.length.toLocaleString()+' characters'
     undo.hidden=!addition
     find('copy-note').disabled=!valid()
     submit.disabled=saving || transferring || !!(runs && generating) || !canSave()
     submit.textContent=publish?(publishing?'Publishing…':'Publish'):saving?'Saving…':'Save note'
     const limit=passage && (passage.original && passage.original!==draft.value?'The note changed. Select the passage again before sending.':
-      passage.text.length>max?'Shorten the excerpt to 5,000 characters before sending.':
       !passage.text.trim()?'Enter some text to send.':'')
     find('excerpt-error').hidden=!limit
     find('excerpt-error').textContent=limit||''
@@ -486,7 +484,7 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
     saver?.changed()
     added=undefined
     paint()
-    if(draft.value.length>max) announce('Shorten the note to 5,000 characters before saving.',true)
+    if(!fitsNoteDocument(draft.value)) announce(noteDocumentMessage,true)
     else if(!generating) announce()
   }
   // Never replace a selection, even if it changed while a request was in flight.
@@ -506,8 +504,8 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
     }
     else if(!append && start!==end && /[\p{L}\p{N}]$/u.test(before.slice(0,end)) && /^[\p{L}\p{N}]/u.test(value)) gap=' '
     const extra=gap+value+suffix
-    if(before.length+extra.length>max){
-      announce('That won’t fit. Select less text or shorten the note to stay within 5,000 characters.',true)
+    if(!fitsNoteDocument(before.slice(0,at)+extra+before.slice(at))){
+      announce(noteDocumentMessage,true)
       return false
     }
     if(list && ![...noteRows(before.slice(0,at)+extra+before.slice(at))].some(row=>
@@ -548,7 +546,7 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
     rich.focus()
     if(!count) return announce(code?'Code blocks stay unchanged.':'Choose a line without a checkbox.')
     after+=before.slice(from)
-    if(after.length>max) return announce('That won’t fit. Select fewer lines or shorten the note to stay within 5,000 characters.',true)
+    if(!fitsNoteDocument(after)) return announce(noteDocumentMessage,true)
     draft.value=after
     draft.setSelectionRange(first,last,direction)
     addition={before,start,end,direction,after}
@@ -565,13 +563,12 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
     announce('Insertion undone.')
   }
   draft.oninput=()=>{addition=null;changed()}
-  // A native maxlength silently truncates a long paste. Leave the original intact.
-  for(const field of [draft,preview]) field.onpaste=e=>{
-    const input=e.clipboardData?.getData('text/plain')
-    if(!input || field.value.length+input.length-(field.selectionEnd-field.selectionStart)<=max) return
-    e.preventDefault()
-    announce(field===draft?'Type /transcript to review longer text. Notes hold up to 5,000 characters.':
-      'Paste a smaller portion to stay within 5,000 characters.',true)
+  draft.onpaste=event=>{
+    const input=event.clipboardData?.getData('text/plain')
+    const {value,selectionStart:start,selectionEnd:end}=draft
+    if(!input || fitsNoteDocument(value.slice(0,start)+input+value.slice(end))) return
+    event.preventDefault()
+    announce(noteDocumentMessage,true)
   }
 
   function showDiagramText(show){
@@ -634,8 +631,9 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
   }
   function highlight(){
     const field=find('highlight')
-    field.hidden=tools.hidden || !eligible()
-    field.disabled=generating || !find('result').hidden || field.hidden
+    media?.highlight()
+    field.hidden=tools.hidden || (!eligible() && !media?.selected())
+    field.disabled=reading || generating || !find('result').hidden || field.hidden
   }
   function reviewSelection(value,event,workflow=false){
     if(blocked() || tools.hidden || !value?.text?.trim()) return false
@@ -643,15 +641,11 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
       announce('Finish the current preview before choosing another selection.',true)
       return false
     }
-    if(!value.editable && value.text.length>max){
-      announce('Choose up to 5,000 characters for one preview.',true)
-      return false
-    }
     choosePassage(value)
     tools.open=true
     if(workflow) return true
     if(custom) find('choices input[value=custom]').click()
-    const field=custom && value.text.length<=max?instructions:sample.hidden?drawingText:sample
+    const field=custom?instructions:sample.hidden?drawingText:sample
     field.toggleAttribute('data-quiet-focus',event?.detail>0)
     field.focus()
     if(field===instructions) field.scrollIntoView({block:'end'})
@@ -670,7 +664,23 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
     return true
   }
   function useSelection(event,workflow=false){
-    if(!eligible()) return false
+    if(!eligible()){
+      const item=media?.selected()
+      if(!item || workflow || reading || blocked()) return false
+      void (async()=>{
+        reading=true
+        paint()
+        try{
+          const value=await item.read()
+          reading=false
+          if(!current() || item.key!==media.selected()?.key) return
+          if(!value?.text?.trim() || value.valid?.()===false) return announce('This recording has no transcript to send.',true)
+          askMedia?.(value,event)
+        }catch(error){if(current()) announce(error.message||'Could not read this selection.',true)}
+        finally{reading=false;if(current()) paint()}
+      })()
+      return true
+    }
     return selectNote({text:draft.value,start:draft.selectionStart,end:draft.selectionEnd},event,workflow)
   }
   find('highlight').onclick=useSelection
@@ -867,7 +877,7 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
           'The selection changed. Select it again for a fresh preview.')
         return
       }
-      if(typeof result?.text!=='string' || !result.text.trim() || result.text.length>max)
+      if(typeof result?.text!=='string' || !result.text.trim())
         throw Error('No usable preview returned. Your note is unchanged.')
       find('caption').textContent=[modes[mode][0],selectionAtRequest?.label,result.model||name].filter(Boolean).join(' · ')
       preview.value=result.text
@@ -916,7 +926,6 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
     if(blocked() || find('result').hidden || (reviewed?.mode??mode)!=='actions') return
     const undoing=!!formatted,edit=formatted||listPreview(preview)
     if(!edit) return
-    if(!undoing && edit.after.length>max) return announce('Select fewer list items to fit the 5,000-character preview.',true)
     formatted=undoing?undefined:edit
     preview.value=undoing?edit.before:edit.after
     preview.setSelectionRange(undoing?edit.start:edit.first,undoing?edit.end:edit.last,edit.direction)
@@ -935,7 +944,7 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
     const {start,end,original:before}=range,value=excerpt()
     if(!value.trim() || before.slice(start,end)!==range.text) return
     const after=before.slice(0,start)+value+before.slice(end)
-    if(after.length>max) return announce('Choose a shorter preview to stay within 5,000 characters.',true)
+    if(!fitsNoteDocument(after)) return announce(noteDocumentMessage,true)
     draft.value=after
     draft.setSelectionRange(start,start+value.length)
     addition={before,start,end,after,direction:'forward'}
@@ -1016,6 +1025,7 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
     return insert(prefix+value+(stamp?' ':''))
   },announce:()=>{
     // The recorder already announces each audio event in its own live region.
+    media?.highlight()
     if(!generating && !saving && !status.classList.contains('ne-error')) announce()
   }})
   transcript=noteSource(find('source'),{
@@ -1032,7 +1042,7 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
     },
     review(value,pointer,ask){
       if(blocked() || tools.hidden || generating || !find('result').hidden ||
-         !value?.text?.trim() || value.text.length>4500) return false
+         !value?.text?.trim()) return false
       if(ask) return reviewSelection({...value,transcript:true,editable:true},{detail:pointer?1:0})
       choosePassage({text:value.text,label:value.label,transcript:true})
       tools.open=true
@@ -1232,7 +1242,7 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
   }:undefined
   const rich=noteRich(draft,{announce,blocked,insertChecklist,workflow,devices:references?.devices,attach,
     askDiagram:tools.hidden?undefined:(range,event)=>selectNote(range,event,false,true)})
-  const media=noteMedia(root,draft,rich,recorder,transcript,blocked,id=>{
+  media=noteMedia(root,draft,rich,recorder,transcript,blocked,highlight,id=>{
     let anchor=files.list().find(file=>file.id===id)?.anchor
     const source=files.source?.()??original
     if(anchor!==undefined && source.includes('\r\n')) anchor=source.slice(0,anchor).replaceAll('\r\n','\n').length
@@ -1255,7 +1265,7 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
       if(!current()) return
       attachments=noteAttachments(find('files'),{...files,blocked,lock,onActivity,place:media.files,ask:askMedia,checkpoint:async()=>{
         if(!existing && draft.value && !draft.value.trim()) rich.replaceRange(0,draft.value.length,'')
-        if(draft.value.length>max) throw Error('Shorten the note before attaching files.')
+        if(!fitsNoteDocument(draft.value)) throw Error(noteDocumentMessage)
         lock(true)
         await saver.flush()
         if(!current() || draft.value!==original) throw Error('Save the note before changing files.')
@@ -1348,11 +1358,52 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
 
 // Keep interactive controls outside contenteditable. Reserve the space after
 // the chosen row so neither copying nor an editor repaint touches live media.
-function noteMedia(root,draft,rich,recorder,transcript,blocked,filePosition,readFile){
+function noteMedia(root,draft,rich,recorder,transcript,blocked,changed,filePosition,readFile){
   const slot=root.querySelector('.ne-media'),body=slot.parentNode,{surface}=rich
   const panes={audio:slot.querySelector('.note-audio'),source:slot.querySelector('.ne-source')}
   const resume={audio:root.querySelector('.ne-return-audio'),source:root.querySelector('.ne-return-source')}
-  let anchor=0,entries=[],reserved=new Set()
+  let anchor=0,entries=[],reserved=new Set(),selectedKey
+  const recordingSelect=control('Select recording','recording')
+  recordingSelect.hidden=true
+  panes.audio.prepend(recordingSelect)
+  function control(label,key){
+    const button=document.createElement('button')
+    button.type='button'
+    button.className='ne-btn ne-select-media'
+    button.textContent='Select'
+    button.setAttribute('aria-label',label)
+    button.setAttribute('aria-pressed','false')
+    button.onclick=()=>{
+      if(blocked()) return
+      const at=draft.selectionEnd
+      draft.setSelectionRange(at,at)
+      const selection=getSelection()
+      if(surface.contains(selection?.anchorNode)) selection.removeAllRanges()
+      selectedKey=selectedKey===key?undefined:key
+      changed()
+    }
+    return button
+  }
+  function selected(){
+    if(selectedKey==='recording' && !panes.audio.hidden && recorder.hasDraft)
+      return {key:selectedKey,read:()=>recorder.excerpt()}
+    const entry=entries.find(({file})=>file.id===selectedKey)
+    if(entry) return {key:selectedKey,read:()=>readFile(entry.file)}
+  }
+  function highlight(){
+    const {selectionStart:start,selectionEnd:end}=draft
+    if(start!==end) selectedKey=undefined
+    function paint(row,button,at,key){
+      const mark=key===selectedKey || start!==end && start<=at && at<=end
+      row.toggleAttribute('data-note-selected',mark)
+      button.setAttribute('aria-pressed',String(mark))
+    }
+    for(const {row,file,toggle} of entries) paint(row,toggle,filePosition(file.id),file.id)
+    recordingSelect.hidden=panes.audio.hidden || !recorder.hasDraft
+    paint(panes.audio,recordingSelect,anchor,'recording')
+  }
+  surface.addEventListener('pointerdown',()=>{if(selectedKey){selectedKey=undefined;changed()}})
+  draft.addEventListener('pointerdown',()=>{if(selectedKey){selectedKey=undefined;changed()}})
   function place(){
     const groups=new Map()
     function add(node,at){
@@ -1394,7 +1445,17 @@ function noteMedia(root,draft,rich,recorder,transcript,blocked,filePosition,read
     }
     place()
   }
-  function files(items){entries=items;watch()}
+  function files(items){
+    entries=items.map(entry=>{
+      const {row,file}=entry
+      const toggle=control('Select '+file.name,file.id)
+      row.append(toggle)
+      return {...entry,toggle}
+    })
+    if(!selected()) selectedKey=undefined
+    watch()
+    changed()
+  }
   function reset(){
     sizes.disconnect()
     changes.disconnect()
@@ -1418,6 +1479,8 @@ function noteMedia(root,draft,rich,recorder,transcript,blocked,filePosition,read
   function hide(kind){
     if(blocked()) return
     panes[kind].hidden=true
+    if(kind==='audio' && selectedKey==='recording') selectedKey=undefined
+    changed()
     resume[kind].hidden=kind==='audio'?!recorder.hasDraft:!transcript.dirty
     if(panes.audio.hidden && panes.source.hidden){
       slot.hidden=true
@@ -1435,7 +1498,7 @@ function noteMedia(root,draft,rich,recorder,transcript,blocked,filePosition,read
       items.push({label:'Recording transcript',read:()=>recorder.excerpt()})
     return items
   }
-  return {show,hide,files,within,dispose:reset}
+  return {show,hide,files,within,selected,highlight,dispose:reset}
 }
 
 // The query lives at the caret so keyboard, dictation and touch input all
@@ -1498,8 +1561,8 @@ function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,wo
     const snap=request,file=picker.files[0]
     picker.value=''
     if(!file || !snap || blocked()) return
-    if(!/\.(txt|md|markdown|csv)$/i.test(file.name) || file.size>max*4)
-      return announce('Choose a text, Markdown or CSV file that fits in this note. Type /transcript for longer files.',true)
+    if(!/\.(txt|md|markdown|csv)$/i.test(file.name) || file.size>noteDocumentBytes)
+      return announce('Choose a text, Markdown or CSV file that fits in this note.',true)
     try{
       reading=snap
       const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()).replace(/\r\n?/g,'\n')

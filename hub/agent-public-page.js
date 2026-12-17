@@ -7,7 +7,7 @@ import {Problem} from './core.js'
 import {publicStart} from '../web/browser-review.js'
 
 const invalid='Use a public HTTPS page without sign-in, credentials, ports, query parameters or fragments.'
-const unavailable='Couldn’t read this public page. Open it yourself to check access.'
+const unavailable='Luma Browser couldn’t read this public page.'
 const limit=1024*1024
 const maxURL=495 // Keep the entire address visible in the 500-character “Read ” approval.
 const privateSuffix=/(?:^|\.)(?:local|localhost|localdomain|internal|intranet|home|lan|private|corp|arpa|onion|i2p|test|example|invalid|ts\.net)$/i
@@ -97,6 +97,7 @@ export async function fetchPublicPage(url,signal,{resolver,get=httpsGet}={}){
         // A person can check the public address independently. Never hand
         // the site response or authentication state to a planner.
         if([401,403].includes(response?.statusCode)) problem.needsPerson=true
+        else if(!signal?.aborted) problem.readerUnavailable=true
         reject(problem)
       }else resolve(text)
     }

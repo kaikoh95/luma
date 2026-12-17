@@ -80,8 +80,8 @@ function validateTasks(hub,row,input,drawings){
     }
     const {machine,prompt}=entry
     requireThat(typeof machine==='string' && machine && typeof prompt==='string' && prompt.isWellFormed() &&
-      prompt.trim() && prompt.length<=2000 && !prompt.includes('\0') && !referencePrompt(prompt),400,
-      'Give each agent a machine and a standalone task up to 2,000 characters.')
+      prompt.trim() && !prompt.includes('\0') && !referencePrompt(prompt),400,
+      'Give each agent a machine and a standalone task.')
     requireThat(!sensitive(prompt),400,'Keep credentials and verification codes out of delegated tasks.')
     const key=JSON.stringify([machine,prompt.trim()])
     requireThat(!seen.has(key),400,'Each delegated task must be distinct.')

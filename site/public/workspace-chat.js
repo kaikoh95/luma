@@ -8,7 +8,7 @@ const validTime=n=>Number.isSafeInteger(n) && n>=0 && n<=8640000000000000
 const string=(s,n)=>typeof s==='string' && s.length<=2*n && [...s].length<=n
 const valid=row=>row && chatId(row.chat) && typeof row.id==='string' && uuid.test(row.id) &&
   (row.role==='user' || row.role==='assistant') && validTime(row.time) &&
-  string(row.text,row.role==='user'?(typeof row.text==='string' && row.text.includes('\n\nLuma references\n')?10000:2000):12000) && !!row.text.trim() &&
+  (row.role==='user'?typeof row.text==='string' && row.text.isWellFormed():string(row.text,12000)) && !!row.text.trim() &&
   (row.target===undefined || string(row.target,160)) &&
   (row.jobId===undefined || (row.role==='assistant' && typeof row.jobId==='string' && uuid.test(row.jobId))) &&
   Object.keys(row).every(k=>['chat','id','role','text','time','target','jobId'].includes(k))
@@ -117,7 +117,7 @@ export function createChats({pool,key,load,save,conditional=false}){
       const combined=merge(messages.get(chat)||[],rows,turnOf,row=>{
         const time=Date.parse(row.updatedAt)
         const items=[{chat,role:'user',text:row.text,time}]
-        if(row.reply) items.push({chat,role:'assistant',text:row.reply,time,
+        if(row.reply) items.push({chat,role:'assistant',text:row.reply,time,receiptTurn:row.turnId,
           ...(row.agent?.execution?{execution:row.agent.execution}:{})})
         heads.set(items.at(-1),row)
         return items
@@ -364,8 +364,12 @@ export function createChats({pool,key,load,save,conditional=false}){
           if(entry && entry.turnId!==session.turnId) collect(entry)
         if(linkedHeads.has(chat)) collect({turnId:session.turnId,execution:session.agent?.execution})
       }
-      return display.filter(row=>row.chat===chat).map(({id,chat,execution,...message})=>{
+      return display.filter(row=>row.chat===chat).map(({id,chat,execution,receiptTurn,...message})=>{
         const receipt=execution || settings.get(id)
+        if(message.role==='assistant'){
+          if(receiptTurn) message.activityTurn=receiptTurn
+          else if(session?.turnId && id===answerId(session.turnId)) message.activityTurn=session.turnId
+        }
         if(message.role==='assistant' && receipt) message.execution=structuredClone(receipt)
         return message
       })

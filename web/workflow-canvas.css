@@ -204,7 +204,7 @@
 }
 .wc-editor .wc-inspector>.wc-hint{flex:1}
 .wc-editor button.wc-ai{
-  flex:0 1 198px;justify-content:flex-start;border:1px solid var(--wc-edge);color:var(--wc-accent)
+  flex:1;justify-content:flex-start;min-height:44px;border:1px solid var(--wc-edge);color:var(--wc-accent)
 }
 .wc-editor button.wc-ai>span{min-width:0}
 .wc-editor .wc-summary{
@@ -215,4 +215,17 @@
   .wc-editor .wc-fields{grid-template-columns:minmax(0,1fr);gap:6px;flex-basis:100%}
   .wc-editor .wc-step-actions,.wc-editor button.wc-ai{flex:1}
   .wc-editor .wc-remove{margin-inline-start:auto}
+}
+
+@container workflow (min-width:741px){
+  .wc-editor .wc-inspector:has(.wc-fields .wc-field:first-child textarea):has(.wc-ai){
+    --wc-caption-height:22px;
+    --wc-input-height:62px;
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(144px,198px) 44px;align-items:start
+  }
+  .wc-editor .wc-inspector:has(.wc-fields .wc-field:first-child textarea):has(.wc-ai) .wc-field>span{line-height:18px}
+  .wc-editor .wc-inspector:has(.wc-fields .wc-field:first-child textarea):has(.wc-ai) .wc-field textarea{height:var(--wc-input-height);min-height:var(--wc-input-height)}
+  .wc-editor .wc-inspector:has(.wc-fields .wc-field:first-child textarea):has(.wc-ai) .wc-step-actions{margin-top:var(--wc-caption-height)}
+  .wc-editor .wc-inspector:has(.wc-fields .wc-field:first-child textarea):has(.wc-ai) :is(.wc-ai,.wc-remove){min-height:var(--wc-input-height)}
+  .wc-editor .wc-inspector:has(.wc-fields .wc-field:first-child textarea):has(.wc-ai) .wc-remove{margin-top:var(--wc-caption-height)}
 }

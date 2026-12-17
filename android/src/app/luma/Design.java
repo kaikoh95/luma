@@ -97,7 +97,7 @@ final class Design {
         f.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE |
                 InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         f.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
-        f.setFilters(new InputFilter[]{new InputFilter.LengthFilter(maxLength)});
+        if (maxLength > 0) f.setFilters(new InputFilter[]{new InputFilter.LengthFilter(maxLength)});
         f.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         f.setBackground(null);
         pad(f, 0, 8);

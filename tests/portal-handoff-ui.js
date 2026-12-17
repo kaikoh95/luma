@@ -230,7 +230,7 @@ await portalFixture(async({page,hub,web,desk,pair,cloud,open,refresh,settled,his
   const alerts=page.locator('#alerts')
   const permission=alerts.locator('#mac-warning')
   const expandWarnings=async()=>{
-    const more=alerts.locator('.banner-toggle[aria-expanded=false]')
+    const more=page.locator('[data-notification-control] .banner-toggle[aria-expanded=false]')
     if(await more.isVisible()) await more.click()
   }
   await expandWarnings()
@@ -265,6 +265,7 @@ await portalFixture(async({page,hub,web,desk,pair,cloud,open,refresh,settled,his
   await open(other)
   await page.locator('#target').selectOption(desk.id)
   assert(await page.locator('#machine-warning').isHidden())
+  await expandWarnings()
   assert(await next.isVisible())
   await page.locator('#target').selectOption('mac')
   await expandWarnings()
@@ -464,10 +465,17 @@ await portalFixture(async({page,hub,web,desk,pair,cloud,open,refresh,settled,his
   await ready(handback)
   assert(await planning.isHidden())
   delete turn.agent.browserControl
-  const openTab=request('approval','Start a new tab',{browserMode:'background',canOpenWindow:true})
+  const address='https://example.com/guide'
+  const openTab=request('approval','Start a new tab',{browserMode:'background',canOpenWindow:true,
+    origin:'https://example.com',action:'Read '+address})
   await refresh()
   await ready(button('Open in Luma'))
   assert.equal(await panel.locator('.br-actions button').count(),0)
+  await button('Open in Desktops').click()
+  const chooser=page.getByRole('dialog',{name:'Desktops'})
+  await chooser.waitFor()
+  assert.equal(await chooser.getByRole('textbox',{name:'Page to open on this desktop'}).inputValue(),address)
+  await chooser.getByRole('button',{name:'Back to chat'}).click()
   await button('Open in Luma').click()
   await info.filter({hasText:/sent/i}).waitFor()
   await settled()
@@ -721,7 +729,7 @@ await portalFixture(async({page,hub,web,desk,cloud,refresh,settled,open,history,
   await page.goto(site+'/workspace')
   await settled()
   await open(other)
-  const collapsed=page.locator('#alerts .banner-toggle[aria-expanded=false]')
+  const collapsed=page.locator('[data-notification-control] .banner-toggle[aria-expanded=false]')
   if(await collapsed.isVisible()) await collapsed.click()
   await page.locator('#waiting-input').click()
   await ready(resume)
@@ -1049,7 +1057,7 @@ await portalFixture(async({page,hub,web,chats,chatId,turnId,settled,refresh})=>{
   await settled()
   await page.setViewportSize({width:320,height:640})
   const banner=page.locator('#waiting-input'),queue=page.locator('dialog.input-queue')
-  const more=page.locator('#alerts .banner-toggle[aria-expanded=false]')
+  const more=page.locator('[data-notification-control] .banner-toggle[aria-expanded=false]')
   if(await more.isVisible()) await more.click()
   assert.match(await banner.innerText(),/2 requests need your input/)
   await banner.click()

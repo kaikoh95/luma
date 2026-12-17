@@ -110,7 +110,7 @@ final class ChatSession {
     // the original goal, verified work and replay protection for the prior turn.
     static Map<String,Object> resume(String chat, String prior, String target, String turn, String text, String revision) {
         if (!valid(prior) || prior.equals(turn) || text.trim().isEmpty() || emptyTask(text) ||
-                text.length() > 1800 || text.contains("luma://pair") || target.isEmpty()) throw new IllegalArgumentException();
+                text.contains("luma://pair") || target.isEmpty()) throw new IllegalArgumentException();
         Map<String,Object> data = ask(text, target, chat, turn, null, true);
         data.put("resumeTurnId", prior);
         if (revision != null && !revision.isEmpty()) data.put("agentRevision", revision);

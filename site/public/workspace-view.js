@@ -4,7 +4,7 @@ import {chartView,workspaceHome,chatLibrary,mountSidebar,stopChatOnEscape,sideba
 import {currentWorkspace,workspacePath} from '/workspace-routes.js'
 import glyphs from '/icons.js'
 import {usageChart} from '/usage-chart.js'
-import {executionList,executionSummary,lastCallSummary,delegatedUsage,workSummary,hasWorkDetails,sessionWork,actorTotals} from '/usage-report.js'
+import {executionList,executionSummary,lastCallSummary,delegatedUsage,workSummary,hasWorkDetails,sessionWork,actorTotals,renderUsageInfo} from '/usage-report.js'
 import {renderRich,chatAvatar} from '/chat-rich.js'
 import {sessionSearch} from '/usage-search.js'
 const $=id=>document.getElementById(id)
@@ -554,11 +554,6 @@ function usage(metrics={}){
     stat.append(el('strong',value),label)
     stats.append(stat)
   }
-  const info=el('div',null,'usage-info')
-  info.append(el('strong',count(total.requests,'request')+' · '+split(total)),el('p',counts(total)))
-  if(costs(total)) info.append(el('p',costs(total)))
-  info.append(el('p','~ marks estimates. Missing token counts are estimated from message size when a reply is available. Local commands and on-device models have no API charge.'))
-  if(total.external) info.append(el('p','Cache rates default to the input price. Provider bills may differ.'))
   // Keep the interactive chart mounted, including its focused day or
   // selector, while chat and all-time totals refresh around it.
   let chart=area.querySelector('.usage-chart')
@@ -568,36 +563,41 @@ function usage(metrics={}){
   }else area.firstElementChild.replaceWith(stats)
   usageChart(chart,metrics?.timeline)
   const history=chart.nextElementSibling
-  const expanded=new Set([...history.querySelectorAll('details[open]')].map(row=>row.dataset.key))
-  history.replaceChildren(info)
-  if(metrics.actors?.length) history.prepend(actorTotals(metrics.actors))
-  if(total.models?.length){
-    const models=el('div',null,'usage-log')
-    for(const model of total.models){
-      const key='model-'+model.provider+'-'+model.model
-      models.append(usageRow(model,key,model.model,count(model.calls,'AI call')+' · '+split(model),expanded.has(key)))
-    }
-    history.append(el('h2','By model · All time'),models)
+  let breakdown=history.querySelector('.usage-breakdown-host')
+  if(!breakdown){
+    breakdown=el('div',null,'usage-breakdown-host')
+    history.append(breakdown)
   }
+  renderUsageInfo(breakdown,total)
+  history.querySelector('.usage-actors')?.remove()
+  if(metrics.actors?.length) history.prepend(actorTotals(metrics.actors))
 }
 
 function caption({target,time}){
   return [target,time && date(time)].filter(Boolean).join(' · ')
 }
-function chat(messages=[]){
+function chat(messages=[],activity){
   // Compare the source and caption, never rendered text with code controls.
-  const key=JSON.stringify(messages.map(m=>[m.role,m.text,!!m.jobId,m.target,m.time,m.execution]))
+  const key=JSON.stringify([activity?.turnId,messages])
   if(key===chatKey) return
   chatKey=key
   const thread=$('chat'),log=$('transcript')
   const nearBottom=thread.scrollHeight-thread.scrollTop-thread.clientHeight<90 || !log.childElementCount
   $('welcome').hidden=messages.length>0
-  renderMessages(log,messages)
+  renderMessages(log,messages,activity)
   if(!messages.length) thread.scrollTop=0
   else if(nearBottom) thread.scrollTop=thread.scrollHeight
 }
-function renderMessages(log,messages){
-  log.replaceChildren(...messages.map(({role,text,time,target,jobId,execution})=>{
+function renderMessages(log,messages,activity){
+  // Move the existing panel after the transcript is rendered so its expanded
+  // state and controls survive a reply update.
+  const panel=activity?.panel
+  const focused=panel?.contains(document.activeElement)?document.activeElement:null
+  const expanded=new Set([...log.querySelectorAll('.agent-history-receipt[open]')].map(d=>d.dataset.key))
+  if(panel && log.contains(panel)) activity.park()
+  let inline
+
+  log.replaceChildren(...messages.map(({role,text,time,target,jobId,execution,activityTurn},index)=>{
     const user=role==='user'
     const block=el('div',null,'message '+(user?'user':'assistant'))
     const content=el('div')
@@ -606,18 +606,31 @@ function renderMessages(log,messages){
     if(role==='assistant' && !jobId) renderRich(body,text)
     else body.textContent=text
     if(user) referenceReceipt(body)
-    content.append(el('span',user?'You':'Luma','sr-only'),body)
+    content.append(el('span',user?'You':'Luma','sr-only'))
+    if(!user && activityTurn){
+      block.dataset.activityTurn=activityTurn
+      if(activityTurn===activity?.turnId) inline=body
+    }
     const meta=caption({target,time})
-    if(meta) content.append(el('small',meta))
-    const settings=!user && executionList(execution)
+    const settings=!user && inline!==body && executionList(execution)
     if(settings){
-      const receipt=el('details',null,'agent-history-receipt')
-      receipt.append(el('summary','Agent activity'),settings)
+      const receipt=el('details',null,'agent-history-receipt agent-activity')
+      const summary=el('summary')
+      summary.append(el('strong','Agent activity'),el('span',target || 'Run settings','agent-activity-meta'))
+      receipt.dataset.key='history-activity-'+index
+      receipt.open=expanded.has(receipt.dataset.key)
+      receipt.append(summary,settings)
       content.append(receipt)
     }
+    content.append(body)
+    if(meta) content.append(el('small',meta))
     block.append(content)
     return block
   }))
+  if(inline) inline.before(panel)
+  else if(panel && !panel.isConnected) activity.park()
+  if(focused?.isConnected) focused.focus({preventScroll:true})
+
 }
 
 function render(state,{name,chatId}={}){

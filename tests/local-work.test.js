@@ -235,7 +235,7 @@ test('enrollment takes its snapshot at commit and pending re-authentication bloc
 
 test('workflows and inline diagrams stay private across portal edits, restart and login until explicitly shared',async t=>{
   const {hub,cloud,pair,login,logout,decision,start}=fixture(t)
-  hub.agent={canConfigure:()=>true}
+  hub.agent={canConfigure:()=>true,state:()=>({})}
   const diagram=['```luma-diagram','canvas 960 600','A box 60 40 180 80 "Start"','B oval 450 100 160 100 "End"',
     'C arrow A -> B "Next"','```'].join('\n')
   const save=(self,fields)=>changeWorkflow(hub,self,{op:'saveWorkflow',...fields}).workflows
@@ -246,6 +246,8 @@ test('workflows and inline diagrams stay private across portal edits, restart an
   assert.deepEqual(workflowsFor(hub,web),[])
   assert.deepEqual(workflowsFor(hub,direct),[held])
   assert.equal(cloud.status.localWork.workflows,1)
+  assert.equal(hub.state(web).localWorkflowCount,1)
+  assert.equal(hub.state(direct).localWorkflowCount,undefined)
   assert.doesNotMatch(JSON.stringify(cloud.status.localWork),/Private workflow|luma-diagram/)
   assert.throws(()=>save(web,{...held,name:'Renamed'}),{status:409})
   assert.throws(()=>remove(web,held),{status:409})
@@ -266,13 +268,14 @@ test('workflows and inline diagrams stay private across portal edits, restart an
   const [remote]=save(web,{name:'Web workflow',prompt:'Keep sharing'})
   assert.deepEqual(workflowsFor(hub,web),[remote])
   const f=start()
-  f.hub.agent={canConfigure:()=>true}
+  f.hub.agent={canConfigure:()=>true,state:()=>({})}
   await f.login()
   assert.equal(f.cloud.status.localWork.workflows,2)
   assert.equal(f.cloud.status.localWork.reviewed,false)
   assert.deepEqual(workflowsFor(f.hub,web),[remote])
   await f.cloud.setup(f.decision())
   assert.deepEqual(workflowsFor(f.hub,web),[remote,offline,local])
+  assert.equal(f.hub.state(web).localWorkflowCount,undefined)
   assert.equal(workflowsFor(f.hub,web)[2].prompt,held.prompt)
 })
 

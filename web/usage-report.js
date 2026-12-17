@@ -91,7 +91,7 @@ export function executionList(value,includeMissing=false){
 const columns=['date_utc','coverage','requests','model_calls','failed_attempts','unavailable_attempts',
   'external_attempts','input_tokens','output_tokens','cached_input_tokens','cache_write_tokens',
   'token_status','measured_calls','missing_usage','known_usd','cost_status','unpriced_attempts','model_ms']
-const counts=['requests','calls','failed','unavailable','external','input','output','cached',
+const timelineCounters=['requests','calls','failed','unavailable','external','input','output','cached',
   'cacheWrite','measured','missingUsage','unpriced','ms','reportedCosts']
 function check(valid){
   if(!valid) throw Error('Refresh Usage before exporting the report.')
@@ -128,7 +128,7 @@ export function usageTimeline(data){
     check(!seen.has(at) && at<=end && at>=since)
     seen.add(at)
     const clean={date:row.date}
-    for(const key of counts){
+    for(const key of timelineCounters){
       if(!(key in row)) continue
       check(Number.isSafeInteger(row[key]) && row[key]>=0)
       clean[key]=row[key]
@@ -304,4 +304,100 @@ export function sessionWork(details,row,parent){
   }
   details.addEventListener('toggle',show)
   show()
+}
+
+// Account totals use the same formatter on the desktop and portal.
+const number=n=>(Number(n)||0).toLocaleString()
+const usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:6})
+function money(m){
+  if(m?.unpriced && m.unpriced>=m.external) return 'Unknown'
+  const value=m?.cost||0
+  const amount=value>0 && value<0.000001?'Under $0.000001':(m?.external>(m.unpriced||0)+(m.reportedCosts||0)?'~':'')+usd.format(value)
+  return amount+(m?.unpriced?' + unknown':'')
+}
+const countLabel=(n,noun)=>number(n)+' '+noun+(n===1?'':'s')
+const estimated=m=>Math.max(0,(m?.calls||0)+(m?.unavailable||0)-(m?.missingUsage||0)-(m?.measured||0))
+function tokens(m){
+  const n=(m?.input||0)+(m?.output||0)
+  if(m?.missingUsage && !n) return 'Unknown'
+  return (estimated(m)?'~':'')+number(n)+(m?.missingUsage?' + unknown':'')
+}
+function counts(m){
+  if(m?.missingUsage) return [
+    m.measured && number(m.measured)+' model-reported',
+    estimated(m) && number(estimated(m))+' estimated',
+    number(m.missingUsage)+' without token counts'
+  ].filter(Boolean).join(' · ')
+  if(!m?.calls) return 'No model calls'
+  if(!m.measured) return 'Estimated token counts'
+  if(!estimated(m)) return 'Model-reported token counts'
+  return number(m.measured)+' of '+number(m.calls)+' calls reported counts. The rest are estimated.'
+}
+const split=m=>[
+  number(m.input)+' input',number(m.output)+' output',
+  m.cached && number(m.cached)+' cached input',m.cacheWrite && number(m.cacheWrite)+' cache writes'
+].filter(Boolean).join(' · ')
+const detail=m=>split(m)+' · '+countLabel(m.calls,'AI call')+' · '+number(m.failed)+' failed · '+((m.ms||0)/1000).toFixed(1)+'s in model calls'
+const missing=m=>m.unpriced?'Cost unknown for '+countLabel(m.unpriced,'external call')+' without pricing or complete usage.':''
+const reported=m=>m?.reportedCosts?
+  'Provider reported '+money({cost:m.reportedUSD})+' across '+countLabel(m.reportedCosts,'call')+' · included in total':''
+export {number,money,countLabel,tokens,counts,detail,missing,reported,split}
+const escapeText=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]))
+const providerNames={apple:'Apple Intelligence',ollama:'Ollama',lmstudio:'LM Studio',llamacpp:'llama.cpp',
+  commands:'Built-in commands',codex:'Codex CLI',claude:'Claude Code',geminiCLI:'Gemini CLI',openai:'OpenAI',
+  anthropic:'Claude',gemini:'Gemini',xai:'Grok','ollama-custom':'Ollama endpoint',geminiNano:'Gemini Nano',
+  paired:'Paired machine',other:'Earlier models',unknown:'Unattributed'}
+function providerBreakdown(models){
+  const groups=new Map()
+  for(const model of models){
+    const id=Object.hasOwn(providerNames,model.provider)?model.provider:'unknown'
+    let group=groups.get(id)
+    if(!group){
+      group={id,name:providerNames[id],models:[],calls:0,input:0,output:0,missingUsage:0,measured:0,
+        unavailable:0,cost:0,external:0,unpriced:0,reportedCosts:0}
+      groups.set(id,group)
+    }
+    group.models.push(model)
+    for(const key of ['calls','input','output','missingUsage','measured','unavailable','cost','external','unpriced','reportedCosts'])
+      group[key]+=model[key]||0
+  }
+  return [...groups.values()].sort((a,b)=>b.calls-a.calls || a.name.localeCompare(b.name)).map(group=>{
+    const prefix=group.name+' · '
+    return `<details class="usage-provider" data-key="usage-provider-${group.id}" name="usage-provider">
+      <summary><strong>${group.name}</strong><span>${countLabel(group.calls,'call')}</span><span>${money(group)}</span></summary>
+      <ul aria-label="Models from ${group.name}">${group.models.map(model=>{
+        const modelName=String(model.model||'Model not reported')
+        const label=modelName.startsWith(prefix)?modelName.slice(prefix.length):modelName
+        return `<li><div><strong>${escapeText(label)}</strong><span>${countLabel(model.calls,'call')} · ${tokens(model)} tokens</span></div>
+          <span>${money(model)}</span></li>`
+      }).join('')}</ul>
+    </details>`
+  }).join('')
+}
+export function usageInfo(total={}){
+  const providers=providerBreakdown(total.models||[])
+  return `<section class="usage-info usage-breakdown">
+    <p class="usage-overview">${countLabel(total.requests,'request')}${total.unpriced?' · '+countLabel(total.unpriced,'call')+' with unknown cost':''}</p>
+    ${providers?`<details data-key="usage-models"><summary>By provider and model</summary>
+      <div class="usage-providers">${providers}</div></details>`:''}
+    <details data-key="usage-method"><summary>How usage is counted</summary>
+      <p>${split(total)}</p><p>${counts(total)}</p>
+      ${reported(total)?'<p>'+reported(total)+'</p>':''}
+      ${total.unpriced?'<p>'+missing(total)+'</p>':''}
+      <p>~ marks estimates. Local commands and on-device models have no API charge.</p>
+      ${total.external?'<p>Estimated costs use your rates at the time of each call. Provider bills may differ.</p>':''}
+    </details>
+  </section>`
+}
+export function renderUsageInfo(host,total){
+  const open=new Set([...host.querySelectorAll('details[open]')].map(item=>item.dataset.key))
+  const focused=host.contains(document.activeElement)?document.activeElement.closest('details')?.dataset.key:undefined
+  const scroll=host.querySelector('.usage-providers')?.scrollTop||0
+  host.innerHTML=usageInfo(total)
+  for(const item of host.querySelectorAll('details')){
+    if(open.has(item.dataset.key)) item.open=true
+    if(item.dataset.key===focused) item.querySelector('summary').focus({preventScroll:true})
+  }
+  const providers=host.querySelector('.usage-providers')
+  if(providers) providers.scrollTop=scroll
 }

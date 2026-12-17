@@ -759,7 +759,6 @@ struct ChatMode {
         guard !agent || state.ownerAgent != nil else {
             throw LumaError("Agent is unavailable for this account. Check settings on the coordinator.")
         }
-        guard input.utf16.count <= 2000 else { throw LumaError("Shorten your instructions to 2,000 characters.") }
         var text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         if AgentService.requested(text) { text = text.dropFirst(6).trimmingCharacters(in: .whitespacesAndNewlines) }
         guard !text.isEmpty else { throw LumaError("Add instructions for Luma.") }

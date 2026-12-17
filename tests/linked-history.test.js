@@ -373,10 +373,19 @@ async function ownerAgent(t){
     hub.save()
     if(task.text==='Replacement') return {reply:'Updated.'}
     const kind=task.text
+    const tab={origin:'https://lnkd.in',liveTab:'b1',browserMode:'background',
+      machine:hub.devices(self).find(d=>d.id==='mac').name}
     const input=kind==='connection'?{kind:'manual',nativeStep:true,
       message:'If your iPhone asks whether to trust this computer, review the request there.'}:
       kind==='question'?{kind,message:'Choose a hidden-colour.'}:
       kind==='manual'?{kind,nativeStep:true,message:'Check the open window on your Mac.'}:
+      kind==='open browser'?{kind:'approval',origin:'https://lnkd.in',action:'Open https://lnkd.in/p/gFgf4YjD',
+        machine:hub.devices(self).find(d=>d.id==='mac').name,browserMode:'background',canOpenWindow:true,
+        message:'This site can run scripts and contact other sites. Review each change here.'}:
+      kind==='review tab'?{...tab,kind:'approval',message:'Review this tab.',action:'Click the Next button',
+        preview:async()=>({text:'Article',controls:[{label:'Next',manualRef:'next'}]})}:
+      kind==='use tab'?{...tab,kind:'browser',message:'Use this tab.',action:'Use tab b1',
+        surface:async()=>({text:'Article',controls:[]})}:
       kind==='browser'?{kind:'approval',origin:'https://example.org',message:'Review the hidden-page.',action:'Open hidden-page'}:
       {kind:'approval',nativeStep:true,message:'Confirm hidden-action.',action:'Choose hidden-action'}
     responses.push(await sessions.handoffs.request(row,input,sessions.signal()))
@@ -472,7 +481,7 @@ test('a linked USB review can open only an exact current manual desktop',async t
   assert(!current())
 })
 
-test('an owner can respond to a linked native approval but cannot transfer browser controls',async t=>{
+test('an owner can respond to a linked native approval while an unverified browser request stays private',async t=>{
   const {mac,web,responses}=await ownerAgent(t)
   for(const text of ['approval','browser']){
     const {session}=await mac.call('ask',turn({text,background:true,agent:true}))
@@ -493,6 +502,57 @@ test('an owner can respond to a linked native approval but cannot transfer brows
     }
   }
   assert.deepEqual(responses,[{decision:'approve'}])
+})
+
+test('linked review uses the original tab preview and control handlers',async t=>{
+  const {mac,web,responses}=await ownerAgent(t)
+  const start=async text=>{
+    const {session}=await mac.call('ask',turn({text,background:true,agent:true}))
+    const {chatId,turnId}=session
+    return {chatId,turnId,handoffId:session.agent.handoff.id,linked:true}
+  }
+  const approval=await start('review tab')
+  const {session}=await web.call('sessions',{...approval,op:'status'})
+  assert.equal(session.agent.handoff.liveTab,'b1')
+  assert.equal(session.agent.handoff.canPreview,true)
+  const {preview,previewId}=await web.call('sessions',{...approval,op:'browserPreview'})
+  assert.equal(preview.text,'Article')
+  const click={...approval,op:'respond',decision:'click',previewId,controlId:preview.controls[0].controlId}
+  await assert.rejects(web.call('sessions',{...click,previewId:randomUUID()}),{status:409})
+  assert.deepEqual(await web.call('sessions',click),{ok:true})
+  await assert.rejects(web.call('sessions',click),{status:409})
+  const control=await start('use tab')
+  const inspect={...control,op:'browserSurface',input:{op:'inspect'}}
+  const view=await web.call('sessions',inspect)
+  assert.equal(view.view.text,'Article')
+  await assert.rejects(web.call('sessions',{...inspect,input:{op:'scroll',viewId:randomUUID(),direction:'down'}}),{status:409})
+  assert.deepEqual(await web.call('sessions',{...control,op:'respond',decision:'continue'}),{ok:true})
+  await assert.rejects(web.call('sessions',inspect),{status:409})
+  assert.deepEqual(responses,[{decision:'click',ref:'next'},{decision:'continue'}])
+})
+
+for(const origin of ['mac','web']) test('the same browser open review can be decided from either owner surface ('+origin+')',async t=>{
+  const {mac,web,responses}=await ownerAgent(t)
+  const [sender,viewer]=origin==='mac'?[mac,web]:[web,mac]
+  for(const decision of ['decline','approve']){
+    const {session}=await sender.call('ask',turn({text:'open browser',background:true,agent:true}))
+    const {chatId,turnId}=session,{id:handoffId}=session.agent.handoff
+    const {linkedChatSessions}=await viewer.call('state')
+    const live=linkedChatSessions.find(row=>row.turnId===turnId)
+    assert.equal(live.detail,'Waiting for your input')
+    assert.deepEqual(live.agent.handoff,{id:handoffId,kind:'approval'})
+    const ref={linked:true,chatId,turnId,handoffId}
+    const {session:review}=await viewer.call('sessions',{...ref,op:'status'})
+    assert.equal(review.agent.handoff.action,'Open https://lnkd.in/p/gFgf4YjD')
+    assert.equal(review.agent.handoff.origin,'https://lnkd.in')
+    assert.equal(review.agent.handoff.browserMode,'background')
+    assert.equal(review.agent.handoff.canOpenWindow,true)
+    const response={...ref,op:'respond',decision,...(decision==='approve'?{browserMode:'visible'}:{})}
+    await assert.rejects(viewer.call('sessions',{...response,handoffId:randomUUID()}),{status:409})
+    assert.deepEqual(await viewer.call('sessions',response),{ok:true})
+    await assert.rejects(viewer.call('sessions',response),{status:409})
+  }
+  assert.deepEqual(responses,[{decision:'approve',browserMode:'visible'}])
 })
 
 test('pending device actions block new turns, and committed or retired IDs cannot be replayed across the link',async t=>{

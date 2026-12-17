@@ -22,6 +22,18 @@ const claudeHelp=`--model <model> Choose 'sonnet' or 'opus'
   --effort <level> Effort for the current run
     (choices: "low", "medium", "high", "max")
   --other <name> 'other' ultra`
+test('CLI help exposes exact version IDs without guessing what aliases resolve to',async()=>{
+  const claude=await cliOptions('claude',`--model <model> Choose 'fable', 'opus', or 'sonnet'
+    or pass a full name such as claude-fable-5-2.
+    --fallback-model claude-fable-8
+    --permission-mode (choices: "dontAsk", "plan")`)
+  assert.deepEqual(claude.models,['claude-fable-5-2','fable','opus','sonnet'])
+  assert.deepEqual(claude.permissionModes[0],{id:'dontAsk',label:'Don’t ask'})
+  const gemini=await cliOptions('gemini','-m, --model <model> For example gemini-3.1-pro-preview')
+  assert.deepEqual(gemini.models,['gemini-3.1-pro-preview'])
+  assert.deepEqual((await cliOptions('gemini','-m, --model Model [string]')).models,[])
+})
+
 const choice={model:'example-v2.0',effort:'xhigh'}
 const model=(slug,...efforts)=>({slug,visibility:'list',description:'private fixture',
   supported_reasoning_levels:efforts.map(effort=>({effort,description:'private fixture'}))})
@@ -64,7 +76,7 @@ test('wrapped Claude alias examples and effort choices stay within the declared 
     '  -v, --verbose [choices: "ultra"]'
   ].join('\r\n')
   const options=await cliOptions('claude',help)
-  assert.deepEqual(options.models,['sonnet','opus','haiku','claude-example-3.5'])
+  assert.deepEqual(options.models,['claude-example-3.5','sonnet','opus','haiku'])
   assert.deepEqual(options.efforts,['low','medium','max'])
   assert.deepEqual(cliFlags('claude',options,{model:'haiku',effort:'max'}),['--model','haiku','--effort','max'])
   assert.throws(()=>cliFlags('claude',options,{model:'sonnet',effort:'high'}),{status:400})

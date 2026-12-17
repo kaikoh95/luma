@@ -13,7 +13,11 @@
   display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
   height:auto;row-gap:0;padding:max(6px,env(safe-area-inset-top)) clamp(10px,2vw,25px) 6px
 }
-#luma-agent {position:relative;display:flex;align-items:center;--la-scale:1.64}
+#luma-agent {position:relative;display:flex;align-items:center;margin-block-start:4px;--la-scale:1.64}
+.la-header-actions{display:flex;align-items:center;justify-content:flex-end;justify-self:end;gap:8px;min-width:0}
+.la-header-actions:not(:has(>:not([hidden]))){display:none}
+:is(header,.topbar):has(>#luma-agent:not([hidden]))>.la-header-actions{grid-area:1/3}
+@media(max-width:550px){.la-header-actions{gap:4px}}
 #luma-agent button,#la-panel button:not(:where(.la-live *,.la-log *,.la-preview *,.la-remotes *,#la-clipboard *)),#chat-file-menu button,.tools .la-voice {
   display:inline-flex;align-items:center;justify-content:center;gap:8px;
   min-width:0;min-height:36px;flex-shrink:0;padding:8px 12px;
@@ -293,6 +297,29 @@
   #la-panel[data-phase=listening] .la-orb{animation:la-glow 2s ease-in-out infinite alternate}
 }
 @keyframes la-orbit{to{transform:rotate(332deg)}}
+@media(prefers-reduced-motion:no-preference){
+  #luma-agent .la-launch[data-wake]>.run-luma{animation:la-launch-stretch 1.05s ease-in-out both}
+  #luma-agent .la-launch[data-wake] .run-luma b{animation:la-launch-yawn 1.05s ease-in-out both}
+  #luma-agent .la-launch[data-wake] .run-luma i::before,
+  #luma-agent .la-launch[data-wake] .run-luma i::after{animation:la-launch-eyes 1.05s ease-in-out both}
+  #luma-agent .la-launch[data-wake]>.run-luma::before{--reach:-3px}
+  #luma-agent .la-launch[data-wake]>.run-luma::after{--reach:3px}
+  #luma-agent .la-launch[data-wake]>.run-luma::before,
+  #luma-agent .la-launch[data-wake]>.run-luma::after{animation:la-reach 1.05s ease-in-out}
+  @keyframes la-launch-stretch{
+    12%{transform:translateY(2px) rotate(-5deg) scale(1.035,.94)}
+    48%{transform:translateY(-3px) rotate(4deg) scale(.99,1.065)}
+    79%{transform:translateY(1px) scale(1.015,.985)}
+  }
+  @keyframes la-launch-yawn{
+    24%,60%{background:#154747;border-radius:50%;transform:scale(.84,1.65)}
+    80%{transform:scale(1,.95)}
+  }
+  @keyframes la-launch-eyes{
+    12%,61%{transform:scaleY(.16)}
+    83%{transform:scaleY(1.08)}
+  }
+}
 @keyframes la-think{20%,70%{transform:rotate(3deg)}45%{transform:rotate(-3deg)}85%{transform:translateY(-1px)}}
 @keyframes la-type{0%,18%,36%,54%,72%,100%{translate:0 0}9%,27%,45%,63%{translate:0 -4px}}
 @keyframes la-key-glow{60%{transform:scale(.8)}80%{transform:scale(1.25) rotate(90deg)}100%{transform:rotate(90deg)}}

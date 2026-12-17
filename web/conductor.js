@@ -104,10 +104,9 @@ function chatVoice(trigger,{editor,context,fields,show,result},voice,submit,sess
   async function transcript(text){
     const bound=ref,here=context()
     const same=here?.id===bound.id
-    if(text.length>editor.maxLength) return speak('That phrase was too long. Try a shorter message.')
     // Never send a half-written draft, attachment or steering instruction.
     if(bound.draft || same && (here.draft || editor.value)){
-      if(!same || editor.value.length+text.length+1>editor.maxLength) return stop('Your draft is unchanged.')
+      if(!same) return stop('Your draft is unchanged.')
       editor.value=(editor.value+' '+text).trim()
       editor.dispatchEvent(new Event('input',{bubbles:true}))
       return stop('Dictation added. Review your message before sending.')
@@ -156,7 +155,7 @@ function chatVoice(trigger,{editor,context,fields,show,result},voice,submit,sess
 // The panel owns one foreground conversation. Replies reach it by exact turn,
 // never by title, arrival order, or the machine selected in another chat.
 export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,discover,references,settings,voiceRequest,readBrowser,phonePanel,mountClipboard,
-  currentChat=()=>undefined,readChat=()=>undefined,renderMessages,popupChat,followUps,mainVoice}){
+  currentChat=()=>undefined,readChat=()=>undefined,renderMessages,popupChat,followUps,mainVoice,chatDraft}){
   const root=document.getElementById('luma-agent')
   root.innerHTML=`<button type="button" class="la-launch" aria-label="Luma" aria-controls="la-panel" aria-haspopup="dialog" aria-expanded="false">${face}</button>
     <button type="button" class="la-hangup" hidden title="End call" aria-label="End call"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c-1 0-2-3-1-5 4-6 16-6 20 0 1 2 0 5-1 5l-5-2v-3a15 15 0 0 0-8 0v3Z"/></svg></button>`
@@ -220,7 +219,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       <div class="la-queued" hidden><span role="status" dir="auto"></span>
         <button type="button" class="la-edit">Edit</button><button type="button" class="la-cancel-queue">Cancel</button>
       </div>
-      <form class="la-compose"><textarea aria-label="Ask Luma" placeholder="Ask Luma…" maxlength="2000" rows="1" dir="auto"></textarea>
+      <form class="la-compose"><textarea aria-label="Ask Luma" placeholder="Ask Luma…" rows="1" dir="auto"></textarea>
         <div class="la-tools">
           <label class="la-machine">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4m-4 0h8"/></svg>
@@ -279,7 +278,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   const panelKey=floating?'⌘L':/Mac|iPhone|iPad/.test(navigator.platform)?'⌥⇧L':'Alt+Shift+L'
   button.dataset.hotkey=panelKey
   button.setAttribute('aria-keyshortcuts',floating?'Meta+L':'Alt+Shift+L')
-  let pinned=false,visibleMood=''
+  let pinned=false,visibleMood='',wakeLauncher=false
   let scope='',available=false,reason='',ticket,reply,action,sessions=[],busy=false,issue='',revision=0,speakingTurn,externalCallTurn
   // Floating drafts own the destination, references and files they submit.
   // A page change underneath the panel must never redirect a voice request.
@@ -287,7 +286,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   const picker=chatProviderPicker({button:options,discover,settings:settings && (()=>visit(settings)),
     changed:()=>{issue='';draw()}})
   const uploads=composerFiles(box,extras)
-  const refs=mentionField(box,{references,buttonHost:extras,machine:target,enabled:()=>available})
+  const refs=mentionField(box,{references,buttonHost:extras,machine:target,enabled:()=>available,checkLength:false})
   box.after(refs.element)
   const steerButton=$('.la-steer'),viewButton=$('.la-view')
   extras.prepend(steerButton,options)
@@ -350,12 +349,9 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       if(!desktop && hasDraft()){
         end()
         const value=(box.value+' '+text).trim()
-        if(value.length>box.maxLength) issue='That phrase is too long to add to your draft.'
-        else{
-          box.value=value
-          box.dispatchEvent(new Event('input',{bubbles:true}))
-          issue='Dictation added. Review your draft before sending.'
-        }
+        box.value=value
+        box.dispatchEvent(new Event('input',{bubbles:true}))
+        issue='Dictation added. Review your draft before sending.'
         draw()
         bottom()
         return
@@ -479,6 +475,49 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   const drafts=new Map()
   let reading,steering,lastPageChat,listKey='',previewKey=''
   const selectable=row=>row.luma && row.chatId && row.turnId && !row.parentChatId
+  // Established conversations use the main workspace's in-memory draft.
+  // The popup still owns unsent new chats and drafts tied to a specific UI.
+  let syncingDraft=false
+  const draftId=()=>(reading||ticket)?.chatId
+  const popupDraft=()=>({value:box.value,refs:refs.snapshot(),files:uploads.snapshot(),
+    start:box.selectionStart,end:box.selectionEnd,direction:box.selectionDirection})
+  const sameItems=(a,b)=>a.length===b.length && a.every((item,index)=>item===b[index])
+  function sameDraft(a,b){
+    const bindings=[...(a?.refs||[])],other=b?.refs
+    return (a?.value||'')===(b?.value||'') && sameItems(a?.files||[],b?.files||[]) &&
+      bindings.length===(other?.size||0) && bindings.every(([key,value])=>other.get(key)===value)
+  }
+  function loadSharedDraft(id=draftId()){
+    if(!chatDraft || !id || desktop) return false
+    const saved=chatDraft.read(id)
+    if(!saved) return false
+    if(!sameDraft(popupDraft(),saved)){
+      box.value=saved.value||''
+      refs.restore(saved.refs)
+      uploads.restore(saved.files)
+      if(saved.start!==undefined) box.setSelectionRange(saved.start,saved.end,saved.direction)
+    }
+    return true
+  }
+  function saveSharedDraft(id=draftId(),draft=popupDraft()){
+    if(!chatDraft || !id || desktop || syncingDraft) return false
+    if(!chatDraft.read(id)) return false
+    syncingDraft=true
+    try{chatDraft.write(id,draft)}
+    finally{syncingDraft=false}
+    return true
+  }
+  function sentSharedDraft(id,sent){
+    if(!id || !sameDraft(chatDraft?.read(id),sent)) return
+    saveSharedDraft(id,{value:'',files:[],refs:new Map()})
+  }
+  function syncFromPage(){
+    if(syncingDraft || busy || panel.hidden || currentChat()!==draftId() || !draftId() || !loadSharedDraft()) return
+    controls()
+    syncSwitcher()
+  }
+  chatDraft?.editor.addEventListener('input',syncFromPage)
+  chatDraft?.editor.addEventListener('lumaDraftChange',syncFromPage)
   let archived=new Set()
   const listed=row=>selectable(row) && !archived.has(row.chatId)
   const selected=()=>reading && sessions.find(row=>selectable(row) && exact(reading,row))
@@ -516,6 +555,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       box.value=entry.text
       refs.restore(entry.bindings || entry.draft?.refs)
       uploads.restore(entry.savedFiles || entry.draft?.files)
+      saveSharedDraft()
     }
     draw()
     box.focus({preventScroll:true})
@@ -527,7 +567,8 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     const next=row && !exact(row,ticket)?{chatId:row.chatId,turnId:row.turnId}:undefined
     const to=(next||ticket)?.chatId||''
     if(from!==to){
-      if(hasDraft()) drafts.set(from,{text:box.value,files:uploads.snapshot(),refs:refs.snapshot(),
+      if(chatDraft?.read(from)) drafts.delete(from)
+      else if(hasDraft()) drafts.set(from,{text:box.value,files:uploads.snapshot(),refs:refs.snapshot(),
         start:box.selectionStart,end:box.selectionEnd,direction:box.selectionDirection,target:target.value})
       else drafts.delete(from)
       const draft=drafts.get(to)
@@ -541,6 +582,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     steering=undefined
     issue=''
     reading=next
+    if(from!==to) loadSharedDraft(to)
     syncTools()
   }
   const attentionFor=row=>needs(row) || row.delegates?.some(needs)
@@ -738,6 +780,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
         if(row) selectThread(row)
       }
       lastPageChat=id
+      if(!busy) loadSharedDraft()
       syncTools()
       chosen=target.value
     }else{
@@ -840,6 +883,13 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     const attentionNeeded=visibleMood==='handback' || visibleMood==='waiting' || sessions.some(row=>active(row) && attentionFor(row))
     const other=attentionNeeded?'review':visibleMood==='working' || sessions.some(active)?'working':'idle'
     const headline=phase==='idle'?other:phase
+    if(wakeLauncher && scope){
+      wakeLauncher=false
+      if(headline==='idle' && panel.hidden && !document.hidden &&
+          !matchMedia('(prefers-reduced-motion: reduce)').matches)
+        button.setAttribute('data-wake','')
+    }
+    if(headline!=='idle' || !panel.hidden) button.removeAttribute('data-wake')
     // A single, continuously mounted receiver rises on pickup and lowers on
     // hangup. Changing speech turns never restarts the pickup transition.
     for(const face of [button,$('.la-orb')]){
@@ -990,10 +1040,10 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   async function send(raw,spoken){
     const text=raw.trim()
     const queue=!spoken && canQueue()
-    if(!text || !available || busy || text.length>2000 || (waiting() && !steering && !queue) ||
+    if(!text || !available || busy || (waiting() && !steering && !queue) ||
         (steering && (!canSteer() || !exact(steering,visibleTurn())))){
       if(spoken){
-        issue=text.length>2000?'That phrase was too long. Try a shorter request.':'Wait for the current task, then try again.'
+        issue='Wait for the current task, then try again.'
         if(waiting()) call.wait()
         else call.listen()
         draw()
@@ -1003,7 +1053,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     const version=revision,route=contextForChat()
     const ref=reading||ticket
     const history=reading?[...preview.childNodes]:null
-    const generation=callGeneration
+    const generation=callGeneration,sent=!spoken?popupDraft():undefined
     const onCall=()=>generation===callGeneration && call.state().active && !inline.bound()
     if(onCall() && !queue){resetRequest();call.wait()}
     issue=''
@@ -1017,7 +1067,8 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
         ...(steering?{steer:true,previousTurnId:steering.turnId}:{}),
         ...uploads.fields({remote:picker.selection(route)?.remote})}
       if(queue){
-        followUps.add(ref,message,opts,{value:box.value,refs:refs.snapshot(),files:uploads.snapshot()})
+        followUps.add(ref,message,opts,sent)
+        sentSharedDraft(ref.chatId,sent)
         box.value=''
         refs.restore()
         uploads.restore()
@@ -1031,10 +1082,12 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       if(history) log.replaceChildren(...history)
       reading=steering=undefined
       ticket={chatId:next.chatId,turnId:next.turnId}
-      if(!spoken){
+      if(sent){
+        sentSharedDraft(ref?.chatId,sent)
         box.value=''
         refs.restore()
         uploads.restore()
+        loadSharedDraft()
       }
       syncTools()
       if(inline.bound()) inline.track?.(ref?.chatId,{...ticket,target:route.target})
@@ -1251,7 +1304,12 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     }finally{if(version===revision){busy=false;draw()}}
   }
   box.form.onsubmit=event=>{event.preventDefault();void send(box.value,false)}
+  box.addEventListener('lumaDraftChange',()=>{
+    saveSharedDraft()
+    controls()
+  })
   box.oninput=()=>{
+    saveSharedDraft()
     controls()
     syncSwitcher()
     if(!desktop) $('.la-start').lastChild.textContent=hasDraft()?'Dictate message':'Start voice'
@@ -1320,6 +1378,13 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   dialogs.observe(document.body,{attributeFilter:['open'],childList:true,subtree:true})
   window.addEventListener('pagehide',()=>{end();toggle(false)})
   window.addEventListener('pageshow',()=>draw())
+  document.addEventListener('lumaWorkspaceVisible',()=>{
+    wakeLauncher=true
+    draw()
+  },{once:true})
+  for(const event of ['animationend','animationcancel']) button.addEventListener(event,({animationName})=>{
+    if(animationName==='la-launch-stretch') button.removeAttribute('data-wake')
+  })
   function chatMood(mood){
     if(visibleMood===mood) return
     visibleMood=mood
@@ -1360,9 +1425,14 @@ export function wakeLuma({immediate=false}={}){
     app.removeAttribute('data-luma-pending')
     app.inert=false
   }
+  function finish(){
+    splash?.remove()
+    document.dispatchEvent(new Event('lumaWorkspaceVisible'))
+  }
   if(immediate || !face || reduced.matches){
     reveal()
-    splash?.remove()
+    if(immediate) splash?.remove()
+    else finish()
     return
   }
 
@@ -1406,7 +1476,7 @@ export function wakeLuma({immediate=false}={}){
   waking=animate().catch(()=>{}).then(()=>{
     reveal()
     splash.classList.add('la-dissolve')
-    void play(['la-wake-out']).catch(()=>{}).finally(()=>splash.remove())
+    void play(['la-wake-out']).catch(()=>{}).finally(finish)
     waking=null
   })
   return waking

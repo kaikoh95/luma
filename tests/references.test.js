@@ -84,7 +84,7 @@ test('large multilingual snapshots survive both transports, preserve the explici
   assert.deepEqual(requests.map(x=>[x.selectedMachine,x.goal]),[[desk.id,text],[desk.id,text]])
   assert.equal(hub.data.jobs.length,0)
   assert.equal(hub.data.schedules.length,0)
-  assert.equal((await local({...packet(),text:'文'.repeat(8000)})).status,413)
+  assert.equal((await local({...packet(),text:'文'.repeat(23000)})).status,413)
   hub.seen.delete(desk.id)
   assert.equal((await local(packet())).status,409)
   assert.equal(requests.length,2)

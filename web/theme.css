@@ -108,12 +108,26 @@ dialog.input-queue button small{display:block;font-size:13px;font-weight:450;col
 #alerts>:is(.banner-toggle,.banner-clear,.banner-dismiss):hover{background:color-mix(in srgb,currentColor 10%,transparent)}
 #alerts>:is(.banner-dismiss,.banner-toggle) svg{width:16px;height:16px;stroke-width:2;flex:none}
 #alerts>.banner-dismiss{width:38px;height:38px;padding:0;margin-inline-end:3px}
-#alerts>.banner-toggle{
-  justify-self:start;font-variant-numeric:tabular-nums;
-  padding:0 10px;background:color-mix(in srgb,currentColor 7%,transparent)
+[data-notification-control]>.banner-toggle{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;
+  min-height:36px;padding:0 10px;border:1px solid var(--line);border-radius:24px;
+  background:var(--paper);color:var(--ink);font:inherit;font-size:13px;font-weight:570;
+  font-variant-numeric:tabular-nums;cursor:pointer
 }
-#alerts>.banner-toggle:hover{background:color-mix(in srgb,currentColor 14%,transparent)}
-#alerts[data-banner-stack=expanded]>.banner-toggle svg{transform:rotate(180deg)}
+[data-notification-control]>.banner-toggle:is(:hover,[aria-expanded=true]){background:var(--mint)}
+[data-notification-control]>.banner-toggle svg{width:16px;height:16px;flex:none}
+@media(max-width:620px){
+  [data-notification-control]>.banner-toggle{min-width:44px;min-height:44px;padding:0 8px;gap:4px}
+  [data-notification-control]>.banner-toggle span{font-size:0}
+  [data-notification-control]>.banner-toggle span::before{content:attr(data-count);font-size:13px}
+}
+#alerts[data-banner-floating][data-banner-stack=collapsed]{display:none}
+#alerts[data-banner-floating][data-banner-stack=expanded]{
+  position:fixed;inset:var(--notification-top,86px) var(--notification-right,12px) auto auto;
+  width:min(600px,calc(100vw - 24px));max-height:min(420px,calc(100dvh - var(--notification-top,86px) - 12px));
+  z-index:24;margin:0;padding:8px;outline-offset:-2px;border:1px solid var(--line);
+  border-radius:18px;background:var(--surface,var(--paper));box-shadow:0 16px 40px #0003
+}
 #alerts>.banner-clear{color:#0b6052;background:var(--mint)}
 :root[data-theme=dark] #alerts>.banner-clear{color:var(--teal)}
 @media(pointer:coarse){
@@ -129,7 +143,6 @@ dialog.input-queue button small{display:block;font-size:13px;font-weight:450;col
   }
 }
 @media(prefers-reduced-motion:no-preference){
-  #alerts>.banner-toggle svg{transition:transform .18s ease-out}
   #alerts[data-banner-stack=expanded]{animation:banner-open .16s ease-out}
   @keyframes banner-open{from{opacity:.55;transform:translateY(-5px)}}
 }
@@ -888,3 +901,60 @@ main[data-view] #desktop-loading,main:not([data-view]) #desktop-loading~:is(#con
 @media(prefers-reduced-motion:reduce){
   .luma-chat-avatar,.luma-chat-face>span{animation:none}
 }
+
+/* Keep the account breakdown compact as additional providers accumulate. */
+.usage-breakdown.usage-info{
+  margin-block:12px 20px;padding:12px 16px;border:1px solid var(--line);
+  border-radius:14px;background:var(--surface,var(--paper));box-shadow:none
+}
+.usage-breakdown .usage-overview{margin:0 0 4px;color:var(--dim,var(--muted))}
+.usage-breakdown summary{padding-block:8px;cursor:pointer;font-weight:560;overflow-wrap:anywhere}
+.usage-breakdown>details+details{border-top:1px solid var(--line)}
+.usage-breakdown .usage-providers{
+  max-block-size:min(45dvh,360px);overflow:auto;overscroll-behavior:contain;
+  scrollbar-width:thin;padding-inline:2px
+}
+.usage-provider summary,.usage-provider li{
+  display:grid;grid-template-columns:minmax(0,1fr) max-content minmax(4em,max-content);
+  gap:8px;align-items:baseline;font-size:13px
+}
+.usage-provider li{grid-template-columns:minmax(0,1fr) max-content}
+.usage-provider :is(summary,li)>span{text-align:end;font-variant-numeric:tabular-nums}
+.usage-provider summary:hover{color:var(--teal)}
+.usage-provider+ .usage-provider{border-top:1px solid var(--line)}
+.usage-provider ul{list-style:none;margin:0;padding:0 0 6px 10px}
+.usage-provider li{padding-block:6px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.usage-provider li div span{display:block;font-size:12px;color:var(--dim,var(--muted))}
+
+#chat-remote-dialog .cr-desktop-link:not([hidden]){
+  display:grid;gap:6px;padding:10px 12px;margin-bottom:10px;
+  border-radius:12px;background:var(--paper);color:var(--ink);font-size:13px
+}
+#chat-remote-dialog .cr-desktop-link input{
+  width:100%;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;
+  background:var(--surface);color:var(--ink);font:inherit
+}
+
+/* Agent activity uses the same single-line disclosure in every chat. */
+details.agent-activity{
+  max-width:610px;margin:3px 0 10px;border:1px solid var(--line);
+  border-radius:14px;background:var(--paper);color:var(--ink);padding:0 13px;
+}
+details.agent-activity>summary{
+  min-height:44px;margin:0;padding:0;display:grid;
+  grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:0 10px;
+  font-size:13px;line-height:1.4;list-style:none;cursor:pointer;color:var(--ink);
+}
+details.agent-activity>summary::-webkit-details-marker{display:none}
+details.agent-activity>summary::after{
+  content:'';grid-area:1/3;width:7px;height:7px;border:solid var(--dim);
+  border-width:0 1.5px 1.5px 0;transform:translate(-2px,-2px) rotate(45deg);
+}
+details.agent-activity[open]>summary::after{transform:translate(-2px,2px) rotate(225deg)}
+details.agent-activity>summary>.agent-activity-meta{
+  grid-area:1/2;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--dim);font-size:12px;
+}
+details.agent-activity[open]>summary>.agent-activity-meta{white-space:normal;overflow-wrap:anywhere}
+details.agent-activity>summary:focus-visible{outline:2px solid var(--teal);outline-offset:2px;border-radius:8px}
+
+.live-setup-notice{margin:0;padding:10px 14px;overflow-wrap:anywhere}

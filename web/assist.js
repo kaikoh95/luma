@@ -348,7 +348,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     const s=session(),local=hosting(s)
     const visible=s && (local || viewer(s))
     const id=s?.active && visible && s.until>Date.now()?s.id:''
-    if($('dialog[open] #assist-consent') && (!local || s.active || s.connecting || $('[data-do="assist-approve"]')?.dataset.id!==s.id && canReview())) close()
+    if($('dialog[open] #assist-consent') && (!local || s.active || s.connecting || s.resumesAfterPermissions || $('[data-do="assist-approve"]')?.dataset.id!==s.id && canReview())) close()
     if(s?.permissionRequired && $('dialog[open] #assist-setup')) $('#assist-setup').hidden=false
     if($('dialog[open] #live-goal') && (formChat!==chatId() || !s?.automation)) close()
     const current=id?identity(s):''
@@ -373,7 +373,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     }
     if(plan && !currentReview()) clearPlan(true)
     const ended=!s && access()?.ended
-    const signatureNext=JSON.stringify(ended?[ended.id,ended.target,ended.reason,reconnectable(ended)]:s && [scope,s.id,s.target,s.active,s.agent,s.automation,s.name,s.account,local,!!visible,id,s.connecting,s.permissionRequired])
+    const signatureNext=JSON.stringify(ended?[ended.id,ended.target,ended.reason,reconnectable(ended)]:s && [scope,s.id,s.target,s.active,s.agent,s.automation,s.name,s.account,local,!!visible,id,s.connecting,s.permissionRequired,s.resumesAfterPermissions])
     if(signatureNext===signature){
       syncWork(s)
       if(syncSurface()) schedule()
@@ -391,18 +391,19 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       if($('dialog[open] #assist-consent')) close()
       return
     }
-    const title=local?(s.active?'Sharing with '+s.name:s.connecting?'Connecting '+s.name:s.name+' requests screen control'):
+    const title=local?(s.active?'Sharing with '+s.name:s.permissionRequired?'Waiting for Mac permissions':s.connecting?'Connecting '+s.name:s.name+' requests screen control'):
       !visible?'Screen connection unavailable':s.active?machineName()+' · Live':
       s.permissionRequired?'Waiting for Mac permissions · '+machineName():
       s.connecting?'Connecting to '+machineName():
       (target()?.platform==='macos'?'Waiting for Mac approval · ':'Waiting for approval · ')+machineName()
     host.innerHTML=`<div class="live-bar">${icon('Monitor')}<span class="cut" title="${esc(title)}">${esc(title)}</span>
-      <time id="live-time"></time>${!s.active&&local&&!s.connecting?button('assist-review','Review','primary',s.id):''}${button('assist-stop',s.active?'Stop':local?'Decline':'Cancel','danger',s.id)}</div>`
+      <time id="live-time"></time>${!s.active&&local&&s.resumesAfterPermissions?button('mac-permissions','Mac permissions…','primary'):!s.active&&local&&!s.connecting?button('assist-review','Review','primary',s.id):''}${button('assist-stop',s.active?'Stop':local?'Decline':'Cancel','danger',s.id)}</div>`
     if(s.permissionRequired && !s.active){
       const tip=document.createElement('p')
-      tip.className='setup-notice'
+      tip.className='setup-notice live-setup-notice'
       tip.setAttribute('role','status')
-      tip.textContent=local?'Review Screen Recording and Accessibility in Mac permissions. Then choose Review to approve this request.':
+      tip.textContent=s.resumesAfterPermissions?
+        'Grant Screen Recording and Accessibility in Luma → Mac permissions on '+(local?'this Mac':machineName())+'. The connection resumes automatically.':local?'Review Screen Recording and Accessibility in Mac permissions. Then choose Review to approve this request.':
         'On '+machineName()+', open Luma → Mac permissions. Check Screen Recording and Accessibility, then review the request on that Mac.'
       host.append(tip)
     }
@@ -987,7 +988,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       if(!target()?.canRequest) return modal('Screen control is off','Ask the owner to allow screen control requests for your account in Settings → Constellation on the selected computer.')
       return notify('request')
     }
-    if(action==='assist-review' && local && id===s.id && !s.connecting && !s.active && s.until>Date.now()){
+    if(action==='assist-review' && local && id===s.id && !s.resumesAfterPermissions && !s.connecting && !s.active && s.until>Date.now()){
       const remember=mac && handlers?.lumaPermissions && s.canRemember
       return modal(mac?'Share the main display?':'Share a window or screen?',`<p id="assist-consent">${esc(s.name)} on ${esc(s.account)} wants to see and control this ${mac?'Mac':'computer'} until either side stops or disconnects.</p>
         ${mac && handlers?.lumaPermissions?`<div id="assist-setup" ${s.permissionRequired?'':'hidden'}><p class="setup-notice">Check Screen Recording and Accessibility for Luma and its helper on this Mac. Return here to approve again.</p>${button('mac-permissions','Mac permissions…')}</div>`:''}

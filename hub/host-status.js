@@ -6,7 +6,7 @@ export function hostStatus(hub,assistance,linked){
   hub.maintain()
   const screen=assistance.status(baseId),model=hub.agent?.state(baseId),peer=linked.info
   const now=Date.now(),reviews=new Map()
-  let pending=(peer?.pending||0)+Number(screen.session?.active===false && screen.session?.hosting!==false && !screen.session.connecting)
+  let pending=(peer?.pending||0)+Number(screen.session?.active===false && screen.session?.hosting!==false && !screen.session.connecting && !screen.session.resumesAfterPermissions)
   for(const job of hub.data.jobs){
     if(job.status!=='pending') continue
     if(job.target===baseId) pending++

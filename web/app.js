@@ -6,7 +6,7 @@ import {composerFiles,checkChatSize,composerMenu} from './agent-files.js'
 import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers,returnedBrowsers,browserMonitor} from '/browser-review.js'
 import {clipboardPanel} from './workspace-clips.js'
 import {mountConductor,wakeLuma} from './conductor.js'
-import {workflowLibrary,referenceSource,mentionField,referenceReceipt,promptLimit} from './workflows.js'
+import {workflowLibrary,referenceSource,mentionField,referenceReceipt} from './workflows.js'
 import {modelPicker,providerBadge} from './model-settings.js'
 import {agentPanel} from './agent.js'
 import {liveSessions,resumableSession,ownerRow as belongsToOwner,waitingChats,manualDevice} from './live-sessions.js'
@@ -19,8 +19,8 @@ import {ownerScreens,overlays,screenPath,parsePage,writeRoute,notePathId} from '
 import {destinations,machines} from './destinations.js'
 import {assistancePanel,screenFor,desktopGuide,desktopBlocked,refreshDisplaySettings} from './assist.js'
 import {remoteHeader,remoteDesktops,desktopControl,linkedAutomation,workspaceHome,chartView,chatLibrary,pendingReview,mountSidebar,stopChatOnEscape,inputQueue,bannerStack,manualStep,connectionStep,nativeHints,validNativeStep,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,libraryHeader,libraryBlank,openingNotePage} from './sidebar.js'
-import {currentUsage,conversationUsage,usageTotals,usageInfo,sessionPanel} from './metrics.js'
-import {actorTotals,delegatedUsage} from './usage-report.js'
+import {currentUsage,conversationUsage,usageTotals,sessionPanel} from './metrics.js'
+import {actorTotals,delegatedUsage,renderUsageInfo} from './usage-report.js'
 import {usageChart} from './usage-chart.js'
 import {sessionSearch} from './usage-search.js'
 import icons from './icons.js'
@@ -142,7 +142,7 @@ function permissionContext(){
       !row?.goalId && !(chatId && current?.automation)}
 }
 const references=referenceSource(()=>state,(query,signal)=>api('organizer',query,signal))
-const chatRefs=mentionField(input,{references,buttonHost:$('#composer .flex'),
+const chatRefs=mentionField(input,{references,checkLength:false,buttonHost:$('#composer .flex'),
   enabled:()=>canUseAgent() && ['home','chat'].includes(view),
   machine:{
     current:()=>target,
@@ -2080,7 +2080,9 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device,linked}){
         details.append(term,item)
       }
       browserPanel?.dispose()
-      browserPanel=browserReview({dock:$('#chat-browser-review'),anchor:details,kind,confirm,takeover,ref:{chatId,turnId,handoffId},details:h,
+      browserPanel=browserReview({dock:$('#chat-browser-review'),anchor:details,kind,confirm,takeover,
+        ref:{chatId,turnId,handoffId,...(linked?{linked:true}:{})},details:h,
+        openDesktop:website=>remotes.open('desktops',{website}),
         busy:value=>{readingTab=value;if(currentCard()) update()},
         read:(data,signal)=>api('sessions',data,signal),
         valid:()=>currentCard() && phase==='ready' && online && !reviewLocked() && !responding.has(key),
@@ -2226,7 +2228,7 @@ async function openScheduled(chatId,turnId,scheduleId,agentGoalId){
   if(retainedChat(chatId,turnId) || retainedChat(chatId,currentRow.turnId)) return navigate('chat',chatId)
   const prompt=agentGoalId?goalPrompt:scheduledPrompt
   if(!matches(session) || !matches(currentRow) || historyList.some(c=>c.id===chatId) ||
-     typeof prompt!=='string' || !prompt.trim() || prompt.length>promptLimit(prompt) ||
+     typeof prompt!=='string' || !prompt.trim() ||
      (!activePhase(session.state) && !result) ||
      (activePhase(session.state) && !activePhase(currentRow.state))) return unavailable()
   const target=session.requestedTarget||session.target
@@ -2526,7 +2528,7 @@ function pagePatch(){
       if(replace || currentChanged) $('#usage-current').innerHTML=current?conversationUsage(row,turn,esc,delegated):''
       if(replace || totalChanged){
         $('#usage-totals').innerHTML=usageTotals(metrics.total)
-        $('#usage-info').innerHTML=usageInfo(metrics.total,esc)
+        renderUsageInfo($('#usage-info'),metrics.total)
         if(metrics.actors?.length) $('#usage-info').prepend(actorTotals(metrics.actors))
       }
       if(replace || chartChanged) usageChart($('#usage-chart'),metrics.timeline)
@@ -2673,6 +2675,27 @@ const assistant=mountConductor({references,discover,settings:requestAgentSetup,s
     result(id,turn){
       const item=lumaTurn(id,turn)?.item
       return item?.received && item.phase==='complete'?item.reply:undefined
+    }
+  },
+  chatDraft:{
+    editor:input,
+    read(id){
+      if(!id || !historyList.some(chat=>chat.id===id)) return
+      if(view==='chat' && current?.id===id)
+        return screenCommandOrigin || input.dataset.reviewTarget || steering?undefined:selection()
+      const saved=drafts.get(id)
+      if(!saved?.screenCommandOrigin) return saved||{}
+    },
+    write(id,draft){
+      if(view==='chat' && current?.id===id){
+        input.value=draft.value
+        chatRefs.restore(draft.refs)
+        uploads.restore(draft.files)
+        if(draft.start!==undefined) input.setSelectionRange(draft.start,draft.end,draft.direction)
+        input.dispatchEvent(new Event('input',{bubbles:true}))
+        adjust()
+      }else if(draft.value || draft.files.length) drafts.set(id,draft)
+      else drafts.delete(id)
     }
   },
   currentChat:()=>view==='chat'?current?.id:undefined,readChat:row=>{
@@ -2824,7 +2847,7 @@ async function openLuma(chatId,turnId){
   if(!retainedChat(chatId,turnId)){
     if(!child(row)) throw Error(lumaError)
     const {session,result,delegatedPrompt:text}=await api('sessions',{op:'status',chatId,turnId},AbortSignal.timeout(15000))
-    if(!valid() || !child(session) || !child(latestLuma(chatId)) || !text?.trim() || text.length>2000) throw Error(lumaError)
+    if(!valid() || !child(session) || !child(latestLuma(chatId)) || !text?.trim()) throw Error(lumaError)
     if(!retainedChat(chatId,turnId)){
       if(historyList.some(c=>c.id===chatId)) throw Error(lumaError)
       const target=session.requestedTarget||session.target,item={turnId,text,target}
@@ -3398,10 +3421,10 @@ function continueAgent(id,floating){
   // Keep any unsent composer text, selection and destination independent.
   modal('Continue Agent task',`<p id="resume-scope">Continue in this chat on ${deviceName(resume.target)} with ${esc(state.agent.name)}${state.agent.external?' · External':''}. Send starts a new turn using verified results and current tool permissions.</p>
     <label for="resume-prompt">Follow-up instructions</label>
-    <textarea id="resume-prompt" rows="4" maxlength="2000" aria-describedby="resume-scope" dir="auto">Continue the task from the verified results. Finish the remaining work.</textarea>
+    <textarea id="resume-prompt" rows="4" aria-describedby="resume-scope" dir="auto">Continue the task from the verified results. Finish the remaining work.</textarea>
     <div class="row"><button class="btn primary" id="resume-send" type="button">Send</button>${button('close','Cancel')}</div>`)
   const prompt=$('#resume-prompt'),send=$('#resume-send')
-  const followUp=mentionField(prompt,{references})
+  const followUp=mentionField(prompt,{references,checkLength:false})
   prompt.after(followUp.element)
   dialog.addEventListener('close',()=>followUp.dispose(),{once:true})
   let checking=false
@@ -3473,6 +3496,7 @@ function restoreFollowUp(entry){
   input.value=entry.draft.value
   chatRefs.restore(entry.draft.refs)
   uploads.restore(entry.draft.files)
+  input.dispatchEvent(new Event('lumaDraftChange'))
   adjust()
   return true
 }
@@ -3637,6 +3661,8 @@ async function ask(message,resume=null){
     input.value=''
     uploads.restore()
     chatRefs.restore()
+    drafts.delete(chat.id)
+    input.dispatchEvent(new Event('lumaDraftChange'))
     adjust()
     if(manualReplyId()) checkFollowUps()
     renderControls()
@@ -3667,7 +3693,13 @@ async function deliver(chat,request,{prior,resume,queued,floating,callTurn}){
   // attachments in the local transcript or replay an uncertain delivery.
   const retryDraft=queued?.draft || (!resume && (request.linked || request.attachments || request.agentChoice)?selection():null)
   if(!queued && !floating){
-    if(!resume){input.value='';uploads.restore();chatRefs.restore()}
+    if(!resume){
+      input.value=''
+      uploads.restore()
+      chatRefs.restore()
+      drafts.delete(chat.id)
+      input.dispatchEvent(new Event('lumaDraftChange'))
+    }
     adjust()
     navigate('chat')
   }
@@ -3712,6 +3744,7 @@ async function deliver(chat,request,{prior,resume,queued,floating,callTurn}){
             input.value=retryDraft.value
             uploads.restore(retryDraft.files)
             chatRefs.restore(retryDraft.refs)
+            input.dispatchEvent(new Event('lumaDraftChange'))
             adjust()
           }
         }else if(!drafts.has(chat.id)) drafts.set(chat.id,retryDraft)

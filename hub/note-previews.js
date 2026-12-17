@@ -126,6 +126,7 @@ function start(hub,self,data,metrics,project,note,sender){
       if(!active()) return
       row.state='failed'
       row.error=error?.status===429?'The model is busy. Generate a new preview when it is available.':
+        error?.status===413?'The selected model could not fit this request. Choose another model or select a section.':
         'The preview could not finish. Check the note and writing provider.'
     }
     row.finishedAt=now()

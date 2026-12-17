@@ -1,38 +1,4 @@
-import {executionSummary,lastCallSummary,delegatedUsage,workSummary,hasWorkDetails,sessionWork} from './usage-report.js'
-const number=n=>(Number(n)||0).toLocaleString()
-const usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:6})
-function money(m){
-  if(m?.unpriced && m.unpriced>=m.external) return 'Unknown'
-  const value=m?.cost||0
-  const amount=value>0 && value<0.000001?'Under $0.000001':(m?.external>(m.unpriced||0)+(m.reportedCosts||0)?'~':'')+usd.format(value)
-  return amount+(m?.unpriced?' + unknown':'')
-}
-const countLabel=(n,noun)=>number(n)+' '+noun+(n===1?'':'s')
-const estimated=m=>Math.max(0,(m?.calls||0)+(m?.unavailable||0)-(m?.missingUsage||0)-(m?.measured||0))
-function tokens(m){
-  const n=(m?.input||0)+(m?.output||0)
-  if(m?.missingUsage && !n) return 'Unknown'
-  return (estimated(m)?'~':'')+number(n)+(m?.missingUsage?' + unknown':'')
-}
-function counts(m){
-  if(m?.missingUsage) return [
-    m.measured && number(m.measured)+' model-reported',
-    estimated(m) && number(estimated(m))+' estimated',
-    number(m.missingUsage)+' without token counts'
-  ].filter(Boolean).join(' · ')
-  if(!m?.calls) return 'No model calls'
-  if(!m.measured) return 'Estimated token counts'
-  if(!estimated(m)) return 'Model-reported token counts'
-  return number(m.measured)+' of '+number(m.calls)+' calls reported counts. The rest are estimated.'
-}
-const split=m=>[
-  number(m.input)+' input',number(m.output)+' output',
-  m.cached && number(m.cached)+' cached input',m.cacheWrite && number(m.cacheWrite)+' cache writes'
-].filter(Boolean).join(' · ')
-const detail=m=>split(m)+' · '+countLabel(m.calls,'AI call')+' · '+number(m.failed)+' failed · '+((m.ms||0)/1000).toFixed(1)+'s in model calls'
-const missing=m=>m.unpriced?'Cost unknown for '+countLabel(m.unpriced,'external call')+' without pricing or complete usage.':''
-const reported=m=>m?.reportedCosts?
-  'Provider reported '+money({cost:m.reportedUSD})+' across '+countLabel(m.reportedCosts,'call')+' · included in total':''
+import {executionSummary,lastCallSummary,delegatedUsage,workSummary,hasWorkDetails,sessionWork,usageInfo,number,money,countLabel,tokens,counts,detail,missing,reported,split} from './usage-report.js'
 export const currentUsage=(metrics,id)=>id && metrics?.sessions?.find(row=>
   row.here===true && row.id===id && (!row.category || row.category==='Chat'))
 export function conversationUsage(row,turn,esc,delegated=''){
@@ -57,18 +23,6 @@ export function usageTotals(total={}){
   return `<div class="list-title"><h2>Usage</h2><span class="meta">This account · All time</span></div>
     <div class="stats usage-summary">${stat(tokens(total),'AI tokens')+stat(number(total.calls),'Model calls')+stat(money(total),'API cost · USD')}</div>`
 }
-export function usageInfo(total={},esc){
-  const models=(total.models||[]).map(m=>
-    `<p><strong>${esc(m.model)}</strong> · ${tokens(m)} tokens · ${money(m)}<br>${split(m)} · ${countLabel(m.calls,'AI call')}${reported(m)?'<br>'+reported(m):''}</p>`)
-  return `<section class="usage-info"><strong>${countLabel(total.requests,'request')} · ${split(total)}</strong>
-    <p>${counts(total)}</p>
-    ${reported(total)?'<p>'+reported(total)+'</p>':''}
-    ${total.unpriced?'<p>'+missing(total)+'</p>':''}
-    <p>~ marks estimates. Missing token counts are estimated from message size when a reply is available. Local commands and on-device models have no API charge.</p>
-    ${total.external?'<p>Estimates use your rates at the time of each call. Reported costs and estimates may differ from your bill.</p>':''}
-    ${models.length?`<details data-key="usage-models" class="meta" ${models.length<=3?'open':''}><summary class="heading">By model · All time</summary>${models.join('')}</details>`:''}</section>`
-}
-
 const sessionDate=new Intl.DateTimeFormat([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
 function sessionRow(row,key,label,active,esc,icon,action=''){
   const traced=hasWorkDetails(row)
@@ -168,5 +122,5 @@ export function usagePage(options){
   const total=options.metrics?.total
   const row=currentUsage(options.metrics,options.id)
   const current=options.id?conversationUsage(row,options.session,options.esc,delegatedUsage(row,options.metrics?.sessions)):''
-  return current+usageTotals(total)+usageInfo(total,options.esc)+usageSessions(options)
+  return current+usageTotals(total)+usageInfo(total)+usageSessions(options)
 }

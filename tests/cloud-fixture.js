@@ -15,12 +15,12 @@ export async function fixture({hostPlatform='linux',execute=null,instance,permis
   let server
   const send=async r=>{
     if(r.op==='register') return {key,expires:Date.now()+86400000}
-    if(r.op==='send' || r.op==='screen' || r.op==='noteFile' || r.op==='clipFile'){
+    if(r.op==='send' || r.op==='screen' || r.op==='noteFile' || r.op==='clipFile' || r.op==='chatMessage'){
       assert.ok(pins.has(r.pin))
       assert.deepEqual(Object.keys(r).sort(),['box','op','pin'])
       wire.push(r)
       const id=randomUUID()
-      await server.cloud.process({id,pinHash:sha(r.pin),box:r.box},key)
+      await server.cloud.process({id,pinHash:sha(r.pin),box:r.box,...(r.op==='chatMessage'?{chatMessage:true}:{})},key)
       if(!deliveries.has(id)) throw new Error('Undelivered')
       return deliveries.get(id)
     }

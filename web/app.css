@@ -121,8 +121,7 @@ main[data-view=home] #controls{margin-bottom:max(var(--composer-gap,20px),env(sa
 /* A live summary controls the related checks and counters too. Review
    actions and returned files remain reachable while it is collapsed. */
 .run-progress:not([open])+.agent-checks,
-.agent-trace:not([open])+.agent-checks,
-.agent-trace:has(~.run-progress:not([open])){display:none}
+.agent-trace:not([open])+.agent-checks{display:none}
 .run-progress-head{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:3px 10px;font-size:12px}
 .run-progress-head span{display:inline-flex;align-items:center;gap:8px;font-weight:600;color:var(--teal)}
 .run-progress-head span::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}

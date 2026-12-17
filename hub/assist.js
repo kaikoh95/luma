@@ -175,7 +175,7 @@ export class Assistance {
       return {ok:true}
     }
     const pairing=this.pairingFor(s)
-    requireThat(s && s.id===id && s.trusted && !s.checking && !s.remote && pairing?.trusted,
+    requireThat(s && s.id===id && s.trusted && !s.checking && !s.permissionRequired && !s.remote && pairing?.trusted,
       403,'Trusted sharing is no longer available.')
     if(!s.active){
       const agent=!s.manual && pairing.agent
@@ -274,16 +274,21 @@ export class Assistance {
     if(!offer.trusted || !this.adapter.checkAccess) return
     offer.checking=true
     try{
-      if(!await this.adapter.checkAccess(offer.cancel.signal)){
-        offer.permissionRequired=true
-        offer.trusted=false
-      }
+      offer.permissionRequired=!await this.adapter.checkAccess(offer.cancel.signal)
+      offer.permissionCheckedAt=this.now()
     }catch{
       if(this.session===offer) this.stop()
       throw new Problem(409,'Check screen and input permissions on the Mac.')
     }finally{offer.checking=false}
     this.expire()
     requireThat(this.session===offer,409,'Screen request ended.')
+  }
+  async refreshPendingPermissions(){
+    this.expire()
+    const s=this.session
+    if(!s?.trusted || !s.permissionRequired || s.remote || s.active || s.checking || s.opening ||
+        this.now()-s.permissionCheckedAt<1500) return
+    await this.checkPermissions(s)
   }
   status(self){
     this.expire()
@@ -330,7 +335,8 @@ export class Assistance {
       session:visible?{id:s.id,sender:s.sender,name:s.name,account:s.account,until:s.until,active:s.active,agent:s.agent,
         ...(s.active?{started:s.started}:{}),...(s.permissionRequired?{permissionRequired:true}:{}),
         ...(hosting && visible && this.pendingPairing()?{canRemember:true}:{}),
-        ...(!s.active && (s.trusted || s.connecting)?{connecting:true}:{}),
+        ...(s.permissionRequired && (s.trusted || s.resumeAfterPermissions)?{resumesAfterPermissions:true}:{}),
+        ...(!s.active && !s.permissionRequired && (s.trusted || s.connecting)?{connecting:true}:{}),
         ...(s.active && s.automation && s.agent && !hosting && s.vision && !s.manual?
           {vision:true,visionName:s.visionName}:{}),
         automation:!!s.automation,hosting,target:s.target,...(s.manual?{manual:true}:{}),
@@ -555,15 +561,16 @@ export class Assistance {
         try{
           const grant=await this.adapter.begin({name:s.name,account:s.account,agent:s.agent,automation:s.automation,until},s.cancel.signal)
           this.expire()
-          if(grant?.permissionRequired && !s.trusted && this.session===s){
+          if(grant?.permissionRequired && this.session===s){
             // Do not preserve any requested control modes on a failed start.
             s.agent=s.automation=s.terminalV1=false
             s.permissionRequired=true
+            s.permissionCheckedAt=this.now()
             throw new Problem(409,'Open Mac permissions to check Screen Recording and Accessibility. Return here to approve again.')
           }
           requireThat(grant?.ok===true && this.session===s,409,'Screen request ended.')
         }catch(error){
-          if(this.session===s && s.permissionRequired && !s.trusted) throw error
+          if(this.session===s && s.permissionRequired) throw error
           const issue=screenIssue(error?.screenReason)
           if(this.session===s) this.stop(issue?.screenReason)
           if(issue) throw issue

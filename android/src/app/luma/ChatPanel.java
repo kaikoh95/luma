@@ -338,7 +338,7 @@ final class ChatPanel {
         d.pad(receipt, 12, 10);
         d.add(body, receipt, 12);
         d.add(body, d.label("Your follow-up", 15, INK, true), 15);
-        EditText input = d.field("What remains to do?", 1800);
+        EditText input = d.field("What remains to do?", 0);
         input.setContentDescription("Instructions for continuing this Agent task");
         input.setSaveEnabled(false);
         input.setMinLines(2);
