@@ -257,7 +257,7 @@ await portalFixture(async({page,hub,cloud,desk,web,settled,refresh,history,chats
   const image=await page.evaluate(()=>document.createElement('canvas').toDataURL('image/jpeg'))
   const thread=crypto.randomUUID(),title='Plan <sample> & '+'A'.repeat(46)
   await chats.append(thread,{role:'user',text:title})
-  const commands=[],prompt='Show the month',revision=history().revision
+  const commands=[],queueCommands=[],prompt='Show the month',revision=history().revision
   const activeTurn={state:'running',chatId:thread,turnId:crypto.randomUUID(),target,self:web.id,accountId:'owner'}
   let session,busy=false
   hub.state=id=>{
@@ -274,6 +274,13 @@ await portalFixture(async({page,hub,cloud,desk,web,settled,refresh,history,chats
     const {op,chatId}=req.data
     if(op==='frame') return {image,work:session?.work}
     if(op==='heartbeat') return {ok:true}
+    if(['moveGoal','stopGoal'].includes(op) && session?.queue?.some(task=>task.chatId===chatId)){
+      queueCommands.push(req.data)
+      const index=session.queue.findIndex(task=>task.chatId===chatId)
+      const [task]=session.queue.splice(index,1)
+      if(op==='moveGoal') session.queue.splice(index-1,0,task)
+      return {ok:true,queue:session.queue}
+    }
     commands.push(req.data)
     if(op==='request'){
       session={id:'fixture-screen',target,sender:web.id,hosting:false,active:false,agent:true,automation:true,until:Date.now()+90000}
@@ -332,6 +339,23 @@ await portalFixture(async({page,hub,cloud,desk,web,settled,refresh,history,chats
   await transcript.getByText(reply,{exact:true}).waitFor()
   assert.doesNotMatch(await transcript.innerText(),/Private control label/)
   assert.equal(await page.inputValue('#target'),target)
+
+  const older=crypto.randomUUID(),newer=crypto.randomUUID()
+  session.queue=[older,newer].map((chatId,index)=>({chatId,stage:'queued',detail:index?'Second sample':'First sample'}))
+  await refresh()
+  const queue=page.locator('#chat-remote-dialog .desktop-queue')
+  await queue.getByRole('heading',{name:'Desktop queue'}).waitFor()
+  assert.equal(await queue.locator('li').count(),2)
+  await queue.getByRole('button',{name:'Move up'}).click()
+  await queue.locator('li').first().getByText(/Second sample/).waitFor()
+  await queue.getByRole('button',{name:'Cancel'}).first().click()
+  await queue.getByText(/Second sample/).waitFor({state:'hidden'})
+  assert.deepEqual(queueCommands.map(({op,chatId,before})=>[op,chatId,before]),[
+    ['moveGoal',newer,older],['stopGoal',newer,undefined]
+  ])
+  session.queue=[]
+  await refresh()
+  await queue.waitFor({state:'hidden'})
 
   // A new task from inside this conversation should reuse both the live
   // desktop and this chat. The execution can still have its own task ID.
