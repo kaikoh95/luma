@@ -18,7 +18,9 @@ Connect your phone by USB to a computer you trust. In the Luma app or portal, st
 - **iPhone** requires a Mac with Xcode. Trust the Mac, enable [Developer Mode](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device) when prompted and select your signing team yourself.
 - **Android** also works with a local coding agent on Windows or Linux. Enable [USB debugging](https://developer.android.com/studio/run/device) and approve the connected computer on the phone.
 
-Copy this request into the chat. If the agent stops for a decision, complete that step and ask it to continue.
+If a device prompt appears, review it on that device. For example, review **Allow** on the Mac and **Trust** on the iPhone. Return to **Chats → Needs you** and choose **I’ve done this · Continue** to recheck the connection. A separate **Approve once** request may appear for a [supported device check](agent-cli.md#codex-command-reviews) or installation.
+
+Copy this request into the chat. If an older client ends the task while waiting, ask it to recheck the phone and continue.
 
 ```text
 Help me install Luma on the phone plugged into this computer. Check which device is connected and which build tools are available. Ask me to choose if there is more than one phone.

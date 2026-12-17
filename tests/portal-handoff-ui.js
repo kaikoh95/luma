@@ -59,6 +59,7 @@ await portalFixture(async({page,hub,web,desk,pair,cloud,open,refresh,settled,his
           {role:'button',label:'Another view',x:.7,y:.4,width:.15,height:.1,controlId:'d52bbb9a-3b7a-4e36-acaf-06e026581999'}]}}
     }
     if(data.op==='respond'){
+      if(deny==='sharing') throw new Problem(409,'Screen request still active')
       answers.push(data)
       if(deny==='respond') throw new Problem(403,'Synthetic private error')
       return {ok:true}
@@ -534,6 +535,55 @@ await portalFixture(async({page,hub,web,desk,pair,cloud,open,refresh,settled,his
   confirm(manual,'continue')
   assert.equal(await surface.count(),0)
   assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage])),/public section|f30ad7a5/)
+
+  // Returning to the chat reveals the exact on-device step. Only the
+  // marker travels to the queue, even when the next request is an approval.
+  const host={nativeStep:true,machineId:'mac',machine:hub.device('mac',web.id).name}
+  const done=button('I’ve done this · Continue')
+  const deviceStep=request('manual','Check the iPhone.\nFinish the step on your Mac.',host)
+  await refresh()
+  await ready(done)
+  await page.keyboard.press('Control+1')
+  await attention.waitFor()
+  assert.doesNotMatch(await attention.innerText(),/iPhone/)
+  await attention.click()
+  await ready(done)
+  assert.match(await panel.innerText(),/iPhone.*check again.*no new access/s)
+  assert.equal(await panel.locator('header svg:visible').count(),1)
+  assert(await panel.locator('#handoff-screen').isHidden() && await approve.isHidden())
+  await checkLayout()
+  deny='sharing'
+  await done.click()
+  await info.filter({hasText:'couldn’t continue'}).waitFor()
+  assert(await done.isHidden())
+  deny=undefined
+  await button('Check again').click()
+  await ready(done)
+  await once(done)
+  confirm(deviceStep,'continue')
+  const action='Install <app> on '+ 'x'.repeat(460)
+  const installation=request('approval','Review the installation.',{...host,action})
+  await refresh()
+  await ready(approve)
+  assert.equal(await panel.locator('dd').last().textContent(),action)
+  assert.equal(await panel.locator('header svg:visible').count(),1)
+  assert.equal(await panel.locator('app').count(),0)
+  await checkLayout()
+  await once(approve)
+  confirm(installation,'approve')
+  const choice=request('question','Which phone?',host)
+  await refresh()
+  await ready(submit)
+  await reply.fill('The second one')
+  await once(submit)
+  confirm(choice,'answer','The second one')
+  for(const invalid of [{machine:'Other computer'},{canRequestScreen:true},{nativeStep:undefined}]){
+    request('manual','Do not display this step.',{...host,...invalid})
+    await refresh()
+    await info.filter({hasText:'changed'}).waitFor()
+    assert(await done.isHidden() && await panel.locator('#handoff-screen').isHidden())
+  }
+  assert(!await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]).includes('Check the iPhone.')))
   await page.setViewportSize({width:1160,height:820})
 
   // A newer stream packet can advertise a request before the next snapshot.
@@ -547,7 +597,7 @@ await portalFixture(async({page,hub,web,desk,pair,cloud,open,refresh,settled,his
   assert.match(await panel.innerText(),/Review from live progress/)
   await canControl()
   assert.equal(await editor.inputValue(),'Keep my chat draft')
-  assert.equal(answers.length,14)
+  assert.equal(answers.length,17)
   assert.equal(history().revision,saved)
   assert(!calls.includes('ask'))
   assert(!await page.evaluate(text=>[localStorage,sessionStorage].some(s=>JSON.stringify(s).includes(text)),rawAnswer))

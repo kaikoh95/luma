@@ -1004,3 +1004,119 @@ test('native failure never replays and only eligible owner requests get this too
   }
   assert.equal(executions,1)
 })
+
+async function nativeReviewChat(t,taskRunner){
+  const f=await setup(t)
+  const {settings,agent,owner,choices}=f
+  await settings(accept((await settings({op:'describe'})).revision))
+  const input={...ask(),luma:true,modelFirst:true,background:true,text:'Check my phone, then install the selected build.'}
+  const {chatId,turnId}=input
+  agent.taskRunner=taskRunner
+  choices.push(step('native.run'))
+  await owner.call('ask',input)
+  const status=async()=> (await owner.call('sessions',{op:'status',chatId,turnId})).session
+  const wait=async test=>{
+    for(let i=0;i<100;i++){
+      const current=await status()
+      if(test(current)) return current
+      if(!['queued','running'].includes(current.state)) assert.fail(current.state+' '+current.detail)
+      await new Promise(resolve=>setTimeout(resolve,10))
+    }
+    assert.fail('No matching native review state')
+  }
+  const request=async kind=>(await wait(s=>s.agent?.handoff?.kind===kind)).agent.handoff
+  const respond=(handoffId,decision,extra={})=>owner.call('sessions',{op:'respond',chatId,turnId,handoffId,decision,...extra})
+  return {...f,input,status,request,respond,wait}
+}
+
+test('native task keeps its owner turn through a device check, a question and a single approval',async t=>{
+  const prompts=[]
+  const replies=[
+    'Device not ready.\n\n**Pending for Luma:** Choose Allow on the Mac for the iPhone, then Trust if prompted.',
+    'LUMA_WAIT {"kind":"question","message":"Which build?"}',
+    'LUMA_WAIT {"kind":"approval","action":"Install the test build on this phone","message":"This replaces the previous build."}',
+    'Verified installed version.'
+  ]
+  const {input,owner,pair,hub,calls,request,respond,wait}=await nativeReviewChat(t,async(id,prompt)=>{
+    assert.equal(id,'worker:codex')
+    prompts.push(prompt)
+    return {text:replies.shift(),usage:{input:11,output:7}}
+  })
+  const manual=await request('manual')
+  assert.equal(manual.nativeStep,true)
+  assert.equal(manual.machineId,'mac')
+  assert.equal(manual.canRequestScreen,undefined)
+  assert.match(manual.message,/iPhone/)
+  assert.match(prompts[0],/LUMA_WAIT/)
+  assert.equal((await owner.call('ask',input)).background,true)
+  const state=await owner.call('state')
+  assert.deepEqual(state.chatSessions[0].agent.handoff,{id:manual.id,kind:'manual'})
+  const another=await pair('owner','web')
+  await assert.rejects(another.call('sessions',{op:'respond',chatId:input.chatId,turnId:input.turnId,
+    handoffId:manual.id,decision:'continue'}),{status:404})
+  await assert.rejects(respond(manual.id,'approve'),{status:400})
+  await assert.rejects(respond(manual.id,'continue',{answer:'yes'}),{status:400})
+  assert.equal(prompts.length,1)
+  await respond(manual.id,'continue')
+  const question=await request('question')
+  assert.match(prompts[1],/Verify the current state/)
+  await assert.rejects(respond(manual.id,'continue'),stale)
+  await respond(question.id,'answer',{answer:'Test fixture build'})
+  const proposal=await request('approval')
+  assert.match(prompts[2],/Test fixture build/)
+  assert.equal(proposal.action,'Install the test build on this phone')
+  assert.doesNotMatch(JSON.stringify(hub.data),/Test fixture build|This replaces the previous build/)
+  await assert.rejects(respond(proposal.id,'approve',{action:'Different command'}),{status:400})
+  await respond(proposal.id,'approve')
+  await assert.rejects(respond(proposal.id,'approve'),stale)
+  const result=await wait(s=>s.state==='complete')
+  assert.equal(result.agent.handoff,undefined)
+  assert.match(prompts[3],/only the exact proposed action once/)
+  assert.equal(result.agent.usage.calls,5)
+  assert.equal(result.agent.usage.input,61)
+  assert.equal(result.agent.stepCount,4)
+  assert.equal(prompts.length,4)
+  assert.equal(calls.length,1)
+  assert.equal((await owner.call('ask',input)).reply,'Verified installed version.')
+  assert.equal(prompts.length,4)
+})
+
+test('a live CLI command approval resumes the same process and excludes human wait from model time',async t=>{
+  let executions=0
+  const {request,respond,wait}=await nativeReviewChat(t,async(id,prompt,signal,choice,progress,review)=>{
+    executions++
+    const result=await review({kind:'approval',message:'List connected devices in this project.',action:'xcrun devicectl list devices'})
+    assert.deepEqual(result,{decision:'approve'})
+    return {text:'Checked once.'}
+  })
+  const proposal=await request('approval')
+  const start=performance.now()
+  await new Promise(resolve=>setTimeout(resolve,80))
+  await respond(proposal.id,'approve')
+  const result=await wait(s=>s.state==='complete')
+  assert(performance.now()-start>=70)
+  assert(result.agent.inputWaitMs>=70)
+  assert(result.agent.usage.ms+60<result.agent.elapsedMs)
+  assert.equal(executions,1)
+  assert.equal(result.agent.usage.calls,2)
+})
+
+test('declining or stopping a native review never restarts its worker',async t=>{
+  for(const mode of ['decline','stop','disconnect']){
+    let executions=0
+    const child=new AbortController()
+    const {owner,input,request,respond,wait}=await nativeReviewChat(t,async(id,prompt,signal,choice,progress,review)=>{
+      executions++
+      if(mode==='disconnect') await review({kind:'approval',action:'Check devices',message:'Check the current project.'},child.signal)
+      return {text:'LUMA_WAIT {"kind":"manual","message":"Check the USB cable."}'}
+    })
+    const {id}=await request(mode==='disconnect'?'approval':'manual')
+    if(mode==='stop') await owner.call('sessions',{op:'stop',chatId:input.chatId,turnId:input.turnId})
+    else if(mode==='disconnect') child.abort()
+    else await respond(id,'decline')
+    const result=await wait(s=>['stopped','failed'].includes(s.state))
+    assert.equal(result.agent.handoff,undefined)
+    await assert.rejects(respond(id,'continue'),stale)
+    assert.equal(executions,1)
+  }
+})

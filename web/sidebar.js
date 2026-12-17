@@ -48,11 +48,26 @@ const libraryCopy={
   timers:['timer','Start a timer','Start a countdown on the coordinator.']
 }
 const icon=name=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round">${icons[name]}</svg>`
+export const manualStep=['Finish on your device','I’ve done this · Continue','continue']
+export const nativeHints={
+  manual:'Luma will check again when you continue. This grants no new access.',
+  approval:'Approve only this action on the machine shown. Handle any system prompts on the device.',
+  question:'Your answer goes to the selected agent. Keep passwords, keys and verification codes out of chat.'
+}
+// Native requests have a single host. They never offer browser or screen
+// control, and only an explicit approval can include a proposed action.
+export function validNativeStep(h){
+  return h.nativeStep===true && Object.hasOwn(nativeHints,h.kind) &&
+    typeof h.machineId==='string' && !!h.machineId && !!h.machine?.trim() &&
+    (h.kind==='approval'?!!h.action?.trim():h.action===undefined) &&
+    Object.keys(h).every(key=>['id','kind','message','machine','machineId','nativeStep','action'].includes(key))
+}
 // A single action opens directly. With several requests the live list only
 // holds titles and routing keys. The destination reads and verifies details.
 const requestKinds={
   question:['MessageSquareText','Agent has a question'],
   approval:['ShieldCheck','Agent needs approval'],
+  manual:['Monitor',manualStep[0]],
   browser:['Globe','Your turn in the browser'],
   computer:['Monitor','Your turn on a device'],
   device:['Laptop','A device needs approval'],

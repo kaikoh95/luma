@@ -16,7 +16,7 @@ export const ownerRow=(s,data)=>data.self==='mac' && data.account?.id==='owner' 
   (!s.account || (s.account.id||s.account)===data.account.id)
 
 const requests={question:'Agent has a question',approval:'Agent needs approval',browser:'Your turn in the browser',
-  computer:'Your turn on a device'}
+  computer:'Your turn on a device',manual:'Finish on your device'}
 // A manual step follows the assigned device, even when it differs from the
 // original chat destination. Never use the current composer selection.
 export function manualDevice(state,row,last){
@@ -155,7 +155,7 @@ export function liveSessions({state,history=[],esc,icon,online,busy}){
       const request=attention[index],machine=short(devices.get(session.target)?.name,44)
       const time=request.since===null?'':new Date(request.since).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})
       const info=[machine,time?'Waiting since '+time:'Waiting for your input'].filter(Boolean).join(' · ')
-      const symbol={question:'MessageSquareText',approval:'ShieldCheck',browser:'Globe',computer:'Monitor'}[request.kind]
+      const symbol={question:'MessageSquareText',approval:'ShieldCheck',browser:'Globe',computer:'Monitor',manual:'Monitor'}[request.kind]
       rows.push({priority:index-attention.length,markup:`<button class="live-session" type="button" id="live-${esc(chatId)}"
         data-do="chat" data-id="${esc(chatId)}" ${requestAttributes(request,esc)}
         aria-label="${esc('Open chat, '+request.label+'. '+info)}">

@@ -639,9 +639,10 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
 #agent-handoff header{display:flex;align-items:center;gap:9px;color:#145849}
 #agent-handoff h2{font-size:16px}
 #agent-handoff header svg{background:#d8f1e6;border-radius:9px;padding:6px;width:30px;height:30px}
-#agent-handoff[data-computer] header> :first-child,#agent-handoff:not([data-computer]) header> :nth-child(2),
-#agent-handoff[data-computer] #handoff-facts{display:block;padding:0;border:0;background:none;color:#415c52;font-size:13px}
-#agent-handoff[data-computer] #handoff-facts dt{font-weight:610;color:#16483d}
+#agent-handoff:is([data-handoff-kind=computer],[data-handoff-kind=manual]) header> :first-child,
+#agent-handoff:not([data-handoff-kind=computer],[data-handoff-kind=manual]) header> :nth-child(2){display:none}
+#agent-handoff[data-handoff-kind=computer] #handoff-facts{display:block;padding:0;border:0;background:none;color:#415c52;font-size:13px}
+#agent-handoff[data-handoff-kind=computer] #handoff-facts dt{font-weight:610;color:#16483d}
 #handoff-screen{margin-top:14px;display:flex;gap:10px 6px;align-items:center;flex-wrap:wrap;padding:12px;border:1px solid #c9e5da;border-radius:14px;background:white}
 #handoff-screen-note{flex:1 1 265px;font-size:13px;color:#415c52;line-height:1.5}
 #handoff-screen button{background:#e1f4ec;color:#115746}
@@ -961,13 +962,13 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   }
   & :is(#agent-form header>svg,#agent-form .quiet,#agent-form .agent-flow svg,#agent-form .agent-flow h3,
       #agent-count,#agent-catalog summary small,#agent-check-result,#agent-handoff header,
-      #agent-handoff[data-computer] #handoff-facts dt,#handoff-site){color:var(--teal)}
+      #agent-handoff[data-handoff-kind=computer] #handoff-facts dt,#handoff-site){color:var(--teal)}
   & #agent-form .agent-flow,& #agent-handoff header svg,
   & #agent-form #agent-check,& #handoff-screen button{background:var(--mint);color:var(--teal)}
   & #agent-form summary:hover,& #agent-catalog label:hover,& #agent-form #agent-check:hover,& #handoff-screen button:hover{background:var(--hover)}
   & #agent-mcp-count{background:var(--raised);color:var(--copy)}
   & :is(#agent-form .agent-check:has(:disabled),#handoff-screen-note,#handoff-status,
-      #handoff-help,#agent-handoff[data-computer] #handoff-facts){color:var(--copy)}
+      #handoff-help,#agent-handoff[data-handoff-kind=computer] #handoff-facts){color:var(--copy)}
   & #handoff-screen #handoff-stop{background:var(--error-bg);color:var(--error)}
   & #agent-form p.problem,& #agent-check-result.problem{color:var(--error)}
   & #handoff-answer{border-color:var(--edge)}

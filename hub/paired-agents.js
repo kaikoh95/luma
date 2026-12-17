@@ -9,6 +9,7 @@ import {runUsage} from './metrics.js'
 import {execution} from '../web/usage-report.js'
 import {chatOptions,validateOptions} from './cli-preferences.js'
 import {browserReview,planningPreview,currentSurface,reviewProof,PairedSurface,serveSurface} from './paired-browser.js'
+import {validNativeStep} from './agent-handoffs.js'
 
 const lease=35000
 const stale='This machine’s provider changed or disconnected. Check its progress before trying again.'
@@ -17,6 +18,16 @@ const label=value=>typeof value==='string' && value.trim() && value.length<=256 
 const validMachine=d=>d?.accountId==='owner' && !d.shared && ['macos','windows','linux'].includes(d.platform)
 const optionID=value=>typeof value==='string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(value)
 const ids=list=>Array.isArray(list)?list.filter(optionID).slice(0,80):[]
+
+// Only carry a bounded request. The coordinator resolves the device name.
+// Neither a browser review nor a generic question can answer a native step.
+function nativeReview(h){
+  if(!uuid(h?.id) || h.nativeStep!==true) return
+  const {kind,message,action}=h
+  const request={nativeStep:true,kind,message,...(action!==undefined?{action}:{})}
+  if(validNativeStep(request)) return {id:h.id,...request}
+}
+
 // Never forward arbitrary machine configuration, commands, paths or arguments.
 function displayOptions(options){
   const {model,effort,byModel,customModel,permissions,defaultPermission}=options
@@ -101,7 +112,7 @@ export class PairedAgents {
   watch(target,{instance,revision},signal){
     const host=this.hosts.get(target)
     requireThat(host?.chat && host.instance===instance && this.inventory(target).revision===revision,409,stale)
-    if(host.browserReady || [...host.jobs.values()].some(job=>!job.sent)) return {ready:true}
+    if(host.ready || [...host.jobs.values()].some(job=>!job.sent)) return {ready:true}
     if(signal?.aborted || host.wake) return {ready:false}
     // Leave relay capacity available for other accounts, chats and receipts.
     if(host.device.cloudPin && [...this.hosts.values()].filter(h=>h.device.cloudPin && h.wake).length>=8)
@@ -133,7 +144,7 @@ export class PairedAgents {
     const host=this.hosts.get(target)
     if(host) this.expire(target,host)
   }
-  poll(target,{instance,revision,providers,defaultProvider,done,update,chatV1,browserV1,browserStartV1,browserInlineV1,browserReturnV1,browserInfoV1,surface}){
+  poll(target,{instance,revision,providers,defaultProvider,done,update,chatV1,nativeV1,browserV1,browserStartV1,browserInlineV1,browserReturnV1,browserInfoV1,surface}){
     const device=this.hub.clipOwner(target)
     requireThat(target!==baseId && validMachine(device),403,'Only a paired owner desktop can host goals.')
     let host=this.hosts.get(target)
@@ -151,7 +162,7 @@ export class PairedAgents {
       const browser=chat && browserV1===true
       const browserStart=browser && browserStartV1===true
       const browserInline=browserStart && browserInlineV1===true
-      host={device,instance,chat,browser,browserStart,browserInline,browserReturn:browserInline && browserReturnV1===true,
+      host={device,instance,chat,native:chat && nativeV1===true,browser,browserStart,browserInline,browserReturn:browserInline && browserReturnV1===true,
         view:{providers:list.map(({noteRevision,...p})=>p),defaultProvider,revision},jobs:new Map()}
       this.hosts.set(target,host)
     }
@@ -193,7 +204,7 @@ export class PairedAgents {
     const answers=[],queries=[]
     let watch=host.chat && !host.jobs.size
     for(const job of host.jobs.values()){
-      if(job.task.browserV1) watch=true
+      if(job.task.browserV1 || job.task.nativeV1) watch=true
       if(job.answer){
         answers.push(job.answer)
         // Do not retry an approval or handback. If the host could not
@@ -203,13 +214,14 @@ export class PairedAgents {
       const query=job.surface?.take()
       if(query) queries.push(query)
     }
-    host.browserReady=false
+    host.ready=false
     return {active:[...host.jobs.keys()],...(watch?{watch:true}:{}),...(retained?{returnTab:retained.previous}:{}),
       ...(next?{task:next.task}:{}),...(answers.length?{answers}:{}),...(queries.length?{queries}:{})}
   }
-  run({target,providerRevision,id,chat,options,notesV1},brief,signal,{ask,progress,usage,context,browser,offer,browserStart,browserOnly,returnBrowser,held}={}){
+  run({target,providerRevision,id,chat,options,notesV1},brief,signal,{ask,native,progress,usage,context,browser,offer,browserStart,browserOnly,returnBrowser,held}={}){
     const view=this.inventory(target),host=this.hosts.get(target)
-    requireThat((!chat || host.chat) && view.revision===providerRevision && view.providers.some(p=>p.id===id),409,stale)
+    const choice=view.providers.find(p=>p.id===id)
+    requireThat((!chat || host.chat) && view.revision===providerRevision && choice,409,stale)
     if(notesV1) requireThat(host.chat && !chat && !browser && host.writers.some(p=>
       p.id===id && p.noteRevision && p.noteRevision===notesV1.revision),409,stale)
     signal.throwIfAborted()
@@ -219,22 +231,26 @@ export class PairedAgents {
       browserStart===held.origin+'/',409,stale)
     const task={id:randomUUID(),provider:id,brief,revision:providerRevision,...(notesV1?{notesV1}:{}),...(browserStart?{browserStart}:{}),...(browserOnly?{browserOnly:true}:{}),...(chat?{chat:true,options,context}:{}),
       ...(keep?{browserReturnV1:true}:{}),...(held?{returnTab:held.previous}:{}),
+      ...(chat && host.native && native && choice.kind==='worker' && !browserStart && !browserOnly?{nativeV1:true}:{}),
       ...(chat && host.browser && browser?{browserV1:true,browserPreviewV1:true}:{})}
     return new Promise((resolve,reject)=>{
       let question,last,control
-      // A browser action may arrive just before the next watch is armed.
+      // A decision may arrive just before the next watch is armed.
       // Keep a cue until the next poll has claimed the pending work.
       const cue=()=>{
-        if(!task.browserV1 || this.hosts.get(target)!==host) return
-        host.browserReady=true
+        if(!(task.browserV1 || task.nativeV1) || this.hosts.get(target)!==host) return
+        host.ready=true
         host.wake?.(true)
       }
-      const update=({prompt,review,round,stage,browser:proposal,tab,execution:settings,usage:counts})=>{
-        const request=task.browserV1 && !prompt && browserReview(proposal,task.browserPreviewV1)
+      const update=({prompt,review,round,stage,browser:proposal,native:step,tab,execution:settings,usage:counts})=>{
+        const request=step===undefined?task.browserV1 && !prompt && browserReview(proposal,task.browserPreviewV1):
+          task.nativeV1 && !prompt && !proposal && !tab && nativeReview(step)
+        if(step!==undefined) requireThat(request,409,stale)
         // Never copy step text from the peer. Rebuild progress from known
         // stages and a counter so a receipt cannot masquerade as a prompt.
         const number=Number.isSafeInteger(round) && round>0?round:0
-        const status=request?'Review the browser request in chat':review?'Review the request on the paired machine':
+        const status=request?.nativeStep?'Review the machine request in chat':
+          request?'Review the browser request in chat':review?'Review the request on the paired machine':
           stage==='planning' && number?'Planning step '+number:stage==='using'?'Using a native tool':
           stage==='reviewing'?'Reviewing tool results':'Running the selected agent'
         const snapshot=execution(settings)
@@ -284,7 +300,8 @@ export class PairedAgents {
             if(request.canPreview) details.preview=()=>surface.read({op:'inspect'})
             else details.surface=input=>surface.read(input)
           }
-          browser(details,controller.signal).then(respond,decline)
+          const present=request.nativeStep?native:browser
+          present(details,controller.signal).then(respond,decline)
         }else ask(prompt.message,controller.signal).then(respond,decline)
       }
       const consumed=()=>{
@@ -375,6 +392,7 @@ export class GoalHost {
         return
       }
       const chat=task.chat===true
+      entry.native=chat && task.nativeV1===true && choice.kind==='worker' && !task.browserStart && !task.browserOnly
       entry.browser=chat && task.browserV1===true
       entry.browserPreview=entry.browser && task.browserPreviewV1===true
       if(task.browserStart!==undefined) requireThat(entry.browser && view.browserStart===true && (!task.browserOnly || view.browserInline===true),409,stale)
@@ -402,7 +420,7 @@ export class GoalHost {
       const run=hub.sessions.ask(baseId,{target:baseId,text:task.brief,agent:true,background:true,modelFirst:true,
         chatId,turnId,browserStart:task.browserStart,browserOnly:task.browserOnly,...(chat?{context:task.context}:{})},undefined,undefined,undefined,
         {id:choice.id,name:choice.name,external:choice.external,target:baseId,revision:hub.agent.revision,
-          providerRevision:view.revision,paired:true,...(chat?{chat:true,options}:{})},keep?{held,offer}:undefined)
+          providerRevision:view.revision,paired:true,...(entry.native?{nativeV1:true}:{}),...(chat?{chat:true,options}:{})},keep?{held,offer}:undefined)
       entry.row=hub.sessions.liveRows.find(r=>r.self===baseId && r.turnId===turnId)
       await run
       if(!entry.row) entry.failed=true
@@ -438,11 +456,12 @@ export class GoalHost {
     if(!row) return
     const {sessions}=this.hub
     const handoff=sessions.handoffs.view(row,true)
-    const prompt=handoff?.kind==='question'?{id:handoff.id,message:handoff.message}:undefined
-    const browser=entry.browser && browserReview(handoff,entry.browserPreview)
+    const native=entry.native && nativeReview(handoff)
+    const prompt=handoff?.kind==='question' && !handoff.nativeStep?{id:handoff.id,message:handoff.message}:undefined
+    const browser=entry.browser && !handoff?.nativeStep && browserReview(handoff,entry.browserPreview)
     const tab=entry.browser && !handoff && sessions.handoffs.browserControl(row)
     entry.offer=tab?.id
-    const surface=browser || entry.browserPreview && planningPreview(tab)
+    const surface=native || browser || entry.browserPreview && planningPreview(tab)
     entry.proof=surface?reviewProof(id,surface):undefined
     if(entry.read && entry.read.proof!==entry.proof){
       entry.read.controller.abort()
@@ -450,7 +469,7 @@ export class GoalHost {
     }
     const stage=row.detail?.startsWith('Planning step ')?'planning':
       row.detail==='Using a native tool'?'using':row.detail==='Reviewing tool results'?'reviewing':undefined
-    return {id,prompt,...(browser?{browser}:{}),...(tab?{tab}:{}),review:!prompt && !!(handoff || row.agent?.pending),stage,
+    return {id,prompt,...(native?{native}:{}),...(browser?{browser}:{}),...(tab?{tab}:{}),review:!prompt && !!(handoff || row.agent?.pending),stage,
       round:row.agent?.rounds,execution:execution(row.agent?.execution),usage:runUsage(row.agent?.usage)}
   }
   respond(answers){
@@ -468,7 +487,13 @@ export class GoalHost {
       }
       if(!handoff || handoff.id!==handoffId) continue
       let result
-      if(handoff.kind==='question'){
+      if(handoff.nativeStep){
+        const request=entry.native && nativeReview(handoff)
+        if(!request || proof!==entry.proof || proof!==reviewProof(reply.id,request) ||
+          (decision!=='decline' && decision!==({manual:'continue',approval:'approve',question:'answer'})[request.kind]) ||
+          !Object.keys(reply).every(key=>['id','handoffId','proof','decision'].includes(key) || key==='answer' && decision==='answer')) continue
+        result={handoffId,decision,...(decision==='answer'?{answer}:{})}
+      }else if(handoff.kind==='question'){
         if(decision!=='answer' && decision!=='decline') continue
         result={handoffId,decision,...(decision==='answer'?{answer}:{})}
       }else{
@@ -514,7 +539,7 @@ export class GoalHost {
         const match=writers?.find(w=>w.id===p.id && w.name===p.name && w.external===p.external && w.kind===p.kind)
         return match?{...p,noteRevision:match.revision}:p
       })})
-      Object.assign(data,{providers,defaultProvider:view.defaultProvider,chatV1:true,browserV1:true,
+      Object.assign(data,{providers,defaultProvider:view.defaultProvider,chatV1:true,nativeV1:true,browserV1:true,
         ...(view.browserStart?{browserStartV1:true}:{}),...(view.browserInline?{browserInlineV1:true,browserReturnV1:true}:{})})
     }else{
       for(const entry of this.tasks.values()) if(entry.read?.reply){

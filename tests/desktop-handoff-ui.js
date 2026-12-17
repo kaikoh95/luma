@@ -40,6 +40,12 @@ async function open(kind,options={}){
       clips:[],chatSessions:[row],pool:{machines:[],offers:[],reserve:{}},
       devices:[{id:'mac',platform:'macos',name:'Studio',accountId:'owner',online:true,capabilities:['note']}]}
     if(options.member) data.account={id:'guest',role:'member'}
+    if(options.nativeStep){
+      delete handoff.origin
+      delete handoff.action
+      Object.assign(handoff,{nativeStep:true,machineId:row.target,machine:'Studio',
+        message:'Check the iPhone on your Mac.\nFinish the step on the device.'})
+    }
     if(kind==='computer'){
       if(options.mobile){
         row.requestedTarget='mac'
@@ -297,6 +303,42 @@ async function review(kind,decline=false){
   await card.getByRole('button',{name:decline?'Decline':kind==='approval'?'Approve once':'Continue'}).click()
   assert.deepEqual(await responses(page),[{op:'respond',...ids,handoffId:'ephemeral-id',decision}])
   await page.evaluate(()=>fixture.finish())
+  await page.close()
+}
+async function nativeSteps(){
+  const page=await open('manual',{width:320,nativeStep:true})
+  const card=page.locator('#agent-handoff'),confirm=card.getByRole('button',{name:'I’ve done this · Continue'})
+  await confirm.waitFor()
+  await page.keyboard.press('Control+1')
+  const attention=page.locator('#chat-library .cl-list [data-state=attention]')
+  assert.equal(await attention.getAttribute('data-chat'),ids.chatId)
+  assert.doesNotMatch(await attention.textContent(),/iPhone/)
+  await attention.click()
+  await confirm.waitFor()
+  await page.reload()
+  await confirm.waitFor()
+  assert.match(await card.innerText(),/iPhone.*Studio.*check again.*no new access/s)
+  assert(await card.locator('#handoff-screen').isHidden())
+  assert(await card.locator('#handoff-answer').isHidden())
+  await check(page)
+  await confirm.press('Enter')
+  await page.waitForFunction(()=>!!fixture.finish)
+  assert.deepEqual(await responses(page),[{op:'respond',...ids,handoffId:'ephemeral-id',decision:'continue'}])
+  await poll(page,()=>{
+    fixture.finish()
+    const marker={kind:'approval',id:'native-approval'}
+    fixture.row.agent.handoff=marker
+    Object.assign(fixture.handoff,marker,{message:'Review the installation.',action:'Install <app> on '+ 'a'.repeat(450)})
+  })
+  const approve=card.getByRole('button',{name:'Approve once'})
+  await approve.waitFor()
+  assert.equal(await card.locator('dd').last().textContent(),'Install <app> on '+ 'a'.repeat(450))
+  assert.equal(await card.locator('app').count(),0)
+  await check(page)
+  await page.evaluate(()=>{fixture.handoff.action='Changed'})
+  await approve.click()
+  await card.locator('#handoff-status').filter({hasText:'changed'}).waitFor()
+  assert.equal((await responses(page)).length,1)
   await page.close()
 }
 async function planningTab(){
@@ -719,6 +761,7 @@ async function failure(){
   await page.close()
 }
 try{
+  await nativeSteps()
   await priority('other')
   await priority('home')
   await requests()

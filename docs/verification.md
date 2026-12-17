@@ -2,6 +2,12 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
+## Version 0.6.75
+
+- Start a native task in the app and portal. Have the worker request a device check, then a preference, then approval for one action. Open another page, return via **Chats → Needs you** and complete each request. Check the same chat, destination, elapsed time and usage.
+- Repeat on a paired Mac. Decline once, change the selection, disconnect and try an old response. Confirm no task restarts and no private prompt appears in the activity feed.
+- With a supported Codex CLI, use an isolated test profile to check a command review. Confirm its command and folder appear before approval. Check that a stale answer, cancellation, changed target or additional permission request cannot authorize a command.
+
 ## Version 0.6.74
 
 - Follow the iOS and Android cards on the homepage. Reopen each guide from its link, check the steps and copy its prompt. Compare the prompt with **Settings → Install Luma** in the app and portal.

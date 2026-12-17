@@ -26,7 +26,7 @@ const report={type:'result',subtype:'success',is_error:false,result:'Done',total
 const safe=e=>e instanceof ProviderError && !/private|fixture|synthetic|secret/i.test(e.message)
 const events=['Using a native tool','Reviewing tool results']
 
-function fixture(t,id,program,{signature=0,changed=false,childStarted}={}){
+function fixture(t,id,program,{signature=0,changed=false,childStarted,reviews=false}={}){
   const home=mkdtempSync(join(tmpdir(),'luma-task-test-')),marker=join(home,'keep')
   writeFileSync(marker,'unchanged')
   if(id==='codex'){
@@ -38,13 +38,13 @@ function fixture(t,id,program,{signature=0,changed=false,childStarted}={}){
   let stamp=0
   const find=async name=>{
     assert.equal(name,id)
-    return {file,stamp:changed?String(++stamp):'v1',...(id==='gemini'?
+    return {file,reviews,stamp:changed?String(++stamp):'v1',...(id==='gemini'?
       {home:join(home,'.luma-gemini'),taskHome:home,script}:{home,signature:'synthetic-signature'})}
   }
   const start=(binary,args,options)=>{
     const verify=binary==='/usr/bin/codesign',probe=args.includes('--help')
     calls.push({binary,args,options})
-    const code=verify?'process.exit('+signature+')':probe?print(help[id]):
+    const code=verify?'process.exit('+signature+')':probe?print(help[id]):args[0]==='app-server'?program:
       "const input=require('node:fs').readFileSync(0,'utf8');if(input!=="+JSON.stringify(prompt)+")process.exit(10);"+program
     const child=spawn(process.execPath,['-e',code],options)
     if(!probe && !verify) childStarted?.(child)
@@ -55,7 +55,7 @@ function fixture(t,id,program,{signature=0,changed=false,childStarted}={}){
     finally{rmSync(home,{recursive:true,force:true})}
   })
   const {nativeTask}=nativeWorkers({start,find})
-  const task=(choice,signal)=>nativeTask('worker:'+id,prompt,signal,choice,step=>progress.push(step))
+  const task=(choice,signal,review)=>nativeTask('worker:'+id,prompt,signal,choice,step=>progress.push(step),review)
   function invocation(){
     const {binary,args,options}=calls.at(-1)
     assert.equal(binary,file)
@@ -181,6 +181,125 @@ test('Malformed and partial CLI failures do not expose diagnostics or trigger re
     [stream({type:'turn.failed',error:{message:'Quota exceeded private'}}),429]]){
     const f=fixture(t,'codex',print(output))
     await assert.rejects(f.task(),e=>safe(e) && e.status===status)
+    assert.equal(f.calls.length,3)
+  }
+})
+
+// This fixture speaks the Codex stdio protocol. It never launches a command.
+function fakeCodex(prompt,mode){
+  const assert=require('node:assert/strict')
+  const send=packet=>process.stdout.write(JSON.stringify(packet)+'\n')
+  const threadId='thread',turnId='turn',cwd=process.env.HOME
+  const notify=(method,params)=>send({method,params:{threadId,turnId,...params}})
+  const command="/bin/zsh -lc 'xcrun devicectl list devices --timeout 15'"
+  const begin=(id,command)=>{
+    const itemId='device'+id
+    notify('item/started',{item:{id:itemId,type:'commandExecution',source:'agent',status:'inProgress',command,cwd}})
+    const params={threadId,turnId,itemId,command,cwd,environmentId:'local',kind:'command',reason:'private fixture',
+      proposedExecpolicyAmendment:['xcrun'],availableDecisions:['accept','acceptForSession','cancel']}
+    if(mode==='changed') params.command='xcrun --version'
+    if(mode==='extra') params.additionalPermissions={network:{enabled:true}}
+    if(mode==='policy') params.networkApprovalContext={host:'example.test'}
+    if(mode==='stdin') params.kind='writeStdin'
+    if(mode==='wrong turn') params.turnId='another'
+    if(mode==='wrong item') params.itemId='another'
+    send({id,method:mode==='file'?'item/fileChange/requestApproval':'item/commandExecution/requestApproval',params})
+  }
+  const usage=()=>notify('thread/tokenUsage/updated',{tokenUsage:{total:{
+    inputTokens:20,outputTokens:7,cachedInputTokens:5,cacheWriteInputTokens:2}}})
+  require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+    const {method,id,params,result}=JSON.parse(line)
+    if(method==='initialize'){
+      assert(params.capabilities.experimentalApi && params.capabilities.requiredHumanApproval)
+      send({id,result:{}})
+    }else if(method==='thread/start'){
+      const options=mode==='approve'?{model:'model-1',sandbox:'read-only'}:{}
+      assert.deepEqual(params,{ephemeral:true,cwd,...options})
+      send({id,result:{thread:{id:threadId,ephemeral:mode!=='persistent',environments:[{environmentId:'local'}]},
+        model:'model-1',reasoningEffort:'low',sandbox:{type:'readOnly'},cwd}})
+    }else if(method==='turn/start'){
+      assert.deepEqual(params,{threadId,input:[{type:'text',text:prompt,text_elements:[]}],...(mode==='approve'?{effort:'high'}:{})})
+      send({id,result:{turn:{id:turnId,status:'inProgress'}}})
+      usage()
+      notify('item/completed',{item:{id:'fake',type:'functionCallOutput',
+        output:{method:'item/commandExecution/requestApproval',params:{command}}}})
+      begin(0,mode==='decline'?'xcrun --version && echo private':command)
+      if(mode==='approve') begin(1,'adb devices -l')
+      if(mode==='resolved') notify('serverRequest/resolved',{requestId:0})
+      if(mode==='disconnect') setTimeout(()=>process.exit(1),10)
+    }else if(result){
+      assert.deepEqual(result,{decision:mode==='decline'?'decline':'accept'})
+      notify('serverRequest/resolved',{requestId:id})
+      notify('item/completed',{item:{id:'device'+id,type:'commandExecution',aggregatedOutput:'private tool output'}})
+      if(mode==='approve' && id===0) return
+      notify('item/completed',{item:{id:'end',type:'agentMessage',phase:'final_answer',text:'Verified'}})
+      notify('item/completed',{item:{id:'other',type:'agentMessage',phase:'commentary',text:'private'}})
+      usage()
+      notify('turn/completed',{turn:{id:turnId,status:'completed'}})
+    }
+  })
+}
+const interactive=(t,mode)=>fixture(t,'codex','('+fakeCodex+')('+JSON.stringify(prompt)+','+JSON.stringify(mode)+')',{reviews:true})
+const interactiveTest={...posix,timeout:12000}
+
+test('Codex reviews each live command once and preserves model, effort, permissions and cumulative usage',interactiveTest,async t=>{
+  const f=interactive(t,'approve'),requests=[]
+  let pending=false
+  const result=await f.task({model:'model-1',effort:'high',permissions:{default:'read-only'}},undefined,
+    async(request,abort)=>{
+      assert(!pending && !abort.aborted)
+      pending=true
+      requests.push(request)
+      await new Promise(resolve=>setImmediate(resolve))
+      pending=false
+      return {decision:'approve'}
+    })
+  assert.deepEqual(f.invocation(),['app-server','--listen','stdio://'])
+  assert.deepEqual(requests.map(r=>r.action),["/bin/zsh -lc 'xcrun devicectl list devices --timeout 15'",'adb devices -l'])
+  assert(requests.every(r=>r.kind==='approval' && r.message.includes('once in ~')))
+  assert.doesNotMatch(JSON.stringify([result,requests]),/private|fixture/)
+  assert.deepEqual(result,{text:'Verified',usage:{input:20,cached:5,cacheWrite:2,output:7},
+    execution:{model:'model-1',effort:'high',permission:'read-only',reported:{model:true,permission:true}}})
+  assert.deepEqual(f.progress,[events[0],events[0],events[1],events[1]])
+})
+
+test('Codex declines unsupported commands privately and keeps existing CLI modes for other tasks',interactiveTest,async t=>{
+  const unexpected=()=>assert.fail('No owner review expected')
+  const f=interactive(t,'decline')
+  assert.equal((await f.task(undefined,undefined,unexpected)).text,'Verified')
+  for(const reviews of [false,true]){
+    const legacy=fixture(t,'codex',print(stream(message,final)),{reviews})
+    const choice=reviews?{model:'',effort:'',permissions:{default:'automatic'}}:undefined
+    assert.equal((await legacy.task(choice,undefined,unexpected)).text,message.item.text)
+    assert.equal(legacy.invocation()[0],'exec')
+  }
+})
+
+test('Codex rejects changed or privileged proposals without fallback or execution',interactiveTest,async t=>{
+  for(const mode of ['changed','extra','policy','stdin','file','wrong turn','wrong item','persistent']){
+    const f=interactive(t,mode)
+    let reviews=0
+    await assert.rejects(f.task(undefined,undefined,async()=>{reviews++;return {decision:'approve'}}),
+      error=>safe(error) && error.status===403)
+    assert.equal(reviews,0)
+    assert.equal(f.calls.length,3)
+  }
+})
+
+test('Codex owner decline, Stop, withdrawn requests and disconnects end the exact review',interactiveTest,async t=>{
+  for(const mode of ['declined','stop','resolved','disconnect']){
+    const f=interactive(t,mode),controller=new AbortController()
+    let active,release
+    await assert.rejects(f.task(undefined,controller.signal,async(request,signal)=>{
+      active=signal
+      if(mode==='declined') throw Error('private refusal')
+      if(mode==='stop') setImmediate(()=>controller.abort())
+      return new Promise(resolve=>{release=resolve})
+    }),error=>safe(error) && error.status===(mode==='stop'?408:mode==='disconnect'?502:403) &&
+      error.usage?.input===20 && (mode!=='declined' || error.message.includes('without approval')))
+    assert(active)
+    if(mode!=='declined') assert(active.aborted)
+    release?.({decision:'approve'})
     assert.equal(f.calls.length,3)
   }
 })

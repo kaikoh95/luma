@@ -12,6 +12,16 @@ Hold **⌘** on Mac or **Ctrl** on Windows and Linux for shortcut hints. Press *
 
 Use **@** for references or draw a diagram. With a coordinator provider, attach UTF-8 text, Markdown, CSV or JSON files up to 16 KiB each and 32 KiB combined. Files stay in the draft until you send. The selected provider can then read them. Reopen them with the paperclip → **Chat files** in that conversation.
 
+## When a machine needs you
+
+Open **Chats → Needs you** in the workspace where you started the task. You can leave the page and return while Luma runs on the host. To use a paired Mac, update both computers.
+
+- **Approve once** lets the selected agent proceed with the displayed action. Check the machine and scope. A [supported Codex command](agent-cli.md#codex-command-reviews) waits for your decision inside the running process.
+- **I’ve done this · Continue** asks the agent to check the device again. Handle system prompts directly on the device. This button grants no new access.
+- **Send answer** gives the selected agent a missing detail. Keep credentials and codes out of chat.
+
+A native agent can also pause by returning a request at the end of its run. Your response starts a follow-up with that agent in the same chat. The agent receives the original task and recent decisions and must check the result before continuing. Provider rates and limits apply. A refusal or lost connection can still end the task. Check what ran before retrying.
+
 ## Models by feature
 
 Each Mac, Windows or Linux coordinator checks its own compatible installations when Luma starts. Choose a Constellation in the owner portal, then open **Settings → Luma intelligence → Models by feature**. Scan again after installing software or starting a model server. Discovery checks availability. It does not submit a test prompt or prove a provider account can run a task.

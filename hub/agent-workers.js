@@ -10,6 +10,7 @@ import {locate,run,trustedFile} from './agent-cli.js'
 import {claudeCodeReport,ProviderError,reportedExecution,singleModel} from './providers.js'
 import {execution} from '../web/usage-report.js'
 import {codexLookup} from './codex-defaults.js'
+import {codexTask} from './codex-task.js'
 
 export const workerNames=Object.freeze({'worker:codex':'Codex agent','worker:claude':'Claude Code agent','worker:gemini':'Gemini agent'})
 const names=Object.keys(workerNames)
@@ -88,9 +89,13 @@ async function installation(id){
   if(id==='codex'){
     const file=await realpath(join(home,'.local/bin/codex'))
     const root=join(home,'.codex/packages/standalone/releases/')
-    if(!file.startsWith(root) || !/^[0-9]+\.[0-9]+\.[0-9]+-(?:aarch64|x86_64)-apple-darwin\/bin\/codex$/.test(file.slice(root.length))) return
+    const version=file.startsWith(root) && /^(\d+)\.(\d+)\.\d+-(?:aarch64|x86_64)-apple-darwin\/bin\/codex$/.exec(file.slice(root.length))
+    if(!version) return
+    // 0.178 is the oldest command approval contract tested with Luma.
+    // Choose the transport before sending any task to the provider.
+    const reviews=Number(version[1])>0 || Number(version[2])>=178
     const stamp=await trustedFile(file,uid)
-    if(stamp) return {file,home,stamp,root:dirname(dirname(file)),signature:codexSignature}
+    if(stamp) return {file,home,stamp,root:dirname(dirname(file)),signature:codexSignature,reviews}
     return
   }
   if(id==='gemini'){
@@ -313,10 +318,10 @@ function taskStream(id,onProgress,configured){
       failed=true
     }
     if(id==='codex'){
-      if(event.type==='turn.completed' || event.type==='turn.failed'){
+      if(event.type==='turn.completed' || event.type==='turn.failed' || event.type==='turn.usage'){
         const u=event.usage
-        tokens=usage(u?.input_tokens,u?.output_tokens,u?.cached_input_tokens)
-        finished=true
+        tokens=usage(u?.input_tokens,u?.output_tokens,u?.cached_input_tokens,u?.cache_write_input_tokens)??tokens
+        finished=event.type!=='turn.usage'
         if(event.type==='turn.failed'){failed=true;diagnostic=event.error?.message??event.message}
       }else if(event.type==='item.completed' && event.item?.type==='agent_message'){
         text=event.item.text
@@ -366,7 +371,7 @@ function taskStream(id,onProgress,configured){
     if(code!==0 || !finished || failed || !text.trim()) throw ProviderError.fromReport(taskFailure,502,report)
     return {text,...(tokens?{usage:tokens}:{}),...(cost!==undefined?{reportedCost:cost}:{}),...(snapshot?{execution:snapshot}:{})}
   }
-  return {write,result}
+  return {write,result,handle,report:()=>({usage:tokens,execution:snapshot})}
 }
 
 const checks={codex:['--json','--output-schema','--ignore-user-config','--sandbox','--ephemeral'],
@@ -461,7 +466,7 @@ export function nativeWorkers({find=installation,start=spawn}={}){
       throw ProviderError.fromReport(off,report.status===503?503:502,report)
     }
   }
-  async function nativeTask(key,prompt,signal,choice,onProgress){
+  async function nativeTask(key,prompt,signal,choice,onProgress,onReview){
     if(!names.includes(key)) throw new ProviderError(off,503)
     if(typeof prompt!=='string' || !prompt.trim() || !prompt.isWellFormed() || prompt.includes('\0') ||
       Buffer.byteLength(prompt)>128*1024) throw new ProviderError('Choose a shorter, valid text request.',400)
@@ -472,9 +477,14 @@ export function nativeWorkers({find=installation,start=spawn}={}){
       const entry=await check(id,signal)
       const {args,cwd,env,configured}=taskCommand(id,entry,choice)
       const stream=taskStream(id,onProgress,configured)
+      // Explicit automatic review uses Codex's own --approve-for-me mode.
+      // Never switch protocols or replay a task once the child has started.
+      const interactive=id==='codex' && entry.reviews && typeof onReview==='function' && configured.permission!=='automatic'
+      const io=interactive?codexTask({prompt,cwd,configured,signal,onReview,stream}):{write:stream.write}
       launched=true
-      return await withDefaults(id,entry,choice,signal,true,()=>run(start,entry.file,args,
-        {input:prompt,signal,task:{cwd,env,write:stream.write},parseResult:stream.result}))
+      return await withDefaults(id,entry,choice,signal,true,()=>run(start,entry.file,
+        interactive?['app-server','--listen','stdio://']:args,
+        {input:prompt,signal,task:{cwd,env,...io},parseResult:stream.result}))
     }catch(error){
       const report=error instanceof ProviderError?error:{}
       if(signal?.aborted || report.status===408)

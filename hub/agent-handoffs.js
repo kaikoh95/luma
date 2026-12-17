@@ -19,7 +19,7 @@ export function wwwAlternative(start,destination){
   }catch{ /* Ineligible redirects stay outside the approved origin. */ }
 }
 
-const decisions=new Map([['question','answer'],['approval','approve'],['browser','continue'],['computer','continue']])
+const decisions=new Map([['question','answer'],['approval','approve'],['browser','continue'],['computer','continue'],['manual','continue']])
 const expired='This request is no longer active. Check the latest turn.'
 const restricted='Only the owner can respond from the original workspace.'
 const plain=(value,max,multiline=false)=>typeof value==='string' && value.length<=max && value.trim() &&
@@ -34,6 +34,18 @@ export function sensitive(text){
     /\b(?:(?:sk-|xai-|gh[pousr]_|github_pat_|AIza)[\w-]{10,}|eyJ[\w-]{6,}\.[\w-]{6,}\.[\w-]{6,})/.test(value) ||
     /^(?:\d[ -]?){4,8}$/.test(value.trim()) ||
     value.split(/\s+/).some(part=>/^[\w+/=-]{32,}$/.test(part) && /[a-z]/i.test(part) && /\d/.test(part))
+}
+
+// A native decision is scoped to one running worker. The machine identity
+// comes from the active turn, never from provider text or the paired peer.
+export function validNativeStep(input){
+  if(!input || input.nativeStep!==true || !['approval','manual','question'].includes(input.kind) ||
+    !plain(input.message,1000,true) || sensitive(input.message) ||
+    Object.keys(input).some(k=>!['nativeStep','kind','message','action'].includes(k))) return false
+  if(input.kind==='approval'){
+    if(!plain(input.action,500) || sensitive(input.action)) return false
+  }else if(Object.hasOwn(input,'action') || input.kind==='manual' && riskyInstruction(input.message)) return false
+  return !/[\p{Cf}\u2028\u2029]/u.test(input.message+(input.action||''))
 }
 
 // A manual step is a plain instruction, never a request for privileged work
@@ -200,13 +212,13 @@ export class AgentHandoffs {
       if(entry.kind==='browser'){
         if(!entry.screenCheck?.()) return 'private'
         mode='manual'
-      }else if(entry.kind==='computer') mode='manual'
+      }else if(entry.kind==='computer' || entry.kind==='manual') mode='manual'
     }
     return mode
   }
   desktopReserved(target){
     for(const [row,entry] of this.#pending)
-      if((entry.prompt.machineId||row.target)===target && (entry.kind==='browser'||entry.kind==='computer')) return true
+      if((entry.prompt.machineId||row.target)===target && ['browser','computer','manual'].includes(entry.kind)) return true
     return false
   }
   has(row){return this.#pending.has(row)}
@@ -233,15 +245,25 @@ export class AgentHandoffs {
     }
     const prompt={message}
     // Only a chat using the selected desktop's own provider can mirror
-    // browser reviews. The peer never supplies the machine identity.
+    // reviews. The peer never supplies the machine identity.
     const paired=pairedTarget!==undefined
-    if(paired){
+    if(input.nativeStep===true){
+      const machineId=paired?pairedTarget:baseId
+      const selection=row.chatSelection
+      requireThat(validNativeStep(input) && !row.browserOnly && !row.scheduleId &&
+        (!paired || machineId!==baseId && selection?.chat && selection.host===machineId &&
+          selection.target===machineId && (row.luma || row.parentChatId)),409,expired)
+      prompt.nativeStep=true
+      prompt.machineId=machineId
+      prompt.machine=this.#computer(row,target,machineId)
+    }else if(paired){
       const selection=row.chatSelection
       requireThat((kind==='browser' || kind==='approval') && origin && action && selection?.chat &&
         pairedTarget!==baseId && pairedTarget===selection.host && pairedTarget===selection.target &&
         (row.luma || row.parentChatId) && machine===this.#computer(row,target,pairedTarget),403,restricted)
       prompt.machineId=pairedTarget
     }
+    requireThat(kind!=='manual' || prompt.nativeStep,400,'Choose a supported request.')
     if(kind==='computer'){
       requireThat(Object.keys(input).every(key=>['kind','message','machineId'].includes(key)) &&
         typeof input.machineId==='string' && !riskyInstruction(message),400,'Ask for a simple manual step without private information or security changes.')
@@ -306,7 +328,7 @@ export class AgentHandoffs {
     // Apply manual-only or private scope before surfacing the handoff.
     // Local app tasks also check reservations from other workspaces.
     const screen=this.sessions.hub.assistance
-    if(screen?.session && (screen.session.nativeTask || kind==='computer' || kind==='browser')) screen.expire()
+    if(screen?.session && (screen.session.nativeTask || kind==='computer' || kind==='browser' || kind==='manual')) screen.expire()
     abort.addEventListener('abort',cancel,{once:true})
     this.sessions.events.handoff(row,true,started)
     return promise
@@ -316,7 +338,11 @@ export class AgentHandoffs {
     if(!entry) return
     try{
       const target=this.#check(row)
-      if(entry.kind==='computer') entry.prompt.machine=this.#computer(row,target,entry.prompt.machineId)
+      if(entry.prompt.nativeStep){
+        const id=entry.prompt.machineId
+        requireThat((id===baseId || id===row.chatSelection?.host && id===row.chatSelection?.target) &&
+          entry.prompt.machine===this.#computer(row,target,id),409,expired)
+      }else if(entry.kind==='computer') entry.prompt.machine=this.#computer(row,target,entry.prompt.machineId)
       else if(entry.prompt.machineId) requireThat(entry.prompt.machineId===row.chatSelection?.host &&
         entry.prompt.machine===this.#computer(row,target,entry.prompt.machineId),409,expired)
       if(entry.controller===this.sessions.active.get(row) && entry.agent===row.agent && entry.target===row.target)
@@ -453,14 +479,14 @@ export class AgentHandoffs {
         (decision==='takeover' && entry.kind==='approval' && !!entry.prompt.liveTab)) &&
       (decision==='answer' || !Object.hasOwn(data,'answer')),400,'Choose a response for this request.')
     // The viewer may not see a competing request for the same host.
-    if((entry.kind==='computer' || entry.prompt.liveTab) && decision==='continue'){
+    if((entry.kind==='computer' || entry.kind==='manual' || entry.prompt.liveTab) && decision==='continue'){
       requireThat(!entry.reading,409,'Wait for the browser to finish the current step.')
       const assistance=this.sessions.hub.assistance
       assistance?.expire()
       const share=assistance?.session
       if(share?.target===(entry.prompt.machineId||baseId)){
         requireThat(share.active && share.manual && share.sender===row.self && !share.upstream && !share.nativeTask &&
-          (entry.kind==='computer' || entry.screenCheck?.()),409,'End the screen request or sharing session before continuing.')
+          (entry.kind==='computer' || entry.kind==='manual' || entry.screenCheck?.()),409,'End the screen request or sharing session before continuing.')
         requireThat(!share.controlling && !share.terminalBusy && !share.pendingAction,409,'Wait for the current screen action to finish.')
       }
     }

@@ -99,3 +99,11 @@ mkdir -p -m 700 "$HOME/.luma-gemini" &&
 ```
 
 Choose the Google sign-in option, finish in your browser and exit Gemini. Open **Luma intelligence → Scan this computer**. Choose **Gemini agent**, review the tools and confirm the provider. The separate profile can retain the CLI’s own registry and task records. Account policies, login expiry or unsupported CLI releases may prevent a call. For a hosted Gemini connection, the coordinator also supports **Settings → AI provider**. Do not paste credentials into chat.
+
+## Codex command reviews
+
+In an owner chat, Luma can show a [Codex command approval](https://developers.openai.com/codex/app-server/#command-execution-approvals) for a single device or developer tool check. Examples include `xcrun devicectl list devices --timeout 15` and `adb devices -l`. Review the machine, folder and exact command. A device check may send device names and identifiers to your provider.
+
+Approving once lets Codex resume that command. Declining stops the task. Luma never saves a rule for future commands. Complete accessory, trust and sign-in prompts directly on the device. Then use **Continue** in chat to check the result.
+
+Luma uses an ephemeral app-server thread with Codex CLI 0.178.0 or later for interactive reviews. Your Codex approval policy still applies. Older clients, scheduled runs and explicit **Automatic review** use the existing command-line runner. They cannot display live Codex command approvals. Luma declines unsupported commands and stops if a review asks for broader permissions, a file edit or a network policy change.

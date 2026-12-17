@@ -14,7 +14,7 @@ import {tmuxReceipt,tmuxCard,chatReply,loadSessionView} from './tmux-card.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute,notePathId} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel,screenFor,desktopGuide,refreshDisplaySettings} from './assist.js'
-import {remoteHeader,remoteDesktops,desktopControl,linkedAutomation,workspaceHome,chartView,chatLibrary,pendingReview,mountSidebar,inputQueue,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,libraryHeader,libraryBlank,openingNotePage} from './sidebar.js'
+import {remoteHeader,remoteDesktops,desktopControl,linkedAutomation,workspaceHome,chartView,chatLibrary,pendingReview,mountSidebar,inputQueue,manualStep,nativeHints,validNativeStep,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,libraryHeader,libraryBlank,openingNotePage} from './sidebar.js'
 import {currentUsage,conversationUsage,usageTotals,usageInfo,sessionPanel} from './metrics.js'
 import {actorTotals,delegatedUsage} from './usage-report.js'
 import {usageChart} from './usage-chart.js'
@@ -1167,7 +1167,7 @@ async function openScreenControls(id){
     screenFor(state.assistance,id)?.canRequest && !state.assistance.session:
     view==='advanced' && id===advancedMachine && advancedAccess().screen
   if(!chosen) return toast('Review the selected machine and screen access first.')
-  if(handoffRequest()?.device || assist.taskActive) return toast('Finish the current handoff before requesting access.')
+  if(['computer','manual'].includes(handoffRequest()?.kind) || assist.taskActive) return toast('Finish the current handoff before requesting access.')
   // Navigation already kept the previous draft under its own conversation.
   // Use a new composer for this connection without retargeting that draft.
   startBlankChat(screenDraft)
@@ -1506,6 +1506,7 @@ function openWaiting({id,turn,handoff:marker,kind}){
 let handoff,handoffPulse,manualShare
 const responding=new Set()
 const handoffKinds={
+  manual:manualStep,
   question:['Agent has a question','Send answer','answer','Your answer goes to the Agent provider. Never share passwords, keys, verification codes or other secrets.'],
   approval:['Review this action','Approve once','approve','Approve only if you recognize this action and its destination.'],
   computer:['Your turn on a device','Hand back to Agent','continue','Do this step yourself. This request does not share your screen or give Agent control. Sign in only on the device. Keep passwords and codes out of chat. Hand back when you’re ready.'],
@@ -1614,7 +1615,7 @@ function clearHandoff(){
 function syncHandoff(pulse){
   const request=handoffRequest(pulse)
   const turn=visibleTurn()
-  const mood=!turn?.agent?'':['computer','browser'].includes(request?.kind)?'handback':
+  const mood=!turn?.agent?'':['computer','browser','manual'].includes(request?.kind)?'handback':
     request || turn.phase!=='running' || turn.agent.pending || !online?'waiting':'working'
   assistant.chatMood(mood)
   syncTakeover()
@@ -1653,12 +1654,12 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
   const [title,label,decision,hint]=handoffKinds[kind]
   const currentCard=()=>handoff?.node===card && key===handoffRequest()?.key
   const validAnswer=()=>!!field.value.trim() && field.value.length<=1000
-  let browserPanel,read,phase='new',reviewed,website,liveTab,nextOpen=0,readingTab=false
+  let browserPanel,read,phase='new',reviewed,website,liveTab,nativeStep,nextOpen=0,readingTab=false
   const heading=get('heading')
-  const symbol=device?deviceIcon(device):icon(kind==='browser'?'Globe':kind==='approval'?'ShieldCheck':'Sparkles')
+  const symbol=device?deviceIcon(device):icon(kind==='browser'?'Globe':kind==='approval'?'ShieldCheck':kind==='manual'?'Monitor':'Sparkles')
   heading.innerHTML=symbol+title
   if(device) confirm.setAttribute('aria-describedby','handoff-message handoff-hint')
-  get('hint').textContent=hint
+  get('hint').textContent=hint||''
   get('question').hidden=kind!=='question'
   confirm.textContent=label
   const site=get('site')
@@ -1737,7 +1738,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
     browserPanel=null
     field.value=''
     reviewed=null
-    website=liveTab=undefined
+    website=liveTab=nativeStep=undefined
     offered=false
     takeover.hidden=true
     hideLink()
@@ -1751,7 +1752,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
   }
   async function verify(choice,extra){
     if(!online || !currentCard() || read || responding.has(key)) return
-    if(choice && ((!liveTab && choice!=='screen') || !reviewed || phase!=='ready' || locked() || document.hidden)) return
+    if(choice && ((!liveTab && !nativeStep && choice!=='screen') || !reviewed || phase!=='ready' || locked() || document.hidden)) return
     const controller=read=new AbortController()
     const deadline=setTimeout(()=>controller.abort(),15000)
     show('checking','Checking this request…')
@@ -1763,6 +1764,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
       if(!ownerRow(session) || session.chatId!==chatId || session.turnId!==turnId || session.state!=='running' ||
          h?.id!==handoffId || h.kind!==kind || typeof h.message!=='string' || !h.message.trim() || h.message.length>1000 ||
          [['origin',300],['action',500],['machine',100]].some(([k,max])=>h[k]!==undefined && (typeof h[k]!=='string' || h[k].length>max))) return changed()
+      if((kind==='manual' || h.nativeStep!==undefined) && !validNativeStep(h)) return changed()
       if(h.website!==undefined && (kind!=='browser' || !handoffSite(h.website,h.origin))) return changed()
       if(h.machineId!==undefined && kind!=='computer'){
         const host=targetDevice(h.machineId)
@@ -1776,7 +1778,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
         (h.canRequestScreen && (device.id==='mac' || !['macos','windows','linux'].includes(device.platform) || h.machine!==device.name)) ||
         !h.machine?.trim() || !h.action?.trim() ||
         manualDevice(state,session,visibleTurn())?.id!==device.id)) return changed()
-      const identity=JSON.stringify([h.message,h.machine,h.origin,h.action,h.website,h.machineId,h.canRequestScreen,h.liveTab,browserFields(h),session.target])
+      const identity=JSON.stringify([h.message,h.machine,h.origin,h.action,h.website,h.machineId,h.canRequestScreen,h.liveTab,h.nativeStep,browserFields(h),session.target])
       if(reviewed && reviewed!==identity) return changed()
       // A live tab can change independently while the person is using it.
       // Recheck the exact private status before returning or taking control.
@@ -1802,6 +1804,8 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
       offered=h.canRequestScreen===true
       website=h.website
       liveTab=h.liveTab
+      nativeStep=h.nativeStep
+      if(nativeStep) confirm.setAttribute('aria-describedby','handoff-message handoff-facts handoff-hint')
       const returning=liveTab && kind==='browser'
       takeover.hidden=!liveTab || kind!=='approval'
       confirm.textContent=returning?'Hand back to agent':website?'Hand back to Agent':label
@@ -1809,7 +1813,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
         heading.innerHTML=icon('Globe')+(returning?'Your turn in Luma Browser':'Review a Luma Browser action')
         confirm.setAttribute('aria-describedby','handoff-message handoff-hint')
       }
-      get('hint').textContent=h.canControl && liveTab?
+      get('hint').textContent=nativeStep?nativeHints[kind]:h.canControl && liveTab?
         (returning?'Hand back when you’re ready for the agent to see the updated page.':'Review the action once or take over the tab yourself.'):
         h.browserMode==='background' && liveTab?'Check the proposed action. To complete a private step, use your own browser.':returning?
         'Use this same tab on the machine shown. When you hand back, visible content, including signed-in details, may go to the selected AI provider. Close sensitive pages or decline.':
@@ -1866,7 +1870,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
       show('sent','Response received. Waiting for Agent…')
     }catch(error){
       if(!currentCard()) return
-      if(error.status===409 && (liveTab || device) && choice==='continue')
+      if(error.status===409 && (liveTab || device || nativeStep) && choice==='continue')
         show('error','Luma couldn’t resume yet. Finish any screen or browser action, then check again.')
       else if([401,403,404,409,410].includes(error.status)) changed()
       else show('error','Delivery is uncertain. Check this request again before responding.')
@@ -1887,7 +1891,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
     finally{stop.disabled=false}
   }
   field.oninput=update
-  confirm.onclick=()=>liveTab?verify(decision):respond(decision)
+  confirm.onclick=()=>liveTab || nativeStep?verify(decision):respond(decision)
   takeover.onclick=()=>{if(!takeover.hidden && !takeover.disabled && kind==='approval') void verify('takeover')}
   decline.onclick=()=>respond('decline')
   retry.onclick=()=>verify()
@@ -3743,7 +3747,11 @@ async function command(action,id='',checkpointId,pointer=false){
   if(action==='continue-agent') return continueAgent(id)
   if(action.startsWith('agent-')) return agent.command(action,id)
   for(const [screen,key] of sheets) if(key===action || (screen==='pair' && action==='people-pair')) writeRoute(screenPath(screen))
-  if(action==='assist-request' && handoffRequest()?.device) return toast('Review this step in chat to request a screen.')
+  if(action==='assist-request'){
+    const request=handoffRequest()
+    if(request?.kind==='manual') return toast('Finish the current step on your device before requesting access.')
+    if(request?.device) return toast('Review this step in chat to request a screen.')
+  }
   if(action.startsWith('assist-')) return assist.command(action,id)
   if(action.startsWith('dest-')) return destinationCommand(action,id)
   if(action==='link-browser'){

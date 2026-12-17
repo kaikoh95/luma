@@ -296,6 +296,7 @@ export class Metrics {
     const entry=this.context.getStore()
     if(!entry || entry.row.sender!==self) throw new Error('Missing chat usage scope')
     const info=modelInfo(this.hub,self,selected),rates={...selected.rates},start=performance.now()
+    const priorWait=entry.agent?.inputWaitMs||0
     if(entry.agent) entry.agent.execution=info.execution
     let output
     try{
@@ -305,7 +306,10 @@ export class Metrics {
       output={error:true,usage:error?.usage,reportedCost:error?.reportedCost,execution:error?.execution}
       throw error
     }finally{
-      this.recordCall(entry,info,rates,prompt,output,start,actor)
+      // An interactive native process may remain alive while its owner
+      // reviews a command. Charge that time to input wait, not model time.
+      const wait=actor==='machine'?(entry.agent?.inputWaitMs||0)-priorWait:0
+      this.recordCall(entry,info,rates,prompt,output,Math.min(performance.now(),start+wait),actor)
     }
   }
   recordCall(entry,info,rates,query,output,start,actor){

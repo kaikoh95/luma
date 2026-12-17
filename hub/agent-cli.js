@@ -140,6 +140,7 @@ export async function run(start,file,args,{input,home,timeout,signal,prepare,par
       function stop(reason){
         if(failure) return
         failure=reason
+        task?.close?.()
         terminate()
         child.stdin.destroy()
         child.stdout.destroy()
@@ -150,6 +151,7 @@ export async function run(start,file,args,{input,home,timeout,signal,prepare,par
       child.once('error',()=>stop(new ProviderError(unavailable)))
       child.once('exit',terminate)
       child.once('close',code=>{
+        task?.close?.()
         clearTimeout(timer)
         signal?.removeEventListener('abort',abort)
         // An interrupted process may already have emitted its final report.
@@ -174,6 +176,9 @@ export async function run(start,file,args,{input,home,timeout,signal,prepare,par
       child.stdout.on('error',()=>stop(new ProviderError(invalid)))
       child.stdin.on('error',()=>stop(new ProviderError(unavailable)))
       if(signal?.aborted) abort()
+      else if(task?.start){
+        try{task.start(child.stdin,stop)}catch{stop(new ProviderError(invalid))}
+      }
       else if(exchange) child.stdin.write(exchange.input)
       else child.stdin.end(input)
     })

@@ -11,7 +11,7 @@ import {clipboardPanel,attachment} from '/workspace-clips.js'
 import {organizer} from '/workspace-organizer.js'
 import {workPanel,pausedByUser,resumable,readyRows} from '/workspace-progress.js'
 import {view} from '/workspace-view.js'
-import {phoneSummary,remoteHeader,remoteDesktops,desktopControl,inputQueue,pendingReview,libraryHeader,libraryBlank,profileName} from '/sidebar.js'
+import {phoneSummary,remoteHeader,remoteDesktops,desktopControl,inputQueue,manualStep,nativeHints,validNativeStep,pendingReview,libraryHeader,libraryBlank,profileName} from '/sidebar.js'
 import {tmuxReceipt,tmuxCard,chatReply,loadSessionView} from '/tmux-card.js'
 import {renderOutputs,chatResults,chatApprovalScope} from '/chat-rich.js'
 import {createChats} from '/workspace-chat.js'
@@ -2093,7 +2093,7 @@ function showProvider(state,screenInput){
 }
 // State and watch events contain routing markers only. Project safe fields
 // explicitly, so even a detailed status never enters alerts or the sidebar.
-const inputLabels={question:'Question',approval:'Approval',browser:'Browser',computer:'Your turn'}
+const inputLabels={question:'Question',approval:'Approval',browser:'Browser',computer:'Your turn',manual:'Your turn'}
 function computerDevice(state,id){
   if(state.agent?.canConfigure!==true) return
   return state.devices?.find(d=>d.id===id && d.online===true && !d.shared && d.accountId===state.account.id &&
@@ -2634,8 +2634,9 @@ function agentHandoff(){
   const share=$('handoff-screen'),hint=$('handoff-screen-note'),askScreen=$('handoff-request')
   const stopScreen=$('handoff-stop'),viewScreen=$('handoff-view')
   const choices={question:['Agent has a question','Send answer','answer'],
+    manual:manualStep,
     computer:['Your turn','Hand back to Agent','continue'],
-    approval:['Review before proceeding','Approve once','approve'],browser:['Take over in the browser','Continue','continue']}
+    approval:['Review this action','Approve once','approve'],browser:['Take over in the browser','Continue','continue']}
   const sent=new Set()
   let active,browserPanel,readingTab=false
   const ours=(row,id=chatId)=>row?.chatId===id && (!row.self || row.self===peer.id) &&
@@ -2710,7 +2711,7 @@ function agentHandoff(){
     active?.request?.abort()
     active=null
     card.hidden=body.hidden=retry.hidden=takeover.hidden=true
-    card.removeAttribute('data-computer')
+    card.removeAttribute('data-handoff-kind')
     $('handoff-title').textContent=hint.textContent=''
     share.hidden=true
     facts.replaceChildren()
@@ -2768,7 +2769,7 @@ function agentHandoff(){
   const valid=item=>active===item && ready() && marker()?.key===item.key
   // The marker alone must suppress normal screen actions, but can never
   // grant them. A live browser needs its own explicit exact-status grant.
-  const manual=()=>[active?.kind,turns.get(chatId)?.agent?.handoff?.kind].some(kind=>kind==='computer' || kind==='browser')
+  const manual=()=>[active?.kind,turns.get(chatId)?.agent?.handoff?.kind].some(kind=>['computer','browser','manual'].includes(kind))
   const returning=item=>item?.kind==='browser' && !!item.details?.liveTab && !item.details.website
   const guided=item=>item?.kind==='computer' || returning(item)
   const selected=item=>selectedMachine===item.target && $('target').value===item.target
@@ -2882,7 +2883,7 @@ function agentHandoff(){
       facts.append(node('dt',label),entry)
     }
     const provider=latest.agent.name||'the selected provider'
-    $('handoff-help').textContent=details.canControl && liveTab?
+    $('handoff-help').textContent=details.nativeStep?nativeHints[item.kind]:details.canControl && liveTab?
         (returning?'Hand back when you’re ready for the agent to see the updated page.':'Review the action once or take over the tab yourself.'):
         details.browserMode==='background' && liveTab?'Check the proposed action. To complete a private step, use your own browser.':guided?
       'Sign in only at the device with sharing off. Agent receives your decision and never sees the screen.':
@@ -2930,6 +2931,10 @@ function agentHandoff(){
       (row.requestedTarget||row.target)!==item.target || computerDevice(latest,item.target)?.name!==machine)) return
     for(const [field,max] of [[action,500],[origin,300],[machine,100]])
       if(field!==undefined && (typeof field!=='string' || field.length>max)) return
+    if(item.kind==='manual' || h.nativeStep!==undefined){
+      if(!validNativeStep(h)) return
+      return {message,action,machine,machineId:h.machineId,nativeStep:true}
+    }
     if(liveTab!==undefined && (!['approval','browser'].includes(item.kind) || website!==undefined ||
         typeof liveTab!=='string' || !/^b[1-9]\d{0,7}$/.test(liveTab) ||
         !machine?.trim() || !action?.trim() || !origin?.trim())) return
@@ -3010,7 +3015,7 @@ function agentHandoff(){
         void refreshState(true)
         return
       }
-      if(error.status===409 && handback){
+      if(error.status===409 && (handback || item.kind==='manual' && decision==='continue')){
         // A different sender can be sharing the Mac. A definite refusal
         // permits a fresh review, never an automatic retry.
         sent.delete(item.key)
@@ -3036,7 +3041,7 @@ function agentHandoff(){
     if(assistance?.session && !sameScreen(assistance.session.id)) clearScreen()
     const next=!feed.hidden && marker()
     const turn=turns.get(chatId)
-    const mood=!turn?.agent || !inFlight(turn)?'':['computer','browser'].includes(next?.kind)?'handback':
+    const mood=!turn?.agent || !inFlight(turn)?'':['computer','browser','manual'].includes(next?.kind)?'handback':
       next || turn.state!=='running' || turn.agent.pending || !available?'waiting':'working'
     assistant.chatMood(mood)
     if(active && next?.key!==active.key) clear()
@@ -3055,7 +3060,7 @@ function agentHandoff(){
     if(working) return
     active??=next
     active.suspended=false
-    card.toggleAttribute('data-computer',next.kind==='computer')
+    card.dataset.handoffKind=next.kind
     card.hidden=false
     $('handoff-title').textContent=choices[next.kind][0]
     if(sent.has(next.key)) return notice('Response attempted. Checking the latest task status.')
