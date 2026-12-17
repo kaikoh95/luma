@@ -53,8 +53,10 @@ public final class AgentProgressTest {
         String next = ChatSession.restore(null);
         rejected(() -> ChatSession.resume(chat, turn, "mac", turn, "Continue", ""));
         rejected(() -> ChatSession.resume(chat, "", "mac", next, "Continue", ""));
-        for (String bad : new String[]{"", " ", "Agent: ", "x".repeat(1801), "luma://pair?test"})
+        for (String bad : new String[]{"", " ", "Agent: ", "luma://pair?test"})
             rejected(() -> ChatSession.resume(chat, turn, "mac", next, bad, ""));
+        String longFollow = "🌱".repeat(4000);
+        check(longFollow.equals(ChatSession.resume(chat, turn, "mac", next, longFollow, "").get("text")));
         Map<String,Object> follow = ChatSession.resume(chat, turn, "mac", next, "Only the summary", "");
         check(Boolean.TRUE.equals(follow.get("agent")) && Boolean.FALSE.equals(follow.get("steer")));
         check(turn.equals(follow.get("resumeTurnId")) && next.equals(follow.get("turnId")));
