@@ -328,6 +328,7 @@ test('Passport method status uses only the verified account, on demand, without 
   assert.equal(init.headers.apikey,supabase.publishableKey)
   assert.equal(init.headers.Authorization,authorization)
   assert.equal((await shared.request('GET',undefined,{...methods,'sec-fetch-site':'cross-site'})).status,403)
+  assert.equal((await shared.request('GET',undefined,{...methods,'x-luma-binding':'old'})).status,409)
   assert.equal(remote.mock.callCount(),2)
   for(const result of [null,{...values,password:'false'},{}]){
     remote.mock.mockImplementation(async()=>Response.json(result))

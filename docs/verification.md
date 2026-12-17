@@ -2,6 +2,14 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
+## Version 0.6.68
+
+- Sign in from **Local** and from the desktop account menu. Verify the same confirmation code flow. Check **Settings → Account** on desktop and web, refresh an earlier desktop sign-in and confirm signing out clears the status. While returning to the web workspace, check that only the loading screen appears before the workspace.
+- At a banner width of 560 pixels or less, check that the Mac permission banner shows its heading and opens the review from anywhere on the row. At wider widths, check the machine and permission details.
+- Open a note by pointer and press Escape. Focus should return quietly. Use Tab to reach **View note**, open it and press Escape. The return target should now have a visible ring.
+- Add two files between lines of a note, reopen it in the other workspace, and check that the files stay in place. Verify formatted text, a table and a drawing in the Notes list. Enlarge a drawing and zoom, then return to the same preview.
+- In a workflow, connect two nodes, bend the arrow, reconnect an end and resize a shape at different zoom levels. Test Backspace with a selected node and while typing a label. Reopen immediately after Escape. Verify the draft survives and that visual annotations do not change the route.
+
 ## Version 0.6.66
 
 - On a Mac with a supported Codex profile, scan in **Luma intelligence**. Compare the default values in desktop and portal settings with the chat picker. Pin a different value, change the local profile, then return the field to **Default**.

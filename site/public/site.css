@@ -23,6 +23,12 @@
 :root[data-theme=dark] {color-scheme:dark}
 * {box-sizing: border-box}
 [hidden] {display:none !important}
+/* Keep the public page out of sight and the tab order until sign-in settles. */
+:root:not([data-signing-in]) #signin-loading,
+:root[data-signing-in] body > :not(#signin-loading,dialog) {display:none !important}
+:root[data-signing-in] {--run-orb:url('/orb.webp'); --canvas:#fff; background:var(--canvas)}
+:root[data-signing-in][data-theme=dark] {--canvas:#101618}
+#signin-loading {line-height:normal; text-align:center}
 body, h1, h2, h3, p, dl, dd, ol {margin:0}
 main {overflow-x:clip}
 a {color:inherit;text-decoration:none}
@@ -367,10 +373,10 @@ footer .appearance>span {padding-inline-start:3px}
 .public-actions #account #account-panel:has(#menu-logout-scope:not([hidden])) {width:min(236px,90vw)}
 .public-actions #account-button svg:last-child {width:18px;height:18px;transform:none}
 .header-divider {width:1px;height:18px;background:var(--line);margin:0 2px}
-.portal-settings {max-width:640px;margin-block:34px 62px}
-.portal-settings h1 {font-size:clamp(2.3rem,6vw,4.6rem)}
-.portal-settings .identity {display:grid;gap:5px;padding:18px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
-.portal-settings #email {color:var(--copy)}
+.portal-settings {max-width:760px;margin-block:clamp(20px,4vw,44px) 62px}
+.portal-settings h1 {font-size:clamp(1.9rem,4vw,2.6rem);letter-spacing:-.05em;margin-bottom:20px}
+.portal-settings .workspace-profile {--mint:#d8f3ea;line-height:1.3;background:light-dark(#fff,#182826)}
+:root[data-theme=dark] .portal-settings .workspace-profile {--mint:#20403c;--dim:#b5c9c4}
 .portal-settings #signout {
   display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;white-space:nowrap;
   padding:10px 16px;border-radius:24px;background:light-dark(#f5dfd9,#492d28);color:light-dark(#953624,#ffd1c3);

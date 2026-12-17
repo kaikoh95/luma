@@ -87,39 +87,68 @@ button.lm-trigger:hover,.lm-refs button:hover,button.lm-trigger[aria-expanded=tr
 /* Native SVG is shared between drawing, preview, notes and chat. */
 .dg-surface,.dg-editor{
   --dg-paper:#fbfdfc;--dg-grid:#dbe8e4;--dg-accent:#0c785f;--dg-fill:#e0f6ef;
-  --dg-ink:#17423b;--dg-edge:#557971;--dg-stroke:#20816f;--dg-soft:#f0f5f4
+  --dg-ink:#143934;--dg-edge:#308073;--dg-stroke:#20816f;--dg-soft:#f0f5f4;
+  --dg-sky:#effaf7;--dg-space:#e6f3fc;--dg-lilac:#efeaff;--dg-violet:#6549a9
 }
 :root[data-theme=dark] :is(.dg-surface,.dg-editor){
   --dg-paper:#142022;--dg-grid:#304144;--dg-accent:#84e5cc;--dg-fill:#203e3b;
-  --dg-ink:#ecf9f5;--dg-edge:#94bdb5;--dg-stroke:#6bcbb2;--dg-soft:#223134
+  --dg-ink:#ecf9f5;--dg-edge:#75d9bb;--dg-stroke:#6bcbb2;--dg-soft:#223134;
+  --dg-sky:#0e292b;--dg-space:#172437;--dg-lilac:#342e50;--dg-violet:#d4c4ff
 }
 svg.dg-surface{
+  stroke:none;
   display:block;width:100%;height:auto;aspect-ratio:8/5;max-width:100%;margin:8px auto;
-  background:radial-gradient(var(--dg-grid) 1px,transparent 1.15px) 0 0/18px 18px,var(--dg-paper);
+  background:radial-gradient(color-mix(in srgb,var(--dg-edge) 18%,transparent) 1px,transparent 1.15px) 0 0/18px 18px,
+    radial-gradient(ellipse at 20% 12%,#42e9c31e,transparent 45%),radial-gradient(ellipse at 86% 84%,#9563ff22,transparent 48%),
+    linear-gradient(140deg,var(--dg-sky),var(--dg-space));
   border:1px solid var(--dg-grid);border-radius:14px;overflow:hidden;color:var(--dg-ink)
 }
 .dg-surface .dg-node{fill:var(--dg-fill);stroke:var(--dg-stroke);stroke-width:2}
+.dg-surface .dg-orbit{fill:var(--dg-paper);filter:drop-shadow(0 3px 7px #0e988927)}
+.dg-surface [data-kind=phase] .dg-orbit{stroke:var(--dg-violet);fill:var(--dg-lilac)}
+.dg-surface [data-kind=phase] .dg-icon{color:var(--dg-violet)}
+.dg-surface .dg-icon{pointer-events:none;color:var(--dg-accent)}
+.dg-surface .dg-icon svg.cs-art{width:24px;height:24px;stroke:none;fill:none;margin:0}
+.dg-surface .dg-icon>path{fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.dg-surface .dg-icon>path:not([stroke]){stroke:currentColor}
 .dg-surface .dg-text{fill:transparent;stroke:none}
 .dg-surface .dg-label{stroke:none;fill:var(--dg-ink);font-family:inherit;font-weight:550;pointer-events:none}
 .dg-surface .dg-edge{stroke:var(--dg-edge);fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
-.dg-surface .dg-hit{stroke:transparent;stroke-width:24}
-.dg-surface .dg-over{paint-order:stroke;stroke:var(--dg-paper);stroke-width:9px;stroke-linejoin:round}
-.dg-surface .dg-active :is(.dg-node,.dg-text,.dg-edge){stroke:var(--dg-accent);stroke-width:4;stroke-dasharray:10 5}
+.dg-surface .dg-hit{stroke:transparent;stroke-width:24;fill:none}
+.dg-surface .dg-over{paint-order:stroke;stroke:var(--dg-sky);stroke-width:8px;stroke-linejoin:round;pointer-events:all}
+.dg-surface .dg-draft{opacity:.8;pointer-events:none}
+.dg-surface .dg-draft .dg-edge{stroke:var(--dg-accent);stroke-dasharray:7 5}
+.dg-surface :is(.dg-target,.dg-active) :is(.dg-node,.dg-text,.dg-edge){stroke:var(--dg-accent);stroke-width:4;stroke-dasharray:10 5}
 .dg-surface .dg-handle{fill:var(--dg-accent);stroke:var(--dg-paper);stroke-width:3;cursor:nwse-resize}
 .dg-surface circle.dg-handle{cursor:crosshair}
+.dg-surface circle[data-handle=via]{cursor:move;fill:var(--dg-violet)}
 dialog.dg-editor{
   padding:clamp(10px,1.8vw,20px);margin:auto;width:min(1050px,98vw);max-width:98vw;max-height:97dvh;
   background:var(--dg-paper);color:var(--dg-ink);border:1px solid var(--dg-grid);border-radius:22px;
   box-shadow:0 22px 86px #00171347;overscroll-behavior:contain;overflow:auto
 }
+.dg-reader{display:block;position:relative;min-width:0;white-space:normal}
+.dg-reader button.dg-expand{
+  display:grid;place-items:center;position:absolute;inset:6px 6px auto auto;
+  width:36px;height:36px;min-width:0;padding:0;cursor:zoom-in;border-radius:11px;
+  color:var(--ink,#143934);background:var(--surface,#fff);border:1px solid var(--line,#ccded8)
+}
+.dg-reader button.dg-expand svg{width:19px;height:19px;stroke:currentColor;stroke-width:2;stroke-linecap:round;fill:none}
+.dg-reader dialog.dg-viewer[open]{width:min(1240px,96vw);height:min(840px,94dvh);max-width:96vw;text-align:start}
+.dg-reader .dg-viewer .dg-viewport{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;direction:ltr}
+.dg-reader .dg-viewer .dg-viewport>svg.dg-surface{
+  width:calc(100% * var(--magnification,1));height:calc(100% * var(--magnification,1));
+  max-width:none;max-height:none;touch-action:pan-x pan-y pinch-zoom;aspect-ratio:auto
+}
+.dg-reader .dg-viewer .dg-viewport:focus-visible{outline:2px solid var(--dg-accent);outline-offset:-2px}
 .dg-editor::backdrop{background:#02191380}
 .dg-editor[open]{display:flex;flex-direction:column;gap:10px}
-.dg-editor :is(header,header>div,.dg-tools,.dg-inspector,.dg-footer,.dg-discard:not([hidden])){
+.dg-editor :is(header,header>div,.dg-tools,.dg-palette,.dg-inspector,.dg-footer,.dg-discard:not([hidden])){
   display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;flex:none
 }
 .dg-editor header{position:static;width:100%;height:auto;min-height:0;min-width:0;padding:0;margin:0;border:0;background:none}
 .dg-editor header h2{margin:0;font-size:20px;letter-spacing:-.025em;color:inherit}
-.dg-editor[open] .dg-tools{justify-content:center;gap:4px}
+.dg-editor[open] :is(.dg-tools,.dg-palette){justify-content:center;gap:4px}
 .dg-editor :is(button,input,select){
   color:inherit;background:var(--dg-soft);border-radius:11px;min-height:40px;min-width:0;
   font:inherit;font-size:14px;height:auto;padding:8px 12px;line-height:1.35;margin:0;border:1px solid transparent
@@ -130,9 +159,13 @@ dialog.dg-editor{
 .dg-editor :is(button[aria-pressed=true],button[data-dg=apply]){background:#83dfc5;color:#103a31}
 .dg-editor .dg-tools button{padding:8px;width:42px}
 .dg-editor .dg-tools button[data-dg=undo]{margin-left:12px}
-.dg-editor .dg-tools svg{width:21px;height:21px;stroke:currentColor;stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.dg-editor :is(.dg-tools,.dg-palette) svg{width:21px;height:21px;stroke:currentColor;stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.dg-editor .dg-palette button{gap:6px}
+.dg-editor .dg-palette button:not([aria-pressed=true]) svg{color:var(--dg-accent)}
+.dg-editor .dg-palette select{width:min(184px,100%);text-overflow:ellipsis;cursor:pointer}
+.dg-editor .dg-palette select:disabled{opacity:.7;cursor:default}
 .dg-editor .dg-area{min-height:160px;flex:1;display:grid;overflow:auto;overscroll-behavior:contain;align-content:safe center}
-.dg-editor .dg-frame{width:min(100%,calc((96dvh - 240px)*1.6));min-width:min(100%,420px);margin:auto}
+.dg-editor .dg-frame{width:min(100%,calc((96dvh - 292px)*1.6));min-width:min(100%,420px);margin:auto}
 .dg-editor svg.dg-surface{cursor:default;touch-action:none;user-select:none;-webkit-user-select:none;margin:0}
 .dg-editor .dg-shape{cursor:move}
 .dg-editor svg.dg-draw,.dg-editor svg.dg-draw *{cursor:crosshair}
@@ -160,6 +193,11 @@ dialog.dg-editor{
 button.lm-draw svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8}
 .lm-preview svg.dg-surface,.lm-receipt svg.dg-surface,.wf-library svg.dg-surface{max-height:290px}
 @media(max-width:620px){
+  .dg-editor[open]{gap:7px}
+  .dg-editor .dg-palette button{font-size:13px;padding:6px 9px}
+  .dg-editor .dg-palette select{font-size:16px}
+  .dg-editor .dg-palette svg{width:16px;height:16px}
+  .dg-editor .dg-palette select{width:min(170px,calc(100% - 178px))}
   .dg-editor .dg-tools button{width:38px;height:38px}
   .dg-editor .dg-inspector :is(input,select){font-size:16px}
   .dg-editor .dg-inspector{gap:6px}
@@ -168,6 +206,11 @@ button.lm-draw svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-w
   .dg-editor .dg-tools button[data-dg=undo]{margin-left:0}
   .dg-editor .dg-frame{min-width:100%}
   .dg-editor .dg-tools{align-self:center;max-width:310px}
+}
+@media(max-width:375px){
+  .dg-editor .dg-palette :is([data-dg=phase],[data-dg=result]) svg{display:none}
+  .dg-editor .dg-palette select{width:calc(100% - 138px)}
+  .dg-editor .dg-footer [role=status]{max-width:100%;font-size:11px}
 }
 @media(max-width:396px){.dg-editor header h2{font-size:16px}.dg-editor header button{padding:8px;font-size:13px}}
 @media(prefers-reduced-motion:no-preference){.dg-editor[open]{animation:dg-open .16s ease-out}@keyframes dg-open{from{opacity:.1;transform:translateY(6px) scale(.992)}}}

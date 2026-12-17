@@ -24,7 +24,7 @@ luma-appearance .luma-palette{box-sizing:border-box;background:var(--choice-bg);
 
 /* Keep action and machine notices aligned with the composer on both surfaces. */
 #alerts{
-  display:grid;flex:none;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;
+  display:grid;flex:none;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;container:alerts / inline-size;
   width:min(var(--col),100% - 2 * var(--gutter,var(--gap)));margin:0 auto 10px;gap:10px;
   max-height:clamp(112px,30dvh,250px);overflow:auto;scrollbar-width:thin;overscroll-behavior:contain
 }
@@ -71,6 +71,20 @@ dialog.input-queue button small{display:block;font-size:13px;font-weight:450;col
 }
 #alerts :is(.pool-warning,.mac-permission-warning) button:hover{text-decoration:underline}
 @media(pointer:coarse){#alerts :is(.pool-warning,.mac-permission-warning) button{min-height:44px}}
+@container alerts (max-width:560px){
+  #alerts>:is(.handoff-jump,.pool-warning,.mac-permission-warning){
+    position:relative;min-height:44px;padding:6px 12px;gap:8px;flex-wrap:nowrap
+  }
+  /* Keep the detail and action names available to screen readers. */
+  #alerts>.handoff-jump strong,#alerts>:is(.pool-warning,.mac-permission-warning) small{
+    position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap
+  }
+  #alerts>:is(.pool-warning,.mac-permission-warning){padding-inline-end:36px}
+  #alerts>:is(.pool-warning,.mac-permission-warning) button{
+    position:absolute;inset:0;width:100%;border-radius:inherit;justify-content:flex-end;
+    padding-inline-end:12px;gap:0;font-size:0;outline-offset:-3px
+  }
+}
 
 /* One rail for the linked workspace, local dashboard and direct device view. */
 aside .side-scroll{display:flex;flex-direction:column;flex:1;min-height:70px;overflow:auto;scrollbar-width:thin;margin:-4px;padding:4px}
@@ -329,8 +343,8 @@ aside:has(.rail-bottom #account-panel:not([popover],[hidden])){overflow:visible}
 #account-panel a:hover,#account-panel>button:hover{color:var(--ink);background:#ebeeea}
 #account-panel .appearance{display:grid;gap:8px;justify-items:start;font-size:13px;font-weight:540;color:var(--copy,#536059);padding:12px 6px 6px;margin:6px 0 0;border-top:1px solid var(--line)}
 #account-panel .appearance>span{padding-inline:6px}
-#account-panel:has(#signout:not([hidden])) #account-support::after{content:'';position:absolute;bottom:-7px;left:0;right:0;border-bottom:1px solid var(--line)}
-#account-panel:has(#signout:not([hidden])) #account-support{position:relative;margin-bottom:13px}
+#account-panel:has(:is(#signout,#account-signin):not([hidden])) #account-support::after{content:'';position:absolute;bottom:-7px;left:0;right:0;border-bottom:1px solid var(--line)}
+#account-panel:has(:is(#signout,#account-signin):not([hidden])) #account-support{position:relative;margin-bottom:13px}
 
 :root[data-theme=dark] #account-button{background:var(--mint);color:var(--teal);border-color:#31584f}
 :root[data-theme=dark] #account-button:is(:hover,[aria-expanded=true]){background:#2e5a50}
@@ -348,6 +362,43 @@ button.veil:not(:disabled):active{transform:none}
 /* Keep taps outside the expanded viewer off the workspace behind it. */
 #live-assist.expanded::before{content:"";position:fixed;inset:0;z-index:-1}
 
+
+/* Shared sign-in methods for public Account, the portal and the app. */
+.signin-methods{
+  container-type:inline-size;box-sizing:border-box;margin:18px 0;
+  border:1px solid var(--line);border-radius:17px;background:var(--surface,#fff);
+  padding:0 clamp(14px,2vw,22px);color:var(--ink);text-align:left;
+  --method-accent:#096b5c;--method-sub:#53665f;--method-soft:#e3f4ef;--method-badge:#edf2f0
+}
+:root[data-theme=dark] .signin-methods{
+  --method-accent:#8ce5ce;--method-sub:#b5c9c4;--method-soft:#20403c;--method-badge:#293639;
+  background:var(--surface,#182826)
+}
+.signin-methods .method-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;padding:18px 0 14px}
+.signin-methods .method-heading h2{margin:0;font-size:18px;letter-spacing:-.025em;font-weight:600;color:var(--ink);line-height:1.3;text-transform:none}
+.signin-methods .method-heading small{font-size:13px;color:var(--method-sub);line-height:1.4}
+.signin-methods ul{list-style:none;margin:0;padding:0}
+.signin-methods li{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:10px 13px;align-items:center;padding:18px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.signin-methods li>svg{width:22px;height:22px;color:var(--method-accent)}
+.signin-methods .method-title{display:flex;align-items:center;flex-wrap:wrap;gap:5px 9px}
+.signin-methods .method-title strong{font-size:16px;font-weight:600;letter-spacing:-.025em;line-height:1.35;color:var(--ink)}
+.signin-methods li p{margin:4px 0 0;font-size:14px;line-height:1.45;color:var(--method-sub);text-wrap:pretty}
+.signin-methods .method-state{color:var(--method-sub);background:var(--method-badge);font-size:12px;font-weight:550;line-height:1.5;padding:2px 9px;border-radius:14px}
+.signin-methods .method-state[data-ready]{color:var(--method-accent);background:var(--method-soft)}
+.signin-methods li a,.signin-methods button{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;width:auto;min-height:42px;
+  background:var(--method-soft);color:var(--method-accent);border:1px solid transparent;
+  text-decoration:none;border-radius:24px;padding:8px 15px;font-size:14px;line-height:1.35;font-weight:600;letter-spacing:-.012em
+}
+.signin-methods li a svg{width:15px;height:15px;flex:none}
+.signin-methods :is(a,button):hover{border-color:currentColor}
+.signin-methods .method-update{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 10px;padding:10px 0;border-top:1px solid var(--line);font-size:13px;color:var(--method-sub)}
+.signin-methods .method-update button{background:transparent;padding:7px 9px;min-height:38px}
+@container (width < 490px){
+  .signin-methods li{grid-template-columns:22px minmax(0,1fr);align-items:start;column-gap:10px;padding:15px 0}
+  .signin-methods li a{grid-column:2;justify-self:start;min-height:44px}
+}
+
 /* Shared Settings destinations. Each button opens a routable page. */
 #workspace-account h1{margin:10px 0 18px}
 .workspace-profile{display:flex;align-items:center;gap:14px;padding:18px 16px;background:var(--surface,#fff);border:1px solid var(--line);border-radius:17px;overflow-wrap:anywhere}
@@ -356,6 +407,7 @@ button.veil:not(:disabled):active{transform:none}
 .workspace-profile small{display:block;color:var(--copy,#536059);font-size:13px;margin-top:4px;line-height:1.5}
 :root[data-theme=dark] .workspace-profile .account-avatar{color:var(--teal)}
 :root[data-theme=dark] .workspace-profile small{color:var(--dim)}
+.settings-links [data-setup-only]{display:none}
 .settings-links a{text-decoration:none}
 .settings-links{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:12px;margin:18px 0 26px}
 .settings-links :is(button,a){display:flex;justify-content:flex-start;align-items:center;gap:12px;min-width:0;padding:18px 16px;text-align:left;border:1px solid var(--line);border-radius:17px;background:var(--surface,#fff);color:var(--ink);font-size:15px;font-weight:560;line-height:1.35;white-space:normal}
@@ -460,7 +512,12 @@ main[data-view] #desktop-loading,main:not([data-view]) #desktop-loading~:is(#con
 :root .header-appearance .luma-palette button[data-theme-choice] span {display:inline}
 
 @media(forced-colors:none){
-  :root[data-modal-pointer] :is(dialog[open],[role=dialog],[role=alertdialog]) button:focus{outline:none!important}
+  /* Keep automatic focus after a click quiet, including composite fields.
+     Keyboard navigation restores each surface's own focus styles. */
+  :root[data-pointer-focus] :is(button,a,summary,[role=button]):focus,
+  :root[data-pointer-focus] :is(dialog[open],[role=dialog],[role=alertdialog]) :focus,
+  :root[data-pointer-focus] details:has(>summary:focus),
+  :root[data-pointer-focus] :is(.cl-field,.nl-search,.picker):has(:focus){outline:none!important}
 }
 
 /* Single-value fields keep their native value, focus and touch picker.
@@ -469,7 +526,7 @@ main[data-view] #desktop-loading,main:not([data-view]) #desktop-loading~:is(#con
   select:not([multiple],[size]:not([size="1"]),[data-native]){--luma-field:picker}
   :is(#composer,#ask) select#target,#la-panel select.la-target{--luma-field:machine}
   :root :is(body,#agent-config) select:not([multiple],[size]:not([size="1"]),[data-native],.picker select,
-      #live-key,.la-target,.sv-layout,.dg-inspector select,[data-nr=speed]){
+      #live-key,.la-target,.sv-layout,[data-nr=speed]){
     --field-arrow:color-mix(in srgb,var(--ink) 70%,transparent);
     appearance:none;-webkit-appearance:none;
     min-width:0;max-width:100%;min-height:42px;

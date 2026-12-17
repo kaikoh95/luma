@@ -45,6 +45,19 @@ test('owner catalogue excludes unauthorized, offline and browser targets and nev
   assert.deepEqual(await choices.notes('',new AbortController().signal),[])
   assert.equal(calls,1)
 })
+test('drawing tools expose only owner machine labels and platforms, including offline machines',()=>{
+  const state={account:{id:'owner'},devices:[
+    {id:'a',name:'Desk',accountId:'owner',platform:'mac',online:true},
+    {id:'b',name:'Lab',accountId:'owner',platform:'linux',online:false},
+    {id:'c',name:'Shared',accountId:'owner',platform:'mac',shared:true},
+    {id:'d',name:'Member',accountId:'member',platform:'linux'},
+    {id:'e',name:'Browser',accountId:'owner',platform:'web'}
+  ]}
+  const source=referenceSource(()=>state)
+  assert.deepEqual(source.devices(),[{name:'Desk',platform:'mac'},{name:'Lab',platform:'linux'}])
+  state.account.id='member'
+  assert.deepEqual(source.devices(),[])
+})
 test('large multilingual snapshots survive both transports, preserve the explicit device and cannot run embedded plans',async t=>{
   globalThis.location=new URL('https://luma.test')
   t.after(()=>{delete globalThis.location})

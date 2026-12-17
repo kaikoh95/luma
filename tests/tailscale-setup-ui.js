@@ -310,7 +310,7 @@ try {
   const landing='https://landing.invalid'
   let signedIn=false
   await phone.addInitScript({path:fileURLToPath(import.meta.resolve('axe-core/axe.min.js'))})
-  const allow=['index.html','site.css','auth.css','site.js','inter.woff2','orb.webp','favicon.ico','manifest.webmanifest']
+  const allow=['index.html','site.css','auth.css','site.js','signin-loading.js','inter.woff2','orb.webp','favicon.ico','manifest.webmanifest']
   await phone.route('**/*',route=>{
     const {origin,pathname}=new URL(route.request().url())
     if(origin!==landing || route.request().method()!=='GET') return route.abort()

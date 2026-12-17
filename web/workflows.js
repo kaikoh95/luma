@@ -61,14 +61,14 @@ async function showDrawings(node){
   const value=node.textContent
   if(!value.includes('```luma-diagram')) return
   try{
-    const {diagramPreview}=await import('/diagram.js')
+    const {diagramPreview,diagramReader}=await import('/diagram.js')
     if(node.textContent!==value) return
     let at=0
     const parts=[]
     for(const match of value.matchAll(blockPattern)){
       const preview=diagramPreview(match[0])
       if(!preview) continue
-      parts.push(value.slice(at,match.index),preview)
+      parts.push(value.slice(at,match.index),diagramReader(preview))
       at=match.index+match[0].length
       if(parts.length>=16) break
     }
@@ -77,13 +77,28 @@ async function showDrawings(node){
 }
 export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader,libraryBlank}){
   const root=element('section',null,'wf-library')
-  const create=()=>visual?flowDialog():edit(),top=libraryHeader('workflows',create),add=top.lastElementChild
+  // Escape and backdrop clicks pause editing. Drafts belong only to this
+  // library, workspace and version. Explicit Cancel and Save discard them.
+  const drafts=new Map()
+  const draftKey=(item,review=false)=>JSON.stringify([item?.id,item?.version,review])
+  function resume(item,review){
+    const key=draftKey(item,review),draft=drafts.get(key)
+    drafts.delete(key)
+    return draft
+  }
+  function keep(item,review,draft){
+    drafts.set(draftKey(item,review),draft)
+    notify('Draft kept here. Choose '+(review?'Run workflow':item?'Edit':'New workflow')+' to continue.')
+  }
+  const create=()=>visual && !drafts.get(draftKey())?.simple?flowDialog():edit()
+  const top=libraryHeader('workflows',create),add=top.lastElementChild
   const hint=element('p',null,'library-info'),list=element('div',null,'wf-list')
   add.disabled=true
   root.append(top,hint,list)
   host.replaceChildren(root)
   let scope,stamp,editor,devices=[],visual=false
   function reset(){
+    drafts.clear()
     if(editor){
       editor.close()
       editor.remove()
@@ -118,8 +133,16 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
     }
     return route
   }
+  function canOpen(){
+    if(!root.isConnected || add.disabled || document.querySelector('dialog[open]')) return false
+    // The native close event runs later. An immediate reopen after Escape
+    // must not wait for it or share the old form's label IDs.
+    editor?.remove()
+    return true
+  }
   function flowDialog(item,review=false){
-    if(editor || document.querySelector('dialog[open]') || !root.isConnected || add.disabled) return
+    if(!canOpen()) return
+    const draft=resume(item,review)
     const dialog=editor=element('dialog',null,'wf-edit '+(review?'wf-review':'wf-builder'))
     const form=element('form'),head=element('div',null,'wf-top')
     const title=element('h2',review?'Run '+item.name+'?':item?'Edit workflow':'New workflow')
@@ -132,7 +155,7 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
     const cancel=action('Cancel',()=>dialog.close())
     const submit=element('button',review?'Run in chat':'Save workflow','wf-primary')
     const controller=new AbortController()
-    let busy=false,view,dirty=false
+    let busy=false,view,dirty=!!draft
     const alert=message=>{error.textContent=message}
     error.setAttribute('role','alert')
     submit.type='submit'
@@ -151,7 +174,7 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
       const plan=workflowPlan(item.graph)
       if(item.prompt) form.append(element('p',item.prompt,'wf-brief'))
       form.append(routeSummary(plan,true),
-        field('Input for this run (optional)',brief,600,'','Add context for the phases…'),
+        field('Input for this run (optional)',brief,600,draft?.brief,'Add context for the phases…'),
         element('small','Luma sends each step and the previous result to the next selected provider. Your provider rates and limits apply.'))
       submit.disabled=plan.machines.some(id=>!devices.some(d=>d.id===id))
       if(submit.disabled) form.append(element('p','A machine is no longer linked. Edit the workflow to choose another machine.','wf-offline'))
@@ -162,12 +185,11 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
         if(busy) return
         if(dirty) return alert('Choose Cancel to discard the current diagram before switching.')
         dialog.close()
-        editor=null
         edit()
       }))
       const fields=element('div',null,'wf-fields')
-      fields.append(field('Name',name,60,item?.name,'Weekly review'),
-        field('Instructions for all phases (optional)',brief,600,item?.prompt,'Shared context or constraints…'))
+      fields.append(field('Name',name,60,draft?.name??item?.name,'Weekly review'),
+        field('Instructions for all phases (optional)',brief,600,draft?.brief??item?.prompt,'Shared context or constraints…'))
       brief.rows=1
       form.append(fields,canvas)
       canvas.setAttribute('aria-busy','true')
@@ -186,10 +208,8 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
     }
     dialog.onkeydown=e=>e.stopPropagation()
     dialog.oncancel=e=>{
-      if(busy || dirty && !review){
-        e.preventDefault()
-        if(!busy){alert('Save changes or choose Cancel to discard them.');cancel.focus()}
-      }
+      if(busy) return e.preventDefault()
+      if(dirty && !e.defaultPrevented) keep(item,review,{name:name.value,brief:brief.value,graph:view?.read()??draft?.graph})
     }
     const changed=()=>{dirty=true;alert('')}
     form.oninput=changed
@@ -211,7 +231,7 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
       name.focus()
       import('/workflow-canvas.js').then(({workflowCanvas})=>{
         if(!dialog.open) return
-        view=workflowCanvas(canvas,{devices,graph:item?.graph,onChange:changed,configure})
+        view=workflowCanvas(canvas,{devices,graph:draft?.graph??item?.graph,onChange:changed,configure})
         canvas.removeAttribute('aria-busy')
         submit.disabled=false
       }).catch(()=>{canvas.textContent='Could not load the workflow. Reconnect and try again.'})
@@ -241,7 +261,7 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
   }
   function edit(item,remove=false){
     if(item?.graph && !remove) return flowDialog(item)
-    if(editor || document.querySelector('dialog[open]') || !root.isConnected || add.disabled) return
+    if(!canOpen()) return
     const dialog=editor=element('dialog',null,'wf-edit')
     const form=element('form'),title=element('h2',remove?'Remove workflow?':item?'Edit workflow':'New workflow')
     title.id='wf-heading'
@@ -250,7 +270,8 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
     const name=element('input'),prompt=element('textarea')
     const controller=new AbortController()
     const original=splitDrawing(item?.prompt)
-    let block=original.block||''
+    const draft=remove?null:resume(item)
+    let block=draft?.block??original.block??''
     const combined=()=>[prompt.value.trim(),block].filter(Boolean).join('\n\n')
     if(remove) form.append(element('p','Remove “'+item.name+'”? Existing chats, goals and schedules keep their instructions.'))
     else{
@@ -264,8 +285,8 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
         label.append(control)
         form.append(label)
       }
-      field('Name (optional)',name,60,item?.name,'Use the first line')
-      field('Instructions',prompt,2000,original.text,'Review the brief, find open questions and end with next steps.')
+      field('Name (optional)',name,60,draft?.name??item?.name,'Use the first line')
+      field('Instructions',prompt,2000,draft?.prompt??original.text,'Review the brief, find open questions and end with next steps.')
       prompt.rows=7
       const area=element('div',null,'wf-canvas'),preview=element('div'),bar=element('div',null,'wf-actions')
       const drop=action('Remove diagram',()=>{block='';paint()},'wf-remove')
@@ -275,7 +296,7 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
         try{
           const {editDiagram}=await import('/diagram.js')
           if(!dialog.open) return
-          const result=await editDiagram({block,maxLength:2000-prompt.value.trim().length-(prompt.value.trim()?2:0),signal:controller.signal})
+          const result=await editDiagram({block,devices,maxLength:2000-prompt.value.trim().length-(prompt.value.trim()?2:0),signal:controller.signal})
           if(result && dialog.open){block=result;paint();error.textContent=''}
         }catch{error.textContent='Could not open the diagram. Check the source or reconnect.'}
         finally{draw.disabled=false;if(dialog.open) draw.focus()}
@@ -305,12 +326,9 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
     dialog.onkeydown=e=>e.stopPropagation()
     let busy=false
     dialog.oncancel=e=>{
-      if(busy){e.preventDefault();return}
-      if(!remove && block!==(original.block||'')){
-        e.preventDefault()
-        error.textContent='Save your drawing or choose Cancel to discard this workflow.'
-        cancel.focus()
-      }
+      if(busy) return e.preventDefault()
+      if(!remove && !e.defaultPrevented && (name.value!==(item?.name||'') || prompt.value!==original.text || block!==(original.block||'')))
+        keep(item,false,{simple:true,name:name.value,prompt:prompt.value,block})
     }
     form.onsubmit=async e=>{
       e.preventDefault()
@@ -343,13 +361,17 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
     ;(remove?cancel:prompt).focus()
   }
   function render(rows,key,enabled,state){
-    if(scope!==key || !Array.isArray(rows) && editor) reset()
+    if(scope!==key || !Array.isArray(rows) && (editor || drafts.size)) reset()
     scope=key
     visual=state?.agent?.visualWorkflows===true
-    devices=(state?.devices||[]).filter(d=>d.platform!=='web' && !d.shared && d.accountId==='owner')
-    const next=JSON.stringify([enabled,visual,devices.map(d=>[d.id,d.name,d.online]),rows?.map(r=>r.version)])
+    devices=diagramDevices(state)
+    const next=JSON.stringify([enabled,visual,devices.map(d=>[d.id,d.name,d.online]),rows?.map(r=>[r.id,r.version])])
     if(stamp===next) return
     stamp=next
+    if(drafts.size){
+      const keys=new Set([draftKey(),...rows.flatMap(item=>[draftKey(item),draftKey(item,true)])])
+      for(const key of drafts.keys()) if(!keys.has(key)) drafts.delete(key)
+    }
     add.disabled=!Array.isArray(rows)
     hint.textContent=add.disabled?'Open this page on the coordinator or in its linked owner workspace.':
       (visual?'Connect phases to machines, then run the workflow in chat.':'Type @ in chats, notes, goals or schedules to use a workflow.')+(enabled?'':' Choose a provider in Settings to run tasks.')
@@ -425,6 +447,10 @@ export function referencePrompt(text){
 export const requestText=text=>referencePrompt(text)?text.slice(0,text.indexOf(separator)):text
 export const promptLimit=text=>referencePrompt(text)?10000:2000
 
+function diagramDevices(state){
+  return (state?.devices||[]).filter(d=>d.platform!=='web' && !d.shared && d.accountId==='owner')
+}
+
 export function referenceSource(state,loadNotes){
   const source=()=>{
     const s=state()
@@ -452,6 +478,12 @@ export function referenceSource(state,loadNotes){
       add('Tool',{id},label,'Use '+id+' if available and appropriate for this task.',id)
     }
     return rows
+  }
+  // Diagrams can show an offline machine. Only the owner can add paired
+  // machines, and only the label and artwork belong in the saved drawing.
+  source.devices=()=>{
+    const s=state()
+    return s?.account?.id==='owner'?diagramDevices(s).map(({name,platform})=>({name,platform})):[]
   }
   source.allowed=()=>state()?.account?.id==='owner' && !!state()?.agent?.canConfigure
   if(loadNotes) source.notes=async(query,signal)=>{
@@ -588,7 +620,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
     const controller=drawController=new AbortController()
     try{
       const {editDiagram}=await import('/diagram.js')
-      const block=await editDiagram({block:row?.text,maxLength:5000,signal:controller.signal})
+      const block=await editDiagram({block:row?.text,devices:references?.devices?.(),maxLength:5000,signal:controller.signal})
       if(!block || controller.signal.aborted || !field.isConnected || field.value!==before || !available()) return
       if(!row) return addDiagram(block)
       const next=new Map(snapshots).set(key,{...row,text:block})

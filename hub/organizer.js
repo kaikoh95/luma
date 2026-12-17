@@ -1,7 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto'
 import {noteWriter,previewNote,selectNoteWriter} from './note-writing.js'
 import {requireThat} from './core.js'
-import {canAttach,noteFileLimits} from './note-files.js'
+import {canAttach,noteFileLimits,replaceNoteText} from './note-files.js'
 import {markLocalNote,visibleNotes} from './local-work.js'
 import {noteRows,noteSearch} from '../web/note-lines.js'
 
@@ -18,7 +18,7 @@ function item(kind,row,includeFiles=true){
   // Unpinned rows keep exactly the same projection and optimistic version.
   if(kind==='notes' && row.pinned===true) data.pinned=true
   if(kind==='notes' && row.attachments?.length) data.attachments=row.attachments.map(
-    ({id,name,kind,mime,size,fingerprint})=>({id,name,kind,mime,size,fingerprint}))
+    ({id,name,kind,mime,size,fingerprint,anchor})=>({id,name,kind,mime,size,fingerprint,...(anchor===undefined?{}:{anchor})}))
   const version=stamp(data)
   if(!includeFiles) delete data.attachments
   return {...data,version}
@@ -173,8 +173,10 @@ export function handleOrganizer(hub,self,data,metrics){
       requireThat(validText(op,text),400,'Write a note of up to 5,000 characters.')
       const time=new Date(now).toISOString()
       const value=checkpoint?text:text.trim()
-      if(op==='edit') Object.assign(rows[index],{text:value,updatedAt:time})
-      else rows.unshift({id:checkpoint?data.draftId:randomUUID(),text:value,createdAt:time})
+      if(op==='edit'){
+        replaceNoteText(rows[index],value)
+        rows[index].updatedAt=time
+      }else rows.unshift({id:checkpoint?data.draftId:randomUUID(),text:value,createdAt:time})
     }else{
       requireThat(Number.isInteger(seconds) && seconds>=1 && seconds<=86400,400,'Choose a timer between one second and 24 hours.')
       // Restart with a new ID so the native notification is cancelled and replaced.

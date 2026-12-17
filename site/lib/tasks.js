@@ -1,7 +1,7 @@
 import {createHash, createHmac, randomBytes} from 'node:crypto'
 import {constants,mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {signedInSubject, workspaceSession} from './auth.js'
+import {signedInSubject, workspaceSession, signInMethods, publicSupabase} from './auth.js'
 import {transcripts,storedTranscripts} from './history.js'
 import {supabaseAcl} from './acl.js'
 
@@ -310,7 +310,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, receiveMs
     requireThat(s && s.expires > Date.now() && (!acl || s.jwt),401)
     requireThat(req.headers['x-luma-binding'] === s.binding)
     const user = {account:proof('account',s.sub), session:proof('session',s.binding), expires:s.expires}
-    return {user,jwt:s.jwt,email:s.email}
+    return {user,jwt:s.jwt,email:s.email,name:s.name}
   }
   async function remote(action) {
     try { return await action() }
@@ -548,6 +548,16 @@ export function tasks({clientId, secret, supabase, origin, dir, store, receiveMs
       requireThat(entry && !entry.owner && entry.until>Date.now(),409)
       checkOwner(entry,user.account)
       requireThat(!entry.pool || !ids || ids.has(entry.pool),403)
+      // Read only the three status flags during the approved sign-in. A
+      // machine registration alone cannot query the account service.
+      const project=publicSupabase(supabase)
+      const methods=project?.passportClientId && auth.jwt ?
+        await signInMethods(project,{jwt:auth.jwt,exp:user.expires/1000}):null
+      fresh(user)
+      requireThat(entry===deviceCodes.get(b.challenge) && !entry.owner && entry.until>Date.now(),409)
+      checkOwner(entry,user.account)
+      entry.name=auth.name
+      entry.methods=methods
       entry.owner=user.account
       entry.email=typeof auth.email==='string'?auth.email.slice(0,320):undefined
       entry.until=Math.min(entry.until,user.expires,Date.now()+60000)
@@ -578,7 +588,8 @@ export function tasks({clientId, secret, supabase, origin, dir, store, receiveMs
       machines.set(key,{owner:entry.owner,label:entry.label})
     })
     deviceCodes.delete(code)
-    return {id:machineId(key),email:entry.email,...(registration?{key:registration,expires:untilRemoved}:{})}
+    return {id:machineId(key),email:entry.email,name:entry.name,
+      ...(entry.methods?{methods:entry.methods}:{}),...(registration?{key:registration,expires:untilRemoved}:{})}
   }
 
   async function run(req, res) {

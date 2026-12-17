@@ -1,6 +1,7 @@
 import {createAgentGoal,manageAgentGoal,changeWorkflow} from './agent-goals.js'
 import {baseId} from './coordinator.js'
 import {markLocalGoal,markLocalNote} from './local-work.js'
+import {replaceNoteText} from './note-files.js'
 import {recordRun,activeRun} from './run-history.js'
 import { randomUUID } from 'node:crypto'
 import { requireThat, Problem } from './core.js'
@@ -195,7 +196,8 @@ export class Goals {
           const index=hub.data.notes.findIndex(note=>note.id===goal.id)
           const now=new Date().toISOString()
           const saved=index<0?{id:goal.id,createdAt:now}:{...hub.data.notes.splice(index,1)[0],updatedAt:now}
-          hub.data.notes.unshift({...saved,text:output})
+          replaceNoteText(saved,output)
+          hub.data.notes.unshift(saved)
           markLocalNote(hub,baseId,goal.id)
           step.detail='Saved in Luma Notes.'
         } else step.detail='Final draft saved in this goal.'

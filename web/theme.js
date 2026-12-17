@@ -85,14 +85,28 @@
   document.addEventListener('focusin',dismissAppearance)
   document.addEventListener('keydown',dismissAppearance)
 
-  // showModal() can move focus to a close button with :focus-visible even
-  // after a tap. Keep the focused button and the dialog's return target.
-  // A keyboard or assistive activation restores normal focus indication.
+  // showModal() and async updates can focus a field, link, or close button
+  // after a tap. Keep focus and the dialog's return target intact.
   function keyboardFocus(){
-    document.documentElement.removeAttribute('data-modal-pointer')
+    document.documentElement.removeAttribute('data-pointer-focus')
+    document.activeElement?.removeAttribute('data-quiet-focus')
   }
-  document.addEventListener('keydown',keyboardFocus,true)
-  window.addEventListener('blur',keyboardFocus)
+  document.addEventListener('keydown',event=>{
+    if(event.isComposing) return
+    const {key,ctrlKey,metaKey,altKey,shiftKey}=event
+    const editing=event.composedPath()[0]?.matches?.(':read-write')
+    // Some web views interpret an unhandled Backspace as history navigation.
+    // Keep dispatching the event to the canvas and terminal for their actions.
+    if(key==='Backspace'){
+      if(!editing && !ctrlKey && !metaKey && !altKey && !shiftKey) event.preventDefault()
+      return
+    }
+    // Escape restores the original focus without changing how the dialog was
+    // opened. Tab, keyboard activation and navigation bring the ring back.
+    if(key==='Tab' || ctrlKey || metaKey || altKey ||
+       !editing && /^(Enter| |Arrow|Home|End|Page)/.test(key)) keyboardFocus()
+  },true)
+  for(const type of ['blur','lumaFocus','lumaHistory']) window.addEventListener(type,keyboardFocus)
 
   // All surfaces load this script before their dialogs (including dynamically
   // created ones). Dialog backgrounds and padding share the same event target.
@@ -106,7 +120,7 @@
   }
   let press
   document.addEventListener('pointerdown',event=>{
-    if(event.isPrimary && event.button===0) document.documentElement.toggleAttribute('data-modal-pointer',true)
+    if(event.isPrimary && event.button===0) document.documentElement.toggleAttribute('data-pointer-focus',true)
     const panel=event.isPrimary && event.button===0 && backdrop(event)
     press=panel?{panel,id:event.pointerId,x:event.clientX,y:event.clientY}:null
   },true)

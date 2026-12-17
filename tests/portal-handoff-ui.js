@@ -6,7 +6,7 @@ import {site} from '../hub/cloud.js'
 import {Problem} from '../hub/core.js'
 import {portalFixture} from './portal-outbound-ui.js'
 import {reading} from './cloud-fixture.js'
-import {checkBannerStack} from './banner-layout.js'
+import {checkBannerStack,checkCompactWarning} from './banner-layout.js'
 
 await portalFixture(async({page,hub,web,desk,pair,cloud,open,refresh,settled,history,chatId,turnId,other,fixture})=>{
   const state=hub.state.bind(hub),handle=cloud.handle.bind(cloud)
@@ -237,6 +237,7 @@ await portalFixture(async({page,hub,web,desk,pair,cloud,open,refresh,settled,his
   assert(await permission.isVisible())
   assert(await next.isVisible())
   await page.setViewportSize({width:320,height:640})
+  await checkCompactWarning(permission,'Review permissions')
   await permission.getByRole('button',{name:'Review permissions'}).press('Enter')
   const guide=page.locator('#mac-guide')
   assert.match(await guide.innerText(),/Study Mac/)

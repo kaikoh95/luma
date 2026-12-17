@@ -179,6 +179,7 @@ export class CloudTasks {
   get active(){return this.samePortal && this.hub.data.cloud?.expires>Date.now()}
   get signedIn(){return this.active && !!this.hub.data.cloud.machineId && !this.hub.data.cloud.signedOut}
   get status(){
+    const {machineId,email,name,methods,profileUpdated}=this.hub.data.cloud||{}
     const pool=this.active && this.ownerPool()
     const localWork=this.signedIn && localWorkStatus(this.hub,pool)
     return {enabled:this.active,connected:this.active && this.last>Date.now()-65000,
@@ -186,7 +187,7 @@ export class CloudTasks {
       ...(this.signInError?{signInError:this.signInError}:{}),
       paired:!!pool,
       ...(localWork?{localWork}:{}),
-      ...(this.signedIn?{machineId:this.hub.data.cloud.machineId,email:this.hub.data.cloud.email}:{}),
+      ...(this.signedIn?{machineId,email,...(name?{name}:{}),...(methods?{methods}:{}),...(profileUpdated?{profileUpdated}:{})}:{}),
       expires:this.hub.data.cloud?.expires,available:this.hub.data.devices.filter(d=>d.cloudPin).length}
   }
   ownerPool(){
@@ -223,6 +224,9 @@ export class CloudTasks {
       requireThat(hub.data.cloud===old && this.ownerPool()===entry.pool && /^[0-9a-f]{32}$/.test(update?.id) &&
         (old?this.active && !update.key:credential.test(update.key) && update.expires===untilRemoved),409,'Sign-in changed.')
       const email=typeof update.email==='string' && update.email.length<=320 && !/[\p{C}]/u.test(update.email)?update.email:undefined
+      const name=typeof update.name==='string' && update.name.length<=100 && !/[\p{C}]/u.test(update.name)?update.name.trim():undefined
+      const {passkey,password,google}=update.methods||{}
+      const methods=[passkey,password,google].every(value=>typeof value==='boolean')?{passkey,password,google}:undefined
       // First sign-in verifies only the workspace supplied to verifyDevice.
       // Earlier pending or additional links must prove their own binding
       // before they can share the coordinator's interactive conversations.
@@ -231,7 +235,8 @@ export class CloudTasks {
         (!entry.pool || this.workspace.pool(d)!==entry.pool)).map(d=>d.id)
       const previous=old?.machineId && old.machineId!==update.id?undefined:old?.localWork
       hub.data.cloud={...(old||{key:update.key,origin:site,expires:untilRemoved}),machineId:update.id,email,
-        localWork:localInventory(hub,previous)}
+        name,methods,profileUpdated:Date.now(),
+        localWork:this.signedIn && previous?previous:localInventory(hub,previous)}
       if(unverified.length) hub.data.cloud.unverifiedChatLinks=unverified
       else delete hub.data.cloud.unverifiedChatLinks
       delete hub.data.cloud.signedOut
@@ -273,6 +278,9 @@ export class CloudTasks {
       requireThat(this.signedIn && machineId===old.machineId && !disable && !ticket,409,'Account changed. Check the current sign-in.')
       hub.data.cloud={...old,signedOut:true}
       delete hub.data.cloud.email
+      delete hub.data.cloud.name
+      delete hub.data.cloud.methods
+      delete hub.data.cloud.profileUpdated
       try{hub.save()}catch(error){hub.data.cloud=old;throw error}
       this.signIn=this.signInError=null
       if(hub.invite?.accountId==='owner' && hub.invite.browser && hub.invite.cloudPin){

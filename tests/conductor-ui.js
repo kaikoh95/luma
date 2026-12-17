@@ -60,10 +60,12 @@ try{
       const bounds=rect(button),icon=rect(button.querySelector('.run-luma'))
       const header=rect(button.closest('header'))
       const hangup=rect(document.querySelector('.la-hangup'))
+      const local=rect(document.getElementById('local-badge'))
       return Math.abs(bounds.left+bounds.right-header.left-header.right)<=1 &&
         icon.width>=(innerWidth>800?64:56) && bounds.top>=header.top && bounds.bottom<=header.bottom &&
         header.right<=innerWidth && bounds.left>=rect(document.getElementById('page')).right &&
-        (hangup.width?bounds.right<=hangup.left && hangup.right<=header.right:bounds.right<=header.right)
+        local.width>0 && local.right<=header.right &&
+        (hangup.width?bounds.right<=hangup.left && hangup.right<local.left:bounds.right<local.left)
     }),'Luma stays centred in the available header, clear of the title and call controls')
   }
   await launch.waitFor()

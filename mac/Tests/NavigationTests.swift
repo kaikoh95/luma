@@ -220,6 +220,10 @@ struct NavigationTests {
         precondition(Set(DashboardLink.releases) == Set(allowed))
         precondition(allowed.allSatisfy { DashboardLink.accepts(URL(string: $0)!) })
         precondition(!DashboardLink.accepts(DashboardLink.install))
+        for method in ["passkey", "password", "google"] {
+            precondition(DashboardLink.accepts(URL(string: "https://kaikoh.io/account#" + method)!))
+            precondition(!DashboardLink.accepts(URL(string: "https://kaikoh.io/account#" + method + "?x")!))
+        }
         let world = WKContentWorld.world(name: "LumaBrowserLink")
         let result = try await view.callAsyncJavaScript("""
             const dom = globalThis.document, host = dom.createElement('section')
@@ -268,6 +272,14 @@ struct NavigationTests {
             support.href = 'https://buymeacoffee.com/kaikoh'
             expect(support, true)
             expect(support, false, false)
+            host.insertAdjacentHTML('beforeend', '<section id="workspace-account"><section id="passport-settings"><ul><li data-method="google"><a target="_blank" rel="noopener noreferrer" href="https://kaikoh.io/account#google"><span>Manage Google</span></a></li></ul></section></section>')
+            const method = host.querySelector('#passport-settings a')
+            expect(method, true)
+            expect(method, false, false)
+            method.href = 'https://kaikoh.io/account#password'
+            expect(method, false)
+            method.href = 'https://example.org/account#google'
+            expect(method, false)
             support.href += '?tracking=true'
             expect(support, false)
             host.remove()

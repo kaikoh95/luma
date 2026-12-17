@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {existsSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
+import {checkCompactWarning} from './banner-layout.js'
 
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
 const origin='http://127.0.0.1:19384',errors=[]
@@ -257,7 +258,7 @@ try{
   await review('both')
   await permission.waitFor()
   await page.setViewportSize({width:375,height:740})
-  assert(await permission.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  await checkCompactWarning(permission,'Review permissions')
   await review('reviewed')
   assert.equal(await permission.count(),0)
   assert(await storage.isVisible())

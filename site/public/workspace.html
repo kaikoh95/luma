@@ -395,8 +395,12 @@
             <span class="account-avatar" aria-hidden="true"></span>
             <div><strong></strong><small></small></div>
           </div>
+          <section id="passport-settings" class="signin-methods" aria-labelledby="methods-title" hidden>
+            <div class="method-heading"><h2 id="methods-title">Sign-in methods</h2><small>Manage on kaikoh.io</small></div>
+            <ul aria-live="polite" aria-busy="true"></ul>
+          </section>
           <div class="settings-links" id="account-actions">
-          <a id="account-passport" href="/account" target="_blank" rel="noopener noreferrer" hidden><i data-icon="shield"></i>Sign-in methods<span class="sr-only"> (opens in a new tab)</span></a>
+          <a id="account-passport" data-setup-only href="/account" target="_blank" rel="noopener noreferrer" hidden><i data-icon="shield"></i>Sign-in methods<span class="sr-only"> (opens in a new tab)</span></a>
           <button id="account-computers" aria-haspopup="dialog"><i data-icon="monitor"></i>Signed-in computers</button>
           <a href="/"><i data-icon="home"></i>Luma home</a>
           <button id="save-pool-key" hidden><i data-icon="shield"></i>Save browser key</button>

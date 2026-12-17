@@ -666,6 +666,7 @@ function updatePageLoading(){
 }
 document.querySelector('.workspace').addEventListener('workspacepage',({detail})=>{
   initialPage=detail
+  refreshMethods()
   updatePageLoading()
   if(detail==='browsers') showBrowsers()
   else closeBrowsers()
@@ -787,8 +788,46 @@ continueLogin.onclick=async()=>{
 }
 window.addEventListener('hashchange',signInLink)
 signInLink()
+let methodsRequest
+function refreshMethods(){
+  const panel=$('passport-settings')
+  if(!panel) return
+  const email=account?.email
+  if(!email || !binding || $('account-passport').hidden || $('workspace-account').hidden || $('desk').hidden){
+    methodsRequest?.abort()
+    methodsRequest=null
+    panel.hidden=true
+    panel.querySelector('ul').replaceChildren()
+    return
+  }
+  if(document.hidden || methodsRequest) return
+  const read=methodsRequest=new AbortController()
+  const sessionBinding=binding
+  const current=()=>read===methodsRequest && sessionBinding===binding && email===account?.email
+  panel.hidden=false
+  panel.querySelector('ul').setAttribute('aria-busy','true')
+  const result=fetch('/api/session',{headers:{'X-Luma-Methods':'1','X-Luma-Binding':sessionBinding},
+    cache:'no-store',credentials:'same-origin',redirect:'error',signal:signalFor(8000,read.signal)})
+    .then(async response=>{
+      if(!response.ok) return null
+      const data=await response.json()
+      return data.user?.email===email?data.methods??null:null
+    }).catch(()=>null)
+  import('/account-methods.js').then(async({showMethods})=>{
+    if(!current()) return
+    showMethods(panel,undefined)
+    const methods=await result
+    if(current()) showMethods(panel,methods)
+  }).catch(()=>{
+    if(!current()) return
+    const list=panel.querySelector('ul')
+    list.textContent='Reload to view sign-in methods.'
+    list.setAttribute('aria-busy','false')
+  }).finally(()=>{if(read===methodsRequest) methodsRequest=null})
+}
 function clearAccount(){
   account=binding=key=null
+  refreshMethods()
   available=false
   pools=[]
   reset()
@@ -1036,6 +1075,7 @@ async function session(legacy=false,stop){
   binding=next.binding
   available=next.sync===true
   if($('account-name').textContent!==account.email) accountHeader()
+  if($('passport-settings')?.hidden && !$('workspace-account').hidden) refreshMethods()
   const revision=response.headers.get('X-Luma-Revision')
   if(read>lastRevisionRead && !extraVersions.length && revisionPattern.test(moduleRevision) && revisionPattern.test(revision)){
     lastRevisionRead=read
@@ -2384,7 +2424,7 @@ function render(state){
     health()
   }).finally(async()=>{
     if(source!==chats) return
-    await wakeLuma()
+    await revealWorkspace()
     if(source!==chats) return
     if(firstSnapshot && fine.matches && document.activeElement===document.body && editor.offsetWidth){
       focusEditor()
@@ -3759,7 +3799,7 @@ async function refreshState(verify=false){
   }finally{
     if(id===refreshID){
       refreshRead=null
-      if(!latest) wakeLuma({immediate:true})
+      if(!latest) revealWorkspace({immediate:true})
       health()
       schedule()
     }
@@ -3844,6 +3884,16 @@ function closeComputer(){
 function computerMessage(text,warn=false){
   computerReply.classList.toggle('warn',warn)
   if(computerReply.textContent!==text) computerReply.textContent=text
+}
+// A native sign-in can resume after the provider callback. A modal would
+// appear above the loading screen, even while the workspace is still inert.
+async function revealWorkspace(options){
+  await wakeLuma(options)
+  if(startupRequest){
+    const request=startupRequest
+    startupRequest=undefined
+    showComputer(request)
+  }
 }
 function showComputer(request){
   closeComputer()
@@ -3977,7 +4027,9 @@ computerReview.oncancel=event=>{event.preventDefault();closeComputer()}
 $('show-computers').onclick=$('account-computers').onclick=()=>showComputer()
 window.addEventListener('hashchange',()=>{
   const request=poolAPI.takeComputerRequest?.()
-  if(request) showComputer(request)
+  if(!request) return
+  if(document.querySelector('body > [data-luma-pending]')) startupRequest=request
+  else showComputer(request)
 })
 $('issue').onclick=()=>run(async()=>{
   const {ticket}=await sender()({op:'issue'})
@@ -4313,7 +4365,7 @@ window.addEventListener('offline',()=>{
   if(peer){
     recheck=true
     status('')
-    if(!latest) wakeLuma({immediate:true})
+    if(!latest) revealWorkspace({immediate:true})
     health()
   }else status('Offline. Waiting for a connection.',true)
 })
@@ -4321,16 +4373,13 @@ window.addEventListener('online',()=>{online=true;document.hidden?runAlerts.hide
 window.addEventListener('pagehide',pause)
 window.addEventListener('pageshow',e=>{if(e.persisted) wake()})
 window.addEventListener('focus',()=>{
+  if(!document.hidden && !$('workspace-account').hidden) refreshMethods()
   if(peer && !working && !document.hidden && (paused || failures || Date.now()-lastSync>=15000)) wake()
   else if(!document.hidden && !working && !peer && !refreshRead) checkAccount()
 })
 await run(restore,false)
 if(!peer || !online || failures || !available || $('desk').hidden){
   const ready=online && !failures && $('load-failed').hidden && (!$('signin').hidden || !$('connect').hidden)
-  wakeLuma({immediate:!ready})
+  revealWorkspace({immediate:!ready})
 }
 if(!online && $('desk').hidden && $('connect').hidden && $('signin').hidden) $('load-failed').hidden=false
-if(startupRequest){
-  showComputer(startupRequest)
-  startupRequest=undefined
-}

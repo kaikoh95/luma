@@ -384,9 +384,12 @@ test('owner enrollment retires only outstanding anonymous owner workspace invita
     const route=cloud.route(pending.cloudPin)
     await cloud.setup({op:'signIn'})
     await assert.rejects(cloud.invite('owner',true),/Finish signing in/)
-    complete.resolve({id:machineId,email:'owner@example.test'})
+    const methods={passkey:false,password:true,google:true}
+    complete.resolve({id:machineId,email:'owner@example.test',name:'Owner',methods:{...methods,extra:'ignored'}})
     await eventually(()=>cloud.status.signedIn)
     assert.equal(hub.data.cloud.key,key)
+    assert.equal(cloud.status.name,'Owner')
+    assert.deepEqual(cloud.status.methods,methods)
     assert.equal(hub.invite,accountId==='owner'?null:pending)
     assert.equal(route.controller.signal.aborted,accountId==='owner')
     assert.equal(cloud.status.paired,false)
@@ -397,7 +400,8 @@ test('desktop sign-out retires the local profile and pending web invitation with
   const dir=mkdtempSync(join(tmpdir(),'luma-sign-out-'))
   t.after(()=>rmSync(dir,{recursive:true,force:true}))
   const key=credential(),machineId=randomBytes(16).toString('hex')
-  const account={machineId,email:'owner@example.test',key,expires:Date.UTC(9999,11,31)}
+  const account={machineId,email:'owner@example.test',key,expires:Date.UTC(9999,11,31),
+    name:'Owner',methods:{passkey:true,password:true,google:false},profileUpdated:Date.now()}
   const paired={id:'computer',platform:'macos',accountId:'owner'}
   const pending={accountId:'owner',browser:true,cloudPin:hash(credential())}
   const hub={file:join(dir,'luma.json'),hostPlatform:'macos',data:{cloud:account,devices:[paired]},
@@ -426,6 +430,10 @@ test('desktop sign-out retires the local profile and pending web invitation with
   assert.equal(cloud.status.signedIn,false)
   assert.equal(cloud.status.enabled,true)
   assert.ok(!cloud.status.machineId && !cloud.status.email && !hub.data.cloud.email)
+  for(const prop of ['name','methods','profileUpdated']){
+    assert.equal(hub.data.cloud[prop],undefined)
+    assert.equal(cloud.status[prop],undefined)
+  }
   assert.equal(hub.data.cloud.key,key)
   assert.deepEqual(hub.data.devices,[paired])
   await assert.rejects(cloud.invite('owner',true),{status:409})

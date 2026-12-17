@@ -142,7 +142,7 @@ try{
   await page.click('#new-note')
   await page.fill('.note-page .ne-rich','<img src=x>\nSample text')
   await submit()
-  assert.equal(await page.locator('.org-note').textContent(),'<img src=x>\nSample text')
+  assert.equal(await page.locator('.org-note').innerText(),'<img src=x>\nSample text')
   assert.equal(await page.locator('#organizer img').count(),0)
   await click('Edit')
   await page.fill('.note-page .ne-rich','Edited note')

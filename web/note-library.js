@@ -1,3 +1,4 @@
+import {notePreview,longNotePreview} from '/note-rich.js'
 import {noteLines,noteTags,noteTagSpans} from '/note-lines.js'
 
 const icons={
@@ -5,6 +6,7 @@ const icons={
   clear:'m6 6 12 12M6 18 18 6',
   pin:'m15 3 6 6-4 1-4 5v4L5 11h4l5-4 1-4Zm-6 12-6 6',
   view:'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
+  clip:'m20 11-8.8 8.8a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 1 1-2.8-2.8l8.5-8.5',
   edit:'m16 4 4 4M4 20l5-1L21 7a1.5 1.5 0 0 0 0-2l-2-2a1.5 1.5 0 0 0-2 0L5 15l-1 5Z',
   copy:'M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2Zm-5 5V5a2 2 0 0 1 2-2h10',
   remove:'M4 6h16M9 6V3h6v3M6 6l1 14a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7',
@@ -98,22 +100,41 @@ export function viewNoteButton(row,note,{edit,copy,status,blocked,load}){
     dialog.onclose=()=>{attachments?.dispose();dialog.remove()}
     dialog.showModal()
     const display=note.text.trim()?note.text:'Untitled'
-    import('/note-rich.js').then(({notePreview})=>notePreview(body,display))
-      .catch(()=>{if(dialog.open) body.textContent=display})
+    const anchors=[]
+    notePreview(body,display,{anchors})
+      .catch(()=>{if(dialog.open) body.textContent='Open the editor to view this note.'})
       .finally(async()=>{
         body.removeAttribute('aria-busy')
         if(!load || !note.attachments?.length || !dialog.open) return
+        const blocks=[...body.children]
         const slot=document.createElement('div')
         slot.className='ne-files'
         body.append(slot)
         try{
           const {noteAttachments}=await import('/note-attachments.js')
           if(dialog.open) attachments=noteAttachments(slot,{list:()=>note.attachments,
+            place:entries=>{
+              // Insert in reverse to retain upload order for a shared line.
+              for(const {row,file} of entries.reverse()){
+                const index=anchors.findLastIndex(offset=>offset<=(file.anchor??Infinity))
+                const block=blocks[index]
+                if(!block) continue
+                const group=make('div','attachment',row)
+                group.classList.add('ne-files')
+                block.after(group)
+              }
+            },
             request:data=>load({op:'attachment',id:note.id,...data})})
         }catch{slot.textContent='Reopen the note to load its files.'}
       })
   }
   return view
+}
+
+export function noteExcerpt(body,text,options){
+  body.classList.add('nl-read')
+  notePreview(body,text.trim()?text:'Untitled',{card:true,...options})
+    .catch(()=>{body.textContent='Open the note to view its contents.'})
 }
 
 export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule,blank}){
@@ -434,70 +455,63 @@ export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule,
     node.tabIndex=-1
     node.dataset.note=note.id
     node.dataset.version=note.version
-    const body=make(tasks.length?'div':'p','body')
+    const body=make('div','body')
     body.classList.add('org-note')
     node.append(body)
-    const lines=note.text.split(/\r\n?|\n/),byLine=new Map(tasks.map(t=>[t.line,t]))
-    const long=lines.length>8 || note.text.length>520
+    const long=longNotePreview(note.text)
     const more=button('Show full note','more',()=>{expanded=!expanded;drawBody()})
     function tagButton(tag){
       const find=button(tag,'tag',()=>searchFor(tag))
       find.title='Find '+tag
       return find
     }
-    // Keep controls out of checkbox labels and clipped text. Any remaining
-    // tags can still be searched using the buttons at the foot of the note.
-    function write(parent,value){
-      let pos=0
-      if(!long && tags.size) for(const {tag,offset} of noteTagSpans(value)){
-        if(!tags.delete(tag)) continue
-        parent.append(value.slice(pos,offset),tagButton(tag))
-        pos=offset+tag.length
+    function checkbox(line,task,formatted){
+      const input=make('input','check')
+      input.type='checkbox'
+      input.checked=task.checked
+      input.dataset.line=line
+      input.autocomplete='off'
+      // A checkbox changes only when the coordinator confirms this line.
+      input.onclick=event=>{
+        event.preventDefault()
+        event.stopPropagation()
+        if(input.isConnected) mutate(note,{op:'toggle',line,checked:!task.checked})
       }
-      parent.append(value.slice(pos))
+      return make('label','task',input,make('bdi','',...formatted.childNodes))
     }
     function drawBody(){
-      body.replaceChildren()
       const label=expanded?'Show less':'Show full note'
       more.textContent=more.title=label
       more.setAttribute('aria-label',label)
       more.setAttribute('aria-expanded',String(expanded))
       node.classList.toggle('nl-compact',long && !expanded)
-      const lead=lines[0].trim() && lines[0].length<=100 && lines.length>1 && !byLine.has(0)
-      if(!tasks.length){
-        body.dir='auto'
-        if(lead){
-          const title=make('strong','lead')
-          write(title,lines[0])
-          body.append(title)
-          write(body,note.text.slice(lines[0].length))
-        }else write(body,note.text.trim()?note.text:'Untitled')
-        return
-      }
-      for(let line=0;line<(expanded?lines.length:Math.min(lines.length,8));line++){
-        const task=byLine.get(line)
-        if(!task){
-          const text=make(line===0 && lead?'strong':'span',line===0 && lead?'lead':'line')
-          write(text,lines[line])
-          text.dir='auto'
-          body.append(text)
-          continue
-        }
-        const input=make('input','check')
-        input.type='checkbox'
-        input.checked=task.checked
-        input.dataset.line=line
-        input.autocomplete='off'
-        // A checkbox changes only when the coordinator confirms this line.
-        input.onclick=event=>{
-          event.preventDefault()
-          event.stopPropagation()
-          if(input.isConnected) mutate(note,{op:'toggle',line,checked:!task.checked})
-        }
-        body.append(make('label','task',input,make('bdi','',task.text)))
-      }
+      noteExcerpt(body,note.text,{compact:long && !expanded,task:checkbox})
     }
     drawBody()
+    // Keep buttons out of code, checklist labels, links and clipped text.
+    // Tags not represented inline remain available in the footer.
+    if(!long && tags.size){
+      const walker=document.createTreeWalker(body,NodeFilter.SHOW_TEXT)
+      const matches=[]
+      for(let text=walker.nextNode();text;text=walker.nextNode()){
+        if(text.parentElement.closest('code,label,.ne-link,.ne-diagram')) continue
+        for(const {tag,offset} of noteTagSpans(text.data)){
+          if(tags.delete(tag)) matches.push({text,offset,tag})
+        }
+      }
+      for(const {text,offset,tag} of matches.reverse()){
+        const rest=text.splitText(offset)
+        rest.deleteData(0,tag.length)
+        rest.before(tagButton(tag))
+      }
+    }
+    if(note.attachments?.length){
+      const files=make('div','attachments')
+      for(const file of note.attachments.slice(0,3))
+        files.append(make('span','file',icon('clip'),make('bdi','',file.name)))
+      if(note.attachments.length>3) files.append(make('span','file','+'+(note.attachments.length-3)))
+      node.append(files)
+    }
     if(long) node.append(more)
     if(tags.size || tasks.length){
       const foot=make('div','foot')

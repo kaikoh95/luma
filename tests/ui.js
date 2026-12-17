@@ -68,7 +68,7 @@ try{
     const sidebar=page.locator('#app > aside')
     await sidebar.evaluate(el=>{el.style.contain='paint'})
     await click('#account-button')
-    assert.deepEqual(await page.locator('#account-panel > button:visible').allInnerTexts(),['Account','Constellation','Settings'])
+    assert.deepEqual(await page.locator('#account-panel > button:visible').allInnerTexts(),['Account','Constellation','Settings','Sign in'])
     const support=page.locator('#account-panel .appearance + #account-support')
     assert.equal(await support.innerText(),'Buy me a coffee')
     assert.equal(await support.getAttribute('href'),'https://buymeacoffee.com/kaikoh')

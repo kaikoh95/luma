@@ -33,6 +33,25 @@ export function noteLines(text){
   return tasks
 }
 
+// Anchors refer to UTF-16 positions in the original note, just like the
+// editor's selection. Keep old, unpositioned files out of the text.
+export function moveNoteAnchor(anchor,before,after){
+  if(!Number.isSafeInteger(anchor) || anchor<0 || anchor>before.length) return
+  if(before===after) return anchor
+  let start=0,end=before.length,next=after.length
+  // Stop the prefix at the anchor so a new line starting with the same
+  // letters can't steal the attachment from the unchanged suffix.
+  while(start<anchor && start<next && before[start]===after[start]) start++
+  while(end>start && next>start && before[end-1]===after[next-1]){end--;next--}
+  // Typing a new line after a file leaves it on the line just completed.
+  // Inserting a line before the original text moves the file with that text.
+  if(anchor===start && (start===before.length || /[\r\n]/.test(before[start]))){
+    const newline=after.slice(start,next).search(/[\r\n]/)
+    if(newline>=0) return start+newline
+  }
+  return anchor>=end ? next+(anchor-end) : Math.min(anchor,next)
+}
+
 const fold=value=>value.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
 
 // Only complete tags. A long tag cannot be matched through its prefix.

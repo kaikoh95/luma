@@ -70,24 +70,23 @@ byId('account-settings-link').addEventListener('click',event=>{
   heading.tabIndex=-1
   heading.focus()
 })
-const actions = {passkey:'Add passkey', password:'Set password', google:'Link Google'}
-function renderMethods(methods) {
+let methodsRead = 0
+async function renderMethods(methods) {
+  const read = ++methodsRead
   if (!methodsPanel) return
-  methodsPanel.querySelector('ul').setAttribute('aria-busy', String(methods === undefined))
-  for (const row of methodsPanel.querySelectorAll('[data-method]')) {
-    const key = row.dataset.method
-    const ready = methods?.[key]
-    const state = row.querySelector('.method-state')
-    const link = row.querySelector('a')
-    state.toggleAttribute('data-ready', ready === true)
-    if (methods === undefined) state.textContent = 'Checking…'
-    else if (typeof ready !== 'boolean') state.textContent = 'Unavailable'
-    else if (key === 'google') state.textContent = ready ? 'Linked' : 'Not linked'
-    else state.textContent = ready ? 'Set up' : 'Not set up'
-    const name = row.firstElementChild.textContent
-    link.textContent = ready === false ? actions[key] : 'Manage'
-    const label = ready === false ? actions[key] : 'Manage ' + name
-    link.setAttribute('aria-label', label + ' on kaikoh.io (opens in a new tab)')
+  const list = methodsPanel.querySelector('ul')
+  if (methodsPanel.hidden) {
+    list.replaceChildren()
+    return
+  }
+  list.setAttribute('aria-busy', 'true')
+  try {
+    const {showMethods} = await import('/account-methods.js')
+    if (read === methodsRead) showMethods(methodsPanel, methods)
+  } catch {
+    if (read !== methodsRead) return
+    list.textContent = 'Reload to view sign-in methods.'
+    list.setAttribute('aria-busy', 'false')
   }
 }
 
@@ -107,6 +106,7 @@ const requestedPanel = home && !location.search && location.hash.startsWith(auth
   panel(location.hash.slice(authHash.length+1)) : ''
 let workspaceLogin = !!home && !location.search && (location.hash === authHash || !!requestedPanel)
 let workspacePanel = requestedPanel || ''
+let openingWorkspace = false
 let challengeTime = 0
 
 // A tab only announces that something changed. Never send identity, return
@@ -225,7 +225,11 @@ function showMember(user, provider) {
   if (typeof user?.email !== 'string' || !user.email) throw new Error('Missing profile')
   if (workspaceLogin) {
     const slug=workspacePanels.get(workspacePanel)
-    location.replace('/workspace'+(slug?'/'+slug:''))
+    const target = '/workspace'+(slug?'/'+slug:'')
+    byId('signin-loading').querySelector('a').href = target
+    location.replace(target)
+    openingWorkspace = true
+    if (dialog?.open && document.documentElement.hasAttribute('data-signing-in')) dialog.close()
     return
   }
   if (dialog?.open) dialog.close()
@@ -243,6 +247,9 @@ function showMember(user, provider) {
   if (settings) {
     byId('account-name').textContent = name && name !== user.email ? name : 'Signed in as'
     byId('email').textContent = user.email
+    const words = (name || user.email).split('@')[0].split(/\s+/).filter(Boolean)
+    settings.querySelector('.account-avatar').textContent = [words[0],words.length > 1 && words.at(-1)]
+      .filter(Boolean).map(word => Array.from(word)[0]).join('').toLocaleUpperCase()
     byId('settings-member').hidden = false
     byId('settings-guest').hidden = true
     methodsPanel.hidden = !authConfig?.passportClientId || provider !== 'supabase'
@@ -275,7 +282,7 @@ function clearMember() {
   accountButton.hidden = true
   for (const button of signoutButtons) button.hidden = true
   if (settings) {
-    byId('account-name').textContent = byId('email').textContent = ''
+    byId('account-name').textContent = byId('email').textContent = settings.querySelector('.account-avatar').textContent = ''
     byId('settings-member').hidden = methodsPanel.hidden = true
     byId('settings-guest').hidden = false
     byId('passkey-settings').hidden = true
@@ -513,7 +520,7 @@ async function finishLogin(accessToken) {
   challenge = switchToken = undefined
   fresh = true
   showMember(result.user, result.provider)
-  if (methodsVisible()) return
+  if (openingWorkspace || methodsVisible()) return
   byId('member-title').tabIndex = -1
   byId('member-title').focus({preventScroll:true})
   if (document.activeElement === byId('member-title')) byId('member-title').toggleAttribute('data-quiet-focus', true)
@@ -534,10 +541,6 @@ function bindLogin() {
     if (detail && target === document.activeElement && target.matches('#auth-form input')) target.toggleAttribute('data-quiet-focus', true)
   })
   document.addEventListener('focusout', ({target}) => target.removeAttribute('data-quiet-focus'), true)
-  document.addEventListener('keydown', event => {
-    if (event.metaKey || event.ctrlKey || event.altKey || /^(Tab|Enter|Escape|Arrow|Home|End|Page)/.test(event.key))
-      document.activeElement?.removeAttribute('data-quiet-focus')
-  }, true)
 
   signin.addEventListener('click', () => {
     if (location.pathname !== '/') return location.assign('/#signin')
@@ -550,7 +553,8 @@ function bindLogin() {
   byId('auth-close').addEventListener('click', () => dialog.close())
   dialog.addEventListener('cancel', event => { if (busy) event.preventDefault() })
   dialog.addEventListener('close', () => {
-    if (workspaceLogin && accountButton.hidden) {
+    if (!openingWorkspace) document.documentElement.removeAttribute('data-signing-in')
+    if (!openingWorkspace && workspaceLogin && accountButton.hidden) {
       workspaceLogin = false
       if (location.hash === authHash+(workspacePanel?'-'+workspacePanel:'') || location.hash === '#signin-workspace') history.replaceState(null,'','/')
       workspacePanel = ''
@@ -763,6 +767,10 @@ if (home) {
 }
 account.setAttribute('aria-busy','true')
 initialize().finally(() => {
+  // replace() returns while this document is still visible. Hold the same
+  // sleeping mascot until the workspace takes over and plays its wake.
+  if (!openingWorkspace && !(workspaceLogin && dialog?.open))
+    document.documentElement.removeAttribute('data-signing-in')
   account.removeAttribute('aria-busy')
   initialized = true
   if (checkPending) checkAccount()

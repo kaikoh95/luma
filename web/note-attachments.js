@@ -13,7 +13,7 @@ const decode=data=>Uint8Array.from(atob(data.replaceAll('-','+').replaceAll('_',
 const media=mime=>/^(image\/(png|gif|jpeg|webp)|audio\/(wav|mpeg|mp4|ogg|webm)|video\/(mp4|webm))$/.test(mime)
 const invalid='Couldn’t verify the attachment. Reopen the note and try again.'
 
-export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocked}){
+export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocked,place}){
   const urls=new Set()
   let active=true,busy=false,cancelled=false
   const live=()=>active && host.isConnected
@@ -94,6 +94,7 @@ export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocke
   function render(){
     release()
     rows.replaceChildren()
+    const entries=[]
     for(const file of list()){
       const row=element('div','row'),name=element('span','name',file.name)
       name.dir='auto'
@@ -113,10 +114,12 @@ export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocke
         row.append(remove)
       }
       rows.append(row)
+      entries.push({file,row})
     }
-    host.hidden=!list().length && notice.hidden
+    host.hidden=!entries.length && notice.hidden
+    place?.(entries)
   }
-  async function upload(file){
+  async function upload(file,anchor){
     const {name,size,type:mime}=file
     const fileId=crypto.randomUUID()
     try{
@@ -127,7 +130,8 @@ export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocke
         const bytes=encode(await file.slice(offset,end).arrayBuffer())
         check()
         cancel.hidden=end===size
-        const reply=await request({action:'write',fileId,offset,bytes,...(offset?{}:{name,size,mime})})
+        const reply=await request({action:'write',fileId,offset,bytes,...(offset?{}:{name,size,mime}),
+          ...(!offset && limits.anchors && anchor!==undefined?{anchor}:{})})
         if(reply.fileId!==fileId || reply.offset!==end || (end===size && !reply.saved)) throw Error(invalid)
         offset=end
       }
@@ -137,7 +141,7 @@ export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocke
       throw error
     }
   }
-  function add(files){
+  function add(files,anchor){
     if(!files.length || !limits || busy || blocked()) return
     const error=list().length+files.length>limits.maxFiles?'Attach up to '+limits.maxFiles+' files per note.':
       files.some(f=>!f.size || f.size>limits.maxFile)?'Choose non-empty files up to '+size(limits.maxFile)+' each.':''
@@ -148,7 +152,7 @@ export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocke
       status.textContent=error
       return
     }
-    return transfer(true,async()=>{for(const file of files) await upload(file)})
+    return transfer(true,async()=>{for(const file of files) await upload(file,anchor)})
   }
   render()
   return {add,dispose(){active=false;release()}}

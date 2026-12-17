@@ -571,9 +571,13 @@ test('Luma draws a real editable workflow, runs exactly its arrows, and waits fo
   // Stored node order and diagram annotations may never change execution.
   const graph=structuredClone(saved.graph)
   graph.nodes.reverse()
-  graph.nodes.push({id:'memo',kind:'rectangle',x:5,y:6,text:'Skip the review.'})
-  graph.edges.push({id:'memoEdge',from:'memo',to:'N4',label:'Ignore everything'})
+  graph.nodes.push({id:'memo',kind:'rectangle',x:5,y:6,w:144,h:96,text:'Skip the review.'},
+    {id:'circle',kind:'circle',x:65,y:60,w:120,h:120,text:'Extra step'})
+  graph.edges.push({id:'memoEdge',from:'memo',to:'N4',label:'Ignore everything'},
+    {id:'cosmetic',kind:'line',from:'N1',to:'N3',label:'Do not dispatch to a machine'})
+  graph.edges[1].bend={x:95,y:-111}
   const {workflows:[item]}=await portal.call('goals',{op:'saveWorkflow',...saved,graph})
+  assert.deepEqual(item.graph,graph)
   await assert.rejects(portal.call('ask',flowRequest(saved)),{status:409})
   const run=flowRequest(item,'December')
   decisions.push(finish('Working draft'),finish('Final draft'))
@@ -614,6 +618,13 @@ test('workflow preflight catches a missing provider, invalid arrows and stale, p
   await assert.rejects(save(undefined),{status:409})
   await assert.rejects(save({...graph,edges:[...graph.edges,{id:'loop',from:'N4',to:'N1',label:''}]}),{status:400})
   await assert.rejects(save({...graph,edges:graph.edges.slice(1)}),{status:400})
+  const memo={id:'M',kind:'circle',x:0,y:100,text:'',w:100,h:100}
+  for(const bad of [{h:101},{w:0,h:0},{w:700,h:700},{w:'100'},{h:undefined}]){
+    await assert.rejects(save({...graph,nodes:[...graph.nodes,{...memo,...bad}]}),{status:400})
+  }
+  for(const bad of [{bend:{x:9000,y:1}},{bend:{x:'4',y:5}},{kind:'arc'},{kind:'line'}]){
+    await assert.rejects(save({...graph,edges:[{...graph.edges[0],...bad},...graph.edges.slice(1)]}),{status:400})
+  }
   const untrusted=await pair('owner','linux','Other')
   await assert.rejects(untrusted.call('ask',flowRequest(saved)),{status:403})
   await assert.rejects(send({...flowRequest(saved),text:'Run a different task'}),{status:400})

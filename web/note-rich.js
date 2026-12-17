@@ -4,7 +4,7 @@ import {noteRows} from '/note-lines.js'
 // Markdown, never a source of HTML for storage, generation or copy/paste.
 const mark={bold:'**',italic:'*',underline:'<u>',code:'\x60'}
 const controls=[
-  ['bold','Bold','B'],['italic','Italic','I'],['underline','Underline','U'],['link','Link',''],
+  ['bold','Bold','B'],['italic','Italic','I'],['underline','Underline','U'],['link','Link',''],['attach','Attach files',''],
   ['code','Inline code','</>'],['fence','Code block',''],['bullet','Bulleted list','•'],['checklist','Insert checklist','☑'],['quote','Quote','❞'],
   ['undo','Undo','↶'],['redo','Redo','↷'],['source','Markdown','Markdown'],['workflow','Workflow','Workflow']
 ]
@@ -169,33 +169,43 @@ function tableView(rows,at,parts,marks){
   return block
 }
 
-// Use the same Markdown views as the editor, without mounting a draft,
-// autosaving, or giving checklist and diagram items edit handlers.
-export async function notePreview(surface,text){
-  if(!diagramModule && text.includes(diagramHeader)){
-    try{diagramModule=await import('/diagram.js')}catch{} // Show the original block offline.
+// A drawing occupies one block in the list regardless of its source length.
+export function longNotePreview(text){
+  if(!text.includes(diagramHeader)) return text.length>520 || text.split(/\r\n?|\n/,9).length>8
+  const rows=Array.from(noteRows(text))
+  let size=0,count=0
+  for(let i=0;i<rows.length;i++){
+    const stop=diagramEnd(rows,i)
+    if(stop>=0) i=stop
+    else size+=rows[i].raw.length
+    if(++count>8 || size>520) return true
   }
-  if(!surface.isConnected) return
-  const rows=Array.from(noteRows(text)),content=document.createDocumentFragment()
-  for(let i=0;i<rows.length;){
-    const stop=diagramModule?diagramEnd(rows,i):-1
+  return false
+}
+
+// Lay out text and task controls synchronously so focus can be restored by
+// line on refresh. Only the diagram thumbnails need another module.
+export async function notePreview(surface,text,{card=false,compact=false,task,anchors}={}){
+  const rows=Array.from(noteRows(text)),content=document.createDocumentFragment(),drawings=[]
+  let limit=compact?8:Infinity
+  for(let i=0;i<rows.length && i<limit;){
+    if(anchors) anchors.push(rows[i].offset)
+    const stop=diagramEnd(rows,i)
     if(stop>=0){
-      const svg=diagramModule.diagramPreview(text.slice(rows[i].offset,rows[stop].offset+3))
-      if(svg){
-        const drawing=node('div','ne-diagram')
-        drawing.append(svg)
-        content.append(drawing)
-        fitDiagram(svg)
-        i=stop+1
-        continue
-      }
+      const drawing=node('div','ne-diagram')
+      drawing.textContent='Diagram'
+      drawings.push({drawing,block:text.slice(rows[i].offset,rows[stop].offset+3)})
+      content.append(drawing)
+      limit+=stop-i
+      i=stop+1
+      continue
     }
     if(rows[i].opensFence){
       let end=i+1
       while(end<rows.length && !rows[end].closesFence) end++
       if(end<rows.length){
         const pre=node('pre','ne-code-block'),code=node('code')
-        code.textContent=rows.slice(i+1,end).map(row=>row.raw).join('\n')
+        code.textContent=rows.slice(i+1,Math.min(end,limit)).map(row=>row.raw).join('\n')
         pre.append(code)
         content.append(pre)
         i=end+1
@@ -204,22 +214,46 @@ export async function notePreview(surface,text){
     }
     const block=tableView(rows,i,[],null)
     if(block){
-      block.wrap.firstElementChild.removeAttribute('aria-description')
+      const table=block.wrap.firstElementChild
+      table.removeAttribute('aria-description')
+      if(compact && block.next>limit) while(table.rows.length>Math.max(1,limit-i-1)) table.deleteRow(-1)
       block.wrap.tabIndex=0
       content.append(block.wrap)
       i=block.next
       continue
     }
-    const {line,type}=lineView(rows[i++],[],null)
+    const row=rows[i++]
+    const {line,type}=lineView(row,[],null)
     if(type==='task'){
+      if(task && row.task){
+        content.append(task(row.line,row.task,line))
+        continue
+      }
       line.setAttribute('role','checkbox')
       line.setAttribute('aria-checked',line.dataset.checked)
       line.setAttribute('aria-disabled','true')
-
     }
+    if(card && !type && row.line===0 && row.raw.length<=100 && rows.length>1) line.classList.add('nl-lead')
     content.append(line)
   }
+  // Clicking a card (even on link text) should always open its reading
+  // view, where links are active. Never nest a link in a checkbox label.
+  if(card) for(const link of content.querySelectorAll('a')){
+    const label=node('span','ne-link')
+    label.append(...link.childNodes)
+    link.replaceWith(label)
+  }
   surface.replaceChildren(content)
+  if(!drawings.length) return
+  try{diagramModule??=await import('/diagram.js')}catch{return}
+  for(const {drawing,block} of drawings){
+    if(!surface.contains(drawing)) continue
+    const svg=diagramModule.diagramPreview(block)
+    if(svg){
+      drawing.replaceChildren(card?svg:diagramModule.diagramReader(svg))
+      fitDiagram(svg)
+    }else drawing.textContent='Diagram unavailable'
+  }
 }
 
 // Calendar arithmetic stays at local noon. Moving across a clock change
@@ -303,7 +337,7 @@ function dateDialog(){
   return dialog
 }
 
-export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
+export function noteRich(draft,{announce,blocked,insertChecklist,workflow,devices,attach}){
   const bar=node('div','ne-tools'),surface=node('div','ne-rich')
   const buttons={},past=[],future=[],events=new AbortController()
   const on=(el,type,fn)=>el.addEventListener(type,fn,{signal:events.signal})
@@ -322,16 +356,17 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
   on(style,'change',()=>command('heading',Number(style.value)))
   for(const [key,label,symbol] of controls){
     if(key==='checklist' && typeof insertChecklist!=='function') continue
-    if(key==='workflow' && !workflow) continue
+    if(key==='workflow' && !workflow || key==='attach' && !attach) continue
     const button=buttons[key]=node('button')
     button.type='button'
     button.dataset.format=key
     button.textContent=symbol
-    if(key==='link' || key==='fence'){
+    if(key==='attach') button.dataset.neAttach=''
+    if(key==='link' || key==='fence' || key==='attach'){
       const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path')
       svg.setAttribute('viewBox','0 0 24 24')
       svg.setAttribute('aria-hidden','true')
-      path.setAttribute('d',key==='link'?'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 1 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2':
+      path.setAttribute('d',key==='attach'?'m20 11-8.8 8.8a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 1 1-2.8-2.8l8.5-8.5':key==='link'?'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 1 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2':
         'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2M9 9l-3 3 3 3m6-6 3 3-3 3')
       svg.append(path)
       button.append(svg)
@@ -345,7 +380,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
       button.dataset.shortcut=shortcut.replace('Shift+','⇧')
     }
     on(button,'mousedown',event=>event.preventDefault())
-    on(button,'click',()=>command(key))
+    on(button,'click',key==='attach'?attach:()=>command(key))
     bar.append(button)
   }
   surface.setAttribute('role','textbox')
@@ -371,7 +406,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
     }
     for(const [key,button] of Object.entries(buttons)){
       if(key==='undo' || key==='redo') button.disabled=!(key==='undo'?past:future).length
-      else if(key==='checklist' || key==='workflow') continue
+      else if(key==='checklist' || key==='workflow' || key==='attach') continue
       else{
         button.disabled=surface.hidden && key!=='source'
         const pressed=key==='source'?surface.hidden:!surface.hidden &&
@@ -438,7 +473,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
     try{
       diagramModule??=await import('/diagram.js')
       if(unavailable() || draft.value!==text) return
-      const next=await diagramModule.editDiagram({block,maxLength,signal,allowDelete:!!block})
+      const next=await diagramModule.editDiagram({block,devices:devices?.(),maxLength,signal,allowDelete:!!block})
       if(unavailable() || signal.aborted) return
       if(draft.value!==text) return announce('The note changed. Reopen the diagram to edit the latest version.',true)
       if(next===null || next===block) return
@@ -541,6 +576,13 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
     const inside=parts.filter(p=>el.contains(p.node))
     const next=el.childNodes[pos]
     return (next && inside.find(p=>next.contains(p.node))?.start)??inside.at(-1)?.end??0
+  }
+  function dropPosition({clientX,clientY}){
+    if(surface.hidden) return
+    const pos=document.caretPositionFromPoint?.(clientX,clientY)
+    if(pos && surface.contains(pos.offsetNode)) return offset(pos.offsetNode,pos.offset)
+    const range=document.caretRangeFromPoint?.(clientX,clientY)
+    if(range && surface.contains(range.startContainer)) return offset(range.startContainer,range.startOffset)
   }
   // A single visual boundary may represent a closing marker, an opening
   // marker or both. Delete only visible graphemes, never the hidden syntax.
@@ -1078,7 +1120,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
     })
   }
   paint()
-  return {sync,focus,selection,replaceRange,diagram,date,link,surface,lineAt:pos=>rowAt(pos)?.line,dispose(){
+  return {sync,focus,selection,replaceRange,diagram,date,link,surface,dropPosition,lineAt:pos=>rowAt(pos)?.line,dispose(){
     events.abort()
     surface.replaceChildren()
     surface.remove()

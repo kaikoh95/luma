@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {site} from '../hub/cloud.js'
-import {parseDiagram} from '../web/diagram.js'
+import {encodeDiagram,parseDiagram} from '../web/diagram.js'
 import {portalFixture} from './portal-outbound-ui.js'
 
 await portalFixture(async ({page,hub,settled})=>{
@@ -17,6 +17,13 @@ await portalFixture(async ({page,hub,settled})=>{
   const place=async(x,y)=>{
     const bounds=await editor.locator('.dg-surface').boundingBox()
     await page.mouse.click(bounds.x+x*bounds.width/960,bounds.y+y*bounds.height/600)
+  }
+  const drag=async(locator,x,y)=>{
+    const from=await locator.boundingBox(),to=await editor.locator('.dg-surface').boundingBox()
+    await page.mouse.move(from.x+from.width/2,from.y+from.height/2)
+    await page.mouse.down()
+    await page.mouse.move(to.x+x*to.width/960,to.y+y*to.height/600,{steps:6})
+    await page.mouse.up()
   }
   const shape=async(name,x,y,value)=>{
     await tool(name)
@@ -35,6 +42,63 @@ await portalFixture(async ({page,hub,settled})=>{
   await page.getByRole('button',{name:'Instructions only',exact:true}).click()
   await form.locator('input').fill('Approval flow')
   await form.locator('textarea').fill('Turn the flow into a checklist.')
+  await button(form,'Add diagram').click()
+  const machines=editor.getByRole('combobox',{name:'Machine',exact:true})
+  const name=await machines.locator('option').nth(1).textContent()
+  assert(name)
+  await shape('Human',160,150,'Reviewer')
+  await tool('Luma intelligence')
+  await place(480,150)
+  await machines.click()
+  await editor.locator('.luma-dropdown [role=option]').nth(1).click()
+  await place(800,150)
+  assert.equal(await label.inputValue(),name)
+  await shape('Phase',800,410,'Check the facts')
+  await shape('Result',480,410,'Report')
+  await shape('Circle',160,410,'Inbox')
+  await drag(editor.locator('[data-handle=size]'),285,525)
+  const circle=await editor.locator('[data-kind=circle] ellipse').boundingBox()
+  assert(circle.width>140 && Math.abs(circle.width-circle.height)<1)
+  await tool('Arrow')
+  await place(160,150)
+  await editor.locator('[data-kind=luma]').hover()
+  await editor.locator('.dg-draft[data-kind=arrow]').waitFor()
+  await place(480,150)
+  await label.fill('Ask')
+  await drag(editor.locator('[data-handle=via]'),320,270)
+  await drag(editor.locator('[data-handle=b]'),480,410)
+  for(const kind of ['machine','human']){
+    const entity=editor.locator('[data-kind='+kind+']')
+    await entity.locator('.cs-art').waitFor()
+    // The machine wallpaper extends outside its clip path. Measure the SVG viewport.
+    const width=await entity.locator('.cs-art').evaluate(el=>el.getScreenCTM().a*el.viewBox.baseVal.width)
+    const orbit=await entity.locator('.dg-orbit').boundingBox()
+    assert(width>orbit.width*.5 && width<=orbit.width)
+  }
+  assert.equal(await editor.locator('[data-kind=luma] .dg-label').count(),1)
+  if(process.env.LUMA_SHOTS){
+    await page.screenshot({path:process.env.LUMA_SHOTS+'/diagram-entities.png'})
+    const theme=await page.evaluate(()=>document.documentElement.dataset.theme)
+    await page.evaluate(()=>document.documentElement.dataset.theme='dark')
+    await page.screenshot({path:process.env.LUMA_SHOTS+'/diagram-entities-dark.png'})
+    await page.evaluate(t=>document.documentElement.dataset.theme=t,theme)
+  }
+  await page.keyboard.press('Backspace')
+  assert.equal(await editor.locator('[data-kind=arrow]').count(),0)
+  await tool('Undo')
+  await tool('Insert diagram')
+  const source=await form.locator('.wf-canvas svg.dg-surface').getAttribute('aria-label')
+  assert(source.includes('G arrow A to E Ask'))
+  await button(form,'Edit diagram').click()
+  await editor.getByLabel('Selected object').selectOption('G')
+  const bend=Number(await editor.locator('[data-handle=via]').getAttribute('cy'))
+  assert(Math.abs(bend-270)<3)
+  await place(480,410)
+  await page.keyboard.press('Delete')
+  assert.equal(await editor.locator('[data-kind=arrow],[data-kind=result]').count(),0)
+  await tool('Cancel')
+  await tool('Discard')
+  await button(form,'Remove diagram').click()
   await button(form,'Add diagram').click()
   await shape('Rectangle',195,180,'Review')
   await shape('Decision',475,180,'Ready?')
@@ -62,13 +126,16 @@ await portalFixture(async ({page,hub,settled})=>{
   await tool('Zoom in')
   assert.match(await editor.locator('svg.dg-surface').getAttribute('viewBox'),/480 300$/)
   await tool('Fit canvas')
+  const fitted=await editor.locator('svg.dg-surface').getAttribute('viewBox')
+  assert(Number(fitted.split(' ')[2])<960)
   await tool('Insert diagram')
-  await form.locator('.wf-canvas svg').waitFor()
+  await form.locator('.wf-canvas svg.dg-surface').waitFor()
   await button(form,'Save workflow').click()
   await form.waitFor({state:'detached'})
   await settled()
   const diagram=hub.data.workflows[0].prompt.split('\n\n')[1]
   const objects=parseDiagram(diagram)
+  assert.equal(encodeDiagram(objects),diagram)
   assert.equal(objects.length,7)
   assert.deepEqual(objects.filter(o=>o.kind==='arrow').map(o=>[o.a,o.b,o.label]),[['A','B','Check'],['B','C','Yes']])
   const card=page.locator('#workflows article')
@@ -82,6 +149,13 @@ await portalFixture(async ({page,hub,settled})=>{
   await page.locator('.lm-chip').first().click()
   await page.locator('.lm-preview svg.dg-surface').waitFor()
   await page.click('#send')
+  await page.locator('#transcript .chat-rich svg.dg-surface').waitFor()
+  await button(page.locator('#transcript .chat-rich'),'Expand diagram').click()
+  const enlarged=page.getByRole('dialog',{name:'Diagram preview'})
+  await button(enlarged,'Zoom in').click()
+  assert(await enlarged.locator('.dg-viewport').evaluate(el=>el.scrollWidth>=1.9*el.clientWidth))
+  await button(enlarged,'Close').click()
+  await enlarged.waitFor({state:'detached'})
   await page.locator('#transcript .chat-rich svg.dg-surface').waitFor()
   assert.ok(JSON.stringify(calls).includes('Review'))
   assert.ok(JSON.stringify(calls).includes('Revise <draft>'))

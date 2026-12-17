@@ -16,7 +16,7 @@ async function surface(name,touch=false){
     if(path==='api/session') return route.fulfill({json:{nonce:'test',supabase:{email:true}}})
     if(path==='auth-client.js') return route.fulfill({contentType:'text/javascript',body:
       'export const createAuth=()=>({callback:async()=>null,emailSignIn:()=>new Promise(()=>{})})'})
-    if(path==='site.js' || path.endsWith('.css') && existsSync('site/public/'+path)) return route.fulfill({path:'site/public/'+path})
+    if(path==='site.js' || path==='signin-loading.js' || path.endsWith('.css') && existsSync('site/public/'+path)) return route.fulfill({path:'site/public/'+path})
     if(path==='theme.js' || path.endsWith('.css') && existsSync('web/'+path)) return route.fulfill({path:'web/'+path})
     if(route.request().resourceType()==='script') return route.fulfill({contentType:'text/javascript',body:''})
     return route.abort()
@@ -25,20 +25,29 @@ async function surface(name,touch=false){
   await page.evaluate(()=>{
     window.hits=0
     const button=document.createElement('button')
+    button.id='open-fixture'
     button.style.cssText='position:fixed;left:0;top:0;width:32px;height:32px;z-index:1'
     button.onclick=()=>hits++
     document.body.append(button)
   })
   return page
 }
+async function ring(field,want){
+  assert.deepEqual(await field.evaluate(el=>[document.activeElement===el,getComputedStyle(el).outlineStyle!=='none']),
+    [true,want],field+' keeps focus with the right ring')
+}
 try{
   const home=await surface('site/public/index.html',true)
   await home.locator('#signin').tap()
+  await ring(home.locator('#auth-title'),false)
   await home.fill('#auth-email','fixture@example.invalid')
   await home.touchscreen.tap(3,3)
   await home.waitForSelector('#auth-dialog',{state:'hidden'})
   await home.waitForFunction(()=>!document.getElementById('auth-email').value)
   assert.equal(await home.evaluate(()=>hits),0)
+  await home.locator('#signin').press('Enter')
+  await home.keyboard.press('Escape')
+  await home.waitForSelector('#auth-dialog',{state:'hidden'})
   await home.locator('#signin').tap()
   await home.fill('#auth-email','fixture@example.invalid')
   await home.fill('#auth-password','Test fixture only')
@@ -53,13 +62,29 @@ try{
       const panel=window.panel=document.getElementById(id)
       panel.style.cssText='padding:22px;background:white;width:320px;height:180px'
       document.body.append(panel)
-      panel.innerHTML='<textarea>Draft</textarea>'
+      panel.innerHTML='<textarea>Draft</textarea><a href="#local">Review</a><button>Cancel</button>'
       window.veto=true
       window.cancels=0
       panel.oncancel=e=>{cancels++;if(veto) e.preventDefault()}
-      panel.showModal()
+      document.getElementById('open-fixture').onclick=()=>panel.showModal()
     },id)
     const dialog=page.locator('#'+id)
+    const open=page.locator('#open-fixture')
+    await open.click()
+    await ring(dialog.locator('textarea'),false)
+    await dialog.locator('a').focus()
+    await ring(dialog.locator('a'),false)
+    await page.keyboard.press('Tab')
+    await ring(dialog.locator('button'),true)
+    await page.keyboard.press('Escape')
+    assert.equal(await page.evaluate(()=>cancels),1)
+    assert.ok(await dialog.isVisible(),'Escape respects the same cancellation guard as the backdrop')
+    await page.evaluate(()=>{veto=false})
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({state:'hidden'})
+    await open.press('Enter')
+    await ring(dialog.locator('textarea'),true)
+    await page.evaluate(()=>{veto=true;cancels=0})
     const {x,y}=await dialog.boundingBox()
     await page.mouse.click(x+8,y+8)
     await page.mouse.click(3,3,{button:'right'})

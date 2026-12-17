@@ -1,7 +1,7 @@
 import {noteRich} from '/note-rich.js'
 import {noteSource} from '/note-source.js'
 import {noteRecorder} from '/note-recorder.js'
-import {noteRows} from '/note-lines.js'
+import {noteRows,moveNoteAnchor} from '/note-lines.js'
 import {mentionField,promptLimit} from '/workflows.js'
 import {writingOptions} from '/agent-routing.js'
 
@@ -190,9 +190,16 @@ export function notePage(host,{recordingKey,note,autosave,attachmentsV1,writing,
     editor=noteEditor(body,{recordingKey,existing:!!note,text:note?.text||'',writing,references,autosave:!!autosave,save,close,
       files:autosave && attachmentsV1?{
         limits:attachmentsV1,list:()=>row?.attachments||[],
+        source:()=>row?.text||'',
         request:async data=>{
           if(!active()) throw Error('Reopen Notes to check this file.')
           const before=row
+          // The textarea uses LF even if the last checkpoint still has CRLF.
+          if(data.anchor!==undefined && row?.text.includes('\r\n')){
+            let anchor=data.anchor
+            for(let i=0;i<anchor;i++) if(row.text[i]==='\r' && row.text[i+1]==='\n') anchor++
+            data={...data,anchor}
+          }
           if(!row && data.action==='write') copyId??=crypto.randomUUID()
           const target=row?{id:row.id,...(['write','remove'].includes(data.action)?{version:row.version}:{})}:{draftId:copyId}
           const result=await request({op:'attachment',...data,...target})
@@ -240,9 +247,6 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
         <h2 class="ne-title"></h2>
         <span class="ne-sync" role="status" aria-atomic="true"></span>
         <button type="button" class="ne-btn ne-copy-note" hidden>Save a copy</button>
-        <button type="button" class="ne-btn" data-ne-attach aria-label="Attach files" title="Attach files" hidden>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m20 11-8.8 8.8a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 1 1-2.8-2.8l8.5-8.5"/></svg>
-        </button>
         <span class="ne-count" aria-live="off"></span>
       </div>
       <textarea class="ne-draft" aria-label="Note" dir="auto" rows="6" maxlength="5000" autocomplete="off"
@@ -968,11 +972,23 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
     mentions.open('Workflow')
     announce(passage?'Choose a workflow for the selected text.':'Choose a workflow for the full note.')
   }:null
-  const rich=noteRich(draft,{announce,blocked,insertChecklist,workflow})
-  const media=noteMedia(root,draft,rich,recorder,transcript,blocked)
-  const filePicker=find('attach'),fileButton=root.querySelector('[data-ne-attach]')
-  const attach=files && saver?()=>{if(!blocked()) filePicker.click()}:undefined
+  const filePicker=find('attach')
+  // Hold the insertion point while the native picker temporarily takes focus.
+  let uploadAt
+  const attach=files && saver?()=>{
+    if(blocked()) return
+    uploadAt=rich.selection()?.end??draft.selectionEnd
+    filePicker.click()
+  }:undefined
+  const rich=noteRich(draft,{announce,blocked,insertChecklist,workflow,devices:references?.devices,attach})
+  const media=noteMedia(root,draft,rich,recorder,transcript,blocked,id=>{
+    let anchor=files.list().find(file=>file.id===id)?.anchor
+    const source=files.source?.()??original
+    if(anchor!==undefined && source.includes('\r\n')) anchor=source.slice(0,anchor).replaceAll('\r\n','\n').length
+    return moveNoteAnchor(anchor,original,draft.value)??draft.value.length
+  })
   if(attach){
+    const fileButton=root.querySelector('[data-ne-attach]')
     const lock=value=>{
       transferring=value
       if(!value && !existing && files.list().length){
@@ -986,7 +1002,7 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
     }
     const ready=import('/note-attachments.js').then(({noteAttachments})=>{
       if(!current()) return
-      attachments=noteAttachments(find('files'),{...files,blocked,lock,checkpoint:async()=>{
+      attachments=noteAttachments(find('files'),{...files,blocked,lock,place:media.files,checkpoint:async()=>{
         if(!existing && draft.value && !draft.value.trim()) rich.replaceRange(0,draft.value.length,'')
         if(draft.value.length>max) throw Error('Shorten the note before attaching files.')
         lock(true)
@@ -995,19 +1011,19 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
       }})
       return attachments
     }).catch(()=>{if(current()) announce('Reopen Notes to load attachments.',true)})
-    const add=items=>{
+    const add=(items,at=rich.selection()?.end??draft.selectionEnd)=>{
       const selected=Array.from(items)
-      void ready.then(api=>{if(current()) return api?.add(selected)})
+      const anchor=!existing && !draft.value.trim()?0:Math.min(at,draft.value.length)
+      void ready.then(api=>{if(current()) return api?.add(selected,anchor)})
     }
-    fileButton.hidden=filePicker.disabled=false
-    fileButton.onclick=attach
-    filePicker.onchange=()=>{add(filePicker.files);filePicker.value=''}
+    filePicker.disabled=false
+    filePicker.onchange=()=>{add(filePicker.files,uploadAt);filePicker.value=''}
     for(const type of ['dragover','drop','paste']) body.addEventListener(type,event=>{
       const data=event.clipboardData||event.dataTransfer
       if(!data?.types.includes('Files')) return
       event.preventDefault()
       event.stopPropagation()
-      if(type!=='dragover' && !blocked()) add(data.files)
+      if(type!=='dragover' && !blocked()) add(data.files,type==='drop'?rich.dropPosition(event):undefined)
     },true)
   }
   const commands=noteCommands(root,rich,draft,{id:radioGroup+'-commands',announce,blocked,workflow,media,attach,
@@ -1037,46 +1053,71 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
 
 // Keep interactive controls outside contenteditable. Reserve the space after
 // the chosen row so neither copying nor an editor repaint touches live media.
-function noteMedia(root,draft,rich,recorder,transcript,blocked){
+function noteMedia(root,draft,rich,recorder,transcript,blocked,filePosition){
   const slot=root.querySelector('.ne-media'),body=slot.parentNode,{surface}=rich
   const panes={audio:slot.querySelector('.note-audio'),source:slot.querySelector('.ne-source')}
   const resume={audio:root.querySelector('.ne-return-audio'),source:root.querySelector('.ne-return-source')}
-  let anchor=0,row
+  let anchor=0,entries=[],reserved=new Set()
   function place(){
-    if(slot.hidden) return
-    const line=surface.hidden?null:rich.lineAt(anchor)
-    const next=line && (line.closest('.ne-table-wrap') || line)
-    if(row!==next){
-      row?.style.removeProperty('--ne-media-height')
-      row=next
+    const groups=new Map()
+    function add(node,at){
+      const line=surface.hidden?null:rich.lineAt(at)
+      const row=line?.closest('.ne-table-wrap')||line
+      if(!row) return
+      if(!groups.has(row)) groups.set(row,[])
+      groups.get(row).push(node)
     }
-    body.classList.toggle('ne-inline-media',!!row)
-    if(!row) return
-    row.style.setProperty('--ne-media-height',slot.offsetHeight+'px')
-    slot.style.top=row.getBoundingClientRect().bottom-body.getBoundingClientRect().top+'px'
+    if(!slot.hidden) add(slot,anchor)
+    for(const {row,file} of entries) add(row,filePosition(file.id))
+    body.classList.toggle('ne-inline-media',!!groups.size)
+    for(const row of reserved) if(!groups.has(row)) row.style.removeProperty('--ne-media-height')
+    reserved=new Set(groups.keys())
+    // Measure after applying the inline widths, then reserve all space
+    // before reading row positions. Multiple files can share one line.
+    for(const [row,items] of groups){
+      let height=0
+      for(const item of items){
+        item.style.setProperty('--ne-stack',height+'px')
+        height+=item.offsetHeight+(item===slot?0:8)
+      }
+      row.style.setProperty('--ne-media-height',height+'px')
+    }
+    const top=body.getBoundingClientRect().top
+    for(const [row,items] of groups){
+      const y=row.getBoundingClientRect().bottom-top
+      for(const item of items) item.style.top='calc('+y+'px + var(--ne-stack))'
+    }
   }
   const sizes=new ResizeObserver(place),changes=new MutationObserver(place)
+  function watch(){
+    sizes.disconnect()
+    changes.disconnect()
+    if(!slot.hidden || entries.length){
+      for(const node of [slot,surface,root.querySelector('.ne-tools'),root.querySelector('.ne-head')]) sizes.observe(node)
+      for(const {row} of entries) sizes.observe(row)
+      changes.observe(surface,{childList:true,attributeFilter:['hidden']})
+    }
+    place()
+  }
+  function files(items){entries=items;watch()}
   function reset(){
     sizes.disconnect()
     changes.disconnect()
     body.classList.remove('ne-inline-media')
-    row?.style.removeProperty('--ne-media-height')
-    row=null
+    for(const row of reserved) row.style.removeProperty('--ne-media-height')
+    entries=[]
+    reserved.clear()
   }
   function show(kind,mode){
     if(blocked()) return
     anchor=draft.selectionEnd
-    if(slot.hidden){
-      slot.hidden=false
-      for(const node of [slot,surface,root.querySelector('.ne-tools'),root.querySelector('.ne-head')]) sizes.observe(node)
-      changes.observe(surface,{childList:true,attributeFilter:['hidden']})
-    }
+    slot.hidden=false
     const pane=panes[kind]
     pane.hidden=false
     resume[kind].hidden=true
     if(kind==='audio') recorder.open(mode)
     else transcript.open()
-    place()
+    watch()
     pane.scrollIntoView({block:'nearest',inline:'nearest'})
   }
   function hide(kind){
@@ -1085,12 +1126,12 @@ function noteMedia(root,draft,rich,recorder,transcript,blocked){
     resume[kind].hidden=kind==='audio'?!recorder.hasDraft:!transcript.dirty
     if(panes.audio.hidden && panes.source.hidden){
       slot.hidden=true
-      reset()
+      watch()
     }
     rich.focus()
   }
   for(const kind of Object.keys(resume)) resume[kind].onclick=()=>show(kind)
-  return {show,hide,dispose:reset}
+  return {show,hide,files,dispose:reset}
 }
 
 // The query lives at the caret so keyboard, dictation and touch input all

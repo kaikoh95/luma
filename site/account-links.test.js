@@ -335,7 +335,7 @@ test('quota is per account and a released slot can be used again',async t=>{
 test('ACL cookies belong to one login and remote approval cannot override a revoked local grant',async t=>{
   const {config,alice,id,key,create,exchange,file,machine} = await setup(t,provider)
   const pin = await create(), racing = await create()
-  const options = {...config,supabase:{...provider.supabase,acl:true}}
+  const options = {...config,supabase:{...provider.supabase,acl:true,passportClientId:randomUUID()}}
   const post = caller(tasks(options),machine), identify = identity(options), get = caller(identify)
   const user = {id,email:'fake@example.test',aud:'authenticated',role:'authenticated',is_anonymous:false,
     email_confirmed_at:new Date(Date.now()-10000).toISOString()}
@@ -350,6 +350,8 @@ test('ACL cookies belong to one login and remote approval cannot override a revo
     assert.equal(target.origin,provider.supabase.url)
     assert.ok(options.headers.Authorization==='Bearer '+jwt)
     if (target.pathname==='/auth/v1/user') return Response.json(user)
+    if (target.pathname==='/rest/v1/rpc/kaikoh_sign_in_methods')
+      return Response.json({passkey:true,password:false,google:true,ignored:'unrelated'})
     assert.equal(target.pathname,'/rest/v1/pool_access')
     checks++
     if (failure) return new Response(null,{status:failure})
@@ -398,6 +400,14 @@ test('ACL cookies belong to one login and remote approval cannot override a revo
     const receipt = await exchange(pin,first.session,false,post)
     return post({op:'link',receipt,pin,box:token()},first.session,status)
   }
+  const verifier=token(),challenge=createHash('sha256').update(verifier).digest('hex')
+  await post({op:'startDevice',challenge,label:'macos'})
+  await post({op:'claimDevice',challenge},first.session)
+  const computer=await post({op:'finishDevice',verifier})
+  assert.deepEqual(computer.methods,{passkey:true,password:false,google:true})
+  assert.equal(computer.name,user.email)
+  assert.equal(JSON.stringify(computer).includes(jwt),false)
+  assert.doesNotMatch(readFileSync(file,'utf8'),/passkey|password|fake@example/)
   const grant = await bind(pin,200)
   assert.ok(allowed.has(grant.id) && !readFileSync(file,'utf8').includes(jwt))
   removeDuringAdd = true

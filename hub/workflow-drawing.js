@@ -39,15 +39,16 @@ export function workflowDrawing(steps,machines){
 
 // Keep the transcript preview self contained. Opening the receipt shows the
 // full editable workflow, even when the preview shortens a long instruction.
-export function workflowPreview({nodes,edges}){
+export function workflowPreview({nodes,edges},machines=[]){
   const cols=Math.min(5,Math.ceil(Math.sqrt(nodes.length*1.6)))
   const width=Math.floor(960/cols),height=Math.floor(600/Math.ceil(nodes.length/cols))
   const label=s=>Array.from(s.replace(/[\p{C}\s]+/gu,' ')).slice(0,40).join('')
   const names={human:'Human',luma:'Luma intelligence',result:'Result'}
-  const shapes=nodes.map(({kind,text,id},i)=>{
+  const shapes=nodes.map(({kind,text,id,machineId},i)=>{
     const row=Math.floor(i/cols),col=row%2?cols-1-i%cols:i%cols
     const h=Math.min(72,height-24)
-    return {id,kind:kind==='human'||kind==='result'?'oval':'box',label:label(names[kind]||text),
+    const platform=kind==='machine'?machines.find(d=>d.id===machineId)?.platform:undefined
+    return {id,kind,platform,label:label(text||names[kind]||kind),
       x:col*width+22,y:row*height+Math.floor((height-h)/2),w:width-44,h}
   })
   const block=encodeDiagram([...shapes,...edges.map(e=>({kind:'arrow',id:e.id,a:e.from,b:e.to,label:label(e.label)}))])

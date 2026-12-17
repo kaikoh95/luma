@@ -172,7 +172,9 @@ On upgrade, Agent ignores previous manual step limits and selections of built-in
 
 ## Workflows and goals
 
-In **Workflows → New workflow**, connect **Human → Luma intelligence → Machine → Phase → Result**. Drag the nodes to arrange them. Select a node or arrow to edit it. Follow one continuous path, with a phase after each machine. Arrows determine the order and their labels become instructions. Text boxes and shapes are for readers only.
+In **Workflows → New workflow**, connect **Human → Luma intelligence → Machine → Phase → Result**. Drag the nodes to arrange them. Select a node or arrow to edit it. Follow one continuous path, with a phase after each machine. Arrows determine the order and their labels become instructions. Text boxes, shapes and plain lines are for readers only.
+
+Choose a starting node and point at the destination to preview an arrow. Drag an endpoint to reconnect it or the middle handle to bend it. Resize shapes with the corner handle. Zoom in for detail or fit the whole workflow to the canvas. Backspace or Delete removes a selected item. While editing a label, those keys edit its text. Escape or a click outside the editor keeps a temporary draft in this workspace. Cancel discards it.
 
 - Leave the first Human blank to start immediately after review. Add a question there or later to pause for an answer in chat. The workspace banner takes you back to pending requests.
 - Give Luma instructions to run a step on the coordinator. A blank Luma node routes work without an extra model call. A blank Result returns the final reply.

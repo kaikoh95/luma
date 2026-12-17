@@ -36,6 +36,8 @@ export async function portalFixture(test,{hasTouch=false}={}){
       const reply=json=>route.fulfill({json})
       if(url.origin===site){
         if(path==='/api/session') return reply({user:{name:'Alex',email:'alex@example.test'},binding,sync:true,
+          ...(fixture.methods?{provider:'supabase',supabase:{passportClientId:'test'},
+            ...(req.headers()['x-luma-methods'] && req.headers()['x-luma-binding']===binding?{methods:fixture.methods}:{})}:{}),
           ...(req.headers()['x-luma-pools']?{poolKey:key.toString('base64url')}:{})})
         if(path==='/api/tasks' && req.headers()['x-luma-binding']===binding){
           const p=req.postDataJSON()
@@ -51,7 +53,7 @@ export async function portalFixture(test,{hasTouch=false}={}){
             return reply(result)
           }
         }
-        if(['/install-page.js','/install-page.css','/builds.js','/release.js','/assist.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/browser-review.js','/browser-surface.js','/browser-surface.css','/browser-review.css','/conductor.js','/conductor.css','/voice-session.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/workspace-home.css','/chat-history.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/workflow-plan.js','/workflow-canvas.js','/workflow-canvas.css','/diagram.js','/constellation.css','/constellation.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js',
+        if(['/account-methods.js','/install-page.js','/install-page.css','/builds.js','/release.js','/assist.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/browser-review.js','/browser-surface.js','/browser-surface.css','/browser-review.css','/conductor.js','/conductor.css','/voice-session.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/workspace-home.css','/chat-history.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/workflow-plan.js','/workflow-canvas.js','/workflow-canvas.css','/diagram.js','/constellation.css','/constellation.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js',
             '/run-stream.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-attachments.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(path))
           return route.fulfill({path:'web'+path})
         if(workspaceRoute(path)) return route.fulfill({path:'site/public/workspace.html'})

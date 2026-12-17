@@ -148,13 +148,13 @@ function format(text){
     const content=source.slice(start*2,finish*2-1).join('')
     const code=node('code',pre,content)
     if(lang==='luma-diagram' && content.length<8000){
-      void import('/diagram.js').then(({diagramPreview})=>{
+      void import('/diagram.js').then(({diagramPreview,diagramReader})=>{
         const drawing=diagramPreview('```luma-diagram\n'+content+'\n```')
         if(!drawing) return
         const details=node('details',panel)
         node('summary',details,'Diagram source')
         details.append(pre)
-        panel.insertBefore(drawing,details)
+        panel.insertBefore(diagramReader(drawing),details)
       }).catch(()=>{}) // Keep the source if the renderer is unavailable.
     }
     const status=node('span',panel)

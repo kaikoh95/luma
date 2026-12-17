@@ -67,6 +67,21 @@
 .wc-wires path:last-child{stroke:var(--wc-line);stroke-width:2}
 .wc-dashed path:last-child{stroke-dasharray:6 6;stroke:var(--wc-violet)}
 .wc-wires g:is(:hover,.wc-active) path:last-child{stroke:var(--wc-accent);stroke-width:3.5}
+.wc-wires .wc-preview:last-child{pointer-events:none;stroke-dasharray:6 5;stroke-width:3;stroke:var(--wc-accent)}
+.wc-wires .wc-rewiring{opacity:.24}
+.wc-board button.wc-grip,.wc-board button.wc-grip:is(:hover,:active,:focus){
+  position:absolute;display:grid;grid-template:100% / 100%;place-items:center;gap:0;transform:translate(-50%,-50%);
+  border:0;border-radius:50%;padding:0;min-width:0;min-height:0;background:none;
+  width:var(--wc-hit);height:var(--wc-hit);cursor:crosshair
+}
+.wc-grip::after{
+  content:'';width:42%;height:42%;box-sizing:border-box;
+  border:2px solid var(--wc-surface);border-radius:50%;background:var(--wc-accent);box-shadow:0 0 0 1px var(--wc-accent)
+}
+.wc-board button.wc-grip[data-grip=size]{cursor:nwse-resize}
+.wc-grip[data-grip=size]::after{border-radius:2px}
+.wc-grip:hover::after{transform:scale(1.2)}
+.wc-board.wc-linking button.wc-grip{visibility:hidden}
 .wc-board button:is(.wc-label,.wc-node),.wc-board button:is(.wc-label,.wc-node):is(:hover,:active,:focus){
   display:flex;position:absolute;align-items:center;flex-direction:column;gap:0;
   cursor:pointer;width:144px;height:auto;min-width:0;min-height:0;max-width:none;
@@ -106,7 +121,7 @@
 .wc-board .wc-orbit .wc-icon{width:32px;height:32px;color:var(--wc-accent);stroke-width:1.7}
 .wc-node[data-kind=phase] .wc-orbit{background:var(--wc-lilac)}
 .wc-node[data-kind=phase] .wc-icon{color:var(--wc-violet)}
-.wc-node:is(:hover,[aria-pressed=true]) .wc-orbit{
+.wc-node:is(:hover,[aria-pressed=true],.wc-destination) .wc-orbit{
   border-color:var(--wc-accent);box-shadow:0 0 0 2px var(--wc-sky),0 0 0 4px var(--wc-accent),0 0 26px var(--wc-mist)
 }
 .wc-node :is(.wc-title,.wc-sub){
@@ -126,7 +141,7 @@
   background:var(--wc-violet);color:var(--wc-surface);font-size:11px;font-weight:650;letter-spacing:.01em
 }
 .wc-board button.wc-annotation,.wc-board button.wc-annotation:is(:hover,:active,:focus){
-  pointer-events:auto;isolation:isolate;width:134px;height:70px;justify-content:center;
+  pointer-events:auto;isolation:isolate;box-sizing:border-box;justify-content:center;
   padding:6px 10px;transform:translate(-50%,-50%)
 }
 .wc-annotation::before{
@@ -134,16 +149,20 @@
   border-radius:12px;z-index:-1
 }
 .wc-annotation[data-kind=text]::before{background:none;border-color:transparent}
-.wc-annotation[data-kind=ellipse]::before{border-radius:50%}
-.wc-annotation[data-kind=diamond]::before{inset:1px 33px;transform:scaleX(1.5) rotate(45deg);border-radius:6px}
+.wc-annotation:is([data-kind=ellipse],[data-kind=circle])::before{border-radius:50%}
 .wc-annotation .wc-title{
-  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;white-space:pre-wrap;
-  background:none;overflow-wrap:anywhere;max-width:112px;font-size:var(--wc-detail);font-weight:550
+  white-space:pre-wrap;background:none;overflow-wrap:anywhere;max-height:100%;
+  font-size:var(--wc-detail);font-weight:550
 }
-.wc-annotation:is([data-kind=ellipse],[data-kind=diamond]) .wc-title{max-width:94px;-webkit-line-clamp:2}
-.wc-board .wc-compact button.wc-annotation[data-kind=text]{width:164px;padding:0}
-.wc-compact .wc-annotation[data-kind=text] .wc-title{max-width:100%}
-.wc-annotation:is([aria-pressed=true],:hover)::before{border:2px solid var(--wc-accent)}
+.wc-annotation:is([data-kind=ellipse],[data-kind=circle]) .wc-title{max-width:80%;max-height:78%}
+.wc-annotation[data-kind=diamond] .wc-title{max-width:65%;max-height:52%}
+.wc-annotation:is([aria-pressed=true],:hover,.wc-destination)::before{border:2px solid var(--wc-accent)}
+.wc-annotation[data-kind=diamond]::before,.wc-annotation[data-kind=diamond]::after{
+  content:'';position:absolute;z-index:-1;inset:0;border:0;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%);
+  background:var(--wc-violet);border-radius:0
+}
+.wc-annotation[data-kind=diamond]:is([aria-pressed=true],:hover,.wc-destination)::before{background:var(--wc-accent)}
+.wc-annotation[data-kind=diamond]::after{inset:3px;background:var(--wc-lilac)}
 .wc-board.wc-linking,.wc-board.wc-linking .wc-node{cursor:crosshair}
 .wc-board.wc-grab,.wc-board.wc-grab .wc-node{cursor:grabbing}
 .wc-editor .wc-inspector{gap:6px;min-height:64px;scroll-margin-block-end:68px}

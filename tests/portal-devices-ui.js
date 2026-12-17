@@ -87,8 +87,13 @@ try{
   await page.waitForURL(site+'/#signin-workspace')
   assert.equal(await page.evaluate(()=>sessionStorage.length),1)
   login=credential
+  await page.emulateMedia({reducedMotion:'no-preference'})
   await next('')
+  await page.locator('#portal-loading.la-awake').waitFor()
+  assert(await dialog.isHidden())
   await code.waitFor()
+  assert.equal(await page.locator('[data-luma-pending]').count(),0)
+  await page.emulateMedia({reducedMotion:'reduce'})
   assert.equal(await code.textContent(),'A13DCFA0')
   assert.equal(await page.evaluate(()=>sessionStorage.length),0)
   assert.equal(await confirm.innerText(),'Sign in on computer')

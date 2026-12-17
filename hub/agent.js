@@ -81,7 +81,7 @@ const builtins=[
 ].map(([id,name,description])=>({id,name,description,group:id.startsWith('machines.')?'Machines':'Connectors'}))
 const allowedKeys=(input,names)=>requireThat(Object.keys(input).every(k=>names.includes(k)),400,'Unexpected tool arguments.')
 const diagramGuide=[
-  'To draw in a chat answer or workflow prompt, include a Markdown block as below. Use unique IDs A-Z optionally followed by 1-2 digits. Nodes are box, oval, diamond or text with x y width height in canvas pixels. Edges connect node IDs or x,y points. JSON-quote all labels.',
+  'For a drawing in a chat answer or instructions, use the block below. Drawings are illustrations only. IDs are A-Z optionally followed by 1-2 digits. Nodes are human, luma, machine, phase, result, box, oval, circle (equal sides), diamond or text with x y width height in canvas pixels. Label machines by name. Edges connect node IDs or x,y points with an optional bend via x,y. JSON-quote all labels.',
   '```luma-diagram','canvas 960 600','A box 60 40 180 80 "Start"','B oval 450 100 160 100 "End"',
   'C arrow A -> B "Next"','D line A -- 70,400 "Label"','```'
 ].join('\n')
@@ -113,7 +113,7 @@ function workflowInput(input,drawings,machines){
     requireThat(typeof name==='string' && name.trim() && typeof prompt==='string' && !referencePrompt(prompt) &&
       prompt.length<=600 && !prompt.includes('```'),400,'Add a name and up to 600 characters of workflow instructions.')
     const graph=workflowDrawing(input.steps,machines)
-    return {name:name.trim(),prompt:prompt.trim(),graph,diagram:workflowPreview(graph)}
+    return {name:name.trim(),prompt:prompt.trim(),graph,diagram:workflowPreview(graph,machines)}
   }
   allowedKeys(input,drawings?['name','prompt','diagram']:['name','prompt'])
   const {name}=input

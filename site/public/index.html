@@ -84,6 +84,7 @@
   <link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/site.css">
   <link rel="stylesheet" href="/auth.css">
+  <script src="/signin-loading.js"></script>
   <script src="/site.js" defer></script>
   <link rel="stylesheet" href="/theme.css">
   <script src="/theme.js"></script>
@@ -147,6 +148,11 @@
     <p id="logout-notice" class="wrap" role="alert" hidden>You’re signed out of Luma. We couldn’t confirm sign-out from kaikoh.io. <a href="https://kaikoh.io/account" rel="noreferrer">Open your kaikoh.io account</a> and sign out there.</p>
     <div id="notice" class="wrap" role="status" hidden><span></span><button id="retry">Try again</button></div>
   </header>
+  <div id="signin-loading" class="la-splash luma-skeleton page-load">
+    <span class="la-sleeper" data-mood="sleeping" aria-hidden="true"><span class="run-luma"><i></i><b></b><em></em></span></span>
+    <span role="status">Waking Luma…</span>
+    <a href="/workspace" class="la-reload">Open workspace</a>
+  </div>
   <dialog id="auth-dialog" aria-labelledby="auth-title" aria-describedby="auth-subtitle">
     <button type="button" id="auth-close" aria-label="Close"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
     <div class="auth-logo" aria-hidden="true">
@@ -198,23 +204,13 @@
       <h1>Account settings</h1>
       <p id="settings-guest">Log in to manage your account.</p>
       <div id="settings-member" hidden>
-        <div class="identity"><strong id="account-name" dir="auto"></strong><span id="email" dir="auto"></span></div>
-          <section id="passport-settings" aria-labelledby="methods-title" hidden>
-            <h2 id="methods-title">Sign-in methods</h2>
-            <ul aria-live="polite" aria-busy="true">
-              <li data-method="passkey">
-                <span>Passkey</span><span class="method-state">Checking…</span>
-                <a href="https://kaikoh.io/account#passkey" target="_blank" rel="noopener noreferrer">Manage</a>
-              </li>
-              <li data-method="password">
-                <span>Email and password</span><span class="method-state">Checking…</span>
-                <a href="https://kaikoh.io/account#password" target="_blank" rel="noopener noreferrer">Manage</a>
-              </li>
-              <li data-method="google">
-                <span>Google</span><span class="method-state">Checking…</span>
-                <a href="https://kaikoh.io/account#google" target="_blank" rel="noopener noreferrer">Manage</a>
-              </li>
-            </ul>
+        <div class="workspace-profile">
+          <span class="account-avatar" aria-hidden="true"></span>
+          <div><strong id="account-name" dir="auto"></strong><small id="email" dir="auto"></small></div>
+        </div>
+          <section id="passport-settings" class="signin-methods" aria-labelledby="methods-title" hidden>
+            <div class="method-heading"><h2 id="methods-title">Sign-in methods</h2><small>Manage on kaikoh.io</small></div>
+            <ul aria-live="polite" aria-busy="true"></ul>
           </section>
           <div id="passkey-settings" hidden>
             <button id="register-passkey" type="button"><svg aria-hidden="true"><use href="#key"/></svg>Add a passkey</button>

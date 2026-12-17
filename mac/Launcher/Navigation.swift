@@ -153,6 +153,7 @@ final class DashboardNavigation {
 enum DashboardLink {
     static let guide = URL(string: "https://github.com/kaikoh95/luma/blob/main/docs/self-hosting.md")!
     static let support = URL(string: "https://buymeacoffee.com/kaikoh")!
+    static let methods = ["passkey", "password", "google"].map { "https://kaikoh.io/account#" + $0 }
     static let install = LocalServer.origin.appendingPathComponent("install")
     private static let latest = "https://github.com/kaikoh95/luma/releases/latest"
     static let releases = [latest] + [
@@ -161,6 +162,7 @@ enum DashboardLink {
 
     static func accepts(_ url: URL) -> Bool {
         let raw = url.absoluteString
+        if methods.contains(raw) { return true }
         if let part = url.fragment, raw.hasPrefix("https://luma.kaikoh.io/workspace#") {
             if part.hasPrefix("device=") {
                 return part.range(of: #"^device=[a-f0-9]{64}$"#, options: .regularExpression) != nil
@@ -193,6 +195,7 @@ enum DashboardLink {
         (() => {
             let pending
             const releases = new Set(['\(releases.joined(separator: "', '"))'])
+            const methods = new Set(['\(methods.joined(separator: "', '"))'])
             const install = '\(install.absoluteString)'
             const valid = link => {
                 if (!link?.isConnected || document.hidden || !document.hasFocus() || !link.getClientRects().length ||
@@ -205,6 +208,9 @@ enum DashboardLink {
                 if (link.matches('main[data-page="chat"] #agent-handoff #handoff-site > a#handoff-open-site[href]')) return true
                 if (link.matches('dialog#dialog[open] #modal .modal-body a#workspace-signin[href]'))
                     return link.href.split('#')[0] === 'https://luma.kaikoh.io/workspace' && (!link.hash || /^#(device=|pair=)/.test(link.hash))
+                if (link.matches('#workspace-account #passport-settings li[data-method] > a[href]'))
+                    return methods.has(link.href) && link.getAttribute('href') === link.href &&
+                        link.hash === '#' + link.parentElement.dataset.method
                 if (link.matches('#app > aside #account-panel > a#account-support[href]'))
                     return link.href === '\(support.absoluteString)'
                 if (!link.matches('dialog#dialog[open] #modal .modal-body > footer.settings-help > a[href]')) return false

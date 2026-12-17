@@ -40,7 +40,7 @@ const browser=await chromium.launch({channel:existsSync('/Applications/Google Ch
 const ctx=await browser.newContext({viewport:{width:392,height:830},reducedMotion:'reduce'})
 const errors=[]
 const conflicts=[]
-let holdSave
+let holdSave,verifyLogin
 function monitor(tab){
   tab.on('pageerror',e=>errors.push(e.message))
   tab.on('console',m=>{
@@ -196,6 +196,7 @@ async function proxy(route,r,url){
   const tab=r.frame().page()
   const op=url.pathname==='/api/tasks'?r.postDataJSON():null
   if(op?.op==='saveTranscript' && tab===probe) await holdSave?.()
+  if(url.pathname==='/api/session' && tab===probe && verifyLogin) await verifyLogin.promise
   const headers=await r.allHeaders()
   // Chromium adds Fetch Metadata after Playwright's interception point.
   // Reconstruct the missing header only for a verified same-origin page fetch.
@@ -777,10 +778,28 @@ try {
   await page.locator('#account-login').click()
   assert.equal(await page.textContent('#status'),'')
   assert.equal(page.url(),entry)
-  // The shared callback restores History, including before the first pairing.
-  await page.getByRole('button',{name:'Continue with kaikoh.io'}).click()
+  // The provider returns to /. Delay verification and observe the outgoing
+  // page too. A fast redirect must not hide a flash of the public homepage.
+  verifyLogin=Promise.withResolvers()
+  try{
+    await page.getByRole('button',{name:'Continue with kaikoh.io'}).click()
+    await page.locator('#signin-loading .run-luma').waitFor()
+    assert(await page.isVisible('#signin-loading [role=status]'))
+    assert(await page.isHidden('#luma-landing'))
+    assert(await page.isHidden('body > header'))
+    await page.evaluate(()=>addEventListener('pagehide',()=>{
+      const splash=document.querySelector('#signin-loading')
+      if(splash.getClientRects().length && !document.querySelector('#luma-landing').getClientRects().length)
+        sessionStorage.setItem('test-splash','visible')
+    },{once:true}))
+  }finally{verifyLogin.resolve();verifyLogin=null}
   await page.waitForURL(host+'/workspace/history')
   await page.waitForSelector('#connect:visible')
+  assert.equal(await page.evaluate(()=>{
+    const previous=sessionStorage.getItem('test-splash')
+    sessionStorage.removeItem('test-splash')
+    return previous
+  }),'visible')
   assert.equal(await page.evaluate(()=>sessionStorage.length),0)
   await page.reload()
   await page.waitForSelector('#connect:visible')
@@ -852,16 +871,18 @@ try {
     assert.deepEqual(await rows.locator('a').evaluateAll(links=>links.map(a=>a.href)),
       ['passkey','password','google'].map(name=>'https://kaikoh.io/account#'+name))
   }
-  await checkMethods(['Not set up','Set up','Not linked'],['Add passkey','Manage','Link Google'])
+  await checkMethods(['Not set up','Set up','Not linked'],['Add passkey','Change password','Link Google'])
   const firstMethod=rows.first()
-  assert(await firstMethod.evaluate(row=>row.clientHeight<65 && !row.querySelector('a').matches('[hidden]')))
+  assert(await firstMethod.evaluate(row=>row.clientHeight<112 &&
+    row.querySelector('a').getBoundingClientRect().left>row.querySelector('.method-title').getBoundingClientRect().right &&
+    row.querySelector('p').textContent.includes('fingerprint')))
   await page.setViewportSize({width:320,height:640})
   assert(await page.locator('#passport-settings').evaluate(panel=>panel.scrollWidth<=panel.clientWidth))
   await accessibility(page,'sign-in methods')
   await page.setViewportSize({width:1280,height:840})
   methodState={passkey:true,password:false,google:true}
   await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
-  await checkMethods(['Set up','Not set up','Linked'],['Manage','Set password','Manage'])
+  await checkMethods(['Set up','Not set up','Linked'],['Manage passkeys','Set password','Manage Google'])
   methodState=null
   await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
   await checkMethods(Array(3).fill('Unavailable'),Array(3).fill('Manage'))

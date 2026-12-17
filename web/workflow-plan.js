@@ -1,7 +1,9 @@
 // Shared by the editor and coordinator. Coordinates, notes and shape labels
 // never decide what runs. Only the arrows between task nodes define the route.
-const kinds=new Set(['human','luma','machine','phase','result','text','rectangle','diamond','ellipse'])
-const annotations=new Set(['text','rectangle','diamond','ellipse'])
+const annotations=new Set(['text','rectangle','diamond','ellipse','circle'])
+const kinds=new Set(['human','luma','machine','phase','result',...annotations])
+export const workflowAnnotation=n=>annotations.has(n.kind)
+export const workflowSize={min:56,max:640}
 const id=value=>typeof value==='string' && /^[a-zA-Z0-9_-]{1,48}$/.test(value)
 const point=value=>Number.isFinite(value) && Math.abs(value)<=8000
 const plain=(value,max)=>typeof value==='string' && value.length<=max &&
@@ -18,6 +20,12 @@ export function workflowPlan(input){
       'Check each node and use up to 400 characters per node.')
     const {kind,x,y,text}=n
     const node={id:n.id,kind,x,y,text}
+    if(n.w!==undefined || n.h!==undefined){
+      check(workflowAnnotation(n) && [n.w,n.h].every(d=>Number.isFinite(d) && d>=workflowSize.min && d<=workflowSize.max) &&
+        (kind!=='circle' || n.w===n.h),'Resize the shape within the workflow canvas limits.')
+      node.w=n.w
+      node.h=n.h
+    }
     if(n.choice!==undefined){
       const choice=n.choice
       check(['machine','luma','phase'].includes(kind) && plain(choice?.id,200) && choice.id.trim() &&
@@ -41,7 +49,15 @@ export function workflowPlan(input){
     ids.add(e.id)
     const {id:edgeId,from,to,label}=e
     const edge={id:edgeId,from,to,label}
-    if(!annotations.has(items.get(from).kind) && !annotations.has(items.get(to).kind)){
+    if(e.bend!==undefined){
+      check(point(e.bend?.x) && point(e.bend?.y),'Move the arrow bend back onto the canvas.')
+      edge.bend={x:e.bend.x,y:e.bend.y}
+    }
+    // A line is a drawing, never a handoff. Both its endpoints may be steps.
+    if(e.kind!==undefined){
+      check(e.kind==='line','Use an arrow or a line.')
+      edge.kind='line'
+    }else if(!workflowAnnotation(items.get(from)) && !workflowAnnotation(items.get(to))){
       check(!next.has(from) && !previous.has(to),'Give each step one path forward. Branches cannot run yet.')
       next.set(from,edge)
       previous.add(to)
@@ -102,7 +118,7 @@ export function workflowTarget(graph,id){
   while(node && !seen.has(node.id)){
     if(node.kind==='machine' || node.kind==='luma') return node
     seen.add(node.id)
-    const links=graph.edges.filter(e=>e.to===node.id && graph.nodes.some(n=>n.id===e.from && !annotations.has(n.kind)))
+    const links=graph.edges.filter(e=>e.kind!=='line' && e.to===node.id && graph.nodes.some(n=>n.id===e.from && !workflowAnnotation(n)))
     if(links.length!==1) return
     node=graph.nodes.find(n=>n.id===links[0].from)
   }

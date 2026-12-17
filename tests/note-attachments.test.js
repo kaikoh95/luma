@@ -7,6 +7,7 @@ import {join} from 'node:path'
 import {Hub} from '../hub/core.js'
 import {Goals} from '../hub/goals.js'
 import {handleOrganizer} from '../hub/organizer.js'
+import {moveNoteAnchor} from '../web/note-lines.js'
 import {fixture} from './cloud-fixture.js'
 
 globalThis.location={origin:'https://fixture.invalid'}
@@ -40,7 +41,7 @@ test('local and encrypted owner portal attach, edit, reopen and remove media acr
   const bytes=Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),randomBytes(chunkSize+37)])
   for(const from of [local,remote]){
     const draft=await from({op:'draft',id:note.id})
-    assert.deepEqual(draft.attachmentsV1,{chunkSize,maxFile,maxFiles})
+    assert.deepEqual(draft.attachmentsV1,{chunkSize,maxFile,maxFiles,anchors:true})
   }
   const start=upload(note,bytes.subarray(0,chunkSize),{name:'Private:圖.png',size:bytes.length})
   const {fileId,offset}=await remote(start)
@@ -70,6 +71,53 @@ test('local and encrypted owner portal attach, edit, reopen and remove media acr
   assert.equal(removed.saved.attachments,undefined)
   assert.deepEqual(readdirSync(root),[])
   await local(file(updated,'read',fileId,{offset:0}),404)
+})
+
+test('file anchors follow the original line across inserts, replacements and deletions',()=>{
+  assert.equal(moveNoteAnchor(undefined,'hi','hi!'),undefined)
+  assert.equal(moveNoteAnchor(0,'Title','Intro\nTitle'),6)
+  assert.equal(moveNoteAnchor(0,'Title','Title page\nTitle'),11)
+  assert.equal(moveNoteAnchor(5,'Title','Title\r\nNext'),5)
+  assert.equal(moveNoteAnchor(5,'Title','Title here\nNext'),10)
+  assert.equal(moveNoteAnchor(5,'Title\nEnd','Title\nLine\nEnd'),5)
+  assert.equal(moveNoteAnchor(6,'Title\nEnd','Title\nLine\nEnd'),11)
+  assert.equal(moveNoteAnchor(8,'Title\nEnd','End'),2)
+  assert.equal(moveNoteAnchor(4,'Title\nEnd','Hi\nEnd'),2)
+  assert.equal(moveNoteAnchor(5,'Title',''),0)
+})
+
+test('anchored uploads use the first chunk and follow local and portal edits through restart',async t=>{
+  const {local,remote,note,dir}=await setup(t)
+  const text='A 🐢\nCaption\nEnd',anchor=text.indexOf('Caption')
+  const ready=(await local(save(text,note))).saved
+  const start=upload(ready,Buffer.from('abc'),{size:6,anchor})
+  const {fileId,offset}=await remote(start)
+  const finish=file(ready,'write',fileId,{offset,bytes:Buffer.from('def').toString('base64url')})
+  await assert.rejects(remote({...finish,anchor:0}),{status:409})
+  const {saved}=await remote(finish)
+  assert.equal(saved.text,text)
+  assert.equal(saved.attachments[0].anchor,anchor)
+  assert.deepEqual((await local({op:'list'})).notes,[saved])
+  const legacy=(await local(upload(saved,Buffer.from('other')))).saved
+  const edited=(await local(save('Intro\n'+text,legacy))).saved
+  assert.equal(edited.attachments[0].anchor,edited.text.indexOf('Caption'))
+  assert.ok(!Object.hasOwn(edited.attachments[1],'anchor'))
+  assert.deepEqual((await remote({op:'draft',id:saved.id})).note,edited)
+  const revised=(await remote(save('Caption\nEnd',edited))).saved
+  assert.equal(revised.attachments[0].anchor,0)
+  assert.equal(revised.attachments[0].fingerprint,hash('abcdef'))
+  assert.deepEqual(handleOrganizer(new Hub(dir),'mac',{op:'draft',id:saved.id}).note,revised)
+})
+
+test('only integer offsets within the saved note are accepted before storing file bytes',async t=>{
+  const {local,remote,note,root}=await setup(t)
+  const bytes=Buffer.from('file')
+  for(const anchor of [-1,null,'0',false,1.25,note.text.length+1]) await local(upload(note,bytes,{anchor}),400)
+  await assert.rejects(remote(upload({},bytes,{anchor:1,draftId:randomUUID()})),{status:400})
+  assert.equal(existsSync(root),false)
+  const {saved}=await local(upload(note,bytes,{anchor:note.text.length}))
+  const cleared=(await remote(save('',saved))).saved
+  assert.equal(cleared.attachments[0].anchor,0)
 })
 
 test('private, hidden, expired and wrong-account notes never grant file access',async t=>{
@@ -160,7 +208,7 @@ test('revising a goal preserves attached files without disclosing them to the wr
   const prompts=[]
   const hub=new Hub(dir,{think:async input=>{
     prompts.push(input)
-    return {reply:'Version '+prompts.length}
+    return {reply:(prompts.length>3?'New version ':'Version ')+prompts.length}
   }})
   const goals=new Goals(hub)
   const {goal}=goals.handle({op:'create',mode:'write',brief:'Write a plan'})
@@ -169,12 +217,13 @@ test('revising a goal preserves attached files without disclosing them to the wr
   assert.equal(goal.state,'review')
   const list=()=>handleOrganizer(hub,'mac',{op:'list'}).notes
   const content=Buffer.from('Private data')
-  const {saved}=handleOrganizer(hub,'mac',upload(list()[0],content,{name:'Confidential.txt'}))
+  const note=list()[0]
+  const {saved}=handleOrganizer(hub,'mac',upload(note,content,{name:'Confidential.txt',anchor:note.text.length}))
   goals.handle({op:'revise',id:goal.id,brief:'Make it more concise'})
   for(let n=0;n<3;n++) await goals.tick()
   assert.equal(goal.state,'review')
   assert.notEqual(list()[0].text,saved.text)
-  assert.deepEqual(list()[0].attachments,saved.attachments)
+  assert.deepEqual(list()[0].attachments,[{...saved.attachments[0],anchor:list()[0].text.length}])
   const [entry]=saved.attachments
   assert.deepEqual(readFileSync(join(hub.noteFiles.root,entry.id)),content)
   for(const privateValue of [entry.id,entry.name,entry.fingerprint,content.toString(),content.toString('base64url')]){
@@ -210,7 +259,7 @@ test('clearing saved notes preserves identity and attachments, while new empty d
 test('a new file-only note appears atomically after upload with no title in the saved text',async t=>{
   const {local,remote,note,hub,dir,root}=await setup(t)
   const draftId=randomUUID()
-  const first=upload({},Buffer.from('abc'),{draftId,size:6})
+  const first=upload({},Buffer.from('abc'),{draftId,size:6,anchor:0})
   const cancel={op:'attachment',action:'cancel',draftId,fileId:first.fileId}
   await remote(first)
   assert.deepEqual((await local({op:'list'})).notes,[note])
@@ -229,6 +278,7 @@ test('a new file-only note appears atomically after upload with no title in the 
   assert.equal(saved.id,draftId)
   assert.equal(saved.text,'')
   assert.equal(saved.attachments.length,1)
+  assert.equal(saved.attachments[0].anchor,0)
   assert.equal(saved.attachments[0].fingerprint,hash('abcdef'))
   assert.deepEqual((await remote({op:'draft',id:draftId})).note,saved)
   const reopened=handleOrganizer(new Hub(dir),'mac',{op:'draft',id:draftId}).note

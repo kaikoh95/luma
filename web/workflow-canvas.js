@@ -1,13 +1,14 @@
 import {constellationArt} from '/constellation.js'
-import {workflowTarget} from '/workflow-plan.js'
+import {workflowTarget,workflowAnnotation as note,workflowSize} from '/workflow-plan.js'
 import icons from '/icons.js'
 
 const kinds={human:'Human',luma:'Luma intelligence',machine:'Machine',phase:'Phase',result:'Result',
-  text:'Text box',rectangle:'Rectangle',diamond:'Diamond',ellipse:'Ellipse'}
+  text:'Text box',rectangle:'Rectangle',diamond:'Diamond',circle:'Circle',ellipse:'Ellipse'}
 const labels={human:'UsersRound',luma:'Sparkles',machine:'Laptop',phase:'Layers3',result:'CheckCircle2',
   text:'MessageSquareText',rectangle:'M3 5h18v14H3z',diamond:'M12 2l10 10-10 10L2 12z',
-  ellipse:'M3 12a9 7 0 1 0 18 0 9 7 0 1 0-18 0'}
-const note=node=>['text','rectangle','diamond','ellipse'].includes(node.kind)
+  circle:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0',ellipse:'M3 12a9 7 0 1 0 18 0 9 7 0 1 0-18 0'}
+const shapeSize=n=>n.w!==undefined?[n.w,n.h]:n.kind==='circle'?[96,96]:n.kind==='diamond'?[146,96]:[134,70]
+const edgeName=e=>e?.kind==='line'?'Line':'Arrow'
 const clamp=(n,min,max)=>Math.min(max,Math.max(n,min))
 const point=n=>Math.round(clamp(n,-8000,8000))
 const arrow=(from,to,label='')=>({id:'e'+crypto.randomUUID(),from,to,label})
@@ -41,7 +42,8 @@ function button(title,icon,handler,visible=false){
 
 // Follow arrows when arranging. Disconnected items remain available for repair.
 function sequence(graph){
-  const {nodes,edges}=graph,remaining=new Map(nodes.filter(n=>!note(n)).map(n=>[n.id,n]))
+  const {nodes}=graph,edges=graph.edges.filter(e=>e.kind!=='line')
+  const remaining=new Map(nodes.filter(n=>!note(n)).map(n=>[n.id,n]))
   const ordered=[]
   while(remaining.size){
     let n=[...remaining.values()].find(n=>!edges.some(e=>e.to===n.id && remaining.has(e.from))) || remaining.values().next().value
@@ -67,6 +69,7 @@ function layout(graph,width){
 // Reflow saved automatic layouts across phone and desktop. Even a small
 // manual position change keeps the entire saved arrangement intact.
 function arranged(graph){
+  if(graph.nodes.some(n=>n.w) || graph.edges.some(e=>e.bend)) return false
   const cols=1+Math.max(...graph.nodes.map(n=>n.x))/176
   if(!Number.isInteger(cols) || cols<2 || cols>nodeLimit) return false
   const copy=structuredClone(graph)
@@ -74,23 +77,34 @@ function arranged(graph){
   return graph.nodes.every(({x,y},i)=>x===copy.nodes[i].x && y===copy.nodes[i].y)
 }
 
-// Arrows connect to the rendered orbit or shape perimeter. The middle label
-// is an ordinary button so arrows can also be edited without a pointer.
-function line(from,to,caption,compact){
-  const dx=to.x-from.x,dy=to.y-from.y,distance=Math.hypot(dx,dy)||1
-  const x=dx/distance,y=dy/distance
-  const radius=(node,sign)=>{
-    if(!note(node)) return sign*y>.66?(compact?68:83):41
-    if(node.kind==='ellipse') return 1/Math.hypot(x/69,y/40)
-    if(node.kind==='diamond') return 1/(Math.abs(x)/74+Math.abs(y)/49)
-    return 1/Math.max(Math.abs(x)/70,Math.abs(y)/37)
+// Keep both ends attached to the actual node boundary, including after a
+// resize. A floating end in a connection preview has no node kind.
+function boundary(node,towards,compact){
+  if(!node.kind) return node
+  const dx=towards.x-node.x,dy=towards.y-node.y,d=Math.hypot(dx,dy)||1
+  const x=dx/d,y=dy/d
+  let radius=y>.66?(compact?68:83):41
+  if(note(node)){
+    const [w,h]=shapeSize(node),a=Math.abs(x)*2/w,b=Math.abs(y)*2/h
+    const distance=['circle','ellipse'].includes(node.kind)?Math.hypot(a,b):node.kind==='diamond'?a+b:Math.max(a,b)
+    radius=1/(distance||1)+4
   }
-  const a=radius(from,1),b=radius(to,-1),len=Math.max(1,distance-a-b)
-  const start=from.x+a*x,top=from.y+a*y
-  const end=start+len*x,bottom=top+len*y
-  const d='M'+start+' '+top+'L'+end+' '+bottom+'m'+(-9*x-5*y)+' '+(-9*y+5*x)+'L'+end+' '+bottom+'l'+(-9*x+5*y)+' '+(-9*y-5*x)
-  const shift=caption && Math.abs(x)>.75?(compact?22:16):0
-  return {d,left:start+len*x/2,top:top+len*y/2-shift}
+  return {x:node.x+x*radius,y:node.y+y*radius}
+}
+// The user drags a point on the curve, not its off-path control point.
+function line(from,to,edge,compact){
+  const {bend,label,kind}=edge
+  const control=(a,b)=>bend && {x:2*bend.x-(a.x+b.x)/2,y:2*bend.y-(a.y+b.y)/2}
+  const direction=control(from,to)
+  const start=boundary(from,direction||to,compact),end=boundary(to,direction||from,compact)
+  const curve=control(start,end)
+  const dx=end.x-(curve||start).x,dy=end.y-(curve||start).y,distance=Math.hypot(dx,dy)||1
+  const x=dx/distance,y=dy/distance
+  const left=bend?.x??(start.x+end.x)/2,top=bend?.y??(start.y+end.y)/2
+  const shift=label && Math.abs(x)>.75?(compact?22:16):0
+  let d='M'+start.x+' '+start.y+(curve?'Q'+curve.x+' '+curve.y+' ':'L')+end.x+' '+end.y
+  if(kind!=='line') d+='m'+(-9*x-5*y)+' '+(-9*y+5*x)+'L'+end.x+' '+end.y+'l'+(-9*x+5*y)+' '+(-9*y-5*x)
+  return {d,start,end,left,top:top-shift}
 }
 
 export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}={}){
@@ -99,6 +113,8 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
   const wires=document.createElementNS(svgNS,'svg')
   wires.classList.add('wc-wires')
   wires.setAttribute('aria-hidden','true')
+  const preview=document.createElementNS(svgNS,'path')
+  preview.classList.add('wc-preview')
   const inspector=el('div','inspector'),status=el('div','status')
   status.setAttribute('role','status')
   palette.hidden=true
@@ -127,7 +143,8 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
   const device=n=>devices.find(d=>d.id===n.machineId)
   const phases=()=>sequence(data).filter(n=>n.kind==='phase')
   let selected=(data.nodes.find(n=>n.kind==='machine' && !n.machineId)||phases()[0]||data.nodes[0])?.id
-  let connecting=false,source,automatic=!graph || arranged(graph),drag
+  let connecting,hovered,autoFocused
+  let automatic=!graph || arranged(graph),drag
   let scale=1,offsetX=0,offsetY=0,compact=false
   const items=new Map(),paths=new Map(),history=[],future=[]
   const read=()=>structuredClone(data)
@@ -137,31 +154,16 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
   const zoomOut=button('Zoom out','M4 12h16',()=>zoom(scale/1.2))
   const fitButton=button('Fit workflow','Maximize2',fit)
   const percent=el('span','percent')
-  const arrange=button('Arrange nodes','Grid2x2',()=>{
-    remember()
-    automatic=true
-    layout(data,board.clientWidth)
-    redraw(selected)
-    fit()
-    changed()
-  })
   const choose=button('Add node','Plus',e=>{
     cancelArrow()
     showPalette(palette.hidden)
     if(!e.detail && !palette.hidden) palette.querySelector('button')?.focus()
   },true)
-  const connect=button('Arrow','ArrowRight',()=>{
-    showPalette(false)
-    if(connecting) return cancelArrow()
-    connecting=true
-    source=find(selected)?.id
-    connect.setAttribute('aria-pressed','true')
-    status.textContent=source?'Choose where the arrow from '+title(find(source))+' should go.':'Choose the start of the arrow.'
-    board.classList.add('wc-linking')
-  },true)
-  connect.setAttribute('aria-pressed','false')
+  const connect=button('Arrow','ArrowRight',()=>startLink(false),true)
+  const drawLine=button('Line','M4 20L20 4',()=>startLink(true),true)
+  for(const b of [connect,drawLine]) b.setAttribute('aria-pressed','false')
   const controls=el('div','controls'),view=el('div','controls')
-  controls.append(choose,connect,arrange)
+  controls.append(choose,connect,drawLine)
   view.append(undo,redo,zoomOut,percent,zoomIn,fitButton)
   bar.append(controls,view)
   function showPalette(open){
@@ -169,7 +171,7 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
     choose.setAttribute('aria-expanded',String(open))
     if(open){
       const n=find(selected)
-      palette.firstChild.textContent=edge(selected)?'Insert on arrow':
+      palette.firstChild.textContent=taskEdge(edge(selected))?'Insert on arrow':
         !n || note(n)?'Workflow':n.kind==='result'?'Insert before Result':'Insert after '+title(n)
     }
   }
@@ -186,17 +188,60 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
     if(kind==='human'||kind==='text') palette.append(el('strong',null,kind==='human'?'Workflow':'Annotations'))
     palette.append(button(name,labels[kind],()=>add(kind),true))
   }
+  function taskEdge(e){
+    return e && e.kind!=='line' && !note(find(e.from)) && !note(find(e.to))
+  }
+  function clearPreview(){
+    hovered?.classList.remove('wc-destination')
+    hovered=null
+    preview.removeAttribute('d')
+  }
   function cancelArrow(){
-    connecting=false
-    source=undefined
+    if(connecting?.link) paths.get(connecting.link.id)?.classList.remove('wc-rewiring')
+    connecting=null
+    clearPreview()
     status.textContent=''
     connect.setAttribute('aria-pressed','false')
+    drawLine.setAttribute('aria-pressed','false')
     board.classList.remove('wc-linking')
   }
+  function startLink(lineOnly,link,side='to'){
+    const stop=connecting?.lineOnly===lineOnly && !link
+    cancelArrow()
+    showPalette(false)
+    if(stop) return
+    const source=link?link[side==='to'?'from':'to']:find(selected)?.id
+    connecting={lineOnly,link,side,source}
+    const tool=lineOnly?drawLine:connect
+    tool.setAttribute('aria-pressed','true')
+    if(link) paths.get(link.id).classList.add('wc-rewiring')
+    status.textContent=link?'Choose the new '+(side==='from'?'start.':'end.'):
+      source?'Choose the destination from '+title(find(source))+'.':'Choose a starting node.'
+    board.classList.add('wc-linking')
+  }
+  root.addEventListener('pointerdown',()=>{autoFocused=null})
+  root.addEventListener('focusout',()=>{autoFocused=null})
+  root.addEventListener('input',()=>{autoFocused=null})
   root.addEventListener('keydown',e=>{
+    if(e.isComposing) return
+    if(['Delete','Backspace'].includes(e.key) && !connecting && palette.hidden &&
+      !e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey){
+      // The first keystroke after selecting an object can delete it. A
+      // click, caret movement or edit gives the inspector normal text keys.
+      const fresh=e.target===autoFocused
+      if(board.contains(e.target) || e.target.matches('.wc-remove') || fresh){
+        e.preventDefault()
+        if(e.repeat) return
+        const id=e.target.closest('[data-id]')?.dataset.id
+        if(id && id!==selected) select(id)
+        if(selected) remove()
+        return
+      }
+    }
+    autoFocused=null
     if(e.key==='Escape' && (connecting || !palette.hidden)){
       e.preventDefault()
-      const target=connecting?connect:choose
+      const target=connecting?(connecting.lineOnly?drawLine:connect):choose
       cancelArrow()
       showPalette(false)
       target.focus()
@@ -223,15 +268,22 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
     fit()
     changed()
   }
+  function focusField(){
+    inspector.scrollIntoView({block:'nearest'})
+    const field=inspector.querySelector('input,textarea,select')
+    field?.focus({preventScroll:true})
+    field?.select?.()
+    autoFocused=field
+  }
   function add(kind,machine){
     if(data.nodes.length>=nodeLimit){status.textContent='Remove a node before adding another.';return}
-    const next=node(kind,machine),picked=edge(selected)
+    const next=node(kind,machine),picked=taskEdge(edge(selected)) && edge(selected)
     const path=sequence(data)
     let prior=find(selected)
     if(!prior || note(prior)) prior=path.at(-1)
     // Insert into the selected arrow or after the selected step. Adding to a
     // finished path places the new phase immediately before its result.
-    const link=picked || data.edges.find(e=>!note(find(e.from)) && !note(find(e.to)) &&
+    const link=picked || data.edges.find(e=>taskEdge(e) &&
       (prior?.kind==='result'?e.to===prior.id:e.from===prior?.id))
     const before=link?find(link.from):prior
     const join=!note(next) && before && !note(before) && (!link || !note(find(link.to)))
@@ -249,24 +301,23 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
       next.x=before?.x||0
       next.y=before?.y||0
       const step=next.y>0?-150:150
-      while(data.nodes.some(n=>n!==next && Math.abs(n.x-next.x)<148 && Math.abs(n.y-next.y)<134))
+      while(data.nodes.some(n=>n!==next && Math.abs(n.x-next.x)<(n.w||134)/2+81 && Math.abs(n.y-next.y)<(n.h||134)/2+67))
         next.y+=step
     }
     redraw(next.id)
     fit()
     changed()
-    inspector.scrollIntoView({block:'nearest'})
-    inspector.querySelector('textarea,select')?.focus({preventScroll:true})
+    focusField()
   }
   function remove(){
     const prior=find(selected)
-    const inEdges=data.edges.filter(e=>e.to===selected && !note(find(e.from)))
-    const out=data.edges.filter(e=>e.from===selected && !note(find(e.to)))
+    const inEdges=data.edges.filter(e=>e.to===selected && taskEdge(e))
+    const out=data.edges.filter(e=>e.from===selected && taskEdge(e))
     remember()
     data.nodes=data.nodes.filter(n=>n.id!==selected)
     data.edges=data.edges.filter(e=>e.id!==selected && e.from!==selected && e.to!==selected)
     const from=inEdges[0]?.from,to=out[0]?.to
-    if(inEdges.length===1 && out.length===1 && from!==to && !note(prior) && !data.edges.some(e=>e.from===from && e.to===to))
+    if(inEdges.length===1 && out.length===1 && from!==to && !note(prior) && !data.edges.some(e=>e.kind!=='line' && e.from===from && e.to===to))
       data.edges.push(arrow(from,to,inEdges[0].label||out[0].label))
     if(automatic) layout(data,board.clientWidth)
     redraw(to||from)
@@ -277,28 +328,35 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
   function select(id){
     showPalette(false)
     if(connecting){
-      if(!find(id)){status.textContent='Choose a node for the arrow.';return}
-      if(source){
-        if(source===id || data.edges.some(e=>e.from===source && e.to===id)){
+      if(!find(id)){status.textContent='Choose a node.';return}
+      const {source,lineOnly,side,link}=connecting
+      if(!source){
+        connecting.source=id
+        status.textContent='Choose a destination on the map.'
+      }else{
+        const [from,to]=side==='from'?[id,source]:[source,id]
+        if(from===to || data.edges.some(e=>e!==link && (e.kind==='line')===lineOnly && e.from===from && e.to===to)){
           status.textContent='Choose a different destination.'
           return
         }
-        if(data.edges.length>=edgeLimit){status.textContent='Remove an arrow before adding another.';return}
+        if(!link && data.edges.length>=edgeLimit){status.textContent='Remove a connection before adding another.';return}
+        if(link?.[side]===id){cancelArrow();return}
         remember()
-        const link=arrow(source,id)
-        data.edges.push(link)
-        redraw(link.id)
+        const next=link||arrow(from,to)
+        if(link) link[side]=id
+        else{
+          if(lineOnly) next.kind='line'
+          data.edges.push(next)
+        }
+        redraw(next.id)
         changed()
-        inspector.scrollIntoView({block:'nearest'})
-        inspector.querySelector('input').focus({preventScroll:true})
         return
       }
-      source=id
-      status.textContent='Choose a destination on the map.'
     }else status.textContent=''
     selected=id
     for(const [key,b] of items) b.setAttribute('aria-pressed',String(key===id))
     for(const [key,path] of paths) path.classList.toggle('wc-active',key===id)
+    showHandles()
     inspect()
   }
 
@@ -312,10 +370,10 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
     const annotation=note(row)
     if(row.from){
       const start=title(find(row.from)),end=title(find(row.to))
-      button.setAttribute('aria-label','Arrow from '+start+' to '+end+(row.label?' · '+row.label:''))
+      button.setAttribute('aria-label',edgeName(row)+' from '+start+' to '+end+(row.label?' · '+row.label:''))
       button.replaceChildren()
       if(row.label) button.append(el('span',null,row.label))
-      button.title=row.label||'Label arrow'
+      button.title=(row.label||'Label '+edgeName(row).toLowerCase())+' · Drag to bend'
       return
     }
     const name=title(row)
@@ -373,14 +431,11 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
       inspector.append(el('span','hint','Select a node or arrow to edit. Drag to move the map.'))
       return
     }
-    const label=el('label','field'),removeButton=button(link?'Remove arrow':'Remove node','Trash2',remove)
+    const label=el('label','field'),removeButton=button(link?'Remove '+edgeName(link).toLowerCase():'Remove node','Trash2',remove)
     removeButton.classList.add('wc-remove')
-    if(n?.kind==='human' && !data.edges.some(e=>e.to===n.id && !note(find(e.from)))){
-      inspector.append(el('span','hint','Start the workflow with your input when you run it.'),removeButton)
-      return
-    }
+    const startingHuman=n?.kind==='human' && !data.edges.some(e=>e.to===n.id && taskEdge(e))
     const captions={human:'Human prompt',phase:n?.kind==='phase'?title(n):'',luma:'Luma instructions',result:'Result instructions'}
-    const caption=link?'Arrow label':n.kind==='machine'?'Machine':captions[n.kind]||'Annotation'
+    const caption=link?edgeName(link)+' label':n.kind==='machine'?'Machine':captions[n.kind]||'Annotation'
     const field=el(link?'input':n.kind==='machine'?'select':'textarea')
     field.setAttribute('aria-label',caption)
     label.append(el('span',null,caption),field)
@@ -401,13 +456,15 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
         n.text=d.name
         redraw(n.id)
         changed()
+        focusField()
       }
     }else{
       field.dir='auto'
       field.maxLength=link?80:400
       field.value=(link?link.label:n.text)||''
-      field.placeholder=link?'Describe this handoff':note(n)?'For readers only':n.kind==='phase'?'What should happen on this machine?':
-        n.kind==='result'?'How should Luma present the result?':n.kind==='human'?'What should the person provide?':'Leave blank to route only, or give Luma a task.'
+      field.placeholder=link?(taskEdge(link)?'Describe this handoff':'For readers only'):note(n)?'For readers only':n.kind==='phase'?'What should happen on this machine?':
+        n.kind==='result'?'How should Luma present the result?':startingHuman?'Ask an opening question or leave blank to start right away.':
+        n.kind==='human'?'What should the person provide?':'Leave blank to route only, or give Luma a task.'
       if(!link) field.rows=2
       let editing=false
       field.onblur=()=>{editing=false}
@@ -423,22 +480,101 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
     }
     inspector.append(label)
     if(configure && ['machine','luma','phase'].includes(n?.kind)) inspector.append(settings(n))
+    if(link?.bend) inspector.append(button('Straighten '+edgeName(link).toLowerCase(),'M4 20L20 4',()=>{
+      remember()
+      delete link.bend
+      positionEdge(link)
+      inspect()
+      changed()
+      focusField()
+    }))
     inspector.append(removeButton)
   }
 
+  function handle(kind,title){
+    const grip=button(title,null,()=>{
+      if(kind==='size') return
+      const link=edge(selected)
+      if(link) startLink(link.kind==='line',link,kind)
+    })
+    grip.className='wc-grip'
+    grip.dataset.grip=kind
+    return grip
+  }
+  const sizeGrip=handle('size','Resize shape with drag or arrow keys')
+  const fromGrip=handle('from','Move start'),toGrip=handle('to','Move end')
+  function place(b,x,y){
+    b.style.left=x+'px'
+    b.style.top=y+'px'
+  }
+  function showHandles(){
+    const n=find(selected),link=edge(selected)
+    sizeGrip.hidden=!(n && note(n))
+    fromGrip.hidden=toGrip.hidden=!link
+    if(n && note(n)) positionNode(n)
+    if(link) positionEdge(link)
+  }
   function positionNode(n){
     const b=items.get(n.id)
-    b.style.left=n.x+'px'
-    b.style.top=n.y+'px'
+    place(b,n.x,n.y)
+    if(note(n)){
+      const [w,h]=shapeSize(n)
+      b.style.width=w+'px'
+      b.style.height=h+'px'
+      if(selected===n.id) place(sizeGrip,n.x+w/2,n.y+h/2)
+    }
   }
   function positionEdge(e){
     const from=find(e.from),to=find(e.to)
-    const b=items.get(e.id),{d,left,top}=line(from,to,e.label,compact)
+    const b=items.get(e.id),{d,left,top,start,end}=line(from,to,e,compact)
     b.classList.toggle('wc-vertical',Math.abs(from.y-to.y)>Math.abs(from.x-to.x))
-    b.style.left=left+'px'
-    b.style.top=top+'px'
+    place(b,left,top)
     for(const path of paths.get(e.id).children) path.setAttribute('d',d)
+    if(selected===e.id){
+      // Keep the label tappable on short links even in a phone overview.
+      function pin(grip,end){
+        const dx=end.x-left,dy=end.y-top
+        const factor=Math.max(1,18/(scale*Math.hypot(dx,dy)||18))
+        place(grip,left+dx*factor,top+dy*factor)
+      }
+      pin(fromGrip,start)
+      pin(toGrip,end)
+    }
   }
+  function bendEdge(link,x,y){
+    link.bend={x:point(x),y:point(y)}
+    positionEdge(link)
+  }
+  function resizeShape(n,start,dx,dy){
+    const size=v=>Math.round(clamp(v,workflowSize.min,workflowSize.max))
+    if(n.kind==='circle') dx=dy=Math.abs(dx)>Math.abs(dy)?dx:dy
+    n.w=size(start.w+dx)
+    n.h=size(start.h+dy)
+    move(n,start.x+(n.w-start.w)/2,start.y+(n.h-start.h)/2)
+  }
+  function nudge(e,row,resize=false){
+    if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) return
+    e.preventDefault()
+    cancelArrow()
+    if(row.id!==selected) select(row.id)
+    if(!e.repeat) remember()
+    automatic=false
+    const amount=e.shiftKey?30:8
+    const dx=e.key==='ArrowLeft'?-amount:e.key==='ArrowRight'?amount:0
+    const dy=e.key==='ArrowUp'?-amount:e.key==='ArrowDown'?amount:0
+    const b=items.get(row.id)
+    if(resize){
+      const [w,h]=shapeSize(row)
+      resizeShape(row,{...row,w,h},dx,dy)
+    }else if(row.from){
+      const adding=!row.bend
+      bendEdge(row,(row.bend?.x??b.offsetLeft)+dx,(row.bend?.y??b.offsetTop)+dy)
+      if(adding) inspect()
+    }else move(row,row.x+dx,row.y+dy)
+    reveal(resize?sizeGrip:b)
+    changed()
+  }
+  sizeGrip.onkeydown=e=>nudge(e,find(selected),true)
   function move(n,x,y){
     n.x=point(x)
     n.y=point(y)
@@ -449,26 +585,8 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
     const b=el('button',row.from?'label':'node')
     b.type='button'
     b.dataset.id=row.id
-    b.onclick=e=>{
-      if(!e.detail) select(row.id)
-      if(!connecting) inspector.scrollIntoView({block:'nearest'})
-    }
     b.onfocus=()=>{if(b.matches(':focus-visible')) reveal(b)}
-    b.onkeydown=e=>{
-      if(e.key==='Delete' || e.key==='Backspace'){
-        e.preventDefault()
-        if(row.id===selected) remove()
-      }
-      if(row.from || !['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) return
-      e.preventDefault()
-      if(!e.repeat) remember()
-      automatic=false
-      const amount=e.shiftKey?30:8
-      move(row,row.x+(e.key==='ArrowLeft'?-amount:e.key==='ArrowRight'?amount:0),
-        row.y+(e.key==='ArrowUp'?-amount:e.key==='ArrowDown'?amount:0))
-      reveal(b)
-      changed()
-    }
+    b.onkeydown=e=>nudge(e,row)
     items.set(row.id,b)
     world.append(b)
     return b
@@ -502,7 +620,7 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
     }
     for(const e of data.edges){
       const g=document.createElementNS(svgNS,'g')
-      g.classList.toggle('wc-dashed',note(find(e.from))||note(find(e.to)))
+      g.classList.toggle('wc-dashed',!taskEdge(e))
       const hit=document.createElementNS(svgNS,'path')
       g.append(hit,hit.cloneNode())
       g.dataset.id=e.id
@@ -512,6 +630,8 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
       describe(e)
       positionEdge(e)
     }
+    wires.append(preview)
+    world.append(sizeGrip,fromGrip,toGrip)
     select(id)
   }
   function reveal(b){
@@ -528,11 +648,11 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
     world.style.setProperty('--wc-hit',Math.ceil(25/scale)+'px')
     world.style.setProperty('--wc-size',clamp(11/scale,14,20)+'px')
     world.style.setProperty('--wc-detail',clamp(10/scale,12,20)+'px')
-    if(compact!==(scale<.68)){
-      compact=scale<.68
+    if(compact!==(scale<.76)){
+      compact=scale<.76
       world.classList.toggle('wc-compact',compact)
       data.edges.forEach(positionEdge)
-    }
+    }else if(edge(selected)) positionEdge(edge(selected))
     world.style.transform='translate('+offsetX+'px,'+offsetY+'px) scale('+scale+')'
     zoomOut.disabled=scale<=.08
     zoomIn.disabled=scale>=2
@@ -547,10 +667,21 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
   }
   function fit(){
     if(!board.clientWidth || !board.clientHeight) return
-    const xs=data.nodes.map(n=>n.x),ys=data.nodes.map(n=>n.y)
-    if(!xs.length){xs.push(0);ys.push(0)}
-    const left=Math.min(...xs)-82,top=Math.min(...ys)-56
-    const width=Math.max(...xs)+82-left,height=Math.max(...ys)+96-top
+    const xs=[],ys=[]
+    for(const n of data.nodes){
+      const [w,h]=note(n)?shapeSize(n):[144,92]
+      xs.push(n.x-w/2-10,n.x+w/2+10)
+      ys.push(n.y-h/2-10,n.y+(note(n)?h/2+10:96))
+    }
+    for(const e of data.edges){
+      if(!e.bend) continue
+      const box=paths.get(e.id).getBBox()
+      xs.push(box.x,box.x+box.width,e.bend.x-64,e.bend.x+64)
+      ys.push(box.y,box.y+box.height,e.bend.y-42,e.bend.y+24)
+    }
+    if(!xs.length){xs.push(-82,82);ys.push(-56,96)}
+    const left=Math.min(...xs),top=Math.min(...ys)
+    const width=Math.max(...xs)-left,height=Math.max(...ys)-top
     scale=Math.min(1.12,(board.clientWidth-12)/width,(board.clientHeight-12)/height)
     offsetX=(board.clientWidth-width*scale)/2-left*scale
     offsetY=(board.clientHeight-height*scale)/2-top*scale
@@ -558,19 +689,55 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
   }
 
   const pointers=new Map()
+  let dragged=false
   const span=()=>{
     const [a,b]=pointers.values()
     return Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)||1
   }
+  function worldPoint(e){
+    const rect=board.getBoundingClientRect()
+    return {x:(e.clientX-rect.left-board.clientLeft-offsetX)/scale,
+      y:(e.clientY-rect.top-board.clientTop-offsetY)/scale}
+  }
+  function destination(e){
+    // During pointer capture e.target is the board even over another node.
+    for(const element of document.elementsFromPoint(e.clientX,e.clientY)){
+      const b=element.closest('.wc-node')
+      if(b && board.contains(b)) return b
+    }
+  }
+  function updatePreview(e){
+    if(!connecting?.source) return
+    clearPreview()
+    const {source,link,side,lineOnly}=connecting
+    const origin=find(source),target=destination(e)
+    if(target && target.dataset.id!==source){
+      hovered=target
+      hovered.classList.add('wc-destination')
+    }
+    const end=hovered?find(hovered.dataset.id):worldPoint(e)
+    const [a,b]=side==='from'?[end,origin]:[origin,end]
+    preview.setAttribute('d',line(a,b,link||{kind:lineOnly?'line':undefined},compact).d)
+  }
   board.onpointerdown=e=>{
     if(e.button!==0 || pointers.size>=2) return
+    dragged=pointers.size>0
     pointers.set(e.pointerId,e)
-    if(pointers.size===2){drag={span:span()};return}
-    const id=e.target.closest('[data-id]')?.dataset.id,n=find(id)
-    drag={id,n,left:e.clientX,top:e.clientY,x:n?n.x:offsetX,y:n?n.y:offsetY}
+    if(pointers.size===2){
+      if(drag?.moving) changed()
+      if(drag?.endpoint) cancelArrow()
+      drag={span:span()}
+      return
+    }
+    const grip=e.target.closest('[data-grip]')?.dataset.grip
+    const id=grip?selected:e.target.closest('[data-id]')?.dataset.id
+    const n=find(id),link=edge(id),endpoint=grip==='from'||grip==='to'
+    const [w,h]=n && note(n)?shapeSize(n):[]
+    drag={id,n,link,grip,endpoint,w,h,left:e.clientX,top:e.clientY,
+      x:n?n.x:offsetX,y:n?n.y:offsetY}
   }
   board.onpointermove=e=>{
-    if(!pointers.has(e.pointerId)||!drag) return
+    if(!pointers.has(e.pointerId)||!drag){updatePreview(e);return}
     pointers.set(e.pointerId,e)
     if(drag.span){
       const d=span()
@@ -579,31 +746,58 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
       return
     }
     const dx=e.clientX-drag.left,dy=e.clientY-drag.top
-    if(!drag.moved){
+    if(!dragged){
       if(Math.hypot(dx,dy)<5) return
       board.setPointerCapture(e.pointerId)
       board.classList.add('wc-grab')
-      drag.moved=true
-      if(drag.n){
+      dragged=true
+      if(drag.endpoint){
+        startLink(drag.link.kind==='line',drag.link,drag.grip)
+      }else if(drag.id){
+        cancelArrow()
+        if(selected!==drag.id) select(drag.id)
+        items.get(drag.id).focus({preventScroll:true})
         remember()
         automatic=false
+        drag.moving=true
       }
     }
-    if(drag.n) move(drag.n,drag.x+dx/scale,drag.y+dy/scale)
-    else{
+    if(drag.endpoint) updatePreview(e)
+    else if(drag.grip==='size') resizeShape(drag.n,drag,dx/scale,dy/scale)
+    else if(drag.n) move(drag.n,drag.x+dx/scale,drag.y+dy/scale)
+    else if(drag.link){
+      const {x,y}=worldPoint(e)
+      bendEdge(drag.link,x,y)
+    }else{
       offsetX=drag.x+dx
       offsetY=drag.y+dy
       paintView()
     }
   }
   function finish(e){
+    if(e.type==='pointerleave') clearPreview()
     if(!pointers.delete(e.pointerId)) return
     board.classList.remove('wc-grab')
-    if(drag?.moved && drag.n) changed()
-    if(drag && !drag.span && !drag.moved && e.type==='pointerup') select(drag.id)
+    if(dragged && drag?.endpoint && connecting){
+      const target=e.type==='pointerup' && destination(e)
+      if(target) select(target.dataset.id)
+      cancelArrow()
+      items.get(selected)?.focus({preventScroll:true})
+    }else if(drag?.moving){
+      if(drag.link) inspect()
+      changed()
+    }
     drag=null
   }
   board.onpointerup=board.onpointercancel=board.onpointerleave=finish
+  // Wait for click so a touch-generated button activation cannot steal the
+  // caret back after pointerup. Keyboard clicks have no pointer gesture.
+  board.onclick=e=>{
+    if(e.detail && dragged || e.target.closest('[data-grip]')) return
+    const id=e.target.closest('[data-id]')?.dataset.id
+    select(id)
+    if(id && !connecting) focusField()
+  }
   board.onwheel=e=>{
     if(!e.ctrlKey && !e.metaKey) return
     e.preventDefault()

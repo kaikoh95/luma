@@ -8,13 +8,22 @@ import {requireThat} from './core.js'
 import {baseId} from './coordinator.js'
 import {markLocalNote} from './local-work.js'
 import {chunkSize,fileType,maxAccount,maxFile,readChunk,safeName} from './files.js'
+import {moveNoteAnchor} from '../web/note-lines.js'
 
 const maxFiles=10
 const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const stale='This note changed. Reopen it before updating attachments.'
 const unavailable='This attachment is no longer available.'
-export const noteFileLimits=Object.freeze({chunkSize,maxFile,maxFiles})
+export const noteFileLimits=Object.freeze({chunkSize,maxFile,maxFiles,anchors:true})
 export const noteUpload=data=>data?.op==='attachment' && data.action==='write'
+
+export function replaceNoteText(note,text){
+  if(note.text!==text && note.attachments?.length){
+    note.attachments=note.attachments.map(file=>file.anchor===undefined?file:
+      {...file,anchor:moveNoteAnchor(file.anchor,note.text,text)})
+  }
+  note.text=text
+}
 
 export function canAttach(hub,self){
   if(self===baseId) return true
@@ -84,9 +93,11 @@ export class NoteFiles {
   close(){
     for(const id of this.pending.keys()) this.cancel(id)
   }
-  begin(hub,self,note,{fileId,draftId,version,name,mime='',size}){
+  begin(hub,self,note,{fileId,draftId,version,name,mime='',size,anchor}){
     requireThat(this.pending.size<4,429,'Finish another attachment first.')
     requireThat(!this.saved.has(fileId),409,'Choose the file again.')
+    requireThat(anchor===undefined || (Number.isSafeInteger(anchor) && anchor>=0 && anchor<=(note?.text.length??0)),
+      400,'Choose a position in the saved note.')
     requireThat(typeof name==='string' && name.length<=240 && name.isWellFormed() &&
       typeof mime==='string' && mime.length<=256,400,'Choose a file with a valid name and type.')
     name=safeName(encodeURIComponent(name))
@@ -99,7 +110,7 @@ export class NoteFiles {
     mkdirSync(this.root,{recursive:true,mode:0o700})
     requireThat(this.ready(),404,unavailable)
     const fd=openSync(join(this.root,fileId+'.part'),'wx',0o600)
-    const upload={fd,self,note,draftId,version,name,mime,size,offset:0,hash:createHash('sha256'),sample:Buffer.alloc(0),
+    const upload={fd,self,note,draftId,version,name,mime,size,anchor,offset:0,hash:createHash('sha256'),sample:Buffer.alloc(0),
       timer:setTimeout(()=>this.cancel(fileId),15*60*1000).unref()}
     this.pending.set(fileId,upload)
     return upload
@@ -129,6 +140,7 @@ export class NoteFiles {
     const chunk=Buffer.from(bytes,'base64url')
     requireThat(chunk.toString('base64url')===bytes,400,'Invalid attachment chunk.')
     requireThat(offset===(upload?.offset??0),409,'The upload changed. Choose the file again.')
+    if(upload) requireThat(data.anchor===undefined || data.anchor===upload.anchor,409,'The attachment position changed. Choose the file again.')
     if(!upload) upload=this.begin(hub,self,note,data)
     try{
       requireThat(upload.version===version,409,stale)
@@ -151,6 +163,7 @@ export class NoteFiles {
       upload.fd=undefined
       const [kind,mime]=fileType(upload.mime,upload.sample)
       const added={id:fileId,name:upload.name,kind,mime,size:upload.size,fingerprint:upload.hash.digest('hex')}
+      if(upload.anchor!==undefined) added.anchor=upload.anchor
       renameSync(temp,path)
       this.saved.add(fileId)
       this.cancel(fileId)

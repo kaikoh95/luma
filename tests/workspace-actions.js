@@ -6,7 +6,9 @@ import {portalFixture} from './portal-outbound-ui.js'
 import {handleOrganizer} from '../hub/organizer.js'
 import {checkMachineRail} from './sidebar-layout.js'
 
-await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other})=>{
+await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other,fixture})=>{
+  fixture.methods={passkey:false,password:true,google:true}
+  if(process.env.LUMA_SHOTS) await page.emulateMedia({colorScheme:'dark'})
   const unexpected=[],handle=cloud.handle.bind(cloud)
   cloud.handle=async(self,request,signal)=>{
     if(['catalog','ask','approve','resolve'].includes(request.op)) unexpected.push(request.op)
@@ -78,6 +80,10 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other})=>{
     await page.reload()
     await settled()
     await profile.locator('#account-actions #account-computers').waitFor()
+    await profile.locator('#passport-settings ul[aria-busy="false"]').waitFor()
+    assert.deepEqual(await profile.locator('.method-state').allTextContents(),['Not set up','Set up','Linked'])
+    assert.deepEqual(await profile.locator('[data-method] a').allTextContents(),['Add passkey','Change password','Manage Google'])
+    assert(await profile.locator('#account-passport').isHidden())
     assert(await profile.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
     assert.deepEqual(await profile.evaluate(async el=>(await axe.run(el,{
       runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}

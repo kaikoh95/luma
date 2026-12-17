@@ -30,12 +30,7 @@ window.addEventListener('click',({detail,target})=>{
   const field=document.activeElement
   if(detail && (target===field || !field?.closest('dialog'))) quietField(field)
 })
-const clearQuietFocus=()=>document.activeElement?.removeAttribute('data-quiet-focus')
 document.addEventListener('focusout',({target})=>target.removeAttribute('data-quiet-focus'),true)
-document.addEventListener('keydown',e=>{
-  if(e.key==='Tab' || e.key==='Escape' ||
-      (!e.target?.closest?.('textarea,input,[contenteditable=plaintext-only]') && /^(Enter|Arrow|Home|End|Page)/.test(e.key))) clearQuietFocus()
-},true)
 
 const icons={
   goals:'M22 12A10 10 0 1 1 12 2M17 12a5 5 0 1 1-5-5M12 12l9-9m-1 1v4m0-4h-4',

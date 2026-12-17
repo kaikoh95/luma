@@ -124,6 +124,36 @@ async function composer(surface,touch=false){
   await ring(box,true)
   await page.close()
 }
+async function backspace(surface){
+  const page=await open(surface)
+  await page.waitForSelector('#target:not(:empty)')
+  const field=page.locator(surface==='desktop'?'#input':'#text')
+  await page.evaluate(()=>{
+    window.presses=[]
+    document.addEventListener('keydown',e=>{
+      if(e.key==='Backspace') presses.push(e.defaultPrevented)
+    },true)
+  })
+  await field.fill('draft!')
+  await field.press('Backspace')
+  assert.equal(await field.inputValue(),'draft')
+  await page.evaluate(()=>{
+    const editor=document.createElement('div')
+    editor.contentEditable='true'
+    editor.id='inline-editor'
+    document.body.append(editor)
+    editor.focus()
+  })
+  await page.keyboard.type('word')
+  await page.keyboard.press('Backspace')
+  assert.equal(await page.textContent('#inline-editor'),'wor')
+  const url=page.url()
+  await page.locator('#target').press('Backspace')
+  await page.locator('#target').press('Alt+Backspace')
+  assert.deepEqual(await page.evaluate(()=>presses),[false,false,true,false])
+  assert.equal(page.url(),url)
+  await page.close()
+}
 async function withoutScript(){
   const page=await browser.newPage({javaScriptEnabled:false})
   await page.route('**/*',r=>{
@@ -139,6 +169,8 @@ async function withoutScript(){
   await page.close()
 }
 try{
+  await backspace('desktop')
+  await backspace('workspace')
   await composer('desktop')
   await composer('workspace')
   await composer('workspace',true)

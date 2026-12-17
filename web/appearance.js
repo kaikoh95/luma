@@ -19,14 +19,8 @@
     const field=document.activeElement
     if(detail && (target===field || !field?.closest('dialog'))) quietField(field)
   })
-  const clearQuietFocus=()=>document.activeElement?.removeAttribute('data-quiet-focus')
   document.addEventListener('focusout',({target})=>target.removeAttribute('data-quiet-focus'),true)
-  document.addEventListener('keydown',e=>{
-    if(e.key==='Tab' || e.key==='Escape' ||
-      (!e.target?.closest?.('textarea,input,[contenteditable=plaintext-only]') && /^(Enter|Arrow|Home|End|Page)/.test(e.key))) clearQuietFocus()
-  },true)
   document.addEventListener('focusin',({target})=>{
     if(target.matches('#input[autofocus]')) quietField(target)
   },{once:true,capture:true})
-  for(const event of ['lumaFocus','lumaHistory']) window.addEventListener(event,clearQuietFocus,true)
 })()

@@ -313,12 +313,14 @@ export function organizer({references,recordingKey,task,run,read=run,status,canP
   }
 
   function noteCard(item){
-    const body=el('p','org-note',item.text)
+    const body=el('div','org-note')
     const edit=(item,event)=>note(item,event.detail>0)
     const actions=row(button('Edit',event=>edit(item,event)),button('Delete',()=>remove(item),'org-danger'))
     const card=el('article','org-card',small((item.updatedAt?'Edited ':'')+when(item.updatedAt||item.createdAt)),body,actions)
-    import('/note-library.js').then(({viewNoteButton})=>{
-      if(card.isConnected) actions.prepend(viewNoteButton(card,item,{edit,status,
+    import('/note-library.js').then(({viewNoteButton,noteExcerpt})=>{
+      if(!card.isConnected) return
+      noteExcerpt(body,item.text)
+      actions.prepend(viewNoteButton(card,item,{edit,status,
         copy:item=>copyNote(item,()=>body.isConnected),blocked:()=>host.hidden || busy || dialog.open || !!editor}))
     }).catch(()=>{if(card.isConnected) status('Couldn’t load note previews. Reopen Notes to try again.',true)})
     return card

@@ -121,7 +121,7 @@ export async function workspaceSession(req,options){
   const config=settings(options)
   const s=await activeSession(req,config,options.origin)
   if(typeof s?.binding==='string' && /^[\w-]{43}$/.test(s.binding))
-    return {sub:workspaceSubject(config,s.sub),binding:s.binding,email:s.email,expires:s.exp*1000,...(config.acl?{jwt:s.jwt}:{})}
+    return {sub:workspaceSubject(config,s.sub),binding:s.binding,email:s.email,name:s.name,expires:s.exp*1000,...(config.acl?{jwt:s.jwt}:{})}
 }
 
 async function supabaseLogin(body,nonce,project){
@@ -159,7 +159,7 @@ async function supabaseLogin(body,nonce,project){
 
 // The encrypted ACL session holds the verified user token. Method status
 // is optional and must never block signing in or opening a workspace.
-async function signInMethods(project,active){
+export async function signInMethods(project,active){
   if(!active.jwt) return null
   try{
     const response=await fetch(project.url+'/rest/v1/rpc/kaikoh_sign_in_methods',{
@@ -200,6 +200,8 @@ export function identity({clientId,secret,supabase,sync=false,keys=google,origin
     if(req.method==='GET'){
       const active=await activeSession(req,config,origin)
       if(active){
+        if(req.headers['x-luma-methods']==='1' && req.headers['x-luma-binding']!==undefined &&
+           req.headers['x-luma-binding']!==active.binding) return error(409,'Account changed.')
         if(req.headers['x-luma-methods']==='1' && active.provider==='supabase' && project?.passportClientId &&
            (req.headers['sec-fetch-site']==='same-origin' || req.headers.origin===origin))
           return reply(res,200,{user:profile(active),methods:await signInMethods(project,active)})

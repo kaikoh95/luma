@@ -52,6 +52,7 @@ let view='home',target='mac',current=null,toastTimer,online=false,invite=null
 const submitting=new Set(),statusRequests=new WeakMap(),drafts=new Map()
 const homeDraft=Symbol('unsent first message')
 const scopeOf=s=>JSON.stringify([s.self,s.account?.id,s.pool?.coordinatorId,s.pool?.id])
+const workflowScope=s=>JSON.stringify([scopeOf(s),s.cloud?.machineId,s.cloud?.signedIn])
 const turnStates={sending:'Sending',checking:'Checking status',running:'Running',queued:'Queued',waiting:'Waiting',review:'Review',complete:'Complete',stopped:'Stopped',failed:'Failed'}
 // A large transcript is immutable between turns. Track only messages still
 // requiring recovery, and refresh the index when a turn changes.
@@ -446,19 +447,49 @@ function renderConnection(){
   $('#privacy-status').textContent=status
 }
 let updateLibrary,updateOverview
+let methodsVersion=0
+async function renderAccountMethods(){
+  const panel=$('#passport-settings')
+  const cloud=state.cloud
+  const visible=view==='account' && cloud?.signedIn===true && ownerRow({})
+  if(!panel || !changed('account-methods',[visible,cloud?.machineId,cloud?.email,cloud?.methods,cloud?.profileUpdated])) return
+  const version=++methodsVersion
+  panel.hidden=!visible
+  const list=panel.querySelector('ul')
+  if(!visible){
+    list.replaceChildren()
+    return
+  }
+  list.setAttribute('aria-busy','true')
+  panel.querySelector('.method-update span').textContent=cloud.methods && cloud.profileUpdated ?
+    'Checked '+new Date(cloud.profileUpdated).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):
+    'Confirm your account in your browser to check the status.'
+  try{
+    const {showMethods}=await import('./account-methods.js')
+    if(version===methodsVersion) showMethods(panel,cloud.methods??null,cloud.profileUpdated?'Unavailable':'Not checked')
+  }catch{
+    if(version!==methodsVersion) return
+    list.textContent='Reload to view sign-in methods.'
+    list.setAttribute('aria-busy','false')
+  }
+}
 function renderRail(waiting,attention){
-  if(changed('workspace-link',[!!state.cloud,state.cloud?.signedIn,state.cloud?.paired,state.cloud?.email,state.cloud?.machineId,state.account?.name,state.profile?.name])){
+  const hasSync=!!state.cloud && ownerRow({})
+  if(changed('workspace-link',[hasSync,state.cloud?.signedIn,state.cloud?.paired,state.cloud?.email,state.cloud?.machineId,state.cloud?.name,state.account?.name,state.profile?.name])){
     const entry=$('#workspace-link')
     const signedIn=state.cloud?.signedIn===true
     $('#account-status').textContent=signedIn?(state.cloud.paired?'Signed in · Paired':'Signed in'):'Local account'
     $('#account-identity').textContent=(signedIn && state.cloud.email) || state.account?.name || 'Luma'
-    profileName(state.profile?.name || state.account?.name || (signedIn && state.cloud.email) || 'Account',
+    const displayName=signedIn && state.cloud.name!==state.cloud.email && state.cloud.name
+    profileName(displayName || state.profile?.name || state.account?.name || (signedIn && state.cloud.email) || 'Account',
       signedIn && state.cloud.email,$('#account-status').textContent)
-    $('#signout').hidden=$('#desktop-signout-note').hidden=!signedIn || !state.cloud?.machineId || !ownerRow({})
-    entry.hidden=!state.cloud
+    $('#local-badge').hidden=$('#account-signin').hidden=!hasSync || signedIn
+    $('#signout').hidden=$('#desktop-signout-note').hidden=!hasSync || !signedIn || !state.cloud.machineId
+    entry.hidden=!hasSync
     entry.querySelector('span').textContent=signedIn?(state.cloud.paired?'Manage Luma sync':'Pair this workspace'):'Sign in or create account'
     entry.dataset.do=signedIn?'cloud-info':'cloud-sign-in'
   }
+  renderAccountMethods()
   if(changed('devices',[state.devices,state.linkedMac?.accountName,state.linkedMac?.online])){
     const list=$('#devices')
     list.replaceChildren(...machines(state).map(device=>{
@@ -1904,7 +1935,7 @@ function pagePatch(){
   switch(view){
     case 'clipboard': data=[scopeOf(state),state.clipSync,state.account?.name,state.clipRetentionDays,state.clipRevision,state.clipCursor,state.clips,names,withAI()];break
     case 'activity': data=scopeOf(state);break
-    case 'workflows': data=[scopeOf(state),state.workflows,online,state.agent?.enabled,state.agent?.canConfigure,state.agent?.visualWorkflows,state.devices.map(d=>[d.id,d.name,d.online])];break
+    case 'workflows': data=[workflowScope(state),state.workflows,online,state.agent?.enabled,state.agent?.canConfigure,state.agent?.visualWorkflows,state.devices.map(d=>[d.id,d.name,d.online])];break
     case 'goals': data=[state.goals,state.linkedWork?.goals,names,online,state.agent?.revision,state.agent?.enabled];break
     case 'notes': data=scopeOf(state);break
     case 'overview':case 'chats':case 'browsers': data=scopeOf(state);break
@@ -2043,7 +2074,7 @@ function pagePatch(){
       }})
       media.prune()
     }
-    workflowPage.render(state.workflows,scopeOf(state),schedules.canGoal(),state)
+    workflowPage.render(state.workflows,workflowScope(state),schedules.canGoal(),state)
   }:undefined
   if(view==='activity') return activityPatch(replace)
   if(view==='usage'){
@@ -2554,7 +2585,7 @@ compactRail.addEventListener('change',()=>{
   accountMenu(false)
 })
 function focusComposer(position){
-  if(dialog.open || !['home','chat'].includes(view) || $('#app').classList.contains('nav-open')) return
+  if(document.querySelector('dialog[open]') || !['home','chat'].includes(view) || $('#app').classList.contains('nav-open')) return
   const range=position||selection()
   if(document.activeElement!==input) input.focus({preventScroll:true})
   if(range.value===input.value){
@@ -3124,7 +3155,7 @@ function signInFailure(message){
   const root=$('#sync-signin')
   if(!root || !workspacePanel) return
   delete workspacePanel.deadline
-  root.innerHTML='<p role="status"></p>'+button('cloud-sign-in','Sign in again','primary')
+  root.innerHTML='<p role="status"></p>'+button(workspacePanel.refresh?'refresh-methods':'cloud-sign-in','Try again','primary')
   root.firstElementChild.textContent=message
 }
 function workspaceConnection(live){
@@ -3156,6 +3187,11 @@ function updateSyncPanel(){
   }
   if(!panel || !dialog.open) return
   if(!live || panel.scope!==scopeOf(state) || !ownerRow({})) return close(false)
+  if(panel.refresh && live.signedIn && panel.machineId===live.machineId && panel.updated!==live.profileUpdated){
+    close()
+    toast(live.methods?'Sign-in methods updated':'Couldn’t confirm sign-in methods. Try again later.')
+    return
+  }
   const connection=$('#sync-connection')
   if(connection && connection.textContent!==workspaceConnection(live)) connection.textContent=workspaceConnection(live)
   if(live.signedIn!==panel.signedIn || live.paired!==panel.paired || live.machineId!==panel.machineId ||
@@ -3215,10 +3251,16 @@ function syncPanel(start=false){
     if(event.key==='Enter' && !event.isComposing) $('#modal [data-do=cloud-enable]').click()
   }
 }
-async function signIn(){
+async function signIn(refresh=false){
   if(!online || !ownerRow({}) || !state.cloud) return toast('Reconnect to your coordinator and try again.')
-  if(state.cloud.signedIn===true) return syncPanel()
-  syncPanel(true)
+  $('#app').classList.remove('nav-open')
+  if(refresh && state.cloud.signedIn){
+    modal('Refresh sign-in methods','<p>Confirm your linked account in your browser to update the status on this computer.</p><div id="sync-signin"><p role="status">Getting a matching code…</p></div>')
+    const {signedIn,paired,enabled,machineId,email,localWork,profileUpdated}=state.cloud
+    workspacePanel={scope:scopeOf(state),signedIn,paired,enabled,machineId,email,localRevision:localWork?.revision,
+      refresh:true,updated:profileUpdated}
+  }else if(state.cloud.signedIn) return syncPanel()
+  else syncPanel(true)
   const panel=workspacePanel,root=$('#sync-signin')
   const valid=()=>panel===workspacePanel && dialog.open && root.isConnected && panel.scope===scopeOf(state) && ownerRow({})
   try{
@@ -3416,6 +3458,7 @@ async function command(action,id='',checkpointId,pointer=false){
   if(action.startsWith('link-')) return connections.command(action,id,pointer)
   if(action==='cloud-app'||action==='cloud-browser') return createInvite(action==='cloud-browser',true)
   if(action==='cloud-sign-in') return signIn()
+  if(action==='refresh-methods') return signIn(true)
   if(action==='cloud-signout'){
     const {machineId,signedIn}=state.cloud||{}
     if(!online || !ownerRow({}) || !signedIn || !machineId) return toast('Reconnect to Luma and check your account.')
@@ -3633,7 +3676,7 @@ document.addEventListener('change',e=>{
 dialog.addEventListener('cancel',event=>{event.preventDefault();close()})
 $('#composer').onsubmit=e=>{e.preventDefault();ask(input.value)}
 document.addEventListener('keydown',e=>{
-  if(dialog.open || e.isComposing) return
+  if(e.defaultPrevented || e.isComposing || document.querySelector('dialog[open]')) return
   if(e.key==='Escape') {
     if(!$('#account-panel').hidden){
       accountMenu(false)
