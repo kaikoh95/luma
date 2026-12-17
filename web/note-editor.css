@@ -14,7 +14,7 @@ dialog:has(.note-editor)>div{padding:22px}
 }
 .note-editor .ne-head{margin-bottom:14px;gap:10px}
 .note-editor .ne-icon{display:grid;place-items:center;background:var(--ne-tint);color:var(--ne-accent);border-radius:11px;width:36px;height:36px}
-.note-editor :is(.ne-icon,.ne-checklist,summary)>svg{flex:none;width:19px;height:19px;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;fill:none}
+.note-editor :is(.ne-icon,.ne-checklist,[data-ne-attach],summary)>svg{flex:none;width:19px;height:19px;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;fill:none}
 .note-editor .ne-title{margin:0;color:var(--ne-text);font-size:21px;font-weight:590;letter-spacing:-.045em;line-height:1.3}
 .note-editor .ne-count{margin-inline-start:auto;font-size:12px;color:var(--ne-copy);font-variant-numeric:tabular-nums}
 .note-editor textarea:is(.ne-draft,.ne-result textarea){
@@ -27,6 +27,14 @@ dialog:has(.note-editor)>div{padding:22px}
 .note-editor :is(.ne-boundary,.ne-write,.ne-confirm) p{margin:0;color:var(--ne-copy);font-size:12.5px;line-height:1.5}
 .note-editor .ne-boundary{margin:8px 2px 15px}
 .note-editor .ne-boundary p{flex:1 1 200px}
+.note-editor .ne-boundary kbd{font:inherit;font-weight:600;color:var(--ne-accent)}
+.note-editor .ne-media{display:grid;gap:10px;padding-block:10px;min-width:0}
+.note-editor .ne-media .note-source{margin:0;background:var(--ne-soft)}
+.note-editor .ne-inline-media{position:relative}
+.note-editor .ne-inline-media .ne-rich{max-height:none;overflow:visible}
+.note-editor .ne-inline-media .ne-rich>:is(.ne-line,.ne-table-wrap){margin-block-end:var(--ne-media-height,revert-layer)}
+.note-editor .ne-inline-media .ne-media{position:absolute;inset-inline:clamp(8px,2cqw,20px);z-index:1}
+.note-editor .ne-inline-media .ne-rich[data-empty]::before{content:none}
 .note-editor .ne-btn{
   padding:9px 13px;min-height:39px;border:1px solid var(--ne-line);border-radius:12px;
   color:var(--ne-text);background:var(--ne-surface);font-size:13px;font-weight:550;
@@ -260,16 +268,21 @@ dialog:has(.note-editor)>div{padding:22px}
   .note-recorder .nr-tracks label{flex:auto}
 }
 .note-editor .ne-providers{display:grid;gap:10px;min-width:0}
-.note-editor .ne-providers select,.note-editor .ne-instruct textarea{
+.note-editor .ne-writer-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:10px}
+.note-editor .ne-writer-grid label{display:grid;gap:5px;min-width:0;font-size:13px;font-weight:550}
+.note-editor .ne-writer-grid :is(select,input){font-weight:450;text-overflow:ellipsis}
+.note-editor .ne-providers :is(.ne-writer-error:empty,.ne-options:empty,.ne-buttons:not(:has(button:not([hidden])))){display:none}
+.note-editor .ne-providers .ne-writer-error{color:var(--ne-error)}
+.note-editor .ne-providers :is(select,input),.note-editor .ne-instruct textarea{
   flex:1;min-width:0;width:100%;min-height:42px;max-width:100%;font:inherit;border:1px solid var(--ne-line);
-  padding:9px 12px;border-radius:12px;background:var(--ne-surface);color:var(--ne-text)
+  padding:9px 12px;border-radius:12px;background:var(--ne-surface);color:var(--ne-text);box-sizing:border-box
 }
 .note-editor .ne-instruct{display:grid;gap:6px;min-width:0;font-size:13px}
 .note-editor .ne-instruct textarea{box-sizing:border-box;resize:vertical;line-height:1.5;min-height:70px;font-size:16px}
 .note-editor .ne-model-state,.note-editor .ne-sync{overflow-wrap:anywhere}
 .note-editor .ne-highlight:not(:disabled){color:var(--ne-accent);background:var(--ne-tint)}
 @container note (max-width:445px){
-  .note-editor .ne-providers select{flex:1 0 100%;font-size:16px}
+  .note-editor .ne-providers :is(select,input){flex:1 0 100%;font-size:16px}
   .note-editor .ne-head .ne-sync{max-width:100%}
 }
 .note-page .note-editor .ne-back{display:grid;place-items:center;width:38px;min-width:38px;min-height:38px;padding:0;border-radius:13px}
@@ -341,3 +354,96 @@ dialog:has(.note-editor)>div{padding:22px}
 }
 .note-editor .ne-diagram:hover,.note-editor .ne-diagram:focus-visible{border-color:var(--ne-focus)}
 .note-editor .ne-diagram:focus-visible{outline:2px solid var(--ne-focus);outline-offset:2px}
+
+/* One shared type scale for the editable note and its reading view. */
+:is(.note-editor,.nl-read) .ne-line[data-level="1"]{font-size:1.75em;letter-spacing:-.045em}
+:is(.note-editor,.nl-read) .ne-line[data-level="2"]{font-size:1.48em}
+:is(.note-editor,.nl-read) .ne-line[data-level="3"]{font-size:1.28em}
+:is(.note-editor,.nl-read) .ne-line[data-level="4"]{font-size:1.14em;letter-spacing:-.02em}
+:is(.note-editor,.nl-read) .ne-line[data-level="5"]{font-size:1.04em;letter-spacing:-.01em}
+:is(.note-editor,.nl-read) .ne-line[data-level="6"]{font-size:.95em;letter-spacing:.015em;color:var(--ne-copy)}
+:is(.note-editor,.nl-read) .ne-line :is(u,.ne-link){
+  text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.18em
+}
+:is(.note-editor,.nl-read) .ne-line .ne-link{color:var(--ne-accent);text-decoration-thickness:1.5px}
+.nl-read .ne-link:focus-visible{outline:2px solid var(--ne-focus);outline-offset:2px;border-radius:3px}
+:is(.note-editor,.nl-read) .ne-line code{
+  color:var(--ne-accent);background:var(--ne-tint);box-decoration-break:clone;-webkit-box-decoration-break:clone
+}
+:is(.note-editor,.nl-read) .ne-line[data-block=fence],.nl-read .ne-code-block{
+  background:var(--ne-soft);color:var(--ne-text);padding-inline:13px;border-inline-start:3px solid var(--ne-focus);
+  font: .9em/1.62 ui-monospace,monospace;letter-spacing:normal;white-space:pre-wrap;overflow-wrap:anywhere
+}
+:is(.note-editor,.nl-read) .ne-line[data-fence]{color:var(--ne-copy)}
+:is(.note-editor,.nl-read) .ne-line[data-fence=open]{margin-top:7px;padding-top:5px;border-radius:8px 8px 0 0}
+:is(.note-editor,.nl-read) .ne-line[data-fence=close]{margin-bottom:7px;padding-bottom:5px;border-radius:0 0 8px 8px}
+.nl-read .ne-code-block{margin:8px 0;padding-block:12px;border-radius:9px;min-height:1.6em}
+.nl-read .ne-code-block code{padding:0;font:inherit;color:inherit;background:transparent;white-space:inherit}
+
+.note-editor .ne-tools button[data-format=underline]{text-decoration:underline;text-underline-offset:3px}
+.note-editor .ne-tools button svg{
+  width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round
+}
+:root :is(body,#agent-config) .note-editor .ne-tools select[data-format=heading]{
+  box-sizing:border-box;width:124px;min-width:0;height:34px;min-height:34px;
+  color:var(--ne-text);background-color:var(--ne-surface);border:1px solid var(--ne-line);
+  border-radius:9px;font-family:inherit;font-size:13px;font-weight:600;line-height:1.3;
+  padding:4px 31px 4px 9px;cursor:pointer
+}
+.note-editor .ne-tools select:focus-visible{outline:2px solid var(--ne-focus);outline-offset:1px}
+@container note (max-width:705px){
+  .note-editor .ne-tools,.note-editor .ne-tools:has([data-format=workflow]){
+    display:grid;grid-template-columns:repeat(18,minmax(0,1fr));gap:2px
+  }
+  :root :is(body,#agent-config) .note-editor .ne-tools select[data-format=heading]{
+    grid-column:span 6;width:100%;min-height:36px
+  }
+  .note-editor .ne-tools button[data-format]{grid-column:span 2;min-width:0;height:36px}
+  .note-editor .ne-tools:has([data-format=workflow]) button:is([data-format=source],[data-format=workflow]){
+    grid-column:span 4;margin:0;padding-inline:0
+  }
+  .note-editor .ne-tools:not(:has([data-format=workflow])) button[data-format=source]{grid-column:span 8;margin:0}
+}
+@container note (max-width:470px){
+  .note-editor .ne-tools,.note-editor .ne-tools:has([data-format=workflow]){
+    grid-template-columns:repeat(12,minmax(0,1fr))
+  }
+}
+.note-editor :is(.ne-link-dialog,.ne-date-dialog){
+  box-sizing:border-box;position:fixed;inset:0;margin:auto;width:min(394px,calc(100vw - 28px));
+  max-height:calc(100dvh - 28px);padding:20px;overflow:auto;overscroll-behavior:contain;
+  background:var(--ne-surface);color:var(--ne-text);border:1px solid var(--ne-line);
+  border-radius:20px;box-shadow:0 16px 52px #071d1c38;text-align:start
+}
+.note-editor :is(.ne-link-dialog,.ne-date-dialog)::backdrop{background:#071d1c66}
+.note-editor .ne-date-dialog{width:min(354px,calc(100vw - 20px));padding:14px}
+.ne-date-dialog .ne-date-nav,.ne-date-dialog .ne-buttons{display:flex;align-items:center;gap:6px}
+.ne-date-dialog h3{margin:0 auto 0 6px;font:inherit;font-size:17px;font-weight:610;letter-spacing:-.025em}
+.ne-date-dialog table{margin:10px 0;width:100%;table-layout:fixed;border-spacing:0;font-variant-numeric:tabular-nums}
+.ne-date-dialog :is(th,td){border:none;padding:0;text-align:center}
+.ne-date-dialog th{font-size:11px;line-height:2.6;font-weight:570;color:var(--ne-copy);overflow:hidden;white-space:nowrap}
+.note-editor .ne-date-dialog :is(td,.ne-date-nav) .ne-btn{
+  min-width:0;min-height:40px;padding:0;width:100%;border:2px solid transparent;
+  background:none;border-radius:12px;font:inherit;font-weight:500
+}
+.note-editor .ne-date-nav .ne-btn{max-width:40px;flex:none}
+.note-editor .ne-date-nav .ne-btn::before{
+  content:'';width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(135deg)
+}
+.note-editor .ne-date-nav .ne-btn:last-child::before{transform:rotate(-45deg)}
+.note-editor .ne-date-dialog td .ne-btn.ne-adjacent{color:var(--ne-copy);font-weight:400}
+.note-editor .ne-date-dialog td .ne-btn[aria-current=date]{color:var(--ne-accent);background:var(--ne-tint);font-weight:680}
+.note-editor .ne-date-dialog .ne-btn:hover{background:var(--ne-soft);border-color:var(--ne-line);color:var(--ne-accent)}
+.note-editor .ne-date-dialog .ne-btn:focus-visible{outline:2px solid var(--ne-focus);outline-offset:-2px}
+.note-editor .ne-date-dialog .ne-buttons{justify-content:space-between;border-top:1px solid var(--ne-line);padding-top:12px}
+.note-editor .ne-date-dialog .ne-buttons button:first-child{background:var(--ne-tint);border-color:transparent;color:var(--ne-accent)}
+.note-editor .ne-link-dialog h3{font:inherit;font-size:18px;font-weight:630;margin:0 0 18px}
+.note-editor .ne-link-dialog label{display:grid;gap:6px;margin:12px 0;font-size:13px;font-weight:560;color:inherit}
+.note-editor .ne-link-dialog input{
+  box-sizing:border-box;width:100%;min-width:0;min-height:42px;padding:8px 11px;border-radius:11px;
+  font-family:inherit;font-size:16px;font-weight:400;line-height:1.45;color:inherit;
+  background:var(--ne-soft);border:1px solid var(--ne-line)
+}
+.note-editor .ne-link-dialog input:focus{outline:2px solid var(--ne-focus);outline-offset:1px}
+.note-editor .ne-link-error{color:var(--ne-error);font-size:13px}
+.note-editor .ne-link-dialog .ne-buttons{justify-content:flex-end;margin-top:18px}

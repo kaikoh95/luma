@@ -17,6 +17,7 @@ import {ChatSessions} from './sessions.js'
 import {retireOwnerPlans} from './agent-goals.js'
 import {assertNotMoving,readiness,recordingKey} from './move-coordinator.js'
 import {handleOrganizer} from './organizer.js'
+import {noteUpload} from './note-files.js'
 import {installedRoutes} from './installed-routes.js'
 import { Metrics } from './metrics.js'
 import { Assistance } from './assist.js'
@@ -111,14 +112,14 @@ async function body(req,{allowImport=false,allowNote=false,referenceOp,emptyOnly
   req.setEncoding('utf8')
   for await (const part of req) {
     size+=Buffer.byteLength(part)
-    requireThat(size<=(screen?550000:allowImport?importBodyLimit:referenceOp?referenceBytes:16384),413,'Message too long.')
+    requireThat(size<=(screen || allowNote?550000:allowImport?importBodyLimit:referenceOp?referenceBytes:16384),413,'Message too long.')
     raw+=part
   }
   let value
   try { value=JSON.parse(raw||'{}') } catch { throw new Problem(400,'Invalid JSON.') }
   requireThat(value && typeof value==='object' && !Array.isArray(value),400,'Expected an object.')
   if(emptyOnly) requireThat(size>0 && !Object.keys(value).length,400,'Review the original request without changes.')
-  requireThat(size<=16384 || (screen && value.op==='host' && value.reply?.result?.image) || (allowNote && value.op==='insights' && size<=24576) || (referenceOp && hasReferences(referenceOp,value)) || (allowImport && value.op==='import'),413,'Message too long.')
+  requireThat(size<=16384 || (screen && value.op==='host' && value.reply?.result?.image) || (allowNote && (noteUpload(value) || (value.op==='insights' && size<=24576))) || (referenceOp && size<=referenceBytes && hasReferences(referenceOp,value)) || (allowImport && value.op==='import'),413,'Message too long.')
   return value
 }
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css',
@@ -537,7 +538,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   if(discoverOnLaunch) void hub.agent.scan().catch(()=>{})
   const cleanup=setInterval(reconcile,10000)
   cleanup.unref()
-  return {hub,port,token,cloud,get browserURL(){return browsers.origin},close(){hub.terminal?.close();assistance.close();sessions.close();cloud.close();browsers.close();clearInterval(sampling);clearInterval(watchPeer);clearInterval(worker);clearInterval(cleanup);closed=true;for(const host of networks.keys())closeLan(host);local.close();local.closeIdleConnections()}}
+  return {hub,port,token,cloud,get browserURL(){return browsers.origin},close(){hub.noteFiles.close();hub.terminal?.close();assistance.close();sessions.close();cloud.close();browsers.close();clearInterval(sampling);clearInterval(watchPeer);clearInterval(worker);clearInterval(cleanup);closed=true;for(const host of networks.keys())closeLan(host);local.close();local.closeIdleConnections()}}
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {

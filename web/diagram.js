@@ -141,7 +141,7 @@ const icons={
   line:'M4 20L20 4',undo:'M3 11h11a6 6 0 0 1 0 12M9 5l-6 6 6 6',redo:'M21 11H10a6 6 0 0 0 0 12M15 5l6 6-6 6',
   remove:'M4 7h16M9 7V4h6v3m3 0-1 14H7L6 7m4 4v6m4-6v6'
 }
-export function editDiagram({block='',maxLength=5000,signal}={}){
+export function editDiagram({block='',maxLength=5000,signal,allowDelete=false}={}){
   if(signal?.aborted) return Promise.resolve(null)
   let shapes=block?parseDiagram(block):[]
   if(!shapes) throw Error('This drawing has unsupported shapes. Edit its source first.')
@@ -387,8 +387,16 @@ export function editDiagram({block='',maxLength=5000,signal}={}){
     else shapes=before.value
     update()
   }
-  function confirmClose(){
-    if(drawing()===initial) return d.close()
+  let deleting=false
+  function confirmClose(remove=false){
+    if(!remove && drawing()===initial) return d.close()
+    deleting=remove
+    const question=remove?'Delete this diagram from the note?':'Discard your changes?'
+    confirm.querySelector('strong').textContent=question
+    confirm.setAttribute('role','alertdialog')
+    confirm.setAttribute('aria-modal','true')
+    confirm.setAttribute('aria-label',question)
+    btn('discard').textContent=remove?'Delete diagram':'Discard'
     focusBefore=document.activeElement
     confirm.hidden=false
     for(const node of d.children) if(node!==confirm) node.inert=true
@@ -399,9 +407,20 @@ export function editDiagram({block='',maxLength=5000,signal}={}){
     for(const node of d.children) node.inert=false
     focusBefore?.focus()
   }
-  btn('discard').onclick=()=>d.close()
-  btn('cancel').onclick=confirmClose
+  btn('discard').onclick=()=>{
+    if(deleting) saved=''
+    d.close()
+  }
+  btn('cancel').onclick=()=>confirmClose()
   if(block) btn('apply').textContent='Update diagram'
+  if(block && allowDelete){
+    const remove=document.createElement('button')
+    remove.type='button'
+    remove.dataset.dg='delete-diagram'
+    remove.append(btn('remove').firstElementChild.cloneNode(true),'Delete diagram')
+    remove.onclick=()=>confirmClose(true)
+    find('h2').after(remove)
+  }
   btn('apply').onclick=()=>{
     if(!shapes.length||!parseDiagram(drawing())||drawing().length>limit) return
     saved=drawing()

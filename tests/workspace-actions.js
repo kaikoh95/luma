@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {site} from '../hub/cloud.js'
 import {portalFixture} from './portal-outbound-ui.js'
 import {handleOrganizer} from '../hub/organizer.js'
+import {checkMachineRail} from './sidebar-layout.js'
 
 await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other})=>{
   const unexpected=[],handle=cloud.handle.bind(cloud)
@@ -67,6 +68,26 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other})=>{
   await page.locator('[data-page=machines]').waitFor()
   assert.equal(new URL(page.url()).pathname,'/workspace/constellation')
   assert.equal(await page.title(),'Luma · Constellation')
+  const profile=page.locator('#workspace-account')
+  for(const width of [1494,320]){
+    await page.setViewportSize({width,height:730})
+    await page.keyboard.press('Control+,')
+    await page.click('#settings-links [data-nav=account]')
+    await profile.locator('#account-actions #account-computers').waitFor()
+    assert.equal(page.url(),site+'/workspace/account')
+    await page.reload()
+    await settled()
+    await profile.locator('#account-actions #account-computers').waitFor()
+    assert(await profile.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+    assert.deepEqual(await profile.evaluate(async el=>(await axe.run(el,{
+      runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
+    })).violations.map(v=>[v.id,v.nodes.map(n=>n.target)])),[])
+    if(process.env.LUMA_SHOTS) await page.screenshot({path:process.env.LUMA_SHOTS+'/portal-account-'+width+'.png'})
+    await profile.locator('[data-nav=settings]').click()
+    await page.locator('#settings-links [data-nav=account]').waitFor()
+    assert.equal(page.url(),site+'/workspace/settings')
+  }
+  await page.setViewportSize({width:1494,height:800})
   for(const legacy of ['accounts','settings/accounts']){
     await page.keyboard.press('Control+,')
     await page.goto(site+'/workspace#'+legacy)
@@ -110,27 +131,13 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other})=>{
     await bar.locator('#luma-agent .la-launch').waitFor()
     assert(await bar.evaluate(el=>{
       const box=q=>el.querySelector(q).getBoundingClientRect()
-      const support=box('.workspace-support'),divider=box('.workspace-header-divider'),luma=box('#luma-agent')
-      return support.right<=luma.left && luma.right<=innerWidth &&
-        (!divider.width || (support.right<=divider.left && divider.right<=luma.left))
-    }),'Keep Luma last on the right, after appearance and support')
-    const appearance=page.locator('.header-appearance')
-    const separate=await appearance.count()
-    if(separate){
-      for(const choice of ['light','dark','system']){
-        await activate(appearance.locator('summary'))
-        const button=appearance.locator('[data-theme-choice='+choice+']')
-        assert(await button.evaluate(el=>{
-          const box=el.getBoundingClientRect()
-          return box.left>=0 && box.right<=innerWidth && el.contains(document.elementFromPoint(box.right-6,box.top+box.height/2))
-        }))
-        if(mobile) await button.tap()
-        else await button.press('Enter')
-        assert.equal(await button.getAttribute('aria-pressed'),'true')
-        assert(await button.isHidden())
-      }
-    }
+      const header=el.getBoundingClientRect(),luma=box('.la-launch')
+      return Math.abs(luma.left+luma.right-header.left-header.right)<=1 &&
+        box('#sidebar-toggle').right<=luma.left && !box('.header-appearance summary').width &&
+        !box('.workspace-support').width && !el.querySelector('.workspace-header-divider')
+    }),'Luma stays centred with appearance and support in the account menu')
     if(mobile) await page.tap('#sidebar-toggle')
+    await checkMachineRail(page,{canPair:false})
     // Reproduce a composited WebKit sidebar clipping its fixed descendants.
     const sidebar=page.locator('#rail')
     await sidebar.evaluate(el=>{el.style.contain='paint'})
@@ -140,9 +147,16 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other})=>{
       return rect.left>=0 && rect.top>=0 && rect.right<=innerWidth && rect.bottom<=anchor.top
     }))
     assert.doesNotMatch(await menu.innerText(),/quick actions/i)
-    for(const choice of separate?['settings']:['light','dark','system']){
-      const button=menu.locator(separate?'[data-nav=settings]':'[data-theme-choice='+choice+']')
-      if(choice==='system' || separate){
+    assert.deepEqual(await menu.locator(':scope > [data-nav]:visible').allInnerTexts(),['Account','Constellation','Settings'])
+    const support=menu.locator('.appearance + #account-support')
+    assert.equal(await support.innerText(),'Buy me a coffee')
+    assert.equal(await support.getAttribute('href'),'https://buymeacoffee.com/kaikoh')
+    assert.equal(await support.getAttribute('target'),'_blank')
+    assert.equal(await support.getAttribute('rel'),'noopener noreferrer')
+    assert.deepEqual(await menu.locator('luma-appearance span:visible').allTextContents(),['Light','Dark','System'])
+    for(const choice of ['light','dark','system']){
+      const button=menu.locator('[data-theme-choice='+choice+']')
+      if(choice==='system'){
         // Layout bounds alone miss clipping by an ancestor or drawer overlay.
         await button.scrollIntoViewIfNeeded()
         const point=await button.evaluate(button=>{
@@ -151,10 +165,6 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other})=>{
           if(x>edge && button.contains(document.elementFromPoint(x,y))) return {x,y}
         })
         assert(point,choice+' is reachable outside the portal sidebar at '+width+'px')
-        if(separate){
-          assert(await menu.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
-          continue
-        }
         if(mobile) await page.touchscreen.tap(point.x,point.y)
         else await page.mouse.click(point.x,point.y)
       }else if(mobile) await button.tap()

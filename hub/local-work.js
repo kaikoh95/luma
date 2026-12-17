@@ -78,11 +78,11 @@ export function visibleWorkflows(hub,self){
 // when the same registration and same rows are still on this computer.
 const epochs=new WeakMap(),noteVersions=new WeakMap()
 function noteVersion(note){
-  // Repeated desktop state reads need only compare note identity and text.
+  // The attachment list is replaced on every file addition or removal.
   const saved=noteVersions.get(note)
-  if(saved && saved.text===note.text) return saved.hash
-  const hash=createHash('sha256').update(String(note.text??'')).digest('base64url')
-  noteVersions.set(note,{text:note.text,hash})
+  if(saved && saved.text===note.text && saved.attachments===note.attachments) return saved.hash
+  const hash=createHash('sha256').update(JSON.stringify([note.text,note.attachments])).digest('base64url')
+  noteVersions.set(note,{text:note.text,attachments:note.attachments,hash})
   return hash
 }
 export function localWorkStatus(hub,pool){

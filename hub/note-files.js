@@ -1,0 +1,165 @@
+// Note files travel through the organizer's existing authenticated channel.
+// Only completed file descriptors belong in luma.json. Store the bytes under
+// attachments so coordinator moves keep them, separate from shared clips.
+import {createHash} from 'node:crypto'
+import {closeSync,fsyncSync,fstatSync,lstatSync,mkdirSync,openSync,readdirSync,renameSync,rmSync,writeSync} from 'node:fs'
+import {join} from 'node:path'
+import {requireThat} from './core.js'
+import {baseId} from './coordinator.js'
+import {markLocalNote} from './local-work.js'
+import {chunkSize,fileType,maxAccount,maxFile,readChunk,safeName} from './files.js'
+
+const maxFiles=10
+const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+const stale='This note changed. Reopen it before updating attachments.'
+const unavailable='This attachment is no longer available.'
+export const noteFileLimits=Object.freeze({chunkSize,maxFile,maxFiles})
+export const noteUpload=data=>data?.op==='attachment' && data.action==='write'
+
+export function canAttach(hub,self){
+  if(self===baseId) return true
+  return hub.data.cloud?.expires>Date.now() && !hub.data.cloud.signedOut &&
+    hub.data.devices.some(d=>d.id===self && d.accountId==='owner' && d.platform==='web' &&
+      d.cloudPin && Date.parse(d.expiresAt)>Date.now())
+}
+
+function persist(hub,self,note,attachments,draftId){
+  // Commit a new row atomically. A failed save must keep all existing files.
+  const {notes,cloud}=hub.data,index=notes.indexOf(note),previous=cloud?.localWork
+  const now=new Date().toISOString()
+  const updated=note?{...note,updatedAt:now}:{id:draftId,text:'',createdAt:now}
+  if(attachments.length) updated.attachments=attachments
+  else delete updated.attachments
+  if(note) notes[index]=updated
+  else notes.unshift(updated)
+  try{
+    markLocalNote(hub,self,updated.id)
+    hub.save()
+  }catch(error){
+    if(note) notes[index]=note
+    else notes.shift()
+    if(cloud) cloud.localWork=previous
+    throw error
+  }
+  return updated
+}
+
+export class NoteFiles {
+  pending=new Map()
+  constructor(parent,notes){
+    this.parent=parent
+    this.root=join(parent,'notes')
+    const names=this.ready()?readdirSync(this.root):[]
+    this.saved=new Set(names.filter(name=>idPattern.test(name.replace(/\.part$/,''))))
+    this.prune(notes)
+  }
+  ready(){
+    return lstatSync(this.parent,{throwIfNoEntry:false})?.isDirectory() &&
+      lstatSync(this.root,{throwIfNoEntry:false})?.isDirectory()
+  }
+  prune(notes){
+    if(!this.saved.size && !this.pending.size) return
+    for(const [id,upload] of this.pending){
+      if(upload.note?!notes.includes(upload.note):notes.some(row=>row.id===upload.draftId)) this.cancel(id)
+    }
+    const keep=new Set()
+    for(const note of notes) for(const file of note.attachments||[]) keep.add(file.id)
+    for(const id of this.saved) if(!keep.has(id)){
+      try{
+        if(!this.ready()) return
+        rmSync(join(this.root,id),{force:true})
+        this.saved.delete(id)
+      }catch{ /* retry on the next save */ }
+    }
+  }
+  cancel(id){
+    const upload=this.pending.get(id)
+    if(!upload) return
+    this.pending.delete(id)
+    clearTimeout(upload.timer)
+    if(upload.fd!==undefined) closeSync(upload.fd)
+    try{if(this.ready()) rmSync(join(this.root,id+'.part'),{force:true})}
+    catch{this.saved.add(id+'.part')}
+  }
+  close(){
+    for(const id of this.pending.keys()) this.cancel(id)
+  }
+  begin(hub,self,note,{fileId,draftId,version,name,mime='',size}){
+    requireThat(this.pending.size<4,429,'Finish another attachment first.')
+    requireThat(!this.saved.has(fileId),409,'Choose the file again.')
+    requireThat(typeof name==='string' && name.length<=240 && name.isWellFormed() &&
+      typeof mime==='string' && mime.length<=256,400,'Choose a file with a valid name and type.')
+    name=safeName(encodeURIComponent(name))
+    requireThat(Number.isSafeInteger(size) && size>0 && size<=maxFile,413,'Choose a nonempty file up to 32 MiB.')
+    let total=size
+    for(const row of hub.data.notes) for(const file of row.attachments||[]) total+=file.size
+    for(const upload of this.pending.values()) total+=upload.size
+    requireThat(total<=maxAccount,413,'Notes can hold 256 MiB of files. Remove an attachment first.')
+    requireThat(lstatSync(this.parent).isDirectory(),404,unavailable)
+    mkdirSync(this.root,{recursive:true,mode:0o700})
+    requireThat(this.ready(),404,unavailable)
+    const fd=openSync(join(this.root,fileId+'.part'),'wx',0o600)
+    const upload={fd,self,note,draftId,version,name,mime,size,offset:0,hash:createHash('sha256'),sample:Buffer.alloc(0),
+      timer:setTimeout(()=>this.cancel(fileId),15*60*1000).unref()}
+    this.pending.set(fileId,upload)
+    return upload
+  }
+  handle(hub,self,note,data,project){
+    const {fileId,action,version,offset,bytes}=data
+    requireThat(typeof fileId==='string' && idPattern.test(fileId),400,'Choose a valid attachment.')
+    const attachments=note?.attachments||[],file=attachments.find(f=>f.id===fileId)
+    if(action==='read'){
+      requireThat(file && this.ready(),404,unavailable)
+      return readChunk(this,file,offset)
+    }
+    let upload=this.pending.get(fileId)
+    requireThat(!upload || (upload.self===self && upload.note===note && upload.draftId===data.draftId),404,unavailable)
+    if(action==='cancel'){
+      this.cancel(fileId)
+      return {ok:true}
+    }
+    requireThat(action==='write' || action==='remove',400,'Choose an attachment action.')
+    if(note) requireThat(version===project(note).version,409,stale)
+    if(action==='remove'){
+      requireThat(file,404,unavailable)
+      return {saved:project(persist(hub,self,note,attachments.filter(f=>f!==file)))}
+    }
+    requireThat(attachments.length<maxFiles,413,'A note can hold up to 10 files.')
+    requireThat(typeof bytes==='string' && bytes.length && bytes.length<=chunkSize*4/3,400,'Invalid attachment chunk.')
+    const chunk=Buffer.from(bytes,'base64url')
+    requireThat(chunk.toString('base64url')===bytes,400,'Invalid attachment chunk.')
+    requireThat(offset===(upload?.offset??0),409,'The upload changed. Choose the file again.')
+    if(!upload) upload=this.begin(hub,self,note,data)
+    try{
+      requireThat(upload.version===version,409,stale)
+      requireThat(this.ready(),404,unavailable)
+      requireThat(offset+chunk.length<=upload.size,400,'Attachment exceeds the selected file size.')
+      if(upload.sample.length<24) upload.sample=Buffer.concat([upload.sample,chunk.subarray(0,24-upload.sample.length)])
+      requireThat(writeSync(upload.fd,chunk)===chunk.length,500,'Cannot save the attachment.')
+      upload.hash.update(chunk)
+      upload.offset+=chunk.length
+      if(upload.offset<upload.size){
+        upload.timer.refresh()
+        return {fileId,offset:upload.offset}
+      }
+      const path=join(this.root,fileId),temp=path+'.part'
+      fsyncSync(upload.fd)
+      const opened=fstatSync(upload.fd),stat=lstatSync(temp)
+      requireThat(stat.isFile() && stat.nlink===1 && stat.size===upload.size &&
+        stat.dev===opened.dev && stat.ino===opened.ino,409,unavailable)
+      closeSync(upload.fd)
+      upload.fd=undefined
+      const [kind,mime]=fileType(upload.mime,upload.sample)
+      const added={id:fileId,name:upload.name,kind,mime,size:upload.size,fingerprint:upload.hash.digest('hex')}
+      renameSync(temp,path)
+      this.saved.add(fileId)
+      this.cancel(fileId)
+      const saved=project(persist(hub,self,note,[...attachments,added],data.draftId))
+      return {fileId,offset:upload.offset,saved}
+    }catch(error){
+      this.cancel(fileId)
+      this.prune(hub.data.notes)
+      throw error
+    }
+  }
+}

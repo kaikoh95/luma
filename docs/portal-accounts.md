@@ -10,7 +10,7 @@ Open your profile at the bottom of the sidebar for **Settings** and **Sign out**
 
 To revoke access across browsers, open **Settings → Constellation → People** on the main computer and disconnect the portal for that person. Each portal link represents an account. Browsers do not count as computers.
 
-**Your computer.** In the desktop account menu choose **Sign in or create account**. Check the account and compare the code in your browser. The computer appears under **Signed-in computers**. Choose **Pair this workspace** on the computer and confirm in the browser to use its machines. Already paired through a setup code? Sign in on the computer with the same verified account to keep the existing link.
+**Your computer.** Open **Settings → Account → Sign in or create account** in the desktop workspace. Check the account and compare the code in your browser. The computer appears under **Signed-in computers**. Choose **Pair this workspace** on the computer and confirm in the browser to use its machines. Already paired through a setup code? Sign in on the computer with the same verified account to keep the existing link.
 
 **Another person.** On the main computer, open **Settings → Constellation → People**. Choose **Add member** or select **Add a computer** on an existing member’s row. Choose **More options → Pair web workspace**. Send the private link only to that person. They sign in, paste it under **Pair your workspace** and choose **Pair workspace**. The first verified account to redeem the link claims it. Use **Manage access** to grant specific actions. [Installed apps need their own invitation](sharing.md#pair-then-grant-access).
 
@@ -41,7 +41,7 @@ Sign-out ends the current login. **Remove Constellation access for this account*
 ## Require a browser key
 
 1. In a trusted browser, leave **Require a browser key** checked when pairing. Turning it off creates a standard link.
-2. Choose **Save key file**. Keep the encrypted `.lumakey` file private. To save another copy, open the Constellation in a browser that already has access and choose **Account menu → Save browser key**.
+2. Choose **Save key file**. Keep the encrypted `.lumakey` file private. To save another copy, open the Constellation in a browser that already has access and choose **Settings → Account → Save browser key**.
 3. In another trusted browser, sign in to the same account on the same portal. With the coordinator online, open the locked Constellation and select **Choose key file**. The browser checks the file locally and remembers an encrypted copy.
 
 Signing out keeps the local copy. Clearing site data can erase it. If you lose every copy, choose **Link settings → Remove this Constellation link** on the locked Constellation and pair again. Removal revokes the link across browsers. Luma cannot recover old protected chats.
@@ -100,7 +100,7 @@ For a portal using a shared Kai Koh account, register Luma as a **public** clien
 
 Add the public client UUID as `passportClientId` in the private portal configuration above and reinstall the portal. Never put a client secret in this file.
 
-With Passport enabled, **Sign in with kaikoh.io** is the only sign-in option. Users create accounts and recover passwords on kaikoh.io. The workspace account menu opens **Sign-in methods** in a separate tab so drafts stay in place. Luma shows passkey, password and Google status and links to [kaikoh.io/account](https://kaikoh.io/account) for changes.
+With Passport enabled, **Sign in with kaikoh.io** is the only sign-in option. Users create accounts and recover passwords on kaikoh.io. The workspace **Settings → Account** page opens **Sign-in methods** in a separate tab so drafts stay in place. Luma shows passkey, password and Google status and links to [kaikoh.io/account](https://kaikoh.io/account) for changes.
 
 With `acl` enabled, the portal calls the optional `public.kaikoh_sign_in_methods()` RPC using the verified user session. It expects boolean fields `passkey`, `password` and `google`. If the session has no ACL proof or the RPC is unavailable, the links still work and statuses read **Unavailable**.
 

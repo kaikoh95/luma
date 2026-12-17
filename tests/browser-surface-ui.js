@@ -43,6 +43,11 @@ try{
             control('<img src=x>','link','click',.65,.8)
           ]}
           if(window.invalid) view.controls[0].op='other'
+          if(window.direct){
+            view.controls[1].search=true
+            view.controls[3].navigate=true
+          }
+          if(window.denied) Object.assign(view,{private:true,browserStatus:403})
           if(window.emptyPage) view.controls=[]
           if(window.frameData) view.frame=window.frameData
           if(window.pause) await new Promise(resolve=>window.finish=resolve)
@@ -53,11 +58,16 @@ try{
     const entries=page.locator('.bs-options button')
     const calls=()=>page.evaluate(()=>commands)
     const ready=async()=>{
+      await page.locator('.bs-controls summary').waitFor()
+      assert(await entries.first().isHidden())
+      assert.equal(await page.locator('.bs-layout,.bs-num').count(),0)
+      await page.locator('.bs-controls summary').click()
       await entries.first().waitFor()
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
       assert.equal(await page.locator('img').count(),0)
     }
     await ready()
+    assert.match(await page.locator('.bs-status').innerText(),/image unavailable/)
     await page.waitForFunction(()=>document.querySelector('#browser-surface-css')?.sheet)
     if(process.env.LUMA_CAPTURE_TEST) await page.screenshot({path:'tmp/surface-'+width+'.png',fullPage:true})
     await entries.nth(1).focus()
@@ -111,7 +121,17 @@ try{
       scene.fillRect(0,0,1280,800)
       scene.fillStyle='green'
       scene.fillRect(128,160,179,80)
+      scene.font='28px system-ui'
+      scene.fillStyle='white'
+      scene.fillText('Flowers',160,210)
+      scene.fillStyle='#123a32'
+      scene.font='42px system-ui'
+      scene.fillText('Botanical gardens',128,100)
+      scene.font='22px system-ui'
+      scene.fillText('Explore the spring collection.',128,293)
+      scene.fillText('See more',832,690)
       window.frameData=canvas.toDataURL('image/jpeg',.65).split(',')[1]
+      window.direct=true
     })
     await button('Refresh browser controls').click()
     const image=page.locator('.bs-photo img')
@@ -121,6 +141,49 @@ try{
     const bounds=await hotspot.boundingBox()
     assert(Math.abs(bounds.x-photo.x-photo.width*.1)<1)
     assert(Math.abs(bounds.y-photo.y-photo.height*.2)<1)
+    assert.equal(await image.locator('..').getByRole('button').count(),4)
+    assert(await entries.first().isHidden())
+    assert(await page.locator('.bs-text').isHidden())
+    if(process.env.LUMA_CAPTURE_TEST) await page.screenshot({path:'tmp/surface-photo-'+width+'.png',fullPage:true})
+    await hotspot.focus()
+    await page.keyboard.press('Tab')
+    assert(await button('Find a plant').evaluate(el=>document.activeElement===el))
+    await page.keyboard.press('Enter')
+    assert(await field.evaluate(el=>!!el.closest('.bs-scroll .bs-search')))
+    await field.fill('Sunflowers')
+    await field.press('Enter')
+    await image.waitFor()
+    const search=(await calls()).at(-1)
+    assert.deepEqual(search,{op:'fill',value:'Sunflowers',submit:true,ref:search.ref,viewId:search.viewId})
+    const follow=button('<img src=x>')
+    if(width===320) await follow.tap()
+    else await follow.click()
+    await image.waitFor()
+    const link=(await calls()).at(-1)
+    assert.deepEqual(link,{op:'click',ref:link.ref,viewId:link.viewId})
+    assert.notEqual(link.viewId,search.viewId)
+    const viewport=page.locator('.bs-scroll')
+    await viewport.focus()
+    await viewport.evaluate(el=>el.scrollTop=el.scrollHeight)
+    await page.keyboard.press('PageDown')
+    assert.equal((await calls()).at(-1).direction,'down')
+    assert(await viewport.evaluate(el=>el===document.activeElement))
+    await viewport.evaluate(el=>el.scrollTop=0)
+    await image.hover({position:{x:20,y:20}})
+    await page.mouse.wheel(0,-120)
+    await page.waitForFunction(()=>window.commands.at(-1).direction==='up')
+    const scroll=(await calls()).at(-1)
+    assert.deepEqual(scroll,{op:'scroll',direction:'up',viewId:scroll.viewId})
+    if(width===320){
+      const cdp=await page.context().newCDPSession(page)
+      const box=await image.boundingBox(),x=box.x+box.width/2,y=box.y+box.height*.7
+      const touch=(type,touchPoints)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints})
+      await touch('touchStart',[{x,y}])
+      await touch('touchMove',[{x,y:y-54}])
+      await touch('touchEnd',[])
+      await page.waitForFunction(()=>window.commands.at(-1).direction==='down')
+      await cdp.detach()
+    }
     const expanded=page.locator('dialog.br-expanded')
     const count=(await calls()).length
     for(const escape of [false,true]){
@@ -155,6 +218,17 @@ try{
     await button('Refresh browser controls').click()
     await image.evaluate(el=>el.decode())
     assert.equal(await entries.count(),0,'A page image does not require interactive controls')
+    await page.evaluate(()=>window.denied=true)
+    await button('Refresh browser controls').click()
+    await page.getByText(/denied access.*403/).waitFor()
+    assert.equal(await image.count(),0)
+    await page.evaluate(()=>{window.denied=false;panel.block(true);panel.block(false)})
+    await image.waitFor()
+    await page.evaluate(()=>window.frameData='/9j/AAAA')
+    await button('Refresh browser controls').click()
+    await page.getByText(/image unavailable/).waitFor()
+    assert.equal(await image.count(),0,'Unreadable images fall back to the available page text')
+    assert(await page.locator('.bs-text').isVisible())
     await page.evaluate(()=>window.frameData='https://surface.invalid/untrusted.jpg')
     await button('Refresh browser controls').click()
     await page.getByText(/Couldn’t read/).waitFor()

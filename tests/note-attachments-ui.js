@@ -1,0 +1,174 @@
+// One disposable owner notebook seen from a local dashboard and its linked,
+// encrypted workspace. No real files, models or network accounts are used.
+import assert from 'node:assert/strict'
+import {existsSync,readFileSync} from 'node:fs'
+import {join} from 'node:path'
+import {randomBytes} from 'node:crypto'
+import {site} from '../hub/cloud.js'
+import {portalFixture} from './portal-outbound-ui.js'
+
+const picture={name:'Luma.png',mimeType:'image/png',buffer:readFileSync(new URL('../web/favicon.png',import.meta.url))}
+const text={name:'Notes.txt',mimeType:'text/plain',buffer:Buffer.from('Do not insert this text into the note.')}
+const large={name:'A long file name for a mobile workspace '.repeat(3)+'資料.bin',mimeType:'application/octet-stream',
+  buffer:randomBytes(384*1024+100)}
+const shot=async(page,name)=>{
+  if(process.env.LUMA_SHOTS) await page.screenshot({path:join(process.env.LUMA_SHOTS,'note-files-'+name+'.png')})
+}
+async function choose(page,via,files){
+  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),via()])
+  assert(chooser.isMultiple())
+  assert(await chooser.element().evaluate(el=>el.matches('.ne-body > input.ne-attach[type=file]')))
+  await chooser.setFiles(files)
+}
+async function checkLayout(root){
+  const files=root.locator('.ne-files')
+  assert(await files.evaluate(el=>el.scrollWidth<=el.clientWidth+1 &&
+    [...el.querySelectorAll('.nf-row')].every(row=>row.getBoundingClientRect().right<=innerWidth+1)))
+}
+async function download(scope,entry,file){
+  const row=scope.locator('.nf-row').filter({hasText:file.name})
+  const link=row.locator('a[data-note-file][download]')
+  if(!await link.isVisible()) await row.locator('button.nf-load').click()
+  await link.waitFor()
+  assert.equal(await link.getAttribute('data-note-file'),entry.id)
+  assert.equal(await link.getAttribute('download'),entry.name)
+  assert.match(await link.getAttribute('href'),/^blob:/)
+  const [result]=await Promise.all([scope.page().waitForEvent('download'),link.click()])
+  assert.equal(result.suggestedFilename(),entry.name)
+  assert.deepEqual(readFileSync(await result.path()),file.buffer)
+  await result.delete()
+}
+
+await portalFixture(async({page,hub,cloud,local,history,settled})=>{
+  const desktop=await page.context().browser().newPage({viewport:{width:1280,height:850},reducedMotion:'reduce'})
+  const calls=[],errors=[],revision=history().revision
+  cloud.services.metrics.install(async input=>{calls.push(input);throw Error('Unexpected AI request')})
+  let uploads=0
+  page.on('request',req=>{
+    if(req.url()===site+'/api/tasks' && req.method()==='POST' && req.postDataJSON().op==='noteFile') uploads++
+  })
+  desktop.on('pageerror',error=>errors.push(error.message))
+  desktop.setDefaultTimeout(6000)
+  await desktop.route('**/*',route=>new URL(route.request().url()).origin===local.origin?route.continue():route.abort())
+  const title='Weekend field trip'
+  await desktop.goto(local.origin+'/#token='+local.token)
+  await desktop.waitForSelector('#target svg')
+  await desktop.locator('[data-do=notes]:visible').first().click()
+  await desktop.locator('[data-do=edit-note]:visible').first().click()
+  const editor=desktop.locator('.note-page .note-editor')
+  await editor.locator('.ne-rich').fill(title)
+  await choose(desktop,()=>editor.locator('[data-ne-attach]').click(),[picture,text])
+  await editor.locator('.nf-row .nf-remove').nth(1).waitFor()
+  const saved=()=>hub.data.notes[0]
+  const stored=file=>saved().attachments.find(row=>row.name===file.name)
+  assert.equal(saved().text,title)
+  assert.equal(saved().attachments.length,2)
+  assert.equal(stored(picture).kind,'image')
+  assert.equal(stored(text).mime,'text/plain')
+  await checkLayout(editor)
+  await shot(desktop,'desktop')
+  await editor.locator('.ne-save').click()
+  await desktop.locator('main .nl-card').waitFor()
+  await page.emulateMedia({colorScheme:'dark'})
+  await page.setViewportSize({width:375,height:790})
+  await page.goto(site+'/workspace/notes')
+  await settled()
+  await page.locator('#organizer .nl-card .nl-body').click()
+  const preview=page.locator('.nl-preview[open]')
+  await preview.locator('.nf-row').first().waitFor()
+  await preview.locator('.nf-row').filter({hasText:picture.name}).locator('button.nf-load').click()
+  await preview.locator('img.nf-preview').evaluate(image=>image.decode())
+  await download(preview,stored(text),text)
+  await shot(page,'preview')
+  await preview.getByRole('button',{name:'Edit note'}).click()
+  const remote=page.locator('.note-page .note-editor')
+  await remote.locator('.ne-rich').fill(title+' update')
+  await page.keyboard.press('End')
+  // Arm Chromium's chooser interception before the command starts. Enter
+  // synchronously clicks the hidden input while the gesture is still trusted.
+  await choose(page,async()=>{
+    await page.keyboard.type(' /attach')
+    await remote.locator('[data-command=attach][aria-selected=true]').waitFor()
+    await page.keyboard.press('Enter')
+  },[large])
+  await remote.locator('.nf-row .nf-remove').nth(2).waitFor()
+  assert.equal(uploads,1)
+  assert.equal(saved().attachments.length,3)
+  assert.equal(saved().text.trim(),title+' update')
+  await page.setViewportSize({width:320,height:740})
+  await checkLayout(remote)
+  await shot(page,'portal-320')
+  await remote.locator('.ne-save').click()
+  await page.locator('#organizer .nl-card').waitFor()
+
+  await desktop.reload()
+  await desktop.locator('main .nl-card .nl-body').click()
+  await desktop.locator('.nl-preview[open]').getByRole('button',{name:'Edit note'}).click()
+  const entry=stored(large)
+  await download(editor,entry,large)
+  const row=editor.locator('.nf-row').filter({hasText:large.name})
+  await row.locator('.nf-remove').click()
+  assert(existsSync(join(hub.noteFiles.root,entry.id)))
+  await row.locator('.nf-confirm').click()
+  await row.waitFor({state:'detached'})
+  assert(!existsSync(join(hub.noteFiles.root,entry.id)))
+  assert.equal(saved().attachments.length,2)
+  // The last text can be cleared while keeping the note and its files.
+  const prior=saved().id
+  await editor.locator('.ne-rich').fill('')
+  await editor.locator('.ne-save').click()
+  await desktop.locator('main .nl-card .nl-body').filter({hasText:'Untitled'}).waitFor()
+  assert.equal(saved().text,'')
+  assert.equal(saved().id,prior)
+  assert.equal(saved().attachments.length,2)
+  await page.reload()
+  await page.locator('#organizer .nl-card .nl-body').filter({hasText:'Untitled'}).click()
+  await preview.locator('.nf-row').first().waitFor()
+  await preview.getByRole('button',{name:'Edit note'}).click()
+  assert.equal(await remote.locator('.ne-draft').inputValue(),'')
+  assert(await remote.locator('.ne-save').isEnabled())
+  await remote.locator('.ne-rich').fill('Changes')
+  await remote.locator('.ne-rich').press('Control+s')
+  await remote.locator('.ne-sync').filter({hasText:/^Saved$/}).waitFor()
+  assert.equal(saved().text,'Changes')
+  await remote.locator('.ne-rich').fill('')
+  await remote.locator('.ne-sync').filter({hasText:/^Saved$/}).waitFor()
+  assert.equal(saved().text,'')
+  await remote.locator('.ne-save').click()
+
+  // A fresh blank draft cannot be saved by accident. Adding a file is
+  // deliberate, and produces a note with empty text and a stable ID.
+  await page.locator('#new-note').click()
+  await remote.locator('.ne-rich').waitFor()
+  assert(await remote.locator('.ne-save').isDisabled())
+  await remote.locator('.ne-rich').press('Control+s')
+  assert.equal(hub.data.notes.length,1)
+  await choose(page,()=>remote.locator('[data-ne-attach]').click(),[picture,text])
+  await remote.locator('.nf-row .nf-remove').nth(1).waitFor()
+  assert.equal(hub.data.notes.length,2)
+  assert.notEqual(saved().id,prior)
+  assert.equal(saved().text,'')
+  assert.equal(await remote.locator('.ne-draft').inputValue(),'')
+  assert.equal(page.url(),site+'/workspace/notes/'+saved().id)
+  assert(await remote.locator('.ne-save').isEnabled())
+  await remote.locator('.ne-save').click()
+  await page.locator('#organizer .nl-card .nl-body').filter({hasText:'Untitled'}).nth(1).waitFor()
+  // Once the first text save succeeds, this editor can also save a plain
+  // empty note without needing to leave and reopen it.
+  await page.locator('#new-note').click()
+  await remote.locator('.ne-rich').fill('Temporary title')
+  await remote.locator('.ne-rich').press('Control+s')
+  await remote.locator('.ne-sync').filter({hasText:/^Saved$/}).waitFor()
+  const emptyId=saved().id
+  await remote.locator('.ne-rich').fill('')
+  await remote.locator('.ne-save').click()
+  await page.locator('#organizer .nl-card .nl-body').filter({hasText:'Untitled'}).nth(2).waitFor()
+  assert.equal(saved().id,emptyId)
+  assert.equal(saved().text,'')
+  assert.equal(saved().attachments,undefined)
+  assert.equal(history().revision,revision)
+  assert.deepEqual(calls,[])
+  assert.deepEqual(errors,[])
+  await desktop.close()
+})
+console.log('Passed note attachments across the desktop and encrypted portal, previews, downloads and confirmed removal.')

@@ -467,7 +467,7 @@ async function navigateLuma({page,noteId,workflowId}){
   }
   // Accept named pages only. No model-supplied URLs or command dispatch.
   if(!currentHistory() || working || !['chats','browsers','organizer','goals','schedules','workflows','clips','machines',
-    'advanced','activity','settings','usage'].includes(page)) throw Error('Open this page from the current workspace.')
+    'advanced','activity','settings','account','usage'].includes(page)) throw Error('Open this page from the current workspace.')
   if(view.go(page,true,noteId)===false) return
   if(page==='workflows' && workflowId) workflowPage.reveal(workflowId)
 }
@@ -532,7 +532,12 @@ function showBrowsers(){
       showChat(id)
     }})
 }
-const workflowPage=workflowLibrary($('workflows'),{libraryHeader,libraryBlank,notify:status,
+const workflowPage=workflowLibrary($('workflows'),{libraryHeader,libraryBlank,notify:status,discover,
+  async run(text,workflow){
+    if(view.route()!=='workflows' || !online || !available) throw Error('Reconnect to run this workflow.')
+    const ref=await submitLuma(text,undefined,undefined,{workflow})
+    if(view.route()==='workflows') showChat(ref.chatId)
+  },
   async save(data){
     if(working || !online || !available || view.route()!=='workflows') throw Error('Reconnect before saving workflows.')
     const scope=generation
@@ -648,7 +653,7 @@ function updatePageLoading(){
   // Keep existing content and drafts in place during all later reads.
   const history=initialPage==='chat' || initialPage==='chats'
   const waiting=peer && online && !failures && !paused && !$('status').classList.contains('warn') &&
-    (history?firstHistory:!latest && initialPage!=='settings')
+    (history?firstHistory:!latest && !['settings','account'].includes(initialPage))
   const loader=$('page-loading')
   if(!loader) return
   if(waiting){
@@ -706,8 +711,14 @@ function signInLink(){
 }
 function accountHeader(){
   $('account-name').textContent=account?.email||''
-  profileName(account?.name||account?.email||'Account')
+  profileName(account?.name||account?.email||'Account',account?.email,account?'Signed in · Web workspace':'')
   $('account-login').hidden=!!account
+  // One preference control follows the account across login and sign-out.
+  const guest=$('guest-actions'),picker=guest.querySelector('details')
+  guest.hidden=!!account
+  picker.open=false
+  const host=account?$('account-panel').querySelector('.appearance'):picker
+  host.append(document.querySelector('luma-appearance'))
   if(account && signInDialog.open) signInDialog.close()
 }
 function configureLogin(project){
@@ -1051,7 +1062,7 @@ function sender(stop,operation){
     if(!response.ok){
       // A portal-level denial is a revoked account grant. An encrypted
       // per-action denial from the coordinator is handled separately.
-      if(response.status===403 && peer && operation!=='unpair' && (payload.pin===peer.pin && payload.op==='send' ||
+      if(response.status===403 && peer && operation!=='unpair' && (payload.pin===peer.pin && ['send','noteFile'].includes(payload.op) ||
           payload.id===peer.pool && ['transcript','saveTranscript'].includes(payload.op))){
         invalidate(revoked)
         throw new Error(revoked)
@@ -2091,7 +2102,7 @@ function renderSettings(state,devices,name){
   const {enabled,engine,external,disclosure}=providerInfo(state,false)
   $('ai-description').textContent=enabled
     ?(state.agent?.enabled?'Fallback model · ':'')+(external?disclosure:engine+' runs on the coordinator.')
-    :state.agent?.enabled?'':state.agent?.canConfigure?'Choose a provider under Models by feature.':
+    :state.agent?.enabled?'':state.agent?.canConfigure?'Choose a provider in Luma intelligence.':
       'Ask the coordinator owner to set up a chat provider.'
   const agentSettings=$('agent-settings')
   agentSettings.hidden=!state.agent?.enabled
@@ -2238,7 +2249,7 @@ function render(state){
   }
   renderSettings(state,devices,name)
   workflowPage.render(state.account?.role==='owner' && state.agent?.canConfigure?state.workflows:undefined,
-    JSON.stringify([generation,state.self,state.account?.id]),state.agent?.enabled)
+    JSON.stringify([generation,state.self,state.account?.id]),state.agent?.enabled,state)
   automation.render(state)
   clipboard.render(state)
   organize.render(state)

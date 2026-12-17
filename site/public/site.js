@@ -4,6 +4,8 @@ const byId = id => document.getElementById(id)
 const home = byId('public-home')
 const googleSlot = byId('google-signin')
 const signout = byId('signout')
+const menuSignout = byId('menu-signout')
+const signoutButtons = [menuSignout,signout].filter(Boolean)
 const unavailable = byId('unavailable')
 const notice = byId('notice')
 const signin = byId('signin')
@@ -97,7 +99,7 @@ let fresh = false
 const workspacePanels = new Map([
   ['install','install'],['chats','chats'],['browsers','browsers'],['goals','goals'],['schedules','schedules'],
   ['workflows','workflows'],['clips','clipboard'],['organizer','notes'],['machines','constellation'],
-  ['accounts','constellation'],['activity','history'],['usage','usage'],['advanced','advanced'],['settings','settings']
+  ['accounts','constellation'],['activity','history'],['usage','usage'],['advanced','advanced'],['settings','settings'],['account','account']
 ])
 const panel = value => workspacePanels.has(value) ? value : ''
 const authHash = location.hash.startsWith('#signup-workspace') ? '#signup-workspace' : '#signin-workspace'
@@ -251,7 +253,11 @@ function showMember(user, provider) {
   byId('logout-notice').hidden = true
   googleSlot.replaceChildren()
   accountButton.hidden = false
-  if(signout) signout.hidden = false
+  const showScope = !!(passportSession && provider === 'supabase')
+  byId('menu-logout-scope').hidden = !showScope
+  if (showScope) menuSignout.setAttribute('aria-describedby','menu-logout-scope')
+  else menuSignout.removeAttribute('aria-describedby')
+  for (const button of signoutButtons) button.hidden = false
   unavailable.hidden = true
   notice.hidden = true
   if (authConfig?.passkeys && auth) {
@@ -267,9 +273,10 @@ function clearMember() {
   showAccount(false)
   selectedUserEmail=''
   accountButton.hidden = true
+  for (const button of signoutButtons) button.hidden = true
   if (settings) {
     byId('account-name').textContent = byId('email').textContent = ''
-    byId('settings-member').hidden = signout.hidden = methodsPanel.hidden = true
+    byId('settings-member').hidden = methodsPanel.hidden = true
     byId('settings-guest').hidden = false
     byId('passkey-settings').hidden = true
   }
@@ -282,7 +289,7 @@ function clearMember() {
 }
 
 async function signIn(response) {
-  if (busy || !signout.hidden) return
+  if (busy || !accountButton.hidden) return
   busy = true
   try {
     if (typeof response?.credential !== 'string' || !response.credential) throw new Error('Missing credential')
@@ -307,25 +314,28 @@ async function signOutLocally() {
   return result
 }
 
-signout?.addEventListener('click', async () => {
-  if (busy || signout.hidden) return
+async function signOut({currentTarget}) {
+  if (busy || accountButton.hidden) return
   busy = true
   showAccount(false)
-  signout.disabled = true
+  for (const button of signoutButtons) button.disabled = true
   document.body.inert = true
   try {
     const shared = await passportSession
     const complete = shared ? await shared.signOut(signOutLocally) : !(await signOutLocally()).passport
-    location.replace(complete?'/':'/#finish-sign-out')
+    // A hash-only navigation on the home page would leave this document inert.
+    history.replaceState(null,'',complete?'/':'/#finish-sign-out')
+    location.reload()
   } catch {
     document.body.inert = false
     showError('Couldn’t sign out. Check your connection and try again.')
-    signout.disabled = false
-    signout.focus({preventScroll:true})
+    for (const button of signoutButtons) button.disabled = false
+    ;(currentTarget===menuSignout?accountButton:currentTarget).focus({preventScroll:true})
     busy = false
     if (checkPending) checkAccount()
   }
-})
+}
+for (const button of signoutButtons) button.addEventListener('click', signOut)
 
 function loadGoogle() {
   return new Promise((resolve, reject) => {
@@ -540,7 +550,7 @@ function bindLogin() {
   byId('auth-close').addEventListener('click', () => dialog.close())
   dialog.addEventListener('cancel', event => { if (busy) event.preventDefault() })
   dialog.addEventListener('close', () => {
-    if (workspaceLogin && signout.hidden) {
+    if (workspaceLogin && accountButton.hidden) {
       workspaceLogin = false
       if (location.hash === authHash+(workspacePanel?'-'+workspacePanel:'') || location.hash === '#signin-workspace') history.replaceState(null,'','/')
       workspacePanel = ''
@@ -597,7 +607,8 @@ function bindLogin() {
       status.textContent = 'Sign out and sign in again to add a passkey.'
       return
     }
-    busy = register.disabled = signout.disabled = true
+    busy = register.disabled = true
+    for (const button of signoutButtons) button.disabled = true
     status.textContent = 'Follow the prompt on your device.'
     try {
       await auth.registerPasskey()
@@ -607,7 +618,8 @@ function bindLogin() {
       status.setAttribute('data-error','')
       status.textContent = errorText(error)
     } finally {
-      busy = register.disabled = signout.disabled = false
+      busy = register.disabled = false
+      for (const button of signoutButtons) button.disabled = false
       if (checkPending) checkAccount()
     }
   })

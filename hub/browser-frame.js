@@ -30,7 +30,7 @@ export async function publicFrame(page){
   const size=page.viewportSize()
   if(!size || size.width>1280 || size.height>800) return
   const options={type:'jpeg',scale:'css',timeout:1500,
-    mask:[page.locator(hidden)],maskColor:'#9db5b0',
+    mask:[page.locator(hidden)],maskColor:'#eef2f2',
     style:':is('+hidden+'){opacity:0!important} *::before,*::after{visibility:hidden!important}'}
   let image=await page.screenshot({...options,quality:62})
   // Keep detailed pages within the existing transport budget. Both reads

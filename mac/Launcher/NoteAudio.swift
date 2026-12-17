@@ -5,9 +5,9 @@ import WebKit
 /// The isolated script records trusted user actions only. Page scripts can't
 /// arm the check, call a native message handler or pass us any audio bytes.
 @MainActor
-final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler {
+final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler, NSOpenSavePanelDelegate {
     static let page = LocalServer.origin.appendingPathComponent("notes")
-    enum FileKind: String { case transcript, text }
+    enum FileKind: String { case transcript, text, attachment }
     static let transcriptTypes = ["txt", "vtt", "srt", "json"]
     static let textTypes = ["txt", "md", "markdown", "csv"]
 
@@ -19,16 +19,25 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler {
         regularFile(url, types: transcriptTypes, maximum: 2 * 1024 * 1024) != nil
     }
 
-    private static func regularFile(_ url: URL, types: [String], maximum: off_t) -> stat? {
+    private static func regularFile(_ url: URL, types: [String]? = nil, maximum: off_t) -> stat? {
         guard url.isFileURL, (url.host ?? "").isEmpty, !url.hasDirectoryPath,
               url.user == nil, url.password == nil, url.port == nil, url.query == nil, url.fragment == nil,
-              !url.path.utf8.contains(0), types.contains(url.pathExtension.lowercased()) else { return nil }
+              !url.path.utf8.contains(0), types?.contains(url.pathExtension.lowercased()) != false else { return nil }
         var file = stat()
         guard lstat(url.path, &file) == 0, file.st_mode & S_IFMT == S_IFREG,
               (1...maximum).contains(file.st_size),
               let values = try? url.resourceValues(forKeys: [.isAliasFileKey]), values.isAliasFile != true
         else { return nil }
         return file
+    }
+
+    static func attachmentFiles(_ urls: [URL]) -> Bool {
+        (1...10).contains(urls.count) && urls.allSatisfy { url in
+            guard let file = regularFile(url, maximum: 32 * 1024 * 1024),
+                  file.st_nlink == 1, url.lastPathComponent.precomposedStringWithCanonicalMapping.utf8.count <= 240
+            else { return false }
+            return true
+        }
     }
 
     static func textFile(_ url: URL) -> Bool {
@@ -52,14 +61,14 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler {
 
     static let gestures = """
         (() => {
-            let start, save, active, armed, pick, opened
+            let start, save, active, armed, pick, opened, attachment
             const base = '\(page.absoluteString)', prefixes = [base + '/', base + '#note/']
             const editor = () => prefixes.some(prefix => location.href.startsWith(prefix) &&
                 /^(?:new|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})$/.test(location.href.slice(prefix.length)))
             const current = token => !!token?.node.deref()?.isConnected &&
                 (location.href === token.href || (prefixes.some(prefix => token.href === prefix + 'new') && editor()))
             const body = 'main[data-page="notes"] .note-page .note-editor .ne-body'
-            const commandOption = '[role="option"]:is([data-command="file"],[data-command="screen"])'
+            const commandOption = '[role="option"]:is([data-command="file"],[data-command="screen"],[data-command="attach"])'
             const setup = globalThis.webkit?.messageHandlers?.lumaMeetingSetup
             document.addEventListener('DOMContentLoaded', () => {
                 document.documentElement.dataset.lumaRecording = 'available'
@@ -67,11 +76,16 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler {
             }, {once:true})
             const menu = '.ne-commands[role="listbox"]'
             const textPicker = 'input.ne-file[type=file]:enabled'
+            const attachmentPicker = 'input.ne-attach[type=file]:enabled'
+            const attachmentLink = 'a[data-note-file][download]'
+            const fileSelector = () => (editor() ? body + ' .ne-files ' : 'main[data-page="notes"] .nl-preview[open] ') + attachmentLink
             const pickerValid = token => {
                 const node = token?.node.deref()
-                return !document.hidden && editor() && current(token) && !node.multiple && !node.webkitdirectory &&
-                    node.parentElement === token.parent.deref() && !node.closest('[inert]') &&
-                    node.matches(token.kind === 'text' ? body + ' > ' + textPicker : '.ns-import input[type=file]:enabled')
+                const selector = token?.kind === 'transcript' ? '.ns-import input[type=file]:enabled' :
+                    body + ' > ' + (token?.kind === 'attachment' ? attachmentPicker : textPicker)
+                return !document.hidden && editor() && current(token) && node.multiple === (token.kind === 'attachment') &&
+                    !node.webkitdirectory && node.parentElement === token.parent.deref() && !node.closest('[inert]') &&
+                    node.matches(selector)
             }
             // WKOpenPanelParameters has no input identifier. Only accept the
             // same input clicked synchronously by this editor's handler.
@@ -90,7 +104,9 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler {
                     if (['idle','unavailable'].includes(recorder?.dataset.state)) setup?.postMessage('setup')
                     return
                 }
-                arm(option.closest('.ne-body')?.querySelector(':scope > ' + textPicker), 'text')
+                const attach = option.dataset?.command === 'attach'
+                arm(option.closest('.ne-body')?.querySelector(':scope > ' + (attach ? attachmentPicker : textPicker)),
+                    attach ? 'attachment' : 'text')
             }
             document.addEventListener('keydown', event => {
                 if (!event.isTrusted) return
@@ -106,6 +122,22 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler {
                     field.getAttribute('aria-activedescendant') === option.id) insert(option)
             }, true)
             document.addEventListener('click', event => {
+                if (event.isTrusted && !document.hidden && document.hasFocus() && event.button === 0 &&
+                    !event.defaultPrevented && (editor() || location.href === base)) {
+                    attachment = null
+                    const link = event.target.closest?.(fileSelector())
+                    if (link?.getClientRects().length && !link.closest('[hidden],[inert]') &&
+                        /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(link.dataset.noteFile)) {
+                        attachment = {node:new WeakRef(link), href:location.href, url:link.href, name:link.download,
+                            id:link.dataset.noteFile, until:performance.now()+5000}
+                        return
+                    }
+                    const attach = editor() && event.target.closest?.(body + ' button[data-ne-attach]:enabled')
+                    if (attach && attach.getClientRects().length && !attach.closest('[hidden],[inert]')) {
+                        arm(attach.closest('.ne-body').querySelector(':scope > ' + attachmentPicker), 'attachment')
+                        return
+                    }
+                }
                 // The link disappears before WebKit delivers its delegate
                 // callback. Keep its original name for the matching receipt.
                 if (save && event.target.matches?.('a[download]')) {
@@ -156,7 +188,7 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler {
             }, true)
             globalThis.checkNoteAction = (action, url) => {
                 if (action === 'clear' || (location.href !== base && !editor())) {
-                    start = save = active = armed = pick = opened = null
+                    start = save = active = armed = pick = opened = attachment = null
                     return false
                 }
                 if (action === 'pick') {
@@ -172,6 +204,13 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler {
                     return pickerValid(intent) && intent.kind
                 }
                 if (action === 'active') return current(active) || current(start)
+                if (action === 'save' && attachment?.url === url) {
+                    const intent = attachment, link = intent.node.deref()
+                    attachment = null
+                    return current(intent) && link.matches(fileSelector()) && link.href === url &&
+                        link.download === intent.name && link.dataset.noteFile === intent.id &&
+                        performance.now() <= intent.until && {attachment:intent.name} || false
+                }
                 if (action === 'save') {
                     const intent = save, root = intent?.node.deref()
                     save = null
@@ -204,6 +243,8 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler {
     private var download: WKDownload?
     private var destination: RecordingDestination?
     private var downloadName = ""
+    private var savingAttachment = false
+    private var savePanel: NSSavePanel?
     private var downloadBytes: Int64?
     private var generation = 0
     private var editorGeneration = 0
@@ -335,6 +376,7 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler {
         generation += 1
         editorGeneration += 1
         approvedBlob = nil
+        savePanel?.cancel(nil)
         if let web {
             if Self.isNotes(web.url) {
                 web.evaluateJavaScript("globalThis.checkNoteAction?.('clear')", in: nil, in: world, completionHandler: nil)
@@ -358,8 +400,11 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler {
         let stamp = editorGeneration
         let result = try? await view.callAsyncJavaScript("return globalThis.checkNoteAction?.('save', url)",
             arguments: ["url": url.absoluteString], contentWorld: world)
-        guard stamp == editorGeneration, let name = result as? String, RecordingDestination.validName(name),
+        let file = (result as? [String: String])?["attachment"]
+        guard stamp == editorGeneration, let name = file ?? (result as? String),
+              file == nil ? RecordingDestination.validName(name) : Self.attachmentName(name),
               download == nil, accepts(view, action.sourceFrame) else { return false }
+        savingAttachment = file != nil
         // WebKit delivers the transfer in a later callback. A switch to
         // another editor invalidates the original gesture in the meantime.
         approvedBlob = url
@@ -392,9 +437,70 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler {
         }
     }
 
+    static func attachmentName(_ name: String) -> Bool {
+        !name.isEmpty && name.utf8.count <= 240 && !name.hasPrefix(".") && !name.hasSuffix(".") &&
+            name == name.trimmingCharacters(in: .whitespacesAndNewlines) &&
+            name.rangeOfCharacter(from: .controlCharacters.union(.newlines)
+                .union(CharacterSet(charactersIn: "/\\:"))) == nil
+    }
+
+    static func attachmentResponse(_ response: URLResponse) -> Bool {
+        isLocalBlob(response.url) && response.mimeType?.lowercased() == "application/octet-stream" &&
+            (1...32 * 1024 * 1024).contains(response.expectedContentLength)
+    }
+
+    // WKDownload requires a fresh destination. Never remove an existing file,
+    // follow a selected link, or automatically open an attachment.
+    static func freshDestination(_ url: URL) -> Bool {
+        guard url.isFileURL, (url.host ?? "").isEmpty, !url.hasDirectoryPath,
+              attachmentName(url.lastPathComponent), !url.path.utf8.contains(0) else { return false }
+        var existing = stat()
+        return lstat(url.path, &existing) != 0 && errno == ENOENT
+    }
+
+    func panel(_ sender: Any, validate url: URL) throws {
+        guard Self.freshDestination(url) else {
+            throw NSError(domain: "Luma", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "Choose a new file name to save this attachment."
+            ])
+        }
+    }
+
+    private func saveAttachment(_ transfer: WKDownload, response: URLResponse, completion: @escaping (URL?) -> Void) {
+        guard foreground, let window = web?.window, response.url == approvedBlob,
+              response.url == transfer.originalRequest?.url, Self.attachmentResponse(response) else {
+            completed(nil)
+            completion(nil)
+            return
+        }
+        let panel = NSSavePanel(), stamp = editorGeneration
+        panel.title = "Save Attachment"
+        panel.message = "Save a copy of this note attachment as a new file."
+        panel.nameFieldStringValue = downloadName
+        panel.isExtensionHidden = false
+        panel.delegate = self
+        savePanel = panel
+        panel.beginSheetModal(for: window) { [weak self, weak window] answer in
+            guard let self, self.savePanel === panel, self.download === transfer else { completion(nil); return }
+            self.savePanel = nil
+            guard answer == .OK, let url = panel.url, let window, self.web?.window === window,
+                  self.editorGeneration == stamp, self.approvedBlob == response.url, self.hub?.ready == true,
+                  Self.freshDestination(url) else {
+                self.completed(nil)
+                completion(nil)
+                return
+            }
+            completion(url)
+        }
+    }
+
     func download(_ transfer: WKDownload, decideDestinationUsing response: URLResponse,
                   suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
         guard download === transfer else { completionHandler(nil); return }
+        if savingAttachment {
+            saveAttachment(transfer, response: response, completion: completionHandler)
+            return
+        }
         guard foreground, response.url == approvedBlob,
               response.url == transfer.originalRequest?.url, let ext = Self.audioExtension(response),
               let pending = try? RecordingDestination(stem: Self.audioStem(downloadName, suffix: ext), suffix: ext)
@@ -437,7 +543,9 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler {
 
     private func completed(_ saved: URL?) {
         let name = downloadName
-        let notify = approvedBlob != nil
+        let notify = approvedBlob != nil && !savingAttachment
+        savingAttachment = false
+        savePanel = nil
         download = nil
         destination = nil
         downloadBytes = nil

@@ -104,7 +104,9 @@ await portalFixture(async({page,hub,cloud,settled,history})=>{
   }
   await page.click('#new-note')
   await page.fill('.ne-rich','Keep my draft private.')
-  await page.click('.ne-source summary')
+  await page.keyboard.press('End')
+  await page.keyboard.type(' /transcript')
+  await page.keyboard.press('Enter')
   const original=page.locator('.ne-source textarea').first()
   await original.fill((privateLine+'\n').repeat(3500)+part+'\n'+privateLine)
   await original.evaluate((node,part)=>{

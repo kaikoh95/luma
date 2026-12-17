@@ -224,9 +224,10 @@ export async function exchange(target,op,data,id,send){
   const request=crypto.randomUUID()
   const key=await digest(token||code)
   const box=await seal(key,'luma.task.v1:request:'+pin,{op,data,id,request,at:Date.now(),token})
-  if(box.length>65536) throw new Error('Shorten your request.')
+  const upload=op==='organizer' && data?.op==='attachment' && data.action==='write' && box.length>65536
+  if(box.length>(upload?760000:65536)) throw new Error('Shorten your request.')
   let result
-  try{result=await send({op:'send',pin,box})}
+  try{result=await send({op:upload?'noteFile':'send',pin,box})}
   catch(error){
     if(error.status===401 || error.status===403) snapshots.delete(target)
     throw error

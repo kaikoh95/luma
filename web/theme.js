@@ -85,6 +85,15 @@
   document.addEventListener('focusin',dismissAppearance)
   document.addEventListener('keydown',dismissAppearance)
 
+  // showModal() can move focus to a close button with :focus-visible even
+  // after a tap. Keep the focused button and the dialog's return target.
+  // A keyboard or assistive activation restores normal focus indication.
+  function keyboardFocus(){
+    document.documentElement.removeAttribute('data-modal-pointer')
+  }
+  document.addEventListener('keydown',keyboardFocus,true)
+  window.addEventListener('blur',keyboardFocus)
+
   // All surfaces load this script before their dialogs (including dynamically
   // created ones). Dialog backgrounds and padding share the same event target.
   // Decide on click, after both pointer events, so the tap can't reach a control
@@ -97,6 +106,7 @@
   }
   let press
   document.addEventListener('pointerdown',event=>{
+    if(event.isPrimary && event.button===0) document.documentElement.toggleAttribute('data-modal-pointer',true)
     const panel=event.isPrimary && event.button===0 && backdrop(event)
     press=panel?{panel,id:event.pointerId,x:event.clientX,y:event.clientY}:null
   },true)
@@ -110,7 +120,10 @@
   document.addEventListener('click',event=>{
     const gesture=press
     press=null
-    if(!event.detail) return // Keyboard and assistive activation of the sidebar close button.
+    if(!event.detail){
+      if(event.isTrusted) keyboardFocus()
+      return
+    }
     const panel=backdrop(event)
     if(!panel) return
     const dismiss=gesture?.released && gesture.panel===panel && !event.defaultPrevented

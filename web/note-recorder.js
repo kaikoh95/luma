@@ -139,7 +139,7 @@ function outputType(video){
 }
 const abortFile=writer=>{try{writer?.abort().catch(()=>{})}catch{}}
 
-export function noteRecorder(host,{insert,announce,recordingKey}){
+export function noteRecorder(host,{insert,announce,recordingKey,dismiss}){
   mounted.get(host)?.dispose()
   const root=document.createElement('section')
   root.className='note-recorder'
@@ -153,6 +153,7 @@ export function noteRecorder(host,{insert,announce,recordingKey}){
       </span>
       <div class="nr-title"><strong tabindex="-1"></strong><span class="nr-hint"></span></div>
       <time aria-label="Recording duration" hidden>00:00</time>
+      <button type="button" data-nr="hide" hidden>Hide recorder</button>
       <div class="nr-sources">
         <button type="button" data-nr="record">Record audio</button>
         <button type="button" data-nr="screen">Record screen</button>
@@ -273,6 +274,9 @@ export function noteRecorder(host,{insert,announce,recordingKey}){
     const move=focus && root.contains(document.activeElement)
     root.dataset.state=phase=next
     const active=phase==='recording'||phase==='paused',ready=phase==='ready'
+    if(!active) root.classList.remove('nr-compact')
+    el.hide.hidden=!dismiss || phase==='asking' || phase==='finishing'
+    el.hide.textContent=active?(root.classList.contains('nr-compact')?'Expand':'Collapse'):'Hide recorder'
     const review=ready && !confirmation.hidden
     const canRecover=scoped && (phase==='idle' || phase==='unavailable')
     recovery.hidden=phase!=='recover'
@@ -1202,7 +1206,36 @@ export function noteRecorder(host,{insert,announce,recordingKey}){
     root.remove()
     mounted.delete(host)
   }
-  const controls={dispose,stop,get busy(){return !!take}}
+  el.hide.onclick=()=>{
+    if(disposed || !dismiss) return
+    if(phase==='recording' || phase==='paused'){
+      // Never hide the active source, timer or Stop control.
+      root.classList.toggle('nr-compact')
+      paint(phase)
+    }else if(phase!=='asking' && phase!=='finishing'){
+      if(phase==='ready') player.pause()
+      dismiss()
+    }
+  }
+  function open(mode){
+    if(disposed) return
+    root.classList.remove('nr-compact')
+    const button=el[mode]
+    if(phase==='idle' && (mode==='record' || mode==='screen') && !button.hidden){
+      button.focus({preventScroll:true})
+      setup(mode==='screen')
+      return
+    }
+    // Recovery still requires a trusted click on the scoped recovery button.
+    const recover=mode==='recover' && !el.recover.hidden && !el.recover.disabled
+    if(mode==='recover' && !scoped) say('Recovery is unavailable for this workspace.')
+    else if(phase==='idle' && mode && button?.hidden)
+      say(mode==='screen'?'This browser can’t capture a screen.':'This browser can’t record a microphone.')
+    paint(phase)
+    ;(recover?el.recover:find('.nr-title strong')).focus({preventScroll:true})
+  }
+  const controls={dispose,stop,open,get busy(){return !!take},
+    get hasDraft(){return !!take || phase==='setup' || phase==='recover'}}
   mounted.set(host,controls)
   host.append(root)
   paint(initial)

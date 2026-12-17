@@ -22,7 +22,7 @@ async function exercise(portal){
         <meta charset="utf-8"><title>Notes</title>
         ${[...styles,'note-recorder.css','note-editor.css','note-source.css'].map(s=>'<link rel="stylesheet" href="/'+s+'">').join('')}
         <main><dialog aria-label="Note editor" class="${portal?'org-dialog':''}"><div></div></dialog></main></html>`})
-      if([...styles,'workflows.js','diagram.js','note-editor.js','note-rich.js','note-editor.css','note-lines.js','note-source.js','note-source.css','note-passages.js','note-recorder.js','note-recorder.css','inter.woff2'].includes(name))
+      if([...styles,'workflows.js','workflow-plan.js','diagram.js','agent-routing.js','note-editor.js','note-rich.js','note-attachments.js','note-editor.css','note-lines.js','note-source.js','note-source.css','note-passages.js','note-recorder.js','note-recorder.css','inter.woff2'].includes(name))
         return r.fulfill({path:fileURLToPath(new URL((name.startsWith('workspace')?'../site/public/':'../web/')+name,import.meta.url))})
     }
     errors.push('Unexpected network access')
@@ -74,6 +74,13 @@ async function exercise(portal){
   const button=name=>page.getByRole('button',{name,exact:true})
   const consent=page.locator('.ne-consent input'),generate=button('Generate preview'),status=page.locator('.ne-status')
   const save=button('Save note'),keep=button('Keep editing')
+  const slash=async command=>{
+    await draft.focus()
+    if(command!=='audio') await draft.evaluate(el=>el.setSelectionRange(0,0))
+    await page.keyboard.type((command==='audio'?' ':'')+'/'+command)
+    await page.getByRole('listbox',{name:'Note commands'}).waitFor()
+    await page.keyboard.press('Enter')
+  }
   const layout=async()=>{
     const issues=await dialog.evaluate(async node=>(await axe.run(node,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}}))
       .violations.map(v=>[v.id,v.nodes.map(n=>n.target)]))
@@ -115,7 +122,8 @@ async function exercise(portal){
   }
   await rich.evaluate(el=>el.closest('.note-editor').parentElement.classList.remove('note-page'))
   await page.setViewportSize(portal?{width:320,height:660}:{width:1000,height:820})
-  for(const selector of ['.note-source','.ne-write']){
+  assert(await dialog.locator('.note-source').isHidden() && await dialog.locator('.note-recorder').isHidden())
+  for(const selector of ['.ne-write']){
     const card=dialog.locator(selector),summary=card.locator('summary')
     const ring=()=>summary.evaluate(el=>{
       const outer=getComputedStyle(el.parentElement)
@@ -134,6 +142,79 @@ async function exercise(portal){
     await summary.click()
     assert.deepEqual(await ring(),['none','none',true],selector+' pointer activation leaves no outline')
   }
+  await richMount('One\nTwo')
+  const heading=page.getByRole('combobox',{name:'Heading'})
+  await select('.ne-line',0,3)
+  for(let level=1;level<=6;level++){
+    await heading.selectOption(String(level))
+    assert.equal(await sourceDraft.inputValue(),'#'.repeat(level)+' One\nTwo')
+    assert.equal(await rich.locator('[role=heading]').getAttribute('aria-level'),String(level))
+    assert.equal(await page.evaluate(()=>getSelection().toString()),'One')
+  }
+  await rich.press('Control+Alt+0')
+  assert.equal(await sourceDraft.inputValue(),'One\nTwo')
+  await rich.press('Control+Alt+5')
+  assert.equal(await heading.inputValue(),'5')
+  await heading.selectOption('0')
+  await rich.press('Control+u')
+  assert.equal(await sourceDraft.inputValue(),'<u>One</u>\nTwo')
+  assert.equal(await rich.locator('u').textContent(),'One')
+  await button('Underline').click()
+  assert.equal(await sourceDraft.inputValue(),'One\nTwo')
+  await select('.ne-line',3,0)
+  await rich.press('Control+k')
+  const linkDialog=page.getByRole('dialog',{name:'Insert link'})
+  const address=page.getByRole('textbox',{name:'Web address'})
+  assert.equal(await linkDialog.getByLabel('Link text').inputValue(),'One')
+  for(const bad of ['javascript:alert(1)','file:///tmp/demo','https://user:pass@example.com','https:bad']){
+    await address.fill(bad)
+    await button('Insert link').click()
+    assert.match(await linkDialog.getByRole('alert').innerText(),/HTTP/)
+    assert.equal(await sourceDraft.inputValue(),'One\nTwo')
+  }
+  await address.fill('https://example.org/docs?v=2#start')
+  await address.press('Enter')
+  const linked='[One](https://example.org/docs?v=2#start)\nTwo'
+  await rich.locator('.ne-link').waitFor()
+  assert.equal(await sourceDraft.inputValue(),linked)
+  assert.equal(await rich.locator('.ne-link').textContent(),'One')
+  await button('Link').click()
+  await address.fill('https://example.org/a(b)')
+  await button('Update link').click()
+  await page.locator('.ne-link-dialog').waitFor({state:'detached'})
+  assert.equal(await sourceDraft.inputValue(),'[One](https://example.org/a%28b%29)\nTwo')
+  await button('Link').click()
+  await button('Remove link').click()
+  await page.locator('.ne-link-dialog').waitFor({state:'detached'})
+  assert.equal(await sourceDraft.inputValue(),'One\nTwo')
+  await rich.press('Control+z')
+  await rich.press('Control+z')
+  assert.equal(await sourceDraft.inputValue(),linked)
+  await select('.ne-link',1,1)
+  await rich.press('Enter')
+  assert.equal(await sourceDraft.inputValue(),'[O](https://example.org/docs?v=2#start)\n[ne](https://example.org/docs?v=2#start)\nTwo')
+  await richMount('One\nTwo')
+  await select('.ne-line',0,3)
+  await button('Inline code').click()
+  assert.equal(await sourceDraft.inputValue(),'\x60One\x60\nTwo')
+  await button('Inline code').click()
+  await rich.press('Control+a')
+  await button('Code block').click()
+  assert.equal(await sourceDraft.inputValue(),'\x60\x60\x60\nOne\nTwo\n\x60\x60\x60')
+  await button('Code block').click()
+  assert.equal(await sourceDraft.inputValue(),'One\nTwo')
+  const previewInfo=await page.evaluate(async text=>{
+    const {notePreview}=await import('/note-rich.js')
+    const host=document.createElement('div')
+    document.querySelector('.note-editor').append(host)
+    await notePreview(host,text)
+    const a=host.querySelector('a')
+    const result=[host.querySelectorAll('a').length,a.href,a.rel,host.querySelector('u').textContent,
+      host.querySelector('pre code').textContent,host.querySelectorAll('img,script').length]
+    host.remove()
+    return result
+  },linked+'\n<u>Test</u> [unsafe](javascript:alert) <img src=x>\n~~~js\n**abc**\n~~~')
+  assert.deepEqual(previewInfo,[1,'https://example.org/docs?v=2#start','noopener noreferrer','Test','**abc**',0])
   await richMount(originalRich)
   assert(await rich.evaluate(el=>document.activeElement===el))
   assert.equal(await rich.locator('strong').textContent(),'agenda')
@@ -161,7 +242,7 @@ async function exercise(portal){
   await rich.press('Control+b')
   assert.equal(await sourceDraft.inputValue(),'**Fresh** start\nNext line')
   assert.equal(await rich.locator('strong').textContent(),'Fresh')
-  await button('Heading').click()
+  await page.getByRole('combobox',{name:'Heading'}).selectOption('2')
   assert.equal(await sourceDraft.inputValue(),'## **Fresh** start\nNext line')
   await select('.ne-line:last-child',9,9)
   await button('Bulleted list').click()
@@ -183,7 +264,7 @@ async function exercise(portal){
   const small=await sourceDraft.inputValue()
   assert(await paste('❄'.repeat(5001)))
   assert.equal(await sourceDraft.inputValue(),small)
-  assert.match(await status.textContent(),/Review a transcript/)
+  assert.match(await status.textContent(),/\/transcript/)
   // Formatting is represented by gaps in the source offsets. A deletion
   // must reach the nearest visible grapheme without eating a delimiter.
   await richMount('')
@@ -478,9 +559,13 @@ async function exercise(portal){
   assert.equal(await draft.inputValue(),'Later edits')
 
   // Stop only on explicit confirmation. Even a rejected save keeps the take.
-  await button('Record audio').click()
+  await slash('audio')
   await page.locator('[data-nr=consent]').check()
   await button('Start recording').click()
+  await button('Collapse').click()
+  assert(await button('Stop recording').isVisible())
+  assert(await page.locator('.note-recorder time').isVisible())
+  await button('Expand').click()
   await button('Insert timestamp').click()
   assert.match(await draft.inputValue(),/Later edits \[00:\d+\]/)
   assert(await page.evaluate(()=>f.editor.busy))
@@ -602,7 +687,7 @@ async function exercise(portal){
   const transcript=sourcePane.getByRole('textbox',{name:'Transcript',exact:true})
   const raw='Private introduction.\n'.repeat(320)+'The opening moves to Friday.\nOther private details.'
   const agreed='The opening moves to Friday.'
-  await sourcePane.locator('summary').click()
+  await slash('transcript')
   await transcript.fill(raw)
   const pick=async()=>{
     await transcript.focus()
@@ -646,12 +731,12 @@ async function exercise(portal){
   assert(!await consent.isChecked())
   assert.match(await dialog.locator('.ne-consent').textContent(),/full note text/)
   await save.click()
-  await dialog.locator('.ne-confirm').getByText(/pasted transcript/).waitFor()
+  await dialog.locator('.ne-confirm').getByText(/clears the transcript/).waitFor()
   await keep.click()
   assert.equal(await transcript.inputValue(),raw+' Corrected')
   await mount('',writing)
   assert.equal(await sourcePane.locator('textarea').first().inputValue(),'')
-  await sourcePane.locator('summary').click()
+  await slash('transcript')
   await transcript.fill(raw)
   await pick()
   await consent.check()
@@ -661,6 +746,56 @@ async function exercise(portal){
   await button('Discard and close').click()
   assert.equal(await dialog.locator('.ne-source').count(),0)
   await (await import('./note-commands-ui.js')).checkNoteCommands(page)
+
+  // The same provider ID can refer to different CLI versions on two machines.
+  await page.setViewportSize(portal?{width:320,height:660}:{width:1000,height:820})
+  const machine=dialog.locator('.ne-machine'),provider=dialog.locator('.ne-provider')
+  const model=dialog.locator('.ne-options').getByRole('combobox',{name:'Model',exact:true})
+  const effort=dialog.locator('.ne-options').getByRole('combobox',{name:'Reasoning effort',exact:true})
+  const local={id:'studio',name:'Studio',kind:'worker',external:true,revision:'local',options:{models:['local-small']}}
+  const peer={...local,revision:'remote',options:{models:['small','deep'],byModel:{small:['low'],deep:['high','max']},
+    cliDefaults:{model:'small',effort:'low'},permissionModes:[{id:'blocked',label:'Not for previews'}]}}
+  await mount('Meeting decisions',{canCustomize:true,provider:'studio',providers:[local],machines:[
+    {id:'mac',name:'Desk',provider:'studio',providers:[local]},
+    {id:'peer',name:'Design Mac',provider:'studio',providers:[peer,{id:'local',name:'On device',revision:'v2',external:false}]},
+    {id:'old',name:'Travel laptop',providers:[]}
+  ]})
+  await dialog.locator('.ne-write summary').click()
+  assert.equal(await machine.inputValue(),'mac')
+  assert.deepEqual(await model.locator('option').allTextContents(),['Provider default','local-small'])
+  assert(await machine.locator('option[value=old]').isDisabled())
+  await consent.check()
+  await machine.selectOption('peer')
+  assert(!await consent.isChecked())
+  assert(await dialog.locator('.ne-pin').isHidden() && await dialog.locator('.ne-scan').isHidden())
+  await provider.selectOption('local')
+  assert(await model.isHidden() && await effort.isHidden())
+  await provider.selectOption('studio')
+  assert.equal(await model.locator('option:checked').textContent(),'Default · small')
+  await consent.check()
+  await model.selectOption('deep')
+  assert(!await consent.isChecked())
+  assert.deepEqual(await effort.locator('option').allTextContents(),['Provider default','high','max'])
+  await consent.check()
+  await effort.selectOption('max')
+  assert(!await consent.isChecked() && await generate.isDisabled())
+  assert.match(await dialog.locator('.ne-consent').textContent(),/Studio on Design Mac/)
+  assert.doesNotMatch(await dialog.locator('.ne-options').textContent(),/Not for previews/)
+  await layout()
+  if(process.env.LUMA_SHOTS) await dialog.locator('.ne-write').screenshot({
+    path:process.env.LUMA_SHOTS+'/writing-'+(portal?'portal':'desktop')+'.png'})
+  await consent.check()
+  await generate.click()
+  assert.deepEqual(await page.evaluate(()=>f.calls.at(-1)),{mode:'brief',text:'Meeting decisions',
+    provider:'studio',target:'peer',revision:'remote',workerConsent:true,consent:true,instructions:'',model:'deep',effort:'max'})
+  await page.evaluate(()=>f.ai.reject(Error('Machine offline')))
+  await status.getByText('Machine offline').waitFor()
+  assert.equal(await machine.inputValue(),'peer')
+  assert.equal(await effort.inputValue(),'max')
+  await machine.selectOption('mac')
+  assert(!await consent.isChecked())
+  assert.equal(await model.inputValue(),'')
+  assert(await effort.isHidden())
 
   // Only explicit picks supply additional model context. The note itself is
   // never expanded, even when its text happens to look like a reference.

@@ -2,10 +2,10 @@ import {noteRows} from '/note-lines.js'
 
 // The textarea is the document. The editable surface is a view of its literal
 // Markdown, never a source of HTML for storage, generation or copy/paste.
-const mark={bold:'**',italic:'*',code:'\x60'}
+const mark={bold:'**',italic:'*',underline:'<u>',code:'\x60'}
 const controls=[
-  ['heading','Heading','H'],['bold','Bold','B'],['italic','Italic','I'],
-  ['code','Inline code','</>'],['bullet','Bulleted list','•'],['checklist','Insert checklist','☑'],['quote','Quote','❞'],
+  ['bold','Bold','B'],['italic','Italic','I'],['underline','Underline','U'],['link','Link',''],
+  ['code','Inline code','</>'],['fence','Code block',''],['bullet','Bulleted list','•'],['checklist','Insert checklist','☑'],['quote','Quote','❞'],
   ['undo','Undo','↶'],['redo','Redo','↷'],['source','Markdown','Markdown'],['workflow','Workflow','Workflow']
 ]
 const node=(tag,cls)=>{
@@ -39,7 +39,16 @@ function fitDiagram(svg){
 
 // The offsets in parts deliberately leave gaps for the original delimiters.
 // Never simplify list markers, fenced code, spacing or pasted transcript lines.
-function lineView({raw,offset,fenced},parts,marks,cell){
+function webLink(value){
+  // Typed and imported Markdown follow the same rules. Only preview links
+  // navigate, so selecting a label in the editor never leaves the note.
+  if(!/^https?:\/\/[^/?#]/i.test(value) || /[\s\\<>"|\p{Cc}\p{Cf}]/u.test(value)) return
+  try{
+    const url=new URL(value)
+    if(url.hostname && !url.username && !url.password) return value.replaceAll('(','%28').replaceAll(')','%29')
+  }catch{}
+}
+function lineView({raw,offset,fenced,opensFence,closesFence},parts,marks,cell){
   const line=node(cell||'div','ne-line')
   line.dir='auto'
   let type='',lead=''
@@ -54,6 +63,8 @@ function lineView({raw,offset,fenced},parts,marks,cell){
       }else if(heading){
         type='heading'
         line.dataset.level=heading.length
+        line.setAttribute('role','heading')
+        line.setAttribute('aria-level',line.dataset.level)
       }else if(bullet){
         type='bullet'
         line.dataset.marker=bullet.length>1?bullet:'•'
@@ -61,7 +72,10 @@ function lineView({raw,offset,fenced},parts,marks,cell){
       if(indent) line.dataset.indent=''
     }
   }
-  if(fenced) type='fence'
+  if(fenced){
+    type='fence'
+    if(opensFence || closesFence) line.dataset.fence=opensFence?'open':'close'
+  }
   if(type) line.dataset.block=type
   function plain(parent,value,start){
     if(!value) return
@@ -71,16 +85,25 @@ function lineView({raw,offset,fenced},parts,marks,cell){
   }
   function inline(parent,value,at,depth=0){
     if(fenced || depth>=3) return plain(parent,value,at)
-    const syntax=/(?<!\\)(\x60|\*\*|~~|(?<!\*)\*(?!\*)|(?<![\p{L}\p{N}])_)(?!\s)(.+?)(?<!\s)\1(?!\*)/gu
+    const syntax=/(?<!\\)(?:\[([^\[\]]+)\]\((https?:\/\/[^()\s]+)\)|<u>(?!\s)(.+?)(?<!\s)<\/u>|(\x60{1,2}|\*\*|~~|(?<!\*)\*(?!\*)|(?<![\p{L}\p{N}])_)(?!\s)(.+?)(?<!\s)\4(?!\*))/giu
     let last=0
     for(const match of value.matchAll(syntax)){
-      const [full,token,body]=match,start=match.index
+      const [full,label,address,underlined,token,content]=match,start=match.index
       if(token==='_' && /[\p{L}\p{N}]/u.test(value[start+full.length]||'')) continue
+      if(address && (!webLink(address) || !label.trim())) continue
       plain(parent,value.slice(last,start),at+last)
-      const kind=token==='**'?'bold':token==='~~'?'strike':token===mark.code?'code':'italic'
-      const span=node(({bold:'strong',italic:'em',strike:'s',code:'code'})[kind])
-      const left=at+start+token.length,right=left+body.length
-      marks.push({kind,left,right,size:token.length})
+      const kind=address?'link':underlined?'underline':token==='**'?'bold':token==='~~'?'strike':
+        token.startsWith(mark.code)?'code':'italic'
+      const span=node(({bold:'strong',italic:'em',strike:'s',code:'code',underline:'u',link:marks?'span':'a'})[kind])
+      const body=label||underlined||content
+      const left=at+start+(token?.length??(address?1:3)),right=left+body.length
+      const open=full.slice(0,left-at-start),close=full.slice(right-at-start)
+      marks?.push({kind,left,right,open,close,address})
+      if(address){
+        span.className='ne-link'
+        span.title=address
+        if(!marks) Object.assign(span,{href:address,target:'_blank',rel:'noopener noreferrer'})
+      }
       if(kind==='code') plain(span,body,left)
       else inline(span,body,left,depth+1)
       parent.append(span)
@@ -167,7 +190,19 @@ export async function notePreview(surface,text){
         continue
       }
     }
-    const block=tableView(rows,i,[],[])
+    if(rows[i].opensFence){
+      let end=i+1
+      while(end<rows.length && !rows[end].closesFence) end++
+      if(end<rows.length){
+        const pre=node('pre','ne-code-block'),code=node('code')
+        code.textContent=rows.slice(i+1,end).map(row=>row.raw).join('\n')
+        pre.append(code)
+        content.append(pre)
+        i=end+1
+        continue
+      }
+    }
+    const block=tableView(rows,i,[],null)
     if(block){
       block.wrap.firstElementChild.removeAttribute('aria-description')
       block.wrap.tabIndex=0
@@ -175,18 +210,97 @@ export async function notePreview(surface,text){
       i=block.next
       continue
     }
-    const {line,type}=lineView(rows[i++],[],[])
+    const {line,type}=lineView(rows[i++],[],null)
     if(type==='task'){
       line.setAttribute('role','checkbox')
       line.setAttribute('aria-checked',line.dataset.checked)
       line.setAttribute('aria-disabled','true')
-    }else if(type==='heading'){
-      line.setAttribute('role','heading')
-      line.setAttribute('aria-level',line.dataset.level)
+
     }
     content.append(line)
   }
   surface.replaceChildren(content)
+}
+
+// Calendar arithmetic stays at local noon. Moving across a clock change
+// must never shift the day shown or insert the adjacent UTC date.
+function dateDialog(){
+  const dialog=node('dialog','ne-date-dialog'),nav=node('div','ne-date-nav')
+  const heading=node('h3'),table=node('table'),week=table.createTHead().insertRow(),days=table.createTBody()
+  const actions=node('div','ne-buttons')
+  const format=options=>new Intl.DateTimeFormat(undefined,{calendar:'gregory',...options}).format
+  const month=format({month:'long',year:'numeric'}),full=format({dateStyle:'full'}),medium=format({dateStyle:'medium'})
+  const weekday=format({weekday:'short'}),longDay=format({weekday:'long'}),number=format({day:'numeric'})
+  const locale=new Intl.Locale(new Intl.DateTimeFormat().resolvedOptions().locale)
+  const first=(locale.getWeekInfo?.()||locale.weekInfo)?.firstDay%7||0
+  const today=new Date()
+  today.setHours(12,0,0,0)
+  let cursor=today
+  function button(label,action){
+    const b=node('button','ne-btn')
+    b.type='button'
+    b.textContent=label
+    b.onclick=action
+    return b
+  }
+  const choose=value=>dialog.close(medium(value))
+  const previous=button('',()=>shiftMonth(-1)),next=button('',()=>shiftMonth(1))
+  previous.setAttribute('aria-label','Previous month')
+  next.setAttribute('aria-label','Next month')
+  heading.setAttribute('aria-live','polite')
+  dialog.setAttribute('aria-label','Insert date')
+  table.setAttribute('role','grid')
+  table.setAttribute('aria-label','Calendar')
+  table.setAttribute('aria-description','Arrow keys move by day or week. Page Up and Page Down change month. Enter inserts the date.')
+  for(let i=0;i<7;i++){
+    const date=new Date(2023,0,1+first+i),th=node('th')
+    th.scope='col'
+    th.textContent=weekday(date)
+    th.setAttribute('aria-label',longDay(date))
+    week.append(th)
+  }
+  nav.append(heading,previous,next)
+  actions.append(button('Today',()=>choose(today)),button('Cancel',()=>dialog.close()))
+  dialog.append(nav,table,actions)
+  function draw(date,focus=false){
+    cursor=date
+    const y=date.getFullYear(),m=date.getMonth()
+    const start=(new Date(y,m,1).getDay()-first+7)%7
+    if(heading.textContent!==month(date)) heading.textContent=month(date)
+    days.replaceChildren()
+    for(let r=0;r<6;r++){
+      const row=days.insertRow()
+      for(let c=0;c<7;c++){
+        const item=new Date(y,m,1+r*7+c-start,12)
+        const day=button(number(item),()=>choose(item))
+        day.setAttribute('aria-label',full(item))
+        day.tabIndex=+item===+date?0:-1
+        if(+item===+today) day.setAttribute('aria-current','date')
+        if(item.getMonth()!==m) day.classList.add('ne-adjacent')
+        row.insertCell().append(day)
+      }
+    }
+    if(focus) days.querySelector('[tabindex="0"]').focus()
+  }
+  function shiftMonth(amount,focus=false){
+    const year=cursor.getFullYear(),m=cursor.getMonth()+amount
+    const last=new Date(year,m+1,0).getDate()
+    draw(new Date(year,m,Math.min(cursor.getDate(),last),12),focus)
+  }
+  days.onkeydown=e=>{
+    if(e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
+    const index=(cursor.getDay()-first+7)%7
+    const delta=({ArrowLeft:-1,ArrowRight:1,ArrowUp:-7,ArrowDown:7,Home:-index,End:6-index})[e.key]
+    if(Number.isInteger(delta)){
+      e.preventDefault()
+      draw(new Date(cursor.getFullYear(),cursor.getMonth(),cursor.getDate()+delta,12),true)
+    }else if(e.key==='PageUp' || e.key==='PageDown'){
+      e.preventDefault()
+      shiftMonth((e.key==='PageUp'?-1:1)*(e.shiftKey?12:1),true)
+    }
+  }
+  draw(today)
+  return dialog
 }
 
 export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
@@ -195,6 +309,17 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
   const on=(el,type,fn)=>el.addEventListener(type,fn,{signal:events.signal})
   bar.setAttribute('role','group')
   bar.setAttribute('aria-label','Note formatting')
+  const style=node('select')
+  style.dataset.format='heading'
+  style.setAttribute('aria-label','Heading')
+  style.title='Paragraph or heading level'
+  for(let level=0;level<=6;level++){
+    const option=new Option(level?'Heading '+level:'Paragraph',String(level))
+    option.setAttribute('aria-keyshortcuts','Control+Alt+'+level+' Meta+Alt+'+level)
+    style.add(option)
+  }
+  bar.append(style)
+  on(style,'change',()=>command('heading',Number(style.value)))
   for(const [key,label,symbol] of controls){
     if(key==='checklist' && typeof insertChecklist!=='function') continue
     if(key==='workflow' && !workflow) continue
@@ -202,10 +327,19 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
     button.type='button'
     button.dataset.format=key
     button.textContent=symbol
+    if(key==='link' || key==='fence'){
+      const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path')
+      svg.setAttribute('viewBox','0 0 24 24')
+      svg.setAttribute('aria-hidden','true')
+      path.setAttribute('d',key==='link'?'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 1 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2':
+        'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2M9 9l-3 3 3 3m6-6 3 3-3 3')
+      svg.append(path)
+      button.append(svg)
+    }
     button.title=label
     if(key==='workflow') button.title='Choose a workflow for this selection or the full note'
     button.setAttribute('aria-label',label)
-    const shortcut=({bold:'B',italic:'I',undo:'Z',redo:'Shift+Z'})[key]
+    const shortcut=({bold:'B',italic:'I',underline:'U',link:'K',undo:'Z',redo:'Shift+Z'})[key]
     if(shortcut){
       button.setAttribute('aria-keyshortcuts','Control+'+shortcut+' Meta+'+shortcut)
       button.dataset.shortcut=shortcut.replace('Shift+','⇧')
@@ -229,6 +363,8 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
   const enclosing=(kind,{start,end}=current)=>marks.find(m=>m.kind===kind && m.left<=start && m.right>=end)
   function tools(){
     const line=rowAt(current.start)
+    style.disabled=surface.hidden
+    style.value=line?.line.dataset.level||'0'
     if(tables.length){
       surface.querySelector('.ne-cell-active')?.classList.remove('ne-cell-active')
       if(line?.block && line===rowAt(current.end)) line.line.classList.add('ne-cell-active')
@@ -302,10 +438,14 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
     try{
       diagramModule??=await import('/diagram.js')
       if(unavailable() || draft.value!==text) return
-      const next=await diagramModule.editDiagram({block,maxLength,signal})
+      const next=await diagramModule.editDiagram({block,maxLength,signal,allowDelete:!!block})
       if(unavailable() || signal.aborted) return
       if(draft.value!==text) return announce('The note changed. Reopen the diagram to edit the latest version.',true)
       if(next===null || next===block) return
+      if(block && next===''){
+        removeDiagram({start,end})
+        return announce('Diagram deleted. Undo to restore it.')
+      }
       if(typeof next!=='string' || next.length>maxLength || !diagramModule.diagramPreview(next))
         return announce('Couldn’t insert this diagram. The note is unchanged.',true)
       const caret=start+before.length+next.length+(text[end]==='\n'||after?1:0)
@@ -471,7 +611,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
   }
   function apply(text,start,end=start,dir='forward',group=''){
     if(text.length>draft.maxLength){
-      announce('Open Review a transcript below to paste longer text. Notes hold up to 5,000 characters.',true)
+      announce('Type /transcript to review longer text. Notes hold up to 5,000 characters.',true)
       return false
     }
     if(text!==current.text && group!=='history') record(group==='paste'?'':group)
@@ -585,21 +725,20 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
         if(!edgeSpace && (value || start>m.left || end<m.right)) continue
       }
       if(!left && !right) continue
-      const delimiter=text.slice(m.left-m.size,m.left)
       if(left){
-        if(start===m.left) start-=m.size
-        else close+=delimiter
+        if(start===m.left) start-=m.open.length
+        else close+=m.close
       }
       if(right){
-        if(end===m.right) end+=m.size
-        else open=delimiter+open
+        if(end===m.right) end+=m.close.length
+        else open=m.open+open
       }
     }
     let before=text.slice(0,start),after=text.slice(end)
     if(close) before=before.replace(/[ \t]*$/,space=>close+space)
     if(open) after=after.replace(/^[ \t]*/,space=>space+open)
     const wrapped=token && value.trim() && !split?token:''
-    apply(before+wrapped+value+wrapped+after,before.length+wrapped.length+value.length,undefined,'forward',group)
+    apply(before+wrapped+value+(wrapped===mark.underline?'</u>':wrapped)+after,before.length+wrapped.length+value.length,undefined,'forward',group)
   }
   function unwrap(line){
     const {text}=current
@@ -639,11 +778,131 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
     }
     replace('\n'+lead)
   }
-  function command(key){
+  async function openPicker(dialog,field){
+    const {signal}=events,close=()=>dialog.close()
+    signal.addEventListener('abort',close,{once:true})
+    dialog.addEventListener('keydown',event=>event.stopPropagation())
+    editing=true
+    try{
+      bar.after(dialog)
+      dialog.showModal()
+      field.focus()
+      await new Promise(resolve=>{dialog.onclose=resolve})
+    }finally{
+      signal.removeEventListener('abort',close)
+      dialog.remove()
+      editing=false
+    }
+  }
+  async function date({text,start,end}){
+    if(unavailable() || editing || composition || draft.value!==text) return
+    const dialog=dateDialog()
+    await openPicker(dialog,dialog.querySelector('[aria-current=date]'))
+    if(unavailable()) return
+    if(draft.value!==text) return announce('The note changed. Choose the date again.',true)
+    if(dialog.returnValue && replaceRange(start,end,dialog.returnValue)) announce('Date inserted.')
+    else focus({preventScroll:true})
+  }
+  // A slash request reserves exactly its query, just as the diagram picker
+  // does. Nothing changes until the user submits a valid link.
+  async function link(state,slash=true){
+    if(unavailable() || editing || composition || state.text!==draft.value) return
+    const {text}=state
+    let {start,end}=state
+    const row=rowAt(start)
+    if(!surface.hidden && (row!==rowAt(end) || row.diagram || row.type==='fence' || enclosing('code',state)))
+      return announce('Choose text within one line outside code or diagrams.',true)
+    const existing=!slash && enclosing('link',state)
+    const selected=existing?text.slice(existing.left,existing.right):slash?'':text.slice(start,end).trim()
+    if(existing){
+      start=existing.left-existing.open.length
+      end=existing.right+existing.close.length
+    }else if(selected){
+      start+=text.slice(start,end).indexOf(selected)
+      end=start+selected.length
+    }
+    const dialog=node('dialog','ne-link-dialog'),title=node('h3'),status=node('div','ne-link-error')
+    title.textContent=existing?'Edit link':'Insert link'
+    dialog.setAttribute('aria-label',title.textContent)
+    dialog.append(title)
+    function field(name,value,placeholder){
+      const label=node('label'),input=node('input')
+      label.textContent=name
+      Object.assign(input,{value,placeholder,autocomplete:'off',maxLength:draft.maxLength})
+      label.append(input)
+      dialog.append(label)
+      return input
+    }
+    const label=field('Link text',selected,'Text to display')
+    const url=field('Web address',existing?.address||webLink(selected)||'','https://example.com')
+    url.inputMode='url'
+    url.spellcheck=false
+    const actions=node('div','ne-buttons')
+    status.setAttribute('role','alert')
+    dialog.append(status,actions)
+    function action(name,handler,primary=false){
+      const button=node('button','ne-btn'+(primary?' ne-primary':''))
+      button.type='button'
+      button.textContent=name
+      button.onclick=handler
+      actions.append(button)
+    }
+    let replacement
+    function submit(remove=false){
+      const address=webLink(url.value.trim()),name=remove?selected:label.value.trim()||address
+      if(!remove && !address){
+        status.textContent='Enter a full HTTP or HTTPS address without a username or password.'
+        return url.focus()
+      }
+      if(!remove && (/[\[\]]/.test(name) || (row?.block && name.includes('|')))){
+        status.textContent='Use plain link text without square brackets or table separators.'
+        return label.focus()
+      }
+      const value=remove?name:'['+name+']('+address+')',at=start+(remove?0:1)
+      if(text.length-end+start+value.length>draft.maxLength){
+        status.textContent='Shorten the link or the note to fit 5,000 characters.'
+        return
+      }
+      replacement=[value,at,at+name.length]
+      dialog.close()
+    }
+    if(existing) action('Remove link',()=>submit(true))
+    action('Cancel',()=>dialog.close())
+    action(existing?'Update link':'Insert link',()=>submit(),true)
+    dialog.onkeydown=event=>{
+      if(event.key==='Enter' && !event.isComposing && event.target.tagName==='INPUT'){
+        event.preventDefault()
+        submit()
+      }
+    }
+    await openPicker(dialog,selected?url:label)
+    if(unavailable()) return
+    if(text!==draft.value) return announce('The note changed. Select the text again.',true)
+    if(replacement) replaceRange(start,end,...replacement)
+    else focus({preventScroll:true})
+  }
+  function codeBlock(rows){
+    const {text,start,end,dir}=current
+    const first=rows[0],last=rows.at(-1)
+    if(rows.some(row=>row.type==='fence')){
+      const opening=lines.slice(0,lines.indexOf(first)+1).findLast(row=>row.line.dataset.fence==='open')
+      const closing=opening && lines.slice(lines.indexOf(opening)).find(row=>row.line.dataset.fence==='close')
+      if(!closing || closing.end<last.end || first.type!=='fence')
+        return announce('Choose one complete code block or text outside code.')
+      const body=text.slice(opening.end+1,closing.offset-1)
+      const caret=at=>opening.offset+Math.min(body.length,Math.max(0,at-opening.end-1))
+      return apply(text.slice(0,opening.offset)+body+text.slice(closing.end),caret(start),caret(end),dir)
+    }
+    const body=text.slice(first.offset,last.end)
+    const fence=mark.code.repeat(Math.max(3,...Array.from(body.matchAll(/\x60+/g),m=>m[0].length+1)))
+    const shift=fence.length+1
+    apply(text.slice(0,first.offset)+fence+'\n'+body+'\n'+fence+text.slice(last.end),start+shift,end+shift,dir)
+  }
+  function command(key,level){
     if(unavailable() || composition || buttons[key]?.disabled) return
     if(surface.hidden) current=snapshot(draft)
     else remember()
-    if(!surface.hidden && ['heading','bullet','quote','checklist'].includes(key) &&
+    if(!surface.hidden && ['heading','bullet','quote','checklist','fence'].includes(key) &&
         tables.some(t=>current.start<=t.end && current.end>=t.at)) return announce('Use Markdown to change table rows.')
     if(key==='checklist') return insertChecklist()
     if(key==='workflow') return workflow()
@@ -659,15 +918,18 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
     if(key==='undo'||key==='redo') return history(key==='redo')
     const {text,start,end,dir}=current
     const rows=lines.filter(l=>start===end?l.offset<=start && l.end>=start:l.offset<end && l.end>=start)
-    if(rows.some(l=>l.diagram)) return announce('Open the diagram to edit it.')
+    if(!rows.length || rows.some(l=>l.diagram)) return announce('Open the diagram to edit it.')
+    if(key==='fence') return codeBlock(rows)
     if(rows.some(l=>l.type==='fence')) return announce('Code blocks stay unchanged.')
+    if(key==='link') return link(current,false)
     if(mark[key]){
       if(rows.length!==1) return announce('Select text within one line to format it.')
-      const token=mark[key],existing=enclosing(key)
+      const existing=enclosing(key)
       if(existing){
-        const {left,right,size}=existing
-        return apply(text.slice(0,left-size)+text.slice(left,right)+text.slice(right+size),start-size,end-size,dir)
+        const {left,right,open,close}=existing
+        return apply(text.slice(0,left-open.length)+text.slice(left,right)+text.slice(right+close.length),start-open.length,end-open.length,dir)
       }
+      if(enclosing('code')) return announce('Inline code stays literal.')
       if(start===end){
         pending=pending===key?'':key
         tools()
@@ -677,10 +939,14 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
       const raw=text.slice(start,end),word=raw.trim()
       if(!word || start<rows[0].start) return announce('Select the text of a line to format it.')
       const from=start+raw.indexOf(word),to=from+word.length
-      return apply(text.slice(0,from)+token+word+token+text.slice(to),from+token.length,to+token.length,dir)
+      if(key==='code' && /^\x60|\x60$|\x60\x60/.test(word)) return announce('Use a code block for this text.')
+      const token=key==='code' && word.includes(mark.code)?mark.code.repeat(2):mark[key]
+      const close=key==='underline'?'</u>':token
+      return apply(text.slice(0,from)+token+word+close+text.slice(to),from+token.length,to+token.length,dir)
     }
     if(rows.some(l=>l.type==='task')) return announce('Use Markdown to edit the checklist markers.')
-    const prefix=rows.every(l=>l.type===key)?'':({heading:'## ',bullet:'- ',quote:'> '})[key]
+    const prefix=key==='heading'?(level?'#'.repeat(level)+' ':''):
+      rows.every(l=>l.type===key)?'':({bullet:'- ',quote:'> '})[key]
     let next=text,first=start,last=end
     for(const l of rows.toReversed()){
       next=next.slice(0,l.offset)+prefix+next.slice(l.start)
@@ -768,7 +1034,14 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
     on(field,'blur',()=>field.removeAttribute('data-quiet-focus'))
     on(field,'beforeinput',before)
     on(field,'keydown',event=>{
-      if(event.defaultPrevented || composition || event.isComposing || event.keyCode===229 || event.altKey) return
+      if(event.defaultPrevented || composition || event.isComposing || event.keyCode===229) return
+      if(event.altKey){
+        if(field===surface && (event.metaKey || event.ctrlKey) && !event.shiftKey && /^Digit[0-6]$/.test(event.code)){
+          event.preventDefault()
+          command('heading',Number(event.code.at(-1)))
+        }
+        return
+      }
       if(!(event.metaKey||event.ctrlKey)){
         if(field===surface && (event.key==='Tab'||event.key==='Escape') && !unavailable()){
           remember()
@@ -800,12 +1073,12 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow}){
         return
       }
       const action=key==='z'?event.shiftKey?'redo':'undo':key==='y'?'redo':
-        field===surface && (key==='b'?'bold':key==='i'?'italic':'')
+        field===surface && !event.shiftKey && ({b:'bold',i:'italic',u:'underline',k:'link'})[key]
       if(action){event.preventDefault();command(action)}
     })
   }
   paint()
-  return {sync,focus,selection,replaceRange,diagram,surface,dispose(){
+  return {sync,focus,selection,replaceRange,diagram,date,link,surface,lineAt:pos=>rowAt(pos)?.line,dispose(){
     events.abort()
     surface.replaceChildren()
     surface.remove()

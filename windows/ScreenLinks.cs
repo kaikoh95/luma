@@ -1,6 +1,6 @@
 namespace Luma;
 
-enum ScreenPage { Home, Goals, Schedules, Clipboard, Notes, Accounts, Settings, Pair, Usage, Chats }
+enum ScreenPage { Home, Goals, Schedules, Clipboard, Notes, Accounts, Settings, Pair, Usage, Chats, Account }
 
 static class ScreenLinks {
     // Use the same navigation-only destinations for the sidebar and Ctrl+1…9.
@@ -19,6 +19,7 @@ static class ScreenLinks {
         "luma://open/schedules" => ScreenPage.Schedules,
         "luma://open/clipboard" => ScreenPage.Clipboard,
         "luma://open/notes" => ScreenPage.Notes,
+        "luma://open/account" or "luma://open/settings/account" => ScreenPage.Account,
         "luma://open/devices" or "luma://open/accounts" or "luma://open/pool" or
         "luma://open/constellation" or "luma://open/settings/constellation" or
         "luma://open/settings/machine-pool" or "luma://open/settings/accounts" => ScreenPage.Accounts,

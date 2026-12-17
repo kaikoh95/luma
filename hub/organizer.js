@@ -1,20 +1,27 @@
 import {createHash,randomUUID} from 'node:crypto'
 import {noteWriter,previewNote,selectNoteWriter} from './note-writing.js'
 import {requireThat} from './core.js'
+import {canAttach,noteFileLimits} from './note-files.js'
 import {markLocalNote,visibleNotes} from './local-work.js'
 import {noteRows,noteSearch} from '../web/note-lines.js'
 
 // Only the coordinator's built-in Luma items. Project explicit fields and page
 // the response so unrelated records and large histories never enter the relay.
 const size=10
+const validDraftId=id=>typeof id==='string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)
+const validText=(op,text)=>typeof text==='string' && text.isWellFormed() && text.length<=5000 && (op==='edit' || !!text.trim())
 const stamp=row=>createHash('sha256').update(JSON.stringify(row)).digest('base64url')
-function item(kind,row){
+function item(kind,row,includeFiles=true){
   const data=kind==='notes'
     ? {id:row.id,text:row.text,createdAt:row.createdAt,updatedAt:row.updatedAt}
     : {id:row.id,seconds:row.seconds,endsAt:row.endsAt}
   // Unpinned rows keep exactly the same projection and optimistic version.
   if(kind==='notes' && row.pinned===true) data.pinned=true
-  return {...data,version:stamp(data)}
+  if(kind==='notes' && row.attachments?.length) data.attachments=row.attachments.map(
+    ({id,name,kind,mime,size,fingerprint})=>({id,name,kind,mime,size,fingerprint}))
+  const version=stamp(data)
+  if(!includeFiles) delete data.attachments
+  return {...data,version}
 }
 function pageIndex(value){
   requireThat(value===undefined || (Number.isSafeInteger(value) && value>=0),400,'Choose a valid page.')
@@ -25,7 +32,7 @@ function page(rows,index,kind){
   return {index:n,items:rows.slice(n*size,(n+1)*size).map(row=>item(kind,row))}
 }
 
-function library(rows,index,noteFilter,noteQuery,created){
+function library(rows,index,noteFilter,noteQuery,created,project){
   const matches=noteSearch(noteQuery)
   // One byte per row. Scan the text once, without sorting the actual notes or
   // accumulating copies, normalized strings or task arrays for every match.
@@ -54,7 +61,7 @@ function library(rows,index,noteFilter,noteQuery,created){
     if(!selected[i]) continue
     const offset=(rows[i].pinned===true?pin++:other++)-start
     if(offset<0 || offset>=size) continue
-    notes[offset]=item('notes',rows[i])
+    notes[offset]=project(rows[i])
     needed--
   }
   return {libraryV1:true,noteFilter,noteQuery,notes,notePage,totalNotes,noteCount:rows.length,pinnedCount,openTaskCount}
@@ -90,6 +97,22 @@ export function handleOrganizer(hub,self,data,metrics){
   const notebook=owner?hub.data.notes:hub.data.memberNotes?.[account.id]??[]
   const readable=()=>owner?visibleNotes(hub,self):notebook
   const writing=()=>owner?noteWriter(hub,self):{enabled:false}
+  const files=owner && !!hub.noteFiles && canAttach(hub,self)
+  const project=row=>item('notes',row,files)
+  if(op==='attachment'){
+    requireThat(files && !Object.hasOwn(data,'accountId') && (kind===undefined || kind==='notes'),403,'Use the local app or your linked owner workspace.')
+    // File-only drafts become real notes only once their first upload is
+    // complete. A cancelled transfer must never leave a blank note behind.
+    if(data.draftId!==undefined){
+      requireThat(validDraftId(data.draftId) && id===undefined && version===undefined &&
+        ['write','cancel'].includes(data.action),400,'Choose a file for a new note.')
+      requireThat(!notebook.some(row=>row.id===data.draftId),409,'This note already exists. Reopen it to add files.')
+      return hub.noteFiles.handle(hub,self,undefined,data,project)
+    }
+    const note=readable().find(row=>row.id===id)
+    requireThat(note,404,'This note is no longer available.')
+    return hub.noteFiles.handle(hub,self,note,data,project)
+  }
   if(op==='selectWriter') return selectNoteWriter(hub,self,data)
   if(op==='insights') return previewNote(hub,self,data,metrics)
   if(op==='draft'){
@@ -99,12 +122,12 @@ export function handleOrganizer(hub,self,data,metrics){
       // A planning handoff is a read. Return proof of the displayed line,
       // without transmitting the rest of the note a second time.
       requireThat(note && typeof id==='string',400,'Select a saved note.')
-      requireThat(item('notes',note).version===version,409,'The note changed. Refresh and review the latest task.')
+      requireThat(project(note).version===version,409,'The note changed. Refresh and review the latest task.')
       const task=checklistLine(note,data.checkLine)
       requireThat(!task.checked,409,'This task is complete. Choose an open task.')
       return {note:{id,version},openLine:data.checkLine}
     }
-    return {autosave:true,writing:writing(),...(note?{note:item('notes',note)}:{})}
+    return {autosave:true,writing:writing(),...(files?{attachmentsV1:noteFileLimits}:{}),...(note?{note:project(note)}:{})}
   }
   const {noteFilter='all',noteQuery=''}=data
   requireThat(['all','pinned','tasks'].includes(noteFilter),400,'Choose all notes, pinned notes or open tasks.')
@@ -115,16 +138,16 @@ export function handleOrganizer(hub,self,data,metrics){
   const checkpoint=data.checkpoint===true
   if(checkpoint){
     requireThat(kind==='notes' && (op==='create'||op==='edit'),400,'Choose a note to save.')
-    requireThat(typeof text==='string' && text.isWellFormed() && text.trim() && text.length<=5000,400,'Write a note of up to 5,000 characters.')
+    requireThat(validText(op,text),400,'Write a note of up to 5,000 characters.')
     if(op==='create'){
       // Preserve one identity across retries if the reply was lost. Never
       // infer the new ID from a filtered or concurrently reordered list.
-      requireThat(typeof data.draftId==='string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(data.draftId),
+      requireThat(validDraftId(data.draftId),
         400,'Reopen the editor to start a new note.')
       const prior=notebook.find(row=>row.id===data.draftId)
       if(prior){
         requireThat(readable().includes(prior) && prior.text===text,409,'This item changed on another device. Check the saved copy before continuing.')
-        return {saved:item('notes',prior)}
+        return {saved:project(prior)}
       }
     }
   }
@@ -136,7 +159,7 @@ export function handleOrganizer(hub,self,data,metrics){
     if(op!=='create'){
       requireThat(typeof id==='string' && index>=0 && (kind!=='notes' || readable().includes(rows[index])),
         404,'This item no longer exists. Refresh the organizer.')
-      if(checkpoint && rows[index].text===text && typeof version==='string') return {saved:item('notes',rows[index])}
+      if(checkpoint && rows[index].text===text && typeof version==='string') return {saved:project(rows[index])}
       requireThat(version===item(kind,rows[index]).version,409,'This item changed on another device. Refresh and check it before continuing.')
     }
     if(op==='remove') rows.splice(index,1)
@@ -147,7 +170,7 @@ export function handleOrganizer(hub,self,data,metrics){
       else delete rows[index].pinned
     }else if(op==='toggle') toggle(rows[index],data,now)
     else if(kind==='notes'){
-      requireThat(typeof text==='string' && text.trim() && text.length<=5000,400,'Write a note of up to 5,000 characters.')
+      requireThat(validText(op,text),400,'Write a note of up to 5,000 characters.')
       const time=new Date(now).toISOString()
       const value=checkpoint?text:text.trim()
       if(op==='edit') Object.assign(rows[index],{text:value,updatedAt:time})
@@ -164,9 +187,9 @@ export function handleOrganizer(hub,self,data,metrics){
       else delete hub.data.memberNotes?.[account.id]
     }else if(kind==='notes' && ['create','edit','toggle'].includes(op)) markLocalNote(hub,self,rows[op==='create'?0:index].id)
     hub.save()
-    if(checkpoint) return {saved:item('notes',rows[op==='create'?0:index])}
+    if(checkpoint) return {saved:project(rows[op==='create'?0:index])}
   }
-  const notes=library(readable(),notePage,noteFilter,noteQuery.trim(),op==='create' && kind==='notes')
+  const notes=library(readable(),notePage,noteFilter,noteQuery.trim(),op==='create' && kind==='notes',project)
   const clockRows=owner?hub.data.timers:[]
   const timers=page(clockRows,timerPage,'timers')
   return {now,autosave:true,writing:writing(),pageSize:size,...notes,

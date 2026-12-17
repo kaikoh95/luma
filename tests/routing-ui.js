@@ -99,7 +99,7 @@ try{
   await page.click('#review-prompt')
   assert.doesNotMatch(await page.locator('#prompt').textContent(),/Tailscale|127\.0\.0\.1|#join=/)
   await shot('install-page')
-  await page.click('button.settings-back')
+  await page.click('button.settings-back:visible')
   assert.equal(await page.locator('#account-panel [aria-current=page]').getAttribute('data-do'),'settings')
   await page.click('[data-do=install]:visible')
   assert.equal(path(),'/setup')

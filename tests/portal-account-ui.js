@@ -1000,7 +1000,9 @@ try {
       await page.emulateMedia({colorScheme})
       await page.waitForSelector('html[data-theme="'+colorScheme+'"]',{state:'attached'})
       await profile.click()
-      assert(await page.locator('.topbar .header-appearance summary').isVisible())
+      assert(await page.locator('.topbar .header-appearance summary').isHidden())
+      assert(await menu.locator('.appearance + #account-support').isVisible())
+      assert.deepEqual(await menu.locator('[data-theme-choice] span:visible').allTextContents(),['Light','Dark','System'])
       assert(!await page.isVisible('#account-login'))
       assert(await profile.evaluate(button=>{
         const rect=button.getBoundingClientRect()
@@ -1050,9 +1052,10 @@ try {
     backup=await file.path()
     if(!await page.isVisible('#account-button')) await page.click('#sidebar-toggle')
     await page.click('#account-button')
+    await page.click('#account-panel [data-nav=account]')
     await page.click('#save-pool-key')
     await page.click('#backup-close')
-    if(await page.isVisible('#sidebar-close')) await page.click('#sidebar-close')
+    await page.goBack()
   }
   assert.equal(members.size,1)
   const [grant]=members.keys()

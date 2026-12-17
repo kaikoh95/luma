@@ -44,7 +44,8 @@ try{
   const open=async()=>{
     if(!await page.isVisible('#account-button')) await page.click('header [data-do=sidebar]')
     await page.click('#account-button')
-    await page.click('#account-panel #privacy')
+    await page.click('#account-panel [data-do=account-page]')
+    await page.click('#workspace-account #privacy')
     assert(await page.isHidden('#model-provider'))
     await page.click('#model-manual>summary')
     await page.waitForSelector('#model-provider:enabled')

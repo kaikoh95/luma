@@ -51,7 +51,7 @@ struct NoteAudioTests {
         precondition(stale == .deny && hidden == .deny && noClick == .deny)
         checkControls()
         try checkDownload()
-        print("Passed Notes editor routes, transcript and text imports, trusted controls, microphone and audio saving.")
+        print("Passed Notes editor routes, transcript and text imports, attachments, trusted controls, microphone and audio saving.")
     }
 
     static func checkControls() {
@@ -88,9 +88,20 @@ struct NoteAudioTests {
                 click({isTrusted: trusted, target:{closest: s => s.includes('button.ns-pick') ? button : null}})
                 inputClick(file)
             }
-            const body = {querySelector: s => s.includes('input.ne-file') ? picker : s === '.note-recorder' ? root : menu}
+            const body = {querySelector: s => s.includes('input.ne-file') ? picker : s.includes('.ne-attach') ? multi : s === '.note-recorder' ? root : menu}
             const picker = {...file, parentElement:body,
                 matches: s => s === 'input[type=file]' || s.includes('input.ne-file')}
+            const multi = {...file, multiple:true, parentElement:body,
+                matches: s => s === 'input[type=file]' || s.includes('input.ne-attach')}
+            const attachButton = {getClientRects: () => [{}],
+                closest: s => s === '.ne-body' ? body : s.includes('[data-ne-attach]') ? attachButton : null}
+            const attach = (trusted = true) => click({button:0, target:attachButton, isTrusted:trusted})
+            const anchor = {isConnected:true, download:'Example.pdf', href:'matching-file',
+                dataset:{noteFile:'912e6e8e-1b1c-4fba-a8db-19f54ece8698'}, getClientRects: () => [{}],
+                matches: s => s.includes('[data-note-file]') && (s.includes('.ne-files') || s.includes('.nl-preview[open]')),
+                closest: s => anchor.matches(s) ? anchor : null}
+            const follow = (trusted = true) => click({button:0, target:anchor, isTrusted:trusted})
+            const fileSave = () => checkNoteAction('save','matching-file')?.attachment === anchor.download
             const item = {id:'choice', shown:true,
                 matches: s => s.includes('.ne-commands') && s.includes('[data-command="file"]'),
                 getClientRects: () => item.shown ? [{}] : [],
@@ -164,7 +175,24 @@ struct NoteAudioTests {
         for change in ["{isTrusted:false}", "{key:'Escape'}", "{ctrlKey:true}", "{isComposing:true}", "{repeat:true}"] {
             expect("enter(\(change)); inputClick(picker); checkNoteAction('pick')", false)
         }
-        expect("item.dataset = {command:'screen'}; root.dataset.state='idle'; command(false); enter({repeat:true}); setups===0", true)
+        expect("attach(false); inputClick(multi); checkNoteAction('pick')", false)
+        expect("attach(); inputClick(picker); checkNoteAction('pick')", false)
+        expect("multi.multiple=false; attach(); inputClick(multi); checkNoteAction('pick')", false)
+        expect("multi.multiple=true; attach(); inputClick(multi); checkNoteAction('pick') === 'attachment'", true)
+        expect("multi.webkitdirectory=true; checkNoteAction('picked')", false)
+        expect("multi.webkitdirectory=false; item.dataset={command:'attach'}; command(); inputClick(multi); checkNoteAction('pick') === 'attachment'", true)
+        expect("checkNoteAction('picked') === 'attachment'", true)
+        expect("enter(); inputClick(multi); checkNoteAction('pick') === 'attachment'", true)
+        expect("multi.isConnected=false; checkNoteAction('picked')", false)
+        expect("follow(false); fileSave()", false)
+        expect("follow(); fileSave()", true)
+        expect("fileSave()", false)
+        expect("follow(); anchor.download='changed'; fileSave()", false)
+        expect("follow(); tick+=5001; fileSave()", false)
+        expect("follow(); location.href='\(url)'; fileSave()", false)
+        expect("follow(); fileSave()", true)
+        expect("follow(); anchor.isConnected=false; fileSave()", false)
+        expect("location.href='\(url)/\(id)'; item.dataset = {command:'screen'}; root.dataset.state='idle'; command(false); enter({repeat:true}); setups===0", true)
         expect("enter(); setups===1", true)
         expect("command(); setups===2", true)
         expect("root.dataset.state='recording'; command(); setups===2", true)
@@ -202,6 +230,18 @@ struct NoteAudioTests {
         precondition(ext("audio/mpeg") == "mp3" && ext("video/mp4") == "mp4")
         precondition(ext("audio/mpeg", 0) == nil && ext("audio/mp4", 64*1024*1024+1) == nil)
         precondition(ext("text/html") == nil && ext("application/octet-stream") == nil)
+        func attachment(_ mime: String, _ size: Int) -> Bool {
+            NoteAudio.attachmentResponse(URLResponse(url: blob, mimeType: mime, expectedContentLength: size, textEncodingName: nil))
+        }
+        precondition(attachment("application/octet-stream", 32 * 1024 * 1024))
+        precondition(!attachment("application/octet-stream", 32 * 1024 * 1024 + 1))
+        precondition(!attachment("application/octet-stream", 0))
+        precondition(!attachment("text/html", 10))
+        precondition(NoteAudio.attachmentName("My holiday 日本.mp4"))
+        for value in ["", ".hidden", "../file", "a:b", "file\\name", "a\nname", "a\u{202e}name",
+                      String(repeating: "x", count: 241)] {
+            precondition(!NoteAudio.attachmentName(value))
+        }
         let fm = FileManager.default, folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at: folder, withIntermediateDirectories: false)
         defer { try? fm.removeItem(at: folder) }
@@ -248,6 +288,22 @@ struct NoteAudioTests {
         try fm.createSymbolicLink(at: symlink, withDestinationURL: folder.appendingPathComponent("transcript.txt"))
         precondition(!NoteAudio.transcriptFile(symlink))
         precondition(!NoteAudio.textFile(symlink))
+        let video = folder.appendingPathComponent("Demo.mp4")
+        precondition(NoteAudio.freshDestination(video))
+        try Data().write(to: video)
+        precondition(!NoteAudio.freshDestination(video))
+        precondition(!NoteAudio.attachmentFiles([video]))
+        let stream = try FileHandle(forWritingTo: video)
+        try stream.truncate(atOffset: 32 * 1024 * 1024)
+        precondition(NoteAudio.attachmentFiles([video, large]))
+        precondition(!NoteAudio.attachmentFiles([]))
+        precondition(!NoteAudio.attachmentFiles([video, alias]))
+        precondition(!NoteAudio.attachmentFiles([video, symlink]))
+        precondition(!NoteAudio.attachmentFiles([folder]))
+        precondition(!NoteAudio.attachmentFiles(Array(repeating: video, count: 11)))
+        try stream.truncate(atOffset: 32 * 1024 * 1024 + 1)
+        try stream.close()
+        precondition(!NoteAudio.attachmentFiles([video]))
         precondition(!NoteAudio.textFile(URL(string: "https://example.invalid/f.txt")!))
         precondition(!NoteAudio.transcriptFile(URL(string: "https://example.invalid/f.txt")!))
     }

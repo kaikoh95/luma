@@ -8,6 +8,7 @@ import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { readTiming, separateSteps, replayCommand, unattended, eligible, matchesIntent } from './requests.js'
 import {ClipStorage} from './files.js'
+import {NoteFiles} from './note-files.js'
 import {privatePairing} from './pairing-code.js'
 import {destinations,setDestination,checkTarget,routing} from './destinations.js'
 import {observe,readIntent,sessionCheck} from './observations.js'
@@ -83,6 +84,7 @@ export class Hub {
     }
     for (const c of this.data.clips) c.accountId ??= 'owner'
     this.files=new ClipStorage(dir,this.data.clips)
+    this.noteFiles=new NoteFiles(this.files.root,this.data.notes)
     this.invite = null
     // Approval is a short-lived handoff, never a durable instruction to replay.
     let expired=!!this.data.pool && Object.hasOwn(this.data.pool,'autoRun')
@@ -100,6 +102,7 @@ export class Hub {
     writeFileSync(tmp,JSON.stringify(this.data),{mode:0o600})
     renameSync(tmp,this.file)
     this.files.prune(this.data.clips)
+    this.noteFiles.prune(this.data.notes)
     this.agent?.receiptsChanged?.()
     this.sessions?.events?.saved()
   }

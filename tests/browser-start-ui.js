@@ -54,7 +54,7 @@ async function exercise({page,hub,origin,token}){
     await panel.locator('.bs-photo img').waitFor()
     await panel.screenshot({path:'tmp/tabs61-'+(portal?'portal':'app')+'.png'})
   }
-  await panel.locator('.bs-options button').filter({hasText:'Garden view'}).click()
+  await panel.locator('.bs-photo').getByRole('button',{name:'Garden view'}).click()
   await button('Click once').click()
   await panel.getByText(/Fresh roses/).first().waitFor({state:'attached'})
   assert.equal(pages.length,1)
@@ -138,7 +138,7 @@ async function exercise({page,hub,origin,token}){
   await address.waitFor()
   await address.fill(url)
   await library.locator('[type=submit]').click()
-  await panel.locator('.bs-options').waitFor()
+  await panel.locator('.bs-photo img').waitFor()
   await button('Close tab').click()
   await address.waitFor()
   assert.equal(calls.length,3)

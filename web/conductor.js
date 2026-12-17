@@ -7,7 +7,7 @@ import {markReferences,mentionField,requestText} from '/workflows.js'
 
 const pages=new Map(Object.entries({chats:'Chats',browsers:'Browsers',organizer:'Notes',goals:'Goals',schedules:'Schedules',
   workflows:'Workflows',clips:'Clipboard',machines:'Constellation',advanced:'Advanced',
-  activity:'History',settings:'Settings',usage:'Usage'}))
+  activity:'History',settings:'Settings',account:'Account',usage:'Usage'}))
 const stages={requesting:'Connecting…',listening:'Listening',waiting:'Working',speaking:'Speaking',paused:'Mic paused',held:'Call on hold'}
 const active=row=>row && ['running','waiting','queued','review','checking','sending'].includes(row.state)
 const needs=row=>row && (row.needsInput || row.agent?.handoff || row.agent?.pending || row.state==='review' || row.state==='waiting' && row.jobId)
@@ -183,15 +183,16 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     </div>
     <div class="la-foot">
       <button class="la-context" type="button" hidden aria-pressed="false"></button>
-      <div class="la-desktop" hidden>
+      <form class="la-desktop" hidden>
         <label for="la-goal">What should Luma do in the current app?</label>
-        <input id="la-goal" placeholder="Switch to the week view" maxlength="1000" autocomplete="off" spellcheck="false">
+        <input id="la-goal" placeholder="Switch to the week view" maxlength="1000" autocomplete="off" spellcheck="false" enterkeyhint="go">
         <small>App names and ordinary controls go to your provider. Handle private steps yourself.</small>
-        <button data-luma-app-task type="button">Review task</button>
+        <button data-luma-app-task type="submit" disabled>Review task</button>
+        <button class="la-permissions" data-do="mac-permissions" type="button" hidden>Mac permissions</button>
         <button class="la-cancel" type="button" hidden>Stop task</button>
         <p role="status"></p>
-      </div>
-      <form><textarea aria-label="Ask Luma" placeholder="Ask Luma…" maxlength="2000" rows="1" dir="auto"></textarea>
+      </form>
+      <form class="la-compose"><textarea aria-label="Ask Luma" placeholder="Ask Luma…" maxlength="2000" rows="1" dir="auto"></textarea>
         <div class="la-tools">
           <label class="la-machine">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4m-4 0h8"/></svg>
@@ -250,7 +251,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   document.addEventListener('focusin',event=>{
     if(!list.hidden && !list.contains(event.target) && event.target!==switcher) closeList()
   })
-  const sendButton=$('form button[type=submit]'),fields=[$('.la-tools'),refs.element,$('.la-attachments')]
+  const sendButton=box.form.querySelector('button[type=submit]'),fields=[$('.la-tools'),refs.element,$('.la-attachments')]
   let agent,defaultTarget,devices=[],machineKey='',chosen
   const contextForChat=()=>({scope,agent,eligible:available,chatId:(reading||ticket)?.chatId||'',
     target:target.value,machineName:devices.find(d=>d.id===target.value)?.name})
@@ -716,11 +717,12 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     context.disabled=!!localRun
     context.textContent=desktop?'Back to Luma':'Work on screen · '+(dest?.name||'')
     context.setAttribute('aria-pressed',String(!!desktop))
-    $('.la-desktop').hidden=!desktop
-    $('form').hidden=!!desktop
+    goal.form.hidden=!desktop
+    box.form.hidden=!!desktop
     goal.disabled=!!localRun
     review.disabled=!!localRun || !available || !goal.value.trim() || inCall
     review.hidden=!!localRun
+    $('.la-permissions').hidden=desktop?.key!=='local' || !!localRun || !window.webkit?.messageHandlers?.lumaPermissions
     $('.la-cancel').hidden=!localRun
     $('.la-start').lastChild.textContent=desktop?'Dictate task':hasDraft()?'Dictate message':'Start voice'
     const hasStory=!!row || !!log.childElementCount,local=row && readChat(row)
@@ -934,7 +936,15 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     ;(desktop?goal:box).focus()
   }
   goal.oninput=()=>{review.disabled=!goal.value.trim() || !available || call.state().active || !!localRun}
-  review.onclick=async()=>{
+  // Let Enter activate Review task natively. The Mac checks for a trusted
+  // click on that button before offering its separate confirmation sheet.
+  goal.onkeydown=event=>{
+    if(event.key==='Enter' && (event.isComposing || event.keyCode===229 || event.repeat ||
+      event.shiftKey || event.ctrlKey || event.altKey || event.metaKey)) event.preventDefault()
+  }
+  goal.form.onsubmit=async event=>{
+    event.preventDefault()
+    if(event.submitter!==review || review.disabled || panel.hidden) return
     const text=goal.value.trim(),dest=machine()
     if(!desktop || !available || !dest || dest.key!==desktop.key || !text || text.length>1000 || localRun || call.state().active) return
     issue=''
@@ -1037,7 +1047,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       if(version===revision) issue=error.message||'Open chat to check the current task.'
     }finally{if(version===revision){busy=false;draw()}}
   }
-  $('form').onsubmit=event=>{event.preventDefault();void send(box.value,false)}
+  box.form.onsubmit=event=>{event.preventDefault();void send(box.value,false)}
   box.oninput=()=>{
     controls()
     $('.la-new').hidden=(!reading && !log.childElementCount) || busy || !!desktop || hasDraft()

@@ -166,6 +166,7 @@ try{
   await dialog.getByText('Paired',{exact:true}).waitFor()
   await page.keyboard.press('Escape')
   await page.click('#account-button')
+  await page.click('#account-panel [data-nav=account]')
   await page.click('#account-computers')
   await dialog.getByText('Mac · ABCD55').waitFor()
   await check()

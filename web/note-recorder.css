@@ -19,6 +19,8 @@
 }
 .note-recorder .nr-symbol svg{width:19px;height:19px;display:block;fill:none;stroke:currentColor;stroke-linecap:round;stroke-width:1.75}
 .note-recorder .nr-title{flex:1;min-width:90px}
+.note-recorder .nr-head button[data-nr=hide]{color:var(--nr-soft);background:transparent;border-color:transparent}
+.note-recorder.nr-compact :is(.nr-transcript,progress,[data-nr=mark]){display:none}
 .note-recorder .nr-title strong{font-size:14px;font-weight:600;display:block;line-height:1.45}
 .note-recorder .nr-hint,.note-recorder p{font-size:12.5px;line-height:1.5;color:var(--nr-soft);margin:0}
 .note-recorder time{font-size:19px;font-weight:560;letter-spacing:-.03em;font-variant-numeric:tabular-nums}

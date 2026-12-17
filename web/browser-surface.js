@@ -12,6 +12,8 @@ function checked(data,ref,details){
   const ids=new Set()
   for(const item of view.controls){
     if(!uuid(item?.ref) || ids.has(item.ref) || !Object.hasOwn(roles,item.op) || !roles[item.op].includes(item.role) ||
+       (item.navigate!==undefined && (typeof item.navigate!=='boolean' || item.role!=='link')) ||
+       (item.search!==undefined && (typeof item.search!=='boolean' || item.op!=='fill')) ||
        !plain(item.label,96) || ![item.x,item.y,item.width,item.height].every(n=>Number.isFinite(n) && n>=0 && n<=1) ||
        !item.width || !item.height || item.x+item.width>1.000001 || item.y+item.height>1.000001 ||
        (item.op==='select' && (!Array.isArray(item.options) || !item.options.length || item.options.length>40 ||
@@ -43,29 +45,79 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
     const el=make('button',cls,label)
     el.type='button'
     el.onclick=event=>{
-      if(event.isTrusted && !el.disabled && current() && !flight) run(el)
+      if(event.isTrusted && host.contains(el) && !el.disabled && current() && !flight) run(el)
     }
     return el
   }
   const top=make('div','bs-top'),state=make('p','bs-status')
   state.setAttribute('role','status')
-  const refresh=button('Refresh',()=>load({op:'inspect'}))
-  refresh.setAttribute('aria-label','Refresh browser controls')
+  function icon(label,path,run){
+    const el=button('',run,'bs-icon')
+    el.title=label
+    el.setAttribute('aria-label',label)
+    const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),stroke=document.createElementNS(ns,'path')
+    svg.setAttribute('viewBox','0 0 24 24')
+    svg.setAttribute('aria-hidden','true')
+    stroke.setAttribute('d',path)
+    svg.append(stroke)
+    el.append(svg)
+    return el
+  }
+  const refresh=icon('Refresh browser controls','M20 11a8 8 0 1 0-2 6M20 5v6h-6',()=>load({op:'inspect'}))
+  const movement=make('div','bs-movement')
+  movement.hidden=true
+  const back=icon('Go back','M14 5l-7 7 7 7',()=>load({op:'history',direction:'back'}))
+  const forward=icon('Go forward','M10 5l7 7-7 7',()=>load({op:'history',direction:'forward'}))
+  const address=make('input','bs-address')
+  Object.assign(address,{type:'text',spellcheck:false,autocomplete:'off',autocapitalize:'none',maxLength:495,
+    inputMode:'url',enterKeyHint:'go',title:'Open a public page on this site'})
+  address.setAttribute('aria-label','Page address on this site')
+  let shown
+  const go=()=>{
+    if(!current() || flight || !viewId) return
+    try{
+      const text=address.value.trim()
+      const url=new URL(text.startsWith('/')?text:text.includes('://')?text:'https://'+text,details.origin)
+      if(url.origin!==details.origin){
+        state.textContent='Choose New browser to open another site.'
+        return
+      }
+      if(url.username || url.password || !text || url.href.length>495) throw Error()
+      load({op:'navigate',url:url.href})
+    }catch{state.textContent='Check the public page address and try again.'}
+  }
+  address.onfocus=()=>address.select()
+  address.onkeydown=event=>{
+    if(event.isComposing || !event.isTrusted) return
+    event.stopPropagation()
+    if(event.key==='Enter'){event.preventDefault();go()}
+    if(event.key==='Escape'){event.preventDefault();address.value=shown;address.blur()}
+  }
+  movement.append(back,forward,address,icon('Go to page','M5 12h14m-7-7 7 7-7 7',go))
   const page=make('div','bs-page'),choice=make('div','bs-choice')
   const nav=make('div','bs-nav')
   const zoom=button('Zoom in',()=>{
     const expanded=page.classList.toggle('bs-zoom')
     zoom.textContent=expanded?'Fit to width':'Zoom in'
   })
-  for(const dir of ['up','down']) nav.append(button('Scroll '+dir,()=>load({op:'scroll',direction:dir})))
-  top.append(make('b','','Tab '+details.liveTab.slice(1)),zoom,refresh,nav)
+  nav.append(icon('Scroll up','M6 12l6-6 6 6m-6-6v13',()=>load({op:'scroll',direction:'up'})),
+    icon('Scroll down','M6 12l6 6 6-6m-6 6V5',()=>load({op:'scroll',direction:'down'})))
+  const tabName=make('b','','Tab '+details.liveTab.slice(1))
+  top.append(tabName,movement,zoom,refresh,nav)
   host.replaceChildren(top,state,page,choice)
+  function resetChoice(){
+    choice.onkeydown=null
+    choice.replaceChildren()
+    if(choice.parentNode!==host) host.append(choice)
+    choice.classList.remove('bs-search')
+  }
   function clear(){
     viewId=lastChoice=undefined
     clearTimeout(timeout)
-    choice.replaceChildren()
+    resetChoice()
     page.replaceChildren()
-    zoom.hidden=true
+    zoom.hidden=movement.hidden=true
+    tabName.hidden=false
     nav.hidden=true
     refresh.hidden=false
   }
@@ -81,31 +133,35 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
     // the visible public snapshot until refresh, hiding or disposal.
     const focus=choice.contains(document.activeElement) || page.contains(document.activeElement)
     viewId=lastChoice=undefined
-    choice.replaceChildren()
-    nav.hidden=true
+    resetChoice()
+    nav.hidden=movement.hidden=true
     for(const el of page.querySelectorAll('button')) el.disabled=true
     state.textContent='Showing the last view. Refresh to use the page again.'
     if(focus) refresh.focus({preventScroll:true})
   }
   function choose(c,source){
     if(!viewId || performance.now()>=expires) return expire()
+    if(c.navigate===true) return load({op:'click',ref:c.ref})
+    resetChoice()
     lastChoice?.removeAttribute('aria-pressed')
     source.setAttribute('aria-pressed','true')
     lastChoice=source
-    const cancel=button('Cancel',()=>{
-      choice.replaceChildren()
+    const closeChoice=()=>{
+      resetChoice()
       source.removeAttribute('aria-pressed')
       source.focus()
-    })
+    }
+    const cancel=button('Cancel',closeChoice)
     const name=make('b','','“'+c.label+'”')
     name.dir='auto'
     const label=make('label','bs-field')
     let value
     label.append(name)
-    const go=button(c.op==='click'?'Click once':c.op==='fill'?'Enter text':'Select option',()=>{
+    const submit=()=>{
       if(value && !value.value.trim()) return
-      load({op:c.op,ref:c.ref,...(value?{value:value.value}:{})})
-    },'bs-go')
+      load({op:c.op,ref:c.ref,...(value?{value:value.value}:{}),...(c.search?{submit:true}:{})})
+    }
+    const go=button(c.op==='click'?'Click once':c.search?'Search':c.op==='fill'?'Enter text':'Select option',submit,'bs-go')
     if(c.op==='select'){
       value=make('select','')
       value.append(new Option('Choose an option',''))
@@ -115,7 +171,14 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
       value.autocomplete='off'
       value.spellcheck=false
       value.maxLength=500
-      value.placeholder='Public text only'
+      value.placeholder=c.search?'Search this site':'Public text only'
+      value.enterKeyHint=c.search?'search':'done'
+      value.onkeydown=event=>{
+        if(!event.isTrusted || event.key!=='Enter' || event.isComposing || event.keyCode===229) return
+        event.preventDefault()
+        event.stopPropagation()
+        if(current() && !flight && !go.disabled && choice.contains(go) && !event.repeat) submit()
+      }
     }
     if(value){
       go.disabled=true
@@ -124,69 +187,156 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
     }
     choice.replaceChildren(label,make('p','bs-warning',value?'The site will receive this value. Keep personal details, passwords and codes out.':
       'This click can change the site.'),go,cancel)
+    choice.onkeydown=event=>{
+      if(event.key!=='Escape' || !event.isTrusted || event.isComposing || event.defaultPrevented) return
+      event.preventDefault()
+      event.stopPropagation()
+      closeChoice()
+    }
+    const viewport=c.search && source.closest('.bs-scroll')
+    if(viewport){
+      // Edit search in the page, next to the public field the user chose.
+      // Anchor only to the rendered control, never to raw input coordinates.
+      const outer=viewport.getBoundingClientRect(),target=source.getBoundingClientRect()
+      choice.classList.add('bs-search')
+      viewport.append(choice)
+      const x=target.left-outer.left-(choice.offsetWidth-target.width)/2
+      const y=target.top-outer.top-10
+      const bound=(n,size)=>Math.max(4,Math.min(n,size-4))
+      choice.style.left=viewport.scrollLeft+bound(x,viewport.clientWidth-choice.offsetWidth)+'px'
+      choice.style.top=viewport.scrollTop+bound(y,viewport.clientHeight-choice.offsetHeight)+'px'
+    }
     ;(value||cancel).focus({preventScroll:true})
     choice.scrollIntoView({block:'nearest'})
   }
+  // Local panning takes precedence when the user zooms in. At the frame
+  // edge, send one bounded page scroll per gesture, never a coordinate.
+  function scrolling(viewport){
+    let wheel=0,last=0,swipe
+    const scroll=delta=>load({op:'scroll',direction:delta>0?'down':'up'})
+    function local(delta){
+      return delta>0?viewport.scrollTop+viewport.clientHeight<viewport.scrollHeight-1:viewport.scrollTop>1
+    }
+    viewport.onwheel=event=>{
+      if(!event.isTrusted || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
+        Math.abs(event.deltaX)>=Math.abs(event.deltaY) || local(event.deltaY) || !viewId || !current()) return
+      event.preventDefault()
+      if(flight || choice.childElementCount) return
+      if(event.timeStamp-last>180 || Math.sign(wheel)!==Math.sign(event.deltaY)) wheel=0
+      last=event.timeStamp
+      wheel+=event.deltaY*(event.deltaMode?32:1)
+      if(Math.abs(wheel)>=32) scroll(wheel)
+    }
+    viewport.onkeydown=event=>{
+      if(!event.isTrusted || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
+          !viewId || !current() || choice.childElementCount) return
+      const dir=({ArrowDown:1,PageDown:1,ArrowUp:-1,PageUp:-1})[event.key]
+      if(!dir || local(dir)) return
+      event.preventDefault()
+      event.stopPropagation()
+      if(!event.repeat && !flight) scroll(dir)
+    }
+    viewport.onpointerdown=event=>{
+      swipe=event.isTrusted && event.pointerType==='touch' && event.isPrimary && !page.classList.contains('bs-zoom')?event:null
+    }
+    viewport.onpointercancel=()=>{swipe=null}
+    viewport.onpointerup=event=>{
+      const start=swipe
+      swipe=null
+      if(!start || !event.isTrusted || event.pointerId!==start.pointerId || !viewId || flight ||
+         !current() || choice.childElementCount) return
+      const dy=start.clientY-event.clientY
+      if(Math.abs(dy)>Math.max(35,Math.abs(event.clientX-start.clientX)) && !local(dy)) scroll(dy)
+    }
+  }
   function render(view){
     if(view.private){
-      state.textContent=onPrivate?'This page needs a private browser. Close the tab and open a public page.':
-        'This step needs a private browser. Choose Hand back to open the private step, or decline to stop.'
+      const code=view.browserStatus
+      state.textContent=Number.isInteger(code) && code>=400 && code<=599?
+        (code===403 || code===401?'The site denied access':'The site couldn’t show this page')+' (HTTP '+code+'). No page image is available.':
+        onPrivate?'This page needs a private browser. Close the tab and open a public page.':
+          'This step needs a private browser. Choose Hand back to open the private step, or decline to stop.'
       refresh.hidden=true
-      onPrivate?.(view.browserStatus)
+      onPrivate?.(code)
       return
     }
     nav.hidden=false
+    if(view.navigation && details.origin){
+      const url=new URL(view.navigation.address)
+      if(url.origin!==details.origin || url.username || url.password || url.search || url.hash) throw Error()
+      address.value=shown=url.href
+      movement.hidden=false
+      tabName.hidden=true
+      back.disabled=view.navigation.back!==true
+      forward.disabled=view.navigation.forward!==true
+    }
     const count=view.controls.length
-    state.textContent=count?'Choose a highlighted control to review it.':'No available controls here. Scroll or refresh the page.'
-    const content=make('div','bs-viewport')
-    const map=make('div',view.frame?'bs-layout bs-photo':'bs-layout')
-    map.setAttribute('aria-hidden','true')
-    if(view.frame){
-      const photo=make('img','')
-      photo.alt=''
-      photo.draggable=false
-      photo.onerror=()=>{if(page.contains(photo)) expire()}
-      photo.src='data:image/jpeg;base64,'+view.frame
-      map.append(photo)
+    const content=make('div','bs-viewport'),list=make('div','bs-options')
+    const photo=view.frame?make('div','bs-photo'):null
+    if(photo){
+      const image=make('img','')
+      image.alt='Current browser page'
+      image.draggable=false
+      image.onerror=()=>{
+        if(!current() || !page.contains(image) || flight || !viewId) return
+        page.replaceChildren()
+        zoom.hidden=true
+        render({...view,frame:undefined})
+      }
+      image.src='data:image/jpeg;base64,'+view.frame
+      photo.append(image)
       const viewport=make('div','bs-scroll')
-      viewport.append(map)
+      viewport.tabIndex=0
+      viewport.setAttribute('role','region')
+      viewport.setAttribute('aria-label','Browser page')
+      viewport.setAttribute('aria-description','Scroll or use Page Up and Page Down. Tab moves between available controls.')
+      scrolling(viewport)
+      viewport.append(photo)
       content.append(viewport)
       zoom.hidden=false
+      state.textContent=count?'':'No available controls here. Scroll or refresh the page.'
+    }else{
+      state.textContent='Page image unavailable. Luma only shows images it can share safely.'
+      if(!count && !view.text) state.textContent+=' No public text or controls are available. Try scrolling or refreshing.'
     }
     if(view.text){
       const text=make('p','bs-text',view.text)
       text.dir='auto'
-      if(view.frame){
+      if(photo){
         const summary=make('details','bs-transcript')
         summary.append(make('summary','','Page text'),text)
         content.append(summary)
       }else content.append(text)
     }
     if(count){
-      const list=make('div','bs-options')
+      const controls=make('details','bs-controls')
+      controls.append(make('summary','','Page controls ('+count+')'),list)
       list.setAttribute('role','group')
       list.setAttribute('aria-label','Page controls')
-      for(const [i,c] of view.controls.entries()){
-        const n=String(i+1),name=make('bdi','',c.label)
+      for(const c of view.controls){
         const entry=button('',source=>choose(c,source))
-        const role=typeof c.checked==='boolean'?(c.checked?'Checked':'Unchecked'):c.role
-        entry.append(make('span','bs-num',n),name,make('small','',role))
+        const role=typeof c.checked==='boolean'?(c.checked?'Checked':'Unchecked'):c.search?'Search':
+          ({searchbox:'Search field',textbox:'Text field',combobox:'Choose',button:'Button',link:'Link',checkbox:'Checkbox',radio:'Option'})[c.role]
+        entry.append(make('bdi','',c.label),make('small','',role))
         list.append(entry)
-        const mark=button(view.frame?'':n,()=>choose(c,entry))
-        mark.tabIndex=-1
+        if(!photo) continue
+        const mark=button('',source=>choose(c,source))
         mark.title=c.label
-        if(view.frame) Object.assign(mark.style,{left:c.x*100+'%',top:c.y*100+'%',width:c.width*100+'%',height:c.height*100+'%'})
-        else Object.assign(mark.style,{left:(c.x+c.width/2)*100+'%',top:(c.y+c.height/2)*100+'%'})
-        const highlight=on=>{mark.classList.toggle('bs-active',on);entry.classList.toggle('bs-active',on)}
-        for(const item of [entry,mark]){
-          item.onpointerenter=item.onfocus=()=>highlight(true)
-          item.onpointerleave=item.onblur=()=>highlight(false)
+        mark.setAttribute('aria-label',c.label)
+        mark.setAttribute('aria-description',c.navigate?'Follow link':c.search?'Search this site':c.op==='click'?'Review this action':c.op==='fill'?'Enter text':'Select an option')
+        if(c.op!=='click'){
+          mark.className='bs-input'
+          mark.append(make('bdi','',c.label))
         }
-        map.append(mark)
+        Object.assign(mark.style,{left:c.x*100+'%',top:c.y*100+'%',width:c.width*100+'%',height:c.height*100+'%'})
+        const highlight=on=>mark.classList.toggle('bs-active',on)
+        entry.onpointerenter=entry.onfocus=()=>highlight(true)
+        entry.onpointerleave=entry.onblur=()=>highlight(false)
+        photo.append(mark)
       }
-      if(!view.frame) content.append(map)
-      page.append(content,list)
-    }else page.append(content)
+      content.append(controls)
+    }
+    if(content.childElementCount) page.append(content)
   }
   async function load(command){
     if(!current() || flight) return
@@ -198,23 +348,30 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
     const left=viewport?.scrollLeft,top=viewport?.scrollTop
     const request=flight=new AbortController()
     const abort=setTimeout(()=>request.abort(),15000)
-    clear()
-    placeholder()
+    if(command.op==='scroll' && viewport){
+      clearTimeout(timeout)
+      for(const button of viewport.querySelectorAll('button')) button.disabled=true
+    }else{
+      clear()
+      placeholder()
+    }
     refresh.disabled=true
     host.setAttribute('aria-busy','true')
-    state.textContent=action?'Updating the tab…':'Reading the tab…'
+    state.textContent=command.op==='scroll' && viewport?'':action?'Updating the tab…':'Reading the tab…'
     try{
       busy?.(true)
       const data=await read({op:'browserSurface',...ref,input},request.signal)
       if(request!==flight || !current()) return
       if(request.signal.aborted) throw Error()
       const view=checked(data,ref,details)
+      const restoreFocus=viewport?.contains(document.activeElement)
+      clear()
       viewId=data.viewId
-      page.replaceChildren()
       render(view)
+      if(restoreFocus) page.querySelector('.bs-scroll')?.focus({preventScroll:true})
       if((left || top) && view.frame){
         const photo=page.querySelector('.bs-photo img')
-        photo.onload=()=>photo.closest('.bs-scroll')?.scrollTo(left,top)
+        if(photo) photo.onload=()=>photo.closest('.bs-scroll')?.scrollTo(left,top)
       }
       if(!view.private){
         expires=performance.now()+30000

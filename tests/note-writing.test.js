@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {setTimeout as delay} from 'node:timers/promises'
 globalThis.location={origin:'https://fixture.test'}
 const {exchange}=await import('../site/public/workspace-pools.js')
 delete globalThis.location
@@ -8,6 +9,7 @@ import {handleOrganizer} from '../hub/organizer.js'
 import {localModels} from '../hub/intelligence.js'
 import {noteWriter,selectNoteWriter} from '../hub/note-writing.js'
 import {Hub} from '../hub/core.js'
+import {GoalHost} from '../hub/paired-agents.js'
 
 const thought='Team violet chose Tuesday. [02:12] The map needs a new caption.'
 const instructions='Rewrite as a friendly three-line invitation.'
@@ -217,7 +219,9 @@ test('only saved or discovered text routes can be chosen per preview, with exact
   assert.equal(writing.provider,model.id)
   assert(!model.external && external.external && studio.external && custom.external)
   assert.equal(new Set(writing.providers.map(row=>row.revision)).size,4)
-  assert.deepEqual(writing,(await local({op:'draft'})).writing)
+  const desktop=(await local({op:'draft'})).writing
+  assert.deepEqual(desktop,{...writing,coordinator:'This Linux host',
+    machines:[{...writing.machines[0],name:'This Linux host'}]})
   assert.doesNotMatch(JSON.stringify(writing),/private-wrapper|synthetic-key|unlisted\.invalid|rates|endpoint":/)
   await assert.rejects(send(select(model,{provider:external.id})),{status:409})
   await assert.rejects(send(select(external,{consent:false})),{status:400})
@@ -303,6 +307,139 @@ test('native planners require fresh dedicated consent and may return only a stri
   hub.agent.cache={...cache}
   await assert.rejects(send(request),{status:409})
   assert.equal(invocations.length,9)
+})
+
+function installWriters(hub){
+  const id='worker:codex',name='Codex agent',calls=[]
+  const options={models:['maple','cedar'],efforts:['low','high'],byModel:{maple:['low'],cedar:['low','high']},
+    cliDefaults:{model:'cedar',effort:'low'},permissionModes:[{id:'read-only',label:'Read only'}]}
+  hub.data.agentSettings={enabled:true,provider:id,name,workerConsent:true,tools:[]}
+  hub.data.workerPreferences={[id]:{model:'maple',effort:'low',permissions:{notes:'read-only'}}}
+  hub.ai.settings=async()=>({configs:{}})
+  hub.agent.cache={models:[],services:[],discovery:{},clients:[{id:'claude',name:'Claude Code',available:true}],
+    workers:[{id,kind:'worker',name,available:true,external:true,options}]}
+  hub.agent.worker=async(id,prompt,signal,feature,permission,options)=>{
+    calls.push({id,prompt,feature,permission,options})
+    return {text:'{"text":"Edited preview"}',usage:{input:19,output:3},
+      execution:options.model?undefined:{...hub.agent.cache.workers[0].options.cliDefaults,cliDefault:{model:true,effort:true}}}
+  }
+  hub.agent.cli=async()=>assert.fail('Must not fall back to another writer')
+  return calls
+}
+
+test('Notes previews inherit the machine settings and support one-time overrides and CLI defaults',async t=>{
+  const {hub,local,send,owner,metrics}=await setup(t)
+  const calls=installWriters(hub),before=structuredClone(hub.data.workerPreferences)
+  const {writing}=await local({op:'draft'})
+  const [machine]=writing.machines,[native]=machine.providers
+  assert.equal(machine.id,'mac')
+  assert.equal(machine.name,hub.device('mac').name)
+  assert.equal(writing.coordinator,machine.name)
+  assert.equal(machine.provider,native.id)
+  assert.equal(native.options.model,'maple')
+  assert.deepEqual(native.options.cliDefaults,{model:'cedar',effort:'low'})
+  const generate=(extra,run=send)=>run(select(native,{workerConsent:true,...extra}))
+  for(const extra of [{model:'oak'},{effort:'high'},{model:null},{effort:null},{permission:'read-only'}])
+    await assert.rejects(generate(extra),{status:400})
+  assert.equal(calls.length,0)
+  await generate({},local)
+  await generate({model:'cedar',effort:'high'})
+  await generate({model:'',effort:''})
+  assert.deepEqual(calls.map(c=>c.options),[
+    {model:'maple',effort:'low',permissions:{default:'read-only'}},
+    {model:'cedar',effort:'high',permissions:{default:'read-only'}},
+    {model:'',effort:'',permissions:{default:'read-only'}}
+  ])
+  assert.ok(calls.every(c=>c.id===native.id && c.feature==='notes' && !c.permission))
+  assert.deepEqual(hub.data.workerPreferences,before)
+  const {sessions,total}=metrics.view(owner.id)
+  assert.equal(total.calls,3)
+  assert.equal(sessions[0].execution.model,'cedar')
+  assert.equal(sessions[0].execution.cliDefault.model,true)
+  assert.equal(sessions[1].execution.effort,'high')
+})
+
+test('owner Notes preview uses the exact linked writer, returns usage and never creates a chat or switches machines',async t=>{
+  const {hub,f,send,owner,metrics,wire}=await setup(t)
+  const here=installWriters(hub)
+  const studio=(await setup(t)).hub,there=installWriters(studio)
+  const peer=await f.pair('owner','linux','Studio'),target=peer.id
+  const host=new GoalHost(studio)
+  t.after(()=>host.disconnect())
+  const tasks=[]
+  const link={info:{hostGoals:true,id:target},call:async(op,data)=>{
+    const reply=await peer.call(op,data)
+    if(reply.task) tasks.push(reply.task)
+    return reply
+  }}
+  const poll=()=>host.poll(link,{self:target,account:{id:'owner',role:'owner'},
+    devices:[{id:target,platform:'linux',accountId:'owner'}]})
+  const remote=async()=>(await send({op:'draft'})).writing.machines.find(m=>m.id===target)
+  assert.deepEqual((await remote()).providers,[])
+  await poll()
+  const machine=await remote(),[native,cli]=machine.providers
+  assert.equal(machine.name,'Studio')
+  assert.equal(machine.provider,'worker:codex')
+  assert.equal(native.id,machine.provider)
+  assert.equal(native.options.model,'maple')
+  assert.equal(native.options.cliDefaults.model,'cedar')
+  assert.equal(cli.id,'claude')
+  const request=select(native,{target,model:'cedar',effort:'high',workerConsent:true})
+  for(const patch of [{workerConsent:false},{model:'maple'},{effort:'unsupported'},{permission:'read-only'}])
+    await assert.rejects(send({...request,...patch}),{status:400})
+  for(const patch of [{provider:cli.id},{target:'mac'},{target:'unknown'}])
+    await assert.rejects(send({...request,...patch}),{status:409})
+  assert.equal(metrics.view(owner.id).total.requests,0)
+  let done=false
+  const generating=send(request).finally(()=>{done=true})
+  generating.catch(()=>{})
+  for(let i=0;i<80 && !done;i++){
+    await poll()
+    if(!done) await delay(5)
+  }
+  assert.ok(done,'The paired preview must return a receipt')
+  assert.deepEqual(await generating,{text:'Edited preview',model:'Codex agent'})
+  assert.equal(tasks.length,1)
+  const [task]=tasks
+  assert.equal(task.provider,native.id)
+  assert.equal(task.brief,'')
+  assert.equal(task.chat,undefined)
+  assert.equal(task.context,undefined)
+  assert.equal(task.notesV1.text,thought)
+  assert.equal(task.notesV1.target,undefined)
+  assert.equal(there.length,1)
+  assert.equal(there[0].feature,'notes')
+  assert.deepEqual(there[0].options,{model:'cedar',effort:'high',permissions:{default:'read-only'}})
+  assert.equal(there[0].prompt.tools,undefined)
+  assert.match(there[0].prompt.user,/friendly three-line invitation/)
+  assert.equal(here.length,0)
+  const {sessions,total}=metrics.view(owner.id),[row]=sessions
+  assert.equal(total.calls,1)
+  assert.equal(total.requests,1)
+  assert.equal(total.input,19)
+  assert.equal(total.output,3)
+  assert.equal(row.category,'Notes')
+  assert.deepEqual(row.execution,{model:'cedar',effort:'high',permission:'read-only'})
+  assert.equal(row.work[0].host,'Studio')
+  assert.equal(row.work[0].provider,native.name)
+  for(const machine of [hub,studio]){
+    assert.equal(machine.data.chatRuns.length+machine.data.jobs.length+machine.data.notes.length,0)
+    assert.doesNotMatch(JSON.stringify(machine.data),/Team violet|friendly three-line invitation|Edited preview/)
+  }
+  assert.doesNotMatch(JSON.stringify(wire),/Team violet|friendly three-line invitation|Edited preview/)
+  const chat=await owner.call('agent',{op:'chatProviders',target})
+  assert.ok(chat.providers.every(p=>!p.noteRevision))
+  studio.agent.cache={...studio.agent.cache}
+  await poll()
+  assert.deepEqual(await owner.call('agent',{op:'chatProviders',target}),chat)
+  assert.notEqual((await remote()).providers[0].revision,native.revision)
+  await assert.rejects(send(request),{status:409})
+  link.info.hostGoals=false
+  await poll()
+  assert.deepEqual((await remote()).providers,[])
+  await assert.rejects(send(request),{status:409})
+  assert.equal(here.length,0)
+  assert.equal(there.length,1)
 })
 
 test('disabled settings hide choices unless an enabled Agent remains, and revoked in-flight tools cannot deliver',async t=>{

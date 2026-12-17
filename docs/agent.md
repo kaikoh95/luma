@@ -32,7 +32,7 @@ The Mac activity indicator counts requests waiting for you separately from activ
 
 ## Work in a live tab
 
-**Browsers → New browser** opens a temporary tab inside the app or portal. Choose an online machine and a public HTTPS address. Searches, filters and section links work. Leave out sign-in codes and private links. Use **All browsers** to switch tabs. Closing a manual tab leaves no chat.
+**Browsers → New browser** opens a temporary tab inside the app or portal. Choose an online machine and a public HTTPS address. Searches, filters and section links work. Leave out sign-in codes and private links. Use **All browsers** to switch tabs. Follow supported links in the page, select a search field to enter a query, or use Back and Forward. The address field accepts other public pages on the same site. For another site, choose **New browser**. Luma uses the first compatible installation it finds on the selected machine. It opens a fresh browser session with separate storage. The app includes the controls and requires an installed Chrome, Edge or Chromium browser. Closing a manual tab leaves no chat.
 
 To give Luma the current tab, enter a task and choose **Hand to Luma**. This creates one chat. The provider receives your task and the current public page. When the task succeeds, Luma returns the active public background tab to **Browsers**. Choose **Open browser** in the reply or the Luma panel to use that same tab. Viewing it makes no AI request. Choose **Close tab** or say “close this tab” in the same chat on the same machine. If several tabs match, choose one in **Browsers**.
 
@@ -172,7 +172,16 @@ On upgrade, Agent ignores previous manual step limits and selections of built-in
 
 ## Workflows and goals
 
-Open **Workflows → New workflow** to save a reusable prompt on the coordinator. The linked owner workspace can use the same prompts. Choose **Use in chat**, **New goal** or **Schedule**. You can also add a workflow when writing a goal or schedule. Each task keeps the exact copy you review, even if you change or delete the original later.
+In **Workflows → New workflow**, connect **Human → Luma intelligence → Machine → Phase → Result**. Drag the nodes to arrange them. Select a node or arrow to edit it. Follow one continuous path, with a phase after each machine. Arrows determine the order and their labels become instructions. Text boxes and shapes are for readers only.
+
+- Leave the first Human blank to start immediately after review. Add a question there or later to pause for an answer in chat. The workspace banner takes you back to pending requests.
+- Give Luma instructions to run a step on the coordinator. A blank Luma node routes work without an extra model call. A blank Result returns the final reply.
+- A machine uses its own defaults. Select **AI settings** on a machine or phase to choose from the providers, models, effort levels and permissions it offers. A phase override applies once. Luma asks before using an available default if a saved choice is missing.
+- Choose **Run workflow**, review the route and enter any input for this run. **Run in chat** starts the saved version. Each phase receives the previous result. If a computer disconnects before dispatch, reconnect it and approve a new check. A stopped or failed step ends the run.
+
+You can also ask Luma to create a workflow diagram in chat. Try “Create a workflow that drafts an outline on my Mac, asks me who the audience is, then rewrites it for that audience.” Open the saved diagram to edit or run it.
+
+For a reusable prompt, choose **Instructions only**. Existing prompts still support **Use in chat**, **New goal** and **Schedule**. Each task keeps the copy you reviewed. Start visual workflows from **Workflows** so you can review their machine choices.
 
 In **Goals → New goal**, choose a machine. Leave **AI provider** on **Machine default** or choose an available provider for just this goal. **Start goal** runs it immediately. Use **Schedules** to start later. **View chat** opens the agent conversation with progress, usage, steering and stop controls.
 

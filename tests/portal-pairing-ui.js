@@ -6,6 +6,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {site} from '../hub/cloud.js'
 import {pairingSecrets} from '../hub/pairing-code.js'
 import {portalFixture} from './portal-outbound-ui.js'
+import {checkMachineRail} from './sidebar-layout.js'
 
 await portalFixture(async({page,hub,web,desk,cloud,settled,refresh})=>{
   Object.assign(hub.data.devices.find(d=>d.id===desk.id),{name:'Studio Mac',platform:'macos'})
@@ -57,7 +58,7 @@ await portalFixture(async({page,hub,web,desk,cloud,settled,refresh})=>{
   assert.equal(await displays.locator('.cs-display-total').innerText(),'0 active')
   await pool.locator('.settings-back').click()
   await page.waitForURL('**/workspace/settings')
-  assert.deepEqual(await page.locator('#settings-links [data-nav]').evaluateAll(nodes=>nodes.map(n=>n.dataset.nav)),['machines','activity','install'])
+  assert.deepEqual(await page.locator('#settings-links [data-nav]').evaluateAll(nodes=>nodes.map(n=>n.dataset.nav)),['account','machines','activity','install'])
   await page.click('#settings-links [data-nav=install]')
   const install=page.locator('#install-page')
   await install.getByRole('link',{name:'Visit GitHub'}).waitFor()
@@ -93,6 +94,7 @@ await portalFixture(async({page,hub,web,desk,cloud,settled,refresh})=>{
   await audit()
   await page.keyboard.press('Escape')
   assert.equal(await page.locator('#rail #pair-device-add').count(),1)
+  await checkMachineRail(page)
   await page.click('#pair-device-add')
   await page.setViewportSize({width:320,height:660})
   await page.emulateMedia({colorScheme:'dark'})

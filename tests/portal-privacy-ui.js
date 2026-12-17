@@ -80,7 +80,9 @@ try {
     }
     const support=page.getByRole('link',{name:/buy me a coffee/i})
     assert.equal(await page.locator('a[href="'+coffee+'"]').count(),2)
-    assert.equal(await page.getByRole('link',{name:'Support Me',exact:true}).getAttribute('href'),coffee)
+    const guest=page.getByRole('link',{name:'Support Me',exact:true,includeHidden:true})
+    assert.equal(await guest.getAttribute('href'),coffee)
+    assert.equal(await guest.isVisible(),file!=='workspace')
     assert.equal(await support.getAttribute('href'),coffee)
     assert.equal(await support.getAttribute('target'),'_blank')
     assert.equal(await support.getAttribute('referrerpolicy'),'no-referrer')

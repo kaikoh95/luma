@@ -202,14 +202,6 @@ function modelCount(provider,models){
   const n=models.length || modelChoices(provider.options).length
   return n?' · '+n+(n===1?' model':' models'):''
 }
-function cliNotice(parent,options){
-  const names=choices(options?.cliOnlyPermissions)
-  if(!names.length) return false
-  const notice=el('p','In the CLI only · '+names.join(' · '))
-  notice.className='ar-cli-only'
-  parent.append(notice)
-  return true
-}
 function permissionList(options){
   const modes=Array.isArray(options.permissionModes)?options.permissionModes:[]
   return new Map(modes.filter(mode=>label(mode?.id) && label(mode.label)).map(mode=>[mode.id,mode.label]))
@@ -421,8 +413,7 @@ function cliControls(picker,descriptor,draft,menu){
       refreshEffort(modelId())
     }
     modes(initial)
-    const hasNotice=cliNotice(group,options)
-    if(!model && !effort && !permissions.size){options=undefined;group.hidden=!hasNotice;return}
+    if(!model && !effort && !permissions.size){options=undefined;return}
     let help=model && !models.length && custom?
       'This tool didn’t list model names. Use its default or choose Other model to enter an ID.':
       model || effort?'These defaults apply wherever you use this provider.':''
@@ -739,6 +730,41 @@ export function agentRouting(anchor,descriptor,save,open,saved=false){
   }
 }
 
+function providerDialog(title,close){
+  const dialog=el('dialog'),bar=el('div'),body=el('div'),footer=el('div')
+  dialog.className='ar-chat-picker'
+  dialog.setAttribute('aria-label',title)
+  // The shared select popup also mounts inside the dialog, after the actions.
+  bar.className='ar-chat-heading'
+  body.className='ar-chat-fields'
+  footer.className='ar-chat-actions'
+  const exit=routeButton('×',close)
+  exit.setAttribute('aria-label','Close '+title.toLowerCase())
+  bar.append(el('strong',title),exit)
+  dialog.append(bar,body,footer)
+  document.body.append(dialog)
+  return {dialog,body,footer}
+}
+function providerField(parent,title,input){
+  const caption=el('label',title)
+  input.autocomplete='off'
+  caption.append(input)
+  parent.append(caption)
+  return input
+}
+async function providerCatalog(body,discover,target,signal,allowCoordinator=false){
+  const skeleton=el('div')
+  skeleton.className='luma-skeleton compact'
+  skeleton.setAttribute('role','status')
+  skeleton.setAttribute('aria-label','Checking providers')
+  body.replaceChildren(skeleton)
+  let data
+  try{data=await discover({op:'chatProviders',target},signal)}catch{}
+  if(signal.aborted || !label(data?.revision) || !Array.isArray(data.providers) ||
+    !(data.host===target || allowCoordinator && data.host==='mac')) return
+  return {...data,providers:data.providers.filter(p=>label(p?.id) && label(p.name) && p.available!==false)}
+}
+
 // A choice belongs to one conversation and destination, never the global
 // provider preferences. Discovery happens only on opening the control.
 export function chatProviderPicker({button,discover,settings,changed}){
@@ -825,19 +851,8 @@ export function chatProviderPicker({button,discover,settings,changed}){
   function open(){
     if(!current || active || button.hidden || button.disabled) return
     const {chatId,target,version,machineName}=current
-    const dialog=el('dialog'),bar=el('div'),title=el('strong','Chat settings'),body=el('div'),footer=el('div')
-    dialog.className='ar-chat-picker'
-    // The shared select popup also mounts inside the dialog, after the actions.
-    bar.className='ar-chat-heading'
-    body.className='ar-chat-fields'
-    footer.className='ar-chat-actions'
+    const {dialog,body,footer}=providerDialog('Chat settings',close)
     if(button.closest('#la-panel')) dialog.classList.add('ar-chat-floating')
-    dialog.setAttribute('aria-label','Chat settings')
-    const exit=routeButton('×',close)
-    exit.setAttribute('aria-label','Close chat settings')
-    bar.append(title,exit)
-    dialog.append(bar,body,footer)
-    document.body.append(dialog)
     const controller=new AbortController(),{signal}=controller
     const live=()=>!signal.aborted && dialog.open && button.isConnected && !button.hidden
     function dispose(){
@@ -877,19 +892,12 @@ export function chatProviderPicker({button,discover,settings,changed}){
       return
     }
     async function load(){
-      const skeleton=el('div')
-      skeleton.className='luma-skeleton compact'
-      skeleton.setAttribute('role','status')
-      skeleton.setAttribute('aria-label','Checking providers')
-      body.replaceChildren(skeleton)
       footer.replaceChildren()
-      let data
-      try{data=await discover({op:'chatProviders',target},signal)}catch{}
+      const data=await providerCatalog(body,discover,target,signal,true)
       if(!live()) return
-      const valid=label(data?.revision) && (data.host===target || data.host==='mac') && Array.isArray(data.providers)
-      const providers=valid?data.providers.filter(p=>label(p?.id) && label(p.name) && p.available!==false):[]
+      const providers=data?.providers||[]
       if(!providers.length){
-        const note=el('p',valid?'No providers available. Check Luma intelligence.':'Could not check providers. Make sure the machine is online.')
+        const note=el('p',data?'No providers available. Check Luma intelligence.':'Could not check providers. Make sure the machine is online.')
         note.setAttribute('role','status')
         body.replaceChildren(note)
         if(prior) footer.append(reset)
@@ -908,15 +916,8 @@ export function chatProviderPicker({button,discover,settings,changed}){
       const menu=providerMenu(provider,providers,selectedId,inherited)
       provider.value=selectedId
       const apply=routeButton('Apply',()=>save(selection),true)
-      const labelInput=(parent,title,input)=>{
-        const caption=el('label',title)
-        input.autocomplete='off'
-        caption.append(input)
-        parent.append(caption)
-        return input
-      }
       body.replaceChildren()
-      labelInput(body,remote?'Provider on '+machine:'Provider',provider)
+      providerField(body,remote?'Provider on '+machine:'Provider',provider)
       problem.className='ar-chat-warning'
       problem.setAttribute('role','status')
       body.append(options,hint,problem)
@@ -948,11 +949,11 @@ export function chatProviderPicker({button,discover,settings,changed}){
           }:undefined
         }
         if(serverModel) return update({})
-        const model=menu.models(title=>labelInput(options,title,el('select')))
+        const model=menu.models(title=>providerField(options,title,el('select')))
         if(model){
           model.onchange=()=>choose(true)
           update({})
-        }else renderChatOptions(options,labelInput,config,drafts.get(selected.id),update)
+        }else renderChatOptions(options,config,drafts.get(selected.id),update)
       }
       provider.onchange=()=>choose()
       choose()
@@ -968,19 +969,135 @@ export function chatProviderPicker({button,discover,settings,changed}){
   return {sync,fields,clear,forget,close,selection:context=>selected(context||current)?.summary}
 }
 
-function renderChatOptions(parent,field,config,pick,update){
+// Workflow choices live across scans. Keep a provider ID and explicit
+// overrides only. The coordinator validates them again at execution time.
+export function workflowProviderPicker({target,machine,choice,inherited,discover,signal}){
+  if(signal?.aborted) return Promise.resolve()
+  return new Promise(resolve=>{
+    const controller=new AbortController()
+    const {dialog,body,footer}=providerDialog('Workflow AI settings',cancel)
+    dialog.classList.add('ar-workflow-picker')
+    const fallback=inherited?'Use machine settings':'Machine default'
+    const reset=routeButton(fallback,()=>finish({choice:null}))
+    const back=routeButton('Cancel',cancel)
+    function cancel(){finish()}
+    function finish(result){
+      if(controller.signal.aborted) return
+      signal?.removeEventListener('abort',cancel)
+      controller.abort()
+      dialog.close()
+      dialog.remove()
+      resolve(result)
+    }
+    signal?.addEventListener('abort',cancel,{once:true})
+    dialog.onclose=cancel
+    dialog.onkeydown=event=>event.stopPropagation()
+    dialog.showModal()
+    async function load(){
+      footer.replaceChildren(choice?reset:back)
+      const data=target && await providerCatalog(body,discover,target,controller.signal)
+      if(controller.signal.aborted || !dialog.open) return
+      const providers=data?.providers||[]
+      const find=id=>providers.find(p=>p.id===id)
+      const describe=pick=>{
+        const provider=find(pick?.id||data?.defaultProvider),config=provider?.options||{}
+        const mode=pick?.permission || config.permissions?.chat || config.permissions?.default ||
+          config.cliDefaults?.permission || config.defaultPermission
+        const model=(pick?.model??config.model)||config.cliDefaults?.model
+        const effort=(pick?.effort??config.effort)||(model===config.cliDefaults?.model?config.cliDefaults?.effort:'')
+        return [provider?.name||pick?.id,model,effort,permissionList(config).get(mode)||mode]
+          .filter(Boolean).join(' · ')
+      }
+      const problem=el('p')
+      problem.setAttribute('role','status')
+      problem.className='ar-chat-warning'
+      if(!providers.length){
+        problem.textContent='AI is unavailable on '+machine+'. Check the connection and Luma intelligence on that machine.'
+        body.replaceChildren(problem)
+        if(choice || inherited) body.append(el('p','Saved · '+describe(choice||inherited)))
+        footer.append(routeButton('Try again',load,true))
+        return
+      }
+      body.replaceChildren()
+      if(inherited) body.append(el('p','Machine settings · '+describe(inherited)))
+      const picker=providerField(body,'Provider on '+machine,el('select'))
+      const primary=find(data.defaultProvider)
+      picker.append(new Option(!inherited && primary?fallback+' · '+primary.name:fallback,''))
+      // Selecting any named provider pins it, even if it is today's default.
+      const menu=providerMenu(picker,providers,choice?.id,'')
+      if(choice && !find(choice.id)){
+        const missing=new Option('Unavailable · '+choice.id,choice.id)
+        missing.disabled=true
+        picker.append(missing)
+      }
+      picker.value=choice?.id||''
+      const fields=el('div'),hint=el('p')
+      body.append(fields,problem,hint)
+      const drafts=new Map(choice?[[choice.id,choice]]:[])
+      let next
+      const apply=routeButton('Apply',()=>finish({choice:next}),true)
+      footer.replaceChildren(choice?reset:back,apply)
+      function choose(serverModel=false){
+        if(!serverModel) fields.replaceChildren()
+        const selected=find(picker.value)
+        const current=picker.value?selected:find(inherited?.id||data.defaultProvider)
+        problem.textContent=''
+        if(!current){
+          if(picker.value) fields.append(el('p','Saved · '+describe(choice)))
+          problem.textContent='This provider is unavailable. Choose a provider on '+machine+'.'
+          hint.textContent=''
+          apply.disabled=true
+          return
+        }
+        hint.textContent=(selected && inherited?'This selection replaces the machine settings for this phase. ':'')+
+          (current.external?'Your provider’s rates and limits apply.':'')
+        if(!selected){
+          if(!inherited) fields.append(el('p',describe()))
+          fields.append(el('p','Choose a provider to customize this step.'))
+          next=null
+          apply.disabled=false
+          return
+        }
+        const saved=drafts.get(selected.id)
+        function update(values,error=''){
+          apply.disabled=!!error
+          problem.textContent=error && saved?error+' Saved · '+describe({id:selected.id,...saved}):error
+          if(!error) drafts.set(selected.id,values)
+          next={id:selected.id,...values}
+        }
+        if(serverModel) return update({})
+        const model=menu.models(title=>providerField(fields,title,el('select')))
+        if(model){
+          model.onchange=()=>choose(true)
+          update({},saved && (saved.model || saved.effort || saved.permission)?'A saved option is unavailable. Choose another model.':'')
+        }else renderChatOptions(fields,selected.options||{},saved,update,true)
+      }
+      picker.onchange=()=>choose()
+      choose()
+    }
+    void load()
+  })
+}
+
+// Writing previews use the same discovered model and effort controls. They
+// have no authority to request or change a machine's tool permissions.
+export function writingOptions(parent,config,pick,update){
+  renderChatOptions(parent,{...config,permissionModes:[]},pick,update)
+}
+
+function renderChatOptions(parent,config,pick,update,workflow=false){
   const models=modelChoices(config),modes=permissionList(config)
   const modelValue=pick?.model??config.model??''
   let model,custom,effort,permission,inheritedNote,refreshEffort
   if(models.length){
-    model=field(parent,'Model',el('select'))
+    model=providerField(parent,'Model',el('select'))
     model.append(new Option(defaultLabel(config.cliDefaults?.model),''))
     for(const id of models) model.append(new Option(id===config.model?id+' · Saved':id,id))
     if(config.customModel) model.append(new Option('Other model…','*'))
     model.value=modelValue && !models.includes(modelValue) && config.customModel?'*':modelValue
   }
   if(config.customModel){
-    custom=field(parent,model?'Model ID':'Model',el('input'))
+    custom=providerField(parent,model?'Model ID':'Model',el('input'))
     custom.maxLength=100
     custom.placeholder=model?'Enter a model ID':'Provider default'
     custom.spellcheck=false
@@ -988,22 +1105,21 @@ function renderChatOptions(parent,field,config,pick,update){
     if(!models.includes(modelValue)) custom.value=modelValue
   }
   if(config.efforts?.length || Object.keys(config.byModel||{}).length){
-    effort=field(parent,'Reasoning effort',el('select'))
+    effort=providerField(parent,'Reasoning effort',el('select'))
     refreshEffort=effortChoices(effort,config,pick?.effort??config.effort,true)
   }
   if(modes.size){
-    permission=field(parent,'Permissions',el('select'))
+    permission=providerField(parent,'Permissions',el('select'))
     const inherited=config.permissions?.chat||config.permissions?.default
     const name=modes.get(inherited)
     permissionOptions(permission,modes,pick?.permission||'',name?'Use saved permissions':'Provider default',
       name?undefined:config.cliDefaults?.permission)
     if(name){
-      inheritedNote=el('p','Saved for chat · '+name)
+      inheritedNote=el('p',(workflow?'Saved on this machine':'Saved for chat')+' · '+name)
       inheritedNote.className='ar-saved-permission'
       parent.append(inheritedNote)
     }
   }
-  cliNotice(parent,config)
   function read(reset=false){
     const typing=custom && (!model || model.value==='*')
     const id=typing?custom.value.trim():model?.value||''
@@ -1023,8 +1139,10 @@ function renderChatOptions(parent,field,config,pick,update){
     }
     if(!permission && pick?.permission || !model && !custom && pick?.model || !effort && pick?.effort)
       error='A previous option is unavailable. Choose a supported option.'
-    if(id!==(config.model||'')) fields.model=id
-    if(effort && effort.value!==(config.effort||'')) fields.effort=effort.value
+    // Reopening an existing step must preserve pins that happen to match
+    // the machine's current settings. A later change must not overwrite them.
+    if(id!==(config.model||'') || workflow && (model || custom) && pick?.model===id) fields.model=id
+    if(effort && (effort.value!==(config.effort||'') || workflow && pick?.effort===effort.value)) fields.effort=effort.value
     if(permission?.value) fields.permission=permission.value
     update(fields,error)
   }

@@ -1,7 +1,7 @@
 namespace Luma;
 
 sealed partial class MainWindow {
-    const string AccountPage = "Account & sharing";
+    const string SharingPage = "Constellation";
     Label identity = null!;
 
     static string Verb(string capability) => capability switch {
@@ -36,7 +36,7 @@ sealed partial class MainWindow {
 
     string DirectoryStamp() {
         var current = state!;
-        return current.Account?.Name + "|" + (page == AccountPage ? current.Resources?.ToString() : "") + "|" +
+        return current.Account?.Name + "|" + current.Account?.Role + "|" + (page == SharingPage ? current.Resources?.ToString() : "") + "|" +
             string.Join('|', current.Devices.Select(d => $"{d.Id}/{d.Label}/{d.Online}/{string.Join(',', d.Capabilities)}")) +
             string.Join('|', (current.Accounts ?? []).Select(a => $"{a.Id}/{a.Name}/{a.Role}")) +
             string.Join('|', (current.Shares ?? []).Select(g => $"{g.DeviceId}/{g.AccountId}/{string.Join(',',g.Capabilities)}"));
@@ -56,20 +56,30 @@ sealed partial class MainWindow {
         var snapshot = state!;
         var me = snapshot.Account;
         if (me == null) {
-            LabelFor(Card(width,108),"Update your coordinator to use accounts and sharing.",20,15,width-40,78,12,true);
+            LabelFor(Card(width,108),"Update your coordinator to see your linked account.",20,15,width-40,78,12,true);
             return;
         }
         var profile = Card(width,142);
         Orb(profile,18,24,60);
         LabelFor(profile,me.Name,98,14,width-126,38,16,true);
         string role = me.Role == "owner" ? "Owner" : "Member";
-        bool tail = Uri.TryCreate(hub?.Session.Endpoint,UriKind.Absolute,out var endpoint)
-            && endpoint.Host.StartsWith("100.",StringComparison.Ordinal);
-        LabelFor(profile,$"{role}  ·  {snapshot.ThisPC.Name}  ·  {(hub!.Cloud ? "Encrypted cloud tasks" : tail ? "Tailscale" : "Local network")}",
+        LabelFor(profile,$"{role}  ·  {(hub!.Cloud ? "Encrypted cloud tasks" : "Direct connection")}",
             98,55,width-120,28,10,false,Teal);
-        LabelFor(profile,hub.Cloud ? "Encrypted clipboard supports text and downloads. Upload files on a direct connection." :
-            "Manage accounts and issue invitations on the coordinator.",20,90,width-40,36,10,false,Muted);
+        LabelFor(profile,$"Linked PC  ·  {snapshot.ThisPC.Name}",20,90,width-40,36,10,false,Muted);
+        var manage = Card(width,126);
+        LabelFor(manage,"Manage your workspace",20,12,width-40,36,13,true);
+        Btn(manage,"Constellation",20,61,148,42,() => OpenScreen(ScreenPage.Accounts),true);
+        Btn(manage,"Usage",180,61,104,42,() => OpenScreen(ScreenPage.Usage));
+        Btn(manage,"PC access",296,61,122,42,() => AccessGuide(this));
+    }
 
+    void RenderSharing(int width) {
+        var snapshot = state!;
+        var me = snapshot.Account;
+        if (me == null) {
+            LabelFor(Card(width,108),"Update your coordinator to use accounts and sharing.",20,15,width-40,78,12,true);
+            return;
+        }
         var resources = Card(width,120);
         LabelFor(resources,"This PC’s resources",20,10,width-40,32,13,true);
         string usage = "Waiting for the first reading…";
@@ -82,7 +92,7 @@ sealed partial class MainWindow {
             if (readings.Count > 0) usage = string.Join("  ·  ",readings);
         }
         LabelFor(resources,usage,20,42,width-40,35,10,true,Teal);
-        LabelFor(resources,hub.Cloud ? "Included with each encrypted state check, about every 8–25 seconds." :
+        LabelFor(resources,hub!.Cloud ? "Included with each encrypted state check, about every 8–25 seconds." :
             "Luma sends these totals to your coordinator about every 10 seconds.",20,75,width-40,36,10,false,Muted);
 
         var intro = Card(width,122);

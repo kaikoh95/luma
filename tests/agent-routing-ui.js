@@ -171,9 +171,8 @@ async function exercise(portal,cli=false){
       p.options={cliOnlyPermissions:['Full access','<b>Interactive</b>','Full access']}
     })
     await open()
-    assert.equal(await by('cli').innerText(),'In the CLI only · Full access · <b>Interactive</b>')
-    assert.equal(await by('cli').locator('b,input,select').count(),0)
-    await fits(by('cli'))
+    assert(await by('cli').isHidden())
+    assert.equal(await by('cli').textContent(),'')
     await page.close()
     return
   }
@@ -320,9 +319,12 @@ async function exercise(portal,cli=false){
     const permissions=cli==='modes'?{permissions:{default:'',chat:'',notes:'read',schedules:'',goals:''}}:{}
     if(cli==='modes'){
       assert.deepEqual(await permission('default').locator('option').allTextContents(),['Provider default','Workspace access','Read only'])
-      assert.match(await by('cli').innerText(),/In the CLI only · Full access/)
+      for(const group of [by('cli'),by('chat-cli')]){
+        assert.doesNotMatch(await group.textContent(),/CLI only|About permissions|Full access/i)
+        await fits(group)
+      }
       assert.equal(await permission('default').inputValue(),'')
-      await by('chat-cli').locator('summary').click()
+      await by('chat-cli').locator('.ar-permission-overrides summary').click()
       assert.equal(await permission('notes',true).inputValue(),'read')
       assert.equal(await permission('goals',true).inputValue(),'')
       await permission('schedules',true).selectOption('read')
@@ -358,7 +360,7 @@ async function exercise(portal,cli=false){
     assert.deepEqual((await edits()).at(-1).workerOptions,{model:'jade',effort:'low',...permissions})
     assert(await by('save').isDisabled())
     if(cli==='modes'){
-      await by('cli').locator('summary').click()
+      await by('cli').locator('.ar-permission-overrides summary').click()
       assert.equal(await permission('schedules').inputValue(),'read')
       await permission('default').selectOption('read')
       await permission('chat').selectOption('project')

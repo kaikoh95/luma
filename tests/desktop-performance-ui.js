@@ -123,6 +123,7 @@ async function chatIndex(){
     const button=library.getByRole('group',{name:'Filter chats'}).getByRole('button',{name,exact:true})
     await button.press('Enter')
     assert.equal(await button.getAttribute('aria-pressed'),'true')
+    assert.equal(await button.locator('.cl-count').innerText(),String(count))
     assert.equal(await rows.count(),count)
     assert.equal(await library.getByRole('status').textContent(),count+' of 35')
   }
@@ -151,7 +152,7 @@ async function chatIndex(){
   await page.keyboard.press('Control+,')
   assert.equal(new URL(page.url()).pathname,'/settings')
   assert.deepEqual(await page.locator('#settings-links [data-do]').evaluateAll(nodes=>nodes.map(n=>n.dataset.do)),
-    ['pool','activity','install'])
+    ['account-page','pool','activity','install'])
   await page.locator('#settings-links [data-do=activity]').press('Enter')
   assert.equal(await page.innerText('#page'),'History')
   assert.equal(new URL(page.url()).pathname,'/activity')

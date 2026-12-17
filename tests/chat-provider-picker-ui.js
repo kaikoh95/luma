@@ -22,7 +22,7 @@ async function check({portal=false,floating=false,width,height,colorScheme}){
         '<body><main id="'+(floating?'la-panel':portal?'ask':'composer')+'" style="position:fixed;left:10px;right:10px;bottom:10px;top:auto;width:auto;padding:12px">'+
         '<form><button id="settings" class="la-options" type="button"></button></form></main></body></html>'})
       if([...styles,'theme.js','agent-routing.js','sidebar.js','icons.js','inter.woff2',
-        'conductor.js','browser-review.js','chat-rich.js','agent-files.js','voice-session.js','workflows.js','diagram.js','orb.png'].includes(name))
+        'conductor.js','browser-review.js','chat-rich.js','agent-files.js','voice-session.js','workflows.js','workflow-plan.js','diagram.js','orb.png'].includes(name))
         return route.fulfill({path:fileURLToPath(new URL((name.startsWith('workspace')?'../site/public/':'../web/')+name,import.meta.url))})
     }
     errors.push('Unexpected request '+url.pathname)
@@ -39,7 +39,7 @@ async function check({portal=false,floating=false,width,height,colorScheme}){
         models:['small','deep','lite'],model:'small',customModel:true,effort:'low',efforts:['low','max'],
         byModel:{small:['low','high'],deep:['deep','max'],lite:[]},
         permissionModes:[{id:'read',label:'Inspect'},{id:'confirm',label:'Ask first'}],permissions:{chat:'confirm'},
-        cliOnlyPermissions:['Full access']}},
+        cliOnlyPermissions:['Full access','Bypass approvals and sandbox']}},
       {id:'server:a',name:'On-device',kind:'model',external:false},
       {id:'worker:b',name:'Notebook',kind:'cli',external:true,options:{customModel:true,models:[]}},
       {id:'opaque:1',name:'Garden · Fern',service:'garden',serviceName:'Garden',kind:'model',external:false},
@@ -85,7 +85,7 @@ async function check({portal=false,floating=false,width,height,colorScheme}){
   assert.equal(await effort.inputValue(),'low')
   assert.deepEqual(await permission.locator('option').allTextContents(),['Use saved permissions','Inspect','Ask first'])
   assert.equal(await dialog.locator('.ar-saved-permission').innerText(),'Saved for chat · Ask first')
-  assert.equal(await dialog.locator('.ar-cli-only').innerText(),'In the CLI only · Full access')
+  assert.doesNotMatch(await dialog.textContent(),/CLI only|About permissions|Full access|Bypass approvals/i)
   assert(await fits())
   // selectOption bypasses the shared popup. Exercise its actual layout with the
   // action bar still present, including menus that must open above the field.
@@ -120,8 +120,7 @@ async function check({portal=false,floating=false,width,height,colorScheme}){
   await model.selectOption('deep')
   assert.equal(await effort.inputValue(),'max')
   await provider.selectOption('worker:info')
-  assert.equal(await dialog.locator('.ar-cli-only').innerText(),'In the CLI only · <i>Interactive</i>')
-  assert.equal(await dialog.locator('.ar-cli-only i').count(),0)
+  assert.doesNotMatch(await dialog.textContent(),/CLI only|About permissions|Interactive/i)
   assert.equal(await dialog.locator('select,input').count(),1)
   await provider.selectOption('worker:a')
   assert.equal(await model.inputValue(),'deep')
@@ -273,7 +272,129 @@ async function check({portal=false,floating=false,width,height,colorScheme}){
   assert(await page.evaluate(()=>f.queries.every(q=>q.op==='chatProviders' && ['mac','other-machine'].includes(q.target))))
   assert.equal(await page.evaluate(()=>JSON.stringify(localStorage)),'{}')
   if(floating) await panelCheck(page)
+  else if(width===320 || !portal) await workflowCheck(page,width)
   await page.close()
+}
+async function workflowCheck(page,width){
+  await page.evaluate(async()=>{
+    const {workflowProviderPicker}=await import('/agent-routing.js')
+    const editor=document.createElement('dialog')
+    editor.setAttribute('aria-label','Workflow editor')
+    editor.innerHTML='<button>AI settings</button>'
+    document.body.append(editor)
+    editor.showModal()
+    const state=window.workflow={requests:[],host:'peer',open({choice,inherited,delay,saved}={}){
+      state.abort=new AbortController()
+      state.result=workflowProviderPicker({target:'peer',machine:'Design Mac',signal:state.abort.signal,choice,inherited,
+        async discover(data,signal){
+          state.requests.push(data)
+          state.signal=signal
+          if(delay) await new Promise(resolve=>{state.resume=resolve})
+          const providers=[
+            {id:'studio',name:'Studio',kind:'worker',external:true,options:{
+              models:['small','deep'],byModel:{small:['low','medium'],deep:['high','max']},
+              cliDefaults:{model:'small',effort:'medium',permission:'read'},cliOnlyPermissions:['Full access'],
+              permissionModes:[{id:'read',label:'Read only'},{id:'confirm',label:'Ask first'}]}},
+            {id:'garden:oak',kind:'model',name:'Garden · Oak',service:'garden',serviceName:'Garden',external:false},
+            {id:'garden:fern',kind:'model',name:'Garden · Fern',service:'garden',serviceName:'Garden',external:false},
+            {id:'other',name:'Hidden',available:false}
+          ]
+          if(saved) Object.assign(providers[0].options,saved)
+          return {providers,host:state.host,revision:'scan-7',defaultProvider:'studio'}
+        }})
+    }}
+  })
+  const open=async args=>page.evaluate(args=>workflow.open(args),args)
+  const result=()=>page.evaluate(()=>workflow.result)
+  const dialog=page.getByRole('dialog',{name:'Workflow AI settings'})
+  const button=name=>dialog.getByRole('button',{name,exact:true})
+  const field=name=>dialog.getByRole('combobox',{name,exact:true})
+  const provider=field('Provider on Design Mac'),model=field('Model'),apply=button('Apply')
+  const effort=field('Reasoning effort'),permission=field('Permissions')
+  await open()
+  assert.equal(await provider.inputValue(),'')
+  assert.equal(await provider.locator('option[value=""]').textContent(),'Machine default · Studio')
+  assert.equal(await provider.locator('option[value=studio]').textContent(),'Studio · CLI')
+  assert.match(await dialog.innerText(),/Studio · small · medium · Read only/)
+  assert.equal(await provider.locator('option[value=other]').count(),0)
+  if(await page.evaluate(()=>matchMedia('(pointer:fine)').matches)){
+    await provider.click()
+    const list=dialog.getByRole('listbox')
+    await list.waitFor()
+    assert.deepEqual(await list.getByRole('option').allTextContents(),['Machine default · Studio','Studio · CLI','Garden · Local'])
+    await page.keyboard.press('Escape')
+    assert(await provider.evaluate(field=>document.activeElement===field))
+  }
+  await apply.click()
+  assert.deepEqual(await result(),{choice:null})
+  await open()
+  await provider.selectOption('studio')
+  assert.doesNotMatch(await dialog.textContent(),/CLI only|About permissions|Full access/i)
+  await model.selectOption('deep')
+  assert.deepEqual(await effort.locator('option').allTextContents(),['Provider default','high','max'])
+  await effort.selectOption('max')
+  await permission.selectOption('confirm')
+  const inherited={id:'studio',model:'deep',effort:'max',permission:'confirm'}
+  await apply.click()
+  assert.deepEqual(await result(),{choice:inherited})
+  await open({choice:inherited,saved:{model:'deep',effort:'max'}})
+  await apply.click()
+  assert.deepEqual(await result(),{choice:inherited},'Pins can match current defaults')
+  await open({inherited})
+  assert.equal(await provider.inputValue(),'')
+  assert.match(await dialog.innerText(),/Machine settings · Studio · deep · max · Ask first/)
+  await provider.selectOption('studio')
+  assert.equal(await model.inputValue(),'')
+  await permission.selectOption('read')
+  if(process.env.LUMA_SHOTS) await page.screenshot({path:process.env.LUMA_SHOTS+'/workflow-ai-'+width+'.png'})
+  assert(await dialog.evaluate(root=>root.scrollWidth===root.clientWidth && root.getBoundingClientRect().bottom<=innerHeight))
+  assert.deepEqual(await dialog.evaluate(async root=>(await axe.run(root)).violations.map(v=>v.id)),[])
+  await apply.click()
+  const choice={id:'studio',permission:'read'}
+  assert.deepEqual(await result(),{choice},'A phase replaces the machine choice as a whole')
+  await open({choice,inherited})
+  assert.equal(await permission.inputValue(),'read')
+  await button('Use machine settings').click()
+  assert.deepEqual(await result(),{choice:null})
+  await open({choice:inherited})
+  assert.equal(await model.inputValue(),'deep')
+  assert.equal(await effort.inputValue(),'max')
+  await provider.selectOption('garden:oak')
+  await model.selectOption('garden:fern')
+  await apply.click()
+  assert.deepEqual(await result(),{choice:{id:'garden:fern'}})
+  await open({choice:{id:'studio',permission:'gone'}})
+  assert(await apply.isDisabled())
+  assert.match(await dialog.innerText(),/unavailable.*Studio · small · medium · gone/)
+  await permission.selectOption('read')
+  assert(await apply.isEnabled())
+  await page.keyboard.press('Escape')
+  assert.equal(await result(),undefined)
+  await open({choice:{id:'removed',model:'deep'}})
+  assert(await apply.isDisabled())
+  assert.match(await dialog.innerText(),/removed · deep/)
+  await button('Machine default').click()
+  assert.deepEqual(await result(),{choice:null})
+  await page.evaluate(()=>{workflow.host='mac'})
+  await open({choice})
+  await button('Try again').waitFor()
+  assert(await provider.isHidden(),'Never offer the coordinator as a replacement')
+  await button('Machine default').click()
+  assert.deepEqual(await result(),{choice:null})
+  await open()
+  await button('Try again').waitFor()
+  await page.evaluate(()=>{workflow.host='peer'})
+  await button('Try again').click()
+  await provider.waitFor()
+  await button('Cancel').click()
+  assert.equal(await result(),undefined)
+  await open({delay:true})
+  await dialog.getByRole('status',{name:'Checking providers'}).waitFor()
+  assert(await page.evaluate(()=>{workflow.abort.abort();workflow.resume();return workflow.signal.aborted}))
+  assert.equal(await result(),undefined)
+  assert.equal(await dialog.count(),0)
+  assert(await page.getByRole('dialog',{name:'Workflow editor'}).isVisible())
+  assert(await page.evaluate(()=>workflow.requests.every(q=>q.op==='chatProviders' && q.target==='peer')))
 }
 async function panelCheck(page){
   await page.setViewportSize({width:320,height:690})
@@ -416,5 +537,5 @@ try{
   await check({portal:true,width:320,height:640,colorScheme:'dark'})
   await check({floating:true,width:390,height:450,colorScheme:'light'})
   assert.deepEqual(errors,[])
-  console.log('PASS Chat settings · provider, model, effort, permissions, keyboard, per-chat scope, revocation, stale discovery, legacy fallback and touch layouts')
+  console.log('PASS Chat and workflow settings · provider, model, effort, permissions, keyboard, machine inheritance, phase overrides, revocation, stale discovery and touch layouts')
 }finally{await browser.close()}

@@ -145,6 +145,15 @@ dialog.dg-editor{
 .dg-editor .dg-discard{position:sticky;bottom:0;padding:12px;background:var(--dg-soft);border:1px solid var(--dg-accent);border-radius:14px}
 .dg-editor .dg-discard strong{margin-right:auto}
 .dg-editor button[data-dg=discard]{color:#882829;background:#ffe2dc}
+.dg-editor button[data-dg=delete-diagram]{color:#9a3428;background:transparent;margin-inline-end:auto;gap:6px}
+.dg-editor button[data-dg=delete-diagram] svg{width:16px;height:16px;stroke:currentColor;stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round}
+:root[data-theme=dark] .dg-editor button[data-dg=delete-diagram]{color:#ffb5a1}
+.dg-editor:has([data-dg=delete-diagram]) header>div{margin-inline-start:auto}
+@media(max-width:530px){
+  .dg-editor button[data-dg=delete-diagram]{margin-inline-end:0}
+  .dg-editor:has([data-dg=delete-diagram]) header>div{width:100%}
+  .dg-editor:has([data-dg=delete-diagram]) header>div button{flex:auto}
+}
 .wf-canvas .wf-actions{margin:8px 0}
 .wf-canvas svg.dg-surface{max-height:216px}
 .wf-canvas:not(:empty)+small{display:block;margin:10px 0}
@@ -162,3 +171,41 @@ button.lm-draw svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-w
 }
 @media(max-width:396px){.dg-editor header h2{font-size:16px}.dg-editor header button{padding:8px;font-size:13px}}
 @media(prefers-reduced-motion:no-preference){.dg-editor[open]{animation:dg-open .16s ease-out}@keyframes dg-open{from{opacity:.1;transform:translateY(6px) scale(.992)}}}
+
+/* Visual workflows share the library shell and keep the canvas independent
+   of the dialog's scroll area on small screens. */
+dialog.wf-builder{width:min(1160px,calc(100vw - 32px));max-width:100%;max-height:96dvh;padding:clamp(12px,2vw,22px)}
+.wf-builder form,.wf-review form{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.wf-edit .wf-top,.wf-edit .wf-fields{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.wf-edit .wf-fields{align-items:start}
+.wf-edit .wf-fields>label{flex:1;min-width:0;margin:0}
+.wf-edit .wf-fields>label+label{flex:2}
+.wf-edit .wf-fields :is(textarea,input){height:42px;min-height:42px;line-height:20px}
+.wf-edit .wf-top h2{font-size:clamp(20px,2vw,24px);text-wrap:balance}
+.wf-edit .wf-top button{border:none;font-size:13px;color:var(--wf-accent);padding:4px 8px}
+.wf-edit .wf-error:empty{display:none}
+.wf-edit .wf-error{font-size:14px}
+.wf-edit:is(.wf-builder,.wf-review) .wf-actions{justify-content:flex-end;position:sticky;bottom:0;z-index:2;background:var(--surface,#fff);padding:4px 0}
+.wf-edit .wf-map[aria-busy=true]{min-height:40dvh;display:grid;place-items:center;color:var(--wf-note)}
+.wf-route{display:flex;align-items:center;flex-wrap:wrap;gap:10px 26px;margin:14px 0 20px;padding:0;list-style:none}
+.wf-node{display:grid;position:relative;gap:2px;min-width:0;max-width:100%;padding:7px 12px;border-radius:14px;font-size:14px;background:var(--wf-spot);color:var(--wf-accent)}
+.wf-node strong{font-size:14px;font-weight:600;color:inherit}
+.wf-node.wf-phase,.wf-node.wf-machine{background:transparent;color:inherit;box-shadow:inset 0 0 0 1px var(--line,#d8e2e0)}
+.wf-node+.wf-node:before{content:'→';font-size:16px;position:absolute;left:-21px;top:50%;transform:translateY(-50%);color:var(--wf-note)}
+.wf-full{display:grid;gap:20px;margin:4px 0;align-items:start}
+.wf-full .wf-node+.wf-node:before{content:'↓';left:12px;top:-10px}
+.wf-full .wf-node{padding:10px 14px}
+.wf-node .wf-offline{color:var(--wf-danger)}
+.wf-brief,.wf-full .wf-node span{white-space:pre-wrap;margin:0;color:var(--ink,inherit)}
+.wf-edit.wf-review label{margin:0}
+@media(max-width:640px){
+  dialog.wf-builder{width:100vw;max-height:100dvh;border-radius:12px}
+  .wf-edit .wf-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+  .wf-edit .wf-top{gap:4px}
+  .wf-edit .wf-top button{max-width:44%;line-height:1.25}
+  .wf-builder form{gap:10px}
+  .wf-route:not(.wf-full){margin-left:20px}
+}
+@media(max-width:640px){
+  .wf-edit:is(.wf-builder,.wf-review) .wf-actions{position:static}
+}

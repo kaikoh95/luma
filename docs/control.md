@@ -66,7 +66,7 @@ Agent screen actions are blocked while attached. **Detach** disconnects Luma’s
 
 ### Work on screen
 
-With the Mac app active, press **⌘L** to open the Luma panel. Choose **Float** to keep the panel in view. Select **Work on screen · This Mac**, dictate or type a task, then choose **Review task**. Confirm on the Mac and bring the intended window forward during the countdown. Use the native controls to pause or stop.
+With the Mac app active, press **⌘L** to open the Luma panel. Choose **Float** to keep the panel in view. Select **Work on screen · This Mac**, dictate or type a task, then press **Enter** or choose **Review task**. If access is missing, choose **Mac permissions** to check it. Confirm on the Mac and bring the intended window forward during the countdown. Use the native controls to pause or stop.
 
 In the portal or on another desktop, connect to an authorized shared screen with app tasks enabled. Select the Luma mascot and choose **Work on screen**. Check the destination and instruction before pressing **Start**. Use **Take over** for private steps and **Hand back** when ready.
 
@@ -102,6 +102,7 @@ Messages in Chat and Agent use the selected model. Luma uses reported provider c
 | --- | --- |
 | Goals, schedules, activity, clipboard or usage | `/goals`, `/schedules`, `/activity`, `/clipboard`, `/usage` |
 | Local owner screens | `/workflows`, `/accounts`, `/notes`, `/settings`, `/pair`, `/join`, `/setup`, `/setup/tailscale` |
+| Workspace account | App `/account` or `luma://open/account` · Portal `/workspace/account` |
 | Second Mac workspace | `/linked/goals`, `/linked/usage` |
 | Install Luma | App `/setup` or `luma://open/install` · Portal `/workspace/install` · Public `/install` |
 | Platform downloads | `/install/macos`, `/install/windows`, `/install/linux-x64`, `/install/linux-arm64` |

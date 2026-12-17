@@ -85,7 +85,7 @@ await portalFixture(async({page,hub,web,cloud,open,other,chats,history,refresh,s
   await choose(second.text)
   await panel.locator('.la-preview').getByText(second.reply).waitFor()
   await panel.locator('textarea').fill('Make it a day trip')
-  await panel.locator('button[type=submit]').click()
+  await panel.getByRole('button',{name:'Send to Luma'}).click()
   await panel.getByText('Portal answer 1').first().waitFor()
   assert.equal(asks[0].chatId,second.chatId)
   assert.equal(asks[0].luma,true)

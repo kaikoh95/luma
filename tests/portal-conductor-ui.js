@@ -271,10 +271,11 @@ await portalFixture(async({page,hub,web,settled,refresh})=>{
       assert(await launcher.evaluate(button=>{
         const rect=id=>document.getElementById(id).getBoundingClientRect()
         const icon=button.querySelector('.run-luma').getBoundingClientRect(),bounds=button.getBoundingClientRect()
-        return icon.width>=(innerWidth>800?52:44) && bounds.top>=0 && bounds.right<=Math.min(innerWidth,button.closest('.topbar').getBoundingClientRect().right) &&
-          bounds.left>=rect('refresh').right && (!rect('sync-health').width || rect('sync-health').right<=bounds.left ||
-          rect('sync-health').top>=bounds.bottom)
-      }),'Prominent mascot fits beside the status and refresh controls at '+width+'px')
+        const bar=button.closest('.topbar').getBoundingClientRect()
+        return Math.abs(bounds.left+bounds.right-bar.left-bar.right)<=1 &&
+          icon.width>=(innerWidth>800?64:56) && bounds.top>=bar.top && bounds.bottom<=bar.bottom &&
+          ['refresh','sync-health','status'].every(id=>!rect(id).width || rect(id).top>=bounds.bottom)
+      }),'Luma is centred above any connection notices at '+width+'px')
       assert(await page.locator('#ask').evaluate(form=>{
         const send=form.querySelector('#send').getBoundingClientRect()
         const call=form.querySelector('[data-luma-call]').getBoundingClientRect()
@@ -306,6 +307,25 @@ await portalFixture(async({page,hub,web,settled,refresh})=>{
       assert(await call.evaluate(el=>el===document.activeElement))
     }
   }
+  await page.setViewportSize({width:320,height:700})
+  await launcher.click()
+  await panel.locator('.la-start').click()
+  await page.waitForSelector('#la-panel[data-phase=listening]')
+  await panel.locator('.la-collapse').click()
+  const hangup=page.locator('.la-hangup')
+  await hangup.waitFor()
+  for(const width of [320,390,440,1024]){
+    await page.setViewportSize({width,height:700})
+    assert(await hangup.evaluate(button=>{
+      const box=q=>document.querySelector(q).getBoundingClientRect()
+      const end=button.getBoundingClientRect(),luma=box('.la-launch'),bar=box('.topbar')
+      return Math.abs(luma.left+luma.right-bar.left-bar.right)<=1 &&
+        box('#sidebar-toggle').right<=luma.left && luma.right<=end.left && end.right<=bar.right &&
+        button.contains(document.elementFromPoint(end.x+10,end.y+10))
+    }),'The hang-up button has room without shifting Luma at '+width+'px')
+  }
+  await hangup.click()
+  await page.setViewportSize({width:390,height:844})
   const ask=async text=>{
     await panel.getByRole('textbox').fill(text)
     await panel.getByRole('button',{name:'Send to Luma'}).click()
@@ -482,7 +502,7 @@ await portalFixture(async({page,hub,web,chatId,turnId,chats,open,settled})=>{
   await preview.getByText('Plan my next meeting').waitFor()
   assert.deepEqual(await panel.boundingBox(),phoneFrame,'Selecting a chat keeps the mobile frame')
   assert.equal(await panel.locator('.la-progress').textContent(),'Working · Reading calendar')
-  assert(await panel.locator('form').isVisible())
+  assert(await panel.locator('.la-compose').isVisible())
   assert(await panel.locator('.la-stop').isVisible() && await panel.locator('.la-steer').isVisible())
   assert.equal(await page.inputValue('#text'),'Unsent full chat draft')
   await auditPanel(page)
@@ -557,7 +577,7 @@ await portalFixture(async({page,hub,web,desk,chatId,turnId,other,chats,open,sett
   await open(other)
   await page.fill('#text','Unsent full chat draft')
   await page.locator('.la-launch').click()
-  const panel=page.locator('#la-panel'),field=panel.locator('textarea'),send=panel.locator('button[type=submit]')
+  const panel=page.locator('#la-panel'),field=panel.locator('textarea'),send=panel.getByRole('button',{name:'Send to Luma'})
   const choose=async name=>{
     await panel.locator('.la-chats').click()
     await panel.locator('#la-list').getByRole('button',{name}).click()

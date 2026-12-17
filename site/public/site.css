@@ -70,8 +70,8 @@ nav a:hover, footer a:hover, .text-link:hover {color:var(--teal)}
 #account-panel .identity {display:grid;gap:3px;padding:8px 12px 14px;border-bottom:1px solid var(--line);margin-bottom:5px;overflow-wrap:anywhere}
 #account-panel #email {color:var(--copy);font-size:13px}
 #account-panel #logout-scope {font-size:12px;line-height:1.5;padding:6px 12px}
-#account #account-panel #signout {color:#a3382e}
-:root[data-theme=dark] #account #account-panel #signout {color:#ffbfae}
+#account #account-panel #menu-signout {color:#a3382e}
+:root[data-theme=dark] #account #account-panel #menu-signout {color:#ffbfae}
 #account-panel :focus-visible {outline-offset:-2px}
 @media(prefers-reduced-motion:no-preference) {
   #account-panel:not([hidden]) {animation:show-account .15s ease-out}
@@ -364,13 +364,18 @@ footer .appearance>span {padding-inline-start:3px}
 .public-actions :is(#signin,#account-button)[hidden] { display:none }
 .public-actions :is(.header-support,#account-button,#signin):hover { filter:brightness(1.1) }
 .public-actions #account #account-panel {width:168px}
+.public-actions #account #account-panel:has(#menu-logout-scope:not([hidden])) {width:min(236px,90vw)}
 .public-actions #account-button svg:last-child {width:18px;height:18px;transform:none}
 .header-divider {width:1px;height:18px;background:var(--line);margin:0 2px}
 .portal-settings {max-width:640px;margin-block:34px 62px}
 .portal-settings h1 {font-size:clamp(2.3rem,6vw,4.6rem)}
 .portal-settings .identity {display:grid;gap:5px;padding:18px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .portal-settings #email {color:var(--copy)}
-.portal-settings #signout {padding:10px 16px;border-radius:24px;background:light-dark(#f5dfd9,#492d28);color:light-dark(#953624,#ffd1c3);margin-top:10px}
+.portal-settings #signout {
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;white-space:nowrap;
+  padding:10px 16px;border-radius:24px;background:light-dark(#f5dfd9,#492d28);color:light-dark(#953624,#ffd1c3);
+  margin-top:10px;font-size:14px;font-weight:600
+}
 .portal-settings #logout-scope {color:var(--copy);margin-block:12px 4px;font-size:.9rem}
 @media(max-width:650px){
   .public-actions .header-support {width:44px;padding:0}

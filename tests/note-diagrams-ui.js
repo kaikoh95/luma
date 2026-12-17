@@ -19,7 +19,7 @@ async function verify(portal){
   page.on('pageerror',error=>errors.push(error.message))
   const styles=[...(portal?['workspace.css','workspace-organizer.css']:['app.css','panels.css','appearance.css']),
     'note-recorder.css','note-editor.css','note-source.css','workflows.css']
-  const assets=[...styles,'workflows.js','note-editor.js','note-rich.js','note-lines.js','note-source.js',
+  const assets=[...styles,'workflows.js','workflow-plan.js','agent-routing.js','note-editor.js','note-rich.js','note-attachments.js','note-lines.js','note-source.js',
     'note-passages.js','note-recorder.js','inter.woff2','diagram.js']
   let loads=0
   await page.route('**/*',request=>{
@@ -65,6 +65,7 @@ async function verify(portal){
   assert.equal(loads,0)
   await draw()
   assert.equal(loads,1)
+  assert.equal(await editor.getByRole('button',{name:'Delete diagram'}).count(),0)
   assert.equal(await value(),'Intro\n/diagram')
   await editor.getByRole('button',{name:'Rectangle'}).click()
   await key('Enter')
@@ -91,6 +92,22 @@ async function verify(portal){
   if(process.env.LUMA_SHOTS) await rich.screenshot({path:process.env.LUMA_SHOTS+'/diagram-preview-'+width+'.png'})
   await preview.press('Enter')
   if(process.env.LUMA_SHOTS) await editor.screenshot({path:process.env.LUMA_SHOTS+'/diagram-canvas-'+width+'.png'})
+  const remove=editor.getByRole('button',{name:'Delete diagram',exact:true})
+  const confirm=editor.getByRole('alertdialog',{name:'Delete this diagram from the note?'})
+  await remove.click()
+  await confirm.waitFor()
+  if(process.env.LUMA_SHOTS) await editor.screenshot({path:process.env.LUMA_SHOTS+'/diagram-delete-'+width+'.png'})
+  assert(await confirm.getByRole('button',{name:'Keep editing'}).evaluate(el=>document.activeElement===el))
+  await key('Escape')
+  assert(await confirm.isHidden())
+  assert.equal(await value(),'Before\n'+drawing+'\nAfter')
+  await remove.click()
+  await confirm.getByRole('button',{name:'Delete diagram'}).click()
+  await close()
+  assert.equal(await value(),'Before\nAfter')
+  await key('Control+z')
+  assert.equal(await value(),'Before\n'+drawing+'\nAfter')
+  await preview.press('Enter')
   await editor.getByLabel('Label',{exact:true}).fill('New <b>Name</b>')
   await editor.getByRole('button',{name:'Update diagram'}).click()
   await close()
@@ -156,6 +173,29 @@ async function verify(portal){
   await mount('Following note')
   await close()
   assert.equal(await value(),'Following note')
+  await mount('Meeting ',true)
+  await page.keyboard.type('/date')
+  await key('Enter')
+  const date=page.getByRole('dialog',{name:'Insert date'})
+  await date.waitFor()
+  if(process.env.LUMA_SHOTS) await date.screenshot({path:process.env.LUMA_SHOTS+'/date-'+width+'.png'})
+  await page.evaluate(()=>{
+    Object.defineProperty(document,'hidden',{value:true,configurable:true})
+    document.dispatchEvent(new Event('visibilitychange'))
+    delete document.hidden
+  })
+  assert.equal(await page.evaluate(()=>fixture.saves.includes('Meeting /date')),false)
+  await date.getByRole('button',{name:'Today'}).click()
+  await page.locator('.ne-date-dialog').waitFor({state:'detached'})
+  await page.waitForFunction(t=>fixture.saves.at(-1)===t,await value())
+  assert.equal(await page.evaluate(()=>fixture.saves.includes('Meeting /date')),false)
+  await mount('Scheduled ')
+  await page.keyboard.type('/date')
+  await key('Enter')
+  await date.waitFor()
+  await mount('Another note')
+  await page.locator('.ne-date-dialog').waitFor({state:'detached'})
+  assert.equal(await value(),'Another note')
   assert.deepEqual(errors,[])
   await page.close()
 }

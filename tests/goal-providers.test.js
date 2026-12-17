@@ -82,6 +82,64 @@ const provider={id:'desk',name:'Desktop model',external:false}
 const inventory={defaultProvider:provider.id,providers:[provider],revision}
 const stale={status:409}
 
+test('a portal workflow dispatches each phase with the paired machine defaults, its saved choice or a phase override',async t=>{
+  const {pair,owner,drain,calls}=await setup(t)
+  const peer=await pair('owner','macos','Studio'),instance=randomUUID()
+  const poll=data=>peer.call('agent',{op:'machinePoll',instance,revision,...data})
+  const defaults={id:'worker:studio',model:'fern',effort:'low',permission:'read'}
+  const pinned={id:'worker:editor',model:'oak',effort:'medium',permission:'plan'}
+  const override={id:'worker:studio',model:'cedar',effort:'high',permission:'ask'}
+  const providers=[{id:defaults.id,name:'Studio agent',kind:'worker',external:false,options:{
+    model:'fern',effort:'low',models:['fern','cedar'],byModel:{fern:['low'],cedar:['high']},
+    permissions:{chat:'read'},permissionModes:[{id:'read',label:'Read only'},{id:'ask',label:'Ask first'}]
+  }},{id:pinned.id,name:'Editor agent',kind:'worker',external:false,options:{
+    models:['oak'],byModel:{oak:['medium']},permissionModes:[{id:'plan',label:'Plan only'}]
+  }}]
+  const machine={kind:'machine',machineId:peer.id,text:'Studio'}
+  const nodes=[{kind:'human'},{kind:'luma'},machine,{kind:'phase',text:'Outline'},
+    {...machine,choice:pinned},{kind:'phase',text:'Draft'},{kind:'phase',text:'Check',choice:override},
+    {kind:'phase',text:'Summary'},{kind:'result'}]
+    .map((n,i)=>({id:'n'+i,x:i*120,y:0,text:'',...n}))
+  const edges=nodes.slice(1).map((n,i)=>({id:'e'+i,from:nodes[i].id,to:n.id,label:''}))
+  const {workflows:[{id,version,name}]}=await owner.call('goals',{op:'saveWorkflow',name:'Writing',prompt:'',graph:{nodes,edges}})
+  const ids={chatId:randomUUID(),turnId:randomUUID()}
+  await owner.call('ask',{...ids,agent:true,luma:true,modelFirst:true,background:true,
+    workflow:{id,version,input:''},text:'Run workflow · '+name})
+  const status=()=>owner.call('sessions',{op:'status',...ids})
+  const {session:{agent:{handoff}}}=await status()
+  assert.equal(handoff.kind,'approval')
+  assert.match(handoff.message,/Reconnect Studio/)
+  await poll({chatV1:true,defaultProvider:defaults.id,providers})
+  assert.equal((await poll()).task,undefined,'Reconnecting alone cannot approve work')
+  await owner.call('sessions',{op:'respond',...ids,handoffId:handoff.id,decision:'approve'})
+  let next,context=''
+  for(const [brief,expected] of [['Outline',defaults],['Draft',pinned],['Check',override],['Summary',pinned]]){
+    for(let i=0;i<100 && !next;i++){
+      next=(await poll()).task
+      if(!next) await delay(10)
+    }
+    if(!next) assert.fail((await status()).result?.reply||'Missing phase '+brief)
+    const {id,model,effort,permission}=expected
+    assert.equal(next.provider,id)
+    assert.equal(next.chat,true)
+    assert.equal(next.revision,revision)
+    assert.deepEqual(next.options,{model,effort,permissions:{default:permission}})
+    assert.equal(next.brief,brief)
+    assert.equal(next.context,context)
+    assert.equal((await poll()).task,undefined,'A phase must wait for its predecessor’s receipt')
+    const reply=brief+' ready'
+    context='Previous result: '+reply
+    next=(await poll({done:{id:next.id,reply,failed:false}})).task
+  }
+  await drain()
+  const {session,result}=await status()
+  assert.equal(session.state,'complete')
+  assert.equal(result.reply,'Summary ready')
+  assert.deepEqual(session.delegates.map(d=>d.provider),['Studio agent','Editor agent','Studio agent','Editor agent'])
+  assert(session.delegates.every(d=>d.host===peer.id && d.target===peer.id && d.state==='complete'))
+  assert.deepEqual(calls,[],'No phase can fall back to the coordinator')
+})
+
 function paired(t){
   t.mock.timers.enable({apis:['Date','setTimeout'],now:100000})
   const target=randomUUID(),instance=randomUUID()

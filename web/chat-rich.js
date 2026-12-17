@@ -474,7 +474,7 @@ export function delegatedTasks(open,issue){
 // supply a page or a delegated chat to open, never a URL in the transcript.
 const resultPages=new Map(Object.entries({chats:'Chats',browsers:'Browsers',organizer:'Notes',goals:'Goals',schedules:'Schedules',
   workflows:'Workflows',clips:'Clipboard',machines:'Constellation',advanced:'Advanced',
-  activity:'History',settings:'Settings',usage:'Usage'}))
+  activity:'History',settings:'Settings',account:'Account',usage:'Usage'}))
 export function chatResults(field,{open,navigate,issue}){
   const host=document.createElement('div')
   host.className='la-results'

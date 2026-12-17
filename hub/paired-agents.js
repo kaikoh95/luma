@@ -3,6 +3,7 @@
 import {randomUUID} from 'node:crypto'
 import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
+import {noteWriter,previewNote} from './note-writing.js'
 import {runUsage} from './metrics.js'
 import {execution} from '../web/usage-report.js'
 import {chatOptions,validateOptions} from './cli-preferences.js'
@@ -40,7 +41,8 @@ function displayOptions(options){
 function publicList(providers,chat){
   requireThat(Array.isArray(providers) && providers.every(p=>label(p?.id) && label(p.name) &&
     typeof p.external==='boolean') && new Set(providers.map(p=>p.id)).size===providers.length,400,'Check the provider list.')
-  return providers.map(({id,name,external,kind,options,service,serviceName})=>({id,name,external,
+  return providers.map(({id,name,external,kind,options,service,serviceName,noteRevision})=>({id,name,external,
+    ...(chat && uuid(noteRevision)?{noteRevision}:{}),
     ...(chat?{available:true}:{}),
     ...(chat && ['model','saved'].includes(kind) && label(service) && label(serviceName)?{service,serviceName}:{}),
     ...(chat && options && ['cli','worker'].includes(kind)?{options:displayOptions(options)}:{}),
@@ -91,6 +93,10 @@ export class PairedAgents {
     if(host?.chat && host.until>Date.now() && host.device===this.hub.clipOwner(target) && validMachine(host.device))
       return {...host.view,instance:host.instance,...(host.browserStart?{browserStart:true}:{}),...(host.browserInline?{browserInline:true}:{})}
   }
+  noteInventory(target){
+    const view=this.chatInventory(target)
+    if(view) return {...view,providers:this.hosts.get(target).writers}
+  }
   // An idle host can wait for a cue instead of waiting for the next periodic
   // snapshot. This carries no task data and never marks a job as delivered.
   watch(target,{instance,revision},signal){
@@ -138,17 +144,27 @@ export class PairedAgents {
     }
     if(!revision) return {active:[]}
     requireThat(uuid(instance) && typeof revision==='string' && /^[a-f0-9]{64}$/.test(revision),400,'Check machine settings.')
+    const chat=chatV1===true
+    const list=providers && publicList(providers,chat)
     if(!host){
-      if(!providers) return {refresh:true,active:[]}
-      const chat=chatV1===true
-      const list=publicList(providers,chat)
+      if(!list) return {refresh:true,active:[]}
       requireThat(list.some(p=>p.id===defaultProvider),400,'Choose a default provider.')
       const browser=chat && browserV1===true
       const browserStart=browser && browserStartV1===true
       const browserInline=browserStart && browserInlineV1===true
       host={device,instance,chat,browser,browserStart,browserInline,browserReturn:browserInline && browserReturnV1===true,
-        view:{providers:list,defaultProvider,revision},jobs:new Map()}
+        view:{providers:list.map(({noteRevision,...p})=>p),defaultProvider,revision},jobs:new Map()}
       this.hosts.set(target,host)
+    }
+    // A rescan retires note consent even when the chat catalog is identical.
+    // Keep its revision separate so refreshing Notes cannot interrupt a chat.
+    if(list){
+      host.writers=list.filter(p=>p.noteRevision && host.view.providers.some(q=>
+        p.id===q.id && p.kind===q.kind && p.name===q.name && p.external===q.external))
+      for(const job of host.jobs.values()){
+        const writer=job.task.notesV1
+        if(writer && !host.writers.some(p=>p.id===writer.provider && p.noteRevision===writer.revision)) job.end()
+      }
     }
     clearTimeout(host.timer)
     host.until=Date.now()+lease
@@ -185,15 +201,17 @@ export class PairedAgents {
     return {active:[...host.jobs.keys()],...(watch?{watch:true}:{}),...(retained?{returnTab:retained.previous}:{}),
       ...(next?{task:next.task}:{}),...(answers.length?{answers}:{}),...(queries.length?{queries}:{})}
   }
-  run({target,providerRevision,id,chat,options},brief,signal,{ask,progress,usage,context,browser,offer,browserStart,browserOnly,returnBrowser,held}={}){
+  run({target,providerRevision,id,chat,options,notesV1},brief,signal,{ask,progress,usage,context,browser,offer,browserStart,browserOnly,returnBrowser,held}={}){
     const view=this.inventory(target),host=this.hosts.get(target)
     requireThat((!chat || host.chat) && view.revision===providerRevision && view.providers.some(p=>p.id===id),409,stale)
+    if(notesV1) requireThat(host.chat && !chat && !browser && host.writers.some(p=>
+      p.id===id && p.noteRevision && p.noteRevision===notesV1.revision),409,stale)
     signal.throwIfAborted()
     if(browserStart) requireThat(chat && host.browserStart && browser && (!browserOnly || host.browserInline),409,stale)
     const keep=returnBrowser && host.browserReturn && browser && chat
     if(held) requireThat(keep && browserOnly && uuid(held.previous) && held.instance===host.instance &&
       browserStart===held.origin+'/',409,stale)
-    const task={id:randomUUID(),provider:id,brief,revision:providerRevision,...(browserStart?{browserStart}:{}),...(browserOnly?{browserOnly:true}:{}),...(chat?{chat:true,options,context}:{}),
+    const task={id:randomUUID(),provider:id,brief,revision:providerRevision,...(notesV1?{notesV1}:{}),...(browserStart?{browserStart}:{}),...(browserOnly?{browserOnly:true}:{}),...(chat?{chat:true,options,context}:{}),
       ...(keep?{browserReturnV1:true}:{}),...(held?{returnTab:held.previous}:{}),
       ...(chat && host.browser && browser?{browserV1:true}:{})}
     return new Promise((resolve,reject)=>{
@@ -304,6 +322,7 @@ export class GoalHost {
   }
   stop(id){
     const entry=this.tasks.get(id),row=entry?.row
+    entry?.writer?.abort()
     entry?.read?.controller.abort()
     if(entry?.held) void entry.held.close().catch(()=>{})
     if(row && this.hub.sessions.active.has(row)) this.hub.sessions.stop(row)
@@ -327,6 +346,26 @@ export class GoalHost {
     this.tasks.set(task.id,entry)
     try{
       requireThat(choice && typeof task.brief==='string',400,'Check the task.')
+      if(task.notesV1){
+        // Keep the poll loop free for cancellations. A note job never
+        // creates a chat, invokes a planner or receives any tools.
+        const writer=task.notesV1
+        requireThat(!task.chat && !task.browserV1 && !task.brief && writer.provider===choice.id &&
+          !Object.hasOwn(writer,'target') && writer.op==='insights',400,stale)
+        entry.writer=new AbortController()
+        const report={id:randomUUID(),signal:entry.writer.signal}
+        previewNote(hub,baseId,writer,hub.agent.metrics,report).then(({text})=>{
+          requireThat(Buffer.byteLength(JSON.stringify(text))<=13000,413,stale)
+          entry.preview={reply:text,failed:false}
+        }).catch(()=>{
+          entry.preview={reply:'The writing preview could not finish.',failed:true}
+        }).finally(()=>{
+          entry.preview.usage=runUsage(report.usage)
+          entry.preview.execution=execution(report.execution)
+          if(this.tasks.get(task.id)===entry) this.wake?.()
+        })
+        return
+      }
       const chat=task.chat===true
       entry.browser=chat && task.browserV1===true
       if(task.browserStart!==undefined) requireThat(entry.browser && view.browserStart===true && (!task.browserOnly || view.browserInline===true),409,stale)
@@ -364,7 +403,11 @@ export class GoalHost {
     }
   }
   receipt(){
-    for(const [id,{row,failed,held}] of this.tasks){
+    for(const [id,{row,failed,held,writer,preview}] of this.tasks){
+      if(writer){
+        if(preview) return {id,...preview}
+        continue
+      }
       if(failed || !row) return {id,failed:true,reply:'The paired machine could not start this task.'}
       const {session,result}=this.hub.sessions.status(row)
       if(!['complete','failed','stopped'].includes(session.state)) continue
@@ -442,18 +485,22 @@ export class GoalHost {
     const current=()=>instance===this.instance && link.info?.id===peer.id && link.info.hostGoals &&
       !this.hub.sessions.closed && agent.state(baseId)?.enabled
     const revision=agent.revision
-    if(this.cached?.revision!==revision || this.cached.catalog!==agent.cache){
+    if(this.cached?.revision!==revision || this.cached.catalog!==agent.cache || this.cached.think!==this.hub.think){
       const view=await agent.chatProviders(baseId,baseId)
       if(!current() || revision!==agent.revision) return
-      this.cached={revision,catalog:agent.cache,view}
+      this.cached={revision,catalog:agent.cache,think:this.hub.think,view}
     }
     const {view}=this.cached
     if(!current() || !view.defaultProvider) return
-    const publish=this.advertised!==view.revision
+    const publish=this.advertised!==view
     const data={op:'machinePoll',instance,revision:view.revision}
     let read
     if(publish){
-      const providers=advertisedProviders(view)
+      const writers=agent.metrics && this.hub.ai?noteWriter(this.hub,baseId).providers:[]
+      const providers=advertisedProviders({...view,providers:view.providers.map(p=>{
+        const match=writers?.find(w=>w.id===p.id && w.name===p.name && w.external===p.external && w.kind===p.kind)
+        return match?{...p,noteRevision:match.revision}:p
+      })})
       Object.assign(data,{providers,defaultProvider:view.defaultProvider,chatV1:true,browserV1:true,
         ...(view.browserStart?{browserStartV1:true}:{}),...(view.browserInline?{browserInlineV1:true,browserReturnV1:true}:{})})
     }else{
@@ -481,7 +528,7 @@ export class GoalHost {
     clearTimeout(this.timer)
     this.timer=setTimeout(()=>this.disconnect(),lease)
     this.timer.unref()
-    this.advertised=response.refresh?null:view.revision
+    this.advertised=response.refresh?null:view
     const id=response.returnTab,entry=this.tasks.get(id)
     if(id && id===data.done?.id && entry?.held && !response.active.includes(id) &&
       this.#returning.size<=this.hub.sessions.maxDelegates){

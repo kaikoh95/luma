@@ -183,7 +183,8 @@ try{
   const openPreferences=async()=>{
     if(!await page.isVisible('#account-button')) await page.click('header [data-do=sidebar]')
     await page.click('#account-button')
-    await page.click('#account-panel #privacy')
+    await page.click('#account-panel [data-do=account-page]')
+    await page.click('#workspace-account #privacy')
   }
   const open=async()=>{
     await openPreferences()
@@ -191,6 +192,10 @@ try{
     await page.waitForSelector('#agent-provider')
   }
   const close=async()=>{await page.keyboard.press('Escape');await page.waitForSelector('#dialog',{state:'hidden'})}
+  const returnToChat=async()=>{
+    await page.goBack()
+    await page.waitForSelector('#input')
+  }
   const cursor=()=>page.locator('#input').evaluate(e=>[document.activeElement===e,e.selectionStart,e.selectionEnd,e.selectionDirection,e.scrollTop])
   const fits=()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth &&
     Array.from(document.querySelectorAll('dialog[open],#composer,.agent-trace')).every(e=>e.scrollWidth<=e.clientWidth+1))
@@ -340,7 +345,8 @@ try{
   await page.click('#agent-save')
   await page.waitForSelector('#dialog',{state:'hidden'})
   actions.length=0
-  assert.ok(await page.isVisible('aside .close-nav'))
+  assert.ok(await page.isHidden('aside .close-nav'))
+  await returnToChat()
   await page.setViewportSize({width:1160,height:800})
   await page.waitForSelector('#app:not(.nav-open)')
   await page.fill('#input','one\ntwo\nthree')
@@ -348,6 +354,7 @@ try{
   const initial=await cursor()
   await openPreferences()
   await close()
+  await returnToChat()
   assert.deepEqual(await cursor(),initial)
   await page.click('#target')
   app.hub.data.profile.name='Alex Sample'
@@ -403,6 +410,7 @@ try{
   await page.fill('#input','Keep this Agent draft')
   await open()
   await close()
+  await returnToChat()
   await automaticChat()
   assert.equal(await page.inputValue('#input'),'Keep this Agent draft')
   await page.press('#input','Enter')
@@ -475,6 +483,7 @@ try{
   assert.equal(configured.startInAgent,true)
   assert.equal(Object.hasOwn(configured,'maxSteps'),false)
   assert.ok(!configured.workerConsent)
+  await returnToChat()
   await page.locator('#composer .la-options:not([hidden])').waitFor({state:'attached'})
   assert.doesNotMatch(await page.textContent('#composer .la-options'),/\d+ (built-in|tools|MCP)/)
   // Simulate changing usage independently of step changes on the existing
@@ -952,6 +961,7 @@ try{
   await page.selectOption('#agent-provider','')
   await page.click('#agent-save')
   await page.waitForSelector('#dialog',{state:'hidden'})
+  await returnToChat()
   await page.locator('#composer .la-options[hidden]').waitFor({state:'attached'})
   if(await page.isVisible('aside .close-nav')) await page.keyboard.press('Escape')
   const beforeFallback=requests.length
@@ -982,6 +992,7 @@ try{
   await page.evaluate(()=>window.dispatchEvent(new Event('lumaFocus')))
   assert.ok(!((await cursor())[0]))
   await close()
+  await returnToChat()
   if(await page.isVisible('aside .close-nav')) await page.keyboard.press('Escape')
   assert.deepEqual(await cursor(),initial)
   assert.deepEqual(await page.locator('#input').evaluate(e=>[e.clientHeight,e.scrollHeight]),[76,76])

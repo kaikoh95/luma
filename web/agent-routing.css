@@ -137,11 +137,6 @@
 #agent-config .ar-cli :is(select,input):focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 #agent-config .ar-cli p{grid-column:1/-1;color:var(--copy,#4a6057);font-size:12.5px;line-height:1.5;margin:0}
 #agent-config .ar-cli p:empty{display:none}
-#agent-config .ar-cli .ar-cli-only,dialog.ar-chat-picker .ar-cli-only{
-  padding:7px 10px;border-inline-start:2px solid var(--teal);overflow-wrap:anywhere
-}
-#agent-config .ar-cli .ar-cli-only{background:var(--surface,#fff)}
-dialog.ar-chat-picker .ar-cli-only{background:var(--paper,#f5f8f7)}
 #agent-config p.ar-scan-note,dialog.ar-chat-picker .ar-saved-permission{
   font-size:12.5px;line-height:1.45;color:var(--copy,#455c53);margin:4px 0 8px
 }
@@ -198,6 +193,9 @@ dialog.ar-chat-picker{
   font-size:14px;line-height:1.4;overflow-wrap:anywhere
 }
 dialog.ar-chat-picker::backdrop{background:#071f191c}
+dialog.ar-chat-picker.ar-workflow-picker{
+  inset:0;margin:auto;width:380px;max-height:calc(100dvh - 24px)
+}
 dialog.ar-chat-picker[open]{display:flex;flex-direction:column}
 dialog.ar-chat-picker>.ar-chat-fields{min-height:0;overflow:auto;overscroll-behavior:contain;margin-inline:-5px;padding:0 5px 5px;scroll-padding:6px}
 dialog.ar-chat-picker :is(label,p,button,select,input){font:inherit;letter-spacing:-.01em;margin:0}

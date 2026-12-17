@@ -20,7 +20,7 @@ test('each dashboard destination has one page and no route can run actions',()=>
   for(const path of ['/linked/browsers','/browsers/new','/browsers?url=example.org']) assert.equal(parsePage(path),null)
   assert.equal(parsePage('/advanced')?.screen,'advanced')
   for(const path of ['/linked/advanced','/advanced/tmux','/advanced?machine=mac']) assert.equal(parsePage(path),null)
-  for(const [path,screen] of [['/accounts','pool'],['/settings/accounts','pool'],['/settings/machine-pool','pool'],['/history','activity'],['/settings/history','activity']]){
+  for(const [path,screen] of [['/account','account'],['/settings/account','account'],['/accounts','pool'],['/settings/accounts','pool'],['/settings/machine-pool','pool'],['/history','activity'],['/settings/history','activity']]){
     assert.deepEqual(parsePage(path),{page:'index',screen,linked:false})
     assert.equal(parsePage(path,true),null)
   }

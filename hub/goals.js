@@ -190,8 +190,12 @@ export class Goals {
         const output=goal.steps[2].detail
         requireThat(output,400,'No revised draft was available.')
         if((goal.owner||baseId)===baseId) {
-          hub.data.notes=hub.data.notes.filter(note=>note.id!==goal.id)
-          hub.data.notes.unshift({id:goal.id,text:output,createdAt:new Date().toISOString()})
+          // Revisions replace the text. Keep any files and pin the owner
+          // added to the saved note while reviewing the previous draft.
+          const index=hub.data.notes.findIndex(note=>note.id===goal.id)
+          const now=new Date().toISOString()
+          const saved=index<0?{id:goal.id,createdAt:now}:{...hub.data.notes.splice(index,1)[0],updatedAt:now}
+          hub.data.notes.unshift({...saved,text:output})
           markLocalNote(hub,baseId,goal.id)
           step.detail='Saved in Luma Notes.'
         } else step.detail='Final draft saved in this goal.'

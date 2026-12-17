@@ -1,6 +1,9 @@
+import {workflowMessage,workflowPlan,workflowTarget} from './workflow-plan.js'
+
 // Copy instructions into the brief, so each run or schedule owns the exact
 // text the user saw. Editing a workflow later never changes an existing task.
 export function workflowPicker(items,field){
+  items=items?.filter(w=>!w.graph)
   const holder=document.createElement('div')
   holder.className='wf-picker'
   if(!items?.length){
@@ -72,14 +75,14 @@ async function showDrawings(node){
     if(parts.length) node.replaceChildren(...parts,value.slice(at))
   }catch{ /* Source text is usable offline. */ }
 }
-export function workflowLibrary(host,{save,use,notify,libraryHeader,libraryBlank}){
+export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader,libraryBlank}){
   const root=element('section',null,'wf-library')
-  const create=()=>edit(),top=libraryHeader('workflows',create),add=top.lastElementChild
+  const create=()=>visual?flowDialog():edit(),top=libraryHeader('workflows',create),add=top.lastElementChild
   const hint=element('p',null,'library-info'),list=element('div',null,'wf-list')
   add.disabled=true
   root.append(top,hint,list)
   host.replaceChildren(root)
-  let scope,stamp,editor
+  let scope,stamp,editor,devices=[],visual=false
   function reset(){
     if(editor){
       editor.close()
@@ -92,7 +95,152 @@ export function workflowLibrary(host,{save,use,notify,libraryHeader,libraryBlank
     hint.textContent=''
     add.disabled=true
   }
+  function routeSummary(plan,full=false){
+    const route=element('ol',null,full?'wf-route wf-full':'wf-route')
+    route.setAttribute('aria-label','Workflow steps')
+    const names={human:'Human',luma:'Luma intelligence',result:'Result',phase:'Phase'}
+    let phase=0
+    for(const node of plan.route){
+      const device=devices.find(d=>d.id===node.machineId)
+      const title=node.kind==='machine'?device?.name||node.text:node.kind==='phase'?'Phase '+(++phase):names[node.kind]
+      const item=element('li',null,'wf-node wf-'+node.kind)
+      if(full && node.label) item.append(element('small',node.label))
+      item.append(element('strong',title))
+      if(node.kind==='machine' && !device?.online) item.append(element('small',device?'Offline':'Unavailable','wf-offline'))
+      if(full){
+        if(node.kind!=='machine' && node.text) item.append(element('span',node.text))
+        if(node.choice){
+          const {id,model,effort,permission}=node.choice
+          item.append(element('small',[id==='current'?'Current provider':id,model,effort,permission].filter(Boolean).join(' · ')))
+        }else if(node.kind==='machine') item.append(element('small','Machine default'))
+      }
+      route.append(item)
+    }
+    return route
+  }
+  function flowDialog(item,review=false){
+    if(editor || document.querySelector('dialog[open]') || !root.isConnected || add.disabled) return
+    const dialog=editor=element('dialog',null,'wf-edit '+(review?'wf-review':'wf-builder'))
+    const form=element('form'),head=element('div',null,'wf-top')
+    const title=element('h2',review?'Run '+item.name+'?':item?'Edit workflow':'New workflow')
+    title.id='wf-heading'
+    dialog.setAttribute('aria-labelledby',title.id)
+    head.append(title)
+    form.append(head)
+    const name=element('input'),brief=element('textarea'),canvas=element('div',null,'wf-map')
+    const error=element('div',null,'wf-error'),footer=element('div',null,'wf-actions')
+    const cancel=action('Cancel',()=>dialog.close())
+    const submit=element('button',review?'Run in chat':'Save workflow','wf-primary')
+    const controller=new AbortController()
+    let busy=false,view,dirty=false
+    const alert=message=>{error.textContent=message}
+    error.setAttribute('role','alert')
+    submit.type='submit'
+    const field=(caption,control,limit,value='',placeholder='')=>{
+      const label=element('label',caption)
+      control.maxLength=limit
+      control.value=value
+      control.placeholder=placeholder
+      control.autocomplete='off'
+      control.dir='auto'
+      label.append(control)
+      return label
+    }
+    brief.rows=2
+    if(review){
+      const plan=workflowPlan(item.graph)
+      if(item.prompt) form.append(element('p',item.prompt,'wf-brief'))
+      form.append(routeSummary(plan,true),
+        field('Input for this run (optional)',brief,600,'','Add context for the phases…'),
+        element('small','Luma sends each step and the previous result to the next selected provider. Your provider rates and limits apply.'))
+      submit.disabled=plan.machines.some(id=>!devices.some(d=>d.id===id))
+      if(submit.disabled) form.append(element('p','A machine is no longer linked. Edit the workflow to choose another machine.','wf-offline'))
+      else if(plan.machines.some(id=>devices.some(d=>d.id===id && !d.online)))
+        form.append(element('p','Luma will wait for you to reconnect the offline machine before starting.','wf-offline'))
+    }else{
+      if(!item) head.append(action('Instructions only',()=>{
+        if(busy) return
+        if(dirty) return alert('Choose Cancel to discard the current diagram before switching.')
+        dialog.close()
+        editor=null
+        edit()
+      }))
+      const fields=element('div',null,'wf-fields')
+      fields.append(field('Name',name,60,item?.name,'Weekly review'),
+        field('Instructions for all phases (optional)',brief,600,item?.prompt,'Shared context or constraints…'))
+      brief.rows=1
+      form.append(fields,canvas)
+      canvas.setAttribute('aria-busy','true')
+      canvas.textContent='Loading workflow…'
+      submit.disabled=true
+    }
+    footer.append(cancel,submit)
+    form.append(error,footer)
+    dialog.append(form)
+    document.body.append(dialog)
+    dialog.onclose=()=>{
+      controller.abort()
+      view?.dispose()
+      dialog.remove()
+      if(editor===dialog) editor=null
+    }
+    dialog.onkeydown=e=>e.stopPropagation()
+    dialog.oncancel=e=>{
+      if(busy || dirty && !review){
+        e.preventDefault()
+        if(!busy){alert('Save changes or choose Cancel to discard them.');cancel.focus()}
+      }
+    }
+    const changed=()=>{dirty=true;alert('')}
+    form.oninput=changed
+    const configure=async(graph,id)=>{
+      const target=workflowTarget(graph,id)
+      const device=target && devices.find(d=>d.id===(target.kind==='luma'?'mac':target.machineId))
+      if(!device) return alert('Connect this phase to Luma or choose a machine first.')
+      try{
+        const {workflowProviderPicker}=await import('/agent-routing.js')
+        if(!dialog.open || busy) return
+        const node=graph.nodes.find(n=>n.id===id)
+        return await workflowProviderPicker({target:device.id,machine:device.name,choice:node.choice,
+          inherited:target!==node?target.choice:undefined,discover,signal:controller.signal})
+      }catch{alert('Could not load AI settings. Reconnect and try again.')}
+    }
+    dialog.showModal()
+    if(review) cancel.focus()
+    else{
+      name.focus()
+      import('/workflow-canvas.js').then(({workflowCanvas})=>{
+        if(!dialog.open) return
+        view=workflowCanvas(canvas,{devices,graph:item?.graph,onChange:changed,configure})
+        canvas.removeAttribute('aria-busy')
+        submit.disabled=false
+      }).catch(()=>{canvas.textContent='Could not load the workflow. Reconnect and try again.'})
+    }
+    form.onsubmit=async e=>{
+      e.preventDefault()
+      if(busy || editor!==dialog || !dialog.open || !root.isConnected || submit.disabled) return
+      if(!review && !name.value.trim()){alert('Name this workflow first.');return name.focus()}
+      busy=submit.disabled=cancel.disabled=true
+      form.inert=true
+      try{
+        const ref=item?{id:item.id,version:item.version}:{}
+        if(review){
+          const input=brief.value.trim()
+          await run(workflowMessage(item.name,input),{...ref,input})
+        }else{
+          const {graph}=workflowPlan(view.read())
+          const result=await save({op:'saveWorkflow',...ref,name:name.value.trim(),prompt:brief.value.trim(),graph})
+          if(!result?.workflows?.some(w=>w.name===name.value.trim() && w.graph))
+            throw Error('Reopen Workflows to check the saved diagram.')
+          notify('Workflow saved')
+        }
+        dialog.close()
+      }catch(e){alert(e.message||'Reconnect and review this workflow.')}
+      finally{busy=submit.disabled=cancel.disabled=form.inert=false}
+    }
+  }
   function edit(item,remove=false){
+    if(item?.graph && !remove) return flowDialog(item)
     if(editor || document.querySelector('dialog[open]') || !root.isConnected || add.disabled) return
     const dialog=editor=element('dialog',null,'wf-edit')
     const form=element('form'),title=element('h2',remove?'Remove workflow?':item?'Edit workflow':'New workflow')
@@ -194,15 +342,17 @@ export function workflowLibrary(host,{save,use,notify,libraryHeader,libraryBlank
     dialog.showModal()
     ;(remove?cancel:prompt).focus()
   }
-  function render(rows,key,enabled){
+  function render(rows,key,enabled,state){
     if(scope!==key || !Array.isArray(rows) && editor) reset()
     scope=key
-    const next=JSON.stringify([enabled,rows?.map(r=>r.version)])
+    visual=state?.agent?.visualWorkflows===true
+    devices=(state?.devices||[]).filter(d=>d.platform!=='web' && !d.shared && d.accountId==='owner')
+    const next=JSON.stringify([enabled,visual,devices.map(d=>[d.id,d.name,d.online]),rows?.map(r=>r.version)])
     if(stamp===next) return
     stamp=next
     add.disabled=!Array.isArray(rows)
     hint.textContent=add.disabled?'Open this page on the coordinator or in its linked owner workspace.':
-      'Type @ in chats, notes, goals or schedules to use a workflow.'+(enabled?'':' Choose a provider in Settings to run tasks.')
+      (visual?'Connect phases to machines, then run the workflow in chat.':'Type @ in chats, notes, goals or schedules to use a workflow.')+(enabled?'':' Choose a provider in Settings to run tasks.')
     list.replaceChildren()
     top.after(hint)
     if(add.disabled) return
@@ -220,7 +370,12 @@ export function workflowLibrary(host,{save,use,notify,libraryHeader,libraryBlank
       if(item.prompt.includes('```luma-diagram')) void showDrawings(body)
       detail.append(element('summary','View instructions'),body)
       const controls=element('div',null,'wf-actions')
-      if(enabled){
+      if(item.graph){
+        const plan=workflowPlan(item.graph)
+        card.append(heading,routeSummary(plan))
+        if(item.prompt) card.append(detail)
+        if(enabled && visual) controls.append(action('Run workflow',()=>flowDialog(item,true),'wf-primary'))
+      }else if(enabled){
         for(const [kind,title] of [['chat','Use in chat'],['goal','New goal'],['schedule','Schedule']])
           controls.append(action(title,()=>{
             try{
@@ -230,13 +385,17 @@ export function workflowLibrary(host,{save,use,notify,libraryHeader,libraryBlank
             }catch(error){notify(error.message,true)}
           },kind==='chat'?'wf-use':''))
       }
-      controls.append(action('Edit',()=>edit(item)),action('Remove',()=>edit(item,true),'wf-remove'))
-      card.append(heading,detail,controls)
+      const editButton=action('Edit',()=>edit(item))
+      editButton.dataset.edit=''
+      controls.append(editButton,action('Remove',()=>edit(item,true),'wf-remove'))
+      if(!item.graph) card.append(heading,detail)
+      card.append(controls)
       list.append(card)
     }
   }
   function reveal(id){
     const card=Array.from(list.children).find(c=>c.dataset.workflow===id)
+    if(card?.querySelector('.wf-route')){card.querySelector('.wf-actions [data-edit]').click();return true}
     const detail=card?.querySelector('details')
     if(!detail) return false
     detail.open=true
@@ -276,7 +435,7 @@ export function referenceSource(state,loadNotes){
       if(!name || !text?.trim() || !item.id) return
       rows.push({kind,id:item.id,name,text,detail})
     }
-    for(const w of s.workflows||[]) add('Workflow',w,w.name,w.prompt)
+    for(const w of s.workflows||[]) if(!w.graph) add('Workflow',w,w.name,w.prompt)
     for(const d of s.devices||[]){
       if(d.online && d.platform!=='web' && d.capabilities?.length)
         add('Machine',d,d.name,'Use this selected machine for device actions.',

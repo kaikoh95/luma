@@ -443,7 +443,8 @@ sealed partial class MainWindow : Form {
             else if (page == "Clipboard") RenderClipboard(width);
             else if (page == "Goals") RenderGoals(width);
             else if (page == "Usage") RenderUsage(width);
-            else if (page == AccountPage) RenderAccount(width);
+            else if (page == nameof(ScreenPage.Account)) RenderAccount(width);
+            else if (page == SharingPage) RenderSharing(width);
             else if (page == "Schedules") RenderSchedules(width);
             else RenderNotes(width);
         } finally {

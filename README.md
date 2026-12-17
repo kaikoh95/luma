@@ -60,7 +60,7 @@ Your coordinator stores notes, schedules, requests, receipts and recent web chat
 
 ## Workflows
 
-Save instructions and a diagram in **Workflows**. Label the steps and arrows, then open the workflow in chat or schedule it. Draw in chat or type `/diagram` in Notes. The model receives editable text describing the shapes, positions and connections. You can ask it to save a new workflow from a drawing.
+Use **Workflows** to connect people, Luma, machines and phases. Label arrows and choose the provider and model for a step. Run a connected sequence in chat. Human steps pause until you respond. You can also save reusable instructions for a chat or schedule. Draw in chat or type `/diagram` in Notes. The model receives editable text describing the shapes, positions and connections. You can ask it to save a new workflow from a drawing.
 
 Type `@` in a chat, goal, schedule or Notes writing prompt. Choose a reference and tap its **bold label** to review the copy. Use `@note` to search notes or `@machine` to choose where an Agent task runs. [See how references work](docs/agent.md#use-references).
 

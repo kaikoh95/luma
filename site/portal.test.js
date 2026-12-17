@@ -59,7 +59,7 @@ test('portal versions appearance, usage charts and their shared assets together'
     req.on('error',reject)
     req.end()
   })
-  const paths={install:'install','settings/install':'install','settings/history':'activity','settings/accounts':'machines','settings/machine-pool':'machines',history:'activity',
+  const paths={account:'account','settings/account':'account',install:'install','settings/install':'install','settings/history':'activity','settings/accounts':'machines','settings/machine-pool':'machines',history:'activity',
     chat:'chat',home:'overview',overview:'overview',chats:'chats',browsers:'browsers',goals:'goals',schedules:'schedules',workflows:'workflows',
     accounts:'machines','settings/pool':'machines','settings/activity':'activity',activity:'activity',notes:'organizer',clipboard:'clips',pool:'machines',advanced:'advanced',settings:'settings',usage:'usage'}
   const page=await get('/workspace')
@@ -181,7 +181,7 @@ test('only exact static revisions persist in the browser, and optional previews 
   assert.ok((await fetchPage('/workspace-view.js'+version)).body.includes('/sidebar.js'+version))
   const hints=Array.from(home.body.matchAll(/rel="modulepreload" href="([^"]+)"/g),m=>m[1])
   const expected=['browser-review','conductor','voice-session','workspace-accounts','icons','workspace-agent','workspace-agent-settings','workspace-automations','workspace-clips',
-    'workspace-organizer','workspace-progress','workspace-view','workspace-routes','sidebar','workflows','tmux-card','chat-rich','chat-history','workspace-chat',
+    'workspace-organizer','workspace-progress','workspace-view','workspace-routes','sidebar','workflows','workflow-plan','tmux-card','chat-rich','chat-history','workspace-chat',
     'workspace-pools','agent-files','agent-routing','schedule-time','usage-report','usage-chart','usage-search']
   assert.deepEqual(hints.sort(),expected.map(file=>'/'+file+'.js'+version).sort())
   assert.ok(!hints.some(path=>/^\/(?:table-|note-|pdf-|session-view|work-preview|host-move|host-plan)/.test(path)))

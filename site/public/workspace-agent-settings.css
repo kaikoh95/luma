@@ -1,4 +1,4 @@
-#agent-management{background:linear-gradient(115deg,#f2fbf7,#fff 83%);border-color:#d6ebe2}
+#agent-management h2{font-size:18px;font-weight:560;letter-spacing:-.025em;margin-top:28px}
 #agent-config{width:min(590px,100% - 32px);padding:0;border:0;border-radius:24px;box-shadow:0 18px 80px #12362f40;color:var(--ink);background:white;max-height:92dvh}
 #agent-config::backdrop{background:#132e2869}
 #agent-form{--pad:24px;display:flex;flex-direction:column;max-height:92dvh;min-height:min(180px,92dvh);overflow-wrap:anywhere}

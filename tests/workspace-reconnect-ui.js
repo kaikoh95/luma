@@ -83,7 +83,7 @@ async function intercept(route,login=binding){
     row.history={revision:p.revision+1,box:p.box}
     return respond({revision:row.history.revision})
   }
-  if(['/assist.js','/run-stream.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/browser-review.js','/browser-review.css','/conductor.js','/conductor.css','/voice-session.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/workspace-home.css','/chat-history.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/diagram.js','/constellation.css','/constellation.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(url.pathname)) return route.fulfill({path:'web'+url.pathname})
+  if(['/assist.js','/run-stream.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/browser-review.js','/browser-review.css','/conductor.js','/conductor.css','/voice-session.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/workspace-home.css','/chat-history.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/workflow-plan.js','/workflow-canvas.js','/workflow-canvas.css','/diagram.js','/constellation.css','/constellation.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(url.pathname)) return route.fulfill({path:'web'+url.pathname})
   const path=workspaceRoute(url.pathname)?'workspace.html':url.pathname.slice(1)
   assert.match(path,/^[a-z0-9.-]+$/)
   return route.fulfill({path:'site/public/'+path})
@@ -812,6 +812,12 @@ try{
   await health('retry')
   assert(await page.isDisabled('#send'))
   assert(await page.locator('#refresh').isVisible())
+  assert(await page.locator('.topbar').evaluate(bar=>{
+    const rect=q=>bar.querySelector(q).getBoundingClientRect()
+    const header=bar.getBoundingClientRect(),luma=rect('.la-launch'),sync=rect('#sync-health'),retry=rect('#refresh')
+    return Math.abs(luma.left+luma.right-header.left-header.right)<=1 &&
+      Math.min(sync.top,retry.top)>=luma.bottom && sync.right<=retry.left && retry.right<=header.right
+  }),'Retry and sync details fit below the centred launcher')
   await page.click('#refresh')
   await fresh()
   assert(await page.locator('#refresh').isHidden())

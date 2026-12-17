@@ -7,7 +7,7 @@ let sequence=0
 
 // Only the current excerpt leaves this pane, and only on an explicit click.
 // All ranges refer to the editable textarea's original UTF-16 offsets.
-export function noteSource(host,{insert,review,canReview,blocked,invalidate}){
+export function noteSource(host,{insert,review,canReview,blocked,invalidate,dismiss}){
   editors.get(host)?.dispose()
   const root=document.createElement('details'),id='transcript-'+(++sequence)
   root.className='note-source'
@@ -314,6 +314,7 @@ export function noteSource(host,{insert,review,canReview,blocked,invalidate}){
       main.inert=false
       confirm.hidden=true
     }
+    if(!root.open && !disposed) dismiss?.()
   }
   function dispose(){
     if(disposed) return
@@ -336,7 +337,12 @@ export function noteSource(host,{insert,review,canReview,blocked,invalidate}){
     actions()
   }
   setBusy(false)
-  const editor={dispose,get dirty(){return !!text},setBusy}
+  function open(){
+    if(disposed) return
+    root.open=true
+    ;(text?field:pick).focus({preventScroll:true})
+  }
+  const editor={dispose,open,get dirty(){return !!text},setBusy}
   editors.set(host,editor)
   return editor
 }

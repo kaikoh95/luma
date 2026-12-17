@@ -568,7 +568,7 @@ function manualTab(host,ref,{call,refresh,promote,leave,edit}){
   const viewer=element('div',null,'br-surface')
   const problem=element('section',null,'bl-problem')
   const retry=element('button','Edit address','bl-hand'),copy=element('button','Copy site address','br-toggle')
-  host.append(top,info,again,approve,task,viewer,problem)
+  host.append(top,info,again,approve,viewer,task,problem)
   again.hidden=approve.hidden=task.hidden=problem.hidden=true
   let surface,offer,busy=false,reading=false
   const active=()=>!stop.signal.aborted && host.isConnected

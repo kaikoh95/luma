@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { createReadStream, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, createReadStream, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { join } from 'node:path'
 import { requireThat } from './core.js'
 
-const maxFile=32*1024*1024
-const maxAccount=256*1024*1024
+export const maxFile=32*1024*1024
+export const maxAccount=256*1024*1024
 const knownBlob=/^[\da-f-]{36}(?:\.part)?$/
 const clipboardImage=/^Image (?:\d{10}\.(?:png|jpe?g|gif|webp)|\d{4}-\d{2}-\d{2} \d{6}\.png)$/
 const mediaTypes=new Set(['audio/mpeg','audio/mp4','audio/x-m4a','audio/ogg','audio/wav','audio/x-wav','audio/flac','audio/webm',
@@ -16,7 +16,7 @@ export function safeName(raw) {
   requireThat(name && name.trim() && !/[\\/\p{C}]/u.test(name) && name!=='.' && name!=='..' && Buffer.byteLength(name)<=240,400,'Pick a file with a short, valid name.')
   return name.trim().replace(/[:*?"<>|]/g,'_').replace(/^[. ]+|[. ]+$/g,'')||'attachment'
 }
-function fileType(header,sample) {
+export function fileType(header,sample) {
   const hex=sample.toString('hex')
   if(hex.startsWith('89504e470d0a1a0a')) return ['image','image/png']
   if(hex.startsWith('ffd8ff')) return ['image','image/jpeg']
@@ -26,6 +26,33 @@ function fileType(header,sample) {
   if(!mediaTypes.has(type)) return ['file','application/octet-stream']
   return [/^(video|audio)\//.test(type)?type.split('/')[0]:'file',type]
 }
+export const chunkSize=384*1024
+const unavailable='This attachment is no longer available.'
+export function readChunk(files,item,offset){
+  requireThat(files.saved.has(item.id),404,unavailable)
+  requireThat(Number.isSafeInteger(offset) && offset>=0 && offset<item.size,400,'Invalid attachment offset.')
+  const path=join(files.root,item.id)
+  let fd
+  try{
+    if(!lstatSync(files.root).isDirectory()) throw Error()
+    const stat=lstatSync(path)
+    if(!stat.isFile() || stat.nlink!==1 || stat.size!==item.size) throw Error()
+    fd=openSync(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK)
+    const opened=fstatSync(fd)
+    if(!opened.isFile() || opened.nlink!==1 || opened.size!==item.size ||
+       opened.dev!==stat.dev || opened.ino!==stat.ino) throw Error()
+    // Base64url here and again in the encrypted response. Keep the outer
+    // packet below 760,000 characters even for a full chunk.
+    const bytes=Buffer.alloc(Math.min(chunkSize,item.size-offset))
+    if(readSync(fd,bytes,0,bytes.length,offset)!==bytes.length) throw Error()
+    return {id:item.id,offset,bytes:bytes.toString('base64url')}
+  }catch{
+    requireThat(false,404,unavailable)
+  }finally{
+    if(fd!==undefined) closeSync(fd)
+  }
+}
+
 export class ClipStorage {
   constructor(dir,items) {
     this.root=join(dir,'attachments')

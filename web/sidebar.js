@@ -16,7 +16,7 @@ const pages=[
   ['advanced','Advanced','SlidersHorizontal']
 ]
 const footer=[['usage','Usage','Sparkles'],['settings','Settings','Settings']]
-const screens=[...pages,...footer,['overview','Workspace'],
+const screens=[...pages,...footer,['overview','Workspace'],['account','Account'],
   ['pool','Constellation',null,'machines'],['activity','History'],['install','Install Luma']]
 export const titles=Object.fromEntries(screens.map(([key,label])=>[key,label]))
 export const workspaceRoutes=Object.fromEntries(screens.map(([key,,,alias=key])=>[alias,key]))
@@ -25,9 +25,9 @@ export const workspaceRoutes=Object.fromEntries(screens.map(([key,,,alias=key])=
 // menu entry, while History and Install are reached through Settings.
 export function selectSidebarPage(screen){
   const target=screen==='activity'||screen==='install'?'settings':screen
-  document.getElementById('account-button').classList.toggle('selected',target==='settings'||target==='pool')
+  document.getElementById('account-button').classList.toggle('selected',['settings','account','pool'].includes(target))
   for(const button of document.querySelectorAll('aside nav button,aside .rail-bottom>button,#account-panel>button:is([data-nav],[data-do])')){
-    const page=button.dataset.do||workspaceRoutes[button.dataset.nav]
+    const page=button.dataset.do==='account-page'?'account':button.dataset.do||workspaceRoutes[button.dataset.nav]
     const current=page===target
     button.classList.toggle('selected',current)
     if(current) button.setAttribute('aria-current','page')
@@ -44,7 +44,7 @@ const libraryCopy={
   notes:['note','Write a note','Capture an idea, make a checklist or record a meeting.'],
   goals:['goal','Set a goal','Describe the outcome and follow progress in chat.'],
   schedules:['schedule','Schedule a task','Run a task once or on a recurring schedule.'],
-  workflows:['workflow','Create a workflow','Save instructions for tasks you repeat.'],
+  workflows:['workflow','Create a workflow','Connect people, Luma and machines to run a task in steps.'],
   timers:['timer','Start a timer','Start a countdown on the coordinator.']
 }
 const icon=name=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round">${icons[name]}</svg>`
@@ -372,22 +372,36 @@ function bindShortcuts(){
 
 // The guest and setup screens have no sidebar. Move the one disclosure,
 // including all account-specific controls, when the workspace opens.
-export function profileName(name){
+export function profileName(name,email='',status=''){
   const label=document.getElementById('profile-name')
   if(!label) return
   const text=name?.trim()||'Account'
-  if(label.textContent===text) return
-  label.textContent=text
+  if(label.textContent!==text) label.textContent=text
   const parts=text.split('@')[0].split(/[\s._-]+/u).filter(Boolean)
   const initials=[parts[0],parts.length>1?parts.at(-1):''].filter(Boolean).map(part=>Array.from(part)[0]).join('')
-  document.getElementById('profile-avatar').dataset.initials=initials.toLocaleUpperCase()||'L'
+  const avatar=initials.toLocaleUpperCase()||'L'
+  document.getElementById('profile-avatar').dataset.initials=avatar
+  const card=document.querySelector('#workspace-account .workspace-profile')
+  if(!card) return
+  card.querySelector('.account-avatar').textContent=avatar
+  card.querySelector('strong').textContent=text
+  card.querySelector('small').textContent=[email!==text && email,status].filter(Boolean).join(' · ')
 }
 export function bindAccountMenu(){
   const root=document.getElementById('account')
   const button=document.getElementById('account-button')
   const panel=document.getElementById('account-panel')
+  panel.querySelector('.appearance').insertAdjacentHTML('afterend',`
+    <a id="account-support" href="https://buymeacoffee.com/kaikoh" target="_blank"
+       rel="noopener noreferrer" referrerpolicy="no-referrer" aria-description="Opens in your browser">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8h11v6a4 4 0 0 1-4 4h-3a4 4 0 0 1-4-4V8Zm11 1h2a2 2 0 0 1 0 4h-2M3 22h18M8 2v2m4-2v2m4-2v2"/></svg>Buy me a coffee
+    </a>`)
   const original=root.parentNode,footer=rail.querySelector('.rail-bottom'),desk=document.getElementById('desk')
   const connect=document.getElementById('connect')
+  // Before pairing the portal has no Account page. Keep sign-in methods,
+  // computer management and Luma home available in its setup menu.
+  const actions=desk && document.getElementById('account-actions')
+  const setup=actions?[...actions.querySelectorAll(':scope > :not(#save-pool-key)')]:[]
   const profile=document.createElement('span')
   profile.className='profile-info'
   profile.innerHTML='<span id="profile-avatar" aria-hidden="true"></span><bdi id="profile-name"></bdi><span id="profile-action" hidden>Account menu</span>'+icon('ChevronRight')
@@ -396,6 +410,10 @@ export function bindAccountMenu(){
   function place(){
     const linked=footer && (!desk || !desk.hidden && connect.hidden)
     const host=linked?footer:original
+    if(setup.length && setup[0].parentNode!==(linked?actions:panel)){
+      if(linked) actions.prepend(...setup)
+      else panel.querySelector('.appearance').before(...setup)
+    }
     if(linked) button.setAttribute('aria-labelledby','profile-name profile-action')
     else button.removeAttribute('aria-labelledby')
     if(root.parentNode===host) return
@@ -448,6 +466,8 @@ export function bindAccountMenu(){
     if(!panel.hidden && !root.contains(event.target)) show(false)
   },true)
   document.addEventListener('click',event=>{
+    // The Mac app rechecks that the source link is visible before opening it.
+    if(!desk && event.target.closest('#account-support')) return
     if(!panel.hidden && (!root.contains(event.target) ||
         event.target.closest('#account-panel > button,#account-panel a'))) show(false)
   })
@@ -485,13 +505,28 @@ export function chatLibrary(host,{open,create,archive}){
   const controls=find('.cl-controls'),error=find('.cl-error')
   function filter(){
     const terms=fold(search.value.trim()).split(/\s+/)
+    const counts={all:0,busy:0,attention:0,paused:0,archived:0}
     let matched=0,total=0
     for(const {node,category,index,archived} of entries){
       const inGroup=archived===(selected==='archived')
       if(inGroup) total++
-      const show=inGroup && (archived || selected==='all'||selected===category) && terms.every(word=>index.includes(word))
+      const hit=terms.every(word=>index.includes(word))
+      if(hit){
+        if(archived) counts.archived++
+        else{
+          counts.all++
+          if(category!=='idle') counts[category]++
+        }
+      }
+      const show=hit && inGroup && (archived || selected==='all'||selected===category)
       if(node.hidden===show) node.hidden=!show
       if(show) matched++
+    }
+    for(const tab of group.children){
+      const count=counts[tab.dataset.filter]
+      if(tab.lastElementChild.textContent===String(count)) continue
+      tab.lastElementChild.textContent=String(count)
+      tab.setAttribute('aria-description',count+(count===1?' chat':' chats'))
     }
     const summary=matched+' of '+total
     if(result.textContent!==summary) result.textContent=summary
@@ -507,6 +542,11 @@ export function chatLibrary(host,{open,create,archive}){
     const tab=document.createElement('button')
     tab.type='button'
     tab.textContent=label
+    tab.dataset.filter=key
+    const count=document.createElement('span')
+    count.className='cl-count'
+    count.setAttribute('aria-hidden','true')
+    tab.append(count)
     tab.setAttribute('aria-pressed',String(key===selected))
     tab.onclick=()=>{
       selected=key

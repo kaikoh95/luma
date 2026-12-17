@@ -11,6 +11,7 @@ import {agentHost,runUsage} from './metrics.js'
 import {execution} from '../web/usage-report.js'
 import {RunEvents,delegateActivity} from './run-events.js'
 import {AgentHandoffs} from './agent-handoffs.js'
+import {prepareWorkflow,runWorkflow} from './workflow-run.js'
 import {updateAgentGoal} from './agent-goals.js'
 import {recordAgentRun} from './agent-schedules.js'
 import {currentDraft} from './agent-drafts.js'
@@ -44,7 +45,8 @@ function actionDetail(job){
 const recoverable=row=>!!(row.agent?.recovery && !row.jobId && !row.goalId && !row.offerId &&
   !row.agent.pending && !row.agent.steps.some(s=>s.state==='running'||(s.jobId && s.state!=='done')))
 const safeError=e=>e instanceof Problem?e.message:'This turn couldn’t finish. Check History before retrying.'
-const signature=({text,target,agent,resumeTurnId,modelFirst,agentPermission,luma,agentChoice,attachments,browserStart,browserOnly})=>createHash('sha256')
+const signature=({text,target,agent,resumeTurnId,modelFirst,agentPermission,luma,agentChoice,attachments,browserStart,browserOnly,workflow})=>createHash('sha256')
+  .update(workflow?'workflow:'+JSON.stringify([workflow.id,workflow.version,workflow.input])+':':'')
   .update(browserOnly?'inline:':browserStart?'browser:':'')
   .update(luma?'luma:':'').update(modelFirst?'model:':'')
   .update(agentChoice?'provider:'+JSON.stringify(Object.entries(agentChoice).sort(([a],[b])=>a.localeCompare(b)))+':':'')
@@ -642,7 +644,10 @@ export class ChatSessions {
     requireThat(typeof luma==='boolean' && (!luma || modelFirst && input.agent===true && !scheduled && !agentGoal && !parent),
       400,'Open a Luma chat to use account actions.')
     if(luma || parent) checkLuma(this.hub,self)
-    const {agentChoice,browserStart,browserOnly}=input
+    const {agentChoice,browserStart,browserOnly,workflow}=input
+    if(workflow!==undefined) requireThat(luma && target===baseId && !steer && !resumeTurnId && !previousTurnId &&
+      !browserStart && !input.attachments && !agentPermission && !agentChoice && valid(workflow?.id) && valid(workflow?.version) &&
+      Object.keys(workflow).every(k=>['id','version','input'].includes(k)),400,'Start a saved workflow in its own Luma chat.')
     requireThat(browserOnly===undefined || browserOnly===true && browserStart!==undefined,
       400,'Choose a page to open in Browsers.')
     if(browserStart!==undefined){
@@ -678,7 +683,7 @@ export class ChatSessions {
     this.hub.maintain()
     const account=this.hub.identity(self).id
     const prev=this.liveRows.filter(r=>r.self===self && r.account===account)
-    const proofOfInput=signature({text,target,agent,resumeTurnId,modelFirst,agentPermission,luma,agentChoice,attachments,browserStart,browserOnly})
+    const proofOfInput=signature({text,target,agent,resumeTurnId,modelFirst,agentPermission,luma,agentChoice,attachments,browserStart,browserOnly,workflow})
     const closed=this.#closedBrowsers.get(retiredId(self,turnId))
     if(closed){
       requireThat(closed.session.chatId===chatId && closed.session.turnId===turnId && closed.account===account &&
@@ -708,6 +713,8 @@ export class ChatSessions {
     const prior=thread[0]
     const device=this.hub.device(target,self)
     const linked=steer || resumeTurnId
+    if(workflow) requireThat(!prior,409,'Start a new chat for this workflow.')
+    const steps=workflow && prepareWorkflow(this.hub,self,workflow,text)
     if(luma) requireThat(!prior?.parentChatId && !prior?.agentGoalId && !prior?.scheduleId &&
       !prior?.goalSelection?.paired && device.platform!=='web',
       409,'Use a separate Luma chat for account work.')
@@ -828,6 +835,7 @@ export class ChatSessions {
         device.online && !device.shared && device.accountId===account?held=>{retained=held}:undefined
       try{
         const result=await this.metrics.track(self,chatId,'Chat',()=>{
+          if(steps) return runWorkflow(this,row,steps,allowed)
           if(agent) return this.hub.agent.run(self,{text:query,context,modelFirst,attachments,browserStart,
             retainBrowser,held:continuation?.held,advise:input.advise,inventorySession:input.inventorySession},row,resumeTurnId?prior.agent:undefined)
           row.usage=this.metrics.startRun(self,chatId)

@@ -17,6 +17,7 @@ import {Problem,requireThat} from './core.js'
 import {retryLabel,readerTitle} from './run-events.js'
 import {observe as liveCheck,readIntent,sessionCheck} from './observations.js'
 import {invalidateSchedules} from './agent-schedules.js'
+import {workflowDrawing,workflowDrawingInstructions,workflowPreview} from './workflow-drawing.js'
 import {changeWorkflow} from './agent-goals.js'
 import {PairedAgents} from './paired-agents.js'
 import {accountMachines,checkDelegate,checkLuma,lumaInstructions,lumaTitles,lumaTools,runLuma} from './luma-agent.js'
@@ -105,7 +106,15 @@ function diagramRequest(text){
   }
   return {goal,diagrams}
 }
-function workflowInput(input,drawings){
+function workflowInput(input,drawings,machines){
+  if(input.steps!==undefined && machines){
+    allowedKeys(input,['name','prompt','steps'])
+    const {name,prompt=''}=input
+    requireThat(typeof name==='string' && name.trim() && typeof prompt==='string' && !referencePrompt(prompt) &&
+      prompt.length<=600 && !prompt.includes('```'),400,'Add a name and up to 600 characters of workflow instructions.')
+    const graph=workflowDrawing(input.steps,machines)
+    return {name:name.trim(),prompt:prompt.trim(),graph,diagram:workflowPreview(graph)}
+  }
   allowedKeys(input,drawings?['name','prompt','diagram']:['name','prompt'])
   const {name}=input
   let prompt=input.prompt
@@ -257,7 +266,7 @@ export class AgentRuntime{
       external:model?.local===false,tools,
       ...(ready && canConfigure?{toolNames:this.toolNames,lumaAgent:true,chatProviders:true}:{}),modelLed:true,autoSteps:true,canConfigure,canImport:ready && canConfigure,
       ...(ready?{runRevision:this.revision}:{}),
-      ...(canConfigure?{revision:this.revision,canSchedule:true}:{})}
+      ...(canConfigure?{revision:this.revision,canSchedule:true,visualWorkflows:true}:{})}
   }
   interactive(){
     return ['askUser','computer',...(this.browser.detect()?['browser',...(this.browser.live?['liveBrowser']:[])]:[])]
@@ -1282,7 +1291,7 @@ export class AgentRuntime{
       const maySaveWorkflow=()=>createWorkflow && !live?.version && (!session.stepCount ||
         row.luma && session.steps.length===session.stepCount && session.steps.every(s=>s.tool==='askUser' && s.state==='done'))
       if(createWorkflow) available.push(['workflows.create',(drawing?'{name,prompt,diagram?} Set diagram to an exact diagrams.ref to append the original drawing.':'{name,prompt}')+
-        ' Only when the human goal explicitly asks to save a new reusable workflow. Unique name up to 60 characters, standalone prompt up to 2,000 characters with one optional diagram. Saves once and returns the final receipt. Never runs it.'])
+        ' Only when the human goal explicitly asks to save a new reusable workflow. Unique name up to 60 characters, standalone prompt up to 2,000 characters with one optional diagram. Saves once and returns the final receipt. Never runs it.'+(row.luma?workflowDrawingInstructions:'')])
       if(settings.canConfigure && !row.scheduleId && !destination.shared)
         live=new LiveTurn(hub,row,destination,this.browser,check,signal)
       if(browserStart){
@@ -1429,13 +1438,13 @@ export class AgentRuntime{
           }
           if(tool==='workflows.create'){
             requireThat(maySaveWorkflow(),403,'Start a fresh owner chat request to save a workflow.')
-            const {name,prompt,diagram}=workflowInput(decision.input,drawing?.diagrams)
+            const {name,prompt,diagram,graph}=workflowInput(decision.input,drawing?.diagrams,row.luma?accountMachines(hub,row):undefined)
             step={tool,title:'Save workflow',state:'running',detail:''}
             addStep(session,step)
             progress(step.title)
             // The ordinary owner editor rechecks access, title uniqueness
             // and storage limits. An ID or version never comes from a model.
-            const {workflows}=changeWorkflow(hub,self,{op:'saveWorkflow',name,prompt})
+            const {workflows}=changeWorkflow(hub,self,{op:'saveWorkflow',name,prompt,graph})
             requireThat(workflows[0]?.name===name && workflows[0].prompt===prompt,409,'Could not verify the saved workflow.')
             step.state='done'
             step.detail='Saved · '+name

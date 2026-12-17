@@ -32,6 +32,7 @@ await portalFixture(async ({page,hub,settled})=>{
   await page.goto(site+'/workspace#workflows')
   await settled()
   await button(page.locator('#workflows'),'New workflow').click()
+  await page.getByRole('button',{name:'Instructions only',exact:true}).click()
   await form.locator('input').fill('Approval flow')
   await form.locator('textarea').fill('Turn the flow into a checklist.')
   await button(form,'Add diagram').click()

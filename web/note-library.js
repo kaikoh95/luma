@@ -54,7 +54,7 @@ function noteDate(note){
 
 // Keep the article selectable. Its named button is the keyboard equivalent
 // of clicking empty space or text, separate from pin, tag and task controls.
-export function viewNoteButton(row,note,{edit,copy,status,blocked}){
+export function viewNoteButton(row,note,{edit,copy,status,blocked,load}){
   const view=button('View note','view',open,'view')
   view.append(make('span','','View note'))
   view.setAttribute('aria-haspopup','dialog')
@@ -94,11 +94,24 @@ export function viewNoteButton(row,note,{edit,copy,status,blocked}){
     row.append(dialog)
     // Restore focus on Escape and backdrop dismissal even after a row click.
     view.focus({preventScroll:true})
-    dialog.onclose=()=>dialog.remove()
+    let attachments
+    dialog.onclose=()=>{attachments?.dispose();dialog.remove()}
     dialog.showModal()
-    import('/note-rich.js').then(({notePreview})=>notePreview(body,note.text))
-      .catch(()=>{if(dialog.open) body.textContent=note.text})
-      .finally(()=>body.removeAttribute('aria-busy'))
+    const display=note.text.trim()?note.text:'Untitled'
+    import('/note-rich.js').then(({notePreview})=>notePreview(body,display))
+      .catch(()=>{if(dialog.open) body.textContent=display})
+      .finally(async()=>{
+        body.removeAttribute('aria-busy')
+        if(!load || !note.attachments?.length || !dialog.open) return
+        const slot=document.createElement('div')
+        slot.className='ne-files'
+        body.append(slot)
+        try{
+          const {noteAttachments}=await import('/note-attachments.js')
+          if(dialog.open) attachments=noteAttachments(slot,{list:()=>note.attachments,
+            request:data=>load({op:'attachment',id:note.id,...data})})
+        }catch{slot.textContent='Reopen the note to load its files.'}
+      })
   }
   return view
 }
@@ -412,7 +425,7 @@ export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule,
     pencil.dataset.id=note.id
     pencil.append(make('span','','Edit'))
     const node=make('article','card')
-    const view=viewNoteButton(node,note,{edit,copy,status,blocked})
+    const view=viewNoteButton(node,note,{edit,copy,status,blocked,load})
     const head=make('div','head',pin,noteDate(note),view,pencil,action('Delete','remove',remove))
     const tasks=noteLines(note.text),tags=new Set(noteTags(note.text).slice(0,3))
     node.append(head)
@@ -458,7 +471,7 @@ export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule,
           write(title,lines[0])
           body.append(title)
           write(body,note.text.slice(lines[0].length))
-        }else write(body,note.text)
+        }else write(body,note.text.trim()?note.text:'Untitled')
         return
       }
       for(let line=0;line<(expanded?lines.length:Math.min(lines.length,8));line++){

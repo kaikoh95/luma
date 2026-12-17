@@ -193,3 +193,17 @@
   .note-library .nl-bar .nl-edit{padding-inline:9px}
   .note-library .nl-bar .nl-edit svg{display:none}
 }
+
+.ne-files{margin:14px 0;min-width:0;white-space:normal}
+.ne-files .nf-rows{display:grid;gap:8px;min-width:0}
+.ne-files :is(.nf-row,.nf-notice){display:flex;align-items:center;gap:6px 10px;min-width:0;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--ne-line);border-radius:14px;background:var(--ne-soft);color:var(--ne-text);font-size:14px}
+.ne-files .nf-notice{margin-top:8px}
+.ne-files [hidden]{display:none}
+.ne-files :is(.nf-name,.nf-status){min-width:0;flex:1 1 150px;overflow-wrap:anywhere;font-weight:550}
+.ne-files .nf-size{color:var(--ne-copy);font-size:12px}
+.ne-files :is(button,a){font:inherit;font-weight:600;font-size:13px;color:var(--ne-accent);text-decoration:none;cursor:pointer;padding:7px 11px;border:0;background:var(--ne-tint);border-radius:10px}
+.ne-files :is(.nf-remove,.nf-keep){color:var(--ne-copy);background:transparent}
+.ne-files :is(.nf-error,.nf-confirm){color:var(--ne-error)}
+.ne-files .nf-confirm{background:var(--ne-alert)}
+.ne-files :is(button,a):hover{text-decoration:underline}
+.ne-files .nf-preview{flex:1 0 100%;width:100%;min-width:0;max-height:45vh;border-radius:10px;object-fit:contain;margin:5px auto 0}

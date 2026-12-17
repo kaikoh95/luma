@@ -18,6 +18,9 @@ Check(Hub.ActionFailure("note",new UserError("Review the request.")) == "Review 
 var destinations = new Dictionary<string, ScreenPage> {
     ["chats"]=ScreenPage.Chats,
     ["usage"]=ScreenPage.Usage, ["home"]=ScreenPage.Home, ["pair"]=ScreenPage.Pair, ["settings"]=ScreenPage.Settings,
+    ["account"]=ScreenPage.Account, ["settings/account"]=ScreenPage.Account,
+    ["settings/accounts"]=ScreenPage.Accounts, ["settings/machine-pool"]=ScreenPage.Accounts,
+    ["constellation"]=ScreenPage.Accounts, ["settings/constellation"]=ScreenPage.Accounts,
     ["accounts"]=ScreenPage.Accounts, ["pool"]=ScreenPage.Accounts, ["devices"]=ScreenPage.Accounts, ["notes"]=ScreenPage.Notes,
     ["goals"]=ScreenPage.Goals, ["schedules"]=ScreenPage.Schedules, ["clipboard"]=ScreenPage.Clipboard
 };

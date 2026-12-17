@@ -23,6 +23,7 @@
   <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/host-move.css">
   <link rel="stylesheet" href="/workflows.css">
+  <link rel="stylesheet" href="/workflow-canvas.css">
   <script src="/theme.js"></script>
   <script src="/appearance.js"></script>
   <script type="module" src="/app.js"></script>
@@ -45,9 +46,11 @@
       <div data-sidebar></div>
     </aside>
     <main>
-      <header><button class="icon" data-do="sidebar" title="Toggle sidebar" aria-label="Toggle sidebar" data-icon="PanelLeft"></button>
-        <span class="divider"></span><span id="page">New chat</span>
-        <div class="flex"></div>
+      <header>
+        <div class="la-nav">
+          <button class="icon" data-do="sidebar" title="Toggle sidebar" aria-label="Toggle sidebar" data-icon="PanelLeft"></button>
+          <span class="divider"></span><span id="page">New chat</span>
+        </div>
         <div id="luma-agent" hidden></div>
         <div id="account">
           <button type="button" id="account-button" aria-label="Account menu" title="Account menu" aria-controls="account-panel" aria-expanded="false">
@@ -56,8 +59,7 @@
           <div id="account-panel" hidden>
             <small id="account-status">Local account</small>
             <strong id="account-identity">Luma</strong>
-            <button id="workspace-link" data-do="cloud-info" aria-haspopup="dialog" hidden><i data-icon="Link2"></i><span>Sign in or create account</span></button>
-            <button type="button" id="privacy" data-do="preferences" aria-haspopup="dialog"><i data-icon="ShieldCheck"></i>Chat and profile<span id="privacy-status">Connecting…</span></button>
+            <button data-do="account-page"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M5 20a7 6 0 0 1 14 0M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0"/></svg>Account</button>
             <button data-do="pool"><i data-icon="Laptop"></i>Constellation</button>
             <button data-do="settings"><i data-icon="Settings"></i>Settings</button>
             <div class="appearance"><span>Appearance</span><luma-appearance></luma-appearance></div>
@@ -81,6 +83,7 @@
         <section id="settings-index" aria-label="Settings" hidden>
           <h1>Settings</h1>
           <div id="settings-links" class="settings-links">
+            <button type="button" data-do="account-page"><i data-icon="UsersRound"></i><span>Account<small>Profile and sign-in details</small></span><i data-icon="ChevronRight"></i></button>
             <button data-do="pool"><i data-icon="Laptop"></i><span>Constellation<small>Add a computer or manage access</small></span><i data-icon="ChevronRight"></i></button>
             <button data-do="activity"><i data-icon="History"></i><span>History<small>Requests, approvals and results</small></span><span id="count"></span><i data-icon="ChevronRight"></i></button>
             <button data-do="install"><i data-icon="Download"></i><span>Install Luma<small>Desktop downloads and setup</small></span><i data-icon="ChevronRight"></i></button>
@@ -91,6 +94,18 @@
             <button data-do="preferences"><i data-icon="Settings"></i><span>Chat and profile<small>AI provider, name and local history</small></span><i data-icon="ChevronRight"></i></button>
             <button data-do="clip-settings"><i data-icon="Clipboard"></i><span>Clipboard sync<small>Capture and retention</small></span><i data-icon="ChevronRight"></i></button>
             <button id="settings-permissions" data-do="mac-permissions" hidden><i data-icon="ShieldCheck"></i><span>Mac permissions<small>Review system access</small></span><i data-icon="ChevronRight"></i></button>
+          </div>
+        </section>
+        <section id="workspace-account" aria-label="Account" hidden>
+          <button type="button" class="settings-back" data-do="settings"><i data-icon="ChevronLeft"></i>Settings</button>
+            <h1>Account</h1>
+            <div class="workspace-profile">
+              <span class="account-avatar" aria-hidden="true"></span>
+              <div><strong></strong><small></small></div>
+            </div>
+            <div class="settings-links" id="account-actions">
+            <button id="workspace-link" data-do="cloud-info" aria-haspopup="dialog" hidden><i data-icon="Link2"></i><span>Sign in or create account</span></button>
+            <button type="button" id="privacy" data-do="preferences" aria-haspopup="dialog"><i data-icon="ShieldCheck"></i><span>Chat and profile<small id="privacy-status">Connecting…</small></span></button>
           </div>
         </section>
         <button type="button" class="settings-back" data-do="settings" hidden><i data-icon="ChevronLeft"></i>Settings</button>

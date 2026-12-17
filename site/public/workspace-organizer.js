@@ -37,7 +37,7 @@ export function organizer({references,recordingKey,task,run,read=run,status,canP
   let current,accountId,version=0,items,busy=false,pending=false,unsupported=false
   let editor,library,visit=0
   // A pending navigation may defer a read. Never queue a write for later.
-  const dispatch=(data,fn)=>(data.op==='list' || data.op==='draft'?read:run)(fn,false)
+  const dispatch=(data,fn)=>data.op==='attachment'?fn():(data.op==='list' || data.op==='draft'?read:run)(fn,false)
   const filters=()=>library?{notePage:library.page,noteQuery:library.query,noteFilter:library.filter}:
     {notePage:items?.notePage||0}
   function dropLibrary(){
@@ -72,7 +72,7 @@ export function organizer({references,recordingKey,task,run,read=run,status,canP
       })
       if(error) throw error
       if(!active() || host.hidden || !value) throw new Error('Reopen Notes when the workspace is ready.')
-      items=value
+      if(data.op!=='attachment') items=value
       return value
     }
     try{

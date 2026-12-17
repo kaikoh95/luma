@@ -10,11 +10,11 @@ const origin='https://library.test',errors=[]
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
 async function exercise(portal){
   const page=await browser.newPage({offline:true,serviceWorkers:'block',locale:'en-US',viewport:{width:1024,height:800},
-    reducedMotion:'reduce'})
+    reducedMotion:'reduce',hasTouch:true})
   page.setDefaultTimeout(4500)
   page.on('pageerror',e=>errors.push(e.message))
   const styles=portal?['workspace.css','workspace-organizer.css']:['app.css','panels.css','appearance.css']
-  styles.push('workflows.css','note-editor.css','note-library.css')
+  styles.push('theme.css','workflows.css','note-editor.css','note-library.css')
   const body=portal?'<main class="stage"><section class="page" id="organizer"><div id="host"></div></section></main>':
     '<div id="app"><main data-view="list"><section id="content"><div id="host"></div></section></main></div>'
   await page.route('**/*',r=>{
@@ -22,8 +22,8 @@ async function exercise(portal){
     if(url.origin===origin && r.request().method()==='GET'){
       if(!name) return r.fulfill({contentType:'text/html',body:`<!doctype html><html lang="en"><meta charset="utf-8">
         <title>Notes</title>${styles.map(s=>'<link rel="stylesheet" href="/'+s+'">').join('')}
-        <body>${body}</body></html>`})
-      if([...styles,'note-lines.js','note-library.js','note-rich.js','diagram.js','inter.woff2'].includes(name))
+        <script src="/theme.js"></script><body>${body}</body></html>`})
+      if([...styles,'theme.js','note-lines.js','note-library.js','note-rich.js','note-attachments.js','diagram.js','inter.woff2'].includes(name))
         return r.fulfill({path:fileURLToPath(new URL((name.startsWith('workspace')?'../site/public/':'../web/')+name,import.meta.url))})
     }
     errors.push('Unexpected network request')
@@ -98,23 +98,31 @@ async function exercise(portal){
   assert.equal(await btn('Copy').count(),0,'Copy is only in the preview')
   const preview=page.getByRole('dialog',{name:'View note'})
   const view=id=>btn('View note',note(id))
+  const focusRing=button=>btn(button,preview).evaluate(el=>[document.activeElement===el,getComputedStyle(el).outlineStyle])
   const baseline=requests.length
   await btn('Edit',note(0)).click()
   await note(0).locator('.nl-body').click({position:{x:12,y:9}})
   await preview.locator('.ne-line').first().waitFor()
+  assert.deepEqual(await focusRing('Close preview'),[true,'none'],'Click retains focus without a ring')
+  await page.keyboard.press('Shift+Tab')
+  assert.deepEqual(await focusRing('Edit note'),[true,'solid'],'Keyboard navigation restores the ring')
+  await page.keyboard.press('Tab')
+  assert.deepEqual(await focusRing('Close preview'),[true,'solid'])
   assert.equal(await preview.locator('img,textarea,input,[contenteditable]').count(),0)
   assert.equal(await preview.locator('.ne-line').first().textContent(),'<img src=x>')
   await btn('Copy',preview).click()
   await btn('Delete',note(0)).click()
   assert.deepEqual(await page.evaluate(()=>[f.actions,f.bubbled]),[[['edit','0','BUTTON'],['copy','0','BUTTON'],['delete','0','BUTTON']],0])
   await view(1).press('Enter')
+  assert.deepEqual(await focusRing('Close preview'),[true,'solid'],'Keyboard-opened preview retains its ring')
   const checkInPreview=preview.getByRole('checkbox',{name:'Pack camera'})
   assert(await checkInPreview.isDisabled())
   assert.equal(await preview.getByRole('checkbox').count(),2)
   await page.keyboard.press('Escape')
   await preview.waitFor({state:'detached'})
   assert(await view(1).evaluate(el=>el===document.activeElement))
-  await view(4).click()
+  await view(4).tap()
+  assert.deepEqual(await focusRing('Close preview'),[true,'none'],'A tap behaves like a click')
   await preview.getByRole('img',{name:/Diagram.*Start/}).waitFor()
   assert.equal(await preview.getByRole('heading',{level:1}).innerText(),'Plan')
   assert.equal(await preview.locator('strong').innerText(),'Next')
@@ -136,6 +144,16 @@ async function exercise(portal){
     window.getSelection().removeAllRanges()
   })
   assert.equal(await preview.count(),0,'Selecting text leaves the note closed')
+  // Some hosts paint a ring on dialog autofocus even after a click. Make
+  // that behavior deterministic without changing native focus or tab order.
+  const hostRing=await page.addStyleTag({content:'.nl-preview button[autofocus]:focus{outline:2px solid Highlight}'})
+  await view(1).click()
+  assert.deepEqual(await focusRing('Close preview'),[true,'none'])
+  await page.emulateMedia({forcedColors:'active'})
+  assert.deepEqual(await focusRing('Close preview'),[true,'solid'],'Forced colors keep the host focus indicator')
+  await page.keyboard.press('Escape')
+  await page.emulateMedia({forcedColors:'none'})
+  await hostRing.evaluate(el=>el.remove())
   await layout(940,'light')
   await layout(320,portal?'light':'dark')
   await btn('Show full note',note(3)).click()

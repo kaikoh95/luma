@@ -29,8 +29,10 @@ try{
   await page.addInitScript(()=>{
     window.calls=0
     window.events=[]
+    window.permissionRequests=[]
     window.webkit={messageHandlers:{
       lumaAppTask:{postMessage:request=>window.events.push(request)},
+      lumaPermissions:{postMessage:action=>window.permissionRequests.push(action)},
       lumaFloat:{postMessage:op=>window.dispatchEvent(new CustomEvent('lumaFloat',{detail:{pinned:op==='pin'}}))}
     }}
     window.SpeechRecognition=class {
@@ -58,10 +60,11 @@ try{
       const bounds=rect(button),icon=rect(button.querySelector('.run-luma'))
       const header=rect(button.closest('header'))
       const hangup=rect(document.querySelector('.la-hangup'))
-      return icon.width>=(innerWidth>800?52:44) && bounds.top>=header.top && bounds.bottom<=header.bottom &&
+      return Math.abs(bounds.left+bounds.right-header.left-header.right)<=1 &&
+        icon.width>=(innerWidth>800?64:56) && bounds.top>=header.top && bounds.bottom<=header.bottom &&
         header.right<=innerWidth && bounds.left>=rect(document.getElementById('page')).right &&
         (hangup.width?bounds.right<=hangup.left && hangup.right<=header.right:bounds.right<=header.right)
-    }),'The larger Luma mascot fits beside the page title and call controls')
+    }),'Luma stays centred in the available header, clear of the title and call controls')
   }
   await launch.waitFor()
   assert.equal(await launch.getAttribute('aria-keyshortcuts'),'Meta+L')
@@ -188,7 +191,7 @@ try{
   assert.deepEqual(await popup.boundingBox(),original,'Opening All chats preserves default size')
   await recent.getByRole('button',{name:/Tuesday meeting/}).press('Enter')
   await popup.locator('.la-preview').getByText(/Show my usage/).waitFor()
-  assert(await popup.locator('form').isVisible())
+  assert(await popup.locator('.la-compose').isVisible())
   assert.equal(await popup.locator('textarea').inputValue(),'')
   assert.deepEqual(await popup.boundingBox(),original,'A short preview keeps the same frame')
   await popup.getByRole('button',{name:'Back to draft'}).click()
@@ -281,6 +284,36 @@ try{
   assert(await page.isVisible('#la-panel.la-floating'))
   await fullHeight()
   await page.click('.la-context')
+  const instruction=popup.locator('#la-goal'),macPermissions=popup.locator('.la-permissions')
+  await instruction.fill('   ')
+  await instruction.press('Enter')
+  await instruction.fill(' Navigate to chats ')
+  await instruction.press('Shift+Enter')
+  for(const guard of [{isComposing:true},{keyCode:229},{repeat:true}]){
+    assert(await instruction.evaluate((el,guard)=>!el.dispatchEvent(new KeyboardEvent('keydown',
+      {key:'Enter',bubbles:true,cancelable:true,...guard})),guard))
+  }
+  assert.equal(await page.evaluate(()=>window.events.length),0)
+  await page.evaluate(()=>document.querySelector('[data-luma-app-task]').addEventListener('click',event=>{
+    window.trustedReview=event.isTrusted
+  },{once:true}))
+  await instruction.press('Enter')
+  assert(await page.evaluate(()=>window.trustedReview),'The Mac requires a trusted Review task click')
+  assert(await instruction.isDisabled() && await macPermissions.isHidden())
+  await instruction.evaluate(el=>el.form.requestSubmit(el.form.querySelector('[data-luma-app-task]')))
+  const reviews=await page.evaluate(()=>window.events.splice(0))
+  assert.equal(reviews.length,1)
+  assert.equal(reviews[0].op,'goal')
+  assert.equal(reviews[0].text,'Navigate to chats')
+  assert.equal(reviews[0].providerRevision,hub.agent.state('mac').runRevision)
+  await page.evaluate(chatId=>window.dispatchEvent(new CustomEvent('lumaAppTask',{detail:{
+    chatId,stage:'failed',detail:'Open Mac permissions to check Accessibility and Screen Recording.'
+  }})),reviews[0].chatId)
+  assert.match(await popup.locator('.la-desktop p').textContent(),/Accessibility/)
+  await macPermissions.click()
+  assert.deepEqual(await page.evaluate(()=>window.permissionRequests),['open'])
+  assert.equal(await instruction.inputValue(),' Navigate to chats ')
+  await instruction.fill('')
   await page.click('.la-start')
   await page.waitForSelector('#la-panel[data-phase=listening]')
   await page.evaluate(()=>window.say('Switch to week view'))

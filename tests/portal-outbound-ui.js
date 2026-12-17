@@ -45,14 +45,14 @@ export async function portalFixture(test,{hasTouch=false}={}){
             history={revision:p.revision+1,box:p.box}
             return reply({revision:history.revision})
           }
-          if(p.op==='send' && p.pin===web.peer.pin){
+          if((p.op==='send' || p.op==='noteFile') && p.pin===web.peer.pin){
             const result=await source.send(p)
             if(fixture.drop()) return route.abort('connectionreset')
             return reply(result)
           }
         }
-        if(['/install-page.js','/install-page.css','/builds.js','/release.js','/assist.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/browser-review.js','/browser-surface.js','/browser-surface.css','/browser-review.css','/conductor.js','/conductor.css','/voice-session.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/workspace-home.css','/chat-history.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/diagram.js','/constellation.css','/constellation.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js',
-            '/run-stream.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(path))
+        if(['/install-page.js','/install-page.css','/builds.js','/release.js','/assist.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/browser-review.js','/browser-surface.js','/browser-surface.css','/browser-review.css','/conductor.js','/conductor.css','/voice-session.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/workspace-home.css','/chat-history.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/workflow-plan.js','/workflow-canvas.js','/workflow-canvas.css','/diagram.js','/constellation.css','/constellation.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js',
+            '/run-stream.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-attachments.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(path))
           return route.fulfill({path:'web'+path})
         if(workspaceRoute(path)) return route.fulfill({path:'site/public/workspace.html'})
         if(/^\/[a-z0-9.-]+$/.test(path)) return route.fulfill({path:'site/public'+path})
@@ -67,7 +67,7 @@ export async function portalFixture(test,{hasTouch=false}={}){
     const settled=()=>page.waitForSelector('#refresh[aria-busy=false]:enabled',{state:'attached'})
     const refresh=async()=>{await settled();await page.locator('#refresh').evaluate(button=>button.click());await settled()}
     try{
-      await test({fixture,page,hub,web,desk,pair:source.pair,cloud:source.cloud,chatId,turnId,other,open,settled,refresh,chats,history:()=>history})
+      await test({fixture,page,hub,web,desk,local:{origin:source.origin,token:source.token},pair:source.pair,cloud:source.cloud,chatId,turnId,other,open,settled,refresh,chats,history:()=>history})
     }finally{
       // A route can still be delivering a reply after the last assertion.
       // Keep later requests offline while existing handlers finish against the live fixture.

@@ -65,6 +65,8 @@ function publicView(view){
     }else if(op==='fill'){
       if(!['textbox','searchbox'].includes(role)) continue
     }else if(op!=='click' || !['button','link','checkbox','radio'].includes(role)) continue
+    if(c.navigate===true && role==='link') item.navigate=true
+    if(c.search===true && op==='fill') item.search=true
     if(typeof checked==='boolean') item.checked=checked
     const bytes=Buffer.byteLength(JSON.stringify(item))+1
     if(size+bytes>12000) continue
@@ -72,7 +74,15 @@ function publicView(view){
     seen.add(ref)
     controls.push(item)
   }
-  return {text,controls}
+  const {address,back,forward}=view.navigation||{}
+  let navigation
+  if(typeof address==='string'){
+    try{
+      const url=publicPage(address)
+      navigation={address:url.href,back:back===true,forward:forward===true}
+    }catch{}
+  }
+  return {text,controls,...(navigation?{navigation}:{})}
 }
 
 // Coordinator side. One outstanding command, with two independent layout

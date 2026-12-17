@@ -36,8 +36,8 @@ function snapshot({origin,frame}){
   if(restricted(decodeURIComponent(location.pathname)) || restricted(document.title)) return blocked
   const omitted='script,style,template,noscript,svg,canvas,object,embed,output,datalist,[hidden],[inert],[aria-hidden="true"]'
   const field='input,textarea,select,[contenteditable],[role="textbox"],[role="searchbox"],[role="combobox"]'
-  const candidates=[],names=new Map(),parts=[]
-  let count=0,chars=0,privatePage=false,visual=!!frame
+  const candidates=[],names=new Map(),parts=[],painted=[]
+  let count=0,chars=0,paintedLength=0,privatePage=false,visual=!!frame
   const viewport=r=>r.width>0 && r.height>0 && r.right>0 && r.bottom>0 && r.left<innerWidth && r.top<innerHeight
   const visible=(el,r)=>{
     if(!viewport(r)) return false
@@ -52,15 +52,21 @@ function snapshot({origin,frame}){
       if(!node.length) return ''
       const value=clean(node.data.slice(0,8192))
       if(!value) return ''
-      if(chars<8192){
+      if(chars<8192 || visual){
         range.selectNodeContents(node)
         const rect=range.getBoundingClientRect()
-        if(visible(node.parentElement,rect)){
+        if(chars<8192 && visible(node.parentElement,rect)){
           parts.push(value)
           chars+=value.length
-        }else if(viewport(rect)) visual=false
-      }else visual=false
-      if(node.length>8192) visual=false
+        }
+        // A partially obscured line may fail the control hit test. Still
+        // inspect every visible fragment before releasing the image.
+        if(visual && viewport(rect)){
+          paintedLength+=value.length
+          if(node.length>8192 || paintedLength>16384) visual=false
+          else painted.push(value)
+        }
+      }
       return value.slice(0,256)
     }
     if(node.nodeType!==Node.ELEMENT_NODE || node.matches(omitted)) return ''
@@ -142,12 +148,24 @@ function snapshot({origin,frame}){
     const owner=local && (role==='button'?ordinary:role==='link'?
       printed===label && (!node.target || node.target==='_self') && !node.hasAttribute('ping') && !document.querySelector('base[target]'):
       !node.matches('[formaction],[formtarget],[list]') && !node.closest('label')?.querySelector('a,button'))
+    if(owner && role==='link' && !node.hasAttribute('onclick') && !node.hasAttribute('role') &&
+       !node.hasAttribute('download') && !node.closest('form') && !node.hasAttribute('data-method')) meta.navigate=true
+    // Only an ordinary same-site GET search can be submitted from the
+    // owner view. A generic editable field always remains fill-only.
+    if(owner && form && (role==='searchbox'||role==='textbox') && form.method==='get' &&
+      (!form.target || form.target==='_self') && !document.querySelector('base[target]') &&
+      /^(?:q|s|query|search|keywords)$/i.test(node.name) &&
+      (role==='searchbox' || form.getAttribute('role')==='search' || /(?:^|\/)search\/?$/i.test(new URL(form.action).pathname)) &&
+      !form.querySelector('[formaction],[formmethod],[formtarget]') &&
+      Array.from(form.elements).every(el=>el===node || el.type==='hidden' || el.type==='submit')) meta.search=true
     const signature=JSON.stringify([meta,expanded,printed,type,attr('name'),destination,form?.method,attr('formmethod'),attr('target'),attr('formtarget'),ordinary,owner])
     entries.push({node,meta,signature,form,options,ordinary,owner})
     if(entries.length===36) break
   }
-  if(visual && (restricted(text) || chars>=8192)) visual=false
-  return {text,entries,document,url:location.href,visual,viewport:[scrollX,scrollY,innerWidth,innerHeight]}
+  // A navigation label on a landing page isn't a sign-in form. The
+  // document, headings, fields and verification checks above still apply.
+  if(visual && restricted(painted.filter(line=>!/^(?:sign (?:in|up)|log in|register)$/i.test(line)).join(' '))) visual=false
+  return {text,entries,document,url:location.href,visual,painted,viewport:[scrollX,scrollY,innerWidth,innerHeight]}
 }
 
 // A second scan must identify the same live DOM node with the same meaning,
@@ -222,13 +240,15 @@ export class BrowserControls {
       this.#current(generation)
       const scan={origin:this.#origin,frame:surface && frame}
       handle=await this.#page.evaluateHandle(snapshot,scan)
-      const view=await handle.evaluate(s=>s.private?null:{text:s.text,visual:s.visual,controls:s.entries.map(e=>e.meta)})
+      const view=await handle.evaluate(s=>s.private?null:{text:s.text,visual:s.visual,painted:s.painted,
+        back:window.navigation?.canGoBack===true,forward:window.navigation?.canGoForward===true,controls:s.entries.map(e=>e.meta)})
       this.#current(generation)
       if(!view || hasSecret(view.text)) return hidden()
       const boxes=surface && await this.#page.evaluate(layout,{before:handle,after:handle})
       this.#current(generation)
       let image
-      if(boxes && view.visual && !view.text.split('\n').some(unsafe)){
+      if(boxes && view.visual && !hasSecret(view.painted.join('\n')) &&
+        !view.painted.some(line=>unsafe(line) && !/^(?:©\s*)?(?:19|20)\d{2}(?:\s+[\p{L} ]+)?$/u.test(line))){
         // Capture only on an explicit owner read. A second pass must still
         // see the same public document, viewport, text and controls.
         image=await publicFrame(this.#page).catch(()=>undefined)
@@ -238,14 +258,14 @@ export class BrowserControls {
           if(await after.evaluate(s=>s.private)) return hidden()
           const current=await this.#page.evaluate(layout,{before:handle,after})
           if(!current || JSON.stringify(current)!==JSON.stringify(boxes) ||
-            !await after.evaluate((s,prior)=>s.visual && s.viewport.every((v,i)=>v===prior.viewport[i]),handle))
+            !await after.evaluate((s,prior)=>s.visual && JSON.stringify(s.painted)===JSON.stringify(prior.painted) && s.viewport.every((v,i)=>v===prior.viewport[i]),handle))
             throw new Problem(409,changed)
           this.#current(generation)
         }finally{dispose(after)}
       }
       let bytes=0
       const controls=[]
-      for(const [index,{label,role,options,checked}] of view.controls.entries()){
+      for(const [index,{label,role,options,checked,navigate,search}] of view.controls.entries()){
         const max=surface?96:110
         if(!plain(label,max) || options?.some(o=>!plain(o,max))) continue
         const ref=surface?randomUUID():'c'+randomBytes(9).toString('base64url')
@@ -255,18 +275,18 @@ export class BrowserControls {
           if(!rect?.owner || !boxValid(rect) || !surfaceLabel(label) || options?.some(o=>!surfaceLabel(o))) continue
           const {x,y,width,height}=rect
           const op=role==='combobox'?'select':['textbox','searchbox'].includes(role)?'fill':'click'
-          Object.assign(item,{op,x,y,width,height})
+          Object.assign(item,{op,x,y,width,height,...(navigate?{navigate:true}:{}),...(search?{search:true}:{})})
           const size=Buffer.byteLength(JSON.stringify(item))+1
           if(bytes+size>18*1024) continue
           bytes+=size
         }
-        this.#refs.set(ref,{index,role,label,options,rect})
+        this.#refs.set(ref,{index,role,label,options,rect,search:surface && search})
         controls.push(item)
       }
       const text=view.text.split('\n').filter(line=>!unsafe(line)).join('\n').slice(0,surface?1200:4800).toWellFormed()
       this.#snapshot=handle
       handle=undefined
-      return {text,controls,private:false,...(image?{frame:image}:{})}
+      return {text,controls,private:false,...(surface && frame?{navigation:{back:view.back,forward:view.forward}}:{}),...(image?{frame:image}:{})}
     }catch{throw new Problem(409,changed)}
     finally{dispose(handle)}
   }
@@ -277,9 +297,10 @@ export class BrowserControls {
   async #check(input,perform,mode){
     const {op,ref,value}=input||{}
     requireThat(typeof ref==='string' && ['click','fill','select'].includes(op) &&
-      Object.keys(input).every(key=>key==='op'||key==='ref'||key==='value' && op!=='click'),400,invalid)
+      Object.keys(input).every(key=>key==='op'||key==='ref'||key==='value' && op!=='click'||key==='submit' && op==='fill' && input.submit===true),400,invalid)
     const record=this.#refs.get(ref)
     requireThat(record,409,changed)
+    requireThat(!input.submit || record.search,400,invalid)
     const {role,label,options,index}=record
     requireThat(op==='fill'?['textbox','searchbox'].includes(role) && plain(value,500):
       op==='select'?role==='combobox' && options.includes(value):
@@ -327,7 +348,26 @@ export class BrowserControls {
       this.clear()
       const timeout=2000
       if(op==='click') await element.click({timeout})
-      else if(op==='fill') await element.fill(value,{timeout})
+      else if(op==='fill'){
+        await element.fill(value,{timeout})
+        if(input.submit){
+          // Input handlers can replace the search field or change a form
+          // destination. Revalidate after filling, before any submission.
+          const latest=await this.#page.evaluateHandle(snapshot,{origin:this.#origin})
+          try{
+            const matched=await this.#page.evaluateHandle(exact,{before:after,after:latest,index})
+            const same=matched.asElement()
+            await dispose(matched)
+            requireThat(same,409,changed)
+            await element.evaluate(node=>{
+              if(!node.isConnected || node.form?.method!=='get' || new URL(node.form.action).origin!==location.origin)
+                throw Error()
+              HTMLFormElement.prototype.requestSubmit.call(node.form)
+            })
+            await this.#page.waitForTimeout(140)
+          }finally{dispose(latest)}
+        }
+      }
       else {
         requireThat(choice.asElement(),409,changed)
         await element.selectOption(choice.asElement(),{timeout})

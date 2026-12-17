@@ -1,5 +1,6 @@
 // A goal is a durable reference to a real, steerable chat. Its agent has
 // exactly the provider and authorization rules of an interactive turn.
+import {workflowPlan} from '../web/workflow-plan.js'
 import {promptLimit} from '../web/workflows.js'
 import {randomUUID} from 'node:crypto'
 import {baseId} from './coordinator.js'
@@ -12,7 +13,7 @@ export function workflowsFor(hub,self){
   if(hub.identity(self)?.id!=='owner' || !hub.agent?.canConfigure?.(self)) return
   return visibleWorkflows(hub,self)
 }
-export function changeWorkflow(hub,self,{id,version,name,prompt,op}){
+export function changeWorkflow(hub,self,{id,version,name,prompt,op,graph}){
   const visible=workflowsFor(hub,self)
   requireThat(visible,403,'Open Workflows on the coordinator or in its owner workspace.')
   // Apply changes to the complete library so editing one shared workflow
@@ -23,14 +24,26 @@ export function changeWorkflow(hub,self,{id,version,name,prompt,op}){
     requireThat(existing!==-1 && visible.includes(rows[existing]) && version===rows[existing].version,409,'This workflow changed. Reopen it before editing.')
   if(op==='removeWorkflow') rows.splice(existing,1)
   else{
-    requireThat(typeof prompt==='string' && prompt.trim() && prompt.length<=2000 && !prompt.includes('\0'),400,
-      'Write up to 2,000 characters of instructions.')
+    requireThat(existing<0 || !rows[existing].graph || graph!==undefined,409,
+      'Open this workflow in the visual editor to keep its steps.')
+    if(graph!==undefined){
+      try{graph=workflowPlan(graph).graph}
+      catch(error){requireThat(false,400,error.message)}
+      const machines=new Map(hub.devices(self).filter(d=>!d.shared && d.platform!=='web' && d.accountId==='owner').map(d=>[d.id,d]))
+      for(const n of graph.nodes) if(n.kind==='machine'){
+        const device=machines.get(n.machineId)
+        requireThat(device,409,'Choose a linked machine on your account.')
+        n.text=device.name
+      }
+    }
+    requireThat(typeof prompt==='string' && (graph || prompt.trim()) && prompt.length<=(graph?600:2000) && !prompt.includes('\0'),400,
+      graph?'Use up to 600 characters of shared instructions.':'Write up to 2,000 characters of instructions.')
     requireThat(name===undefined || typeof name==='string' && name.length<=60 && !/[\p{C}]/u.test(name),400,
       'Choose a short name on one line.')
     const title=name?.trim() || Array.from(prompt.trim().replace(/[\p{C}\s]+/gu,' ')).slice(0,48).join('').trim()
     requireThat(title && !rows.some((w,i)=>i!==existing && w.name.toLowerCase()===title.toLowerCase()),409,
       'Give this workflow a different name.')
-    const entry={id:id??randomUUID(),name:title,prompt:prompt.trim(),version:randomUUID()}
+    const entry={id:id??randomUUID(),name:title,prompt:prompt.trim(),version:randomUUID(),...(graph?{graph}:{})}
     if(existing!==-1) rows.splice(existing,1,entry)
     else{
       requireThat(rows.length<100,409,'Remove an unused workflow before adding another.')

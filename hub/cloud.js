@@ -6,6 +6,7 @@ import {windowsApps} from './planner.js'
 import {workspaceTerminal} from './workspace-terminal.js'
 import {sessionInventory} from './session-inventory.js'
 import {handleOrganizer} from './organizer.js'
+import {noteUpload} from './note-files.js'
 import {outline} from './outline.js'
 import {handleClips} from './remote-clips.js'
 import {workspaceStore,fingerprint} from './workspace-store.js'
@@ -101,7 +102,7 @@ const retryDelay=attempt=>Math.min(15000,300*2**Math.min(attempt,6))
 const shortRead=({op,data})=>(op==='workspaceTerminal' && data.op!=='sessionManage') || ['resources','state','catalog','inventory'].includes(op) ||
   (op==='agent' && data.op==='machineWatch') ||
   (op==='clips' && (data.op==='list'||data.op==='read')) ||
-  (op==='organizer' && (data.op==='list'||data.op==='draft')) ||
+  (op==='organizer' && (data.op==='list'||data.op==='draft'||(data.op==='attachment' && data.action==='read'))) ||
   (op==='sessions' && (data.op==='status'||data.op==='history'||data.op==='watch'||data.op==='browserPreview')) || (op==='assist' && (data.op==='frame'||data.op==='host'))
 // Serialize changes from a pairing. Independent chats have their own worker
 // and turn IDs. Never queue Pause, Stop or a receipt behind a waiting turn.
@@ -440,7 +441,7 @@ export class CloudTasks {
     const hub=this.hub,i=hub.invite
     const pending=i?.cloudPin && hash(i.cloudPin)===task.pinHash && i.expires>Date.now()
     const peer=pending?null:hub.data.devices.find(d=>d.cloudPin && hash(d.cloudPin)===task.pinHash)
-    if((!pending && !peer) || (task.box.length>32768 && (!peer || peer.platform==='web' && (peer.accountId!=='owner' || task.box.length>65536)))) return
+    if((!pending && !peer) || (task.box.length>32768 && (!peer || peer.platform==='web' && peer.accountId!=='owner'))) return
     const pin=pending?i.cloudPin:peer.cloudPin,secret=pending?hash(i.code):peer.hash
     const signal=AbortSignal.any([this.controller.signal,this.route(pin).controller.signal])
     let msg
@@ -455,9 +456,11 @@ export class CloudTasks {
     try{
       requireThat(Number.isSafeInteger(msg.at) && Math.abs(Date.now()-msg.at)<60000,409,'Request expired. Check your clock.')
       const screen=msg.op==='assist' && msg.data?.op==='host' && !!msg.data?.reply?.result?.image && peer && peer.platform!=='web'
-      const refs=peer?.platform==='web' && peer.accountId==='owner' && hasReferences(msg.op,msg.data)
-      requireThat(task.box.length<=32768 || screen || refs,413,'Shorten your request.')
-      const limit=screen?550000:refs?referenceBytes:msg.op==='agent' && msg.data?.op==='import'?importBodyLimit:msg.op==='organizer' && msg.data?.op==='insights'?20480:16384
+      const webOwner=peer?.platform==='web' && peer.accountId==='owner'
+      const refs=webOwner && task.box.length<=65536 && hasReferences(msg.op,msg.data)
+      const upload=webOwner && msg.op==='organizer' && noteUpload(msg.data)
+      requireThat(task.box.length<=32768 || screen || upload || refs,413,'Shorten your request.')
+      const limit=screen || upload?550000:refs?referenceBytes:msg.op==='agent' && msg.data?.op==='import'?importBodyLimit:msg.op==='organizer' && msg.data?.op==='insights'?20480:16384
       requireThat(msg.data && typeof msg.data==='object' && !Array.isArray(msg.data) && JSON.stringify(msg.data).length<=limit,400,'Invalid task data.')
       if(pending){
         requireThat(!i.browser || i.accountId!=='owner' || !this.signIn,409,'Finish signing in before pairing your workspace.')
@@ -481,7 +484,10 @@ export class CloudTasks {
         requireThat(self===peer.id,403,'Device mismatch.')
         // Persist mutation IDs before execution. A delayed duplicate across a
         // process restart can only retrieve a conflict, never repeat an action.
-        if(!shortRead(msg)){
+        // Uploads are bound to a live staging file, offset and note version.
+        // Reject pre-start packets and duplicates without persisting a new
+        // history row for every chunk. Only the final chunk commits a note.
+        if(!shortRead(msg) && !upload){
           peer.history=(peer.history||[]).filter(r=>r.until>Date.now())
           requireThat(peer.history.length<120 && !peer.history.some(r=>r.id===request),409,'Duplicate or too many requests. Check History.')
           peer.history.push({id:request,until:msg.at+61000})

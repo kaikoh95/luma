@@ -5,7 +5,7 @@ namespace Luma;
 sealed partial class MainWindow {
     static string PageTitle(ScreenPage destination) => destination switch {
         ScreenPage.Home => "Companion",
-        ScreenPage.Accounts or ScreenPage.Pair => AccountPage,
+        ScreenPage.Accounts or ScreenPage.Pair => SharingPage,
         _ => destination.ToString()
     };
 
@@ -37,8 +37,14 @@ sealed partial class MainWindow {
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
         Activate();
         if (destination == ScreenPage.Settings) { LinkSettings(); return; }
-        if (hub == null) return;
+        if (hub == null) {
+            if (destination == ScreenPage.Account)
+                MessageBox.Show(this,"This PC isn’t paired. Enter a pairing code or private link to connect it to your account.",
+                    "Account",MessageBoxButtons.OK,MessageBoxIcon.Information);
+            return;
+        }
         page = PageTitle(destination);
+        if (state == null) header.Text = page;
         ShowPage();
     }
 
@@ -89,11 +95,16 @@ sealed partial class MainWindow {
             ClientSize=new Size(Px(510),Px(536)), BackColor=Cloud, ForeColor=Ink,
             ShowInTaskbar=false, FormBorderStyle=FormBorderStyle.FixedDialog, MaximizeBox=false, MinimizeBox=false
         };
-        Orb(dialog,24,24,42);
-        LabelFor(dialog,"Screen links",82,19,394,49,17,true);
-        LabelFor(dialog,"Open Luma from a link such as luma://open/goals. Links only show a screen. Pairing and device actions still need your confirmation.",
-            26,77,458,77,10,false,Muted);
-        var card = Put(dialog,new Surface(),24,162,462,90);
+        var account = Put(dialog,new Surface(),24,16,462,72);
+        Orb(account,14,16,40);
+        LabelFor(account,"Account",68,7,230,28,12,true);
+        LabelFor(account,hub == null ? "This PC isn’t paired" : state?.Account?.Name ?? "Linked account",
+            68,34,230,28,10,false,Muted);
+        Btn(account,"View account",308,15,138,42,() => dialog.DialogResult = DialogResult.OK);
+        LabelFor(dialog,"Screen links",24,94,462,32,14,true);
+        LabelFor(dialog,"Links like luma://open/goals only open a screen. Pairing and device actions still need your confirmation.",
+            24,126,462,45,10,false,Muted);
+        var card = Put(dialog,new Surface(),24,176,462,86);
         var heading = LabelFor(card,"",16,7,432,28,11,true);
         var description = LabelFor(card,"",16,35,430,48,10,false,Muted);
         LinkState registration = LinkState.Unavailable;
@@ -149,6 +160,6 @@ sealed partial class MainWindow {
             };
         }
         UpdateState();
-        dialog.ShowDialog(this);
+        if (dialog.ShowDialog(this) == DialogResult.OK) OpenScreen(ScreenPage.Account);
     }
 }

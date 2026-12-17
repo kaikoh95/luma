@@ -99,9 +99,9 @@ test('workerd serves workspace deep links with the same private shell and header
   await start()
   const note=randomUUID()
   const pages=['','/chat','/chats','/browsers','/notes','/notes/new','/notes/'+note,'/goals','/schedules',
-    '/workflows','/clipboard','/advanced','/usage','/settings','/constellation','/history','/install']
+    '/workflows','/clipboard','/advanced','/usage','/settings','/account','/constellation','/history','/install']
   const aliases=[['/',''],['/home',''],['/organizer','/notes'],['/organizer/note/'+note,'/notes/'+note],
-    ['/clips','/clipboard'],['/machines','/constellation'],['/settings/accounts','/constellation'],
+    ['/clips','/clipboard'],['/machines','/constellation'],['/settings/account','/account'],['/settings/accounts','/constellation'],
     ['/settings/pool','/constellation'],['/settings/history','/history'],['/settings/install','/install']]
   const invalid=['/unknown','/notes/not-a-note','/notes/'+note+'/edit','/notes/new?bad=1',
     '/settings/unknown','/chat/extra','/chat/','/browsers/new','/browsers?url=example.org','/settings/pool?bad=1']

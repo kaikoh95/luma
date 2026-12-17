@@ -2,7 +2,7 @@
 // answers or resolvers. The initial browser task is the new chat's prompt.
 import {randomUUID} from 'node:crypto'
 import {Problem,requireThat} from './core.js'
-import {publicPage} from './agent-public-page.js'
+import {publicPage,browserPage} from './agent-public-page.js'
 import {baseId} from './coordinator.js'
 import {privatePairing} from './pairing-code.js'
 import {browserErrorStatus} from './browser-frame.js'
@@ -325,10 +325,15 @@ export class AgentHandoffs {
     else{
       const snapshot=entry.snapshot
       requireThat(snapshot && viewId===snapshot.id && performance.now()<snapshot.expires,409,'Refresh the tab before acting.')
-      if(op==='scroll') requireThat(count===3 && ['up','down'].includes(direction),400,expired)
+      if(op==='navigate') requireThat(count===3 && snapshot.navigation &&
+        browserPage(command.url).origin===entry.prompt.origin,400,'Open another site in a new browser.')
+      else if(op==='history') requireThat(count===3 && ['back','forward'].includes(direction) &&
+        snapshot.navigation?.[direction]===true,409,'Check this tab’s history again.')
+      else if(op==='scroll') requireThat(count===3 && ['up','down'].includes(direction),400,expired)
       else{
-        requireThat(['click','fill','select'].includes(op) && snapshot.refs.get(ref)===op &&
-          (op==='click'?count===3:count===4 && plain(value,500) && !sensitive(value)),400,'Choose a current control and leave out private data.')
+        requireThat(['click','fill','select'].includes(op) && snapshot.refs.get(ref)?.op===op &&
+          (op==='click'?count===3:(count===4 || count===5 && command.submit===true &&
+            op==='fill' && snapshot.refs.get(ref).search) && plain(value,500) && !sensitive(value)),400,'Choose a current control and leave out private data.')
       }
     }
     delete entry.snapshot
@@ -337,7 +342,7 @@ export class AgentHandoffs {
       const view=await entry.surface(command)
       requireThat(this.#current(row)===entry && !signal?.aborted,409,expired)
       const id=randomUUID()
-      if(!view.private) entry.snapshot={id,expires:performance.now()+30000,refs:new Map(view.controls.map(c=>[c.ref,c.op]))}
+      if(!view.private) entry.snapshot={id,navigation:view.navigation,expires:performance.now()+30000,refs:new Map(view.controls.map(c=>[c.ref,{op:c.op,search:c.search===true}]))}
       return {handoffId,liveTab:entry.prompt.liveTab,viewId:id,view}
     }finally{entry.reading=false}
   }

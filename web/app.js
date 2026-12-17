@@ -452,7 +452,8 @@ function renderRail(waiting,attention){
     const signedIn=state.cloud?.signedIn===true
     $('#account-status').textContent=signedIn?(state.cloud.paired?'Signed in · Paired':'Signed in'):'Local account'
     $('#account-identity').textContent=(signedIn && state.cloud.email) || state.account?.name || 'Luma'
-    profileName(state.profile?.name || state.account?.name || (signedIn && state.cloud.email) || 'Account')
+    profileName(state.profile?.name || state.account?.name || (signedIn && state.cloud.email) || 'Account',
+      signedIn && state.cloud.email,$('#account-status').textContent)
     $('#signout').hidden=$('#desktop-signout-note').hidden=!signedIn || !state.cloud?.machineId || !ownerRow({})
     entry.hidden=!state.cloud
     entry.querySelector('span').textContent=signedIn?(state.cloud.paired?'Manage Luma sync':'Pair this workspace'):'Sign in or create account'
@@ -474,8 +475,10 @@ function renderRail(waiting,attention){
     selectSidebarPage(view)
     $('#settings-index').hidden=view!=='settings'
     $('#settings-permissions').hidden=!handlers?.lumaPermissions
-    content.hidden=view==='settings'
-    $('.settings-back').hidden=!child
+    $('#workspace-account').hidden=view!=='account'
+    if(view==='account') $('#workspace-account').scrollTop=0
+    content.hidden=view==='settings'||view==='account'
+    $('#workspace>.settings-back').hidden=!child
     if(view==='settings') $('#settings-index').scrollTop=0
   }
 }
@@ -1314,7 +1317,7 @@ async function mountLibrary(host){
       load:async data=>{
         if(!active()) throw Error('Reopen Notes.')
         const snapshot=await api('organizer',data,data.op==='list'?signal:undefined)
-        if(active() && data.op!=='list') void refresh(true)
+        if(active() && !['list','attachment'].includes(data.op)) void refresh(true)
         return snapshot
       },
       edit:(note,event)=>editNote(note.id,event?.detail>0).catch(error=>toast(error.message)),
@@ -1901,7 +1904,7 @@ function pagePatch(){
   switch(view){
     case 'clipboard': data=[scopeOf(state),state.clipSync,state.account?.name,state.clipRetentionDays,state.clipRevision,state.clipCursor,state.clips,names,withAI()];break
     case 'activity': data=scopeOf(state);break
-    case 'workflows': data=[scopeOf(state),state.workflows,online,state.agent?.enabled,state.agent?.canConfigure];break
+    case 'workflows': data=[scopeOf(state),state.workflows,online,state.agent?.enabled,state.agent?.canConfigure,state.agent?.visualWorkflows,state.devices.map(d=>[d.id,d.name,d.online])];break
     case 'goals': data=[state.goals,state.linkedWork?.goals,names,online,state.agent?.revision,state.agent?.enabled];break
     case 'notes': data=scopeOf(state);break
     case 'overview':case 'chats':case 'browsers': data=scopeOf(state);break
@@ -2029,13 +2032,18 @@ function pagePatch(){
   if(view==='workflows') return replace?()=>{
     if(!workflowPage){
       content.replaceChildren(document.createElement('div'))
-      workflowPage=workflowLibrary(content.firstChild,{libraryHeader,libraryBlank,notify:toast,use:useWorkflow,save:data=>{
+      workflowPage=workflowLibrary(content.firstChild,{libraryHeader,libraryBlank,notify:toast,use:useWorkflow,discover,
+        run:async(text,workflow)=>{
+          if(view!=='workflows' || !online) throw Error('Reconnect to run this workflow.')
+          const ref=await submitLuma(text,undefined,undefined,{workflow})
+          if(view==='workflows') navigate('chat',ref.chatId)
+        },save:data=>{
         if(view!=='workflows' || !online) throw Error('Reconnect to save this workflow.')
         return post('goals',data)
       }})
       media.prune()
     }
-    workflowPage.render(state.workflows,scopeOf(state),schedules.canGoal())
+    workflowPage.render(state.workflows,scopeOf(state),schedules.canGoal(),state)
   }:undefined
   if(view==='activity') return activityPatch(replace)
   if(view==='usage'){
@@ -3519,6 +3527,7 @@ async function command(action,id='',checkpointId,pointer=false){
       break
     case 'preferences':preferences();break
     case 'settings':navigate('settings');break
+    case 'account-page':navigate('account');break
     case 'save-settings':await saveSettings();break
     case 'clear-history':confirmModal('Clear local history?','This removes local messages, their Agent files and finished receipts. Portal messages stay in the portal. Active tasks keep running and remain available to stop.','erase','Clear history');break
     case 'erase':

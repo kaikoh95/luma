@@ -16,6 +16,8 @@ Open [Install Luma](https://luma.kaikoh.io/install) or choose **Settings → Ins
 
 The [latest release](https://github.com/kaikoh95/luma/releases/latest) includes the required runtimes. Downloads need no login or VPN.
 
+**Luma Browser** is part of the app. The machine running a tab also needs Chrome, Edge or Chromium installed. Luma detects a supported browser and starts an isolated session. You can view and use that tab from the portal without installing an extension.
+
 | Computer | Download | Requirements |
 | --- | --- | --- |
 | [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/luma/releases/latest/download/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/latest/download/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |

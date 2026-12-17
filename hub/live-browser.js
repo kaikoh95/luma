@@ -157,6 +157,14 @@ export class LiveBrowser{
         if(view?.private || !window.readable) break
         if(view && before===window.serial){
           serial=before
+          if(frame && view.navigation){
+            // The address bar is owner-only. Never send query strings,
+            // fragments or private paths, including to the agent on return.
+            const location=new URL(page.url())
+            let address=tab.origin
+            try{address=publicPage(location.origin+location.pathname).href}catch{}
+            view.navigation.address=address
+          }
           return view
         }
         if(!initial || attempt>=2) break
@@ -177,7 +185,18 @@ export class LiveBrowser{
         return inspect(true)
       }
       requireThat(!privatePage && serial===window.serial && window.readable,409,unavailable)
-      if(op==='scroll'){
+      if(op==='navigate' || op==='history'){
+        keys(input,op==='history'?['direction']:['url'])
+        const url=op==='navigate'?browserPage(input.url):undefined
+        requireThat(url?url.origin===tab.origin:['back','forward'].includes(input.direction),400,invalid)
+        guard()
+        controls.clear()
+        const options={waitUntil:'domcontentloaded',timeout:8000}
+        if(url) await page.goto(url.href,options)
+        else if(input.direction==='back') await page.goBack(options)
+        else await page.goForward(options)
+        guard()
+      }else if(op==='scroll'){
         keys(input,['direction'])
         requireThat(input.direction==='up' || input.direction==='down',400,invalid)
         const view=await inspect()

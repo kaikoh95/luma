@@ -103,7 +103,7 @@ function svg(tag,attrs={}){
 }
 // All SVG artwork is static. Names and status text are inserted with textContent.
 let sequence=0
-function art(type){
+export function constellationArt(type){
   const id='cs'+ ++sequence
   const person=type==='person',phone=['ios','ipados','android'].includes(type)
   const colors=type==='windows'?['#dcf8ff','#72b7fc','#5751bb']:type==='linux'?['#fff4bd','#fbbb7e','#be5888']:
@@ -435,7 +435,7 @@ function diagram(root,graph,prior){
     b.classList.toggle('cs-person',p)
     b.classList.toggle('cs-member',p && !n.you)
     const symbol=el('span','icon')
-    symbol.innerHTML=art(n.kind)
+    symbol.innerHTML=constellationArt(n.kind)
     if(!p) symbol.append(el('span','presence'))
     const sub=p?(n.you?'You':'Member'):platforms[n.kind]+(n.main?' · Main':'')+(!n.online?' · Offline':'')
     b.append(symbol,el('bdi','label',n.name),el('span','sub',sub))

@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import assert from 'node:assert/strict'
 import {start} from './apple-fixture.js'
+import {checkMachineRail} from './sidebar-layout.js'
 
 const dir=mkdtempSync(join(tmpdir(),'luma-ui-'))
 const app=await start({dir,agentOptions:{scanCLI:async()=>[]},sample:()=>({cores:8,cpuPercent:21,memoryTotalBytes:16*2**30,memoryAvailableBytes:8*2**30}),catalog,port:0,lanPort:0,hosts:()=>[{host:'127.0.0.1',name:'Test'}],
@@ -62,12 +63,22 @@ try{
     assert.ok(await page.locator('#privacy').isHidden())
     const compact=!await page.isVisible('#account-button')
     if(compact) await click('header [data-do=sidebar]')
+    await checkMachineRail(page)
     // Reproduce a composited WebKit sidebar clipping its fixed descendants.
     const sidebar=page.locator('#app > aside')
     await sidebar.evaluate(el=>{el.style.contain='paint'})
     await click('#account-button')
-    assert.ok(await page.locator('#account-panel #workspace-link + #privacy').isVisible())
-    assert.ok(await page.locator('#account-panel').getByRole('button',{name:/Chat and profile/}).isVisible())
+    assert.deepEqual(await page.locator('#account-panel > button:visible').allInnerTexts(),['Account','Constellation','Settings'])
+    const support=page.locator('#account-panel .appearance + #account-support')
+    assert.equal(await support.innerText(),'Buy me a coffee')
+    assert.equal(await support.getAttribute('href'),'https://buymeacoffee.com/kaikoh')
+    assert.equal(await support.getAttribute('rel'),'noopener noreferrer')
+    assert.equal(await support.getAttribute('target'),'_blank')
+    // Native WebKit must still see the trusted source link when it checks
+    // the pending navigation. Intercept it here without opening a site.
+    await support.evaluate(el=>el.addEventListener('click',event=>event.preventDefault(),{once:true}))
+    await support.click()
+    assert.ok(await support.isVisible())
     assert.ok(await page.locator('#account-panel').evaluate(el=>{
       const rect=el.getBoundingClientRect()
       return rect.left>=0 && rect.top>=0 && rect.right<=innerWidth && rect.bottom<=document.getElementById('account-button').getBoundingClientRect().top &&
@@ -172,8 +183,9 @@ try{
   await doIt('close')
   await doIt('workflows')
   await page.getByRole('button',{name:'New workflow'}).click()
-  await page.locator('.wf-edit input').fill('Daily review')
-  await page.locator('.wf-edit textarea').fill('Highlight open decisions.')
+  await page.getByRole('button',{name:'Instructions only',exact:true}).click()
+  await page.locator('.wf-edit[open] input').fill('Daily review')
+  await page.locator('.wf-edit[open] textarea').fill('Highlight open decisions.')
   await page.getByRole('button',{name:'Save workflow'}).click()
   const library=page.locator('.wf-library')
   await library.getByText('Daily review').waitFor()
@@ -193,7 +205,8 @@ try{
   await doIt('goal-chat')
   await page.getByText('Task finished in fixture.',{exact:false}).first().waitFor()
   await page.locator('#account-button').press('ArrowDown')
-  await page.locator('#account-panel #privacy').press('Enter')
+  await page.locator('#account-panel [data-do=account-page]').press('Enter')
+  await page.locator('#workspace-account #privacy').press('Enter')
   assert.ok(await page.locator('#account-panel').isHidden())
   await page.fill('#name','Mira')
   await doIt('save-settings')

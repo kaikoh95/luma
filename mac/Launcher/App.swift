@@ -886,7 +886,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
         guard hub?.ready == true, webView === web, importPanel == nil, window.attachedSheet == nil,
-              !parameters.allowsMultipleSelection, !parameters.allowsDirectories,
+              !parameters.allowsDirectories, !parameters.allowsMultipleSelection || NoteAudio.isEditor(webView.url),
               ChatFilePicker.allows(frame: frame.request.url, page: webView.url, main: frame.isMainFrame)
         else { completionHandler(nil); return }
         Task { @MainActor in
@@ -902,7 +902,8 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
                 default: completionHandler(nil); return
                 }
             }
-            guard importPanel == nil, canUseLocalDocument(webView, from: frame)
+            guard importPanel == nil, canUseLocalDocument(webView, from: frame),
+                  parameters.allowsMultipleSelection == (kind == .note(.attachment))
             else { completionHandler(nil); return }
             chooseFile(in: webView, frame: frame, kind: kind, completion: completionHandler)
         }
@@ -933,24 +934,29 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             panel.title = "Insert text file"
             panel.message = "Choose a UTF-8 text, Markdown or CSV file up to 20,000 bytes. Its text will be inserted here and saved with this note."
             extensions = NoteAudio.textTypes
+        case .note(.attachment):
+            panel.title = "Attach files to this note"
+            panel.message = "Choose up to 10 files, each up to 32 MiB. Attachments stay with the note."
+            extensions = []
         case .preview:
             panel.title = "Preview a file"
             panel.message = "Only on this Mac. Text and code up to 512 KiB, PDFs and images up to 32 MiB, audio and video up to 512 MiB."
             extensions = WorkPreviewPicker.extensions
         }
-        panel.prompt = kind == .preview ? "Preview" : kind == .note(.text) ? "Insert" : "Review"
+        let attach = kind == .note(.attachment)
+        panel.prompt = attach ? "Attach" : kind == .preview ? "Preview" : kind == .note(.text) ? "Insert" : "Review"
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
-        panel.allowsMultipleSelection = false
+        panel.allowsMultipleSelection = attach
         panel.resolvesAliases = false
-        panel.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0) }
+        if !attach { panel.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0) } }
         importPanel = panel
         panel.beginSheetModal(for: window) { [weak self, weak webView] response in
             guard let self, self.importPanel === panel else { completion(nil); return }
             self.importPanel = nil
             guard response == .OK, self.hub?.ready == true, let webView, self.web === webView,
                   ChatFilePicker.allows(frame: frame.request.url, page: webView.url, main: frame.isMainFrame),
-                  panel.urls.count == 1, let url = panel.url
+                  attach || panel.urls.count == 1, let url = panel.urls.first
             else { completion(nil); return }
             if kind == .chat {
                 completion(webView.url?.path != "/notes" && !NoteAudio.isEditor(webView.url) && ChatFilePicker.isDocument(url) ? [url] : nil)
@@ -966,10 +972,21 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
                 }
                 guard case .note(let noteKind) = kind,
                       await self.audio.fileGesture(webView, frame: frame, selected: true) == noteKind,
-                      self.canUseLocalDocument(webView, from: frame),
-                      noteKind == .text ? NoteAudio.textFile(url) : NoteAudio.transcriptFile(url)
-                else { completion(nil); return }
-                completion([url])
+                      self.canUseLocalDocument(webView, from: frame) else { completion(nil); return }
+                switch noteKind {
+                case .text: completion(NoteAudio.textFile(url) ? [url] : nil)
+                case .transcript: completion(NoteAudio.transcriptFile(url) ? [url] : nil)
+                case .attachment:
+                    guard NoteAudio.attachmentFiles(panel.urls) else {
+                        completion(nil)
+                        let alert = NSAlert()
+                        alert.messageText = "Choose up to 10 files"
+                        alert.informativeText = "Choose nonempty files up to 32 MiB each. Folders, aliases and links are unavailable."
+                        _ = await alert.beginSheetModal(for: self.window)
+                        return
+                    }
+                    completion(panel.urls)
+                }
             }
         }
     }

@@ -6,19 +6,20 @@ Open **Notes** on your coordinator or in the linked owner web workspace. Choose 
 
 If another device saves an edit first, your draft stays open and Luma refuses to overwrite the newer version. Choose **Save a copy** to retain both versions.
 
-Each editor has a dedicated page. Use headings, emphasis, lists, quotes and checkboxes, or switch to **Markdown** for source editing. Check **Saved** before leaving. Text autosaves after a short pause. Use Command or Control + S to save immediately. A link to a saved note contains its ID and still requires owner access to that Constellation. If offline, keep the page open and reconnect. Unsaved text cannot be recovered from browser storage after closing the page.
+Each editor has a dedicated page. Choose a paragraph or heading level 1–6. Use underline, links, inline code, code blocks, lists, quotes and checkboxes, or switch to **Markdown** for source editing. Check **Saved** before leaving. Text autosaves after a short pause. Use Command or Control + S to save immediately. A link to a saved note contains its ID and still requires owner access to that Constellation. If offline, keep the page open and reconnect. Unsaved text cannot be recovered from browser storage after closing the page.
 
 ## Commands while writing
 
 Type `/` on a new line or after a space. Keep typing to narrow the menu, move with the arrow keys, then press Enter or tap an option. Escape closes the menu and keeps your text. Commands also work in Markdown mode. URLs and fenced code stay literal.
 
 - **Checklist**, **Bulleted list**, **Numbered list**, **Heading** and **Quote** start a block. In rich text, Backspace at the beginning of a formatted line clears the marker. Enter on an empty list item returns to plain text.
-- **Diagram** opens a drawing canvas. Add shapes, labels and arrows, then choose **Insert diagram**. Click the drawing to edit it. Markdown keeps the drawing as a `luma-diagram` block.
+- **Diagram** opens a drawing canvas. Add shapes, labels and arrows, then choose **Insert diagram**. Click the drawing to edit it or choose **Delete diagram**. Use Undo to restore it. Markdown keeps the drawing as a `luma-diagram` block.
 - **Table** inserts a Markdown table. Type over the selected heading, then use Tab or Shift + Tab to move between cells.
-- **Date** and **Time** use the current date and time on the device where you are writing.
+- **Date** opens a calendar. Pick a day or choose **Today**. **Time** inserts the current local time.
 - **Workflow** opens the saved prompt picker in Writing tools. Type `/workflow` or use the toolbar.
 - **Ask AI** opens the writing tools when a writer is available. Review the model and prompt before generating a preview. You can also select text and choose **Ask AI about selection**.
 - **Record audio** and **Record screen** open recording setup. Available inputs depend on your browser and operating system. Recording begins after you approve the sources.
+- **Attach files** adds images, audio, video or other files to the note. You can also use the paperclip, drop files or paste an image. Owners can attach up to 10 files per note, 32 MiB per file and 256 MiB across the notebook. The coordinator stores files separately. Writing tools receive only the text you choose. Clearing the text keeps your files. To remove one, select **Remove** and confirm.
 - **Insert text file** reads UTF-8 text, Markdown or CSV locally. The inserted text becomes part of the saved note. The original file stays on this device. For a longer transcript, use **Review transcript** and select a passage.
 
 ## Find a note
@@ -82,7 +83,7 @@ Choose **Import transcript** for a UTF-8 TXT, WebVTT, SRT or supported JSON expo
 ## Review a longer transcript
 
 1. Keep the original in a file you control. On supported Macs, use **Save Text…** in the transcription window to save the edited transcript to a new local UTF-8 file.
-2. In a note, expand **Review a transcript** and paste up to 160,000 characters. This is a temporary working copy. It disappears when you leave the editor. Some emoji count as multiple characters.
+2. In a note, type `/transcript`, choose **Review transcript** and paste up to 160,000 characters. This is a temporary working copy. It disappears when you leave the editor. Some emoji count as multiple characters.
 3. Browse passages or highlight up to 4,500 characters. Compare the excerpt with the original. Choose **Insert into note** to add the exact text. The note still has a 5,000-character limit.
 4. For an AI preview, choose **Review in Writing tools**. Check the displayed excerpt, model and processing location. Select a tool and consent to sending the excerpt. Only that passage goes into this request. The model cannot know what happened in the rest of the meeting.
 5. Review the suggestion, add any useful text and save the note. Choose **Use note instead** to return to full-note previews.
@@ -91,7 +92,7 @@ Changing the transcript clears your staged excerpt and consent. Keep names and d
 
 ## Use the writing tools
 
-Expand **Writing tools**. Check the displayed coordinator and model. Choose **Scan for models** to refresh its list. Choose a provider for this preview or **Make default for Notes** on that coordinator. **Follow Agent** restores automatic preference. External providers and native CLI accounts can incur charges.
+Expand **Writing tools**. Choose the machine and provider for this preview. Select a model and effort level when the provider supports them. Leave the defaults to follow the settings on that machine. Update Luma on older paired computers if they cannot run previews. **Scan for models** refreshes the coordinator’s list. **Make default for Notes** saves your coordinator provider preference. **Follow Agent** restores automatic preference. External providers and native CLI accounts can incur charges.
 
 | Tool | What to review |
 | --- | --- |

@@ -386,6 +386,7 @@ async function interactiveBackground(){
   })
   const view={op:'browserSurface',...ids,handoffId:'public-tab'}
   const inspect={...view,input:{op:'inspect'}}
+  await surface.locator('.bs-controls summary').click()
   await surface.getByRole('button',{name:/View results/}).click()
   await surface.getByRole('button',{name:'Click once',exact:true}).waitFor()
   assert.deepEqual(await operations(),[inspect])

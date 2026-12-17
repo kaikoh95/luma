@@ -103,7 +103,9 @@
 - On Mac, choose **All Chats** from the menu bar with Luma hidden. Check **File → Transcribe Recording** on macOS 26 or later.
 - In **Install on another device**, visit GitHub and check Back from the QR code, AI prompt and install steps. Only the explicit copy button should change the clipboard.
 - Choose a workflow and a note with `@`. Check the exact copies in the sent message. Test a machine change and disconnection before sending.
-- Test chats, goals, schedules and workflow edits in both the app and web workspace.
+- Open **Settings → Account** in the desktop and web workspaces. Reload the page, return to Settings, and check the sidebar account menu at phone and desktop sizes. Verify the appearance choices and support link stay together.
+- In **Work on screen**, check that Enter and **Review task** open the same review. Verify typing with an input method and holding Enter do not submit twice.
+- Test chats, goals, schedules and workflow edits in both the app and web workspace. Use a visual workflow with two phases, a Human question and an unavailable AI choice. Check that the pending banner remains available off the chat, that each decision resumes only its own step, and that declining prevents dispatch.
 - Check the portal at 320 and 390 pixels, then at desktop width. Open a page link and reload it. Confirm the keyboard focus ring follows the control.
 - Attach to a disposable tmux session, type, detach and confirm the session survives. Check that revoking access ends input.
 - Record a short sample with permission. Stop, play the file and check that it stays on the original computer.

@@ -263,6 +263,13 @@ struct NavigationTests {
             expect(localLink, true)
             expect(localLink, false, false)
             localLink.href = '/install?download=1'; expect(localLink, false)
+            host.insertAdjacentHTML('beforeend', '<div id="app"><aside><div id="account-panel"><a id="account-support" target="_blank" rel="noopener noreferrer"><b>Buy me a coffee</b></a></div></aside></div>')
+            const support = host.querySelector('#account-support')
+            support.href = 'https://buymeacoffee.com/kaikoh'
+            expect(support, true)
+            expect(support, false, false)
+            support.href += '?tracking=true'
+            expect(support, false)
             host.remove()
             return true
             """, arguments: ["latest":latest, "allowed":allowed], contentWorld: world)
@@ -448,12 +455,13 @@ struct NavigationTests {
 
     static func run() async throws {
         let names = ["home", "overview", "chats", "browsers", "pool", "goals", "clipboard", "schedules", "workflows", "activity", "notes", "advanced",
-                     "usage", "settings", "install", "tailscale", "pair", "join"]
+                     "usage", "settings", "account", "install", "tailscale", "pair", "join"]
         precondition(Set(Screen.allCases.map(\.rawValue)) == Set(names))
         for name in names {
             precondition(Screen(url: URL(string: "luma://open/" + name)!)?.rawValue == name)
         }
         precondition(Screen(url: URL(string: "luma://open/accounts")!) == .pool)
+        precondition(Screen(url: URL(string: "luma://open/settings/account")!) == .account)
         precondition(Screen(url: URL(string: "luma://open/settings/accounts")!) == .pool)
         precondition(Screen(url: URL(string: "luma://open/settings/machine-pool")!) == .pool)
         precondition(Screen(url: URL(string: "luma://open/history")!) == .activity)

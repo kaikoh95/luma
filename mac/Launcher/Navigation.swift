@@ -5,7 +5,7 @@ import WebKit
 @MainActor
 final class DashboardNavigation {
     enum Screen: String, CaseIterable {
-        case home, overview, chats, browsers, pool, goals, clipboard, schedules, workflows, activity, notes, advanced, usage, settings, install, tailscale, pair, join
+        case home, overview, chats, browsers, pool, goals, clipboard, schedules, workflows, activity, notes, advanced, usage, settings, account, install, tailscale, pair, join
 
         init?(url: URL) {
             // Match the canonical spelling before decoding. No credentials, ports,
@@ -19,7 +19,7 @@ final class DashboardNavigation {
                 "constellation": "pool", "settings/constellation": "pool",
                 "accounts": "pool", "settings/accounts": "pool", "settings/machine-pool": "pool",
                 "settings/pool": "pool", "settings/machines": "pool", "history": "activity",
-                "settings/history": "activity", "settings/activity": "activity"
+                "settings/account": "account", "settings/history": "activity", "settings/activity": "activity"
             ]
             self.init(rawValue: aliases[name] ?? name)
         }
@@ -205,6 +205,8 @@ enum DashboardLink {
                 if (link.matches('main[data-page="chat"] #agent-handoff #handoff-site > a#handoff-open-site[href]')) return true
                 if (link.matches('dialog#dialog[open] #modal .modal-body a#workspace-signin[href]'))
                     return link.href.split('#')[0] === 'https://luma.kaikoh.io/workspace' && (!link.hash || /^#(device=|pair=)/.test(link.hash))
+                if (link.matches('#app > aside #account-panel > a#account-support[href]'))
+                    return link.href === '\(support.absoluteString)'
                 if (!link.matches('dialog#dialog[open] #modal .modal-body > footer.settings-help > a[href]')) return false
                 return (link.id === 'self-hosting-guide' && link.href === '\(guide.absoluteString)') ||
                     (link.id === 'support-luma' && link.href === '\(support.absoluteString)')

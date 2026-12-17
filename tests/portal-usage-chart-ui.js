@@ -18,7 +18,7 @@ await page.route('**/*',route=>{
   if(origin==='https://portal.test'){
     if(pathname==='/workspace.js') return route.fulfill({body:'',contentType:'text/javascript'})
     if(pathname==='/workspace') return route.fulfill({path:'site/public/workspace.html'})
-    if(['/workspace-view.js','/workspace-routes.js','/workspace.css','/usage-search.js','/browser-review.js','/browser-surface.js','/browser-surface.css','/browser-review.css','/conductor.js','/conductor.css','/voice-session.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/usage-report.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js','/agent-files.js','/agent-routing.css','/agent-routing.js','/session-view.js','/workspace-home.css','/chat-history.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/diagram.js','/constellation.css','/constellation.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js'].includes(pathname) || /^\/usage-chart\.(js|css)$/.test(pathname)){
+    if(['/workspace-view.js','/workspace-routes.js','/workspace.css','/usage-search.js','/browser-review.js','/browser-surface.js','/browser-surface.css','/browser-review.css','/conductor.js','/conductor.css','/voice-session.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/usage-report.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js','/note-attachments.js','/agent-files.js','/agent-routing.css','/agent-routing.js','/session-view.js','/workspace-home.css','/chat-history.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/workflow-plan.js','/workflow-canvas.js','/workflow-canvas.css','/diagram.js','/constellation.css','/constellation.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js'].includes(pathname) || /^\/usage-chart\.(js|css)$/.test(pathname)){
       const dir=pathname.startsWith('/workspace') && pathname!=='/workspace-home.css'?'site/public':'web'
       return route.fulfill({path:fileURLToPath(new URL('../'+dir+pathname,import.meta.url))})
     }
@@ -173,6 +173,7 @@ async function chatIndex(){
     const tab=library.getByRole('group',{name:'Filter chats'}).getByRole('button',{name,exact:true})
     await tab.press('Enter')
     assert.equal(await tab.getAttribute('aria-pressed'),'true')
+    assert.equal(await tab.locator('.cl-count').innerText(),String(count))
     assert.equal(await rows.count(),count)
     assert.equal(await library.getByRole('status').textContent(),count+' of 4')
   }
@@ -187,7 +188,9 @@ async function chatIndex(){
   await filter('Paused',1)
   assert.match(await rows.innerText(),/Saved thoughts/)
   await filter('All',4)
+  assert.deepEqual(await library.locator('.cl-count').allTextContents(),['4','1','1','1','0'])
   await search.fill('studio RESUME')
+  assert.deepEqual(await library.locator('.cl-count').allTextContents(),['1','1','0','0','0'])
   assert.equal(await rows.count(),1)
   await search.evaluate(el=>{el.setSelectionRange(1,4);window.updateIndex()})
   assert.deepEqual(await search.evaluate(el=>[el===document.activeElement,el.selectionStart,el.selectionEnd]),[true,1,4])

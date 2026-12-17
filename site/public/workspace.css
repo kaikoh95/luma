@@ -916,7 +916,7 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   & #chat-file-status.warn{color:var(--error)}
 
   /* Usage, machine pool and activity */
-  & :is(.usage-info,.progress-panel,#ready-progress,.advanced-picker,#agent-management,#agent-form header,#agent-handoff,.auto-empty,#clips .clip-empty,#organizer .org-empty){
+  & :is(.usage-info,.progress-panel,#ready-progress,.advanced-picker,#agent-form header,#agent-handoff,.auto-empty,#clips .clip-empty,#organizer .org-empty){
     background:linear-gradient(125deg,#1a302b,var(--surface) 78%);border-color:#314c46;color:var(--ink)
   }
   & :is(.advanced-picker label,#ready-progress>p,.usage-search svg,.tag){color:var(--copy)}
@@ -988,8 +988,14 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   }
 }
 
-.workspace-header-actions {display:flex;align-items:center;gap:6px}
-.workspace-header-divider {width:1px;height:18px;background:var(--line,#82948d60);margin-inline:2px}
+.workspace-header-actions {display:flex;align-items:center;gap:6px;justify-self:end}
+.workspace-updates{display:contents}
+.topbar:has(>#luma-agent:not([hidden])){
+  &>.grow{display:none}
+  & .workspace-updates{display:grid;grid-column:1/-1;grid-template-columns:minmax(0,1fr);align-items:center;gap:6px}
+  & .workspace-updates>:not(#refresh){grid-column:1;max-width:100%;white-space:normal}
+  & #refresh{grid-area:1/2}
+}
 .workspace-support {display:grid;place-items:center;width:42px;height:42px;border-radius:50%;background:#ffde76;color:#152940}
 .workspace-support svg {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #rail #account-button .member-account-label {display:none}
@@ -1002,6 +1008,5 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
 @media(max-width:370px){
   .topbar .brand{margin:0;gap:5px;font-size:20px}
   .workspace-header-actions{gap:4px}
-  .workspace-header-divider{display:none}
   .topbar #account-login{padding:0 10px;gap:4px}
 }

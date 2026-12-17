@@ -81,6 +81,8 @@ await portalFixture(async({page,settled,refresh,history})=>{
   await page.setViewportSize({width:320,height:568})
   await page.click('#sidebar-toggle')
   await menu.press('ArrowDown')
+  assert(await page.locator('#account-panel [data-nav=account]:focus').isVisible())
+  await page.keyboard.press('Tab')
   assert(await page.locator('#account-panel [data-nav=machines]:focus').isVisible())
   await page.keyboard.press('Tab')
   assert(await page.locator('#account-panel [data-nav=settings]:focus').isVisible())

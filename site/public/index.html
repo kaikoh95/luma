@@ -93,6 +93,7 @@
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
     <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="logout" viewBox="0 0 24 24"><path d="M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5M9 12h12m-4-4 4 4-4 4"/></symbol>
     <symbol id="external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
     <symbol id="laptop" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="12" rx="2"/><path d="M4 16 2 19a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1l-2-3"/></symbol>
     <symbol id="desktop" viewBox="0 0 24 24"><rect x="2" y="3.5" width="20" height="14" rx="2.5"/><path d="M12 18v3m-4 0h8"/></symbol>
@@ -134,7 +135,11 @@
           <button id="account-button" type="button" aria-controls="account-panel" aria-expanded="false" hidden>
             <svg aria-hidden="true"><use href="#user"/></svg>Account
           </button>
-          <div id="account-panel" hidden><a id="account-settings-link" href="/account"><svg aria-hidden="true"><use href="#user"/></svg>Settings</a></div>
+          <div id="account-panel" hidden>
+            <a id="account-settings-link" href="/account"><svg aria-hidden="true"><use href="#user"/></svg>Settings</a>
+            <button type="button" id="menu-signout" hidden><svg aria-hidden="true"><use href="#logout"/></svg>Sign out</button>
+            <small id="menu-logout-scope" hidden>Also signs you out of kaikoh.io in this browser.</small>
+          </div>
         <a href="#google-questions" id="unavailable" hidden><svg aria-hidden="true"><use href="#info"/></svg>Sign-in unavailable</a>
         </div>
       </div>
@@ -216,7 +221,7 @@
             <span id="passkey-status" role="status"></span>
           </div>
           <p id="logout-scope" hidden>Signing out here also signs you out of kaikoh.io in this browser. Other apps stay signed in.</p>
-          <button type="button" id="signout" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5M9 12h12m-4-4 4 4-4 4"/></svg>Sign out</button>
+          <button type="button" id="signout" hidden><svg aria-hidden="true"><use href="#logout"/></svg>Sign out</button>
       </div>
     </section>
     <div id="luma-landing">

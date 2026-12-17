@@ -47,7 +47,8 @@ async function exercise(apple){
     const open=async()=>{
       if(!await page.isVisible('#account-button')) await page.click('header [data-do=sidebar]')
       await page.click('#account-button')
-      await page.click('#account-panel #privacy')
+      await page.click('#account-panel [data-do=account-page]')
+      await page.click('#workspace-account #privacy')
       assert(await page.locator('#model-manual').isVisible())
       assert(await page.locator('#local-model').isHidden())
       assert.match(await page.innerText('#dialog [data-do="agent-setup"]'),/Models by feature/)
@@ -63,6 +64,7 @@ async function exercise(apple){
       await page.locator('#model-status').filter({hasText:match}).waitFor()
     }
     const ask=async reply=>{
+      await page.goBack()
       await page.fill('#input','What is a quiet evening activity?')
       await page.press('#input','Enter')
       await page.getByText(reply,{exact:true}).last().waitFor()
