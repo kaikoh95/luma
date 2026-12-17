@@ -70,6 +70,8 @@ export async function attachment(task,clip,active,update){
   return new Blob([file],{type:playable(clip)?clip.mime:'application/octet-stream'})
 }
 
+const clipBytes=task=>(clip,active,update)=>attachment(task,clip,active,update)
+
 async function asPNG(blob){
   if(blob.type==='image/png') return blob
   const bitmap=await createImageBitmap(blob)
@@ -83,10 +85,12 @@ async function asPNG(blob){
   }finally{bitmap.close()}
 }
 
-export function clipboardPanel({task,run,status}){
-  const root=document.getElementById('clips')
+export function clipboardPanel({task,run,status,root=document.getElementById('clips'),openPage,
+    readFile=clipBytes(task),nativeCopy}){
+  const quick=!!openPage
   const header=node('div','page-title'),refresh=button('Refresh',()=>navigate(expired?[]:pages),'minor','refresh')
-  header.append(node('h1',null,'Clipboard'),refresh)
+  header.append(node(quick?'h2':'h1',null,quick?'Clipboard history':'Clipboard'),refresh)
+  if(quick) header.append(button('Open full Clipboard',openPage,'minor'))
   const intro=node('p',null,'Shared by your devices. This browser never reads your clipboard.')
   const retention=node('small','clip-retention')
   retention.hidden=true
@@ -116,10 +120,10 @@ export function clipboardPanel({task,run,status}){
   const latest=button('Back to latest',()=>navigate([]),'quiet')
   pager.hidden=true
   pager.append(newer,number,older,latest)
-  root.replaceChildren(header,intro,retention,form,filters,info,pager,initial,results)
+  root.replaceChildren(header,...(quick?[]:[intro,retention]),form,filters,info,pager,initial,results)
   let generation=0,account,devices=new Map(),items=[],filter='all',enabled,loading,busy,preview
   let self,pages=[],cursor,expired=false
-  const visible=()=>!root.hidden && !document.hidden && root.getClientRects().length>0
+  const visible=()=>!root.closest('[hidden],[inert]') && !document.hidden && root.getClientRects().length>0
   const source=clip=>devices.get(clip.from)||'Your device'
   function report(text,warn=false){
     feedback.textContent=text
@@ -246,7 +250,7 @@ export function clipboardPanel({task,run,status}){
           }
           blob=new Blob([clip.text],{type:'text/plain'})
         }else{
-          blob=await attachment(task,clip,active,n=>{
+          blob=await readFile(clip,active,n=>{
             progress.value=n
             report(size(n)+' of '+size(clip.size))
           })
@@ -260,7 +264,13 @@ export function clipboardPanel({task,run,status}){
     }
     async function perform(){
       if(copy){
-        if(globalThis.ClipboardItem && navigator.clipboard?.write){
+        if(!plain && nativeCopy){
+          await run(async()=>{
+            active()
+            if(!await nativeCopy(clip)) throw Error('Clipboard copy cancelled.')
+            active()
+          },false)
+        }else if(globalThis.ClipboardItem && navigator.clipboard?.write){
           const type=plain?'text/plain':'image/png'
           const data=prepare()
           data.catch(()=>{})
@@ -309,11 +319,12 @@ export function clipboardPanel({task,run,status}){
     const controls=node('div','clip-tools')
     const add=(label,mode,symbol)=>{
       const item=button(label,()=>action(clip,mode,item,entry),'minor',symbol)
+      item.dataset.clipAction=mode
       if(mode==='preview') item.setAttribute('aria-expanded','false')
       controls.append(item)
     }
     if(playable(clip)) add('Preview','preview')
-    if(plain || (clip.kind==='image' && playable(clip) && globalThis.ClipboardItem && navigator.clipboard?.write))
+    if(plain || (clip.kind==='image' && playable(clip) && (nativeCopy || globalThis.ClipboardItem && navigator.clipboard?.write)))
       add(plain?'Copy':'Copy image','copy','copy')
     if(!plain) add('Download','download','download')
     entry.append(thumb,content,controls)
@@ -342,6 +353,21 @@ export function clipboardPanel({task,run,status}){
     filters.append(option)
   }
   search.oninput=draw
+  if(quick) root.addEventListener('keydown',event=>{
+    if(event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    const controls=[...results.querySelectorAll('.clip-row')].map(row=>
+      row.querySelector('[data-clip-action=copy], [data-clip-action=download]'))
+    if(!controls.length) return
+    const index=controls.indexOf(document.activeElement)
+    if(event.key==='Enter' && event.target===search){
+      event.preventDefault()
+      controls[0].click()
+    }else if(['ArrowDown','ArrowUp'].includes(event.key) && (event.target===search || index>=0)){
+      event.preventDefault()
+      const next=event.key==='ArrowDown'?controls[Math.min(index+1,controls.length-1)]:controls[index-1]
+      ;(next||search).focus()
+    }
+  })
   async function load(path=pages){
     if(loading || busy || !visible()) return
     const version=generation,before=path.at(-1)
@@ -390,9 +416,9 @@ export function clipboardPanel({task,run,status}){
     account=state.account?.id
     self=state.self
     devices=new Map((state.devices||[]).filter(d=>!d.shared && d.accountId===account).map(d=>[d.id,d.name]))
-    if(visible() && !expired) void load()
+    if(!quick && visible() && !expired) void load()
   }
   new MutationObserver(()=>{if(root.hidden) reset()}).observe(root,{attributes:true,attributeFilter:['hidden']})
   document.addEventListener('visibilitychange',()=>{if(document.hidden) reset()})
-  return {render,reset,open:()=>load()}
+  return {render,reset,open(){search.focus({preventScroll:true});return load()}}
 }

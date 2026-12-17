@@ -41,6 +41,8 @@ final class ClipboardHistory {
     private AlertDialog dialog;
     private LinearLayout content, history;
     private int limit = 12;
+    private boolean quick;
+    private String query = "", filter = "all";
     final Button entry;
 
     ClipboardHistory(Activity activity, Design style, Hub hub, Runnable refresh, Send send,
@@ -112,13 +114,19 @@ final class ClipboardHistory {
         enabled = false;
     }
 
-    void open() {
+    void open() { open(false); }
+    void openQuick() { open(true); }
+
+    private void open(boolean compact) {
         if (dialog != null && dialog.isShowing()) return;
+        quick = compact;
+        query = "";
+        filter = "all";
         ScrollView scroll = new ScrollView(activity);
         content = d.layout(false);
         d.pad(content, 20, 12);
         scroll.addView(content);
-        dialog = new AlertDialog.Builder(activity).setTitle("Shared clipboard")
+        dialog = new AlertDialog.Builder(activity).setTitle(quick ? "Clipboard history" : "Shared clipboard")
             .setView(scroll).setPositiveButton("Close", null).create();
         dialog.setOnDismissListener(x -> {
             if (x == dialog) { history = content = null; dialog = null; displayed = null; }
@@ -126,8 +134,10 @@ final class ClipboardHistory {
         panel();
         dialog.show();
         // The initial consent panel has no text field. Its replacement needs the keyboard.
-        if (dialog.getWindow() != null)
+        if (dialog.getWindow() != null) {
             dialog.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+            if (quick) dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        }
     }
 
     private void syncOption(boolean attachments) {
@@ -155,6 +165,56 @@ final class ClipboardHistory {
         setBusy(false);
         displayed = null;
         limit = 12;
+        if (quick) {
+            d.add(content, d.button("Open full Clipboard", TEAL, MINT, v -> {
+                dismiss();
+                open();
+            }), 5);
+            if (!enabled) {
+                d.add(content, d.label("Enable shared history in Clipboard to see your clips.", 15, MUTED, false), 10);
+                return;
+            }
+            EditText search = d.field("Search clipboard history", 1800);
+            search.setSingleLine(true);
+            search.setText(query);
+            d.add(content, search, 8);
+            android.widget.HorizontalScrollView scroller = new android.widget.HorizontalScrollView(activity);
+            scroller.setHorizontalScrollBarEnabled(false);
+            LinearLayout filters = d.layout(true);
+            String[] kinds = {"all", "text", "image", "audio", "video", "file"};
+            String[] names = {"All", "Text", "Images", "Audio", "Video", "Files"};
+            for (int i = 0; i < kinds.length; i++) {
+                String kind = kinds[i];
+                Button choice = d.button(names[i], TEAL, filter.equals(kind) ? MINT : SOFT, v -> {
+                    filter = kind;
+                    limit = 12;
+                    for (int index = 0; index < kinds.length; index++) {
+                        android.view.View child = filters.getChildAt(index);
+                        boolean selected = filter.equals(kinds[index]);
+                        child.setSelected(selected);
+                        child.setBackground(d.shape(selected ? MINT : SOFT, 12, false));
+                    }
+                    renderClips();
+                });
+                choice.setSelected(filter.equals(kind));
+                d.inline(filters, choice, i == 0 ? 0 : 5, false);
+            }
+            scroller.addView(filters);
+            d.add(content, scroller, 8);
+            search.addTextChangedListener(new TextWatcher() {
+                public void beforeTextChanged(CharSequence value, int start, int removed, int added) {}
+                public void onTextChanged(CharSequence value, int start, int before, int added) {
+                    query = value.toString();
+                    limit = 12;
+                    renderClips();
+                }
+                public void afterTextChanged(Editable value) {}
+            });
+            history = d.layout(false);
+            d.add(content, history, 10);
+            renderClips();
+            return;
+        }
         if (!supported) {
             d.add(content, d.label("Update your coordinator to share clipboard text over Luma sync.", 15, MUTED, false), 4);
             return;
@@ -219,17 +279,22 @@ final class ClipboardHistory {
     }
 
     private void renderClips() {
-        String key = clips.toString() + limit;
+        String key = clips.toString() + limit + "|" + filter + "|" + query;
         if (history == null || key.equals(displayed)) return;
         displayed = key;
         history.removeAllViews();
-        if (clips.length() == 0)
-            d.add(history, d.label("Your shared history is empty.", 15, MUTED, false), 12);
-        for (int i = 0; i < Math.min(limit, clips.length()); i++) {
+        int matches = 0;
+        String term = query.trim().toLowerCase(java.util.Locale.ROOT);
+        for (int i = 0; i < clips.length(); i++) {
             JSONObject clip = clips.optJSONObject(i);
             if (clip == null) continue;
             String text = clip.optString("text"), id = clip.optString("id");
             String from = deviceName.apply(clip.optString("from"));
+            String kind = clip.optString("kind", "text");
+            if (!media && !"text".equals(kind)) continue;
+            if (quick && ((!filter.equals("all") && !filter.equals(kind)) ||
+                !(text + " " + clip.optString("name") + " " + from).toLowerCase(java.util.Locale.ROOT).contains(term))) continue;
+            if (++matches > limit) break;
             try {
                 from += "  ·  " + Instant.parse(clip.getString("createdAt")).atZone(ZoneId.systemDefault())
                         .format(DateTimeFormatter.ofPattern("MMM d · HH:mm"));
@@ -251,7 +316,7 @@ final class ClipboardHistory {
                 if (file) files.copy(clip);
                 else copy(text);
             }), 0, true);
-            d.inline(controls, d.button("Delete", RUST, SOFT, v ->
+            if (!quick) d.inline(controls, d.button("Delete", RUST, SOFT, v ->
                     new AlertDialog.Builder(activity).setTitle("Delete for your account?")
                         .setMessage("This removes the item from shared history across your account.")
                         .setPositiveButton("Delete", (a, w) -> send.request("delete", id, () -> {}))
@@ -261,14 +326,16 @@ final class ClipboardHistory {
                 d.add(card, d.button("Save as…", INK, SOFT, v -> files.saveAs(clip)), 7);
                 if ("image".equals(clip.optString("kind")))
                     d.add(card, d.button("Preview image", TEAL, MINT, v -> files.preview(clip)), 7);
-            } else d.add(card, d.button("Use in AI writing", TEAL, MINT, v -> {
+            } else if (!quick) d.add(card, d.button("Use in AI writing", TEAL, MINT, v -> {
                 if (!enabled) return;
                 dismiss();
                 write.accept(text);
             }), 7);
             d.add(history, card, 11);
         }
-        if (clips.length() > limit)
+        if (matches == 0)
+            d.add(history, d.label(clips.length() == 0 ? "Your shared history is empty." : "No matching clips.", 15, MUTED, false), 12);
+        if (matches > limit)
             d.add(history, d.button("Show more", TEAL, MINT, v -> { limit += 12; renderClips(); }), 11);
     }
 

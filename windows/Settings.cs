@@ -22,6 +22,10 @@ sealed partial class MainWindow {
             if (!busy && !repeat) stop.PerformClick();
             return true;
         }
+        if (keyData==(Keys.Alt | Keys.Shift | Keys.V)) {
+            if (!repeat) OpenQuickClipboard();
+            return true;
+        }
         if (keyData==(Keys.Control | Keys.R)) {
             if (!busy && !repeat) _ = Run(refreshOnly:true);
             return true;

@@ -164,11 +164,10 @@
 })()
 
 // Keep the select itself in the form. Use one transient top-layer list for
-// fine pointers and for the compact machine pickers in chat. Leave forced
-// colors and other touch form fields to the system.
+// pointer and keyboard input. Leave forced colors and explicitly native
+// controls to the system.
 ;(()=>{
   if(!HTMLElement.prototype.showPopover) return
-  const desktop=matchMedia('(pointer:fine) and (forced-colors:none)')
   let active
   function open(event){
     const field=event.target
@@ -176,13 +175,13 @@
         field.matches(':disabled') || !field.length) return
     const style=getComputedStyle(field).getPropertyValue('--luma-field').trim()
     const machine=style==='machine'
-    if(!machine && (style!=='picker' || !desktop.matches)) return
+    if(!machine && style!=='picker') return
     const keys=event.type==='keydown'
     if(keys){
       if(event.isComposing || event.ctrlKey || event.metaKey || event.shiftKey ||
           !(['Enter',' ','F4'].includes(event.key) || (event.altKey && event.key==='ArrowDown'))) return
     }else if(event.button!==0 || event.ctrlKey ||
-        (event.type==='pointerdown'?(!machine || event.pointerType!=='touch'):event.sourceCapabilities?.firesTouchEvents)) return
+        (event.type==='pointerdown'?event.pointerType==='mouse':event.sourceCapabilities?.firesTouchEvents)) return
     event.preventDefault()
     event.stopPropagation()
     if(active?.field===field) return active.close()
@@ -343,6 +342,19 @@
     for(let node=field.parentElement;node;node=node.parentElement)
       observer.observe(node,{childList:true,attributes:true,attributeFilter:['hidden','inert','open']})
   }
+  // A caption still names and focuses its field. Opening belongs to the
+  // select itself, including when the select is nested inside its label.
+  document.addEventListener('click',event=>{
+    if(!event.isTrusted || event.defaultPrevented) return
+    const label=event.target.closest?.('label')
+    const field=label?.control
+    if(event.target===active?.field){event.preventDefault();return}
+    if(!(field instanceof HTMLSelectElement) || event.target===field || field.matches(':disabled') ||
+       event.target.closest('a,button') || label.matches('.picker,.la-machine')) return
+    if(!['picker','machine'].includes(getComputedStyle(field).getPropertyValue('--luma-field').trim())) return
+    event.preventDefault()
+    field.focus({preventScroll:true})
+  },true)
   document.addEventListener('pointerdown',open,true)
   document.addEventListener('mousedown',open,true)
   document.addEventListener('keydown',open,true)

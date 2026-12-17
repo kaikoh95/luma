@@ -76,6 +76,8 @@ Open **View chat** to follow, steer or stop a goal. Every scheduled run has its 
 
 ## Clipboard history
 
+Open Luma and choose the clipboard icon beside **Chats** for search, type filters and quick copy. Use **Alt+Shift+V** in the portal or on Windows, or **Option+Shift+V** on Mac. The desktop shortcut works while Luma is running in the background. On phones, use the history button or the same shortcut with a hardware keyboard while Luma is open. Choose **Open full Clipboard** for clipboard settings and the full history view.
+
 On [iPhone and Android](docs/mobile.md#sync-copied-items), open **Clipboard** in the native app and enable shared history. Turn on **Sync copied text** and **Sync copied images and files** independently. After copying in another app, return to Luma to sync the latest readable item. A file picker is available for apps that only copy a link.
 
 New supported desktop pairings enable sync by default. Check **Clipboard → Manage** before copying sensitive material. History defaults to 90 days. An authorized browser can display synced clips and download attachments on demand. Luma never watches the browser clipboard.

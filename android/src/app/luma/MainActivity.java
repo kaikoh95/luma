@@ -130,6 +130,16 @@ public final class MainActivity extends Activity {
         });
     }
 
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        if (clipboard != null && !workspace.selected() && event.getKeyCode() == android.view.KeyEvent.KEYCODE_V
+                && event.isAltPressed() && event.isShiftPressed() && !event.isCtrlPressed() && !event.isMetaPressed()) {
+            if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0)
+                clipboard.openQuick();
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putBoolean("workspace", workspace.selected());
@@ -478,6 +488,9 @@ public final class MainActivity extends Activity {
         LinearLayout chatLinks = d.layout(true);
         d.inline(chatLinks, usage.entry, 0, true);
         d.inline(chatLinks, chats.entry, 7, false);
+        Button history = d.button("History", TEAL, MINT, v -> clipboard.openQuick());
+        history.setContentDescription("Clipboard history");
+        d.inline(chatLinks, history, 7, false);
         d.add(page, chatLinks, 8);
         reply = d.label("", 15, TEAL, false);
         reply.setBackground(d.shape(MINT, 17, false));

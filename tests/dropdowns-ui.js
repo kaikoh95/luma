@@ -32,6 +32,9 @@ try{
       window.values=[]
       el.onchange=()=>values.push(el.value)
     })
+    await page.locator('label[for=advanced-machine]').click()
+    assert(await list.isHidden())
+    assert(await machine.evaluate(el=>el===document.activeElement))
     await machine.click()
     assert(await list.isVisible())
     assert.deepEqual(await machine.evaluate(async el=>(await axe.run(el)).violations.map(v=>v.id)),[])
@@ -109,15 +112,20 @@ try{
     await page.close()
   }
   const phone=await browser.newPage({offline:true,hasTouch:true,isMobile:true,viewport:{width:320,height:640}})
-  await phone.setContent('<select id="advanced-machine"><option>Studio</option><option>Work</option></select>')
-  await phone.addStyleTag({path:'web/theme.css'})
+  await phone.setContent('<meta name="viewport" content="width=device-width,initial-scale=1"><dialog class="ar-chat-picker"><div class="ar-chat-fields"><label>Permissions<select><option>Provider default</option><option>Read only</option><option>Workspace write</option></select></label></div></dialog>')
+  for(const path of ['site/public/workspace.css','web/agent-routing.css','web/theme.css']) await phone.addStyleTag({path})
   await phone.addScriptTag({path:'web/theme.js'})
-  const picker=phone.locator('#advanced-machine')
-  await picker.press('Enter')
-  assert.equal(await phone.locator('.luma-dropdown').count(),0)
-  await picker.selectOption('Work')
-  assert.equal(await picker.inputValue(),'Work')
-  // Only the chat machine picker opts into the compact list on touch screens.
+  await phone.locator('dialog').evaluate(el=>el.showModal())
+  const select=phone.locator('select'),menu=phone.getByRole('listbox')
+  await phone.locator('label').tap({position:{x:4,y:6}})
+  assert(await menu.isHidden())
+  await select.tap()
+  await menu.waitFor()
+  const positions=await menu.getByRole('option').evaluateAll(rows=>rows.map(row=>row.getBoundingClientRect().top))
+  assert(positions.every((y,i)=>!i || y>positions[i-1]))
+  await menu.getByRole('option',{name:'Workspace write'}).tap()
+  assert.equal(await select.inputValue(),'Workspace write')
+  // The chat machine picker keeps its compact list on touch screens.
   await phone.evaluate(()=>{
     const viewport=document.createElement('meta')
     viewport.name='viewport'
@@ -130,5 +138,5 @@ try{
   await machineList.getByRole('option',{name:'Work'}).tap()
   assert.equal(await phone.locator('.la-target').inputValue(),'Work')
   assert(await machineList.isHidden())
-  console.log('PASS Themed selects · app, portal, disabled options, keyboard, stale list, modal and touch fallback')
+  console.log('PASS Themed selects · app, portal, disabled options, keyboard, stale list, label focus, modal and touch')
 }finally{await browser.close()}

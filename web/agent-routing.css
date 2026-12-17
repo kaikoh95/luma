@@ -216,9 +216,10 @@ dialog.ar-chat-picker label{display:block;color:var(--ink);font-size:13px;font-w
 dialog.ar-chat-picker label[hidden]{display:none}
 dialog.ar-chat-picker label :is(input,select){
   display:block;box-sizing:border-box;min-width:0;width:100%;margin-top:4px;min-height:40px;color:var(--ink);
-  border:1px solid var(--edge,#ccd8d4);border-radius:11px;padding:8px 10px;background:var(--paper,#f5f8f7);
+  border:1px solid var(--edge,#ccd8d4);border-radius:11px;padding:8px 10px;background-color:var(--paper,#f5f8f7);
   text-overflow:ellipsis;font-weight:440;font-size:14px
 }
+dialog.ar-chat-picker label select{padding-inline-end:38px}
 dialog.ar-chat-picker p{color:var(--dim);font-size:13px;line-height:1.45;margin-top:12px}
 dialog.ar-chat-picker p:empty{display:none}
 dialog.ar-chat-picker p.ar-chat-warning{color:var(--danger,#a23c33)}

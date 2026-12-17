@@ -139,7 +139,7 @@ function chatVoice(trigger,{editor,context,fields,show,result},voice,submit,sess
 
 // The panel owns one foreground conversation. Replies reach it by exact turn,
 // never by title, arrival order, or the machine selected in another chat.
-export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,discover,references,settings,voiceRequest,readBrowser,phonePanel,
+export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,discover,references,settings,voiceRequest,readBrowser,phonePanel,mountClipboard,
   currentChat=()=>undefined,readChat=()=>undefined,renderMessages,popupChat,followUps,mainVoice}){
   const root=document.getElementById('luma-agent')
   root.innerHTML=`<button type="button" class="la-launch" aria-label="Luma" aria-controls="la-panel" aria-haspopup="dialog" aria-expanded="false">${face}</button>
@@ -157,6 +157,10 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     <button class="la-chats" type="button" aria-expanded="false" aria-controls="la-list" hidden>Chats
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
     </button>
+    <button class="la-clipboard-toggle" type="button" aria-label="Clipboard history" title="Clipboard history" aria-expanded="false" aria-controls="la-clipboard" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 3h6v5H9z"/></svg>
+      <svg class="la-clip-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
     <button class="la-pin" data-luma-float type="button" aria-pressed="false" hidden>Float</button>
     <button class="la-view" type="button" aria-label="Open chat" title="Open chat" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7"/></svg>
@@ -166,6 +170,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       <button class="la-new" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>New chat</button>
       <div class="la-threads"></div>
     </div>
+    <section id="la-clipboard" aria-label="Clipboard history" hidden></section>
     <div class="la-body">
       <div class="la-hero"><div class="la-orb">${face}</div>
         <h2 role="status">How can I help?</h2>
@@ -232,6 +237,13 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   const $=s=>panel.querySelector(s)
   const button=root.firstElementChild,hangup=root.lastElementChild,box=$('textarea'),log=$('.la-log'),body=$('.la-body')
   const switcher=$('.la-chats'),list=$('#la-list'),preview=$('.la-preview')
+  const clipRoot=$('#la-clipboard'),clipButton=$('.la-clipboard-toggle')
+  const clipView=mountClipboard?.(clipRoot,()=>toggle(false))
+  clipButton.hidden=!clipView
+  if(clipView){
+    clipButton.setAttribute('aria-keyshortcuts','Alt+Shift+V')
+    clipButton.title='Clipboard history · '+(/Mac|iPhone|iPad/.test(navigator.platform)?'⌥⇧V':'Alt+Shift+V')
+  }
   const live=$('.la-live'),remoteTools=$('.la-remotes')
   const fresh=$('.la-new'),threads=$('.la-threads')
   const trigger=document.createElement('button')
@@ -586,12 +598,18 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   function openList(last=false){
     if(busy || desktop || switcher.hidden) return
     closeActions()
+    closeClipboard()
     list.hidden=false
     switcher.setAttribute('aria-expanded','true')
     renderList()
     ;(listButtons().at(last?-1:0)||switcher).focus()
   }
-  switcher.onclick=()=>list.hidden?openList():closeList(true)
+  switcher.onclick=()=>{
+    closeClipboard()
+    if(list.hidden) openList()
+    else closeList(true)
+  }
+  clipButton.onclick=()=>clipRoot.hidden?openClipboard():closeClipboard(true)
   switcher.onkeydown=event=>{
     if(!['ArrowDown','ArrowUp'].includes(event.key)) return
     event.preventDefault()
@@ -676,10 +694,28 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     event.preventDefault()
     sizePanel(panel.getBoundingClientRect(),...delta)
   }
+  function openClipboard(){
+    if(!scope || !clipView || document.querySelector('dialog[open]')) return false
+    closeList()
+    closeActions()
+    clipRoot.hidden=false
+    clipButton.setAttribute('aria-expanded','true')
+    if(panel.hidden) toggle(true)
+    else draw()
+    void clipView.open()
+    return true
+  }
+  function closeClipboard(focus=false){
+    if(clipRoot.hidden) return
+    clipRoot.hidden=true
+    clipButton.setAttribute('aria-expanded','false')
+    clipView.reset()
+    if(focus) clipButton.focus({preventScroll:true})
+  }
   function toggle(show){
     if(show && !scope) return
     closeList()
-    if(show){
+    if(show && clipRoot.hidden){
       const id=currentChat()
       if(id && id!==lastPageChat && !desktop && !hasDraft() && !busy && !call.state().active){
         const row=sessions.find(r=>r.chatId===id && selectable(r))
@@ -692,6 +728,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       closeActions()
       picker.close()
     }
+    if(!show) closeClipboard()
     if(!show && pinned) floating?.postMessage('restore')
     if(!show){syncBrowser();syncResults();phonePanel?.()}
     panel.hidden=!show
@@ -703,8 +740,10 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       fit()
       draw()
       const primary=desktop?goal:box
-      ;(primary.disabled?$('.la-collapse'):primary).focus({preventScroll:true})
-      bottom()
+      if(clipRoot.hidden){
+        ;(primary.disabled?$('.la-collapse'):primary).focus({preventScroll:true})
+        bottom()
+      }
     }else if(panel.contains(document.activeElement)) button.focus({preventScroll:true})
   }
   function clear(reset=true){
@@ -1008,6 +1047,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       clear()
       toggle(false)
     }
+    clipView?.render(data.clipboardState||{})
     providerRevision=data.providerRevision
     sessions=data.sessions||[]
     returned=data.returned||[]
@@ -1188,6 +1228,14 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   }
   document.addEventListener('keydown',event=>{
     if(event.defaultPrevented || event.isComposing || !scope || document.querySelector('dialog[open]')) return
+    if(clipView && event.code==='KeyV' && event.altKey && event.shiftKey && !event.metaKey && !event.ctrlKey &&
+       !event.getModifierState('AltGraph') && !event.target.closest?.('.session-view,.luma-dropdown') &&
+       !button.closest('[hidden],[inert]') && button.getClientRects().length){
+      event.preventDefault()
+      event.stopPropagation()
+      if(!event.repeat) openClipboard()
+      return
+    }
     // The Mac app delivers ⌘L from its View menu. Leave the browser's
     // address bar and the remote terminal's own keyboard handling alone.
     if(!floating && event.code==='KeyL' && event.altKey && event.shiftKey && !event.metaKey && !event.ctrlKey &&
@@ -1199,6 +1247,12 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       return
     }
     if(event.target.closest?.('.luma-dropdown') || (!root.contains(event.target) && !panel.contains(event.target))) return
+    if(event.key==='Escape' && !clipRoot.hidden){
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      closeClipboard(true)
+      return
+    }
     if(event.key==='Escape' && !list.hidden){
       event.preventDefault()
       event.stopImmediatePropagation()
@@ -1248,7 +1302,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     toggle(true)
     return true
   }
-  return {sync,receive,tracking,chatMood,reviewLocalClick}
+  return {sync,receive,tracking,chatMood,reviewLocalClick,openClipboard}
 }
 
 // Keep the first read and wake on the same opaque backdrop. The caller can

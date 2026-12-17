@@ -4,6 +4,7 @@ import {chatRemotes} from '/chat-remotes.js'
 import {phonePreview} from '/phone-preview.js'
 import {composerFiles,checkChatSize,composerMenu} from './agent-files.js'
 import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers,returnedBrowsers,browserMonitor} from '/browser-review.js'
+import {clipboardPanel} from './workspace-clips.js'
 import {mountConductor,wakeLuma} from './conductor.js'
 import {workflowLibrary,referenceSource,mentionField,referenceReceipt,promptLimit} from './workflows.js'
 import {modelPicker,providerBadge} from './model-settings.js'
@@ -2608,6 +2609,29 @@ const phone=phonePreview((floating,shown)=>{
 },(data,signal)=>api('sessions',data,signal))
 const assistant=mountConductor({references,discover,settings:requestAgentSetup,screen:()=>assist.appTask(),submit:submitLuma,stop:stopLuma,open:openLuma,navigate:navigateLuma,
   readBrowser,phonePanel:phone.panel,popupChat,
+  mountClipboard:(root,close)=>clipboardPanel({
+    root,openPage:()=>{close();navigate('clipboard')},status:toast,
+    run:async work=>{if(!online) throw Error('Reconnect to see clipboard history.');await work()},
+    async task(_,data){
+      if(data.before){
+        const page=await api('clipboard',{before:data.before},AbortSignal.timeout(12000))
+        return {...page,enabled:true}
+      }
+      const current=await api('state',undefined,AbortSignal.timeout(12000))
+      return {enabled:current.clipSync,clips:current.clips,clipCursor:current.clipCursor,clipRetentionDays:current.clipRetentionDays}
+    },
+    async readFile(clip,active,update){
+      const response=await fetch('/v1/clips/'+encodeURIComponent(clip.id),{
+        headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(20000)})
+      if(!response.ok) throw Error('This clip is no longer available.')
+      const blob=await response.blob()
+      active()
+      if(blob.size!==clip.size) throw Error('This attachment changed. Refresh Clipboard and try again.')
+      update(blob.size)
+      return blob
+    },
+    nativeCopy:handlers?.lumaMedia && (clip=>handlers.lumaMedia.postMessage({op:'copy',id:clip.id,name:clip.name,asFile:'false'}))
+  }),
   followUps:{
     get:queuedMessages.get,
     manualReply:({chatId,turnId},machine)=>{
@@ -2682,7 +2706,7 @@ function liveLumaTurn({row,chat,item}){
 function syncLuma(){
   const scope=ownerRow({})?scopeOf(state):''
   const sessions=scope?displayedSessions().filter(r=>(r.luma || r.parentChatId) && ownerRow(r)):[]
-  assistant.sync({scope,returned:resultTabs(),agent:state.agent,devices:state.devices,defaultTarget:target,providerRevision:state.agent?.runRevision,available:canUseLuma(),reason:online?'Choose an agent provider in Settings.':'Reconnect to the coordinator to use Luma.',sessions,archivedChatIds:state.archivedChatIds})
+  assistant.sync({scope,clipboardState:state,returned:resultTabs(),agent:state.agent,devices:state.devices,defaultTarget:target,providerRevision:state.agent?.runRevision,available:canUseLuma(),reason:online?'Choose an agent provider in Settings.':'Reconnect to the coordinator to use Luma.',sessions,archivedChatIds:state.archivedChatIds})
   const t=assistant.tracking()
   const entry=t && lumaTurn(t.chatId,t.turnId)
   if(!entry || submitting.has(entry.chat)) return
@@ -4391,7 +4415,7 @@ window.addEventListener('lumaReview',async()=>{
   if(!dialog.open) navigate('activity')
 })
 for(const [event,open] of [
-  ['lumaHistory',()=>{navigate('clipboard');$('#search')?.focus()}],
+  ['lumaHistory',()=>assistant.openClipboard()],
   ['lumaSchedules',()=>navigate('schedules')]
 ]) window.addEventListener(event,async()=>{
   if(dialog.open) return

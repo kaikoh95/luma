@@ -303,6 +303,14 @@ const phone=phonePreview((floating,shown)=>{
 })
 const assistant=mountConductor({discover,settings,references,screen:()=>screen?.appTask(),submit:submitLuma,open:openLuma,navigate:navigateLuma,stop:stopLuma,
   readBrowser,phonePanel:phone.panel,popupChat,
+  mountClipboard:(root,close)=>clipboardPanel({
+    root,openPage:()=>{close();view.go('clips')},status,
+    task:async (op,data)=>{
+      if(!online || recheck) throw Error('Reconnect to see clipboard history.')
+      return task(op,data)
+    },
+    run:async work=>{await session(false);await work()}
+  }),
   followUps:{
     get:queued.get,
     manualReply:({chatId:id,turnId},target)=>head(id)?.turnId===turnId && !!handoff.manualReply(id,target),
@@ -408,7 +416,7 @@ function syncLuma(){
   }
   const checking=!!scope && latest.account?.id==='owner' && latest.account.role==='owner' &&
     latest.agent?.enabled===true && latest.agent?.lumaAgent===true && !!reason
-  assistant.sync({scope,returned:resultTabs(),agent:latest?.agent,devices:latest?.devices,defaultTarget:$('target').value,available:!!scope && !reason,checking,reason,sessions,archivedChatIds:latest?.archivedChatIds})
+  assistant.sync({scope,clipboardState:latest,returned:resultTabs(),agent:latest?.agent,devices:latest?.devices,defaultTarget:$('target').value,available:!!scope && !reason,checking,reason,sessions,archivedChatIds:latest?.archivedChatIds})
   phone.sync()
 }
 function tracking(t){

@@ -3,6 +3,12 @@ import UIKit
 
 struct ClipboardView: View {
     let workspace: Workspace
+    var quick = false
+    var openFull: (() -> Void)?
+    @State private var query = ""
+    @State private var filter = "all"
+    private let filters = [("all","All"),("text","Text"),("image","Images"),
+                           ("audio","Audio"),("video","Video"),("file","Files")]
     @State private var draft = ""
     @State private var media = false
     @State private var deletion: Clip?
@@ -10,7 +16,17 @@ struct ClipboardView: View {
     @Environment(\.scenePhase) private var phase
 
     private var enabled: Bool { workspace.snapshot?.clipSync == true }
-    private var history: [Clip] { enabled ? workspace.snapshot?.clips ?? [] : [] }
+    private var history: [Clip] {
+        guard enabled else { return [] }
+        let clips = workspace.snapshot?.clips ?? []
+        guard quick else { return clips }
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return clips.filter { clip in
+            (filter == "all" || (clip.kind ?? "text") == filter)
+                && (term.isEmpty || [clip.text, clip.name ?? "", workspace.label(clip.from)]
+                    .contains { $0.localizedCaseInsensitiveContains(term) })
+        }
+    }
     private var busy: Bool { workspace.working || !workspace.online }
     private var retention: String {
         switch workspace.snapshot?.clipRetentionDays {
@@ -24,47 +40,64 @@ struct ClipboardView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Toggle("Shared history", isOn: Binding(
-                        get: { enabled },
-                        set: { value in Task { await workspace.updateClipboard(.enabled(value)) } }
-                    )).font(.headline).disabled(busy || !workspace.clipboardAvailable)
-                    Text("Devices on your account with history enabled can see shared items. " + retention)
-                        .font(.footnote).foregroundStyle(Color.muted)
-                    if enabled {
-                        Toggle("Sync copied text", isOn: Binding(
-                            get: { workspace.copied.text }, set: { workspace.copied.set(.text, $0) }
-                        )).disabled(!workspace.copied.text && busy)
-                        if workspace.filesAvailable {
-                            Toggle("Sync copied images and files", isOn: Binding(
-                                get: { workspace.copied.files }, set: { workspace.copied.set(.files, $0) }
-                            )).disabled(!workspace.copied.files && busy)
+                if quick {
+                    TextField("Search clipboard history", text: $query)
+                        .textFieldStyle(.roundedBorder)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack {
+                            ForEach(filters, id: \.0) { option in
+                                Button(option.1) { filter = option.0 }
+                                    .buttonStyle(.bordered)
+                                    .tint(filter == option.0 ? Color.ink : Color.muted)
+                                    .accessibilityAddTraits(filter == option.0 ? .isSelected : [])
+                            }
                         }
-                        Text("When enabled, Luma shares new copies automatically while open, including the latest copy from other apps when you return. iOS may ask to allow pasting. Keep private items out of history.")
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Toggle("Shared history", isOn: Binding(
+                            get: { enabled },
+                            set: { value in Task { await workspace.updateClipboard(.enabled(value)) } }
+                        )).font(.headline).disabled(busy || !workspace.clipboardAvailable)
+                        Text("Devices on your account with history enabled can see shared items. " + retention)
                             .font(.footnote).foregroundStyle(Color.muted)
-                        if let notice = workspace.copied.notice { Text(notice).font(.footnote) }
-                    }
-                    if workspace.online && !workspace.clipboardAvailable {
-                        Text("Update your coordinator to share clipboard history over Luma sync.").font(.footnote)
-                    } else if !workspace.online {
-                        Label("Reconnect to the coordinator to make changes.", systemImage: "wifi.exclamationmark")
-                            .font(.footnote)
-                    }
-                }.card()
-                if enabled {
-                    VStack(alignment: .leading, spacing: 16) {
-                        if workspace.filesAvailable {
-                            Picker("Share", selection: $media) {
-                                Text("Text").tag(false)
-                                Text("Files & media").tag(true)
-                            }.pickerStyle(.segmented).disabled(workspace.working)
+                        if enabled {
+                            Toggle("Sync copied text", isOn: Binding(
+                                get: { workspace.copied.text }, set: { workspace.copied.set(.text, $0) }
+                            )).disabled(!workspace.copied.text && busy)
+                            if workspace.filesAvailable {
+                                Toggle("Sync copied images and files", isOn: Binding(
+                                    get: { workspace.copied.files }, set: { workspace.copied.set(.files, $0) }
+                                )).disabled(!workspace.copied.files && busy)
+                            }
+                            Text("When enabled, Luma shares new copies automatically while open, including the latest copy from other apps when you return. iOS may ask to allow pasting. Keep private items out of history.")
+                                .font(.footnote).foregroundStyle(Color.muted)
+                            if let notice = workspace.copied.notice { Text(notice).font(.footnote) }
                         }
-                        if media && workspace.filesAvailable { AttachmentComposer(workspace: workspace) }
-                        else { composer }
+                        if workspace.online && !workspace.clipboardAvailable {
+                            Text("Update your coordinator to share clipboard history over Luma sync.").font(.footnote)
+                        } else if !workspace.online {
+                            Label("Reconnect to the coordinator to make changes.", systemImage: "wifi.exclamationmark")
+                                .font(.footnote)
+                        }
                     }.card()
-                    Text("History").font(.headline)
+                }
+                if enabled {
+                    if !quick {
+                        VStack(alignment: .leading, spacing: 16) {
+                            if workspace.filesAvailable {
+                                Picker("Share", selection: $media) {
+                                    Text("Text").tag(false)
+                                    Text("Files & media").tag(true)
+                                }.pickerStyle(.segmented).disabled(workspace.working)
+                            }
+                            if media && workspace.filesAvailable { AttachmentComposer(workspace: workspace) }
+                            else { composer }
+                        }.card()
+                        Text("History").font(.headline)
+                    }
                     if history.isEmpty {
-                        Text("Shared text and files will appear here.").font(.subheadline).foregroundStyle(Color.muted)
+                        Text(quick && (!query.isEmpty || filter != "all") ? "No matching clips." : "Shared text and files will appear here.").font(.subheadline).foregroundStyle(Color.muted)
                     }
                     LazyVStack(spacing: 14) {
                         ForEach(history) { clip in
@@ -79,7 +112,7 @@ struct ClipboardView: View {
                                 if clip.isText {
                                     textActions(clip)
                                 } else {
-                                    AttachmentRow(workspace: workspace, clip: clip) { deletion = clip }
+                                    AttachmentRow(workspace: workspace, clip: clip, delete: quick ? nil : { deletion = clip })
                                 }
                             }.card()
                         }
@@ -91,7 +124,13 @@ struct ClipboardView: View {
             }.padding(20)
         }
         .background(Color.canvas)
-        .navigationTitle("Clipboard")
+        .navigationTitle(quick ? "Clipboard history" : "Clipboard")
+        .toolbar {
+            if let openFull {
+                ToolbarItem(placement: .topBarTrailing) { Button("Open full Clipboard", action: openFull) }
+            }
+        }
+        .task { if quick { await workspace.refresh() } }
         .privacySensitive()
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await workspace.refresh() }
@@ -123,11 +162,13 @@ struct ClipboardView: View {
                 Label(copied == clip.id ? "Copied" : "Copy", systemImage: copied == clip.id ? "checkmark" : "doc.on.doc")
             }
             Spacer()
-            Button(role: .destructive) { deletion = clip } label: {
-                Label("Delete", systemImage: "trash")
-            }.disabled(busy)
+            if !quick {
+                Button(role: .destructive) { deletion = clip } label: {
+                    Label("Delete", systemImage: "trash")
+                }.disabled(busy)
+            }
         }.buttonStyle(.bordered).buttonBorderShape(.capsule)
-        if workspace.canWrite {
+        if !quick && workspace.canWrite {
             NavigationLink(value: GoalPage.new(clip.id)) {
                 Label("Use in a writing brief", systemImage: "text.badge.plus")
                     .font(.subheadline.weight(.medium))

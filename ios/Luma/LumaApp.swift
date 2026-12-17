@@ -7,6 +7,7 @@ struct LumaApp: App {
     @State private var portalLink = PortalLink()
     @State private var workspace = Workspace()
     @State private var route = NavigationPath()
+    @State private var clipboardOpen = false
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
@@ -105,7 +106,9 @@ struct LumaApp: App {
                         ToolbarItemGroup(placement: .topBarTrailing) {
                             NavigationLink(value: "notes") { Label("Notes", systemImage: "note.text") }
                             if workspace.connection != nil {
-                                NavigationLink(value: "clipboard") { Label("Clipboard history", systemImage: "clipboard") }
+                                Button { clipboardOpen = true } label: {
+                                    Label("Clipboard history", systemImage: "clipboard")
+                                }.keyboardShortcut("v", modifiers: [.option, .shift])
                                 NavigationLink(value: "devices") { Label("Devices", systemImage: "laptopcomputer.and.iphone") }
                             }
                         }
@@ -147,6 +150,21 @@ struct LumaApp: App {
                         else { DevicesView(workspace: workspace) }
                     }
         }.foregroundStyle(Color.ink)
+        .sheet(isPresented: $clipboardOpen) {
+            NavigationStack {
+                ClipboardView(workspace: workspace, quick: true, openFull: {
+                    clipboardOpen = false
+                    route.append("clipboard")
+                })
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Close") { clipboardOpen = false }
+                            .keyboardShortcut(.cancelAction)
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
     }
 
     private func navigate(to screen: LumaURL.Screen) {

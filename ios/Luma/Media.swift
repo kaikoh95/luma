@@ -237,7 +237,7 @@ struct AttachmentComposer: View {
 struct AttachmentRow: View {
     let workspace: Workspace
     let clip: Clip
-    let delete: () -> Void
+    let delete: (() -> Void)?
     @State private var preview: CGImage?
     @State private var export: ClipExport?
     @State private var loading = false
@@ -261,8 +261,10 @@ struct AttachmentRow: View {
                 Button { fetch(.export) } label: {
                     Label("Save or share file", systemImage: "square.and.arrow.up").labelStyle(.iconOnly)
                 }
-                Button(role: .destructive, action: delete) {
-                    Label("Delete", systemImage: "trash").labelStyle(.iconOnly)
+                if let delete {
+                    Button(role: .destructive, action: delete) {
+                        Label("Delete", systemImage: "trash").labelStyle(.iconOnly)
+                    }
                 }
             }
             .buttonStyle(.bordered).buttonBorderShape(.capsule)

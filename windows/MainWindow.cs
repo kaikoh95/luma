@@ -235,7 +235,11 @@ sealed partial class MainWindow : Form {
         var shell = Put(this,new Panel(),228,16,Dip(ClientSize.Width)-252,Dip(ClientSize.Height)-32);
         shell.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
         int width = Dip(shell.Width);
-        header = LabelFor(shell,"Companion",0,0,width-312,49,19,true);
+        header = LabelFor(shell,"Companion",0,0,width-360,49,19,true);
+        var clipHistory=Btn(shell,"▤",width-352,9,36,31,OpenQuickClipboard);
+        clipHistory.AccessibleName="Clipboard history";
+        shortcuts.SetToolTip(clipHistory,"Clipboard history    Alt+Shift+V");
+        clipHistory.Anchor=AnchorStyles.Top | AnchorStyles.Right;
         shortcuts.SetToolTip(header,"Refresh this page    Ctrl+R");
         header.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         devices = Put(shell,new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList, AccessibleName="Target device" },
@@ -291,6 +295,7 @@ sealed partial class MainWindow : Form {
     }
 
     void Reset(string message) {
+        quickClipboard?.Close();
         progress.Stop();
         hub?.Dispose(); hub = null;
         try { Vault.Forget(); }

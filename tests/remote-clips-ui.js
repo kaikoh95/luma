@@ -47,7 +47,7 @@ try{
       "read(){reads++},readText(){reads++},async write(items){for(const item of items){const type=item.types[0],data=await item.getType(type);copied.push(type==='text/plain'?await data.text():[data.type,data.size])}}}})\n"+
       "window.panel=clipboardPanel({task:panelTask,run:async fn=>{try{await fn()}catch{}},go(){},status(){}});panel.render(await snapshot());window.ready=true"})
     if(!/^\/(workspace(-clips)?\.css|workspace-clips\.js|inter\.woff2)$/.test(url.pathname)) return route.abort()
-    return route.fulfill({path:'site/public'+url.pathname})
+    return route.fulfill({path:(url.pathname.startsWith('/workspace-clips.')?'web':'site/public')+url.pathname})
   })
   await page.goto(base)
   await page.waitForFunction(()=>window.ready)

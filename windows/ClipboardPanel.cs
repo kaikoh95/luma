@@ -6,6 +6,160 @@ sealed partial class MainWindow {
     bool autoMedia;
     (string Account,int? Days,string? Head,long? Revision,ClipPage Page)? older;
 
+    const int ClipboardShortcut = 0x4c43;
+    Form? quickClipboard;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool UnregisterHotKey(IntPtr window, int id);
+
+    protected override void OnHandleCreated(EventArgs e) {
+        base.OnHandleCreated(e);
+        const uint altShiftNoRepeat = 0x4005;
+        RegisterHotKey(Handle,ClipboardShortcut,altShiftNoRepeat,(uint)Keys.V);
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e) {
+        UnregisterHotKey(Handle,ClipboardShortcut);
+        base.OnHandleDestroyed(e);
+    }
+
+    protected override void WndProc(ref Message message) {
+        if (message.Msg==0x0312 && message.WParam.ToInt64()==ClipboardShortcut) {
+            if (Enabled && hub!=null) BeginInvoke(() => OpenQuickClipboard());
+            return;
+        }
+        base.WndProc(ref message);
+    }
+
+    void OpenQuickClipboard() {
+        if (hub==null || !Enabled) return;
+        if (quickClipboard is { IsDisposed:false } existing) { existing.Activate(); return; }
+        if (WindowState==FormWindowState.Minimized) WindowState=FormWindowState.Normal;
+        var client=hub;
+        var panel=new Form {
+            Text="Clipboard history", StartPosition=FormStartPosition.CenterParent,
+            Size=new Size(Px(480),Px(520)), MinimumSize=new Size(Px(370),Px(350)),
+            BackColor=Cloud, ForeColor=Ink, Font=Face(10), ShowInTaskbar=false, KeyPreview=true
+        };
+        quickClipboard=panel;
+        panel.FormClosed += (_,_) => quickClipboard=null;
+        var layout=new TableLayoutPanel { Dock=DockStyle.Fill, Padding=new Padding(Px(12)), ColumnCount=1, RowCount=5 };
+        foreach (var style in new[]{new RowStyle(SizeType.AutoSize),new RowStyle(SizeType.AutoSize),
+            new RowStyle(SizeType.Percent,100),new RowStyle(SizeType.AutoSize),new RowStyle(SizeType.AutoSize)})
+            layout.RowStyles.Add(style);
+        panel.Controls.Add(layout);
+        var search=new TextBox { Dock=DockStyle.Fill, PlaceholderText="Search clipboard history", AccessibleName="Search clipboard history" };
+        var filters=new FlowLayoutPanel { Dock=DockStyle.Fill, AutoSize=true };
+        var list=new ListBox { Dock=DockStyle.Fill, AccessibleName="Clips", IntegralHeight=false };
+        var actions=new FlowLayoutPanel { Dock=DockStyle.Fill, AutoSize=true };
+        var feedback=new Label { AutoSize=true, ForeColor=Muted, LiveSetting=System.Windows.Forms.Automation.AutomationLiveSetting.Polite };
+        layout.Controls.Add(search,0,0);
+        layout.Controls.Add(filters,0,1);
+        layout.Controls.Add(list,0,2);
+        layout.Controls.Add(actions,0,3);
+        layout.Controls.Add(feedback,0,4);
+        string filter="all";
+        Clip[] clips=[], visible=[];
+        bool loading=false;
+        bool Current() => ReferenceEquals(hub,client) && !panel.IsDisposed && !panel.Disposing;
+        void DrawClips() {
+            var term=search.Text.Trim();
+            visible=clips.Where(clip => (filter=="all" || (clip.Kind??"text")==filter) &&
+                (string.IsNullOrEmpty(term) || (clip.Name ?? clip.Text).Contains(term,StringComparison.OrdinalIgnoreCase))).ToArray();
+            list.Items.Clear();
+            foreach (var clip in visible) {
+                var label=(clip.Name??clip.Text).ReplaceLineEndings(" ");
+                if (label.Length>110) label=label[..110]+"…";
+                list.Items.Add(label);
+            }
+            if (visible.Length>0) list.SelectedIndex=0;
+            if (!loading && clips.Length>0) feedback.Text=visible.Length==0 ? "No matching clips." : "";
+        }
+        foreach (var (kind,label) in new[]{("all","All"),("text","Text"),("image","Images"),("audio","Audio"),("video","Video"),("file","Files")}) {
+            var choice=new RadioButton { Text=label, Appearance=Appearance.Button, AutoSize=true, Checked=kind=="all" };
+            choice.CheckedChanged += (_,_) => { if(choice.Checked) { filter=kind; DrawClips(); } };
+            filters.Controls.Add(choice);
+        }
+        Clip? Selection() => list.SelectedIndex>=0 && list.SelectedIndex<visible.Length ? visible[list.SelectedIndex] : null;
+        async Task RefreshClips() {
+            var snapshot=await client.State(reportResources:false);
+            if (snapshot.ClipSync && client.Cloud) snapshot=await client.LoadCloudClips(snapshot,null);
+            if (!Current()) return;
+            clips=snapshot.ClipSync ? snapshot.Clips : [];
+            feedback.Text=!snapshot.ClipSync ? "Shared clipboard is off." : clips.Length==0 ? "No shared clips yet." : "";
+        }
+        async Task UseClip(string operation) {
+            if (loading || !Current() || Selection() is not {} chosen) return;
+            loading=true;
+            feedback.Text="Checking clip…";
+            try {
+                await RefreshClips();
+                if (!Current()) return;
+                var clip=clips.FirstOrDefault(c=>c.Id==chosen.Id && c==chosen);
+                if (clip==null) { DrawClips(); feedback.Text="This clip is no longer available."; return; }
+                if (!clip.Attachment) {
+                    Clipboard.SetText(clip.Text);
+                    RememberText(clip.Text);
+                    feedback.Text="Copied.";
+                } else if (operation=="copyImage") {
+                    var bytes=await client.Download(clip);
+                    if (!Current()) return;
+                    using var image=ClipboardFiles.Decode(bytes);
+                    Clipboard.SetImage(image);
+                    RememberMedia(bytes);
+                    feedback.Text="Image copied.";
+                } else {
+                    await Retrieve(clip,operation);
+                    if (Current()) feedback.Text=status.Text;
+                }
+            } catch (Exception error) {
+                if (Current()) feedback.Text=Summary(error);
+            } finally { loading=false; }
+        }
+        var copy=new Button { Text="Copy", AutoSize=true };
+        var preview=new Button { Text="Preview image", AutoSize=true };
+        var save=new Button { Text="Save…", AutoSize=true };
+        var full=new Button { Text="Open full Clipboard", AutoSize=true };
+        actions.Controls.AddRange([copy,preview,save,full]);
+        copy.Click += async (_,_) => await UseClip(Selection()?.Kind=="image" ? "copyImage" : "copy");
+        preview.Click += async (_,_) => await UseClip("image");
+        save.Click += async (_,_) => await UseClip("save");
+        full.Click += (_,_) => { panel.Close(); OpenScreen(ScreenPage.Clipboard); };
+        void UpdateActions() {
+            var clip=Selection();
+            copy.Enabled=clip!=null;
+            preview.Visible=clip?.Kind=="image";
+            save.Visible=clip?.Attachment==true;
+        }
+        list.SelectedIndexChanged += (_,_) => UpdateActions();
+        search.TextChanged += (_,_) => { DrawClips(); UpdateActions(); };
+        panel.KeyDown += (_,e) => {
+            if(e.KeyCode==Keys.Escape) { e.SuppressKeyPress=true; panel.Close(); }
+            else if(e.KeyCode==Keys.Down && search.Focused && list.Items.Count>0) {
+                e.SuppressKeyPress=true;
+                list.Focus();
+            } else if(e.KeyCode==Keys.Enter && (search.Focused || list.Focused) && copy.Enabled) {
+                e.SuppressKeyPress=true;
+                copy.PerformClick();
+            }
+        };
+        panel.Shown += async (_,_) => {
+            UpdateActions();
+            search.Focus();
+            feedback.Text="Loading clipboard history…";
+            loading=true;
+            try { await RefreshClips(); if (Current()) { DrawClips(); UpdateActions(); } }
+            catch (Exception error) { if (Current()) feedback.Text=Summary(error); }
+            finally { loading=false; }
+        };
+        panel.Show(this);
+        panel.Activate();
+    }
+
     void StopMonitor() {
         monitor.Stop();
         auto=false;
