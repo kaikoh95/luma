@@ -24,6 +24,7 @@ enum LumaURL: Equatable {
 
     case screen(Screen)
     case portal(WorkspacePage)
+    case universeNode(String)
     case widget(Widget)
 
     init?(_ url: URL, paired: Bool) {
@@ -37,6 +38,14 @@ enum LumaURL: Equatable {
         let prefix = "luma://open/"
         guard link.hasPrefix(prefix) else { return nil }
         let name = String(link.dropFirst(prefix.count))
+        let universe = "workspace/universe/"
+        if name.hasPrefix(universe) {
+            let node = String(name.dropFirst(universe.count))
+            guard node == "system" || node == "intelligence" ||
+                node.wholeMatch(of: /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/) != nil else { return nil }
+            self = .universeNode(node)
+            return
+        }
         if name.hasPrefix("workspace/") {
             guard let page = WorkspacePage(rawValue: String(name.dropFirst("workspace/".count))) else { return nil }
             self = .portal(page)

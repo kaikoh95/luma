@@ -173,6 +173,7 @@ public final class MainActivity extends Activity {
         if (Intent.ACTION_VIEW.equals(intent.getAction())) {
             String raw = intent.getDataString();
             ScreenLink screen = ScreenLink.parse(raw);
+            String universe = ScreenLink.universeNode(raw);
             if (screen != null) {
                 dismissPanels();
                 workspace.select(screen.workspace != null, screen);
@@ -180,6 +181,11 @@ public final class MainActivity extends Activity {
                 composeOnOpen = false;
                 if (screen.workspace != null) pendingScreen = null;
                 showPendingScreen();
+            } else if (universe != null) {
+                dismissPanels();
+                workspace.openUniverseNode(universe);
+                pendingScreen = null;
+                composeOnOpen = false;
             } else if (raw != null && raw.startsWith("luma://pair?")) {
                 workspace.select(false);
                 // An invitation fills a field only. Pairing still requires two explicit taps.

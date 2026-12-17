@@ -43,4 +43,13 @@ enum ScreenLink {
         for (ScreenLink screen : values()) if (screen.address.equals(raw)) return screen;
         return null;
     }
+
+    static String universeNode(String raw) {
+        String prefix = "luma://open/workspace/universe/";
+        if (raw == null || !raw.startsWith(prefix)) return null;
+        String node = raw.substring(prefix.length());
+        if (!node.equals("system") && !node.equals("intelligence") &&
+                !node.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) return null;
+        return WorkspacePolicy.HOME + "/universe/" + node;
+    }
 }

@@ -6,7 +6,11 @@ import WebKit
 struct PortalLink: Equatable {
     let id = UUID()
     var page: LumaURL.WorkspacePage?
-    var url: URL { page?.url ?? PortalNavigation.home }
+    var universeNode: String?
+    var url: URL {
+        if let universeNode { return LumaURL.WorkspacePage.universe.url.appending(path: universeNode) }
+        return page?.url ?? PortalNavigation.home
+    }
 }
 
 struct PortalView: View {

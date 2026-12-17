@@ -87,6 +87,9 @@ struct LumaApp: App {
                 case .portal(let page):
                     portalLink = PortalLink(page: page)
                     selected = .workspace
+                case .universeNode(let node):
+                    portalLink = PortalLink(universeNode: node)
+                    selected = .workspace
                 case .widget(let action): handleWidget(action)
                 }
             }

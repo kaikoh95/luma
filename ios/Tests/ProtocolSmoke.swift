@@ -562,6 +562,13 @@ struct ProtocolSmoke {
                 }
             }
         }
+        for node in ["system", "intelligence", "00000000-0000-4000-8000-000000000101"] {
+            let path = "luma://open/workspace/universe/" + node
+            precondition(LumaURL(URL(string: path)!, paired: false) == .universeNode(node))
+            for extra in ["/", "/run", "?action=run", "#", "%00"] {
+                precondition(LumaURL(URL(string: path + extra)!, paired: false) == nil)
+            }
+        }
         for widget in LumaURL.Widget.allCases {
             let url = URL(string: "lumaquick://" + widget.rawValue)!
             precondition(LumaURL(url, paired: true) == .widget(widget))

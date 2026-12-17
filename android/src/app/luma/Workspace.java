@@ -44,7 +44,7 @@ final class Workspace {
     private final Button workspaceTab, phoneTab, browser, loginHelp;
     private final ProgressBar progress;
     private WebView web;
-    // Only an exact ScreenLink can change the entry point. Do not forward
+    // Only an exact ScreenLink or validated Universe node can change the entry point. Do not forward
     // the current web view address, which may contain a sign-in callback.
     private String entry = WorkspacePolicy.HOME;
     private WorkspaceDownload download;
@@ -97,6 +97,14 @@ final class Workspace {
     void select(boolean workspace) { select(workspace, null); }
 
     void select(boolean workspace, ScreenLink link) {
+        selectAt(workspace, link == null ? null : link.workspace);
+    }
+
+    void openUniverseNode(String target) {
+        selectAt(true, target);
+    }
+
+    private void selectAt(boolean workspace, String target) {
         if (selected() != workspace) {
             activity.getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(), 0);
         }
@@ -107,8 +115,8 @@ final class Workspace {
         workspaceTab.setBackgroundTintList(android.content.res.ColorStateList.valueOf(workspace ? MINT : PAPER));
         phoneTab.setBackgroundTintList(android.content.res.ColorStateList.valueOf(workspace ? PAPER : MINT));
         if (workspace) {
-            if (link != null && link.workspace != null) entry = link.workspace;
-            if (web == null || link != null && (!entry.equals(web.getUrl()) || fallback.isShown())) open();
+            if (target != null) entry = target;
+            if (web == null || target != null && (!entry.equals(web.getUrl()) || fallback.isShown())) open();
         }
         if (web != null) {
             if (workspace) web.onResume();

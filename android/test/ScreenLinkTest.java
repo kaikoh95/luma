@@ -64,6 +64,14 @@ public final class ScreenLinkTest {
                 "luma://open/workspace/remotes%2Fbrowsers", "luma://open/workspace/https://example.test",
                 "luma://open/workspace/clipboard/paste"})
             check(ScreenLink.parse(invalid) == null);
+        String universe = "luma://open/workspace/universe/";
+        for (String node : new String[]{"system", "intelligence", "00000000-0000-4000-8000-000000000101"}) {
+            check((WorkspacePolicy.HOME + "/universe/" + node).equals(ScreenLink.universeNode(universe + node)));
+            for (String suffix : new String[]{"/", "/run", "?action=run", "#", "%00"})
+                check(ScreenLink.universeNode(universe + node + suffix) == null);
+        }
+        check(ScreenLink.universeNode(universe + "unknown") == null);
+        check(ScreenLink.universeNode("luma://pair/workspace/universe/system") == null);
 
         // The OS should offer only these paths, with invitations in a separate filter.
         Element manifest = DocumentBuilderFactory.newInstance().newDocumentBuilder()
@@ -103,7 +111,7 @@ public final class ScreenLinkTest {
             if (hosts.equals(Set.of("open"))) {
                 navigation++;
                 check(values(filter, "data", "path").equals(paths));
-                check(values(filter, "data", "pathPrefix").isEmpty());
+                check(values(filter, "data", "pathPrefix").equals(Set.of("/workspace/universe/")));
                 check(values(filter, "data", "pathPattern").isEmpty());
             } else {
                 check(hosts.equals(Set.of("pair")));
