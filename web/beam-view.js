@@ -34,17 +34,12 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
   styles()
   const status=el('p','','meta'),listing=el('div','','beam-list'),viewer=el('div','','beam-viewer')
   status.setAttribute('role','status')
-  const header=embedded||workflows?null:remoteHeader('beams',async()=>{
-    setupOpen=true
-    last=undefined
-    await refresh(current)
-    listing.querySelector('.beam-setup select')?.focus()
-  },go)
+  const header=embedded||workflows?null:remoteHeader('beams',null,go)
   const skeleton=el('div','','luma-skeleton page-load')
   skeleton.setAttribute('aria-label','Loading Beams')
   listing.append(skeleton)
   host.replaceChildren(...(header?[header]:[]),status,listing,viewer)
-  let current,stopped=false,request=0,loading=false,ops=0,last,frame,editor,setup,claim,browserChoice,setupOpen=false
+  let current,stopped=false,request=0,loading=false,ops=0,last,frame,editor,setup,claim,browserChoice
   const tell=message=>{if(!stopped) status.textContent=message||''}
   const timer=setInterval(()=>{if(!document.hidden && !loading && !ops) void refresh(current)},1800)
   function stop(){
@@ -223,7 +218,7 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
       }
       if(!state.beams.length) browsers.append(el('p','No browser profile connected.','meta'))
       if(embedded) browsers.append(link(path(portal,'beams'),'Manage Beam connections'))
-      else if(setupOpen || !state.beams.length) nodes.push(setupForm(state))
+      else nodes.push(setupForm(state))
       if(embedded || state.beams.length) nodes.push(browsers)
       if(state.beams.some(entry=>entry.connected)) nodes.push(startForm(state))
       const tabs=el('section','','beam-card')

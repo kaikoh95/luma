@@ -90,7 +90,7 @@ async function asPNG(blob){
 export function clipboardPanel({task,run,status,root=document.getElementById('clips'),openPage,
     readFile=clipBytes(task),nativeCopy}){
   const quick=!!openPage
-  const header=node('div','page-title'),refresh=button('Refresh',()=>navigate(expired?[]:pages),'minor','refresh')
+  const header=node('div',quick?'page-title':'library-head'),refresh=button('Refresh',()=>navigate(expired?[]:pages),'minor','refresh')
   header.append(node(quick?'h2':'h1',null,quick?'Clipboard history':'Clipboard'),refresh)
   if(quick) header.append(button('Open full Clipboard',openPage,'minor'))
   const intro=node('p',null,'Shared by your devices. This browser never reads your clipboard.')

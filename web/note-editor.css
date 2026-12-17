@@ -197,6 +197,14 @@ dialog:has(.note-editor)>div{padding:22px}
   .note-editor :is(.ne-rich,.ne-draft,.ne-write textarea,.ne-history textarea)[data-quiet-focus]:focus{outline:none!important}
 }
 :is(.note-editor,.nl-read) .ne-line{margin:0;position:relative;min-height:1.6em}
+/* Defer offscreen layout while keeping the native selection and all note
+   text available to keyboard navigation and assistive technology. */
+.note-editor .ne-rich[data-long-note]>:is(.ne-line,.ne-table-wrap){
+  content-visibility:auto;contain-intrinsic-block-size:auto 1.6em
+}
+.note-editor .ne-rich[data-long-note]>:is(.ne-line[data-block=diagram],.ne-table-wrap){
+  contain-intrinsic-block-size:auto 8rem
+}
 :is(.note-editor,.nl-read) .ne-line strong{font-weight:710;color:inherit}
 :is(.note-editor,.nl-read) .ne-line em{font-style:italic}
 :is(.note-editor,.nl-read) .ne-line[data-block=heading]{

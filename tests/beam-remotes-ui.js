@@ -28,7 +28,7 @@ async function exercise(page,prefix){
   await page.getByRole('heading',{name:'Remotes',exact:true}).waitFor()
   await page.getByText('Work browser',{exact:true}).waitFor()
   assert.equal(new URL(page.url()).pathname,prefix+'/remotes/beams')
-  await page.getByRole('button',{name:'Set up Beam',exact:true}).click()
+  assert.equal(await page.getByRole('button',{name:'Set up Beam',exact:true}).count(),0)
   assert.equal(await page.getByRole('combobox',{name:'Browser for Beam setup'}).inputValue(),process.platform==='darwin'?'chrome':'')
   await page.getByRole('combobox',{name:'Browser for Beam setup'}).selectOption('comet')
   await page.getByRole('button',{name:'Set up with Luma'}).waitFor()
@@ -64,7 +64,6 @@ try{
   assert.equal(await page.getByRole('button',{name:'Open Beam setup'}).count(),0)
   await page.goto(source.origin+'/settings/install#token='+source.token)
   await page.getByRole('button',{name:'Open Beam setup'}).click()
-  await page.getByRole('button',{name:'Set up Beam',exact:true}).click()
   await page.getByRole('heading',{name:'Connect a browser profile'}).waitFor()
   await page.route('**/v1/beam',async route=>{
     if(route.request().postDataJSON().op!=='install') return route.continue()

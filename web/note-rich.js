@@ -20,6 +20,17 @@ let diagramModule
 const diagramHeader='\x60\x60\x60luma-diagram'
 const visibleText=line=>line.diagram?'\uFFFC':line.line.textContent
 const spanSize=part=>part.diagram?1:part.end-part.start
+const sameRow=(a,b)=>a.raw===b.raw && a.fenced===b.fenced && a.opensFence===b.opensFence && a.closesFence===b.closesFence
+
+function lowerBound(items,value,key){
+  let first=0,last=items.length
+  while(first<last){
+    const middle=(first+last)>>>1
+    if(key(items[middle])<value) first=middle+1
+    else last=middle
+  }
+  return items[first]
+}
 
 function diagramEnd(rows,i){
   if(!rows[i].opensFence || rows[i].raw!==diagramHeader) return -1
@@ -410,7 +421,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
   draft.hidden=true
   let lines=[],marks=[],parts=[],tables=[],rendered='',composition,pending='',lastEdit='',lastAt=0
   let current=snapshot(draft),placed,loading,loadFailed=false,editing=false
-  let diagrams=[]
+  let diagrams=[],renderedRows=[],lineCache=[],surfaceDirty=false
   const unavailable=()=>events.signal.aborted || blocked()
   const active=()=>!surface.hidden && document.activeElement===surface
   const enclosing=(kind,{start,end}=current)=>marks.find(m=>m.kind===kind && m.left<=start && m.right>=end)
@@ -562,9 +573,15 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
     apply(text.slice(0,start)+text.slice(line.end+(next?1:0)),start)
   }
   function paint(){
-    const previous=diagrams
+    const previous=surfaceDirty?[]:diagrams
+    const oldRows=surfaceDirty?[]:renderedRows,oldCache=lineCache
     parts=[];marks=[];lines=[];tables=[];diagrams=[]
     const rows=Array.from(noteRows(current.text)),nodes=[]
+    const cache=[]
+    let prefix=0,suffix=0
+    const shared=Math.min(rows.length,oldRows.length)
+    while(prefix<shared && sameRow(rows[prefix],oldRows[prefix])) prefix++
+    while(prefix+suffix<shared && sameRow(rows[rows.length-1-suffix],oldRows[oldRows.length-1-suffix])) suffix++
     for(let i=0;i<rows.length;){
       const diagram=diagramView(rows,i,previous[diagrams.length])
       if(diagram){
@@ -581,13 +598,45 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
         nodes.push(block.wrap)
         i=block.next
       }else{
-        const entry=lineView(rows[i++],parts,marks)
+        const from=i<prefix?i:i>=rows.length-suffix?i+oldRows.length-rows.length:-1
+        let saved=oldCache[from]
+        const row=rows[i]
+        if(saved){
+          const delta=row.offset-saved.entry.offset
+          if(delta){
+            for(const part of saved.parts){part.start+=delta;part.end+=delta}
+            for(const mark of saved.marks){mark.left+=delta;mark.right+=delta}
+            saved.entry.offset+=delta
+            saved.entry.start+=delta
+            saved.entry.end+=delta
+          }
+        }else{
+          const rowParts=[],rowMarks=[]
+          const entry=lineView(row,rowParts,rowMarks)
+          saved={entry,parts:rowParts,marks:rowMarks}
+        }
+        cache[i++]=saved
+        for(const part of saved.parts) parts.push(part)
+        for(const mark of saved.marks) marks.push(mark)
+        const {entry}=saved
         lines.push(entry)
         nodes.push(entry.line)
       }
     }
-    surface.replaceChildren()
-    for(let i=0;i<nodes.length;i+=2048) surface.append(...nodes.slice(i,i+2048))
+    // Keep unchanged blocks attached, including the surrounding native
+    // selection and cached layout. Rebuild any DOM the browser mutated.
+    const attached=Array.from(surface.childNodes)
+    let left=0,right=0
+    const length=Math.min(nodes.length,attached.length)
+    while(left<length && nodes[left]===attached[left]) left++
+    while(left+right<length && nodes[nodes.length-1-right]===attached[attached.length-1-right]) right++
+    const anchor=attached[attached.length-right]||null
+    for(let i=left;i<attached.length-right;i++) attached[i].remove()
+    for(let i=left;i<nodes.length-right;i++) surface.insertBefore(nodes[i],anchor)
+    renderedRows=rows
+    lineCache=cache
+    surfaceDirty=false
+    surface.toggleAttribute('data-long-note',nodes.length>=120)
     surface.toggleAttribute('data-empty',!current.text)
     rendered=lines.map(visibleText).join('\n')
     // Switching back from Markdown can leave a caret inside the source
@@ -618,7 +667,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
   function sourcePart(pos){
     const row=rowAt(pos)
     if(pos>=row.end) return row.last
-    return parts.find(p=>p.end>=pos)||parts.at(-1)
+    return lowerBound(parts,pos,p=>p.end)||parts.at(-1)
   }
   function endpoint(pos){
     const part=sourcePart(pos)
@@ -765,7 +814,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
     apply(move.text,move.start,move.end,move.dir,'history')
   }
   function rowAt(pos){
-    return lines.find(l=>(l.until??l.end)>=pos)||lines.at(-1)
+    return lowerBound(lines,pos,l=>l.until??l.end)||lines.at(-1)
   }
   const inCell=(pos,cell)=>Math.max(cell.start,Math.min(cell.end,pos))
   function moveTo(pos,edge=pos){
@@ -1067,6 +1116,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
   // IME, spell corrections and native word deletions can mutate DOM before
   // an input event. Apply only the changed slice to the held Markdown.
   function reconcile(){
+    surfaceDirty=true
     if(diagrams.length && !lines.every(l=>l.line.isConnected)){paint();restore();return}
     const value=(diagrams.length || tables.length) && lines.every(l=>l.line.isConnected)?
       lines.map(visibleText).join('\n'):surface.innerText.replace(/\r\n?/g,'\n')
@@ -1108,6 +1158,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
   on(surface,'compositionend',event=>{
     if(!composition || unavailable()) return
     composition=null
+    surfaceDirty=true
     if(event.data){
       const old=current
       replace(event.data)

@@ -58,6 +58,7 @@ async function exercise(portal){
       if(!dialog.open) dialog.showModal()
       f.editor=noteEditor(dialog.firstElementChild,{text,writing,recordingKey:'A'.repeat(43),files:f.files,autosave:!!f.files,
         references:f.references?Object.assign(()=>f.references.filter(r=>r.kind!=='Note'),{
+          universe:async query=>f.references.filter(r=>r.kind==='Universe' && r.name.toLowerCase().includes(query.toLowerCase())),
           allowed:()=>!!f.references,notes:async query=>f.references.filter(r=>r.kind==='Note' && r.name.toLowerCase().includes(query.toLowerCase()))
         }):undefined,
         close(){dialog.close();f.closed++},

@@ -601,7 +601,7 @@ export function markReferences(node){
   return node
 }
 
-export function mentionField(field,{references,machine,buttonHost,enabled=()=>true,checkLength=true}={}){
+export function mentionField(field,{references,machine,buttonHost,enabled=()=>true,checkLength=true,inlineSearch=false}={}){
   const root=element('div',null,'lm-refs')
   const chips=element('div',null,'lm-chips'),feedback=element('div',null,'lm-status')
   const preview=element('div',null,'lm-preview'),menu=element('div',null,'lm-menu')
@@ -621,7 +621,8 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
   menu.id='lm-'+crypto.randomUUID()
   menu.setAttribute('role','listbox')
   menu.setAttribute('aria-label','Luma references')
-  if(typeof menu.showPopover==='function') menu.popover='manual'
+  if(inlineSearch) menu.classList.add('lm-inline-menu')
+  else if(typeof menu.showPopover==='function') menu.popover='manual'
   ;(buttonHost||root).append(trigger)
   root.append(chips,preview,feedback,menu)
   const events=new AbortController(),on=(node,type,fn,capture=false)=>node.addEventListener(type,fn,{signal:events.signal,capture})
@@ -738,7 +739,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
   }
   function refresh(){
     const ok=available()
-    trigger.hidden=!ok || field.readOnly || field.disabled || referencePrompt(field.value)
+    trigger.hidden=inlineSearch || !ok || field.readOnly || field.disabled || referencePrompt(field.value)
     if(drawing) drawing.hidden=trigger.hidden
     root.hidden=!ok && !snapshots.size
     if(range && (!ok || field.readOnly || field.disabled || !field.isConnected)) close()
@@ -802,7 +803,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
       item.kind==='Note'?'Note text will be included in the prompt.':''
   }
   function position(){
-    if(!range || menu.hidden) return
+    if(inlineSearch || !range || menu.hidden) return
     if(!field.isConnected || !field.getClientRects().length) return close()
     const box=field.getBoundingClientRect(),viewport=window.visualViewport
     const x=viewport?.offsetLeft||0,y=viewport?.offsetTop||0
@@ -854,11 +855,13 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
     range={from,to,raw:field.value}
     watch=new AbortController()
     const listen=(host,name,fn)=>host?.addEventListener(name,fn,{signal:watch.signal,capture:true})
-    listen(document,'pointerdown',e=>{if(!menu.contains(e.target) && e.target!==trigger) close()})
-    listen(document,'focusin',e=>{if(e.target!==field && !menu.contains(e.target)) close()})
-    listen(window,'resize',position)
-    listen(window.visualViewport,'resize',position)
-    listen(document,'scroll',e=>{if(e.target!==menu) position()})
+    if(!inlineSearch){
+      listen(document,'pointerdown',e=>{if(!menu.contains(e.target) && e.target!==trigger) close()})
+      listen(document,'focusin',e=>{if(e.target!==field && !menu.contains(e.target)) close()})
+      listen(window,'resize',position)
+      listen(window.visualViewport,'resize',position)
+      listen(document,'scroll',e=>{if(e.target!==menu) position()})
+    }
     const filter=query.trimStart().toLowerCase()
     const note=/^notes?(?:\s+(.*))?$/u.exec(filter)
     if(references.notes && note){
@@ -905,7 +908,12 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
       for(const b of chips.children) b.setAttribute('aria-expanded','false')
     }
     paint()
-    if(composing || event.isComposing || document.activeElement!==field || !field.value.includes('@')) return close()
+    if(composing || event.isComposing || document.activeElement!==field) return close()
+    if(inlineSearch){
+      if(field.value.startsWith('@Universe[')) return close()
+      return suggest(0,field.value.length,'Universe '+field.value)
+    }
+    if(!field.value.includes('@')) return close()
     const {selectionStart:from,selectionEnd:to}=field
     const match=from===to && /(?:^|[\s(])@([^@\r\n[\]]{0,112})$/u.exec(field.value.slice(0,to))
     if(match) suggest(to-match[1].length-1,to,match[1])
@@ -928,9 +936,8 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
         return
       }
     }
-    if(!range) return
-    if(e.key==='Tab'){close();return}
-    if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return close()
+    if(!range || inlineSearch && e.key==='Escape') return
+    if(!inlineSearch && ['Tab','ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return close()
     if(!['ArrowDown','ArrowUp','Enter','Escape'].includes(e.key) || e.shiftKey) return
     e.preventDefault()
     e.stopImmediatePropagation()

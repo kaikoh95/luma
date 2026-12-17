@@ -13,7 +13,7 @@ const screens=[
   ['chats','.library-head'],
   ['chat','.chat','#transcript:not(:empty)'],
   ...['browsers','desktops','notes','goals','schedules','workflows'].map(name=>[name,'.library-head']),
-  ['clipboard','.list-title','.page-title'],
+  ['clipboard','.library-head'],
   ['advanced','.advanced-tools','.advanced-picker'],
   ['usage','#usage-totals','#usage'],
   ['settings','#settings-links'],

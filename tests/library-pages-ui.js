@@ -57,6 +57,11 @@ async function exercise(page,portal,settled){
         }
       }
     }
+    await page.keyboard.press('Control+7')
+    await head.getByRole('heading',{name:'Clipboard',exact:true}).waitFor()
+    const clipboard=await head.boundingBox()
+    assert(Math.abs(first.top-clipboard.y)<=1 && Math.abs(first.left-clipboard.x)<=1 &&
+      Math.abs(first.right-clipboard.x-clipboard.width)<=1,shell+' '+width+' Clipboard header should align with Workflows')
   }
   console.log('PASS',shell,'library headers, empty actions, keyboard, accessibility and 320px alignment')
 }

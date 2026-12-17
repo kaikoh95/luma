@@ -1246,35 +1246,53 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
     askDiagram:tools.hidden?undefined:(range,event)=>selectNote(range,event,false,true)})
   const universeSource=universeMentionSource(references)
   let noteMention
-  if(universeSource){
-    const insert=document.createElement('button')
-    insert.type='button'
-    insert.textContent='Add Universe reference'
-    insert.onclick=()=>{
-      if(blocked() || noteMention) return
-      const original=draft.value
-      const range=rich.selection()||{start:draft.selectionStart,end:draft.selectionEnd}
-      const panel=document.createElement('dialog'),search=document.createElement('input'),cancel=document.createElement('button')
-      search.setAttribute('aria-label','Search Universe')
-      cancel.type='button'
-      cancel.textContent='Cancel'
-      cancel.onclick=()=>panel.close()
-      panel.setAttribute('aria-label','Add Universe reference')
-      const picker=mentionField(search,{references:universeSource})
-      noteMention=panel
-      panel.append(search,picker.element,cancel)
-      panel.onclose=()=>{picker.dispose();panel.remove();if(noteMention===panel) noteMention=undefined}
-      search.addEventListener('input',()=>{
-        const token=/^@Universe\[([a-f0-9-]{36}|system)\]\s*$/.exec(search.value)?.[0]?.trim()
-        if(!token || draft.value!==original || blocked()) return
-        rich.replaceRange(range.start,range.end,token+' ')
-        panel.close()
-      })
-      root.append(panel)
+  async function insertUniverse({text,start,end}){
+    if(blocked() || noteMention || draft.value!==text) return
+    const panel=document.createElement('dialog'),heading=document.createElement('h3'),search=document.createElement('input')
+    const actions=document.createElement('div'),cancel=document.createElement('button')
+    panel.className='ne-link-dialog ne-universe-dialog'
+    panel.setAttribute('aria-label','Insert Universe reference')
+    heading.textContent='Insert Universe reference'
+    search.type='search'
+    search.placeholder='Search Universe'
+    search.setAttribute('aria-label',search.placeholder)
+    actions.className='ne-buttons'
+    cancel.type='button'
+    cancel.className='ne-btn'
+    cancel.textContent='Cancel'
+    cancel.onclick=()=>panel.close()
+    panel.addEventListener('keydown',event=>{
+      if(event.key==='Escape' && !event.isComposing){
+        event.preventDefault()
+        if(!event.repeat) panel.close()
+      }
+    })
+    const picker=mentionField(search,{references:universeSource,inlineSearch:true})
+    noteMention=panel
+    actions.append(cancel)
+    panel.append(heading,search,picker.element,actions)
+    root.append(panel)
+    const closed=new Promise(resolve=>{panel.onclose=resolve})
+    let reference
+    search.addEventListener('input',()=>{
+      const token=/^@Universe\[([a-f0-9-]{36}|system)\]\s*$/.exec(search.value)?.[0]?.trim()
+      if(!token) return
+      reference=token
+      panel.close()
+    })
+    try{
       panel.showModal()
       picker.open('Universe')
+      await closed
+    }finally{
+      picker.dispose()
+      panel.remove()
+      if(noteMention===panel) noteMention=undefined
     }
-    rich.toolbar.append(insert)
+    if(!current() || blocked()) return
+    if(draft.value!==text) return announce('The note changed. Choose the reference again.',true)
+    if(reference) rich.replaceRange(start,end,reference+' ')
+    else rich.focus({preventScroll:true})
   }
   media=noteMedia(root,draft,rich,recorder,transcript,blocked,highlight,id=>{
     let anchor=files.list().find(file=>file.id===id)?.anchor
@@ -1324,6 +1342,7 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
     },true)
   }
   const commands=noteCommands(root,rich,draft,{id:radioGroup+'-commands',announce,blocked,workflow,media,attach,onActivity,
+    universe:universeSource?insertUniverse:undefined,
     pause:()=>{selectingCommand=true;saver?.idle()},
     resume:()=>{selectingCommand=false;saver?.changed()},
     write:tools.hidden?null:()=>{
@@ -1537,7 +1556,7 @@ function noteMedia(root,draft,rich,recorder,transcript,blocked,changed,filePosit
 
 // The query lives at the caret so keyboard, dictation and touch input all
 // edit the same string. Only a completed choice replaces its exact range.
-function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,workflow,media,attach,onActivity}){
+function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,workflow,media,attach,onActivity,universe}){
   const events=new AbortController(),{signal}=events
   const menu=document.createElement('div')
   menu.id=id
@@ -1566,6 +1585,7 @@ function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,wo
     ['☑','Checklist','todo task checkbox',block('- [ ] ')],
     ['▦','Table','grid columns rows',{block:true,value:'| Heading 1 | Heading 2 |\n| --- | --- |\n|  |  |\n',select:[2,11]}],
     ['◇','Diagram','flowchart chart draw boxes arrows canvas',rich.diagram],
+    ['@','Universe reference','mention knowledge base link',universe],
     ['✧','Ask AI','write summarize custom task prompt model',write],
     ['↳','Workflow','apply saved instructions',workflow],
     ['◉','Record audio','microphone meeting start recording',()=>record('record')],
@@ -1666,7 +1686,7 @@ function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,wo
     const state=rich.selection()
     if(!state || state.start!==state.end) return hide()
     const {text,start:end}=state
-    const match=/(?:^|\s)(\/[a-z0-9 ]{0,32})$/i.exec(text.slice(0,end))
+    const match=/(?:^|\s)(\/[a-z0-9 ]{0,32})$/i.exec(text.slice(Math.max(0,end-35),end))
     if(!match) return hide()
     const start=end-match[1].length,term=match[1].slice(1).toLowerCase().trim()
     if([...noteRows(text)].some(row=>row.fenced && row.offset<=start && start<=row.offset+row.raw.length)) return hide()
@@ -1707,7 +1727,7 @@ function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,wo
     const {start,end,text}=query
     const [,title,,action]=matches[index]
     hide()
-    if(action===rich.diagram || action===rich.link || action===rich.date){
+    if(action===rich.diagram || action===rich.link || action===rich.date || action===universe){
       // Keep the slash query in the draft until Apply. A cancellation,
       // module load failure or stale result must never erase existing text.
       pause()

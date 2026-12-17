@@ -1,5 +1,7 @@
 // Files travel as bytes. Authenticated object URLs stay local to this view.
-export function mediaPanel({state,api,button,small,esc,icon,modal,toast,$,listTitle,empty,deviceName,when,withAI,handlers,token,refresh,dialog,base='/v1/'}) {
+import {libraryHeader} from './sidebar.js'
+
+export function mediaPanel({state,api,button,small,esc,icon,modal,toast,$,empty,deviceName,when,withAI,handlers,token,refresh,dialog,base='/v1/'}) {
   const native=handlers?.lumaMedia
   const auth=token?{Authorization:'Bearer '+token}:{}
   const icons={image:'Image',video:'Film',audio:'AudioLines',file:'File',text:'AlignLeft'}
@@ -151,7 +153,9 @@ export function mediaPanel({state,api,button,small,esc,icon,modal,toast,$,listTi
   }
   function render(){
     const data=state()
-    const header=listTitle('Clipboard',data.clipSync?'<div class="row">'+button('share-clip',icon('AlignLeft')+'Share text')+button('files-add',icon('Plus')+'Add files','primary')+'</div>':'')
+    const heading=libraryHeader('clipboard')
+    if(data.clipSync) heading.insertAdjacentHTML('beforeend','<div class="row">'+button('share-clip',icon('AlignLeft')+'Share text')+button('files-add',icon('Plus')+'Add files','primary')+'</div>')
+    const header=heading.outerHTML
     if(!data.clipSync) return header+empty('Clipboard','Shared history is off','Share text, pictures, audio, video and files across your devices.<br>Automatic capture is optional.<br><br>'+button('clip-settings','Set up clipboard sync','primary'))
     return header+`<div class="sync"><div class="meta" id="clip-summary">${summary(data)}</div>${button('clip-settings','Manage')}</div>
       <section class="dropbox" id="dropbox"><span class="tile teal">${icon('Upload')}</span>

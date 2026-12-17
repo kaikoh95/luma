@@ -14,7 +14,7 @@ const pages=[
   ['workflows','Workflows','Layers3'],
   ['clipboard','Clipboard','Clipboard','clips']
 ]
-const machineViews=[['pool','Constellation','MapPin','machines'],['universe','Universe','Globe']]
+const machineViews=[['pool','Constellation','Sparkles','machines'],['universe','Universe','Globe']]
 const screens=[...pages,...machineViews,['usage','Usage'],['settings','Settings'],['advanced','Advanced'],
   ['desktops','Remotes'],['beams','Beams'],['overview','Workspace'],['account','Account'],['activity','History'],['install','Install Luma']]
 export const titles=Object.fromEntries(screens.map(([key,label])=>[key,label]))
@@ -39,7 +39,6 @@ export function selectSidebarPage(screen){
 const libraryCopy={
   chats:['chat','Start a chat','Ask a question or give your agent a task.'],
   browsers:['browser','Open a browser','Browse a site yourself, then hand the tab to Luma with a task.'],
-  beams:['Beam','Set up Beam','Connect a browser profile.'],
   notes:['note','Write a note','Capture an idea, make a checklist or record a meeting.'],
   goals:['goal','Set a goal','Describe the outcome and follow progress in chat.'],
   schedules:['schedule','Schedule a task','Run a task once or on a recurring schedule.'],
@@ -309,8 +308,8 @@ function createButton(key,create,first=false){
   button.type='button'
   button.className='library-create'
   button.innerHTML=icon('Plus')
-  button.append(first || key==='beams'?libraryCopy[key][1]:'New '+libraryCopy[key][0])
-  if(!['chats','notes','beams'].includes(key)) button.setAttribute('aria-haspopup','dialog')
+  button.append(first?libraryCopy[key][1]:'New '+libraryCopy[key][0])
+  if(key!=='chats' && key!=='notes') button.setAttribute('aria-haspopup','dialog')
   if(typeof create==='function') button.onclick=create
   else if(create) button.dataset.do=create
   return button

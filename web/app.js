@@ -559,7 +559,7 @@ function renderRail(waiting,attention){
   const count=String(waiting+attention.length+linkedPending()||'')
   if($('#count').textContent!==count) $('#count').textContent=count
   if(changed('nav',view)){
-    const child=['pool','activity','install'].includes(view)
+    const child=['activity','install'].includes(view)
     selectSidebarPage(view)
     $('#settings-index').hidden=view!=='settings'
     $('#settings-permissions').hidden=!handlers?.lumaPermissions

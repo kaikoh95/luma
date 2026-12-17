@@ -261,7 +261,6 @@ function resources(state){
   showMap(state)
   const devices=(state.devices||[]).filter(d=>d.platform!=='web')
   const online=devices.filter(d=>d.online).length
-  $('machine-count').textContent=online || ''
   $('machine-summary').textContent=online+' of '+devices.length+' online'
   $('pending-count').textContent=state.jobs?.filter(job=>job.status==='pending').length || ''
   const cards=$('machines').querySelectorAll('article')
@@ -664,7 +663,7 @@ function reset(){
   conversation([],[],null,null,false)
   $('usage-sync').hidden=true
   selectedChat=undefined
-  for(const key of ['device-list','usage','machine-summary','machine-count','pending-count']) $(key).replaceChildren()
+  for(const key of ['device-list','usage','machine-summary','pending-count']) $(key).replaceChildren()
   chat([])
   go('chat',false)
 }
