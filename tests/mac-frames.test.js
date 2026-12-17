@@ -91,7 +91,7 @@ test('malformed, stale, excess, blocked, overlapping or exited worker never retr
 })
 
 test('display changes, console lock or permission loss end the session with no display fallback',async t=>{
-  for(const reason of ['locked','asleep','display','capture','resized','arbitrary detail']){
+  for(const reason of ['locked','secure-input','console','asleep','display','capture','resized','arbitrary detail']){
     const {read,owner,children}=fixture(t)
     const first=read(owner.signal)
     children[0].stdout.write(reply(1))

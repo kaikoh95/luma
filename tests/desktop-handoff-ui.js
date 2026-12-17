@@ -436,7 +436,7 @@ async function localConnection(){
   // an accessory prompt on the host, but mirroring the same screen cannot help.
   const message='If your iPhone asks whether to trust this computer, review the request there.'
   const page=await open('manual',{width:320,nativeStep:true,message})
-  const card=page.locator('#agent-handoff'),retry=card.getByRole('button',{name:'Check connection again'})
+  const card=page.locator('#agent-handoff'),retry=card.getByRole('button',{name:'Continue setup'})
   await retry.waitFor()
   assert.match(await card.innerText(),/Mac.*accessory.*iPhone.*trust/is)
   assert(await card.locator('#handoff-screen').isHidden())

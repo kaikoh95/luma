@@ -49,7 +49,7 @@ const libraryCopy={
 }
 const icon=name=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round">${icons[name]}</svg>`
 export const manualStep=['Finish on your device','I’ve done this · Continue','continue']
-export const connectionStep=['Check the connection','Check connection again']
+export const connectionStep=['Review device connection','Continue setup']
 export const nativeHints={
   manual:'Luma will check again when you continue. This grants no new access.',
   approval:'Approve only this action on the machine shown. Handle any system prompts on the device.',
@@ -133,7 +133,7 @@ export function bannerStack(container){
       syncAttr(toggle,'aria-label',label)
       syncAttr(toggle,'aria-expanded',String(expanded))
       syncAttr(toggle,'title',label)
-      const text=count+(expanded?' notifications':'')
+      const text=count+' notifications'
       if(toggle.firstChild.textContent!==text) toggle.firstChild.textContent=text
       if(container.firstElementChild!==toggle) container.prepend(toggle)
     }else toggle.remove()
@@ -144,7 +144,7 @@ export function bannerStack(container){
       button.remove()
       buttons.delete(id)
     }
-    let line=expanded?2:1
+    let line=count>1?2:1
     for(const row of rows){
       const id=key(row),show=!row.hidden && !dismissed.has(id) && (expanded || visible[0]===row)
       row.toggleAttribute('data-banner-folded',!show)
@@ -304,7 +304,7 @@ export function remoteHeader(key,create,go){
   return header
 }
 
-export function desktopControl(device,{session,ready,available,occupied,pending,trusted,request,view,stop}){
+export function desktopControl(device,{session,ready,available,occupied,pending,trusted,request,view,stop,reconnect}){
   const actions=[]
   let message
   if(session){
@@ -314,7 +314,10 @@ export function desktopControl(device,{session,ready,available,occupied,pending,
     if(active) actions.push({key:'view-'+id,text:'View screen',run:()=>view(id)})
     actions.push({key:'stop-'+id,text:active?'Stop sharing':'Cancel request',kind:'danger',run:()=>stop(id)})
   }else if(!device.online) message='Reconnect this computer to request control.'
-  else if(occupied) message='Finish the current screen session before starting another.'
+  else if(reconnect){
+    message='An earlier connection is still open for this workspace. Reconnect to open a fresh viewer.'
+    actions.push({key:'reconnect',text:pending?'Reconnecting…':'Reconnect',disabled:!ready||pending,run:reconnect})
+  }else if(occupied) message='Finish the current screen session before starting another.'
   else if(!available) message=trusted===false?'On this Mac, open Remotes → Desktops to set up full control.':
     'Check screen access in Settings → Constellation on this computer.'
   else{

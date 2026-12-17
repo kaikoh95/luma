@@ -1,3 +1,4 @@
+import {screenPointer} from './screen-pointer.js'
 import {spawn} from 'node:child_process'
 import {lstatSync} from 'node:fs'
 import {win32 as path} from 'node:path'
@@ -30,9 +31,10 @@ function operation(input,agent){
   const {op,x,y,dy,text,key,signature,scope}=input||{}
   if(op==='frame' || (agent && op==='inspect')) return {op}
   if(agent && op==='activate' && digest(scope) && digest(signature)) return {op,scope,signature}
-  if(op==='click'||op==='scroll'){
+  const pointer=screenPointer(input)
+  if(pointer) return pointer
+  if(op==='scroll'){
     if([x,y].every(v=>Number.isFinite(v)&&v>=0&&v<=1)){
-      if(op==='click') return {op,x,y}
       if(Number.isInteger(dy) && dy && Math.abs(dy)<=1200) return {op,x,y,dy}
     }
   }

@@ -129,7 +129,7 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
         let status = ShareDisplay.state()
         if status != .ready { return status }
         if let displayID, displayID != CGMainDisplayID() { return .inactive }
-        return Self.consoleAvailable ? nil : .locked
+        return ShareDisplay.consoleIssue ?? (NSApp.isProtectedDataAvailable ? nil : .consoleUnavailable)
     }
     // A status item can report isVisible even when macOS hides it for
     // lack of space. Require a usable button on the shared menu bar too.

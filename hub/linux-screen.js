@@ -1,3 +1,4 @@
+import {screenPointer} from './screen-pointer.js'
 // One isolated, foreground helper per reviewed grant. The only capture/input
 // path is a nonpersistent XDG RemoteDesktop session on the local Wayland seat.
 import {spawn,spawnSync} from 'node:child_process'
@@ -11,7 +12,8 @@ const point=n=>Number.isFinite(n) && n>=0 && n<=1
 function command(c){
   const {op,x,y,dy,key,text}=c||{}
   if(op==='frame') return {op}
-  if(op==='click' && point(x) && point(y)) return {op,x,y}
+  const pointer=screenPointer(c)
+  if(pointer) return pointer
   if(op==='scroll' && point(x) && point(y) && Number.isInteger(dy) && dy && Math.abs(dy)<=1200) return {op,x,y,dy}
   if(op==='key' && ['return','escape','tab','backspace','left','right','up','down'].includes(key)) return {op,key}
   if(op==='type' && typeof text==='string' && text && text.length<=500 && !/[\p{C}\p{Zl}\p{Zp}]/u.test(text)) return {op,text}
@@ -242,9 +244,20 @@ def pointer(cmd):
     x,y=cmd['x'],cmd['y']
     check(0<=x<=1 and 0<=y<=1)
     event('PointerMotionAbsolute','udd',node,x*(size[0]-1),y*(size[1]-1))
-    if cmd['op']=='click':
-        event('PointerButton','iu',0x110,1)
-        event('PointerButton','iu',0x110,0)
+    op=cmd['op']
+    if op=='move':
+        return
+    if op in ('click','rightClick','doubleClick','drag'):
+        button=0x111 if op=='rightClick' else 0x110
+        for _ in range(2 if op=='doubleClick' else 1):
+            event('PointerButton','iu',button,1)
+            try:
+                if op=='drag':
+                    endX,endY=cmd['endX'],cmd['endY']
+                    check(0<=endX<=1 and 0<=endY<=1)
+                    event('PointerMotionAbsolute','udd',node,endX*(size[0]-1),endY*(size[1]-1))
+            finally:
+                event('PointerButton','iu',button,0)
     else:
         event('PointerAxis','dd',0.,float(cmd['dy']))
         event('PointerAxis','dd',0.,0.,finish=True)
@@ -285,7 +298,7 @@ def command(fd,condition):
             image=base64.b64encode(data.extract_dup(0,data.get_size())).decode('ascii')
             guard()
             emit(image='data:image/jpeg;base64,'+image)
-        elif op in ('click','scroll'):
+        elif op in ('click','rightClick','doubleClick','move','drag','scroll'):
             pointer(data)
             emit()
         elif op in ('type','key'):

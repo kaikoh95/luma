@@ -9,6 +9,7 @@ import {interactive} from './local-work.js'
 import {agentHost,runUsage} from './metrics.js'
 import {delegateActivity,linkedSteps} from './run-events.js'
 import {sensitive} from './agent-handoffs.js'
+import {macConnection} from '../web/desktop-button.js'
 
 const pageRows=24,pageBytes=192*1024
 const enrolled=id=>typeof id==='string' && /^[0-9a-f]{32}$/.test(id)
@@ -194,7 +195,17 @@ function review(sessions,self,row,prompt){
   if(action) result.action=action
   if(nativeStep) result.nativeStep=true
   if(kind==='computer') result.canRequestScreen=false
+  if(machineId===row.target && self!==row.target && macConnection(prompt,target.platform))
+    result.canRequestScreen=true
   return result
+}
+
+// A linked handoff can enter the existing manual viewer after ordinary
+// screen grants are checked. Recheck the exact authorized turn each time.
+export function linkedManualScreen(sessions,self,row,prompt){
+  const link=binding(sessions.hub,self)
+  return !!link && linkedControls(sessions,self,link.other).get(row.chatId)===row &&
+    review(sessions,self,row,prompt)?.canRequestScreen===true
 }
 
 export function linkedSession(sessions,self,row,handoffId){

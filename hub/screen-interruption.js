@@ -3,7 +3,9 @@ import {Problem} from './core.js'
 // Native helpers never return OS errors, process names, screen contents or
 // arbitrary text as a reason for ending a session.
 const reasons=new Map([
-  ['locked','Return to the local desktop and unlock it there if needed. Then request sharing again.'],
+  ['locked','Unlock the sharing computer, then request sharing again.'],
+  ['secure-input','Secure Input is active on the Mac. Finish or leave the secure entry before reconnecting.'],
+  ['console','The shared login session is unavailable. Return to that session before reconnecting.'],
   ['display','Check that the sharing computer still has its display connected and available. Then request sharing again.'],
   ['asleep','Wake the display on the sharing computer and request sharing again.'],
   ['capture','The sharing computer stopped providing frames. Check its display and screen permissions, then request sharing again.']

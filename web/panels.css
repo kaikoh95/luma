@@ -101,7 +101,8 @@ dialog:has(.schedule-fields){width:min(548px,calc(100vw - 24px));scroll-padding-
 .filter-bar button{font-size:12px;font-weight:500;color:var(--dim);flex:none;padding:7px 12px;border-radius:18px}
 .filter-bar button:hover{background:var(--paper)}
 .filter-bar button[aria-pressed=true]{color:var(--teal);background:var(--mint)}
-.clip-entry{align-items:center;padding:14px 3px;gap:14px}
+.filter-bar [data-do=files-filter]{display:inline-flex;align-items:center;gap:6px}
+.clip-entry{align-items:center;padding:14px 3px;gap:14px;content-visibility:auto;contain-intrinsic-block-size:auto 70px}
 .clip-entry .row{flex-direction:row;align-items:center;gap:1px}
 .clip-entry p,.clip-name{font-size:14px}
 .clip-name{color:var(--ink);font-weight:530;overflow-wrap:anywhere;text-align:start;margin-bottom:5px}

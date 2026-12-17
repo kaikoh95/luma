@@ -921,12 +921,13 @@ await portalFixture(async({page,hub,web,desk,cloud,refresh,settled,open,history,
   // A Mac host reporting only the possible phone prompt can also have
   // a USB prompt. Offer the desktop, without opening or answering it.
   const phoneStep='If your iPhone asks whether to trust this computer, review the request there.'
-  const recheck=button('Check connection again')
+  const recheck=button('Continue setup'),desktopAccess=button('Request desktop access')
   nativeStep(phoneStep)
   await refresh()
   await ready(recheck)
   assert.match(await card.innerText(),/Mac.*accessory.*iPhone.*trust/is)
-  assert(await request.isVisible() && await recheck.isEnabled())
+  assert(await desktopAccess.isVisible() && await recheck.isEnabled())
+  assert.match(await card.innerText(),/Use Remotes → Desktops/)
   assert.equal(requests.length,before)
   assert.equal(decisions.length,answered)
   await assertPhone()
@@ -956,12 +957,12 @@ await portalFixture(async({page,hub,web,desk,cloud,refresh,settled,open,history,
   const exact=nativeStep('If your Mac asks to connect a USB accessory, review the request on your Mac. '+phoneStep)
   current=true
   await refresh()
-  await ready(request)
+  await ready(desktopAccess)
   assert.equal((await card.innerText()).match(/USB accessory/gi)?.length,1)
   assert(await recheck.isEnabled())
   await assertPhone()
   assert.equal(requests.length,before+1)
-  await request.press('Enter')
+  await desktopAccess.press('Enter')
   await ready(button('Cancel request'))
   assert.deepEqual(requests.at(-1),{op:'request',target:'mac',handoffId:exact})
   const manual=assist.status('mac').session
@@ -985,7 +986,7 @@ await portalFixture(async({page,hub,web,desk,cloud,refresh,settled,open,history,
   assert.deepEqual(asks,[])
   assert(!ops.includes('plan'))
   await stop.press('Enter')
-  await ready(request)
+  await ready(desktopAccess)
   assert.equal(assist.status('mac').session,null)
   assert.equal(await frame.count(),0)
   assert.deepEqual(controls,[])
@@ -994,9 +995,9 @@ await portalFixture(async({page,hub,web,desk,cloud,refresh,settled,open,history,
   // on the same machine, even for the same pending manual step.
   await open(other)
   await open(chatId)
-  await ready(request)
+  await ready(desktopAccess)
   assert.equal(await entry.inputValue(),click)
-  await request.press('Enter')
+  await desktopAccess.press('Enter')
   await ready(button('Cancel request'))
   const replacement=assist.status('mac').session
   assert.notEqual(replacement.id,manual.id)

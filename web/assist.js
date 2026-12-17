@@ -202,13 +202,15 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   else main.querySelector('header').after(host)
   const bridge=owner ? handlers?.lumaAssist : undefined
   let active='',signature='',pending=null,latest=null,plan=null,revision=0,awaitingFrame
-  let resize,keyboard,expires,sending=false,appendInput,frameTag='',nextRead=0
+  let resize,keyboard,expires,sending=false,cursorSending=false,appendInput,frameTag='',nextRead=0
   let timer,stale,epoch=0,pictureVersion=0,stopping='',scope=''
   let idle=0,idleUntil=0,budget=0,minimum=170
   let dismissed,away=false,nextPulse=0
   const endedText=new Map([
     ['asleep','The display went to sleep. Wake it before reconnecting.'],
-    ['locked','The desktop is locked or protected. Unlock it on the computer to reconnect.'],
+    ['locked','The sharing computer reported a locked desktop. Unlock it before reconnecting.'],
+    ['secure-input','Secure Input became active on the Mac. Finish or leave the secure entry, then reconnect.'],
+    ['console','The shared login session became unavailable. Return to that session, then reconnect.'],
     ['display','The shared display changed. Check the connected display before reconnecting.'],
     ['capture','Screen frames stopped. Check display power and capture permissions before reconnecting.']
   ])
@@ -419,7 +421,10 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     </div>`)
     const image=$('#live-frame')
     const deck=$('#live-keyboard')
-    keyboard=desktopKeyboard(image,$('#live-key'),deck,step=>input(step,true))
+    keyboard=desktopKeyboard(image,$('#live-key'),deck,step=>{
+      flushClick()
+      input(step,true)
+    })
     resize=new ResizeObserver(()=>{positionMarker();keyboard?.resize()})
     resize.observe(image)
     resize.observe(image.parentElement)
@@ -430,33 +435,92 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       const x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height
       if(x>=0 && x<=1 && y>=0 && y<=1) return {x,y}
     }
-    let gesture
+    let gesture,hoverTimer,clickTimer,lastClick,touchSwipe=false,nextMove=0
+    const geometry=()=>image.naturalWidth+'×'+image.naturalHeight
+    const matches=press=>image.isConnected && press.epoch===epoch && press.geometry===geometry()
+    function flushClick(){
+      const press=lastClick
+      clearTimeout(clickTimer)
+      lastClick=null
+      if(press && matches(press)) input({op:'click',...press.at},false,true)
+    }
+    function mouseClick(at){
+      const stamp={epoch,geometry:geometry(),at}
+      if(lastClick && matches(lastClick) && Math.abs(lastClick.at.x-at.x)<.014 && Math.abs(lastClick.at.y-at.y)<.014){
+        clearTimeout(clickTimer)
+        lastClick=null
+        return input({op:'doubleClick',...at},false,true)
+      }
+      flushClick()
+      lastClick=stamp
+      clickTimer=setTimeout(flushClick,220)
+    }
+    image.addEventListener('pointermove',e=>{
+      if(!e.isTrusted || e.pointerType!=='mouse' || e.buttons || gesture || lastClick ||
+          locked() || plan || !fresh() || !watching(epoch)) return
+      const at=point(e)
+      if(!at) return
+      clearTimeout(hoverTimer)
+      const stamp={epoch,geometry:geometry()}
+      hoverTimer=setTimeout(()=>{
+        if(matches(stamp) && !sending && !locked() && !plan){
+          nextMove=performance.now()+330
+          input({op:'move',...at},true,true)
+        }
+      },Math.max(95,nextMove-performance.now()))
+    })
+    image.addEventListener('pointerleave',()=>clearTimeout(hoverTimer))
     image.addEventListener('pointerdown',e=>{
-      if(!e.isPrimary || e.button!==0 || locked()) return
-      gesture={id:e.pointerId,frame:pictureVersion,at:point(e),left:e.clientX,top:e.clientY}
+      clearTimeout(hoverTimer)
+      if(!e.isPrimary || e.button!==0 || locked() || !fresh()) return
+      gesture={id:e.pointerId,epoch,geometry:geometry(),at:point(e),left:e.clientX,top:e.clientY}
+      if(e.pointerType==='mouse'){
+        image.focus({preventScroll:true})
+        image.setPointerCapture(e.pointerId)
+      }
       // Leave a short gap for a tap before beginning the next capture.
-      idleUntil=Math.max(idleUntil,performance.now()+160)
+      idleUntil=Math.max(idleUntil,performance.now()+190)
     })
-    image.addEventListener('pointercancel',()=>{gesture=null})
+    image.addEventListener('pointercancel',()=>{gesture=null;clearTimeout(hoverTimer)})
     image.addEventListener('pointerup',e=>{
-      if(!gesture || gesture.id!==e.pointerId || e.pointerType!=='touch') return
-      const dx=gesture.left-e.clientX,dy=Math.round(gesture.top-e.clientY)
-      if(Math.max(Math.abs(dx),Math.abs(dy))<9) return
-      gesture.scrolled=true
-      if(Math.abs(dx)>Math.abs(dy)) return
-      if(gesture.frame!==pictureVersion) return feedback('Screen changed. Check the view before trying again.')
-      if(gesture.at)
-        input({op:'scroll',...gesture.at,dy:Math.max(-1200,Math.min(1200,dy))},true)
-    })
-    image.addEventListener('click',e=>{
       const press=gesture
+      if(!press || press.id!==e.pointerId) return
       gesture=null
-      if(!image.isConnected || press?.scrolled || locked()) return
-      if(press && press.frame!==pictureVersion) return feedback('Screen changed. Check the view before trying again.')
-      const at=e.detail?point(e):{x:.5,y:.5}
+      if(!matches(press) || !press.at || locked()) return
+      const dx=e.clientX-press.left,dy=Math.round(press.top-e.clientY)
+      if(e.pointerType==='touch' && Math.max(Math.abs(dx),Math.abs(dy))>=9){
+        touchSwipe=true
+        queueMicrotask(()=>{touchSwipe=false})
+        if(Math.abs(dy)>=Math.abs(dx))
+          input({op:'scroll',...press.at,dy:Math.max(-1200,Math.min(1200,dy))},true,true)
+        return
+      }
+      const at=point(e)
       if(!at) return
       image.focus({preventScroll:true})
-      input({op:'click',...at})
+      if(e.pointerType==='mouse' && Math.hypot(dx,dy)>=7){
+        clearTimeout(clickTimer)
+        lastClick=null
+        input({op:'drag',...press.at,endX:at.x,endY:at.y},false,true)
+      }else if(e.pointerType==='mouse' && e.ctrlKey) input({op:'rightClick',...at},false,true)
+      else if(e.pointerType==='mouse') mouseClick(at)
+      else input({op:'click',...at},false,true)
+    })
+    image.addEventListener('contextmenu',e=>{
+      e.preventDefault()
+      if(!e.isTrusted || locked() || e.ctrlKey) return
+      clearTimeout(hoverTimer)
+      clearTimeout(clickTimer)
+      lastClick=gesture=null
+      const at=point(e)
+      if(!at) return
+      image.focus({preventScroll:true})
+      input({op:'rightClick',...at},false,true)
+    })
+    // Preserve the keyboard/generated activation path separately from the
+    // physical pointer gesture handled above.
+    image.addEventListener('click',e=>{
+      if(!touchSwipe && e.detail===0 && image.isConnected && !locked()) input({op:'click',x:.5,y:.5})
     })
     image.addEventListener('wheel',e=>{
       if(e.ctrlKey || e.metaKey || locked() || !e.deltaY || !fresh()) return
@@ -465,7 +529,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       e.preventDefault()
       const scale=e.deltaMode===1?16:e.deltaMode===2?image.clientHeight:1
       const dy=Math.round(e.deltaY*scale)
-      if(dy) input({op:'scroll',...at,dy:Math.max(-1200,Math.min(1200,dy))},true)
+      if(dy) input({op:'scroll',...at,dy:Math.max(-1200,Math.min(1200,dy))},true,true)
     },{passive:false})
     syncWork(s)
     schedule()
@@ -792,25 +856,29 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       feedback(e.message)
     }
   }
-  async function input(command,continuous=false){
+  async function input(command,continuous=false,pointer=false){
     if(!active) return
     if(locked()) return feedback('Take over the app task before sending input.')
     if(!watching(epoch)) return feedback(wrongMachine)
     if(sending){
-      if(continuous && appendInput?.(command)) return
+      if((continuous || pointer && cursorSending) && appendInput?.(command)) return
       return feedback('Wait for the previous input to finish.')
     }
-    if(command) clearPlan()
+    if(command && command.op!=='move') clearPlan()
     if(!command && !currentReview()) return reviewState()
     if(!command && pending) return feedback('Screen updating. Review the new frame before running these steps.')
     if(!fresh()) return feedback('Wait for a fresh screen.')
     const version=epoch,review=plan,chat=chatId(),request=revision,frame=pictureVersion
+    const picture=$('#live-frame')
+    const width=picture?.naturalWidth,height=picture?.naturalHeight
+    const sameView=()=>pointer?picture?.isConnected && !!width && width===picture.naturalWidth &&
+      height===picture.naturalHeight:frame===pictureVersion
     const start=performance.now(),terminal=session().terminalRef
     const steps=[{command,at:start}]
     // Only coalesce typing and scrolling for the same uninterrupted view.
     // Pointer clicks and reviewed plans never wait in an input queue.
     if(continuous || command?.op==='click') appendInput=next=>{
-      if(frame!==pictureVersion || version!==epoch || chat!==chatId() || request!==revision ||
+      if(!sameView() || version!==epoch || chat!==chatId() || request!==revision ||
         !fresh() || terminal!==session().terminalRef) return false
       const last=steps.at(-1)?.command
       if(last?.op==='type' && next.op==='type' && last.text.length+next.text.length<=500) last.text+=next.text
@@ -821,11 +889,11 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       return true
     }
     sending=true
+    cursorSending=command?.op==='move'
     clearTimeout(timer)
     reviewState()
     try{
-      // Reserve the next turn for this gesture, only if the single capture
-      // already in flight confirms exactly the desktop the user acted on.
+      // Finish the capture already in flight before dispatching input.
       if(pending){
         feedback('Checking screen…')
         await pending
@@ -833,13 +901,13 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       if(!watching(version) || request!==revision || chat!==chatId() || locked()) return
       if(!command && (review!==plan || !currentReview())) return
       if(!fresh() || performance.now()-start>1200) return feedback('Screen delayed. Check the view before trying again.')
-      if(frame!==pictureVersion || terminal!==session().terminalRef)
+      if(!sameView() || terminal!==session().terminalRef)
         return feedback('Screen changed. Check the view before trying again.')
       // The relay verifies sign-in asynchronously. Recheck the original
       // picture and chat after that lookup, immediately before dispatch.
       if(!command) clearPlan()
       const ready=revision
-      const current=()=>watching(version) && !locked() && chat===chatId() && frame===pictureVersion &&
+      const current=()=>watching(version) && !locked() && chat===chatId() && sameView() &&
         ready===revision && fresh() && session().terminalRef===terminal && (!!command || review.until>Date.now())
       if(!continuous) feedback('Sending…')
       if(command){
@@ -853,9 +921,9 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       if(!watching(version)) return
       idle=0
       idleUntil=continuous && Date.now()-latest<600?performance.now()+110:0
-      feedback(command?'Input sent':'Steps sent. Check the screen.')
+      if(command?.op!=='move') feedback(command?'Input sent':'Steps sent. Check the screen.')
     }catch(e){if(watching(version)) feedback(e.message)}
-    finally{sending=false;appendInput=null;reviewState();schedule()}
+    finally{sending=cursorSending=false;appendInput=null;reviewState();schedule()}
   }
   async function command(action,id){
     const a=state()?.assistance, s=a?.session

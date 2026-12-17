@@ -5,6 +5,7 @@ import {Problem,requireThat} from './core.js'
 import {publicPage,browserPage} from './agent-public-page.js'
 import {nativeDesktopStep,macConnection} from '../web/desktop-button.js'
 import {baseId} from './coordinator.js'
+import {linkedManualScreen} from './linked-history.js'
 import {privatePairing} from './pairing-code.js'
 import {browserErrorStatus,validFrame} from './browser-frame.js'
 
@@ -219,8 +220,10 @@ export class AgentHandoffs {
   }
   manualScreen(self,target,id){
     for(const [row,entry] of this.#pending){
-      if(entry.id===id && row.self===self && row.target===target && entry.kind==='manual' &&
-        nativeDesktopStep({kind:entry.kind,...entry.prompt}) && entry.prompt.machineId===target) return this.#current(row)===entry
+      if(entry.id!==id || row.target!==target || entry.kind!=='manual' || entry.prompt.machineId!==target) continue
+      const prompt={kind:entry.kind,...entry.prompt}
+      if(row.self!==self && !linkedManualScreen(this.sessions,self,row,prompt)) return false
+      return nativeDesktopStep(prompt) && this.#current(row)===entry
     }
     return false
   }

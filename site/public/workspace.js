@@ -1,4 +1,4 @@
-import {explicitButton,nativeDesktopStep,macConnection} from '/desktop-button.js'
+import {explicitButton,nativeDesktopStep,macConnection,connectionMessage} from '/desktop-button.js'
 import {chatAgent,chatProviderPicker,phoneTurn} from '/agent-routing.js'
 import {chatRemotes} from '/chat-remotes.js'
 import {phonePreview} from '/phone-preview.js'
@@ -631,6 +631,7 @@ function desktopCards(source='chat'){
       occupied:!!(assistance?.session || latest.assistance?.session || handoff.manual()),
       pending:accessRequest===d.id,
       request:()=>requestControl(d.id,source),
+      reconnect:source==='desktops' && previousDesktop(d.id)?()=>reconnectDesktop(d.id):undefined,
       view:id=>screen.command('assist-view',id),
       stop:id=>screen.command('assist-stop',id).catch(()=>notice('Could not confirm the end of sharing. Check the selected computer.'))
     })
@@ -1601,6 +1602,39 @@ $('advanced-machine').onchange=()=>{
 function viewScreen(){
   view.go('chat')
   remotes.open('desktops')
+}
+function previousDesktop(target,snapshot=latest){
+  const live=snapshot?.assistance?.session
+  if(!snapshot || snapshot.self!==peer?.id || snapshot.account?.role!=='owner' ||
+     !live?.id || live.id===initiatedScreen || live.target!==target || live.sender!==peer.id ||
+     live.hosting || live.manual || ['running','waiting'].includes(live.work?.stage) ||
+     live.until<=Date.now() || !screenTarget(snapshot.assistance,target)?.canRequest) return
+  return live
+}
+async function reconnectDesktop(target){
+  const version=generation,previous=previousDesktop(target)
+  if(!previous || !screenReady() || accessRequest || working || view.route()!=='desktops' || handoff.manual()) return
+  const current=()=>version===generation && view.route()==='desktops' && !document.hidden && !handoff.manual()
+  accessRequest=target
+  cancelRead()
+  screenChoice()
+  try{
+    await session()
+    const snapshot=await task('state')
+    if(!current() || previousDesktop(target,snapshot)?.id!==previous.id) throw Error('The previous desktop changed.')
+    const closed=await task('assist',{op:'stop',id:previous.id,target})
+    if(!closed?.ok) throw Error('The previous connection could not be closed.')
+    await refreshState()
+    if(current()){
+      if(!canRequestAccess(target,'desktops')) throw Error('Desktop access changed.')
+      accessRequest=undefined
+      await requestControl(target,'desktops')
+    }
+  }catch{
+    if(current()) notice('Could not reopen the desktop. Refresh Desktops and try again.')
+  }finally{
+    if(version===generation){accessRequest=undefined;screenChoice();schedule()}
+  }
 }
 async function requestControl(target,source='advanced'){
   if(working || accessRequest || !screenReady() || !target || !screenTarget(assistance,target)?.canRequest) return
@@ -3000,7 +3034,7 @@ function agentHandoff(){
   const manual=()=>[active?.kind,head(chatId)?.agent?.handoff?.kind,head(activeChat())?.agent?.handoff?.kind].some(kind=>['computer','browser','manual'].includes(kind))
   const returning=item=>item?.kind==='browser' && !!item.details?.liveTab && !item.details.website
   const guided=item=>item?.kind==='computer' || returning(item) ||
-    item?.kind==='manual' && item.details?.canRequestScreen===true
+    item?.kind==='manual' && (item.details?.canRequestScreen===true || !!item.details?.connection)
   const selected=item=>popup?popup.target===item.target:selectedMachine===item.target && $('target').value===item.target
   const sharing=()=>assistance?.session || latest?.assistance?.session
   function canShare(item){
@@ -3034,7 +3068,8 @@ function agentHandoff(){
     const live=sharing(),local=assistance?.session,matched=selected(item),eligible=canShare(item)
     const browser=returning(item)
     const trusted=screenTarget(assistance,item.target)?.trusted===true
-    const requestLabel=trusted?(item.kind==='manual'?'Open desktop':'Connect'):browser?'Request control':'Request screen'
+    const requestLabel=item.details.connection?(trusted?'Open desktop':'Request desktop access'):
+      trusted?(item.kind==='manual'?'Open desktop':'Connect'):browser?'Request control':'Request screen'
     if(askScreen.textContent!==requestLabel) askScreen.textContent=requestLabel
     const connected=manualReady(item)
     const status=connected?(item.kind==='manual'?'Sharing stays on. Continue when you’ve finished the step.':
@@ -3046,7 +3081,8 @@ function agentHandoff(){
       eligible && trusted?(item.kind==='manual'?'Use the desktop here. Some prompts require you at the device.':
         'Optional · Connect for manual control. Keep private steps off screen.'):
       eligible && (browser || item.kind==='manual')?'Optional · Request manual control. Someone at the computer must approve. Keep private steps off screen.':
-      eligible?'Optional · Request screen control. Someone at that computer must approve.':''
+      eligible?'Optional · Request screen control. Someone at that computer must approve.':
+      item.details.connection?'Desktop access is unavailable for this request. A prompt shown only on the connected phone needs to be reviewed there.':''
     if(hint.textContent!==status) hint.textContent=status
     askScreen.hidden=!eligible
     askScreen.disabled=busy || askScreen.hidden
@@ -3106,8 +3142,9 @@ function agentHandoff(){
     const returning=liveTab && item.kind==='browser'
     if(liveTab) $('handoff-title').textContent=returning?'Your turn in Luma Browser':'Review a Luma Browser action'
     if(guided) $('handoff-title').textContent='Your turn on '+machine
+    card.toggleAttribute('data-connection-review',!!connection)
     if(connection) $('handoff-title').textContent=connectionStep[0]
-    $('handoff-message').textContent=connection || message
+    $('handoff-message').textContent=connection?connectionMessage(connection,true):message
     const rows=guided?[['Before you continue',action]]:[[connection?'Running on':'Machine',machine],['Website',origin],['Action',action]]
     for(const [label,value] of rows){
       if(!value) continue
@@ -3120,7 +3157,7 @@ function agentHandoff(){
       facts.append(node('dt',label),entry)
     }
     const provider=latest.agent.name||'the selected provider'
-    $('handoff-help').textContent=details.nativeStep?nativeHints[item.kind]:details.canControl && liveTab?
+    $('handoff-help').textContent=connection?'Continue setup after reviewing any prompts, or if no prompt is showing.':details.nativeStep?nativeHints[item.kind]:details.canControl && liveTab?
         (returning?'Hand back when you’re ready for the agent to see the updated page.':'Review the action once or take over the tab yourself.'):
         details.browserMode==='background' && liveTab?'Check the proposed action. To complete a private step, use your own browser.':guided?
       'Sign in only at the device with sharing off. Agent receives your decision and never sees the screen.':
@@ -3174,7 +3211,7 @@ function agentHandoff(){
     if(item.kind==='manual' || h.nativeStep!==undefined){
       if(!validNativeStep(h)) return
       const connection=macConnection(h,computerDevice(latest,h.machineId)?.platform)
-      return {message,action,machine,machineId:h.machineId,nativeStep:true,connection,canRequestScreen:!item.ref.linked && (!!connection || nativeDesktopStep(h))}
+      return {message,action,machine,machineId:h.machineId,nativeStep:true,connection,canRequestScreen:item.ref.linked?h.canRequestScreen===true:!!connection || nativeDesktopStep(h)}
     }
     if(liveTab!==undefined && (!['approval','browser'].includes(item.kind) || website!==undefined ||
         typeof liveTab!=='string' || !/^b[1-9]\d{0,7}$/.test(liveTab) ||

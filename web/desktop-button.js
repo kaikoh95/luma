@@ -24,6 +24,14 @@ export function macConnection(h,platform){
   }
 }
 
+// The verified prompt remains unchanged. Present where each step can be reviewed.
+export function connectionMessage(connection,remote){
+  const desktop=remote?'Use Remotes → Desktops to check the Mac for a USB accessory prompt.':
+    'On this Mac, review any USB accessory prompt.'
+  const phone=connection.slice(macAccessory.length).trim()
+  return [desktop,phone].filter(Boolean).join(' ')
+}
+
 // Offer the viewer only for desktop steps. “Trust this computer” is
 // typically shown on the phone, even when the host is a Mac.
 export function nativeDesktopStep(h){

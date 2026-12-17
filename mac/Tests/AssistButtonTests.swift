@@ -187,8 +187,12 @@ struct AssistButtonTests {
         precondition(ShareDisplay.classify(online:true,asleep:false,active:false,drawable:true) == .inactive)
         precondition(ShareDisplay.classify(online:true,asleep:false,active:true,drawable:false) == .inactive)
         precondition(ShareDisplay.ready.reason == nil)
+        precondition(ShareDisplay.classifyConsole(locked:false,secureInput:true,current:true) == .secureInput)
+        precondition(ShareDisplay.classifyConsole(locked:true,secureInput:true,current:false) == .locked)
+        precondition(ShareDisplay.classifyConsole(locked:false,secureInput:false,current:false) == .consoleUnavailable)
+        precondition(ShareDisplay.classifyConsole(locked:false,secureInput:false,current:true) == nil)
         for (issue,code) in [(ShareDisplay.missing,"display"),(.asleep,"asleep"),(.inactive,"display"),
-                             (.locked,"locked"),(.capture,"capture")] {
+                             (.locked,"locked"),(.secureInput,"secure-input"),(.consoleUnavailable,"console"),(.capture,"capture")] {
             let response = AssistCommand.Reply(ok:false,error:issue.message,screenReason:issue.reason)
             let data = try JSONSerialization.jsonObject(with:JSONEncoder().encode(response)) as! [String:Any]
             precondition(data.count == 3 && data["screenReason"] as? String == code && !issue.message.isEmpty)

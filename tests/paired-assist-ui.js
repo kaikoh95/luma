@@ -503,9 +503,9 @@ try{
   // Opening its desktop must leave the exact step pending for the user.
   const phoneStep='If your iPhone asks whether to trust this computer, review the request there.'
   const native=await desktop('macos',phoneStep,'macos')
-  await native.locator('#handoff-request').filter({hasText:'Request screen'}).waitFor()
+  await native.locator('#handoff-request').filter({hasText:'Request desktop access'}).waitFor()
   assert.match(await native.innerText('#agent-handoff'),/Mac.*accessory.*iPhone.*trust/is)
-  const recheck=native.getByRole('button',{name:'Check connection again'})
+  const recheck=native.getByRole('button',{name:'Continue setup'})
   await recheck.waitFor()
   await fit(native)
   await native.evaluate(()=>{fixture.a.targets[0].trusted=true})
@@ -621,7 +621,7 @@ await portalFixture(async({page,cloud,desk,web,chatId,turnId,open,settled,refres
     const body=request.data
     calls.push(body)
     if(body.op==='request'){
-      a.session={id:'view',target:desk.id,active:!manual,connecting:manual,agent:true,sender:web.id,automation:true,until:Date.now()+60000}
+      a.session={id:manual?'manual-view':'view',target:desk.id,active:!manual,connecting:manual,agent:true,sender:web.id,automation:true,until:Date.now()+60000}
       return a
     }
     if(body.op==='frame') return {image,work:a.session.work}
@@ -681,6 +681,22 @@ await portalFixture(async({page,cloud,desk,web,chatId,turnId,open,settled,refres
   await open(chatId)
   assert.equal(await page.inputValue('#text'),'Existing draft')
   assert.equal(await page.inputValue('#target'),'mac')
+  screen.canRequest=true
+  a.session={id:'stale-viewer',target:desk.id,sender:web.id,active:true,until:Date.now()+60000}
+  await page.goto(site+'/workspace/remotes/desktops')
+  await settled()
+  const reconnect=page.locator('#desktops').getByRole('button',{name:'Reconnect',exact:true})
+  await reconnect.waitFor()
+  assert.equal(await page.locator('#live-frame').count(),0)
+  const beforeReconnect=calls.length
+  await reconnect.click()
+  await page.locator('#desktops').getByRole('button',{name:'View screen',exact:true}).waitFor()
+  assert.deepEqual(calls.slice(beforeReconnect).filter(c=>['stop','request'].includes(c.op)).map(c=>[c.op,c.id,c.target]),[
+    ['stop','stale-viewer',desk.id],['request',undefined,desk.id]
+  ])
+  await page.locator('#desktops').getByRole('button',{name:'Stop sharing',exact:true}).click()
+  await page.locator('#desktops').getByRole('button',{name:'Request control',exact:true}).waitFor()
+  await open(chatId)
   a.session=null
   screen.canRequest=true
   manual=true

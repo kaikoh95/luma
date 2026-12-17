@@ -120,6 +120,9 @@ await portalFixture(async({page,cloud,hub,desk,web,settled,refresh})=>{
   await button('Refresh').click()
   await root.getByText('Synthetic clip 52',{exact:true}).waitFor()
   assert.equal(await root.locator('.clip-row').count(),50)
+  assert.deepEqual(await root.locator('.cl-count').allTextContents(),['50','50','0','0','0','0'])
+  assert.equal(await root.locator('.clip-pages [aria-current=page]').textContent(),'Page 1')
+  assert.equal(await root.locator('.clip-row').last().evaluate(row=>getComputedStyle(row).contentVisibility),'auto')
   assert.match(await root.innerText(),/30 days/)
   const boundary=hub.data.clips[49].id
   await older.click()

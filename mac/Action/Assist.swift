@@ -7,7 +7,7 @@ import ScreenCaptureKit
 // frame pipe retains only a display filter, never frames or text.
 enum AssistCommand {
     case frame
-    case click(CGPoint)
+    case pointer(String, CGPoint, end: CGPoint?)
     case scroll(CGPoint?, Int32)
     case type(String)
     case key(CGKeyCode)
@@ -16,7 +16,7 @@ enum AssistCommand {
 
     private struct Input: Decodable {
         let op: String
-        let x, y: Double?
+        let x, y, endX, endY: Double?
         let dy: Int?
         let text, key: String?
         let label, signature, scope: String?
@@ -50,7 +50,14 @@ enum AssistCommand {
                 throw Failure("Choose one exact button label and review the step again.")
             }
             self = .button(label: label, signature: raw.signature)
-        case "click": self = .click(try point())
+        case "click", "rightClick", "doubleClick", "move", "drag":
+            var end: CGPoint?
+            if raw.op == "drag" {
+                guard let x = raw.endX, let y = raw.endY, (0...1).contains(x), (0...1).contains(y)
+                else { throw Failure("Choose the end of the drag on the main display.") }
+                end = CGPoint(x: x, y: y)
+            }
+            self = .pointer(raw.op, try point(), end: end)
         case "scroll":
             guard let dy = raw.dy, dy != 0, (-1200...1200).contains(dy) else {
                 throw Failure("Scroll up to 1,200 pixels at a time.")
@@ -244,14 +251,28 @@ enum AssistCommand {
         }
         switch self {
         case .frame, .button, .controls: throw unavailable
-        case .click(let point):
+        case .pointer(let action, let point, let end):
             let location = Self.location(point, in: bounds)
-            func mouse(_ type: CGEventType) -> CGEvent? {
-                let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: location, mouseButton: .left)
-                event?.setIntegerValueField(.mouseEventClickState, value: 1)
+            let right = action == "rightClick"
+            let down: CGEventType = right ? .rightMouseDown : .leftMouseDown
+            let up: CGEventType = right ? .rightMouseUp : .leftMouseUp
+            func mouse(_ type: CGEventType, at position: CGPoint, count: Int64 = 1) -> CGEvent? {
+                let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: position,
+                                    mouseButton: right ? .right : .left)
+                event?.setIntegerValueField(.mouseEventClickState, value: count)
                 return event
             }
-            try send(mouse(.leftMouseDown), mouse(.leftMouseUp))
+            if action == "move" {
+                try send(mouse(.mouseMoved, at: location, count: 0))
+            } else if let end {
+                let destination = Self.location(end, in: bounds)
+                try send(mouse(down, at: location), mouse(.leftMouseDragged, at: destination), mouse(up, at: destination))
+            } else if action == "doubleClick" {
+                try send(mouse(down, at: location), mouse(up, at: location),
+                         mouse(down, at: location, count: 2), mouse(up, at: location, count: 2))
+            } else {
+                try send(mouse(down, at: location), mouse(up, at: location))
+            }
         case .scroll(let point, let dy):
             guard let location = point.map({ Self.location($0, in: bounds) }) ?? CGEvent(source: nil)?.location,
                   bounds.contains(location) else { throw Failure("Move the pointer to the main display first.") }

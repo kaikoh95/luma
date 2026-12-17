@@ -159,7 +159,7 @@ export function mediaPanel({state,api,button,small,esc,icon,modal,toast,$,listTi
         ${native?button('files-paste',icon('Clipboard')+'Paste file'):''}</section>
       <input type="file" id="file-input" multiple hidden>
       <input class="search" type="search" aria-label="Search clipboard" id="search" placeholder="Search text, filenames or formats…" aria-describedby="clip-keys">
-      <div class="filter-bar">${Object.entries(tags).map(([k,t])=>`<button data-do="files-filter" data-id="${k}" aria-pressed="${filter===k}">${t}</button>`).join('')}</div>
+      <div class="filter-bar">${Object.entries(tags).map(([k,t])=>`<button data-do="files-filter" data-id="${k}" aria-pressed="${filter===k}">${t}<span class="cl-count" aria-hidden="true">0</span></button>`).join('')}</div>
       <div class="meta" id="clip-keys">↑ ↓ Select · Return to copy or preview · Shift Return to preview</div>
       <div id="clip-results"></div>
       <div class="clip-pages"><button type="button" class="btn" data-do="files-more" id="clip-more" aria-controls="clip-results" hidden>Load older clips</button>
@@ -217,10 +217,14 @@ export function mediaPanel({state,api,button,small,esc,icon,modal,toast,$,listTi
     const p=page()
     $('#clip-more').hidden=!p.cursor
     if(!p.older.length && !p.request) $('#clip-progress').textContent=''
+    const counts={all:0}
     for(const c of clips()){
       const kind=c.kind||'text'
-      const shown=filter==='all'||filter===kind||filter==='media' && ['video','audio'].includes(kind)
-      if(!shown || query && ![c.text,c.name,c.mime,kind].join(' ').toLocaleLowerCase().includes(query)) continue
+      if(query && ![c.text,c.name,c.mime,kind].join(' ').toLocaleLowerCase().includes(query)) continue
+      const category=['video','audio'].includes(kind)?'media':kind
+      counts.all++
+      counts[category]=(counts[category]||0)+1
+      if(filter!=='all' && filter!==category) continue
       const id='clip-'+c.id,stamp=JSON.stringify([c,deviceName(c.from),withAI()])
       let row=existing.get(id)
       if(!row || stamps.get(row)!==stamp){
@@ -231,6 +235,11 @@ export function mediaPanel({state,api,button,small,esc,icon,modal,toast,$,listTi
         stamps.set(row,stamp)
       } else existing.delete(id)
       next.push(row)
+    }
+    for(const tab of document.querySelectorAll('.filter-bar [data-do=files-filter]')){
+      const value=String(counts[tab.dataset.id]||0)
+      if(tab.lastElementChild.textContent!==value) tab.lastElementChild.textContent=value
+      tab.setAttribute('aria-description',value+(value==='1'?' matching clip':' matching clips'))
     }
     for(const node of existing.values()) node.remove()
     next.forEach((node,i)=>{

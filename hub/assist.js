@@ -1,3 +1,4 @@
+import {screenPointer} from './screen-pointer.js'
 import {screenIssue} from './screen-interruption.js'
 import {directOwner} from './paired-terminal.js'
 import {inventoryOwner} from './session-inventory.js'
@@ -13,11 +14,12 @@ const point=n=>Number.isFinite(n) && n>=0 && n<=1
 const keys=['return','escape','tab','backspace','left','right','up','down']
 function control(input){
   const {op,x,y,dy,text,key}=input||{}
-  if(op==='click' && point(x)&&point(y)) return {op,x,y}
+  const pointer=screenPointer(input)
+  if(pointer) return pointer
   if(op==='scroll' && Number.isInteger(dy) && dy!==0 && Math.abs(dy)<=1200 && point(x) && point(y)) return {op,x,y,dy}
   if(op==='type' && typeof text==='string' && text.length>0 && text.length<=500 && !/[\p{C}\p{Zl}\p{Zp}]/u.test(text)) return {op,text}
   if(op==='key' && keys.includes(key)) return {op,key}
-  requireThat(false,400,'Choose a single click, scroll, text or supported key.')
+  requireThat(false,400,'Choose a supported pointer, scroll, text or keyboard action.')
 }
 function interpret(line){
   const m=/^(?:please )?(?:press (return|escape|tab|backspace|left|right|up|down)|scroll (up|down)(?: (\d{1,4})(?: pixels)?)?|type (.+))$/i.exec(line.trim())
@@ -484,9 +486,10 @@ export class Assistance {
       const d=hub.device(self,self)
       const mode=hub.sessions?.handoffs?.screenMode?.(self,target)
       requireThat(mode!=='private',403,'Finish the private step at the computer with sharing off.')
-      const manual=mode==='manual'
-      if(data.handoffId!==undefined) requireThat(manual && hub.sessions.handoffs.manualScreen(self,target,data.handoffId),
+      const guided=data.handoffId!==undefined
+      if(guided) requireThat(hub.sessions.handoffs.manualScreen(self,target,data.handoffId),
         409,'That request changed. Check the current step before opening the desktop.')
+      const manual=mode==='manual' || guided
       const agent=hub.agent?.state(self)
       const revision=agent?.runRevision
       const canAutomate=!!(!manual && d.accountId==='owner' && revision && (remote||this.adapter).automation===true)

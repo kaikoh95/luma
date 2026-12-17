@@ -3,8 +3,9 @@
 :is(#clips,#la-clipboard) .page-title svg,:is(#clips,#la-clipboard) .clip-tools svg{width:16px;height:16px}
 :is(#clips,#la-clipboard) .clip-retention{margin-top:-12px;margin-bottom:16px;color:#51645d}
 :is(#clips,#la-clipboard) .clip-pages{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:0 0 12px;font-size:13px}
-:is(#clips,#la-clipboard) .clip-pages span{padding-inline:8px;color:var(--copy);font-variant-numeric:tabular-nums}
-:is(#clips,#la-clipboard) .clip-pages button{min-height:40px;border-radius:12px}
+:is(#clips,#la-clipboard) .clip-pages span{padding-inline:8px;color:var(--ink);font-variant-numeric:tabular-nums;font-weight:600}
+:is(#clips,#la-clipboard) .clip-pages button{min-width:42px;min-height:40px;border-radius:12px}
+:is(#clips,#la-clipboard) .clip-pages svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 :is(#clips,#la-clipboard) .clip-pages .quiet{margin-inline-start:auto;color:#186057}
 :is(#clips,#la-clipboard) .clip-pages [aria-disabled=true]{color:var(--copy);background:var(--paper);cursor:default}
 :is(#clips,#la-clipboard) .clip-search{position:relative}
@@ -12,8 +13,8 @@
 :is(#clips,#la-clipboard) input{padding:14px 12px 14px 43px;border-radius:16px;background:#fafbfa;border:1px solid #dde4de}
 :is(#clips,#la-clipboard) .clip-filters,:is(#clips,#la-clipboard) .clip-tools,:is(#clips,#la-clipboard) .clip-info{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
 :is(#clips,#la-clipboard) .clip-filters{margin:14px 0 7px}
-:is(#clips,#la-clipboard) .clip-filters button{border-radius:20px;padding:9px 14px;color:var(--copy);min-height:36px}
-:is(#clips,#la-clipboard) .clip-filters [aria-pressed=true]{background:var(--mint);color:#07685b;font-weight:600}
+:is(#clips,#la-clipboard) .clip-filters button{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:20px;padding:8px 10px;color:var(--ink);min-height:36px}
+:is(#clips,#la-clipboard) .clip-filters [aria-pressed=true]{background:var(--mint);color:var(--ink);font-weight:600}
 :is(#clips,#la-clipboard) .clip-info{font-size:12.5px;line-height:1.45;min-height:38px;color:var(--dim);gap:12px}
 :is(#clips,#la-clipboard) .clip-info span{min-width:0;overflow-wrap:anywhere}
 :is(#clips,#la-clipboard) .clip-info.problem{color:#963c28}
@@ -49,7 +50,7 @@
   :is(#clips,#la-clipboard) .clip-tools button{min-height:42px}
 }
 @media(max-width:400px){
-  :is(#clips,#la-clipboard) .clip-pages button{flex:1;min-height:44px;padding:9px}
+  :is(#clips,#la-clipboard) .clip-pages button{min-height:44px;padding:9px}
   :is(#clips,#la-clipboard) .clip-pages .quiet{flex-basis:100%}
   :is(#clips,#la-clipboard) .clip-filters button{flex:1 0 26%}
   :is(#clips,#la-clipboard) .clip-tools button{font-size:12.5px;padding:8px}
@@ -69,7 +70,7 @@
 #la-clipboard .clip-tools{grid-column:2;justify-content:flex-start}
 #la-clipboard .clip-tools button:last-child{margin-inline-start:0}
 #la-clipboard .clip-filters{gap:4px;margin:8px 0 0}
-#la-clipboard .clip-filters button{padding:5px 9px;min-height:34px;flex:initial;font-size:12px}
+#la-clipboard .clip-filters button{padding:5px 7px;min-height:34px;flex:initial;font-size:12px}
 #la-clipboard button{font:inherit;font-size:13px;gap:4px;cursor:pointer}
 #la-clipboard .minor svg{stroke:currentColor;stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round}
 #la-clipboard .clip-search svg{width:16px;stroke:currentColor;stroke-width:1.7;fill:none}
@@ -80,3 +81,16 @@
 #la-clipboard :is(.clip-tools button,.clip-pages button){background:var(--raised,var(--surface));color:var(--ink)}
 #la-clipboard :is(.clip-tools button:hover,.clip-filters [aria-pressed=true]){background:var(--mint);color:var(--teal)}
 @media(pointer:coarse){#la-clipboard .clip-filters button{min-height:44px}}
+
+/* Keep rows in the accessibility tree so Find, Tab and arrow navigation work.
+   The browser skips layout and paint for rows outside the scroll viewport. */
+:is(#clips,#la-clipboard) .clip-row{
+  content-visibility:auto;
+  contain-intrinsic-block-size:auto 104px
+}
+:is(#clips,#la-clipboard) .clip-tools button[data-clip-action=copy]{
+  background:var(--mint);color:var(--ink);font-weight:620
+}
+:is(#clips,#la-clipboard) .clip-tools button[data-clip-action=copy]:hover{
+  background:var(--hover,var(--mint));color:var(--ink)
+}

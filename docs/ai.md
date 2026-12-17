@@ -18,7 +18,7 @@ Open **Chats → Needs you** in the app or its linked owner portal. Both show su
 
 - **Approve once** lets the selected agent proceed with the displayed action. Check the machine and scope. A [supported Codex command](agent-cli.md#codex-command-reviews) waits for your decision inside the running process.
 - **I’ve done this · Continue** asks the agent to check the device again. Handle system prompts directly on the device. This button grants no new access.
-- **Check connection again** retries a phone connection check. Review any accessory prompt on the Mac and any trust prompt on the phone. If a remote Mac is available, use **Open desktop** or **Request screen** to see it from chat.
+- **Open desktop** or **Request desktop access** opens the Mac’s screen from chat when the pairing allows it. Review any USB accessory prompt there. Handle any trust prompt on the phone itself. Choose **Continue setup** to let Luma verify the connection and resume.
 - **Send answer** gives the selected agent a missing detail. Keep credentials and codes out of chat.
 
 When several notifications arrive, select the count or the stacked edges to see every banner. Dismiss one with **×** or choose **Clear all**. This hides notices for the current workspace session and leaves tasks, timers and requests alone. A new request, a warning that clears and recurs, or a timer reaching zero will appear again.

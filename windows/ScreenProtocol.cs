@@ -12,7 +12,7 @@ sealed record ScreenInvitation(string Name,string Account,bool Agent,bool Automa
 }
 
 readonly record struct ScreenCommand(string Op,double X=0,double Y=0,int Delta=0,
-    string? Text=null,ushort Key=0,string? Scope=null,string? Signature=null) {
+    string? Text=null,ushort Key=0,string? Scope=null,string? Signature=null,double EndX=0,double EndY=0) {
     public override string ToString() => Op;
 }
 
@@ -79,12 +79,15 @@ static class ScreenProtocol {
             };
             return new(op,Key:code);
         }
-        Require(op is "click" or "scroll");
+        Require(op is "click" or "rightClick" or "doubleClick" or "move" or "drag" or "scroll");
         double x=data.GetProperty("x").GetDouble(),y=data.GetProperty("y").GetDouble();
         Require(x is >=0 and <=1 && y is >=0 and <=1);
         int delta=op=="scroll" ? data.GetProperty("dy").GetInt32() : 0;
-        Require(op=="click" || delta is >=-1200 and <=1200 && delta!=0);
-        return new(op,x,y,delta);
+        Require(op!="scroll" || delta is >=-1200 and <=1200 && delta!=0);
+        if(op!="drag") return new(op,x,y,delta);
+        double endX=data.GetProperty("endX").GetDouble(),endY=data.GetProperty("endY").GetDouble();
+        Require(endX is >=0 and <=1 && endY is >=0 and <=1);
+        return new(op,x,y,EndX:endX,EndY:endY);
     }
     public static Size PreviewSize(Size size) {
         Require(size.Width>0 && size.Height>0 && size.Width<=16384 && size.Height<=16384);

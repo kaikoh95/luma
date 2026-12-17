@@ -1,4 +1,4 @@
-import {explicitButton,nativeDesktopStep,macConnection} from '/desktop-button.js'
+import {explicitButton,nativeDesktopStep,macConnection,connectionMessage} from '/desktop-button.js'
 import {chatAgent,chatProviderPicker,phoneTurn} from './agent-routing.js'
 import {chatRemotes} from '/chat-remotes.js'
 import {phonePreview} from '/phone-preview.js'
@@ -1812,8 +1812,8 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device,linked}){
   const get=name=>card.querySelector('#handoff-'+name)
   const field=get('answer'),confirm=get('confirm'),decline=get('decline'),retry=get('retry')
   const takeover=get('takeover'),request=get('request'),stop=get('stop'),viewScreen=get('view')
-  let offered=false
-  const eligible=()=>!linked && device && offered && device.id!=='mac' && device.id===reviewTarget() &&
+  let offered=false,connectionReview=false
+  const eligible=()=>device && offered && device.id!=='mac' && device.id===reviewTarget() &&
     !reviewChoosing() && screenFor(state.assistance,reviewTarget())?.canRequest===true && !state.assistance.session
   const connectedShare=()=>{
     const live=state.assistance?.session
@@ -1910,14 +1910,15 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device,linked}){
     if(device && (kind==='computer' || offered)){
       const live=state.assistance?.session,connected=connectedShare(),ready=manualReady()
       const trusted=screenFor(state.assistance,device.id)?.trusted===true
-      const requestLabel=trusted?(kind==='manual'?'Open desktop':'Connect'):'Request screen'
+      const requestLabel=connectionReview?(trusted?'Open desktop':'Request desktop access'):trusted?(kind==='manual'?'Open desktop':'Connect'):'Request screen'
       if(request.textContent!==requestLabel) request.textContent=requestLabel
       const note=ready?(kind==='manual'?'Sharing stays on. Continue when you’ve finished the step.':
         'Sharing stays on. Hand back when you’re done.'):live?connected?(live.active?'Stop sharing before handing back.':live.permissionRequired?'Waiting for Mac permissions.':
         live.connecting?'Connecting to the desktop…':'Waiting for approval. Cancel to work at the device instead.'):
         'End screen sharing before handing back.':offered && reviewTarget()!==device.id?'Select '+device.name+' in the machine picker.':
         eligible() && trusted?(kind==='manual'?'Use the desktop here. Some prompts require you at the device.':'Optional · Connect for manual control. Keep private steps off screen.'):
-        eligible()?'Optional · Request manual control. Someone at the other computer must approve. Sign in only with sharing off.':''
+        eligible()?'Request desktop access. This computer may ask someone to approve sharing.':
+        connectionReview?'Desktop access is unavailable for this request. A prompt shown only on the connected phone needs to be reviewed there.':''
       if(get('screen-note').textContent!==note) get('screen-note').textContent=note
       get('screen').hidden=!note
       request.hidden=!eligible()
@@ -2028,7 +2029,9 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device,linked}){
         return respond(choice,extra)
       }
       reviewed=identity
-      offered=h.canRequestScreen===true || !!device && (!!connection || nativeDesktopStep(h))
+      connectionReview=!!connection
+      card.toggleAttribute('data-connection-review',connectionReview)
+      offered=h.canRequestScreen===true || !linked && !!device && (!!connection || nativeDesktopStep(h))
       website=h.website
       liveTab=h.liveTab
       nativeStep=h.nativeStep
@@ -2049,8 +2052,9 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device,linked}){
       if(connection){
         heading.innerHTML=symbol+connectionStep[0]
         confirm.textContent=connectionStep[1]
+        get('hint').textContent='Continue setup after reviewing any prompts, or if no prompt is showing.'
       }
-      get('message').textContent=connection || h.message
+      get('message').textContent=connection?connectionMessage(connection,!!device):h.message
       if(h.localButton){
         const revision=state.agent.runRevision
         localButton??={action:h.action,machine:h.machine,revision}

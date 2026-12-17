@@ -7,7 +7,7 @@ import Foundation
 /// check is passive. Only the native host's opt-in standby path can ask
 /// macOS to ready an already connected display.
 enum ShareDisplay: Error {
-    case ready, missing, asleep, inactive, locked, capture
+    case ready, missing, asleep, inactive, locked, secureInput, consoleUnavailable, capture
 
     static func classify(online:Bool, asleep:Bool, active:Bool, drawable:Bool) -> Self {
         guard online else { return .missing }
@@ -21,19 +21,28 @@ enum ShareDisplay: Error {
                         active:CGDisplayIsActive(id) != 0, drawable:!CGDisplayBounds(id).isEmpty)
     }
 
-    static var currentConsole: Bool {
-        guard !IsSecureEventInputEnabled(),
-              let session = CGSessionCopyCurrentDictionary() as? [String:Any] else { return false }
-        return session[kCGSessionOnConsoleKey] as? Bool == true &&
+    static func classifyConsole(locked: Bool, secureInput: Bool, current: Bool) -> Self? {
+        if locked { return .locked }
+        if secureInput { return .secureInput }
+        return current ? nil : .consoleUnavailable
+    }
+
+    static var consoleIssue: Self? {
+        let session = CGSessionCopyCurrentDictionary() as? [String:Any] ?? [:]
+        let current = session[kCGSessionOnConsoleKey] as? Bool == true &&
             session[kCGSessionLoginDoneKey] as? Bool == true &&
             (session[kCGSessionUserIDKey] as? NSNumber)?.uint32Value == getuid()
+        return classifyConsole(locked:session["CGSSessionScreenIsLocked"] as? Bool == true,
+                               secureInput:IsSecureEventInputEnabled(), current:current)
     }
+
+    static var currentConsole: Bool { consoleIssue == nil }
 
     static func verify(_ id:CGDirectDisplayID, bounds:CGRect) throws {
         let status = state(id)
         guard status == .ready else { throw status }
         guard id == CGMainDisplayID(), bounds == CGDisplayBounds(id) else { throw Self.inactive }
-        guard currentConsole else { throw Self.locked }
+        if let issue = consoleIssue { throw issue }
     }
 
     var reason: String? {
@@ -42,6 +51,8 @@ enum ShareDisplay: Error {
         case .missing, .inactive: return "display"
         case .asleep: return "asleep"
         case .locked: return "locked"
+        case .secureInput: return "secure-input"
+        case .consoleUnavailable: return "console"
         case .capture: return "capture"
         }
     }
@@ -52,7 +63,9 @@ enum ShareDisplay: Error {
         case .missing: return "No main display is connected. Connect a display to share this Mac."
         case .inactive: return "The main display changed or is unavailable. Check Displays on the Mac and reconnect."
         case .asleep: return "The main display is asleep. Wake it locally, then connect again."
-        case .locked: return "Use the unlocked Mac and close any secure input field before reconnecting."
+        case .locked: return "Unlock this Mac before reconnecting."
+        case .secureInput: return "Finish or leave the secure entry on this Mac before reconnecting."
+        case .consoleUnavailable: return "Return to the shared Mac login session before reconnecting."
         case .capture: return "Check Screen Recording access and the main display on the Mac before reconnecting."
         }
     }

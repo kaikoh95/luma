@@ -97,14 +97,16 @@ sealed partial class SharedWindow {
         return new {ok=true,application=Application,scope,controls};
     }
     void Input(ScreenCommand command,Rectangle area,Func<bool> ready) {
+        Point Position(double x,double y) => new(area.Left+(int)Math.Round(x*(area.Width-1)),
+            area.Top+(int)Math.Round(y*(area.Height-1)));
         Point? pointer=null;
+        Point? destination=command.Op=="drag" ? Position(command.EndX,command.EndY) : null;
         if(command.Op=="activate"){
             Require(command.Scope==scope && issued.Contains(command.Signature!) && Environment.TickCount64-inspectedAt<6000);
             var item=Controls(area).Single(c=>c.Signature==command.Signature);
             pointer=item.Point;
-        } else if(command.Op is "click" or "scroll"){
-            pointer=new Point(area.Left+(int)Math.Round(command.X*(area.Width-1)),
-                area.Top+(int)Math.Round(command.Y*(area.Height-1)));
+        } else if(command.Op is "click" or "rightClick" or "doubleClick" or "move" or "drag" or "scroll"){
+            pointer=Position(command.X,command.Y);
         }
         issued.Clear();
         var typing=command.Op=="type";
@@ -113,13 +115,20 @@ sealed partial class SharedWindow {
             Require(OnTop(window,p));
             Safe(At(p));
             var display=Screen.PrimaryScreen!.Bounds;
-            events.Add(new(){X=(int)((p.X+0.5)*65536/display.Width),Y=(int)((p.Y+0.5)*65536/display.Height),MouseFlags=0x8001});
+            InputEvent Move(Point location) => new(){X=(int)((location.X+0.5)*65536/display.Width),
+                Y=(int)((location.Y+0.5)*65536/display.Height),MouseFlags=0x8001};
+            events.Add(Move(p));
             if(command.Op=="scroll"){
                 int ticks=Math.Sign(command.Delta)*Math.Max(1,(Math.Abs(command.Delta)+60)/120);
                 events.Add(new(){Wheel=-120*ticks,MouseFlags=0x0800});
-            } else {
-                events.Add(new(){MouseFlags=0x0002});
-                events.Add(new(){MouseFlags=0x0004});
+            } else if(command.Op!="move"){
+                uint down=command.Op=="rightClick" ? 0x0008u : 0x0002u;
+                uint up=command.Op=="rightClick" ? 0x0010u : 0x0004u;
+                for(int count=0; count<(command.Op=="doubleClick" ? 2 : 1); count++){
+                    events.Add(new(){MouseFlags=down});
+                    if(destination is {} end) events.Add(Move(end));
+                    events.Add(new(){MouseFlags=up});
+                }
             }
         } else if(typing){
             foreach(char c in command.Text!) {
@@ -139,9 +148,19 @@ sealed partial class SharedWindow {
             if(command.Op=="activate") Require(Describe(at,area)?.Signature==command.Signature);
             Require(OnTop(window,point));
         }
+        if(destination is {} drop) {
+            Require(OnTop(window,drop));
+            Safe(At(drop));
+        }
         // Never combine a remote step with locally held keys or a drag.
         foreach(int key in new[]{1,2,4,16,17,18,91,92}) Require(GetAsyncKeyState(key)>=0);
         Require(ready() && LocalDesktop() && area==Area(window) && Foreground);
-        Require(SendInput((uint)events.Count,events.ToArray(),Marshal.SizeOf<InputEvent>())==events.Count);
+        var batch=events.ToArray();
+        var sent=SendInput((uint)batch.Length,batch,Marshal.SizeOf<InputEvent>());
+        if(sent>0 && sent<batch.Length && destination!=null) {
+            // End a partially posted drag when the desktop is still accessible.
+            SendInput(1,[new InputEvent {MouseFlags=0x0004}],Marshal.SizeOf<InputEvent>());
+        }
+        Require(sent==batch.Length);
     }
 }

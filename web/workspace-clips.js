@@ -15,6 +15,8 @@ const paths={
   audio:'M3 10v4M7 6v12M12 3v18M17 7v10M21 10v4',
   video:'M4 5h10q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2M16 10l6-4v12l-6-4',
   file:'M5 3q0-1 1-1h8l6 6v13q0 1-1 1H6q-1 0-1-1zM14 2v6h6M9 13h7M9 17h4',
+  newer:'m15 6-6 6 6 6',
+  older:'m9 6 6 6-6 6',
   search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
   refresh:'M20 8a9 9 0 1 0 0 8M20 3v6h-6',
   copy:'M10 8h9q2 0 2 2v9q0 2-2 2h-9q-2 0-2-2v-9q0-2 2-2M16 5q0-2-2-2H5q-2 0-2 2v9q0 2 2 2',
@@ -115,8 +117,14 @@ export function clipboardPanel({task,run,status,root=document.getElementById('cl
   info.append(feedback,progress,cancel)
   const pager=node('nav','clip-pages'),number=node('span')
   pager.setAttribute('aria-label','Clipboard pages')
-  const newer=button('Newer',()=>{if(pages.length) navigate(pages.slice(0,-1))})
-  const older=button('Older',()=>navigate([...pages,cursor]))
+  const newer=button('',()=>{if(pages.length) navigate(pages.slice(0,-1))},'minor','newer')
+  const older=button('',()=>navigate([...pages,cursor]),'minor','older')
+  for(const [control,label] of [[newer,'Newer'],[older,'Older']]){
+    control.setAttribute('aria-label',label)
+    control.title=label+' clips'
+  }
+  number.setAttribute('aria-current','page')
+  number.setAttribute('aria-live','polite')
   const latest=button('Back to latest',()=>navigate([]),'quiet')
   pager.hidden=true
   pager.append(newer,number,older,latest)
@@ -149,6 +157,7 @@ export function clipboardPanel({task,run,status,root=document.getElementById('cl
   function unavailable(gone){
     close()
     items=[]
+    tabCounts({})
     cursor=null
     expired=gone
     if(expired) pages=[]
@@ -185,6 +194,7 @@ export function clipboardPanel({task,run,status,root=document.getElementById('cl
     retention.textContent=''
     items=[]
     devices.clear()
+    tabCounts({})
     finish()
     search.value=''
     filter='all'
@@ -330,14 +340,29 @@ export function clipboardPanel({task,run,status,root=document.getElementById('cl
     entry.append(thumb,content,controls)
     return entry
   }
+  function tabCounts(counts){
+    for(const tab of filters.children){
+      const count=tab.lastElementChild
+      const value=String(counts[tab.dataset.kind]||0)
+      if(count.textContent!==value) count.textContent=value
+      const description=value+(value==='1'?' matching clip':' matching clips')+(pager.hidden?'':' on this page')
+      if(tab.getAttribute('aria-description')!==description) tab.setAttribute('aria-description',description)
+    }
+  }
   function draw(){
     close()
     for(const button of filters.children) button.setAttribute('aria-pressed',String(button.dataset.kind===filter))
-    if(enabled==null) return
     const q=search.value.toLocaleLowerCase().trim()
-    const matches=items.filter(c=>(filter==='all' || filter===c.kind) &&
-      [c.text,c.name,c.mime,c.kind,source(c)].join(' ').toLocaleLowerCase().includes(q))
-    if(!busy) report(items.length?matches.length+' of '+items.length+' clips'+(pager.hidden?'':' on this page'):'')
+    const counts={all:0},matches=[]
+    for(const clip of items){
+      if(q && ![clip.text,clip.name,clip.mime,clip.kind,source(clip)].join(' ').toLocaleLowerCase().includes(q)) continue
+      counts.all++
+      counts[clip.kind]=(counts[clip.kind]||0)+1
+      if(filter==='all' || filter===clip.kind) matches.push(clip)
+    }
+    tabCounts(counts)
+    if(enabled==null) return
+    if(!busy) report(items.length?matches.length+(matches.length===1?' clip':' clips')+(pager.hidden?'':' on this page'):'')
     if(matches.length) return results.replaceChildren(...matches.map(row))
     const empty=node('div','clip-empty')
     const [name,detail]=items.length?['No matches',pager.hidden?'Try a different word or file type.':'Search another page or change the filter.']:
@@ -350,6 +375,9 @@ export function clipboardPanel({task,run,status,root=document.getElementById('cl
   for(const [kind,label] of Object.entries(labels)){
     const option=button(label,()=>{filter=kind;draw()},'quiet')
     option.dataset.kind=kind
+    const count=node('span','cl-count','0')
+    count.setAttribute('aria-hidden','true')
+    option.append(count)
     filters.append(option)
   }
   search.oninput=draw

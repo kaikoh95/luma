@@ -338,6 +338,12 @@ await portalFixture(async({page,hub,web,pair,chatId,turnId,history,refresh,settl
   const toggle=button('Show all 3 notifications')
   const saved=history().revision
   await toggle.waitFor()
+  assert.equal(await toggle.innerText(),'3 notifications')
+  assert(await toggle.evaluate(control=>{
+    const alert=control.parentElement.querySelector('.alert:not([data-banner-folded])')
+    const header=control.getBoundingClientRect(),banner=alert.getBoundingClientRect()
+    return header.left<=banner.left+2 && header.bottom<=banner.top
+  }))
   assert.deepEqual(await visible(),['waiting-input'])
   await toggle.press('Enter')
   assert.deepEqual(await visible(),['waiting-input','mac-warning','machine-warning'])

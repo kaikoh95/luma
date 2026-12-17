@@ -373,7 +373,9 @@ async function ownerAgent(t){
     hub.save()
     if(task.text==='Replacement') return {reply:'Updated.'}
     const kind=task.text
-    const input=kind==='question'?{kind,message:'Choose a hidden-colour.'}:
+    const input=kind==='connection'?{kind:'manual',nativeStep:true,
+      message:'If your iPhone asks whether to trust this computer, review the request there.'}:
+      kind==='question'?{kind,message:'Choose a hidden-colour.'}:
       kind==='manual'?{kind,nativeStep:true,message:'Check the open window on your Mac.'}:
       kind==='browser'?{kind:'approval',origin:'https://example.org',message:'Review the hidden-page.',action:'Open hidden-page'}:
       {kind:'approval',nativeStep:true,message:'Confirm hidden-action.',action:'Choose hidden-action'}
@@ -454,6 +456,20 @@ test('linked steering rechecks the exact manual step and carries verified mixed 
   assert.deepEqual(responses,[])
   assert.equal((await web.call('ask',replacement)).reply,'Updated.')
   assert.equal(prompts.length,2)
+})
+
+test('a linked USB review can open only an exact current manual desktop',async t=>{
+  const {mac,web,hub}=await ownerAgent(t)
+  const {session}=await mac.call('ask',turn({text:'connection',background:true,agent:true}))
+  const {chatId,turnId}=session,handoffId=session.agent.handoff.id
+  const current=()=>hub.sessions.handoffs.manualScreen(web.id,'mac',handoffId)
+  assert(current())
+  assert(!hub.sessions.handoffs.manualScreen(web.id,'mac',randomUUID()))
+  assert(!hub.sessions.handoffs.manualScreen(web.id,web.id,handoffId))
+  const result=await web.call('sessions',{linked:true,op:'status',chatId,turnId,handoffId})
+  assert.equal(result.session.agent.handoff.canRequestScreen,true)
+  await web.call('sessions',{linked:true,op:'respond',chatId,turnId,handoffId,decision:'continue'})
+  assert(!current())
 })
 
 test('an owner can respond to a linked native approval but cannot transfer browser controls',async t=>{
