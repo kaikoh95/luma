@@ -5,10 +5,12 @@ import {chromium} from 'playwright'
 import {fixture} from './cloud-fixture.js'
 import {portalFixture} from './portal-outbound-ui.js'
 import {site} from '../hub/cloud.js'
+import {browserSupport} from '../hub/agent-browser.js'
 
 const url='https://beam-fixture.test/'
 function browserFixture(hub){
   const beam=hub.beams,profile=randomUUID()
+  beam.detected=()=>[{id:'comet',name:'Comet',supported:true},{id:'chrome',name:'Google Chrome',supported:true}]
   beam.profiles[profile]={browser:'chrome',name:'Work browser'}
   beam.links.set(profile,{socket:{destroy(){}}})
   let next=1
@@ -26,6 +28,9 @@ async function exercise(page,prefix){
   await page.getByRole('heading',{name:'Beams',exact:true}).waitFor()
   await page.getByText('Work browser',{exact:true}).waitFor()
   assert.equal(new URL(page.url()).pathname,prefix+'/remotes/beams')
+  assert.equal(await page.getByRole('combobox',{name:'Browser for Beam setup'}).inputValue(),process.platform==='darwin'?'chrome':'')
+  await page.getByRole('combobox',{name:'Browser for Beam setup'}).selectOption('comet')
+  await page.getByRole('button',{name:'Set up with Luma'}).waitFor()
   const form=page.getByRole('textbox',{name:'Website address'})
   await form.fill(url)
   await page.getByRole('button',{name:'Open in Beam'}).click()
@@ -41,6 +46,8 @@ async function exercise(page,prefix){
 }
 
 const source=await fixture()
+const discoverDefault=browserSupport.refresh
+browserSupport.refresh=async()=>({preferred:'Google Chrome'})
 let browser
 try{
   browserFixture(source.hub)
@@ -51,6 +58,12 @@ try{
   await page.goto(source.origin+'/remotes/beams#token='+source.token)
   await exercise(page,'')
   assert.deepEqual(errors,[])
+  await page.goto(source.origin+'/install')
+  await page.getByRole('heading',{name:'Install Luma',exact:true}).waitFor()
+  assert.equal(await page.getByRole('button',{name:'Open Beam setup'}).count(),0)
+  await page.goto(source.origin+'/settings/install#token='+source.token)
+  await page.getByRole('button',{name:'Open Beam setup'}).click()
+  await page.getByRole('heading',{name:'Set up Beam'}).waitFor()
 }finally{
   await browser?.close()
   source.close()
@@ -60,6 +73,8 @@ await portalFixture(async({page,hub,desk,chatId,open})=>{
   browserFixture(hub)
   await page.goto(site+'/workspace/remotes/beams')
   await exercise(page,'/workspace')
+  assert.equal(await page.getByRole('combobox',{name:'Machine for Beam setup'}).locator('option:disabled').count(),1)
+  assert.equal(await page.getByRole('button',{name:'Manual setup'}).count(),0)
   await page.goto(site+'/workspace/chats')
   await open(chatId)
   await page.locator('#target').selectOption(desk.id)
@@ -78,4 +93,5 @@ await portalFixture(async({page,hub,desk,chatId,open})=>{
   await dialog.getByRole('button',{name:'Close',exact:true}).click()
   await dialog.waitFor({state:'hidden'})
 })
+browserSupport.refresh=discoverDefault
 console.log('PASS Beam app and signed-in portal deep links, chat viewer, private handoff and viewer rejoin')

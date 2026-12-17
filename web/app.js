@@ -2430,7 +2430,7 @@ function pagePatch(){
     content.innerHTML='<div id="install-page"><div class="luma-skeleton page-load" role="status" aria-label="Loading downloads"></div></div>'
     const host=$('#install-page')
     import('/install-page.js').then(({installPage})=>{
-      if(host.isConnected) installPage(host,{privateAccess:true,pool:()=>navigate('pool')})
+      if(host.isConnected) installPage(host,{privateAccess:true,pool:()=>navigate('pool'),beams:()=>navigate('beams')})
     }).catch(()=>{host.textContent='Could not load the installer. Reload Luma to try again.'})
   }
   if(view==='pool'){
@@ -2470,8 +2470,14 @@ function pagePatch(){
     if(replace && !beamPage){
       content.replaceChildren(document.createElement('section'))
       const host=content.firstChild
-      import('/beam-view.js').then(({mountBeams})=>{
-        if(view==='beams' && host.isConnected && !beamPage) beamPage=mountBeams(host,{send:beamSend,go:navigate,openChat:id=>navigate('chat',id)})
+      import('/beam-view.js').then(({mountBeams,beamSetupPrompt})=>{
+        if(view==='beams' && host.isConnected && !beamPage) beamPage=mountBeams(host,{
+          send:beamSend,go:navigate,openChat:id=>navigate('chat',id),machines:()=>state.devices||[],
+          async startSetup(target,browser){
+            const {chatId}=await submitLuma(beamSetupPrompt(browser),undefined,undefined,{target})
+            if(view==='beams') navigate('chat',chatId)
+          }
+        })
       }).catch(()=>{if(host.isConnected) host.textContent='Could not open Beams. Reopen Remotes to try again.'})
     }
   }

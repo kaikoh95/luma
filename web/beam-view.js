@@ -24,13 +24,19 @@ const button=(label,run)=>{
 const path=(portal,screen)=>(portal?'/workspace':'')+(screen==='install'?'/install':'/remotes/beams')
 const link=(href,label)=>{const node=el('a',label);node.href=href;return node}
 
-export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workflows=false,openChat}){
+export function beamSetupPrompt(browser){
+  return 'Help me set up Luma Beam on the selected machine. '+(browser?
+    'Use '+browser+' for this setup.':'Discover the machine’s default browser and check whether it supports Beam. Ask me to choose a compatible browser if needed.')+
+    ' Use the installed Luma desktop app and its Remotes → Beams setup. Try the machine’s native tools first. If you need to interact with the browser’s extensions page, use Remotes → Desktops and let me take over for browser confirmation or the pairing code. Keep the code out of chat. Continue after takeover and confirm the profile is connected before reporting success.'
+}
+
+export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workflows=false,openChat,machines,startSetup}){
   styles()
   const status=el('p','','meta'),listing=el('div','','beam-list'),viewer=el('div','','beam-viewer')
   status.setAttribute('role','status')
   const toggle=button('Refresh',()=>void refresh())
   host.replaceChildren(...(embedded||workflows?[]:[remoteHeader('beams',null,go)]),status,toggle,listing,viewer)
-  let current,stopped=false,request=0,loading=false,ops=0,last,frame,editor,setup,claim
+  let current,stopped=false,request=0,loading=false,ops=0,last,frame,editor,setup,claim,browserChoice
   const tell=message=>{if(!stopped) status.textContent=message||''}
   const timer=setInterval(()=>{if(!document.hidden && !loading && !ops) void refresh(current)},1800)
   function stop(){
@@ -118,6 +124,59 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
     }
     return form
   }
+  function setupForm(state){
+    const section=el('section','','beam-card'),machine=el('select'),browser=el('select')
+    const devices=machines?.().filter(device=>device.platform!=='web')||[]
+    const coordinator=devices.find(device=>device.id==='mac')
+    machine.setAttribute('aria-label','Machine for Beam setup')
+    machine.append(new Option(coordinator?.name||state.machine||'Coordinator','mac'))
+    for(const device of devices.filter(device=>device.id!=='mac')){
+      const option=new Option(device.name+' · Beam unavailable',device.id)
+      option.disabled=true
+      machine.append(option)
+    }
+    machine.value='mac'
+    browser.setAttribute('aria-label','Browser for Beam setup')
+    const supported=state.browsers.filter(entry=>entry.supported)
+    const preferred=supported.find(entry=>entry.name===state.preferredBrowser)
+    browser.append(new Option('Choose a compatible browser',''))
+    for(const entry of supported)
+      browser.append(new Option(entry.name+(entry===preferred?' · System default':''),entry.id))
+    browser.value=browserChoice ?? preferred?.id ?? ''
+    const help=el('p',supported.length?
+      preferred?'Use the system default or choose another browser.':
+        state.preferredBrowser?'Choose a compatible browser. The system default is '+state.preferredBrowser+'.':'Choose a compatible browser on this machine.':
+      'Set up Beam from the Luma desktop app on a machine with a compatible browser.','meta')
+    const assisted=button('Set up with Luma',async event=>{
+      const control=event.currentTarget
+      control.disabled=true
+      try{
+        const selected=supported.find(entry=>entry.id===browser.value)
+        await startSetup(machine.value,selected?.name)
+      }catch(error){tell(error.message)}
+      finally{if(!stopped) control.disabled=false}
+    })
+    const manual=button('Manual setup',event=>void action('install',{browser:browser.value},result=>{
+      setup?.remove()
+      setup=el('section','','beam-card')
+      setup.append(el('h2','Connect the browser profile'),el('p','In '+result.browser+', open Manage extensions. Turn on Developer mode, choose Load unpacked and select this folder.'),
+        el('code',result.folder),el('p','Open Luma Beam from the Extensions menu and enter this five-minute code.'),
+        el('strong',result.code))
+      section.after(setup)
+    })(event))
+    function choose(){
+      browserChoice=browser.value
+      manual.disabled=!browser.value
+    }
+    manual.disabled=!browser.value
+    browser.onchange=choose
+    assisted.disabled=coordinator?.online===false
+    section.append(el('h2','Set up Beam'),machine,browser,help)
+    if(startSetup) section.append(assisted)
+    if(portal) section.append(el('p','For manual setup, open Remotes → Beams in the Luma app on '+(state.machine||'the coordinator')+'.','meta'))
+    else section.append(manual)
+    return section
+  }
   function renderList(state){
     if(JSON.stringify(state)===last) return
     if(listing.contains(document.activeElement) && document.activeElement.matches('input,select,textarea')) return
@@ -141,21 +200,8 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
         browsers.append(profile)
       }
       if(!state.beams.length) browsers.append(el('p','No Beam connected.','meta'))
-      if(!embedded){
-        const install=portal?link('luma://open/remotes/beams','Set up Beam on this Mac'):null
-        if(install) browsers.append(install)
-        else for(const browser of state.browsers.filter(browser=>browser.supported))
-          browsers.append(button('Set up '+browser.name,action('install',{browser:browser.id},result=>{
-            setup?.remove()
-            setup=el('section','','beam-card')
-            setup.append(el('h2','Connect the browser profile'),el('p','In '+result.browser+', open chrome://extensions. Turn on Developer mode, choose Load unpacked and select this folder.'),
-              el('code',result.folder),el('p','Open Luma Beam from the Extensions menu and enter this five-minute code.'),
-              el('strong',result.code))
-            host.append(setup)
-          })))
-        browsers.append(link(path(portal,'install'),'Beam installation'))
-        if(!state.browsers.some(entry=>entry.supported)) browsers.append(el('p','Beam setup is available in Google Chrome and Comet on a Mac running Luma.','meta'))
-      }else browsers.append(link(path(portal,'beams'),'Manage Beam connections'))
+      if(embedded) browsers.append(link(path(portal,'beams'),'Manage Beam connections'))
+      else nodes.push(setupForm(state))
       nodes.push(browsers)
       if(state.beams.some(entry=>entry.connected)) nodes.push(startForm(state))
       const tabs=el('section','','beam-card')
@@ -188,7 +234,7 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
       }
       nodes.push(section)
     }
-    listing.replaceChildren(...nodes)
+    listing.replaceChildren(...nodes,...(setup?[setup]:[]))
   }
   let latestView
   function renderView(state){

@@ -20,6 +20,6 @@ The System node has no inspect or export controls. For self-hosted coordinators,
 
 ## Install
 
-Install the graph migration and apply [the Storage setup](../supabase/universe-storage.sql) once Storage is running. The same policies apply to both portal hosts and use the existing `luma` exposed schema. The bucket must be private and the project upload limit must allow 25 MiB plus 28 bytes for the AES-GCM envelope. The graph uses an atomic account-scoped encrypted document with a 4 MiB ciphertext limit. Postgres stores an opaque version for conflict detection. Storage names contain only the account namespace and an opaque original ID.
+For self-hosting, follow [the Luma database setup](../supabase/README.md#install-on-your-own-hosted-project). The graph uses an atomic account-scoped encrypted document with a 4 MiB ciphertext limit. Postgres stores an opaque version for conflict detection. Storage names contain only the account namespace and an opaque original ID.
 
 The graph stores titles, content, source references, themes, permissions, tracking of known paired machines, original metadata and proposals as ciphertext. The browser and enrolled coordinator decrypt and search in their trusted runtimes. Supabase can observe account IDs, opaque original IDs, sizes and database or Storage access activity.

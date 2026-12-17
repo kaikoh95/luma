@@ -1,4 +1,5 @@
 import {randomInt,randomUUID} from 'node:crypto'
+import {execFile} from 'node:child_process'
 import {createServer} from 'node:net'
 import {chmodSync,existsSync,mkdirSync,mkdtempSync,renameSync,rmSync,writeFileSync} from 'node:fs'
 import {homedir,tmpdir} from 'node:os'
@@ -9,6 +10,7 @@ import {Problem,requireThat} from './core.js'
 import {beamAddress} from '../beam/rules.js'
 import {sensitive} from './agent-handoffs.js'
 import {beamHost,beamOrigin,beamPackets,sendBeam} from './beam-host.js'
+import {browserSupport} from './agent-browser.js'
 
 const idPattern=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
 const text=(s,n=90)=>typeof s==='string'?s.replace(/[\p{C}]/gu,'').slice(0,n).toWellFormed():''
@@ -203,12 +205,12 @@ export class Beams {
     return {beams:[...this.links.keys()].map(id=>({id,name:this.profiles[id]?.name})),
       beamWorkflowCount:Object.keys(this.hub.data.beamWorkflows||{}).length,beamSetup:this.detected().some(browser=>browser.supported),beamChats:[...this.tabs.values()].filter(t=>this.links.has(t.beam)).map(t=>t.chat)}
   }
-  inventory(self,chat){
+  inventory(self,chat,preferred){
     this.owner(self)
     return {machine:this.hub.device(baseId,self).name,
       beams:Object.entries(this.profiles).map(([id,{browser,name}])=>({id,name,browser:browserLocations.find(b=>b.id===browser)?.name,
         connected:this.links.has(id),default:id===this.hub.data.beamDefault})),
-      browsers:this.detected(),
+      browsers:this.detected(),preferredBrowser:preferred,
       tabs:[...this.tabs.values()].filter(tab=>!chat || tab.chat===chat).map(t=>this.publicTab(t)),
       workflows:Object.values(this.hub.data.beamWorkflows||{}).map(({id,name,revision})=>({id,name,revision}))}
   }
@@ -305,10 +307,17 @@ export class Beams {
   async handle(self,data,{local=false}={}){
     this.owner(self)
     const {op,key,chat,beam}=data
-    if(op==='list') return this.inventory(self,chat)
+    if(op==='list'){
+      const {preferred}=this.platform==='darwin' && !chat?await browserSupport.refresh():{}
+      return this.inventory(self,chat,preferred)
+    }
     if(op==='install'){
       requireThat(local && self===baseId,403,'Set up Beam from the Luma app on its Mac.')
-      return this.install(data.browser)
+      const result=this.install(data.browser)
+      const entry=browserLocations.find(browser=>browser.id===data.browser)
+      const app=[this.location,join(this.home,'Applications')].map(path=>join(path,entry.app)).find(path=>existsSync(path))
+      if(app && !process.env.NODE_TEST_CONTEXT) execFile('/usr/bin/open',['-a',app],{timeout:5000},()=>{})
+      return result
     }
     if(op==='open') return this.publicTab(await this.open({chat,url:data.url,wanted:beam}))
     if(op==='default'){

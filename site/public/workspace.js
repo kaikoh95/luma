@@ -981,8 +981,14 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
   syncRemotes()
   if(detail==='beams' && !beamPage){
     const host=$('beams')
-    import('/beam-view.js').then(({mountBeams})=>{
-      if(view.route()==='beams' && !beamPage) beamPage=mountBeams(host,{send:beamSend,portal:true,go:page=>view.go(page),openChat:id=>showChat(id)})
+    import('/beam-view.js').then(({mountBeams,beamSetupPrompt})=>{
+      if(view.route()==='beams' && !beamPage) beamPage=mountBeams(host,{
+        send:beamSend,portal:true,go:page=>view.go(page),openChat:id=>showChat(id),machines:()=>latest?.devices||[],
+        async startSetup(target,browser){
+          const {chatId}=await submitLuma(beamSetupPrompt(browser),undefined,undefined,{target})
+          if(view.route()==='beams') showChat(chatId)
+        }
+      })
     }).catch(()=>{if(view.route()==='beams') host.textContent='Could not open Beams. Reopen Remotes to try again.'})
   }
   else if(detail!=='beams' && beamPage){beamPage.stop();beamPage=undefined}

@@ -19,7 +19,7 @@ function recommended(){
 
 // Shared by the app, the signed-in workspace and the public download page.
 // Only public installation information goes into copied text and QR codes.
-export function installPage(host,{platform,privateAccess=false,pool}={}){
+export function installPage(host,{platform,privateAccess=false,pool,beams}={}){
   if(host.querySelector('.install-grid')) return
   if(!document.getElementById('install-style')){
     const sheet=document.createElement('link')
@@ -60,11 +60,11 @@ export function installPage(host,{platform,privateAccess=false,pool}={}){
           ${pool?'<button id="install-pool" type="button">Constellation '+icon('ChevronRight')+'</button>':''}
           ${privateAccess?'<button type="button" data-do="link-private">Private network options</button>':''}
         </section>
-        <section class="install-card">
+        ${beams?`<section class="install-card">
           <h2>Luma Beam</h2>
-          <p>Connect a Google Chrome or Comet profile on your coordinator Mac after pairing Luma. In the app, open <strong>Remotes → Beams</strong> for the extension folder and profile code.</p>
-          <div class="install-actions"><a href="luma://open/remotes/beams">Open Beam setup</a></div>
-        </section>
+          <p>Set up Beam in a compatible browser on a machine running the paired Luma desktop app.</p>
+          <div class="install-actions"><button id="install-beam" type="button">Open Beam setup</button></div>
+        </section>`:''}
         <section class="install-card">
           <h2>On another device</h2><p id="share-description"></p>
           <div class="install-actions"><button id="copy-release" type="button">${icon('Copy')}Copy link</button>
@@ -77,6 +77,7 @@ export function installPage(host,{platform,privateAccess=false,pool}={}){
       </div>
     </div>`
   const $=key=>host.querySelector('#'+key)
+  if(beams) $('install-beam').onclick=beams
   const options=[...host.querySelectorAll('[data-platform]')]
   const code=$('install-code'),toggle=$('show-qr')
   let selected,shareURL
