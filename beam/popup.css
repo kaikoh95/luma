@@ -1,0 +1,9 @@
+:root{font:14px system-ui;color-scheme:light dark}
+[hidden]{display:none!important}
+body{width:280px;margin:16px}
+h1{font-size:19px;margin:0}
+p{min-height:1.4em}
+form,label{display:grid;gap:6px;margin-bottom:9px}
+input,button{font:inherit;padding:7px}
+button{cursor:pointer;margin-block:3px}
+img{max-width:100%;border-radius:5px}

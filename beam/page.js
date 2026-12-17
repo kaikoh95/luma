@@ -1,0 +1,92 @@
+// Runs in Chrome's isolated world in the assigned main frame.
+export function pageOperation(op,input){
+  const scope='__lumaBeamPage'
+  const state=globalThis[scope]??={records:[]}
+  const clip=(s,n=90)=>String(s||'').replace(/[\p{C}]/gu,' ').replace(/\s+/g,' ').trim().slice(0,n)
+    .replace(/\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b|\b\d{5,}\b|\b[A-Za-z0-9_-]{24,}\b/gi,'[redacted]')
+  const login='input[type=password],input[autocomplete^=cc-],input[autocomplete=one-time-code],input[autocomplete=username],input[type=email]'
+  const visible=e=>{
+    const box=e.getBoundingClientRect(),css=getComputedStyle(e)
+    return box.width>0 && box.height>0 && css.visibility!=='hidden' && css.display!=='none' && !e.closest('[hidden],[inert],[aria-hidden=true]')
+  }
+  const privatePage=()=>[...document.querySelectorAll(login)].some(visible) ||
+    /(?:^|\/)(?:login|signin|sign-in|checkout|password|security|billing|account)(?:\/|$)/i.test(location.pathname)
+  const describe=e=>{
+    if(!visible(e) || e.disabled || e.closest('[aria-disabled=true]')) return
+    if(e.matches(login)) return
+    const label=clip(e.getAttribute('aria-label')||[...(e.labels||[])].map(label=>label.textContent).join(' ')||e.getAttribute('title')||
+      (e.matches('a,button,[role=button]')?e.textContent:e.getAttribute('placeholder')))
+    if(!label) return
+    if(e.matches('a[href]')){
+      try{
+        const target=new URL(e.href)
+        if(target.origin===location.origin && !target.search && !target.hash && !e.hasAttribute('download') &&
+          (!e.target || e.target==='_self')) return {role:'link',label,op:'click'}
+      }catch{}
+      return {role:'link',label,op:'read'}
+    }
+    if(e.matches('input[type=checkbox],input[type=radio]') && !e.form)
+      return {role:e.type,label,op:'click'}
+    if(e.matches('input[type=search],input[type=text]')){
+      if(!e.matches('input[type=search],[role=searchbox]') || /pass|secret|token|code|user|account|card|email/i.test(label+' '+e.name)) return
+      return {role:'searchbox',label,op:'fill'}
+    }
+    if(e.matches('button,[role=button]')){
+      // Restrict synthetic clicks to recognizable local navigation and disclosure.
+      // Submit, persistence and ambiguous controls are handled by the person.
+      const local=/^(?:next|previous|back|show|hide|expand|collapse|filter|sort|search|more|less|details|results|overview|continue reading|learn more|view)\b/i.test(label)
+      return {role:'button',label,op:local && !(e.form && e.type==='submit')?'click':'read'}
+    }
+  }
+  const controls=()=>[...document.querySelectorAll('a[href],button,[role=button],input')].slice(0,850)
+    .flatMap(e=>{const item=describe(e);return item?[{e,item}]:[]}).slice(0,24)
+  const stop=()=>{
+    if(state.record){document.removeEventListener('click',state.record,true);document.removeEventListener('input',state.record,true)}
+    delete state.record
+  }
+  if(op==='stopRecord'){stop();return state.records.splice(0)}
+  if(op==='private'){stop();delete state.last;state.records.length=0;return}
+  if(privatePage()) return {private:true}
+  if(op==='record'){
+    if(!state.record){
+      state.record=event=>{
+        if(!event.isTrusted || privatePage() || state.records.length>=36) return
+        if(event.type==='input'){
+          if(state.records.at(-1)?.op!=='manual') state.records.push({op:'manual',label:'Enter text in the browser'})
+          return
+        }
+        const e=event.target.closest('a[href],button,[role=button],input[type=checkbox],input[type=radio]')
+        const item=e && describe(e)
+        if(item?.op==='click') state.records.push({op:'click',role:item.role,label:item.label})
+        else if(item) state.records.push({op:'manual',label:'Complete '+item.label})
+      }
+      document.addEventListener('click',state.record,true)
+      document.addEventListener('input',state.record,true)
+    }
+    return true
+  }
+  if(op==='drain') return state.records.splice(0)
+  if(op==='preview') return {
+    safe:!Array.from(document.querySelectorAll('input,textarea,[contenteditable],iframe,canvas,video,img,picture,svg')).some(visible)
+  }
+  if(op==='act'){
+    const prior=state.last
+    delete state.last
+    const list=controls(),entry=list[input.ref],expected=prior?.list[input.ref]
+    if(prior?.revision!==input.revision || !entry || !expected ||
+      entry.e!==expected.e || JSON.stringify(entry.item)!==JSON.stringify(expected.item) || entry.item.op!==input.action)
+      return {error:'The page changed. Inspect the current controls before continuing.'}
+    if(input.action==='click'){entry.e.click();return {ok:true}}
+    if(input.action==='fill' && typeof input.value==='string' && input.value.length<=180 && clip(input.value,180)===input.value){
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(entry.e,input.value)
+      entry.e.dispatchEvent(new Event('input',{bubbles:true}))
+      entry.e.dispatchEvent(new Event('change',{bubbles:true}))
+      return {ok:true}
+    }
+    return {error:'Complete this input directly in the browser.'}
+  }
+  const list=controls(),revision=crypto.randomUUID()
+  state.last={revision,list}
+  return {revision,url:location.origin+location.pathname,title:clip(document.title),controls:list.map(({item},ref)=>({...item,ref})),
+    headings:[...document.querySelectorAll('h1,h2,h3,[role=status]')].filter(visible).slice(0,12).map(e=>clip(e.innerText,120))}
+}

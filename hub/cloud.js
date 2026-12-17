@@ -113,6 +113,7 @@ const shortRead=({op,data})=>(op==='workspaceTerminal' && data.op!=='sessionMana
 function lane({op,data,id},self){
   // Checks and file imports guard their own slots. Never hold an owner’s
   // permission change behind either operation while it is still pending.
+  if(op==='beam') return
   if(op==='agent' && (data.op==='check' || data.op==='import')) return
   if(shortRead({op,data}) || op==='unpair' || (op==='sessions' && (data.op==='stop'||data.op==='pause'||data.op==='respond'||data.op==='takeover'||data.op==='browserSurface')) ||
     (op==='assist' && ['stop','takeover','stopGoal'].includes(data.op)) || (op==='ask' && data.steer===true)) return
@@ -559,7 +560,7 @@ export class CloudTasks {
       case 'devicePairing': return this.devicePairing(self,data)
       case 'state': {
         if(data.report) try{hub.pool.record(self,data.report)}catch{ /* best effort */ }
-        const state=hub.state(self)
+        const state={...hub.state(self),...hub.beams?.summary(self)}
         if(state.browserSession && this.pairingOwner(self)){
           state.browserSession.pairingV1=true
           if(hub.terminal && ['macos','linux'].includes(hub.hostPlatform)) state.browserSession.ownerTerminalV1=true
@@ -585,6 +586,7 @@ export class CloudTasks {
       }
       case 'ask': return hub.sessions.ask(self,data)
       case 'agent': return hub.agent.handle(self,data,{signal})
+      case 'beam': return hub.beams?.handle(self,data)
       case 'universeClassify': return hub.universe.classify(self,data.id)
       case 'sessions': return hub.sessions.handle(self,data,{signal})
       case 'inventory': return sessionInventory(hub,self,data,signal)

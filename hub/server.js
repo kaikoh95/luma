@@ -43,6 +43,7 @@ import { Goals } from './goals.js'
 import {localModels} from './intelligence.js'
 import {universeRuntime} from './universe.js'
 import {universeGraphLimit,universeOriginalLimit} from '../web/universe-crypto.js'
+import {Beams} from './beam.js'
 import { Hub, Problem, requireThat, secret } from './core.js'
 
 const root = fileURLToPath(new URL('../',import.meta.url))
@@ -499,8 +500,9 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(!get && local && path==='/v1/pool') return pool.configure(self,data)
     if (!get && path==='/v1/shares') return hub.share(self,data)
     if(local && !get && path==='/v1/intelligence') return ai.settings(data,metrics)
+    if(!get && path==='/v1/beam') return hub.beams.handle(self,data,{local})
     if (get && path==='/v1/state'){
-      const snapshot={...hub.state(self),intelligence:ai.info(self),pool:pool.state(self),metrics:metrics.view(self),assistance:assistance.status(self),...(local?{cloud:cloud.status,linkedMac:linked.info,webOrigin:browsers.origin,unattended:[...unattended],addresses:hosts(),network:networks.has(lastHost)?lastHost:null,activeNetworks:[...networks.keys()],
+      const snapshot={...hub.state(self),...hub.beams.summary(self),intelligence:ai.info(self),pool:pool.state(self),metrics:metrics.view(self),assistance:assistance.status(self),...(local?{cloud:cloud.status,linkedMac:linked.info,webOrigin:browsers.origin,unattended:[...unattended],addresses:hosts(),network:networks.has(lastHost)?lastHost:null,activeNetworks:[...networks.keys()],
       lanProblem:[...selectedHosts()].some(h=>!networks.has(h))?'A paired address is offline. Reconnect to Wi-Fi or Tailscale, or pair again.':''}:{})}
       return local?localSnapshot(snapshot,req.headers['x-luma-snapshot']):snapshot
     }
@@ -570,6 +572,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   const local=http.createServer(listener(true))
   port=await listen(local,port,'127.0.0.1')
   try{assertNotMoving(dir)}catch(error){local.close();throw error}
+  hub.beams=new Beams(hub,dir)
+  await hub.beams.start().catch(()=>console.error('Unable to start the optional Beam service.'))
   await reconcile()
   if(browserOrigin==='loopback') await browsers.open()
 
@@ -592,7 +596,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   if(discoverOnLaunch) void hub.agent.scan().catch(()=>{})
   const cleanup=setInterval(reconcile,10000)
   cleanup.unref()
-  return {hub,port,token,cloud,get browserURL(){return browsers.origin},close(){hub.noteFiles.close();hub.terminal?.close();assistance.close();sessions.close();cloud.close();browsers.close();clearInterval(sampling);clearInterval(watchPeer);clearInterval(worker);clearInterval(cleanup);closed=true;for(const host of networks.keys())closeLan(host);local.close();local.closeIdleConnections()}}
+  return {hub,port,token,cloud,get browserURL(){return browsers.origin},close(){hub.beams.close();hub.noteFiles.close();hub.terminal?.close();assistance.close();sessions.close();cloud.close();browsers.close();clearInterval(sampling);clearInterval(watchPeer);clearInterval(worker);clearInterval(cleanup);closed=true;for(const host of networks.keys())closeLan(host);local.close();local.closeIdleConnections()}}
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {

@@ -462,7 +462,7 @@ const marker=/@(Workflow|Goal|Schedule|Note|Machine|Tool|Diagram)\[([^\]\r\n]{1,
 const headline=value=>Array.from(String(value||'').trim().split(/\r?\n/)[0]
   .replace(/\p{C}/gu,' ').replaceAll('[','(').replaceAll(']',')').replace(/\s+/g,' ').trim()).slice(0,46).join('')
 const stableMarker=/@Universe\[([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|system)\]/gu
-const token=row=>row.kind==='Universe'?'@Universe['+row.id+']':'@'+row.kind+'['+row.name+']'
+const token=row=>row.kind==='Beam'?(row.id==='beam'?'@Beam':'@Beam['+row.name+']'):row.kind==='Universe'?'@Universe['+row.id+']':'@'+row.kind+'['+row.name+']'
 export function universeMentionSource(references){
   if(!references?.universe) return
   const source=()=>[]
@@ -495,6 +495,8 @@ export function referenceSource(state,loadNotes,searchUniverse){
       if(!name || !text?.trim() || !item.id) return
       rows.push({kind,id:item.id,name,text,detail})
     }
+    rows.push({kind:'Beam',id:'beam',name:'Beam',text:'Use the connected Beam profile.',detail:'Browser capability'})
+    for(const beam of s.beams||[]) add('Beam',beam,beam.name,'Use this Beam profile.','Connected browser profile')
     for(const w of s.workflows||[]) if(!w.graph) add('Workflow',w,w.name,w.prompt)
     for(const d of s.devices||[]){
       if(d.online && d.platform!=='web' && d.capabilities?.length)

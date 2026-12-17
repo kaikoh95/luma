@@ -1,6 +1,7 @@
 import {explicitButton,nativeDesktopStep,macConnection,connectionMessage} from '/desktop-button.js'
 import {chatAgent,chatProviderPicker,phoneTurn} from '/agent-routing.js'
 import {chatRemotes} from '/chat-remotes.js'
+import {beamDialog,mountBeams} from '/beam-view.js'
 import {phonePreview} from '/phone-preview.js'
 import {composerFiles,checkChatSize} from '/agent-files.js'
 import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers,returnedBrowsers,browserMonitor} from '/browser-review.js'
@@ -735,6 +736,12 @@ function browserActions(visible,back){
       if(!back || id!==popup?.id) showChat(id)
     }}
 }
+const beamSend=data=>task('beam',data)
+let beamPage,beamWorkflows
+const beamChat=beamDialog({send:beamSend,portal:true,go:page=>view.go(page),context:()=>{
+  const chat=activeChat()
+  return {chat,enabled:!!(chat && peer && latest?.account?.id==='owner' && (popup || !feed.hidden)),active:latest?.beamChats?.includes(chat)}
+}})
 const remotes=chatRemotes({
   context:()=>(popup || !feed.hidden) && peer && chats && latest?.self===peer.id &&
     JSON.stringify([generation,peer.id,activeChat(),popup?.target]),
@@ -772,6 +779,7 @@ function syncRemotes(){
   const viewer=$('live-assist')
   if(viewer) remotes.place(viewer,screenAnchor)
   remotes.sync()
+  beamChat.sync()
 }
 const workflowPage=workflowLibrary($('workflows'),{libraryHeader,libraryBlank,notify:status,discover,references,
   async run(text,workflow){
@@ -941,6 +949,10 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
   else closeDesktops()
   screen?.status()
   syncRemotes()
+  if(detail==='beams') beamPage??=mountBeams($('beams'),{send:beamSend,portal:true,go:page=>view.go(page),openChat:showChat})
+  else if(beamPage){beamPage.stop();beamPage=undefined}
+  if(detail==='workflows') beamWorkflows??=mountBeams($('beam-workflows'),{send:beamSend,portal:true,go:page=>view.go(page),workflows:true})
+  else if(beamWorkflows){beamWorkflows.stop();beamWorkflows=undefined}
   if(detail==='browsers') showBrowsers()
   else closeBrowsers()
   if(move && move.page!==detail) closeMove()
@@ -1303,6 +1315,8 @@ function reset(keepDrafts=false){
   updateWaiting()
   closeBrowsers()
   closeDesktops()
+  beamPage?.stop();beamPage=undefined
+  beamWorkflows?.stop();beamWorkflows=undefined
   workflowPage.reset()
   automation.reset()
   clipboard.reset()
@@ -3830,6 +3844,7 @@ function drawChats(){
   }
   view.chat(transcriptMessages(chatId),portalActivity(chatId))
   remotes.sync()
+  beamChat.sync()
   agent.syncOutputs()
   // A synced transcript is not evidence of a live read. Match this tab's
   // receipt to the confirmed latest prompt and answer before mounting.

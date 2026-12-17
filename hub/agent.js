@@ -24,6 +24,7 @@ import {PairedAgents} from './paired-agents.js'
 import {accountMachines,checkDelegate,checkLuma,lumaInstructions,lumaTitles,lumaTools,runLuma} from './luma-agent.js'
 import {draftReply,proposedDraft,scheduleDraft} from './agent-drafts.js'
 import {browserMention,wantsNavigation} from './navigation.js'
+import {beamRequest,runBeamTurn} from './beam-turn.js'
 import {eligible,matchesIntent,separateSteps} from './requests.js'
 import {phoneAI,plan,routeCommand,windowsApps} from './planner.js'
 import {checkTarget,routing} from './destinations.js'
@@ -1104,6 +1105,17 @@ export class AgentRuntime{
       }
     }
     try{
+      const beam=beamRequest(brief,followUp)
+      if(beam){
+        requireThat(row.luma && row.account==='owner' && row.requestedTarget===baseId &&
+          (!selection?.host || selection.host===baseId) && !row.scheduleId && !row.agentGoalId &&
+          !row.parentChatId && !browserStart && settings.canConfigure,403,
+          'Use Beam from an interactive owner chat on the Mac hosting the connected browser.')
+        return await runBeamTurn({hub,self,row,beam,check,signal,progress,engine,fail,
+          plan:async prompt=>decode((await this.planStep(self,settings,{...prompt,format:agentSchema},
+            check,session,progress,'Planning the Beam step',signal)).text),
+          add:step=>addStep(session,step)})
+      }
       // A literal follow-up applies only to the owner's returned Luma tab.
       // Site text, message history and model output cannot trigger a close.
       if(row.luma && !prior && !browserStart && !attachments && !referenced &&

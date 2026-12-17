@@ -17,7 +17,7 @@ const pages=[
   ['advanced','Advanced','SlidersHorizontal']
 ]
 const footer=[['usage','Usage','Sparkles'],['settings','Settings','Settings']]
-const screens=[...pages,...footer,['desktops','Remotes'],['overview','Workspace'],['account','Account'],
+const screens=[...pages,...footer,['desktops','Remotes'],['beams','Beams'],['overview','Workspace'],['account','Account'],
   ['pool','Constellation',null,'machines'],['activity','History'],['install','Install Luma']]
 export const titles=Object.fromEntries(screens.map(([key,label])=>[key,label]))
 export const workspaceRoutes=Object.fromEntries(screens.map(([key,,,alias=key])=>[alias,key]))
@@ -25,7 +25,7 @@ export const workspaceRoutes=Object.fromEntries(screens.map(([key,,,alias=key])=
 // Keep the profile highlighted on child pages. Constellation has its own
 // menu entry, while History and Install are reached through Settings.
 export function selectSidebarPage(screen){
-  const target=screen==='desktops'?'browsers':screen==='activity'||screen==='install'?'settings':screen
+  const target=['desktops','beams'].includes(screen)?'browsers':screen==='activity'||screen==='install'?'settings':screen
   document.getElementById('account-button').classList.toggle('selected',['settings','account','pool'].includes(target))
   for(const button of document.querySelectorAll('aside nav button,aside .rail-bottom>button,#account-panel>button:is([data-nav],[data-do])')){
     const page=button.dataset.do==='account-page'?'account':button.dataset.do||workspaceRoutes[button.dataset.nav]
@@ -326,7 +326,7 @@ export function remoteHeader(key,create,go){
   const links=document.createElement('nav')
   links.className='remote-tabs'
   links.setAttribute('aria-label','Remotes')
-  for(const [id,label,glyph] of [['browsers','Browsers','Globe'],['desktops','Desktops','Monitor']]){
+  for(const [id,label,glyph] of [['browsers','Browsers','Globe'],['desktops','Desktops','Monitor'],['beams','Beams','Layers']]){
     const link=document.createElement('a')
     link.href=(rail?.id==='rail'?'/workspace':'')+'/remotes/'+id
     link.innerHTML=icon(glyph)+label

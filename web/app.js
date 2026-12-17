@@ -1,6 +1,7 @@
 import {explicitButton,nativeDesktopStep,macConnection,connectionMessage} from '/desktop-button.js'
 import {chatAgent,chatProviderPicker,phoneTurn} from './agent-routing.js'
 import {chatRemotes} from '/chat-remotes.js'
+import {beamDialog,mountBeams} from '/beam-view.js'
 import {phonePreview} from '/phone-preview.js'
 import {composerFiles,checkChatSize,composerMenu} from './agent-files.js'
 import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers,returnedBrowsers,browserMonitor} from '/browser-review.js'
@@ -1661,6 +1662,7 @@ function popupChat({row,host,remoteTools,target:machine}){
   syncHandoff()
   followRun()
   remotes.sync()
+  beamChat.sync()
 }
 const responding=new Set()
 // Returning to the same chat must not offer a second click on a button
@@ -2251,7 +2253,7 @@ async function openScheduled(chatId,turnId,scheduleId,agentGoalId){
 }
 // Only the visible page needs a comparison. Keep pool telemetry and the
 // complete clipboard out of chat snapshots, and vice versa.
-let workflowPage,browserPage,updateDesktops,requestingDesktop
+let workflowPage,browserPage,beamPage,beamWorkflows,updateDesktops,requestingDesktop
 function browserData(){
   const turns=new Map(displayedSessions().filter(r=>ownerRow(r)).map(r=>[r.chatId,r]))
   return browserIndex(state,recentChats(),turns,online?'':'Reconnect to start a browser.')
@@ -2370,6 +2372,8 @@ function useWorkflow(kind,brief,diagram){
   input.focus()
 }
 function pagePatch(){
+  if(view!=='beams' && beamPage){beamPage.stop();beamPage=null}
+  if(view!=='workflows' && beamWorkflows){beamWorkflows.stop();beamWorkflows=null}
   if(view!=='desktops') updateDesktops=null
   if(view!=='browsers' && browserPage){browserPage.dispose();browserPage=null}
   if(view!=='universe' && universeView){universeView.dispose();universeView=undefined}
@@ -2396,7 +2400,7 @@ function pagePatch(){
     case 'workflows': data=[workflowScope(state),state.workflows,online,state.agent?.enabled,state.agent?.canConfigure,state.agent?.visualWorkflows,state.devices.map(d=>[d.id,d.name,d.online])];break
     case 'goals': data=[state.goals,state.linkedWork?.goals,names,online,state.agent?.revision,state.agent?.enabled];break
     case 'notes': data=scopeOf(state);break
-    case 'overview':case 'chats':case 'browsers':case 'desktops': data=scopeOf(state);break
+    case 'overview':case 'chats':case 'browsers':case 'desktops':case 'beams': data=scopeOf(state);break
     case 'advanced': data=advanced();break
     case 'usage': data=scopeOf(state);break
     case 'schedules': data=[state.schedules,state.linkedWork?.schedules,names,state.devices.map(d=>d.online),state.canSkipNext,
@@ -2460,6 +2464,12 @@ function pagePatch(){
     const stale=!sameNotes(notesSeen,state.notes)
     notesSeen=state.notes
     if(stale) return ()=>{void library?.reload()}
+  }
+  if(view==='beams') return ()=>{
+    if(!beamPage){
+      content.replaceChildren(document.createElement('section'))
+      beamPage=mountBeams(content.firstChild,{send:beamSend,go:navigate,openChat:id=>navigate('chat',id)})
+    }
   }
   if(view==='desktops') return ()=>{
     if(replace || !updateDesktops){
@@ -2533,6 +2543,10 @@ function pagePatch(){
       media.prune()
     }
     workflowPage.render(state.workflows,workflowScope(state),schedules.canGoal(),state)
+    if(!beamWorkflows){
+      const host=content.appendChild(document.createElement('section'))
+      beamWorkflows=mountBeams(host,{send:beamSend,go:navigate,workflows:true})
+    }
   }:undefined
   if(view==='activity') return activityPatch(replace)
   if(view==='usage'){
@@ -3051,6 +3065,7 @@ function render(scroll=false) {
     syncAdvancedSessions()
   }
   remotes.sync()
+  beamChat.sync()
   followRun()
   syncHandoff()
   if(scroll || follow || !sameActivity){
@@ -4286,7 +4301,7 @@ async function command(action,id='',checkpointId,pointer=false){
     case 'stop-turn':await interruptTurn(id,'stop');break
     case 'advanced-screen':return openScreenControls(id)
     case 'share-screen':return shareScreen()
-    case 'workflows': case 'overview': case 'chats': case 'browsers': case 'desktops': case 'universe': case 'advanced': case 'pool': case 'usage': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
+    case 'workflows': case 'overview': case 'chats': case 'browsers': case 'desktops': case 'beams': case 'universe': case 'advanced': case 'pool': case 'usage': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
       if(action==='chat' && view==='activity' && !historyList.some(c=>c.id===id)){
         const row=state.chatSessions?.find(s=>s.chatId===id)
         if(scheduledRow(row)) return openScheduled(row.chatId,row.turnId,row.scheduleId)
@@ -4592,6 +4607,11 @@ function placeScreen(){
     if(list && liveScreen.nextSibling!==list) list.before(liveScreen)
   }else remotes.place(liveScreen,screenAnchor)
 }
+const beamSend=data=>api('beam',data)
+const beamChat=beamDialog({send:beamSend,go:navigate,context:()=>{
+  const chat=reviewChat()?.id||screenChatID
+  return {chat,enabled:!!(online && state.account?.id==='owner' && (popup || view==='chat' || view==='home')),active:state.beamChats?.includes(chat)}
+}})
 const remotes=chatRemotes({
   context:()=>(popup || ['chat','home'].includes(view)) && state?.self && JSON.stringify([scopeOf(state),reviewChat()?.id||screenChatID,popup?.target]),
   screen:()=>assist,go:navigate,desktopCards,desktopTarget:reviewTarget,browserActions,

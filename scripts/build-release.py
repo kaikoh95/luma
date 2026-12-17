@@ -37,7 +37,7 @@ SOURCES = ASSETS | {"LICENSE", "package.json", "package-lock.json", "mac/build.s
                     "mac/Launcher/Info.plist", "mac/Launcher/Luma.entitlements",
                     "hub/Intelligence.swift", "site/public/icon-512.png",
                     "windows/Luma.ico", "web/luma.icns", "scripts/package-coordinator.py", "scripts/package-downloads.py"}
-RUNTIME = re.compile(r"(hub/[^/.][^/]*\.js|web/[^/.][^/]*\.(js|css|html))")
+RUNTIME = re.compile(r"(hub/[^/.][^/]*\.js|web/[^/.][^/]*\.(js|css|html)|beam/[^/.][^/]*\.(js|css|html|json))")
 PRIVATE = re.compile(r"(^|/)(\.git|\.ds_store|__macosx|\.env(?:\.[^/]*)?|\.npmrc|\.netrc|xcuserdata|secrets|attachments|"
                      r"(?:luma|profile|supabase|tunnel|credentials)\.json)(/|$)|\.(pem|pfx|key|p12|mobileprovision|keystore|jks)$")
 MIB = 1024 * 1024
@@ -327,7 +327,7 @@ def verify_archive(path, source=None, runtime=()):
         if stream is None:
             return
         needed.discard(name)
-        if source and prefix and (name.startswith((prefix + "web/", prefix + "hub/")) or path.name == MAC):
+        if source and prefix and (name.startswith((prefix + "web/", prefix + "hub/", prefix + "beam/")) or path.name == MAC):
             require(name in compare, "Unexpected packaged source in " + path.name)
         sha, last = hashlib.sha256(), b""
         with stream:

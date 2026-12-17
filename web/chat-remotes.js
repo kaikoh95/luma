@@ -7,7 +7,7 @@ import {mountBrowsers,publicStart} from '/browser-review.js'
 export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browserData,browserActions}){
   const dialog=document.getElementById('chat-remote-dialog')
   const tools=document.getElementById('chat-remote-tools')
-  const buttons=tools.querySelectorAll('button')
+  const buttons=tools.querySelectorAll('[data-chat-remote]')
   // Move the real toolbar with its live indicators. Only one chat at a time
   // can own the viewer and its approval controls.
   const anchor=document.createComment('Chat remotes')
