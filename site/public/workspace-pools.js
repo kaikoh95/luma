@@ -226,7 +226,7 @@ export async function exchange(target,op,data,id,send){
   const box=await seal(key,'luma.task.v1:request:'+pin,{op,data,id,request,at:Date.now(),token})
   const noteWrite=typeof data?.text==='string' && (data.kind==='notes' && ['create','edit'].includes(data.op) ||
     ['insights','previewStart'].includes(data.op))
-  const upload=op==='organizer' && (noteWrite && box.length>32768 || data?.op==='attachment' && data.action==='write' && box.length>65536)
+  const upload=op==='localUniverse' && data?.op==='chunk' || op==='organizer' && (noteWrite && box.length>32768 || data?.op==='attachment' && data.action==='write' && box.length>65536)
   const longChat=op==='ask' && box.length>32768
   if(box.length>(upload?760000:longChat?96*1024:65536)) throw new Error('Shorten your request.')
   let result

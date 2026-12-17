@@ -2,9 +2,13 @@
 
 **Universes** is above **Constellation** in the owner sidebar. Open Universes with ⌘9 or Ctrl+9 and Constellation with ⌘⇧C or Ctrl+Shift+C. Use **Add entry** to save notes, chat or workflow references, skills, and originals. Add themes and link an entry to several themes. The same entry ID is shared across themes and survives renaming. Use the @ picker in Chat, Notes and workflow or diagram instructions. On a visual workflow, choose references in the instructions of the step that needs them.
 
+## Local and linked Universes
+
+The desktop app opens an encrypted local Universe without signing in. A linked owner workspace can use that same graph while the coordinator is online. If a linked account has its own Universe, the map shows both with separate identifiers. Use **Copy to another Universe** to copy an entry and its original into the other graph. Copied entries start as reference material.
+
 ## Key and coordinator access
 
-Create Universe while signed in to a Luma account backed by Supabase and a live access policy. Save the generated recovery key outside Luma, for example in your password manager. Open Universes in a second browser and enter that key to see the account's graph. The recovery key stays in the browser during unlock. There is no recovery if every copy of the key is lost.
+Create a linked Universe while signed in to a Luma account backed by Supabase and a live access policy. Save the generated recovery key outside Luma, for example in your password manager. Open Universes in a second browser and enter that key to see the account's graph. The recovery key stays in the browser during unlock. There is no recovery if every copy of the key is lost.
 
 When you unlock Universe in a linked owner workspace, Luma automatically syncs access to the paired coordinator. The coordinator verifies the account and encrypted graph before saving access in its private credential store. You can then open Universe directly on that machine.
 
@@ -12,7 +16,7 @@ Universe settings show when the coordinator’s session expires. Opening an unlo
 
 ## Files and suggestions
 
-An original of up to 25 MiB is preserved byte for byte in private Storage. Download it from its entry on another authorized surface even when its source machine is offline. An explicit run reference can include a full UTF-8 original within the run's 16,000-byte Universe context budget. A coordinator Agent with an image-capable model can use one full JPEG up to 475 KiB. Other binary originals remain downloadable. A run that cannot use an explicitly selected original reports the limitation.
+An original of up to 25 MiB is preserved byte for byte in private Storage. Download it from its entry on another authorized surface. Originals in the linked Universe remain available when the source machine is offline. The local Universe serves originals from its coordinator. An explicit run reference can include a full UTF-8 original within the run's 16,000-byte Universe context budget. A coordinator Agent with an image-capable model can use one full JPEG up to 475 KiB. Other binary originals remain downloadable. A run that cannot use an explicitly selected original reports the limitation.
 
 Luma selects a discovered small model on the selected compatible provider when one is available. Universe settings allow a connection ID, model and effort override. Supported reasoning adapters apply the effort setting. Suggestions use a bounded excerpt and reviewable tags or a theme. Self-improvement is enabled initially and reviews the overall Luma run once. Review, edit or dismiss a proposal in Universe. Only the owner can save a proposal or entry as standing instructions. Turning Self-improvement off stops automated retrospectives.
 

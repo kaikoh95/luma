@@ -62,6 +62,29 @@ async function exercise(page,portal,settled){
     const clipboard=await head.boundingBox()
     assert(Math.abs(first.top-clipboard.y)<=1 && Math.abs(first.left-clipboard.x)<=1 &&
       Math.abs(first.right-clipboard.x-clipboard.width)<=1,shell+' '+width+' Clipboard header should align with Workflows')
+    const heading=async(title,content=host)=>{
+      const node=content.locator('.library-head h1').filter({hasText:new RegExp('^'+title+'$')})
+      await node.waitFor()
+      const {fontSize,x}=await node.evaluate(el=>({fontSize:getComputedStyle(el).fontSize,x:el.getBoundingClientRect().left}))
+      assert(Math.abs(x-first.left)<=1,shell+' '+width+' '+title+' heading aligns with Workflows')
+      return fontSize
+    }
+    const librarySize=await heading('Clipboard')
+    await page.keyboard.press('Control+0')
+    assert.equal(await heading('Usage'),librarySize)
+    await page.keyboard.press('Control+8')
+    assert.equal(await heading('Advanced'),librarySize)
+    await page.keyboard.press('Control+,')
+    const settings=page.locator(portal?'[data-page=settings]':'#settings-index')
+    assert.equal(await heading('Settings',settings),librarySize)
+    await settings.locator('#settings-links button').first().click()
+    const profile=page.locator('#workspace-account')
+    assert.equal(await heading('Account',profile),librarySize)
+    const crumb=await profile.locator('.settings-back').boundingBox()
+    assert(crumb.y+crumb.height<=(await profile.locator('h1').boundingBox()).y,shell+' breadcrumb is above Account')
+    await profile.locator('.settings-back').click()
+    await settings.locator('#settings-links button').nth(1).click()
+    assert.equal(await heading('History'),librarySize)
   }
   console.log('PASS',shell,'library headers, empty actions, keyboard, accessibility and 320px alignment')
 }

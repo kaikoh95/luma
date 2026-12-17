@@ -93,7 +93,7 @@ export function workspaceAccounts({host,send,link,computers,report}){
     member.replaceChildren(new Option('Select a member',''),...options.map(a=>new Option(a.name,a.id)))
     member.disabled=!options.length
     $('wa-member-info').textContent=options.length?'Members have separate clipboards. Only invite the person you choose.':
-      'Add a member first in Constellation → People on your main computer.'
+      'Add a member first in Constellation → People on your coordinator.'
     const first=shared?(options.length?member:back):create
     if(dialog.open) first.focus()
   }
@@ -102,7 +102,7 @@ export function workspaceAccounts({host,send,link,computers,report}){
   back.onclick=()=>choose(false)
   function open(){
     if(!allowed(context?.state) || active) return
-    if(!context.ready) return report('Reconnect to your main computer before pairing.')
+    if(!context.ready) return report('Reconnect to your coordinator before pairing.')
     active={scope:context.scope}
     choose(false)
     dialog.showModal()
@@ -182,7 +182,7 @@ export function workspaceAccounts({host,send,link,computers,report}){
     }catch(error){
       if(active!==request) return
       request.pending=false
-      update(error.status===409?error.message:'Could not create the invitation. Check your main computer and try again.')
+      update(error.status===409?error.message:'Could not create the invitation. Check your coordinator and try again.')
       member.disabled=create.disabled=other.disabled=back.disabled=false
       invite.disabled=!selected()
       ;(personal?create:invite).focus()
@@ -233,8 +233,8 @@ export function workspaceAccounts({host,send,link,computers,report}){
         return item
       }))
       $('wa-guide').textContent=owner?
-        'Invite members or change access in Constellation → People on your main computer.':
-        state.account.role==='owner'?'Update and link your main computer to pair more devices here.':
+        'Invite members or change access in Constellation → People on your coordinator.':
+        state.account.role==='owner'?'Update and link your coordinator to pair more devices here.':
         'Ask the Constellation owner for a private pairing link. You choose which computers to share.'
     }
   }

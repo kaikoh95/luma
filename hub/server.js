@@ -205,6 +205,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   const sessions=hub.sessions=new ChatSessions(hub,metrics)
   const schedules=new Schedules(hub)
   const cloud=new CloudTasks(hub,{metrics,goals,schedules,assistance},cloudSend)
+  hub.publicNotes=cloud
   hub.universe=universeRuntime(hub,cloud,{keychain:providerKey})
   hub.workspaceOwner=id=>cloud.pairingOwner(id)
   hub.workspacePool=id=>cloud.workspace.pool(hub.clipOwner(id))
@@ -314,18 +315,34 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       limits.set(key,counter)
       requireThat(++counter.n<=180,429,'Please wait a minute.')
     }
-    const universe=/^\/v1\/universe(?:\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}))?$/.exec(path)
-    if(local && path==='/v1/universe-unlock' && req.method==='POST'){
+    const universe=/^\/v1\/(local-universe|universe)(?:\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}))?$/.exec(path)
+    if(local && path==='/v1/universe-spaces' && req.method==='POST'){
       requireThat(req.headers.authorization==='Bearer '+token,401,'Reopen the dashboard from Luma on this computer.')
-      const {dataKey}=await hub.universe.connection(baseId)
+      const {id,store,dataKey}=await hub.universe.local.connection()
+      const linked=cloud.status.paired && hub.data.cloud?.universeAccount
+      const linkedId=linked?linked.slice(0,8):undefined
+      const ready=linked?await hub.universe.connection(baseId).then(()=>true,()=>false):false
+      const {entry}=await body(req,{})
+      let entryLocal=false
+      if(entry && linkedId){
+        const {importUniverseKey,openUniverseGraph}=await import('../web/universe-crypto.js')
+        const {row}=store.read()
+        const graph=await openUniverseGraph(await importUniverseKey(dataKey),row)
+        entryLocal=graph.entries.some(value=>value.id===entry)
+      }
+      return {id,linkedId,ready,entryLocal}
+    }
+    if(local && ['/v1/universe-unlock','/v1/local-universe-unlock'].includes(path) && req.method==='POST'){
+      requireThat(req.headers.authorization==='Bearer '+token,401,'Reopen the dashboard from Luma on this computer.')
+      const {dataKey}=await (path.includes('local-universe')?hub.universe.local.connection():hub.universe.connection(baseId))
       res.setHeader('Cache-Control','no-store')
       return {dataKey}
     }
     if(local && universe){
       requireThat(req.headers.authorization==='Bearer '+token,401,'Reopen the dashboard from Luma on this computer.')
-      const {method}=req,id=universe[1]
+      const {method}=req,id=universe[2]
       requireThat(method==='GET' || method==='PUT' || id && method==='DELETE',405,'Unknown method.')
-      const {store,verify}=await hub.universe.connection(baseId)
+      const {store,verify}=await (universe[1]==='local-universe'?hub.universe.local.connection():hub.universe.connection(baseId))
       if(!id && get) return store.read()
       let data
       if(method==='PUT'){
@@ -506,6 +523,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(!get && local && path==='/v1/pool') return pool.configure(self,data)
     if (!get && path==='/v1/shares') return hub.share(self,data)
     if(local && !get && path==='/v1/intelligence') return ai.settings(data,metrics)
+    if(local && !get && path==='/v1/universe-classify')
+      return hub.universe.classify(baseId,data.id,data.scope==='local')
     if(local && !get && path==='/v1/universe-enrollment')
       return hub.universe.enrollment(baseId,data)
     if(!get && path==='/v1/beam') return hub.beams.handle(self,data,{local})

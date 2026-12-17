@@ -71,6 +71,7 @@ await portalFixture(async({page,hub,cloud,desk,settled,refresh,history})=>{
   assert(await choose.evaluate(el=>el===document.activeElement))
   await page.locator('#account-button').press('Enter')
   await page.locator('#account-panel [data-nav=settings]').press('Enter')
+  await page.locator('#workspace-connection>summary').click()
   await portal.click()
   assert.equal(await selected.innerText(),'Move portal')
   assert.equal(await guide.locator('.hm-source bdi').innerText(),site)

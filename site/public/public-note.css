@@ -1,0 +1,6 @@
+.public-note{max-width:820px;padding-block:clamp(24px,7vw,72px)}
+.public-note h1{overflow-wrap:anywhere}
+.public-note .nl-read{content-visibility:auto;contain-intrinsic-block-size:auto 34em;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}
+.public-note .ne-line{min-height:1.6em;overflow-wrap:anywhere;white-space:pre-wrap}
+.public-note .ne-code-block{white-space:pre-wrap;overflow-wrap:anywhere}
+.public-note .luma-skeleton{min-height:14rem}

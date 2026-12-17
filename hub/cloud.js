@@ -2,6 +2,7 @@
 // general file access or account administration. Screen sessions require local consent.
 import {createCipheriv,createDecipheriv,createHash,randomBytes,randomUUID} from 'node:crypto'
 import https from 'node:https'
+import {baseId} from './coordinator.js'
 import {windowsApps} from './planner.js'
 import {workspaceTerminal} from './workspace-terminal.js'
 import {sessionInventory} from './session-inventory.js'
@@ -105,6 +106,7 @@ const retryDelay=attempt=>Math.min(15000,300*2**Math.min(attempt,6))
 const shortRead=({op,data})=>(op==='workspaceTerminal' && data.op!=='sessionManage') || ['resources','state','catalog','inventory'].includes(op) ||
   (op==='agent' && data.op==='machineWatch') ||
   (op==='clips' && (data.op==='list'||data.op==='read')) || (op==='clipboard' && data.op==='read') ||
+  (op==='localUniverse' && ['read','status','key'].includes(data.op)) ||
   (op==='organizer' && (['list','draft','published','previewHistory','previewRead'].includes(data.op)||(data.op==='attachment' && data.action==='read'))) ||
   (op==='sessions' && (data.op==='status'||data.op==='history'||data.op==='watch'||data.op==='browserPreview'||data.op==='phonePreview'||data.op==='phoneFrame'||data.op==='phoneScreen')) ||
   (op==='assist' && ['frame','heartbeat','host'].includes(data.op))
@@ -184,6 +186,13 @@ export class CloudTasks {
   }
   get active(){return this.samePortal && this.hub.data.cloud?.expires>Date.now()}
   get signedIn(){return this.active && !!this.hub.data.cloud.machineId && !this.hub.data.cloud.signedOut}
+  async publicNote(self,op,note,text){
+    requireThat(this.signedIn && (self===baseId || this.pairingOwner(self)),403,'Sign in on the coordinator to share a note.')
+    const {key}=this.hub.data.cloud
+    const result=await this.send({op,key,note,...(text===undefined?{}:{text})},{signal:this.controller.signal,timeout:12000})
+    requireThat(result?.slug===null || typeof result?.slug==='string' && /^[\w-]{24}$/.test(result.slug),503,'Could not verify the public link.')
+    return result
+  }
   get status(){
     const {machineId,email,name,methods,profileUpdated}=this.hub.data.cloud||{}
     const pool=this.active && this.ownerPool()
@@ -474,7 +483,8 @@ export class CloudTasks {
       const chat=!!peer && msg.op==='ask' && task.box.length<=chatEnvelopeBytes
       requireThat(!task.chatMessage || chat,400,'Choose a chat message.')
       const refs=webOwner && task.box.length<=65536 && hasReferences(msg.op,msg.data)
-      const upload=webOwner && msg.op==='organizer' && (noteDocumentWrite(msg.data) || notePreviewRequest(msg.data) || noteUpload(msg.data)) ||
+      const upload=webOwner && msg.op==='localUniverse' && msg.data?.op==='chunk' ||
+        webOwner && msg.op==='organizer' && (noteDocumentWrite(msg.data) || notePreviewRequest(msg.data) || noteUpload(msg.data)) ||
         ['ios','android'].includes(peer?.platform) && msg.op==='clipboard' && msg.data?.op==='write'
       requireThat(task.box.length<=32768 || chat || screen || upload || refs,413,'Shorten your request.')
       const frame=msg.op==='sessions' && (msg.data?.op==='phoneFrame' || msg.data?.op==='phoneScreen' && msg.data.action==='frame') && ['ios','android'].includes(peer?.platform)
@@ -587,7 +597,8 @@ export class CloudTasks {
       case 'ask': return hub.sessions.ask(self,data)
       case 'agent': return hub.agent.handle(self,data,{signal})
       case 'beam': return hub.beams?.handle(self,data)
-      case 'universeClassify': return hub.universe.classify(self,data.id)
+      case 'localUniverse': return hub.universe.transferLocal(self,data)
+      case 'universeClassify': return hub.universe.classify(self,data.id,data.scope==='local')
       case 'universeEnrollment': return hub.universe.enrollment(self,data)
       case 'sessions': return hub.sessions.handle(self,data,{signal})
       case 'inventory': return sessionInventory(hub,self,data,signal)

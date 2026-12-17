@@ -441,6 +441,7 @@ try{
   assert(!/Agent:|Fixture|Compose/.test(await guest.locator('#transcript').innerText()))
   await nav('settings')
   guest.once('dialog',d=>d.accept())
+  await guest.click('#workspace-connection>summary')
   await guest.click('#disconnect')
   await guest.locator('#connect:visible').waitFor()
   assert.equal(f.hub.data.devices.length,1)

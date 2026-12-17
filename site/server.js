@@ -10,6 +10,7 @@ import {gzipSync,brotliCompressSync,constants as zlib} from 'node:zlib'
 import {tasks} from './lib/tasks.js'
 import {identity,publicSupabase} from './lib/auth.js'
 import {headers} from './lib/headers.js'
+import {filePublicNotes,publicNoteResponse,publicNoteRoute} from './lib/public-notes.js'
 import {universeRequest,universeRoute} from './lib/universe.js'
 import {installPlatformRoute,workspaceRoute} from './public/workspace-routes.js'
 
@@ -54,10 +55,10 @@ export function assets(supabase){
     revision.update(path).update(bytes)
   }
   const shared=['universe-page.js','universe-client.js','universe-crypto.js','universe.css','account-methods.js','constellation.js','constellation.css','install-page.js','install-page.css','install-public.html','builds.js','release.js','phone-preview.js','chat-remotes.js','beam-view.js','beam.css','browser-review.js','browser-review.css','browser-surface.js','browser-surface.css','conductor.js','conductor.css','workspace-clips.js','workspace-clips.css','voice-session.js','diagram.js','diagram-export.js','sidebar.js','icons.js','lucide-LICENSE.txt','host-move.js','host-plan.js','host-move.css','workflow-plan.js','workflow-canvas.js','workflow-canvas.css','workflows.js','workflows.css','theme.js','theme.css','workspace-home.css','chat-history.js','desktop-button.js','chat-rich.js','chat-rich.css','work-preview.js','work-preview.css','tmux-card.js','note-source.js','note-source.css','note-passages.js','note-previews.js','note-library.js','note-library.css','note-lines.js','note-rich.js','note-attachments.js','agent-routing.css','agent-routing.js','note-editor.js','note-editor.css','note-recorder.js','note-recorder.css','assist.js','session-view.js','session-view.css','run-stream.js','usage-chart.js','usage-chart.css','usage-search.js','agent-files.js','schedule-time.js','usage-report.js','table-data.js','table-preview.js','table-preview.css']
-  for(const file of ['index.html','site.js','signin-loading.js','site.css','auth.css',...(supabase?['auth-client.js','passport-session.js']:[]),'privacy.html','privacy.css','workspace.html','workspace.js','workspace-view.js','workspace-routes.js','workspace-agent.js','workspace-progress.js','workspace-chat.js','workspace-pools.js','workspace.css',
+  for(const file of ['index.html','public-note.html','public-note.js','public-note.css','site.js','signin-loading.js','site.css','auth.css',...(supabase?['auth-client.js','passport-session.js']:[]),'privacy.html','privacy.css','workspace.html','workspace.js','workspace-view.js','workspace-routes.js','workspace-agent.js','workspace-progress.js','workspace-chat.js','workspace-pools.js','workspace.css',
     ...['automations','accounts','organizer','agent-settings'].flatMap(part=>['workspace-'+part+'.js','workspace-'+part+'.css']),'orb.png','orb.webp','social.png','favicon.ico',
     'icon-96.png','icon-192.png','icon-512.png','apple-touch-icon.png','inter.woff2','manifest.webmanifest','robots.txt','sitemap.xml',...shared]){
-    const path=file==='install-public.html'?'/install':file==='index.html'?'/':file==='privacy.html'?'/privacy':file==='workspace.html'?'/workspace':'/'+file
+    const path=file==='public-note.html'?'/public-note-template':file==='install-public.html'?'/install':file==='index.html'?'/':file==='privacy.html'?'/privacy':file==='workspace.html'?'/workspace':'/'+file
     const type=file.split('.').at(-1)
     const local=new URL('./public/'+file,import.meta.url)
     const bytes=readFileSync(shared.includes(file)&&!existsSync(local)?new URL('../web/'+file,import.meta.url):local)
@@ -75,7 +76,7 @@ export function assets(supabase){
   for(const [path,entry] of source) {
     const {type}=entry
     let bytes=entry.bytes
-    if(path==='/privacy' || path==='/install') bytes=publicPage(bytes,source.get('/').bytes.toString('utf8'),path)
+    if(path==='/privacy' || path==='/install' || path==='/public-note-template') bytes=publicPage(bytes,source.get('/').bytes.toString('utf8'),path)
     if(path==='/workspace'){
       bytes=Buffer.from(bytes.toString('utf8').replace('</head>',workspaceHints(source)+'\n</head>'))
     }
@@ -85,7 +86,7 @@ export function assets(supabase){
     if(path==='/universe-page.js' || path==='/universe-client.js')
       bytes=Buffer.from(bytes.toString('utf8').replace(/'\.\/(universe-[a-z]+|workflows)\.js'/g,"'/$1.js'"))
     if(path==='/release.js') bytes=Buffer.from(bytes.toString('utf8').replace("'./builds.js'","'/builds.js'"))
-    if(type==='html'||path==='/universe-page.js'||path==='/universe-client.js'||path==='/phone-preview.js'||path==='/chat-remotes.js'||path==='/beam-view.js'||path==='/browser-review.js'||path==='/browser-surface.js'||path==='/install-page.js'||path==='/release.js'||path==='/sidebar.js'||path==='/conductor.js'||path==='/voice-session.js'||path==='/tmux-card.js'||path==='/diagram.js'||path==='/diagram-export.js'||path==='/workflow-canvas.js'||path==='/workflows.js'||path==='/chat-rich.js'||path==='/host-move.js'||path==='/work-preview.js'||path==='/workspace-organizer.js'||path==='/note-editor.js'||path==='/note-rich.js'||path==='/note-attachments.js'||path==='/workspace-agent-settings.js'||path==='/note-source.js'||path==='/note-library.js'||path==='/site.js'||path==='/signin-loading.js'||path==='/workspace.js'||path==='/workspace-view.js'||path==='/workspace-agent.js'||path==='/workspace-automations.js'||path==='/usage-chart.js'||path==='/agent-files.js'||path==='/table-preview.js'){
+    if(type==='html'||path==='/universe-page.js'||path==='/universe-client.js'||path==='/phone-preview.js'||path==='/chat-remotes.js'||path==='/beam-view.js'||path==='/browser-review.js'||path==='/browser-surface.js'||path==='/install-page.js'||path==='/release.js'||path==='/sidebar.js'||path==='/conductor.js'||path==='/voice-session.js'||path==='/tmux-card.js'||path==='/diagram.js'||path==='/diagram-export.js'||path==='/workflow-canvas.js'||path==='/workflows.js'||path==='/chat-rich.js'||path==='/host-move.js'||path==='/work-preview.js'||path==='/workspace-organizer.js'||path==='/note-editor.js'||path==='/note-rich.js'||path==='/public-note.js'||path==='/note-attachments.js'||path==='/workspace-agent-settings.js'||path==='/note-source.js'||path==='/note-library.js'||path==='/site.js'||path==='/signin-loading.js'||path==='/workspace.js'||path==='/workspace-view.js'||path==='/workspace-agent.js'||path==='/workspace-automations.js'||path==='/usage-chart.js'||path==='/agent-files.js'||path==='/table-preview.js'){
       const text=bytes.toString('utf8').replace(/(["'])(\/[a-z-]+\.(?:js|css))\1/g,
         (original,quote,url)=>source.has(url)?quote+url+'?v='+version+quote:original)
       bytes=Buffer.from(text)
@@ -133,7 +134,8 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
     preservedFor:options.preservedFor,preservedSubjects:options.preservedSubjects
   }:{})}:supabase
   const settings={clientId,secret,dir,origin,keys,sync:true,supabase:project}
-  const auth=identity(settings),inbox=tasks(settings)
+  const publicNotes=filePublicNotes(dir)
+  const auth=identity(settings),inbox=tasks({...settings,publicNotes})
   const {pages,version,release}=assets(supabase)
   let releaseQR
   const byIP=new Map()
@@ -141,18 +143,27 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
   const server=createServer({maxHeaderSize:16384,requestTimeout:18000,headersTimeout:12000},async(req,res)=>{
     const path=req.url.split('?')[0]
     const workspace=path===req.url && workspaceRoute(path)
+    const sharedNote=path===req.url && publicNoteRoute(path)
     const assetPath=installPlatformRoute(req.url)?'/install':path
     const fail=status=>{res.statusCode=status;res.end()}
-    headers(res,path==='/',supabase,!!workspace || path==='/workspace',origin,path==='/privacy'||assetPath==='/install'||path==='/account')
+    headers(res,path==='/',supabase,!!workspace || path==='/workspace',origin,!!sharedNote||path==='/privacy'||assetPath==='/install'||path==='/account')
     if(req.headers.host!==new URL(origin).host) return fail(404)
     if(trustTunnel && req.headers['x-forwarded-proto']!=='https'){
-      if(req.headers['x-forwarded-proto']==='http' && req.method==='GET' && (pages.has(assetPath) || workspace)){
+      if(req.headers['x-forwarded-proto']==='http' && req.method==='GET' && (pages.has(assetPath) || workspace || sharedNote)){
         res.setHeader('Location',origin+path)
         return fail(308)
       }
       return fail(403)
     }
     try{
+      if(sharedNote){
+        if(!['GET','HEAD'].includes(req.method)) return fail(405)
+        const result=publicNoteResponse(publicNotes,sharedNote,{origin,template:pages.get('/public-note-template').files.identity.toString('utf8')})
+        res.statusCode=result.status
+        res.setHeader('Content-Type',result.type)
+        return res.end(req.method==='HEAD'?undefined:result.body)
+      }
+      if(path==='/public-note-template') return fail(404)
       const universe=universeRoute.exec(path)
       if(path==='/api/session'||path==='/api/tasks'||universe){
         if(path!==req.url || !['GET','POST','PUT','DELETE'].includes(req.method) || req.method==='PUT' && !universe) return fail(405)

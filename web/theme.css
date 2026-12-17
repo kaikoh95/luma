@@ -277,10 +277,10 @@ aside .rail-bottom::before,aside>button.settings[data-do=usage]::before{content:
 .linked-automation bdi{font-weight:550;min-width:0}
 :root{--library-top:24px;--library-copy:#53635d}
 :root[data-theme=dark]{--library-copy:#b5c6c2}
-main:is([data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=beams],[data-page=notes],[data-page=goals],[data-page=schedules],[data-page=workflows],[data-page=universes],[data-page=clipboard]) #content{
+main:is([data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=beams],[data-page=notes],[data-page=goals],[data-page=schedules],[data-page=workflows],[data-page=universes],[data-page=clipboard],[data-page=advanced],[data-page=usage],[data-page=activity],[data-page=install]) #content{
   padding-block:var(--library-top) 32px
 }
-.page:is([data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=beams],[data-page=organizer],[data-page=goals],[data-page=schedules],[data-page=workflows],[data-page=universes],[data-page=clips]){
+.page:is([data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=beams],[data-page=organizer],[data-page=goals],[data-page=schedules],[data-page=workflows],[data-page=universes],[data-page=clips],[data-page=advanced],[data-page=usage],[data-page=activity],[data-page=install],[data-page=settings],[data-page=account]){
   margin-block:var(--library-top) 32px
 }
 .library-head{
@@ -585,7 +585,9 @@ button.veil:not(:disabled):active{transform:none}
 }
 
 /* Shared Settings destinations. Each button opens a routable page. */
-#workspace-account h1{margin:10px 0 18px}
+.page:has(>.settings-back),#workspace-account:has(>.settings-back){--settings-breadcrumb-gap:6px}
+.settings-back+.library-head,.settings-back+#install-page{margin-top:var(--settings-breadcrumb-gap,6px)}
+.library-head #usage-sync{font-size:13px;color:var(--library-copy)}
 .workspace-profile{display:flex;align-items:center;gap:14px;padding:18px 16px;background:var(--surface,#fff);border:1px solid var(--line);border-radius:17px;overflow-wrap:anywhere}
 .workspace-profile .account-avatar{display:grid;place-items:center;flex:none;width:48px;height:48px;border-radius:50%;background:var(--mint);color:var(--rail-accent,#0b6052);font-size:17px;font-weight:620}
 .workspace-profile strong{font-size:18px;font-weight:560;color:var(--ink)}
@@ -600,6 +602,7 @@ button.veil:not(:disabled):active{transform:none}
 .settings-links :is(button,a) svg{color:var(--teal);flex:none}
 .settings-links :is(button,a)>svg:last-child:not(:first-child),.settings-links :is(button,a)>i:last-child:not(:first-child) svg{width:15px;color:var(--dim)}
 .settings-links :is(button,a)>span:first-of-type{flex:1;min-width:0;overflow-wrap:anywhere}
+.library-head+.settings-links,.library-head+#settings-links{margin-top:0}
 .settings-links small{display:block;font-weight:430;margin-top:4px;color:var(--copy,#536059);font-size:13px;line-height:1.5}
 :root[data-theme=dark] .settings-links small{color:var(--dim)}
 .settings-links :is(button,a)>span:empty{display:none}
@@ -966,3 +969,9 @@ details.agent-activity[open]>summary>.agent-activity-meta{white-space:normal;ove
 details.agent-activity>summary:focus-visible{outline:2px solid var(--teal);outline-offset:2px;border-radius:8px}
 
 .live-setup-notice{margin:0;padding:10px 14px;overflow-wrap:anywhere}
+
+
+.settings-section{border:1px solid var(--line);border-radius:17px;background:var(--surface);margin-block:18px;padding:0 16px}
+.settings-section>summary{cursor:pointer;padding:14px 0;font-weight:550}
+.settings-section[open]{padding-bottom:16px}
+#workspace-preferences>header{display:flex;align-items:center;justify-content:space-between;gap:12px}

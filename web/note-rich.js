@@ -1,5 +1,5 @@
 import {universeReference} from '/workflows.js'
-import {fitsNoteDocument,noteDocumentBytes,noteDocumentMessage,noteRows,noteWireBytes} from '/note-lines.js'
+import {fitsNoteDocument,longNoteSource,noteDocumentBytes,noteDocumentMessage,noteRows,noteWireBytes} from '/note-lines.js'
 
 // The textarea is the document. The editable surface is a view of its literal
 // Markdown, never a source of HTML for storage, generation or copy/paste.
@@ -418,7 +418,9 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
   surface.setAttribute('aria-multiline','true')
   surface.setAttribute('aria-placeholder',draft.placeholder)
   draft.before(bar,surface)
-  draft.hidden=true
+  let long=longNoteSource(draft.value)
+  surface.hidden=long
+  draft.hidden=!long
   let lines=[],marks=[],parts=[],tables=[],rendered='',composition,pending='',lastEdit='',lastAt=0
   let current=snapshot(draft),placed,loading,loadFailed=false,editing=false
   let diagrams=[],renderedRows=[],lineCache=[],surfaceDirty=false
@@ -427,6 +429,10 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
   const enclosing=(kind,{start,end}=current)=>marks.find(m=>m.kind===kind && m.left<=start && m.right>=end)
   function tools(){
     const line=rowAt(current.start)
+    if(buttons.source){
+      buttons.source.disabled=long
+      buttons.source.title=long?'Long notes open in Markdown':'Markdown'
+    }
     style.disabled=surface.hidden
     style.value=line?.line.dataset.level||'0'
     if(tables.length){
@@ -444,7 +450,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
       if(key==='undo' || key==='redo') button.disabled=!(key==='undo'?past:future).length
       else if(key==='checklist' || key==='workflow' || key==='attach') continue
       else{
-        button.disabled=surface.hidden && key!=='source'
+        button.disabled=key==='source'?long:surface.hidden
         const pressed=key==='source'?surface.hidden:!surface.hidden &&
           (pending===key || !!enclosing(key) || line?.type===key)
         button.setAttribute('aria-pressed',String(pressed))
@@ -573,6 +579,14 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
     apply(text.slice(0,start)+text.slice(line.end+(next?1:0)),start)
   }
   function paint(){
+    if(longNoteSource(current.text)){
+      long=surface.hidden=true
+      draft.hidden=false
+      surface.replaceChildren()
+      lines=[];marks=[];parts=[];tables=[];diagrams=[];renderedRows=[];lineCache=[]
+      tools()
+      return
+    }
     const previous=surfaceDirty?[]:diagrams
     const oldRows=surfaceDirty?[]:renderedRows,oldCache=lineCache
     parts=[];marks=[];lines=[];tables=[];diagrams=[]
@@ -763,8 +777,15 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
     record()
     current=next
     pending=''
-    if(!surface.hidden){paint();restore()}
-    else tools()
+    if(!surface.hidden){
+      const focused=active()
+      paint()
+      if(focused && surface.hidden) focus({preventScroll:true})
+      else restore()
+    }else{
+      long=longNoteSource(next.text)
+      tools()
+    }
   }
   function apply(text,start,end=start,dir='forward',group=''){
     if(!fitsNoteDocument(text)){
@@ -777,7 +798,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
     draft.setSelectionRange(start,end,dir)
     current=snapshot(draft)
     if(!surface.hidden) paint()
-    else tools()
+    else{long=longNoteSource(text);tools()}
     restore(false)
     draft.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:group==='paste'?'insertFromPaste':''}))
     focus()
@@ -1236,7 +1257,8 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
       if(action){event.preventDefault();command(action)}
     })
   }
-  paint()
+  if(long) tools()
+  else paint()
   return {sync,focus,selection,replaceRange,diagram,date,link,surface,toolbar:bar,dropPosition,lineAt:pos=>rowAt(pos)?.line,dispose(){
     events.abort()
     surface.replaceChildren()

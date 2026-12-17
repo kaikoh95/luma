@@ -26,7 +26,7 @@
 :root:not([data-theme=dark]) #install-page{--teal:#08675a;--dim:#51635d}
 #install-page *{box-sizing:border-box;min-width:0}
 #install-page [hidden]{display:none!important}
-#install-page h1{font-size:clamp(28px,3vw,35px);font-weight:600;line-height:1.25;letter-spacing:-.05em;margin:6px 0}
+#install-page>h1{font-size:clamp(28px,3vw,35px);font-weight:600;line-height:1.25;letter-spacing:-.05em;margin:6px 0}
 #install-page h2{margin:0;font-size:19px;font-weight:600;letter-spacing:-.03em;line-height:1.35}
 #install-page h3{margin:0;font-size:16px;font-weight:600;letter-spacing:-.02em;line-height:1.4}
 #install-page p{font-size:14px;line-height:1.55;color:var(--dim);margin:6px 0 0;overflow-wrap:anywhere}

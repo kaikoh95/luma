@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__ · Luma</title>
+<meta name="description" content="__DESCRIPTION__">
+<link rel="canonical" href="__URL__">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Luma">
+<meta property="og:title" content="__TITLE__">
+<meta property="og:description" content="__DESCRIPTION__">
+<meta property="og:url" content="__URL__">
+<meta property="og:image" content="https://luma.kaikoh.io/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/icon-96.png">
+<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/auth.css">
+<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="/note-editor.css">
+<link rel="stylesheet" href="/public-note.css">
+<script src="/theme.js"></script>
+<script src="/site.js" defer></script>
+<script type="module" src="/public-note.js"></script>
+</head>
+<body>
+<!-- public-header -->
+<main id="main" class="wrap public-note">
+  <h1>__TITLE__</h1>
+  <article id="public-note-content" aria-label="Shared note" aria-busy="true">
+    <div class="luma-skeleton" role="status" aria-label="Loading note"></div>
+  </article>
+  <button id="public-note-more" type="button" hidden>Load more</button>
+  <p id="public-note-error" role="status"></p>
+  <noscript>__DESCRIPTION__</noscript>
+</main>
+<!-- public-footer -->
+</body>
+</html>

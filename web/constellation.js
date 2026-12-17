@@ -437,7 +437,7 @@ function diagram(root,graph,prior){
     const symbol=el('span','icon')
     symbol.innerHTML=constellationArt(n.kind)
     if(!p) symbol.append(el('span','presence'))
-    const sub=p?(n.you?'You':'Member'):platforms[n.kind]+(n.main?' · Main':'')+(!n.online?' · Offline':'')
+    const sub=p?(n.you?'You':'Member'):platforms[n.kind]+(n.main?' · Coordinator':'')+(!n.online?' · Offline':'')
     b.append(symbol,el('bdi','label',n.name),el('span','sub',sub))
     const desc=edges.filter(e=>e.from===n.key||e.to===n.key)
       .map(e=>(e.shared?'Shared · ':'Linked · ')+index.get(e.from===n.key?e.to:e.from).name)

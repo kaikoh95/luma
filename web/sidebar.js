@@ -327,7 +327,7 @@ export function libraryHeader(key,create){
 const remoteDescriptions={
   browsers:libraryCopy.browsers[2],
   desktops:'Control a paired desktop or hand an app task to Luma. Either person can stop sharing.',
-  beams:'Connect a browser profile on your coordinator. Use its tabs yourself or hand them to Luma.'
+  beams:'Connect the Beam browser extension on the machine you choose. Use its tabs yourself or hand them to Luma.'
 }
 export function remoteHeader(key,create,go){
   const header=libraryHeader(key,create)
@@ -521,15 +521,9 @@ export function openingNotePage(host){
   loader.setAttribute('role','status')
   loader.setAttribute('aria-label','Opening note')
   const stage=host.closest('.stage')||host
-  let focus,top
-  const timer=setTimeout(()=>{
-    if(!host.isConnected || host.hidden) return
-    top=stage.scrollTop
-    if(host.contains(document.activeElement)) focus=document.activeElement
-    host.append(loader)
-  },150)
+  const top=stage.scrollTop,focus=host.contains(document.activeElement)?document.activeElement:null
+  host.append(loader)
   return ()=>{
-    clearTimeout(timer)
     if(!loader.isConnected) return
     loader.remove()
     if(host.hidden) return

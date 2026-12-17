@@ -198,7 +198,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
     const own=!d.shared
     const target=state().assistance?.targets?.find(t=>t.id===d.id)
     const phone=phoneSummary(d)
-    const tag=[names[d.platform]||'Computer',row.coordinator?'Main computer':d.id===state().self?'This machine':'',own?'':d.accountName+' shared'].filter(Boolean).join(' · ')
+    const tag=[names[d.platform]||'Computer',row.coordinator?'Coordinator':d.id===state().self?'This machine':'',own?'':d.accountName+' shared'].filter(Boolean).join(' · ')
     return `<article class="machine-card ${row.status}">
       <div class="machine-head"><span class="machine-icon">${icon(phone?'Smartphone':'Laptop')}</span>
         <div class="flex cut"><h3 class="cut">${esc(d.name)}</h3><p class="meta cut">${esc(tag)}</p></div>
@@ -216,7 +216,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
   }
   function render(){
     const p=state().pool
-    if(!p) return '<p>Update Luma on your main computer to see device capacity.</p>'
+    if(!p) return '<p>Update Luma on your coordinator to see device capacity.</p>'
     const online=p.machines.filter(m=>m.status!=='offline').length
     const limited=p.machines.filter(m=>m.status==='limited' && !diskOnly(m)).length
     const storage=p.machines.filter(m=>m.pressure?.includes('disk')).length
@@ -225,9 +225,9 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
       <div data-constellation="${owner && !linked?'local':'remote'}"></div>
       <section class="pool-overview">
         <div class="row"><b>${online} of ${p.machines.length} online</b>${limited?`<span class="pool-status">${limited} busy</span>`:''}${storage?`<span class="pool-status">${storage} low on storage</span>`:''}</div>
-        <p>${storage?'Low storage alone doesn’t stop tasks. Check free space before saving large files.':owner&&!p.configured?'This is your main computer. Add another computer to run tasks there or invite someone under People.':'When CPU or memory use is high, Luma can suggest another authorized machine. You choose where to send it.'}</p>
+        <p>${storage?'Low storage alone doesn’t stop tasks. Check free space before saving large files.':owner&&!p.configured?'This is your coordinator. Add another computer to run tasks there or invite someone under People.':'When CPU or memory use is high, Luma can suggest another authorized machine. You choose where to send it.'}</p>
         <div class="pool-reserve">Reserves · CPU ${p.reserve.cpu}% · Memory ${p.reserve.memory}% · Storage warning at ${p.reserve.disk}% free</div>
-        ${owner?`<div class="row">${button('pool-config',icon('SlidersHorizontal')+'Resource settings')}${button('pool-move','Change main computer')}</div>`:''}
+        ${owner?`<div class="row">${button('pool-config',icon('SlidersHorizontal')+'Resource settings')}${button('pool-move','Change coordinator')}</div>`:''}
       </section>
       ${p.offers.map(o=>choice(o.id)).join('')}
       ${p.machines.map(card).join('')||'<p>No shared machines yet. Ask an owner to allow specific actions.</p>'}
@@ -236,7 +236,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
   }
   function settings(){
     const p=state().pool
-    modal('Resource settings',`<label for="pool-name">Main computer name</label>
+    modal('Resource settings',`<label for="pool-name">Coordinator name</label>
       <input id="pool-name" maxlength="48" value="${esc(device(p.coordinatorId).name)}" autocomplete="off">
       <p>When CPU or memory reaches its reserve, Luma looks for an authorized machine with another five percentage points to spare. Low storage shows a warning only.</p>
       <div class="pool-inputs">${Object.entries(fields).map(([k,name])=>`<div><label for="pool-${k}">${name} %</label><input type="number" id="pool-${k}" min="5" max="50" step="1" value="${p.reserve[k]}"></div>`).join('')}</div>

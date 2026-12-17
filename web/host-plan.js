@@ -46,7 +46,7 @@ export function movePlan({kind,current,target,portalOrigin}){
   }
   add('Current computer','Prepare your Constellation',
     'Finish active work, pause schedules and stop sharing. Quit Luma after checking readiness.',
-    'Confirm a matching release is ready on the destination. Check Constellation → Change main computer → Check readiness. Help me pause schedules and finish active work, timers and sharing. Pause automatic recovery, quit Luma, then from the trusted runtime directory run the bundled Node executable with hub/move-coordinator.js prepare. Keep this host offline. If blocked, fix the reported condition first. Never copy a live profile.')
+    'Confirm a matching release is ready on the destination. Check Constellation → Change coordinator → Check readiness. Help me pause schedules and finish active work, timers and sharing. Pause automatic recovery, quit Luma, then from the trusted runtime directory run the bundled Node executable with hub/move-coordinator.js prepare. Keep this host offline. If blocked, fix the reported condition first. Never copy a live profile.')
   add('Current computer','Transfer the stopped backup',
     'Use an encrypted backup you control. Keep recordings and computer-specific settings on the old device.',
     'Verify the prepared source with hub/move-coordinator.js check. Follow the guide’s exact allowlist for my private, encrypted backup, including the move marker. I will transfer and restore it privately on the destination. Never send the profile or keys to a chat, agent, web portal or shared clipboard. Do not start this copy.')

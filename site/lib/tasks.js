@@ -4,6 +4,7 @@ import {join} from 'node:path'
 import {signedInSubject, workspaceSession, signInMethods, publicSupabase} from './auth.js'
 import {transcripts,storedTranscripts} from './history.js'
 import {supabaseAcl} from './acl.js'
+import {fitsNoteDocument} from '../../web/note-lines.js'
 import {universeSupabase} from '../../hub/universe-store.js'
 
 // Durable device enrollment, separate from session and one-use ticket lifetimes.
@@ -27,6 +28,7 @@ const fields = {
   startDevice:['challenge','label'], verifyDevice:['challenge','label','key','id'], finishDevice:['verifier'],
   provisionUniverse:['key','challenge','publicKey'], authorizeUniverse:['challenge'],
   claimDevice:['challenge'], myComputers:[], createWorkspace:['key','pin'],
+  publicNoteStatus:['key','note'], sharePublicNote:['key','note','text'], revokePublicNote:['key','note'],
   issue: [], register: ['ticket'], persist: ['key'], create: ['key', 'pin'], activate: ['key', 'pin'],
   remove: ['key', 'pin'], disable: ['key'], peek: ['key'], receive: ['key'],
   legacy: ['key','pin'], migrated: ['key','pin','id','baseHash'], stored: ['key','id','result'],
@@ -64,6 +66,8 @@ function valid(body) {
     if (name === 'revision') return Number.isSafeInteger(value) && value >= 0
     if (typeof value !== 'string') return false
     if (name === 'publicKey') return /^[A-Za-z0-9_-]{350,440}$/.test(value)
+    if(name==='note') return /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value)
+    if(name==='text') return value.isWellFormed() && !!value.trim() && fitsNoteDocument(value)
     if (name === 'label') return ['macos','windows','linux'].includes(value)
     if (name === 'challenge') return hash(value)
     if (name === 'id') return identifier(value)
@@ -285,7 +289,7 @@ function registry(store, changed, removedKey) {
 
 // Single-process only. Every claim, revocation and reply is synchronous up to
 // the point where a specific HTTP request must wait for its counterpart.
-export function tasks({clientId, secret, supabase, origin, dir, store, receiveMs = 39000, sendMs = 38000}) {
+export function tasks({clientId, secret, supabase, origin, dir, store, publicNotes, receiveMs = 39000, sendMs = 38000}) {
   const host = new URL(origin).host
   const acl = supabase?.acl === true ? supabaseAcl(supabase) : null
   const root = Buffer.from(secret || '', 'base64url')
@@ -656,6 +660,15 @@ export function tasks({clientId, secret, supabase, origin, dir, store, receiveMs
       return {ticket}
     }
     requireThat(routes, 503)
+    if(['publicNoteStatus','sharePublicNote','revokePublicNote'].includes(op)){
+      requireThat(publicNotes,503)
+      requireThat(!req.headers.origin)
+      routes.sweep()
+      const machine=proof('key',b.key),owner=routes.computer(machine)?.owner
+      requireThat(routes.key(machine) && owner)
+      limit('publicNotes:'+owner,60)
+      return publicNotes.manage(op,proof('publicNote',owner+':'+b.note),b.text)
+    }
     if(op==='provisionUniverse' || op==='authorizeUniverse') return enrollUniverse(req,b)
     if(['startDevice','verifyDevice','finishDevice','claimDevice','myComputers'].includes(op)){
       return signInDevice(req,b)

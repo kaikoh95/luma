@@ -506,7 +506,7 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   #send{flex:none}
   .icon svg{width:20px;height:20px}
   #account-panel>:is(a,button),.picker select,button,.primary{min-height:44px}
-  .page{margin-top:22px}
+  .page:not(:has(.library-head)){margin-top:22px}
   .machine{max-width:calc(100% - 62px)}
   .machine select{font-size:14px}
   #chat:has(#transcript:not(:empty)) #controls{padding-bottom:max(4px,env(safe-area-inset-bottom))}

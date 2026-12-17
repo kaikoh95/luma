@@ -29,7 +29,7 @@ export function installPage(host,{platform,privateAccess=false,pool,beams}={}){
     document.head.append(sheet)
   }
   const link='data-release target="_blank" rel="noopener noreferrer"'
-  host.innerHTML=`<h1>Install Luma</h1>
+  host.innerHTML=`${pool?'<div class="library-head"><h1>Install Luma</h1></div>':'<h1>Install Luma</h1>'}
     <p class="install-intro">Download Luma for desktop or build and sign the phone app.</p>
     <div class="install-grid">
       <section class="install-card" aria-label="Installation steps">

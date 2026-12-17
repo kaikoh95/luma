@@ -27,6 +27,8 @@
       "/account.html",
       "/install.html",
       "/privacy.html",
+      "/public-note-template",
+      "/public-note-template.html",
       "/workspace/*",
       "/api/*"
     ],

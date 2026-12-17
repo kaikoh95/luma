@@ -62,17 +62,18 @@ const inFlight=t=>['queued','running','waiting'].includes(t?.state)
 const queued=followUps()
 const drafts=new Map()
 const discover=(data,signal)=>task('agent',data,undefined,signal)
+$('workspace-chat-profile').onclick=()=>$('workspace-preferences').showModal()
 const settings=()=>$('agent-setup').click()
 const permissions=chatProviderPicker({button:$('ask').querySelector('.la-options'),discover,settings,
   changed:refreshComposer})
 const editor=$('text')
-let universe
+let universe,accountUniverse,coordinatorUniverse,universeChoice
 const universeRuntime={
   status:()=>task('universeEnrollment',{op:'status'}),
   async enroll(automatic=false){
     const target=peer,login=binding
-    const unchanged=()=>{if(peer!==target || binding!==login || !universe.unlocked()) throw Error('The workspace changed. Reopen Universe.')}
-    const dataKey=await universe.enrollmentKey()
+    const unchanged=()=>{if(peer!==target || binding!==login || !accountUniverse?.unlocked()) throw Error('The workspace changed. Reopen Universes.')}
+    const dataKey=await accountUniverse.enrollmentKey()
     unchanged()
     const {challenge}=await task('universeEnrollment',{op:'start',...(automatic?{automatic:true}:{})})
     unchanged()
@@ -948,6 +949,7 @@ function updatePageLoading(){
 }
 document.querySelector('.workspace').addEventListener('workspacepage',({detail})=>{
   initialPage=detail
+  if(detail!=='settings') $('workspace-preferences').close()
   if(!peer && account && detail!=='universes'){
     $('desk').hidden=true
     $('connect').hidden=false
@@ -957,17 +959,48 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
     const host=$('universes')
     const node=currentWorkspace().id
     if(universeView) universeView.show(node)
-    else import('/universe-page.js').then(({universePage,universeClient,universeHttp})=>{
-      if(view.route()!=='universes' || generation!==scopeAtOpen || $('desk').hidden || universeView) return
-      universe??=universeClient(universeHttp())
-      universeView=universePage(host,{client:universe,runtime:peer?universeRuntime:undefined,link:id=>workspacePath('universes',id),
-        navigate:id=>view.go('universes',true,id),
-        classify:peer?id=>task('universeClassify',{id}):undefined,
-        devices:()=>(latest?.devices||[]).filter(d=>d.platform!=='web' && !d.shared && d.accountId==='owner'),
-        deviceScope:()=>peer?.pool,
-        references:id=>(latest?.workflows||[]).filter(row=>universeReferences(JSON.stringify(row)).includes(id)).map(row=>row.name)})
-      universeView.show(currentWorkspace().id)
-    }).catch(()=>{host.textContent='Could not load Universe. Reopen this page to try again.'})
+    else {
+      const loader=document.createElement('div')
+      loader.className='luma-skeleton page-load'
+      loader.setAttribute('role','status')
+      loader.setAttribute('aria-label','Loading Universes')
+      host.replaceChildren(loader)
+      const target=peer
+      const send=(data,signal)=>{
+        if(!target || peer!==target || generation!==scopeAtOpen) throw Error('Reopen Universes in the current workspace.')
+        return task('localUniverse',data,undefined,signal)
+      }
+      const localState=target?send({op:'status',entry:node}).catch(()=>null):null
+      Promise.all([import('/universe-page.js'),localState]).then(([{universePage,universeClient,universeHttp,universeRelay},localState])=>{
+        if(view.route()!=='universes' || generation!==scopeAtOpen || $('desk').hidden || universeView) return
+        accountUniverse??=universeClient(universeHttp())
+        if(localState?.available) coordinatorUniverse=universeClient(universeRelay(send))
+        function open(choice){
+          universeView?.dispose()
+          universeChoice=choice
+          const local=choice==='local'
+          universe=local?coordinatorUniverse:accountUniverse
+          universeView=universePage(host,{client:universe,
+            runtime:local?{local:true,unlock:()=>send({op:'key'})}:target?universeRuntime:undefined,
+            spaces:localState?.available?{active:choice,local:localState.id,localLabel:'Coordinator',
+              linked:localState.linkedId||target.pool.slice(0,8),destination:async()=>{
+                const other=local?accountUniverse:coordinatorUniverse
+                if(!local && !other.unlocked()) await other.unlockWithDataKey(()=>send({op:'key'}))
+                return other
+              },open:next=>{
+                history.replaceState(history.state,'',workspacePath('universes'))
+                open(next)
+              }}:undefined,
+            link:id=>workspacePath('universes',id),navigate:id=>view.go('universes',true,id),
+            classify:target?id=>task('universeClassify',{id,...(local?{scope:'local'}:{})}):undefined,
+            devices:()=>(latest?.devices||[]).filter(d=>d.platform!=='web' && !d.shared && d.accountId==='owner'),
+            deviceScope:()=>local?localState.id:target?.pool,
+            references:id=>(latest?.workflows||[]).filter(row=>universeReferences(JSON.stringify(row)).includes(id)).map(row=>row.name)})
+          universeView.show(currentWorkspace().id)
+        }
+        open(localState?.available && (universeChoice==='local' || localState.entryLocal)?'local':'linked')
+      }).catch(error=>{if(loader.isConnected) host.textContent=error.message||'Could not load Universes. Reopen this page to try again.'})
+    }
   }else if(universeView){
     universeView.dispose()
     universeView=undefined
@@ -1137,7 +1170,8 @@ function refreshMethods(){
 }
 function clearAccount(){
   universeView?.dispose();universeView=undefined
-  universe?.lock()
+  accountUniverse?.lock()
+  accountUniverse=undefined
   account=binding=key=null
   refreshMethods()
   available=false
@@ -1298,8 +1332,13 @@ function cancelRead(){
   clearTimeout(timer)
 }
 function reset(keepDrafts=false){
+  $('workspace-preferences').close()
+  $('workspace-connection').open=false
   universeView?.dispose()
-  universeView=undefined
+  coordinatorUniverse?.lock()
+  coordinatorUniverse=universeView=undefined
+  universe=accountUniverse
+  universeChoice=undefined
   remotes.close()
   accountView.reset()
   closeMove()
@@ -2658,10 +2697,11 @@ function agentAlerts(){
     const item=jump
     if(item?.input && loadingChats) return
     jump=null
-    if(!item || document.hidden || working || item.until<Date.now() || document.querySelector('dialog[open]')) return
+    if(!item || document.hidden || working || item.until<Date.now() || document.querySelector('dialog[open]:not(#workspace-preferences)')) return
     const t=turns.get(item.chat)
     const current=t?.turnId===item.turn && observe(latest,[t]).runs.get(item.turn)
     if(!current || (item.input && current.key!==item.key)) return
+    $('workspace-preferences').close()
     if(item.input && chats?.messages(item.chat).length) return handoff.review(item.input)
     if(!staleHistory && chats?.messages(item.chat).length) return showChat(item.chat)
     if(item.schedule && !inFlight(t) && automation.locate('schedule',item.schedule)) return
@@ -4582,7 +4622,7 @@ function showComputer(request){
   cancel.textContent='Close'
   if(!request){
     title.textContent='Signed-in computers'
-    description.textContent='Sign-in alone grants no machine control. To connect your Constellation, choose Pair this workspace in Luma on your main computer.'
+    description.textContent='Sign-in alone grants no machine control. To connect your Constellation, choose Pair this workspace in Luma on your coordinator.'
     $('computer-refresh').hidden=false
   }else if(request.invalid || request.expires<=Date.now()){
     title.textContent='Open a fresh link'

@@ -32,6 +32,53 @@ export function universeHttp(base='/api/universe',authorized=()=>({})){
   }
 }
 
+// Use the existing encrypted task relay for a paired coordinator's local
+// Universe. The graph and originals retain their own ciphertext and revisions.
+export function universeRelay(send){
+  const chunkSize=180_000
+  async function upload(id,bytes,signal){
+    const {transfer}=await send({op:'begin',id,length:bytes.length},signal)
+    try{
+      for(let offset=0;offset<bytes.length;offset+=chunkSize){
+        signal?.throwIfAborted()
+        await send({op:'chunk',id,transfer,offset,chunk:universeEncode(bytes.subarray(offset,offset+chunkSize))},signal)
+      }
+      await send({op:'commit',id,transfer},signal)
+    }catch(error){
+      void send({op:'cancel',id,transfer}).catch(()=>{})
+      throw error
+    }
+  }
+  return {
+    async read(signal){
+      const first=await send({op:'read',offset:0},signal)
+      let ciphertext=first.chunk
+      while(ciphertext.length<first.end){
+        const {chunk}=await send({op:'read',offset:ciphertext.length,version:first.version},signal)
+        if(!chunk) throw Error('Could not read the complete Universe.')
+        ciphertext+=chunk
+      }
+      return {scope:first.scope,row:{version:first.version,ciphertext}}
+    },
+    write:(value,signal)=>upload(undefined,new TextEncoder().encode(JSON.stringify(value)),signal),
+    async original(method,id,bytes,signal){
+      if(method==='PUT') return upload(id,new Uint8Array(bytes),signal)
+      if(method==='DELETE') return send({op:'delete',id},signal)
+      const first=await send({op:'read',id,offset:0},signal)
+      const data=new Uint8Array(first.end)
+      let part=first,offset=0
+      while(offset<data.length){
+        const chunk=universeDecode(part.chunk)
+        if(!chunk.length) throw Error('Could not read the complete original.')
+        data.set(chunk,offset)
+        offset+=chunk.length
+        if(offset<data.length) part=await send({op:'read',id,offset},signal)
+      }
+      return data
+    }
+  }
+}
+
 export function universeClient(storage){
   let active,epoch=0
   const queue={tail:Promise.resolve()}
@@ -88,7 +135,7 @@ export function universeClient(storage){
       return value
     })
   }
-  async function add(input,file){
+  async function add(input,file,{unique=false}={}){
     const key=verify(active),id=crypto.randomUUID()
     if(file && file.size>universeOriginalLimit) throw Error('Choose an original up to 25 MB.')
     const original=file?{id,name:universeName(file.name,220)||'Original',type:file.type}:undefined
@@ -99,6 +146,8 @@ export function universeClient(storage){
     }
     try{return await change(graph=>{
       verify(key)
+      if(unique && graph.entries.some(entry=>entry.kind===input.kind && entry.title===input.title && entry.text===input.text))
+        throw Error('This entry is already in the destination Universe.')
       const entry={...input,id,design:planetDesigns[crypto.getRandomValues(new Uint32Array(1))[0]%planetDesigns.length],
         ...(original?{original}:{}),createdAt:new Date().toISOString()}
       graph.entries.push(entry)

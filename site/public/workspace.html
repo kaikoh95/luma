@@ -353,7 +353,7 @@
       <section class="page" data-page="desktops" id="desktops" hidden></section>
       <section class="page" data-page="universes" id="universes" aria-labelledby="universes-title" hidden></section>
       <section class="page" data-page="advanced" id="advanced" aria-labelledby="advanced-title" hidden>
-        <div class="page-title"><h1 id="advanced-title" tabindex="-1">Advanced</h1></div>
+        <div class="library-head"><h1 id="advanced-title" tabindex="-1">Advanced</h1></div>
         <div class="advanced-picker">
           <label for="advanced-machine">Machine</label>
           <select id="advanced-machine" aria-describedby="advanced-status" disabled></select>
@@ -383,8 +383,8 @@
       <section class="page" data-page="organizer" id="organizer" hidden></section>
       <section class="page" data-page="activity" hidden>
         <button type="button" class="settings-back" data-nav="settings"><i data-icon="ChevronLeft"></i>Settings</button>
-        <div class="page-title"><h1>History</h1></div>
-        <p>Recent requests, approvals and results from this Constellation.</p>
+        <div class="library-head"><h1>History</h1></div>
+        <p class="library-info">Recent requests, approvals and results from this Constellation.</p>
         <section class="progress-panel" id="work-progress" aria-labelledby="work-title" hidden>
           <h2 id="work-title">Work in progress <span id="work-count"></span></h2>
           <ul id="work-list"></ul>
@@ -405,7 +405,7 @@
         <div id="jobs"></div>
       </section>
       <section class="page" data-page="usage" hidden>
-        <div class="page-title"><h1>Usage</h1><span id="usage-sync" hidden>Last synced totals</span></div>
+        <div class="library-head"><h1>Usage</h1><span id="usage-sync" hidden>Last synced totals</span></div>
         <details id="conversation-usage" hidden>
           <summary><span><strong>This conversation</strong><small id="usage-title" class="cut" dir="auto"></small></span><span id="usage-sum"></span><i data-icon="down"></i></summary>
           <div id="conversation-receipt"></div>
@@ -419,7 +419,7 @@
       </section>
       <section class="page" data-page="account" id="workspace-account" hidden>
         <button type="button" class="settings-back" data-nav="settings"><i data-icon="ChevronLeft"></i>Settings</button>
-          <h1>Account</h1>
+        <div class="library-head"><h1>Account</h1></div>
           <div class="workspace-profile">
             <span class="account-avatar" aria-hidden="true"></span>
             <div><strong></strong><small></small></div>
@@ -436,28 +436,51 @@
         </div>
       </section>
       <section class="page" data-page="settings" hidden>
-        <div class="page-title"><h1>Settings</h1></div>
+        <div class="library-head"><h1>Settings</h1></div>
         <div id="settings-links" class="settings-links">
           <button type="button" data-nav="account"><i data-icon="UsersRound"></i><span>Account<small>Profile and sign-in details</small></span><i data-icon="ChevronRight"></i></button>
           <button data-nav="activity"><i data-icon="History"></i><span>History<small>Requests, approvals and results</small></span><span id="pending-count" class="badge"></span><i data-icon="ChevronRight"></i></button>
           <button data-nav="install"><i data-icon="Download"></i><span>Install Luma<small>Computer and phone setup</small></span><i data-icon="ChevronRight"></i></button>
         </div>
-        <section id="agent-management" hidden>
+        <section id="settings-preferences">
           <h2>Preferences</h2>
           <div class="settings-links">
-            <button id="agent-setup" type="button" aria-haspopup="dialog" aria-controls="agent-config"><i data-icon="Sparkles"></i><span>Luma intelligence<small id="agent-summary"></small></span><i data-icon="ChevronRight"></i></button>
+            <div id="agent-management" hidden><button id="agent-setup" type="button" aria-haspopup="dialog" aria-controls="agent-config"><i data-icon="Sparkles"></i><span>Luma intelligence<small id="agent-summary"></small></span><i data-icon="ChevronRight"></i></button></div>
+            <button type="button" id="workspace-chat-profile" aria-haspopup="dialog" aria-controls="workspace-preferences"><i data-icon="Settings"></i><span>Chat and profile<small>Agent alerts, destinations and chat history</small></span><i data-icon="ChevronRight"></i></button>
           </div>
         </section>
+        <details id="workspace-connection" class="settings-section">
+        <summary>Workspace connection and privacy</summary>
         <article class="setting">
           <i data-icon="layers"></i>
           <div>
             <h2 id="headline">Your Constellation</h2>
             <p id="pool-duration" hidden></p>
-            <p>Keep your main computer online for chat. Switch Constellations in the account menu.</p>
+            <p>Keep your coordinator online for chat. Switch Constellations in the account menu.</p>
             <button class="minor" id="link-pool"><i data-icon="plus"></i>Link another Constellation</button>
             <button type="button" class="minor" id="move-portal" aria-haspopup="dialog" aria-controls="move-dialog" hidden>Move self-hosted portal</button>
           </div>
         </article>
+        <article class="setting">
+          <i data-icon="shield"></i>
+          <div>
+            <h2>Access &amp; privacy</h2>
+            <p>The coordinator reads requests and checks your permissions. The portal keeps account and routing records, delivers encrypted tasks and sees timing, transfer sizes and network addresses.</p>
+            <p>New pairings use a browser key by default. Existing links keep their settings. The portal’s records alone cannot unlock protected chats. For standard links, the portal operator can decrypt access details and web chats. Use a portal you trust because it supplies the workspace code. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
+            <p>Clipboard shows synced items from your own devices. The portal never watches your browser clipboard. Screen control starts off. The owner can approve individual sessions or trust a paired workspace on the Mac. That permission applies to every signed-in browser that can open the Constellation.</p>
+          </div>
+        </article>
+        <article class="setting">
+          <i data-icon="unlink"></i>
+          <div>
+            <h2>Remove this Constellation</h2>
+            <p>This revokes access across your signed-in browsers. Files and activity records can remain on your machines.</p>
+            <button id="disconnect" class="destructive">Remove Constellation access for this account</button>
+          </div>
+        </article>
+        </details>
+        <dialog id="workspace-preferences" class="org-dialog" aria-labelledby="workspace-preferences-title">
+          <header><h2 id="workspace-preferences-title">Chat and profile</h2><form method="dialog"><button type="submit" class="minor">Close</button></form></header>
         <article class="setting">
           <i data-icon="sparkles"></i>
           <div>
@@ -488,15 +511,6 @@
           </div>
         </article>
         <article class="setting">
-          <i data-icon="shield"></i>
-          <div>
-            <h2>Access &amp; privacy</h2>
-            <p>The coordinator reads requests and checks your permissions. The portal keeps account and routing records, delivers encrypted tasks and sees timing, transfer sizes and network addresses.</p>
-            <p>New pairings use a browser key by default. Existing links keep their settings. The portal’s records alone cannot unlock protected chats. For standard links, the portal operator can decrypt access details and web chats. Use a portal you trust because it supplies the workspace code. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
-            <p>Clipboard shows synced items from your own devices. The portal never watches your browser clipboard. Screen control starts off. The owner can approve individual sessions or trust a paired workspace on the Mac. That permission applies to every signed-in browser that can open the Constellation.</p>
-          </div>
-        </article>
-        <article class="setting">
           <i data-icon="chat"></i>
           <div>
             <h2>Chat history</h2>
@@ -505,14 +519,7 @@
             <button id="clear-chat" class="destructive">Delete portal messages</button>
           </div>
         </article>
-        <article class="setting">
-          <i data-icon="unlink"></i>
-          <div>
-            <h2>Remove this Constellation</h2>
-            <p>This revokes access across your signed-in browsers. Files and activity records can remain on your machines.</p>
-            <button id="disconnect" class="destructive">Remove Constellation access for this account</button>
-          </div>
-        </article>
+        </dialog>
         <footer class="workspace-resources">
           <div>
             <h2>Run Luma yourself</h2>

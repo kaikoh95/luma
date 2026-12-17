@@ -1487,6 +1487,7 @@ try {
   assert.equal(hub.hub.data.chatRuns.length,beforeUsage)
   console.log('Usage opens the matched conversation and restores the original draft and selection.')
   await fresh.keyboard.press('Control+,')
+  await fresh.click('#workspace-connection>summary')
   await fresh.waitForSelector('#disconnect:visible')
   console.log('Two independent profiles share one grant, synced chats and a completed action, a schedule and a private clipboard.')
   await accessibility(fresh,'settings')

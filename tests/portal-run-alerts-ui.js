@@ -103,7 +103,7 @@ await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,chatId,turnId
     assert(await toggle.evaluate(el=>el===document.activeElement))
   }
   let visit=0
-  const enter=async(extra='?visit='+(++visit))=>{await page.goto(site+'/workspace'+extra+'#settings');await settled()}
+  const enter=async(extra='?visit='+(++visit))=>{await page.goto(site+'/workspace'+extra+'#settings');await settled();await page.click('#workspace-chat-profile')}
   await enter('?unsupported')
   assert(await toggle.isDisabled())
   assert.match(await info.innerText(),/can’t show/)

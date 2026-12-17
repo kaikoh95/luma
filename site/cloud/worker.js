@@ -4,6 +4,7 @@ import {createTaskStore,tasks} from '../lib/tasks.js'
 import {identity,publicSupabase} from '../lib/auth.js'
 import {headers as portalHeaders} from '../lib/headers.js'
 import {installPlatformRoute,workspaceRoute} from '../public/workspace-routes.js'
+import {publicNoteResponse,publicNoteRoute,sqlitePublicNotes} from '../lib/public-notes.js'
 import {universeRequest,universeRoute} from '../lib/universe.js'
 import {origin,version} from '../build/cloud/generated.js'
 
@@ -25,6 +26,11 @@ export default {
     try{
       const url=new URL(request.url),path=url.pathname
       if(url.origin!==origin) return error(404)
+      if(!url.search && publicNoteRoute(path)){
+        if(!['GET','HEAD'].includes(request.method)) return error(405)
+        return env.PORTAL.getByName('luma-inbox-v1').fetch(request)
+      }
+      if(['/public-note-template','/public-note-template.html'].includes(path)) return error(404)
       const universe=universeRoute.exec(path)
       if(universe){
         if(url.search) return error(405)
@@ -123,7 +129,9 @@ export class Portal extends DurableObject{
       store.initialize(env.PORTAL_SEED)
     }
     this.auth=identity(settings)
-    this.inbox=tasks({...settings,store})
+    this.publicNotes=sqlitePublicNotes(ctx.storage.sql)
+    this.inbox=tasks({...settings,store,publicNotes:this.publicNotes})
+    this.env=env
     this.byIP=new Map()
     this.reset=0
   }
@@ -131,7 +139,9 @@ export class Portal extends DurableObject{
   async fetch(request){
     try{
       const url=new URL(request.url),path=url.pathname
-      if(url.origin!==origin || url.search || !api.has(path)) return error(404)
+      if(url.origin!==origin || url.search) return error(404)
+      const note=publicNoteRoute(path)
+      if(!note && !api.has(path)) return error(404)
       const clientAddress=request.headers.get('CF-Connecting-IP')
       if(!clientAddress || !isIP(clientAddress)) return error(400)
       const now=Date.now()
@@ -139,6 +149,14 @@ export class Portal extends DurableObject{
       const used=this.byIP.get(clientAddress)||0
       if(used>=600 || (!used && this.byIP.size>=8192)) return error(429)
       this.byIP.set(clientAddress,used+1)
+      if(note){
+        if(!['GET','HEAD'].includes(request.method)) return error(405)
+        const template=note.part===undefined?await (await this.env.ASSETS.fetch(new Request(origin+'/public-note-template'))).text():''
+        const result=publicNoteResponse(this.publicNotes,note,{origin,template})
+        const headers=new Headers({'Content-Type':result.type})
+        portalHeaders({setHeader:(key,value)=>headers.set(key,value)},false,null,false,origin,true)
+        return new Response(request.method==='HEAD'?null:result.body,{status:result.status,headers})
+      }
       const session=path==='/api/session'
       const req={method:request.method,clientAddress,headers:{...Object.fromEntries(request.headers),host:url.host}}
       if(req.method==='POST'){

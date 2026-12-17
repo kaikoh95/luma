@@ -114,7 +114,7 @@ export async function checkNoteCommands(page){
   assert(await rich.evaluate(el=>document.activeElement===el))
   await page.evaluate(()=>{delete f.references})
 
-  const lines=Array.from({length:1200},(_,i)=>'Paragraph '+i+' with **formatted text**.')
+  const lines=Array.from({length:300},(_,i)=>'Paragraph '+i+' with **formatted text**.')
   const long=lines.join('\n')
   await mount(long)
   await rich.evaluate(el=>{
@@ -128,6 +128,13 @@ export async function checkNoteCommands(page){
   assert.equal(await value(),long+'!')
   assert.equal(await rich.getAttribute('data-long-note'),'')
   assert.equal(await rich.locator('[data-retained]').count(),1)
+  const large=Array.from({length:2800},(_,i)=>'Paragraph '+i+' with **formatted text**.').join('\n')
+  await mount(large)
+  assert(await draft.isVisible())
+  assert.equal(await rich.locator('.ne-line').count(),0)
+  assert.equal(await draft.evaluate(el=>el.selectionStart),0)
+  await page.keyboard.insertText('Start ')
+  assert.equal(await value(),'Start '+large)
   await mount('https:')
   await page.keyboard.type('//local/test')
   assert(await menu.isHidden())

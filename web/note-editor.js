@@ -2,7 +2,7 @@ import {previewHistory} from '/note-previews.js'
 import {noteRich,notePreview} from '/note-rich.js'
 import {noteSource} from '/note-source.js'
 import {noteRecorder} from '/note-recorder.js'
-import {fitsNoteDocument,noteDocumentBytes,noteDocumentMessage,noteRows,moveNoteAnchor} from '/note-lines.js'
+import {fitsNoteDocument,noteDocumentBytes,noteDocumentMessage,noteRows,longNoteSource,moveNoteAnchor} from '/note-lines.js'
 import {mentionField,promptLimit,universeMentionSource} from '/workflows.js'
 import {writingOptions} from '/agent-routing.js'
 
@@ -122,7 +122,7 @@ export function noteRoute(portal=false){
   return {read,show,list}
 }
 
-export function notePage(host,{recordingKey,note,autosave,publishV1,previewHistoryV1,attachmentsV1,writing,references,portal=false,pointer,request,filters,refresh,closed,reopen}){
+export function notePage(host,{recordingKey,note,autosave,publishV1,previewHistoryV1,attachmentsV1,publicShareV1,writing,references,portal=false,pointer,request,filters,refresh,closed,reopen}){
   const page=document.createElement('section')
   page.className='note-page'
   page.setAttribute('aria-label',note?'Edit note':'New note')
@@ -256,7 +256,15 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
   const body=document.createElement('div')
   page.append(body)
   try{
-    editor=noteEditor(body,{recordingKey,onActivity,existing:!!note,text:note?.text||'',writing,references,autosave:!!autosave,save,close,publish,runs,isDraft:()=>row?.draft,
+    const publicShare=publicShareV1?async op=>{
+      if(!active()) throw Error('Reopen the note to manage its link.')
+      if(!row && op==='publicNoteStatus') return {slug:null}
+      if(!row) throw Error('Save the note before sharing.')
+      const result=await request({op,kind:'notes',id:row.id,version:row.version})
+      if(!active()) throw Error('Reopen the note to check its link.')
+      return result
+    }:undefined
+    editor=noteEditor(body,{recordingKey,onActivity,publicShare,existing:!!note,text:note?.text||'',writing,references,autosave:!!autosave,save,close,publish,runs,isDraft:()=>row?.draft,
       files:autosave && attachmentsV1?{
         limits:attachmentsV1,list:()=>row?.attachments||[],
         source:()=>row?.text||'',
@@ -300,7 +308,7 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
     get id(){return row?.id||'new'},get busy(){return editor.busy},restore:()=>route.show(row?.id,true)}
 }
 
-export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text,writing,references,save,close,generate,configure,files,publish,runs,isDraft,autosave=false}){
+export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text,writing,references,save,close,generate,configure,files,publish,runs,isDraft,publicShare,autosave=false}){
   editors.get(host)?.dispose()
   const root=document.createElement('div')
   root.className='note-editor'
@@ -316,6 +324,7 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
         <h2 class="ne-title"></h2>
         <span class="ne-sync" role="status" aria-atomic="true"></span>
         <button type="button" class="ne-btn ne-copy-note" hidden>Save a copy</button>
+        <button type="button" class="ne-btn ne-share-note" hidden>Share note</button>
         <span class="ne-count" aria-live="off"></span>
       </div>
       <textarea class="ne-draft" aria-label="Note" dir="auto" rows="6" autocomplete="off"
@@ -1055,9 +1064,11 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
       return true
     }
   })
+  let sharing
   function dispose(){
     if(disposed) return
     disposed=true
+    sharing?.close()
     historyView?.dispose()
     saver?.dispose()
     attachments?.dispose()
@@ -1195,7 +1206,8 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
   find('title').textContent=existing?'Edit note':'New note'
   draft.value=text
   original=draft.value
-  draft.setSelectionRange(original.length,original.length)
+  const caret=longNoteSource(original)?0:original.length
+  draft.setSelectionRange(caret,caret)
   function saved(value){
     original=value
     failedSave=false
@@ -1203,6 +1215,63 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
     find('copy-note').hidden=true
     find('title').textContent='Edit note'
     paint()
+  }
+  const shareButton=find('share-note')
+  shareButton.hidden=!publicShare
+  shareButton.onclick=async()=>{
+    if(blocked() || sharing) return
+    const panel=sharing=document.createElement('dialog')
+    panel.className='ne-link-dialog'
+    panel.setAttribute('aria-label','Share note')
+    panel.innerHTML='<h3>Share note</h3><p>Anyone with the link can read the shared text. Files and future edits stay private until you update the shared version.</p><label hidden>Public link<input readonly></label><p role="status"></p><div class="ne-buttons"><button type="button" class="ne-btn" data-copy hidden>Copy link</button><button type="button" class="ne-btn" data-revoke hidden>Stop sharing</button><button type="button" class="ne-btn ne-primary" data-share>Create public link</button><button type="button" class="ne-btn" data-close>Close</button></div>'
+    root.append(panel)
+    const input=panel.querySelector('input'),feedback=panel.querySelector('[role=status]')
+    const create=panel.querySelector('[data-share]'),revoke=panel.querySelector('[data-revoke]'),copy=panel.querySelector('[data-copy]')
+    let slug,busy=false,viewOnly=false
+    function show(){
+      const live=typeof slug==='string' && /^[\w-]{24}$/.test(slug)
+      input.parentElement.hidden=copy.hidden=revoke.hidden=!live
+      input.value=live?'https://luma.kaikoh.io/workspace/public/notes/'+slug:''
+      create.textContent=live?'Update shared note':'Create public link'
+      create.disabled=viewOnly || busy
+      copy.disabled=revoke.disabled=busy
+    }
+    async function run(op){
+      if(busy) return
+      busy=true
+      feedback.textContent=op==='publicNoteStatus'?'Checking link…':'Updating link…'
+      show()
+      try{
+        if(op==='sharePublicNote'){
+          if(!draft.value.trim()) throw Error('Write something before sharing.')
+          if(saver) await saver.flush()
+          else if(draft.value!==original) throw Error('Save the note before sharing.')
+        }
+        if(disposed || !panel.open) return
+        ;({slug}=await publicShare(op))
+        feedback.textContent=op==='revokePublicNote'?'Sharing stopped.':''
+      }catch(error){
+        if(op==='publicNoteStatus') viewOnly=true
+        feedback.textContent=error.message||'Couldn’t update sharing.'
+      }finally{busy=false;show()}
+    }
+    panel.querySelector('[data-close]').onclick=()=>panel.close()
+    panel.addEventListener('keydown',event=>{
+      if(event.key==='Escape' && !event.isComposing){event.preventDefault();panel.close()}
+    })
+    panel.onclose=()=>{
+      panel.remove()
+      if(sharing===panel) sharing=undefined
+      if(!disposed) shareButton.focus({preventScroll:true})
+    }
+    create.onclick=()=>run('sharePublicNote')
+    revoke.onclick=()=>run('revokePublicNote')
+    copy.onclick=async()=>{
+      try{await navigator.clipboard.writeText(input.value);feedback.textContent='Link copied.'}
+      catch{input.select();feedback.textContent='Copy the selected link.'}
+    }
+    panel.showModal()
+    await run('publicNoteStatus')
   }
   let selectingCommand=false
   const saver=autosave?noteSaver({

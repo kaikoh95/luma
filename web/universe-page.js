@@ -1,5 +1,5 @@
 import {universeKinds,planetDesigns,matchUniverse,universeName,universeReferences} from './universe-client.js'
-export {universeClient,universeHttp} from './universe-client.js'
+export {universeClient,universeHttp,universeRelay} from './universe-client.js'
 import {universeId,universeOriginalLimit} from './universe-crypto.js'
 
 function el(tag,text='',attrs={}){
@@ -24,16 +24,31 @@ const none='Personal knowledge'
 const sourceKinds=new Set(['notes','chats','workflows'])
 const nodeId=id=>id==='system'||id==='intelligence'||universeId.test(id)
 
-export function universePage(host,{client,link,navigate,runtime,devices=()=>[],deviceScope=()=>'',references=()=>[],classify}){
+export function universePage(host,{client,link,navigate,runtime,spaces,devices=()=>[],deviceScope=()=>'',references=()=>[],classify}){
   const css='/universe.css'
   if(!document.querySelector('link[data-universe-css]'))
     document.head.append(el('link','',{rel:'stylesheet',href:css,'data-universe-css':''}))
   const root=el('section','',{class:'universe-page'})
   const header=el('div','',{class:'library-head'})
   const status=el('p','',{role:'status'})
+  const switcher=el('div','',{class:'universe-switch cs-map',role:'group','aria-label':'Available Universes'})
+  if(spaces){
+    if(!document.getElementById('constellation-css'))
+      document.head.append(el('link','',{id:'constellation-css',rel:'stylesheet',href:'/constellation.css'}))
+    for(const [key,title] of [['local',spaces.localLabel||'This computer'],['linked','Linked workspace']]){
+      const item=button(title,()=>spaces.open(key))
+      item.setAttribute('aria-pressed',String(spaces.active===key))
+      item.prepend(el('span','',{class:'universe-sun','aria-hidden':'true'}))
+      item.append(el('small',spaces[key]))
+      switcher.append(item)
+    }
+  }
+
   const main=el('div'),toolbar=el('div','',{class:'universe-tools'})
   const search=el('input','',{type:'search',placeholder:'Search Universe','aria-label':'Search Universe'})
-  root.append(header,status,toolbar,main)
+  root.append(header)
+  if(spaces) root.append(switcher)
+  root.append(status,toolbar,main)
   host.replaceChildren(root)
   let graph,mode='graph',expanded=new Set(),pending,dialog,opened,revision=0,disposed=false,needsSync=false,checkedSync=false,locked=false
   async function syncCoordinator(){
@@ -345,7 +360,7 @@ export function universePage(host,{client,link,navigate,runtime,devices=()=>[],d
     if(entry.source){
       const [kind,sourceId]=entry.source.split('/')
       if(sourceKinds.has(kind) && universeId.test(sourceId))
-        sheet.append(el('a','Open source',{href:link('').replace(/universe\/?$/,'')+kind+(kind==='notes'?'/'+sourceId:'')}))
+        sheet.append(el('a','Open source',{href:link('').replace(/universes\/?$/,'')+kind+(kind==='notes'?'/'+sourceId:'')}))
       else sheet.append(el('p','Source · '+entry.source))
     }
     if(entry.tags.length) sheet.append(el('p','Tags · '+entry.tags.join(', ')))
@@ -400,6 +415,26 @@ export function universePage(host,{client,link,navigate,runtime,devices=()=>[],d
       if(!suggested) throw Error('Choose an available small model for Universe suggestions.')
       showSuggestion(suggested)
     }))
+    if(spaces?.destination) sheet.append(button('Copy to another Universe',()=>{
+      const other=spaces.active==='local'?'Linked workspace':spaces.localLabel||'This computer'
+      const confirmation=modal('Copy '+entry.title+'?',()=>navigate(id))
+      confirmation.append(el('p','Copy this entry to '+other+'. This keeps the original and adds the copy as reference material.'),
+        action('Copy entry',async()=>{
+          const destination=await spaces.destination()
+          if(!destination?.unlocked()) throw Error('Open '+other+' to unlock it, then try again.')
+          const original=entry.original?await client.original(id):null
+          if(disposed || dialog!==confirmation) return
+          const file=original?new File([original.blob],original.name,{type:original.type}):undefined
+          await destination.add({
+            title:entry.title,kind:entry.kind,text:entry.text,tags:entry.tags,
+            source:'Universe '+spaces[spaces.active],related:[],themes:[],use:'reference',apply:'mention',scope:''
+          },file,{unique:true})
+          if(disposed || dialog!==confirmation) return
+          close()
+          navigate('')
+          status.textContent='Copied to '+other+'.'
+        }))
+    }))
     sheet.append(button('Edit',()=>edit(entry)),button('Delete',()=>confirmRemoval(entry)))
   }
   function confirmRemoval(entry){
@@ -437,12 +472,12 @@ export function universePage(host,{client,link,navigate,runtime,devices=()=>[],d
     main.replaceChildren()
     if(!client.unlocked()) main.append(el('div','',{class:'luma-skeleton page-load',role:'status','aria-label':'Loading Universe'}))
     if(!client.unlocked() && runtime?.unlock && !locked){
-      try{await client.unlockWithDataKey(runtime.unlock)}catch{/* A new Mac still needs the account unlock. */}
+      try{await client.unlockWithDataKey(runtime.unlock)}catch(error){if(runtime.local) throw error}
       if(disposed || current!==revision) return
     }
     if(!client.unlocked()){
       if(runtime?.unlock && locked){
-        const unlock=action('Unlock on this Mac',async()=>{locked=false;await load()})
+        const unlock=action('Unlock on this computer',async()=>{locked=false;await load()})
         main.replaceChildren(unlock)
         return
       }
@@ -456,8 +491,8 @@ export function universePage(host,{client,link,navigate,runtime,devices=()=>[],d
         if(!disposed && current===revision){
           needsSync=true
           const card=el('section','',{class:'universe-setup'})
-          card.append(el('h2','Sync Universe to this Mac'),
-            el('p','Open Universes in your linked workspace. Once you unlock your Universe, it syncs to this paired Mac.'),
+          card.append(el('h2','Connect the linked Universe'),
+            el('p','Open Universes in your linked workspace. Once you unlock your Universe, it syncs to this paired computer.'),
             el('a','Open linked workspace',{class:'primary universe-setup-action',href:runtime.link,rel:'noopener noreferrer',target:'_blank','data-universe-portal':''}))
           main.replaceChildren(card)
         }

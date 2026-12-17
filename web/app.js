@@ -141,7 +141,8 @@ function permissionContext(){
     eligible:(canUseAgent() || agent?.phoneOnly && belongsToOwner({},state)) && !input.dataset.reviewTarget && !row?.parentChatId && !row?.scheduleId && !row?.agentGoalId &&
       !row?.goalId && !(chatId && current?.automation)}
 }
-let universe
+let universe,localUniverse,linkedUniverse,universeChoice
+const localUniverseRuntime={local:true,unlock:()=>api('local-universe-unlock',{})}
 const universeRuntime={link:'https://luma.kaikoh.io/workspace/universes',
   unlock:()=>api('universe-unlock',{}),
   status:()=>api('universe-enrollment',{op:'status'}),remove:()=>api('universe-enrollment',{op:'remove'})}
@@ -370,7 +371,8 @@ async function readState() {
       chatRefs.restore()
     }else if(workflowScope(updated)!==workflowScope(state)) leaveNote()
     if(state.cloud?.machineId!==updated.cloud?.machineId || state.cloud?.signedIn!==updated.cloud?.signedIn){
-      universe?.lock()
+      linkedUniverse?.lock()
+      universeChoice=undefined
       if(universeView){universeView.dispose();universeView=undefined;sections.delete('page')}
     }
     const previousDraft=firstDraft()
@@ -1197,7 +1199,7 @@ function advanced(){
         screen?'Request screen access for this session or enable linked tmux access in Constellation on that computer.':
         'Waiting for a compatible screen session on this machine.'):
     local?'Session information is unavailable on this computer.':'On this computer, open Constellation and enable linked tmux access.'
-  return listTitle('Advanced')+`<section class="advanced-tools">
+  return libraryHeader('advanced').outerHTML+`<section class="advanced-tools">
     <label for="advanced-machine">Machine</label>
     <select id="advanced-machine" aria-describedby="advanced-status">${device?'':'<option value="" selected disabled>Choose a machine</option>'}
       ${desktopMachines().map(d=>`<option value="${esc(d.id)}" ${d===device?'selected':''}>${deviceName(d.id)} · ${d.id==='mac'?'Coordinator':d.platform==='macos'?'Mac':d.platform==='linux'?'Linux':'Windows'}${d.online?'':' · Offline'}</option>`).join('')}
@@ -1317,7 +1319,7 @@ async function openScreenControls(id,trustedOnly=false){
      state.assistance?.session?.target===id && !state.assistance.session.hosting) navigate('home')
 }
 function activityPage(){
-  return listTitle('History')+`
+  return libraryHeader('activity').outerHTML+`
     <div id="activity-problem"></div>
     <div id="work-panel"></div>
     <div id="scheduled-work"></div>
@@ -2417,17 +2419,40 @@ function pagePatch(){
   const replace=changed('page',[view,data])
   if(view==='universes' && replace) return ()=>{
     content.replaceChildren()
-    import('./universe-page.js').then(({universePage,universeClient,universeHttp})=>{
-      if(view!=='universes' || universeView) return
-      universe??=universeClient(universeHttp('/v1/universe',()=>({Authorization:'Bearer '+token})))
-      universeView=universePage(content,{client:universe,runtime:universeRuntime,link:id=>screenPath('universes')+(id?'/'+id:''),
-        navigate:id=>navigate('universes',id),
-        devices:()=>state.devices.filter(d=>d.platform!=='web' && !d.shared && d.accountId==='owner'),
-        deviceScope:()=>state.cloud?.machineId,
-        references:id=>(state.workflows||[]).filter(row=>universeReferences(JSON.stringify(row)).includes(id)).map(row=>row.name),
-        classify:id=>api('universe-classify',{id})})
-      universeView.show(universeNodePathId(location.pathname))
-    }).catch(()=>{content.textContent='Could not load Universe. Reopen this page to try again.'})
+    const loader=document.createElement('div')
+    loader.className='luma-skeleton page-load'
+    loader.setAttribute('role','status')
+    loader.setAttribute('aria-label','Loading Universes')
+    content.append(loader)
+    Promise.all([import('./universe-page.js'),api('universe-spaces',{entry:universeNodePathId(location.pathname)})]).then(([{universePage,universeClient,universeHttp},spaces])=>{
+      if(view!=='universes' || universeView || !loader.isConnected) return
+      const headers=()=>({Authorization:'Bearer '+token})
+      localUniverse??=universeClient(universeHttp('/v1/local-universe',headers))
+      linkedUniverse??=universeClient(universeHttp('/v1/universe',headers))
+      function open(choice){
+        universeView?.dispose()
+        universeChoice=choice
+        const local=choice==='local'
+        universe=local?localUniverse:linkedUniverse
+        universeView=universePage(content,{client:universe,runtime:local?localUniverseRuntime:universeRuntime,
+          spaces:spaces.linkedId?{active:choice,local:spaces.id,linked:spaces.linkedId,destination:async()=>{
+            const other=local?linkedUniverse:localUniverse
+            if(!other.unlocked()) await other.unlockWithDataKey(local?universeRuntime.unlock:localUniverseRuntime.unlock)
+            return other
+          },open:next=>{
+            writeRoute(screenPath('universes'),true)
+            open(next)
+          }}:undefined,
+          link:id=>screenPath('universes')+(id?'/'+id:''),
+          navigate:id=>navigate('universes',id),
+          devices:()=>state.devices.filter(d=>d.platform!=='web' && !d.shared && d.accountId==='owner'),
+          deviceScope:()=>local?spaces.id:state.cloud?.machineId,
+          references:id=>(state.workflows||[]).filter(row=>universeReferences(JSON.stringify(row)).includes(id)).map(row=>row.name),
+          classify:id=>api('universe-classify',{id,...(local?{scope:'local'}:{})})})
+        universeView.show(universeNodePathId(location.pathname))
+      }
+      open(spaces.entryLocal?'local':spaces.linkedId && universeChoice==='linked'?'linked':spaces.ready && !universeChoice?'linked':'local')
+    }).catch(error=>{if(loader.isConnected) content.textContent=error.message||'Could not load Universes. Reopen this page to try again.'})
   }
   if(view==='install' && replace) return ()=>{
     media.prune()
@@ -2582,7 +2607,7 @@ function pagePatch(){
       if(replace){
         const prior=$('#usage-chart')
         if(prior) usageChart(prior,null)
-        content.innerHTML='<div id="usage-current"></div><div id="usage-totals"></div><div id="usage-chart" hidden></div><div id="usage-info"></div><div id="usage-sessions"></div>'
+        content.innerHTML=libraryHeader('usage').outerHTML+'<div id="usage-current"></div><div id="usage-totals"></div><div id="usage-chart" hidden></div><div id="usage-info"></div><div id="usage-sessions"></div>'
         updateSessions=sessionPanel($('#usage-sessions'),{esc,icon,open:entry=>openSession(data,entry)})
         media.prune()
       }

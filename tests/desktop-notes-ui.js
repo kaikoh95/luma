@@ -368,6 +368,23 @@ try{
   assert.equal(await source.inputValue(),revised)
   assert.equal(calls.length,count,'Opening a finished preview never generates a new model call')
   assert.equal(app.hub.data.notePreviews[0].state,'complete')
+  const shares=[]
+  const slug='abcdefghijklmnopqrstuvwx'
+  app.hub.publicNotes={signedIn:true,publicNote:async(self,op,id,text)=>{
+    assert.equal(self,'mac')
+    assert.equal(id,opened.id)
+    shares.push({op,text})
+    return {slug:op==='sharePublicNote'?slug:null}
+  }}
+  await page.reload()
+  await root.getByRole('button',{name:'Share note',exact:true}).click()
+  const share=page.getByRole('dialog',{name:'Share note',exact:true})
+  await share.getByRole('button',{name:'Create public link'}).click()
+  await share.getByLabel('Public link').waitFor()
+  assert.match(await share.getByLabel('Public link').inputValue(),new RegExp('/workspace/public/notes/'+slug+'$'))
+  assert.deepEqual(shares.at(-1),{op:'sharePublicNote',text:revised})
+  await share.getByRole('button',{name:'Stop sharing'}).click()
+  await share.getByText('Sharing stopped.').waitFor()
   assert.deepEqual(errors,[])
   console.log('Desktop Notes passed private drafts, publication, background previews, search, pagination, conflicts, navigation and 320px checks.')
 }finally{

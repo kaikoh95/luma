@@ -8,6 +8,10 @@ export function fitsNoteDocument(text){
   // A UTF-16 unit uses no more than six bytes in escaped JSON.
   return text.length<=(noteDocumentBytes-2)/6 || noteWireBytes(text)<=noteDocumentBytes
 }
+// Very long documents use the browser's native text widget rather than
+// constructing formatted DOM for every line. This is a render budget only.
+export const longNoteSource=text=>text.length>64_000 || text.split(/\r\n?|\n/,600).length===600
+
 export const noteDocumentMessage='This note is too large to save in one document.'
 export const notePreviewRequest=data=>['insights','previewStart'].includes(data?.op) && typeof data.text==='string'
 export const noteDocumentWrite=data=>data?.kind==='notes' && ['create','edit'].includes(data.op) &&

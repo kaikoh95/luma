@@ -3,13 +3,14 @@ import assert from 'node:assert/strict'
 import {setTimeout as delay} from 'node:timers/promises'
 import {site} from '../hub/cloud.js'
 import {portalFixture} from './portal-outbound-ui.js'
+import {universeClient} from '../web/universe-client.js'
 import {universeEncode,universeKeyBytes} from '../web/universe-crypto.js'
 
 const sample=Buffer.from([0,255,204,141,66,9,71])
 const title='Fixture document'
 const fixtureScope='https://universe-fixture.supabase.co/auth/v1/00000000-0000-4000-8000-000000000501'
 
-await portalFixture(async({page,local,hub,desk,settled})=>{
+await portalFixture(async({page,local,hub,web,desk,cloud,settled})=>{
   let row=null,recovery,expires
   const enrolled=Promise.withResolvers()
   hub.universe.enrollment=async(_self,input)=>{
@@ -115,7 +116,9 @@ await portalFixture(async({page,local,hub,desk,settled})=>{
   await page.getByText(/Formerly paired/).waitFor()
   await page.setViewportSize({width:360,height:720})
   await page.route(local.origin+'/**',route=>{
-    return new URL(route.request().url()).pathname.startsWith('/v1/universe')?storage(route):route.continue()
+    const path=new URL(route.request().url()).pathname
+    if(path==='/v1/universe-spaces') return route.fulfill({json:{id:'local001',linkedId:'linked01',ready:true}})
+    return path.startsWith('/v1/universe')?storage(route):route.continue()
   })
   await page.goto(local.origin+deep.replace('/workspace','')+'#token='+local.token)
   await page.getByRole('dialog',{name:title}).waitFor()
@@ -129,5 +132,20 @@ await portalFixture(async({page,local,hub,desk,settled})=>{
   assert.equal(await page.getByRole('link',{name:title}).count(),0)
   await page.setViewportSize({width:1180,height:760})
   await checkShortcuts('/','pool')
+
+  // Create locally, then open that same node through a paired owner relay.
+  hub.data.cloud.machineId='fixture-owner'
+  cloud.pairingOwner=id=>id===web.id
+  const localGraph=await hub.universe.local.connection()
+  const native=universeClient(localGraph.store)
+  await native.unlockWithDataKey(()=>localGraph)
+  const saved=await native.add({title:'Coordinator knowledge',kind:'Note',text:'Only in the local Universe',
+    tags:[],themes:[],related:[],source:'',use:'reference',apply:'mention',scope:''})
+  await page.goto(site+'/workspace/universes/'+saved.id)
+  await settled()
+  const localEntry=page.getByRole('dialog',{name:'Coordinator knowledge'})
+  await localEntry.getByText('Only in the local Universe').waitFor()
+  assert.equal(await page.locator('.universe-switch button[aria-pressed=true]').first().textContent().then(text=>text.startsWith('Coordinator')),true)
+  assert.equal(await page.getByRole('link',{name:'Related fixture',exact:true}).count(),0)
 })
 console.log('PASS Universe portal and desktop · byte-exact encrypted upload, node deep link, retained machine and private System')

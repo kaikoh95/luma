@@ -12,6 +12,14 @@ const size=10
 const validDraftId=id=>typeof id==='string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)
 const validText=({op,text,checkpoint,draft})=>typeof text==='string' && text.isWellFormed() && fitsNoteDocument(text) &&
   (op==='edit' || !!text.trim() || (checkpoint===true && draft===true))
+const shareChanges=new WeakMap()
+function withShareChange(hub,id,operation){
+  let pending=shareChanges.get(hub)
+  if(!pending){pending=new Set();shareChanges.set(hub,pending)}
+  requireThat(!pending.has(id),409,'Sharing is being updated. Try again in a moment.')
+  pending.add(id)
+  return Promise.resolve().then(operation).finally(()=>pending.delete(id))
+}
 const publishedNote=row=>row.draft?row.published:row
 const stamp=row=>createHash('sha256').update(JSON.stringify(row)).digest('base64url')
 function item(kind,row,includeFiles=true){
@@ -114,6 +122,26 @@ export function handleOrganizer(hub,self,data,metrics){
   const writing=()=>owner?noteWriter(hub,self):{enabled:false}
   const files=owner && !!hub.noteFiles && canAttach(hub,self)
   const project=row=>item('notes',row,files)
+  if(['publicNoteStatus','sharePublicNote','revokePublicNote'].includes(op)){
+    requireThat(owner && hub.publicNotes?.signedIn,403,'Sign in on the coordinator to share a note.')
+    requireThat(!Object.hasOwn(data,'text') && typeof id==='string',400,'Choose a saved note.')
+    const note=readable().find(row=>row.id===id)
+    requireThat(note,404,'This note is no longer available.')
+    if(op==='publicNoteStatus') return hub.publicNotes.publicNote(self,op,id)
+    return withShareChange(hub,id,async()=>{
+      const current=readable().find(row=>row.id===id)
+      requireThat(current,404,'This note is no longer available.')
+      if(op==='sharePublicNote'){
+        requireThat(version===project(current).version && current.text.trim(),409,'Save the latest note before sharing.')
+        hub.data.sharedNoteIds??=[]
+        if(!hub.data.sharedNoteIds.includes(id)){
+          hub.data.sharedNoteIds.push(id)
+          try{hub.save()}catch(error){hub.data.sharedNoteIds.pop();throw error}
+        }
+      }
+      return hub.publicNotes.publicNote(self,op,id,op==='sharePublicNote'?current.text:undefined)
+    })
+  }
   if(op==='published' || op==='publish'){
     requireThat(!Object.hasOwn(data,'accountId'),403,'Use your own notebook in this Constellation.')
     if(op==='published'){
@@ -160,7 +188,7 @@ export function handleOrganizer(hub,self,data,metrics){
       requireThat(!task.checked,409,'This task is complete. Choose an open task.')
       return {note:{id,version},openLine:data.checkLine}
     }
-    return {autosave:true,publishV1:true,previewHistoryV1:owner,writing:writing(),...(files?{attachmentsV1:noteFileLimits}:{}),...(note?{note:project(note)}:{})}
+    return {autosave:true,publishV1:true,previewHistoryV1:owner,publicShareV1:owner && hub.publicNotes?.signedIn===true,writing:writing(),...(files?{attachmentsV1:noteFileLimits}:{}),...(note?{note:project(note)}:{})}
   }
   const {noteFilter='all',noteQuery=''}=data
   requireThat(['all','pinned','drafts','tasks'].includes(noteFilter),400,'Choose all notes, pinned notes, drafts or open tasks.')
@@ -195,6 +223,14 @@ export function handleOrganizer(hub,self,data,metrics){
         404,'This item no longer exists. Refresh the organizer.')
       if(checkpoint && rows[index].text===text && typeof version==='string') return {saved:project(rows[index])}
       requireThat(version===item(kind,rows[index]).version,409,'This item changed on another device. Refresh and check it before continuing.')
+    }
+    if(op==='remove' && kind==='notes' && owner) requireThat(!shareChanges.get(hub)?.has(id),409,'Sharing is being updated. Try again in a moment.')
+    if(op==='remove' && kind==='notes' && owner && hub.data.sharedNoteIds?.includes(id)){
+      return withShareChange(hub,id,async()=>{
+        await hub.publicNotes.publicNote(self,'revokePublicNote',id)
+        hub.data.sharedNoteIds=hub.data.sharedNoteIds.filter(value=>value!==id)
+        return handleOrganizer(hub,self,data,metrics)
+      })
     }
     const prior=rows[index],localWork=hub.data.cloud?.localWork
     if(op==='publish'){

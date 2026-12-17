@@ -126,7 +126,9 @@ await portalFixture(async({page,hub,web,cloud,open,other,chats,history,refresh,s
   await page.keyboard.press('Control+,')
   let confirmation
   page.once('dialog',dialog=>{confirmation=dialog.message();void dialog.accept()})
+  await page.click('#workspace-chat-profile')
   await page.click('#clear-chat')
+  await page.locator('#workspace-preferences').waitFor({state:'hidden'})
   await settled()
   assert.match(confirmation,/portal messages/)
   await refresh()

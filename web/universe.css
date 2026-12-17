@@ -43,3 +43,10 @@
   .universe-node:is(:hover,:focus-visible){background-color:#6e84ab42;transform:translateY(-2px)}
   @keyframes universe-enter{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
 }
+
+.universe-switch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:18px}
+.universe-switch::after{content:"";position:absolute;inset-inline:26%;top:43px;border-top:2px dotted var(--link);pointer-events:none;z-index:-1}
+.universe-switch button{display:grid;justify-items:center;gap:4px;min-height:80px;padding:5px;color:inherit;background:none}
+.universe-switch button[aria-pressed=true]{background:color-mix(in srgb,var(--orbit) 16%,transparent)}
+.universe-switch button small{font:inherit;opacity:.85}
+.universe-sun{display:block;width:32px;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 32% 28%,#fff2c2,#f6bd55 48%,#b55422);box-shadow:0 0 14px #f6bd5566}

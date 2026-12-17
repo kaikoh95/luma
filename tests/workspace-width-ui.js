@@ -19,7 +19,7 @@ const screens=[
   ['settings','#settings-links'],
   ['account','.workspace-profile'],
   ['pool','#pool-machines','#machines'],
-  ['activity','.list-title','.page-title'],
+  ['activity','.library-head'],
   ['install','#install-page .install-grid'],
   ['home','#composer','#ask']
 ]
