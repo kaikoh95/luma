@@ -327,7 +327,7 @@ export function universePage(host,{client,link,navigate,runtime,devices=()=>[],d
     if(entry.source){
       const [kind,sourceId]=entry.source.split('/')
       if(sourceKinds.has(kind) && universeId.test(sourceId))
-        sheet.append(el('a','Open source',{href:link('').replace(/universe\/?$/,'')+kind+'/'+sourceId}))
+        sheet.append(el('a','Open source',{href:link('').replace(/universe\/?$/,'')+kind+(kind==='notes'?'/'+sourceId:'')}))
       else sheet.append(el('p','Source · '+entry.source))
     }
     if(entry.tags.length) sheet.append(el('p','Tags · '+entry.tags.join(', ')))

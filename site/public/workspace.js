@@ -929,17 +929,21 @@ function updatePageLoading(){
 }
 document.querySelector('.workspace').addEventListener('workspacepage',({detail})=>{
   initialPage=detail
+  if(!peer && account && detail!=='universe'){
+    $('desk').hidden=true
+    $('connect').hidden=false
+  }
   if(detail==='universe'){
-    const accountAtOpen=account
+    const scopeAtOpen=generation
     const host=$('universe')
     const node=currentWorkspace().id
     if(universeView) universeView.show(node)
     else import('/universe-page.js').then(({universePage,universeClient,universeHttp})=>{
-      if(view.route()!=='universe' || account!==accountAtOpen || universeView) return
+      if(view.route()!=='universe' || generation!==scopeAtOpen || $('desk').hidden || universeView) return
       universe??=universeClient(universeHttp())
-      universeView=universePage(host,{client:universe,runtime:universeRuntime,link:id=>workspacePath('universe',id),
+      universeView=universePage(host,{client:universe,runtime:peer?universeRuntime:undefined,link:id=>workspacePath('universe',id),
         navigate:id=>view.go('universe',true,id),
-        classify:id=>task('universeClassify',{id}),
+        classify:peer?id=>task('universeClassify',{id}):undefined,
         devices:()=>(latest?.devices||[]).filter(d=>d.platform!=='web' && !d.shared && d.accountId==='owner'),
         deviceScope:()=>peer?.pool,
         references:id=>(latest?.workflows||[]).filter(row=>universeReferences(JSON.stringify(row)).includes(id)).map(row=>row.name)})
@@ -1261,6 +1265,8 @@ function cancelRead(){
   clearTimeout(timer)
 }
 function reset(keepDrafts=false){
+  universeView?.dispose()
+  universeView=undefined
   remotes.close()
   accountView.reset()
   closeMove()
@@ -4292,6 +4298,11 @@ async function restore(){
   if(matching) removeLegacy(old)
   await selectPool(matching||firstPool())
   if(!pools.length) status('No Constellations linked yet.')
+  if(!peer && account && view.route()==='universe'){
+    $('connect').hidden=true
+    $('desk').hidden=false
+    view.go('universe',false)
+  }
   if(old && !matching){
     const box=node('article')
     box.id='legacy-link'

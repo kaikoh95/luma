@@ -9,6 +9,8 @@ const fixtureScope='https://universe-fixture.supabase.co/auth/v1/00000000-0000-4
 
 await portalFixture(async({page,local,hub,desk,settled})=>{
   let row=null
+  const scriptErrors=[]
+  page.on('pageerror',error=>scriptErrors.push(error.message))
   const objects=new Map()
   async function storage(route){
     const req=route.request(),id=new URL(route.request().url()).pathname.split('/').at(-1)
@@ -34,7 +36,11 @@ await portalFixture(async({page,local,hub,desk,settled})=>{
   const button=(name)=>page.getByRole('button',{name,exact:true})
   await page.goto(site+'/workspace/universe')
   await settled()
-  await button('Create Universe').click()
+  try{await button('Create Universe').click()}
+  catch(error){
+    throw Error('Universe setup was unavailable at '+new URL(page.url()).pathname+' · '+await page.locator('#universe').textContent(),
+      {cause:error})
+  }
   const recovery=await page.getByRole('textbox',{name:'Universe recovery key'}).inputValue()
   await button('I saved the key').click()
   await button('Add entry').click()
@@ -43,6 +49,11 @@ await portalFixture(async({page,local,hub,desk,settled})=>{
   await page.getByRole('dialog',{name:'Add entry'}).getByLabel('Machine',{exact:true}).selectOption(desk.id)
   await page.getByLabel('Tags (comma separated)').fill('user-applied')
   await page.getByLabel(/Original file or recording/).setInputFiles({name:'sample.bin',mimeType:'application/octet-stream',buffer:sample})
+  await button('Save').click()
+  await button('Add entry').click()
+  const related=page.getByRole('dialog',{name:'Add entry'})
+  await related.getByLabel('Title',{exact:true}).fill('Related fixture')
+  await related.getByLabel('Related entries',{exact:true}).selectOption({label:title})
   await button('Save').click()
   await button('List view').click()
   const entry=page.getByRole('link',{name:title,exact:true})
@@ -54,23 +65,36 @@ await portalFixture(async({page,local,hub,desk,settled})=>{
   const download=page.waitForEvent('download')
   await button('Download original').click()
   assert.equal((await download).suggestedFilename(),'sample.bin')
+  const contents=await (await download).path()
+  assert.deepEqual(await import('node:fs/promises').then(fs=>fs.readFile(contents)),sample)
   await button('Close').click()
   await page.getByRole('link',{name:'System',exact:true}).click()
   assert.equal(await page.getByRole('dialog',{name:'System'}).getByRole('button',{name:'Delete'}).count(),0)
   await button('Close').click()
+  await page.waitForURL('**/workspace/universe')
   hub.unpair(desk.id)
   await page.reload()
   await settled()
-  await page.getByLabel('Universe recovery key').fill(recovery)
+  try{await page.getByLabel('Recovery key',{exact:true}).fill(recovery)}
+  catch(error){
+    throw Error('Universe unlock was unavailable at '+new URL(page.url()).pathname+' · '+
+      JSON.stringify(await page.evaluate(()=>({universe:document.getElementById('universe')?.textContent,
+        hidden:document.getElementById('desk')?.hidden,stage:document.getElementById('page')?.textContent})))+scriptErrors.join(' · '),{cause:error})
+  }
   await button('Unlock').click()
   await page.getByText(/Formerly paired/).waitFor()
   await page.setViewportSize({width:360,height:720})
+  await page.route(local.origin+'/**',route=>{
+    return new URL(route.request().url()).pathname.startsWith('/v1/universe')?storage(route):route.continue()
+  })
   await page.goto(local.origin+deep.replace('/workspace','')+'#token='+local.token)
-  await page.getByLabel('Universe recovery key').fill(recovery)
+  await page.getByLabel('Recovery key',{exact:true}).fill(recovery)
   await button('Unlock').click()
   await page.getByRole('dialog',{name:title}).waitFor()
   await button('Delete').click()
-  await page.getByRole('dialog',{name:'Delete '+title+'?'}).waitFor()
+  const deletion=page.getByRole('dialog',{name:'Delete '+title+'?'})
+  await deletion.waitFor()
+  await deletion.getByRole('listitem').filter({hasText:'Related fixture'}).waitFor()
   await button('Delete entry').click()
   await page.waitForURL('**/universe')
   assert.equal(await page.getByRole('link',{name:title}).count(),0)
