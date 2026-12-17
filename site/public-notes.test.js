@@ -41,7 +41,7 @@ test('registered coordinator shares an independent snapshot with a public header
   const page=await call(path)
   assert.equal(page.status,200)
   assert.match(page.text,/<title>&lt;unsafe &quot;quote&quot;&gt; · Luma<\/title>/)
-  assert.match(page.text,/<meta property="og:image" content="https:\/\/luma\.kaikoh\.io\/social.png">/)
+  assert(page.text.includes('<meta property="og:image" content="'+origin+'/social.png">'))
   assert.match(page.text,/id="signin"/)
   assert.match(page.headers['cache-control'],/no-store/)
   assert.equal((await call('/public-note-template')).status,404)
