@@ -2,7 +2,7 @@ import {voiceSession} from '/voice-session.js'
 import {popupBrowser,browserResults} from '/browser-review.js'
 import {chatProviderPicker} from '/agent-routing.js'
 import {composerActions,composerFiles} from '/agent-files.js'
-import {renderRich,delegatedTasks} from '/chat-rich.js'
+import {renderRich,delegatedTasks,hasRemoteShortcut} from '/chat-rich.js'
 import {markReferences,mentionField,requestText} from '/workflows.js'
 
 const pages=new Map(Object.entries({chats:'Chats',browsers:'Browsers',desktops:'Desktops',organizer:'Notes',goals:'Goals',schedules:'Schedules',
@@ -960,7 +960,6 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     const saved=drafts.has(ticket?.chatId||'')
     $('.la-back').hidden=!reading || busy || (!ticket && !saved)
     $('.la-back').textContent=saved?'Back to draft':'Back to my chat'
-    $('.la-reveal').hidden=!action || !!row
     if(action) $('.la-reveal').textContent=action.noteId?'View note':action.workflowId?'View workflow':'Open '+pages.get(action.page)
     syncStop(shown)
     steerButton.hidden=busy || !canSteer()
@@ -970,6 +969,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     showMessages(shown,local)
     preview.hidden=!!desktop || !reading
     popupChat?.(!desktop && local && shown?{row:shown,host:live,remoteTools,target:target.value}:{})
+    $('.la-reveal').hidden=!action || !!row || hasRemoteShortcut(remoteTools,action.page)
     phonePanel?.(body,desktop?undefined:shown)
     syncResults(!desktop && shown && (!reading || local) && available && !busy?returned:[],
       tab=>tab.browserChatId===shown.chatId?(row?preview:log):null)

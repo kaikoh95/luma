@@ -112,7 +112,7 @@ async function composer(surface,touch=false){
   await ring(box,true)
   assert.equal(await field.inputValue(),'draft')
   if(!touch){
-    await page.click(local?'aside [data-do=usage]':'#rail [data-nav=usage]')
+    await page.keyboard.press('Control+0')
     const wrap=page.locator(local?'.usage-find':'.usage-search')
     const search=wrap.locator('input')
     await search.click()

@@ -58,8 +58,8 @@ try{
     const actions=()=>page.evaluate(()=>events)
     assert.equal(await picker.inputValue(),'studio')
     await check()
-    await add.click()
-    assert(await url.evaluate(el=>el===document.activeElement))
+    assert.equal(await add.count(),0)
+    assert(await url.isVisible())
     for(const address of ['http://example.org','https://example.org?code=example','example.org#access_token=example','example.org?%74oken=test','https://user@example.org',
       'example.org:443','example.org/../info','localhost','127.0.0.1','example.org/%61ccount','example.org/%2f']){
       await url.fill(address)
@@ -94,8 +94,7 @@ try{
     await sessions.getByRole('button',{name:/Your turn/}).click()
     assert.deepEqual((await actions()).at(-1),{chatId:'chat-0',turnId:'turn-0'})
     await page.evaluate(rows=>{library.dispose();mount(rows)},rows)
-    assert(await url.isHidden())
-    await add.click()
+    assert(await url.isVisible())
     await url.fill('https://example.org/news')
     await update({machines:[],rows:[],disabledReason:'Reconnect to start a browser.'})
     assert(await submit.isHidden())

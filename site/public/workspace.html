@@ -90,8 +90,9 @@
             <div class="picker"><i data-icon="layers"></i><select id="pool-picker"></select><i data-icon="down"></i></div>
           </div>
           <button class="linked" data-nav="account"><i data-icon="user"></i>Account</button>
-          <button class="linked" data-nav="machines"><i data-icon="Laptop"></i>Constellation</button>
+          <button class="linked" data-nav="usage"><i data-icon="Sparkles"></i>Usage</button>
           <button class="linked" data-nav="settings"><i data-icon="Settings"></i>Settings</button>
+          <button class="linked" data-nav="advanced"><i data-icon="SlidersHorizontal"></i>Advanced</button>
           <a id="open-desktop" class="linked" hidden><i data-icon="monitor"></i>Open in Luma</a>
           <div class="appearance"><span>Appearance</span></div>
           <small id="logout-scope" hidden>Signing out here also signs you out of kaikoh.io in this browser. Other apps stay signed in.</small>
@@ -360,9 +361,12 @@
           <span id="advanced-status" role="status">Checking your machines…</span>
         </div>
         <div class="desktop-card" id="advanced-sharing" hidden>
-          <div class="screen-info"><h2>Screen sharing</h2><p id="advanced-guide" class="meta" role="status"></p><div id="advanced-help"></div></div>
-          <button id="advanced-screen" type="button" class="minor" hidden>Request control</button>
-          <button id="advanced-stop" type="button" class="minor" hidden>Stop sharing</button>
+          <div class="screen-info"><h2>Screen sharing</h2><p id="advanced-guide" class="meta" role="status"></p></div>
+          <div class="screen-actions">
+            <button id="advanced-screen" type="button" class="minor" hidden>Request control</button>
+            <button id="advanced-stop" type="button" class="minor" hidden>Stop sharing</button>
+          </div>
+          <div class="screen-help" id="advanced-help"></div>
         </div>
         <details id="advanced-tmux" class="advanced-tmux">
           <summary><h2>tmux sessions</h2></summary>

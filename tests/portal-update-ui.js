@@ -95,10 +95,12 @@ await portalFixture(async({page,settled,refresh,history})=>{
   await page.keyboard.press('Tab')
   assert(await page.locator('#account-panel [data-nav=account]:focus').isVisible())
   await page.keyboard.press('Tab')
-  assert(await page.locator('#account-panel [data-nav=machines]:focus').isVisible())
+  assert(await page.locator('#account-panel [data-nav=usage]:focus').isVisible())
   await page.keyboard.press('Tab')
   assert(await page.locator('#account-panel [data-nav=settings]:focus').isVisible())
-  // Supported desktops have a native handoff after Settings.
+  await page.keyboard.press('Tab')
+  assert(await page.locator('#account-panel [data-nav=advanced]:focus').isVisible())
+  // Supported desktops have a native handoff after the workspace actions.
   const native=page.locator('#open-desktop')
   if(await native.isVisible()){
     await page.keyboard.press('Tab')
@@ -107,7 +109,7 @@ await portalFixture(async({page,settled,refresh,history})=>{
     await page.keyboard.press('Shift+Tab')
   }
   assert.equal(await page.locator('#account-panel a[href="/install"]').count(),0)
-  for(let i=0;i<3;i++) await page.keyboard.press('Shift+Tab')
+  for(let i=0;i<4;i++) await page.keyboard.press('Shift+Tab')
   await card.locator('a:focus').waitFor()
   assert.equal(await link.getAttribute('href'),'/workspace')
   assert.equal(await link.getAttribute('target'),'_blank')

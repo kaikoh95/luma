@@ -34,17 +34,17 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other,fixtur
   await wide('#ask')
   const navButtons=page.locator('#rail nav button')
   assert.deepEqual(await navButtons.evaluateAll(items=>items.map(item=>[...item.childNodes].find(n=>n.nodeType===3)?.textContent)),
-    ['New chat','Chats','Remotes','Notes','Goals','Schedules','Workflows','Clipboard','Universe','Advanced'])
+    ['New chat','Chats','Remotes','Notes','Goals','Schedules','Workflows','Clipboard'])
   const numbered=page.locator('#rail nav [data-nav]')
   assert.deepEqual(await numbered.evaluateAll(nodes=>nodes.map(el=>el.getAttribute('aria-keyshortcuts'))),
-    [1,2,3,4,5,6,7,9,8].map(n=>`Meta+${n} Control+${n} Alt+Shift+${n}`))
+    [1,2,3,4,5,6,7].map(n=>`Meta+${n} Control+${n} Alt+Shift+${n}`))
   assert.equal(await page.locator('#rail [data-nav=chat]').count(),0)
   const toggle=page.locator('#sidebar-toggle')
   assert.equal(await toggle.getAttribute('aria-expanded'),'true')
   assert.equal(await page.locator('#rail kbd:visible').count(),0)
   const hints=()=>page.locator('#rail kbd:visible').evaluateAll(items=>
     items.map(el=>getComputedStyle(el,'::after').content.replaceAll('"','')))
-  const destinations=['1','2','3','4','5','6','7','9','8','0',',']
+  const destinations=['1','2','3','4','5','6','7','9',',']
   await page.keyboard.down('Meta')
   assert.deepEqual(await hints(),['⌘⇧H','⌘K',...destinations.map(key=>'⌘'+key)])
   await page.keyboard.up('Meta')
@@ -79,7 +79,9 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other,fixtur
   await account.click()
   assert(await menu.locator('#pool-picker').isHidden())
   assert.equal(await menu.locator('[data-nav=accounts]').count(),0)
-  await menu.locator('[data-nav=machines]').click()
+  assert.deepEqual(await menu.locator(':scope > [data-nav]:visible').allInnerTexts(),['Account','Usage','Settings','Advanced'])
+  await account.click()
+  await page.locator('#rail .machine-links [data-nav=machines]').click()
   await page.locator('[data-page=machines]').waitFor()
   assert.equal(new URL(page.url()).pathname,'/workspace/constellation')
   assert.equal(await page.title(),'Luma · Constellation')
@@ -116,10 +118,13 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other,fixtur
   }
   for(const [pageName,screen] of Object.entries({browsers:'browsers',advanced:'advanced',workflows:'workflows',organizer:'notes',clips:'clipboard',
       machines:'pool',goals:'goals',schedules:'schedules',activity:'activity',usage:'usage',settings:'settings',chats:'chats',chat:'home'})){
-    if(['machines','activity','settings'].includes(pageName)){
+    if(['advanced','usage','settings'].includes(pageName)){
+      await account.click()
+      await menu.locator('[data-nav='+pageName+']').click()
+    }else if(pageName==='activity'){
       await account.click()
       await menu.locator('[data-nav=settings]').click()
-      if(pageName!=='settings') await page.click('#settings-links [data-nav='+pageName+']')
+      await page.click('#settings-links [data-nav=activity]')
     }else await page.click(pageName==='chat'?'#new-chat':'#rail [data-nav='+pageName+']')
     const section=page.locator('[data-page='+pageName+']')
     await section.waitFor()
@@ -166,8 +171,8 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other,fixtur
       return rect.left>=0 && rect.top>=0 && rect.right<=innerWidth && rect.bottom<=anchor.top
     }))
     assert.doesNotMatch(await menu.innerText(),/quick actions/i)
-    assert.deepEqual(await menu.locator(':scope > [data-nav]:visible').allInnerTexts(),['Account','Constellation','Settings'])
-    const support=menu.locator('.appearance + #account-support')
+    assert.deepEqual(await menu.locator(':scope > [data-nav]:visible').allInnerTexts(),['Account','Usage','Settings','Advanced'])
+    const support=menu.locator('#account-support:has(+ .appearance)')
     assert.equal(await support.innerText(),'Buy me a coffee')
     assert.equal(await support.getAttribute('href'),'https://buymeacoffee.com/kaikoh')
     assert.equal(await support.getAttribute('target'),'_blank')
@@ -197,21 +202,20 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other,fixtur
     assert(await menu.isHidden())
     await sidebar.evaluate(el=>el.style.removeProperty('contain'))
     assert(await page.locator('.rail-bottom').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+    await activate(account)
     await activate(usage)
     await page.locator('[data-page=usage]').waitFor()
     if(mobile) await page.tap('#sidebar-toggle')
     assert.equal(await usage.getAttribute('aria-current'),'page')
+    assert(await account.evaluate(el=>el.classList.contains('selected')))
     const layout=await page.locator('#rail [data-nav]:visible').evaluateAll(buttons=>buttons.map(el=>({
       x:el.querySelector('svg').getBoundingClientRect().left,
       height:el.getBoundingClientRect().height,
-      padding:parseFloat(getComputedStyle(el).paddingLeft),
-      fill:getComputedStyle(el).backgroundColor,
-      section:el.dataset.nav
+      padding:parseFloat(getComputedStyle(el).paddingLeft)
     })))
-    const selected=layout.find(row=>row.section==='usage')
-    assert(selected.padding>=10 && selected.height>=(mobile?44:39))
-    assert(layout.every(row=>row.x===selected.x && row.padding===selected.padding))
-    assert.notEqual(selected.fill,layout.find(row=>row.section==='advanced').fill)
+    const first=layout[0]
+    assert(first.padding>=10 && first.height>=(mobile?44:39))
+    assert(layout.every(row=>row.x===first.x && row.padding===first.padding))
     await activate(page.locator('#rail [data-nav=chats]'))
     const resume=page.locator('#chat-library .cl-list button').filter({hasText:'Unsent draft'})
     assert.match(await resume.textContent(),/Unsent draft/)
@@ -228,6 +232,7 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other,fixtur
   }
   await refresh()
   await toggle.tap()
+  await account.tap()
   await usage.tap()
   await toggle.tap()
   const pc=page.locator('#device-list [data-id="'+desk.id+'"]')
@@ -240,6 +245,7 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other,fixtur
   await open(other)
   await input.fill('Keep this with the original chat')
   await toggle.tap()
+  await account.tap()
   await usage.tap()
   await toggle.tap()
   await pc.tap()

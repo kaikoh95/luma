@@ -102,6 +102,24 @@ async function check(portal){
     }
   },{portal,user,sample,plain})
   await page.goto(origin)
+  const receipts=await page.evaluate(async()=>{
+    const {chatResults}=await import('/chat-rich.js')
+    const host=document.createElement('section')
+    host.innerHTML='<div id="chat-remote-tools"><button data-chat-remote="desktops">Use desktops</button></div><form><textarea></textarea></form>'
+    document.body.append(host)
+    const results=chatResults(host.querySelector('textarea'),{open(){},navigate(){},issue(){}})
+    const row={luma:true,state:'complete',chatId:'chat',turnId:'turn',lumaAction:{page:'desktops'}}
+    results.sync(row)
+    const duplicate=!!host.querySelector('.la-receipt')
+    host.querySelector('[data-chat-remote]').disabled=true
+    results.sync(row)
+    const fallback=host.querySelector('.la-receipt')?.textContent
+    results.sync({...row,lumaAction:{page:'organizer',noteId:'fixture'}})
+    const detail=host.querySelector('.la-receipt')?.textContent
+    host.remove()
+    return {duplicate,fallback,detail}
+  })
+  assert.deepEqual(receipts,{duplicate:false,fallback:'Open Desktops ↗',detail:'Open note ↗'})
   const rich=page.locator('.chat-rich'),replies=page.locator(portal?'.assistant .body':'.answer .bubble')
   const copy=rich.locator('[data-copy-code]').first()
   await copy.waitFor()

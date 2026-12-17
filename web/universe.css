@@ -1,12 +1,12 @@
-.universe-page{max-width:68rem;margin:auto;padding:1rem}
-.universe-page header,.universe-modal header,.universe-tools{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
+.universe-modal header,.universe-tools{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
 .universe-page h1,.universe-modal h2{margin:0 auto 0 0}
-.universe-page>header{padding:0;margin:0 0 clamp(16px,2vw,24px)}
+.universe-page>.library-head{min-height:44px}
 .universe-setup,.universe-runtime{border:1px solid var(--line);border-radius:16px;padding:clamp(16px,3vw,24px);background:var(--surface,var(--paper))}
-.universe-setup{display:grid;justify-items:start;gap:12px;max-width:36rem}
+.universe-setup{display:grid;justify-items:start;gap:12px}
 .universe-setup h2,.universe-setup p{margin:0}
-.universe-setup p{color:var(--dim);line-height:1.55}
-.universe-setup label{display:grid;gap:6px;width:100%}
+.universe-setup h2{font-size:18px;font-weight:600;letter-spacing:-.02em}
+.universe-setup p{max-width:65ch;color:var(--library-copy,var(--dim));line-height:1.55}
+.universe-setup label{display:grid;gap:6px;width:min(100%,36rem)}
 .universe-setup button,.universe-setup-action{display:inline-flex;align-items:center;min-height:44px;margin:0;padding:8px 16px;border-radius:12px;font-weight:600;color:var(--accent-ink,white);background:var(--teal);text-decoration:none}
 .universe-runtime{margin-top:12px}
 .universe-page button,.universe-modal button{margin:.25rem}

@@ -97,15 +97,18 @@ dialog.br-expanded .br-frame img{width:auto;min-width:100%;max-width:none}
   color:var(--teal);transform:translate(-3px,-2px) rotate(45deg)
 }
 .advanced-tmux[open]>summary::after{transform:translate(-3px,2px) rotate(225deg)}
-.advanced-tmux>summary :is(h2,h3){font-size:16px;font-weight:600;letter-spacing:-.25px;margin:0;color:var(--ink)}
+.desktop-card .screen-info h2,.advanced-tmux>summary h2{
+  font-size:16px;font-weight:600;line-height:1.35;letter-spacing:-.25px;margin:0;color:var(--ink)
+}
 .advanced-tmux .session-view{margin-bottom:0}
 .advanced-tmux #advanced-sessions>.sv-loading{margin-top:12px}
 @media(max-width:440px){.advanced-tmux{--tmux-x:14px;--tmux-y:13px}}
 .desktop-card[hidden]{display:none}
 .desktop-card .screen-info{flex:1 1 270px;min-width:0}
-.desktop-card .screen-info :is(h2,h3){font-size:16px;font-weight:600;margin:0 0 4px;letter-spacing:-.25px;color:var(--ink)}
 .desktop-card button{min-height:44px;max-width:100%;margin:0}
 .desktop-card .screen-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:100%;min-width:0}
+.desktop-card .screen-actions:not(:has(button:not([hidden]))){display:none}
+.desktop-card .screen-help{flex:1 0 100%;min-width:0}
 .desktop-card .screen-info .meta{margin:6px 0;line-height:1.5;max-width:62ch}
 #screen-qr p{font-size:13px;overflow-wrap:anywhere}
 .desktop-guide{font-size:13px;line-height:1.5;color:var(--ink);overflow-wrap:anywhere}

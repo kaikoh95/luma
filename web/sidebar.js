@@ -12,22 +12,19 @@ const pages=[
   ['goals','Goals','ListChecks'],
   ['schedules','Schedules','CalendarClock'],
   ['workflows','Workflows','Layers3'],
-  ['clipboard','Clipboard','Clipboard','clips'],
-  ['universe','Universe','CircleDashed'],
-  ['advanced','Advanced','SlidersHorizontal']
+  ['clipboard','Clipboard','Clipboard','clips']
 ]
-const footer=[['usage','Usage','Sparkles'],['settings','Settings','Settings']]
-const screens=[...pages,...footer,['desktops','Remotes'],['beams','Beams'],['overview','Workspace'],['account','Account'],
-  ['pool','Constellation',null,'machines'],['activity','History'],['install','Install Luma']]
+const machineViews=[['pool','Constellation','MapPin','machines'],['universe','Universe','Globe']]
+const screens=[...pages,...machineViews,['usage','Usage'],['settings','Settings'],['advanced','Advanced'],
+  ['desktops','Remotes'],['beams','Beams'],['overview','Workspace'],['account','Account'],['activity','History'],['install','Install Luma']]
 export const titles=Object.fromEntries(screens.map(([key,label])=>[key,label]))
 export const workspaceRoutes=Object.fromEntries(screens.map(([key,,,alias=key])=>[alias,key]))
 
-// Keep the profile highlighted on child pages. Constellation has its own
-// menu entry, while History and Install are reached through Settings.
+// Keep the profile highlighted on its destinations and Settings subpages.
 export function selectSidebarPage(screen){
   const target=['desktops','beams'].includes(screen)?'browsers':screen==='activity'||screen==='install'?'settings':screen
-  document.getElementById('account-button').classList.toggle('selected',['settings','account','pool'].includes(target))
-  for(const button of document.querySelectorAll('aside nav button,aside .rail-bottom>button,#account-panel>button:is([data-nav],[data-do])')){
+  document.getElementById('account-button').classList.toggle('selected',['settings','account','usage','advanced'].includes(target))
+  for(const button of document.querySelectorAll('aside :is(nav,.machine-links) button,#account-panel>button:is([data-nav],[data-do])')){
     const page=button.dataset.do==='account-page'?'account':button.dataset.do||workspaceRoutes[button.dataset.nav]
     const current=page===target
     button.classList.toggle('selected',current)
@@ -82,6 +79,7 @@ const requestKinds={
 export function bannerStack(container){
   const slot=container.isConnected?document.querySelector('[data-notification-control]'):null
   const header=slot?.closest('.la-header-actions')
+  const pane=container.parentElement
   const dismissed=new Set(),buttons=new Map()
   let scope,expanded=false
   const syncAttr=(node,name,value)=>{
@@ -107,20 +105,25 @@ export function bannerStack(container){
     if(expanded && slot) clear.focus({preventScroll:true})
   })
   function place(){
-    if(!expanded || !header) return
+    if(!expanded || !header || !pane) return
     const edge=header.getBoundingClientRect(),trigger=toggle.getBoundingClientRect()
-    const top=Math.round(trigger.bottom+8)+'px'
-    const right=Math.max(8,Math.round(innerWidth-edge.right))+'px'
-    if(container.style.getPropertyValue('--notification-top')!==top)
-      container.style.setProperty('--notification-top',top)
-    if(container.style.getPropertyValue('--notification-right')!==right)
-      container.style.setProperty('--notification-right',right)
+    const bounds=pane.getBoundingClientRect()
+    const rightEdge=Math.min(innerWidth-8,edge.right,bounds.right-8)
+    const width=Math.max(0,Math.min(460,rightEdge-Math.max(8,bounds.left+12)))
+    const mascot=document.querySelector('#luma-agent .la-launch')?.getBoundingClientRect()
+    const besideMascot=mascot?.width && mascot.right>rightEdge-width && mascot.left<rightEdge
+    const top=Math.max(trigger.bottom,besideMascot?mascot.bottom:0)+8
+    for(const [name,value] of [['top',top],['right',innerWidth-rightEdge],['width',width]]){
+      const property='--notification-'+name,pixels=Math.floor(value)+'px'
+      if(container.style.getPropertyValue(property)!==pixels) container.style.setProperty(property,pixels)
+    }
   }
   if(slot){
     slot.append(toggle)
     container.setAttribute('data-banner-floating','')
     const observer=new ResizeObserver(place)
     observer.observe(header)
+    if(pane) observer.observe(pane)
     window.addEventListener('resize',place)
     function close(focus){
       if(!expanded) return
@@ -322,6 +325,11 @@ export function libraryHeader(key,create){
 }
 // These are ordinary destinations, so copy link, history and opening in
 // another tab work. Following a URL never initiates a control request.
+const remoteDescriptions={
+  browsers:libraryCopy.browsers[2],
+  desktops:'Control a paired desktop or hand an app task to Luma. Either person can stop sharing.',
+  beams:'Connect a browser profile on your coordinator. Use its tabs yourself or hand them to Luma.'
+}
 export function remoteHeader(key,create,go){
   const header=libraryHeader(key,create)
   if(key==='beams') header.querySelector('h1').textContent='Remotes'
@@ -341,6 +349,10 @@ export function remoteHeader(key,create,go){
     links.append(link)
   }
   header.querySelector('h1').after(links)
+  const description=document.createElement('p')
+  description.className='remote-intro'
+  description.textContent=remoteDescriptions[key]
+  header.append(description)
   return header
 }
 
@@ -374,7 +386,7 @@ export function desktopControl(device,{session,ready,available,occupied,pending,
 export function remoteDesktops(host,go,embedded=false){
   const description=document.createElement('p'),list=document.createElement('ul')
   description.className='library-info'
-  description.textContent='Control a paired desktop or hand an app task to Luma. Either person can stop sharing.'
+  description.textContent=remoteDescriptions.desktops
   list.className='remote-desktops'
   list.setAttribute('aria-label','Desktop computers')
   const empty=document.createElement('p')
@@ -385,7 +397,7 @@ export function remoteDesktops(host,go,embedded=false){
   pair.textContent='Open Constellation'
   pair.onclick=()=>go('pool')
   empty.append(pair)
-  host.replaceChildren(...(embedded?[]:[remoteHeader('desktops',null,go)]),description,list,empty)
+  host.replaceChildren(embedded?description:remoteHeader('desktops',null,go),list,empty)
   const cards=new Map()
   const queueState=new WeakMap()
   function showQueue(card,session,queueAction,chatTitle){
@@ -585,8 +597,7 @@ export function mountSidebar(){
   const host=rail?.querySelector('[data-sidebar]')
   if(!host) return
   const portal=rail.id==='rail'
-  const item=([key,label,symbol,alias=key])=>`<button type="button" ${portal?'data-nav="'+alias+'"':'data-do="'+key+'"'}
-    ${key==='usage'||key==='settings'?'class="settings"':''}>${icon(symbol)}${label}</button>`
+  const item=([key,label,symbol,alias=key])=>`<button type="button" ${portal?'data-nav="'+alias+'"':'data-do="'+key+'"'}>${icon(symbol)}${label}</button>`
   // Only static screen names and bundled Lucide paths enter this template.
   // Account data, machine names and drafts are rendered by their own controllers.
   const layout=document.createElement('template')
@@ -597,6 +608,7 @@ export function mountSidebar(){
         ${pages.map(item).join('')}
       </nav>
       <div class="connected devices">
+        <div class="machine-links" role="group" aria-label="Machine views">${machineViews.map(item).join('')}</div>
         <div class="side-heading rail-title">
           <span class="machine-heading"><svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m5 12 4-6m2 0 4 6M6 14h8"/><circle cx="10" cy="4" r="2.25"/><circle cx="4" cy="14" r="2.25"/><circle cx="16" cy="14" r="2.25"/></svg>Machines</span>
           <button type="button" class="icon" ${portal?'id="pair-device-add"':'data-do="pair"'} aria-label="Add a computer" title="Add a computer">${icon('Plus')}</button>
@@ -604,7 +616,7 @@ export function mountSidebar(){
         <div id="${portal?'device-list':'devices'}"></div>
       </div>
     </div>
-    <div class="rail-bottom">${footer.filter(([key])=>key!=='settings'||!document.getElementById('account')).map(item).join('')}</div>`
+    <div class="rail-bottom"></div>`
   host.replaceWith(layout.content)
   bindShortcuts()
   bindComposerViewport(portal)
@@ -654,15 +666,17 @@ function bindShortcuts(){
   const apple=/Mac|iPhone|iPad/.test(navigator.platform)
   const portal=rail.id==='rail'
   const items=[...rail.querySelectorAll('nav button:is([data-do],[data-nav]):not([data-do=new])')]
-  const find=key=>rail.querySelector(`[data-nav="${key}"],[data-do="${key}"]`)
-  // Preserve the existing destination shortcuts when showing Universe above Advanced.
-  const universe=find('universe')
-  const numbered=items.filter(el=>el!==universe)
-  if(universe) numbered.push(universe)
+  const find=key=>{
+    const selector=`[data-nav="${key}"],[data-do="${key}"]`
+    return rail.querySelector(selector)||document.getElementById('account-panel')?.querySelector(selector)
+  }
+  // These destinations keep their shortcuts when they move between groups.
+  const advanced=find('advanced'),universe=find('universe')
+  const numbered=[...items.filter(el=>el!==advanced && el!==universe),...[advanced,universe].filter(Boolean)]
   const shortcuts=new Map(numbered.map((el,i)=>[String(i+1),el]))
   shortcuts.set('H',portal?document.getElementById('workspace-home'):find('overview'))
   shortcuts.set('0',find('usage'))
-  shortcuts.set(',',find('settings')||document.querySelector('#account-panel :is([data-nav=settings],[data-do=settings])'))
+  shortcuts.set(',',find('settings'))
   const fresh=rail.querySelector('#new-chat,[data-do=new]')
   const toggle=document.querySelector(portal?'#sidebar-toggle':'header [data-do=sidebar]')
   if(toggle) toggle.setAttribute('aria-keyshortcuts','Meta+B Control+B')
@@ -678,8 +692,7 @@ function bindShortcuts(){
     hint.setAttribute('aria-hidden','true')
     hint.dataset.hotkey=main+(key==='H'?(apple?'⇧H':'⇧ H'):key)
     if(el!==fresh) hint.dataset.alternate=alternate+key
-    // Settings still has a direct shortcut when its menu is closed.
-    const display=el.closest('#account-panel')?document.getElementById('account-button'):el
+    const display=key===',' && el.closest('#account-panel')?document.getElementById('account-button'):el
     display.append(hint)
   }
   const root=document.documentElement
@@ -759,7 +772,7 @@ export function bindAccountMenu(){
   const root=document.getElementById('account')
   const button=document.getElementById('account-button')
   const panel=document.getElementById('account-panel')
-  panel.querySelector('.appearance').insertAdjacentHTML('afterend',`
+  panel.querySelector('.appearance').insertAdjacentHTML('beforebegin',`
     <a id="account-support" href="https://buymeacoffee.com/kaikoh" target="_blank"
        rel="noopener noreferrer" referrerpolicy="no-referrer" aria-description="Opens in your browser">
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8h11v6a4 4 0 0 1-4 4h-3a4 4 0 0 1-4-4V8Zm11 1h2a2 2 0 0 1 0 4h-2M3 22h18M8 2v2m4-2v2m4-2v2"/></svg>Buy me a coffee

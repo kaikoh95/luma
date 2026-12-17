@@ -1170,14 +1170,15 @@ export function mountBrowsers(host,data,{discover,call,refresh,open,promote,sett
 export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start,checkMachine,open,settings,libraryHeader,libraryBlank}){
   const root=element('section',null,'browser-library chat-library')
   const dialog=host.closest('dialog')
-  const header=libraryHeader('browsers',create),add=header.lastElementChild
+  const header=libraryHeader('browsers',dialog?create:null),add=header.querySelector('.library-create')
   const blank=libraryBlank('browsers'),title=blank.querySelector('h2'),emptyTitle=title.textContent
+  if(!dialog) blank.querySelector(':scope > p')?.remove()
   const form=element('form',null,'bl-start'),prefix='bl-'+(++descriptionId)
   form.id=prefix
   form.noValidate=true
   form.autocomplete='off'
-  add.removeAttribute('aria-haspopup')
-  add.setAttribute('aria-controls',prefix)
+  add?.removeAttribute('aria-haspopup')
+  add?.setAttribute('aria-controls',prefix)
   function field(name,input,id){
     const label=element('label',name)
     label.htmlFor=input.id=prefix+id
@@ -1273,9 +1274,9 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
   function display(){
     const available=!disabledReason && machines.length>0
     const current=dialog?.querySelector('.br-pinned')
-    blank.hidden=!!panel || !!available && !expanded && !!(rows.length || current)
+    blank.hidden=!!panel || !!dialog && !!available && !expanded && !!(rows.length || current)
     if(dialog) header.hidden=!!panel || !blank.hidden
-    add.setAttribute('aria-expanded',String(!blank.hidden))
+    add?.setAttribute('aria-expanded',String(!blank.hidden))
     title.textContent=rows.length || dialog?'Start a browser':emptyTitle
     list.hidden=!!panel || !rows.length
     const ready=machines.some(m=>m.online)
@@ -1286,8 +1287,8 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
       (app===preferred?app+' · Machine default':preferred?app+' · '+preferred+' can’t run in Luma':app)+
       ' · Separate browsing profile. '
     if(engine.textContent!==description) engine.textContent=description
-    inputs.hidden=hint.hidden=add.hidden=!!panel || !available
-    add.disabled=pending
+    inputs.hidden=hint.hidden=!!panel || !available
+    if(add){add.hidden=inputs.hidden;add.disabled=pending}
     machine.disabled=address.disabled=pending
     submit.disabled=pending || !available || !selected
     submit.textContent=pending?'Opening…':'Open browser'
@@ -1346,7 +1347,7 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
       items.push(item)
     }
     list.replaceChildren(...items)
-    if(previous) (items.find(item=>item.firstChild.dataset.turn===previous)?.firstChild || add).focus({preventScroll:true})
+    if(previous) (items.find(item=>item.firstChild.dataset.turn===previous)?.firstChild || add || address).focus({preventScroll:true})
   }
   function update({machines:nextMachines=machines,rows:nextRows=rows,disabledReason:reason=''}={}){
     if(disposed) return

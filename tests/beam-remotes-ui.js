@@ -54,7 +54,7 @@ try{
   browserFixture(source.hub)
   const errors=[]
   browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
-  const page=await browser.newPage({viewport:{width:380,height:780},reducedMotion:'reduce'})
+  const page=await browser.newPage({viewport:{width:380,height:780},reducedMotion:'reduce',colorScheme:'dark'})
   page.on('pageerror',error=>errors.push(error.message))
   await page.goto(source.origin+'/remotes/beams#token='+source.token)
   await exercise(page,'')
@@ -71,6 +71,18 @@ try{
     return route.fulfill({json:{browser:'Google Chrome',code:'12345678',expires:Date.now()+300000,folder:'/fixture/Luma.app/Resources/beam/'}})
   })
   await page.getByRole('combobox',{name:'Browser for Beam setup'}).selectOption('chrome')
+  const contrast=await page.locator('.beam-setup .remote-actions button').evaluateAll(buttons=>{
+    const luminance=rgb=>{
+      const [r,g,b]=rgb.match(/[\d.]+/g).map(n=>n/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4)
+      return .2126*r+.7152*g+.0722*b
+    }
+    return buttons.map(button=>{
+      const style=getComputedStyle(button),ink=luminance(style.color),background=luminance(style.backgroundColor)
+      return (Math.max(ink,background)+.05)/(Math.min(ink,background)+.05)
+    })
+  })
+  assert.equal(contrast.length,2)
+  assert(contrast.every(value=>value>=4.5),JSON.stringify(contrast))
   await page.getByRole('button',{name:'Manual setup',exact:true}).click()
   const enrollment=page.getByRole('heading',{name:'Connect Google Chrome',exact:true}).locator('..')
   await enrollment.getByText('Pair the browser profile',{exact:true}).waitFor()

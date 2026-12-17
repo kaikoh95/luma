@@ -29,7 +29,7 @@ export function universePage(host,{client,link,navigate,runtime,devices=()=>[],d
   if(!document.querySelector('link[data-universe-css]'))
     document.head.append(el('link','',{rel:'stylesheet',href:css,'data-universe-css':''}))
   const root=el('section','',{class:'universe-page'})
-  const header=el('header')
+  const header=el('div','',{class:'library-head'})
   const status=el('p','',{role:'status'})
   const main=el('div'),toolbar=el('div','',{class:'universe-tools'})
   const search=el('input','',{type:'search',placeholder:'Search Universe','aria-label':'Search Universe'})

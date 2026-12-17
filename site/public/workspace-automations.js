@@ -713,7 +713,7 @@ export function automations({task,run,go,status,openScheduled,references}){
     const description=element('p','library-info',!state.owner?'Only the Constellation owner can start Agent tasks.':!canCreate?
       'Check Luma intelligence on the coordinator to start tasks here.':isGoal?
       'Give Agent a goal and follow its progress in chat.':'Keep the coordinator running. After sleep, Luma catches up once and skips overlapping runs.')
-    description.hidden=canCreate && isGoal && !rows.length
+    description.hidden=canCreate && !rows.length && (isGoal || !shared.length)
     const content=div('auto-list')
     const controls=div('auto-filters')
     const options=isGoal?[['all','All'],['active','In progress'],['blocked','Needs attention'],['closed','Finished']]:
@@ -753,7 +753,6 @@ export function automations({task,run,go,status,openScheduled,references}){
     const restore=host.contains(focus)
     host.replaceChildren(intro,description,...(rows.length?[controls]:[]),content)
     if(shared.length) host.append(linkedAutomation(name,shared,'app'))
-    else if(!rows.length && canCreate && !isGoal) content.firstChild.append(description)
     if(restore) restoreFocus(host,focus)
   }
   function paint(){

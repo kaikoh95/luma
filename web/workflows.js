@@ -406,7 +406,7 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
     if(!rows.length){
       const empty=libraryBlank('workflows',create)
       empty.classList.add('wf-empty')
-      empty.append(hint)
+      hint.remove()
       list.append(empty)
     }
     for(const item of rows){

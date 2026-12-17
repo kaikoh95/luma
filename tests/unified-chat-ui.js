@@ -226,7 +226,7 @@ async function check({page,hub,settled,url}){
     await input.fill(follow)
     await header.locator('.la-launch').click()
     await panel.getByRole('button',{name:'Remove '+name}).waitFor()
-    await page.click(portal?'aside [data-nav=usage]':'aside [data-do=usage]')
+    await page.keyboard.press('Control+0')
     await popupInput.fill('Draft edited away from Chat')
     await panel.locator('.la-collapse').click()
     await switchTo(first)

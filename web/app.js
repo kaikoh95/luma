@@ -1204,7 +1204,7 @@ function advanced(){
     </select>
     ${device && own && reachable?'<div id="advanced-sharing" class="desktop-card"></div>':''}
     <details id="advanced-tmux" class="advanced-tmux" data-key="advanced-tmux">
-      <summary><h3>tmux sessions</h3></summary>
+      <summary><h2>tmux sessions</h2></summary>
       <p id="advanced-status" role="status" ${status?'':'hidden'}>${status}</p>
       <div id="advanced-sessions"></div>
     </details></section>`
@@ -1269,8 +1269,11 @@ function renderScreenCard(){
       actions+=button('assist-upstream','Manage access','soft')
   }
   if(!changed('screen-card',[device.id,device.platform,status,actions]) && card.childElementCount) return
-  card.innerHTML=`<div class="screen-info"><h3>Screen sharing</h3><p class="meta" role="status">${esc(status)}</p>
-    ${desktopGuide(device.platform,local)}</div>${actions?`<div class="screen-actions">${actions}</div>`:''}`
+  const guideOpen=card.querySelector('.desktop-guide')?.open
+  card.innerHTML=`<div class="screen-info"><h2>Screen sharing</h2><p class="meta" role="status">${esc(status)}</p></div>
+    ${actions?`<div class="screen-actions">${actions}</div>`:''}
+    <div class="screen-help">${desktopGuide(device.platform,local)}</div>`
+  if(guideOpen) card.querySelector('.desktop-guide').open=true
 }
 async function shareScreen(){
   const scope=hostShareScope()

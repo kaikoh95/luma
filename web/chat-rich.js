@@ -500,6 +500,10 @@ export function delegatedTasks(open,issue){
 const resultPages=new Map(Object.entries({chats:'Chats',browsers:'Browsers',desktops:'Desktops',organizer:'Notes',goals:'Goals',schedules:'Schedules',
   workflows:'Workflows',clips:'Clipboard',machines:'Constellation',universe:'Universe',advanced:'Advanced',
   activity:'History',settings:'Settings',account:'Account',usage:'Usage'}))
+export function hasRemoteShortcut(host,page){
+  return (page==='desktops' || page==='browsers') && !!host?.querySelector(
+    '#chat-remote-tools:not([hidden]) [data-chat-remote="'+page+'"]:enabled:not([hidden])')
+}
 export function chatResults(field,{open,navigate,issue}){
   const host=document.createElement('div')
   host.className='la-results'
@@ -515,13 +519,14 @@ export function chatResults(field,{open,navigate,issue}){
     const row=session?.luma?session:undefined
     const receipt=row?.state==='complete' && row.lumaAction
     const page=resultPages.get(receipt?.page)
+    const shortcut=hasRemoteShortcut(field.form.parentElement,receipt?.page)
     tasks.sync(row,devices)
-    host.hidden=!page && tasks.group.hidden
-    const key=page?JSON.stringify([row.chatId,row.turnId,receipt]):''
+    host.hidden=(!page || shortcut) && tasks.group.hidden
+    const key=page?JSON.stringify([row.chatId,row.turnId,receipt,shortcut]):''
     if(rendered!==key){
       rendered=key
       host.querySelector('.la-receipt')?.remove()
-      if(page){
+      if(page && !shortcut){
         const label=receipt.noteId?'Open note':receipt.workflowId?'Open workflow':'Open '+page
         const button=part('button','la-receipt',label+' ↗')
         button.type='button'

@@ -19,7 +19,7 @@ export async function checkMachineRail(page,{canPair=true}={}){
   await page.keyboard.down(modifier)
   try{
     const columns=await page.locator('aside').evaluate(rail=>{
-      const rows=rail.querySelectorAll('[data-do=overview],#workspace-home,nav button,.machine-heading,.machine-choice,.rail-bottom button.settings')
+      const rows=rail.querySelectorAll('[data-do=overview],#workspace-home,nav button,.machine-heading,.machine-choice,.machine-links button,.rail-bottom button.settings')
       return [...rows].map(row=>{
         const icon=row.querySelector('img,svg,#profile-avatar').getBoundingClientRect()
         const text=document.createRange()
@@ -29,7 +29,7 @@ export async function checkMachineRail(page,{canPair=true}={}){
         return {icon:icon.x+icon.width/2,label:text.getBoundingClientRect().x,shortcut:hint?.right}
       })
     })
-    assert.equal(columns.filter(row=>row.shortcut).length,12)
+    assert.equal(columns.filter(row=>row.shortcut).length,10)
     for(const column of ['icon','label','shortcut']){
       const values=columns.map(row=>row[column]).filter(n=>n!=null)
       assert(Math.max(...values)-Math.min(...values)<=1,column+' column should align across the whole sidebar')

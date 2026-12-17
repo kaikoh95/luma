@@ -151,7 +151,6 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
       if(!host){
         const header=libraryHeader('schedules','sched-add')
         header.lastElementChild.id='schedule-new'
-        header.lastElementChild.setAttribute('aria-describedby','schedule-info')
         content.replaceChildren(header)
         content.insertAdjacentHTML('beforeend',`<p class="library-info"><strong id="schedule-count"></strong><span id="schedule-info"></span></p>
           <div id="schedule-board"></div>`)
@@ -162,15 +161,15 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
       if($('#schedule-count').textContent!==label) $('#schedule-count').textContent=label
       const empty=$('#no-schedules')
       const info=$('#schedule-info').parentElement
-      if(!cards.length && !linked?.length && canAdd && !empty){
+      const showBlank=!cards.length && !linked?.length && canAdd
+      info.hidden=showBlank
+      if(showBlank) $('#schedule-new').removeAttribute('aria-describedby')
+      else $('#schedule-new').setAttribute('aria-describedby','schedule-info')
+      if(showBlank && !empty){
         const blank=libraryBlank('schedules','sched-add')
         blank.id='no-schedules'
-        blank.append(info)
         content.append(blank)
-      }else if(empty && (cards.length || linked?.length || !canAdd)){
-        $('#schedule-board').before(info)
-        empty.remove()
-      }
+      }else if(!showBlank) empty?.remove()
       if(!host || stamp!==lastLinked){
         lastLinked=stamp
         content.querySelector('.linked-automation')?.remove()

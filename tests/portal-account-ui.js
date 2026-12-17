@@ -1258,7 +1258,7 @@ try {
   await accessibility(fresh,'agent-mobile')
   await fresh.setViewportSize({width:1340,height:850})
   const beforeReport=hub.hub.data.chatRuns.length
-  await fresh.click('#rail [data-nav=usage]')
+  await fresh.keyboard.press('Control+0')
   const downloading=fresh.waitForEvent('download')
   await fresh.click('#usage .uc-export')
   const report=await downloading
@@ -1462,7 +1462,7 @@ try {
   await fresh.fill('#text','Private draft before checking usage')
   await fresh.locator('#text').evaluate(el=>el.setSelectionRange(3,11,'backward'))
   const beforeUsage=hub.hub.data.chatRuns.length
-  await fresh.click('#rail [data-nav=usage]')
+  await fresh.keyboard.press('Control+0')
   await fresh.waitForSelector('#usage details')
   await accessibility(fresh,'usage')
   const sessions=fresh.locator('.usage-sessions')
@@ -1480,7 +1480,7 @@ try {
   await openFromUsage('what can you do')
   assert.equal(await fresh.inputValue('#text'),'')
   assert.equal(await fresh.locator('#transcript .message.assistant .body').first().textContent(),original)
-  await fresh.click('#rail [data-nav=usage]')
+  await fresh.keyboard.press('Control+0')
   await openFromUsage('account workspace')
   assert.equal(await fresh.inputValue('#text'),'Private draft before checking usage')
   assert.deepEqual((await selection()).slice(0,4),[true,3,11,'backward'])

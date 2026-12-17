@@ -124,7 +124,8 @@ dialog.input-queue button small{display:block;font-size:13px;font-weight:450;col
 #alerts[data-banner-floating][data-banner-stack=collapsed]{display:none}
 #alerts[data-banner-floating][data-banner-stack=expanded]{
   position:fixed;inset:var(--notification-top,86px) var(--notification-right,12px) auto auto;
-  width:min(600px,calc(100vw - 24px));max-height:min(420px,calc(100dvh - var(--notification-top,86px) - 12px));
+  width:var(--notification-width,min(460px,calc(100vw - 24px)));box-sizing:border-box;
+  max-height:min(360px,calc(100dvh - var(--notification-top,86px) - 12px));overflow:auto;
   z-index:24;margin:0;padding:8px;outline-offset:-2px;border:1px solid var(--line);
   border-radius:18px;background:var(--surface,var(--paper));box-shadow:0 16px 40px #0003
 }
@@ -218,6 +219,7 @@ aside .side-heading .icon{display:grid;place-items:center;width:var(--machine-ac
 aside .side-scroll .machine-choice:not(.icon){padding-inline-end:calc(var(--machine-inset) + var(--machine-action) / 2 - 3.5px)}
 aside .side-heading svg{width:16px}
 aside .connected{margin-top:auto;padding-top:16px}
+aside .machine-links{display:grid;gap:3px;margin-bottom:8px}
 aside .side-scroll .connected button:not(.icon){font-size:13px}
 aside .machine-heading{display:flex;align-items:center;gap:12px}
 aside .machine-heading svg{width:18px;height:18px;color:var(--rail-accent,#0b6052)}
@@ -272,10 +274,10 @@ aside .rail-bottom::before,aside>button.settings[data-do=usage]::before{content:
 .linked-automation bdi{font-weight:550;min-width:0}
 :root{--library-top:24px;--library-copy:#53635d}
 :root[data-theme=dark]{--library-copy:#b5c6c2}
-main:is([data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=beams],[data-page=notes],[data-page=goals],[data-page=schedules],[data-page=workflows]) #content{
+main:is([data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=beams],[data-page=notes],[data-page=goals],[data-page=schedules],[data-page=workflows],[data-page=universe]) #content{
   padding-block:var(--library-top) 32px
 }
-.page:is([data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=beams],[data-page=organizer],[data-page=goals],[data-page=schedules],[data-page=workflows]){
+.page:is([data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=beams],[data-page=organizer],[data-page=goals],[data-page=schedules],[data-page=workflows],[data-page=universe]){
   margin-block:var(--library-top) 32px
 }
 .library-head{
@@ -284,10 +286,11 @@ main:is([data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=b
 }
 /* Keep the title and tab strip aligned with or without New browser. */
 .library-head:has(>.remote-tabs)>h1{display:flex;align-items:center;min-height:44px}
-:root[data-theme=dark] :is(.remote-tabs,.remote-desktops){--rail-accent:var(--teal)}
+:root[data-theme=dark] :is(.remote-tabs,.remote-desktops,.remote-actions){--rail-accent:var(--teal)}
 .remote-tabs{
   order:2;flex:1 0 100%;display:flex;gap:6px;margin-top:8px;border-bottom:1px solid var(--line)
 }
+.remote-intro{order:3;flex:1 0 100%;margin:3px 0 0;color:var(--library-copy);line-height:1.5}
 .remote-tabs a{
   display:inline-flex;align-items:center;justify-content:center;min-height:44px;gap:8px;
   padding:0 14px;color:var(--library-copy);text-decoration:none;font-weight:550;font-size:14px;
