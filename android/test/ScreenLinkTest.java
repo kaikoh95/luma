@@ -28,7 +28,7 @@ public final class ScreenLinkTest {
                 "/clipboard", "/pair", "/usage", "/settings", "/workspace", "/chats", "/notes",
                 "/workflows", "/remotes", "/remotes/browsers", "/remotes/desktops", "/constellation", "/account"));
         for (String page : new String[]{"chat", "chats", "remotes", "remotes/browsers", "remotes/desktops",
-                "notes", "notes/new", "goals", "schedules", "workflows", "clipboard", "advanced", "usage",
+                "notes", "notes/new", "goals", "schedules", "workflows", "clipboard", "universe", "advanced", "usage",
                 "settings", "account", "constellation", "history", "install"})
             paths.add("/workspace/" + page);
         check(paths.size() == ScreenLink.values().length);

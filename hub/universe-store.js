@@ -21,9 +21,12 @@ export function universeSupabase({jwt,subject,project},fetcher=fetch){
   const object='/storage/v1/object'
   return {
     scope,
-    async read(){
+    async active(){
       const active=await (await send('/rest/v1/rpc/session_active',{headers:schema})).json()
       if(active!==true) throw failure(401)
+    },
+    async read(){
+      await this.active()
       const rows=await (await send(table,{headers:schema})).json()
       if(!Array.isArray(rows) || rows.length>1 || rows.some(row=>!universeId.test(row?.version) ||
           typeof row.ciphertext!=='string' || row.ciphertext.length>universeGraphLimit)) throw failure(503)

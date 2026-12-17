@@ -4,6 +4,7 @@ import {join} from 'node:path'
 import {signedInSubject, workspaceSession, signInMethods, publicSupabase} from './auth.js'
 import {transcripts,storedTranscripts} from './history.js'
 import {supabaseAcl} from './acl.js'
+import {universeSupabase} from '../../hub/universe-store.js'
 
 // Durable device enrollment, separate from session and one-use ticket lifetimes.
 // Finite for older clients that pass the value to Date and JSON.
@@ -24,6 +25,7 @@ function requireThat(ok, status = 403) {
 
 const fields = {
   startDevice:['challenge','label'], verifyDevice:['challenge','label','key','id'], finishDevice:['verifier'],
+  provisionUniverse:['key','challenge','publicKey'], authorizeUniverse:['challenge'],
   claimDevice:['challenge'], myComputers:[], createWorkspace:['key','pin'],
   issue: [], register: ['ticket'], persist: ['key'], create: ['key', 'pin'], activate: ['key', 'pin'],
   remove: ['key', 'pin'], disable: ['key'], peek: ['key'], receive: ['key'],
@@ -61,6 +63,7 @@ function valid(body) {
     if (name === 'result') return stored(value)
     if (name === 'revision') return Number.isSafeInteger(value) && value >= 0
     if (typeof value !== 'string') return false
+    if (name === 'publicKey') return /^[A-Za-z0-9_-]{350,440}$/.test(value)
     if (name === 'label') return ['macos','windows','linux'].includes(value)
     if (name === 'challenge') return hash(value)
     if (name === 'id') return identifier(value)
@@ -288,7 +291,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, receiveMs
   const root = Buffer.from(secret || '', 'base64url')
   const proof = (name, value) => createHmac('sha256', root).update('tasks:v1:'+name+':'+value).digest('hex')
   const tickets = new Map(), rates = new Map(), pending = new Map(), receivers = new Map()
-  const deviceCodes=new Map()
+  const deviceCodes=new Map(), universeCodes=new Map()
   const receipts = new WeakMap(), migrationUntil=new Map()
   const persistence=root.length===32 ? (store ? (store.ready()?store:null) : dir && fileRegistry(dir)) : null
   const history=persistence?.history
@@ -593,6 +596,45 @@ export function tasks({clientId, secret, supabase, origin, dir, store, receiveMs
       ...(entry.methods?{methods:entry.methods}:{}),...(entry.universeAccount?{universeAccount:entry.universeAccount}:{}),...(registration?{key:registration,expires:untilRemoved}:{})}
   }
 
+  async function enrollUniverse(req,{op,key,challenge,publicKey}){
+    requireThat(acl)
+    const now=Date.now()
+    for(const [id,row] of universeCodes) if(row.until<=now) universeCodes.delete(id)
+    if(op==='provisionUniverse'){
+      requireThat(!req.headers.origin)
+      const machine=proof('key',key)
+      const registered=routes.computer(machine)
+      requireThat(routes.key(machine) && registered?.owner)
+      limit('universe-provision:'+machine,12)
+      requireThat(universeCodes.size<128 && !universeCodes.has(challenge),429)
+      const pub=await crypto.subtle.importKey('spki',Buffer.from(publicKey,'base64url'),
+        {name:'RSA-OAEP',hash:'SHA-256'},false,['wrapKey'])
+      requireThat(pub.algorithm.modulusLength===2048)
+      universeCodes.set(challenge,{machine,owner:registered.owner,pub,until:now+180000})
+      return {ok:true}
+    }
+    const auth=await account(req)
+    const row=universeCodes.get(challenge)
+    requireThat(row?.owner===auth.user.account && auth.universeScope && auth.jwt && row.until>Date.now() &&
+      routes.computer(row.machine)?.owner===row.owner)
+    limit('universe-authorize:'+auth.user.account,12)
+    // Check the live Auth session and linked ACL service before minting a
+    // package. The bearer only goes to the registered coordinator's key.
+    const project=publicSupabase(supabase)
+    await remote(()=>universeSupabase({jwt:auth.jwt,subject:auth.universeScope.split('/').at(-1),project}).active())
+    fresh(auth.user)
+    requireThat(universeCodes.get(challenge)===row && row.until>Date.now() &&
+      routes.computer(row.machine)?.owner===row.owner)
+    universeCodes.delete(challenge)
+    const keyEnvelope=await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['encrypt'])
+    const iv=randomBytes(12)
+    const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv,
+      additionalData:Buffer.from('luma.universe.enroll.v1:'+challenge)},
+      keyEnvelope,Buffer.from(JSON.stringify({jwt:auth.jwt,scope:auth.universeScope,project,expires:auth.user.expires})))
+    const wrapped=await crypto.subtle.wrapKey('raw',keyEnvelope,row.pub,'RSA-OAEP')
+    return {key:Buffer.from(wrapped).toString('base64url'),box:Buffer.concat([iv,Buffer.from(encrypted)]).toString('base64url')}
+  }
+
   async function run(req, res) {
     const b = req.body, {op} = b
     if (op === 'issue') {
@@ -614,6 +656,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, receiveMs
       return {ticket}
     }
     requireThat(routes, 503)
+    if(op==='provisionUniverse' || op==='authorizeUniverse') return enrollUniverse(req,b)
     if(['startDevice','verifyDevice','finishDevice','claimDevice','myComputers'].includes(op)){
       return signInDevice(req,b)
     }

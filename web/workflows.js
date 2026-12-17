@@ -461,7 +461,13 @@ const separator='\n\nLuma references\n'
 const marker=/@(Workflow|Goal|Schedule|Note|Machine|Tool|Diagram)\[([^\]\r\n]{1,96})\]/gu
 const headline=value=>Array.from(String(value||'').trim().split(/\r?\n/)[0]
   .replace(/\p{C}/gu,' ').replaceAll('[','(').replaceAll(']',')').replace(/\s+/g,' ').trim()).slice(0,46).join('')
-const stableMarker=/@Universe\[([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|system)\]/gu
+export const universeReference=/@Universe\[([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|system)\]/gu
+export const universeReferences=text=>{
+  const value=String(text||'')
+  const ids=[...value.matchAll(universeReference)].map(match=>match[1])
+  if(/(^|\s)@System(?:$|[\s.,!?])/i.test(value)) ids.push('system')
+  return [...new Set(ids)]
+}
 const token=row=>row.kind==='Universe'?'@Universe['+row.id+']':'@'+row.kind+'['+row.name+']'
 export function universeMentionSource(references){
   if(!references?.universe) return
@@ -560,7 +566,7 @@ function activeTokens(raw){
   // A saved snapshot may itself be the starting point of a new schedule.
   // Its existing prompt and all quoted text remain literal.
   if(referencePrompt(raw)) return []
-  return [...new Set([...raw.matchAll(marker),...raw.matchAll(stableMarker)].map(m=>m[0]))]
+  return [...new Set([...raw.matchAll(marker),...raw.matchAll(universeReference)].map(m=>m[0]))]
 }
 
 export function expandReferences(raw,bindings,checkLength=true){
@@ -582,7 +588,7 @@ export function markReferences(node){
   if(!node || node.childElementCount || !node.textContent.includes('@')) return node
   const value=node.textContent,parts=[]
   let cursor=0
-  for(const match of [...value.matchAll(marker),...value.matchAll(stableMarker)].sort((a,b)=>a.index-b.index)){
+  for(const match of [...value.matchAll(marker),...value.matchAll(universeReference)].sort((a,b)=>a.index-b.index)){
     const id=match[0].startsWith('@Universe[')?match[1]:''
     const link=element(id?'a':'strong',id==='system'?'@System':id?'Universe reference':match[0],'lm-mark')
     if(id) link.href=(location.pathname.startsWith('/workspace')?'/workspace':'')+'/universe/'+id

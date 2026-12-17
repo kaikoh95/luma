@@ -10,10 +10,10 @@ const locked=()=>new Problem(503,'Couldn’t unlock the provider key on this coo
 const aad=(provider,endpoint)=>Buffer.from(JSON.stringify(['luma-provider-v1',provider,endpoint||'']))
 const fileInfo=path=>lstatSync(path,{throwIfNoEntry:false})
 
-export function providerStore(dir,keychain){
+export function providerStore(dir,keychain,namespace='ai'){
   const folder=join(dir,'secrets')
-  const file=join(folder,'ai-connections.json')
-  const keyPath=join(folder,'ai-wrapping.key')
+  const file=join(folder,namespace+'-connections.json')
+  const keyPath=join(folder,namespace+'-wrapping.key')
   let connections={},id=randomUUID(),method=keychain?'keychain':'file',unreadable=false
   function directory(){
     if(!fileInfo(folder)) mkdirSync(folder,{mode:0o700})

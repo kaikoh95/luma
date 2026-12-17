@@ -213,8 +213,7 @@ export function prepareNotePreview(hub,self,data,metrics,{receipt,guard}={}){
     typeof instructions==='string' && valid(instructions,promptLimit(instructions)),
     400,'Use up to 2,000 characters of instructions and 10,000 in total with references.')
   const overrides=previewOptions(choice,data)
-  const execute=async()=>{
-    const entries=receipt?.universe??await hub.universe?.retrieve(self,[instructions,data.text].filter(Boolean).join('\n\n'))
+  const execute=async entries=>{
     const knowledge=joinUniverse(entries)
     const text=[instruction,'Use the language of the note unless requested otherwise. Keep useful timestamps with the claims they support. Never invent facts, assignments or dates.',
       ...(data.text.includes('```luma-diagram\n')?
@@ -239,6 +238,8 @@ export function prepareNotePreview(hub,self,data,metrics,{receipt,guard}={}){
   }
   const run=async()=>{
     check()
+    const entries=receipt?.universe??await hub.universe?.retrieve(self,[instructions,data.text].filter(Boolean).join('\n\n'))
+    check()
     let result
     try{
       result=await metrics.track(self,receipt?.id,'Notes',()=>{
@@ -246,7 +247,7 @@ export function prepareNotePreview(hub,self,data,metrics,{receipt,guard}={}){
           receipt.signal.throwIfAborted()
           receipt.usage=metrics.startRun(self,receipt.id,receipt)
         }
-        return execute()
+        return execute(entries)
       },paired?{turn:{target,goalSelection:{target}}}:{})
     }catch(error){
       check()

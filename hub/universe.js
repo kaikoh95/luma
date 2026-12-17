@@ -3,13 +3,15 @@ import {constants} from 'node:fs'
 import {open} from 'node:fs/promises'
 import {dirname,join} from 'node:path'
 import {universeSupabase} from './universe-store.js'
-import {openUniverseBytes,openUniverseGraph,sealUniverseGraph,universeId,universeKey} from '../web/universe-crypto.js'
+import {importUniverseKey,openUniverseBytes,openUniverseGraph,sealUniverseGraph,universeId} from '../web/universe-crypto.js'
 import {universeName,universeReferences} from '../web/universe-client.js'
 import {baseId} from './coordinator.js'
 import {Problem} from './core.js'
 import {groupedCode} from './pairing-code.js'
+import {providerStore} from './provider-store.js'
+import {desktopJPEG} from './providers.js'
 
-const installed='Enroll this coordinator in Universe with a current account session and recovery key.'
+const installed='Open Universe settings in the linked workspace to authorize or renew this coordinator.'
 const unavailable='Universe knowledge is unavailable on this coordinator.'
 const shortModel=/(?:^|[-_/])(?:mini|nano|haiku|flash|lite|small|[0-4]b)(?:$|[-_:.\/])/i
 const words=text=>String(text||'').normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]
@@ -17,6 +19,7 @@ const phrase=(query,sample)=>sample.length && (' '+query.join(' ')+' ').includes
 const whole=(value,query)=>phrase(query,words(value))
 const payloadLimit=16000
 const bytes=new TextDecoder('utf-8',{fatal:true})
+const originalText=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true})
 const privateInvite=new RegExp(groupedCode,'i')
 const sensitive=text=>privateInvite.test(text) ||
   /(?:-----BEGIN [A-Z0-9 ]{0,32}PRIVATE KEY-----|luma:\/\/pair\?|\/#join=|Bearer\s+[A-Za-z0-9._~+/=-]{16,}|(?:sk-|xai-|gh[pousr]_|github_pat_|AIza)[\w-]{10,}|eyJ[\w-]{6,}\.[\w-]{6,}\.[\w-]{6,})/i.test(text)
@@ -65,40 +68,113 @@ export function joinUniverse(context){
   return context?.length?JSON.stringify(context.map(({title,text,instruction})=>({title,text,standingInstructions:instruction}))):''
 }
 
-export function universeRuntime(hub,cloud,fetcher=fetch){
-  const path=join(dirname(hub.file),'universe-runtime.json')
+export function universeRuntime(hub,cloud,{fetcher=fetch,keychain}={}){
   const systemPath=join(dirname(hub.file),'universe-system-guidance.txt')
-  const tasks=new WeakMap(),reviewing=new Set()
-  const allowed=self=>cloud.signedIn && !!hub.data.cloud?.universeAccount &&
-    (self===baseId || cloud.pairingOwner(self))
+  const vault=providerStore(dirname(hub.file),keychain,'universe')
+  const tasks=new WeakMap(),reviewing=new Set(),requests=new Map()
+  let revision=0
+  const owner=self=>cloud.signedIn && (self===baseId || cloud.pairingOwner(self))
+  const allowed=self=>owner(self) && !!hub.data.cloud?.universeAccount
+  const active=self=>{
+    if(!allowed(self)) return false
+    try{
+      const record=vault.all().runtime
+      return record?.binding===hub.data.cloud.universeAccount && record.expires>Date.now()
+    }catch{return false}
+  }
+  const binding=scope=>createHash('sha256').update(scope).digest('base64url')
+  function credentials(input){
+    const {jwt,scope,project,expires,dataKey}=input
+    if(typeof scope!=='string' || typeof project?.url!=='string' || !/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(project.url) ||
+      typeof project.publishableKey!=='string' || !/^sb_publishable_[\w-]{8,128}$/.test(project.publishableKey) ||
+      typeof jwt!=='string' || !secureToken.test(jwt) || typeof dataKey!=='string' || dataKey.length!==43 ||
+      !(expires>Date.now())) throw Error()
+    const claims=JSON.parse(Buffer.from(jwt.split('.')[1],'base64url').toString())
+    if(!universeId.test(claims.sub) || claims.iss!==project.url+'/auth/v1' || claims.role!=='authenticated' ||
+      scope!==claims.iss+'/'+claims.sub || !Number.isSafeInteger(expires) || expires>claims.exp*1000) throw Error()
+    return universeSupabase({jwt,subject:claims.sub,project},fetcher)
+  }
+  async function enrollment(self,data){
+    if(!owner(self)) throw new Problem(403,'Sign in on this coordinator and link its owner workspace.')
+    if(data.op==='status'){
+      const saved=vault.all().runtime
+      const expires=saved?.binding===hub.data.cloud.universeAccount?saved?.expires:undefined
+      return expires?{expires}:{}
+    }
+    if(data.op==='remove'){
+      requests.clear()
+      revision++
+      vault.save({})
+      return {ok:true}
+    }
+    if(self===baseId) throw new Problem(403,'Use the linked owner workspace to enroll this coordinator.')
+    if(data.op==='start'){
+      for(const [id,row] of requests) if(row.until<=Date.now() || row.self===self) requests.delete(id)
+      if(requests.size>=3) throw new Problem(429,'Wait for the current enrollment.')
+      const machine=hub.data.cloud.machineId
+      const challenge=createHash('sha256').update(randomUUID()).digest('hex')
+      const pair=await crypto.subtle.generateKey({name:'RSA-OAEP',modulusLength:2048,
+        publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},false,['unwrapKey','wrapKey'])
+      const publicKey=Buffer.from(await crypto.subtle.exportKey('spki',pair.publicKey)).toString('base64url')
+      const value=await cloud.send({op:'provisionUniverse',key:hub.data.cloud.key,challenge,publicKey})
+      if(!value?.ok || !owner(self) || hub.data.cloud.machineId!==machine) throw new Problem(409,'Coordinator enrollment changed.')
+      requests.set(challenge,{self,machine,until:Date.now()+180000,privateKey:pair.privateKey,revision})
+      return {challenge}
+    }
+    const {challenge,key,box,dataKey}=data,request=requests.get(challenge)
+    if(data.op!=='finish' || !request || request.self!==self || request.machine!==hub.data.cloud.machineId ||
+      request.until<=Date.now() || request.revision!==revision || typeof key!=='string' || !/^[\w-]{342}$/.test(key) ||
+      typeof box!=='string' || box.length>14336 || !/^[\w-]+$/.test(box)) throw new Problem(409,'Start enrollment again.')
+    requests.delete(challenge)
+    try{
+      const method={name:'AES-GCM',length:256}
+      const envelope=await crypto.subtle.unwrapKey('raw',Buffer.from(key,'base64url'),request.privateKey,'RSA-OAEP',
+        method,false,['decrypt'])
+      const sealed=Buffer.from(box,'base64url')
+      const content=await crypto.subtle.decrypt({name:'AES-GCM',iv:sealed.subarray(0,12),
+        additionalData:Buffer.from('luma.universe.enroll.v1:'+challenge)},envelope,sealed.subarray(12))
+      const input={...JSON.parse(bytes.decode(content)),dataKey}
+      const store=credentials(input)
+      const account=binding(input.scope)
+      const known=hub.data.cloud.universeAccount
+      if(known && known!==account) throw Error()
+      const {row}=await store.read()
+      if(!row) throw Error()
+      await openUniverseGraph(await importUniverseKey(dataKey),row)
+      const protectedValue=await vault.seal('runtime',input.scope,JSON.stringify(input))
+      if(!owner(self) || hub.data.cloud.machineId!==request.machine || hub.data.cloud.universeAccount!==known ||
+        request.revision!==revision) throw Error()
+      if(!known){
+        hub.data.cloud.universeAccount=account
+        try{hub.save()}catch(error){delete hub.data.cloud.universeAccount;throw error}
+      }
+      vault.save({runtime:{sealed:protectedValue,endpoint:input.scope,binding:account,expires:input.expires}})
+      revision++
+      return {expires:input.expires}
+    }catch{throw new Problem(403,'Check the Universe account and try enrolling again.')}
+  }
   async function connection(self){
     if(!allowed(self)) throw new Problem(403,installed)
-    const binding=hub.data.cloud.universeAccount
+    const account=hub.data.cloud.universeAccount,current=revision
     try{
-      const config=JSON.parse(await readPrivate(path,16000))
-      const {url,publishableKey,accessToken,recoveryKey}=config
-      if(typeof url!=='string' || !/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(url) ||
-        typeof publishableKey!=='string' || !/^sb_publishable_[\w-]{8,128}$/.test(publishableKey) ||
-        typeof accessToken!=='string' || !secureToken.test(accessToken)) throw Error()
-      const claims=JSON.parse(Buffer.from(accessToken.split('.')[1],'base64url').toString())
-      const scope=url+'/auth/v1/'+claims.sub
-      if(!universeId.test(claims.sub) || claims.iss!==url+'/auth/v1' || claims.role!=='authenticated' ||
-        !Number.isFinite(claims.exp) || claims.exp*1000<=Date.now() ||
-        createHash('sha256').update(scope).digest('base64url')!==binding || !allowed(self) ||
-        hub.data.cloud.universeAccount!==binding) throw Error()
-      const store=universeSupabase({jwt:accessToken,subject:claims.sub,project:{url,publishableKey}},fetcher)
+      const saved=vault.all().runtime
+      if(saved?.binding!==account || !(saved.expires>Date.now())) throw Error()
+      const input=JSON.parse(await vault.open('runtime',saved))
+      const store=credentials(input)
       const verify=()=>{
-        if(!allowed(self) || hub.data.cloud.universeAccount!==binding)
+        if(!allowed(self) || hub.data.cloud.universeAccount!==account || revision!==current || !(input.expires>Date.now()))
           throw new Problem(403,'Universe account access changed.')
       }
-      return {store,verify,recoveryKey}
+      if(binding(input.scope)!==account) throw Error()
+      verify()
+      return {store,verify,dataKey:input.dataKey}
     }catch{throw new Problem(503,installed)}
   }
   async function opened(self){
-    const {store,verify,recoveryKey}=await connection(self)
-    const {scope,row}=await store.read()
+    const {store,verify,dataKey}=await connection(self)
+    const {row}=await store.read()
     if(!row) throw new Problem(404,'Create and unlock Universe before using knowledge.')
-    const key=await universeKey(recoveryKey,scope)
+    const key=await importUniverseKey(dataKey)
     const graph=await openUniverseGraph(key,row)
     verify()
     return {store,verify,key,version:row.version,graph}
@@ -107,9 +183,9 @@ export function universeRuntime(hub,cloud,fetcher=fetch){
     const {id}=entry.original
     return openUniverseBytes(key,'original',id,await store.original('GET',id))
   }
-  async function retrieve(self,text,inherited=[]){
+  async function retrieve(self,text,inherited=[],{allowImage=false}={}){
     const ids=universeReferences(taskText(text))
-    if(!ids.length && !allowed(self)) return []
+    if(!ids.length && !active(self)) return inherited
     if(sensitive(text)){
       if(ids.length) throw new Problem(400,'Remove credentials from the request before using Universe.')
       return inherited
@@ -118,40 +194,48 @@ export function universeRuntime(hub,cloud,fetcher=fetch){
       const {store,verify,key,graph}=await opened(self)
       const {explicit,always,relevant,system}=selectUniverse(graph,text,inherited)
       const context=[...inherited]
-      let budget=payloadLimit-joinUniverse(context).length
+      let budget=payloadLimit-Buffer.byteLength(joinUniverse(context))
       if(system && !context.some(row=>row.id==='system')){
         let instructions
         try{instructions=(await readPrivate(systemPath,5000)).trim()}catch{}
         if(!instructions) throw new Problem(503,'System guidance is unavailable on this coordinator.')
-        budget-=instructions.length
+        budget-=Buffer.byteLength(instructions)
         context.push({id:'system',title:'System',text:instructions,instruction:true})
       }
       for(const entry of [...explicit,...always,...relevant]){
         const required=ids.includes(entry.id)||always.includes(entry)
-        let content=String(entry.text||'')
-        // Retrieve textual originals in full when explicitly selected. Other
-        // original formats remain downloadable in Universe.
+        let content=String(entry.text||''),image
+        // Explicit media is never silently substituted with its caption.
+        // JPEG uses the existing multimodal transport, without a live screen.
         if(entry.original && ids.includes(entry.id)){
-          try{
-            const decoded=bytes.decode(await original(store,key,entry))
-            if(decoded.includes('\0')) throw Error()
-            content=[content,decoded].filter(Boolean).join('\n\n')
-          }catch{
-            if(!content) throw new Problem(415,'This original needs a supported text format or a written description to use it in a run.')
+          let received
+          try{received=await original(store,key,entry)}
+          catch{throw new Problem(503,'The selected Universe original could not be retrieved.')}
+          if(entry.original.type==='image/jpeg'){
+            if(!allowImage || context.some(item=>item.image) || received.byteLength>475*1024)
+              throw new Problem(415,'Use one JPEG up to 475 KiB on a coordinator Agent with an image-capable model.')
+            image='data:image/jpeg;base64,'+Buffer.from(received).toString('base64')
+            if(!desktopJPEG(image)) throw new Problem(415,'This Universe original is not a supported JPEG.')
+          }else{
+            try{
+              const decoded=originalText.decode(received)
+              if(decoded.includes('\0')) throw Error()
+              content=[content,decoded].filter(Boolean).join('\n\n')
+            }catch{throw new Problem(415,'This run cannot open that original format. Download the full original from its Universe entry.')}
           }
         }
         if(sensitive(content)){
           if(required) throw new Problem(400,'Review the selected Universe material for credentials before running.')
           continue
         }
-        const cost=content.length+entry.title.length+64
+        const cost=Buffer.byteLength(JSON.stringify([entry.title,content]))+64
         if(cost>budget){
           if(required) throw new Problem(413,'The selected Universe material exceeds this run’s context limit.')
           continue
         }
-        if(!content) continue
+        if(!content && !image) continue
         budget-=cost
-        context.push({id:entry.id,title:entry.title,text:content,instruction:entry.use==='instruction'})
+        context.push({id:entry.id,title:entry.title,text:content,instruction:entry.use==='instruction',...(image?{image}:{})})
       }
       verify()
       return context
@@ -199,7 +283,7 @@ export function universeRuntime(hub,cloud,fetcher=fetch){
     return classification(value)||null
   }
   async function review(row,result){
-    if(!row.luma || row.parentChatId || row.browserOnly || row.state!=='complete' || result.failed ||
+    if(!row.luma || row.parentChatId || row.browserOnly || !['complete','failed'].includes(row.state) || row.state==='failed' && !row.agent?.steps?.length ||
       !result.reply?.trim() || result.job || result.timing || row.agent?.resume || reviewing.has(row.turnId)) return
     reviewing.add(row.turnId)
     try{
@@ -228,11 +312,11 @@ export function universeRuntime(hub,cloud,fetcher=fetch){
     }catch{ /* A deferred review cannot fail an already-completed run. */ }
     finally{reviewing.delete(row.turnId)}
   }
-  return {connection,retrieve,classify,review,
-    wants:(self,text,parent)=>allowed(self)||universeReferences(taskText(text)).length>0||tasks.has(parent),
-    async prepare(row,text,parent){
-      const inherited=parent?tasks.get(parent)?.filter(value=>value.instruction):undefined
-      const result=await retrieve(row.self,text,inherited)
+  return {connection,enrollment,retrieve,classify,review,
+    wants:(self,text,parent)=>active(self)||universeReferences(taskText(text)).length>0||tasks.has(parent),
+    async prepare(row,text,parent,capabilities){
+      const inherited=parent?tasks.get(parent)?.filter(value=>value.instruction && !value.image):undefined
+      const result=await retrieve(row.self,text,inherited,capabilities)
       if(result.length) tasks.set(row,result)
       return result
     },

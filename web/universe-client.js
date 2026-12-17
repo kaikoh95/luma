@@ -1,17 +1,11 @@
 import {createUniverseRecovery,openUniverseBytes,openUniverseGraph,sealUniverseBytes,sealUniverseGraph,
-  universeId,universeKey,universeOriginalLimit} from './universe-crypto.js'
+  importUniverseKey,universeEncode,universeId,universeKeyBytes,universeOriginalLimit} from './universe-crypto.js'
 
 export const newUniverse=()=>({schema:1,entries:[],themes:[],machines:[],proposals:[],reviewed:[],garbage:[],
   settings:{learning:true,provider:'',model:'',effort:''}})
 export const universeKinds=['Note','Chat','Workflow','Diagram','File','Media','Skill']
 export const planetDesigns=['amber','azure','ember','lilac','sage','ivory']
-export const universeReference=/@Universe\[([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|system)\]/g
-export const universeReferences=text=>{
-  const value=String(text||'')
-  const ids=[...value.matchAll(universeReference)].map(match=>match[1])
-  if(/(^|\s)@System(?:$|[\s.,!?])/i.test(value)) ids.push('system')
-  return [...new Set(ids)]
-}
+export {universeReference,universeReferences} from './workflows.js'
 export const universeName=(text,limit=120)=>String(text||'').trim().replace(/[\p{C}]/gu,' ').slice(0,limit)
 export const matchUniverse=(entry,query)=>!query || query.toLowerCase().trim().split(/\s+/).every(word=>
   [entry.title,entry.text,...entry.tags].some(value=>value.toLowerCase().includes(word)))
@@ -69,12 +63,14 @@ export function universeClient(storage){
   }
   async function unlock(recovery,initialize=false){
     const current=++epoch
+    active?.raw.fill(0)
     active=undefined
     const data=await storage.read()
     if(current!==epoch) return
     if(!data.row && !initialize) throw Error('Create Universe on this account first.')
     if(data.row && initialize) throw Error('Universe already exists. Enter its recovery key.')
-    const entry={scope:data.scope,key:await universeKey(recovery,data.scope)}
+    const raw=await universeKeyBytes(recovery,data.scope)
+    const entry={scope:data.scope,key:await importUniverseKey(raw),raw}
     if(current!==epoch) return
     if(data.row) await openUniverseGraph(entry.key,data.row)
     if(current!==epoch) return
@@ -138,7 +134,13 @@ export function universeClient(storage){
   return {unlock,add,change,original,clean,createRecovery:createUniverseRecovery,
     snapshot:signal=>read(signal).then(({graph})=>graph),
     status:async()=>({exists:!!(await storage.read()).row}),
-    unlocked:()=>!!active,lock(){epoch++;active=undefined},
+    unlocked:()=>!!active,
+    async enrollmentKey(){
+      const {entry}=await read()
+      verify(entry)
+      return universeEncode(entry.raw)
+    },
+    lock(){epoch++;active?.raw.fill(0);active=undefined},
     async search(query,signal){
       if(!active) return []
       const {graph}=await read(signal)

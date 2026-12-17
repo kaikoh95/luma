@@ -944,10 +944,12 @@ export class ChatSessions {
       const retainBrowser=allowed?.canConfigure && account==='owner' && (luma || continuation?.offer) &&
         device.online && !device.shared && device.accountId===account?held=>{retained=held}:undefined
       try{
+        const knowledgeRequest=resumeTurnId && prior?.agent?.goal?[prior.agent.goal,query].join('\n\n'):query
         const knowledge=goalSelection?.paired && goalSelection.universe
           ? goalSelection.universe
-          : !browserOnly && this.hub.universe?.wants(self,query,parent)
-            ? await this.hub.universe.prepare(row,query,parent)
+          : !browserOnly && this.hub.universe?.wants(self,knowledgeRequest,parent)
+            ? await this.hub.universe.prepare(row,knowledgeRequest,parent,{allowImage:!!(agent && modelFirst && !directPhone &&
+                row.requestedTarget===baseId && !row.chatSelection?.paired && !row.goalSelection?.paired)})
             : undefined
         this.check()
         const knowledgeContext=joinUniverse(knowledge)

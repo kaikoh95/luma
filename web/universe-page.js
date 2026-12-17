@@ -1,4 +1,5 @@
 import {universeKinds,planetDesigns,matchUniverse,universeName,universeReferences} from './universe-client.js'
+export {universeClient,universeHttp} from './universe-client.js'
 import {universeId,universeOriginalLimit} from './universe-crypto.js'
 
 function el(tag,text='',attrs={}){
@@ -13,8 +14,9 @@ function button(name,run){
   return node
 }
 function control(title,field){
-  const label=el('label',title)
-  label.append(field)
+  const label=el('label')
+  label.append(el('span',title),field)
+  field.setAttribute('aria-label',title)
   return label
 }
 const split=text=>[...new Set(text.split(',').map(value=>universeName(value,60)).filter(Boolean))].slice(0,24)
@@ -22,7 +24,10 @@ const none='Personal knowledge'
 const sourceKinds=new Set(['notes','chats','workflows'])
 const nodeId=id=>id==='system'||id==='intelligence'||universeId.test(id)
 
-export function universePage(host,{client,link,navigate,devices=()=>[],deviceScope=()=>'',references=()=>[],classify}){
+export function universePage(host,{client,link,navigate,runtime,devices=()=>[],deviceScope=()=>'',references=()=>[],classify}){
+  const css='/universe.css'
+  if(!document.querySelector('link[data-universe-css]'))
+    document.head.append(el('link','',{rel:'stylesheet',href:css,'data-universe-css':''}))
   const root=el('section','',{class:'universe-page'})
   const header=el('header')
   const status=el('p','',{role:'status'})
@@ -249,10 +254,46 @@ export function universePage(host,{client,link,navigate,devices=()=>[],deviceSco
     provider.value=current.provider
     model.value=current.model
     effort.value=current.effort
-    withForm('Universe settings',[control('Self-improvement',learning),control('Provider connection ID',provider),
+    const sheet=withForm('Universe settings',[control('Self-improvement',learning),control('Provider connection ID',provider),
       control('Model',model),control('Effort',effort)],async()=>{
       await client.change(data=>{data.settings={learning:learning.checked,provider:provider.value.trim(),model:model.value.trim(),effort:effort.value}})
       await load()
+    })
+    runtimeControls(sheet)
+  }
+  function runtimeControls(sheet){
+    if(!runtime) return
+    const group=el('section','',{class:'universe-runtime'}),statusLine=el('p','',{role:'status'})
+    group.append(el('h3','Coordinator access'),statusLine)
+    sheet.append(group)
+    let checking=false
+    function show({expires}={}){
+      if(dialog!==sheet) return
+      const live=expires>Date.now()
+      statusLine.textContent=live?'Authorized until '+new Date(expires).toLocaleString():
+        expires?'Coordinator access expired.':'This coordinator has no Universe access.'
+      group.replaceChildren(group.firstElementChild,statusLine)
+      if(runtime.enroll) group.append(button(live||expires?'Renew access':'Authorize coordinator',async()=>{
+        if(checking) return
+        checking=true
+        statusLine.textContent='Authorizing this coordinator…'
+        try{show(await runtime.enroll())}
+        catch(err){statusLine.textContent=err.message}
+        finally{checking=false}
+      }),el('p','This computer can use knowledge in scheduled runs until the current account session expires.'))
+      else if(runtime.link) group.append(el('a','Manage access in the linked workspace',{href:runtime.link,rel:'noopener',target:'_blank'}))
+      if(expires && runtime.remove) group.append(button('Remove coordinator access',async()=>{
+        if(checking) return
+        checking=true
+        try{await runtime.remove();show()}
+        catch(err){statusLine.textContent=err.message}
+        finally{checking=false}
+      }))
+    }
+    void runtime.status().then(show).catch(err=>{
+      if(dialog!==sheet) return
+      statusLine.textContent=err.message
+      if(runtime.link) group.append(el('a','Open the linked workspace',{href:runtime.link,rel:'noopener',target:'_blank'}))
     })
   }
   function proposal(row){
@@ -363,7 +404,15 @@ export function universePage(host,{client,link,navigate,devices=()=>[],deviceSco
     main.replaceChildren()
     const ready=client.unlocked()
     if(!ready){
-      const {exists}=await client.status()
+      let exists
+      try{({exists}=await client.status())}
+      catch(err){
+        if(!runtime?.link) throw err
+        if(!disposed && current===revision)
+          main.append(el('p','Authorize this coordinator to open Universe.'),
+            el('a','Open Universe in the linked workspace',{href:runtime.link,rel:'noopener',target:'_blank'}))
+        return
+      }
       if(disposed || current!==revision) return
       const recovery=el('input','',{type:'password',autocomplete:'off','aria-label':'Universe recovery key',spellcheck:'false'})
       recovery.maxLength=43

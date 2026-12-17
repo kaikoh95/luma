@@ -83,7 +83,7 @@ export function assets(supabase){
       bytes=Buffer.from(bytes.toString('utf8').replace(/'\.\/(workflow-plan|diagram-export|workflows)\.js'/g,"'/$1.js'"))
     }
     if(path==='/universe-page.js' || path==='/universe-client.js')
-      bytes=Buffer.from(bytes.toString('utf8').replace(/'\.\/(universe-[a-z]+)\.js'/g,"'/$1.js'"))
+      bytes=Buffer.from(bytes.toString('utf8').replace(/'\.\/(universe-[a-z]+|workflows)\.js'/g,"'/$1.js'"))
     if(path==='/release.js') bytes=Buffer.from(bytes.toString('utf8').replace("'./builds.js'","'/builds.js'"))
     if(type==='html'||path==='/universe-page.js'||path==='/universe-client.js'||path==='/phone-preview.js'||path==='/chat-remotes.js'||path==='/browser-review.js'||path==='/browser-surface.js'||path==='/install-page.js'||path==='/release.js'||path==='/sidebar.js'||path==='/conductor.js'||path==='/voice-session.js'||path==='/tmux-card.js'||path==='/diagram.js'||path==='/diagram-export.js'||path==='/workflow-canvas.js'||path==='/workflows.js'||path==='/chat-rich.js'||path==='/host-move.js'||path==='/work-preview.js'||path==='/workspace-organizer.js'||path==='/note-editor.js'||path==='/note-rich.js'||path==='/note-attachments.js'||path==='/workspace-agent-settings.js'||path==='/note-source.js'||path==='/note-library.js'||path==='/site.js'||path==='/signin-loading.js'||path==='/workspace.js'||path==='/workspace-view.js'||path==='/workspace-agent.js'||path==='/workspace-automations.js'||path==='/usage-chart.js'||path==='/agent-files.js'||path==='/table-preview.js'){
       const text=bytes.toString('utf8').replace(/(["'])(\/[a-z-]+\.(?:js|css))\1/g,

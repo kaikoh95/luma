@@ -6,8 +6,7 @@ import {composerFiles,checkChatSize,composerMenu} from './agent-files.js'
 import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers,returnedBrowsers,browserMonitor} from '/browser-review.js'
 import {clipboardPanel} from './workspace-clips.js'
 import {mountConductor,wakeLuma} from './conductor.js'
-import {workflowLibrary,referenceSource,mentionField,referenceReceipt} from './workflows.js'
-import {universeClient,universeHttp,universeReferences} from './universe-client.js'
+import {workflowLibrary,referenceSource,mentionField,referenceReceipt,universeReferences} from './workflows.js'
 import {modelPicker,providerBadge} from './model-settings.js'
 import {agentPanel} from './agent.js'
 import {liveSessions,resumableSession,ownerRow as belongsToOwner,waitingChats,manualDevice} from './live-sessions.js'
@@ -142,9 +141,11 @@ function permissionContext(){
     eligible:(canUseAgent() || agent?.phoneOnly && belongsToOwner({},state)) && !input.dataset.reviewTarget && !row?.parentChatId && !row?.scheduleId && !row?.agentGoalId &&
       !row?.goalId && !(chatId && current?.automation)}
 }
-const universe=universeClient(universeHttp('/v1/universe',()=>({Authorization:'Bearer '+token})))
+let universe
+const universeRuntime={link:'https://luma.kaikoh.io/workspace/universe',
+  status:()=>api('universe-enrollment',{op:'status'}),remove:()=>api('universe-enrollment',{op:'remove'})}
 let universeView
-const references=referenceSource(()=>state,(query,signal)=>api('organizer',query,signal),(query,signal)=>universe.search(query,signal))
+const references=referenceSource(()=>state,(query,signal)=>api('organizer',query,signal),(query,signal)=>universe?.search(query,signal)||[])
 const chatRefs=mentionField(input,{references,checkLength:false,buttonHost:$('#composer .flex'),
   enabled:()=>canUseAgent() && ['home','chat'].includes(view),
   machine:{
@@ -368,7 +369,7 @@ async function readState() {
       chatRefs.restore()
     }else if(workflowScope(updated)!==workflowScope(state)) leaveNote()
     if(state.cloud?.machineId!==updated.cloud?.machineId || state.cloud?.signedIn!==updated.cloud?.signedIn){
-      universe.lock()
+      universe?.lock()
       if(universeView){universeView.dispose();universeView=undefined;sections.delete('page')}
     }
     const previousDraft=firstDraft()
@@ -2400,9 +2401,10 @@ function pagePatch(){
   const replace=changed('page',[view,data])
   if(view==='universe' && replace) return ()=>{
     content.replaceChildren()
-    import('./universe-page.js').then(({universePage})=>{
+    import('./universe-page.js').then(({universePage,universeClient,universeHttp})=>{
       if(view!=='universe' || universeView) return
-      universeView=universePage(content,{client:universe,link:id=>'/universe'+(id?'/'+id:''),
+      universe??=universeClient(universeHttp('/v1/universe',()=>({Authorization:'Bearer '+token})))
+      universeView=universePage(content,{client:universe,runtime:universeRuntime,link:id=>'/universe'+(id?'/'+id:''),
         navigate:id=>navigate('universe',id),
         devices:()=>state.devices.filter(d=>d.platform!=='web' && !d.shared && d.accountId==='owner'),
         deviceScope:()=>state.cloud?.machineId,

@@ -204,7 +204,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   const sessions=hub.sessions=new ChatSessions(hub,metrics)
   const schedules=new Schedules(hub)
   const cloud=new CloudTasks(hub,{metrics,goals,schedules,assistance},cloudSend)
-  hub.universe=universeRuntime(hub,cloud)
+  hub.universe=universeRuntime(hub,cloud,{keychain:providerKey})
   hub.workspaceOwner=id=>cloud.pairingOwner(id)
   hub.workspacePool=id=>cloud.workspace.pool(hub.clipOwner(id))
   if(nativeMac && assistAdapter?.begin) assistance.trustEligible=d=>
