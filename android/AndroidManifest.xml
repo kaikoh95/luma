@@ -43,6 +43,7 @@
                 <data android:path="/workspace/remotes"/>
                 <data android:path="/workspace/remotes/browsers"/>
                 <data android:path="/workspace/remotes/desktops"/>
+                <data android:path="/workspace/remotes/beams"/>
                 <data android:path="/workspace/notes"/>
                 <data android:path="/workspace/notes/new"/>
                 <data android:path="/workspace/goals"/>

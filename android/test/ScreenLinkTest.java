@@ -27,7 +27,7 @@ public final class ScreenLinkTest {
         Set<String> paths = new HashSet<>(Arrays.asList("/home", "/goals", "/schedules",
                 "/clipboard", "/pair", "/usage", "/settings", "/workspace", "/chats", "/notes",
                 "/workflows", "/remotes", "/remotes/browsers", "/remotes/desktops", "/constellation", "/account"));
-        for (String page : new String[]{"chat", "chats", "remotes", "remotes/browsers", "remotes/desktops",
+        for (String page : new String[]{"chat", "chats", "remotes", "remotes/browsers", "remotes/desktops", "remotes/beams",
                 "notes", "notes/new", "goals", "schedules", "workflows", "clipboard", "universe", "advanced", "usage",
                 "settings", "account", "constellation", "history", "install"})
             paths.add("/workspace/" + page);

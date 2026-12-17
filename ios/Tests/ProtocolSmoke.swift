@@ -544,7 +544,7 @@ struct ProtocolSmoke {
             precondition(LumaURL(url, paired: false) == .screen([.notes, .workspace].contains(screen) ? screen : .home))
             precondition((try? Invitation(link)) == nil)
         }
-        let pagesToOpen = ["chat", "chats", "remotes", "remotes/browsers", "remotes/desktops",
+        let pagesToOpen = ["chat", "chats", "remotes", "remotes/browsers", "remotes/desktops", "remotes/beams",
                            "notes", "notes/new", "goals", "schedules", "workflows", "clipboard", "universe", "advanced",
                            "usage", "settings", "account", "constellation", "history", "install"]
         precondition(Set(LumaURL.WorkspacePage.allCases.map(\.rawValue)) == Set(pagesToOpen))

@@ -7,7 +7,7 @@ enum ScreenLink {
     BROWSERS("remotes/browsers", "/remotes/browsers"), DESKTOPS("remotes/desktops", "/remotes/desktops"),
     CONSTELLATION("constellation", "/constellation"), ACCOUNT("account", "/account"),
     WORKSPACE_CHAT("chat"), WORKSPACE_CHATS("chats"), WORKSPACE_REMOTES("workspace/remotes", "/remotes/browsers"),
-    WORKSPACE_BROWSERS("remotes/browsers"), WORKSPACE_DESKTOPS("remotes/desktops"),
+    WORKSPACE_BROWSERS("remotes/browsers"), WORKSPACE_DESKTOPS("remotes/desktops"), WORKSPACE_BEAMS("remotes/beams"),
     WORKSPACE_NOTES("notes"), WORKSPACE_NEW_NOTE("notes/new"), WORKSPACE_GOALS("goals"),
     WORKSPACE_SCHEDULES("schedules"), WORKSPACE_WORKFLOWS("workflows"), WORKSPACE_CLIPBOARD("clipboard"),
     WORKSPACE_UNIVERSE("universe"), WORKSPACE_ADVANCED("advanced"), WORKSPACE_USAGE("usage"), WORKSPACE_SETTINGS("settings"),

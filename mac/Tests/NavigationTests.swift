@@ -466,7 +466,7 @@ struct NavigationTests {
     }
 
     static func run() async throws {
-        let names = ["home", "overview", "chats", "browsers", "desktops", "pool", "goals", "clipboard", "schedules", "workflows", "activity", "notes", "universe", "advanced",
+        let names = ["home", "overview", "chats", "browsers", "desktops", "beams", "pool", "goals", "clipboard", "schedules", "workflows", "activity", "notes", "universe", "advanced",
                      "usage", "settings", "account", "install", "tailscale", "pair", "join"]
         precondition(Set(Screen.allCases.map(\.rawValue)) == Set(names))
         for name in names {
@@ -475,6 +475,7 @@ struct NavigationTests {
         precondition(Screen(url: URL(string: "luma://open/accounts")!) == .pool)
         precondition(Screen(url: URL(string: "luma://open/remotes")!) == .browsers)
         precondition(Screen(url: URL(string: "luma://open/remotes/browsers")!) == .browsers)
+        precondition(Screen(url: URL(string: "luma://open/remotes/beams")!) == .beams)
         precondition(Screen(url: URL(string: "luma://open/remotes/desktops")!) == .desktops)
         precondition(Screen(url: URL(string: "luma://open/settings/account")!) == .account)
         precondition(Screen(url: URL(string: "luma://open/settings/accounts")!) == .pool)

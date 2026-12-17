@@ -36,7 +36,7 @@ test('owner catalogue excludes unauthorized, offline and browser targets and nev
       platform:name==='Browser'?'web':'windows',capabilities:name==='Restricted'?[]:['note']}))}
   let calls=0
   const choices=referenceSource(()=>state,async()=>{calls++;return {notes:[{id:'note',text:'Title\nBody'}]}})
-  assert.deepEqual(choices().map(row=>row.name),['Review','PC','Read text'])
+  assert.deepEqual(choices().map(row=>row.name),['Beam','Review','PC','Read text'])
   assert.equal(calls,0)
   const read=choices.notes('Title',new AbortController().signal)
   state.account.id='member'

@@ -9,7 +9,7 @@ enum LumaURL: Equatable {
     // Each destination is a fixed portal page. Never forward a URL supplied
     // by the caller, a note identifier or a query string into the web view.
     enum WorkspacePage: String, CaseIterable {
-        case chat, chats, remotes, browsers = "remotes/browsers", desktops = "remotes/desktops"
+        case chat, chats, remotes, browsers = "remotes/browsers", desktops = "remotes/desktops", beams = "remotes/beams"
         case notes, newNote = "notes/new", goals, schedules, workflows, clipboard, universe, advanced
         case usage, settings, account, constellation, history, install
 

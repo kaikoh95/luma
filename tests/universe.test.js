@@ -131,6 +131,8 @@ test('a linked coordinator uses a one-use account lease and revocation closes st
     return Response.json(url.endsWith('/session_active')?live:[encrypted])
   }})
   await assert.rejects(runtime.enrollment('guest',{op:'start'}),/owner workspace/)
+  assert.match((await runtime.retrieve('mac','Consult @System'))[0].text,/Luma workspace pages/)
+  await assert.rejects(runtime.retrieve('guest','Consult @System'),/owner workspace/)
   const {challenge}=await runtime.enrollment('owner-link',{op:'start'})
   assert.equal(challenge,request.challenge)
   const pub=await crypto.subtle.importKey('spki',Buffer.from(request.publicKey,'base64url'),
