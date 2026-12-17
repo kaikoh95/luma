@@ -3,6 +3,19 @@ import {readIntent} from './observations.js'
 import {directNavigation, matchApp, webURL, multipleDestinations, wantsNavigation} from './navigation.js'
 export const windowsApps=['Notepad','Calculator','Paint','Explorer','Edge','Settings']
 export const windowsActions = ['note','timer','open_url','maps','clipboard','launch','window']
+export const mobile = ['note','timer','open_url','maps','clipboard','reminder','ask_ai']
+const androidActions=mobile.filter(action=>action!=='reminder')
+export const phoneActions=platform=>platform==='ios'?mobile:platform==='android'?androidActions:undefined
+export function phoneAI(device){
+  if(device?.accountId!=='owner' || device.shared!==false || !device.capabilities?.includes('ask_ai')) return
+  if(device.platform==='ios' && device.mobileAI?.apple===true) return 'Apple Intelligence'
+  if(device.platform==='android' && device.mobileAI?.gemini===true) return 'Gemini Nano'
+}
+const command=text=>text.trim().replace(/^(?:(?:hey |hi )?luma[,!]?\s+)?(?:(?:can|could|would) you\s+)?(?:please\s+)?/i,'')
+const aiCommand=/^ask device ai(?:[\s:]+([\s\S]*))?$/i
+// Reserve the full payload before scheduling, sequence splitting or inference.
+// An empty or invalid request must also stay out of external providers.
+export const devicePrompt=text=>aiCommand.test(command(text.trim().replace(/^on [^,\n]+,\s*/i,'')))
 export const desktop = ['note','timer','open_url','maps','clipboard','launch','volume','window','shortcut','browse']
 const names = {note:'Save note', maps:'Search Maps', clipboard:'Copy to clipboard', reminder:'Add undated reminder',
   launch:'Open', window:'Position window', shortcut:'Run Apple Shortcut', open_url:'Open link'}
@@ -43,6 +56,11 @@ export function validate(action, raw, device) {
   if (!['note','clipboard'].includes(action) && /[\r\n]/.test(value)) return reply('Use a single line for this action.')
   let summary
   switch (action) {
+    case 'ask_ai':
+      if(!phoneAI(device)) return reply('Choose a phone with available on-device AI on your own account.')
+      if(!value.isWellFormed() || /[\u0085\u2028\u2029]/u.test(value)) return reply('Use a single line of readable text.')
+      summary='Ask '+phoneAI(device)+' · '+value
+      break
     case 'timer':
       if (!/^\d+$/.test(value) || +value<1 || +value>86400) return reply('Choose between 1 second and 24 hours. Try “Set a 5 minute timer”.')
       summary = 'Start a timer for '+duration(+value)
@@ -88,9 +106,10 @@ export function validate(action, raw, device) {
   return { action, value, summary:summary || names[action]+' · '+value }
 }
 export function plan(text, device, devices) {
-  const cmd = text.trim().replace(/^(?:(?:hey |hi )?luma[,!]?\s+)?(?:(?:can|could|would) you\s+)?(?:please\s+)?/i,'')
+  const cmd = command(text)
   const action = (tag,val)=>validate(tag,val,device)
   let m
+  if ((m=cmd.match(aiCommand))) return action('ask_ai',m[1])
   if ((m=cmd.match(/^(?:(?:take|make|save|add|write|create) (?:a )?(?:quick )?)?note(?: down)?(?: that)?(?:\s*:\s*|\s+)([\s\S]+)$/i))) return action('note',m[1])
   if ((m=cmd.match(/^(?:copy(?: to (?:the )?clipboard)?|clipboard)(?:\s*:\s*|\s+)([\s\S]+?)(?: to (?:the )?clipboard)?$/i))) return action('clipboard',m[1])
   if ((m=cmd.match(/^(?:remind me to|(?:add |create )?(?:a )?reminder(?: to)?)[ :]+(.+)$/i))) return action('reminder',m[1])
@@ -118,7 +137,7 @@ export function plan(text, device, devices) {
   if (/^(?:help|hi|hello|hey|what can you do|commands|actions)$/.test(task)) {
     const examples={browse:'Open an HTTPS link in a browser',timer:'Set a 25 minute timer',note:'Note buy coffee',launch:device.platform==='windows'?'Open Calculator':'Open an installed app',maps:'Map Kyoto Station',
       reminder:'Remind me to call Sam',clipboard:'Copy hello',window:'Tile window left',volume:'Set volume to 30%',
-      shortcut:'Run shortcut Morning',open_url:'Open https://example.com'}
+      shortcut:'Run shortcut Morning',open_url:'Open https://example.com',ask_ai:'Ask device AI Suggest a title for my note'}
     return reply('Try one of these on '+device.name+'.\n\n'+device.capabilities.map(c=>'•  '+examples[c]).join('\n'))
   }
   return null
@@ -132,11 +151,12 @@ export function routeCommand(message,devices,selected) {
   // Ordinary prose (especially a note's contents) must remain literal.
   const query=!prefix && /^([^,\n]{1,240}?) (?:on|from) (?:my |the |our )?([^,\n]{1,60}?)[.!?]*$/i.exec(message)
   const read=query && ['resources','tmux'].includes(readIntent(query[1])) && query
-  const suffix=read || /^((?:open|launch|set|start|tile|move|run shortcut|mute|center|maximize)\b.+?) on (?:my |the )?(mac|macbook|windows|pc|linux|coordinator|base|hub)[.!?]*$/i.exec(message)
+  const suffix=read || /^((?:open|launch|set|start|tile|move|run shortcut|mute|center|maximize)\b.+?) on (?:my |the )?(mac|macbook|iphone|ipad|ios|android|phone|windows|pc|linux|coordinator|base|hub)[.!?]*$/i.exec(message)
   const link=/^send (https:\/\/\S+) to (?:my |the )?([^,\n]+)$/i.exec(message)
   if(!prefix && !suffix && !link) return {message,selected}
   const label=(prefix?.[1] || suffix?.[2] || link[2]).trim().toLowerCase()
-  const aliases={linux:['linux'],mac:['macos'],macbook:['macos'],windows:['windows'],pc:['windows']}
+  const aliases={linux:['linux'],mac:['macos'],macbook:['macos'],windows:['windows'],pc:['windows'],
+    iphone:['ios'],ipad:['ios'],ios:['ios'],android:['android'],phone:['ios','android']}
   const machines=devices.filter(d=>d.platform!=='web')
   const matches=machines.filter(d=>['base','coordinator','hub'].includes(label)?d.id===baseId:Object.hasOwn(aliases,label)?aliases[label].includes(d.platform):d.name.toLowerCase()===label)
   if(machines.some(d=>d.name.toLowerCase()===label && !matches.includes(d)))

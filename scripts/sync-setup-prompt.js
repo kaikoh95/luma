@@ -1,6 +1,6 @@
 // Generate both offline copies from the same installer used by the app and portal.
 import {readFileSync,writeFileSync} from 'node:fs'
-import {releaseBuild,releasePage,releasePrompt,webSetup} from '../web/release.js'
+import {releaseBuild,releasePage,releasePrompt,webSetup,repository} from '../web/release.js'
 
 const prompt=releasePrompt('',{dmg:true})
 if(!prompt || prompt.split(releasePage).length!==2) throw Error('Check the public setup prompt and release link.')
@@ -10,6 +10,8 @@ const systems=[['Mac','macos'],['Windows','windows'],['Linux','linux-x64']].map(
   const {familyRequirements,requirements,steps}=releaseBuild(key,{dmg:true})
   return '            <dt>'+label+'</dt><dd><strong>'+html(familyRequirements||requirements)+'</strong>. '+html(steps.join(' '))+'</dd>'
 })
+systems.push('            <dt>iOS</dt><dd><strong>iOS 17+ · Mac with Xcode 26.1+</strong>. Open the <a href="'+repository+'/tree/main/ios">iOS project</a>, select your signing team and run it on your iPhone. A free Apple Account works with Personal Team. Rebuild and install every 7 days.</dd>')
+systems.push('            <dt>Android</dt><dd><strong>Android 8+</strong>. Open the <a href="'+repository+'/tree/main/android">Android project</a> in Android Studio, select your phone and click Run. Or build a locally signed debug APK with Gradle and install it with adb.</dd>')
 systems.push('            <dt>Web</dt><dd><span id="web-install-note">'+html(webSetup)+'</span> <a href="/workspace">Open the web workspace</a>.</dd>')
 function sync(path,parts){
   const file=new URL('../'+path,import.meta.url)

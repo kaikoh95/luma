@@ -20,7 +20,7 @@ async function verify(portal){
   const styles=[...(portal?['workspace.css','workspace-organizer.css']:['app.css','panels.css','appearance.css']),
     'note-recorder.css','note-editor.css','note-source.css','workflows.css']
   const assets=[...styles,'workflows.js','workflow-plan.js','agent-routing.js','note-editor.js','note-rich.js','note-attachments.js','note-lines.js','note-source.js',
-    'note-passages.js','note-recorder.js','inter.woff2','diagram.js','diagram-export.js']
+    'note-passages.js','note-previews.js','note-recorder.js','inter.woff2','diagram.js','diagram-export.js']
   let loads=0
   await page.route('**/*',request=>{
     const url=new URL(request.request().url()),file=url.pathname.slice(1)

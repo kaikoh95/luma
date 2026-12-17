@@ -10,8 +10,8 @@ const url='https://example.org/garden?q=red+roses&page=1#result',task='Describe 
 const answer='The open tab shows roses.',followAnswer='Roses.'
 async function exercise({page,hub,origin,token}){
   const portal=!origin
-  const calls=[],pages=[],empty=async()=>[]
-  const browser={detect:()=>'/fixture',canOpenWindow:()=>portal,async live(path,signal,mode){
+  const calls=[],pages=[],empty=async()=>[],planning=Promise.withResolvers()
+  const browser={info:()=>({preferred:'Comet',selected:'Comet',available:['Google Chrome','Comet']}),detect:()=>'/fixture',canOpenWindow:()=>portal,async live(path,signal,mode){
     assert.equal(mode,'background')
     const context=await page.context().browser().newContext({offline:true,serviceWorkers:'block'})
     await context.route('**/*',route=>route.fulfill({contentType:'text/html',
@@ -32,6 +32,7 @@ async function exercise({page,hub,origin,token}){
   Object.assign(hub.ai,{info:()=>model,agentModel:()=>model,settings:async()=>({configs:{}}),
     discoverServers:async()=>({providers:[],servers:[]}),agentCompletion:async(_,prompt)=>{
       calls.push(JSON.parse(prompt.user))
+      if(calls.length===2) await planning.promise
       const step=calls.length===1?{tool:'liveBrowser',input:{op:'handoff'},answer:''}:
         {tool:'finish',input:{},answer:calls.length===2?answer:followAnswer}
       return {text:JSON.stringify(step),usage:{input:4,output:3}}
@@ -40,6 +41,7 @@ async function exercise({page,hub,origin,token}){
   await page.goto(portal?site+'/workspace/browsers':origin+'/browsers#token='+token)
   const library=page.locator('.browser-library')
   const panel=library.locator('.bl-tab')
+  await library.getByText(/Comet · Machine default/).waitFor()
   const button=name=>panel.getByRole('button',{name,exact:true})
   await library.getByRole('button',{name:'New browser'}).click()
   const address=library.getByRole('textbox',{name:'Website'})
@@ -84,9 +86,9 @@ async function exercise({page,hub,origin,token}){
   await panel.getByRole('textbox',{name:'Task for Luma'}).fill(task)
   assert.equal(calls.length,0)
   await button('Hand to Luma').click()
-  const review=page.locator('#agent-handoff')
-  await review.locator('.bs-photo img').waitFor()
-  await review.getByRole('button',{name:'Expand browser'}).click()
+  const review=page.locator('#agent-handoff'),dock=page.locator('#chat-browser-review')
+  await dock.locator('.bs-photo img').waitFor()
+  await dock.getByRole('button',{name:'Expand browser'}).click()
   const dialog=page.getByRole('dialog',{name:'Luma Browser'})
   await dialog.locator('.bs-photo img').waitFor()
   assert(await dialog.locator('.bs-photo img').evaluate(img=>img.naturalWidth>0))
@@ -95,7 +97,7 @@ async function exercise({page,hub,origin,token}){
   const launch=page.locator('.la-launch')
   const expand=popup.getByRole('button',{name:'Open browser',exact:true})
   await launch.click()
-  const frame=await review.locator('.bs-photo img').elementHandle()
+  const frame=await dock.locator('.bs-photo img').elementHandle()
   await expand.click()
   await dialog.locator('.bs-photo img').waitFor()
   assert(await frame.evaluate(el=>!!el.closest('dialog')),'A popup over the same chat reuses its current viewport')
@@ -111,7 +113,7 @@ async function exercise({page,hub,origin,token}){
   assert.match(page.url(),/chats/)
   assert(await popup.isVisible())
   await popup.locator('.la-view').click()
-  await review.locator('.bs-photo img').waitFor()
+  await dock.locator('.bs-photo img').waitFor()
   assert.equal(calls.length,1)
   await composer.fill(follow)
   await composer.press('Enter')
@@ -120,6 +122,16 @@ async function exercise({page,hub,origin,token}){
   assert.equal(calls.length,1,'A queued message must not approve or resume a paused browser')
   assert.equal(await composer.inputValue(),'')
   await review.getByRole('button',{name:'Hand back to agent',exact:true}).click()
+  const watching=page.locator('#chat-browser-live .br-frame img')
+  try{
+    await watching.waitFor()
+    assert(await watching.evaluate(img=>{
+      const dock=img.closest('#chat-remotes')
+      return img.naturalWidth>0 && dock.nextElementSibling.id==='controls' &&
+        dock.getBoundingClientRect().bottom<=document.querySelector('#controls').getBoundingClientRect().top+1
+    }))
+    if(process.env.LUMA_CAPTURE_TEST) await page.screenshot({path:'tmp/watching73-'+(portal?'portal':'app')+'.png'})
+  }finally{planning.resolve()}
   await page.getByText(answer,{exact:true}).first().waitFor()
   await page.getByText(followAnswer,{exact:true}).first().waitFor()
   await stop.waitFor({state:'hidden'})
@@ -131,9 +143,11 @@ async function exercise({page,hub,origin,token}){
   assert.equal(hub.data.chatRuns.length,2)
   assert.equal(hub.data.chatRuns.filter(row=>row.text===task).length,1)
   assert.equal(new Set(hub.data.chatRuns.map(row=>row.chatId)).size,1)
-  const result=page.locator(portal?'#transcript .br-result':'#content .br-result')
+  const result=page.locator('#chat-browser-results .br-result')
   const liveImage=result.locator('.bs-photo img')
   await liveImage.waitFor()
+  await watching.waitFor({state:'detached'})
+  if(process.env.LUMA_CAPTURE_TEST) await page.screenshot({path:'tmp/returned73-'+(portal?'portal':'app')+'.png'})
   const liveView=await result.locator('.br-surface').elementHandle()
   await result.getByRole('button',{name:'Open browser'}).click()
   assert(await liveView.evaluate(node=>!!node.closest('dialog')))

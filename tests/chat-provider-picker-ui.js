@@ -269,6 +269,15 @@ async function check({portal=false,floating=false,width,height,colorScheme}){
   await permission.selectOption('read')
   await apply.click()
   assert.deepEqual(await fields(),{agentPermission:'read',agentRevision:'v2'})
+  await page.evaluate(async()=>{
+    const {chatAgent}=await import('/agent-routing.js')
+    f.context.agent=chatAgent({enabled:false,canConfigure:true,revision:'v3',
+      phoneProviders:[{target:f.context.target,id:'phone:ios',revision:'on-device',name:'Apple Intelligence'}]},f.context.target)
+    f.picker.sync(f.context)
+  })
+  assert.deepEqual(await fields(),{agentChoice:{id:'phone:ios',revision:'on-device'}})
+  await update({agent:{chatProviders:true,canConfigure:true,enabled:true,revision:'v4',name:'New provider'}})
+  await assert.rejects(fields(),/Review chat settings/)
   assert(await page.evaluate(()=>f.queries.every(q=>q.op==='chatProviders' && ['mac','other-machine'].includes(q.target))))
   assert.equal(await page.evaluate(()=>JSON.stringify(localStorage)),'{}')
   if(floating) await panelCheck(page)
@@ -283,9 +292,9 @@ async function workflowCheck(page,width){
     editor.innerHTML='<button>AI settings</button>'
     document.body.append(editor)
     editor.showModal()
-    const state=window.workflow={requests:[],host:'peer',open({choice,inherited,delay,saved}={}){
+    const state=window.workflow={requests:[],host:'peer',open({choice,inherited,delay,saved,phone}={}){
       state.abort=new AbortController()
-      state.result=workflowProviderPicker({target:'peer',machine:'Design Mac',signal:state.abort.signal,choice,inherited,
+      state.result=workflowProviderPicker({target:'peer',machine:phone?'Personal phone':'Design Mac',signal:state.abort.signal,choice,inherited,phone,
         async discover(data,signal){
           state.requests.push(data)
           state.signal=signal
@@ -376,6 +385,13 @@ async function workflowCheck(page,width){
   await button('Machine default').click()
   assert.deepEqual(await result(),{choice:null})
   await page.evaluate(()=>{workflow.host='mac'})
+  await open({phone:true})
+  assert.match(await dialog.innerText(),/Studio on the coordinator.*Actions run on Personal phone/)
+  await button('Cancel').click()
+  await open({phone:true,choice:{id:'phone:ios'}})
+  assert.match(await dialog.innerText(),/Luma will pause for review/)
+  await button('Machine default').click()
+  assert.deepEqual(await result(),{choice:null})
   await open({choice})
   await button('Try again').waitFor()
   assert(await provider.isHidden(),'Never offer the coordinator as a replacement')

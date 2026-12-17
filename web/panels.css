@@ -481,11 +481,11 @@ details.agent-trace[open]{padding-bottom:12px}
 .chat-output .agent-file{border:0;margin:8px 0 0;padding:0;gap:3px;background:none}
 .chat-output .agent-file button:first-child{border-radius:9px;padding:4px 6px;flex:0 1 auto}
 .chat-output .agent-file button:first-child:hover{background:var(--paper)}
-.chat-output[data-kind=file]{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;column-gap:8px}
-.chat-output[data-kind=file]>:not(.agent-file,.output-toggle){width:100%;min-width:0}
+.chat-output[data-kind=file]>.output-body:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;column-gap:8px}
+.chat-output[data-kind=file]>.output-body>:not(.agent-file,.output-toggle){width:100%;min-width:0}
 @media(max-width:670px){
   .chat-turn>.chat-outputs:not([hidden]){margin-inline-start:0}
-  .chat-output[data-kind=file]{display:block}
+  .chat-output[data-kind=file]>.output-body:not([hidden]){display:block}
   .chat-output .agent-file button:first-child{flex:1}
   .chat-output .output-toggle{width:100%;min-height:40px}
 }
@@ -622,6 +622,7 @@ details.agent-trace[open]{padding-bottom:12px}
 #decision-value:focus-visible,#decision-status:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 #decision-status{font-size:13px;margin:9px 0 12px;color:color-mix(in srgb,var(--dim),var(--ink) 35%)}
 .decision-buttons{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+#decision-scope{margin-top:8px;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
 .decision-buttons .btn{min-height:40px;padding:8px 12px;font-size:13px}
 #decision-takeover{color:color-mix(in srgb,var(--teal) 72%,var(--ink));background:var(--mint)}
 #decision-review,.decision-buttons [data-do]{background:transparent}
@@ -629,7 +630,7 @@ details.agent-trace[open]{padding-bottom:12px}
 @media(max-width:560px){
   #agent-decision{padding:13px}
   .agent-trace~#agent-decision{margin-inline-start:-50px}
-  .decision-buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .decision-buttons{display:grid;align-items:stretch;grid-template-columns:repeat(2,minmax(0,1fr))}
   .decision-buttons .btn{min-height:44px;padding-inline:6px;white-space:normal}
-  .decision-buttons:has(#decision-takeover) #decision-once,.decision-buttons:not(:has(#decision-once)) #decision-review{grid-column:1/-1}
+  .decision-buttons:has(#decision-takeover):not(:has(#decision-chat)) #decision-once,.decision-buttons:not(:has(#decision-once)) #decision-review{grid-column:1/-1}
 }

@@ -57,9 +57,16 @@ async function desktop(platform,manual=false){
     window.fetch=async(path,init)=>{
       if(path==='/v1/state') return Response.json(state)
       const body=JSON.parse(init.body||'{}')
+      if(path==='/v1/sessions' && body.op==='respond' && manual){
+        f.decision=body.decision
+        const agent=state.chatSessions[0].agent
+        delete agent.handoff
+        agent.serial++
+        return Response.json({ok:true})
+      }
       if(path==='/v1/sessions' && body.op==='status' && manual){
         const session=structuredClone(state.chatSessions[0])
-        Object.assign(session.agent.handoff,{message:'Review the layout',machineId:'desk',machine:remote.name,
+        if(session.agent.handoff) Object.assign(session.agent.handoff,{message:'Review the layout',machineId:'desk',machine:remote.name,
           action:'Keep personal information off screen.',canRequestScreen:true})
         return Response.json({session})
       }
@@ -348,6 +355,11 @@ try{
   await remotes.evaluate(()=>fixture.approve())
   await refresh(remotes)
   await remotes.waitForFunction(()=>document.getElementById('live-frame')?.naturalWidth===320)
+  await remotes.evaluate(()=>window.lumaNavigate('chats'))
+  await remotes.waitForFunction(()=>fixture.calls.some(d=>d.op==='heartbeat' && d.id==='view' && d.target==='desk'))
+  assert.equal(await remotes.locator('#live-frame[src]').count(),0)
+  await remotes.evaluate(()=>window.lumaNavigate('desktops'))
+  await remotes.waitForFunction(()=>document.getElementById('live-frame')?.naturalWidth===320)
   await machine.getByRole('button',{name:'View screen'}).click()
   await remotes.locator('#live-assist.expanded').waitFor()
   await action(remotes,'zoom').click()
@@ -389,7 +401,7 @@ try{
   await remotes.evaluate(()=>window.lumaNavigate('desktops'))
   await machine.getByRole('button',{name:'Stop sharing'}).click()
   await remotes.locator('#live-frame').waitFor({state:'detached'})
-  const operations=await remotes.evaluate(()=>fixture.calls.filter(d=>d.op!=='frame'))
+  const operations=await remotes.evaluate(()=>fixture.calls.filter(d=>!['frame','heartbeat'].includes(d.op)))
   assert.deepEqual(operations.map(d=>d.op),['request','goal','takeover','resumeGoal','stopGoal','goal','stopGoal','stop'])
   assert(operations.every(c=>c.target==='desk'))
   assert(operations.slice(1,5).every(c=>c.chatId===threads[1].id && c.id==='view'))
@@ -415,8 +427,19 @@ try{
   await refresh(manual)
   await manual.getByText(/Agent steps are off/).waitFor()
   assert(await action(manual,'task').isHidden())
-  await manual.locator('#handoff-stop').press('Enter')
+  // Older coordinators must still require Stop. An explicit manual-only
+  // grant can be handed back while the same person continues watching.
+  assert(await manual.isDisabled('#handoff-confirm'))
+  await manual.evaluate(()=>{fixture.a.session.manual=true})
+  await refresh(manual)
   await manual.locator('#handoff-confirm:enabled').waitFor()
+  await manual.locator('#handoff-confirm').press('Enter')
+  await manual.waitForFunction(()=>fixture.decision==='continue')
+  await manual.locator('#handoff-request').waitFor({state:'hidden'})
+  await manual.waitForFunction(()=>document.getElementById('live-frame')?.naturalWidth===320)
+  assert(await action(manual,'task').isHidden())
+  await manual.locator('.live-bar [data-do="assist-stop"]').press('Enter')
+  await manual.locator('#live-frame').waitFor({state:'detached'})
   assert.deepEqual(await manual.evaluate(()=>fixture.calls.filter(d=>d.op!=='frame').map(d=>d.op)),['request','stop'])
   await done(manual)
   assert.deepEqual(errors,[])
@@ -429,7 +452,7 @@ await portalFixture(async({page,cloud,desk,web,chatId,turnId,open,settled,refres
   const calls=[]
   const turn={chatId,turnId,target:desk.id,state:'running',updatedAt:new Date().toISOString(),detail:'You have control',
     agent:{steps:[],provider:'Fixture',serial:1,handoff:{kind:'computer',id:'manual'}}}
-  let manual=false
+  let manual=false,decision
   const image=await page.evaluate(()=>{
     const canvas=document.createElement('canvas')
     canvas.width=320
@@ -447,9 +470,15 @@ await portalFixture(async({page,cloud,desk,web,chatId,turnId,open,settled,refres
       }
       return snapshot
     }
+    if(request.op==='sessions' && request.data.op==='respond' && manual){
+      decision=request.data.decision
+      delete turn.agent.handoff
+      turn.agent.serial++
+      return {ok:true}
+    }
     if(request.op==='sessions' && request.data.op==='status' && manual){
       const session=structuredClone(turn)
-      Object.assign(session.agent.handoff,{message:'Review the layout',machineId:desk.id,machine:screen.name,
+      if(session.agent.handoff) Object.assign(session.agent.handoff,{message:'Review the layout',machineId:desk.id,machine:screen.name,
         action:'Keep personal details off screen.',canRequestScreen:true})
       return {session}
     }
@@ -461,6 +490,7 @@ await portalFixture(async({page,cloud,desk,web,chatId,turnId,open,settled,refres
       return a
     }
     if(body.op==='frame') return {image,work:a.session.work}
+    if(body.op==='heartbeat') return {ok:true}
     if(body.op==='plan') return {plan:'plan',steps:['Scroll down']}
     if(body.op==='discard') return {ok:true}
     if(body.op==='stop'){a.session=null;return {ok:true}}
@@ -523,8 +553,32 @@ await portalFixture(async({page,cloud,desk,web,chatId,turnId,open,settled,refres
   await page.locator('#live-feedback').filter({hasText:'Agent steps are off'}).waitFor()
   assert(await action(page,'task').isHidden())
   assert(await page.locator('#handoff-confirm').isDisabled())
-  await page.locator('#handoff-stop').press('Enter')
+  a.session.manual=true
+  await refresh()
   await page.locator('#handoff-confirm:enabled').waitFor()
+  await page.locator('#handoff-confirm').press('Enter')
+  // The request button is already hidden while sharing. The card disappears
+  // after the coordinator receives Continue and clears the handoff marker.
+  await page.locator('#agent-handoff').waitFor({state:'hidden'})
+  await settled()
+  assert.equal(decision,'continue')
+  await page.waitForFunction(()=>document.getElementById('live-frame')?.naturalWidth===320)
+  assert(await action(page,'task').isHidden())
+  const starts=calls.filter(c=>c.op==='request').length
+  await action(page,'zoom').click()
+  await page.locator('#live-assist.expanded').waitFor()
+  await page.evaluate(()=>location.hash='machines')
+  await poolControl.filter({hasText:'View screen'}).waitFor()
+  assert.equal(await page.locator('#live-assist.expanded').count(),0,'A hidden viewer must release its keyboard focus trap')
+  for(let i=0;i<80 && !calls.some(c=>c.op==='heartbeat');i++) await page.waitForTimeout(50)
+  assert(calls.some(c=>c.op==='heartbeat' && c.target===desk.id && c.id===a.session.id))
+  assert.equal(await page.locator('#live-frame[src]').count(),0)
+  await poolControl.press('Enter')
+  await page.waitForFunction(()=>document.getElementById('live-frame')?.naturalWidth===320)
+  assert.equal(await action(page,'zoom').innerText(),'Expand')
+  assert.equal(calls.filter(c=>c.op==='request').length,starts)
+  await page.locator('.live-bar [data-do="assist-stop"]').press('Enter')
+  await page.locator('#live-frame').waitFor({state:'detached'})
   await fit(page)
   assert.equal(history().revision,saved)
   assert(!await page.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}).includes('week view')))

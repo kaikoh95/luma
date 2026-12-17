@@ -2,7 +2,7 @@
 // The app version describes this build. Installation links follow the latest public release.
 import {platforms,installSteps,setupPrompt} from './builds.js'
 export const repository='https://github.com/kaikoh95/luma'
-export const releaseTag='v0.6.72'
+export const releaseTag='v0.6.73'
 export const releasePage=repository+'/releases/latest'
 export const assetRoot=releasePage+'/download/'
 export const macDiskImage='Luma-macOS-arm64.dmg'
@@ -23,7 +23,8 @@ export function releasePrompt(platform='',options={}){
   const installers=(build?[platform]:Object.keys(packages)).map(key=>releaseBuild(key,options))
   const files=installers.map(({requirements,file,sums})=>requirements+' · '+file+' · '+sums)
   return setupPrompt('Help me install the latest Luma release'+(build?' for '+build.title:'')+' from GitHub.',[
-    ...(!build?['On a phone or tablet, open '+workspace+' instead. '+webSetup]:[]),
+    ...(!build?['On a phone or tablet, open '+workspace+'. '+webSetup,
+      'To receive actions on a phone, build and sign the iOS or Android app from '+repository+'/blob/main/docs/mobile.md. Use my own developer signing identity. I will handle signing and pairing. Use the phone’s access screen to discover actions and on-device AI. Only offer models the phone reports as ready.']:[]),
     releasePage,
     'Open that link once and record the published tag. Get only the matching installer and checksum list from that same tag. Compare the SHA-256 with the exact filename’s entry before extracting or opening the file. Stop if anything is missing or the hash differs.',
     files.join('\n'),

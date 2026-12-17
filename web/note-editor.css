@@ -23,8 +23,8 @@ dialog:has(.note-editor)>div{padding:22px}
   caret-color:var(--ne-focus);letter-spacing:-.012em;box-shadow:0 2px 6px #10291c04;scroll-margin-block:14px
 }
 .note-editor .ne-draft::placeholder{color:var(--ne-copy);opacity:.95}
-.note-editor :is(.ne-draft,.ne-write textarea):focus{outline:2px solid var(--ne-focus);outline-offset:1px}
-.note-editor :is(.ne-boundary,.ne-write,.ne-confirm) p{margin:0;color:var(--ne-copy);font-size:12.5px;line-height:1.5}
+.note-editor :is(.ne-draft,.ne-write textarea,.ne-history textarea):focus{outline:2px solid var(--ne-focus);outline-offset:1px}
+.note-editor :is(.ne-boundary,.ne-write,.ne-history,.ne-confirm) p{margin:0;color:var(--ne-copy);font-size:12.5px;line-height:1.5}
 .note-editor .ne-boundary{margin:8px 2px 15px}
 .note-editor .ne-boundary p{flex:1 1 200px}
 .note-editor .ne-boundary kbd{font:inherit;font-weight:600;color:var(--ne-accent)}
@@ -49,29 +49,29 @@ dialog:has(.note-editor)>div{padding:22px}
 .note-editor .ne-btn:disabled{opacity:.56;cursor:default}
 .note-editor .ne-btn:hover:enabled{border-color:currentColor}
 .note-editor .ne-primary:hover:enabled{background:#075d51;border-color:transparent}
-.note-editor :is(.ne-btn,.ne-consent input,.ne-choices input):focus-visible{outline:2px solid var(--ne-focus);outline-offset:2px}
+.note-editor :is(.ne-btn,.ne-choices input):focus-visible{outline:2px solid var(--ne-focus);outline-offset:2px}
 /* The summary sits inside horizontal padding. Follow the rounded disclosure
    itself, and leave its controls with their own focus rings once inside. */
 .note-editor details:has(>summary:focus-visible){outline:2px solid var(--ne-focus);outline-offset:2px}
 .note-editor details:has(>summary:focus-visible)>summary{outline:none}
-.note-editor .ne-write{margin-top:10px;padding:0 14px;border:1px solid var(--ne-line);border-radius:16px}
-.note-editor .ne-write summary{
+.note-editor :is(.ne-write,.ne-history){margin-top:10px;padding:0 14px;border:1px solid var(--ne-line);border-radius:16px}
+.note-editor :is(.ne-write,.ne-history) summary{
   list-style:none;cursor:pointer;display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;
   gap:3px 9px;align-items:center;padding:13px 0;border-radius:8px;font-weight:560
 }
-.note-editor .ne-write summary::-webkit-details-marker{display:none}
-.note-editor .ne-write summary svg{color:var(--ne-accent)}
-.note-editor .ne-write summary::after{
+.note-editor :is(.ne-write,.ne-history) summary::-webkit-details-marker{display:none}
+.note-editor :is(.ne-write,.ne-history) summary svg{color:var(--ne-accent)}
+.note-editor :is(.ne-write,.ne-history) summary::after{
   content:"";grid-column:4;grid-row:1;width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;
   transform:translate(-2px,-2px) rotate(45deg)
 }
-.note-editor .ne-write[open] summary::after{transform:translate(-2px,2px) rotate(225deg)}
+.note-editor :is(.ne-write,.ne-history)[open] summary::after{transform:translate(-2px,2px) rotate(225deg)}
 .note-editor .ne-model{min-width:0;color:var(--ne-copy);font-size:12px;text-align:end;font-weight:450}
 .note-editor :is(.ne-plan,.ne-result){padding:12px 0 14px;border-top:1px solid var(--ne-line)}
 .note-editor .ne-plan fieldset{border:none;min-width:0;padding:0;margin:0}
 .note-editor .ne-plan legend,.note-editor .ne-caption{padding:0;margin:0 0 8px;font-size:13px;font-weight:560}
 .note-editor .ne-choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
-.note-editor .ne-choices label,.note-editor .ne-consent{
+.note-editor .ne-choices label{
   cursor:pointer;display:flex;align-items:center;gap:7px;min-width:0;color:var(--ne-text);font-size:13px;
   line-height:1.45;margin:0;font-weight:490
 }
@@ -82,8 +82,17 @@ dialog:has(.note-editor)>div{padding:22px}
   margin:0;padding:0;border:0;cursor:pointer
 }
 .note-editor p.ne-description{margin-top:8px}
-.note-editor .ne-consent{align-items:flex-start;gap:10px;margin:12px 0}
-.note-editor .ne-consent input[type=checkbox]{margin-top:1px;width:18px;height:18px}
+.note-editor p.ne-scope{margin:12px 0}
+.note-editor .ne-history-count,.note-editor .ne-history-status{font-size:12px;font-weight:450;color:var(--ne-copy);text-align:end}
+.note-editor .ne-history-status{padding:10px 0;text-align:start}
+.note-editor .ne-history-list>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center;padding:6px 0;border-top:1px solid var(--ne-line)}
+.note-editor .ne-history-list [data-preview-id]{display:grid;text-align:start;justify-content:stretch;gap:3px;padding:9px 11px;white-space:normal}
+.note-editor .ne-history-list [aria-pressed=true]{color:var(--ne-accent);background:var(--ne-tint)}
+.note-editor .ne-history-list strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:560}
+.note-editor .ne-history-list small{font-size:12px;color:var(--ne-copy);overflow-wrap:anywhere}
+.note-editor .ne-history-list p{grid-column:1/-1}
+.note-editor .ne-history-list button+button{font-size:12px;padding:8px;color:var(--ne-error);background:transparent}
+@media(max-width:480px){.note-editor .ne-history .ne-history-count{grid-row:2;grid-column:2;text-align:start}}
 .note-editor .ne-result p.ne-changed{margin-bottom:9px;color:var(--ne-accent);font-weight:520}
 .note-editor .ne-result textarea+p{margin:9px 0}
 .note-editor .ne-format{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin:10px 0 12px}
@@ -99,8 +108,8 @@ dialog:has(.note-editor)>div{padding:22px}
 .note-editor .ne-body[inert]:has(+.ne-confirm:not([hidden])) .ne-foot{display:none}
 @container note (max-width:520px){
   .note-editor .ne-choices,.note-editor .ne-result .ne-buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
-  .note-editor .ne-write summary{grid-template-columns:auto 1fr auto}
-  .note-editor .ne-write summary::after{grid-column:3}
+  .note-editor :is(.ne-write,.ne-history) summary{grid-template-columns:auto 1fr auto}
+  .note-editor :is(.ne-write,.ne-history) summary::after{grid-column:3}
   .note-editor .ne-model{grid-column:2/3;text-align:start}
   .note-editor .ne-btn,.note-editor .ne-choices label{min-height:44px;padding:8px}
   .note-editor :is(.ne-foot,.ne-confirm) button{flex:1 1 auto}
@@ -185,7 +194,7 @@ dialog:has(.note-editor)>div{padding:22px}
 /* A pointer should place just the caret. A keyboard or assistive focus
    change restores the ring, including when the editor has not yet been used. */
 @media not (forced-colors:active){
-  .note-editor :is(.ne-rich,.ne-draft,.ne-write textarea)[data-quiet-focus]:focus{outline:none!important}
+  .note-editor :is(.ne-rich,.ne-draft,.ne-write textarea,.ne-history textarea)[data-quiet-focus]:focus{outline:none!important}
 }
 :is(.note-editor,.nl-read) .ne-line{margin:0;position:relative;min-height:1.6em}
 :is(.note-editor,.nl-read) .ne-line strong{font-weight:710;color:inherit}
@@ -226,6 +235,20 @@ dialog:has(.note-editor)>div{padding:22px}
 /* The library stays mounted so the query, keyboard focus and page survive. */
 :is(#content,#organizer):has(>.note-page)>:not(.note-page){display:none!important}
 .note-page{margin:0 auto 32px;width:100%;min-width:0;animation:ne-enter .22s ease-out}
+.note-page[hidden],#alerts>.ne-background button[hidden]{display:none!important}
+#alerts>.ne-background{padding-block:5px;flex-wrap:wrap;gap:4px 10px}
+#alerts>.ne-background>span{flex:1 1 auto;font-weight:550}
+#alerts>.ne-background [role=timer]:not(:empty){margin-inline-start:8px;font-variant-numeric:tabular-nums}
+#alerts>.ne-background button{
+  min-height:40px;border:none;border-radius:10px;padding-inline:8px;
+  background:none;color:inherit;font:inherit;font-weight:600;cursor:pointer
+}
+#alerts>.ne-background button:first-of-type{background:color-mix(in srgb,currentColor 10%,transparent)}
+#alerts>.ne-background button:hover{text-decoration:underline;text-underline-offset:3px}
+#alerts>.ne-background button:focus-visible{outline-offset:-2px}
+@container alerts (max-width:420px){
+  #alerts>.ne-background:has(button:first-of-type:not([hidden]))>span{flex-basis:100%}
+}
 .note-page .ne-body{min-width:0}
 .note-page .ne-head{margin-block:4px 22px}
 .note-page .ne-sync{font-size:12px;display:inline-flex;align-items:center;gap:6px;color:var(--ne-copy)}

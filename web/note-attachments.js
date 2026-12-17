@@ -44,7 +44,7 @@ async function pdfText(data,check){
   }finally{await loading.destroy().catch(()=>{})}
 }
 
-export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocked,place,ask}){
+export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocked,place,ask,onActivity}){
   const urls=new Set()
   let active=true,busy=false,cancelled=false
   const live=()=>active && host.isConnected
@@ -90,6 +90,7 @@ export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocke
       rows.inert=false
       if(mutate && live()) lock(false)
       host.hidden=!list().length && notice.hidden
+      if(live()) onActivity?.()
     }
   }
   async function verifiedBytes(file){
@@ -231,5 +232,5 @@ export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocke
     return transfer(true,async()=>{for(const file of files) await upload(file,anchor)})
   }
   render()
-  return {add,excerpt,dispose(){active=false;release()}}
+  return {add,excerpt,get busy(){return busy},get failed(){return status.classList.contains('nf-error')},dispose(){active=false;release()}}
 }

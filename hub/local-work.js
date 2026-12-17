@@ -80,9 +80,11 @@ const epochs=new WeakMap(),noteVersions=new WeakMap()
 function noteVersion(note){
   // The attachment list is replaced on every file addition or removal.
   const saved=noteVersions.get(note)
-  if(saved && saved.text===note.text && saved.attachments===note.attachments) return saved.hash
-  const hash=createHash('sha256').update(JSON.stringify([note.text,note.attachments])).digest('base64url')
-  noteVersions.set(note,{text:note.text,attachments:note.attachments,hash})
+  const {text,attachments,draft,published}=note
+  if(saved && saved.text===text && saved.attachments===attachments &&
+     saved.draft===draft && saved.published===published) return saved.hash
+  const hash=createHash('sha256').update(JSON.stringify([text,attachments,draft,published])).digest('base64url')
+  noteVersions.set(note,{text,attachments,draft,published,hash})
   return hash
 }
 export function localWorkStatus(hub,pool){

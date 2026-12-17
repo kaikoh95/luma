@@ -32,7 +32,9 @@ try{
       {...saved,saved:'Not saved.md'},{kind:'browser',title:'Checked page',state:'done',detail:'https://example.invalid/'}]}
     const turn={chatId:'c',turnId:'one',state:'complete',target:'mac',agent:receipt}
     const data={self:'mac',account:{id:'owner',role:'owner'},profile:{},devices:[device],managedDevices:[],accounts:[],
-      jobs:[],timers:[],clips:[],goals:[],schedules:[],notes:[],addresses:[],shares:[],chatSessions:[turn],
+      jobs:[{id:'r',from:'mac',target:'mac',status:'done',action:'note',summary:'Saved a note',
+        result:'Attached to History',createdAt:new Date().toISOString()}],
+      timers:[],clips:[],goals:[],schedules:[],notes:[],addresses:[],shares:[],chatSessions:[turn],
       pool:{id:'pool',machines:[],offers:[],reserve:{}},agent:{enabled:true,name:'Local',canConfigure:true,tools:[]}}
     const before={turnId:'before',text:'First',reply:'Older version',phase:'complete',received:true,target:'mac',
       agent:{provider:'Local',steps:[saved],files:[file]}}
@@ -60,11 +62,20 @@ try{
   await page.goto(origin)
   const outputs=page.locator('.chat-outputs'),card=outputs.locator('[data-kind=file]')
   const toggle=card.locator('.output-toggle')
-  await toggle.waitFor()
+  const saved=card.locator('.output-tag'),action=outputs.locator('[data-kind=action]'),browserCard=outputs.locator('[data-kind=browser]')
+  await saved.waitFor()
   assert.equal(await outputs.count(),1)
   assert.equal(await outputs.locator('.chat-output').count(),3)
   assert.equal(await page.locator('.agent-file').count(),1)
-  assert.match(await outputs.locator('[data-kind=action]').innerText(),/Office & Studio.*<img src=\/trap>/s)
+  assert.equal(await outputs.locator('.output-tag[aria-expanded=false]').count(),3)
+  assert.equal(await outputs.locator('.output-body:visible').count(),0)
+  assert(await outputs.evaluate(el=>[...el.querySelectorAll('.output-tag')].every(b=>b.offsetHeight<=46 && b.scrollWidth<=b.clientWidth+1)))
+  await action.locator('.output-tag').press('Space')
+  assert.match(await action.innerText(),/Office & Studio.*<img src=\/trap>/s)
+  await browserCard.locator('.output-tag').press('Enter')
+  assert.match(await browserCard.innerText(),/https:\/\/example.invalid/)
+  await saved.press('Enter')
+  await toggle.waitFor()
   assert.equal(await page.locator('.chat-turn :is(a,img:not(.orb img),script)').count(),0)
   assert.equal(await page.evaluate(()=>fixture.posts.length),0)
   await page.fill('#input','Leave my draft')
@@ -97,7 +108,8 @@ try{
   assert.equal(await outputs.count(),0)
   await page.evaluate(()=>{fixture.resume();fixture.offline=false;fixture.delay=false})
   await tick(page)
-  await toggle.waitFor()
+  await saved.waitFor()
+  assert(await toggle.isHidden())
   assert.equal(await card.locator('.output-text').count(),0)
   assert.equal(await page.evaluate(()=>fixture.posts.length),4)
   // A live browser result is a shortcut to the existing controls only.
@@ -110,6 +122,7 @@ try{
   })
   await tick(page)
   const jump=page.getByRole('button',{name:'View tab controls'})
+  await outputs.locator('[data-kind=browser]:has(.output-jump:not([hidden])) .output-tag').press('Enter')
   await jump.press('Enter')
   assert.ok(await page.locator('#session-takeover').evaluate(el=>document.activeElement===el))
   assert.equal(await page.evaluate(()=>fixture.posts.length),4)
@@ -122,6 +135,11 @@ try{
   await page.evaluate(()=>{fixture.data.account.role='owner';fixture.data.pool.id='second'})
   await tick(page)
   assert.equal(await outputs.count(),0)
+  await page.reload()
+  await action.locator('.output-tag').press('Enter')
+  await action.getByRole('button',{name:'View in History'}).press('Enter')
+  await page.locator('#activity-history [data-job=r]:focus').waitFor()
+  assert.equal(await page.evaluate(()=>fixture.posts.length),0)
   assert.deepEqual(errors,[])
   console.log('PASS Desktop Agent results · typed receipts, on-demand verified file, no automatic reads, literal markup, keyboard, 320px, draft, stale and revoked access')
 }finally{await browser.close()}

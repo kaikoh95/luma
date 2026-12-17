@@ -39,6 +39,7 @@ export async function pairedBrowser(t,{browser,plan,desktop=false,legacy=false})
   await poll()
   const catalog=await actor.call('agent',{op:'chatProviders',target})
   assert.equal(catalog.host,target)
+  if(browser.info && !legacy) assert.deepEqual(catalog.browserInfo,browser.info())
   const ids={chatId:randomUUID(),turnId:randomUUID()}
   const run=()=>actor.call('ask',{target,...ids,text:'Review the garden',agent:true,modelFirst:true,luma:true,background:true,
     agentChoice:{id:catalog.defaultProvider,revision:catalog.revision}})

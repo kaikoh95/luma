@@ -24,7 +24,7 @@ import {accountMachines,checkDelegate,checkLuma,lumaInstructions,lumaTitles,luma
 import {draftReply,proposedDraft,scheduleDraft} from './agent-drafts.js'
 import {browserMention,wantsNavigation} from './navigation.js'
 import {eligible,matchesIntent,separateSteps} from './requests.js'
-import {plan,routeCommand,windowsApps} from './planner.js'
+import {phoneAI,plan,routeCommand,windowsApps} from './planner.js'
 import {checkTarget,routing} from './destinations.js'
 import {deviceSequence,verifyDeviceStep} from './agent-actions.js'
 import {ProviderError} from './providers.js'
@@ -73,7 +73,7 @@ const system=[
 ].join(' ')
 const builtins=[
   ['machines.inspect','Check paired machines','{offset?} List permitted machines, including the coordinator and request origin, with resources and actions.'],
-  ['machines.act','Run a device action','{command,machine?} One command such as Open Calendar, Note hello, Set a 5 minute timer, Open Safari and go to https://example.org/. Use a listed device ID. Wait for the receipt. Some requests need review.'],
+  ['machines.act','Run a device action','{command,machine?} One command such as Open Calendar, Note hello, Set a 5 minute timer, Open Safari and go to https://example.org/. Use a listed device ID. On phones use Map <place>, Copy <text>, Remind me to <task>, or Ask device AI <question> only for advertised actions. Wait for the receipt. Some requests need review.'],
   ['apps.search','Find installed apps','{query,machine?,offset?} Search application and browser names on your own machine.'],
   ['notes.search','Search Luma notes','{query,offset?} Find excerpts around matches in the owner’s Luma notes.'],
   ['schedules.list','Check schedules','{offset?} List this sender’s scheduled goals and next run times.'],
@@ -260,7 +260,22 @@ export class AgentRuntime{
     const ready=!!(enabled && allowed && model?.enabled && model.name===name),canConfigure=this.canConfigure(self)
     const support=ready && canConfigure && this.cache?.workers?.find(p=>p.id===provider && p.available)?.options
     const permissions=this.hub.data.workerPreferences?.[provider]?.permissions
+    // A phone can answer its own text turns even with the coordinator off.
+    // Keep the scoped choice separate from the global Agent enablement.
+    const phoneProviders=[],browserHosts=[]
+    if(canConfigure) for(const d of this.hub.devices(self)){
+      if(d.online && !d.shared && ['macos','linux','windows'].includes(d.platform)){
+        const info=d.id===baseId?this.browser.info?.():this.machines.chatInventory?.(d.id)?.browserInfo
+        if(info?.selected || info?.preferred) browserHosts.push({target:d.id,...info})
+      }
+      const name=d.online && phoneAI(d)
+      if(!name) continue
+      const view=this.chatView(d.id,this.phoneHost(d,name))
+      phoneProviders.push({target:d.id,name,id:view.defaultProvider,revision:view.revision})
+    }
     return {enabled:ready,startInAgent:startInAgent===true,provider,name:model?.name||name||'Unavailable',
+      ...(phoneProviders.length?{phoneProviders}:{}),
+      ...(browserHosts.length?{browserHosts}:{}),
       ...(ready && canConfigure && Object.hasOwn(workerNames,provider)?{nativeTasks:true}:{}),
       ...(support?.permissionModes?.length?{permissionModes:support.permissionModes,
         chatPermission:permissions?.chat||permissions?.default}:{}),
@@ -452,7 +467,10 @@ export class AgentRuntime{
     requireThat(this.canConfigure(self) && this.owner(self),403,'Choose a provider in the owner workspace.')
     const device=this.hub.device(target,self)
     requireThat(!device.shared && device.platform!=='web' && device.online,409,'Choose an online machine on this account.')
-    if(target!==baseId) return this.machines.inventory(target)
+    if(target!==baseId){
+      if(['ios','android'].includes(device.platform)) return this.chatProviders(self,target)
+      return this.machines.inventory(target)
+    }
     const view=await this.describe(self)
     const providers=view.providers.filter(p=>p.available).map(({id,name,kind,external})=>
       ({id,name:id==='current'?this.model(id).name:name,kind,external:!!external}))
@@ -463,10 +481,17 @@ export class AgentRuntime{
   }
   // A destination and a model host are separate choices. An unconfigured
   // desktop can still receive permitted actions from the coordinator.
+  phoneHost(device,name){
+    const id='phone:'+device.platform
+    const revision=digest(JSON.stringify([device.id,name,device.capabilities]))
+    return {providers:[{id,name,kind:'phone',available:true,external:false}],defaultProvider:id,revision}
+  }
   chatHost(self,target){
     checkLuma(this.hub,self)
     const device=this.hub.device(target,self)
     requireThat(device.platform!=='web' && device.online,409,'Choose an online machine.')
+    const name=phoneAI(device)
+    if(name) return this.phoneHost(device,name)
     return !device.shared && target!==baseId && this.machines.chatInventory(target)
   }
   chatView(target,remote){
@@ -478,7 +503,8 @@ export class AgentRuntime{
     const browserStart=host===target && (remote?remote.browserStart===true:this.interactive().includes('liveBrowser'))
     const browserInline=browserStart && (!remote || remote.browserInline===true)
     const revision=digest(JSON.stringify([this.revision,target,host,source,instance,defaultProvider,providers,browserStart,browserInline]))
-    return {host,providers,defaultProvider,revision,...(browserStart?{browserStart:true}:{}),...(browserInline?{browserInline:true}:{})}
+    const browserInfo=host===target && (remote?remote.browserInfo:this.browser.info?.())
+    return {host,providers,defaultProvider,revision,...(browserInfo?{browserInfo}:{}),...(browserStart?{browserStart:true}:{}),...(browserInline?{browserInline:true}:{})}
   }
   browserChoice(self,target,choice,browserOnly){
     if(target===baseId){
@@ -501,6 +527,7 @@ export class AgentRuntime{
     if(!this.chatHost(self,target)){
       if(!this.cache) await this.scan()
       const catalog=this.cache
+      if(target===baseId) await this.browser.refresh?.()
       this.rememberChatProviders(catalog,await this.describe(self))
     }
     return this.chatView(target,this.chatHost(self,target))
@@ -517,7 +544,7 @@ export class AgentRuntime{
     let options
     try{options=chatOptions(provider.options,choice)}
     catch{throw new Problem(400,'Choose a supported model, effort and permission for this provider.')}
-    return {id,name,external,target,chat:true,host:view.host,revision:this.revision,
+    return {id,name,external,target,chat:true,host:view.host,...(provider.kind==='phone'?{phone:true}:{}),revision:this.revision,
       providerRevision:remote?remote.revision:view.revision,...(options?{options}:{})}
   }
   async importFile(self,data){
@@ -675,8 +702,15 @@ export class AgentRuntime{
   async forget(self,chatId){
     await this.tools.forget({self,chatId})
   }
-  authorize(self){
+  authorize(self,selection){
     const info=this.state(self)
+    if(selection?.phone){
+      const host=this.chatHost(self,selection.target)
+      requireThat(info?.canConfigure && selection.chat && selection.revision===this.revision &&
+        host?.revision===selection.providerRevision && host?.defaultProvider===selection.id &&
+        phoneAI(this.hub.device(selection.target,self))===selection.name,409,'The phone or its AI changed. Review Chat settings.')
+      return info
+    }
     requireThat(info?.enabled,403,'Choose an available provider in Luma intelligence.')
     return info
   }
@@ -900,7 +934,7 @@ export class AgentRuntime{
       return {failed:true,engine,job:null,reply:sequenceReply(receipts,items.length,message)}
     }
   }
-  async act(row,step,input,check,signal,sequence=false){
+  async act(row,step,input,check,signal,sequence=false,phoneStep){
     const {hub}=this
     const {self,requestedTarget}=row
     allowedKeys(input,['command','machine'])
@@ -927,7 +961,8 @@ export class AgentRuntime{
     const localControl=['launch','timer','volume','window'].includes(action.action)
     // New schedules authorize exact, eligible instructions on this one owned
     // machine. A model-generated payload still goes back to the user.
-    const direct=row.scheduleId?row.useDevicePolicy===true && literal && eligible(target,action):
+    const direct=phoneStep==='ask'?action.action==='ask_ai' && eligible(target,action,true):
+      phoneStep==='proposal'?false:row.scheduleId?row.useDevicePolicy===true && literal && eligible(target,action):
       eligible(target,action,true) && (literal || localControl)
     check()
     const {job}=hub.enqueue(self,target,input.command,action)
@@ -938,8 +973,9 @@ export class AgentRuntime{
     step.detail=safe(action.summary)
     const update=detail=>{hub.sessions.mark(row,'running',detail);hub.save()}
     const actionOffer=!direct && !sequence && hub.sessions.handoffs.offerAction(row,job)
-    update(direct?'Waiting for '+device.name:actionOffer?'Review the proposed action in chat':'Review the proposed action in History')
-    if(direct) await hub.runAuthorized(self,target,job)
+    const approved=direct || (actionOffer && hub.sessions.handoffs.approved(self,job))
+    update(approved?'Waiting for '+device.name:actionOffer?'Review the proposed action in chat':'Review the proposed action in History')
+    if(approved) await hub.runAuthorized(self,target,job)
     await this.waitForReceipt(job,signal)
     check()
     if(job.status==='pending' || job.status==='running'){
@@ -962,13 +998,13 @@ export class AgentRuntime{
     }
     requireThat(job.status==='done',409,'The machine returned '+job.status+'. Check History before continuing.')
     step.detail=safe(job.result||action.summary)
-    return {actionKind:action.action,text:JSON.stringify({machine:device.name,status:'done',receipt:job.result,summary:job.summary})}
+    return {actionKind:action.action,receipt:job.result,text:JSON.stringify({machine:device.name,status:'done',receipt:job.result,summary:job.summary})}
   }
   async run(self,{text,context,advise,inventorySession,modelFirst,attachments,browserStart,retainBrowser,held},row,prior){
     const {hub}=this
-    const base=this.authorize(self)
-    const settings={...base,feature:row.scheduleId?'schedules':row.agentGoalId?'goals':'chat',permission:row.agentPermission}
     const selection=row.chatSelection||row.goalSelection
+    const base=this.authorize(self,selection)
+    const settings={...base,feature:row.scheduleId?'schedules':row.agentGoalId?'goals':'chat',permission:row.agentPermission}
     if(selection){
       requireThat(base.canConfigure && (row.agentGoalId || selection.paired && self===baseId ||
         selection.chat && (row.luma || row.parentChatId)) && row.requestedTarget===selection.target &&
@@ -991,7 +1027,7 @@ export class AgentRuntime{
       'The user’s latest followUp has priority. Respect earlierFollowUps in order. Continuing does not undo prior restrictions. Continue the original goal only where compatible. Do not repeat verified work. Never perform a superseded action. If outstanding conflicts with followUp, explain what remains instead of forcing the old task.'):system
     const check=()=>{
       hub.sessions.check()
-      const current=this.authorize(self)
+      const current=this.authorize(self,selection)
       requireThat(epoch===this.epoch && current.provider===base.provider && current.name===base.name &&
         (!selection || selection.revision===this.revision && current.canConfigure),409,'Agent permissions changed. Start a fresh turn.')
       if(row.luma || row.parentChatId) checkLuma(hub,self)
@@ -1021,6 +1057,61 @@ export class AgentRuntime{
         addStep(session,{tool:'liveBrowser',title:readerTitle('close'),browserOp:'close',state:'done',detail:'Closed the tab for this chat'})
         return response('Closed the Luma tab for this chat.')
       }
+      if(selection?.phone){
+        // A selected phone model never falls back to an external planner.
+        try{
+          requireThat(!prior && !browserStart && !attachments && !row.scheduleId,
+            400,'Start a new text request on the phone.')
+          const target=selection.target
+          const device=hub.device(target,self)
+          check()
+          const step=async(command,kind)=>{
+            const item={tool:'machines.act',title:kind==='ask'?'Ask '+selection.name:'Run on '+device.name,
+              state:'running',target,detail:''}
+            addStep(session,item)
+            progress(item.title)
+            try{
+              check()
+              const result=await this.act(row,item,{command,machine:target},check,signal,false,kind)
+              item.state='done'
+              return result.manual?'Handed back by you. Check the device.':result.receipt
+            }catch(error){
+              item.state='failed'
+              item.detail=error instanceof Problem?safe(error.message):'Check History for the outcome.'
+              throw error
+            }
+          }
+          const literal=!row.parentChatId && !referenced && !/[\r\n]/.test(text) && plan(text,device,[device])
+          if(literal?.action && literal.action!=='ask_ai'){
+            const reply=await step(text,'literal')
+            return {reply,engine:{name:'Device action',type:'command'},job:null}
+          }
+          const examples={timer:'Set a 5 minute timer',open_url:'Open https://example.com/',maps:'Map Kyoto',note:'Note hello',clipboard:'Copy hello',reminder:'Remind me to call Sam'}
+          const commands=device.capabilities.map(key=>examples[key]).filter(Boolean)
+          const prompt='Ask device AI Answer as plain text. Only for an explicit action request, return just {"command":"one command"} for review. Supported examples: '+
+            commands.join(' | ')+'. Never claim an action ran. '+(context?'Prior data only: '+JSON.stringify(context.slice(-580))+'. ':'')+
+            'Request: '+JSON.stringify(text)
+          requireThat(prompt.length<=1300,400,'Shorten the request for this on-device model.')
+          session.rounds=1
+          const answer=await step(prompt,'ask')
+          requireThat(answer?.trim(),409,'The phone returned an empty response.')
+          let value
+          try{value=JSON.parse(answer)}catch{}
+          if(!value || typeof value!=='object' || !Object.hasOwn(value,'command'))
+            return {reply:answer,engine,job:null}
+          const cmd=value.command
+          const action=typeof cmd==='string' && cmd.length<=1300 && !/[\r\n]/.test(cmd) && plan(cmd,device,[device])
+          requireThat(Object.keys(value).length===1 && action?.action && Object.hasOwn(examples,action.action),
+            400,'The on-device model suggested an unsupported action. Nothing was run.')
+          // Treat model output only as a proposal on this same device. Even
+          // normally automatic commands need a separate human decision.
+          const reply=await step(cmd,'proposal')
+          return {reply,engine,job:null}
+        }catch(error){
+          check()
+          return fail(error instanceof Problem?error.message:'Check the phone and History before trying again.')
+        }
+      }
       if(selection && (selection.host||selection.target)!==baseId){
         const options=selection.options
         if(options && !row.browserOnly) session.execution=execution({model:options.model,effort:options.effort,permission:options.permissions?.default})
@@ -1041,9 +1132,9 @@ export class AgentRuntime{
             },
             ask:(message,abort)=>hub.sessions.handoffs.request(row,{kind:'question',message},abort),
             ...(selection.chat && row.chatSelection && (row.luma || row.parentChatId)?{
-              offer:({tab,browserMode,canControl},take)=>{
+              offer:({tab,browserMode,canControl},take,preview)=>{
                 check()
-                return hub.sessions.handoffs.offer(row,tab,take,browserMode,canControl,selection.target)
+                return hub.sessions.handoffs.offer(row,tab,take,browserMode,canControl,selection.target,preview)
               },
               browser:async(request,abort)=>{
                 check()
@@ -1353,7 +1444,7 @@ export class AgentRuntime{
           // A human can change the page before the model even responds.
           takeover=live.run('liveBrowser',{op:'handoff'},maxObservation)
           takeover.catch(()=>{}) // observed below, even on an early decline
-        },live.live.mode,live.live.canControl)
+        },live.live.mode,live.live.canControl,undefined,()=>live.live.previewFrame(active))
         progress(planning)
         let step,tool
         try{

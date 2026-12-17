@@ -70,6 +70,8 @@ Select the coordinator and try `Use Luma Browser to read https://example.com/ an
 
 Each chat can have up to eight temporary tabs. Background chats run independently. Reader tabs close at the end of the turn. The reader identifies itself to sites and reads anonymous, static HTTPS text up to 1 MiB per page. Scripts, forms, downloads, redirects, query strings and private sessions are outside its scope.
 
+In **Remotes → Browsers**, choose a computer and check the browser name. Luma uses its default browser when supported and opens a separate profile. **Hand to Luma** keeps that tab in the new chat. The view above the message box follows planning, review and your turn. You can expand it or take control. A protected page may have no image. Open **Page text** or **Page details** for the available alternative. Browser images stay out of chat history.
+
 ### Take over a private step
 
 Check the full address before choosing **Open site**. Use your own browser for sign-in or verification. **Hand back to Agent** resumes the original turn and shares only your decision. Luma cannot read your personal tab, inherit the sign-in or verify what you did there. A site that denies access with HTTP 401 or 403 stops automated reading for this turn. Decline an unexpected request.
@@ -80,9 +82,9 @@ To open a site in an installed browser directly, ask for that browser on an auth
 
 Choose one of your online devices in an owner Agent chat. If Agent needs you to do something in person, it can pause on that device. Read the request, check the machine and finish the step there. Choose **Hand back to Agent** in the original chat to resume. Decline anything unexpected. Your decision tells the model to continue. It cannot see your screen or verify that private step.
 
-In an owner chat, eligible pending actions display the destination and exact value. Use **Approve once** to release the original action, **Take over** to cancel that proposal and handle it yourself, or **Steer** to change unfinished work. Handing back a manual step does not create a verified device receipt. Already-started work can still complete.
+In an owner chat, eligible pending actions display the destination and exact value. Use **Approve once** to release the original action, **Take over** to cancel that proposal and handle it yourself, or **Steer** to change unfinished work. **Approve for this chat** is available for saving notes and opening public links. Check the scope shown beside the choice. It applies to matching requests on the same machine and, for links, the same site. The grant ends when you stop the task, archive or remove the chat, or restart Luma. Sensitive actions and workflow checkpoints still need individual review. Handing back a manual step does not create a verified device receipt. Already-started work can still complete.
 
-The signed-in workspace can offer a manual screen request on a device card or when taking over a public live tab. It rechecks the original target and grant. Private steps should be handled at the computer with sharing off. End screen sharing before handing back. For an independent task in a supported app, [hand the desktop to Luma](control.md#run-an-app-task). Each handoff starts a new conversation. You can choose to save it before the task starts.
+The signed-in workspace can offer a manual screen request on a device card or when taking over a public live tab. It rechecks the original target and grant. Private steps should be handled at the computer with sharing off. An approved manual share can stay connected when you hand back. Automation stays off until a new grant. For an independent task in a supported app, [hand the desktop to Luma](control.md#run-an-app-task). Each handoff starts a new conversation. You can choose to save it before the task starts.
 
 ## Write without a chat
 

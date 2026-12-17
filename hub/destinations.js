@@ -1,9 +1,9 @@
 // Preferences belong to the sending installation. They are constraints, never
 // grants. A broken pin remains visible until its sender replaces or clears it.
 import {Problem,requireThat} from './core.js'
-import {desktop,windowsActions,plan,windowsApps} from './planner.js'
+import {desktop,mobile,windowsActions,phoneAI,plan,windowsApps} from './planner.js'
 
-const actions=new Set([...desktop,...windowsActions])
+const actions=new Set([...desktop,...windowsActions,...mobile])
 const conflict=message=>{throw Object.assign(new Problem(409,message),{destination:true})}
 
 export function setDestination(hub,sender,{action,target}){
@@ -46,6 +46,7 @@ export function checkTarget(hub,sender,target,action){
   const device=rule?pinnedDevice(hub,sender,rule):hub.device(target,sender)
   if(device.id!==target) conflict('This action is assigned to '+device.name+'. Review the saved destination before continuing.')
   if(device.platform==='web') conflict('Choose an installed device. Browsers can only send requests.')
+  if(action==='ask_ai') requireThat(phoneAI(device),403,'Choose a phone with available on-device AI on your own account.')
   requireThat(device.capabilities.includes(action),403,'This action is no longer shared.')
   return device
 }

@@ -58,8 +58,6 @@ __pycache__/
 .vercel/
 
 # Keep retired projects and their private drafts out of releases.
-/ios/
-/android/
 /docs/store-listings.md
 
 # Local Cloudflare state and environment overrides

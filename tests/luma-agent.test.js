@@ -45,6 +45,32 @@ async function open(t){
   return {...f,portal,calls,decisions,send,read,until,sessions}
 }
 
+test('a Luma-generated phone question requires owner approval and its call rolls into the originating turn',async t=>{
+  const {portal,pair,hub,until,calls,decisions,sessions}=await open(t)
+  const phone=await pair('owner','android','Travel phone',{capabilities:['note','ask_ai'],mobileAI:{gemini:true}})
+  const request=ask('Have my phone suggest a title.',{background:true})
+  decisions.push(decide('machines.act',{machine:phone.id,command:'Ask device AI Suggest a title.'}),finish('A day out'))
+  await portal.call('ask',request)
+  const job=await until(()=>hub.data.jobs.find(job=>job.action==='ask_ai'))
+  assert.equal(job.target,phone.id)
+  assert.equal(job.approvedUntil,undefined)
+  const path='jobs/'+job.id+'/resolve'
+  await assert.rejects(phone.call(path,{status:'running'}),{status:403})
+  await hub.approveOwn(portal.id,job.id)
+  await phone.call(path,{status:'running',approval:job.approvedUntil})
+  await phone.call(path,{status:'done',result:'A day out',usage:{input:5,output:3}})
+  await until(()=>sessions.handle(portal.id,exact(request)).session.state==='complete')
+  const {session}=await portal.call('sessions',exact(request))
+  assert.equal(calls.length,2)
+  assert.equal(session.agent.usage.calls,3)
+  assert.equal(session.agent.usage.input,29)
+  const {metrics}=await portal.call('state')
+  const row=metrics.sessions.find(row=>row.id===request.chatId)
+  assert.equal(row.calls,3)
+  assert.equal(row.work.find(w=>w.actor==='machine' && w.host==='Travel phone').provider,'Gemini Nano')
+  assert.equal(row.work.find(w=>w.actor==='luma' && w.calls).calls,2)
+})
+
 test('owner voice text creates exactly one inert note, workflow and bounded page receipt across repeated turns',async t=>{
   const {hub,portal,decisions,calls}=await open(t)
   assert.equal((await portal.call('state')).agent.lumaAgent,true)
@@ -559,6 +585,81 @@ const flowRequest=({id,name,version},input='')=>ask('Run workflow · '+name+(inp
 const authorFlow=(steps,extra={})=>decide('workflows.create',{name:'Editorial review',steps,...extra})
 const phase=text=>({kind:'phase',text})
 
+test('a phone workflow hands a native result to an action-only phone through coordinator reasoning',async t=>{
+  const {hub,portal,pair,decisions,calls,until,sessions}=await open(t)
+  const ios=await pair('owner','ios','Personal phone',{capabilities:['note','ask_ai'],mobileAI:{apple:true}})
+  const android=await pair('owner','android','Travel phone',{capabilities:['note'],mobileAI:{gemini:false}})
+  decisions.push(authorFlow([{kind:'machine',machineId:ios.id},phase('Write a short title.'),
+    {kind:'machine',machineId:android.id},phase('Save the title in a note.')]))
+  await portal.call('ask',ask('Create this two-phone workflow.'))
+  const [saved]=hub.data.workflows
+  const graph=structuredClone(saved.graph)
+  graph.nodes.find(n=>n.machineId===ios.id).choice={id:'phone:ios'}
+  const {workflows:[item]}=await portal.call('goals',{op:'saveWorkflow',...saved,graph})
+  const run=flowRequest(item)
+  sessions.grace=1
+  decisions.push(decide('machines.act',{command:'Note Sunny day'}),finish('Saved on the travel phone.'))
+  await portal.call('ask',{...run,background:true})
+  const first=await until(()=>hub.data.jobs.find(j=>j.action==='ask_ai'))
+  assert.equal(first.target,ios.id)
+  assert.match(first.value,/Write a short title/)
+  assert.doesNotMatch(first.value,/Save the title/)
+  assert.equal(calls.length,1)
+  const complete=async(phone,job,result)=>{
+    const path='jobs/'+job.id+'/resolve'
+    await phone.call(path,{status:'running',approval:job.approvedUntil})
+    await phone.call(path,{status:'done',result})
+  }
+  await complete(ios,first,'Sunny day')
+  const second=await until(()=>hub.data.jobs.find(j=>j.action==='note'))
+  assert.equal(second.target,android.id)
+  assert.equal(second.approvedUntil,undefined)
+  assert.equal(calls[1].selectedMachine,android.id)
+  assert.match(calls[1].goal,/Save the title/)
+  assert.equal(calls[1].previousMessages,'Previous result: Sunny day')
+  await hub.approveOwn(portal.id,second.id)
+  await complete(android,second,'Saved')
+  await until(()=>!sessions.active.size)
+  const done=await portal.call('ask',run)
+  assert.equal(done.reply,'Saved on the travel phone.')
+  assert.equal(done.session.state,'complete')
+  assert.deepEqual(done.session.delegates.map(d=>d.target),[ios.id,android.id])
+  const {metrics}=await portal.call('state')
+  const work=metrics.sessions.flatMap(s=>s.work).filter(w=>w.parentChatId===run.chatId && w.calls)
+  assert.equal(work.find(w=>w.host==='Personal phone').provider,'Apple Intelligence')
+  assert.equal(work.find(w=>w.target==='Travel phone').calls,2)
+  assert.equal(work.reduce((n,w)=>n+w.calls,0),3)
+  assert(work.every(w=>w.actor==='delegated'))
+})
+
+test('losing a preflight phone model prompts again without changing AI hosts or resending to a coordinator',async t=>{
+  const {hub,portal,pair,decisions,calls,until,sessions}=await open(t)
+  const capabilities=['note','ask_ai']
+  const ios=await pair('owner','ios','Personal phone',{capabilities,mobileAI:{apple:true}})
+  decisions.push(authorFlow([{kind:'human',text:'Which day?'},{kind:'machine',machineId:ios.id},phase('Compose a greeting.')]))
+  await portal.call('ask',ask('Save a phone workflow.'))
+  const run=flowRequest(hub.data.workflows[0])
+  const handoff=()=>sessions.handle(portal.id,exact(run)).session.agent?.handoff
+  const send=(id,decision,answer)=>portal.call('sessions',{...exact(run,'respond'),handoffId:id,decision,answer})
+  sessions.grace=1
+  await portal.call('ask',{...run,background:true})
+  const question=await until(handoff)
+  assert.equal(question.kind,'question')
+  await ios.call('state',{report:{capabilities,mobileAI:{apple:false}}})
+  await send(question.id,'answer','Friday')
+  const first=await until(handoff)
+  assert.equal(first.kind,'approval')
+  await send(first.id,'approve')
+  const retry=await until(()=>handoff()?.id!==first.id && handoff())
+  assert.equal(retry.kind,'approval')
+  assert.match(retry.message,/Personal phone/)
+  assert.equal(calls.length,1)
+  assert.equal(hub.data.jobs.length,0)
+  await send(retry.id,'decline')
+  await until(()=>!sessions.active.size)
+  assert.equal((await portal.call('ask',run)).session.state,'failed')
+})
+
 test('delegated drawing work keeps the selected object, its incoming instructions and the outgoing direction',async t=>{
   const {portal,calls,decisions}=await open(t)
   const node={kind:'box',x:20,y:10,w:100,h:64}
@@ -819,3 +920,50 @@ test('a stopped visual run never starts its next phase or accepts a late answer'
   assert.throws(()=>sessions.handle('mac',{...exact(request,'respond'),decision:'answer',handoffId:handoff.id,answer:'First'}),{status:409})
   assert.equal(calls.length,1)
 })
+
+for(const [os,flag,model] of [['ios','apple','Apple Intelligence'],['android','gemini','Gemini Nano']]){
+  test(os+' owner chat sends a short request only to the selected phone and reviews a native action', {timeout:8000},async t=>{
+    const {portal,pair,hub,until,calls,sessions}=await open(t)
+    const capabilities=['ask_ai','note','timer']
+    const phone=await pair('owner',os,'Personal phone',{capabilities,mobileAI:{[flag]:true}})
+    const target=phone.id
+    const catalog=await hub.agent.chatProviders(portal.id,target)
+    assert.equal(catalog.host,target)
+    assert.equal(catalog.providers[0].name,model)
+    const agentChoice={revision:catalog.revision,id:catalog.defaultProvider}
+    sessions.grace=1
+    const answer=async(job,result)=>{
+      assert.equal(job.target,target)
+      assert(job.approvedUntil)
+      await phone.call('jobs/'+job.id+'/resolve',{status:'running',approval:job.approvedUntil})
+      await phone.call('jobs/'+job.id+'/resolve',{status:'done',result})
+    }
+    const done=async request=>{
+      await until(()=>['complete','failed'].includes(sessions.handle(portal.id,exact(request)).session.state))
+      const response=await portal.call('sessions',exact(request))
+      assert.equal(response.session.state,'complete',response.result?.reply)
+      return response.result
+    }
+    const query=ask('Suggest a place for lunch',{target,agentChoice,background:true})
+    await portal.call('ask',query)
+    const first=await until(()=>hub.data.jobs.find(j=>j.action==='ask_ai'))
+    assert.match(first.value,/Suggest a place for lunch/)
+    const text='Three ideas for lunch. '.repeat(20).trim()
+    await answer(first,text)
+    assert.equal((await done(query)).reply,text)
+    const task=ask('Give me five minutes to make tea',{target,agentChoice,background:true})
+    await portal.call('ask',task)
+    const second=await until(()=>hub.data.jobs.find(j=>j.action==='ask_ai' && j.id!==first.id))
+    await answer(second,JSON.stringify({command:'Set a 5 minute timer'}))
+    const proposal=await until(()=>hub.data.jobs.find(j=>j.action==='timer'))
+    assert.equal(proposal.approvedUntil,undefined)
+    assert.equal(proposal.value,'300')
+    await hub.approveOwn(portal.id,proposal.id)
+    await answer(proposal,'Timer started')
+    assert.equal((await done(task)).reply,'Timer started')
+    assert.deepEqual(calls,[])
+    hub.reportPhone(target,{capabilities,mobileAI:{[flag]:false}})
+    assert.throws(()=>hub.agent.chatSelection(portal.id,target,agentChoice),{status:409})
+    assert.deepEqual(calls,[])
+  })
+}

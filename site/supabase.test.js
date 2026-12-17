@@ -360,7 +360,7 @@ test('only live hosted Passport sessions authorize shared sign-out',async t=>{
     portalHeaders({setHeader(k,v){output[k]=v}},login,config,workspace,address)
     return output['Content-Security-Policy'].split('; ').find(value=>value.startsWith('connect-src'))
   }
-  assert.equal(csp(host,project,false,true),"connect-src 'self' "+url)
+  assert.equal(csp(host,project,false,true),"connect-src 'self' blob: "+url)
   assert.equal(csp(host,project,true,false),"connect-src 'self' "+project.url+'/auth/v1/ '+url)
   assert.equal(csp(host,project,false,false),"connect-src 'self'")
   for(const [address,config] of [[host,supabase],[origin,project],[host,project]]){

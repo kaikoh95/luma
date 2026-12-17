@@ -30,11 +30,16 @@ try{
       ctx.fillRect(0,0,canvas.width,canvas.height)
       return {image:canvas.toDataURL('image/jpeg'),frameTag:crypto.randomUUID()}
     })
-    const f=window.fixture={state,times:[],inputs:[],inFlight:0,peak:0}
+    const f=window.fixture={state,times:[],inputs:[],pulses:[],inFlight:0,peak:0}
     const api=async(path,data,guard)=>{
       const now=performance.now()
       f.peak=Math.max(f.peak,++f.inFlight)
       try{
+        if(data.op==='heartbeat'){
+          if(!guard?.()) throw Error('Viewer changed')
+          f.pulses.push(data)
+          return {ok:true}
+        }
         if(data.op==='input'){
           if(f.switchUser) state.account.id='switched'
           if(!guard?.()) throw Error('Input cancelled')
@@ -120,6 +125,34 @@ try{
   assert.equal(await page.evaluate(()=>fixture.inputs.length),1)
   assert.equal(await page.evaluate(()=>fixture.state.account.id),'switched')
   assert.equal(await page.evaluate(()=>fixture.peak),1)
+  // A route transition in this same signed-in tab only renews the
+  // connection. Returning re-reads from scratch. Changing the viewer
+  // invalidates even the heartbeat guard before the next roster poll.
+  await page.evaluate(()=>{
+    document.querySelector('main').hidden=true
+    fixture.panel.status()
+  })
+  await page.waitForFunction(()=>fixture.pulses.length===1)
+  assert.deepEqual(await page.evaluate(()=>fixture.pulses),[{op:'heartbeat',id:'synthetic',target:'mac'}])
+  assert.equal(await page.locator('#live-frame[src]').count(),0)
+  const reads=await page.evaluate(()=>fixture.times.length)
+  await page.waitForTimeout(450)
+  assert.equal(await page.evaluate(()=>fixture.times.length),reads)
+  await page.evaluate(()=>{
+    document.querySelector('main').hidden=false
+    fixture.panel.status()
+  })
+  await waiting()
+  await release('same')
+  await page.waitForFunction(()=>document.querySelector('#live-frame')?.naturalWidth)
+  await page.evaluate(()=>{
+    document.querySelector('main').hidden=true
+    fixture.state.self='different-tab'
+    fixture.panel.status()
+  })
+  await page.waitForTimeout(300)
+  assert.equal(await page.evaluate(()=>fixture.pulses.length),1)
+  assert.equal(await page.locator('#live-frame').count(),0)
   await page.evaluate(()=>{fixture.state.assistance=null;fixture.panel.status()})
   assert.equal(await page.locator('#live-frame').count(),0)
   assert.deepEqual(errors,[])

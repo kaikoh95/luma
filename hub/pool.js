@@ -1,7 +1,7 @@
 import {baseId} from './coordinator.js'
 import {requireThat} from './core.js'
 import {randomUUID} from 'node:crypto'
-import {validate} from './planner.js'
+import {phoneActions,validate} from './planner.js'
 import {unattended} from './schedules.js'
 import {checkTarget} from './destinations.js'
 
@@ -107,13 +107,21 @@ export class MachinePool {
   record(self,sample){
     const d=this.hub.device(self,self)
     requireThat(d.platform!=='web',403,'Browsers cannot report machine capacity.')
+    const phone=phoneActions(d.platform) && (Array.isArray(sample?.capabilities) ||
+      typeof sample?.mobileAI?.[d.platform==='ios'?'apple':'gemini']==='boolean')
+    if(phone && Object.keys(sample).every(k=>['capabilities','mobileAI','autoRun'].includes(k))){
+      this.hub.reportPhone(self,sample)
+      return {ok:true}
+    }
     const metrics=normalize(sample)
+    if(phone) this.hub.reportPhone(self,sample)
     const at=this.now()
     const prior=this.readings.get(self)
     const series=prior && at-prior.at<=staleMs?[...prior.series]:[]
     if(prior && at-prior.at<2000) series.pop()
     series.push(metrics.cpuPercent??null)
     const reading={at,metrics,series:series.slice(-16)}
+    if(phoneActions(d.platform)) reading.autoRun=sample.autoRun===true
     if(self!==baseId && d.accountId==='owner' && d.platform==='macos'){
       if(sample.virtualDisplay) reading.virtualDisplay=virtualDisplay(sample.virtualDisplay)
       if(macWarnings.has(sample.macPermissionReview)) reading.macPermissionReview=sample.macPermissionReview
@@ -134,6 +142,7 @@ export class MachinePool {
       result.pressure=pressure
       if(row) result.sampledAt=row.at
       if(fresh) Object.assign(result,{metrics:row.metrics,usage,series:row.series})
+      if(online && device.mobileAI) result.mobileAI=device.mobileAI
       if(online && device.accountId==='owner' && device.platform==='macos'){
         const display=id===baseId?this.localDisplay:fresh && row.virtualDisplay
         if(display) result.virtualDisplay=display
@@ -195,6 +204,7 @@ export class MachinePool {
     if(d.shared || d.platform==='web' || !d.capabilities.includes(action) || this.headroom(d,pressure)===undefined) return false
     // Only local approval on this coordinator covers other action types.
     if(target===self && self===baseId) return unattended.has(action)
+    if(phoneActions(d.platform) && !this.readings.get(target)?.autoRun) return false
     return action==='note' || action==='timer'
   }
   validApproval(job){

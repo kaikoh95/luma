@@ -324,14 +324,14 @@ try {
   await phone.goto(landing)
   await phone.waitForSelector('#unavailable')
   const assertHome=async()=>{
-    const links=await phone.locator('#downloads a').evaluateAll(items=>items.map(a=>[a.id,a.href]))
+    const links=await phone.locator('#downloads a[id]').evaluateAll(items=>items.map(a=>[a.id,a.href]))
     assert.equal(links.length,4)
     assert.deepEqual(Object.fromEntries(links),Object.fromEntries(Object.entries(installers).map(([id,name])=>[id,release+name])))
     assert.doesNotMatch(await phone.locator('#downloads').innerText(),/checksum|source|icons|Tailscale|GitHub|setup prompt/i)
     assert.equal(await phone.locator('a[href*="SHA256"],a[href*="source.zip"],a[href*="App-Icons"],a[href*="arm64.zip"]').count(),0)
     assert.match(await phone.locator('#windows').innerText(),/unsigned/i)
-    assert.equal(await phone.locator('#downloads a.build').count(),4)
-    assert.deepEqual(await phone.locator('#downloads button.build:disabled strong').allTextContents(),['iOS','Android'])
+    assert.equal(await phone.locator('#downloads a.build').count(),6)
+    assert.deepEqual(await phone.locator('#downloads a.mobile-source strong').allTextContents(),['iOS','Android'])
     assert.ok(await phone.locator('#faq #copy-setup').isHidden())
   }
   const fits=async width=>{

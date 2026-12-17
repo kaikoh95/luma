@@ -125,6 +125,33 @@ test('the browser origin requires its own Host and same-origin POST requests',as
   await session().pair(code)
 })
 
+test('native iOS pairing and refreshed actions work on the pinned private listener',async t=>{
+  const {dir,request,local}=await fixture(t)
+  const {link}=await local('invite',{accountId:'owner'})
+  const params=new URL(link).searchParams
+  const tls={ca:readFileSync(join(dir,'hub.pem')),rejectUnauthorized:true,
+    checkServerIdentity(_host,cert){
+      if(digest(cert.raw)!==params.get('pin')) return new Error('Unexpected test certificate')
+    }}
+  const {json:{deviceId,token}}=await request(params.get('url'),'/v1/pair',{tls,data:{
+    name:'Phone',platform:'ios',code:params.get('code'),mobileAI:{apple:false},capabilities:['note','ask_ai','launch']}})
+  const call=async(path,data)=>(await request(params.get('url'),'/v1/'+path,{tls,data,headers:{Authorization:'Bearer '+token}})).json
+  const current=async()=>(await local('state')).devices.find(d=>d.id===deviceId)
+  assert.deepEqual((await current()).capabilities,['note'])
+  await call('resources',{mobileAI:{apple:true},capabilities:['note','reminder','ask_ai'],cores:4})
+  assert.deepEqual((await current()).capabilities,['note','reminder','ask_ai'])
+  const {job}=await local('ask',{text:'On my iPhone, remind me to buy oranges'})
+  assert.equal(job.target,deviceId)
+  assert.equal(job.action,'reminder')
+  assert.equal(job.accountRun,true)
+  const path='jobs/'+job.id+'/resolve'
+  await call(path,{status:'running',approval:job.approvedUntil})
+  await call(path,{status:'done',result:'Added reminder'})
+  assert.equal((await local('state')).jobs[0].result,'Added reminder')
+  await call('resources',{mobileAI:{apple:false}})
+  assert.deepEqual((await current()).capabilities,['note','reminder'])
+})
+
 test('browser clients see their account and granted actions without local dashboard controls',async t=>{
   const {local,invite,session,browser,request}=await fixture(t)
   const {account}=await local('accounts',{op:'create',name:'Ari'})

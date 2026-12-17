@@ -398,6 +398,8 @@ export class LinkedScreen {
       if(this.current!==s) return
       requireThat(offer.id===s.id,409,gone)
       requireThat(!s.ownerRequest || offer.ownerRequest===true,409,gone)
+      if(offer.manual===true) service.manualOnly(s)
+      if(this.current!==s) return
       s.reply=null
       s.viewer=service.now()
       next=s.active?0:1000

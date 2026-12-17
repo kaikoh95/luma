@@ -17,6 +17,10 @@ The coordinator keeps Luma accounts, pairing records and permissions. Joining a 
 
 Granting screen control gives someone much broader access than allowing a specific app action. Close private windows before sharing. Do not enter passwords or codes during a session. Turning off screen control prevents future requests from that account and ends its active session. Revoke regular action permissions separately.
 
+### Keeping a screen connected
+
+Switching pages in Luma keeps an approved desktop connected. Return to **Remotes → Desktops** or chat for a fresh view. An idle chat can keep the manual connection. Use **Stop** to disconnect. If the host locks, unlock it there and choose **Reconnect** for a new request. Closing or hiding the workspace, losing connectivity or revoking access can end the session.
+
 ## When an action runs
 
 A paired app or browser can send a direct command to a machine on the same Luma account. If the request matches a supported action, the coordinator can perform it immediately or issue a one-minute authorization to the receiving app. For example, `Open Terminal` can launch the installed Mac app. It supplies no commands or arguments. Local coordinator dashboard requests targeting that coordinator still require approval.

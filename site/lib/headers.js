@@ -11,5 +11,5 @@ export function headers(res,login,supabase,workspace,origin,privacy=false){
   const gis=login&&!supabase?' https://accounts.google.com/gsi/':''
   const logout=(login||workspace||privacy) && hostedPassport(origin,supabase)?' '+logoutURL:''
   const connect=login&&supabase?' '+supabase.url+'/auth/v1/':gis
-  res.setHeader('Content-Security-Policy',`default-src 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'; font-src 'self'; manifest-src 'self'; script-src 'self'${gis}; worker-src ${workspace?"'self'":"'none'"}; style-src 'self'${gis?" 'unsafe-inline'":''}${gis}; img-src 'self' data:${workspace?' blob:; media-src blob:':''}; connect-src 'self'${connect}${logout}; frame-src ${gis||"'none'"}`)
+  res.setHeader('Content-Security-Policy',`default-src 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'; font-src 'self'; manifest-src 'self'; script-src 'self'${gis}; worker-src ${workspace?"'self'":"'none'"}; style-src 'self'${gis?" 'unsafe-inline'":''}${gis}; img-src 'self' data:${workspace?' blob:; media-src blob:':''}; connect-src 'self'${workspace?' blob:':''}${connect}${logout}; frame-src ${gis||"'none'"}`)
 }

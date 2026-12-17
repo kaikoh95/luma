@@ -2,6 +2,13 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
+## Version 0.6.73
+
+- In both workspaces, clear an existing note, navigate away and reopen the draft. Check that **Publish** updates your private notebook. Verify that conflicting changes from another device leave your draft intact.
+- Generate a preview from a selection, change pages, then return. Reopen the result in **AI previews**. Simulate a lost response to the initial request and a failed history read. Verify one model invocation and no automatic edit. Test publishing, copying, deletion, replacement after edits and account changes.
+- Follow the [phone guide](mobile.md). Test an owner invitation, a member invitation and a revoked device. Check direct and encrypted connections. Verify that a phone with no model can still receive supported actions. With a ready model, try a question and a timer proposal with coordinator AI disabled. Decline the proposal once, then approve a new one. Withdraw model availability and verify the route is unavailable.
+- Check the header, floating chat, call, work and wake graphics at phone and desktop sizes. Verify normal and reduced motion, both themes, keyboard access and large display scale.
+
 ## Version 0.6.72
 
 - Export PNG and JSON from a note, a chat drawing and a workflow before and after saving. Check the entire image at different zoom levels. Verify arrow directions, disconnected objects, instructions, machine names and settings in the JSON. Confirm the Mac Save panel offers the corresponding file and cancels without writing it.

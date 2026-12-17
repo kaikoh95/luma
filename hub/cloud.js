@@ -102,8 +102,9 @@ const retryDelay=attempt=>Math.min(15000,300*2**Math.min(attempt,6))
 const shortRead=({op,data})=>(op==='workspaceTerminal' && data.op!=='sessionManage') || ['resources','state','catalog','inventory'].includes(op) ||
   (op==='agent' && data.op==='machineWatch') ||
   (op==='clips' && (data.op==='list'||data.op==='read')) ||
-  (op==='organizer' && (data.op==='list'||data.op==='draft'||(data.op==='attachment' && data.action==='read'))) ||
-  (op==='sessions' && (data.op==='status'||data.op==='history'||data.op==='watch'||data.op==='browserPreview')) || (op==='assist' && (data.op==='frame'||data.op==='host'))
+  (op==='organizer' && (['list','draft','published','previewHistory','previewRead'].includes(data.op)||(data.op==='attachment' && data.action==='read'))) ||
+  (op==='sessions' && (data.op==='status'||data.op==='history'||data.op==='watch'||data.op==='browserPreview')) ||
+  (op==='assist' && ['frame','heartbeat','host'].includes(data.op))
 // Serialize changes from a pairing. Independent chats have their own worker
 // and turn IDs. Never queue Pause, Stop or a receipt behind a waiting turn.
 function lane({op,data,id},self){
@@ -468,7 +469,7 @@ export class CloudTasks {
       const refs=webOwner && task.box.length<=65536 && hasReferences(msg.op,msg.data)
       const upload=webOwner && msg.op==='organizer' && noteUpload(msg.data)
       requireThat(task.box.length<=32768 || screen || upload || refs,413,'Shorten your request.')
-      const limit=screen || upload?550000:refs?referenceBytes:msg.op==='agent' && msg.data?.op==='import'?importBodyLimit:msg.op==='organizer' && msg.data?.op==='insights'?20480:16384
+      const limit=screen || upload?550000:refs?referenceBytes:msg.op==='agent' && msg.data?.op==='import'?importBodyLimit:msg.op==='organizer' && ['insights','previewStart'].includes(msg.data?.op)?20480:16384
       requireThat(msg.data && typeof msg.data==='object' && !Array.isArray(msg.data) && JSON.stringify(msg.data).length<=limit,400,'Invalid task data.')
       if(pending){
         requireThat(!i.browser || i.accountId!=='owner' || !this.signIn,409,'Finish signing in before pairing your workspace.')
@@ -568,7 +569,7 @@ export class CloudTasks {
       case 'assist': {
         const status=data.op!=='host' && assistance.status(self)
         requireThat(data.op==='host'?hub.clipOwner(self)?.platform!=='web':
-          (status.available && ['request','frame','input','plan','run','discard','stop','goal','takeover','stopGoal','resumeGoal','terminalAttach','terminalDetach','terminalFrame','terminalInput'].includes(data.op)),403,'Screen assistance is unavailable.')
+          (status.available && ['request','frame','heartbeat','input','plan','run','discard','stop','goal','takeover','stopGoal','resumeGoal','terminalAttach','terminalDetach','terminalFrame','terminalInput'].includes(data.op)),403,'Screen assistance is unavailable.')
         if(data.op==='plan' && status.session?.agent)
           return metrics.track(self,data.chatId,'Chat',()=>assistance.handle(self,data),{desktop:status.session.target})
         return assistance.handle(self,data)
@@ -586,8 +587,8 @@ export class CloudTasks {
           browsers:d.capabilities.includes('browse')?names(d.browsers):[]}
       }
       case 'approve': {
-        requireThat(hub.clipOwner(self)?.platform==='web' && uuid.test(id) && !Object.keys(data).length,403,'Review the original request in History.')
-        return hub.approveOwn(self,id)
+        requireThat(hub.clipOwner(self)?.platform==='web' && uuid.test(id) && (!Object.keys(data).length || Object.keys(data).length===1 && data.scope==='chat'),403,'Review the original request in History.')
+        return hub.approveOwn(self,id,{scope:data.scope})
       }
       case 'organizer': return handleOrganizer(hub,self,data,metrics)
       case 'clips': return handleClips(hub,self,data)

@@ -1,0 +1,38 @@
+plugins {
+    id 'com.android.application' version '8.10.1'
+}
+
+// Keep the offline SDK and local signing key intact across Gradle clean.
+layout.buildDirectory = file('build/gradle')
+android {
+    namespace 'app.luma'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+
+    defaultConfig {
+        applicationId 'app.luma'
+        minSdk 26
+        targetSdk 35
+    }
+    sourceSets.main {
+        manifest.srcFile 'AndroidManifest.xml'
+        java.srcDirs = ['src', 'mlkit']
+        res.srcDirs = ['res']
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    if (file('build/local-debug.jks').exists()) {
+        signingConfigs.debug {
+            storeFile file('build/local-debug.jks')
+            keyAlias 'debug'
+            storePassword 'android'
+            keyPassword 'android'
+        }
+    }
+}
+
+dependencies {
+    implementation 'com.google.mlkit:genai-prompt:1.0.0'
+}

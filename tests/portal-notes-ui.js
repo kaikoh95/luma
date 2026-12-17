@@ -8,9 +8,11 @@ await portalFixture(async({page,hub,cloud,settled,history})=>{
   const raw='Map review #Atlas\nMira will send the final map on Tuesday.'
   const task='Mira to send the final map on Tuesday'
   const proposals=[]
+  let finish
   hub.ai.info=()=>({name:'Local writer',enabled:true,local:true,provider:'apple'})
   cloud.services.metrics.install(async input=>{
     proposals.push(input)
+    if(finish) await finish.promise
     return {reply:'- [ ] '+task,usage:{input:60,output:10}}
   })
   await page.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{value:undefined}))
@@ -34,16 +36,18 @@ await portalFixture(async({page,hub,cloud,settled,history})=>{
   await page.click('.ne-write summary')
   await page.getByLabel('Action items').check()
   assert.equal(proposals.length,0)
-  await page.check('.ne-consent input')
   await button('Generate preview').click()
   await button('Append to note').click()
   assert.equal(proposals.length,1)
-  assert.equal(hub.data.notes.length,0)
+  assert.equal(hub.data.notes.length,1)
+  assert.equal(hub.data.notes[0].draft,true)
   const draft=await page.inputValue('.note-page .ne-draft')
   assert(draft.startsWith(raw) && draft.endsWith('- [ ] '+task))
-  await button('Save note').click()
+  await button('Publish').click()
   await card.waitFor()
   assert.equal(hub.data.notes[0].text,draft)
+  assert.equal(hub.data.notes[0].draft,undefined)
+  assert.equal(await card.locator('.nl-state').innerText(),'Published')
   await button('Pin note').click()
   await button('Unpin note').waitFor()
   assert.equal(hub.data.notes[0].pinned,true)
@@ -84,7 +88,7 @@ await portalFixture(async({page,hub,cloud,settled,history})=>{
   await preview.getByRole('button',{name:'Edit note'}).click()
   await page.fill('.note-page .ne-rich',raw+'\nReviewed')
   assert.equal(page.url(),site+'/workspace/notes/'+hub.data.notes[0].id)
-  await button('Save note').click()
+  await button('Publish').click()
   await card.getByText(/Reviewed/).waitFor()
   assert.equal(await search.inputValue(),'#Atlas')
   assert.equal(hub.data.notes[0].text,raw+'\nReviewed')
@@ -92,8 +96,33 @@ await portalFixture(async({page,hub,cloud,settled,history})=>{
   assert.equal(proposals.length,1)
   assert.equal(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]).includes('Atlas')),false)
 
-  // Use a passage larger than the note limit without transmitting the note,
-  // unrelated text or the entire transcript. Verify both sides of the relay.
+  // A quick navigation must save a private draft without replacing the last
+  // published version. Switching versions never alters the editable note.
+  await page.setViewportSize({width:1200,height:800})
+  await card.locator('.nl-edit').click()
+  const unpublished=raw+'\nWorking copy'
+  await page.fill('.note-page .ne-rich',unpublished)
+  await page.click('#rail [data-nav=goals]')
+  await page.waitForURL(site+'/workspace/goals')
+  assert.equal(hub.data.notes[0].draft,true)
+  await page.click('#rail [data-nav=organizer]')
+  await host.getByRole('button',{name:'Drafts 1'}).click()
+  await updated()
+  await button('View note').click()
+  await button('View published').click()
+  await preview.getByText('Reviewed').waitFor()
+  assert.doesNotMatch(await preview.innerText(),/Working copy/)
+  await button('Edit draft').click()
+  assert.equal(await page.inputValue('.note-page .ne-draft'),unpublished)
+  await button('Publish').click()
+  await host.getByRole('button',{name:'Drafts 0'}).waitFor()
+  await host.getByText(/No drafts|No matching notes/).waitFor()
+  await button('Show all notes').click()
+  await updated()
+  assert.equal(hub.data.notes[0].text,unpublished)
+
+  // The checkpoint goes to the owner's notebook. Only the chosen passage
+  // from the much longer transcript goes to the writing provider.
   const privateLine='Boardroom caption not selected.'
   const part='Mira agreed to send the map on Tuesday.'
   const incoming=[]
@@ -118,21 +147,45 @@ await portalFixture(async({page,hub,cloud,settled,history})=>{
   assert.equal(await page.getByLabel('Selected transcript passage').inputValue(),part)
   assert(await page.getByLabel('Selected transcript passage').evaluate(node=>
     document.activeElement===node && getComputedStyle(node).outlineStyle==='none'))
-  assert.equal(incoming.some(i=>i.op==='insights'),false)
-  await page.check('.ne-consent input')
+  assert.equal(incoming.some(i=>i.op==='previewStart'),false)
   await button('Generate preview').click()
   await button('Append to note').waitFor()
   assert.equal(proposals.length,2)
-  const requests=incoming.filter(i=>i.op==='insights')
+  const requests=incoming.filter(i=>i.op==='previewStart')
   assert.equal(requests.length,1)
   assert.equal(requests[0].text,part)
   assert(proposals[1].text.includes(part))
-  for(const item of [privateLine,'Keep my draft private.'])
-    assert(!JSON.stringify([incoming,proposals[1],hub.data]).includes(item))
-  await button('Cancel').click()
-  await button('Discard and close').click()
-  assert.equal(hub.data.notes.length,1)
+  assert(!JSON.stringify([incoming,proposals[1],hub.data]).includes(privateLine))
+  assert(!JSON.stringify([requests,proposals[1],hub.data.notePreviews]).includes('Keep my draft private.'))
+  await page.locator('.ne-cancel').click()
+  await page.locator('.ne-accept:visible').click()
+  assert.equal(hub.data.notes.length,2)
+  assert.equal(hub.data.notes[0].draft,true)
   assert.equal(history().revision,revision)
   assert(!await page.evaluate(phrase=>JSON.stringify([localStorage,sessionStorage]).includes(phrase),privateLine))
+
+  // Unload the entire workspace before the provider answers. A fresh portal
+  // connection can read the result without repeating the original request.
+  const before=hub.data.notes[0].text
+  const url=site+'/workspace/notes/'+hub.data.notes[0].id
+  await page.goto(url)
+  await settled()
+  await page.click('.ne-write summary')
+  finish=Promise.withResolvers()
+  try{
+    await button('Generate preview').click()
+    await page.waitForSelector('.ne-history-list [data-preview-id]:disabled')
+    assert.equal(hub.data.notePreviews[0].state,'running')
+    await page.goto('about:blank')
+  }finally{finish.resolve()}
+  await page.goto(url)
+  await settled()
+  await page.click('.ne-history summary')
+  await page.click('.ne-history-list [data-preview-id]:enabled')
+  await button('Append to note').waitFor()
+  assert.equal(proposals.length,3)
+  assert.equal(incoming.filter(i=>i.op==='previewStart').length,2)
+  assert.equal(await page.inputValue('.ne-draft'),before)
+  assert.equal(hub.data.notePreviews[0].state,'complete')
 })
 console.log('Passed encrypted Notes workflow with an AI preview, manual copy, pinning, tasks and mobile editing.')

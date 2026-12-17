@@ -108,7 +108,8 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
     private(set) var revision = 0
     private weak var dashboard: WKWebView?
     private var stopTask: Task<Void, Never>?
-    private var panel: NSPanel?
+    private var stopItem: NSStatusItem?
+    private var stopLayout: Task<Void, Never>?
     private var requestPanel: NSPanel?
     var onReview: (() -> Void)?
     private var presence = AssistPresence()
@@ -130,10 +131,27 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
         if let displayID, displayID != CGMainDisplayID() { return .inactive }
         return Self.consoleAvailable ? nil : .locked
     }
+    // A status item can report isVisible even when macOS hides it for
+    // lack of space. Require a usable button on the shared menu bar too.
+    static func stopExposed(frame: NSRect, display: NSRect, rightArea: NSRect?,
+                            menuVisible: Bool, unobscured: Bool) -> Bool {
+        guard menuVisible, unobscured, !frame.isEmpty, display.contains(frame),
+              frame.maxY >= display.maxY - 1 else { return false }
+        // A notched display can have a one-point menu bar border below
+        // the auxiliary area. Check the horizontal bounds of the safe area.
+        guard let rightArea else { return true }
+        return frame.minX >= rightArea.minX && frame.maxX <= rightArea.maxX
+    }
     private var visibleStop: Bool {
-        guard let panel, active, stopTask == nil, panel.isVisible,
-              panel.occlusionState.contains(.visible), let screen = NSScreen.screens.first else { return false }
-        return screen.frame.contains(panel.frame)
+        guard active, stopTask == nil, stopLayout == nil,
+              let item = stopItem, item.isVisible, let button = item.button,
+              button.isEnabled, !button.isHiddenOrHasHiddenAncestor, button.alphaValue > 0,
+              button.target === self, button.action == #selector(stop),
+              !button.bounds.isEmpty, button.visibleRect.contains(button.bounds.insetBy(dx:1,dy:1)),
+              let window = button.window, window.isVisible, window.alphaValue > 0, !window.ignoresMouseEvents,
+              let screen = NSScreen.screens.first, window.screen == screen else { return false }
+        return Self.stopExposed(frame:window.frame,display:screen.frame,rightArea:screen.auxiliaryTopRightArea,
+                                menuVisible:NSMenu.menuBarVisible(),unobscured:window.occlusionState.contains(.visible))
     }
     var onStart: (() -> Void)?
 
@@ -163,7 +181,11 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
     }
 
     @objc private func displaysChanged(_ notification: Notification) {
-        if active && (!available || !visibleStop) { endSharing(issue:issue ?? .inactive) }
+        checkStop()
+    }
+
+    private func checkStop() {
+        if active && (!available || (stopLayout == nil && !visibleStop)) { endSharing(issue:issue ?? .inactive) }
     }
 
     @objc private func presenceChanged(_ notification: Notification) {
@@ -201,11 +223,6 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
                 notification.name == NSWorkspace.screensDidSleepNotification
             endSharing(session:previous, issue:sleeping ? .asleep : .locked)
         }
-    }
-
-    @objc private func visibilityChanged(_ notification: Notification) {
-        guard let window = notification.object as? NSWindow, window === panel else { return }
-        if !visibleStop || !available { endSharing(issue:issue) }
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -288,10 +305,8 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
             endSharing(session:session, issue:issue)
         case .show:
             show()
-            // AppKit can publish the initial occlusion state on the next run
-            // loop. Never acknowledge a panel until it is actually visible.
             let before = revision
-            if !visibleStop { try? await Task.sleep(nanoseconds: 180_000_000) }
+            await stopLayout?.value
             guard !Task.isCancelled, self.hub === hub, revision == before, stopTask == nil else { return }
             guard available, visibleStop else { endSharing(issue:issue); return }
             guard let session else { return }
@@ -382,42 +397,33 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
 
     private func show() {
         dismissRequest()
-        guard panel == nil else { return }
-        if !active { onStart?() }
+        guard stopItem == nil else { return }
+        onStart?()
         menuItem.isHidden = false
-        guard let area = NSScreen.screens.first?.visibleFrame else { return }
-        let frame = NSRect(x: area.maxX - 181, y: area.maxY - 56, width: 161, height: 38)
-        let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
-                            backing: .buffered, defer: false)
-        panel.isReleasedWhenClosed = false
-        panel.hidesOnDeactivate = false
-        panel.canHide = false
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.level = .statusBar
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        panel.title = "Luma screen sharing"
-        let button = NSButton(title: "Stop Sharing", target: self, action: #selector(stop))
-        button.isBordered = false
-        button.wantsLayer = true
-        button.layer?.backgroundColor = NSColor(srgbRed: 0.76, green: 0.10, blue: 0.17, alpha: 1).cgColor
-        button.layer?.cornerRadius = 19
-        button.image = NSImage(systemSymbolName: "stop.circle.fill", accessibilityDescription: nil)
-        button.imagePosition = .imageLeading
-        button.contentTintColor = .white
-        button.attributedTitle = NSAttributedString(string: " Stop Sharing", attributes: [
-            .foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 14, weight: .semibold)
-        ])
-        button.setAccessibilityLabel("Stop sharing this Mac’s screen and controls")
-        button.toolTip = "End the Luma assistance session now"
-        button.frame = NSRect(origin: .zero, size: frame.size)
-        panel.contentView = button
         displayID = CGMainDisplayID()
-        panel.orderFrontRegardless()
-        self.panel = panel
-        NotificationCenter.default.addObserver(self, selector: #selector(visibilityChanged(_:)),
-                                               name: NSWindow.didChangeOcclusionStateNotification, object: panel)
+        let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
+        stopItem = item
+        guard let button = item.button, let window = button.window else { endSharing(issue:.inactive); return }
+        button.title = "Stop Sharing"
+        button.image = menuItem.image
+        button.imagePosition = .imageLeading
+        button.target = self
+        button.action = #selector(stop)
+        button.setAccessibilityLabel("Stop sharing this Mac’s screen and controls")
+        button.toolTip = "Stop sharing this Mac with Luma"
+        // AppKit first parks the item offscreen and may report several
+        // intermediate frames. Withhold acknowledgements until it settles.
+        // Also check dashboard-initiated sharing without waiting for a poll.
+        stopLayout = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for:.milliseconds(400)) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.stopLayout = nil
+            self.checkStop()
+        }
+        for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didMoveNotification,
+                     NSWindow.didChangeScreenNotification, NSWindow.didResizeNotification] {
+            NotificationCenter.default.addObserver(self,selector:#selector(displaysChanged(_:)),name:name,object:window)
+        }
     }
 
     func clear() {
@@ -430,11 +436,15 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
         stopTask?.cancel()
         stopTask = nil
         menuItem.isHidden = true
-        if let panel {
-            NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: panel)
+        stopLayout?.cancel()
+        stopLayout = nil
+        if let item = stopItem {
+            if let window = item.button?.window {
+                NotificationCenter.default.removeObserver(self,name:nil,object:window)
+            }
+            NSStatusBar.system.removeStatusItem(item)
+            stopItem = nil
         }
-        panel?.orderOut(nil)
-        panel = nil
     }
 
     @objc private func stop() {

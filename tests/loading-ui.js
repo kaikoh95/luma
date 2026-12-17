@@ -172,6 +172,8 @@ await portalFixture(async({page,settled})=>{
       const frames=await page.locator(selector+' .run-luma i').evaluate(face=>{
         // WebKit can omit pseudo-elements from getAnimations(). Restart the
         // blink paused, then seek by applying a negative animation delay.
+        const orb=getComputedStyle(face.parentElement)
+        if(orb.scale!=='none'||parseFloat(orb.width)<56) throw Error('Paint the mascot at display size')
         const style=document.createElement('style')
         const eyes='.run-luma i::before,.run-luma i::after'
         style.textContent=eyes+'{animation-name:none!important}'
@@ -182,7 +184,7 @@ await portalFixture(async({page,settled})=>{
             style.textContent=eyes+'{animation-play-state:paused!important;animation-delay:-'+time+'ms!important}'
             return ['::before','::after'].map(pseudo=>{
               const eye=getComputedStyle(face,pseudo)
-              return {height:parseFloat(eye.height),transform:eye.transform}
+              return {height:40*parseFloat(eye.height)/parseFloat(eye.fontSize),transform:eye.transform}
             })
           })
         }finally{style.remove()}
@@ -190,7 +192,7 @@ await portalFixture(async({page,settled})=>{
       for(const [i,pair] of frames.entries()){
         assert.deepEqual(pair[0],pair[1])
         assert.equal(pair[0].transform,'none')
-        assert.equal(pair[0].height,i===1?1.5:7)
+        assert(Math.abs(pair[0].height-(i===1?1.5:7))<.04)
       }
     }
     await page.locator('#la-panel .la-collapse').click()

@@ -123,6 +123,7 @@ export function archiveChat(sessions,self,data){
   const owners=new Set()
   if(link) for(const row of sharedRows(sessions,self,link.other)) if(row.chatId===chatId) owners.add(row.self)
   if(!owners.size || !archived) owners.add(self)
+  if(archived) for(const id of owners) sessions.handoffs?.clearApprovals(id,chatId)
   const previous=hub.data.chatArchives
   const changed=[...owners].filter(id=>Boolean(previous?.[id]?.includes(chatId))!==archived)
   if(changed.length){

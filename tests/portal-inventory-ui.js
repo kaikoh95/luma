@@ -166,6 +166,10 @@ await portalFixture(async({page,hub,cloud,desk,web,settled,refresh})=>{
     if(req.op==='assist'){
       const {op}=req.data
       if(op==='frame') return {image}
+      if(op==='heartbeat'){
+        assert.deepEqual(req.data,{op,target,id:approval.id})
+        return {ok:true}
+      }
       actions.push(op)
       if(op==='request') session={...approval,active:false}
       if(op==='stop') session=undefined
@@ -342,6 +346,10 @@ for(const coordinator of [true,false]) await portalFixture(async({page,hub,cloud
     }
     if(op!=='assist') return handle(self,request,signal)
     if(data.op==='frame') return {image}
+    if(data.op==='heartbeat'){
+      assert.deepEqual(data,{op:'heartbeat',target,id})
+      return {ok:true}
+    }
     if(data.op==='request'){
       assert.deepEqual(data,{op:'request',target})
       session={...grant,terminalV1:false}

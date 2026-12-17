@@ -158,7 +158,7 @@ enum DashboardLink {
     static let methods = ["passkey", "password", "google"].map { "https://kaikoh.io/account#" + $0 }
     static let install = LocalServer.origin.appendingPathComponent("install")
     private static let latest = "https://github.com/kaikoh95/luma/releases/latest"
-    static let releases = [latest] + [
+    static let releases = [latest, "https://github.com/kaikoh95/luma/tree/main/ios", "https://github.com/kaikoh95/luma/tree/main/android"] + [
         "Luma-macOS-arm64.dmg", "Luma-Windows-x64.zip", "Luma-Linux-x64.tar.gz", "Luma-Linux-arm64.tar.gz"
     ].map { latest + "/download/" + $0 }
 

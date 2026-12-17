@@ -41,6 +41,19 @@ export function browserReview(h,previews=false){
     return prompt
   }catch{return}
 }
+// Planning frames and approval previews travel over the same bounded
+// transport with distinct proofs. A frame never grants a viewer control.
+export function planningPreview(tab){
+  if(uuid(tab?.id) && tab.browserMode==='background' && tab.canControl===true && tab.canPreview===true &&
+    typeof tab.tab==='string' && /^b[1-9]\d{0,7}$/.test(tab.tab)) return {id:tab.id,kind:'frame',liveTab:tab.tab}
+}
+
+export function currentSurface(handoffs,entry){
+  const handoff=handoffs.view(entry.row,true)
+  if(handoff) return browserReview(handoff,entry.browserPreview)
+  if(entry.browserPreview) return planningPreview(handoffs.browserControl(entry.row))
+}
+
 export const reviewProof=(job,prompt)=>createHash('sha256')
   .update(JSON.stringify([job,Object.entries(prompt).sort(([a],[b])=>a<b?-1:a>b?1:0)])).digest('base64url')
 
@@ -146,11 +159,16 @@ export class PairedSurface {
     delete this.pending
     delete this.query
     try{
-      requireThat(reply && uuid(reply.viewId) && reply.liveTab===this.handoff.liveTab,409,stale)
+      requireThat(reply && reply.liveTab===this.handoff.liveTab,409,stale)
+      const image=validFrame(reply.image)?reply.image:frame && reply.length===frame.length && validFrame(frame)?frame:undefined
+      if(this.handoff.kind==='frame'){
+        requireThat(image && !reply.view && !reply.viewId,409,stale)
+        return resolve(image)
+      }
+      requireThat(uuid(reply.viewId),409,stale)
       const preview=this.handoff.kind==='approval'
       const view=preview?publicPreview(reply.view):publicView(reply.view)
-      if(!view.private && typeof reply.image==='string' && validFrame(reply.image)) view.frame=reply.image
-      else if(!view.private && frame && reply.length===frame.length && validFrame(frame)) view.frame=frame
+      if(!view.private && image) view.frame=image
       if(!preview && !view.private) this.viewId=reply.viewId
       resolve(view)
     }catch{reject(new Problem(409,stale))}
@@ -163,10 +181,12 @@ export async function serveSurface(entry,handoffs,query,wake){
   const {id,proof,request,handoffId,sequence,command}=query
   if(!entry?.browser || !uuid(request) || !Number.isSafeInteger(sequence) || sequence<1 ||
       entry.proof!==proof || !entry.row || !command) return
-  const prompt=browserReview(handoffs.view(entry.row,true),entry.browserPreview)
+  const prompt=currentSurface(handoffs,entry)
   if(!prompt || prompt.id!==handoffId || reviewProof(id,prompt)!==proof) return
-  const preview=prompt.kind==='approval'
-  if(preview?(!prompt.canPreview || command.op!=='inspect' || Object.keys(command).length!==1):!prompt.canControl) return
+  const frameOnly=prompt.kind==='frame',preview=frameOnly || prompt.kind==='approval'
+  if(preview){
+    if((frameOnly?query.frameV1!==true:!prompt.canPreview) || command.op!=='inspect' || Object.keys(command).length!==1) return
+  }else if(!prompt.canControl) return
   if(entry.read?.proof===proof && entry.read.sequence>=sequence) return
   entry.read?.controller.abort()
   const read=entry.read={proof,sequence,controller:new AbortController()}
@@ -175,10 +195,13 @@ export async function serveSurface(entry,handoffs,query,wake){
     const data=preview?await handoffs.preview(entry.row,handoffId,read.controller.signal):
       await handoffs.surface(entry.row,handoffId,command,read.controller.signal)
     if(data.liveTab===prompt.liveTab && data.handoffId===handoffId){
-      const view=preview?publicPreview(data.preview):publicView(data.view)
-      Object.assign(response,{view,liveTab:data.liveTab,viewId:preview?data.previewId:data.viewId})
+      response.liveTab=data.liveTab
+      if(!frameOnly){
+        response.view=preview?publicPreview(data.preview):publicView(data.view)
+        response.viewId=preview?data.previewId:data.viewId
+      }
       const frame=preview?data.preview.frame:data.view.frame
-      if(query.frameV1===true && !response.view.private && validFrame(frame)){
+      if(query.frameV1===true && !response.view?.private && validFrame(frame)){
         if(Buffer.byteLength(JSON.stringify(response))+frame.length<15000) response.image=frame
         else{
           response.length=frame.length

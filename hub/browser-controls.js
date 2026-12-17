@@ -37,7 +37,7 @@ function snapshot({origin,frame}){
   if(restricted(decodeURIComponent(location.pathname)) || restricted(document.title)) return blocked
   const omitted='script,style,template,noscript,svg,canvas,object,embed,output,datalist,[hidden],[inert],[aria-hidden="true"]'
   const field='input,textarea,select,[contenteditable],[role="textbox"],[role="searchbox"],[role="combobox"]'
-  const candidates=[],names=new Map(),parts=[],painted=[]
+  const candidates=[],names=new Map(),parts=[],painted=[],suggestions=[]
   let count=0,chars=0,paintedLength=0,privatePage=false,visual=!!frame
   const viewport=r=>r.width>0 && r.height>0 && r.right>0 && r.bottom>0 && r.left<innerWidth && r.top<innerHeight
   const visible=(el,r)=>{
@@ -65,7 +65,21 @@ function snapshot({origin,frame}){
         if(visual && viewport(rect)){
           paintedLength+=value.length
           if(node.length>8192 || paintedLength>16384) visual=false
-          else painted.push(value)
+          else {
+            // Search autocomplete can show dates and numbers while a
+            // submission awaits approval. Keep only structural paths, never
+            // page-provided selectors, for hiding these fragments in place.
+            let el=node.parentElement
+            if(suggestions.length<32 && /[0-9]{4}/.test(value) && el.closest('[role="listbox"] [role="option"]')){
+              const path=[]
+              while(el!==document.body && el.parentElement && path.length<32){
+                path.unshift(Array.prototype.indexOf.call(el.parentElement.children,el)+1)
+                el=el.parentElement
+              }
+              if(el===document.body && path.length) suggestions.push({index:painted.length,path})
+            }
+            painted.push(value)
+          }
         }
       }
       return value.slice(0,256)
@@ -181,7 +195,7 @@ function snapshot({origin,frame}){
   // A navigation label on a landing page isn't a sign-in form. The
   // document, headings, fields and verification checks above still apply.
   if(visual && restricted(painted.filter(line=>!/^(?:sign (?:in|up)|log in|register)$/i.test(line)).join(' '))) visual=false
-  return {text,entries,document,url:location.href,visual,painted,viewport:[scrollX,scrollY,innerWidth,innerHeight]}
+  return {text,entries,document,url:location.href,visual,painted,suggestions,viewport:[scrollX,scrollY,innerWidth,innerHeight]}
 }
 
 // A second scan must identify the same live DOM node with the same meaning,
@@ -236,16 +250,25 @@ export class BrowserControls {
   // Both kinds of owner views use identical privacy and layout checks.
   // Frames never become planner observations or reusable action inputs.
   async #capture(handle,view,boxes,generation){
-    if(!boxes || !view.visual || hasSecret(view.painted.join('\n')) ||
-      view.painted.some(line=>unsafe(line) && !/^(?:©\s*)?(?:19|20)\d{2}(?:\s+[\p{L} ]+)?$/u.test(line))) return
-    const image=await publicFrame(this.#page).catch(()=>undefined)
+    if(!boxes || !view.visual || hasSecret(view.painted.join('\n'))) return
+    const masks=[]
+    for(const [index,line] of view.painted.entries()){
+      if(!unsafe(line) || /^(?:©\s*)?(?:19|20)\d{2}(?:\s+[\p{L} ]+)?$/u.test(line)) continue
+      // Only ordinary numbered suggestions qualify for masking. Codes,
+      // addresses and sensitive lines still withhold the entire image.
+      const suggestion=view.suggestions.find(item=>item.index===index)
+      if(!suggestion || sensitive(line) || !/\p{L}/u.test(line) || unsafe(line.replace(/\b[0-9]{4}\b/g,''))) return
+      masks.push(suggestion.path)
+    }
+    const image=await publicFrame(this.#page,masks).catch(()=>undefined)
     this.#current(generation)
     const after=await this.#page.evaluateHandle(snapshot,{origin:this.#origin,frame:true})
     try{
       if(await after.evaluate(s=>s.private)) return null
       const current=await this.#page.evaluate(layout,{before:handle,after})
       if(!current || JSON.stringify(current)!==JSON.stringify(boxes) ||
-        !await after.evaluate((s,prior)=>s.visual && JSON.stringify(s.painted)===JSON.stringify(prior.painted) && s.viewport.every((v,i)=>v===prior.viewport[i]),handle))
+        !await after.evaluate((s,prior)=>s.visual && JSON.stringify(s.painted)===JSON.stringify(prior.painted) &&
+          JSON.stringify(s.suggestions)===JSON.stringify(prior.suggestions) && s.viewport.every((v,i)=>v===prior.viewport[i]),handle))
         throw new MovingFrame(409,changed)
       this.#current(generation)
       return image
@@ -274,7 +297,7 @@ export class BrowserControls {
       this.#current(generation)
       const scan={origin:this.#origin,frame:surface && frame}
       handle=await this.#page.evaluateHandle(snapshot,scan)
-      const view=await handle.evaluate(s=>s.private?null:{text:s.text,visual:s.visual,painted:s.painted,
+      const view=await handle.evaluate(s=>s.private?null:{text:s.text,visual:s.visual,painted:s.painted,suggestions:s.suggestions,
         back:window.navigation?.canGoBack===true,forward:window.navigation?.canGoForward===true,controls:s.entries.map(e=>e.meta)})
       this.#current(generation)
       if(!view || hasSecret(view.text)) return hidden()
@@ -313,13 +336,17 @@ export class BrowserControls {
   describe(input){return this.#check(input,false)}
   async preview(input){
     const generation=this.#generation
-    try{return await this.#check(input,false,'preview')}
-    catch(error){
-      // A moving page can invalidate a screenshot even with an unchanged
-      // proposal. Discard it and verify the exact target again, text only.
-      if(!(error instanceof MovingFrame)) throw error
-      this.#current(generation)
-      return this.#check(input,false,'layout')
+    // Let late autocomplete results settle, then recheck the exact same
+    // target. Only retry a read. A continuously moving page gets text only.
+    for(let attempt=0;;attempt++){
+      try{return await this.#check(input,false,'preview')}
+      catch(error){
+        if(!(error instanceof MovingFrame)) throw error
+        this.#current(generation)
+        if(attempt) return this.#check(input,false,'layout')
+        await this.#page.waitForTimeout(180)
+        this.#current(generation)
+      }
     }
   }
   manual(ref){return this.#check({op:'click',ref},true,'manual')}
@@ -377,7 +404,7 @@ export class BrowserControls {
             ...(manual && token!==ref?{manualRef:token}:{})})
         }
         if(mode!=='manual'){
-          const frame=mode==='preview'?await this.#capture(after,await after.evaluate(s=>({visual:s.visual,painted:s.painted})),boxes,generation):undefined
+          const frame=mode==='preview'?await this.#capture(after,await after.evaluate(s=>({visual:s.visual,painted:s.painted,suggestions:s.suggestions})),boxes,generation):undefined
           this.#current(generation)
           requireThat(frame!==null && controls.some(item=>item.target),409,changed)
           return {text:text.split('\n').filter(line=>!unsafe(line)).join('\n').slice(0,1200).toWellFormed(),controls,...(frame?{frame}:{})}

@@ -1,12 +1,12 @@
-import {chatProviderPicker} from './agent-routing.js'
+import {chatAgent,chatProviderPicker,phoneTurn} from './agent-routing.js'
 import {composerFiles,checkChatSize,composerMenu} from './agent-files.js'
-import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers,browserResults,returnedBrowsers} from '/browser-review.js'
+import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers,browserResults,returnedBrowsers,browserMonitor} from '/browser-review.js'
 import {mountConductor,wakeLuma} from './conductor.js'
 import {workflowLibrary,referenceSource,mentionField,referenceReceipt,promptLimit} from './workflows.js'
 import {modelPicker,providerBadge} from './model-settings.js'
 import {agentPanel} from './agent.js'
 import {liveSessions,resumableSession,ownerRow as belongsToOwner,waitingChats,manualDevice} from './live-sessions.js'
-import {renderRich,renderOutputs,chatResults} from './chat-rich.js'
+import {renderRich,renderOutputs,chatResults,chatApprovalScope} from './chat-rich.js'
 import {readChats,mergeChats,linkedChatFeed,localConversation,projectPortalChats,screenTaskTurn,recordScreenTask,followUps} from './chat-history.js'
 import {localReader} from './local-snapshot.js'
 import {poolPanel} from './pool.js'
@@ -114,8 +114,9 @@ const permissions=chatProviderPicker({button:$('#composer .la-options'),discover
 function permissionContext(){
   const chatId=view==='chat'?current?.id:''
   const row=chatId && state.chatSessions?.find(s=>s.chatId===chatId)
-  return {agent:state.agent,scope:scopeOf(state),chatId,target,machineName:targetDevice(target)?.name,
-    eligible:canUseAgent() && !input.dataset.reviewTarget && !row?.parentChatId && !row?.scheduleId && !row?.agentGoalId &&
+  const agent=chatAgent(state.agent,target)
+  return {agent,scope:scopeOf(state),chatId,target,machineName:targetDevice(target)?.name,
+    eligible:(canUseAgent() || agent?.phoneOnly && belongsToOwner({},state)) && !input.dataset.reviewTarget && !row?.parentChatId && !row?.scheduleId && !row?.agentGoalId &&
       !row?.goalId && !(chatId && current?.automation)}
 }
 const references=referenceSource(()=>state,(query,signal)=>api('organizer',query,signal))
@@ -239,6 +240,7 @@ const actions={
   open_url:['Globe','teal','Open a link'],
   maps:['MapPin','amber','Search Maps'],
   shortcut:['Layers3','blue','Run a Shortcut'],
+  ask_ai:['Sparkles','teal','Ask device AI'],
   reminder:['ListChecks','violet','Add reminder'],
   goal:['Sparkles','teal','Start a goal']
 }
@@ -334,7 +336,7 @@ async function readState() {
       permissions.clear()
       uploads.restore()
       chatRefs.restore()
-    }
+    }else if(workflowScope(updated)!==workflowScope(state)) leaveNote()
     const previousDraft=firstDraft()
     state=updated
     if(previousDraft===screenDraft && firstDraft()===homeDraft && view==='home' &&
@@ -389,6 +391,7 @@ async function readState() {
     progress?.stop()
     syncTakeover()
     if([401,403].includes(e.status)){
+      leaveNote()
       linkedFeed.clear()
       if(portalTurns.length){projectHistory([]);render()}
       clearHandoff()
@@ -546,7 +549,7 @@ function renderControls(){
   const reviewing=proposal?.status==='pending' && !proposal.approvedUntil
   const queue=view==='chat' && queuedMessages.get(current?.id)
   if(!changed('controls',[view,ctx.chatId,state.devices,target,input.dataset.reviewTarget,task?.turnId,task?.phase,reviewing,task?.assigned,task?.target,browser,pausable,!!steering,queue?.turnId,queue?.review,locked(),canUseAgent(),state.agent,withAI(),state.profile.name,new Date().getHours()])){
-    if(view==='home' || view==='chat') uploads.sync(agentChat(ctx),ctx.chatId)
+    if(view==='home' || view==='chat') uploads.sync(agentChat(ctx) && !ctx.agent.phoneOnly,ctx.chatId)
     return
   }
   const bar=$('#session-bar')
@@ -569,7 +572,7 @@ function renderControls(){
   steer.disabled=locked()
   steer.setAttribute('aria-checked',String(!!steering))
   steer.lastElementChild.textContent=steering?'Cancel steering':'Steer'
-  if(view==='home' || view==='chat') uploads.sync(agentChat(ctx),ctx.chatId)
+  if(view==='home' || view==='chat') uploads.sync(agentChat(ctx) && !ctx.agent.phoneOnly,ctx.chatId)
   bar.hidden=!active
   $('#send').hidden=active
   if(active){
@@ -581,7 +584,7 @@ function renderControls(){
     stop.disabled=locked()
   }
   if((focus===pause || focus===steer || focus===stop) && (!active || focus.hidden || focus.disabled)) focusComposer()
-  agent.controls(canUseAgent(),view==='home')
+  agent.controls(canUseAgent() || !!ctx.agent?.phoneOnly,view==='home')
   const hint=linkedWork()?'Reply when this task finishes…':steering?'What should I change?':
     active?'Queue a follow-up…':'Ask Luma…'
   if(input.placeholder!==hint) input.placeholder=hint
@@ -624,25 +627,26 @@ const jobElement=id=>$$('#content .job[data-job]').find(node=>node.dataset.job==
 const decidedJobs=new Set()
 function decisionFor(item,job){
   const settings=state.agent
-  if(!job?.id || !online || locked() || !settings?.enabled || settings.canConfigure===false ||
+  const row=state.chatSessions?.find(s=>s.chatId===current?.id)
+  const phone=phoneTurn(settings,row)
+  if(!job?.id || !online || locked() || (!settings?.enabled && !phone) || settings.canConfigure===false ||
     item!==visibleTurn() || item!==current?.items.at(-1) || !historyList.includes(current) ||
     !ownerRow(current) || !ownerRow(item) || !item.turnId || item.received || item.phase!=='running' ||
     item.jobId || item.agent?.pending!==job.id || job.status!=='pending' || job.from!==state.self ||
     job.approvedUntil || job.canApprove===false || job.canReview===false || approving.has(job.id) ||
     !Object.hasOwn(actions,job.action) || ['shortcut','goal'].includes(job.action) ||
     typeof job.value!=='string' || !job.value || (job.fromAccountId && job.fromAccountId!==state.account.id)) return
-  const row=state.chatSessions?.find(s=>s.chatId===current.id)
   if(!ownerRow(row) || row.turnId!==item.turnId || row.state!=='running' || row.jobId || row.goalId ||
     row.agent?.pending!==job.id || row.agent.handoff || row.target!==job.target ||
-    item.target!==(row.requestedTarget||row.target) || !settings.name || row.agent.provider!==settings.name ||
-    item.agent.provider!==settings.name) return
+    item.target!==(row.requestedTarget||row.target) || (!phone && (!settings.name || row.agent.provider!==settings.name)) ||
+    item.agent.provider!==row.agent.provider) return
   const local=job.target===state.self,device=targetDevice(job.target)
   if(!device?.online || device.shared || device.accountId!==state.account.id ||
     !device.capabilities.includes(job.action) || (!local && !canReview(job))) return
   const takeover=row.agent.takeoverJob===job.id
   const key=JSON.stringify([scopeOf(state),current.id,item.turnId,row.requestedTarget,job.id,job.createdAt,
-    job.target,device.name,device.platform,job.action,job.value,job.summary,settings.provider,settings.name,
-    settings.runRevision,settings.revision,settings.external,takeover])
+    job.target,device.name,device.platform,job.action,job.value,job.summary,settings.provider,row.agent.provider,
+    settings.runRevision,settings.revision,settings.external,takeover,chatApprovalScope(job)])
   return {key,takeover,local,item,job,chat:current}
 }
 function sameDecision(proposal){
@@ -650,9 +654,13 @@ function sameDecision(proposal){
   return proposal.chat===current && decisionFor(proposal.item,job)?.key===proposal.key
 }
 const valueTitle=action=>'Exact value'+(action==='timer'?' in seconds':action==='volume'?' in percent':'')
-const releaseJob=job=>job.target===state.self
-  ?api('jobs/'+encodeURIComponent(job.id)+'/resolve',{status:'running'})
-  :api('jobs/'+encodeURIComponent(job.id)+'/approve',{},AbortSignal.timeout(15000))
+function releaseJob(job,forChat=false){
+  if(forChat && !chatApprovalScope(job)) throw Error('This approval is no longer available.')
+  const grant=forChat?{scope:'chat'}:{}
+  return job.target===state.self
+    ?api('jobs/'+encodeURIComponent(job.id)+'/resolve',{status:'running',...grant})
+    :api('jobs/'+encodeURIComponent(job.id)+'/approve',grant,AbortSignal.timeout(15000))
+}
 function reviewOutbound(id,proposal){
   const find=()=>state.jobs.find(j=>j.id===id)
   const job=find()
@@ -666,24 +674,29 @@ function reviewOutbound(id,proposal){
       next.action===job.action && next.value===job.value && next.summary===job.summary &&
       destination.name===device.name && destination.platform===device.platform
   }
+  const grant=proposal && chatApprovalScope(job)
   modal('Review request',`<section id="outbound-review">
     <div class="outbound-target">${deviceIcon(device)}<div>Destination<bdi>${esc(device.name)}</bdi></div></div>
     <div class="outbound-label">Action</div>
     <div class="outbound-action">${tile(job.action)}<div><b>${actions[job.action][2]}</b><div dir="auto">${esc(job.summary)}</div></div></div>
     <div class="outbound-label" id="outbound-label">${valueTitle(job.action)}</div>
     <pre id="outbound-value" dir="auto" tabindex="0" aria-labelledby="outbound-label"></pre>
-    <p id="outbound-hint" role="status">The destination can run this once without another prompt. Wait for its receipt to confirm it ran.</p>
+    <p id="outbound-hint" role="status">${grant?'For this chat only · '+esc(grant):'The destination can run this once without another prompt. Wait for its receipt to confirm it ran.'}</p>
     <div class="row"><button type="button" class="btn primary" id="outbound-confirm" aria-describedby="outbound-hint">
-      <span>Approve &amp; run on <bdi>${esc(device.name)}</bdi></span></button>${button('close','Back')}</div>
+      <span>${grant?'Approve once':'Approve &amp; run on <bdi>'+esc(device.name)+'</bdi>'}</span></button>
+      ${grant?'<button type="button" class="btn" id="outbound-chat" aria-describedby="outbound-hint">Approve for this chat</button>':''}
+      ${button('close','Back')}</div>
   </section>`)
   // Setting the text node directly preserves CRLF and leading newlines too.
   $('#outbound-value').textContent=job.value
   const confirm=$('#outbound-confirm'),hint=$('#outbound-hint'),back=$('#outbound-review [data-do=close]')
+  const chat=$('#outbound-chat')
   let sent=false,stale=false
   const mounted=()=>outboundReview?.validate===validate && dialog.open && confirm.isConnected
   function invalidate(message){
     stale=true
     confirm.disabled=true
+    if(chat) chat.disabled=true
     confirm.textContent='Approval unavailable'
     hint.textContent=message
     if(document.activeElement===document.body) back.focus({preventScroll:true})
@@ -702,10 +715,11 @@ function reviewOutbound(id,proposal){
     return matches() || invalidate('The request or destination changed. Close and review its latest status.')
   }
   outboundReview={id,validate}
-  confirm.onclick=async()=>{
+  async function submit(forChat){
     if(confirm.disabled || !validate()) return
-    if(document.activeElement===confirm) back.focus({preventScroll:true})
+    if(document.activeElement===confirm || document.activeElement===chat) back.focus({preventScroll:true})
     confirm.disabled=true
+    if(chat) chat.disabled=true
     confirm.textContent='Checking request…'
     hint.textContent='Checking the latest request and device access…'
     // A dismissal, failed read, or change in either party cancels this check.
@@ -715,12 +729,12 @@ function reviewOutbound(id,proposal){
     sent=true
     approving.add(id)
     confirm.textContent='Sending approval…'
-    hint.textContent='Sending this approval once. Closing this window won’t cancel it.'
+    hint.textContent=forChat?'Approving for this chat. Closing this window won’t cancel it.':'Sending this approval once. Closing this window won’t cancel it.'
     back.textContent='Close'
     render()
     let problem
     try{
-      await releaseJob(job)
+      await releaseJob(job,forChat)
     }catch(error){
       problem=error.status && error.status<500?error.message:
         'Couldn’t confirm delivery. Check the destination before approving again.'
@@ -735,10 +749,13 @@ function reviewOutbound(id,proposal){
     toast(latest?.status==='pending' && latest.approvedUntil>Date.now()?
       'Approved. Waiting for the device receipt.':'Approval sent. Check the latest status.')
   }
+  confirm.onclick=()=>submit(false)
+  if(chat) chat.onclick=event=>{if(event.isTrusted) void submit(true)}
 }
 function decisionCard(card,proposal){
   const {job,item,chat,takeover,local}=proposal
   const {id}=job,previous=decidedJobs.has(id)
+  const grant=!previous && chatApprovalScope(job)
   card.classList.add('agent-decision')
   card.id='agent-decision'
   card.setAttribute('aria-labelledby','decision-title')
@@ -748,10 +765,12 @@ function decisionCard(card,proposal){
     ${job.summary && job.summary!==job.value?`<p class="decision-summary" dir="auto">${esc(job.summary)}</p>`:''}
     <div id="decision-label">${valueTitle(job.action)}</div>
     <pre id="decision-value" tabindex="0" dir="auto" aria-labelledby="decision-label"></pre>
+    ${grant?`<p id="decision-scope">For this chat only · <bdi>${esc(grant)}</bdi></p>`:''}
     <p id="decision-status" tabindex="-1" role="status">${previous?'Check the device before trying again. Choose Review to check this request.':
       takeover?'Choose Take over to cancel this step and do it yourself.':'Agent waits for a receipt before continuing.'}</p>
     <div class="decision-buttons">
       ${previous?'':'<button type="button" class="btn primary" id="decision-once" aria-describedby="decision-title decision-value">Approve once</button>'}
+      ${grant?'<button type="button" class="btn" id="decision-chat" aria-describedby="decision-title decision-value decision-scope">Approve for this chat</button>':''}
       ${takeover && !previous?'<button type="button" class="btn" id="decision-takeover" aria-describedby="decision-status">Take over</button>':''}
       <button type="button" class="btn" id="decision-steer" aria-describedby="steer-help">Steer</button>
       <button type="button" class="btn" id="decision-review" aria-haspopup="dialog">Review</button>
@@ -767,8 +786,8 @@ function decisionCard(card,proposal){
     if(!valid()) return toast('The request changed. Check the latest step.')
     if(pressed.id==='decision-steer') return setSteering(item)
     if(pressed.id==='decision-review') return reviewOutbound(id,proposal)
-    const take=pressed.id==='decision-takeover'
-    if(decidedJobs.has(id) || (take?!takeover:pressed.id!=='decision-once')) return
+    const take=pressed.id==='decision-takeover',forChat=pressed.id==='decision-chat'
+    if(decidedJobs.has(id) || (take?!takeover:forChat?!grant:pressed.id!=='decision-once')) return
     checking=true
     status.textContent='Checking this step and its destination…'
     if(card.contains(document.activeElement)) status.focus({preventScroll:true})
@@ -793,7 +812,7 @@ function decisionCard(card,proposal){
       if(take){
         const result=await api('sessions',{op:'takeover',jobId:id,chatId:chat.id,turnId:item.turnId},AbortSignal.timeout(15000))
         if(result?.ok!==true) throw Error()
-      }else await releaseJob(job)
+      }else await releaseJob(job,forChat)
     }catch(error){
       notice=error.status && error.status<500?error.message:
         'Couldn’t confirm your decision. Check the machine before trying again.'
@@ -920,7 +939,10 @@ function turnOutputs(msg,index,latest,scope,previous){
     return d?.shared?d.accountName+' · '+d.name:d?.name
   }
   const thread=current,turnId=msg.turnId
-  const key=JSON.stringify([scope,turnId,index,steps,files.map(f=>[f,a.files.indexOf(f)]),steps.map(s=>machine(s.target))])
+  const receipt=step=>step.kind==='action' && state.jobs.find(j=>j.id===step.jobId &&
+    j.from===state.self && j.target===step.target && j.status==='done' &&
+    (!j.fromAccountId || j.fromAccountId===state.account.id))
+  const key=JSON.stringify([scope,turnId,index,steps,files.map(f=>[f,a.files.indexOf(f)]),steps.map(s=>[machine(s.target),!!receipt(s)])])
   if(previous?.key===key) return previous
   const node=document.createElement('div'),shown=new Set()
   const valid=()=>thread===current && thread.items[index]===msg && msg.turnId===turnId && scope===resultScope()
@@ -930,7 +952,23 @@ function turnOutputs(msg,index,latest,scope,previous){
       return agent.fileActions(file,index,a.files.indexOf(file))
     },
     read:(file,signal)=>agent.verifiedText(thread,file,signal),
-    actions:step=>step.kind==='browser'?resultLink(msg,valid):null})
+    actions:step=>{
+      if(step.kind==='browser') return resultLink(msg,valid)
+      if(!receipt(step)) return
+      const link=document.createElement('button')
+      link.type='button'
+      link.className='output-toggle'
+      link.textContent='View in History'
+      link.onclick=()=>{
+        if(!valid() || !link.isConnected || dialog.open || !receipt(step)) return
+        navigate('activity')
+        if(view!=='activity') return
+        const card=jobElement(step.jobId)
+        card?.focus({preventScroll:true})
+        card?.scrollIntoView({block:'center'})
+      }
+      return link
+    }})
   if(rendered) return {node,key,shown}
 }
 function clearResults(){
@@ -1135,7 +1173,10 @@ async function openScreenControls(id){
   startBlankChat(screenDraft)
   target=id
   renderControls()
-  return assist.command('assist-request')
+  const fromPool=view==='pool',thread=screenChatID
+  await assist.command('assist-request')
+  if(fromPool && view==='pool' && screenChatID===thread && target===id &&
+     state.assistance?.session?.target===id && !state.assistance.session.hosting) navigate('home')
 }
 function activityPage(){
   return listTitle('History')+`
@@ -1216,10 +1257,13 @@ function activityPatch(replace){
   }
 }
 let notebook,openingNote,noteRemoval,notePlan,library,notesSeen,noteReads
-function leaveNote(){
+function leaveNote(keepBackground=false){
   noteReads?.abort()
   openingNote=undefined
-  notebook?.close()
+  if(keepBackground!==true || !notebook?.editor?.parked){
+    notebook?.close()
+    notebook=undefined
+  }
   if((noteRemoval || notePlan) && dialog.open) close(false)
   library?.dispose()
   library=notesSeen=noteRemoval=noteReads=undefined
@@ -1240,7 +1284,7 @@ function sameNotes(a,b){
   return a===b || a?.length===b?.length && a?.every((row,i)=>{
     const next=b[i]
     return next.id===row.id && next.text===row.text && next.pinned===row.pinned &&
-      next.createdAt===row.createdAt && next.updatedAt===row.updatedAt
+      next.createdAt===row.createdAt && next.updatedAt===row.updatedAt && next.draft===row.draft
   })
 }
 async function editNote(id,pointer){
@@ -1248,7 +1292,7 @@ async function editNote(id,pointer){
   const attempt=openingNote={},signal=noteReads.signal
   const done=openingNotePage(content)
   signal.addEventListener('abort',done,{once:true})
-  const active=()=>!signal.aborted && view==='notes' && (openingNote===attempt || notebook===attempt)
+  const active=()=>notebook===attempt || !signal.aborted && view==='notes' && openingNote===attempt
   try{
     const [{notePage},data]=await Promise.all([
       import('/note-editor.js'),api('organizer',{op:'draft',id:id||undefined},signal)])
@@ -1256,17 +1300,17 @@ async function editNote(id,pointer){
     if(id && (data.note?.id!==id || !data.note.version)) throw Error('Reopen this note from the current list.')
     done()
     notebook=attempt
-    attempt.editor=notePage(content,{...data,references,pointer,filters:noteFilters,
+    attempt.editor=notePage(content,{...data,references,pointer,filters:noteFilters,reopen:()=>navigate('notes'),
       request:(options,endpoint='organizer')=>{
         if(!active()) throw Error('Reopen this workspace before saving.')
         return api(endpoint,options)
       },
       refresh:result=>library?.update(result),
-      closed:(nextId,saved)=>{
+      closed:(nextId,saved,published)=>{
         if(notebook!==attempt) return
         notebook=undefined
         if(saved){
-          toast('Note saved.')
+          toast(published?'Published in your notebook.':published===false?'Draft saved.':'Note saved.')
           if(data.autosave) void Promise.resolve(library?.reload()).then(()=>focusNote(nextId))
           void refresh(true)
         }
@@ -1321,6 +1365,7 @@ async function removeNote(id){
   }
 }
 async function mountLibrary(host){
+  notebook?.editor?.resume?.()
   noteReads?.abort()
   const {signal}=noteReads=new AbortController()
   const active=()=>!signal.aborted && view==='notes' && host.isConnected && host===document.getElementById('note-library')
@@ -1373,8 +1418,9 @@ async function mountLibrary(host){
       plan,canSchedule:schedules.canSchedule,blank:libraryBlank('notes','edit-note'),
       load:async data=>{
         if(!active()) throw Error('Reopen Notes.')
-        const snapshot=await api('organizer',data,data.op==='list'?signal:undefined)
-        if(active() && !['list','attachment'].includes(data.op)) void refresh(true)
+        const read=['list','published','attachment'].includes(data.op)
+        const snapshot=await api('organizer',data,read?signal:undefined)
+        if(active() && !read) void refresh(true)
         return snapshot
       },
       edit:(note,event)=>editNote(note.id,event?.detail>0).catch(error=>toast(error.message)),
@@ -1521,11 +1567,13 @@ function tabOffer(){
   const {row,item,control,marker,scope,chatId,turnId}=interactiveTurn()||{}
   if(!control || marker || row.agent.handoff || row.agent.pending || row.scheduleId || row.jobId ||
       item.received || requestedTabs.has(control.id) || !tabHost(state,row,control)) return
-  return {chatId,turnId,handoffId:control.id,mode:control.browserMode,canControl:control.canControl,
+  return {chatId,turnId,handoffId:control.id,tab:control.tab,canPreview:control.canPreview,mode:control.browserMode,canControl:control.canControl,
     key:JSON.stringify([scope,row.target,control.id,control.tab,control.browserMode,control.canControl])}
 }
 function syncTakeover(){
   const offer=tabOffer()
+  const turn=interactiveTurn()
+  monitor(offer,turn && online && !locked() && view==='chat' && turn.scope,tabOffer)
   if(offer?.key===takeoverKey) return
   let take=$('#session-takeover')
   if(takeoverKey){
@@ -1559,6 +1607,7 @@ function syncTakeover(){
   }:null
 }
 function clearHandoff(){
+  monitor()
   handoff?.dispose()
   handoff=handoffPulse=null
 }
@@ -1591,6 +1640,16 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
   let offered=false
   const eligible=()=>device && offered && device.id!=='mac' && device.id===target &&
     !input.dataset.reviewTarget && screenFor(state.assistance,target)?.canRequest===true && !state.assistance.session
+  const connectedShare=()=>{
+    const live=state.assistance?.session
+    if(device && live?.id && !live.hosting && live.sender===state.self && live.target===device.id &&
+      (live.id===manualShare?.id || live.manual)) return live
+  }
+  const manualReady=()=>{
+    const live=connectedShare()
+    return offered && live?.active && live.manual===true && live.until>Date.now() &&
+      device.id===target && !input.dataset.reviewTarget && screenFor(state.assistance,target)?.canRequest===true
+  }
   const [title,label,decision,hint]=handoffKinds[kind]
   const currentCard=()=>handoff?.node===card && key===handoffRequest()?.key
   const validAnswer=()=>!!field.value.trim() && field.value.length<=1000
@@ -1639,14 +1698,14 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
     takeover.disabled=blocked || takeover.hidden
     decline.disabled=blocked
     if(device){
-      const live=state.assistance?.session,connected=live?.id && live.id===manualShare?.id
+      const live=state.assistance?.session,connected=connectedShare(),ready=manualReady()
       const trusted=screenFor(state.assistance,device.id)?.trusted===true
       const requestLabel=trusted?'Connect':'Request screen'
       if(request.textContent!==requestLabel) request.textContent=requestLabel
-      const note=live?connected?(live.active?'Stop sharing before handing back.':live.permissionRequired?'Waiting for Mac permissions.':
+      const note=ready?'Sharing stays on. Hand back when you’re done.':live?connected?(live.active?'Stop sharing before handing back.':live.permissionRequired?'Waiting for Mac permissions.':
         live.connecting?'Connecting to the desktop…':'Waiting for approval. Cancel to work at the device instead.'):
         'End screen sharing before handing back.':offered && target!==device.id?'Select '+device.name+' in the machine picker.':
-        eligible() && trusted?'Optional · Connect for manual control. Stop sharing before handing back to Agent. Keep private steps off screen.':
+        eligible() && trusted?'Optional · Connect for manual control. Keep private steps off screen.':
         eligible()?'Optional · Request manual control. Someone at the other computer must approve. Sign in only with sharing off.':''
       if(get('screen-note').textContent!==note) get('screen-note').textContent=note
       get('screen').hidden=!note
@@ -1655,8 +1714,8 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
       stop.hidden=!connected
       const label=live?.active?'Stop sharing':'Cancel request'
       if(stop.textContent!==label) stop.textContent=label
-      confirm.disabled=blocked || readingTab || !!live || (offered && target!==device.id)
-      decline.disabled=blocked || !!connected
+      confirm.disabled=blocked || readingTab || (!!live && !ready) || (offered && target!==device.id)
+      decline.disabled=blocked || (!!connected && !ready)
     }
   }
   function show(next,text){
@@ -1777,7 +1836,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
         details.append(term,item)
       }
       browserPanel?.dispose()
-      browserPanel=browserReview({anchor:details,kind,confirm,takeover,ref:{chatId,turnId,handoffId},details:h,
+      browserPanel=browserReview({dock:$('#chat-browser-review'),anchor:details,kind,confirm,takeover,ref:{chatId,turnId,handoffId},details:h,
         busy:value=>{readingTab=value;if(currentCard()) update()},
         read:(data,signal)=>api('sessions',data,signal),
         valid:()=>currentCard() && phase==='ready' && online && !locked() && !responding.has(key),
@@ -1795,7 +1854,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
   async function respond(choice,extra){
     if(!currentCard() || !online || locked() || phase!=='ready' || responding.has(key) ||
       (choice==='answer' && !validAnswer()) || (device && choice==='continue' &&
-        (state.assistance?.session || (offered && target!==device.id)))) return
+        ((state.assistance?.session && !manualReady()) || (offered && target!==device.id)))) return
     responding.add(key)
     show('sending','Sending your response…')
     try{
@@ -1807,8 +1866,8 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
       show('sent','Response received. Waiting for Agent…')
     }catch(error){
       if(!currentCard()) return
-      if(error.status===409 && liveTab && choice==='continue')
-        show('error','Luma couldn’t resume yet. Finish the browser action or stop screen sharing, then check again.')
+      if(error.status===409 && (liveTab || device) && choice==='continue')
+        show('error','Luma couldn’t resume yet. Finish any screen or browser action, then check again.')
       else if([401,403,404,409,410].includes(error.status)) changed()
       else show('error','Delivery is uncertain. Check this request again before responding.')
     }finally{
@@ -1820,9 +1879,10 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device}){
     if(e.isTrusted && !request.disabled && eligible()) void verify('screen')
   }
   stop.onclick=async e=>{
-    if(!e.isTrusted || !currentCard() || !manualShare || state.assistance?.session?.id!==manualShare.id) return
+    const share=connectedShare()
+    if(!e.isTrusted || !currentCard() || !share) return
     stop.disabled=true
-    try{await assist.command('assist-stop',manualShare.id)}
+    try{await assist.command('assist-stop',share.id)}
     catch(error){toast(error.message)}
     finally{stop.disabled=false}
   }
@@ -2080,6 +2140,7 @@ function pagePatch(){
       content.innerHTML='<section id="desktops"></section>'
       updateDesktops=remoteDesktops($('#desktops'),navigate)
       $('#desktops .remote-desktops').before(liveScreen)
+      assist.status()
     }
     updateDesktops(desktopCards())
   }
@@ -2270,6 +2331,7 @@ async function readBrowser(data,signal){
   return result
 }
 const syncBrowserResults=browserResults(readBrowser)
+const monitor=browserMonitor($('#chat-browser-live'),readBrowser)
 const assistant=mountConductor({references,discover,settings:requestAgentSetup,screen:()=>assist.appTask(),submit:submitLuma,stop:stopLuma,open:openLuma,navigate:navigateLuma,
   readBrowser,
   async voiceRequest(data,signal){
@@ -2463,7 +2525,8 @@ async function navigateLuma({page,noteId,workflowId}){
   const scope=scopeOf(state)
   if(noteId || workflowId) await refresh(true)
   if(!online || scope!==scopeOf(state) || dialog.open) return
-  if(notebook?.editor?.dirty || notebook?.editor?.busy) throw Error('Finish editing your note, then open this result.')
+  if(dest==='notes' && (notebook?.editor?.dirty || notebook?.editor?.busy || notebook?.editor?.parked))
+    throw Error('Finish editing your note, then open this result.')
   navigate(dest)
   if(view!==dest) return
   if(dest==='notes' && noteId && noteId!=='new' && notePathId('/notes/'+noteId)){
@@ -2539,7 +2602,7 @@ function renderAlerts(waiting,attention){
   const alerts=$('#alerts')
   if(changed('alerts',[warning,linked,localPrompt,state.timers])){
     // Keep the queue button mounted while machine readings and timers change.
-    for(const row of [...alerts.children]) if(row!==waitingBanner) row.remove()
+    for(const row of [...alerts.children]) if(row!==waitingBanner && !row.classList.contains('ne-background')) row.remove()
     alerts.insertAdjacentHTML('beforeend',warning+linked+localPrompt+
       state.timers.map(t=>`<div class="alert">${icon('Timer')}<time data-deadline="${t.endsAt}"></time><span class="flex"></span>${small('stop-timer','X','Dismiss timer',t.id)}</div>`).join(''))
   }
@@ -2557,7 +2620,6 @@ function render(scroll=false) {
   if(notePlan && !ownerRow({})) close(false)
   if(dialog.open && $('#screen-qr') && !hostShareScope()) close(false)
   if(view!=='desktops' && liveScreen.previousSibling!==screenAnchor) screenAnchor.after(liveScreen)
-  assist.status()
   const was=main.dataset.page
   const lastDecision=view==='chat' && $('#agent-decision')?.dataset.job
   const sameActivity=view!=='activity' || mountedActivity?.scope===scopeOf(state)
@@ -2566,10 +2628,11 @@ function render(scroll=false) {
   const old=patch?content.scrollTop:0
   const follow=patch && view==='chat' && was==='chat' && content.scrollHeight-content.clientHeight-old<80
   if(was!==view){
-    if(view!=='notes') leaveNote()
+    if(view!=='notes') leaveNote(true)
     main.dataset.page=view
     main.dataset.view=['home','chat'].includes(view)?view:'list'
   }
+  assist.status()
   if(changed('title',[view,current?.title])){
     $('#page').textContent=view==='chat'?current?.title:titles[view]||'New chat'
     $('#page').className='cut'
@@ -2597,7 +2660,7 @@ function render(scroll=false) {
   syncBrowserResults(view==='chat'?resultTabs():[],tab=>{
     if(tab.browserChatId!==current?.id) return
     const message=current.items.find(m=>m.turnId===tab.browserTurnId && m.received && m.phase==='complete')
-    return rows.get(message)?.node.querySelector('.answer > div:last-child')
+    return message && $('#chat-browser-results')
   })
   followRun()
   syncHandoff()
@@ -2625,18 +2688,21 @@ function render(scroll=false) {
 }
 const sheets=new Map([['tailscale','link-guide'],['join','link-mac'],['pair','pair']])
 async function restoreRoute(){
-  if(notebook?.editor){
+  const route=parsePage(location.pathname)
+  if(notebook?.editor && !notebook.editor.parked && (route?.screen==='notes' || !notebook.editor.park?.())){
     if(linkedNote()===notebook.editor.id) return
-    if(notebook.editor.dirty){
-      history.pushState(null,'','/notes')
+    if(notebook.editor.dirty || notebook.editor.busy){
+      const path=location.href,entry=history.state
       notebook.editor.restore()
-      notebook.editor.requestClose()
+      notebook.editor.requestClose(()=>{
+        history.replaceState(entry,'',path)
+        void restoreRoute()
+      })
       return
     }
     notebook.close()
     notebook=undefined
   }
-  const route=parsePage(location.pathname)
   const chat=history.state?.chat
   if(dialog.open) close(false)
   if(chat && historyList.some(c=>c.id===chat)) return navigate('chat',chat,false)
@@ -2719,15 +2785,14 @@ function restoreFirstDraft(){
   return position
 }
 function navigate(next,id,push=true) {
-  if(manualShare && manualShare.id===state.assistance?.session?.id && (next==='new' || next==='home' || (next==='chat' && current?.id!==id)))
+  if(manualShare && manualShare.id===state.assistance?.session?.id && manualShare.key===handoffRequest()?.key &&
+    (next==='new' || next==='home' || (next==='chat' && current?.id!==id)))
     return toast('Stop screen control before switching chats.')
   if(assist.taskActive && (next==='new' || (next==='home' && current) ||
     (next==='chat' && id && (current?.id||screenChatID)!==id && !assist.canOpenTask(id))))
     return toast('End the app task before switching chats.')
-  if(notebook?.editor){
-    notebook.editor.requestClose()
-    if(notebook) return
-  }
+  if(notebook?.editor && !notebook.editor.parked && (next==='notes' || !notebook.editor.park?.()))
+    return notebook.editor.requestClose(()=>navigate(next,id,push))
   openingSchedule++
   permissions.close()
   results.cancel()
@@ -3048,7 +3113,7 @@ function chatContext(chat){
 // A queued instruction belongs to one conversation and its original machine
 // and provider. Never look up a new destination in the foreground composer.
 function queueProvider(chat,machine){
-  const device=targetDevice(machine),a=state.agent
+  const device=targetDevice(machine),a=chatAgent(state.agent,machine)
   return JSON.stringify([canUseAgent(),withAI(),a?.revision,a?.runRevision,a?.provider,a?.name,a?.external,
     device?.accountId,device?.shared,permissions.selection({scope:scopeOf(state),agent:a,chatId:chat.id,target:machine,eligible:true})])
 }
@@ -3151,14 +3216,15 @@ async function ask(message,resume=null){
   }
   if(assist.taskActive && (!current || view!=='chat')) return toast('End the app task before starting a chat.')
   if(locked()) return
-  const prior=visibleTurn(),useAgent=canUseAgent()
+  const permission=permissionContext(),fresh=!current || view!=='chat'
+  const phone=!!permission.agent?.phoneOnly && agentChat(permission) && !resume
+  const prior=visibleTurn(),useAgent=canUseAgent() || phone
   if(browserTask(prior) && steering) return toast(browserHint)
   if(!useAgent && (resume || /^agent:/i.test(text))) return toast('Agent is unavailable. Check Luma intelligence before sending.')
-  const permission=permissionContext(),fresh=!current || view!=='chat'
   const chat=fresh?{id:crypto.randomUUID(),title:text.split('\n')[0].slice(0,72),items:[]}:current
   const turnId=crypto.randomUUID()
   const luma=useAgent && (chat.luma || !resume && agentChat(permission))
-  if(chat.luma && !canUseLuma()) return toast(online?
+  if(chat.luma && !canUseLuma() && !(online && phone)) return toast(online?
     'Choose an agent provider to continue this Luma chat, or start a new chat.':'Reconnect to the coordinator to continue this Luma chat.')
   const context=chatContext(chat)
   const inventorySession=destination!=='mac' && destination===target && !input.dataset.reviewTarget &&
@@ -3982,7 +4048,7 @@ const pool=poolPanel({...ui,owner:true,api,loadSessionView,
   }
 }})
 let screenChatID=crypto.randomUUID(),savedScreenTask
-const assist=assistancePanel({...ui,api,owner:true,destination:()=>target,
+const assist=assistancePanel({...ui,api,owner:true,before:$('#controls'),destination:()=>target,
   screenChat(data){
     const session=state.assistance?.session
     if(!session?.active || session.hosting || session.manual || session.target!==data.target ||
@@ -4021,13 +4087,13 @@ const assist=assistancePanel({...ui,api,owner:true,destination:()=>target,
       session:{...s,agent:false,automation:false,work:undefined,terminalV1:false,terminalRef:undefined}}}
     return state
   },
-  selected:()=>online && !input.dataset.reviewTarget && target!=='mac' && target!==state.self && !!targetDevice(target)?.online &&
-    (!manualShare || state.assistance?.session?.id!==manualShare.id || manualShare.key===handoffRequest()?.key),
+  canReconnect:()=>!handoffRequest()?.device,
+  selected:()=>online && !input.dataset.reviewTarget && target!=='mac' && target!==state.self && !!targetDevice(target)?.online,
   machineName:()=>targetDevice(target)?.name||'Selected computer',chatId:()=>current?.id||screenChatID})
 // Preserve the one live viewer, its toolbar and stop button when switching
 // between the desktop page and the compact chat view.
 const liveScreen=$('#live-assist'),screenAnchor=document.createComment('Shared desktop')
-liveScreen.before(screenAnchor)
+$('#chat-remotes').append(screenAnchor,liveScreen)
 function fileDraft(thread,name){
   if(view!=='chat' || current!==thread || !online || !state.agent?.enabled || chatBusy(thread))
     return 'Wait until this chat is ready and try again.'

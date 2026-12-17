@@ -2,12 +2,13 @@
 // authenticated link. A task is delivered once. A lost reply never reruns it.
 import {randomUUID} from 'node:crypto'
 import {baseId} from './coordinator.js'
+import {browserInfo} from './agent-browser.js'
 import {Problem,requireThat} from './core.js'
 import {noteWriter,previewNote} from './note-writing.js'
 import {runUsage} from './metrics.js'
 import {execution} from '../web/usage-report.js'
 import {chatOptions,validateOptions} from './cli-preferences.js'
-import {browserReview,reviewProof,PairedSurface,serveSurface} from './paired-browser.js'
+import {browserReview,planningPreview,currentSurface,reviewProof,PairedSurface,serveSurface} from './paired-browser.js'
 
 const lease=35000
 const stale='This machine’s provider changed or disconnected. Check its progress before trying again.'
@@ -89,7 +90,7 @@ export class PairedAgents {
   chatInventory(target){
     const host=this.hosts.get(target)
     if(host?.chat && host.until>Date.now() && host.device===this.hub.clipOwner(target) && validMachine(host.device))
-      return {...host.view,instance:host.instance,...(host.browserStart?{browserStart:true}:{}),...(host.browserInline?{browserInline:true}:{})}
+      return {...host.view,instance:host.instance,...(host.browserInfo?{browserInfo:host.browserInfo}:{}),...(host.browserStart?{browserStart:true}:{}),...(host.browserInline?{browserInline:true}:{})}
   }
   noteInventory(target){
     const view=this.chatInventory(target)
@@ -132,7 +133,7 @@ export class PairedAgents {
     const host=this.hosts.get(target)
     if(host) this.expire(target,host)
   }
-  poll(target,{instance,revision,providers,defaultProvider,done,update,chatV1,browserV1,browserStartV1,browserInlineV1,browserReturnV1,surface}){
+  poll(target,{instance,revision,providers,defaultProvider,done,update,chatV1,browserV1,browserStartV1,browserInlineV1,browserReturnV1,browserInfoV1,surface}){
     const device=this.hub.clipOwner(target)
     requireThat(target!==baseId && validMachine(device),403,'Only a paired owner desktop can host goals.')
     let host=this.hosts.get(target)
@@ -153,6 +154,13 @@ export class PairedAgents {
       host={device,instance,chat,browser,browserStart,browserInline,browserReturn:browserInline && browserReturnV1===true,
         view:{providers:list.map(({noteRevision,...p})=>p),defaultProvider,revision},jobs:new Map()}
       this.hosts.set(target,host)
+    }
+    // Browser names are display metadata, never launch instructions or
+    // part of the provider revision. A default change leaves open tabs alone.
+    if(host.chat){
+      const info=browserInfo(browserInfoV1)
+      if(info) host.browserInfo=info
+      else if(browserInfoV1!==undefined || list) delete host.browserInfo
     }
     // A rescan retires note consent even when the chat catalog is identical.
     // Keep its revision separate so refreshing Notes cannot interrupt a chat.
@@ -246,18 +254,19 @@ export class PairedAgents {
         if(question) consumed()
         const available=!handoff && task.browserV1 && offer && uuid(tab?.id) &&
           typeof tab.tab==='string' && /^b[1-9]\d{0,7}$/.test(tab.tab) && ['background','visible'].includes(tab.browserMode)
-        if(control && (!available || control.id!==tab.id)){
-          control.release()
-          control=job.answer=undefined
-        }
+        const frame=available && task.browserPreviewV1 && planningPreview(tab)
+        if(control && (!available || control.id!==tab.id || control.frames!==!!frame)) consumed()
         if(available && !control){
           const {id}=tab
-          control={id,release:offer(tab,()=>{
+          const controller=new AbortController()
+          const surface=frame && (job.surface=new PairedSurface(task.id,frame,controller.signal,cue))
+          const release=offer(tab,()=>{
             if(control?.id===id && host.jobs.get(task.id)===job){
               job.answer={id:task.id,handoffId:id,decision:'takeover'}
               cue()
             }
-          })}
+          },surface?()=>surface.read({op:'inspect'}):undefined)
+          control={id,frames:!!frame,release(){controller.abort();release()}}
         }
         if(!request && (!ask || !uuid(prompt?.id) || typeof prompt.message!=='string')) return
         const controller=new AbortController()
@@ -433,7 +442,8 @@ export class GoalHost {
     const browser=entry.browser && browserReview(handoff,entry.browserPreview)
     const tab=entry.browser && !handoff && sessions.handoffs.browserControl(row)
     entry.offer=tab?.id
-    entry.proof=browser?reviewProof(id,browser):undefined
+    const surface=browser || entry.browserPreview && planningPreview(tab)
+    entry.proof=surface?reviewProof(id,surface):undefined
     if(entry.read && entry.read.proof!==entry.proof){
       entry.read.controller.abort()
       delete entry.read
@@ -494,6 +504,9 @@ export class GoalHost {
     if(!current() || !view.defaultProvider) return
     const publish=this.advertised!==view
     const data={op:'machinePoll',instance,revision:view.revision}
+    const info=await agent.browser?.refresh?.() || agent.browser?.info?.()
+    if(!current()) return
+    if(info) data.browserInfoV1=info
     let read
     if(publish){
       const writers=agent.metrics && this.hub.ai?noteWriter(this.hub,baseId).providers:[]
@@ -505,7 +518,7 @@ export class GoalHost {
         ...(view.browserStart?{browserStartV1:true}:{}),...(view.browserInline?{browserInlineV1:true,browserReturnV1:true}:{})})
     }else{
       for(const entry of this.tasks.values()) if(entry.read?.reply){
-        const current=browserReview(this.hub.sessions.handoffs.view(entry.row,true),entry.browserPreview)
+        const current=currentSurface(this.hub.sessions.handoffs,entry)
         if(current && reviewProof(entry.read.reply.id,current)===entry.read.proof){
           read=entry.read
           data.surface=read.parts?.[0] || read.reply

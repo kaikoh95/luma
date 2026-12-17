@@ -21,7 +21,7 @@ const workerFormat={type:'object',properties:{text:{type:'string',minLength:1,ma
 const saved=['openai','anthropic','gemini','xai','ollama-custom']
 const valid=(s,max)=>typeof s==='string' && s.trim() && s.isWellFormed() && s.length<=max &&
   !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(s)
-const authorized=(hub,self,sender)=>sender && sender===hub.clipOwner(self) && hub.identity(self).id==='owner' &&
+export const noteWriterAuthorized=(hub,self,sender)=>sender && sender===hub.clipOwner(self) && hub.identity(self).id==='owner' &&
   (self===baseId || sender.platform==='web' && sender.cloudPin && Date.parse(sender.expiresAt)>Date.now())
 const matches=(pin,choice)=>pin?.provider===choice.id && pin.name===choice.name && pin.external===choice.external
 const changed='The writing model changed. Reopen Notes and review the model.'
@@ -101,7 +101,7 @@ function pairedWriter(hub,self,target){
 }
 
 export function noteWriter(hub,self){
-  if(!hub.ai || !authorized(hub,self,hub.clipOwner(self))) return {enabled:false}
+  if(!hub.ai || !noteWriterAuthorized(hub,self,hub.clipOwner(self))) return {enabled:false}
   const providers=choices(hub,self).map(({choice})=>({...choice}))
   const pin=hub.data.noteWriterPreference
   const active=providers.find(item=>pin?matches(pin,item):item.id!=='apple')
@@ -121,7 +121,7 @@ export function noteWriter(hub,self){
 // A coordinator preference only decides which model to show first. No
 // instruction, connection detail, credential or consent survives the edit.
 export function selectNoteWriter(hub,self,data){
-  requireThat(authorized(hub,self,hub.clipOwner(self)),403,'Only the owner can choose a writing model.')
+  requireThat(noteWriterAuthorized(hub,self,hub.clipOwner(self)),403,'Only the owner can choose a writing model.')
   const {provider,revision}=data
   requireThat(Object.keys(data).every(key=>['op','provider','revision'].includes(key)) &&
     typeof provider==='string',400,'Choose a writing model.')
@@ -173,14 +173,23 @@ async function write(hub,self,metrics,{choice,model},text,overrides,signal){
 }
 
 export async function previewNote(hub,self,data,metrics,receipt){
+  const {choice,generate}=prepareNotePreview(hub,self,data,metrics,{receipt})
+  const {text}=await generate()
+  return {text,model:choice.name}
+}
+
+// Validate consent and bind the exact route synchronously. A saved preview
+// can then record its request ID before starting any billable work.
+export function prepareNotePreview(hub,self,data,metrics,{receipt,guard}={}){
   const target=data.target??baseId
   const paired=target!==baseId
   requireThat(data.target===undefined || !receipt && typeof data.target==='string',400,'Choose a writing machine.')
   const sender=hub.clipOwner(self)
   const {provider='current',revision,instructions='',mode}=data
   const check=()=>{
-    requireThat(authorized(hub,self,sender),
+    requireThat(noteWriterAuthorized(hub,self,sender),
       403,'The linked owner workspace changed. Reopen Notes.')
+    guard?.()
     if(paired){
       const remote=hub.agent?.state(self)?.enabled && pairedWriter(hub,self,target)
       const choice=remote?.providers?.find(p=>p.id===provider)
@@ -193,7 +202,7 @@ export async function previewNote(hub,self,data,metrics,receipt){
       (data.provider!==undefined || !pin || matches(pin,selected.choice)),409,changed)
     return selected
   }
-  const {choice}=check(),instruction=modes.get(mode)
+  const {choice,model}=check(),instruction=modes.get(mode)
   requireThat(metrics && instruction && data.consent===true &&
     Object.keys(data).every(key=>['op','mode','provider','text','revision','instructions','consent','workerConsent','target','model','effort'].includes(key)),
     400,'Choose a writing tool and confirm the selected model.')
@@ -221,7 +230,7 @@ export async function previewNote(hub,self,data,metrics,receipt){
     const result=await hub.agent.machines.run({target,id:provider,providerRevision:host.revision,notesV1},
       '',AbortSignal.timeout(42000))
     record(result.usage,result.execution)
-    return {reply:result.reply,error:result.failed}
+    return {reply:result.reply,error:result.failed,execution:result.execution}
   }
   const run=async()=>{
     check()
@@ -242,7 +251,8 @@ export async function previewNote(hub,self,data,metrics,receipt){
     const value=result?.reply
     requireThat(!result?.error && valid(value,5000),
       422,'The model could not provide a usable preview. Try a shorter note or another writing tool.')
-    return {text:value.trim(),model:choice.name}
+    return {text:value.trim(),execution:result.execution}
   }
-  return paired?run():hub.withModel(run)
+  return {choice,model:overrides?.model??choice.options?.model??model?.model,
+    effort:overrides?.effort??choice.options?.effort,generate:()=>paired?run():hub.withModel(run)}
 }

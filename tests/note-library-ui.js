@@ -1,6 +1,7 @@
 // Simulated Notes inventory and real projection logic, with no server, disk
 // store, clipboard or network. Exercise the two different dashboard shells.
 import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
 import {existsSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
@@ -61,7 +62,10 @@ async function exercise(portal){
   await page.evaluate(async seed=>{
     const {noteLibrary}=await import('/note-library.js')
     const f=window.f={noteLibrary,actions:[],bubbled:0,feedback:[]}
-    const notify=name=>(note,event)=>{f.actions.push([name,note.id,event.currentTarget.tagName])}
+    const notify=name=>(note,event)=>{
+      f.actions.push([name,note.id,event.currentTarget.tagName])
+      if(name==='copy') f.copied=note.text
+    }
     document.addEventListener('click',e=>{if(e.target.closest('[data-do]')) f.bubbled++})
     const library=f.library=noteLibrary(document.querySelector('#host'),{
       load:project,edit:notify('edit'),remove:notify('delete'),copy:notify('copy'),status:text=>f.feedback.push(text)
@@ -283,6 +287,56 @@ async function exercise(portal){
   assert.equal(await preview.count(),0,'The old preview is removed on a version change')
   assert.equal(await note(0).locator('.nl-body').textContent(),'Incoming update')
   assert.equal(requests.length,count+2)
+  // A rolling update can return unchanged note versions with a new capability.
+  await page.evaluate(snapshot=>f.library.update(snapshot),{...list(),publishV1:false})
+  assert.equal(await cards.locator('.nl-state').count(),0)
+  assert.equal(await btn('Drafts 0').count(),0)
+  await page.evaluate(snapshot=>f.library.update(snapshot),list())
+  assert.equal(await cards.getByText('Published',{exact:true}).count(),3)
+  await select('Drafts 0')
+  assert.match(await page.locator('.nl-empty').innerText(),/No drafts/)
+  const bytes=Buffer.from('Prior text')
+  const file={id:'receipt',name:'Receipt.txt',mime:'text/plain',size:bytes.length,
+    fingerprint:createHash('sha256').update(bytes).digest('hex')}
+  data.cloud={expires:Date.now()+120000}
+  data.devices=[{id:'browser',accountId:'owner',platform:'web',cloudPin:true,expiresAt:new Date(data.cloud.expires).toISOString()}]
+  hub.noteFiles={handle:(_hub,_self,row)=>{
+    assert.equal(row.text,'Incoming update')
+    return {id:file.id,offset:0,bytes:bytes.toString('base64url')}
+  }}
+  data.notes[0].attachments=[file]
+  const prior=list().notes.find(n=>n.id==='0')
+  list({op:'edit',kind:'notes',draft:true,checkpoint:true,id:prior.id,version:prior.version,text:'Private edit'})
+  delete data.notes[0].attachments
+  await page.evaluate(()=>f.library.reload())
+  assert.equal(await cards.count(),1)
+  assert.equal(await cards.locator('.nl-state').textContent(),'Draft')
+  assert.equal(await btn('Drafts 1').getAttribute('aria-pressed'),'true')
+  await layout(320,portal?'light':'dark')
+  await view(0).click()
+  assert.equal(await preview.locator('.nl-read').innerText(),'Private edit')
+  await btn('View published',preview).press('Enter')
+  await btn('Load file',preview).waitFor()
+  assert.deepEqual(requests.at(-1),{op:'published',kind:'notes',id:'0'})
+  assert.equal(await preview.locator('.nl-state').textContent(),'Published')
+  assert.equal(await preview.locator('.ne-line').first().innerText(),'Incoming update')
+  await btn('Load file',preview).click()
+  await preview.getByRole('link',{name:'Download'}).waitFor()
+  assert.deepEqual(requests.at(-1),{op:'attachment',action:'read',id:'0',fileId:'receipt',offset:0,published:true})
+  await layout(320,portal?'light':'dark')
+  if(process.env.LUMA_SHOTS) await page.screenshot({path:process.env.LUMA_SHOTS+'/published-'+(portal?'portal':'app')+'.png'})
+  await btn('View draft',preview).click()
+  assert.equal(await preview.locator('.nl-read').innerText(),'Private edit')
+  assert.equal(await preview.locator('.nf-row').count(),0)
+  await btn('View published',preview).click()
+  await btn('View draft',preview).waitFor()
+  await btn('Copy',preview).click()
+  assert.equal(await page.evaluate(()=>f.copied),'Incoming update')
+  assert.equal(await note(0).locator('.nl-body').textContent(),'Private edit')
+  await select('All 3')
+  delete hub.noteFiles
+  delete data.cloud
+  delete data.devices
   const gone=stall()
   await field.fill('Other')
   await field.press('Enter')

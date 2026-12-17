@@ -45,7 +45,7 @@ function riskyInstruction(text){
     /\b(?:security|privacy|permissions?|firewall|antivirus|gatekeeper|accessibility|full disk access|screen (?:recording|sharing|control)|remote (?:access|control)|admin(?:istrator)?|elevate|privileges?|bypass|disable (?:safeguards?|protection)|grant .{0,40}access)\b/.test(words) ||
     /\b(?:terminal|iterm2?|console|devtools|developer tools|shell|power ?shell|command (?:line|prompt)|cmd|scripts?|sudo|bash|zsh|ssh|run (?:a |the )?command)\b/.test(words)
 }
-const manualAction='Do this yourself. Keep private information off screen and end screen sharing before continuing.'
+const manualAction='Do this yourself, then continue. Stop sharing before any private step.'
 
 // A model may flag any effect. Known high-impact controls must also
 // supply a concrete assessment before a proposal can reach the person.
@@ -68,6 +68,7 @@ export class AgentHandoffs {
   #pending=new Map()
   #offers=new WeakMap()
   #actions=new WeakMap()
+  #approvals=new Map()
   constructor(sessions){this.sessions=sessions}
   bind(row,info){
     if(!info?.canConfigure || !info.runRevision || row.scheduleId || row.account!=='owner') return
@@ -131,6 +132,52 @@ export class AgentHandoffs {
       this.sessions.hub.reviewTarget(row.self,job)
       return job.id
     }catch{return}
+  }
+  // Only immutable proposals from this live, owner-initiated conversation
+  // qualify. Never broaden an approval to another host or an arbitrary URL.
+  #scope(self,job){
+    const row=this.sessions.liveRows.find(r=>r.self===self && r.agent?.pending===job.id)
+    if(!row || row.parentChatId || row.agentGoalId || row.workflow || row.historyCleared ||
+       row.chatSelection?.phone || row.browserOnly || row.scheduleId || job.from!==self ||
+       this.sessions.hub.data.chatArchives?.[self]?.includes(row.chatId) ||
+       this.takeoverJob(row)!==job.id) return
+    const turn=this.#turns.get(row)
+    let description,origin,browser
+    if(job.action==='note') description='Save notes'
+    else if(job.action==='open_url'||job.action==='browse'){
+      try{
+        const link=job.action==='browse'?JSON.parse(job.value):{url:job.value}
+        origin=publicPage(link.url).origin
+        browser=link.browser
+        description='Open links from '+origin+(browser?' in '+browser:'')
+      }catch{return}
+    }else return
+    const label=description+' on '+this.sessions.hub.device(job.target,self).name
+    const choice=row.chatSelection
+    const key=JSON.stringify([self,row.chatId,job.target,job.action,origin,browser,turn.revision,
+      turn.selected,choice?.id,choice?.providerRevision,choice?.options,row.agentPermission])
+    return {key,label,chatId:row.chatId,self,sender:turn.sender,machine:turn.machine}
+  }
+  approvalHint(self,job){
+    const grant=this.#scope(self,job)
+    return grant?{canApproveChat:true,approvalScope:grant.label}:{}
+  }
+  remember(self,job){
+    const grant=this.#scope(self,job)
+    requireThat(grant,409,'Review this action once in the current chat.')
+    this.#approvals.set(grant.key,grant)
+    if(this.#approvals.size>128) this.#approvals.delete(this.#approvals.keys().next().value)
+    return ()=>{if(this.#approvals.get(grant.key)===grant) this.#approvals.delete(grant.key)}
+  }
+  approved(self,job){
+    if(!this.#approvals.size) return false
+    const next=this.#scope(self,job)
+    const old=next && this.#approvals.get(next.key)
+    return !!old && old.sender===next.sender && old.machine===next.machine && old.label===next.label
+  }
+  clearApprovals(self,chatId){
+    for(const [key,grant] of this.#approvals)
+      if(grant.self===self && (!chatId || chatId===grant.chatId)) this.#approvals.delete(key)
   }
   async takeAction(row,jobId){
     requireThat(jobId && jobId===this.takeoverJob(row),409,'This action is no longer waiting for you.')
@@ -256,10 +303,10 @@ export class AgentHandoffs {
     const screenCheck=kind==='browser' && prompt.liveTab && typeof input.screenCheck==='function'?input.screenCheck:undefined
     this.#pending.set(row,{id:randomUUID(),kind,prompt,finish,controller,agent,started,target:row.target,screenCheck,
       ...(prompt.canPreview?{preview}:{}),...(prompt.canControl && kind==='browser'?{surface:input.surface}:{})})
-    // End any local app task before surfacing a private step, even when it
-    // was requested by another workspace on the same Mac.
+    // Apply manual-only or private scope before surfacing the handoff.
+    // Local app tasks also check reservations from other workspaces.
     const screen=this.sessions.hub.assistance
-    if(screen?.session?.nativeTask) screen.expire()
+    if(screen?.session && (screen.session.nativeTask || kind==='computer' || kind==='browser')) screen.expire()
     abort.addEventListener('abort',cancel,{once:true})
     this.sessions.events.handoff(row,true,started)
     return promise
@@ -295,8 +342,9 @@ export class AgentHandoffs {
   }
   // Between browser operations, the owner can take control even while a
   // model is thinking. Each offer expires before its decision is processed.
-  offer(row,tab,take,browserMode,canControl,machineId){
+  offer(row,tab,take,browserMode,canControl,machineId,preview){
     const offer={id:randomUUID(),tab,take,browserMode,canControl,machineId}
+    if(browserMode==='background' && canControl===true && typeof preview==='function') offer.preview=preview
     this.#offers.set(row,offer)
     return ()=>this.#offers.get(row)===offer && this.#offers.delete(row)
   }
@@ -310,7 +358,7 @@ export class AgentHandoffs {
           (row.luma || row.parentChatId) && this.#computer(row,target,offer.machineId)
         if((target.id===baseId || paired) && target.online && !target.shared)
           return {id:offer.id,tab:offer.tab,...(paired?{machineId:target.id}:{}),...(offer.browserMode?{browserMode:offer.browserMode}:{}),
-            ...(offer.canControl===true?{canControl:true}:{})}
+            ...(offer.canControl===true?{canControl:true}:{}),...(offer.preview?{canPreview:true}:{})}
       }catch{/* This workspace is no longer allowed to take over. */}
     }
   }
@@ -347,6 +395,19 @@ export class AgentHandoffs {
     }finally{entry.reading=false}
   }
   async preview(row,handoffId,signal){
+    const offer=this.#offers.get(row)
+    if(offer && offer.id===handoffId){
+      // The owner can observe this exact planning interval, without a
+      // handoff, approval choice or reusable action identifier.
+      const valid=()=>!signal?.aborted && this.browserControl(row)?.id===handoffId
+      requireThat(offer.preview && !offer.reading && valid(),409,expired)
+      offer.reading=true
+      try{
+        const frame=await offer.preview()
+        requireThat(valid() && validFrame(frame),409,expired)
+        return {handoffId,liveTab:offer.tab,preview:{frame}}
+      }finally{offer.reading=false}
+    }
     const entry=this.#current(row)
     requireThat(entry?.id===handoffId && entry.preview && !entry.reading && !signal?.aborted,409,expired)
     entry.reading=true
@@ -396,7 +457,12 @@ export class AgentHandoffs {
       requireThat(!entry.reading,409,'Wait for the browser to finish the current step.')
       const assistance=this.sessions.hub.assistance
       assistance?.expire()
-      requireThat(assistance?.session?.target!==(entry.prompt.machineId||baseId),409,'End the screen request or sharing session before continuing.')
+      const share=assistance?.session
+      if(share?.target===(entry.prompt.machineId||baseId)){
+        requireThat(share.active && share.manual && share.sender===row.self && !share.upstream && !share.nativeTask &&
+          (entry.kind==='computer' || entry.screenCheck?.()),409,'End the screen request or sharing session before continuing.')
+        requireThat(!share.controlling && !share.terminalBusy && !share.pendingAction,409,'Wait for the current screen action to finish.')
+      }
     }
     if(row.browserOnly && decision==='approve') row.browserOrigin=entry.prompt.origin
     if(row.browserOnly && decision==='continue' && entry.kind==='browser')

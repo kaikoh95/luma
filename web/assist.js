@@ -36,7 +36,7 @@ export function screenFor(a,id){
   if(id==='mac' && a?.available) return {id,platform:'macos',canRequest:a.canRequest,namedButtons:a.namedButtons}
 }
 export function assistancePanel({owner=false,relay=false,state,api,refresh,button,esc,icon,modal,$,toast,close,handlers,chatId,terminal,before,screenChat,openScreenChat,
-  canSaveScreenChat=()=>true,destination=()=>'mac',selected=()=>true,machineName=()=>'Coordinator Mac'}){
+  canSaveScreenChat=()=>true,canReconnect=()=>true,destination=()=>'mac',selected=()=>true,machineName=()=>'Coordinator Mac'}){
   const main=$('main'), host=document.createElement('section')
   host.id='live-assist'
   if(before) before.before(host)
@@ -46,13 +46,16 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   let resize,expires,sending=false,frameTag='',nextRead=0
   let timer,stale,epoch=0,pictureVersion=0,stopping='',scope=''
   let idle=0,idleUntil=0,budget=0,minimum=170
-  let dismissed
+  let dismissed,away=false,nextPulse=0
   const endedText=new Map([
     ['asleep','The display went to sleep. Wake it before reconnecting.'],
     ['locked','The desktop is locked or protected. Unlock it on the computer to reconnect.'],
     ['display','The shared display changed. Check the connected display before reconnecting.'],
     ['capture','Screen frames stopped. Check display power and capture permissions before reconnecting.']
   ])
+  const reconnectable=ended=>!!ended && endedText.has(ended.reason) && ended.id!==dismissed &&
+    !session() && ended.target===destination() && selected() && !!target()?.canRequest &&
+    (!owner || ended.target!==state().self) && canReconnect(ended)
   function showInterruption(ended){
     host.classList.remove('expanded')
     host.replaceChildren()
@@ -64,7 +67,16 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     done.textContent='Dismiss'
     done.type='button'
     done.onclick=()=>{dismissed=ended.id;row.remove()}
-    row.append(message,done)
+    row.append(message)
+    if(reconnectable(ended)){
+      const retry=document.createElement('button')
+      retry.type='button'
+      retry.textContent='Reconnect'
+      retry.dataset.do='assist-reconnect'
+      retry.dataset.id=ended.id
+      row.append(retry)
+    }
+    row.append(done)
     host.append(row)
   }
   let work=null,workStamp='',workBusy=false,workVersion=0,hostActive=false,formChat='',taskContext,savedTask
@@ -98,12 +110,33 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   }
   function identity(s){
     const {self,account,pool}=state()||{}
-    return JSON.stringify([s.id,assigned(s),s.sender,s.account,self,account?.id,pool?.id])
+    return JSON.stringify([s.id,assigned(s),s.sender,s.account,self,account?.id,pool?.id,s.manual,s.agent,s.automation])
   }
-  function watching(version){
+  function connected(version){
     const s=session()
     return version===epoch && !document.hidden && !!active && active!==stopping &&
       s?.active && active===s.id && viewer(s) && scope===identity(s)
+  }
+  function watching(version){
+    return connected(version) && !away && host.getClientRects().length>0
+  }
+  function expand(enabled){
+    host.classList.toggle('expanded',enabled)
+    const zoom=host.querySelector('[data-do="assist-zoom"]')
+    if(zoom) zoom.textContent=enabled?'Shrink':'Expand'
+    return zoom
+  }
+  // A different workspace page can hide the viewer without disconnecting
+  // the originating tab. Drop its frame and any pending action immediately.
+  function syncSurface(){
+    const hidden=!!active && !hosting(session()) && !host.getClientRects().length
+    if(hidden===away) return false
+    away=hidden
+    if(away) expand(false) // Release the keyboard focus trap on Back or Forward.
+    epoch++
+    clearFrame()
+    idle=idleUntil=nextRead=nextPulse=budget=0
+    return true
   }
   function fresh(){
     return latest!==null && Date.now()>=latest && Date.now()-latest<5000
@@ -171,8 +204,12 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     }
     if(plan && !currentReview()) clearPlan(true)
     const ended=!s && access()?.ended
-    const signatureNext=JSON.stringify(ended?[ended.id,ended.target,ended.reason]:s && [scope,s.id,s.target,s.active,s.agent,s.automation,s.name,s.account,local,!!visible,id,s.connecting,s.permissionRequired])
-    if(signatureNext===signature) return syncWork(s)
+    const signatureNext=JSON.stringify(ended?[ended.id,ended.target,ended.reason,reconnectable(ended)]:s && [scope,s.id,s.target,s.active,s.agent,s.automation,s.name,s.account,local,!!visible,id,s.connecting,s.permissionRequired])
+    if(signatureNext===signature){
+      syncWork(s)
+      if(syncSurface()) schedule()
+      return
+    }
     clearTimeout(timer)
     epoch++
     if(latest!==null || plan) clearFrame()
@@ -425,12 +462,13 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     }
     let delay=1000
     if(active && !hosting(s)){
-      if(!watching(epoch)){
+      syncSurface()
+      if(!connected(epoch)){
         if(latest!==null) clearFrame()
         return
       }
       if(pending || sending || workBusy) return
-      delay=Math.max(0,Math.max(nextRead,idleUntil)-performance.now())
+      delay=Math.max(0,(away?nextPulse:Math.max(nextRead,idleUntil))-performance.now())
     }
     timer=setTimeout(tick,Math.ceil(Math.min(s.until-Date.now(),delay)))
   }
@@ -452,8 +490,19 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       if(canReview()) await send('heartbeat').catch(()=>{})
       return schedule()
     }
-    if(!watching(epoch) || sending || pending || workBusy) return
+    if(syncSurface()) return schedule()
+    if(!connected(epoch) || sending || pending || workBusy) return
     const now=performance.now()
+    if(away){
+      if(now<nextPulse) return schedule()
+      const version=epoch
+      nextPulse=now+3500
+      pending=send('heartbeat',{},()=>connected(version) && away)
+      try{await pending}
+      catch{if(connected(version)) void refresh(true)}
+      finally{pending=null;schedule()}
+      return
+    }
     if(now<Math.max(nextRead,idleUntil)) return schedule()
     // Meter starts, not round trips. A short burst on motion, followed by
     // room for state polling, input and stop under the shared relay quotas.
@@ -591,6 +640,10 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       clearFrame()
       return notify('stop')
     }
+    if(action==='assist-reconnect'){
+      if(document.hidden || !id || a?.ended?.id!==id || !reconnectable(a.ended)) return
+      return notify('request')
+    }
     if(action==='assist-request'){
       if(!selected()) return modal('Screen control',wrongMachine)
       if(!target()?.canRequest) return modal('Screen control is off','Ask the owner to allow screen control requests for your account in Settings → Constellation on the selected computer.')
@@ -638,16 +691,15 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     if(s.terminalRef && ['assist-task','assist-goal','assist-resumeGoal','assist-run'].includes(action)) return feedback('Detach tmux first.')
     if(['assist-task','assist-goal','assist-takeover','assist-resumeGoal','assist-stopGoal'].includes(action)) return taskControl(action.slice(7),id)
     if(action==='assist-view' && id===active){
-      host.classList.add('expanded')
-      const zoom=host.querySelector('[data-do="assist-zoom"]')
-      zoom.textContent='Shrink'
-      zoom.focus({preventScroll:true})
+      const zoom=expand(true)
+      schedule()
+      zoom?.focus({preventScroll:true})
       return
     }
     if(locked() && action!=='assist-zoom') return feedback('Take over the app task before sending input.')
     if(action==='assist-zoom'){
-      const big=host.classList.toggle('expanded')
-      $('[data-do="assist-zoom"]').textContent=big?'Shrink':'Expand'
+      expand(!host.classList.contains('expanded'))
+      schedule()
     }
     if(action==='assist-type') modal('Send text',`<strong>${esc(machineName())}</strong><p>Check the focused field first. Keep passwords and codes out of remote input.</p><label for="live-text">Text</label><input autocomplete="off" maxlength="500" id="live-text"><div class="row">${button('assist-send','Send text','primary',active)}</div>`)
     if(action==='assist-send' && id===active && $('dialog[open] #live-text')){

@@ -92,7 +92,7 @@ export async function checkNoteCommands(page){
   await command('ai')
   assert.equal(await value(),'Write this. ')
   assert(await page.locator('.ne-instructions').evaluate(el=>document.activeElement===el))
-  assert(!await page.locator('.ne-consent input').isChecked())
+  assert.equal(await page.locator('.ne-consent input').count(),0)
   for(let level=1;level<=6;level++){
     await mount()
     await command('h'+level)

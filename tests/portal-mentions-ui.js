@@ -33,7 +33,7 @@ export async function mentions({page,hub,owner,visit,ready,record,portal=false,d
   record((op,data)=>{
     if(op==='organizer' && data.op==='list') lookups.push(data.noteQuery)
     if(op==='ask' || (['goals','schedules'].includes(op) && data.op==='createAgent') ||
-       (op==='organizer' && data.op==='insights')) requests.push({op,data})
+       (op==='organizer' && data.op==='previewStart')) requests.push({op,data})
   })
   const nav=async route=>{
     await ready()
@@ -182,13 +182,9 @@ export async function mentions({page,hub,owner,visit,ready,record,portal=false,d
   assert.equal(await page.inputValue('.ne-provider'),'current')
   await page.setViewportSize(phone)
   const instructions='Only use this note.'
-  const consent=page.locator('.ne-consent input')
-  await consent.check()
   await pick(page.locator('.ne-instructions'),instructions,false)
-  assert(!await consent.isChecked(),'Instructions must revoke earlier consent')
-  assert(await page.isDisabled('.ne-generate'))
+  assert(await page.isEnabled('.ne-generate'))
   assert.deepEqual(previews,[])
-  await consent.check()
   await page.click('.ne-generate')
   await page.locator('.ne-result textarea').waitFor()
   assert.equal(requests.length,4)
@@ -204,7 +200,8 @@ export async function mentions({page,hub,owner,visit,ready,record,portal=false,d
   assert.equal(previews[0].input.text.split(prompt).length-1,1)
   assert.equal(await page.inputValue('.ne-draft'),note)
   assert.equal(await page.locator('[data-lm-test]').count(),0)
-  assert.deepEqual(hub.data.notes,portal?[sample]:[])
+  assert(hub.data.notes.some(n=>n.text===note && n.draft))
+  assert.deepEqual(hub.data.notes.filter(n=>!n.draft),portal?[sample]:[])
   assert.deepEqual(hub.data.jobs,[])
   assert.equal(turns.length,2)
 }

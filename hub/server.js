@@ -105,8 +105,8 @@ function listen(server,port,host) {
     server.listen(port,host,()=>{server.off('error',fail);resolve(server.address().port)})
   })
 }
-async function body(req,{allowImport=false,allowNote=false,referenceOp,emptyOnly=false,screen=false}={}) {
-  const json=emptyOnly?/^application\/json(?:\s*;|$)/i:/^application\/json\b/i
+async function body(req,{allowImport=false,allowNote=false,referenceOp,approvalOnly=false,screen=false}={}) {
+  const json=approvalOnly?/^application\/json(?:\s*;|$)/i:/^application\/json\b/i
   requireThat(json.test(req.headers['content-type']||''),415,'Please send JSON.')
   let raw='',size=0
   req.setEncoding('utf8')
@@ -118,8 +118,8 @@ async function body(req,{allowImport=false,allowNote=false,referenceOp,emptyOnly
   let value
   try { value=JSON.parse(raw||'{}') } catch { throw new Problem(400,'Invalid JSON.') }
   requireThat(value && typeof value==='object' && !Array.isArray(value),400,'Expected an object.')
-  if(emptyOnly) requireThat(size>0 && !Object.keys(value).length,400,'Review the original request without changes.')
-  requireThat(size<=16384 || (screen && value.op==='host' && value.reply?.result?.image) || (allowNote && (noteUpload(value) || (value.op==='insights' && size<=24576))) || (referenceOp && size<=referenceBytes && hasReferences(referenceOp,value)) || (allowImport && value.op==='import'),413,'Message too long.')
+  if(approvalOnly) requireThat(size>0 && (!Object.keys(value).length || Object.keys(value).length===1 && value.scope==='chat'),400,'Review the original request without changes.')
+  requireThat(size<=16384 || (screen && value.op==='host' && value.reply?.result?.image) || (allowNote && (noteUpload(value) || (['insights','previewStart'].includes(value.op) && size<=24576))) || (referenceOp && size<=referenceBytes && hasReferences(referenceOp,value)) || (allowImport && value.op==='import'),413,'Message too long.')
   return value
 }
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css',
@@ -369,8 +369,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(get && /^\/v1\/clips\/[a-f0-9-]{36}$/.test(path)) return hub.files.download(hub,self,path.split('/')[3],res)
     const approval=local && !get && /^\/v1\/jobs\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/approve$/.exec(path)
     const data=get?{}:await body(req,{screen:!local && !browser && path==='/v1/assist',allowImport:local && path==='/v1/agent',allowNote:local && path==='/v1/organizer',
-      referenceOp:local && /^\/v1\/(?:ask|goals|schedules|organizer)$/.test(path) && path.slice(4),emptyOnly:!!approval})
-    if(approval) return hub.approveOwn(self,approval[1],{outboundOnly:true})
+      referenceOp:local && /^\/v1\/(?:ask|goals|schedules|organizer)$/.test(path) && path.slice(4),approvalOnly:!!approval})
+    if(approval) return hub.approveOwn(self,approval[1],{outboundOnly:true,scope:data.scope})
     if (pair) {
       requireThat(!hub.invite?.cloudPin,403,'Create a direct invite first.')
       if(browser) return browsers.pair(data,req,res)
@@ -537,6 +537,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   cloud.start()
   // Real application launches warm the local model catalogue in parallel
   // with first paint. Neither a credential nor a prompt is required.
+  if(discoverOnLaunch) void hub.agent.browser.refresh?.()
   if(discoverOnLaunch) void hub.agent.scan().catch(()=>{})
   const cleanup=setInterval(reconcile,10000)
   cleanup.unref()

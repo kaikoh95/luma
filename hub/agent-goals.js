@@ -79,7 +79,8 @@ export async function createAgentGoal(hub,self,{requestId,brief,target=baseId,re
     const choice=view.providers.find(p=>p.id===(provider===undefined?view.defaultProvider:provider))
     requireThat(choice && view.revision===providerRevision && revision===hub.agent.state(self)?.revision &&
       hub.device(target,self).online,409,'The provider changed. Check the available providers and try again.')
-    selection={id:choice.id,name:choice.name,external:choice.external,revision,target,providerRevision}
+    selection=view.host?hub.agent.chatSelection(self,target,{id:choice.id,revision:providerRevision}):
+      {id:choice.id,name:choice.name,external:choice.external,revision,target,providerRevision}
     existing=replay()
     if(existing) return {goal:existing}
   }

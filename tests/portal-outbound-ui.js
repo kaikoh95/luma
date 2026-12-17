@@ -54,7 +54,7 @@ export async function portalFixture(test,{hasTouch=false}={}){
           }
         }
         if(['/account-methods.js','/install-page.js','/install-page.css','/builds.js','/release.js','/assist.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/browser-review.js','/browser-surface.js','/browser-surface.css','/browser-review.css','/conductor.js','/conductor.css','/voice-session.js','/sidebar.js','/icons.js','/theme.js','/theme.css','/agent-files.js','/agent-routing.js','/agent-routing.css','/tmux-card.js','/session-view.js','/workspace-home.css','/chat-history.js','/chat-rich.js','/chat-rich.css','/work-preview.css','/work-preview.js','/session-view.css','/workflows.css','/workflows.js','/workflow-plan.js','/diagram-export.js','/workflow-canvas.js','/workflow-canvas.css','/diagram.js','/constellation.css','/constellation.js','/host-move.css','/host-move.js','/host-plan.js','/schedule-time.js',
-            '/run-stream.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-attachments.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(path))
+            '/run-stream.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css','/note-source.css','/note-source.js','/note-passages.js','/note-previews.js','/note-attachments.js','/note-library.js','/note-library.css','/note-lines.js','/note-recorder.css','/note-editor.css','/note-recorder.js','/note-editor.js','/note-rich.js'].includes(path))
           return route.fulfill({path:'web'+path})
         if(workspaceRoute(path)) return route.fulfill({path:'site/public/workspace.html'})
         if(/^\/[a-z0-9.-]+$/.test(path)) return route.fulfill({path:'site/public'+path})
@@ -289,4 +289,60 @@ if(import.meta.main) await portalFixture(async({page,hub,cloud,web,desk,chatId,t
   assert.deepEqual(decisions,[{op:'approve',id:first.id},{op:'takeover',jobId:next.id,chatId,turnId}])
   assert.equal(history().revision,2)
   console.log('Portal inline approval, destination grants, exact takeover, keyboard, narrow layout and receipt checks passed.')
+})
+
+// A scoped choice comes only from the current coordinator proposal. Capture
+// its encrypted request at the receiver without authorizing a real device.
+if(import.meta.main) await portalFixture(async({page,hub,cloud,web,desk,chatId,turnId,open,settled,refresh})=>{
+  const {job}=hub.enqueue(web.id,hub.device(desk.id,web.id),'Fixture',{action:'note',summary:'Save a note',value:'Fixture'})
+  const turn={chatId,turnId,state:'running',target:desk.id,updatedAt:new Date().toISOString(),
+    agent:{provider:'Fixture model',pending:job.id,steps:[{title:'Write a note',state:'running',jobId:job.id,target:desk.id}]}}
+  const state=hub.state.bind(hub),handle=cloud.handle.bind(cloud),decisions=[]
+  let grant
+  hub.state=id=>{
+    const snapshot=state(id)
+    if(id!==web.id) return snapshot
+    snapshot.jobs=snapshot.jobs.map(j=>j.id===job.id?{...j,canApproveChat:!!grant,approvalScope:grant}:j)
+    return {...snapshot,agent:{...snapshot.agent,enabled:true,canConfigure:true},chatSessions:[structuredClone(turn)]}
+  }
+  cloud.handle=async(self,request,signal)=>{
+    if(request.op!=='approve') return handle(self,request,signal)
+    decisions.push([self,request.id,request.data])
+    return {ok:true}
+  }
+  await page.goto(site+'/workspace')
+  await settled()
+  await open(chatId)
+  const card=page.getByRole('group',{name:'Proposed Agent action'})
+  const button=name=>card.getByRole('button',{name,exact:true})
+  const allow=button('Approve for this chat')
+  await button('Approve once').waitFor()
+  assert.equal(await allow.count(),0)
+  grant='Create notes on <Desk PC>'
+  await refresh()
+  await allow.waitFor()
+  assert.match(await card.innerText(),/Create notes on <Desk PC>/)
+  await allow.evaluate(el=>el.click())
+  assert.deepEqual(decisions,[])
+  grant='Create notes on Desk PC'
+  await allow.press('Enter')
+  await settled()
+  assert.deepEqual(decisions,[],'Changing a scope during a check invalidates the click')
+  await page.setViewportSize({width:320,height:680})
+  assert(await card.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1))
+  await button('Review details').press('Enter')
+  const dialog=page.getByRole('dialog',{name:'Confirm this action'})
+  await dialog.getByRole('button',{name:'Approve for this chat'}).waitFor()
+  grant=undefined
+  await dialog.getByRole('button',{name:'Approve for this chat'}).press('Space')
+  await dialog.waitFor({state:'hidden'})
+  await settled()
+  assert.equal(await allow.count(),0)
+  assert.deepEqual(decisions,[],'A withdrawn grant cannot be submitted from a dialog')
+  grant='Create notes on Desk PC'
+  await refresh()
+  await allow.press('Enter')
+  await settled()
+  assert.deepEqual(decisions,[[web.id,job.id,{scope:'chat'}]])
+  console.log('Portal approval grants passed explicit scope, revocation, stale response, keyboard, 320px and encrypted transport checks.')
 })

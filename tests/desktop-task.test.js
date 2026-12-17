@@ -107,6 +107,33 @@ test('a human taking over mid-decision cancels it and a handback inspects again'
   assert.ok(inputs[1].completed[0].includes('Human'))
   assert.equal(calls.filter(c=>c.op==='activate').length,1)
 })
+test('a requested handoff and task completion preserve the approved share while the original viewer stays connected',async t=>{
+  const handoff={text:JSON.stringify({tool:'handoff',input:'{}',answer:''})}
+  const {call,ready,host,hub,viewer}=await setup(t,{model:(_,n)=>n===1?handoff:n===2?press:done})
+  const service=hub.assistance
+  const {id,started}=service.session
+  let now=started
+  service.now=()=>now
+  const stayConnected=async()=>{
+    for(let i=0;i<5;i++){
+      now+=4000
+      await host('heartbeat')
+      assert.deepEqual(await viewer.call('assist',{op:'heartbeat',target:'mac',id}),{ok:true})
+    }
+    assert.equal(service.status(viewer.id).session.id,id)
+  }
+  await call('frame')
+  await call('goal',{text:goal})
+  await ready('waiting')
+  await stayConnected()
+  await assert.rejects(call('resumeGoal'),{status:409})
+  await call('frame')
+  await call('resumeGoal')
+  await ready('complete')
+  await stayConnected()
+  await call('stop')
+  assert.equal(service.session,null)
+})
 test('no autonomous input after a window change, replaced control, provider change or revoked session',async t=>{
   for(const change of ['app','control','provider','revoke']){
     let now=inspection

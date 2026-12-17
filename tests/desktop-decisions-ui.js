@@ -78,6 +78,7 @@ try{
   for(const local of [false,true]){
     const page=await open(local)
     const card=page.locator('#agent-decision'),once=card.getByRole('button',{name:'Approve once',exact:true})
+    assert.equal(await card.getByRole('button',{name:'Approve for this chat'}).count(),0)
     await page.fill('#input','Unsent directions')
     await page.evaluate(()=>document.querySelector('#input').setSelectionRange(2,7,'backward'))
     assert.equal(await page.textContent('#decision-value'),exact)
@@ -102,6 +103,34 @@ try{
     await tick(page)
     assert.deepEqual(await post(page),local?[[ '/v1/jobs/'+id+'/resolve',{status:'running'}]]:[['/v1/jobs/'+id+'/approve',{}]])
     assert.equal(await page.inputValue('#input'),'Unsent directions')
+    await page.close()
+  }
+
+  for(const local of [false,true]){
+    const page=await open(local)
+    const grant=page.locator('#decision-chat')
+    await page.evaluate(()=>fixture.job.canApproveChat=true)
+    await tick(page)
+    assert.equal(await grant.count(),0,'Require a scope description from the coordinator')
+    await page.evaluate(()=>fixture.job.approvalScope='Create notes on <Studio>')
+    await tick(page)
+    await grant.waitFor()
+    assert.match(await page.innerText('#decision-scope'),/Create notes on <Studio>/)
+    assert(await page.locator('#agent-decision').evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1))
+    await grant.evaluate(el=>el.click())
+    assert.deepEqual(await post(page),[])
+    await page.evaluate(()=>fixture.job.approvalScope='Create notes on Studio')
+    await grant.press('Enter')
+    await tick(page)
+    assert.deepEqual(await post(page),[],'Changing a grant requires fresh approval')
+    if(local){
+      await page.click('#decision-review')
+      await page.locator('#outbound-chat').press('Space')
+    }else await grant.press('Enter')
+    await grant.waitFor({state:'hidden'})
+    await tick(page)
+    assert.deepEqual(await post(page),local?
+      [['/v1/jobs/'+id+'/resolve',{status:'running',scope:'chat'}]]:[['/v1/jobs/'+id+'/approve',{scope:'chat'}]])
     await page.close()
   }
 

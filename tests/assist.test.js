@@ -89,6 +89,70 @@ test('heartbeat loss, expiry and unpairing stop sessions without more input',asy
   hub.unpair(a)
   assert.equal(service.status('mac').session,null)
 })
+test('only the active viewer can keep a share alive away from the screen, without receiving pixels or authorizing input',async t=>{
+  const {service,start,advance,req,a,b,calls}=testSession(t)
+  await start()
+  const {id,frameAt,viewer,until}=service.session
+  const pulse=()=>req(a,'heartbeat',{target:'mac',id})
+  advance(4000)
+  for(const [who,params] of [[b,{target:'mac'}],[a,{target:b}],[a,{target:'mac',id:'previous'}],[a,{}]])
+    await assert.rejects(req(who,'heartbeat',params),{status:403})
+  assert.equal(service.session.viewer,viewer)
+  for(let i=0;i<20;i++){
+    await req('mac','heartbeat')
+    assert.deepEqual(await pulse(),{ok:true})
+    assert.deepEqual(await pulse(),{ok:true})
+    advance(4000)
+  }
+  assert.ok(advance(0)>until)
+  assert.equal(service.session.frameAt,frameAt)
+  assert.deepEqual(calls,Array(21).fill({op:'frame'}))
+  const input=()=>req(a,'input',{input:{op:'key',key:'tab'}})
+  await assert.rejects(input(),{status:409})
+  await req(a,'frame')
+  await input()
+  await req(a,'stop')
+  await assert.rejects(pulse(),{status:403})
+})
+test('viewer heartbeats cannot substitute for host approval, the host indicator, or safe native screen checks',async t=>{
+  const {service,start,advance,req,a,grant}=testSession(t)
+  const pulse=()=>req(a,'heartbeat',{target:'mac'})
+  await grant()
+  await req(a,'request',{target:'mac'})
+  await assert.rejects(pulse(),{status:403})
+  await req('mac','approve')
+  advance(6000)
+  await pulse()
+  advance(3001)
+  await assert.rejects(pulse(),{status:403})
+  assert.equal(service.session,null)
+  await start()
+  const {id}=service.session
+  service.adapter=async()=>({ok:false,screenReason:'locked'})
+  advance(4000)
+  await assert.rejects(pulse())
+  assert.equal(service.session,null)
+  assert.deepEqual(service.status(a).ended,{id,target:'mac',reason:'locked'})
+})
+test('returning during a heartbeat gets a new frame without reusing the background image or queuing input',async t=>{
+  const {service,start,advance,req,a}=testSession(t)
+  await start()
+  advance(4000)
+  const check=Promise.withResolvers(),image='data:image/jpeg;base64,FOREGROUND'
+  let reads=0
+  service.adapter=async cmd=>{
+    assert.equal(cmd.op,'frame')
+    return ++reads===1?check.promise:{ok:true,image}
+  }
+  const pulse=req(a,'heartbeat',{target:'mac'})
+  const visible=req(a,'frame')
+  await assert.rejects(req(a,'input',{input:{op:'key',key:'tab'}}),{status:409})
+  assert.equal(reads,1)
+  check.resolve({ok:true,image:'data:image/jpeg;base64,BACKGROUND'})
+  assert.deepEqual(await pulse,{ok:true})
+  assert.deepEqual(await visible,{image})
+  assert.equal(reads,2)
+})
 test('a revoked screen never returns an in-flight frame',async t=>{
   const {start,req,a,service,account,advance}=testSession(t)
   await start()

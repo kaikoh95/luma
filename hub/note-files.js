@@ -17,6 +17,29 @@ const unavailable='This attachment is no longer available.'
 export const noteFileLimits=Object.freeze({chunkSize,maxFile,maxFiles,anchors:true})
 export const noteUpload=data=>data?.op==='attachment' && data.action==='write'
 
+// The current row stays editable. Only the first draft change keeps a copy
+// of the published revision. File arrays are replaced, never edited in place.
+export function editableNote(note,draft){
+  const next={...note}
+  if(draft===true && !note?.draft){
+    next.draft=true
+    if(note){
+      const {id,text,createdAt,updatedAt,pinned,attachments}=note
+      next.published={id,text,createdAt,updatedAt,pinned,attachments}
+    }
+  }
+  return next
+}
+
+function retainedFiles(notes){
+  const keep=new Map()
+  for(const note of notes){
+    for(const file of note.attachments||[]) keep.set(file.id,file.size)
+    for(const file of note.published?.attachments||[]) keep.set(file.id,file.size)
+  }
+  return keep
+}
+
 export function replaceNoteText(note,text){
   if(note.text!==text && note.attachments?.length){
     note.attachments=note.attachments.map(file=>file.anchor===undefined?file:
@@ -32,11 +55,13 @@ export function canAttach(hub,self){
       d.cloudPin && Date.parse(d.expiresAt)>Date.now())
 }
 
-function persist(hub,self,note,attachments,draftId){
+function persist(hub,self,note,attachments,{draft,draftId}){
   // Commit a new row atomically. A failed save must keep all existing files.
   const {notes,cloud}=hub.data,index=notes.indexOf(note),previous=cloud?.localWork
   const now=new Date().toISOString()
-  const updated=note?{...note,updatedAt:now}:{id:draftId,text:'',createdAt:now}
+  const updated=editableNote(note,draft)
+  if(note) updated.updatedAt=now
+  else Object.assign(updated,{id:draftId,text:'',createdAt:now})
   if(attachments.length) updated.attachments=attachments
   else delete updated.attachments
   if(note) notes[index]=updated
@@ -71,8 +96,7 @@ export class NoteFiles {
     for(const [id,upload] of this.pending){
       if(upload.note?!notes.includes(upload.note):notes.some(row=>row.id===upload.draftId)) this.cancel(id)
     }
-    const keep=new Set()
-    for(const note of notes) for(const file of note.attachments||[]) keep.add(file.id)
+    const keep=retainedFiles(notes)
     for(const id of this.saved) if(!keep.has(id)){
       try{
         if(!this.ready()) return
@@ -93,7 +117,7 @@ export class NoteFiles {
   close(){
     for(const id of this.pending.keys()) this.cancel(id)
   }
-  begin(hub,self,note,{fileId,draftId,version,name,mime='',size,anchor}){
+  begin(hub,self,note,{fileId,draftId,draft=false,version,name,mime='',size,anchor}){
     requireThat(this.pending.size<4,429,'Finish another attachment first.')
     requireThat(!this.saved.has(fileId),409,'Choose the file again.')
     requireThat(anchor===undefined || (Number.isSafeInteger(anchor) && anchor>=0 && anchor<=(note?.text.length??0)),
@@ -103,14 +127,14 @@ export class NoteFiles {
     name=safeName(encodeURIComponent(name))
     requireThat(Number.isSafeInteger(size) && size>0 && size<=maxFile,413,'Choose a nonempty file up to 32 MiB.')
     let total=size
-    for(const row of hub.data.notes) for(const file of row.attachments||[]) total+=file.size
+    for(const bytes of retainedFiles(hub.data.notes).values()) total+=bytes
     for(const upload of this.pending.values()) total+=upload.size
     requireThat(total<=maxAccount,413,'Notes can hold 256 MiB of files. Remove an attachment first.')
     requireThat(lstatSync(this.parent).isDirectory(),404,unavailable)
     mkdirSync(this.root,{recursive:true,mode:0o700})
     requireThat(this.ready(),404,unavailable)
     const fd=openSync(join(this.root,fileId+'.part'),'wx',0o600)
-    const upload={fd,self,note,draftId,version,name,mime,size,anchor,offset:0,hash:createHash('sha256'),sample:Buffer.alloc(0),
+    const upload={fd,self,note,draftId,draft,version,name,mime,size,anchor,offset:0,hash:createHash('sha256'),sample:Buffer.alloc(0),
       timer:setTimeout(()=>this.cancel(fileId),15*60*1000).unref()}
     this.pending.set(fileId,upload)
     return upload
@@ -130,10 +154,11 @@ export class NoteFiles {
       return {ok:true}
     }
     requireThat(action==='write' || action==='remove',400,'Choose an attachment action.')
+    requireThat(data.draft===undefined || typeof data.draft==='boolean',400,'Choose a valid note revision.')
     if(note) requireThat(version===project(note).version,409,stale)
     if(action==='remove'){
       requireThat(file,404,unavailable)
-      return {saved:project(persist(hub,self,note,attachments.filter(f=>f!==file)))}
+      return {saved:project(persist(hub,self,note,attachments.filter(f=>f!==file),data))}
     }
     requireThat(attachments.length<maxFiles,413,'A note can hold up to 10 files.')
     requireThat(typeof bytes==='string' && bytes.length && bytes.length<=chunkSize*4/3,400,'Invalid attachment chunk.')
@@ -141,6 +166,7 @@ export class NoteFiles {
     requireThat(chunk.toString('base64url')===bytes,400,'Invalid attachment chunk.')
     requireThat(offset===(upload?.offset??0),409,'The upload changed. Choose the file again.')
     if(upload) requireThat(data.anchor===undefined || data.anchor===upload.anchor,409,'The attachment position changed. Choose the file again.')
+    if(upload) requireThat(data.draft===undefined || data.draft===upload.draft,409,stale)
     if(!upload) upload=this.begin(hub,self,note,data)
     try{
       requireThat(upload.version===version,409,stale)
@@ -167,7 +193,7 @@ export class NoteFiles {
       renameSync(temp,path)
       this.saved.add(fileId)
       this.cancel(fileId)
-      const saved=project(persist(hub,self,note,[...attachments,added],data.draftId))
+      const saved=project(persist(hub,self,note,[...attachments,added],upload))
       return {fileId,offset:upload.offset,saved}
     }catch(error){
       this.cancel(fileId)

@@ -6,6 +6,7 @@ import {randomUUID,createHash} from 'node:crypto'
 import {sessionFollowUp} from './observations.js'
 import {AsyncLocalStorage} from 'node:async_hooks'
 import {baseId} from './coordinator.js'
+import {devicePrompt} from './planner.js'
 import {Problem,requireThat} from './core.js'
 import {agentHost,runUsage} from './metrics.js'
 import {execution} from '../web/usage-report.js'
@@ -462,6 +463,7 @@ export class ChatSessions {
     this.hub.save()
   }
   stop(row){
+    this.handoffs.clearApprovals(row.self,row.chatId)
     if(!current(this.summary(row).state)) return
     const {job,goal}=this.references(row)
     this.mark(row,'stopped',stopped)
@@ -494,10 +496,12 @@ export class ChatSessions {
       const key=row.self+'|'+row.chatId
       if(!(row.agent || row.hadAgent) || keep.has(key) || removed.has(key)) continue
       removed.add(key)
+      this.handoffs.clearApprovals(row.self,row.chatId)
       this.hub.agent.forget(row.self,row.chatId).catch(()=>{})
     }
   }
   clearHistory(self){
+    this.handoffs.clearApprovals(self)
     forgetArchive(this.hub,self)
     const old=this.rows
     this.hub.data.chatRuns=this.rows.filter(row=>row.self!==self || current(this.summary(row).state))
@@ -506,6 +510,7 @@ export class ChatSessions {
     this.prune(old)
   }
   remove(self){
+    this.handoffs.clearApprovals(self)
     this.hub.agent?.cancelCheck?.(self)
     for(const [key,item] of this.#closedBrowsers) if(item.self===self) this.#closedBrowsers.delete(key)
     for(const row of this.liveRows) if(row.self===self){
@@ -538,6 +543,7 @@ export class ChatSessions {
     const matches=r=>r.self===self && r.account===account && r.chatId===chatId
     if(op==='forget'){
       requireThat(!this.liveRows.some(r=>matches(r) && current(this.summary(r).state)),409,'Stop active work in this chat before deleting it.')
+      this.handoffs.clearApprovals(self,chatId)
       forgetArchive(this.hub,self,chatId)
       const discarded=this.rows.filter(matches)
       for(const r of discarded) if(r.offerId) this.hub.pool?.offers.delete(r.offerId)
@@ -675,10 +681,16 @@ export class ChatSessions {
         typeof agentPermission==='string' && /^[a-zA-Z_-]{1,40}$/.test(agentPermission),400,'Choose a valid chat permission.')
     const prefix=typeof text==='string' && /^agent:\s*/i.exec(text.trim())
     const agent=!!prefix || input.agent===true
+    // Only a user-authored command can request an immediate phone response.
+    // A delegate, scheduled turn or resumed model cannot grant this authority.
+    const typed=prefix?text.trim().slice(prefix[0].length):text
+    const directPhone=typeof typed==='string' && !parent && !scheduled && !agentGoal && !resumeTurnId &&
+      !goalSelection && !workflow && !continuation && !browserStart && devicePrompt(typed)
+    if(directPhone) requireThat(!attachments,400,'Ask device AI accepts one line of text without attachments.')
     requireThat(resumeTurnId===undefined || (valid(resumeTurnId) && agent && !steer),400,'Continue an Agent task in the original chat.')
     requireThat(input.agent===undefined || typeof input.agent==='boolean',400,'Choose a valid agent mode.')
     if(!valid(chatId) && !background && !steer && !agent)
-      return this.metrics.track(self,chatId,'Chat',()=>this.hub.ask(self,input))
+      return this.metrics.track(self,chatId,'Chat',()=>this.hub.ask(self,input),{directPhone})
     requireThat(valid(chatId) && valid(turnId) && typeof text==='string' && text.trim() && text.length<=(agent?promptLimit(text):2000),400,'Choose a chat and a short message.')
     this.hub.maintain()
     const account=this.hub.identity(self).id
@@ -700,10 +712,12 @@ export class ChatSessions {
     const proof=retiredId(self,turnId)
     requireThat(!this.hub.data.retiredTurns?.some(([id,until])=>id===proof && until>Date.now()),
       409,'This turn has left chat history. Check History before sending a new request.')
+    const phoneChoice=!directPhone && typeof agentChoice?.id==='string' && agentChoice.id.startsWith('phone:')?
+      this.hub.agent.chatSelection(self,target,agentChoice):undefined
     let allowed
-    if(agent){
+    if(agent && !directPhone){
       requireThat(this.hub.agent && (!prefix || prefix[0].length<text.trim().length),400,'Describe your task after Agent.')
-      allowed=this.hub.agent.authorize(self)
+      allowed=this.hub.agent.authorize(self,phoneChoice)
       if(agentPermission) requireThat(allowed.canConfigure && allowed.revision && input.agentRevision===allowed.revision &&
         allowed.permissionModes?.some(mode=>mode.id===agentPermission),409,'The provider or its permissions changed. Check this chat and try again.')
       if(resumeTurnId && input.agentRevision!==undefined) requireThat(allowed.runRevision && input.agentRevision===allowed.runRevision,
@@ -725,14 +739,14 @@ export class ChatSessions {
       requireThat(agent && modelFirst && !luma && target===prior.requestedTarget,409,'Continue on the assigned machine.')
       checkDelegate(this.hub,self,target)
     }
-    let choice=agentChoice
+    let choice=directPhone?undefined:agentChoice
     if(browserStart){
       requireThat(!prior && device.online && !device.shared && device.platform!=='web' &&
         account==='owner' && device.accountId===account,409,'Choose a new chat on an online computer you own.')
       if(target!==baseId) checkDelegate(this.hub,self,target)
       choice=this.hub.agent.browserChoice(self,target,agentChoice,browserOnly)
     }
-    const chatSelection=continuation?.selection || (choice?this.hub.agent.chatSelection(self,target,choice):
+    const chatSelection=phoneChoice || continuation?.selection || (choice?this.hub.agent.chatSelection(self,target,choice):
       parent?.chatSelection?{...parent.chatSelection,target}:(resumeTurnId || delegated)?prior?.chatSelection:undefined)
     if(browserStart && chatSelection) requireThat(chatSelection.host===target,409,'The browser host changed. Choose the machine again.')
     if(chatSelection){
@@ -769,10 +783,10 @@ export class ChatSessions {
       row.parentChatId=parent?.chatId||prior.parentChatId
       row.parentTurnId=parent?.turnId||prior.parentTurnId
     }
-    if(agentPermission){
+    if(agentPermission && !directPhone){
       row.agentPermission=agentPermission
       row.permissionProvider=allowed.provider
-    }else if((resumeTurnId || delegated) && prior?.agentPermission){
+    }else if(!directPhone && (resumeTurnId || delegated) && prior?.agentPermission){
       requireThat(allowed.canConfigure && prior.permissionProvider===allowed.provider &&
         allowed.permissionModes?.some(mode=>mode.id===prior.agentPermission),409,'The permission for this checkpoint is no longer available.')
       row.agentPermission=prior.agentPermission
@@ -810,7 +824,6 @@ export class ChatSessions {
     // Refresh only a read the same sender actually completed in the
     // immediately preceding turn. No client-provided history or command
     // is replayed, and a change of target breaks the chain.
-    const typed=prefix?text.trim().slice(prefix[0].length):text
     const refresh=!modelFirst && !resumeTurnId && !scheduled && !steer && target===baseId && prior?.target===target &&
       prior.state==='complete' && privateRead(prior) && prior.liveQuery &&
       sessionFollowUp(typed,prior.liveQuery)
@@ -836,11 +849,11 @@ export class ChatSessions {
       try{
         const result=await this.metrics.track(self,chatId,'Chat',()=>{
           if(steps) return runWorkflow(this,row,steps,allowed)
-          if(agent) return this.hub.agent.run(self,{text:query,context,modelFirst,attachments,browserStart,
+          if(agent && !directPhone) return this.hub.agent.run(self,{text:query,context,modelFirst,attachments,browserStart,
             retainBrowser,held:continuation?.held,advise:input.advise,inventorySession:input.inventorySession},row,resumeTurnId?prior.agent:undefined)
           row.usage=this.metrics.startRun(self,chatId)
           return this.hub.ask(self,{...input,text:query,context})
-        },{turn:row,agent,deferRequest:browserOnly})
+        },{turn:row,agent,directPhone,deferRequest:browserOnly})
         this.check()
         if(!modelFirst && !result.failed && privateRead(result)) row.liveQuery=query
         if(result.failed) this.withdraw(row)

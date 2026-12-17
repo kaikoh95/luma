@@ -295,7 +295,7 @@ test('manual steps are private to one live owner review, with a current name and
   assert.deepEqual(marker,{id:marker.id,kind:'computer'})
   const exact=()=>handle(status(session)).session.agent.handoff
   const first=exact()
-  assert.match(first.action,/end screen sharing/i)
+  assert.match(first.action,/stop sharing before any private step/i)
   assert.deepEqual(first,{...marker,...prompt,machine:'Fixture',action:first.action,canRequestScreen:false})
   hub.clipOwner(target).name='Study PC'
   assert.equal(exact().machine,'Study PC')
@@ -362,6 +362,40 @@ test('screen access stays opt-in and another sender’s pending or live session 
   await assistance.handle(other,{op:'stop',id:request.session.id})
   owner(reply(paired.session,'continue'))
   assert.deepEqual(await remote,{decision:'continue'})
+})
+
+test('manual handback keeps the viewer connected, withdraws automated steps and waits for in-flight input',async t=>{
+  const {hub,sessions,pair}=open(t)
+  const self=pair(),finish=Promise.withResolvers()
+  const service=hub.assistance=new Assistance(hub,command=>{
+    if(command.op==='frame') return {ok:true,image:'data:image/jpeg;base64,TEST'}
+    assert.equal(command.op,'key')
+    return finish.promise
+  })
+  await service.handle('mac',{op:'access',accountId:'owner',allow:true})
+  const {session:{id}}=await service.handle(self,{op:'request',target:'mac'})
+  await service.handle('mac',{op:'approve',id,agent:true})
+  const send=(op,params)=>service.handle(self,{op,id,target:'mac',...params})
+  await send('frame')
+  const {plan}=await send('plan',{text:'Press tab'})
+  const outcome=worker(hub,manual('mac')),{session}=await sessions.ask(self,input())
+  const live=()=>service.status(self).session
+  assert.equal(live().manual,true)
+  assert.equal(live().agent,false)
+  await assert.rejects(send('run',{plan}),{status:403})
+  const writing=send('input',{input:{op:'key',key:'tab'}})
+  const resume=()=>sessions.handle(self,reply(session,'continue'))
+  assert.throws(resume,{status:409})
+  finish.resolve({ok:true})
+  await writing
+  assert.deepEqual(resume(),{ok:true})
+  assert.deepEqual(await outcome,{decision:'continue'})
+  await yieldLoop()
+  assert.equal(sessions.handle(self,status(session)).session.state,'complete')
+  assert.equal(live().id,id)
+  assert.equal(live().manual,true)
+  await assert.rejects(send('plan',{text:'Press tab'}),{status:403})
+  await send('stop')
 })
 
 test('computer review refuses sensitive instructions, elevated work and supplied machine or action labels',async t=>{
@@ -508,7 +542,7 @@ test('an encrypted owner workspace can request the details and send one response
   safe([f.wire,persisted,hub.data,await owner.call('state'),session])
 })
 
-test('only an exact, current public tab takeover may offer a manual screen, and handback waits for Stop',async t=>{
+test('only an exact, current public tab takeover may keep an approved manual screen through handback',async t=>{
   const {hub,sessions,pair}=open(t)
   const self=pair(),handle=data=>sessions.handle(self,data)
   const service=hub.assistance=new Assistance(hub,()=>assert.fail('no actual screen'))
@@ -534,14 +568,23 @@ test('only an exact, current public tab takeover may offer a manual screen, and 
       assert.equal(service.session.manual,true)
       assert.equal(service.session.agent,false)
       await assert.rejects(service.handle(self,{op:'plan',text:'Press tab',id}),{status:403})
-      assert.throws(()=>handle(reply(session,'continue')),{status:409})
-      await service.handle(self,{op:'stop',id})
-      unchanged=false
-      assert.equal(exact().canRequestScreen,undefined)
     }
     handle(reply(session,'continue'))
     assert.equal((await pending).decision,'continue')
     await yieldLoop()
+    if(eligible){
+      const {id}=service.status(self).session
+      assert.equal(service.status(self).session.manual,true)
+      const next=worker(hub,{...item,screenCheck:()=>unchanged})
+      const request=(await sessions.ask(self,input())).session
+      assert.equal(service.status(self).session.id,id)
+      unchanged=false
+      assert.equal(handle(status(request)).session.agent.handoff.canRequestScreen,undefined)
+      assert.equal(service.status(self).session,null)
+      await assert.rejects(service.handle(self,{op:'heartbeat',target:'mac',id}),{status:403})
+      handle(reply(request,'continue'))
+      assert.equal((await next).decision,'continue')
+    }
   }
 })
 

@@ -29,10 +29,14 @@ try {
     await page.goto(site+path)
     if(file!=='workspace') await page.locator('header #signin').evaluate(button=>button.hidden=false)
     if(file==='index'){
-      const soon=page.locator('#downloads .mobile-preview:disabled')
-      assert.deepEqual(await soon.locator('strong').allTextContents(),['iOS','Android'])
-      assert.deepEqual(await soon.locator('small').allTextContents(),['Coming Soon!','Coming Soon!'])
-      assert.equal(await page.locator('#downloads a.build[href]').count(),4)
+      const source=page.locator('#downloads a.mobile-source')
+      assert.deepEqual(await source.locator('strong').allTextContents(),['iOS','Android'])
+      assert.deepEqual(await source.locator('small').allTextContents(),['Sign with Xcode on a Mac','Build with Android Studio or Gradle'])
+      const instructions=await page.locator('#installation .systems').textContent()
+      assert.match(instructions,/Personal Team.*7 days/)
+      assert.match(instructions,/Android Studio.*Gradle.*adb/)
+      assert.equal(await page.locator('#downloads a.build[href]').count(),6)
+      assert.deepEqual(await source.evaluateAll(rows=>rows.map(r=>r.pathname)),['/kaikoh95/luma/tree/main/ios','/kaikoh95/luma/tree/main/android'])
       assert.match(await page.locator('#public-home p').first().textContent(),
         /Use Luma to take notes, delegate multi-step tasks, schedule recurring work, and share your clipboard across paired machines\. No Luma subscription required\./)
       assert.match(await page.locator('#member-home p').first().textContent(),

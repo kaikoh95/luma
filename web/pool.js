@@ -1,3 +1,5 @@
+import {phoneSummary} from '/sidebar.js'
+
 const fields={cpu:'CPU',memory:'Memory',disk:'Storage'}
 const labels={ready:'Available',limited:'Busy',stale:'Reading expired',unknown:'Load unknown',offline:'Offline'}
 const diskOnly=row=>row.pressure?.length===1 && row.pressure[0]==='disk'
@@ -12,7 +14,7 @@ function workload(row){
   }
   return labels[row.status]||labels.unknown
 }
-const names={macos:'macOS',linux:'Linux',windows:'Windows'}
+const names={ios:'iOS',android:'Android',macos:'macOS',linux:'Linux',windows:'Windows'}
 const bytes=n=>n>=2**40?(n/2**40).toFixed(1)+' TiB':n>=2**30?(n/2**30).toFixed(1)+' GiB':Math.round(n/2**20)+' MiB'
 function trend(series=[]){
   if(series.filter(Number.isFinite).length<2) return ''
@@ -193,13 +195,14 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
     if(!d) return ''
     const own=!d.shared
     const target=state().assistance?.targets?.find(t=>t.id===d.id)
+    const phone=phoneSummary(d)
     const tag=[names[d.platform]||'Computer',row.coordinator?'Main computer':d.id===state().self?'This machine':'',own?'':d.accountName+' shared'].filter(Boolean).join(' · ')
     return `<article class="machine-card ${row.status}">
-      <div class="machine-head"><span class="machine-icon">${icon('Laptop')}</span>
+      <div class="machine-head"><span class="machine-icon">${icon(phone?'Smartphone':'Laptop')}</span>
         <div class="flex cut"><h3 class="cut">${esc(d.name)}</h3><p class="meta cut">${esc(tag)}</p></div>
         ${trend(row.series)}<span class="pool-status">${workload(row)}</span></div>
       ${row.metrics?`<div class="resources">${Object.keys(fields).map(k=>meter(k,row)).join('')}</div>`:''}
-      ${!own?'<p class="meta">Only shared actions are available. Resource details stay with the owner.</p>':
+      ${phone?'<p class="meta">'+esc(phone)+'</p>':!own?'<p class="meta">Only shared actions are available. Resource details stay with the owner.</p>':
         !row.metrics?'<p class="meta">Open the latest Luma app on this machine to refresh its readings.</p>':''}
       <footer><span class="meta">${row.sampledAt && row.metrics?'Updated '+esc(new Date(row.sampledAt).toLocaleTimeString()):''}</span>
       <div class="row">

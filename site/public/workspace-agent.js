@@ -1,6 +1,7 @@
 // Providers and optional connectors are managed in the owner settings dialog.
 import {fileList,previewTable,verifyFile,prepareImport,importRequest,verifyImport,syncChecks,chatFileAccess} from '/agent-files.js'
 import {executionList,turnLabel} from '/usage-report.js'
+import {phoneTurn} from '/agent-routing.js'
 const exact=new Intl.NumberFormat()
 const compact=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:1})
 const dollars=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:6})
@@ -23,7 +24,7 @@ function duration(ms){
 }
 
 export const actionNames={open_url:'Open link',browse:'Browse',launch:'Open app',maps:'Maps',timer:'Timer',note:'Note',
-  volume:'Volume',window:'Window',clipboard:'Copy text',reminder:'Reminder',shortcut:'Shortcut'}
+  volume:'Volume',window:'Window',clipboard:'Copy text',ask_ai:'Ask device AI',reminder:'Reminder',shortcut:'Shortcut'}
 
 // Use the full, literal proposal. A shortened summary is never the approval payload.
 export function actionDetails(job,device){
@@ -48,7 +49,7 @@ export function actionDetails(job,device){
   return facts
 }
 
-export function workspaceAgent({task,run,session,current,connected,focus,status,screenCommand,showProvider,reviewAction,outputs,fileQuestion}){
+export function workspaceAgent({task,run,session,current,connected,focus,status,screenCommand,showProvider,reviewAction,approvalScope=()=>'',outputs,fileQuestion}){
   const $=id=>document.getElementById(id)
   const make=(tag,text)=>{
     const element=document.createElement(tag)
@@ -642,16 +643,17 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     const device=job && state.devices.find(d=>d.id===job.target)
     // Only a sender's current state can offer a decision. A stream event,
     // saved chat message or an earlier step cannot grant a manual takeover.
-    const pending=job && job.status==='pending' && !job.approvedUntil && own && state.agent.enabled &&
+    const pending=job && job.status==='pending' && !job.approvedUntil && own && (state.agent.enabled || phoneTurn(state.agent,turn)) &&
       state.chatSessions?.find(t=>t.chatId===id && t.turnId===turn.turnId && t.agent?.pending===job.id)
-    const quick=!!(pending && job.canReview===true && device?.online && device.shared===false &&
+    const quick=!!(pending && job.canReview===true && job.canApprove!==false && device?.online && device.shared===false &&
       device.accountId===state.account.id && device.platform!=='web' && device.capabilities?.includes(job.action))
+    const grant=quick && approvalScope(job)
     const takeover=quick && pending.agent.takeoverJob===job.id && pending.target===job.target &&
       (!pending.requestedTarget || pending.requestedTarget===job.target) && !pending.scheduleId
     const label=agent && turnLabel(turn,state.devices)
     const key=JSON.stringify([id,turn?.turnId,turn?.state,opener.hidden,label,agent?.steps,agent?.files,agent?.stepCount,agent?.elapsedMs,live?null:agent?.inputWaitMs,
       job && [job.id,job.target,job.createdAt,job.status,job.action,job.summary,job.value,job.canReview,job.approvedUntil,device?.name,device?.online,
-        quick,takeover,!!pending,pending?.target,pending?.updatedAt,state.agent?.revision,state.agent?.runRevision]])
+        quick,grant,takeover,!!pending,pending?.target,pending?.updatedAt,state.agent?.revision,state.agent?.runRevision]])
     if(sameTurn && rendered===key){
       if(agent) checks(stream)
       return
@@ -711,7 +713,9 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
           button.type='button'
           button.className=style
           if(decision==='review' || decision==='decline') button.setAttribute('aria-haspopup','dialog')
-          button.onclick=()=>{
+          if(decision==='approveChat') button.setAttribute('aria-describedby','agent-approval-scope')
+          button.onclick=event=>{
+            if(decision==='approveChat' && !event.isTrusted) return
             if(!button.isConnected || chat!==id || active?.turnId!==turn.turnId) return
             if(decision==='steer'){
               const steer=$('session-steer')
@@ -723,9 +727,14 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
           buttons.append(button)
         }
         if(quick){
-          card.append(make('small',takeover?'Approve this step once, or take over to cancel the request and finish it yourself.':
+          if(grant){
+            const hint=make('small','For this chat only · '+grant)
+            hint.id='agent-approval-scope'
+            card.append(hint)
+          }else card.append(make('small',takeover?'Approve this step once, or take over to cancel the request and finish it yourself.':
             'Approval lets the destination run this action once.'))
           add('Approve once','approve','')
+          if(grant) add('Approve for this chat','approveChat')
           if(takeover) add('Take over','takeover')
         }
         if(pending) add('Steer','steer')

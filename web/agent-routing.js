@@ -765,6 +765,19 @@ async function providerCatalog(body,discover,target,signal,allowCoordinator=fals
   return {...data,providers:data.providers.filter(p=>label(p?.id) && label(p.name) && p.available!==false)}
 }
 
+// Only the composer for the selected phone can use its local model when
+// the coordinator is off. The rest of the workspace keeps the original
+// provider status, including file imports, workflows and other machines.
+export function chatAgent(agent,target){
+  if(!agent?.canConfigure || agent.enabled || !target) return agent
+  const phone=agent.phoneProviders?.find(p=>p.target===target)
+  return phone?{...agent,phoneOnly:phone,chatProviders:true,lumaAgent:true,name:phone.name,external:false}:agent
+}
+export function phoneTurn(agent,turn){
+  return agent?.canConfigure && turn?.agent && turn.agent.host===turn.target &&
+    agent.phoneProviders?.some(p=>p.target===turn.target && p.name===turn.agent.provider)
+}
+
 // A choice belongs to one conversation and destination, never the global
 // provider preferences. Discovery happens only on opening the control.
 export function chatProviderPicker({button,discover,settings,changed}){
@@ -776,9 +789,13 @@ export function chatProviderPicker({button,discover,settings,changed}){
   button.setAttribute('aria-expanded','false')
   button.hidden=true
   button.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h6m4 0h8M3 17h11m4 0h3M9 4v6m9 4v6"/></svg><span></span>'
-  const supported=c=>c?.agent?.canConfigure && c.agent.enabled
+  const supported=c=>c?.agent?.canConfigure && (c.agent.enabled || c.agent.phoneOnly)
   const selected=c=>{
-    const pick=c && c.scope===scope && c.eligible && supported(c) && picks.get(c.chatId||'')
+    if(!c || c.scope!==scope || !c.eligible || !supported(c)) return
+    const phone=c.agent.phoneOnly
+    if(phone && phone.target===c.target) return {target:c.target,version:c.agent.revision,
+      request:{id:phone.id,revision:phone.revision},summary:{name:phone.name,host:c.target,remote:true,external:false}}
+    const pick=picks.get(c.chatId||'')
     return pick && pick.target===c.target?pick:undefined
   }
   function render(){
@@ -831,7 +848,8 @@ export function chatProviderPicker({button,discover,settings,changed}){
       current=undefined
       return
     }
-    if(current && (current.chatId!==id || current.target!==target || current.version!==agent.revision)) close()
+    if(current && (current.chatId!==id || current.target!==target || current.version!==agent.revision ||
+      current.agent.phoneOnly?.revision!==agent.phoneOnly?.revision)) close()
     current={...context,chatId:id,version:agent.revision,single}
     if(!selected(current)) picks.delete(id)
     if(button.hidden) button.hidden=false
@@ -842,6 +860,9 @@ export function chatProviderPicker({button,discover,settings,changed}){
     const pick=selected(current)
     if(!pick) return {}
     if(pick.version!==current.version) throw Error('Luma intelligence settings changed. Review chat settings before sending.')
+    // Turning on the coordinator later must not send the next message to a
+    // different provider. Keep the checked phone pick like any other choice.
+    if(current.agent.phoneOnly) picks.set(current.chatId,pick)
     if(!current.chatId && newChatId){
       picks.delete('')
       picks.set(newChatId,pick)
@@ -895,7 +916,9 @@ export function chatProviderPicker({button,discover,settings,changed}){
       footer.replaceChildren()
       const data=await providerCatalog(body,discover,target,signal,true)
       if(!live()) return
-      const providers=data?.providers||[]
+      const phone=current.agent.phoneOnly
+      const providers=phone?data?.providers?.filter(p=>p.kind==='phone' && p.id===phone.id &&
+        data.revision===phone.revision && data.host===target)||[]:data?.providers||[]
       if(!providers.length){
         const note=el('p',data?'No providers available. Check Luma intelligence.':'Could not check providers. Make sure the machine is online.')
         note.setAttribute('role','status')
@@ -908,7 +931,7 @@ export function chatProviderPicker({button,discover,settings,changed}){
       const remote=data.host!=='mac',machine=remote?machineName||'Selected machine':'Coordinator'
       const provider=el('select'),options=el('div'),hint=el('p'),problem=el('p')
       const initial=providers.find(p=>p.id===data.defaultProvider)
-      const inherited=remote?'':initial?.id||''
+      const inherited=remote && !phone?'':initial?.id||''
       if(!inherited) provider.append(new Option('Coordinator · '+(current.agent.name||'Default'),''))
       const priorId=prior?.request.id
       const matching=prior && prior.summary.host===data.host && providers.some(p=>p.id===priorId)
@@ -921,13 +944,14 @@ export function chatProviderPicker({button,discover,settings,changed}){
       problem.className='ar-chat-warning'
       problem.setAttribute('role','status')
       body.append(options,hint,problem)
-      footer.replaceChildren(prior?reset:routeButton('Cancel',close),apply)
+      footer.replaceChildren(prior && !phone?reset:routeButton('Cancel',close),apply)
       const drafts=new Map(matching?[[priorId,prior.request]]:[])
       let selection
       function choose(serverModel=false){
         const selected=providers.find(p=>p.id===provider.value)
         const external=(selected||current.agent).external
-        const where=remote && provider.value?'Model runs on '+machine+'. File uploads require the coordinator.':'Model runs on the coordinator.'
+        const where=selected?.kind==='phone'?'Runs on '+machine+'. Keep Luma open on the phone. Send short text requests and review proposed device actions here.':
+          remote && provider.value?'Model runs on '+machine+'. File uploads require the coordinator.':'Model runs on the coordinator.'
         hint.textContent=where+(external?' External provider charges may apply.':'')
         if(!serverModel) options.replaceChildren()
         problem.textContent=''
@@ -971,7 +995,7 @@ export function chatProviderPicker({button,discover,settings,changed}){
 
 // Workflow choices live across scans. Keep a provider ID and explicit
 // overrides only. The coordinator validates them again at execution time.
-export function workflowProviderPicker({target,machine,choice,inherited,discover,signal}){
+export function workflowProviderPicker({target,machine,choice,inherited,discover,signal,phone=false}){
   if(signal?.aborted) return Promise.resolve()
   return new Promise(resolve=>{
     const controller=new AbortController()
@@ -995,7 +1019,7 @@ export function workflowProviderPicker({target,machine,choice,inherited,discover
     dialog.showModal()
     async function load(){
       footer.replaceChildren(choice?reset:back)
-      const data=target && await providerCatalog(body,discover,target,controller.signal)
+      const data=target && await providerCatalog(body,discover,target,controller.signal,phone)
       if(controller.signal.aborted || !dialog.open) return
       const providers=data?.providers||[]
       const find=id=>providers.find(p=>p.id===id)
@@ -1011,6 +1035,16 @@ export function workflowProviderPicker({target,machine,choice,inherited,discover
       const problem=el('p')
       problem.setAttribute('role','status')
       problem.className='ar-chat-warning'
+      if(phone && data?.host==='mac' && target!=='mac'){
+        const ai=find(data.defaultProvider)
+        problem.textContent=choice || inherited?'The saved phone provider is unavailable. Luma will pause for review.':
+          ai?ai.name+' on the coordinator handles this phase. Actions run on '+machine+'.'+
+            (ai.external?' Your provider’s rates and limits apply.':''):
+          'Choose a coordinator provider or enable on-device AI on '+machine+'.'
+        body.replaceChildren(problem)
+        footer.append(routeButton('Try again',load,true))
+        return
+      }
       if(!providers.length){
         problem.textContent='AI is unavailable on '+machine+'. Check the connection and Luma intelligence on that machine.'
         body.replaceChildren(problem)

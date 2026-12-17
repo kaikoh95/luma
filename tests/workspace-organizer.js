@@ -115,7 +115,7 @@ try{
     const url=new URL(route.request().url())
     if(url.origin!=='https://fixture.test')return route.abort()
     if(url.pathname==='/workspace/notes')return route.fulfill({contentType:'text/html',body:html})
-    if(['/sidebar.js','/icons.js','/workflows.js','/workflow-plan.js','/diagram-export.js','/agent-routing.js','/diagram.js'].includes(url.pathname) || /^\/note-(?:editor|rich|attachments|recorder|source|passages|library|lines)\.(?:js|css)$/.test(url.pathname))
+    if(['/sidebar.js','/icons.js','/workflows.js','/workflow-plan.js','/diagram-export.js','/agent-routing.js','/diagram.js'].includes(url.pathname) || /^\/note-(?:editor|previews|rich|attachments|recorder|source|passages|library|lines)\.(?:js|css)$/.test(url.pathname))
       return route.fulfill({path:fileURLToPath(new URL('../web'+url.pathname,import.meta.url))})
     if(!['workspace.css','workspace-routes.js','workspace-organizer.js','workspace-organizer.css','inter.woff2'].includes(url.pathname.slice(1)))return route.abort()
     return route.fulfill({path:fileURLToPath(new URL('../site/public'+url.pathname,import.meta.url))})
@@ -226,7 +226,7 @@ try{
   assert.equal(hub.data.notes.length,11)
   assert.equal(hub.data.timers[0].id,timer.id)
   assert(requests.slice(count).every(data=>!('accountId' in data) && !('timerPage' in data) &&
-    (!data.kind || data.kind==='notes') && ['list','draft','create','pin','remove'].includes(data.op)))
+    (!data.kind || data.kind==='notes') && ['list','draft','create','publish','pin','remove'].includes(data.op)))
   assert(!await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage,history.state]).includes('Personal project')))
   await page.evaluate(()=>window.ui.reset())
   assert.equal(await page.textContent('#organizer'),'')

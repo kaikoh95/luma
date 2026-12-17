@@ -462,7 +462,11 @@ progress.high{--fill:#d99c42}
 #live-key{border-radius:12px}
 #live-assist:not(:empty){margin:12px 0}
 #live-assist.expanded{inset:max(10px,env(safe-area-inset-top)) 10px max(10px,env(safe-area-inset-bottom));margin:0}
-#chat:has(#live-assist:not(:empty)) #transcript{max-height:18dvh;overflow:auto}
+#chat #chat-remotes{width:min(100%,var(--col));margin-bottom:0}
+#chat:has(#chat-remotes :is(.br-panel,#live-assist:not(:empty))) #chat-feed{
+  flex:1 1 auto;overflow:auto;scrollbar-width:thin;min-height:4rem;scroll-padding-block:8px
+}
+#chat:has(#chat-remotes :is(.br-panel,#live-assist:not(:empty))) #controls{position:static;margin-top:0;box-shadow:none}
 #desk:has(#live-assist.expanded) .stage{overflow:visible}
 #legacy-link{margin-top:16px}
 .quiet,small,#status:not(.warn),.page-title span{color:#616c65}
@@ -613,6 +617,13 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
 #chat-session button:hover{background:#d3e9df}
 #chat-session #session-takeover{background:#146553;color:white;border-color:transparent}
 #chat-session #session-takeover:hover{background:#105745}
+/* The live tab already shows progress. Keep its takeover action accessible. */
+#chat:has(#chat-browser-live .br-viewport) #chat-session:has(#session-takeover:not([hidden])){
+  justify-content:flex-end;background:transparent;margin:0 0 8px;padding:0
+}
+#chat:has(#chat-browser-live .br-viewport) #chat-session:has(#session-takeover:not([hidden])) #session-detail{
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)
+}
 @media(max-width:540px){
   #chat-session:has(#session-takeover:not([hidden])) #session-detail,
   #chat-session #session-takeover{flex-basis:100%}
@@ -670,12 +681,12 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
 #agent-description{margin:0 8px 9px;color:#355d53;font-size:12px;text-align:center;line-height:1.5;overflow-wrap:anywhere}
 #agent-log{margin:6px 0 12px 41px;max-width:610px;overflow-wrap:anywhere}
 #agent-log .chat-outputs{margin:0 0 12px}
-#agent-log .chat-output>button{min-height:40px;min-width:0;max-width:100%;margin-top:8px;vertical-align:middle}
-#agent-log .chat-output>.agent-file{margin-inline-end:8px;padding:7px 13px;border-radius:10px}
+#agent-log .output-body>button{min-height:40px;min-width:0;max-width:100%;margin-top:8px;vertical-align:middle}
+#agent-log .output-body>.agent-file{margin-inline-end:8px;padding:7px 13px;border-radius:10px}
 #agent-log .chat-output .output-contents{scroll-margin-block:18px}
 #agent-log .agent-request{margin:0 0 12px;scroll-margin-block:14px}
 @media(max-width:520px),(pointer:coarse){
-  #agent-log .chat-output>button{min-height:44px}
+  #agent-log .output-body>button{min-height:44px}
   #chat:has(.agent-request:not(.awaiting)) #controls{position:static;box-shadow:none}
 }
 .agent-checks{font-size:12px;line-height:1.5;margin:9px 0 12px;padding:10px 12px;border-radius:13px;
@@ -741,7 +752,7 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
 .outbound-review p[role=status]{margin-top:12px;font-size:13px}
 .outbound-buttons{display:flex;align-items:stretch;flex-wrap:wrap;gap:8px;margin-top:15px}
 .outbound-buttons button{min-width:0;white-space:normal;min-height:42px}
-.agent-request>small{margin-top:12px;color:#5d523e;text-wrap:pretty}
+.agent-request>small{display:block;margin-top:12px;color:#5d523e;text-wrap:pretty}
 .agent-request .outbound-buttons{margin-top:10px}
 .agent-request button{padding-inline:12px}
 .agent-request button.quiet{color:#515951}

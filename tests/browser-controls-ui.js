@@ -164,13 +164,63 @@ test('search previews confirm the exact target through delayed suggestions and n
   await assert.rejects(controls.perform(submit),stale)
 })
 
-test('a moving preview drops the frame without retiring an unchanged target or allowing a clone',async t=>{
+test('numbered autocomplete suggestions mask only that fragment in both owner and approval frames',async t=>{
+  const {page,controls,action}=await fixture(t,'<h1>Search</h1><form action="/search" role="search">'+
+    '<textarea name="q" aria-label="Search">Private input</textarea><ul role="listbox">'+
+    '<li role="option">Auckland <b>show 2026</b></li><li role="option">Public parks</li>'+
+    '</ul><input type="submit" value="Google Search"></form>')
+  const owner=()=>controls.inspect({surface:true,frame:true})
+  const first=await owner()
+  assert.ok(validFrame(first.frame))
+  assert.doesNotMatch(first.text,/2026|Private input/)
+  assert.match(first.text,/Public parks/)
+  const entry=page.locator('b')
+  await entry.evaluate(el=>el.textContent='show 2048')
+  assert.equal((await owner()).frame,first.frame,'masked numbers never reach the viewer')
+  await page.locator('li').last().evaluate(el=>el.textContent='Public gardens')
+  const change=await owner()
+  assert.notEqual(change.frame,first.frame,'other suggestions remain visible')
+  const click=await action('Google Search')
+  const approval=await controls.preview(click)
+  assert.ok(validFrame(approval.frame))
+  assert.equal(approval.frame,change.frame)
+  assert.equal(approval.controls.find(c=>c.target).label,'Google Search')
+  assert.doesNotMatch(approval.text,/2048|Private input/)
+  await entry.evaluate(el=>el.style.cssText='visibility:visible!important;opacity:1!important')
+  const protectedFrame=await owner()
+  assert.ok(validFrame(protectedFrame.frame))
+  await entry.evaluate(el=>el.textContent='show 2002')
+  assert.equal((await owner()).frame,protectedFrame.frame,'inline styles cannot reveal a masked number')
+  await entry.evaluate(el=>el.textContent='user@example.com 2026')
+  assert.equal((await owner()).frame,undefined)
+  await entry.evaluate(el=>el.textContent='verification code 2026')
+  assert.deepEqual(await owner(),privatePage)
+})
+
+test('an approval retries one moving frame when its exact control remains unchanged',async t=>{
+  const {page,controls,action}=await fixture(t,'<h1>Garden</h1><button>Pick</button>')
+  const click=await action('Pick')
+  const capture=page.screenshot.bind(page)
+  let reads=0
+  page.screenshot=async options=>{
+    const image=await capture(options)
+    if(++reads===1) await page.locator('h1').evaluate(node=>node.textContent='Updated')
+    return image
+  }
+  const review=await controls.preview(click)
+  assert.equal(reads,2)
+  assert.ok(validFrame(review.frame))
+  assert.match(review.text,/Updated/)
+  assert.equal(review.controls[0].target,true)
+})
+
+test('a continuously moving preview drops the frame without retiring an unchanged target or allowing a clone',async t=>{
   const {page,controls,action}=await fixture(t,'<h1>Garden</h1><button onclick="this.textContent=\'Picked\'">Pick</button>')
   const click=await action('Pick')
   const capture=page.screenshot.bind(page)
   page.screenshot=async options=>{
     const image=await capture(options)
-    await page.locator('h1').evaluate(node=>node.textContent='Updated')
+    await page.locator('h1').evaluate(node=>node.textContent+=' Updated')
     return image
   }
   const review=await controls.preview(click)

@@ -30,11 +30,19 @@ const caption='[type="submit"]:is([value="Search" i],[value="Google Search" i],[
 const hidden='input:not('+caption+'),textarea,select,iframe,frame,object,embed,output,'+
   'canvas,video,audio,datalist,[contenteditable],[role="textbox"],[role="searchbox"],[role="combobox"],'+
   '[inert],[hidden],svg text,svg foreignObject'
-export async function publicFrame(page){
+export async function publicFrame(page,masks=[]){
   const size=page.viewportSize()
   if(!size || size.width>1280 || size.height>800) return
+  // Keep the layout intact, hiding only the matching text containers.
+  // Recheck the paths and viewport after capture in BrowserControls.
+  if(masks.some(path=>!path.length || path.some(n=>!Number.isSafeInteger(n) || n<1))) return
+  const omit=masks.map(path=>'body'+path.map(n=>'>:nth-child('+n+')').join('')).join(',')
   const options={type:'jpeg',scale:'css',timeout:1500,
-    style:':is('+hidden+'){opacity:0!important} *::before,*::after{visibility:hidden!important}'+
+    // A site can override a stylesheet with inline !important rules.
+    // Cover any fragment that is still visible at screenshot time.
+    ...(omit?{mask:[page.locator(omit).filter({visible:true})],maskColor:'#788387'}:{}),
+    style:(omit?omit+'{opacity:0!important;visibility:hidden!important}':'')+
+      ':is('+hidden+'){opacity:0!important} *::before,*::after{visibility:hidden!important}'+
       '[aria-hidden="true"],[aria-hidden="true"] *{-webkit-text-fill-color:transparent!important;text-shadow:none!important}'}
   let image=await page.screenshot({...options,quality:62})
   // Keep detailed pages within the existing transport budget. Both reads

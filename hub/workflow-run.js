@@ -83,6 +83,9 @@ function defaultLabel(provider){
 async function resolveStep(sessions,row,step,index,views,check){
   const {hub}=sessions,{self}=row,{target,choice}=step
   if(target===baseId && !choice) return
+  // Keep the AI host chosen at preflight. A phone becoming unavailable
+  // mid-workflow must not send its instructions to a different provider.
+  const pinned=!!(choice || step.pick)
   if(step.pick){
     try{return selected(hub,self,step)}
     catch(error){if(!(error instanceof Problem)) throw error}
@@ -91,6 +94,13 @@ async function resolveStep(sessions,row,step,index,views,check){
     check()
     const device=hub.device(target,self)
     requireThat(!device.shared && device.accountId==='owner' && device.platform!=='web',403,'Choose a machine on your own account.')
+    // An action-only phone remains the destination. The coordinator
+    // supplies reasoning unless an on-device choice was pinned.
+    if(!pinned && ['android','ios'].includes(device.platform) && device.online &&
+        device.capabilities.length && (step.coordinator || !hub.agent.chatHost(self,target))){
+      step.coordinator=true
+      return
+    }
     let view=views?.get(target)
     if(!view && device.online && device.capabilities.length && (target===baseId || hub.agent.chatHost(self,target))){
       view=await hub.agent.chatProviders(self,target)

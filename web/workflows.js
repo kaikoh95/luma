@@ -233,7 +233,7 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
         const {workflowProviderPicker}=await import('/agent-routing.js')
         if(!dialog.open || busy) return
         const node=graph.nodes.find(n=>n.id===id)
-        return await workflowProviderPicker({target:device.id,machine:device.name,choice:node.choice,
+        return await workflowProviderPicker({target:device.id,machine:device.name,choice:node.choice,phone:['ios','android'].includes(device.platform),
           inherited:target!==node?target.choice:undefined,discover,signal:controller.signal})
       }catch{alert('Could not load AI settings. Reconnect and try again.')}
     }

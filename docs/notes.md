@@ -6,7 +6,7 @@ Open **Notes** on your coordinator or in the linked owner web workspace. Choose 
 
 If another device saves an edit first, your draft stays open and Luma refuses to overwrite the newer version. Choose **Save a copy** to retain both versions.
 
-Each editor has a dedicated page. Choose a paragraph or heading level 1–6. Use underline, links, inline code, code blocks, lists, quotes and checkboxes, or switch to **Markdown** for source editing. Check **Saved** before leaving. Text autosaves after a short pause. Use Command or Control + S to save immediately. A link to a saved note contains its ID and still requires owner access to that Constellation. If offline, keep the page open and reconnect. Unsaved text cannot be recovered from browser storage after closing the page.
+Each editor has a dedicated page. Choose a paragraph or heading level 1–6. Use underline, links, inline code, code blocks, lists, quotes and checkboxes, or switch to **Markdown** for source editing. Text autosaves after a short pause. Check **Draft saved** before quitting. **Publish** updates the version in your private notebook. It does not make a public link. Later edits stay in **Drafts** until you publish again. Use **View published** to compare the last published version, including its attachments. Use Command or Control + S to save immediately. A link to a saved note contains its ID and still requires owner access to that Constellation. If offline, keep the page open and reconnect. Unsaved text cannot be recovered from browser storage after closing the page.
 
 ## Commands while writing
 
@@ -86,10 +86,10 @@ Choose **Import transcript** for a UTF-8 TXT, WebVTT, SRT or supported JSON expo
 1. Keep the original in a file you control. On supported Macs, use **Save Text…** in the transcription window to save the edited transcript to a new local UTF-8 file.
 2. In a note, type `/transcript`, choose **Review transcript** and paste up to 160,000 characters. This is a temporary working copy. It disappears when you leave the editor. Some emoji count as multiple characters.
 3. Browse passages or highlight up to 4,500 characters. Compare the excerpt with the original. Choose **Insert into note** to add the exact text. The note still has a 5,000-character limit.
-4. For an AI preview, choose **Ask AI about excerpt** or **Review in Writing tools**. Check the displayed excerpt, model and processing location. Select a tool and consent to sending the excerpt. Only that passage goes into this request. The model cannot know what happened in the rest of the meeting.
+4. For an AI preview, choose **Ask AI about excerpt** or **Review in Writing tools**. Check the displayed excerpt, model and processing location. Select a tool and choose **Generate preview**. Only that passage goes into this request. The model cannot know what happened in the rest of the meeting.
 5. Review the suggestion, add any useful text and save the note. Choose **Use note instead** to return to full-note previews.
 
-Changing the transcript clears your staged excerpt and consent. Keep names and dates in the passage if the model needs them. Check any proposed action or decision against its source before relying on it.
+Changing the transcript clears your staged excerpt. Keep names and dates in the passage if the model needs them. Check any proposed action or decision against its source before relying on it.
 
 ## Ask about part of a note
 
@@ -111,6 +111,15 @@ Expand **Writing tools**. Choose the machine and provider for this preview. Sele
 | Tidy up | A clearer version of the original wording |
 | Custom | Your own request for the selected text, note or excerpt |
 
-Highlight text and choose **Ask AI about selection**, use the full note or select a transcript excerpt. Type `@` in the instructions to include a workflow, note, goal or schedule. Select a bold label to review it. Confirm and select **Generate preview**. The displayed model receives the chosen text, instructions and selected copies. Luma excludes audio, unrelated transcript text, unselected notes and chat history. External providers may charge or retain inputs. Model attempts appear under **Notes** in Usage. You can keep editing while the preview is generated.
+Highlight text and choose **Ask AI about selection**, use the full note or select a transcript excerpt. Type `@` in the instructions to include a workflow, note, goal or schedule. Select a bold label to review it. Select **Generate preview**. The displayed model receives the chosen text, instructions and selected copies. Luma excludes audio, unrelated transcript text, unselected notes and chat history. External providers may charge or retain inputs. Model attempts appear under **Notes** in Usage. You can keep editing while the preview is generated.
 
-Check names, numbers, assignments and deadlines against the original. Edit the preview or select part of it. Append, insert or replace the original selection. If you edit the note during generation, select the passage again before replacing it. You can undo an insertion, discard the preview or copy it. Choose **Save note** to commit the text. Generated tasks do not create reminders, send messages or run actions.
+Check names, numbers, assignments and deadlines against the original. Edit the preview or select part of it. Append, insert or replace the original selection. If you edit the note during generation, select the passage again before replacing it. You can undo an insertion, close the preview or copy it. Choose **Publish** to update the published version. Generated tasks do not create reminders, send messages or run actions.
+
+
+### AI previews
+
+Open **AI previews** in the note to check progress or reopen a result. The coordinator keeps the latest 10 runs per note and 100 overall. It saves the result, a short description of the request, machine, provider and status. Edits to preview text are temporary until inserted. Delete a finished run here to remove it from the list. Deleting a note removes its previews.
+
+Switching pages inside the workspace keeps an active upload, recording or transcript open. Choose **Return to note** in the banner to resume editing. Stop a recording from the banner or the editor. Keep the tab open while recording, transferring a file or reviewing an unsaved transcript.
+
+Once the coordinator accepts the request you can leave Notes or close the workspace. Keep the coordinator and selected machine running. If the coordinator restarts, interrupted work is marked and never automatically resubmitted. A changed note can still receive text from an earlier preview by insertion or copy.

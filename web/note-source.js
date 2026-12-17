@@ -7,7 +7,7 @@ let sequence=0
 
 // Only the current excerpt leaves this pane, and only on an explicit click.
 // All ranges refer to the editable textarea's original UTF-16 offsets.
-export function noteSource(host,{insert,review,canReview,canAsk,blocked,invalidate,dismiss}){
+export function noteSource(host,{insert,review,canReview,canAsk,blocked,invalidate,dismiss,onActivity}){
   editors.get(host)?.dispose()
   const root=document.createElement('details'),id='transcript-'+(++sequence)
   root.className='note-source'
@@ -146,7 +146,7 @@ export function noteSource(host,{insert,review,canReview,canAsk,blocked,invalida
   }
   undo.onclick=()=>restore(batch?.undone)
   function resetImport(){
-    if(reading){reading=undefined;pick.disabled=false}
+    if(reading){reading=undefined;pick.disabled=false;onActivity?.()}
     if(fileInput.value) fileInput.value=''
     const label=pick.querySelector('span'),value=text?'Append file':'Import transcript'
     if(label.textContent!==value) label.textContent=value
@@ -346,7 +346,7 @@ export function noteSource(host,{insert,review,canReview,canAsk,blocked,invalida
     root.open=true
     ;(text?field:pick).focus({preventScroll:true})
   }
-  const editor={dispose,open,get dirty(){return !!text},setBusy}
+  const editor={dispose,open,get dirty(){return !!text},get reading(){return !!reading},setBusy}
   editors.set(host,editor)
   return editor
 }

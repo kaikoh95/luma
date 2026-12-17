@@ -116,7 +116,29 @@ enum AssistIndicatorTests {
         print("PASS Display readiness · opt-in, exact grant, lock, idle state, one wake, visible Stop, expiry and release")
     }
 
+    @MainActor static func stopPlacement() {
+        let display = CGRect(x:0,y:0,width:1512,height:982)
+        let safeArea = CGRect(x:848,y:950,width:664,height:32)
+        let button = CGRect(x:902,y:949,width:118,height:33)
+        func visible(_ frame: CGRect, menu: Bool = true, exposed: Bool = true) -> Bool {
+            AssistIndicator.stopExposed(frame:frame,display:display,rightArea:safeArea,
+                                        menuVisible:menu,unobscured:exposed)
+        }
+        precondition(visible(button))
+        precondition(!visible(button,menu:false) && !visible(button,exposed:false))
+        precondition(!visible(button.offsetBy(dx:-80,dy:0))) // under the notch
+        precondition(!visible(button.offsetBy(dx:500,dy:0))) // clipped
+        precondition(!visible(button.offsetBy(dx:0,dy:-24))) // below the menu bar
+        precondition(!visible(button.offsetBy(dx:0,dy:10))) // hidden menu bar
+        precondition(!visible(CGRect(x:0,y:-33,width:118,height:33))) // initial position
+        precondition(!visible(.zero))
+        precondition(AssistIndicator.stopExposed(frame:button,display:display,rightArea:nil,
+                                                 menuVisible:true,unobscured:true))
+        print("PASS Menu bar Stop Sharing · visible placement, notch, overflow and menu bar hiding")
+    }
+
     @MainActor static func main() async throws {
+        stopPlacement()
         try await holdingPower()
         try await displayPower()
         for reason in [AssistPresence.Reason.console, .sleep, .display, .protection] {

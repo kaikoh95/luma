@@ -316,14 +316,16 @@
           <span><strong>Linux Arm64</strong><small>Arm processors · Desktop Linux</small></span>
           <svg aria-hidden="true"><use href="#download"/></svg>
         </a>
-        <button type="button" class="build mobile-preview" disabled>
+        <a class="build mobile-source" href="https://github.com/kaikoh95/luma/tree/main/ios" target="_blank" rel="noopener noreferrer">
           <span class="platform violet"><svg aria-hidden="true"><use href="#phone"/></svg></span>
-          <span><strong>iOS</strong><small>Coming Soon!</small></span>
-        </button>
-        <button type="button" class="build mobile-preview" disabled>
+          <span><strong>iOS</strong><small>Sign with Xcode on a Mac</small></span>
+          <svg aria-hidden="true"><use href="#external"/></svg>
+        </a>
+        <a class="build mobile-source" href="https://github.com/kaikoh95/luma/tree/main/android" target="_blank" rel="noopener noreferrer">
           <span class="platform teal"><svg aria-hidden="true"><use href="#phone"/></svg></span>
-          <span><strong>Android</strong><small>Coming Soon!</small></span>
-        </button>
+          <span><strong>Android</strong><small>Build with Android Studio or Gradle</small></span>
+          <svg aria-hidden="true"><use href="#external"/></svg>
+        </a>
       </div>
     </section>
 
@@ -333,7 +335,7 @@
       <ol>
         <li><h3>Pick a computer</h3><p>Install Luma on a Mac, Windows PC or Linux computer. This is your coordinator. Keep it awake with Luma running so scheduled tasks can start on time.</p></li>
         <li><h3>Choose your AI</h3><p>Open <strong>Settings → Luma intelligence</strong> and scan your computer. Choose a provider, review its permissions and save.</p></li>
-        <li><h3>Connect your devices</h3><p>Use Luma locally or pair computers on trusted Wi-Fi without an account. To work from a phone or another browser, <a href="#hosting">choose a web portal</a>.</p></li>
+        <li><h3>Connect your devices</h3><p>Use Luma locally or pair computers on trusted Wi-Fi without an account. To receive actions on your phone, build and sign the iOS or Android app and pair it. The app checks available actions and on-device AI. For browser access, <a href="#hosting">choose a web portal</a>.</p></li>
       </ol>
     </section>
 
@@ -382,6 +384,8 @@
             <dt>Mac</dt><dd><strong>Apple silicon · macOS 14 or later</strong>. Open the DMG, drag Luma to Applications and eject the disk image. Open Luma from Applications and check for its Dock icon. This development build is ad hoc signed without Apple notarization. Stop if macOS blocks it.</dd>
             <dt>Windows</dt><dd><strong>Windows x64 · Unsigned development build</strong>. On Windows, extract the entire ZIP under your user profile. Keep the coordinator folder beside Luma.exe. Open Luma.exe. Choose Start coordinator to host a dashboard here, or Connect to coordinator to join an existing one. Stop if Windows blocks this build.</dd>
             <dt>Linux</dt><dd><strong>Linux x64 or arm64 · Kernel 4.18+ · glibc 2.28+</strong>. On Linux, check uname -m. Choose x64 for x86_64 or arm64 for aarch64. Extract the archive under your home directory. Run ./Luma.sh in the extracted folder as a regular user. Keep the terminal open. Automatic browser launch needs xdg-open.</dd>
+            <dt>iOS</dt><dd><strong>iOS 17+ · Mac with Xcode 26.1+</strong>. Open the <a href="https://github.com/kaikoh95/luma/tree/main/ios">iOS project</a>, select your signing team and run it on your iPhone. A free Apple Account works with Personal Team. Rebuild and install every 7 days.</dd>
+            <dt>Android</dt><dd><strong>Android 8+</strong>. Open the <a href="https://github.com/kaikoh95/luma/tree/main/android">Android project</a> in Android Studio, select your phone and click Run. Or build a locally signed debug APK with Gradle and install it with adb.</dd>
             <dt>Web</dt><dd><span id="web-install-note">Use Luma in your browser. No installation needed, you just need to pair the machines you want to control.</span> <a href="/workspace">Open the web workspace</a>.</dd>
           </dl>
         </details>
@@ -399,7 +403,9 @@ Confirm my operating system and processor. If Luma is already installed, ask whe
 
 Leave sign-in, pairing codes, signing, permissions and approvals to me. Never request private links or credentials, read secrets, change network settings or start remote control. Ask before starting a model or sending a test prompt.
 
-On a phone or tablet, open https://luma.kaikoh.io/workspace instead. Use Luma in your browser. No installation needed, you just need to pair the machines you want to control.
+On a phone or tablet, open https://luma.kaikoh.io/workspace. Use Luma in your browser. No installation needed, you just need to pair the machines you want to control.
+
+To receive actions on a phone, build and sign the iOS or Android app from https://github.com/kaikoh95/luma/blob/main/docs/mobile.md. Use my own developer signing identity. I will handle signing and pairing. Use the phone’s access screen to discover actions and on-device AI. Only offer models the phone reports as ready.
 
 https://github.com/kaikoh95/luma/releases/latest
 
@@ -442,7 +448,7 @@ Show me Check connection after I save. It sends a test prompt that may incur cha
         <details>
           <summary>Can Luma work in a browser with me?</summary>
           <p>Open <strong>Remotes → Browsers</strong> in the app or portal to browse a public HTTPS site. Choose <strong>Hand to Luma</strong> to start a chat in that tab, or ask Luma to browse from an existing chat. You can review each action, take over and hand the tab back. Your AI provider can see the updated public page after handback.</p>
-          <p>The computer running the tab needs a configured AI provider, a supported installation of Chrome, Edge or Chromium, and an active connection. Keep it awake. The monitor can be off. Your personal profile stays separate. Use your own browser for sign-in or sites that block access. <a href="/privacy#live-browser">How browser data is handled</a></p>
+          <p>Luma uses the selected computer’s default browser when supported. Otherwise, Remotes shows which installed browser it can use. Hand to Luma keeps the same tab. Keep the computer awake and connected with an AI provider configured. Your personal profile stays separate. Use your own browser for sign-in or sites that block access. <a href="/privacy#live-browser">How browser data is handled</a></p>
         </details>
         <details>
           <summary>How do I use another computer’s screen?</summary>

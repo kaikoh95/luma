@@ -145,8 +145,16 @@ try{
   await card.getByText(/page may have changed/).waitFor()
   assert.equal(await card.locator('.br-copy').count(),0)
   await card.getByRole('button',{name:'Refresh preview'}).click()
-  await page.evaluate(()=>test.reads[2].resolve(test.response))
-  await card.getByText('Public text',{exact:true}).waitFor()
+  await page.evaluate(()=>test.reads[2].resolve({...test.response,preview:{
+    text:'Public suggestion\n'.repeat(24),controls:[{role:'button',target:true,label:'Google Search'}]
+  }}))
+  await card.locator('.br-transcript summary').waitFor()
+  assert(await card.locator('.br-copy').isHidden())
+  await card.locator('.br-transcript summary').click()
+  await card.getByText('Google Search',{exact:true}).waitFor()
+  const text=await card.locator('.br-copy').boundingBox()
+  const target=await card.locator('.br-list .br-target').boundingBox()
+  assert(target.y>=text.y+text.height+8,'proposed action is separate from the long fallback transcript')
   await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')))
   assert.equal(await card.locator('.br-copy').count(),0)
   await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')))

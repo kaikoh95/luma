@@ -326,13 +326,18 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
       if(reader.hidden) textMode=false
       state.textContent=count?'':'No available controls here. Scroll or refresh the page.'
     }else{
-      state.textContent='Page image unavailable. Luma only shows images it can share safely.'
+      state.textContent='Page image unavailable. Try refreshing the tab.'
       if(!count && !view.text) state.textContent+=' No public text or controls are available. Try scrolling or refreshing.'
     }
     if(view.text){
       const text=make('p','bs-text',view.text)
       text.dir='auto'
-      alternative.append(text)
+      if(photo) alternative.append(text)
+      else{
+        const details=make('details','bs-transcript')
+        details.append(make('summary','','Page text'),text)
+        alternative.append(details)
+      }
     }
     if(count){
       const controls=make('details','bs-controls')
@@ -367,11 +372,11 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
   }
   // Refresh the paused owner's public frame before its one-use references
   // expire. Never send a command or copy an edit to the replacement view.
-  let visible=false,deferred=false
+  let visible=false,deferred=false,retries=0
   function update(){
     if(!current() || flight) return
     if(!visible){deferred=true;return}
-    if(choice.childElementCount || textMode || address===document.activeElement ||
+    if(choice.childElementCount || textMode || page.querySelector('details[open]') || address===document.activeElement ||
       page.querySelector('.bs-photo button:is(:focus,:active)') ||
       (document.querySelector('dialog[open]') && !host.closest('dialog[open]'))){
       if(viewId) poll=setTimeout(update,2000)
@@ -387,6 +392,7 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
   async function load(command,automatic=false){
     if(!current() || flight) return
     const action=command.op!=='inspect'
+    if(!automatic) retries=0
     if(action && (!viewId || performance.now()>=expires)) return expire()
     const input=action?{...command,viewId}:command
     const hadFocus=host.contains(document.activeElement)
@@ -432,7 +438,13 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
       if(!view.private){
         expires=performance.now()+30000
         timeout=setTimeout(expire,30000)
-        if(image) poll=setTimeout(update,action && command.op!=='scroll'?1800:20000)
+        if(image){
+          retries=0
+          poll=setTimeout(update,action && command.op!=='scroll'?1800:20000)
+        }else if(view.navigation && retries++<2){
+          // Only retry a current, read-only view. Never replay a command.
+          poll=setTimeout(update,2000*retries)
+        }
       }
     }catch{
       if(request===flight && current()){

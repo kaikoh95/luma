@@ -73,13 +73,13 @@ export function agentHost(turn){
   const selection=turn?.chatSelection||turn?.goalSelection
   return selection?.host||selection?.target||baseId
 }
-function route(category,{turn,agent,desktop}){
+function route(category,{turn,agent,desktop,directPhone}){
   const host=agentHost(turn)
   const target=turn?.requestedTarget||turn?.target||desktop
   const parentChatId=uuid.test(turn?.parentChatId)?turn.parentChatId.toLowerCase():undefined
   const kind=desktop?'desktop':turn?.browserStart?'browser':turn?.scheduleId?'schedule':turn?.agentGoalId?'goal':
     ({Chat:'chat',Goal:'goal',Notes:'notes',Plan:'plan','Provider check':'check'})[category]||'model'
-  const actor=parentChatId?'delegated':desktop || host!==baseId || turn?.goalSelection?.paired?'machine':
+  const actor=parentChatId?'delegated':desktop || directPhone || host!==baseId || turn?.goalSelection?.paired?'machine':
     turn?.luma?'luma':agent?'machine':'other'
   return {actor,kind,host,...(target===baseId || uuid.test(target)?{target}:{}),...(parentChatId?{parentChatId}:{})}
 }
@@ -203,6 +203,7 @@ export class Metrics {
     this.hub=hub
     this.context=new AsyncLocalStorage()
     this.browsers=new WeakMap()
+    this.phones=new WeakMap()
     hub.data.usage??={}
     this.install(hub.think)
   }
@@ -241,6 +242,33 @@ export class Metrics {
     entry.run={...blank(),requests:1}
     entry.agent=agent
     return entry.run
+  }
+  // The phone returns its receipt on a different HTTP request. Bind the
+  // original turn on enqueue, never to whatever chat is active at receipt.
+  trackPhone(job){
+    const entry=this.context.getStore()
+    if(entry?.row.sender===job.from) this.phones.set(job,entry)
+  }
+  recordPhone(job,reported){
+    let entry=this.phones.get(job)
+    this.phones.delete(job)
+    if(!entry){
+      const turn=this.hub.sessions.rows.find(row=>row.self===job.from &&
+        (row.jobId===job.id || row.agent?.pending===job.id || row.agent?.steps?.some(step=>step.jobId===job.id)))
+      entry=this.entry(job.from,turn?.chatId||job.id,'Chat',{turn})
+      entry.run=turn?.agent?.usage||turn?.usage
+    }
+    const apple=this.hub.clipOwner(job.target)?.platform==='ios'
+    const name=apple?'Apple Intelligence':'Gemini Nano'
+    const details={provider:apple?'apple':'geminiNano',display:name,model:name,local:true,execution:{model:name}}
+    const exact=measured(reported?.input) && measured(reported?.output)?
+      {input:reported.input,output:reported.output}:undefined
+    const elapsed=Math.max(0,Date.now()-Date.parse(job.startedAt))
+    const counts=usage(job.value,{reply:job.result,usage:exact,error:job.status!=='done'},true,undefined,elapsed)
+    if(entry.run) increment(entry.run,counts)
+    // Preserve the generating model's route for any subsequent tool calls.
+    const route={...entry.route,host:job.target,target:job.target}
+    this.record({...entry,route},counts,details,'machine')
   }
   pairedRecorder(self,selection){
     const entry=this.context.getStore()

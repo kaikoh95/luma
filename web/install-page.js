@@ -1,5 +1,5 @@
 import {discoveryStep} from '/builds.js'
-import {assetRoot,releaseBuild,releasePage,releasePrompt} from '/release.js'
+import {repository,assetRoot,releaseBuild,releasePage,releasePrompt} from '/release.js'
 import icons from '/icons.js'
 
 const icon=name=>`<svg aria-hidden="true" viewBox="0 0 24 24">${icons[name]}</svg>`
@@ -50,6 +50,11 @@ export function installPage(host,{platform,privateAccess=false,pool}={}){
           <div id="install-code" hidden></div>
           <a id="link-release" href="${releasePage}" ${link}>Visit GitHub ${icon('ArrowUpRight')}</a>
           <p role="status" id="share-status"></p>
+        </section>
+        <section class="install-card"><h2>Pair a phone</h2>
+          <p>Build and sign the app yourself to receive tasks and share clipboard text. Check available actions and on-device AI on your phone during pairing.</p>
+          <a href="${repository}/tree/main/ios" ${link}>iOS · Sign in Xcode on a Mac ${icon('ArrowUpRight')}</a>
+          <a href="${repository}/tree/main/android" ${link}>Android · Build with Android Studio or Gradle ${icon('ArrowUpRight')}</a>
         </section>
         <section class="install-card"><h2>After installation</h2>
           <p>${discoveryStep}</p>

@@ -547,8 +547,10 @@ try{
   await page.setViewportSize({width:1160,height:800})
   delete sessions.summary
   assert.equal(app.hub.data.notes.length,1)
+  await page.locator('.chat-output[data-kind=file] .output-tag').click()
   await page.waitForSelector('.agent-file')
   await page.reload()
+  await page.locator('.chat-output[data-kind=file] .output-tag').click()
   await page.waitForSelector('.agent-file')
   await expandActivity()
   await see('.agent-usage summary','Run usage')

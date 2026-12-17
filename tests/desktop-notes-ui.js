@@ -10,12 +10,14 @@ import {handleOrganizer} from '../hub/organizer.js'
 
 const dir=mkdtempSync(join(tmpdir(),'luma-notes-'))
 const calls=[]
+let pauseWriting
 const app=await start({dir,catalog:{apps:[],browsers:[]},port:0,lanPort:0,hosts:()=>[],execute:null,
   token:randomUUID(),sample:null,providerKey:null,
   hostPlatform:'macos',think:async(payload,args)=>{
     if(args[0]==='--check') return {available:true}
     assert.equal(args[0],'--write')
     calls.push(payload)
+    if(pauseWriting) await pauseWriting.promise
     return {reply:'Decision\nReview the first draft on Tuesday.\n\nAction items\nMira will prepare the map.',usage:{input:78,output:20}}
   }})
 let browser
@@ -26,7 +28,7 @@ try{
   page.on('pageerror',e=>errors.push(e.message))
   page.setDefaultTimeout(5000)
   const origin='http://127.0.0.1:'+app.port,requests=[]
-  let hold
+  let hold,loseReceipt=false,failHistory=false
   function delay(op){
     const started=Promise.withResolvers(),resume=Promise.withResolvers(),done=Promise.withResolvers()
     hold={op,started,resume,done}
@@ -43,6 +45,15 @@ try{
     if(url.pathname==='/v1/organizer'){
       const data=request.postDataJSON()
       requests.push(data)
+      if(loseReceipt && data.op==='previewStart'){
+        loseReceipt=false
+        await route.fetch()
+        return route.abort()
+      }
+      if(failHistory && data.op==='previewHistory'){
+        failHistory=false
+        return route.abort()
+      }
       if(data.op===hold?.op){
         const gate=hold
         hold=null
@@ -87,10 +98,11 @@ try{
   await page.selectOption('.ne-provider','apple')
   await click('.ne-pin')
   await root.locator('.ne-model-state').filter({hasText:/Default for Notes/}).waitFor()
-  await page.check('.ne-consent input')
+  assert.equal(await root.locator('.ne-save').innerText(),'Publish')
   await click('.ne-generate')
   await root.locator('.ne-result textarea').waitFor()
-  assert.equal(app.hub.data.notes.length,0)
+  assert.equal(app.hub.data.notes.length,1)
+  assert.equal(app.hub.data.notes[0].draft,true)
   assert.equal(calls.length,1)
   assert.equal(app.hub.data.chatRuns.length,0)
   await click('.ne-append')
@@ -99,6 +111,8 @@ try{
   await click('.ne-save')
   await page.waitForSelector('main .nl-card')
   assert.equal(app.hub.data.notes[0].text,saved)
+  assert.equal(app.hub.data.notes[0].draft,undefined)
+  assert.equal(await page.locator('main .nl-card .nl-state').textContent(),'Published')
   await poll()
   await page.locator('.nl-results[aria-busy="false"]').waitFor()
   const loads=()=>requests.filter(r=>r.op==='list').length
@@ -255,7 +269,7 @@ try{
   await checkpoint.ready
   await drafts.fill('Map for Mira and Ren')
   await checkpoint.release()
-  await root.locator('.ne-sync').filter({hasText:/^Saved$/}).waitFor()
+  await root.locator('.ne-sync').filter({hasText:/^Draft saved$/}).waitFor()
   const created=app.hub.data.notes.filter(n=>n.text.startsWith('Map for Mira'))
   assert.equal(created.length,1)
   assert.equal(created[0].text,'Map for Mira and Ren')
@@ -279,11 +293,10 @@ try{
   assert.equal(await page.getByLabel('Selected note text').inputValue(),'Mira')
   await root.getByLabel('Custom',{exact:true}).check()
   await root.locator('.ne-instructions').fill('Summarize this word.')
-  await page.check('.ne-consent input')
   await click('.ne-generate')
   await root.locator('.ne-replace:enabled').click()
   assert((await source.inputValue()).includes('Map for Decision'))
-  const request=requests.findLast(item=>item.op==='insights')
+  const request=requests.findLast(item=>item.op==='previewStart')
   assert.equal(request.text,'Mira')
   assert.equal(request.provider,'apple')
   assert.equal(request.instructions,'Summarize this word.')
@@ -308,9 +321,57 @@ try{
   await page.goto(origin+'/notes/'+randomUUID())
   await page.waitForURL(origin+'/notes')
   assert.equal(await root.count(),0)
+
+  // Leaving immediately flushes text to a private draft before navigating.
+  await click('[data-do=edit-note]:visible')
+  const pending='Check the map and write the summary for Tuesday.'
+  await drafts.fill(pending)
+  await click('[data-do=goals]:visible')
+  await page.waitForURL(origin+'/goals')
+  const opened=app.hub.data.notes.find(n=>n.text===pending)
+  assert.equal(opened?.draft,true)
+  await click('[data-do=notes]:visible')
+  await page.getByRole('button',{name:/^Drafts [1-9]/}).click()
+  await listReady()
+  const current=page.locator('article[data-note="'+opened.id+'"]')
+  await current.locator('.nl-edit').click()
+  assert.equal(await source.inputValue(),pending)
+  const revised=pending+' Wednesday too.'
+  await drafts.fill(revised)
+  await page.goBack()
+  await root.waitFor({state:'detached'})
+  await page.waitForURL(origin+'/notes')
+  await current.getByText(/Wednesday too/).waitFor()
+  await current.locator('.nl-edit').click()
+  assert.equal(await source.inputValue(),revised)
+  loseReceipt=true
+  pauseWriting=Promise.withResolvers()
+  await click('.ne-write summary')
+  await click('.ne-generate')
+  await root.locator('.ne-history-list [data-preview-id]').first().waitFor()
+  assert.equal(app.hub.data.notePreviews[0].state,'running')
+  const count=calls.length
+  await click('[data-do=goals]:visible')
+  await page.waitForURL(origin+'/goals')
+  pauseWriting.resolve()
+  assert.equal(loseReceipt,false)
+  failHistory=true
+  await click('[data-do=notes]:visible')
+  await current.locator('.nl-edit').click()
+  await root.locator('.ne-history-list [data-preview-id]:enabled').first().waitFor({state:'attached'})
+  assert.equal(failHistory,false)
+  await click('.ne-write summary')
+  const previous=root.locator('.ne-history')
+  if(!await previous.evaluate(el=>el.open)) await previous.locator('summary').click()
+  await previous.locator('[data-preview-id]:enabled').first().click()
+  await root.locator('.ne-result textarea').waitFor()
+  assert.equal(await source.inputValue(),revised)
+  assert.equal(calls.length,count,'Opening a finished preview never generates a new model call')
+  assert.equal(app.hub.data.notePreviews[0].state,'complete')
   assert.deepEqual(errors,[])
-  console.log('Desktop Notes passed consent, search, pagination, delayed responses, edit and delete conflicts, navigation and 320px checks.')
+  console.log('Desktop Notes passed private drafts, publication, background previews, search, pagination, conflicts, navigation and 320px checks.')
 }finally{
+  pauseWriting?.resolve()
   await browser?.close()
   app.close()
   rmSync(dir,{recursive:true,force:true})

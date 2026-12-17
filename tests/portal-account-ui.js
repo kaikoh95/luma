@@ -1247,6 +1247,7 @@ try {
   assert((await selection())[0])
   assert.match(await fresh.textContent('#agent-log .agent-brief'),/tokens.*\$0\.00.*model time/)
   assert.match(await fresh.textContent('#agent-log .agent-usage'),/2 rounds.*2 model calls/)
+  await fresh.click('#agent-log .chat-output[data-kind=file] .output-tag')
   await fresh.click('#agent-log .agent-file')
   await fresh.waitForSelector('#agent-preview[open]')
   assert.equal(await fresh.textContent('#agent-text'),'My report')

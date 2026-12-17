@@ -209,6 +209,18 @@ export class Assistance {
     return {id:e.id,target:e.target,reason:e.reason}
   }
   close(){this.stop();this.interruption=undefined;this.link?.close();for(const id of this.relay.hosts.keys()) this.relay.forget(id)}
+  // A turn can ask the current viewer to take over an existing share. Drop
+  // any higher privileges for the rest of this grant. Never leave an active
+  // terminal or an uncertain automated action running behind a handoff.
+  manualOnly(s){
+    if(s!==this.session || s.manual) return
+    if(s.opening || s.runningPlan || s.pendingAction || s.terminalBusy || this.attached(s) || s.inventory?.delivered)
+      return this.stop()
+    s.manual=true
+    s.agent=s.automation=s.canAutomate=s.terminalV1=s.terminalOffer=s.inventoryV1=false
+    s.plan=s.review=s.match=s.offered=null
+    if(s.task?.running || s.task?.status()?.stage==='waiting') s.task.stop()
+  }
   expire(){
     if(this.interruption?.until<=this.now()) this.interruption=undefined
     this.relay.sweep()
@@ -220,8 +232,9 @@ export class Assistance {
       return
     }
     const mode=!s.upstream && this.hub.sessions?.handoffs?.screenMode?.(s.sender,s.target)
-    if(mode==='private' || (mode==='manual' && !s.manual && (s.agent || s.opening || s.terminalV1))) return this.stop()
-    if(mode==='manual'){s.manual=true;s.canAutomate=false}
+    if(mode==='private') return this.stop()
+    if(mode==='manual') this.manualOnly(s)
+    if(this.session!==s) return
     const authorized=s.upstream?this.link.current===s:s.remote?
       this.relay.eligible(s.sender,s.target)===s.remote:this.allowed(s.sender)
     if(s.until<=now || !authorized || (s.trusted && !this.pairingFor(s)?.trusted) ||
@@ -349,9 +362,10 @@ export class Assistance {
     if(this.link.current===s && (op==='inspect' || op==='activate') && !result?.ok) return {ok:false}
     requireThat(result?.ok && this.link.current===s,409,'Screen input unavailable.')
     if(op==='frame'){
-      s.frameAt=this.now()
       requireThat(typeof result.image==='string' && result.image.length<=530000 &&
         result.image.startsWith('data:image/jpeg;base64,'),409,'Screen unavailable.')
+      if(raw.checkOnly===true) return {ok:true}
+      s.frameAt=this.now()
       // Suppress an unchanged picture before it traverses the first link.
       // Never let a stale or reloaded viewer skip its initial full image.
       const digest=createHash('sha256').update(result.image).digest('hex')
@@ -514,6 +528,12 @@ export class Assistance {
     requireThat(s.active,403,'Wait for approval on the receiving desktop.')
     if(hosting && op==='heartbeat'){if(!s.trusted) s.host=this.now();return {ok:true}}
     requireThat(!hosting && !s.upstream,403,'Only the approved requester can control this session.')
+    // A viewer can navigate away without ending their share. Check the
+    // same display through the native helper so its own lock, permission
+    // and inactivity safeguards remain in force. Never deliver pixels or
+    // authorize input against a heartbeat.
+    const checkOnly=op==='heartbeat'
+    if(checkOnly) requireThat(data.target===s.target,403,'Check the selected screen.')
     if(terminalOp(op)) return this.terminal(s,self,data)
     if(s.terminalBusy && op==='input') throw new Problem(409,'Wait for the terminal to update.')
     if((s.terminalBusy || this.attached(s)) && ['plan','run','goal','resumeGoal'].includes(op))
@@ -526,8 +546,10 @@ export class Assistance {
       s.task??=new DesktopTask(this,s)
       return s.task.handle(data)
     }
-    requireThat(op==='frame' || !s.task?.running,409,'Take over the app task before sending input.')
+    const capture=op==='frame' || checkOnly
+    requireThat(capture || !s.task?.running,409,'Take over the app task before sending input.')
     s.viewer=this.now()
+    if(checkOnly && (this.busy || s.viewer-Math.max(s.lastFrame||0,s.lastCheck||0)<1500)) return {ok:true}
     const recheck=()=>{
       this.expire()
       requireThat(this.session===s,403,'Screen session ended.')
@@ -582,16 +604,19 @@ export class Assistance {
       requireThat(commands.length>0 && commands.length<=6 && commands.every(Boolean),422,'Use up to six explicit scroll, key or typing steps.')
       return reviewed(commands,commands.map(display))
     }
-    // One native operation per desktop. Let a running inspection finish
-    // before capturing, without ever queueing input or using a stale frame.
-    if(op==='frame' && s.task?.running && this.busy){
-      const pending=s.pendingAction
+    // Wait for an inspection or heartbeat when returning to the viewer.
+    // Re-read after it finishes, without queuing input or reusing its data.
+    if(op==='frame' && this.busy){
+      const pending=s.pendingAction || s.pendingCheck
       if(pending) await pending
       recheck()
     }
     requireThat(!this.busy,409,'Wait for the current screen update.')
     let controls
-    if(op==='frame'){
+    if(checkOnly){
+      s.lastCheck=this.now()
+      controls=[s.remote?{op:'frame',checkOnly:true}:{op:'frame'}]
+    } else if(op==='frame'){
       requireThat(!s.lastFrame || this.now()-s.lastFrame>=110,429,'Wait for the next frame.')
       s.lastFrame=this.now()
       const known=s.remote && s.frameTag && data.frameTag===s.frameTag && s.receivedTag
@@ -610,13 +635,17 @@ export class Assistance {
       s.plan=null
     }
     this.busy=true
-    s.controlling=op!=='frame'
+    s.controlling=!capture
+    s.runningPlan=op==='run'
     try{
       for(const command of controls){
         recheck()
-        const result=await this.dispatch(s,command)
+        const call=this.dispatch(s,command)
+        if(checkOnly) s.pendingCheck=call.then(()=>{},()=>{})
+        const result=await call
         recheck()
         requireThat(result?.ok,409,(!s.remote && result?.error)||'Check screen access on the sharing computer.')
+        if(checkOnly) return {ok:true}
         if(op==='frame'){
           if(s.remote && command.known && result.unchanged===true && result.tag===command.known){
             s.frameAt=this.now()
@@ -646,6 +675,6 @@ export class Assistance {
     } catch(error){
       if(this.session===s) this.stop()
       throw error
-    } finally{this.busy=false;s.controlling=false}
+    } finally{this.busy=false;s.pendingCheck=null;s.controlling=s.runningPlan=false}
   }
 }

@@ -202,7 +202,7 @@ aside .rail-bottom::before,aside>button.settings[data-do=usage]::before{content:
 }
 :root[data-shortcuts=mac] #luma-agent .la-launch[aria-keyshortcuts="Meta+L"]::after,
 :root[data-shortcuts=alt] #luma-agent .la-launch[aria-keyshortcuts="Alt+Shift+L"]::after{
-  content:attr(data-hotkey) / '';position:absolute;bottom:0;right:0;pointer-events:none;border-radius:5px;
+  content:attr(data-hotkey) / '';position:absolute;bottom:4px;left:calc(100% + 5px);white-space:nowrap;pointer-events:none;border-radius:5px;
   padding:2px 4px;font:600 11px/1.25 system-ui;color:var(--ink);background:var(--raised);box-shadow:0 0 0 1px var(--line)
 }
 /* Shared libraries in the coordinator and the signed-in portal. */

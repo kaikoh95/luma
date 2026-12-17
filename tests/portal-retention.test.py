@@ -99,7 +99,7 @@ class PortalRetention(unittest.TestCase):
                      "web/workflow-plan.js", "web/workflow-canvas.js", "web/workflow-canvas.css",
                      "web/browser-review.js", "web/browser-review.css", "web/browser-surface.js", "web/browser-surface.css", "web/conductor.js", "web/conductor.css", "web/voice-session.js",
                      "web/theme.css", "web/theme.js", "web/host-move.js", "web/host-move.css", "web/host-plan.js", "web/workflows.js", "web/diagram.js", "web/diagram-export.js", "web/workflows.css", "web/sidebar.js", "web/icons.js", "web/lucide-LICENSE.txt", "web/workspace-home.css", "web/chat-history.js", "web/chat-rich.js", "web/chat-rich.css", "web/work-preview.js", "web/work-preview.css", "web/tmux-card.js", "web/assist.js", "web/session-view.js", "web/session-view.css", "web/run-stream.js", "web/usage-chart.js", "web/usage-chart.css", "web/usage-search.js", "web/agent-files.js", "web/note-editor.js", "web/note-editor.css",
-                     "web/note-source.js", "web/note-source.css", "web/note-passages.js",
+                     "web/note-source.js", "web/note-source.css", "web/note-passages.js", "web/note-previews.js",
                      "web/note-recorder.js", "web/note-recorder.css",
                      "web/agent-routing.js", "web/agent-routing.css", "web/note-rich.js", "web/note-attachments.js", "web/note-lines.js", "web/note-library.js", "web/note-library.css", "web/schedule-time.js", "web/usage-report.js", "web/table-preview.js", "web/table-data.js", "web/table-preview.css"):
             path = self.root / name

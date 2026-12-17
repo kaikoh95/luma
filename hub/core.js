@@ -8,13 +8,14 @@ import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { readTiming, separateSteps, replayCommand, unattended, eligible, matchesIntent } from './requests.js'
 import {ClipStorage} from './files.js'
+import {recoverNotePreviews,pruneNotePreviews} from './note-previews.js'
 import {NoteFiles} from './note-files.js'
 import {privatePairing} from './pairing-code.js'
 import {destinations,setDestination,checkTarget,routing} from './destinations.js'
 import {observe,readIntent,sessionCheck} from './observations.js'
 import {inferenceMode} from './intelligence.js'
 import {modelNavigation,wantsNavigation} from './navigation.js'
-import { desktop, windowsActions, plan, validate, routeCommand, windowsApps, delayStep } from './planner.js'
+import { desktop, windowsActions, phoneActions, phoneAI, devicePrompt, plan, validate, routeCommand, windowsApps, delayStep } from './planner.js'
 
 export class Problem extends Error {
   constructor(status,message) { super(message); this.status = status }
@@ -29,6 +30,14 @@ const involved = (job,id) => job.target===id || job.from===id
 const retention=[7,30,90,0]
 const clipDays=days=>retention.includes(days)?days:90
 const timestamp = () => new Date().toISOString()
+function localAI(platform,report){
+  if(platform==='ios' && typeof report?.apple==='boolean') return {apple:report.apple}
+  if(platform==='android' && typeof report?.gemini==='boolean') return {gemini:report.gemini}
+}
+function supportedActions(supported,platform,accountId,capabilities,mobileAI){
+  const ai=phoneAI({platform,accountId,capabilities,mobileAI,shared:false})
+  return supported.filter(c=>capabilities.includes(c) && (c!=='ask_ai' || ai))
+}
 const text = (v,max=2000) => {
   requireThat(typeof v==='string' && v.trim() && v.length<=max,400,'Check the message length and try again.')
   return v.trim()
@@ -93,11 +102,13 @@ export class Hub {
       this.clearApproval(job)
       expired=true
     }
+    if(recoverNotePreviews(this.data)) expired=true
     if(expired) this.save()
     this.maintain()
   }
   // Always replace the file atomically. There is one writer per running hub.
   save() {
+    pruneNotePreviews(this.data)
     const tmp=this.file+'.next'
     writeFileSync(tmp,JSON.stringify(this.data),{mode:0o600})
     renameSync(tmp,this.file)
@@ -196,7 +207,11 @@ export class Hub {
       const shared=device.accountId!==viewer.id
       const grant=shared && this.data.shares.find(s=>s.deviceId===device.id && s.accountId===viewer.id)
       if(shared && !grant) continue
-      if(shared) device.capabilities=device.capabilities.filter(c=>grant.capabilities.includes(c))
+      if(shared) device.capabilities=device.capabilities.filter(c=>c!=='ask_ai' && grant.capabilities.includes(c))
+      if(!shared && viewer.id==='owner' && phoneActions(device.platform)){
+        const ai=localAI(device.platform,this.clipOwner(device.id)?.mobileAI)
+        if(ai) device.mobileAI=ai
+      }
       if(device.id===baseId && self!==baseId) device.name=this.data.pool?.name||defaultName(this.hostPlatform)
       list.push({...device,shared,accountName:this.account(device.accountId).name})
     }
@@ -219,6 +234,7 @@ export class Hub {
     requireThat(!d.shared && (deviceId===self || self===baseId),403,'Only the device owner can share this device.')
     requireThat(this.account(accountId).id!==account.id,400,'This account already owns the device.')
     requireThat(Array.isArray(capabilities) && capabilities.every(c=>d.capabilities.includes(c)),400,'Choose only actions supported by this device.')
+    requireThat(!capabilities.includes('ask_ai'),403,'On-device AI is available only to the owner.')
     const allowed=d.capabilities.filter(c=>capabilities.includes(c))
     this.data.shares=this.data.shares.filter(s=>s.deviceId!==deviceId || s.accountId!==accountId)
     if(allowed.length) this.data.shares.push({deviceId,accountId,capabilities:allowed})
@@ -246,16 +262,19 @@ export class Hub {
       profile.autoMedia??=true
     }
   }
-  pair({name,platform,capabilities,code,catalog,clipSync},browser=false) {
+  pair({name,platform,capabilities,code,catalog,clipSync,mobileAI},browser=false) {
     const i=this.invite
     requireThat(i && i.expires>Date.now() && i.code===code,403,'This invite is invalid or has expired. Create a fresh code on the coordinator.')
-    requireThat((browser?platform==='web' && i.browser===true:!i.browser && ['windows','macos','linux'].includes(platform)) && Array.isArray(capabilities),400,'Unsupported device.')
-    const supported=browser?[]:platform==='linux'?['timer','note']:platform==='macos'?desktop:windowsActions
-    const allowed=supported.filter(c=>capabilities.includes(c))
+    const supported=browser?platform==='web' && i.browser===true && []:
+      !i.browser && (platform==='linux'?['timer','note']:platform==='macos'?desktop:platform==='windows'?windowsActions:phoneActions(platform))
+    requireThat(supported && Array.isArray(capabilities),400,'Unsupported device.')
+    const ai=i.accountId==='owner'?localAI(platform,mobileAI):undefined
+    const allowed=supportedActions(supported,platform,i.accountId,capabilities,ai)
     // Direct browser profiles are still temporary. The account portal has
     // independent sign-in sessions and an explicit, revocable pairing.
     const expiry=i.cloudPin && this.data.cloud?.expires===Date.UTC(9999,11,31)?this.data.cloud.expires:Date.now()+30*86400000
     const extra=browser?{expiresAt:new Date(expiry).toISOString()}:{}
+    if(ai) extra.mobileAI=ai
     if(platform==='macos'){
       const names=list=>Array.isArray(list)?[...new Set(list.filter(n=>typeof n==='string' && n.trim() && n.length<=180 && !/[\p{C}\/\\]/u.test(n)))].slice(0,300):[]
       extra.catalog={apps:names(catalog?.apps),browsers:names(catalog?.browsers)}
@@ -274,6 +293,29 @@ export class Hub {
     this.seen.set(id,Date.now())
     this.save()
     return {token,deviceId:id,account:this.account(i.accountId),...(extra.clipSync!==undefined?{clipSync:extra.clipSync}:{})}
+  }
+  // Only the paired endpoint can update its own discovered actions. Changes
+  // never extend an existing share or resurrect a withdrawn request.
+  reportPhone(self,{capabilities,mobileAI}){
+    const device=this.clipOwner(self),supported=phoneActions(device?.platform)
+    requireThat(supported,403,'Only paired phones can update these actions.')
+    const ai=device.accountId==='owner'?localAI(device.platform,mobileAI):undefined
+    const advertised=Array.isArray(capabilities)?capabilities:device.capabilities
+    const allowed=supportedActions(supported,device.platform,device.accountId,advertised,ai||device.mobileAI)
+    const changed=allowed.join()!==device.capabilities.join()
+    if(!changed && (!ai || ai.apple===device.mobileAI?.apple && ai.gemini===device.mobileAI?.gemini)) return
+    if(ai) device.mobileAI=ai
+    if(changed){
+      device.capabilities=allowed
+      for(const grant of this.data.shares) if(grant.deviceId===self)
+        grant.capabilities=grant.capabilities.filter(c=>allowed.includes(c))
+      this.data.shares=this.data.shares.filter(grant=>grant.deviceId!==self || grant.capabilities.length)
+      for(const job of this.data.jobs) if(job.target===self && job.status==='pending' && !allowed.includes(job.action)){
+        this.clearApproval(job)
+        Object.assign(job,{status:'cancelled',result:'This action is no longer available on the phone.'})
+      }
+    }
+    this.save()
   }
   authenticate(token,browser=false,pin=undefined) {
     const d=this.data.devices.find(d=>d.hash===digest(token))
@@ -339,7 +381,10 @@ export class Hub {
       canThink:this.ai?(self===baseId?this.ai.ready(self):this.ai.enabled(self)):!!this.think && (self===baseId || profile.intelligence),
       jobs:self===baseId?this.reviewJobs(self,visible):visible,
       ...(self!==baseId && this.clipOwner(self).platform==='web'?{browserSession:{expiresAt:this.clipOwner(self).expiresAt}}:{}),
-      ...(self===baseId?{notes,timers,profile,appCatalog:this.catalog,windowsApps,macCatalogs:Object.fromEntries(this.data.devices.filter(d=>d.catalog && d.accountId===account.id).map(d=>[d.id,d.catalog])),
+      ...(self===baseId?{
+        // The last publication is retrieved only by the note's own editor.
+        notes:notes.map(({published,...note})=>note),
+        timers,profile,appCatalog:this.catalog,windowsApps,macCatalogs:Object.fromEntries(this.data.devices.filter(d=>d.catalog && d.accountId===account.id).map(d=>[d.id,d.catalog])),
         managedDevices:this.data.devices.map(({id,accountId,name,platform,host,expiresAt,cloudPin})=>({id,accountId,name,platform,host,expiresAt,...(cloudPin?{cloud:true}:{})}))}: {})}
   }
   clipOwner(self) {
@@ -502,8 +547,21 @@ export class Hub {
     return {...await this.dispatch(self,chosen,message,proposal),engine}
   }
   async planRequest(self,{text:raw,target=self,context='',advise=false,inventorySession,modelFirst}) {
-    if(modelFirst===true) return this.conversation(self,{text:raw,target,context,advise,inventorySession})
     const original=text(raw)
+    // A direct phone question goes to the selected device as one literal
+    // prompt, including words like "then" or "tomorrow". Never fall back.
+    if(devicePrompt(original)){
+      const {message,selected,error}=routeCommand(original,this.devices(self),target)
+      if(error) return {reply:error,job:null,failed:true}
+      const destination=this.device(selected,self)
+      const device=routing(this,self,destination,message!==original || destination.id!==baseId).choose('ask_ai')
+      if(!phoneAI(device) || !device.online)
+        return {reply:'Choose an online phone with available on-device AI on your own account.',job:null,failed:true}
+      const proposal=plan(message,device,this.devices(self))
+      if(proposal?.action!=='ask_ai') return {reply:proposal?.reply||'Include a question after Ask device AI.',job:null,failed:true}
+      return this.dispatch(self,device,message,proposal)
+    }
+    if(modelFirst===true) return this.conversation(self,{text:raw,target,context,advise,inventorySession})
     const timing=this.goalRunner && !/^(?:note|copy|clipboard)\b/i.test(original)?readTiming(original):undefined
     if(timing?.error) return {reply:timing.error,job:null}
     const request=timing?.message||original
@@ -636,24 +694,30 @@ export class Hub {
   // must hide the button without hiding the original proposal or its receipt.
   reviewJobs(self,jobs) {
     return jobs.map(job=>{
-      if(job.from!==self || job.target===self || job.status!=='pending' || job.approvedUntil) return job
+      if(job.from!==self || job.status!=='pending' || job.approvedUntil) return job
+      const scope=this.sessions?.handoffs?.approvalHint(self,job)
+      if(job.target===self) return scope?.canApproveChat?{...job,...scope}:job
       try {this.reviewTarget(self,job)}
       catch(error){
         if(error instanceof Problem) return job
         throw error
       }
-      return {...job,canReview:true}
+      return {...job,canReview:true,...scope}
     })
   }
   // A manual review from the originating account can release only the
   // immutable proposal already held by the coordinator. No replacement
   // arguments, cross-account review, or shortcut execution.
-  approveOwn(self,id,{outboundOnly=false}={}) {
+  approveOwn(self,id,{outboundOnly=false,scope}={}) {
     this.maintain()
     const job=this.data.jobs.find(j=>j.id===id && j.from===self && (!outboundOnly || j.target!==self))
     requireThat(job,404,'Request not found.')
     requireThat(job.status==='pending' && !job.approvedUntil,409,'This request has already been handled.')
-    return this.runAuthorized(self,this.reviewTarget(self,job),job)
+    const target=this.reviewTarget(self,job)
+    if(scope===undefined) return this.runAuthorized(self,target,job)
+    requireThat(scope==='chat',400,'Choose a valid approval.')
+    const undo=this.sessions.handoffs.remember(self,job)
+    return this.runAuthorized(self,target,job).catch(error=>{undo();throw error})
   }
   clearApproval(job){
     delete job.approvedUntil
@@ -684,12 +748,13 @@ export class Hub {
     const job={id:randomUUID(),from:self,fromAccountName:from.accountName,fromDeviceName:from.name,target,text:message,...proposal,status:'pending',result:'',createdAt:timestamp()}
     if (step) step.jobId=job.id
     else this.sessions?.trackJob(job)
+    if(job.action==='ask_ai') this.sessions?.metrics?.trackPhone(job)
     jobs.unshift(job)
     this.data.jobs=jobs.filter((j,i)=>i<500 || active(j))
     this.save()
     return {reply:self===target?'Ready for your approval.':'Waiting for '+device.name+' to approve.',job}
   }
-  async resolve(self,id,{status,result,approval}) {
+  async resolve(self,id,{status,result,approval,usage,scope}) {
     this.maintain()
     const job=this.data.jobs.find(j=>j.id===id && involved(j,self))
     requireThat(job,404,'Request not found.')
@@ -706,19 +771,32 @@ export class Hub {
       const authorized=()=>job.accountRun===true && device.accountId===job.fromAccountId &&
         this.identity(job.from).id===job.fromAccountId && eligible(device,job,true) &&
         (this.pool?.validApproval?.(job)??!job.capacityRun)
+      if(job.action==='ask_ai') requireThat(job.approvedUntil && authorized(),403,'Review this AI request from your own account.')
       if(job.approvedUntil && (Date.now()>=job.approvedUntil || !authorized())) {
         this.clearApproval(job)
         this.save()
         throw new Problem(409,'Approval changed. Review the action on this device.')
       }
     }
+    if(scope!==undefined){
+      requireThat(scope==='chat' && status==='running' && self===baseId && job.from===self && approval===undefined,
+        403,'Approve only your own current action.')
+      this.sessions.handoffs.remember(self,job)
+    }
     if (receipt) {
       requireThat(self!==baseId,403,'The coordinator supplies its own receipt.')
-      job.result=typeof result==='string'?result.trim().slice(0,600):''
+      const value=typeof result==='string'?result.trim():''
+      if(job.action==='ask_ai'){
+        if(status==='done' && !value) status='failed'
+        job.result=value.length>4000?value.slice(0,3999).replace(/[\uD800-\uDBFF]$/,'')+'…':value
+      }else job.result=value.slice(0,600)
     }
     job.status=status
     if (status==='running') job.startedAt=timestamp()
-    this.save()
+    // Commit the phone's receipt and usage together, before notifying any
+    // agent waiting on the action. Metrics.record persists the same hub.
+    if(receipt && job.action==='ask_ai' && this.sessions?.metrics) this.sessions.metrics.recordPhone(job,usage)
+    else this.save()
     if (self===baseId && status==='running') await this.runLocal(job)
     return {job}
   }

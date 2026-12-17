@@ -14,7 +14,7 @@ Open [Install Luma](https://luma.kaikoh.io/install) or choose **Settings → Ins
 | Windows x64 | [ZIP](https://github.com/kaikoh95/luma/releases/latest/download/Luma-Windows-x64.zip) | Extract everything. Open `Luma.exe` and choose **Start coordinator**. |
 | Linux desktop | [x64](https://github.com/kaikoh95/luma/releases/latest/download/Luma-Linux-x64.tar.gz) · [Arm64](https://github.com/kaikoh95/luma/releases/latest/download/Luma-Linux-arm64.tar.gz) | Extract and run `./Luma.sh` as your regular user. |
 
-These are development builds. [Check the download and platform requirements](docs/install.md). iOS and Android apps are coming soon. On phones and tablets, use the [web workspace](https://luma.kaikoh.io/workspace) in your browser.
+These are development builds. [Check the download and platform requirements](docs/install.md). The [iOS](ios/) and [Android](android/) apps live in this repo. [Build, sign and pair your phone](docs/mobile.md) to receive device actions. On phones and tablets, use the [web workspace](https://luma.kaikoh.io/workspace) in your browser.
 
 1. Choose your main computer (the coordinator). Keep it awake and online for remote work and schedules.
 2. [Scan for AI tools](docs/install.md#discover-ai-on-this-computer), choose a provider and review permissions.
@@ -44,7 +44,7 @@ In **Chats**, choose **Archive chat** on a row to move it to **Archived**. You c
 
 In the app or portal, open **Remotes → Browsers → New browser**. Choose a machine and enter a public HTTPS address. You can browse without starting a chat. To give Luma a task in the same tab, enter it and choose **Hand to Luma**. You can also [start browsing from chat](docs/agent.md#work-in-a-live-tab).
 
-Keep the machine awake and connected. It needs a configured AI provider and a supported installation of Chrome, Edge or Chromium. Review proposed actions and take over the tab inside Luma. Use your own browser for private steps or sites that block access.
+Keep the machine awake and connected. It needs a configured AI provider and an installed copy of Chrome, Edge, Chromium or Comet (macOS). Luma prefers the machine’s default browser and shows the selected app under Remotes. The same isolated tab stays open when you hand it to Luma. Review proposed actions and take over the tab inside Luma. Use your own browser for private steps or sites that block access.
 
 To [share a screen](docs/control.md#work-together-on-screen), choose **Remotes → Desktops → Request control**. Screen sharing needs an unlocked desktop with an active display.
 

@@ -114,20 +114,33 @@
   --output-accent:#156556;box-sizing:border-box;min-width:0;max-width:100%;text-align:start;
   background:linear-gradient(135deg,#54d4b318,transparent 68%),var(--surface,#fff);
   border:1px solid var(--line,#d6e3df);color:var(--ink,#202c2b);
-  border-radius:16px;padding:14px 16px;overflow-wrap:anywhere;line-height:1.45
+  border-radius:14px;overflow-wrap:anywhere;line-height:1.45
 }
 .chat-output[data-kind=browser]{--output-accent:#245da0;background-image:linear-gradient(135deg,#75b6ff20,transparent 68%)}
 :root[data-theme=dark] .chat-output{--output-accent:#90e9cd}
 :root[data-theme=dark] .chat-output[data-kind=browser]{--output-accent:#abceff}
-.chat-output .output-tag{
-  display:flex;gap:7px;align-items:center;flex-wrap:wrap;
-  color:var(--output-accent);font-size:12.5px;font-weight:600
+.chat-output button.output-tag{
+  display:flex;gap:9px;align-items:center;justify-content:start;width:100%;min-width:0;min-height:44px;
+  text-align:start;padding:8px 14px;margin:0;cursor:pointer;border:0;border-radius:inherit;
+  color:var(--output-accent);font:inherit;font-size:13px;font-weight:600;background:transparent;white-space:nowrap
 }
+.chat-output .output-tag:hover{background:#54d4b318}
+.chat-output .output-tag:focus-visible{outline:2px solid var(--output-accent);outline-offset:-2px}
+.output-tag :is(.output-kind,.output-meta){overflow:hidden;text-overflow:ellipsis}
+.output-tag .output-kind{flex:0 0 auto;max-width:calc(100% - 48px)}
 .output-tag::before{
   content:'';width:11px;height:6px;border-bottom:2px solid;border-left:2px solid;
-  transform:translateY(-2px) rotate(-45deg);margin-inline:2px
+  transform:translateY(-2px) rotate(-45deg);margin-inline:2px;flex:none
 }
-.output-meta{margin-inline-start:auto;max-width:100%;font-size:12px;font-weight:500}
+.output-tag::after{
+  content:'';width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;
+  transform:translateY(-2px) rotate(45deg);margin-inline-start:auto;flex:none
+}
+.output-tag[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
+.output-meta{display:block;max-width:100%;font-size:12px;font-weight:500}
+.output-tag .output-meta{min-width:0}
+.chat-output .output-body[hidden]{display:none}
+.chat-output .output-body{margin:0 14px;padding:6px 0 14px;border-top:1px solid var(--line,#d6e3df)}
 .chat-output .output-title{display:block;margin:6px 0 2px;font-size:15px;line-height:1.45;font-weight:620}
 .chat-output .output-detail{font-size:14px;white-space:pre-wrap;margin:3px 0 0}
 .chat-output .output-toggle{

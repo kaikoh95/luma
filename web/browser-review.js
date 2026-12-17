@@ -36,7 +36,7 @@ export function browserFields(h){
   }
   return fields
 }
-export function browserReview({anchor,confirm,takeover,ref,details,kind,read,reply,valid,busy}){
+export function browserReview({dock,anchor,confirm,takeover,ref,details,kind,read,reply,valid,busy}){
   const {browserMode,canPreview,liveTab}=details
   if(!['visible','background'].includes(browserMode) || !['approval','browser'].includes(kind)) return
   const approval=kind==='approval',background=browserMode==='background'
@@ -67,7 +67,17 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
   // Keep the original facts and any verified site link in their described-by
   // relationships. Never rebuild URLs from page text or turn them into links.
   anchor.before(host)
-  host.append(header,anchor,hint,actions,info,content)
+  // Keep the exact proposal next to its decision. Only its short-lived
+  // viewport moves to the shared space directly above the composer.
+  const pinned=dock && (interactive || previewable)
+  const panel=pinned?element('section',null,'br-panel br-pinned'):host
+  host.append(header,anchor,hint)
+  if(pinned){
+    panel.setAttribute('aria-label','Browser in chat')
+    dock.append(panel)
+    actions.append(element('strong',details.origin||'Luma Browser','br-mode'))
+  }
+  panel.append(actions,info,content)
   for(const term of anchor.querySelectorAll('dt')){
     if(['Website','Origin'].includes(term.textContent)) term.nextElementSibling?.classList.add('br-origin')
     if(term.textContent==='Action'){
@@ -101,24 +111,25 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
     describe(assessment)
   }
   let disposed=false,blocked=false,request,timeout,expires=0,version=0
-  const fresh=()=>!disposed && host.isConnected && valid() && !document.hidden
+  const fresh=()=>!disposed && host.isConnected && panel.isConnected && valid() && !document.hidden
   const viewer=interactive?element('div',null,'br-surface'):null
-  let surface,loading=false,expanded,expand
+  let surface,loading=false,expanded,expand,previewViewport
   function minimize(){expanded?.()}
   if(viewer){
-    host.append(viewer)
+    panel.append(viewer)
     function show(returnTo){
       if(expanded || blocked || !fresh()) return
       expanded=expandedBrowser(viewer,details.origin,()=>{
         expanded=null
-        host.append(viewer)
+        panel.append(viewer)
         if(!disposed && !blocked) returnTo.focus({preventScroll:true})
       })
       return expanded
     }
     expand=button('Expand browser',()=>show(expand),'br-toggle')
     expand.setAttribute('aria-haspopup','dialog')
-    header.append(expand)
+    if(pinned) actions.append(expand)
+    else header.append(expand)
     // The floating panel may be looking at the same handoff. Move its
     // existing viewer instead of issuing a second, conflicting inspection.
     activeReview={ref,show}
@@ -142,7 +153,7 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
   }
   function controls(){
     if(expand) expand.disabled=blocked
-    for(const node of host.querySelectorAll(':scope > .br-actions button,:scope > .br-content button')){
+    for(const node of panel.querySelectorAll(':scope > .br-actions button,:scope > .br-content button')){
       const disabled=blocked || !!request
       if(disabled!==node.disabled) node.disabled=disabled
     }
@@ -162,6 +173,7 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
       minimize()
       expand?.remove()
       expand=null
+      previewViewport=null
       content.removeAttribute('aria-busy')
     }
     info.textContent=''
@@ -179,29 +191,22 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
     accept.focus()
   }
   function expire(){
-    erase()
-    info.textContent='Preview expired. Refresh it to check the current controls.'
-  }
-  async function picture(frame){
-    if(!frame) return
-    try{
-      const {validBrowserFrame}=await import('/browser-surface.js')
-      if(!validBrowserFrame(frame)) return
-      const image=element('img')
-      image.alt='Public page before the proposed action'
-      image.draggable=false
-      image.src='data:image/jpeg;base64,'+frame
-      await image.decode()
-      return image
-    }catch{
-      // A blocked or undecodable image still leaves the verified text and controls.
+    // Expiring an alternate click must not close the approved tab or
+    // its image. Discard every hit target, including in expanded view.
+    const viewport=previewViewport
+    if(!viewport || blocked || !fresh()) erase()
+    else{
+      version++
+      viewport.querySelectorAll('.br-mark').forEach(mark=>mark.remove())
+      for(const child of [...content.children]) if(child!==viewport) child.remove()
     }
+    info.textContent='Preview expired. Refresh it to check the current controls.'
   }
   function render({preview,previewId},image){
     const map=element('div',null,'br-frame')
     if(image){
       map.append(image)
-      const viewport=element('div',null,'br-viewport')
+      const viewport=previewViewport=element('div',null,'br-viewport')
       viewport.setAttribute('role','region')
       viewport.setAttribute('aria-label','Page preview')
       viewport.append(map)
@@ -250,7 +255,6 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
     }
     if(preview.text || list.childElementCount){
       const transcript=element('details',null,'br-transcript')
-      transcript.open=!image
       transcript.append(element('summary',selectable?'Page details and other actions':'Page details'))
       if(preview.text){
         const text=element('p',preview.text.slice(0,3500),'br-copy')
@@ -264,7 +268,7 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
       return
     }
     content.append(selection)
-    info.textContent=image?'':'Luma can only show public text and controls for this page.'
+    info.textContent=image?'':'Page image unavailable. Refresh the preview to try again.'
     expires=performance.now()+30000
     timeout=setTimeout(expire,30000)
   }
@@ -356,6 +360,7 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
         }
         node.removeAttribute('id')
       }
+      if(pinned) panel.remove()
       host.replaceWith(anchor)
       document.removeEventListener('visibilitychange',resume)
       window.removeEventListener('pagehide',pause)
@@ -364,6 +369,114 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
       takeover.removeAttribute('title')
     }
   }
+}
+
+async function picture(frame){
+  if(!frame) return
+  try{
+    const {validBrowserFrame}=await import('/browser-surface.js')
+    if(!validBrowserFrame(frame)) return
+    const image=element('img')
+    image.alt='Public page before the proposed action'
+    image.draggable=false
+    image.src='data:image/jpeg;base64,'+frame
+    await image.decode()
+    return image
+  }catch{
+    // A blocked or undecodable image still leaves the verified text and controls.
+  }
+}
+
+// Planning offers carry a short-lived read capability. Keep one viewer in
+// the chat, but never transfer its pixels or interaction refs across offers.
+export function browserMonitor(host,read){
+  let turn,key,stop,timer,close,pending
+  function clear(){
+    key=undefined
+    clearTimeout(timer)
+    stop?.abort()
+    stop=null
+    close?.()
+    host.replaceChildren()
+  }
+  function reset(){
+    clear()
+    pending=turn=undefined
+  }
+  function sync(offer,scope,current){
+    if(!scope || document.hidden) return reset()
+    if(scope!==turn) reset()
+    turn=scope
+    // A reviewed action and an agent-controlled tab have different
+    // permissions. Leave the dock in place during their exchange.
+    const review=host.previousElementSibling?.firstElementChild
+    if(review) pending=true
+    if(offer?.mode!=='background' || offer.canPreview!==true){
+      if(key) clear()
+      if(pending && !host.childElementCount){
+        const wait=element('div',null,'br-panel br-pending')
+        wait.append(element('strong','Luma Browser','br-mode'),element('span','Updating view…','br-state'))
+        host.append(wait)
+      }
+      return
+    }
+    if(offer.key===key) return
+    clear()
+    pending=true
+    key=offer.key
+    const controller=stop=new AbortController()
+    const valid=()=>!controller.signal.aborted && !document.hidden && scope===turn && host.isConnected &&
+      current()?.key===offer.key && key===offer.key
+    const {chatId,turnId,handoffId}=offer.ref||offer
+    const header=element('div',null,'br-heading')
+    const panel=element('section',null,'br-panel br-pinned')
+    const status=element('span','Luma is browsing','br-state')
+    const expand=element('button','Expand browser','br-toggle')
+    expand.type='button'
+    expand.hidden=true
+    expand.setAttribute('aria-haspopup','dialog')
+    header.append(element('strong','Luma Browser','br-mode'),status,expand)
+    const view=element('div',null,'br-viewport')
+    view.setAttribute('aria-busy','true')
+    panel.append(header,view)
+    host.append(panel)
+    expand.onclick=event=>{
+      if(!event.isTrusted || !valid() || close || !view.querySelector('img') || document.querySelector('dialog[open]')) return
+      close=expandedBrowser(view,'Luma Browser',()=>{
+        close=null
+        if(!valid()) return
+        panel.append(view)
+        expand.focus({preventScroll:true})
+      })
+    }
+    async function refresh(){
+      if(!valid()) return
+      try{
+        const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(12000)])
+        const data=await read({op:'browserPreview',chatId,turnId,handoffId},signal)
+        if(!valid()) return
+        const image=data?.handoffId===handoffId && data.liveTab===offer.tab && await picture(data.preview?.frame)
+        if(!valid()) return
+        if(!image || signal.aborted) throw Error()
+        image.alt='Current public page while Luma browses'
+        const frame=element('div',null,'br-frame')
+        frame.append(image)
+        view.replaceChildren(frame)
+        expand.hidden=false
+      }catch{
+        if(!valid()) return
+        close?.()
+        expand.hidden=true
+        view.replaceChildren(element('p','Waiting for a public view of the page.','br-note'))
+      }
+      view.removeAttribute('aria-busy')
+      timer=setTimeout(refresh,3000)
+    }
+    void refresh()
+  }
+  document.addEventListener('visibilitychange',()=>{if(document.hidden) reset()})
+  window.addEventListener('pagehide',reset)
+  return sync
 }
 
 let activeReview
@@ -619,7 +732,10 @@ export function browserIndex(state,threads,turns,disabledReason=''){
   if(state?.account?.id!=='owner' || state.account.role!=='owner')
     return {machines:[],rows:[],disabledReason:'Open your owner workspace to start a browser.'}
   const machines=state.devices.filter(d=>d.platform!=='web' && !d.shared && (!d.accountId || d.accountId==='owner'))
-    .map(({id,name,online})=>({id,name,online:!!online}))
+    .map(({id,name,online})=>{
+      const info=state.agent?.browserHosts?.find(b=>b.target===id)
+      return {id,name,online:!!online,...(info?{browserInfo:info}:{})}
+    })
     .sort((a,b)=>Number(b.online)-Number(a.online) || Number(b.id===state.pool?.coordinatorId)-Number(a.id===state.pool?.coordinatorId))
   const rows=[]
   const known=new Set(threads.map(t=>t.id))
@@ -843,7 +959,7 @@ function manualTab(host,ref,{call,refresh,promote,leave,edit}){
             return
           }
           offer=h
-          disclosure.textContent='Handing over starts one chat. '+(s.agent.provider||'The selected provider')+' receives your task and the current public page.'
+          disclosure.textContent='Luma uses this tab in a new chat. '+(s.agent.provider||'The selected provider')+' receives your task and the current public page.'
           task.hidden=false
           return
         }
@@ -967,7 +1083,9 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
   submit.type='submit'
   const inputs=element('div',null,'bl-fields')
   inputs.append(field('Machine',machine,'-machine'),field('Website',address,'-url'),submit)
-  const hint=element('p','Open a public HTTPS page, including searches and section links. Keep private access links out.')
+  const hint=element('p')
+  const engine=element('strong')
+  hint.append(engine,'Open a public HTTPS page. Keep private links out.')
   hint.id=prefix+'-hint'
   const alert=element('p',null,'bl-alert'),setup=element('button','Open Settings','bl-settings')
   alert.role='alert'
@@ -1047,6 +1165,11 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
     const ready=machines.some(m=>m.online)
     const choice=machines.find(m=>m.id===target)
     const selected=choice?.online
+    const {preferred,selected:app}=selected && choice.browserInfo || {}
+    const description=!app?(preferred?preferred+' can’t run in Luma. Use Remotes → Desktops or install a supported browser. ':''):
+      (app===preferred?app+' · Machine default':preferred?app+' · '+preferred+' can’t run in Luma':app)+
+      ' · Separate browsing profile. '
+    if(engine.textContent!==description) engine.textContent=description
     inputs.hidden=hint.hidden=add.hidden=!!panel || !available
     add.disabled=pending
     machine.disabled=address.disabled=pending

@@ -14,7 +14,7 @@ const last=p=>JSON.parse(JSON.parse(p.observations.split('\n').at(-1)).result)
 async function setup(t,pause){
   const pages=[]
   let instance
-  const browser={detect:()=>'/fixture',canOpenWindow:()=>false,live:async(_path,signal,mode)=>{
+  const browser={info:()=>({preferred:'Safari',selected:'Google Chrome',available:['Google Chrome']}),detect:()=>'/fixture',canOpenWindow:()=>false,live:async(_path,signal,mode)=>{
     assert.equal(mode,'background')
     instance=await chromium.launch({headless:true})
     const context=await instance.newContext({offline:true,serviceWorkers:'block',acceptDownloads:false})
@@ -45,9 +45,21 @@ async function setup(t,pause){
     await f.wait('approval')
   assert.equal(step.canControl,true)
   if(pause){
-    assert.equal(step.canPreview,undefined)
+    assert.equal(step.canPreview,true)
     assert.equal(step.tab,'b1')
     assert.equal(step.machineId,f.machine.id)
+    await pages[0].addStyleTag({content:'body{background:repeating-linear-gradient(150deg,#ddffc0,#8dcabb 40px,#ddffc0 80px)}'})
+    let done=false
+    const pending=f.read('browserPreview',{handoffId:step.id}).finally(()=>{done=true})
+    pending.catch(()=>{})
+    await f.advance(()=>done)
+    const response=await pending
+    assert.deepEqual(response,{handoffId:step.id,liveTab:step.tab,preview:{frame:response.preview.frame}})
+    assert.ok(response.preview.frame?.startsWith('/9j/'))
+    assert.ok(f.packets.some(p=>p.data.surface?.fragment))
+    assert.doesNotMatch(JSON.stringify(f.packets.map(p=>p.data.surface)),/The garden|Hidden field value|Show list|viewId/)
+    assert.ok(!JSON.stringify([f.calls,f.source.hub.data,f.destination.hub.data]).includes(response.preview.frame))
+    await assert.rejects(f.surface(step,{op:'inspect'}),{status:409})
   }else{
     assert.equal(step.liveTab,'b1')
     assert.equal(step.machine,'Study')
@@ -139,6 +151,7 @@ test('a proactive paired takeover discards the pending plan and inspect alone ne
   const oldPlan={tool:'liveBrowser',input:{op:'close',tab:'b1'}}
   t.after(()=>gate.resolve(oldPlan))
   const f=await setup(t,gate)
+  await assert.rejects(f.read('browserPreview',{handoffId:f.step.id}),{status:409})
   await assert.rejects(f.respond(f.step,'takeover'),{status:409})
   gate.resolve(oldPlan)
   const read=await f.surface(f.handoff,{op:'inspect'})

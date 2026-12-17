@@ -62,7 +62,7 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
     modal('Manage access',`<label for="grant-account">With</label><select id="grant-account">${peers().map(person=>`<option value="${person.id}" ${person.id===a.id?'selected':''}>${esc(person.name)}</option>`).join('')}</select>
       <label for="grant-device">Your device</label><select id="grant-device">${own().map(o=>`<option value="${o.id}" ${d.id===o.id?'selected':''}>${esc(o.name)}</option>`).join('')}</select>
       <strong>Allowed requests</strong>
-      <div class="grant-grid">${d.capabilities.map(c=>`<label class="toggle"><input type="checkbox" name="allow" value="${c}" ${existing?.capabilities.includes(c)?'checked':''}>${esc(actions[c]?.[2]||c)}</label>`).join('')}</div>
+      <div class="grant-grid">${d.capabilities.filter(c=>c!=='ask_ai').map(c=>`<label class="toggle"><input type="checkbox" name="allow" value="${c}" ${existing?.capabilities.includes(c)?'checked':''}>${esc(actions[c]?.[2]||c)}</label>`).join('')}</div>
       <p class="meta">Anyone linked to ${esc(a.name)} can request these actions. You can decline them. Clipboard history, notes and conversations stay separate.</p>
       <div class="row">${button('people-save','Save access','primary',a.id+'/'+d.id)}
       ${existing?button('people-revoke','Revoke','danger',a.id+'/'+d.id):''}</div>`)

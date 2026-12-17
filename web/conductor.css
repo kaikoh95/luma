@@ -31,57 +31,55 @@
 #luma-agent .la-launch>.run-luma,#la-panel .la-orb>.run-luma{
   display:block;position:relative;inset:auto;flex:none
 }
-#luma-agent .la-launch>.run-luma{scale:var(--la-scale);filter:drop-shadow(0 2px 4px #048f823d)}
 :is(#luma-agent .la-launch,#la-panel .la-orb)[data-mood=working]{border-color:color-mix(in srgb,var(--teal) 20%,transparent)}
 :is(#luma-agent .la-launch,#la-panel .la-orb)[data-mood=working]:before{
   content:'';position:absolute;inset:-1px;border-radius:50%;pointer-events:none;
   border:2px solid transparent;border-block-color:var(--teal);transform:rotate(-28deg);
   box-shadow:0 0 12px #37c8a549
 }
-/* The launcher and the panel scale the same 40px face and its laptop together. */
+/* The props share the face’s coordinate system. */
 .la-laptop{display:none}
 :is(#luma-agent,#la-panel) [data-mood=working] .la-laptop{
-  display:block;position:absolute;z-index:2;left:9px;bottom:2px;width:22px;height:11px;
-  border-radius:2px;background:linear-gradient(155deg,#288e80,#154b54);
-  box-shadow:inset 0 0 0 1px #10444880,0 1px 2px #13464266
+  display:block;position:absolute;z-index:2;left:.225em;bottom:.05em;width:.55em;height:.275em;
+  border-radius:.05em;background:linear-gradient(155deg,#288e80,#154b54);
+  box-shadow:inset 0 0 0 .025em #10444880,0 .025em .05em #13464266
 }
 .la-laptop:before{
-  content:'';position:absolute;inset:2px 8px 3px;background:#bcfff1;
+  content:'';position:absolute;inset:.05em .2em .075em;background:#bcfff1;
   clip-path:polygon(50% 0,65% 35%,100% 50%,65% 65%,50% 100%,35% 65%,0 50%,35% 35%)
 }
 .la-laptop:after{
-  content:'';position:absolute;inset:auto -2px -1px;height:2px;border-radius:1px 1px 3px 3px;
+  content:'';position:absolute;inset:auto -.05em -.025em;height:.05em;border-radius:.025em .025em .075em .075em;
   background:linear-gradient(90deg,#48b4ac,#a3f7da 50%,#48b4ac)
 }
-:is(#luma-agent,#la-panel) [data-mood=working]>.run-luma:before{left:2px}
-:is(#luma-agent,#la-panel) [data-mood=working]>.run-luma:after{right:2px}
-/* The little hand holds the receiver at the edge of the same 40px face. */
+:is(#luma-agent,#la-panel) [data-mood=working]>.run-luma:before{left:.05em}
+:is(#luma-agent,#la-panel) [data-mood=working]>.run-luma:after{right:.05em}
 .la-receiver{
-  position:absolute;right:-1px;top:10px;width:10px;height:20px;box-sizing:border-box;
-  border-right:4px solid #125057;border-radius:0 80% 80% 0;opacity:0;
-  transform-origin:50% 70%;transform:translate(-10px,9px) rotate(86deg) scale(.75)
+  position:absolute;right:-.025em;top:.25em;width:.25em;height:.5em;box-sizing:border-box;
+  border-right:.1em solid #125057;border-radius:0 80% 80% 0;opacity:0;
+  transform-origin:50% 70%;transform:translate(-.25em,.225em) rotate(86deg) scale(.75)
 }
 .la-receiver:before,.la-receiver:after{
-  content:'';position:absolute;right:-2px;width:9px;height:6px;border-radius:3px;
-  background:linear-gradient(150deg,#5fd5c0,#146d6a 45%,#103d48);box-shadow:0 0 0 .7px #adfff0
+  content:'';position:absolute;right:-.05em;width:.225em;height:.15em;border-radius:.075em;
+  background:linear-gradient(150deg,#5fd5c0,#146d6a 45%,#103d48);box-shadow:0 0 0 .0175em #adfff0
 }
 .la-receiver:before{top:0;transform:rotate(-18deg)}
 .la-receiver:after{bottom:0;transform:rotate(18deg)}
 [data-call] .la-receiver{opacity:1;transform:rotate(10deg)}
 :is(#luma-agent,#la-panel) [data-call]>.run-luma:after{
-  right:-1px;bottom:13px;transform:rotate(-42deg);animation:none
+  right:-.025em;bottom:.325em;transform:rotate(-42deg);animation:none
 }
 [data-call=listening]>.run-luma{transform:rotate(7deg)}
 [data-call=listening]>.run-luma em{
   top:0;right:0;clip-path:none;background:none;border-radius:50%;
-  border:1.6px solid transparent;border-right-color:#e8a848;transform:rotate(-43deg)
+  border:.04em solid transparent;border-right-color:#e8a848;transform:rotate(-43deg)
 }
 [data-call=speaking]>.run-luma b{
-  top:53%;height:6px;border:0;border-radius:50% 50% 65% 65%;
+  top:53%;height:.15em;border:0;border-radius:50% 50% 65% 65%;
   background:radial-gradient(ellipse at 50% 115%,#f8a09a 30%,#093b40 40%)
 }
 :is([data-call=paused],[data-call=held])>.run-luma em{
-  clip-path:none;background:none;border-inline:2px solid #e6a342;width:7px;height:8px;animation:none
+  clip-path:none;background:none;border-inline:.05em solid #e6a342;width:.175em;height:.2em;animation:none
 }
 @media(prefers-reduced-motion:no-preference){
   .la-receiver{transition:transform .42s ease-in-out,opacity .18s .22s}
@@ -172,7 +170,6 @@
   width:calc(44px * var(--la-scale));aspect-ratio:1;margin:8px 0 16px;
   border:1px solid transparent;border-radius:50%;background:var(--la-wash);box-shadow:0 7px 32px #1fcda625
 }
-#la-panel .la-orb>.run-luma{scale:var(--la-scale)}
 #la-panel.la-used .la-hero{flex-direction:row;gap:14px;text-align:left;position:sticky;top:-4px;z-index:2;background:var(--la-card);margin:0 0 12px;padding:6px 0 12px;border-bottom:1px solid var(--line)}
 #la-panel.la-used .la-body{scroll-padding-top:96px}
 #la-panel.la-used .la-orb{--la-scale:1.46;flex:none;margin:0;box-shadow:none}
@@ -249,14 +246,14 @@
   :is(#luma-agent,#la-panel) [data-mood=working]>.run-luma:before,
   :is(#luma-agent,#la-panel) [data-mood=working]:not([data-call])>.run-luma:after{animation:la-type 1.6s ease-in-out infinite}
   :is(#luma-agent,#la-panel) [data-mood=working]>.run-luma:after{animation-delay:-.14s}
-  .la-laptop:before{animation:la-spark 2.8s ease-in-out infinite}
+  .la-laptop:before{animation:la-key-glow 2.8s ease-in-out infinite}
   :is(#la-panel,#luma-agent):is([data-phase=listening],[data-phase=speaking],[data-phase=working]) .la-wave i{animation-name:la-beat;animation-duration:.85s;animation-iteration-count:infinite}
   #la-panel[data-phase=listening] .la-orb{animation:la-glow 2s ease-in-out infinite alternate}
 }
 @keyframes la-orbit{to{transform:rotate(332deg)}}
 @keyframes la-think{20%,70%{transform:rotate(3deg)}45%{transform:rotate(-3deg)}85%{transform:translateY(-1px)}}
 @keyframes la-type{0%,18%,36%,54%,72%,100%{translate:0 0}9%,27%,45%,63%{translate:0 -4px}}
-@keyframes la-spark{60%{transform:scale(.8)}80%{transform:scale(1.25) rotate(90deg)}100%{transform:rotate(90deg)}}
+@keyframes la-key-glow{60%{transform:scale(.8)}80%{transform:scale(1.25) rotate(90deg)}100%{transform:rotate(90deg)}}
 @keyframes la-glow{to{box-shadow:0 0 0 8px #45ddc025,0 0 0 16px #45ddc010,0 9px 36px #2bd4be36}}
 @keyframes la-in{from{opacity:.3}}
 @keyframes la-beat{0%,100%{transform:scaleY(.55)}50%{transform:scaleY(1.1)}}
@@ -383,21 +380,21 @@ body>.la-splash:not([hidden])::before,body>.la-splash:not([hidden])::after{
   background:var(--sk-strong);width:min(55vw,222px);height:9px;border-radius:8px;box-shadow:none;border:none
 }
 body>.la-splash:not([hidden])::after{top:calc(50% + 76px);width:min(36vw,148px);background:var(--sk-soft)}
-.la-sleeper{position:relative;display:block;width:40px;height:40px;scale:2.35}
+.la-sleeper{position:relative;display:block;--la-scale:2.35;width:calc(40px * var(--la-scale));aspect-ratio:1}
 .la-sleeper[data-mood]>.run-luma{
-  position:relative;inset:auto;filter:drop-shadow(0 3px 4px #07675c26);transform-origin:50% 82%
+  position:relative;inset:auto;transform-origin:50% 82%
 }
 .la-sleeper[data-mood=sleeping]>.run-luma{transform:rotate(-9deg)}
 .la-sleeper[data-mood=sleeping] .run-luma i::before,.la-sleeper[data-mood=sleeping] .run-luma i::after{
-  width:5px;height:3px;box-sizing:border-box;top:45%;border-radius:0 0 5px 5px;
-  background:none;border:1px solid #123f40;border-top:0;animation:none
+  width:.125em;height:.075em;box-sizing:border-box;top:45%;border-radius:0 0 .125em .125em;
+  background:none;border:.025em solid #123f40;border-top:0;animation:none
 }
 .la-sleeper[data-mood=sleeping] .run-luma em{animation:none;opacity:0}
 .la-sleeper::before,.la-sleeper::after{
-  content:'z';position:absolute;top:0;right:0;font-size:6px;font-weight:700;color:var(--teal);
+  content:'z';position:absolute;top:0;right:0;font-size:calc(6px * var(--la-scale));font-weight:700;color:var(--teal);
   line-height:1;transform:rotate(12deg)
 }
-.la-sleeper::after{top:-8px;right:-6px;font-size:8px;transform:rotate(-7deg)}
+.la-sleeper::after{top:-20%;right:-15%;font-size:calc(8px * var(--la-scale));transform:rotate(-7deg)}
 /* Even if the module graph fails to load, a normal link can retry the page. */
 .la-splash .la-reload{
   position:absolute;bottom:max(4%,env(safe-area-inset-bottom));display:grid;place-items:center;
@@ -407,7 +404,7 @@ body>.la-splash:not([hidden])::after{top:calc(50% + 76px);width:min(36vw,148px);
 @starting-style{.la-splash .la-reload{visibility:hidden}}
 @media(max-height:350px){
   body>.la-splash:not([hidden]){gap:16px}
-  .la-sleeper{scale:1.45}
+  .la-sleeper{--la-scale:1.45}
   body>.la-splash:not([hidden])::before,body>.la-splash:not([hidden])::after{display:none}
 }
 @media(forced-colors:active){
@@ -434,9 +431,9 @@ body>.la-splash:not([hidden])::after{top:calc(50% + 76px);width:min(36vw,148px);
   @keyframes la-dream{0%,100%{opacity:.25;translate:0 1px}55%{opacity:1;translate:1px -1.5px}}
   @keyframes la-dream-away{to{opacity:0;translate:2px -4px}}
   @keyframes la-eyes-open{
-    0%,24%{top:calc(39% + 2.75px);height:1.5px}
-    75%{top:calc(39% - .5px);height:8px}
-    100%{top:39%;height:7px}
+    0%,24%{top:calc(39% + .06875em);height:.0375em}
+    75%{top:calc(39% - .0125em);height:.2em}
+    100%{top:39%;height:.175em}
   }
   @keyframes la-stretch{
     from{transform:rotate(-9deg)}

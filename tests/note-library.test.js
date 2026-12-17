@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {createHash} from 'node:crypto'
+import {createHash,randomUUID} from 'node:crypto'
 import {Hub} from '../hub/core.js'
 import {handleOrganizer} from '../hub/organizer.js'
 import {noteLines,noteRows,noteSearch,noteTags,noteTagSpans} from '../web/note-lines.js'
@@ -142,6 +142,51 @@ test('old clients keep the unpinned version and independent timer behavior',()=>
   assert.deepEqual(hub.data.timers,[])
 })
 
+test('drafts preserve one private publication, survive retries and publish only the exact saved version',()=>{
+  const {call,list,hub}=memory([note('one','Original')])
+  const previous=list().notes[0]
+  const published={op:'published',kind:'notes',id:previous.id}
+  assert.equal(list().publishV1,true)
+  assert.equal(call({op:'draft'}).publishV1,true)
+  assert.deepEqual(call(published).note,previous)
+  const change=mutation(previous,'edit',{draft:true,checkpoint:true,text:'First draft'})
+  const {saved:first}=call(change)
+  assert.deepEqual(call(change).saved,first)
+  assert.equal(first.draft,true)
+  assert.equal(first.hasPublished,true)
+  const {saved:second}=call(mutation(first,'edit',{draft:true,checkpoint:true,text:'Revised'}))
+  assert.deepEqual(call(published).note,previous)
+  assert.equal(hub.data.notes[0].published.published,undefined)
+  assert.deepEqual(call({op:'draft',id:first.id}).note,second)
+  assert.deepEqual(list({noteFilter:'drafts',noteQuery:'Revised'}).notes,[second])
+  assert.equal(list({noteQuery:'Original'}).totalNotes,0)
+  assert.doesNotMatch(JSON.stringify(list()),/Original/)
+  assert.throws(()=>call(mutation(first,'publish')),{status:409})
+  const publish=mutation(second,'publish')
+  const save=hub.save
+  hub.save=()=>{throw Error('Full disk')}
+  assert.throws(()=>call(publish),/Full disk/)
+  hub.save=save
+  assert.deepEqual(list().notes,[second])
+  assert.deepEqual(call(published).note,previous)
+  const {saved:current}=call(publish)
+  assert.equal(current.draft,undefined)
+  assert.equal(current.text,'Revised')
+  assert.notEqual(current.version,second.version)
+  assert.throws(()=>call(publish),{status:409})
+  assert.deepEqual(call(published).note,current)
+  assert.equal(list().draftCount,0)
+  assert.equal(hub.data.notes[0].published,undefined)
+  const staged={op:'create',kind:'notes',checkpoint:true,draft:true,text:'',draftId:randomUUID()}
+  const {saved:empty}=call(staged)
+  assert.deepEqual(call(staged).saved,empty)
+  assert.equal(empty.hasPublished,false)
+  assert.equal(call({...published,id:empty.id}).note,null)
+  assert.equal(list().draftCount,1)
+  assert.deepEqual(list({noteFilter:'drafts'}).notes,[empty])
+  assert.throws(()=>call({...staged,draft:false}),{status:400})
+})
+
 async function portalClient(){
   globalThis.location={origin:'https://fixture.test'}
   try{return await import('../site/public/workspace-pools.js')}
@@ -224,7 +269,17 @@ test('each paired member has a separate notebook with no access to host timers o
     await assert.rejects(send(a,cmd),{status:403})
   await assert.rejects(send(a,mutation(hostNote,'remove')),{status:404})
   await assert.rejects(send(b,{op:'draft',id:mine.notes[0].id}),{status:404})
-  const pinned=(await send(a,mutation(mine.notes[0],'pin',{pinned:true}))).notes[0]
+  const {saved:draft}=await send(a,mutation(mine.notes[0],'edit',{draft:true,checkpoint:true,text:'Member changes'}))
+  const read={op:'published',kind:'notes',id:draft.id}
+  assert.deepEqual((await send(a,read)).note,mine.notes[0])
+  for(const op of [read,mutation(draft,'publish')]){
+    await assert.rejects(send(b,op),{status:404})
+    await assert.rejects(send(a,{...op,accountId:'owner'}),{status:403})
+    assert.throws(()=>host(op),{status:404})
+  }
+  const {saved:current}=await send(a,mutation(draft,'publish'))
+  assert.deepEqual((await send(a,read)).note,current)
+  const pinned=(await send(a,mutation(current,'pin',{pinned:true}))).notes[0]
   assert.equal(pinned.pinned,true)
   assert.equal(handleOrganizer(new Hub(f.dir),a.id,list).notes[0].version,pinned.version)
   assert(!JSON.stringify(f.hub.state('mac')).includes('first member memo'))

@@ -27,7 +27,7 @@ await page.route('**/*',route=>{
   if(url.origin===origin){
     if(url.pathname==='/') return route.fulfill({contentType:'text/html',body:html})
     if(url.pathname==='/inter.woff2') return route.fulfill({path:'site/public/inter.woff2'})
-    if(['/agent-files.js','/usage-report.js','/table-preview.js','/table-preview.css','/table-data.js'].includes(url.pathname))
+    if(['/agent-files.js','/agent-routing.js','/usage-report.js','/table-preview.js','/table-preview.css','/table-data.js'].includes(url.pathname))
       return route.fulfill({path:fileURLToPath(new URL('../web'+url.pathname,import.meta.url))})
     if(['/workspace.css','/workspace-agent.js'].includes(url.pathname)){
       return route.fulfill({path:fileURLToPath(new URL('../site/public'+url.pathname,import.meta.url))})

@@ -1,6 +1,6 @@
-import {chatProviderPicker} from '/agent-routing.js'
+import {chatAgent,chatProviderPicker,phoneTurn} from '/agent-routing.js'
 import {composerFiles,checkChatSize} from '/agent-files.js'
-import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers,browserResults,returnedBrowsers} from '/browser-review.js'
+import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers,browserResults,returnedBrowsers,browserMonitor} from '/browser-review.js'
 import {workflowLibrary,referenceSource,mentionField,promptLimit} from '/workflows.js'
 import {mountConductor,wakeLuma} from '/conductor.js'
 import {workspaceAccounts} from '/workspace-accounts.js'
@@ -11,9 +11,9 @@ import {clipboardPanel,attachment} from '/workspace-clips.js'
 import {organizer} from '/workspace-organizer.js'
 import {workPanel,pausedByUser,resumable,readyRows} from '/workspace-progress.js'
 import {view} from '/workspace-view.js'
-import {remoteHeader,remoteDesktops,desktopControl,inputQueue,pendingReview,libraryHeader,libraryBlank,profileName} from '/sidebar.js'
+import {phoneSummary,remoteHeader,remoteDesktops,desktopControl,inputQueue,pendingReview,libraryHeader,libraryBlank,profileName} from '/sidebar.js'
 import {tmuxReceipt,tmuxCard,chatReply,loadSessionView} from '/tmux-card.js'
-import {renderOutputs,chatResults} from '/chat-rich.js'
+import {renderOutputs,chatResults,chatApprovalScope} from '/chat-rich.js'
 import {createChats} from '/workspace-chat.js'
 import {followUps,linkedChatFeed,mergeLinkedTurns,screenTaskTurn} from '/chat-history.js'
 import * as poolAPI from '/workspace-pools.js'
@@ -182,20 +182,23 @@ function followRun(){
   }).catch(()=>{}) // Normal state sync and Stop remain available.
 }
 let follow=true
-feed.addEventListener('scroll',()=>{
-  follow=feed.scrollHeight-feed.clientHeight-feed.scrollTop<80
+const transcript=$('chat-feed')
+const scroller=()=>getComputedStyle(transcript).overflowY==='auto'?transcript:feed
+for(const area of [feed,transcript]) area.addEventListener('scroll',()=>{
+  if(area===scroller()) follow=area.scrollHeight-area.clientHeight-area.scrollTop<80
 },{passive:true})
 const followTail=()=>{
   if(!follow || feed.hidden || document.querySelector('dialog[open]') || !$('transcript').childElementCount ||
      document.activeElement?.closest('.chat-outputs')) return
+  const area=scroller()
   // A phone may fit the request or the composer but not both. Keep the
   // question visible without moving focus or interrupting a steering draft.
   const card=$('agent-handoff').hidden ? $('agent-log').querySelector('.agent-request:not(.awaiting)') :
     !$('handoff-body').hidden && $('agent-handoff')
   if(card && !(document.activeElement===editor && (editor.value || steering))){
     if(!card.contains(document.activeElement))
-      feed.scrollTop+=card.getBoundingClientRect().top-feed.getBoundingClientRect().top-10
-  }else feed.scrollTop=feed.scrollHeight
+      area.scrollTop+=card.getBoundingClientRect().top-area.getBoundingClientRect().top-10
+  }else area.scrollTop=area.scrollHeight
 }
 // A preview restores focus to its opener. On smaller screens the sticky
 // composer can cover that control, even while the browser considers it in
@@ -204,13 +207,13 @@ function revealFocusedOutput(){
   const control=document.activeElement
   if(feed.hidden || !control?.closest('#agent-log .chat-outputs,#agent-log .agent-files') ||
      document.querySelector('dialog[open]')) return
-  const frame=feed.getBoundingClientRect()
+  const frame=scroller().getBoundingClientRect()
   const top=frame.top+8,bottom=Math.min(frame.bottom,$('controls').getBoundingClientRect().top)-8
   const focus=control.getBoundingClientRect()
   if(!focus.height || bottom<=top || focus.top>=top && focus.bottom<=bottom) return
   const card=control.closest('.chat-output')?.getBoundingClientRect()
   const box=card && card.height<=bottom-top?card:focus
-  feed.scrollTop+=box.top<top?box.top-top:box.bottom-bottom
+  scroller().scrollTop+=box.top<top?box.top-top:box.bottom-bottom
 }
 $('agent-log').addEventListener('focusin',revealFocusedOutput)
 window.addEventListener('resize',()=>{sizeEditor();followTail();revealFocusedOutput()})
@@ -222,7 +225,7 @@ $('ask').addEventListener('click',e=>{
   if(!e.target.closest('textarea,button,input,select,label,a')) focusEditor()
 })
 $('send').addEventListener('mousedown',e=>{if(e.button===0 && document.activeElement===editor) e.preventDefault()})
-const agent=workspaceAgent({task,run,session,status,screenCommand,showProvider,reviewAction,
+const agent=workspaceAgent({task,run,session,status,screenCommand,showProvider,reviewAction,approvalScope:chatApprovalScope,
   outputs:{render:renderOutputs,visible:turn=>!feed.hidden && !document.hidden && currentHistory() && turn===turns.get(chatId) &&
     turn.chatId===chatId && chats.atTurn(chatId,turn.turnId,!inFlight(turn)),
     activity:job=>{
@@ -258,6 +261,7 @@ async function readBrowser(data,signal){
   return result
 }
 const syncBrowserResults=browserResults(readBrowser)
+const monitor=browserMonitor($('chat-browser-live'),readBrowser)
 const assistant=mountConductor({discover,settings,references,screen:()=>screen?.appTask(),submit:submitLuma,open:openLuma,navigate:navigateLuma,stop:stopLuma,
   readBrowser,
   async voiceRequest(data,signal){
@@ -297,7 +301,7 @@ const assistant=mountConductor({discover,settings,references,screen:()=>screen?.
 let deliveredTurn
 const readyToNavigate=new Set()
 const lumaUnavailable='This Luma run changed. Refresh the workspace and open the latest chat.'
-function lumaReason(){
+function lumaReason(chatTarget){
   if(!online) return 'You’re offline. Luma will reconnect automatically.'
   if(failures) return 'Reconnecting to your coordinator…'
   if(recheck || paused || wakeQueued) return 'Checking your connection…'
@@ -307,8 +311,9 @@ function lumaReason(){
     return 'Syncing chats with your coordinator…'
   }
   if(latest.account?.id!=='owner' || latest.account.role!=='owner') return 'Luma needs an owner workspace.'
-  if(latest.agent?.enabled!==true) return 'Choose an agent provider in Settings.'
-  if(latest.agent.lumaAgent!==true || !Array.isArray(latest.chatSessions)) return 'Update Luma on the coordinator.'
+  const agent=chatAgent(latest.agent,chatTarget)
+  if(agent?.enabled!==true && !agent?.phoneOnly) return 'Choose an agent provider in Settings.'
+  if(agent.lumaAgent!==true || !Array.isArray(latest.chatSessions)) return 'Update Luma on the coordinator.'
   return ''
 }
 function ownTurn(t,id=t?.chatId,turn=t?.turnId){
@@ -612,6 +617,14 @@ async function recordingKey(){
   if(peer===p) return btoa(String.fromCharCode(...new Uint8Array(hash))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
 }
 const organize=organizer({...options,references,recordingKey,openPlan:automation.fromNote,canSchedule:automation.canScheduleAgent,
+  reopen:()=>view.go('organizer'),
+  // A retained editor may finish a checkpoint behind another page. Wait for
+  // the current action, then check the original peer and editor before sending.
+  async editorRun(fn){
+    const version=generation
+    while(working && version===generation) await new Promise(resolve=>readyToNavigate.add(resolve))
+    if(version===generation && !paused) return run(fn,false)
+  },
   // Navigation can overlap another action. Start a fresh notebook read as
   // soon as the workspace is free, without waiting for the next sync tick.
   async read(fn){
@@ -711,6 +724,8 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
   updatePageLoading()
   if(detail==='desktops') showDesktops()
   else closeDesktops()
+  screen?.status()
+  if(detail!=='chat') syncBrowserResults()
   if(detail==='browsers') showBrowsers()
   else closeBrowsers()
   if(move && move.page!==detail) closeMove()
@@ -1662,7 +1677,10 @@ function button(parent,label,action,minor=true){
 // original sender, pool, job, destination, and (for an Agent) its live turn.
 function reviewAction(job,turn,decision='review',trigger){
   if(working || outbound || !latest || !peer || document.querySelector('dialog[open]')) return
-  const decline=decision==='decline',takeover=decision==='takeover',inline=takeover || decision==='approve'
+  const decline=decision==='decline',takeover=decision==='takeover',chatDecision=decision==='approveChat'
+  const inline=takeover || decision==='approve' || chatDecision
+  const grant=turn && !decline && !takeover && chatApprovalScope(job)
+  if(chatDecision && !grant) return
   if(inline && (!turn || !trigger?.isConnected)) return
   const version=generation,source=peer,owner=latest.account.id,origin=chatId
   const page=turn?'chat':'activity'
@@ -1677,7 +1695,7 @@ function reviewAction(job,turn,decision='review',trigger){
     const request=state.jobs.find(j=>j.id===job.id),device=state.devices.find(d=>d.id===request?.target)
     if(!request || request.from!==source.id || request.status!=='pending' || request.approvedUntil ||
        (request.fromAccountId && request.fromAccountId!==owner) || request.target!==job.target) return
-    if(!decline && (request.canReview!==true || !device?.online || device.shared!==false || device.platform==='web' ||
+    if(!decline && (request.canReview!==true || request.canApprove===false || !device?.online || device.shared!==false || device.platform==='web' ||
        device.accountId!==owner || !device.capabilities?.includes(request.action) || typeof request.value!=='string')) return
     const row=pending(state)
     if(row || context){
@@ -1685,11 +1703,11 @@ function reviewAction(job,turn,decision='review',trigger){
          state.chatSessions.some(t=>t!==row && t.agent?.pending===job.id) ||
          (row.self && row.self!==source.id) || (row.accountId && row.accountId!==owner)) return
       const step=row.agent.steps.find(item=>item.jobId===request.id)
-      if(!decline && (!state.agent?.enabled || state.account.role!=='owner' || !step || step.target!==request.target || step.state!=='running')) return
+      if(!decline && ((!state.agent?.enabled && !phoneTurn(state.agent,row)) || state.account.role!=='owner' || !step || step.target!==request.target || step.state!=='running')) return
       if(takeover && (row.agent.takeoverJob!==request.id || row.target!==request.target ||
         (row.requestedTarget && row.requestedTarget!==row.target) || row.scheduleId)) return
     }
-    return JSON.stringify([request.id,request.createdAt,request.action,request.value,request.summary,device?.name,
+    return JSON.stringify([request.id,request.createdAt,request.action,request.value,request.summary,device?.name,chatApprovalScope(request),
       row?.chatId,row?.turnId,row?.updatedAt,row?.target,row?.agent.provider,row && state.agent?.revision,row && state.agent?.runRevision])
   }
   const original=proof(latest)
@@ -1706,7 +1724,7 @@ function reviewAction(job,turn,decision='review',trigger){
   }
   // The inline controls authorize only the exact, fully displayed proposal.
   // Both paths share one fresh-state check and one non-retrying dispatch.
-  let submitted=false,modal,message,cancel,send
+  let submitted=false,modal,message,cancel,send,sendChat
   const close=()=>{
     if(outbound?.close!==close) return
     outbound=null
@@ -1721,10 +1739,14 @@ function reviewAction(job,turn,decision='review',trigger){
   }
   outbound={close,page,check}
   const progress=text=>{if(inline) status(text);else message.textContent=text}
-  const submit=async()=>{
+  const submit=async(forChat=false)=>{
+    if(forChat && !grant) return
     if(working || submitted || !valid()) return check()
     if(inline) trigger.setAttribute('aria-busy','true')
-    else send.disabled=true
+    else{
+      send.disabled=true
+      if(sendChat) sendChat.disabled=true
+    }
     progress('Checking the latest request…')
     await run(async()=>{
       if(!valid()) return check()
@@ -1741,7 +1763,7 @@ function reviewAction(job,turn,decision='review',trigger){
         if(takeover){
           const result=await task('sessions',{op:'takeover',jobId:job.id,chatId:origin,turnId:turn.turnId})
           if(result?.ok!==true) throw Error()
-        }else await (decline?task('resolve',{status:'cancelled'},job.id):task('approve',{},job.id))
+        }else await (decline?task('resolve',{status:'cancelled'},job.id):task('approve',forChat?{scope:'chat'}:{},job.id))
         if(valid()) status(takeover?'Request cancelled. Waiting for the manual step.':decline?'Request declined.':'Approved. Waiting for the machine’s receipt.')
       }catch{
         if(valid()) status('Decision unconfirmed. Checking History for the latest status.',true)
@@ -1749,7 +1771,7 @@ function reviewAction(job,turn,decision='review',trigger){
     })
     if(outbound?.close===close) close()
   }
-  if(inline) return submit()
+  if(inline) return submit(chatDecision)
   modal=node('dialog')
   const title=node('h2',decline?'Decline this action?':'Confirm this action')
   modal.className='outbound-review'
@@ -1757,16 +1779,25 @@ function reviewAction(job,turn,decision='review',trigger){
   title.tabIndex=-1
   modal.setAttribute('aria-labelledby',title.id)
   const controls=node('div')
-  send=node('button',decline?'Decline action':'Approve & run on '+destination.name)
+  send=node('button',decline?'Decline action':grant?'Approve once':'Approve & run on '+destination.name)
   cancel=node('button','Cancel')
-  message=node('p',decline?'This cancels only the pending request.':'This allows one run. The machine will send a receipt when it finishes.')
+  message=node('p',decline?'This cancels only the pending request.':grant?'For this chat only · '+grant:
+    'This allows one run. The machine will send a receipt when it finishes.')
   message.setAttribute('role','status')
   controls.className='outbound-buttons'
   cancel.className='minor'
   controls.append(cancel,send)
+  if(grant){
+    message.id='outbound-chat-scope'
+    sendChat=node('button','Approve for this chat')
+    sendChat.className='minor'
+    sendChat.setAttribute('aria-describedby',message.id)
+    sendChat.onclick=event=>{if(event.isTrusted) void submit(true)}
+    controls.append(sendChat)
+  }
   modal.append(title,actionDetails(job,destination),message,controls)
   cancel.onclick=modal.onclose=close
-  send.onclick=submit
+  send.onclick=()=>submit()
   document.body.append(modal)
   modal.showModal()
   title.focus()
@@ -1843,7 +1874,7 @@ function renderScreen(next){
 }
 
 const taskControls=['goal','takeover','resumeGoal','stopGoal']
-const operations=new Set(['request','frame','input','plan','run','discard','stop',...terminalOps,...taskControls])
+const operations=new Set(['request','frame','heartbeat','input','plan','run','discard','stop',...terminalOps,...taskControls])
 async function screenAPI(path,data,guard,signal){
   const current=peer, identity=binding, email=account?.email, live=assistance?.session
   const id=live?.id, op=data.op
@@ -1873,13 +1904,16 @@ async function screenAPI(path,data,guard,signal){
     }
     const result=await task('assist',data,undefined,signal)
     // A relay round trip can outlast the website session. Recheck before showing sensitive content.
-    if(op==='frame' || op==='plan' || taskControls.includes(op) || terminalOps.includes(op)) await session(false,signal)
+    if(op==='frame' || op==='heartbeat' || op==='plan' || taskControls.includes(op) || terminalOps.includes(op)) await session(false,signal)
     if(op!=='stop' && !valid()) throw new Error(screenError)
     if(op==='frame'){
       const unchanged=result.unchanged===true && !result.image && typeof data.frameTag==='string' &&
         result.frameTag===data.frameTag && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(data.frameTag)
       if(!unchanged && (typeof result.image!=='string' || result.image.length>650000 || !result.image.startsWith('data:image/jpeg;base64,')))
         throw new Error('Screen image unavailable.')
+    }
+    if(op==='heartbeat' && result?.ok!==true) throw new Error(screenError)
+    if(op==='frame' || op==='heartbeat'){
       clearTimeout(freshness)
       freshness=setTimeout(()=>{
         if(assistance?.session?.id!==id) return
@@ -1916,7 +1950,7 @@ function modal(title,content){
   dialog.showModal()
   ;($('live-text')||$('live-goal'))?.focus()
 }
-const actions=new Set(['assist-open-chat','assist-save-chat','assist-request','assist-stop','assist-type','assist-send','assist-up','assist-down',
+const actions=new Set(['assist-open-chat','assist-save-chat','assist-request','assist-reconnect','assist-stop','assist-type','assist-send','assist-up','assist-down',
   'assist-terminal','assist-detach',
   'assist-zoom','assist-run','assist-discard','assist-task','assist-goal','assist-takeover','assist-resumeGoal','assist-stopGoal'])
 $('desk').addEventListener('click',async event=>{
@@ -1942,6 +1976,7 @@ import('/assist.js').then(({assistancePanel,desktopGuide:guide})=>{
   desktopGuide=guide
   screen=assistancePanel({
     relay:true,
+    canReconnect:ended=>ended.id===initiatedScreen && ended.target===initiatedTarget && !handoff.manual() && screenReady(),
     canSaveScreenChat:()=>!!chats && !loadingChats,
     async screenChat(data){
       const source=chats,session=assistance?.session
@@ -1997,18 +2032,18 @@ $('target').addEventListener('change',()=>{
   paintTurn()
 })
 function permissionContext(){
-  const turn=turns.get(chatId)
-  return {agent:latest?.agent,chatId,target:$('target').value,scope:peer?.pool,machineName:$('target').selectedOptions[0]?.textContent,
+  const turn=turns.get(chatId),target=$('target').value
+  return {agent:chatAgent(latest?.agent,target),chatId,target,scope:peer?.pool,machineName:$('target').selectedOptions[0]?.textContent,
     eligible:!!(chatId && latest?.account?.role==='owner' && latest.self===peer?.id &&
       !continuation && !turn?.parentChatId && !turn?.goalId && !turn?.agentGoalId && !turn?.scheduleId && !screenCommand())}
 }
 function agentChat(ctx){
-  return ctx.eligible && ctx.agent?.enabled && ctx.agent.chatProviders===true && ctx.agent.lumaAgent===true
+  return ctx.eligible && (ctx.agent?.enabled || ctx.agent?.phoneOnly) && ctx.agent.chatProviders===true && ctx.agent.lumaAgent===true
 }
 function syncChatControls(){
   const ctx=permissionContext(),unified=agentChat(ctx)
   permissions.sync(ctx)
-  uploads.sync(unified,ctx.chatId)
+  uploads.sync(unified && !ctx.agent.phoneOnly,ctx.chatId)
   return ctx
 }
 function providerInfo(state,useAgent,selection){
@@ -2029,8 +2064,8 @@ function providerInfo(state,useAgent,selection){
   return {enabled,engine,external,disclosure:engine+' can receive prompts, recent messages and app names for matching. API charges may apply.'}
 }
 function showProvider(state,screenInput){
-  const useAgent=state.agent?.enabled && !screenInput
   const ctx=syncChatControls()
+  const useAgent=(state.agent?.enabled || agentChat(ctx)) && !screenInput
   const {engine,external,disclosure}=providerInfo(state,useAgent,permissions.selection(ctx))
   const alert=$('external-model'),hint=$('agent-description')
   const agentText=agentChat(ctx)?'':useAgent?engine+' · Automatic progress':
@@ -2434,12 +2469,14 @@ function render(state){
     const row=state.pool.machines.find(r=>r.id===d.id)
     card.dataset.state=row?.status
     card.dataset.machine=d.id
-    const platform=({windows:'Windows',macos:'macOS',linux:'Linux'})[d.platform]||d.platform
+    const platform=({ios:'iOS',android:'Android',windows:'Windows',macos:'macOS',linux:'Linux'})[d.platform]||d.platform
     card.append(node('strong',name(d.id)),node('small',[row?.coordinator?'Coordinator':platform,d.online?'Online':'Offline',
       machinePressure(row)].filter(Boolean).join(' · ')))
     if(row?.usage) card.append(node('p',machineReadings(row.usage)))
     card.append(node('small',d.shared?'Shared machine · Requests need owner review':
       state.canAutoRun?'Your machine · Direct actions run without another prompt':'Review on the destination'))
+    const phone=phoneSummary(d)
+    if(phone) card.append(node('small',phone))
     if(d.online && d.capabilities.length) {
       const select=node('button','Chat on '+d.name)
       select.className='minor'
@@ -2595,7 +2632,7 @@ function agentHandoff(){
   const stopScreen=$('handoff-stop'),viewScreen=$('handoff-view')
   const choices={question:['Agent has a question','Send answer','answer'],
     computer:['Your turn','Hand back to Agent','continue'],
-    approval:['Review before proceeding','Approve','approve'],browser:['Take over in the browser','Continue','continue']}
+    approval:['Review before proceeding','Approve once','approve'],browser:['Take over in the browser','Continue','continue']}
   const sent=new Set()
   let active,browserPanel,readingTab=false
   const ours=(row,id=chatId)=>row?.chatId===id && (!row.self || row.self===peer.id) &&
@@ -2676,7 +2713,7 @@ function agentHandoff(){
     facts.replaceChildren()
     answer.value=info.textContent=$('handoff-message').textContent=$('handoff-help').textContent=''
   }
-  function reset(){clear();sent.clear();takeTab.hidden=true;takeTab.onclick=null;takeKey=undefined}
+  function reset(){clear();monitor();sent.clear();takeTab.hidden=true;takeTab.onclick=null;takeKey=undefined}
   const ready=()=>currentHistory() && !document.hidden && !wakeQueued && $('connect').hidden && !$('desk').hidden
   // Only accept a current sender's live offer. Read the watch marker when
   // newer than the snapshot, never from saved conversation contents.
@@ -2686,11 +2723,13 @@ function agentHandoff(){
     if(!control || row.agent.handoff || turns.get(chatId)?.agent?.handoff ||
         row.scheduleId || row.jobId || sent.has(control.id) || !tabHost(latest,row,control)) return
     const ref={chatId,turnId:row.turnId,handoffId:control.id}
-    return {ref,mode:control.browserMode,canControl:control.canControl,
+    return {ref,tab:control.tab,canPreview:control.canPreview,mode:control.browserMode,canControl:control.canControl,
       key:JSON.stringify([generation,peer.pool,peer.id,ref,row.target,control.tab,control.browserMode,control.canControl,latest.agent.runRevision||latest.agent.revision])}
   }
   function syncTakeover(){
     const offer=tabOffer()
+    const turn=ready() && !feed.hidden && interactiveTurn(chatId)
+    monitor(offer,turn && JSON.stringify([generation,peer.pool,peer.id,chatId,turn.turnId]),tabOffer)
     takeTab.disabled=working
     if(offer?.key===takeKey) return
     if(takeKey){
@@ -2747,8 +2786,15 @@ function agentHandoff(){
     return {key:item.key,valid:()=>item.request===ticket && valid(item) && !working && canShare(item)}
   }
   function sameScreen(id){
-    return !manualScreen?.key || manualScreen.id!==id ||
-      (marker()?.key===manualScreen.key && selectedMachine===initiatedTarget && $('target').value===initiatedTarget)
+    // The viewer grant is bound to this signed-in tab and computer, not
+    // to the chat turn that originally asked the person to take over.
+    return id===initiatedScreen && initiatedTarget===screenDestination()
+  }
+  function manualReady(item){
+    const live=assistance?.session
+    return item.details?.canRequestScreen===true && selected(item) && live?.active && live.manual===true &&
+      sameScreen(live.id) && !live.hosting && live.sender===peer?.id && live.until>Date.now() &&
+      (live.target||'mac')===item.target && screenTarget()?.canRequest===true
   }
   function guide(item,busy){
     const live=sharing(),local=assistance?.session,matched=selected(item),eligible=canShare(item)
@@ -2756,13 +2802,14 @@ function agentHandoff(){
     const trusted=screenTarget(assistance,item.target)?.trusted===true
     const requestLabel=trusted?'Connect':browser?'Request control':'Request screen'
     if(askScreen.textContent!==requestLabel) askScreen.textContent=requestLabel
-    const status=live?local?
+    const connected=manualReady(item)
+    const status=connected?'Sharing stays on. Hand back when you’re done.':live?local?
       (local.active?'Sharing is on. Stop sharing before handing back.':local.permissionRequired?'Waiting for Mac permissions.':
         local.connecting?'Connecting to the desktop…':'Waiting for approval on the selected computer. Cancel the request to work at the device instead.'):
       'End the screen session on the selected computer before handing back.':
       !matched?'Select '+item.details.machine+' in the machine picker to hand back this task.':
-      eligible && trusted?'Optional · Connect for manual control. Stop sharing before handing back to Agent. Keep private steps off screen.':
-      eligible && browser?'Optional · Request manual control. Someone at the computer must approve. Stop sharing, then hand back to Agent. Keep private steps off screen.':
+      eligible && trusted?'Optional · Connect for manual control. Keep private steps off screen.':
+      eligible && browser?'Optional · Request manual control. Someone at the computer must approve. Keep private steps off screen.':
       eligible?'Optional · Request screen control. Someone at that computer must approve.':''
     if(hint.textContent!==status) hint.textContent=status
     askScreen.hidden=!eligible
@@ -2772,8 +2819,8 @@ function agentHandoff(){
     const label=local?.active?'Stop sharing':'Cancel request'
     if(stopScreen.textContent!==label) stopScreen.textContent=label
     share.hidden=!status
-    confirm.disabled=busy || !matched || !!live
-    decline.disabled=busy || !!local
+    confirm.disabled=busy || !matched || (!!live && !connected)
+    decline.disabled=busy || (!!local && !connected)
   }
   function siteLink(item,website){
     const link=$('handoff-site-template').content.firstElementChild.cloneNode(true)
@@ -2848,7 +2895,7 @@ function agentHandoff(){
     confirm.textContent=returning?'Hand back to agent':website?'Hand back to Agent':choices[item.kind][1]
     item.details=details
     browserPanel?.dispose()
-    browserPanel=browserReview({anchor:facts,kind:item.kind,confirm,takeover,ref:item.ref,details,
+    browserPanel=browserReview({dock:$('chat-browser-review'),anchor:facts,kind:item.kind,confirm,takeover,ref:item.ref,details,
       busy:value=>{readingTab=value;if(active===item) controls()},
       valid:()=>active===item && ready() && !working && !item.request && valid(item) && !sent.has(item.key),
       read:async(data,signal)=>{
@@ -2904,7 +2951,7 @@ function agentHandoff(){
     if(!item || item.request || !valid(item) || sent.has(item.key) || (decision && !item.details)) return
     if(decision==='takeover' && (item.kind!=='approval' || !item.details.liveTab)) return
     const handback=guided(item) && decision==='continue'
-    if(handback && (sharing() || !selected(item))) return
+    if(handback && (!selected(item) || (sharing() && !manualReady(item)))) return
     const response=decision==='answer'?answer.value.trim():null
     if(decision==='answer' && (!response || response.length>1000)) return
     const request=item.request=new AbortController()
@@ -2936,8 +2983,8 @@ function agentHandoff(){
         }
         return
       }
-      if(handback && (sharing() || !selected(item))){
-        info.textContent='Check the selected computer and stop sharing before handing back.'
+      if(handback && (!selected(item) || (sharing() && !manualReady(item)))){
+        info.textContent='Check the selected computer and sharing status before handing back.'
         return
       }
       // Reserve the ID before dispatch. A lost acknowledgement must never
@@ -2965,7 +3012,7 @@ function agentHandoff(){
         // permits a fresh review, never an automatic retry.
         sent.delete(item.key)
         item.details=null
-        return notice('Agent couldn’t continue. Finish any browser action and end any screen session on the selected computer, then review this step again.',true)
+        return notice('Agent couldn’t continue. Finish any screen or browser action, then review this step again.',true)
       }
       if([401,403,404,409,410].includes(error.status)){
         item.details=null
@@ -3332,7 +3379,7 @@ function drawChats(){
   showDesktops()
   previews?.sync()
   if(!chats) return
-  const pinned=feed.scrollHeight-feed.clientHeight-feed.scrollTop<80
+  const area=scroller(),pinned=area.scrollHeight-area.clientHeight-area.scrollTop<80
   const source=chats,threads=source.list()
   agent.render(latest,chatId,chats.linkedTurn(chatId)?undefined:turns.get(chatId),chats.hasLocal(chatId),progress?.session)
   paintTurn()
@@ -3362,8 +3409,7 @@ function drawChats(){
   }))
   syncBrowserResults(!feed.hidden?resultTabs():[],tab=>{
     if(tab.browserChatId!==chatId) return
-    const index=chats.receiptIndex(chatId,tab.browserTurnId)
-    return $('transcript').children[index]?.querySelector('.body')?.parentElement
+    return $('chat-browser-results')
   })
   agent.syncOutputs()
   // A synced transcript is not evidence of a live read. Match this tab's
@@ -3472,7 +3518,7 @@ function showChat(id,page='chat'){
   keepDraft()
   id??=blankChat()
   if(assistance?.session && id!==chatId){
-    if(screen?.taskActive && !screen.canOpenTask(id) || (manualScreen?.key && manualScreen.id===assistance.session.id))
+    if(screen?.taskActive && !screen.canOpenTask(id) || (handoff.manual() && manualScreen?.key && manualScreen.id===assistance.session.id))
       return notice('Stop screen control before switching chats.')
     const destination=destinations.get(id)||head(id)?.requestedTarget||head(id)?.target
     if(destination && destination!==(assistance.session.target||'mac')){
@@ -3926,7 +3972,7 @@ async function refreshState(verify=false){
         return prior?.turnId!==t.turnId || (inFlight(prior) && prior.state!==t.state &&
           !['queued','running'].includes(t.state) && chats.needsReply(t.chatId,t.turnId))
       })
-      if((!assistance?.session || handoff.manual()) && snapshot.self===peer.id) void syncChats(false,verify || recheck || !!failures || changed)
+      if((!assistance?.session || assistance.session.manual || handoff.manual()) && snapshot.self===peer.id) void syncChats(false,verify || recheck || !!failures || changed)
       render(snapshot)
     }
   }catch(e){
@@ -4221,7 +4267,7 @@ function followUpScope(){
   return JSON.stringify([generation,peer?.pool,peer?.id,latest?.account.id,latest?.account.role])
 }
 function followUpProvider(id,target){
-  const {agent}=latest,device=latest.devices.find(d=>d.id===target)
+  const agent=chatAgent(latest.agent,target),device=latest.devices.find(d=>d.id===target)
   const choice=permissions.selection({scope:peer.pool,agent,chatId:id,target,eligible:true})
   return JSON.stringify([agent?.enabled,agent?.lumaAgent,agent?.chatProviders,agent?.provider,agent?.revision,agent?.runRevision,agent?.name,
     agent?.external,latest.intelligence?.name,device?.accountId,device?.shared,choice])
@@ -4288,14 +4334,14 @@ $('ask').onsubmit=e=>{
   if(linkedBusy(chatId)) return status(linkedNotice,true)
   if(!latest || recheck || !online || failures) return status('Wait for the coordinator to finish connecting.',true)
   const raw=editor.value,screenInput=screenCommand()
-  const useAgent=latest.agent?.enabled && !screenInput
+  const ctx=permissionContext()
+  const useAgent=(latest.agent?.enabled || agentChat(ctx)) && !screenInput
   const version=generation,target=$('target').value,bindings=chatRefs.snapshot()
   let message
   try{message=chatRefs.read().trim()}catch(e){return status(e.message,true)}
   if(message!==raw.trim() && !useAgent)
     return status(screenInput?'Screen commands cannot include chat references.':'Connect an agent provider to use references.',true)
   const resume=continuation
-  const ctx=permissionContext()
   const luma=!!head(chatId)?.luma || agentChat(ctx)
   const savedFiles=uploads.snapshot()
   let permission,files
@@ -4362,7 +4408,7 @@ $('ask').onsubmit=e=>{
     const turnId=Array.isArray(latest?.chatSessions)?crypto.randomUUID():undefined
     if(prior?.luma){
       if(!useAgent) throw Error('Choose an agent provider to continue this Luma chat, or start a new chat.')
-      const reason=lumaReason()
+      const reason=lumaReason(target)
       if(reason || !(prior.linked?linkedLuma(chatId,prior.turnId):ownTurn(prior))) throw Error(reason||lumaUnavailable)
     }
     const context=chatContext(chatId)

@@ -36,13 +36,13 @@ export async function fixture({hostPlatform='linux',execute=null,instance,permis
   hub.data.profile.name='Alex'
   hub.manage({op:'rename',accountId:'owner',name:'Alex'})
   await cloud.setup({ticket:randomBytes(32).toString('base64url')})
-  const pair=async(account='owner',platform='windows',name='Desk PC')=>{
+  const pair=async(account='owner',platform='windows',name='Desk PC',profile={})=>{
     const {link}=await cloud.invite(account,platform==='web')
     const params=new URL(link).searchParams
     assert.equal(params.get('url'),site)
     const peer={pin:params.get('pin')}
     const call=(path,data)=>cloudExchange(peer,path,data?Buffer.from(JSON.stringify(data)):undefined,send)
-    const r=await call('pair',{code:params.get('code'),name,platform,capabilities:['note','timer']})
+    const r=await call('pair',{code:params.get('code'),name,platform,capabilities:['note','timer'],...profile})
     peer.token=r.token
     return {call,id:r.deviceId,peer}
   }

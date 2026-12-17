@@ -20,35 +20,35 @@
 .br-result button.br-toggle{background:var(--mint);color:color-mix(in srgb,var(--teal),var(--ink) 25%);border-color:transparent}
 .br-state{border-radius:30px;font-weight:580;font-size:12px;gap:7px;background:var(--mint);color:var(--ink);padding:5px 10px}
 .br-state::before{content:'';width:7px;height:7px;flex:none;border-radius:50%;background:var(--teal)}
-#agent-handoff .br-panel>dl:not(:empty){
+:is(#agent-handoff,#chat-remotes) .br-panel>dl:not(:empty){
   display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:7px 14px;
   font-size:13px;line-height:1.5;margin:0;border:0;border-radius:0;padding:0;background:transparent
 }
-#agent-handoff .br-panel>dl dt{color:var(--copy,var(--ink));font-size:12px;font-weight:540}
-#agent-handoff .br-panel>dl dd{font-weight:510;min-width:0;user-select:text;white-space:pre-wrap;unicode-bidi:isolate}
-#agent-handoff .br-panel .br-origin{font-weight:640;direction:ltr}
-#agent-handoff .br-panel .br-action+dd{font-weight:600}
-#agent-handoff .br-panel :is(.br-hint,.br-note,.br-copy,.br-advice p){margin:0;font-size:13px;line-height:1.5;color:var(--copy,var(--ink))}
+:is(#agent-handoff,#chat-remotes) .br-panel>dl dt{color:var(--copy,var(--ink));font-size:12px;font-weight:540}
+:is(#agent-handoff,#chat-remotes) .br-panel>dl dd{font-weight:510;min-width:0;user-select:text;white-space:pre-wrap;unicode-bidi:isolate}
+:is(#agent-handoff,#chat-remotes) .br-panel .br-origin{font-weight:640;direction:ltr}
+:is(#agent-handoff,#chat-remotes) .br-panel .br-action+dd{font-weight:600}
+:is(#agent-handoff,#chat-remotes) .br-panel :is(.br-hint,.br-note,.br-copy,.br-advice p){margin:0;font-size:13px;line-height:1.5;color:var(--copy,var(--ink))}
 .br-advice{display:grid;gap:7px;padding:11px 13px;border:1px solid var(--line);border-radius:12px;background:var(--surface,#fff)}
 .br-advice strong{font-size:12px;font-weight:620;color:color-mix(in srgb,var(--teal),var(--ink) 22%)}
 .br-advice b{font-size:13px;font-weight:600}
 .br-advice p{white-space:pre-wrap;unicode-bidi:isolate;user-select:text}
 .br-panel :is(.br-content,.br-note,.br-selection,.br-actions,.br-surface):empty:not([aria-busy=true]){display:none}
 .br-panel .br-actions,.br-selection{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-#agent-handoff .br-panel :is(.br-actions,.br-content) button{
+:is(#agent-handoff,#chat-remotes) .br-panel :is(.br-actions,.br-content) button{
   background:var(--surface,#fff);color:var(--ink);border:1px solid var(--line);border-radius:12px;
   min-height:44px;min-width:0;max-width:100%;padding:9px 13px;
   font:inherit;font-weight:550;text-align:start;overflow-wrap:anywhere;white-space:normal
 }
-#agent-handoff .br-panel :is(.br-actions,.br-content) button:hover:not(:disabled){border-color:var(--teal)}
-#agent-handoff .br-panel :is(.br-actions,.br-content) button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+:is(#agent-handoff,#chat-remotes) .br-panel :is(.br-actions,.br-content) button:hover:not(:disabled){border-color:var(--teal)}
+:is(#agent-handoff,#chat-remotes) .br-panel :is(.br-actions,.br-content) button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .br-surface,.br-content{min-width:0}
 .br-content{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
 @container browser-review (max-width:360px){
-  #agent-handoff .br-panel>dl:not(:empty){grid-template-columns:minmax(0,1fr);gap:1px}
-  #agent-handoff .br-panel>dl dd+dt{margin-top:6px}
-  #agent-handoff .br-panel .br-actions button{flex:1 1 112px;padding-inline:8px;text-align:center}
-  #agent-handoff .br-panel .br-selection button{width:100%;text-align:center}
+  :is(#agent-handoff,#chat-remotes) .br-panel>dl:not(:empty){grid-template-columns:minmax(0,1fr);gap:1px}
+  :is(#agent-handoff,#chat-remotes) .br-panel>dl dd+dt{margin-top:6px}
+  :is(#agent-handoff,#chat-remotes) .br-panel .br-actions button{flex:1 1 112px;padding-inline:8px;text-align:center}
+  :is(#agent-handoff,#chat-remotes) .br-panel .br-selection button{width:100%;text-align:center}
   .br-advice{padding:9px 10px}
 }
 @media(max-width:480px){.br-panel{padding:12px;gap:10px}}
@@ -60,24 +60,27 @@
 .br-frame img{display:block;width:100%;max-height:none;height:auto;user-select:none;-webkit-user-select:none}
 dialog.br-expanded .br-frame{width:max-content;min-width:100%}
 dialog.br-expanded .br-frame img{width:auto;min-width:100%;max-width:none}
-:is(#agent-handoff,.br-expanded) .br-panel .br-frame .br-mark{
+:is(#agent-handoff,#chat-remotes,.br-expanded) .br-panel .br-frame .br-mark{
   position:absolute;display:block;box-sizing:border-box;min-height:0;min-width:0;overflow:hidden;
   background:transparent;border:0;border-radius:4px;padding:0;margin:0
 }
-:is(#agent-handoff,.br-expanded) .br-panel .br-frame :is(.br-target,.br-mark:hover,.br-mark:focus-visible){
+:is(#agent-handoff,#chat-remotes,.br-expanded) .br-panel .br-frame :is(.br-target,.br-mark:hover,.br-mark:focus-visible){
   outline:2px solid #006957;outline-offset:-1px;box-shadow:0 0 0 2px #fff;background:#4de9cb33;z-index:1
 }
 .br-frame .br-target{pointer-events:none}
+.br-transcript{min-width:0}
 .br-transcript summary{padding:10px 0;font-weight:550;cursor:pointer}
 .br-copy,.br-list{max-height:190px;overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;scroll-padding:6px}
+.br-transcript .br-copy+.br-list{margin-top:12px;padding-top:8px;border-top:1px solid var(--line)}
 .br-list>div{padding:7px 5px;display:flex;flex-wrap:wrap;gap:5px;align-items:center;border-bottom:1px solid var(--line)}
 .br-list>div small{flex:0 0 80px;color:var(--dim);font-size:12px}
 .br-list>div :is(span,button){flex:1 1 150px}
 .br-list .br-target{background:var(--mint);border-radius:12px;font-weight:600}
-#agent-handoff .br-panel .br-content button.br-commit{background:var(--teal);color:var(--accent-ink,#fff)}
-#live-assist .share-ended{display:flex;gap:12px;align-items:center;padding:13px 16px;background:var(--mint);color:var(--ink);border-radius:15px;line-height:1.45;font-size:13px}
-#live-assist .share-ended p{margin:0;flex:1}
-#live-assist .share-ended button{flex:none;border-radius:10px;padding:9px 12px;background:var(--surface,#fff);color:var(--ink)}
+:is(#agent-handoff,#chat-remotes) .br-panel .br-content button.br-commit{background:var(--teal);color:var(--accent-ink,#fff)}
+#live-assist .share-ended{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:13px 16px;background:var(--mint);color:var(--ink);border-radius:15px;line-height:1.45;font-size:13px}
+#live-assist .share-ended p{margin:0;flex:1 1 260px}
+#live-assist .share-ended button{flex:none;min-height:42px;border-radius:10px;padding:9px 12px;background:var(--surface,#fff);color:var(--ink)}
+#live-assist .share-ended [data-do=assist-reconnect]{background:var(--teal);color:var(--accent-ink,#fff);font-weight:600}
 
 .desktop-card{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;background:var(--surface,#fff);border-radius:18px;border:1px solid var(--line);padding:16px 18px;margin-top:4px;min-width:0}
 #advanced .desktop-card{margin-top:14px}
@@ -183,3 +186,27 @@ dialog.br-expanded .br-heading{position:sticky;top:0;z-index:5;background:var(--
   .bl-tab .bl-task{grid-template-columns:minmax(0,1fr)}
   .bl-tab .bl-task input{font-size:16px}
 }
+
+/* The transcript scrolls independently of the active browser and desktop.
+   Keep the composer reachable even when a phone is in landscape. */
+#chat-remotes{
+  flex:0 1 auto;min-height:0;width:var(--workspace-width);margin:0 auto 8px;
+  max-height:46dvh;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain
+}
+#chat-remotes:not(:has(.br-panel,#live-assist:not(:empty),#screen-notice:not([hidden]))),
+main[data-view=list] #chat-remotes:has(.live-stage):not(:has(.expanded)),#chat-browser-review:not(:empty)+#chat-browser-live{display:none}
+#chat-remotes:has(#live-assist.expanded){overflow:visible}
+#chat-remotes .br-panel{margin:0;padding:9px 12px;gap:8px}
+#chat-remotes .br-mode{min-width:0;margin-right:auto;overflow-wrap:anywhere}
+#chat-remotes .br-pending{display:flex;align-items:center;flex-wrap:wrap}
+#chat-remotes .br-pinned .br-note{padding:6px 8px}
+#chat-remotes .br-viewport[aria-busy=true]:empty{
+  height:24dvh;border-radius:12px;background:linear-gradient(125deg,var(--mint),var(--surface))
+}
+#chat-remotes .br-frame{max-width:54dvh;margin-inline:auto}
+#chat-remotes .bs-page:not(.bs-zoom) .bs-photo{max-width:52dvh;margin-inline:auto}
+#chat-remotes .br-result+.br-result{margin-top:8px}
+#chat-remotes #live-assist:not(.expanded){width:100%;margin:0;max-height:none}
+#chat-remotes #live-assist:not(.expanded) #live-frame{max-height:30dvh}
+#chat-remotes .br-panel button{cursor:pointer}
+@media(max-height:540px){#chat-remotes{max-height:32dvh}}

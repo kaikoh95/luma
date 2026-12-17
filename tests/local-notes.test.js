@@ -38,7 +38,7 @@ test('A portal sees only released notes in search, counts, draft retrieval and m
   assert.deepEqual(request(direct,{op:'list'}).notes,[note,shared])
   const {id,text,version}=note
   for(const data of [
-    {op:'draft'},{op:'draft',checkLine:1},{op:'edit',text:'Replace'},{op:'edit',text,checkpoint:true},
+    {op:'draft'},{op:'published'},{op:'publish'},{op:'draft',checkLine:1},{op:'edit',text:'Replace'},{op:'edit',text,checkpoint:true},
     {op:'pin',pinned:false},{op:'toggle',line:1,checked:true},{op:'remove'}
   ]) assert.throws(()=>portal({kind:'notes',id,version,...data}),e=>e.status===404)
   // A lost-response retry must never return a held record or create a second copy.

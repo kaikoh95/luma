@@ -7,6 +7,10 @@ import {fixture} from './cloud-fixture.js'
 import {ProviderError} from '../hub/providers.js'
 import {releaseTag} from '../web/release.js'
 
+globalThis.location={origin:'https://example.invalid'}
+const {exchange}=await import('../site/public/workspace-pools.js')
+delete globalThis.location
+
 const endpoint='http://127.0.0.1:8100/privateFixture'
 const ask=()=>({agent:true,target:'mac',chatId:randomUUID(),turnId:randomUUID(),text:'Compute the difference'})
 const accept=(revision,extra={})=>({op:'set',revision,enabled:true,provider:'worker:codex',
@@ -776,6 +780,167 @@ test('an owner takes over an exact proposal once and hands back without a fabric
   assert.equal(hub.data.jobs.length,1)
   assert.equal(hub.data.notes.length,0)
   assert.doesNotMatch(JSON.stringify(hub.data),/takeoverJob|The pending action was cancelled/)
+})
+
+async function approvalChat(t,options){
+  const f=await setup(t)
+  const {settings,owner,choices,hub}=f
+  if(options){
+    const {scanWorkers}=hub.agent
+    hub.agent.scanWorkers=async()=>(await scanWorkers()).map(worker=>({...worker,options}))
+  }
+  await settings(accept((await settings({op:'scan'})).revision))
+  const web={...owner.peer,id:owner.id,pool:randomUUID().replaceAll('-','')}
+  const portal=async(op,data={},id)=>(await exchange(web,op,data,id,f.send)).data
+  const desktop=async(op,data)=>{
+    const res=await fetch(f.origin+'/v1/'+op,{method:data?'POST':'GET',
+      headers:{authorization:'Bearer '+f.token,'content-type':'application/json'},body:JSON.stringify(data)})
+    const body=await res.json()
+    if(!res.ok) throw Object.assign(new Error(body.error),{status:res.status})
+    return body
+  }
+  const propose=async(call,input,...commands)=>{
+    const {chatId,turnId}=input
+    const count=hub.data.jobs.length
+    choices.push(...commands.map(command=>step('machines.act',{command})),finish('Finished'))
+    await call('ask',{...input,background:true})
+    assert.equal(hub.data.jobs.length,count+1)
+    return {job:hub.data.jobs[0],async complete(){
+      for(let i=0;i<100;i++){
+        const {session}=await call('sessions',{op:'status',chatId,turnId})
+        if(session.state!=='running') return assert.equal(session.state,'complete')
+        await new Promise(resolve=>setTimeout(resolve,10))
+      }
+      assert.fail('Waiting for an approved action receipt')
+    }}
+  }
+  return {...f,portal,desktop,propose}
+}
+
+test('chat approval from the portal covers matching notes in this turn and later turns until archived',async t=>{
+  const {hub,portal,propose,pair}=await approvalChat(t)
+  const input=ask(),{chatId}=input
+  const first=await propose(portal,input,'Note first draft','Note second draft')
+  const {job}=first
+  const [offer]=(await portal('state')).jobs
+  assert.equal(offer.canApproveChat,true)
+  assert.match(offer.approvalScope,/^Save notes on /)
+  assert.equal(job.canApproveChat,undefined)
+  const other=await pair('owner','web','Other browser')
+  assert.ok(!(await other.call('state')).jobs.some(j=>j.canApproveChat))
+  await assert.rejects(portal('approve',{scope:'chat',chatId},job.id),denied)
+  assert.equal(job.status,'pending')
+  await portal('approve',{scope:'chat'},job.id)
+  await assert.rejects(portal('approve',{scope:'chat'},job.id),stale)
+  await first.complete()
+  assert.equal(hub.data.notes.length,2)
+  await (await propose(portal,{...ask(),chatId},'Note third draft')).complete()
+  assert.equal(hub.data.notes.length,3)
+  for(const archived of [true,false]) await portal('sessions',{op:'archive',chatId,archived})
+  const restored=await propose(portal,{...ask(),chatId},'Note restored draft')
+  assert.equal(restored.job.status,'pending')
+  await portal('approve',{},restored.job.id)
+  await restored.complete()
+  assert.equal(hub.data.notes.length,4)
+})
+
+test('chat approval on the desktop stays with its chat and one-time approval does not persist',async t=>{
+  const {hub,desktop,propose}=await approvalChat(t)
+  const input=ask(),different=ask()
+  const first=await propose(desktop,input,'Note one')
+  const [offer]=(await desktop('state')).jobs
+  assert.equal(offer.canApproveChat,true)
+  assert.match(offer.approvalScope,/^Save notes on /)
+  await desktop('jobs/'+first.job.id+'/resolve',{status:'running',scope:'chat'})
+  await first.complete()
+  for(let i=0;i<2;i++){
+    const next=await propose(desktop,{...ask(),chatId:different.chatId},'Note separate '+i)
+    assert.equal(next.job.status,'pending')
+    await desktop('jobs/'+next.job.id+'/resolve',{status:'running'})
+    await next.complete()
+  }
+  await (await propose(desktop,{...ask(),chatId:input.chatId},'Note same chat')).complete()
+  assert.equal(hub.data.notes.length,4)
+})
+
+test('chat approval for paired links covers one machine and origin, and still requires each receipt',async t=>{
+  const {portal,propose,pair}=await approvalChat(t)
+  const pc=await pair('owner','windows','Studio PC',{capabilities:['open_url','note']})
+  const spare=await pair('owner','windows','Office PC',{capabilities:['open_url']})
+  const chatId=randomUUID()
+  async function request(pc,command,{label,grant=false,automatic=false}={}){
+    const turn=await propose(portal,{...ask(),target:pc.id,chatId},command)
+    const {job}=turn
+    const path='jobs/'+job.id+'/resolve'
+    assert.equal(job.target,pc.id)
+    assert.equal(job.status,'pending')
+    assert.equal(!!job.approvedUntil,automatic)
+    const [offer]=(await portal('state')).jobs
+    assert.equal(offer.approvalScope,label)
+    assert.equal(offer.canApproveChat,label?true:undefined)
+    assert.equal((await pc.call('state')).jobs[0].canApproveChat,undefined)
+    if(!automatic){
+      if(!label) await assert.rejects(portal('approve',{scope:'chat'},job.id),stale)
+      await portal('approve',grant?{scope:'chat'}:{},job.id)
+    }
+    assert.ok(job.approvedUntil>Date.now())
+    await pc.call(path,{status:'running',approval:job.approvedUntil})
+    await assert.rejects(pc.call(path,{status:'done',scope:'chat',result:'Discard this'}),denied)
+    assert.equal(job.result,'')
+    assert.equal(job.status,'running')
+    await pc.call(path,{status:'done',result:'Done on the test machine'})
+    await turn.complete()
+  }
+  const origin='Open links from https://example.com on Studio PC'
+  await request(pc,'Open https://example.com/start',{label:origin,grant:true})
+  await request(pc,'Open https://example.com/next',{automatic:true})
+  await request(pc,'Open https://example.org/next',{label:'Open links from https://example.org on Studio PC'})
+  await request(pc,'Open https://example.com/search?q=flowers')
+  await request(pc,'Note website summary',{label:'Save notes on Studio PC'})
+  await request(spare,'Open https://example.com/next',{label:'Open links from https://example.com on Office PC'})
+})
+
+test('chat approval from the desktop to a paired computer is withdrawn by Stop',async t=>{
+  const {desktop,propose,pair,choices}=await approvalChat(t)
+  const {id:target}=await pair()
+  const input={...ask(),target}
+  const {job}=await propose(desktop,input,'Note on paired computer')
+  const path='jobs/'+job.id+'/approve'
+  assert.equal((await desktop('state')).jobs[0].canApproveChat,true)
+  await assert.rejects(desktop(path,{scope:'chat',target}),{status:400})
+  assert.equal(job.approvedUntil,undefined)
+  await desktop(path,{scope:'chat'})
+  assert.ok(job.approvedUntil>Date.now())
+  const {chatId,turnId}=input
+  await desktop('sessions',{op:'stop',chatId,turnId})
+  assert.equal(job.status,'cancelled')
+  choices.length=0 // The stopped turn never requested its final answer.
+  const next=await propose(desktop,{...ask(),target,chatId},'Note on the same computer')
+  assert.equal(next.job.approvedUntil,undefined)
+  assert.equal(next.job.status,'pending')
+})
+
+test('chat approval follows the selected model and permission, and expires when chat history is evicted',async t=>{
+  const {hub,portal,propose}=await approvalChat(t,{models:['alpha','beta'],efforts:['low','high'],
+    permissionModes:[{id:'read-only',label:'Read only'},{id:'workspace-write',label:'Workspace write'}]})
+  const {revision}=await portal('agent',{op:'chatProviders',target:'mac'})
+  const choice={id:'worker:codex',revision,model:'alpha',effort:'low',permission:'workspace-write'}
+  const chatId=randomUUID()
+  async function review(change,grant=false){
+    const input={...ask(),chatId,luma:true,modelFirst:true,agentChoice:{...choice,...change}}
+    const turn=await propose(portal,input,'Note a new thought')
+    assert.equal(turn.job.status,'pending')
+    await portal('approve',grant?{scope:'chat'}:{},turn.job.id)
+    await turn.complete()
+  }
+  await review({},true)
+  await review({permission:'read-only'})
+  await review({model:'beta'})
+  await review({effort:'high'})
+  const old=hub.data.chatRuns
+  hub.data.chatRuns=[]
+  hub.sessions.prune(old)
+  await review({})
 })
 
 test('once a receipt wins the race, a stale takeover cannot cancel it or cause another run',async t=>{

@@ -179,7 +179,7 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
     if(kind==='text' && devices.length){
       const list=el('div','machines')
       for(const d of devices){
-        const b=button(d.name+(d.online?'':' · Offline'),d.platform==='macos'?'Laptop':'Monitor',()=>add('machine',d),true)
+        const b=button(d.name+(d.online?'':' · Offline'),['ios','android'].includes(d.platform)?'Smartphone':d.platform==='macos'?'Laptop':'Monitor',()=>add('machine',d),true)
         list.append(b)
       }
       palette.append(el('strong',null,'Linked machines'),list)

@@ -1,3 +1,4 @@
+import {previewHistory} from '/note-previews.js'
 import {noteRich,notePreview} from '/note-rich.js'
 import {noteSource} from '/note-source.js'
 import {noteRecorder} from '/note-recorder.js'
@@ -45,7 +46,7 @@ function listPreview(field){
 // and binds its requests to one coordinator, note version and account.
 // Serialize writes and commit the exact snapshot that was sent. A later
 // edit may already be visible by the time the coordinator acknowledges it.
-function noteSaver({read,write,valid,current,updated,notice}){
+function noteSaver({read,write,valid,current,updated,notice,savedLabel}){
   let timer,flight,failed,dead=false,dirtySince=0
   const paint=(text,error=false)=>{
     if(dead || !current()) return
@@ -59,7 +60,7 @@ function noteSaver({read,write,valid,current,updated,notice}){
     if(flight || failed) return
     if(!read().dirty){
       dirtySince=0
-      paint(read().existing?'Saved':'Autosave on')
+      paint(read().existing?savedLabel():'Autosave on')
       return
     }
     if(!valid()) return paint('Unsaved')
@@ -122,7 +123,7 @@ export function noteRoute(portal=false){
   return {read,show,list}
 }
 
-export function notePage(host,{recordingKey,note,autosave,attachmentsV1,writing,references,portal=false,pointer,request,filters,refresh,closed}){
+export function notePage(host,{recordingKey,note,autosave,publishV1,previewHistoryV1,attachmentsV1,writing,references,portal=false,pointer,request,filters,refresh,closed,reopen}){
   const page=document.createElement('section')
   page.className='note-page'
   page.setAttribute('aria-label',note?'Edit note':'New note')
@@ -132,19 +133,67 @@ export function notePage(host,{recordingKey,note,autosave,attachmentsV1,writing,
   const top=scroll?.scrollTop||0
   let row=note,editor,didSave=false,closedPage=false,copyId
   const active=()=>!closedPage && page.isConnected
-  const back=()=>{
+  // Media and local drafts belong to this editor, even while another page
+  // owns the workspace. Never copy their contents to a global store.
+  let parked=false,position=0
+  const bar=document.createElement('div')
+  bar.className='alert ne-background'
+  bar.setAttribute('role','group')
+  bar.setAttribute('aria-label','Notes')
+  bar.innerHTML='<span><strong role="status"></strong><span role="timer"></span></span><button type="button" hidden>Stop recording</button><button type="button">Return to note</button>'
+  const [info,stop,show]=bar.children
+  const [label,timer]=info.children
+  show.onclick=()=>{if(parked && active()) reopen()}
+  function onActivity(){
+    if(!parked || !active()) return
+    const work=editor.activity
+    const message=work?.label||'Note ready'
+    if(label.textContent!==message) label.textContent=message
+    timer.textContent=work?.duration||''
+    if(!work?.stop && document.activeElement===stop) show.focus({preventScroll:true})
+    stop.hidden=!work?.stop
+    const action=work?.cancel?'Cancel recording':'Stop recording'
+    if(stop.textContent!==action) stop.textContent=action
+    stop.onclick=work?.stop||null
+  }
+  function park(){
+    const alerts=document.getElementById('alerts')
+    if(!active() || !alerts || !reopen || !editor.activity) return false
+    if(parked) return true
+    editor.suspend()
+    position=scroll?.scrollTop||0
+    parked=page.inert=page.hidden=true
+    document.body.append(page)
+    alerts.prepend(bar)
+    onActivity()
+    return true
+  }
+  function resume(){
+    if(!parked || !active()) return
+    parked=page.inert=page.hidden=false
+    bar.remove()
+    host.append(page)
+    route.show(row?.id,true)
+    // The shell resets scrolling at the end of its synchronous page render.
+    queueMicrotask(()=>{if(scroll && active() && !parked) scroll.scrollTop=position})
+    const heading=page.querySelector('.ne-title')
+    heading.tabIndex=-1
+    heading.focus({preventScroll:true})
+  }
+  const back=resume=>{
     if(!active()) return
-    editor?.requestClose()
+    editor?.requestClose(resume)
   }
   const close=(leaving=false)=>{
     if(closedPage) return
     closedPage=true
+    bar.remove()
     editor?.dispose()
     page.remove()
     window.removeEventListener('beforeunload',guard)
     if(leaving) return
     route.list()
-    closed(row?.id,didSave)
+    closed(row?.id,didSave,publishV1?!!row && !row.draft:undefined)
     if(prev?.isConnected) prev.focus({preventScroll:true})
     if(scroll) scroll.scrollTop=top
   }
@@ -155,13 +204,13 @@ export function notePage(host,{recordingKey,note,autosave,attachmentsV1,writing,
     row=next
     copyId=undefined
     didSave=true
-    if(route.read()) route.show(row.id,true)
+    if(!parked && route.read()) route.show(row.id,true)
   }
   async function save(text,asCopy=false){
     if(!active()) throw Error('Reopen Notes before saving.')
     if(!row || asCopy) copyId??=crypto.randomUUID()
     const action=row && !asCopy?{op:'edit',id:row.id,version:row.version}:{op:'create'}
-    const checkpoint=autosave?{checkpoint:true,...(action.op==='create'?{draftId:copyId}:{})}:{}
+    const checkpoint=autosave?{checkpoint:true,...(publishV1?{draft:true}:{}),...(action.op==='create'?{draftId:copyId}:{})}:{}
     let result
     try{
       result=await request({...filters(),...action,...checkpoint,kind:'notes',text})
@@ -183,11 +232,29 @@ export function notePage(host,{recordingKey,note,autosave,attachmentsV1,writing,
       didSave=true
     }
   }
+  const publish=publishV1?async()=>{
+    if(!row || !active()) throw Error('Save a draft before publishing.')
+    if(!row.draft) return
+    const {saved}=await request({op:'publish',kind:'notes',id:row.id,version:row.version})
+    if(!active()) return
+    if(!saved?.version || saved.id!==row.id || saved.draft || saved.text!==row.text)
+      throw Error('Could not verify publication. Reopen Notes to check the latest version.')
+    accept(saved)
+  }:undefined
+  const runs=previewHistoryV1?{
+    row:()=>row,
+    request:data=>request({...data,id:row.id}),
+    async start(data){
+      if(!row) await save('')
+      if(!active() || !row) throw Error('Reopen your draft to generate a preview.')
+      return request({...data,op:'previewStart',id:row.id,version:row.version})
+    }
+  }:undefined
   host.append(page)
   const body=document.createElement('div')
   page.append(body)
   try{
-    editor=noteEditor(body,{recordingKey,existing:!!note,text:note?.text||'',writing,references,autosave:!!autosave,save,close,
+    editor=noteEditor(body,{recordingKey,onActivity,existing:!!note,text:note?.text||'',writing,references,autosave:!!autosave,save,close,publish,runs,isDraft:()=>row?.draft,
       files:autosave && attachmentsV1?{
         limits:attachmentsV1,list:()=>row?.attachments||[],
         source:()=>row?.text||'',
@@ -202,7 +269,7 @@ export function notePage(host,{recordingKey,note,autosave,attachmentsV1,writing,
           }
           if(!row && data.action==='write') copyId??=crypto.randomUUID()
           const target=row?{id:row.id,...(['write','remove'].includes(data.action)?{version:row.version}:{})}:{draftId:copyId}
-          const result=await request({op:'attachment',...data,...target})
+          const result=await request({op:'attachment',...data,...target,...(publishV1 && ['write','remove'].includes(data.action)?{draft:true}:{})})
           if(!active()) throw Error('Reopen Notes to check this file.')
           if(result.saved){
             const next=result.saved
@@ -227,11 +294,11 @@ export function notePage(host,{recordingKey,note,autosave,attachmentsV1,writing,
     if(scroll) scroll.scrollTop=0
     window.addEventListener('beforeunload',guard)
   }catch(e){close(true);throw e}
-  return {requestClose:back,dispose:()=>close(true),get dirty(){return editor.dirty},
+  return {requestClose:back,park,resume,get parked(){return parked},dispose:()=>close(true),get dirty(){return editor.dirty},
     get id(){return row?.id||'new'},get busy(){return editor.busy},restore:()=>route.show(row?.id,true)}
 }
 
-export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,references,save,close,generate,configure,files,autosave=false}){
+export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text,writing,references,save,close,generate,configure,files,publish,runs,isDraft,autosave=false}){
   editors.get(host)?.dispose()
   const root=document.createElement('div')
   root.className='note-editor'
@@ -301,7 +368,7 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
             <button type="button" class="ne-btn ne-unset">Use note instead</button>
           </div>
           <label class="ne-instruct" hidden><span>Additional instructions (optional)</span><textarea class="ne-instructions" maxlength="2000" rows="2" dir="auto" placeholder="For example, turn these ideas into a project update"></textarea></label>
-          <label class="ne-consent"><input type="checkbox" autocomplete="off"><span></span></label>
+          <p class="ne-scope"></p>
           <button class="ne-btn ne-generate" type="button">Generate preview</button>
         </div>
         <div class="ne-result" hidden>
@@ -322,6 +389,14 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
           </div>
         </div>
       </details>
+      <details class="ne-history" hidden>
+        <summary>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l4 2"/></svg>
+          <span>AI previews</span><span class="ne-history-count" role="status"></span>
+        </summary>
+        <div class="ne-history-list"></div>
+        <div class="ne-history-status" role="status"></div>
+      </details>
       <div class="ne-foot">
         <button class="ne-btn ne-cancel" type="button">Cancel</button>
         <button class="ne-btn ne-primary ne-save" type="button">Save note</button>
@@ -338,7 +413,7 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
   const find=name=>root.querySelector('.ne-'+name)
   const draft=find('draft'),preview=find('result textarea'),undo=find('undo')
   const sample=find('passage textarea'),includes=find('includes'),drawingText=find('drawing-text')
-  const tools=find('write'),consent=find('consent input'),create=find('generate')
+  const tools=find('write'),create=find('generate')
   const body=find('body'),review=find('confirm'),status=find('status'),submit=find('save')
   const {enabled,canCustomize:custom}=writing||{}
   let {name,external,revision}=writing||{},provider,native,machine,overrides,optionError
@@ -348,14 +423,14 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
   find('confirm p').id=radioGroup+'-warning'
   find('keep').setAttribute('aria-describedby',find('confirm p').id)
   let disposed=false,saving=false,generating=false,original,addition,source,added,confirming,formatted
-  let passage,fromPassage=false,transcript,mentions,approvedInstructions,reading
+  let passage,fromPassage=false,transcript,mentions,reading,historyView,reviewed
   const current=()=>!disposed && root.isConnected && root.parentNode===host
   const valid=()=>draft.value.length<=max && !!draft.value.trim()
   // A saved note keeps its identity and files even when all text is cleared.
   // Generation and saving a new copy still require nonempty text.
   const canSave=()=>existing?draft.value.length<=max:valid()
-  const hasPreview=()=>!find('result').hidden && !!preview.value.trim() && added!==preview.value
-  let transferring=false,attachments
+  const hasPreview=()=>!find('result').hidden && (!reviewed || preview.value!==reviewed.text) && !!preview.value.trim() && added!==preview.value
+  let transferring=false,attachments,publishing=false,pendingFiles=0
   const blocked=()=>!current() || saving || transferring || !!confirming
   const announce=(message='',error=false)=>{
     if(!current()) return
@@ -363,46 +438,49 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
     status.textContent=message
     if(error && !confirming) status.scrollIntoView({block:'nearest'})
   }
+  const stalePreview=()=>!!reviewed && runs.row()?.version!==reviewed.version
   function paint(){
     find('count').textContent=draft.value.length.toLocaleString()+' / 5,000'
     undo.hidden=!addition
     find('copy-note').disabled=!valid()
-    submit.disabled=saving || transferring || !canSave()
-    submit.textContent=saving?'Saving…':'Save note'
-    const limit=passage && (passage.text.length>max?'Shorten the excerpt to 5,000 characters before sending.':
+    submit.disabled=saving || transferring || !!(runs && generating) || !canSave()
+    submit.textContent=publish?(publishing?'Publishing…':'Publish'):saving?'Saving…':'Save note'
+    const limit=passage && (passage.original && passage.original!==draft.value?'The note changed. Select the passage again before sending.':
+      passage.text.length>max?'Shorten the excerpt to 5,000 characters before sending.':
       !passage.text.trim()?'Enter some text to send.':'')
     find('excerpt-error').hidden=!limit
     find('excerpt-error').textContent=limit||''
-    const ready=!!name && !!revision && !optionError && !scanning && !generating && !reading && !limit
+    const ready=!!name && !!revision && !optionError && !historyView?.running() && !scanning && !generating && !reading && !limit
     includes.disabled=!!reading || generating || !find('result').hidden
     sample.readOnly=!passage?.editable || includes.disabled
     find('excerpt-controls').hidden=sample.readOnly
-    create.disabled=!ready || (!passage && !valid()) || !consent.checked || (mode==='custom' && !instructions.value.trim())
-    find('replace').hidden=!passage?.original || !!passage.drawing
-    find('replace').disabled=passage?.original!==draft.value
+    create.disabled=!find('result').hidden || !ready || (!passage && !valid()) || (mode==='custom' && !instructions.value.trim())
+    const selected=reviewed?reviewed.range:passage
+    find('replace').hidden=!selected?.original || !!selected.drawing
+    find('replace').disabled=stalePreview() || selected?.original!==draft.value
     highlight()
     transcript?.setBusy(generating || !find('result').hidden)
     find('unset').hidden=generating || !find('result').hidden
-    consent.disabled=!ready
     find('providers').disabled=generating || scanning
     find('modes').disabled=generating
     instructions.disabled=generating
-    if(!consent.checked) approvedInstructions=undefined
     if(mentions && mentions.element.inert!==generating){
       mentions.element.inert=generating
       mentions.refresh()
     }
-    create.textContent=generating?'Generating…':'Generate preview'
+    create.textContent=generating || historyView?.running()?'Generating…':'Generate preview'
     find('changed').textContent=fromPassage?
       'The transcript changed after this preview. Check the source before adding text.':
       'The note has changed since this request. Review before adding text.'
     find('changed').hidden=passage?.original?passage.original===draft.value:fromPassage?!!passage:draft.value===source
-    if(passage?.original) find('changed').textContent='The selected note changed. Replacement is unavailable. Select the passage again for a new preview.'
+    if(reviewed){
+      find('changed').hidden=runs.row()?.version===reviewed.version && original===draft.value
+      find('changed').textContent='The note has changed since this preview. Review before adding text.'
+    }else if(passage?.original) find('changed').textContent='The selected note changed. Replacement is unavailable. Select the passage again for a new preview.'
   }
   function changed(){
     rich.sync()
     saver?.changed()
-    consent.checked=false
     added=undefined
     paint()
     if(draft.value.length>max) announce('Shorten the note to 5,000 characters before saving.',true)
@@ -499,21 +577,14 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
     drawingText.textContent=show?'Hide diagram text':'Show diagram text'
   }
   drawingText.onclick=()=>showDiagramText(sample.hidden)
-  // Changing the excerpt or destination always clears the prior consent.
   function choosePassage(value){
     const prior=passage
     passage=value
-    consent.checked=false
-    const content=value?.original?'only this note selection':value?.transcript?'only the transcript excerpt shown here':
-      value?'only the selected text shown here':'the full note text'
-    const label=content+(mentions?', instructions and selected references':custom?' and any instructions':'')
+    const content=value?.original?'Selection':value?.transcript?'Transcript excerpt':value?'Selected content':'Full note text'
     const destination=machine?name+' on '+machine.name:name
     sample.setAttribute('aria-label',!value || value.transcript?'Selected transcript passage':
       value.original?'Selected note text':value.label)
-    find('consent span').textContent=!name?'Choose a model to review where your text will go.':native?
-      'I agree to send '+label+' to '+destination+' through its signed-in CLI. This external agent runs in an isolated temporary workspace for this preview. Charges may apply.':external?
-      'I agree to send '+label+' to '+destination+', an external provider. Charges may apply.':
-      'I agree to send '+label+' to '+destination+' for local processing.'
+    find('scope').textContent=name?content+' → '+destination+(external?'. Your provider’s rates and limits apply.':' · Local'):'Choose a provider.'
     find('passage-title').textContent=value?value.label+' · '+value.text.length.toLocaleString()+' characters':''
     if(sample.value!==(value?.text||'')){
       sample.value=value?.text||''
@@ -615,7 +686,6 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
       input.onchange=async()=>{
         if(includes.disabled || blocked()) return
         const previous=passage
-        consent.checked=false
         reading=true
         paint()
         try{
@@ -660,7 +730,7 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
       'Saved model unavailable. Choose a model to continue.':
       !writing?.providers?.length?'Scan this computer to find compatible models.':
       writing.preferred && writing.preferred!=='auto'?'Default for Notes · '+(writing.preferredName||'Saved model'):
-      'Following Agent when compatible. Each preview still needs your approval.'
+      'Following Agent when compatible.'
     const fields=find('options')
     fields.replaceChildren()
     writingOptions(fields,machine && choice?.options,keep,(values,error)=>{
@@ -694,7 +764,6 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
   async function preference(action){
     if(!custom || remote() || scanning || generating || blocked() || !find('result').hidden || !configure) return
     scanning=true
-    consent.checked=false
     find('providers').disabled=true
     paint()
     announce(action==='scan'?'Checking this coordinator…':'Saving your preference…')
@@ -715,7 +784,7 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
   find('follow').onclick=()=>preference('auto')
   target.onchange=()=>loadMachine()
   picker.onchange=()=>writer()
-  instructions.oninput=()=>{consent.checked=false;paint()}
+  instructions.oninput=paint
   if((custom || enabled===true && name && revision && typeof external==='boolean') && typeof generate==='function'){
     tools.hidden=false
     find('providers').hidden=!custom
@@ -739,7 +808,6 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
       Object.assign(input,{type:'radio',name:radioGroup,checked:value===mode,value})
       input.onchange=()=>{
         mode=value
-        consent.checked=false
         find('description').textContent=hint
         find('instruct span').textContent=mode==='custom'?'Your instructions':'Additional instructions (optional)'
         paint()
@@ -749,7 +817,7 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
     }
   }
   function readInstructions(){
-    if(passage && (passage.valid?.()===false || passage.text!==sample.value))
+    if(passage && (passage.original && passage.original!==draft.value || passage.valid?.()===false || passage.text!==sample.value))
       throw Error('The selection changed. Select it again before sending.')
     if(!custom || find('instruct').hidden) return ''
     if(!tools.open || tools.hidden || find('plan').hidden) throw Error('Open Writing tools to review your instructions.')
@@ -758,35 +826,38 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
     if(value.length>promptLimit(value)) throw Error('Use up to 2,000 characters of instructions and 10,000 in total with references.')
     return value
   }
-  function reviewAgain(error){
-    consent.checked=false
-    approvedInstructions=undefined
-    announce(error.message||'Check your instructions and references before continuing.',true)
-    paint()
-  }
-  consent.onchange=()=>{
-    try{approvedInstructions=consent.checked?readInstructions():undefined}
-    catch(error){return reviewAgain(error)}
-    paint()
-  }
   create.onclick=async()=>{
-    if(blocked() || tools.hidden || !tools.open || generating || !consent.checked || (!passage && !valid()) || !find('result').hidden) return
+    if(blocked() || tools.hidden || !tools.open || generating || (!passage && !valid()) || !find('result').hidden) return
     if(create.disabled || !revision) return
     let directions
     try{
       directions=readInstructions()
-      if(directions!==approvedInstructions) throw Error('Your instructions changed. Review them and confirm again.')
-    }catch(error){return reviewAgain(error)}
+    }catch(error){return announce(error.message,true)}
     const selectionAtRequest=passage
     fromPassage=!!selectionAtRequest
     source=selectionAtRequest?.text??draft.value
     generating=true
-    consent.checked=false
     paint()
     announce('Generating a preview. You can keep editing the note.')
+    let started=false
     try{
-      const result=await generate({mode,text:source,revision,consent:true,
-        ...(custom?{provider,instructions:directions,...overrides,...(remote()?{target:machine.id}:{}),...(native?{workerConsent:true}:{})}:{})})
+      // Generate is the explicit one-time send action for the visible scope.
+      const options={mode,text:source,revision,consent:true,
+        ...(custom?{provider,instructions:directions,...overrides,...(remote()?{target:machine.id}:{}),...(native?{workerConsent:true}:{})}:{})}
+      if(historyView){
+        const captured=draft.value
+        await saver.flush()
+        if(!current()) return
+        if(captured!==draft.value || original!==captured || passage!==selectionAtRequest || directions!==readInstructions())
+          throw Error('The note or selection changed. Review it and generate again.')
+        const part=selectionAtRequest
+        if(part) options.selection=part.original?
+          {kind:part.drawing?'diagram':'text',start:part.start,end:part.end}:
+          {kind:part.transcript?'transcript':part.media||part.includes?'media':'excerpt'}
+        started=await historyView.start(options)
+        return
+      }
+      const result=await generate(options)
       if(!current()) return
       if(selectionAtRequest && (passage!==selectionAtRequest || selectionAtRequest.valid?.()===false)){
         announce(selectionAtRequest.transcript?'The transcript changed. Select a passage again for a fresh preview.':
@@ -809,7 +880,15 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
       if(current()) announce(e?.message||'Couldn’t generate a preview. Your note is unchanged.',true)
     }finally{
       generating=false
-      if(current()) paint()
+      if(current()){
+        if(runs?.row() && !existing){saved('');saver.changed()}
+        paint()
+        if(closeAfterStart){
+          const resume=closeAfterStart.resume
+          closeAfterStart=undefined
+          if(started) requestClose(resume)
+        }
+      }
     }
   }
   const selected=()=>preview.selectionStart!==preview.selectionEnd
@@ -821,7 +900,7 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
     find('placement').textContent=hasTasks(excerpt())?
       'Review each task. Insert keeps the checklist on separate lines at the cursor or after the current line.':
       'Edit or select part of the preview. Insert adds text after the note’s cursor or selection.'
-    find('format').hidden=mode!=='actions' || !formatted && !listPreview(preview)
+    find('format').hidden=(reviewed?.mode??mode)!=='actions' || !formatted && !listPreview(preview)
     format.textContent=formatted?'Undo formatting':part?'Convert selected lines':'Convert list to checklist'
     find('append').textContent=part?'Append selection':'Append to note'
     find('insert').textContent=part?'Insert selection':'Insert at cursor'
@@ -831,7 +910,7 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
   preview.oninput=()=>{formatted=undefined;selection()}
   preview.onselect=preview.onselectionchange=selection
   format.onclick=()=>{
-    if(blocked() || find('result').hidden || mode!=='actions') return
+    if(blocked() || find('result').hidden || (reviewed?.mode??mode)!=='actions') return
     const undoing=!!formatted,edit=formatted||listPreview(preview)
     if(!edit) return
     if(!undoing && edit.after.length>max) return announce('Select fewer list items to fit the 5,000-character preview.',true)
@@ -848,9 +927,10 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
     announce('Text added to the note. You can undo this insertion.')
   }
   find('replace').onclick=()=>{
-    if(blocked() || find('result').hidden || !passage?.original || draft.value!==passage.original) return
-    const {start,end,original:before}=passage,value=excerpt()
-    if(!value.trim() || before.slice(start,end)!==passage.text) return
+    const range=reviewed?reviewed.range:passage
+    if(blocked() || stalePreview() || find('result').hidden || !range?.original || draft.value!==range.original) return
+    const {start,end,original:before}=range,value=excerpt()
+    if(!value.trim() || before.slice(start,end)!==range.text) return
     const after=before.slice(0,start)+value+before.slice(end)
     if(after.length>max) return announce('Choose a shorter preview to stay within 5,000 characters.',true)
     draft.value=after
@@ -878,13 +958,22 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
   find('reset').onclick=()=>{
     if(blocked()) return
     preview.value=''
+    if(reviewed){
+      reviewed=undefined
+      historyView.deselect()
+      find('result').hidden=true
+      find('caption').textContent=''
+      added=formatted=undefined
+      paint()
+      announce()
+      return
+    }
     source=added=formatted=undefined
     fromPassage=false
     find('caption').textContent=''
     find('instruct').before(find('passage'))
     find('result').hidden=true
     find('plan').hidden=false
-    consent.checked=false
     paint()
     announce('Preview discarded.')
     find('choices input:checked').focus()
@@ -896,6 +985,7 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
   const dialog=root.closest('dialog')
   const keyTarget=dialog||root
   const shortcut=event=>{
+    if(root.closest('[inert]')) return
     if((event.metaKey||event.ctrlKey) && event.key.toLowerCase()==='s' && !event.isComposing){
       event.preventDefault()
       if(!event.repeat && !blocked() && canSave()){
@@ -905,6 +995,7 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
     }
   }
   const escape=event=>{
+    if(root.closest('[inert]')) return
     if(event.key==='Escape' && !event.isComposing && !event.defaultPrevented){
       event.preventDefault()
       if(!event.repeat) requestClose()
@@ -914,8 +1005,8 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
   keyTarget.addEventListener('keydown',escape)
   keyTarget.addEventListener('keydown',shortcut)
   dialog?.addEventListener('close',closed)
-  const askMedia=tools.hidden?undefined:(value,event)=>reviewSelection({...value,editable:true},event)
-  const recorder=noteRecorder(root.querySelector('.note-audio'),{recordingKey,ask:askMedia,
+  const askMedia=tools.hidden?undefined:(value,event)=>reviewSelection({...value,media:true,editable:true},event)
+  const recorder=noteRecorder(root.querySelector('.note-audio'),{recordingKey,ask:askMedia,onActivity,
     dismiss:()=>media.hide('audio'),insert(value){
     const at=draft.selectionEnd,stamp=/^\[\d+:\d+\]$/.test(value)
     const prefix=at && !/\s/.test(draft.value[at-1])?(stamp?' ':'\n'):''
@@ -925,7 +1016,7 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
     if(!generating && !saving && !status.classList.contains('ne-error')) announce()
   }})
   transcript=noteSource(find('source'),{
-    blocked,canReview:!tools.hidden,canAsk:custom,dismiss:()=>media.hide('source'),
+    blocked,onActivity,canReview:!tools.hidden,canAsk:custom,dismiss:()=>media.hide('source'),
     insert:value=>{
       const at=draft.selectionEnd
       return insert((at && !/\s/.test(draft.value[at-1])?'\n':'')+value+(/\S/.test(draft.value[at]||'')?'\n':''))
@@ -953,6 +1044,7 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
   function dispose(){
     if(disposed) return
     disposed=true
+    historyView?.dispose()
     saver?.dispose()
     attachments?.dispose()
     keyTarget.removeEventListener('keydown',escape)
@@ -971,7 +1063,6 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
     find('drawing-preview').replaceChildren()
     includes.replaceChildren()
     draft.value=preview.value=instructions.value=''
-    approvedInstructions=undefined
     text=original=addition=source=added=confirming=formatted=undefined
     status.textContent=find('caption').textContent=''
     root.remove()
@@ -992,31 +1083,43 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
     const saveOnly=action==='save',audio=recorder.busy
     saver?.idle()
     confirming=action
-    const title=saveOnly?'Save the note and close?':'Discard unsaved work?'
+    const title=action==='discard'?'Discard unsaved edits?':saveOnly?(publish?'Publish the note and close?':'Save the note and close?'):publish?'Close the editor?':'Discard unsaved work?'
     review.setAttribute('aria-label',title)
     find('confirm .ne-title').textContent=title
     find('confirm p').textContent=[
-      !saveOnly && draft.value!==original?'Your edits won’t be saved.':'',
+      !saveOnly && draft.value!==original?(publish && action!=='discard'?'Your note will be saved as a draft.':'Your edits won’t be saved.'):'',
       transcript.dirty?'Closing clears the transcript. Only excerpts you inserted stay in the note.':'',
       audio?'Stop recording and check the local audio or video file before leaving. Closing can lose the last part. Encrypted recovery chunks may remain on this device.':'',
       hasPreview()?'Preview text you haven’t added will be lost.':'',
       generating?'The preview request may still finish. Its result won’t be kept.':''
     ].filter(Boolean).join(' ')
-    find('accept').textContent=saveOnly?(audio?'Save note and close':'Save note only'):'Discard and close'
+    find('accept').textContent=action==='discard'?'Discard and close':publish?(saveOnly?'Publish and close':'Close editor'):saveOnly?(audio?'Save note and close':'Save note only'):'Discard and close'
     body.inert=true
     review.hidden=false
     find('keep').focus()
   }
-  function requestClose(){
-    if(transferring) return announce("Finish or cancel the file transfer first.")
+  let closeAfterStart,afterConfirm,failedSave=false
+  function requestClose(resume){
+    if(fileBusy() || transcript.reading) return announce('Finish or cancel the file transfer first.')
     if(!current() || saving) return
     if(confirming) return keep()
-    if(saver?.pending) return announce('Finishing your save. Try again in a moment.')
-    if(transcript.dirty || draft.value!==original || recorder.busy || generating || hasPreview()) return ask('close')
+    if(runs && generating){
+      closeAfterStart={resume}
+      return announce('Starting preview…')
+    }
+    if(failedSave && draft.value!==original){afterConfirm=resume;return ask('discard')}
+    if(!publish && saver?.pending) return announce('Finishing your save. Try again in a moment.')
+    if(transcript.dirty || recorder.busy || generating || hasPreview() || !publish && draft.value!==original){
+      afterConfirm=resume
+      return ask('close')
+    }
+    if(publish && (saver?.pending || draft.value!==original)) return void commit(false,true,resume)
     finish()
+    resume?.()
   }
-  async function commit(asCopy=false){
+  async function commit(asCopy=false,draftOnly=false,resume){
     if(!current() || saving || transferring || !canSave() || (asCopy && !valid())) return
+    publishing=!!publish && !draftOnly && !asCopy
     saving=true
     // Stop only after confirmation. Keep the take available if saving fails.
     if(recorder.busy) recorder.stop?.()
@@ -1024,11 +1127,16 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
     review.hidden=true
     body.inert=true
     paint()
-    announce('Saving note…')
+    announce(publishing?'Publishing…':'Saving note…')
     try{
       if(!saver || asCopy) await save(draft.value,asCopy)
-      else await saver.flush()
+      else{
+        await saver.flush()
+        if(draft.value!==original) throw Error('Finish editing before leaving this note.')
+      }
+      if(publishing) await publish()
     }catch(e){
+      publishing=false
       if(!current()) return
       body.inert=false
       saving=false
@@ -1037,7 +1145,10 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
       rich.focus({preventScroll:true})
       return
     }
-    if(current()) finish()
+    if(current()){
+      finish()
+      resume?.()
+    }
   }
   find('copy-note').onclick=()=>{
     if(!blocked() && valid() && !saver?.pending && !recorder.busy && !transcript.dirty && !generating && !hasPreview())
@@ -1047,8 +1158,12 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
   find('keep').onclick=keep
   find('accept').onclick=()=>{
     if(!current() || saving) return
-    if(confirming==='save') void commit()
-    else if(confirming==='close') finish()
+    if(confirming==='discard'){finish();afterConfirm?.()}
+    else if(confirming==='save') void commit()
+    else if(confirming==='close'){
+      if(publish && (saver?.pending || draft.value!==original)) void commit(false,true,afterConfirm)
+      else{finish();afterConfirm?.()}
+    }
   }
   submit.onclick=()=>{
     if(blocked() || !canSave()) return
@@ -1057,16 +1172,18 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
   }
   if(root.closest('.note-page')){
     find('back').hidden=false
-    find('back').onclick=requestClose
+    find('back').onclick=()=>requestClose()
     find('icon').hidden=true
   }
-  find('cancel').onclick=requestClose
+  if(publish) find('cancel').textContent='Close'
+  find('cancel').onclick=()=>requestClose()
   find('title').textContent=existing?'Edit note':'New note'
   draft.value=text
   original=draft.value
   draft.setSelectionRange(original.length,original.length)
   function saved(value){
     original=value
+    failedSave=false
     existing=true
     find('copy-note').hidden=true
     find('title').textContent='Edit note'
@@ -1079,6 +1196,7 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
     write:async value=>{
       try{await save(value)}
       catch(error){
+        failedSave=true
         if(current() && [404,409].includes(error.status)){
           find('copy-note').hidden=false
           announce(error.message,true)
@@ -1086,7 +1204,7 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
         throw error
       }
     },
-    notice:find('sync')
+    notice:find('sync'),savedLabel:()=>publish?isDraft()?'Draft saved':'Published':'Saved'
   }):undefined
   const hasWorkflow=()=>mentions && references.allowed?.()!==false && references().some(item=>item.kind==='Workflow')
   const workflow=hasWorkflow()?()=>{
@@ -1132,7 +1250,7 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
     }
     const ready=import('/note-attachments.js').then(({noteAttachments})=>{
       if(!current()) return
-      attachments=noteAttachments(find('files'),{...files,blocked,lock,place:media.files,ask:askMedia,checkpoint:async()=>{
+      attachments=noteAttachments(find('files'),{...files,blocked,lock,onActivity,place:media.files,ask:askMedia,checkpoint:async()=>{
         if(!existing && draft.value && !draft.value.trim()) rich.replaceRange(0,draft.value.length,'')
         if(draft.value.length>max) throw Error('Shorten the note before attaching files.')
         lock(true)
@@ -1144,7 +1262,9 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
     const add=(items,at=rich.selection()?.end??draft.selectionEnd)=>{
       const selected=Array.from(items)
       const anchor=!existing && !draft.value.trim()?0:Math.min(at,draft.value.length)
+      pendingFiles++
       void ready.then(api=>{if(current()) return api?.add(selected,anchor)})
+        .finally(()=>{pendingFiles--;onActivity?.()})
     }
     filePicker.disabled=false
     filePicker.onchange=()=>{add(filePicker.files,uploadAt);filePicker.value=''}
@@ -1156,7 +1276,7 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
       if(type!=='dragover' && !blocked()) add(data.files,type==='drop'?rich.dropPosition(event):undefined)
     },true)
   }
-  const commands=noteCommands(root,rich,draft,{id:radioGroup+'-commands',announce,blocked,workflow,media,attach,
+  const commands=noteCommands(root,rich,draft,{id:radioGroup+'-commands',announce,blocked,workflow,media,attach,onActivity,
     pause:()=>{selectingCommand=true;saver?.idle()},
     resume:()=>{selectingCommand=false;saver?.changed()},
     write:tools.hidden?null:()=>{
@@ -1170,13 +1290,55 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
       }else find('choices input:checked').focus()
     }
   })
+  if(runs && saver){
+    find('history-list').before(find('result'))
+    find('reset').textContent='Close preview'
+    historyView=previewHistory({runs,find,current,paint,announce,modes,
+      canSwitch:()=>!blocked() && !hasPreview(),
+      show(row){
+        const {kind,start,end}=row.selection||{}
+        const replace=kind==='text' && runs.row()?.version===row.version && draft.value===original &&
+          Number.isInteger(start) && Number.isInteger(end) && start>=0 && start<end && end<=original.length
+        reviewed={...row,range:replace?{original,start,end,text:original.slice(start,end)}:undefined}
+        preview.value=row.text
+        added=formatted=undefined
+        find('caption').textContent=[modes[row.mode]?.[0],row.name,row.machine,row.model,row.effort].filter(Boolean).join(' · ')
+        find('result').hidden=false
+        selection()
+        paint()
+      }
+    })
+  }
   document.addEventListener('selectionchange',highlight)
   draft.addEventListener('select',highlight)
   changed()
   rich.focus({preventScroll:true})
+  const fileBusy=()=>!!(transferring || pendingFiles || attachments?.busy || commands.reading)
   const editor={dispose,requestClose,
-    get dirty(){return !disposed && (transferring || draft.value!==original || generating || recorder.busy || hasPreview() || transcript.dirty || !!saver?.pending)},
-    get busy(){return !disposed && (transferring || saving || generating || recorder.busy || !!saver?.pending)}}
+    suspend(){
+      closeAfterStart=undefined
+      commands.hide()
+      for(const player of root.querySelectorAll('audio,video')) if(!player.srcObject) player.pause()
+    },
+    get activity(){
+      if(disposed || saving || confirming) return
+      if(recorder.busy){
+        const state=recorder.state||root.querySelector('.note-recorder')?.dataset.state
+        if(state==='recording' || state==='paused'){
+          const action=state==='paused'?'Recording paused':'Recording'
+          return {label:[action,recorder.sources].filter(Boolean).join(' · '),duration:recorder.duration,stop:recorder.stop}
+        }
+        if(state==='asking') return {label:'Waiting for access',stop:recorder.stop,cancel:true}
+        if(state!=='ready') return {label:'Finishing recording'}
+      }
+      if(fileBusy()) return {label:transferring || pendingFiles?'Saving files…':'Loading file…'}
+      if(transcript.reading) return {label:'Reading transcript…'}
+      if(attachments?.failed && root.closest('.note-page[hidden]')) return {label:'Check file transfer'}
+      if(recorder.busy) return {label:'Recording ready'}
+      if(transcript.dirty) return {label:'Transcript in progress'}
+    },
+    get dirty(){return !disposed && (this.busy || draft.value!==original || hasPreview() || transcript.dirty)},
+    get busy(){return !disposed && (fileBusy() || saving || generating || recorder.busy || !!transcript.reading || !!saver?.pending)}}
   editors.set(host,editor)
   return editor
 }
@@ -1275,7 +1437,7 @@ function noteMedia(root,draft,rich,recorder,transcript,blocked,filePosition,read
 
 // The query lives at the caret so keyboard, dictation and touch input all
 // edit the same string. Only a completed choice replaces its exact range.
-function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,workflow,media,attach}){
+function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,workflow,media,attach,onActivity}){
   const events=new AbortController(),{signal}=events
   const menu=document.createElement('div')
   menu.id=id
@@ -1289,7 +1451,7 @@ function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,wo
   Object.assign(picker,{className:'ne-file',type:'file',hidden:true,accept:'.txt,.md,.markdown,.csv'})
   root.querySelector('.ne-body').append(menu,picker)
   const {surface}=rich
-  let query,field,frame,selected=0,matches=[],request,choosing=false
+  let query,field,frame,selected=0,matches=[],request,reading,choosing=false
   const record=mode=>{
     if(mode==='screen' && document.documentElement.dataset.lumaMeeting==='available'){
       const state=root.querySelector('.note-recorder')?.dataset.state
@@ -1336,6 +1498,7 @@ function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,wo
     if(!/\.(txt|md|markdown|csv)$/i.test(file.name) || file.size>max*4)
       return announce('Choose a text, Markdown or CSV file that fits in this note. Type /transcript for longer files.',true)
     try{
+      reading=snap
       const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()).replace(/\r\n?/g,'\n')
       if(signal.aborted || snap!==request || blocked()) return
       if(!text.trim() || /[\u0000-\u0008\u000b-\u001f]/.test(text)) throw Error()
@@ -1345,6 +1508,7 @@ function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,wo
       if(!signal.aborted && request===snap) announce('Couldn’t read that file. Choose a UTF-8 text file.',true)
     }finally{
       if(request===snap) request=undefined
+      if(reading===snap){reading=undefined;onActivity?.()}
     }
   }
   function hide(){
@@ -1486,5 +1650,5 @@ function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,wo
   window.addEventListener('resize',schedule,{signal})
   window.visualViewport?.addEventListener('resize',schedule,{signal})
   window.visualViewport?.addEventListener('scroll',schedule,{signal})
-  return {dispose(){events.abort();hide();request=picker.onchange=null;menu.remove();picker.remove()}}
+  return {hide,get reading(){return !!reading},dispose(){events.abort();hide();request=picker.onchange=null;menu.remove();picker.remove()}}
 }

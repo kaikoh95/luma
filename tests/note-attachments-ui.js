@@ -181,7 +181,7 @@ await portalFixture(async({page,hub,cloud,local,history,settled})=>{
   assert(existsSync(join(hub.noteFiles.root,entry.id)))
   await row.locator('.nf-confirm').click()
   await row.waitFor({state:'detached'})
-  assert(!existsSync(join(hub.noteFiles.root,entry.id)))
+  assert(existsSync(join(hub.noteFiles.root,entry.id)),'Keep the published file until publishing the removal')
   assert.equal(saved().attachments.length,2)
   // The last text can be cleared while keeping the note and its files.
   const prior=saved().id
@@ -189,6 +189,7 @@ await portalFixture(async({page,hub,cloud,local,history,settled})=>{
   await editor.locator('.ne-save').click()
   await desktop.locator('main .nl-card .nl-body').filter({hasText:'Untitled'}).waitFor()
   assert.equal(saved().text,'')
+  assert(!existsSync(join(hub.noteFiles.root,entry.id)),'Release the removed file after publication')
   assert.equal(saved().id,prior)
   assert.equal(saved().attachments.length,2)
   await page.reload()
@@ -199,10 +200,10 @@ await portalFixture(async({page,hub,cloud,local,history,settled})=>{
   assert(await remote.locator('.ne-save').isEnabled())
   await remote.locator('.ne-rich').fill('Changes')
   await remote.locator('.ne-rich').press('Control+s')
-  await remote.locator('.ne-sync').filter({hasText:/^Saved$/}).waitFor()
+  await remote.locator('.ne-sync').filter({hasText:/^Draft saved$/}).waitFor()
   assert.equal(saved().text,'Changes')
   await remote.locator('.ne-rich').fill('')
-  await remote.locator('.ne-sync').filter({hasText:/^Saved$/}).waitFor()
+  await remote.locator('.ne-sync').filter({hasText:/^Draft saved$/}).waitFor()
   assert.equal(saved().text,'')
   await remote.locator('.ne-save').click()
 
@@ -228,7 +229,7 @@ await portalFixture(async({page,hub,cloud,local,history,settled})=>{
   await page.locator('#new-note').click()
   await remote.locator('.ne-rich').fill('Temporary title')
   await remote.locator('.ne-rich').press('Control+s')
-  await remote.locator('.ne-sync').filter({hasText:/^Saved$/}).waitFor()
+  await remote.locator('.ne-sync').filter({hasText:/^Draft saved$/}).waitFor()
   const emptyId=saved().id
   await remote.locator('.ne-rich').fill('')
   await remote.locator('.ne-save').click()

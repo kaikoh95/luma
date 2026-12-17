@@ -9,7 +9,7 @@ export const unattended=new Set(['note','timer','launch','volume','window','maps
 export function eligible(device,proposal,direct=false){
   if(!device || device.shared!==false || device.platform==='web' || !proposal) return false
   const {action,value}=proposal
-  if(!unattended.has(action) && !(direct && ['clipboard','reminder'].includes(action))) return false
+  if(!unattended.has(action) && !(direct && ['clipboard','reminder','ask_ai'].includes(action))) return false
   const checked=validate(action,value,device)
   return checked.action===action && checked.value===value
 }
@@ -97,7 +97,7 @@ export function replayCommand({action,value}) {
     return 'Open '+browser+' and go to '+url
   }
   const formats={open_url:'Open ',launch:'Open ',note:'Note ',timer:'Timer ',clipboard:'Copy ',maps:'Map ',volume:'Set volume to ',
-    shortcut:'Run shortcut ',window:'Tile window ',reminder:'Remind me to '}
+    shortcut:'Run shortcut ',window:'Tile window ',reminder:'Remind me to ',ask_ai:'Ask device AI '}
   if(!Object.hasOwn(formats,action)) return ''
   return formats[action]+value+(action==='volume'?'%':action==='timer'?' seconds':'')
 }

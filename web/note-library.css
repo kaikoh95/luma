@@ -1,7 +1,7 @@
 .note-library{
   --nl-ink:var(--ink,#222724);--nl-paper:var(--surface,#fff);--nl-soft:var(--paper,#f7f8f6);
   --nl-dim:#596761;--nl-accent:#106457;--nl-tint:var(--mint,#e9f6f1);--nl-line:#dfe7e2;
-  --nl-pin:#a16515;--nl-gold:#fff2d9;--nl-danger:#9b3b2e;--nl-alert:#fff0ea;
+  --nl-pin:#87510e;--nl-gold:#fff2d9;--nl-danger:#9b3b2e;--nl-alert:#fff0ea;
   color:var(--nl-ink);font-size:14px;line-height:1.5;overflow-wrap:anywhere;min-width:0;
   container:library / inline-size
 }
@@ -62,7 +62,13 @@
 }
 .note-library .nl-head{gap:4px;margin:0 -7px 7px}
 .note-library .nl-head svg{color:inherit}
-.note-library .nl-date{flex:1;min-width:0;font-size:12px;line-height:1.4;color:var(--nl-dim);font-weight:460}
+.note-library .nl-meta{display:flex;align-items:center;flex-wrap:wrap;gap:3px 8px;flex:1;min-width:0}
+.note-library .nl-state{
+  padding:3px 8px;border-radius:999px;font-size:11.5px;line-height:1.35;font-weight:600;
+  color:var(--nl-accent);background:var(--nl-tint)
+}
+.note-library .nl-state.nl-draft{color:var(--nl-pin);background:var(--nl-gold)}
+.note-library .nl-date{min-width:0;font-size:12px;line-height:1.4;color:var(--nl-dim);font-weight:460}
 .note-library .nl-pin[aria-pressed=true]{color:var(--nl-pin);background:var(--nl-gold)}
 .note-library .nl-pin[aria-pressed=true] svg{fill:var(--nl-pin);stroke-width:1.45}
 .note-library .nl-head .nl-remove:hover{background:var(--nl-alert);color:var(--nl-danger)}
@@ -85,6 +91,13 @@
 }
 .note-library .nl-title{flex:1;min-width:0}
 .note-library .nl-title h2{font-size:17px;line-height:1.4;letter-spacing:-.03em;margin:0;font-weight:620;color:var(--nl-ink)}
+.note-library .nl-title .nl-meta{margin-top:4px}
+.note-library .nl-revisions{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px clamp(14px,4vw,26px);
+  background:var(--nl-soft);color:var(--nl-dim);font-size:13px
+}
+.note-library .nl-revision{flex:none;color:var(--nl-accent);font-weight:600;background:var(--nl-tint);padding-inline:12px}
+.note-library .nl-revision[aria-disabled=true]{opacity:.7;cursor:wait}
 .note-library .nl-bar button{min-height:40px;min-width:40px}
 .note-library .nl-bar .nl-edit{padding-inline:13px;background:var(--nl-tint);color:var(--nl-accent)}
 .note-library .nl-preview .nl-read{
@@ -179,6 +192,8 @@
   .note-library .nl-filters{gap:2px}
   .note-library .nl-filter{padding:6px 9px;min-height:40px;gap:5px;font-size:12.5px;border-radius:16px}
   .note-library .nl-head{gap:1px}
+  .note-library .nl-head .nl-meta{padding-block:5px}
+  .note-library .nl-date{font-size:11.5px}
   .note-library .nl-head button,.note-library .nl-clear,.note-library .nl-page{width:42px;height:44px;flex:none}
   .note-library .nl-head :is(.nl-edit,.nl-view) span{display:none}
   .note-library .nl-tag{min-height:36px}
@@ -196,6 +211,7 @@
   .note-library .nl-bar button{min-height:44px;min-width:44px}
   .note-library .nl-bar .nl-edit{padding-inline:9px}
   .note-library .nl-bar .nl-edit svg{display:none}
+  .note-library .nl-revision{min-height:42px}
 }
 
 .note-library .nl-attachments{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}

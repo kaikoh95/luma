@@ -2,13 +2,19 @@
 
 [Pairing](#direct-client-connections) · [Access](#authorization-and-claims) · [Agent](#agent-tasks) · [Clipboard](#shared-clipboard) · [Portal](#encrypted-web-workspace) · [tmux](#tmux-inventory-and-human-input)
 
+## Phone capabilities
+
+Pairing and subsequent phone reports include the supported action list. An owner phone may report `mobileAI: {apple:true}` on iOS or `mobileAI: {gemini:true}` on Android. A positive result and the `ask_ai` capability must both be present for the matching platform. A negative report withdraws model availability. Cross-account grants exclude this capability. Check online state before dispatch.
+
+The phone returns its answer as text. A supported action suggested by that model is a separate request that requires review. Keep a selected phone model bound to its device. If it disappears, ask the user to pick another provider. See [mobile setup](mobile.md) for per-platform actions.
+
 ## Live owner requests
 
 Agent descriptions expose an optional `interactive` list. An active owner turn can include `session.agent.handoff` with `id` and `kind` in state and watch results. Send `{op:"status",chatId,turnId}` to the sessions endpoint from the original workspace to get the live message and optional action, origin and machine. A browser request may include a canonical public HTTPS `website` matching its exact origin. Offer this address only as a user-activated external link. Returning from that site never submits a decision. Recheck this exact request before submission. Render all values as text.
 
 Send `{op:"respond",chatId,turnId,handoffId,decision}` with `answer` and a plain-text answer field for a question, `approve` for an approval or `continue` for a browser or computer handoff. Use `decline` to stop any request. Only the question response may include an answer field of 1 to 1,000 characters. Never retry a response automatically. Acknowledgement confirms receipt only. Read the final turn for the outcome.
 
-For `computer`, exact status includes `machineId`, `machine`, `action` and `canRequestScreen`. Recheck the requested, selected and actual target against the original account and online device before presenting an action. A screen request has its own permission and approval. End any pending request or active screen session on this coordinator before sending `continue`. Never submit credentials, screen data or the manual outcome as an answer.
+For `computer`, exact status includes `machineId`, `machine`, `action` and `canRequestScreen`. Recheck the requested, selected and actual target against the original account and online device before presenting an action. A screen request has its own permission and approval. A manual viewer grant for the exact requester and machine may remain open during `continue`. Other active sessions and pending requests must end first. Never submit credentials, screen data or the manual outcome as an answer.
 
 Requests are in memory, bound to the active owner, original sender, target, turn and model revision. The general stream carries no prompt or answer. Response handling bypasses the chat queue so a pending foreground request can be answered. No new permission is added to scheduled grants.
 
@@ -224,7 +230,7 @@ POST `/v1/intelligence` on the coordinator dashboard accepts `op:"list"` to quer
 
 When polling `frame`, the viewer may echo the random `frameTag` of the last displayed frame on this session. An unchanged reply includes `unchanged:true` with the matching tag and no image. Drop the tag when the image or session is lost. Treat a mismatch as stale and request a new frame. This optimization does not authorize a request or eliminate local capture.
 
-POST `/v1/assist` lets a permitted account ask to control the hub’s main display. Every account starts off. A request lasts one minute. Approval occurs locally. Active sharing continues while the host and viewer stay connected and authorized. An unanswered host heartbeat ends sharing after nine seconds, a missing viewer after fifteen. Agent steps need an additional opt-in and plan review. The sender’s identity and current permission are checked on every operation. The service keeps session data, images and inputs out of persistent action history. Receiving clients do not accept screen commands as scheduled jobs. A named button review includes a normalized preview marker. The signature that binds a button to its window stays on the coordinator. The requester must use the original plan, session and chat within 30 seconds. Discarding a review invalidates that specific plan.
+POST `/v1/assist` lets a permitted account ask to control the hub’s main display. Every account starts off. A request lasts one minute. Approval occurs locally. Active sharing continues while the host and viewer stay connected and authorized. An unanswered host heartbeat ends sharing after nine seconds, a missing viewer after fifteen. An authorized viewer on another workspace page can issue a scoped `heartbeat` without receiving an image. Returning to the viewer requires a fresh frame for input. Agent steps need an additional opt-in and plan review. The sender’s identity and current permission are checked on every operation. The service keeps session data, images and inputs out of persistent action history. Receiving clients do not accept screen commands as scheduled jobs. A named button review includes a normalized preview marker. The signature that binds a button to its window stays on the coordinator. The requester must use the original plan, session and chat within 30 seconds. Discarding a review invalidates that specific plan.
 
 ## tmux inventory and human input
 

@@ -53,10 +53,22 @@ function noteDate(note){
   }
   return date
 }
+function noteMeta(note,publishV1){
+  const meta=make('div','meta')
+  if(publishV1){
+    const draft=note.draft===true
+    const state=make('span','state',draft?'Draft':'Published')
+    state.classList.toggle('nl-draft',draft)
+    state.title=draft?'Private draft':'Published in your private notebook'
+    meta.append(state)
+  }
+  meta.append(noteDate(note))
+  return meta
+}
 
 // Keep the article selectable. Its named button is the keyboard equivalent
 // of clicking empty space or text, separate from pin, tag and task controls.
-export function viewNoteButton(row,note,{edit,copy,status,blocked,load}){
+export function viewNoteButton(row,note,{edit,copy,status,blocked,load,publishV1}){
   const view=button('View note','view',open,'view')
   view.append(make('span','','View note'))
   view.setAttribute('aria-haspopup','dialog')
@@ -81,38 +93,74 @@ export function viewNoteButton(row,note,{edit,copy,status,blocked,load}){
       try{await handler(note,event)}
       catch(error){if(row.isConnected) status?.(error?.message||'Couldn’t complete this action.',true)}
     },name)
-    const editNote=action('Edit note','edit',edit)
-    editNote.append(make('span','','Edit'))
+    let shown=note,attachments
+    const versions=publishV1 && note.draft===true && note.hasPublished && load
+    const editNote=action(versions?'Edit draft':'Edit note','edit',edit)
+    editNote.append(make('span','',versions?'Edit draft':'Edit'))
     const dismiss=button('Close preview','dismiss',close,'clear')
     dismiss.autofocus=true
-    const title=make('div','title',make('h2','','Note preview'),noteDate(note))
-    const head=make('div','bar',title,action('Copy','copy',copy),editNote,dismiss)
-    const body=make('div','read')
-    body.tabIndex=0
-    body.setAttribute('role','region')
-    body.setAttribute('aria-label','Note text')
-    body.setAttribute('aria-busy','true')
-    dialog.append(head,body)
+    const title=make('div','title',make('h2','','Note preview'))
+    const head=make('div','bar',title,action('Copy','copy',(_,event)=>copy(shown,event)),editNote,dismiss)
+    dialog.append(head)
+    if(versions){
+      const message=make('span','revision-status','Private to your notebook')
+      message.setAttribute('role','status')
+      const toggle=button('View published','revision',async()=>{
+        if(shown===note){
+          toggle.setAttribute('aria-disabled','true')
+          message.textContent='Loading published version…'
+          try{
+            const result=await load({op:'published',kind:'notes',id:note.id})
+            if(!dialog.open || !dialog.isConnected) return
+            const prior=result?.note
+            if(prior?.id!==note.id || typeof prior.text!=='string' || prior.draft)
+              throw Error('Published version unavailable. Reopen the note to try again.')
+            display(prior)
+          }catch(error){
+            message.textContent=error?.message||'Couldn’t load the published version.'
+            return
+          }finally{toggle.removeAttribute('aria-disabled')}
+        }else display(note)
+        const label=shown===note?'View published':'View draft'
+        toggle.textContent=toggle.title=label
+        toggle.setAttribute('aria-label',label)
+        message.textContent=shown===note?'Private to your notebook':'Last published version'
+      })
+      dialog.append(make('div','revisions',message,toggle))
+    }
     row.append(dialog)
     // Restore focus on Escape and backdrop dismissal even after a row click.
     view.focus({preventScroll:true})
-    let attachments
     dialog.onclose=()=>{attachments?.dispose();dialog.remove()}
     dialog.showModal()
-    const display=note.text.trim()?note.text:'Untitled'
-    const anchors=[]
-    notePreview(body,display,{anchors})
-      .catch(()=>{if(dialog.open) body.textContent='Open the editor to view this note.'})
-      .finally(async()=>{
-        body.removeAttribute('aria-busy')
-        if(!load || !note.attachments?.length || !dialog.open) return
+    display(note)
+    async function display(revision){
+      attachments?.dispose()
+      attachments=undefined
+      shown=revision
+      title.querySelector('.nl-meta')?.remove()
+      title.append(noteMeta(revision,publishV1))
+      const body=make('div','read')
+      body.tabIndex=0
+      body.setAttribute('role','region')
+      body.setAttribute('aria-label','Note text')
+      body.setAttribute('aria-busy','true')
+      // A slow diagram or file read must never paint onto another revision.
+      dialog.querySelector('.nl-read')?.remove()
+      dialog.append(body)
+      const live=()=>dialog.open && body.isConnected
+      const anchors=[]
+      try{await notePreview(body,revision.text.trim()?revision.text:'Untitled',{anchors})}
+      catch{body.textContent='Open the editor to view this note.'}
+      body.removeAttribute('aria-busy')
+      if(load && revision.attachments?.length && live()){
         const blocks=[...body.children]
         const slot=document.createElement('div')
         slot.className='ne-files'
         body.append(slot)
         try{
           const {noteAttachments}=await import('/note-attachments.js')
-          if(dialog.open) attachments=noteAttachments(slot,{list:()=>note.attachments,
+          if(live()) attachments=noteAttachments(slot,{list:()=>revision.attachments,
             place:entries=>{
               // Insert in reverse to retain upload order for a shared line.
               for(const {row,file} of entries.reverse()){
@@ -124,9 +172,10 @@ export function viewNoteButton(row,note,{edit,copy,status,blocked,load}){
                 block.after(group)
               }
             },
-            request:data=>load({op:'attachment',id:note.id,...data})})
+            request:data=>load({op:'attachment',id:note.id,...data,...(revision===note?{}:{published:true})})})
         }catch{slot.textContent='Reopen the note to load its files.'}
-      })
+      }
+    }
   }
   return view
 }
@@ -170,7 +219,7 @@ export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule,
   const active=()=>!disposed && root.parentNode===host && root.isConnected
   const query=()=>search.value.trim()
   const blocked=()=>!active() || !!queued || !!running || !warning.hidden
-  const choices=[['all','All','noteCount'],['pinned','Pinned','pinnedCount'],['tasks','Open tasks','openTaskCount']]
+  const choices=[['all','All','noteCount'],['drafts','Drafts','draftCount'],['pinned','Pinned','pinnedCount'],['tasks','Open tasks','openTaskCount']]
   const tabs=choices.map(([key,name])=>{
     const node=button(name,'filter',()=>{
       if(filter===key) return
@@ -182,6 +231,7 @@ export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule,
     // The visible count belongs to the button's accessible name too.
     node.removeAttribute('aria-label')
     node.append(' ',make('span','count'))
+    node.hidden=key==='drafts'
     filters.append(node)
     return node
   })
@@ -432,7 +482,7 @@ export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule,
     ;(tasks.length>1?pick:draft).focus()
   }
 
-  function card(note,expanded){
+  function card(note,expanded,publishV1){
     const pinned=!!note.pinned
     const pin=button(pinned?'Unpin note':'Pin note','pin',()=>mutate(note,{op:'pin',pinned:!pinned}),'pin')
     pin.setAttribute('aria-pressed',String(pinned))
@@ -446,8 +496,8 @@ export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule,
     pencil.dataset.id=note.id
     pencil.append(make('span','','Edit'))
     const node=make('article','card')
-    const view=viewNoteButton(node,note,{edit,copy,status,blocked,load})
-    const head=make('div','head',pin,noteDate(note),view,pencil,action('Delete','remove',remove))
+    const view=viewNoteButton(node,note,{edit,copy,status,blocked,load,publishV1})
+    const head=make('div','head',pin,noteMeta(note,publishV1),view,pencil,action('Delete','remove',remove))
     const tasks=noteLines(note.text),tags=new Set(noteTags(note.text).slice(0,3))
     node.append(head)
     node.classList.add('note')
@@ -455,6 +505,7 @@ export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule,
     node.tabIndex=-1
     node.dataset.note=note.id
     node.dataset.version=note.version
+    if(publishV1) node.dataset.state=note.draft===true?'draft':'published'
     const body=make('div','body')
     body.classList.add('org-note')
     node.append(body)
@@ -538,21 +589,30 @@ export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule,
     const focus=document.activeElement
     const old=[...cards.children],byId=new Map(old.map(row=>[row.dataset.note,row]))
     const focused=old.find(row=>row.contains(focus))
+    const publishV1=snapshot.publishV1===true
     const order=notes.map(note=>{
       const row=byId.get(note.id)
-      if(row?.dataset.version===note.version) return row
-      return card(note,row?.querySelector('.nl-more')?.getAttribute('aria-expanded')==='true')
+      const state=publishV1?(note.draft===true?'draft':'published'):undefined
+      if(row && row.dataset.version===note.version && row.dataset.state===state) return row
+      return card(note,row?.querySelector('.nl-more')?.getAttribute('aria-expanded')==='true',publishV1)
     })
     if(planner && !order.includes(planner.row)){
       planner.close()
       status?.('The note changed. Review its open tasks again.',true)
     }
-    for(const row of old) if(!order.includes(row)) row.remove()
+    for(const row of old) if(!order.includes(row)){
+      row.querySelector('.nl-preview[open]')?.close()
+      row.remove()
+    }
     for(const [i,row] of order.entries()) if(cards.children[i]!==row) cards.insertBefore(row,cards.children[i]||null)
     loaded=true
     page=notePage
     warning.hidden=true
     tabs.forEach((tab,i)=>{
+      if(choices[i][0]==='drafts'){
+        tab.hidden=!publishV1 || !Number.isInteger(snapshot.draftCount)
+        if(tab.hidden) return
+      }
       const count=counts.format(snapshot[choices[i][2]])
       if(tab.lastElementChild.textContent!==count) tab.lastElementChild.textContent=count
       tab.title=choices[i][1]+' · '+count
@@ -573,6 +633,7 @@ export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule,
     }else blank?.remove()
     if(!empty.hidden){
       const [title,detail]=query()?['No matching notes','Try a different phrase or #tag.']:
+        filter==='drafts'?['No drafts','Notes you’re still working on will appear here.']:
         filter==='pinned'?['No pinned notes','Pin a note to keep it at the top.']:
         filter==='tasks'?['No open tasks','Start a line with [ ] and a space to add a task.']:
         ['No notes yet','Capture an idea or make a checklist.']
@@ -592,6 +653,7 @@ export function noteLibrary(host,{load,edit,remove,copy,status,plan,canSchedule,
     if(disposed) return
     disposed=true
     planner?.close()
+    cards.querySelector('.nl-preview[open]')?.close()
     clearTimeout(timer)
     queued=null
     search.value=''

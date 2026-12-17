@@ -52,6 +52,20 @@ export class LiveBrowser{
     return !!(this.mode==='background' && this.activeId && tab.view && !tab.view.private &&
       tab.window.readable && tab.serial===tab.window.serial)
   }
+  // A planning preview must never consume, replace or expose the agent's
+  // references. A separate reader owns only this one public frame.
+  async previewFrame(id){
+    requireThat(this.canControl && this.activeId===id,409,unavailable)
+    const tab=this.#active,prior=tab.view
+    this.#ensure(tab)
+    const reader=new BrowserControls(tab.window.page,tab.origin)
+    try{
+      const view=await reader.inspect({surface:true,frame:true})
+      this.#ensure(tab)
+      requireThat(this.canControl && tab.view===prior && !view.private && view.frame,409,unavailable)
+      return view.frame
+    }finally{reader.clear()}
+  }
   // Return only the current public background tab. All old references,
   // observations and pending approvals belong exclusively to the old turn.
   release(){

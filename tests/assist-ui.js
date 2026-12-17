@@ -217,13 +217,19 @@ try {
   await frame.waitFor({state:'detached'})
   const interruption=peer.locator('#live-assist .share-ended')
   await interruption.getByText(/The display went to sleep/).waitFor()
-  await interruption.getByRole('button',{name:'Dismiss'}).click()
-  await interruption.waitFor({state:'detached'})
+  const reconnect=interruption.getByRole('button',{name:'Reconnect'})
+  await reconnect.waitFor()
+  const hostNotice=owner.locator('#live-assist .share-ended')
+  await hostNotice.waitFor()
+  assert.equal(await hostNotice.getByRole('button',{name:'Reconnect'}).count(),0)
+  await hostNotice.getByRole('button',{name:'Dismiss'}).click()
+  await hostNotice.waitFor({state:'detached'})
   await owner.waitForFunction(()=>window.indicator.at(-1)===false)
 
   // Consent does not carry over. This time leave agent steps off and revoke
   // the account grant while the session is still active.
-  await operation(peer,'request',()=>button(peer,'assist-request').click())
+  await operation(peer,'request',()=>reconnect.click())
+  assert.equal(app.hub.assistance.session.active,false)
   await approve(false)
   await chat('Agent: scroll down')
   await peer.getByText(/Start a screen session with agent steps enabled/).waitFor()

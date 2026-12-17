@@ -160,7 +160,15 @@ window.addEventListener('popstate',()=>{if(!$('desk').hidden) go(route(),false)}
 function go(page,update=true,noteId){
   if(!Object.hasOwn(pages,page)) return
   if(active==='organizer' && (page!=='organizer' || !update || currentWorkspace().id)){
-    if(!window.dispatchEvent(new Event('luma-leave-note',{cancelable:true}))) return false
+    // The editor restores its own URL while saving a draft. On Back or
+    // Forward, resume the requested history entry only after a confirmed save.
+    const url=location.href,entry=history.state
+    const resume=()=>{
+      if(active!=='organizer' || $('desk').hidden) return
+      if(!update) history.replaceState(entry,'',url)
+      go(page,update,noteId)
+    }
+    if(!window.dispatchEvent(new CustomEvent('luma-leave-note',{cancelable:true,detail:{resume}}))) return false
   }
   if(active==='chat' && page!=='chat') root.dispatchEvent(new Event('workspaceleavechat'))
   dismiss()
@@ -624,7 +632,8 @@ function render(state,{name,chatId}={}){
   usage(state.metrics)
   if(selectedChat!==chatId){
     selectedChat=chatId
-    $('chat').scrollTop=$('transcript').childElementCount ? $('chat').scrollHeight : 0
+    const area=getComputedStyle($('chat-feed')).overflowY==='auto'?$('chat-feed'):$('chat')
+    area.scrollTop=$('transcript').childElementCount?area.scrollHeight:0
   }
 }
 function reset(){

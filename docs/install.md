@@ -16,7 +16,7 @@ Open [Install Luma](https://luma.kaikoh.io/install) or choose **Settings → Ins
 
 The [latest release](https://github.com/kaikoh95/luma/releases/latest) includes the required runtimes. Downloads need no login or VPN.
 
-**Luma Browser** is part of the app. The machine running a tab also needs Chrome, Edge or Chromium installed. Luma detects a supported browser and starts an isolated session. You can view and use that tab from the portal without installing an extension.
+**Luma Browser** is part of the app. It uses the selected machine’s default browser when supported. Install Chrome, Edge, Chromium or, on macOS, Comet. Remotes shows which browser will run if the default is unsupported. Luma uses a separate profile. **Hand to Luma** keeps the same tab. You can view and use that tab from the portal without installing an extension.
 
 | Computer | Download | Requirements |
 | --- | --- | --- |
@@ -110,6 +110,8 @@ Choose the new machine in **New chat** and try `Set a 5 minute timer`. Check **H
 
 ## On your phone
 
+To receive actions, [build and sign the iOS or Android app](mobile.md) from the same repository. Pair it with the coordinator. Keep the app active while using phone features. Local model support depends on the phone. The coordinator can plan tasks even on phones without a local model.
+
 Open the [web workspace](https://luma.kaikoh.io/workspace) in your browser. Sign in with the account you [linked](#encrypted-luma-sync-across-networks). A browser can send requests and view results. Only installed machines receive device actions.
 
 ## Return to your web workspace
@@ -197,7 +199,9 @@ Confirm my operating system and processor. If Luma is already installed, ask whe
 
 Leave sign-in, pairing codes, signing, permissions and approvals to me. Never request private links or credentials, read secrets, change network settings or start remote control. Ask before starting a model or sending a test prompt.
 
-On a phone or tablet, open https://luma.kaikoh.io/workspace instead. Use Luma in your browser. No installation needed, you just need to pair the machines you want to control.
+On a phone or tablet, open https://luma.kaikoh.io/workspace. Use Luma in your browser. No installation needed, you just need to pair the machines you want to control.
+
+To receive actions on a phone, build and sign the iOS or Android app from https://github.com/kaikoh95/luma/blob/main/docs/mobile.md. Use my own developer signing identity. I will handle signing and pairing. Use the phone’s access screen to discover actions and on-device AI. Only offer models the phone reports as ready.
 
 https://github.com/kaikoh95/luma/releases/latest
 

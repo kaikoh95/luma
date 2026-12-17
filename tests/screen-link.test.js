@@ -123,6 +123,39 @@ async function linkedMac(t){
   return {f,coordinator,target,web,unbound,starts,host,trust,poll,request,upstream}
 }
 
+test('a linked share observes manual takeover in place and keeps heartbeat pixels on the receiving desktop',async t=>{
+  const {coordinator,web,unbound,host,trust,poll,request,target}=await linkedMac(t)
+  let captures=0
+  host.adapter=Object.assign(async cmd=>{
+    assert.deepEqual(cmd,{op:'frame'})
+    captures++
+    return {ok:true,image:'data:image/jpeg;base64,TEST'}
+  },host.adapter)
+  trust(true,true)
+  const {id}=await request(web.id)
+  await host.confirmIndicator(id)
+  const sharing=poll()
+  assert.equal(coordinator.status(web.id).session.agent,true)
+  const pulse={op:'heartbeat',target,id}
+  await assert.rejects(unbound.call('assist',pulse),{status:403})
+  assert.equal(captures,0)
+  coordinator.hub.sessions.handoffs.screenMode=(self,machine)=>self===web.id && machine===target?'manual':undefined
+  const result=web.call('assist',pulse)
+  await sharing
+  assert.equal(host.status('mac').session.manual,true)
+  assert.equal(host.status('mac').session.agent,false)
+  assert.equal(host.session.frameAt,undefined)
+  assert.deepEqual(host.session.reply.result,{ok:true})
+  assert.equal(captures,1)
+  const next=poll()
+  assert.deepEqual(await result,{ok:true})
+  assert.equal(coordinator.session.frameAt,undefined)
+  await assert.rejects(web.call('assist',{op:'input',target,id,input:{op:'key',key:'tab'}}),{status:409})
+  await web.call('assist',{op:'stop',id})
+  await next
+  assert.equal(host.session,null)
+})
+
 test('remembering an owner request authorizes the coordinator and its linked workspace, with separate agent consent',async t=>{
   const {coordinator,web,starts,host,trust,poll,request,target}=await linkedMac(t)
   const first=await request('mac')

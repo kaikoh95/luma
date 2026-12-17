@@ -346,8 +346,16 @@ function fileDisclosure(card,file,read,valid,owner){
     }finally{if(request===ctrl) clear()}
   }
   card.append(toggle,status,region)
+  return clear
 }
 
+// The coordinator decides whether a grant is available and describes its
+// exact scope. Never infer it from the model's text or the action name.
+export function chatApprovalScope(job){
+  return job?.canApproveChat===true && typeof job.approvalScope==='string'?job.approvalScope.trim():''
+}
+
+let outputNumber=0
 export function renderOutputs(host,{agent,fileActions,read,valid=()=>true,machine,actions}={}){
   controllers.get(host)?.abort()
   host.replaceChildren()
@@ -380,22 +388,37 @@ export function renderOutputs(host,{agent,fileActions,read,valid=()=>true,machin
     const card=part('section','chat-output')
     card.dataset.kind=step.kind
     const heading=file?'File saved':step.kind==='browser'?'Browser activity':'Action completed'
-    const tag=part('div','output-tag',heading)
+    const tag=part('button','output-tag')
+    tag.type='button'
+    tag.append(part('span','output-kind',heading))
+    const body=part('div','output-body')
+    body.id='chat-output-'+(++outputNumber)
+    body.hidden=true
+    tag.setAttribute('aria-controls',body.id)
+    tag.setAttribute('aria-expanded','false')
     const dest=step.target && machine?.(step.target)
     const meta=file?(file.size<1024?file.size+' B':(file.size/1024).toFixed(1)+' KB'):dest
-    if(meta) tag.append(part('bdi','output-meta',meta))
-    card.append(tag)
+    const brief=file?.name||dest||step.title
+    if(brief && brief!==heading) tag.append(part('bdi','output-meta',brief))
+    card.append(tag,body)
     const title=part('strong','output-title',file?.name||step.title||heading)
     title.dir='auto'
-    card.append(title)
+    body.append(title)
+    if(meta) body.append(part('bdi','output-meta',meta))
     if(!file && step.detail && step.detail!==step.title){
       const detail=part('p','output-detail',step.detail)
       detail.dir='auto'
-      card.append(detail)
+      body.append(detail)
     }
     const buttons=file?fileActions?.(file):actions?.(step)
-    if(buttons) card.append(buttons)
-    if(file && read) fileDisclosure(card,file,read,valid,owner)
+    if(buttons) body.append(buttons)
+    const clear=file && read?fileDisclosure(body,file,read,valid,owner):null
+    tag.onclick=()=>{
+      if(owner.signal.aborted || !valid()) return
+      body.hidden=!body.hidden
+      tag.setAttribute('aria-expanded',String(!body.hidden))
+      if(body.hidden) clear?.()
+    }
     nodes.append(card)
   }
   host.append(nodes)

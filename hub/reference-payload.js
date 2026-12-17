@@ -10,6 +10,6 @@ export function hasReferences(op,data){
   const prompt=op==='ask' && data?.agent===true?data.text:
     op==='goals' && data?.op==='createAgent'?data.brief:
     op==='schedules' && data?.op==='createAgent'?data.prompt:
-    op==='organizer' && data?.op==='insights'?data.instructions:undefined
+    op==='organizer' && ['insights','previewStart'].includes(data?.op)?data.instructions:undefined
   return referencePrompt(prompt) && prompt.length<=promptLimit(prompt)
 }

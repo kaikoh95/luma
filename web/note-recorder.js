@@ -139,7 +139,7 @@ function outputType(video){
 }
 const abortFile=writer=>{try{writer?.abort().catch(()=>{})}catch{}}
 
-export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask}){
+export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onActivity}){
   mounted.get(host)?.dispose()
   const root=document.createElement('section')
   root.className='note-recorder'
@@ -275,6 +275,7 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask}){
   function paint(next,focus){
     const move=focus && root.contains(document.activeElement)
     root.dataset.state=phase=next
+    onActivity?.()
     const active=phase==='recording'||phase==='paused',ready=phase==='ready'
     if(!active) root.classList.remove('nr-compact')
     el.hide.hidden=!dismiss || phase==='asking' || phase==='finishing'
@@ -635,6 +636,7 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask}){
       meter.value=seconds
       clock.textContent=stamp(seconds)
       clock.dateTime='PT'+seconds+'S'
+      onActivity?.()
     }
     if(ms>=maxTime) finish(r,'The two-hour limit was reached.')
   }
@@ -1123,15 +1125,13 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask}){
       }
     }catch{finish(r,'Couldn’t change the recording state. Check the recording.')}
   }
-  function stop(){
+  function stop(event){
     if(disposed) return
+    if(take && event?.isTrusted) take.trustedStop=Date.now()
     if(phase==='asking'||phase==='setup') clear('',null)
     else if(take) finish(take)
   }
-  el.stop.onclick=event=>{
-    if(take && event.isTrusted) take.trustedStop=Date.now()
-    stop()
-  }
+  el.stop.onclick=stop
   const selected=()=>draft.selectionStart!==draft.selectionEnd
   const excerpt=()=>selected()?draft.value.slice(draft.selectionStart,draft.selectionEnd).trim():draft.value.trim()
   function recordingExcerpt(){
@@ -1248,7 +1248,8 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask}){
     paint(phase)
     ;(recover?el.recover:find('.nr-title strong')).focus({preventScroll:true})
   }
-  const controls={dispose,stop,open,excerpt:recordingExcerpt,get busy(){return !!take},
+  const controls={dispose,stop,open,excerpt:recordingExcerpt,get busy(){return !!take},get state(){return phase},
+    get sources(){return take?.sources},get duration(){return clock.textContent},
     get hasDraft(){return !!take || phase==='setup' || phase==='recover'}}
   mounted.set(host,controls)
   host.append(root)

@@ -161,6 +161,8 @@ test('a proactive takeover immediately pauses the tab and discards the pending m
   f.act(await f.pending('approval'),'approve')
   const offer=await f.pending('control')
   assert.equal(offer.tab,'b1')
+  assert.equal(offer.canPreview,undefined)
+  await assert.rejects(f.handle('browserPreview',{handoffId:offer.id}),{status:409})
   assert.throws(()=>f.act(offer,'takeover',{answer:'extra'}),{status:400})
   f.act(offer,'takeover')
   const back=await f.pending('browser')
@@ -395,6 +397,68 @@ test('the owner controls the same public tab, retires the proposal and hands bac
   assert.doesNotMatch(JSON.stringify(f.prompts)+f.saved(),/Orchid|Saved locally/)
   assert.ok(!(JSON.stringify(f.prompts)+f.saved()).includes(first.view.frame))
   assert.equal(f.connected(),false)
+})
+
+test('the owner sees a frame only during this planning interval without consuming the agent’s control',async t=>{
+  const wait=Promise.withResolvers()
+  t.after(()=>wait.resolve(finish))
+  const f=await setup(t,(_,n)=>n===1?open:n===2?wait.promise:finish,background)
+  const done=f.run()
+  f.act(await f.pending('approval'),'approve')
+  const offer=await f.pending('control')
+  assert.equal(offer.canPreview,true)
+  const read=()=>f.handle('browserPreview',{handoffId:offer.id})
+  await assert.rejects(f.handle('browserPreview',{handoffId:randomUUID()}),{status:409})
+  await assert.rejects(f.handle('browserSurface',{handoffId:offer.id,input:{op:'inspect'}}),{status:409})
+  const first=await read()
+  assert.deepEqual(first,{handoffId:offer.id,liveTab:'b1',preview:{frame:first.preview.frame}})
+  assert.ok(first.preview.frame?.startsWith('/9j/'))
+  const [page]=f.pages
+  await page.locator('#plant').fill('Private field')
+  await page.locator('#plant').blur()
+  assert.deepEqual(await read(),first)
+  assert.equal(f.prompts.length,2)
+  wait.resolve(command('click',{ref:ref(f.prompts[1],'Save entry')}))
+  const review=await f.pending('approval')
+  await assert.rejects(read(),{status:409})
+  assert.match(review.action,/Save entry/)
+  f.act(review,'approve')
+  assert.equal((await done).session.state,'complete')
+  assert.match(last(f.prompts.at(-1)).text,/Saved locally/)
+  const kept=JSON.stringify([f.prompts,f.hub.data])+f.saved()
+  assert.ok(!kept.includes(first.preview.frame))
+  assert.doesNotMatch(kept,/Private field/)
+})
+
+test('a planning frame cannot survive a private page transition or takeover during capture',async t=>{
+  const wait=Promise.withResolvers(),started=Promise.withResolvers(),release=Promise.withResolvers()
+  t.after(()=>{wait.resolve(finish);release.resolve()})
+  const f=await setup(t,(_,n)=>n===1?open:n===2?wait.promise:finish,background)
+  const done=f.run()
+  f.act(await f.pending('approval'),'approve')
+  const offer=await f.pending('control'),[page]=f.pages
+  const read=()=>f.handle('browserPreview',{handoffId:offer.id})
+  await page.setContent(gate)
+  await assert.rejects(read(),{status:409})
+  await page.setContent(body)
+  const capture=page.screenshot.bind(page)
+  page.screenshot=async options=>{
+    const frame=await capture(options)
+    started.resolve()
+    await release.promise
+    return frame
+  }
+  const pending=assert.rejects(read(),{status:409})
+  await started.promise
+  await assert.rejects(read(),{status:409})
+  f.act(offer,'takeover')
+  await f.pending('browser')
+  release.resolve()
+  await pending
+  await assert.rejects(read(),{status:409})
+  f.handle('stop')
+  wait.resolve(finish)
+  assert.equal((await done).session.state,'stopped')
 })
 
 test('a proactive background takeover scrolls the same tab and Stop retires every owner control',async t=>{

@@ -387,7 +387,7 @@ await portalFixture(async({page,hub,web,settled,refresh})=>{
   await button(entry,'Run workflow').click()
   await review.getByLabel('Input for this run (optional)').fill('Weekly totals')
   await button(review,'Run in chat').click()
-  const handoff=page.locator('#agent-handoff'),approve=button(handoff,'Approve')
+  const handoff=page.locator('#agent-handoff'),approve=button(handoff,'Approve once')
   await approve.waitFor()
   assert.match(await handoff.locator('#handoff-message').innerText(),/Step 1.*Use the default on .* for this step only/)
   assert.match(await handoff.locator('#handoff-facts').innerText(),/Use Studio/)

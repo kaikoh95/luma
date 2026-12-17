@@ -214,7 +214,7 @@ struct NavigationTests {
     // world. Synthetic records never navigate the view or launch a browser.
     static func checkDashboardLinks(_ view: WKWebView) async throws {
         let latest = "https://github.com/kaikoh95/luma/releases/latest"
-        let allowed = [latest] + [
+        let allowed = [latest, "https://github.com/kaikoh95/luma/tree/main/ios", "https://github.com/kaikoh95/luma/tree/main/android"] + [
             "Luma-macOS-arm64.dmg", "Luma-Windows-x64.zip", "Luma-Linux-x64.tar.gz", "Luma-Linux-arm64.tar.gz"
         ].map { latest + "/download/" + $0 }
         precondition(Set(DashboardLink.releases) == Set(allowed))

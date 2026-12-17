@@ -271,40 +271,43 @@
 #live-work[data-mood]:not([data-mood=""]){
   position:relative;padding-left:60px;min-height:56px
 }
+/* Lay out every detail at its displayed size so composited animations keep the full pixel density. */
 [data-mood]:not([data-mood=""])>.run-luma{
-  display:block;position:absolute;left:10px;top:calc(50% - 20px);width:40px;height:40px;
-  pointer-events:none;isolation:isolate;filter:drop-shadow(0 2px 2px #12625529)
+  display:block;position:absolute;left:10px;top:calc(50% - .5em);
+  font-size:calc(40px * var(--la-scale,1));line-height:1;width:1em;height:1em;
+  pointer-events:none;isolation:isolate
 }
+.run-luma :is(i,b,em,span){font-size:inherit}
 .run-luma i{
-  position:absolute;inset:1px;border-radius:50%;background:
-  radial-gradient(ellipse 5px 3px at 25% 62%,#ffaba4de,transparent),
-  radial-gradient(ellipse 5px 3px at 75% 62%,#ffaba4de,transparent),
+  position:absolute;inset:.025em;border-radius:50%;background:
+  radial-gradient(ellipse .125em .075em at 25% 62%,#ffaba4de,transparent),
+  radial-gradient(ellipse .125em .075em at 75% 62%,#ffaba4de,transparent),
   var(--run-orb,url('/orb.png')) center/contain no-repeat
 }
 .run-luma i:before,.run-luma i:after{
-  position:absolute;content:'';top:39%;left:30%;width:4px;height:7px;border-radius:70%;
-  background:radial-gradient(circle at 42% 22%,white .7px,#093b40 1.1px)
+  position:absolute;content:'';top:39%;left:30%;width:.1em;height:.175em;border-radius:70%;
+  background:radial-gradient(circle at 40% 23%,#fff .0175em,transparent .025em),linear-gradient(#062d35,#135053)
 }
 .run-luma i:after{left:auto;right:30%}
 .run-luma b{
-  position:absolute;top:54%;left:calc(50% - 3px);width:6px;height:4px;
-  border-radius:0 0 6px 6px;border:1.5px solid #154747;border-top:0;box-sizing:border-box
+  position:absolute;top:54%;left:calc(50% - .075em);width:.15em;height:.1em;
+  border-radius:0 0 .15em .15em;border:.0375em solid #154747;border-top:0;box-sizing:border-box
 }
 .run-luma:before,.run-luma:after{
-  content:'';position:absolute;z-index:1;bottom:2px;left:6px;width:10px;height:8px;
-  border-radius:60%;background:linear-gradient(150deg,#fff,#9ee8d9 60%,#41b5a5);
-  box-shadow:0 1px 1px #0a6b715e,inset 0 0 0 1px #165c5c24;transform:rotate(22deg)
+  content:'';position:absolute;z-index:1;bottom:.05em;left:.15em;width:.25em;height:.2em;
+  border-radius:60%;background:radial-gradient(ellipse at 34% 24%,#fff,#9ee8d9 54%,#41b5a5);
+  box-shadow:0 .025em .025em #0a6b715e,inset 0 0 0 .025em #165c5c24;transform:rotate(22deg)
 }
-.run-luma:after{left:auto;right:6px;transform:rotate(-22deg)}
-.run-luma em{position:absolute;right:0;top:-1px;width:8px;height:10px;background:#de9634;
+.run-luma:after{left:auto;right:.15em;transform:rotate(-22deg)}
+.run-luma em{position:absolute;right:0;top:-.025em;width:.2em;height:.25em;background:linear-gradient(135deg,#ffe19a,#ec9a28 72%);
   clip-path:polygon(50% 0,64% 35%,100% 50%,64% 62%,50% 100%,36% 62%,0 50%,36% 35%)}
 [data-mood=waiting]>.run-luma{transform:rotate(-10deg)}
-[data-mood=waiting]>.run-luma b{border-radius:50%;height:4px;width:4px;background:#154747;left:18px;top:56%}
-[data-mood=waiting]>.run-luma em{clip-path:none;right:-2px;top:3px;transform:rotate(12deg);width:5px;height:5px;border-radius:50%;box-shadow:-5px 5px 0 -1px #cd9340}
-[data-mood=waiting]>.run-luma:after{bottom:8px;right:10px}
+[data-mood=waiting]>.run-luma b{border-radius:50%;height:.1em;width:.1em;background:#154747;left:.45em;top:56%}
+[data-mood=waiting]>.run-luma em{clip-path:none;right:-.05em;top:.075em;transform:rotate(12deg);width:.125em;height:.125em;border-radius:50%;box-shadow:-.125em .125em 0 -.025em #cd9340}
+[data-mood=waiting]>.run-luma:after{bottom:.2em;right:.25em}
 [data-mood=handback]>.run-luma{transform:rotate(-6deg)}
-[data-mood=handback]>.run-luma:after{bottom:13px;right:-3px;width:10px;height:12px;transform-origin:50% 88%}
-[data-mood=handback]>.run-luma b{background:#154747;height:5px;width:8px;left:16px}
+[data-mood=handback]>.run-luma:after{bottom:.325em;right:-.075em;width:.25em;height:.3em;transform-origin:50% 88%}
+[data-mood=handback]>.run-luma b{background:#154747;height:.125em;width:.2em;left:.4em}
 @media(prefers-reduced-motion:no-preference){
   .run-luma i:before,.run-luma i:after{animation:luma-blink 5s infinite}
   [data-mood=idle]>.run-luma{animation:luma-bob 4.6s ease-in-out infinite}
@@ -323,13 +326,13 @@
 /* Keep both eyes painted with the face. Scaling each little eye on its own
    layer can leave it missing after a blink while the head tilts in WebKit. */
 @keyframes luma-blink{
-  0%,65%,69%,100%{top:39%;height:7px}
-  67%{top:calc(39% + 2.75px);height:1.5px}
+  0%,65%,69%,100%{top:39%;height:.175em}
+  67%{top:calc(39% + .06875em);height:.0375em}
 }
 @keyframes luma-wink{55%{scale:.65;opacity:.48}}
 @media(max-width:520px){
   #live-work[data-mood]:not([data-mood=""]){padding-left:49px}
-  #live-work[data-mood]:not([data-mood=""])>.run-luma{left:4px;top:9px;scale:.8}
+  #live-work[data-mood]:not([data-mood=""])>.run-luma{left:8px;top:13px;--la-scale:.8}
   #session-bar:not([hidden]):has([data-do=pause-turn]){display:flex;flex-wrap:wrap;gap:4px}
   #session-bar:has([data-do=pause-turn])>div{display:block;flex:1 0 100%}
   #session-bar:has([data-do=pause-turn]) .btn{flex:1 0 auto;min-height:40px;margin-left:0}

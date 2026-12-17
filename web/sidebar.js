@@ -305,6 +305,15 @@ export function libraryBlank(key,create){
   return root
 }
 
+export function phoneSummary(device){
+  if(!['ios','android'].includes(device.platform)) return ''
+  const names={note:'Notes',maps:'Maps',clipboard:'Clipboard',timer:'Timers',reminder:'Reminders',open_url:'Links'}
+  const model=device.online && !device.shared && device.capabilities.includes('ask_ai') &&
+    (device.mobileAI?.apple?'Apple Intelligence':device.mobileAI?.gemini?'Gemini Nano':'')
+  const hint=!device.online?'Open Luma on this device to reconnect.':
+    model?model+' available in Chat settings.':device.shared?'Shared actions only.':'Luma uses the coordinator for reasoning.'
+  return [device.capabilities.map(action=>names[action]).filter(Boolean).join(' · '),hint].filter(Boolean).join(' — ')
+}
 export const chatMachine=device=>!!(device?.online && device.capabilities?.length)
 export function sidebarMachine(device){
   const button=document.createElement('button')
@@ -316,7 +325,7 @@ export function sidebarMachine(device){
   button.dataset.id=device.id
   button.title=name+' · '+status+' · '+action
   button.setAttribute('aria-label',button.title)
-  button.innerHTML=icon(device.platform==='macos'?'Laptop':'Monitor')
+  button.innerHTML=icon(['ios','android'].includes(device.platform)?'Smartphone':device.platform==='macos'?'Laptop':'Monitor')
   const label=document.createElement('bdi'),dot=document.createElement('span')
   label.className='cut'
   label.textContent=name

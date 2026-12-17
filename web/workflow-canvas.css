@@ -118,7 +118,7 @@
   background:#819899;border:2px solid var(--wc-sky)
 }
 .wc-board .wc-orbit[data-online=true]::after{background:#1bbc84}
-.wc-editor .wc-orbit>.run-luma{left:calc(50% - 20px);scale:1.28}
+.wc-editor .wc-orbit>.run-luma{left:calc(50% - .5em);--la-scale:1.28}
 .wc-board .wc-orbit .wc-icon{width:32px;height:32px;color:var(--wc-accent);stroke-width:1.7}
 .wc-node[data-kind=phase] .wc-orbit{background:var(--wc-lilac)}
 .wc-node[data-kind=phase] .wc-icon{color:var(--wc-violet)}

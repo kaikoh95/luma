@@ -120,6 +120,8 @@ async function open(kind,options={}){
   },{ids,kind,options})
   await page.goto(origin)
   await page.locator(options.start?'#handoff-next':'#session-bar').waitFor()
+  // Live turns load the progress module on demand before scheduling the first watch.
+  if(options.watch) await page.locator('.run-progress').waitFor()
   await page.clock.runFor(60)
   return page
 }
@@ -351,6 +353,7 @@ async function backgroundBrowser(){
   assert.deepEqual(await responses(first),[{op:'respond',...ids,handoffId:'ephemeral-id',decision:'approve'}])
   await first.close()
   const page=await open('approval',{background:true,liveTab:'b3',width:320})
+  await page.click('.br-transcript summary')
   await page.waitForSelector('.br-list button')
   assert.equal(await page.locator('.br-frame').count(),0)
   assert.equal(await page.evaluate(()=>fixture.requests.filter(r=>r.op==='browserPreview').length),1)
@@ -369,6 +372,12 @@ async function backgroundBrowser(){
   await page.click('.br-preview')
   await page.waitForSelector('.br-frame img')
   await page.waitForSelector('.br-mark.br-target')
+  await page.clock.fastForward(31000)
+  await page.getByText('Preview expired.',{exact:false}).waitFor()
+  assert(await page.locator('.br-frame img').isVisible())
+  assert.equal(await page.locator('.br-mark,.br-list button').count(),0)
+  await page.click('.br-preview')
+  await page.waitForSelector('.br-mark.br-target')
   await page.click('.br-transcript summary')
   await page.click('.br-list button')
   await page.click('.br-commit')
@@ -380,7 +389,7 @@ async function backgroundBrowser(){
 }
 async function interactiveBackground(){
   const page=await open('approval',{background:true,interactive:true,liveTab:'b4',width:320})
-  const card=page.locator('#agent-handoff'),surface=card.locator('.br-surface')
+  const card=page.locator('#agent-handoff'),surface=page.locator('#chat-browser-review .br-surface')
   const operations=()=>page.evaluate(()=>fixture.requests.filter(r=>r.op==='browserSurface'))
   await card.getByRole('button',{name:'Take over tab'}).click()
   await page.waitForFunction(()=>!!fixture.finish)
@@ -402,6 +411,7 @@ async function interactiveBackground(){
   assert.deepEqual(await operations(),[inspect])
   await check(page)
   await surface.getByRole('button',{name:'Click once',exact:true}).press('Enter')
+  await surface.locator('.bs-transcript summary').click()
   await surface.getByText('Updated public view',{exact:true}).waitFor()
   assert.deepEqual(await operations(),[inspect,{...view,input:{op:'click',
     viewId:'b642c5ee-1b29-47db-be48-bb7434538fd8',ref:'bfc7b1ed-8834-4757-947d-a07462056a76'}}])

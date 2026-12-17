@@ -49,9 +49,15 @@ await portalFixture(async({page,hub,web,desk,cloud,chats,chatId,turnId,other,ope
   await fileCard.waitFor()
   assert.deepEqual(await panel.locator('.chat-output').evaluateAll(cards=>cards.map(card=>card.dataset.kind)),
     ['file','action','browser'])
+  assert.equal(await panel.locator('.output-tag[aria-expanded=false]').count(),3)
+  assert.equal(await panel.locator('.output-body:visible').count(),0)
+  await fileCard.locator('.output-tag').press('Space')
+  await actionCard.locator('.output-tag').press('Enter')
+  await panel.locator('[data-kind=browser] .output-tag').press('Enter')
   assert.match(await fileCard.innerText(),/Weekly summary\.md/)
   assert.match(await actionCard.innerText(),/Desk PC.*Stored on the desk/s)
-  assert.equal(await panel.locator('a,img,[data-kind=browser] button').count(),0)
+  assert.match(await panel.locator('[data-kind=browser]').innerText(),/<button>Do not run<\/button>/)
+  assert.equal(await panel.locator('a,img,[data-kind=browser] .output-body button').count(),0)
   assert.equal(await page.locator('#agent-log .agent-files button:visible').count(),1)
   assert.equal(await page.locator('#agent-log .agent-files button:visible strong').innerText(),older.name)
   assert.deepEqual(reads,[],'Mounting a receipt never fetches its contents')
@@ -69,6 +75,7 @@ await portalFixture(async({page,hub,web,desk,cloud,chats,chatId,turnId,other,ope
   for(const width of [1160,320]){
     await page.setViewportSize({width,height:700})
     assert(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1))
+    assert(await panel.evaluate(el=>[...el.querySelectorAll('.output-tag')].every(b=>b.offsetHeight<=46 && b.scrollWidth<=b.clientWidth+1)))
     assert.deepEqual(await panel.evaluate(async el=>(await window.axe.run(el,{
       runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa']}
     })).violations.map(v=>v.id)),[])
@@ -95,6 +102,7 @@ await portalFixture(async({page,hub,web,desk,cloud,chats,chatId,turnId,other,ope
   assert.equal(await page.inputValue('#text'),'Keep my unsent draft')
   hold={started:Promise.withResolvers(),finish:Promise.withResolvers()}
   try{
+    await fileCard.locator('.output-tag').click()
     await button('Show contents').click()
     await hold.started.promise
     await open(other)

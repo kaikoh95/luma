@@ -28,7 +28,7 @@ function accountFor(state){
       /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) return id
 }
 
-export function organizer({references,recordingKey,task,run,read=run,status,canPlan,openPlan,canSchedule}){
+export function organizer({references,recordingKey,task,run,read=run,editorRun=run,reopen,status,canPlan,openPlan,canSchedule}){
   const host=document.getElementById('organizer')
   const dialog=el('dialog','org-dialog')
   dialog.setAttribute('aria-labelledby','org-title')
@@ -37,7 +37,8 @@ export function organizer({references,recordingKey,task,run,read=run,status,canP
   let current,accountId,version=0,items,busy=false,pending=false,unsupported=false
   let editor,library,visit=0
   // A pending navigation may defer a read. Never queue a write for later.
-  const dispatch=(data,fn)=>data.op==='attachment'?fn():(data.op==='list' || data.op==='draft'?read:run)(fn,false)
+  const reads=new Set(['list','draft','published','previewHistory','previewRead'])
+  const dispatch=(data,fn)=>data.op==='attachment'?fn():(reads.has(data.op)?read:run)(fn,false)
   const filters=()=>library?{notePage:library.page,noteQuery:library.query,noteFilter:library.filter}:
     {notePage:items?.notePage||0}
   function dropLibrary(){
@@ -72,7 +73,7 @@ export function organizer({references,recordingKey,task,run,read=run,status,canP
       })
       if(error) throw error
       if(!active() || host.hidden || !value) throw new Error('Reopen Notes when the workspace is ready.')
-      if(data.op!=='attachment') items=value
+      if(value.libraryV1) items=value
       return value
     }
     try{
@@ -140,7 +141,7 @@ export function organizer({references,recordingKey,task,run,read=run,status,canP
     if(editor){event.preventDefault();editor.requestClose()}
   })
   window.addEventListener('pagehide',close)
-  new MutationObserver(()=>{if(host.hidden) close()}).observe(host,{attributes:true,attributeFilter:['hidden']})
+  new MutationObserver(()=>{if(host.hidden && !editor?.parked) close()}).observe(host,{attributes:true,attributeFilter:['hidden']})
   function remove(item){
     if(!accountId || host.hidden || busy || dialog.open || editor) return
     const title=el('h2','','Delete note?')
@@ -168,7 +169,7 @@ export function organizer({references,recordingKey,task,run,read=run,status,canP
   async function note(item,pointer,linked){
     if(editor || opening || !accountId || (accountId!=='owner' && !items) || host.hidden || busy || dialog.open) return
     const scope=version,ticket=opening={done:openingNotePage(host)}
-    const current=()=>scope===version && accountId && !host.hidden && (opening===ticket || editor===ticket.editor && !!editor)
+    const current=()=>scope===version && accountId && (!host.hidden || editor?.parked) && (opening===ticket || editor===ticket.editor && !!editor)
     let queue=Promise.resolve()
     const request=(data,endpoint='organizer')=>{
       // Keep the portal’s session and pairing checks for every read and
@@ -176,13 +177,15 @@ export function organizer({references,recordingKey,task,run,read=run,status,canP
       const next=queue.then(async()=>{
         let value,error
         if(!current()) throw new Error('Reopen Notes in this workspace.')
-        if(accountId!=='owner' && (endpoint!=='organizer' || !['draft','create','edit'].includes(data.op)))
+        if(accountId!=='owner' && (endpoint!=='organizer' || !['draft','create','edit','publish','published'].includes(data.op)))
           throw new Error('This tool is unavailable for this account.')
-        await dispatch(data,async()=>{
+        const send=async()=>{
           if(!current()) return
           try{value=await task(endpoint,data)}
           catch(e){error=e;throw e}
-        })
+        }
+        if(editor===ticket.editor && editor && data.op!=='attachment') await editorRun(send,false)
+        else await dispatch(data,send)
         if(error) throw error
         if(!current() || !value) throw new Error('Reconnect to this workspace and try again.')
         return value
@@ -202,21 +205,22 @@ export function organizer({references,recordingKey,task,run,read=run,status,canP
       if(!current() || (linked && noteId()!==linked)) return
       if(id && (data.note?.id!==id || !data.note.version)) throw Error('Refresh Notes to open this note.')
       ticket.done()
-      editor=ticket.editor=notePage(host,{...data,writing:owner?data.writing:undefined,
+      editor=ticket.editor=notePage(host,{...data,reopen,writing:owner?data.writing:undefined,
+        previewHistoryV1:owner && data.previewHistoryV1,attachmentsV1:owner && data.attachmentsV1,
         references:owner?references:undefined,recordingKey:recovery,pointer,portal:true,request,
         filters,
         refresh:result=>{
           items=result
           pending=false
         },
-        closed:(id,saved)=>{
+        closed:(id,saved,published)=>{
           if(editor!==ticket.editor) return
           editor=undefined
           if(saved && data.autosave){
             if(library) void library.reload()
             else void requestList()
           }else if(saved) displayChanges()
-          if(saved) status('Note saved.')
+          if(saved) status(published?'Published in your notebook.':published===false?'Draft saved.':'Note saved.')
         }
       })
     }catch(e){
@@ -236,10 +240,11 @@ export function organizer({references,recordingKey,task,run,read=run,status,canP
   }
   window.addEventListener('luma-leave-note',event=>{
     if(!editor || host.hidden) return
-    if(editor.dirty){
+    if(editor.park?.()) return
+    if(editor.dirty || editor.busy){
       event.preventDefault()
       editor.restore()
-      editor.requestClose()
+      editor.requestClose(event.detail?.resume)
     }else close()
   })
   async function request(data){
@@ -404,6 +409,7 @@ export function organizer({references,recordingKey,task,run,read=run,status,canP
     visit++
     if(!current) pending=true
     if(!current || !accountId) return paint()
+    if(editor?.parked) return editor.resume()
     if(busy || editor) return
     pending=false
     if(noteId() && items) return openLinked()
