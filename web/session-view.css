@@ -256,6 +256,18 @@
 
 /* The launcher label and live work status describe these expressions in words. */
 .run-luma{display:none}
+#screen-dialog-content label:has(#live-save-chat),.modal-body label:has(#live-save-chat){
+  display:flex;gap:10px;align-items:center;min-height:44px;line-height:1.4;cursor:pointer
+}
+#screen-dialog-content input#live-save-chat,.modal-body input#live-save-chat{
+  width:18px;height:18px;margin:0;flex:none;accent-color:var(--teal)
+}
+#live-save-chat + span{min-width:0;overflow-wrap:anywhere;white-space:normal}
+#live-save-chat + span bdi{font-weight:600}
+#live-assist #live-work .btn:is([data-do="assist-open-chat"],[data-do="assist-save-chat"]){
+  color:var(--ink);background:var(--surface);border:1px solid var(--line)
+}
+#live-work .work-actions{min-width:0}
 #live-work[data-mood]:not([data-mood=""]){
   position:relative;padding-left:60px;min-height:56px
 }

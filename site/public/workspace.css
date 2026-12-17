@@ -153,12 +153,13 @@ label{font-size:13px;font-weight:540}
 .message small{margin-top:5px;font-size:11.5px;line-height:1.4}
 #transcript .user{align-self:flex-end;max-width:85%}
 #chat-live:not([hidden]){display:flex;align-items:flex-start;gap:11px;margin:4px 0 13px;overflow-wrap:anywhere}
-#chat-live>div{min-width:0}
+#chat-live>img{margin-top:7px}
+#chat-live .progress-strip{flex:1}
+#chat-live:not([hidden]):has(.progress-strip:not([open]))~#agent-log>:is(details,.agent-checks){display:none}
 #chat-live .live-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 10px;font-size:12px}
 #live-elapsed{color:#506660;font-variant-numeric:tabular-nums}
 #live-machine{display:flex;align-items:baseline;gap:8px;color:#146554;font-weight:570}
 #live-machine:before{content:"";width:6px;height:6px;flex:none;align-self:center;border-radius:50%;background:#13816a}
-#live-stage{line-height:1.5;margin:2px 0 0;font-size:15px;letter-spacing:-.01em}
 #live-previous{margin-top:4px;color:#506660;font-size:12px;line-height:1.5}
 @media(prefers-reduced-motion:no-preference){
   #live-machine:before{animation:session-breathe 2s ease-in-out infinite}
@@ -177,6 +178,9 @@ label{font-size:13px;font-weight:540}
 .machine:has(#target:empty) :is(#target,svg:last-child){display:none}
 #send{width:39px;height:39px;border-radius:50%;padding:0}
 #send svg{width:20px;height:20px;stroke-width:2.2}
+#ask #session-stop{order:1;width:38px;height:38px;min-width:38px;flex:none;padding:0;border-radius:50%;background:var(--teal);color:var(--accent-ink,#fff)}
+#ask #session-stop:hover{filter:brightness(.92)}
+#ask #session-stop svg{width:20px;height:20px;stroke:none}
 #ask:has(#text:placeholder-shown) #send{background:#23302b}
 #chat:has(#live-assist:not(:empty)) #welcome{display:none}
 #chat:has(#live-assist:not(:empty)) #chat-feed{margin-top:0}
@@ -601,7 +605,7 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   @keyframes session-breathe{50%{box-shadow:0 0 0 5px #15745d26}}
 }
 #chat-session button{min-height:36px;padding:5px 11px;border:1px solid #c9dfd4;border-radius:14px;background:white;color:#174839;font-size:13px;cursor:pointer}
-#chat-session button:hover,#session-steer[aria-pressed=true]{background:#d3e9df}
+#chat-session button:hover{background:#d3e9df}
 #chat-session #session-takeover{background:#146553;color:white;border-color:transparent}
 #chat-session #session-takeover:hover{background:#105745}
 @media(max-width:540px){
@@ -609,11 +613,8 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   #chat-session #session-takeover{flex-basis:100%}
   #chat-session:has(#session-takeover:not([hidden])) button{min-height:44px;flex-grow:1}
 }
-#chat-session #session-pause{gap:6px;background:#daf2e9;border-color:#9dcfbf;color:#105c4e}
-#chat-session #session-pause:hover{background:#c9e9dd}
-#session-pause:before,#chat-session[data-paused] #session-detail:before{content:'';display:inline-block;width:7px;height:10px;border-inline:2px solid currentColor;background:none;border-radius:0}
+#chat-session[data-paused] #session-detail:before{content:'';display:inline-block;width:7px;height:10px;border-inline:2px solid currentColor;background:none;border-radius:0}
 #chat-session[data-paused] #session-detail:before{color:#855916;vertical-align:baseline}
-#chat-session #session-stop{color:#8e403b}
 #chat-session[data-draft] #session-detail:before{display:none}
 #chat-session #session-schedule{min-height:44px;background:#146553;border-color:transparent;color:white;font-weight:550}
 #chat-session #session-schedule:hover{background:#105745}
@@ -690,6 +691,10 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
 #agent-log summary:focus-visible{outline:2px solid var(--teal);outline-offset:2px;border-radius:8px}
 #agent-log summary>span{font-size:12px;color:#536d66}
 #agent-log .agent-brief{grid-column:1/-1;display:flex;gap:2px 0;flex-wrap:wrap;color:#146458;font-weight:530}
+#agent-log details:not([open]) summary>.agent-brief{display:none}
+#agent-log details:not([open]) summary>span:not(.agent-brief){
+  min-width:0;grid-column:2;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1
+}
 #agent-log .agent-brief span+span{border-left:1px solid #c9dfd5;margin-left:10px;padding-left:10px}
 #agent-log :is(.agent-brief,.agent-usage){font-variant-numeric:tabular-nums;line-height:1.5}
 .agent-settings-receipt{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,152px),1fr));
@@ -900,9 +905,7 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   & :is(#live-machine,#chat-file-refresh,#agent-log .agent-brief,#agent-log .agent-usage dd){color:var(--teal)}
   & .agent-request{color:var(--warning);background:var(--amber-bg);border-color:#605035}
   & :is(#external-model,.agent-request>strong){color:var(--warning)}
-  & #chat-session #session-pause,& #session-steer[aria-pressed=true]{color:var(--teal);background:var(--mint);border-color:#3a7667}
   & #chat-session{background:#172f2a;color:var(--ink)}
-  & #chat-session #session-stop{color:var(--error)}
   & #session-detail:before,& #live-machine:before{background:var(--teal)}
   & #chat-session[data-paused] #session-detail:before{color:var(--warning)}
   & #chat-session :is(#session-takeover,#session-schedule){background:var(--teal);color:var(--accent-ink)}

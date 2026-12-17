@@ -85,6 +85,12 @@ main[data-view=home] #controls{margin-bottom:max(var(--composer-gap,20px),env(sa
 #send:not(:disabled){background:var(--teal)}
 #send:not(:disabled):hover{background:#046156;transform:translateY(-1px)}
 #send:disabled{background:#2a312e}
+#composer #session-bar:not([hidden]){display:flex;flex:none;background:transparent;padding:0;margin:0}
+#composer #session-stop{width:38px;height:38px;border-radius:50%;background:var(--teal);color:var(--accent-ink,#fff);padding:0}
+#composer #session-stop svg{width:20px;height:20px}
+#composer #session-stop:hover{filter:brightness(.92)}
+#controls #session-takeover{margin:0 0 8px auto;background:var(--mint);color:var(--teal)}
+#composer .tools:has(#session-queue:not([hidden])) #target{min-width:0;flex-shrink:1}
 .chip{border:1px solid #e4e8e5;border-radius:22px;padding:9px 13px;font-size:13px;font-weight:450;color:#4f5651;gap:8px;background:#ffffffde}
 .chip:hover{background:var(--paper);border-color:#cfd8d2}
 .chip svg{width:16px;height:16px}
@@ -110,9 +116,11 @@ main[data-view=home] #controls{margin-bottom:max(var(--composer-gap,20px),env(sa
 .answer>div{flex:1;min-width:0}
 .answer .bubble{padding-top:2px}
 .answer .job{margin-top:10px}
-.run-progress{min-width:0;position:relative;border:1px solid var(--line);border-radius:16px;
-  padding:13px 15px;background:linear-gradient(115deg,color-mix(in srgb,var(--mint) 65%,transparent),transparent);
-  line-height:1.5;overflow-wrap:anywhere}
+/* A live summary controls the related checks and counters too. Review
+   actions and returned files remain reachable while it is collapsed. */
+.run-progress:not([open])+.agent-checks,
+.agent-trace:not([open])+.agent-checks,
+.agent-trace:has(~.run-progress:not([open])){display:none}
 .run-progress-head{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:3px 10px;font-size:12px}
 .run-progress-head span{display:inline-flex;align-items:center;gap:8px;font-weight:600;color:var(--teal)}
 .run-progress-head span::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
@@ -121,14 +129,12 @@ main[data-view=home] #controls{margin-bottom:max(var(--composer-gap,20px),env(sa
   @keyframes run-breathe{50%{box-shadow:0 0 0 4px color-mix(in srgb,var(--teal) 14%,transparent)}}
 }
 .run-progress-head bdi{min-width:0;font-weight:530}
-.run-progress p{margin-top:6px;font-size:15px;font-weight:530}
 .run-progress ol{margin:7px 0 0;padding:0;list-style:none;font-size:13px}
 .run-progress li{padding-inline-start:12px;border-inline-start:2px solid var(--line)}
 .run-progress li+li{padding-top:3px}
 .run-progress small{display:block;margin-top:10px;font-size:12px;font-variant-numeric:tabular-nums}
 .run-progress time:not(:empty)+span:not(:empty)::before{content:" · "}
 .run-progress ol:empty,.run-progress small:has(time:empty+span:empty){display:none}
-@media(max-width:480px){.run-progress{padding:11px 12px}.run-progress li+li{display:none}}
 #agent-handoff{min-width:0;margin:-18px 0 12px 50px;padding:15px 17px;border:1px solid #b5d9cf;border-radius:17px;background:var(--surface,#fff);box-shadow:0 3px 14px #16433409;overflow-wrap:anywhere;line-height:1.5}
 #handoff-heading{display:flex;align-items:center;gap:8px;color:var(--teal);font-size:14px;font-weight:600}
 #handoff-message{font-size:15px;margin-top:9px;white-space:pre-wrap;user-select:text}
@@ -273,7 +279,7 @@ input[type=checkbox]{accent-color:var(--teal);width:16px;height:16px}
 .qr{display:block;margin:10px auto;width:min(238px,100%)}
 .center{text-align:center}
 hr{border:0;border-top:1px solid var(--line);margin:18px 0}
-#toast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%);color:#fff;background:var(--ink);border-radius:18px;padding:12px 20px;font-size:13px;box-shadow:0 5px 26px #13221725;z-index:10;max-width:90%}
+#toast{pointer-events:none;position:fixed;bottom:26px;left:50%;transform:translateX(-50%);color:#fff;background:var(--ink);border-radius:18px;padding:12px 20px;font-size:13px;box-shadow:0 5px 26px #13221725;z-index:10;max-width:90%}
 .error{color:#a23c33;font-size:13px;margin-top:10px}
 .spin{animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}

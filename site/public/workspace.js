@@ -11,11 +11,11 @@ import {clipboardPanel,attachment} from '/workspace-clips.js'
 import {organizer} from '/workspace-organizer.js'
 import {workPanel,pausedByUser,resumable,readyRows} from '/workspace-progress.js'
 import {view} from '/workspace-view.js'
-import {inputQueue,libraryHeader,libraryBlank,profileName} from '/sidebar.js'
+import {remoteHeader,remoteDesktops,desktopControl,inputQueue,libraryHeader,libraryBlank,profileName} from '/sidebar.js'
 import {tmuxReceipt,tmuxCard,chatReply,loadSessionView} from '/tmux-card.js'
 import {renderOutputs,chatResults} from '/chat-rich.js'
 import {createChats} from '/workspace-chat.js'
-import {linkedChatFeed,mergeLinkedTurns} from '/chat-history.js'
+import {followUps,linkedChatFeed,mergeLinkedTurns,screenTaskTurn} from '/chat-history.js'
 import * as poolAPI from '/workspace-pools.js'
 
 const {accountKey,openPools,exchange,linkPool,invitation,legacyAccess,removeLegacy}=poolAPI
@@ -49,8 +49,7 @@ function visibleTurns(){
 let steering,continuation
 const followUp='Continue from the last verified step and finish the remaining work.'
 const inFlight=t=>['queued','running','waiting'].includes(t?.state)
-const browserTask=t=>t?.browserStart && inFlight(t)
-const browserHint='Use the browser controls in this chat or stop the task before sending another message.'
+const queued=followUps()
 const drafts=new Map()
 const discover=(data,signal)=>task('agent',data,undefined,signal)
 const settings=()=>$('agent-setup').click()
@@ -75,6 +74,7 @@ function refreshComposer(){
   if(!/^\s*agent\s*:/i.test(editor.value)) screenDraft=false
   else if(assistance?.session) screenDraft=true
   agent.controls()
+  syncSend()
 }
 function sizeEditor(){
   if(!editor.offsetWidth) return
@@ -151,6 +151,7 @@ function showProgress(update){
   if(chats && (lastInput?.id!==update?.session.agent?.handoff?.id)) drawProgress(chats.list())
   elapsedRun()
   const panel=$('chat-live'),last=update?.events.at(-1)
+  if(!last) panel.querySelector('details').open=false
   panel.hidden=!last
   const machine=last && latest.devices.find(d=>d.id===(last.target||t.target))
   const previous=last && update.events.findLast(e=>e.seq<last.seq && e.kind==='tool' && e.text!==last.text)
@@ -249,6 +250,7 @@ async function readBrowser(data,signal){
   if(version!==generation || document.hidden || lumaReason() || data.op==='stop' && !returned ||
      !returned && !(ownerLumaTurn(head(data.chatId),data.chatId,data.turnId) &&
        chats.needsReply(data.chatId,data.turnId))) throw Error(lumaUnavailable)
+  if(data.op==='stop') holdFollowUp(data.chatId,data.turnId)
   const result=await task('sessions',data,undefined,signal)
   await session(false,signal)
   if(version!==generation || data.op==='status' && !ownerLumaTurn(result?.session,data.chatId,data.turnId)) throw Error(lumaUnavailable)
@@ -272,7 +274,7 @@ const assistant=mountConductor({discover,settings,references,screen:()=>screen?.
       if(feed.hidden || !chatId) return
       const row=head(chatId),target=$('target').value
       return {id:chatId,chatId:row?chatId:undefined,turnId:row?.turnId,target,
-        draft:uploads.pending || !!continuation || !!steering,running:inFlight(row),
+        draft:uploads.pending || !!continuation || !!steering || !!queued.get(chatId),running:inFlight(row),
         blocked:!target || working || !!lumaReason() || !permissionContext().eligible}
     },
     fields:()=>permissions.fields(permissionContext()),
@@ -384,6 +386,7 @@ async function submitLuma(text,id,previous,options={},freshId){
     // Keep the exact previous turn available if the coordinator declines a
     // steering request. Enqueue the stop receipt before the replacement so
     // the new prompt remains the latest message while it is running.
+    if(steer && queued.get(id)?.turnId===previous) queued.review(id)
     const writePrompt=()=>append('user',message,'Luma',undefined,turnId,id)
     let writing=prior?undefined:writePrompt(),result
     try{result=await task('ask',request)}
@@ -413,6 +416,7 @@ async function stopLuma(id,turnId){
   return lumaRequest(async version=>{
     const row=head(id)
     if(!id || !turnId || !ownerLumaTurn(row,id,turnId) || !inFlight(row)) throw Error(lumaUnavailable)
+    holdFollowUp(id,turnId)
     const {session:t,result}=await task('sessions',{op:'stop',chatId:id,turnId})
     await session()
     current(version)
@@ -466,7 +470,7 @@ async function navigateLuma({page,noteId,workflowId}){
     if(version!==generation || origin!==location.href || document.hidden) return
   }
   // Accept named pages only. No model-supplied URLs or command dispatch.
-  if(!currentHistory() || working || !['chats','browsers','organizer','goals','schedules','workflows','clips','machines',
+  if(!currentHistory() || working || !['chats','browsers','desktops','organizer','goals','schedules','workflows','clips','machines',
     'advanced','activity','settings','account','usage'].includes(page)) throw Error('Open this page from the current workspace.')
   if(view.go(page,true,noteId)===false) return
   if(page==='workflows' && workflowId) workflowPage.reveal(workflowId)
@@ -492,7 +496,43 @@ const agentPreferences=agentSettings({task,session,run,status,
   }
 })
 const automation=automations({...options,references,openScheduled}),clipboard=clipboardPanel(options)
-let browserPage
+let browserPage,updateDesktops
+// The same authorized screen follows the viewer between Desktops and
+// chat. Never create another frame reader or another access grant.
+const assisted=$('screen-notice').parentElement
+const assistAnchor=document.createComment('Shared screen in chat')
+assisted.before(assistAnchor)
+function closeDesktops(){
+  if(!updateDesktops) return
+  assistAnchor.after(assisted)
+  $('desktops').replaceChildren()
+  updateDesktops=null
+}
+function showDesktops(){
+  const host=$('desktops')
+  if(!peer || !latest || latest.self!==peer.id || !host || host.hidden || view.route()!=='desktops') return
+  if(!updateDesktops){
+    updateDesktops=remoteDesktops(host,page=>view.go(page==='pool'?'machines':page))
+    host.querySelector('.remote-desktops').before(assisted)
+  }
+  const owner=latest.account.id==='owner' && latest.account.role==='owner'
+  const computers=latest.devices.filter(d=>owner && d.shared===false && d.accountId===latest.account.id &&
+    ['macos','linux','windows'].includes(d.platform))
+  updateDesktops(computers.map(d=>{
+    const session=screen?.sessionFor(d.id)
+    return desktopControl(d,{
+      session:session?.id===initiatedScreen?session:null,
+      ready:!!screen && !working && !accessRequest && screenReady(),
+      trusted:screenTarget(assistance,d.id)?.trusted,
+      available:screenTarget(latest.assistance,d.id)?.canRequest===true && screenTarget(assistance,d.id)?.canRequest===true,
+      occupied:!!(assistance?.session || latest.assistance?.session || handoff.manual()),
+      pending:accessRequest===d.id,
+      request:()=>requestControl(d.id,'desktops'),
+      view:id=>screen.command('assist-view',id),
+      stop:id=>screen.command('assist-stop',id).catch(()=>notice('Could not confirm the end of sharing. Check the selected computer.'))
+    })
+  }))
+}
 function closeBrowsers(){
   browserPage?.dispose()
   browserPage=undefined
@@ -503,9 +543,10 @@ function showBrowsers(){
   if(browserPage) return browserPage.update(data)
   const version=generation,sender=peer.id,history=chats
   const connected=()=>version===generation && peer?.id===sender && history===chats && view.route()==='browsers'
-  browserPage=mountBrowsers($('browsers'),data,{libraryHeader,libraryBlank,discover,
+  browserPage=mountBrowsers($('browsers'),data,{libraryHeader:(key,create)=>remoteHeader(key,create,page=>view.go(page)),libraryBlank,discover,
     call:(path,body,signal)=>{
       if(!connected()) throw Error(lumaUnavailable)
+      if(path==='sessions' && body.op==='stop') holdFollowUp(body.chatId,body.turnId)
       return task(path,body,undefined,signal)
     },
     refresh:()=>{if(connected()) void refreshState()},
@@ -668,6 +709,8 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
   initialPage=detail
   refreshMethods()
   updatePageLoading()
+  if(detail==='desktops') showDesktops()
+  else closeDesktops()
   if(detail==='browsers') showBrowsers()
   else closeBrowsers()
   if(move && move.page!==detail) closeMove()
@@ -902,7 +945,74 @@ function health(){
   if(!document.hidden && lastSync) healthTimer=setTimeout(health,elapsed<60?1000:15000)
 }
 function syncSend(){
-  $('send').disabled=working || !online || recheck || !latest || failures>0 || linkedBusy(chatId) || !!browserTask(head(chatId))
+  const t=head(chatId),active=inFlight(t) && ownTurn(t,chatId)
+  const disabled=working || !online || recheck || !latest || failures>0 || linkedBusy(chatId)
+  const send=$('send'),queue=$('session-queue')
+  let stop=$('session-stop')
+  const id=active?t.turnId:'',key=active?[generation,chatId,id].join('/'):''
+  // Replace the control when its turn changes. A pointer released after
+  // a refresh cannot stop a replacement run, even in the same chat.
+  if(stop.dataset.turn!==key){
+    const replacement=stop.cloneNode(true)
+    replacement.dataset.turn=key
+    replacement.onclick=event=>{
+      if(replacement.isConnected && !replacement.hidden && ownTurn(head(chatId),chatId,id)) interruptTurn('stop',event)
+    }
+    stop.replaceWith(replacement)
+    stop=replacement
+  }
+  const typing=!!editor.value.trim()
+  send.disabled=disabled
+  // A verified owner can still interrupt an exact turn during read backoff.
+  stop.disabled=working || !online || !latest || !peer || peer.expires<=Date.now()
+  queue.disabled=disabled
+  send.hidden=active && !screenCommand()
+  stop.hidden=!send.hidden
+  queue.hidden=!send.hidden || !typing || (!steering && !!queued.get(chatId))
+  const label=steering?'Steer':'Queue'
+  if(queue.textContent!==label){
+    queue.textContent=label
+    queue.setAttribute('aria-label',steering?'Steer task':'Queue follow-up')
+    queue.title=steering?'Send updated instructions':'Send after this task finishes'
+  }
+  if(!working && currentHistory() && !loadingChats && !historyWrites && !document.hidden) checkFollowUps()
+  showFollowUp(queued.get(chatId))
+}
+function showFollowUp(entry){
+  const bar=$('queued-follow-up'),label=bar.firstElementChild
+  const copy=entry?(entry.review?'Needs review · ':'Queued · ')+entry.text:''
+  if(label.textContent!==copy) label.textContent=copy
+  bar.hidden=!entry
+  $('edit-follow-up').hidden=!entry?.review
+  $('edit-follow-up').disabled=working || !!editor.value || !!continuation || uploads.pending
+  $('cancel-follow-up').disabled=working
+  const cancel=entry?.review?'Discard':'Cancel'
+  if($('cancel-follow-up').textContent!==cancel) $('cancel-follow-up').textContent=cancel
+}
+function holdFollowUp(id,turnId){
+  if(!turnId || queued.get(id)?.turnId!==turnId) return
+  queued.review(id)
+  if(id===chatId) editFollowUp()
+}
+function editFollowUp(){
+  const entry=queued.get(chatId)
+  if(!entry || editor.value || continuation || uploads.pending) return
+  queued.remove(chatId)
+  editor.value=entry.text
+  chatRefs.restore(entry.bindings)
+  uploads.restore(entry.savedFiles)
+  editor.dispatchEvent(new Event('input'))
+}
+$('edit-follow-up').onclick=()=>{
+  if(working) return
+  editFollowUp()
+  focusEditor()
+}
+$('cancel-follow-up').onclick=()=>{
+  if(working) return
+  queued.remove(chatId)
+  syncSend()
+  focusEditor()
 }
 function cancelRead(){
   refreshID++
@@ -946,6 +1056,7 @@ function reset(keepDrafts=false){
   tmuxChecks.clear()
   lastRequests=''
   drafts.clear()
+  queued.clear()
   chatRefs.restore()
   uploads.restore()
   results.cancel()
@@ -964,6 +1075,7 @@ function reset(keepDrafts=false){
   work.reset()
   updateWaiting()
   closeBrowsers()
+  closeDesktops()
   workflowPage.reset()
   automation.reset()
   clipboard.reset()
@@ -1238,9 +1350,10 @@ const screenReady=()=>online && !document.hidden && !paused && !recheck && !fail
 const advancedReady=()=>screenReady() && !advancedPage.hidden
 // Selecting a machine never sends a request. Bind an explicit click to its
 // visible machine and the current account again after sign-in verification.
-function canRequestAccess(target,pool){
+function canRequestAccess(target,source){
   return screenReady() && !working && !!screen && target===screenDestination() &&
-    (pool?!$('machines').closest('[data-page]').hidden:
+    (source==='desktops'?view.route()==='desktops' && !$('desktops').hidden:
+      source==='pool'?!$('machines').closest('[data-page]').hidden:
       !advancedPage.hidden && target===advancedTarget && $('advanced-machine').value===target) &&
     latest.devices.find(d=>d.id===target)?.online!==false &&
     screenTarget(latest.assistance,target)?.canRequest===true && screenTarget(assistance,target)?.canRequest===true &&
@@ -1297,7 +1410,7 @@ function renderAdvanced(){
     !supported?(authorized?'Either person can stop sharing at any time.':''):
     live?.direct?'Attach directly as the Constellation owner. Detach leaves the session running.':
     !authorized?'Screen control is unavailable for this computer.':
-    current && !current.active?'Waiting for screen approval on the selected machine.':
+    current && !current.active?current.connecting?'Connecting to the desktop…':'Waiting for screen approval on the selected machine.':
     live?'Screen sharing is on. Attach to see and type in tmux. Keep private steps off screen.':
     current && latest.assistance?.session?.terminalV1 && !latest.assistance.session.terminalInline?'Update Luma to use an inline terminal.':
     current && latest.assistance?.session?.terminalV1?'Finish Agent work and any handoff before attaching.':
@@ -1326,7 +1439,7 @@ function viewScreen(){
   const bar=$('live-assist')?.querySelector('.live-bar')
   if(bar){bar.tabIndex=-1;bar.focus();bar.scrollIntoView({block:'nearest'})}
 }
-async function requestControl(target,pool=false){
+async function requestControl(target,source='advanced'){
   if(working || accessRequest || !screenReady() || !target || !screenTarget(assistance,target)?.canRequest) return
   if(assistance?.session?.target===target && assistance.session.id===initiatedScreen) return viewScreen()
   if(assistance?.session || latest?.assistance?.session || handoff.manual()) return
@@ -1340,15 +1453,15 @@ async function requestControl(target,pool=false){
     $('target').dispatchEvent(new Event('change'))
   }
   const scope=generation
-  if(!canRequestAccess(target,pool)) return
+  if(!canRequestAccess(target,source)) return
   accessRequest=target
   cancelRead()
   screenChoice()
   renderAdvanced()
   try{
-    await screenAPI('assist',{op:'request',target},()=>canRequestAccess(target,pool))
+    await screenAPI('assist',{op:'request',target},()=>canRequestAccess(target,source))
     if(scope!==generation) return
-    if(pool && assistance?.session?.target===target && !$('machines').closest('[data-page]').hidden) viewScreen()
+    if(source==='pool' && assistance?.session?.target===target && !$('machines').closest('[data-page]').hidden) viewScreen()
     await refreshState()
     if(advancedReady() && !$('advanced-stop').hidden) $('advanced-stop').focus({preventScroll:true})
   }catch{
@@ -1687,6 +1800,7 @@ const screenName=()=>{
 }
 const screenSelected=()=>!!screenTarget() && (!assistance?.session || (assistance.session.target||'mac')===screenDestination())
 function screenChoice(){
+  showDesktops()
   for(const button of $('machines').querySelectorAll('[data-screen-target]')){
     const id=button.dataset.screenTarget
     const live=assistance?.session?.target===id && assistance.session.id===initiatedScreen
@@ -1703,7 +1817,7 @@ function addScreenControl(card,id,access){
   control.disabled=true
   control.title=screenTarget(access,id).canRequest?'Request screen control. Either person can stop sharing.':
     'The owner can allow screen requests in Settings → Constellation on this machine.'
-  control.onclick=()=>{if(control.isConnected && !control.disabled) void requestControl(id,true)}
+  control.onclick=()=>{if(control.isConnected && !control.disabled) void requestControl(id,'pool')}
   card.append(control)
 }
 function renderScreen(next){
@@ -1814,7 +1928,7 @@ function modal(title,content){
   dialog.showModal()
   ;($('live-text')||$('live-goal'))?.focus()
 }
-const actions=new Set(['assist-request','assist-stop','assist-type','assist-send','assist-up','assist-down',
+const actions=new Set(['assist-open-chat','assist-save-chat','assist-request','assist-stop','assist-type','assist-send','assist-up','assist-down',
   'assist-terminal','assist-detach',
   'assist-zoom','assist-run','assist-discard','assist-task','assist-goal','assist-takeover','assist-resumeGoal','assist-stopGoal'])
 $('desk').addEventListener('click',async event=>{
@@ -1840,9 +1954,34 @@ import('/assist.js').then(({assistancePanel,desktopGuide:guide})=>{
   desktopGuide=guide
   screen=assistancePanel({
     relay:true,
+    canSaveScreenChat:id=>!!chats && !working && !loadingChats && !queued.get(id) &&
+      !linkedBusy(id) && !inFlight(turns.get(id)) && !latest?.chatSessions?.some(t=>t.chatId===id && inFlight(t)),
+    async screenChat(data){
+      const source=chats,session=assistance?.session
+      if(!source || !peer || peer.id!==latest?.self || peer.expires<=Date.now() || !session?.active ||
+        session.hosting || session.manual || data.chatId!==chatId || data.target!==(session.target||'mac')) return false
+      const turn=screenTaskTurn(data)
+      historyWrites++
+      try{
+        await source.screenTask(turn)
+        if(source!==chats) return false
+        destinations.set(turn.chatId,turn.target)
+        historySynced()
+      }catch(error){
+        if(source===chats) historyError(error)
+        throw error
+      }finally{
+        if(source===chats) historyWrites--
+      }
+      drawChats()
+    },
+    openScreenChat(id){
+      if(!chats?.hasLocal(id) || peer?.id!==latest?.self) return notice('This chat is no longer available.')
+      showChat(id)
+    },
     state:()=>({assistance,self:peer?.id}),destination:screenDestination,selected:screenSelected,machineName:screenName,api:screenAPI,refresh:refreshState,button:screenButton,esc,modal,
     before:$('screen-notice'),$:selector=>document.querySelector(selector),
-    toast:notice,close:closeDialog,chatId:()=>chatId,
+    toast:notice,close:closeDialog,chatId:()=>chatId,chatTitle:()=>chats?.list().find(c=>c.id===chatId)?.title,
     terminal:{
       open:live=>openInventory(null,live),
       async detach(live){
@@ -1911,17 +2050,19 @@ function showProvider(state,screenInput){
     screenInput?'Mac screen command · Kept out of chat history':engine
   hint.hidden=!agentText
   if(hint.textContent!==agentText) hint.textContent=agentText
-  alert.hidden=!external
-  const warning=!external?'':screenInput
+  const empty=chatId && chats && !head(chatId) && !chats.hasLocal(chatId)
+  alert.hidden=!external || (!screenInput && !empty)
+  const warning=alert.hidden?'':screenInput
     ?engine+' can receive screen instructions to suggest steps. API charges may apply.':disclosure
   if(alert.textContent!==warning) alert.textContent=warning
-  const description=[agentText && hint.id,warning && alert.id].filter(Boolean).join(' ')
+  const active=inFlight(head(chatId)) && !linkedBusy(chatId) && !screenInput
+  const description=[agentText && hint.id,warning && alert.id,active && !steering && 'queue-help'].filter(Boolean).join(' ')
   if(description!==(editor.getAttribute('aria-describedby')||'')){
     if(description) editor.setAttribute('aria-describedby',description)
     else editor.removeAttribute('aria-describedby')
   }
   if(!assistance?.session){
-    const placeholder=browserTask(head(chatId))?'Reply when this task finishes…':steering?'Change the plan…':previewText
+    const placeholder=steering?'Change the plan…':active?'Queue a follow-up…':previewText
     if(editor.placeholder!==placeholder) editor.placeholder=placeholder
   }
 }
@@ -2943,7 +3084,6 @@ function resumeProblem(t,draft){
 function paintTurn(){
   renderMachineWarning()
   handoff.sync()
-  syncChatControls()
   const t=head(chatId),active=inFlight(t)
   results.sync(t && ownTurn(t)?t:null,latest?.devices)
   if(!active || t.linked || t.browserStart || t.turnId!==steering) steering=null
@@ -2955,26 +3095,27 @@ function paintTurn(){
   const reason=continuation || checkpoint?resumeProblem(t,continuation):''
   next.hidden=!continuation && (!checkpoint || !!reason)
   next.textContent=continuation?'Cancel continuation':'Continue'
-  bar.hidden=t?.linked?!active && !continuation:
-    !schedule && !reason && next.hidden && !active && t?.state!=='review' && t?.state!=='stopped' && !(t?.state==='failed' && t.goalId)
+  const liveAction=active && (t.linked || steering || t.goalId || t.agent?.handoff || !$('session-takeover').hidden)
+  bar.hidden=!schedule && !reason && next.hidden && !liveAction && t?.state!=='review' && t?.state!=='stopped' && !(t?.state==='failed' && t.goalId)
   bar.toggleAttribute('data-working',active)
   bar.toggleAttribute('data-draft',schedule)
   bar.toggleAttribute('data-paused',pausedByUser(t))
   const name=latest?.devices.find(d=>d.id===(checkpoint?t.requestedTarget||t.target:t?.target))?.name
-  const detail=bar.hidden?'':t?.linked && active?linkedNotice:schedule?'Agent draft · Nothing scheduled yet':reason?(pausedByUser(t)?'Paused. ':'')+reason:continuation?
+  const detail=bar.hidden && !active?'':t?.linked && active?linkedNotice:schedule?'Agent draft · Nothing scheduled yet':reason?(pausedByUser(t)?'Paused. ':'')+reason:continuation?
     [name,providerInfo(latest,true).engine,'Edit the follow-up and send to continue.'].filter(Boolean).join(' · '):
     steering?'Your next message replaces unfinished work. Started actions may still finish.':
     pausedByUser(t)?t.detail:
     checkpoint?'Agent saved a checkpoint. Review the reply before continuing.':
     [t.detail,name].filter(Boolean).join(' · ')
   if($('session-detail').textContent!==detail) $('session-detail').textContent=detail
-  $('session-stop').hidden=!active || !!t?.linked
-  $('session-steer').hidden=$('session-stop').hidden || !!t?.browserStart
-  syncSend()
-  $('session-pause').hidden=!canPause(t)
+  const controlled=active && ownTurn(t,chatId)
+  $('session-steer').hidden=!controlled || !!t?.browserStart
+  $('session-pause').hidden=!controlled || !canPause(t)
   $('session-goal').hidden=!t?.goalId
-  $('session-steer').setAttribute('aria-pressed',String(!!steering))
-  $('session-steer').textContent=steering?'Cancel steering':'Steer'
+  $('session-steer').setAttribute('aria-checked',String(!!steering))
+  $('session-steer').lastElementChild.textContent=steering?'Cancel steering':'Steer'
+  syncChatControls()
+  syncSend()
   const title=continuation?'Send follow-up to continue':steering?'Send updated instructions':'Send message'
   $('send').title=title
   $('send').setAttribute('aria-label',title)
@@ -3103,7 +3244,7 @@ $('agent-continue').onclick=()=>{
 }
 $('session-steer').onclick=()=>{
   const t=turns.get(chatId)
-  if(working || linkedBusy(chatId) || !inFlight(t) || t.browserStart) return
+  if(working || linkedBusy(chatId) || !inFlight(t) || !ownTurn(t,chatId) || t.browserStart) return
   steering=steering?null:t.turnId
   paintTurn()
   agent.controls()
@@ -3111,8 +3252,10 @@ $('session-steer').onclick=()=>{
 }
 function interruptTurn(op,event){
   const t=turns.get(chatId)
-  if(working || linkedBusy(chatId) || !inFlight(t) || (op==='pause' && !canPause(t))) return
-  const version=generation,keyboard=event.detail===0 && event.currentTarget===document.activeElement
+  if(working || linkedBusy(chatId) || !inFlight(t) || !ownTurn(t,chatId) || (op==='pause' && !canPause(t))) return
+  const more=$('ask').querySelector('.la-more')
+  const version=generation,keyboard=event.detail===0 && [event.currentTarget,more].includes(document.activeElement)
+  holdFollowUp(chatId,t.turnId)
   const same=()=>version===generation && chatId===t.chatId && turns.get(chatId)?.turnId===t.turnId
   run(async()=>{
     if(!same()) return
@@ -3135,11 +3278,10 @@ function interruptTurn(op,event){
     if(op==='stop' || !inFlight(state)) await recordResult(state,result)
     if(!same()) return
     status(state.detail)
-    if(keyboard && pausedByUser(state) && document.activeElement===document.body && !$('agent-continue').hidden)
+    if(keyboard && pausedByUser(state) && [more,document.body].includes(document.activeElement) && !$('agent-continue').hidden)
       $('agent-continue').focus({preventScroll:true})
   })
 }
-$('session-stop').onclick=event=>interruptTurn('stop',event)
 $('session-pause').onclick=event=>interruptTurn('pause',event)
 // The coordinator starts a separate chat for each run. Only an explicit
 // Open chat may bring its prompt and receipt into encrypted browser history.
@@ -3197,6 +3339,7 @@ function openUsageChat(source,id){
 function drawChats(){
   syncLuma()
   showBrowsers()
+  showDesktops()
   previews?.sync()
   if(!chats) return
   const pinned=feed.scrollHeight-feed.clientHeight-feed.scrollTop<80
@@ -3386,6 +3529,7 @@ if($('clear-chat')) $('clear-chat').onclick=()=>{
       })
       if(chats!==active || id!==chatId) return
       turns.delete(id)
+      queued.remove(id)
       destinations.delete(id)
       drafts.delete(id)
       agent.forget(id)
@@ -3820,7 +3964,7 @@ async function run(fn,refresh=true){
   cancelRead()
   health()
   if(assistance?.session && !assistance.session.active) schedule()
-  const controls=[...document.querySelectorAll('#issue,#join button,#send,#disconnect,#pool-picker,#new-chat,#session-stop,#session-pause,#session-steer,#legacy-link button,#refresh')]
+  const controls=[...document.querySelectorAll('#issue,#join button,#send,#disconnect,#pool-picker,#new-chat,#session-stop,#session-queue,#session-pause,#session-steer,#legacy-link button,#refresh')]
     .filter(el=>!el.disabled)
   controls.forEach(el=>el.disabled=true)
   $('ask').setAttribute('aria-busy','true')
@@ -4082,6 +4226,71 @@ async function verifyContinuation(draft,raw,version){
   render(snapshot)
   check()
 }
+function followUpScope(){
+  return JSON.stringify([generation,peer?.pool,peer?.id,latest?.account.id,latest?.account.role])
+}
+function followUpProvider(id,target){
+  const {agent}=latest,device=latest.devices.find(d=>d.id===target)
+  const choice=permissions.selection({scope:peer.pool,agent,chatId:id,target,eligible:true})
+  return JSON.stringify([agent?.enabled,agent?.lumaAgent,agent?.chatProviders,agent?.provider,agent?.revision,agent?.runRevision,agent?.name,
+    agent?.external,latest.intelligence?.name,device?.accountId,device?.shared,choice])
+}
+// A queued instruction stays local to the originating pool and tab. Never
+// apply the foreground chat's machine, draft or provider to another chat.
+function readyFollowUp(entry){
+  const {chatId:id,target,turnId,request}=entry,t=head(id)
+  const selected=id===chatId?$('target').value:destinations.get(id)
+  if(entry.scope!==followUpScope()){queued.remove(id);return false}
+  if(!ownTurn(t,id,turnId) || !inFlight(t) && t.state!=='complete' || selected!==target ||
+    !latest.devices.some(d=>d.id===target && d.online && d.capabilities?.length) ||
+    followUpProvider(id,target)!==entry.provider ||
+    request.inventorySession && attendedInventory(target)!==request.inventorySession){
+    queued.review(id)
+    return false
+  }
+  if(t.state!=='complete' || t.browserOnly || t.agent?.pending || t.agent?.handoff || t.agent?.browserControl ||
+    chats.needsReply(id,turnId)) return false
+  if(chats.atTurn(id,turnId,true) && chats.hasReceipt(id,turnId)) return true
+  queued.review(id)
+  return false
+}
+function checkFollowUps(){
+  for(const entry of queued.values()){
+    if(entry.review || entry.checking || !readyFollowUp(entry)) continue
+    // Allow the current render, including any settings and receipt updates,
+    // to finish before the ordinary submission lock takes effect.
+    queueMicrotask(()=>void deliverFollowUp(entry))
+    return
+  }
+}
+async function deliverFollowUp(entry){
+  const {chatId:id,target,request}=entry
+  if(working || loadingChats || historyWrites || !currentHistory() || document.hidden ||
+    document.querySelector('dialog[open]') || queued.get(id)!==entry || entry.review || entry.checking || !readyFollowUp(entry)) return
+  entry.checking=true
+  const version=generation
+  await run(async()=>{
+    // Another tab can change the turn or transcript while a reply is arriving.
+    await chats.refresh()
+    current(version)
+    historySynced()
+    const snapshot=await task('state')
+    current(version)
+    render(snapshot)
+    if(queued.get(id)!==entry || entry.review || !currentHistory() || document.hidden ||
+      document.querySelector('dialog[open]') || !readyFollowUp(entry)) return
+    request.context=chatContext(id)
+    checkChatSize(request)
+    const turn=head(id)
+    if(queued.check({chatId:id,turnId:turn.turnId,scope:followUpScope(),target,
+      provider:followUpProvider(id,target),phase:turn.state,received:true})!==entry) return
+    await deliverMessage(request,entry)
+  })
+  if(queued.get(id)===entry){
+    queued.review(id)
+    if(chatId===id) showFollowUp(entry)
+  }
+}
 $('ask').onsubmit=e=>{
   e.preventDefault()
   if(!peer || !chatId || working) return
@@ -4115,6 +4324,26 @@ $('ask').onsubmit=e=>{
     if(resume) paintTurn()
   }
   const label=$('target').selectedOptions[0]?.textContent
+  const turn=head(chatId)
+  const inventorySession=target!=='mac' && attendedInventory(target)
+  const fields={...files,text:message,target,advise:true,chatId,modelFirst:true,...(useAgent?{agent:true,...permission}:{}),
+    ...(luma?{luma:true}:{}),...(inventorySession?{inventorySession}:{})}
+  const pending=queued.get(chatId)
+  if(pending && !pending.review && !steering && !screenInput)
+    return status('A follow-up is already queued. Cancel it first to replace it.',true)
+  if(!screenInput && !resume && !steering && inFlight(turn)){
+    if(!message) return status('Enter a follow-up.',true)
+    if(!ownTurn(turn,chatId) || !target || !latest.devices.some(d=>d.id===target && d.online && d.capabilities?.length))
+      return status('Choose an available machine for your follow-up.',true)
+    const request={...fields,turnId:crypto.randomUUID(),background:true,context:chatContext(chatId)}
+    try{checkChatSize(request)}catch(error){return status(error.message,true)}
+    if(!queued.add({chatId,turnId:turn.turnId,text:raw,target,request,label,bindings,savedFiles,
+      scope:followUpScope(),provider:followUpProvider(chatId,target)}))
+      return status('Edit or discard the earlier follow-up first.',true)
+    destinations.set(chatId,target)
+    clearSent()
+    return
+  }
   run(async()=>{
     current(version)
     if(!message) throw new Error('Enter a message.')
@@ -4138,8 +4367,7 @@ $('ask').onsubmit=e=>{
       throw new Error('This selection allows screen requests only. Choose Request control to connect.')
     if(linkedBusy(chatId)) throw Error(linkedNotice)
     const prior=head(chatId),previousTurnId=steering
-    if(browserTask(prior)) throw Error(browserHint)
-    if(inFlight(prior) && !previousTurnId) throw new Error('Choose Steer to change this task or start a new chat.')
+    if(inFlight(prior) && !previousTurnId) throw new Error('This task changed. Review your follow-up.')
     const turnId=Array.isArray(latest?.chatSessions)?crypto.randomUUID():undefined
     if(prior?.luma){
       if(!useAgent) throw Error('Choose an agent provider to continue this Luma chat, or start a new chat.')
@@ -4147,78 +4375,84 @@ $('ask').onsubmit=e=>{
       if(reason || !(prior.linked?linkedLuma(chatId,prior.turnId):ownTurn(prior))) throw Error(reason||lumaUnavailable)
     }
     const context=chatContext(chatId)
-    const inventorySession=target!=='mac' && attendedInventory(target)
-    const request={...files,text:message,target,context,advise:true,chatId,modelFirst:true,...(useAgent?{agent:true,...permission}:{}),
-        ...(luma?{luma:true}:{}),
-        ...(inventorySession?{inventorySession}:{}),
+    if(inventorySession && attendedInventory(target)!==inventorySession) throw Error('The screen session changed.')
+    const request={...fields,context,
         ...(resume?{resumeTurnId:resume.turnId,agentRevision:latest.agent.revision}:{}),
         ...(turnId?{turnId,background:true}:{}),...(previousTurnId?{previousTurnId,steer:true}:{})}
     checkChatSize(request)
-    if(luma) results.request(chatId,turnId)
+    if(previousTurnId) queued.review(chatId)
     clearSent()
-    $('reply').textContent=''
-    status('Sending to '+label+'…')
-    const writing=append('user',message,label.slice(0,160),undefined,turnId)
-    let answer,result
-    try{
-      result=await task('ask',request)
-      answer=chatReply(result,result.job?.result||result.reply||'Sent. Review the request in History.')
-    }catch(error){
-      current(version)
-      if((savedFiles.length || permission.agentChoice) && error.status>=400 && error.status<500 && !editor.value && !uploads.pending){
-        editor.value=raw
-        chatRefs.restore(bindings)
-        uploads.restore(savedFiles)
-        editor.dispatchEvent(new Event('input'))
-      }
-      if(resume && error.status>=400 && error.status<500 && !editor.value){
-        current(version)
-        resume.problem='Continuation declined. Cancel and review this chat before continuing.'
-        continuation=resume
-        editor.value=raw
-        chatRefs.restore(bindings)
-        editor.dispatchEvent(new Event('input'))
-        paintTurn()
-        throw error
-      }
-      answer=error.name==='Error'?error.message:'Delivery wasn’t confirmed. Check History before resending.'
-    }
-    // Background control is independent of the history queue. A slow
-    // encrypted save must not leave Stop disabled on a running turn.
-    if(!result?.background) await writing
-    current(version)
-    await session()
-    current(version)
-    if(result?.session){
-      if(inFlight(result.session)) fastThrough=Date.now()+4800
-      rememberTurn(result.session)
-      rememberCheck(result.session,result)
-      if(previousTurnId && chats.needsReply(chatId,previousTurnId)){
-        const stopped=append('assistant','Stopped to follow your updated instructions.',undefined,undefined,previousTurnId)
-        if(!result.background) await stopped
-        current(version)
-      }
-      if(result.background){status('Working on the coordinator. You can close this tab.');return}
-    }
-    if(!result && turnId){
-      // Delivery might have succeeded. Leave this turn available for recovery.
-      if(!resume && !editor.value && message && result===undefined && /^Enable an available provider|^Agent access|^Choose a tool/.test(answer)){
-        editor.value=raw
-        chatRefs.restore(bindings)
-        sizeEditor()
-        refreshComposer()
-      }
-      status(answer,true)
-      return
-    }
-    if(resumable(result?.session) && (typeof result.reply!=='string' || !result.reply.trim())) return
-    await reply(answer,machineLabel(result,label),result?.job?.id,turnId)
-    current(version)
-    if(result?.timing?.mode==='prompt' && !result.job && latest?.self===peer.id)
-      automation.review({owner:peer.id,brief:result.timing.brief,target:result.timing.target},result.timing)
-    else if(result?.goal) automation.review(result.goal,result.timing)
-    status(staleHistory?'Chat history is waiting to sync.':'Up to date',staleHistory)
+    await deliverMessage(request,{label,text:raw,bindings,savedFiles,resume})
   })
+}
+async function deliverMessage(request,{label,text:raw,bindings,savedFiles,resume,scope}){
+  const {turnId,chatId:id,text:message,previousTurnId,luma}=request,version=generation
+  const here=()=>id===chatId
+  if(here() && luma) results.request(id,turnId)
+  if(here()) $('reply').textContent=''
+  status('Sending to '+label+'…')
+  const writing=append('user',message,label.slice(0,160),undefined,turnId,id)
+  let answer,result
+  try{
+    result=await task('ask',request)
+    answer=chatReply(result,result.job?.result||result.reply||'Sent. Review the request in History.')
+  }catch(error){
+    current(version)
+    if(here() && (scope || savedFiles.length || request.agentChoice) && error.status>=400 && error.status<500 && !editor.value && !uploads.pending){
+      editor.value=raw
+      chatRefs.restore(bindings)
+      uploads.restore(savedFiles)
+      editor.dispatchEvent(new Event('input'))
+    }
+    if(resume && error.status>=400 && error.status<500 && !editor.value){
+      current(version)
+      resume.problem='Continuation declined. Cancel and review this chat before continuing.'
+      continuation=resume
+      editor.value=raw
+      chatRefs.restore(bindings)
+      editor.dispatchEvent(new Event('input'))
+      paintTurn()
+      throw error
+    }
+    answer=error.name==='Error'?error.message:'Delivery wasn’t confirmed. Check History before resending.'
+  }
+  // Background control is independent of the history queue. A slow
+  // encrypted save must not leave Stop disabled on a running turn.
+  if(!result?.background) await writing
+  current(version)
+  await session()
+  current(version)
+  if(result?.session){
+    if(scope && !ownTurn(result.session,id,turnId)) throw Error('This task changed. Check the chat before resending.')
+    if(inFlight(result.session)) fastThrough=Date.now()+4800
+    rememberTurn(result.session)
+    rememberCheck(result.session,result)
+    if(previousTurnId && chats.needsReply(id,previousTurnId)){
+      const stopped=append('assistant','Stopped to follow your updated instructions.',undefined,undefined,previousTurnId,id)
+      if(!result.background) await stopped
+      current(version)
+    }
+    if(result.background){status('Working on the coordinator. You can close this tab.');return}
+  }
+  if(!result && turnId){
+    // Delivery might have succeeded. Leave this turn available for recovery.
+    if(here() && !resume && !editor.value && message && result===undefined && /^Enable an available provider|^Agent access|^Choose a tool/.test(answer)){
+      editor.value=raw
+      chatRefs.restore(bindings)
+      sizeEditor()
+      refreshComposer()
+    }
+    status(answer,true)
+    return
+  }
+  if(resumable(result?.session) && (typeof result.reply!=='string' || !result.reply.trim())) return
+  if(!here()) return append('assistant',answer,machineLabel(result,label),result?.job?.id,turnId,id)
+  await reply(answer,machineLabel(result,label),result?.job?.id,turnId)
+  current(version)
+  if(result?.timing?.mode==='prompt' && !result.job && latest?.self===peer.id)
+    automation.review({owner:peer.id,brief:result.timing.brief,target:result.timing.target},result.timing)
+  else if(result?.goal) automation.review(result.goal,result.timing)
+  status(staleHistory?'Chat history is waiting to sync.':'Up to date',staleHistory)
 }
 $('disconnect').onclick=()=>{
   if(working || !peer || !confirm('Remove this Constellation from every browser signed in to this account? The coordinator will be asked to remove the link, synced chats and pending work. If it is offline, check that computer separately.')) return

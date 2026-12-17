@@ -85,6 +85,72 @@ export function mergeLinkedTurns(local,linked,turnOf,expand){
 }
 
 const uuid=value=>typeof value==='string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value)
+// Keep explicit follow-ups local to this page. A poll, navigation or repeated
+// receipt can claim a draft only once and only after the final reply arrives.
+export function followUps(){
+  const pending=new Map()
+  function review(chatId){
+    const entry=pending.get(chatId)
+    if(entry) entry.review=true
+  }
+  return {
+    add(entry){
+      if(!entry.chatId || !entry.turnId || !entry.text?.trim() || pending.has(entry.chatId)) return false
+      pending.set(entry.chatId,{...entry,review:false})
+      return true
+    },
+    get:chatId=>pending.get(chatId),
+    remove:chatId=>pending.delete(chatId),
+    clear:()=>pending.clear(),
+    values:()=>pending.values(),
+    review,
+    check({chatId,turnId,scope,target,provider,phase,received}){
+      const queued=pending.get(chatId)
+      if(!queued) return
+      if(scope!==queued.scope){pending.delete(chatId);return}
+      if(queued.review) return
+      if(turnId!==queued.turnId || target!==queued.target || provider!==queued.provider ||
+        !['sending','checking','queued','running','waiting','complete'].includes(phase)){
+        review(chatId)
+        return
+      }
+      if(phase!=='complete' || received!==true) return
+      pending.delete(chatId)
+      return queued
+    }
+  }
+}
+const screenStages={running:'In progress',waiting:'Waiting for you',complete:'Complete',stopped:'Stopped',failed:'Needs attention'}
+// An explicit screen task is a transcript entry, never a request to the
+// planner. Rebuild the receipt instead of saving untrusted screen details.
+export function screenTaskTurn({chatId,taskId,target,text,stage,steps,application}){
+  const id=value=>typeof value==='string' && /^[\w-]{1,96}$/.test(value)
+  if(!id(chatId) || !uuid(taskId) || taskId[14]==='8' || !id(target) || !Object.hasOwn(screenStages,stage) ||
+    typeof text!=='string' || !text.trim() || text.length>1000) throw Error('Invalid screen task.')
+  const app=typeof application==='string' && /^[\p{L}][\p{L} .()\-]{0,47}$/u.test(application)?application.trim():''
+  const count=Number.isSafeInteger(steps) && steps>=0 && steps<=100?steps+' '+(steps===1?'step':'steps'):''
+  const reply=[app || 'Screen task',screenStages[stage],count].filter(Boolean).join(' · ')
+  return {chatId,turnId:taskId,target,text:text.trim(),reply}
+}
+export function recordScreenTask(list,{chatId,turnId,target,text,reply},known=false){
+  let chat=list.find(c=>c.id===chatId)
+  const existing=chat?.items.find(m=>m.turnId===turnId)
+  if(existing){
+    if(!existing.screenTask || existing.linked || existing.target!==target || existing.text!==text) throw Error('Screen task changed.')
+    existing.reply=reply
+    return {chat,item:existing}
+  }
+  if(known || list.some(c=>c.items.some(m=>m.turnId===turnId))) throw Error('Screen task removed.')
+  if(!chat){
+    chat={id:chatId,title:titleFor(text),target,items:[]}
+    list.unshift(chat)
+  }
+  // Screen progress is delivered by the sharing session. A coordinator
+  // turn ID for a follow-up will only exist when the person sends it.
+  const item={turnId,target,text,reply,screenTask:true,received:true,model:'Screen task'}
+  chat.items.push(item)
+  return {chat,item}
+}
 const phases=new Set(['queued','running','waiting','complete','failed','stopped','review'])
 const projectionRow=row=>uuid(row?.chatId) && uuid(row.turnId) &&
   (row.target==='mac' || uuid(row.target)) && phases.has(row.state) &&

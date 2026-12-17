@@ -118,10 +118,11 @@ if(import.meta.main) await portalFixture(async({fixture,page,hub,web,desk,chatId
   assert.equal(await button(card,'Take over').count(),0)
   for(let i=0;i<2;i++){
     await button(card,'Steer').press('Enter')
-    assert.equal(await page.getAttribute('#session-steer','aria-pressed'),'true')
+    assert.equal(await page.getAttribute('#session-steer','aria-checked'),'true')
     assert.deepEqual(await page.locator('#text').evaluate(el=>[el===document.activeElement,el.value,
       el.selectionStart,el.selectionEnd,el.selectionDirection]),[true,'Draft stays here',2,8,'backward'])
   }
+  await page.click('#ask .la-more')
   await page.click('#session-steer')
   await start.press('Enter')
   await review.locator('h2:focus').waitFor()

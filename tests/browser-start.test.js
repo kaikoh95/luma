@@ -555,6 +555,33 @@ test('a paired site refusal during owner control ends the surface without transm
   await f.finish()
 })
 
+test('an unstable handback pauses for the owner, and a later same-site update retains a fresh manual tab',async t=>{
+  const f=await local(t,{decision:()=>{
+    f.state.window.serial++
+    return plan()
+  }})
+  await f.start({browserOnly:true})
+  const first=await f.wait('browser')
+  f.state.inspect=(tab,n)=>{if(n<=4) tab.serial++}
+  await f.respond(first,'continue')
+  const review=await f.wait('browser')
+  assert.notEqual(review.id,first.id)
+  assert.equal(review.canControl,true)
+  assert.match(review.message,/still changing/)
+  assert.equal(f.calls.length,0)
+  await f.respond(review,'continue')
+  await f.respond(await f.wait('question'),'answer',{answer})
+  assert.equal((await f.wait()).reply,plan().answer)
+  const [tab]=f.hub.state('mac').browserSessions
+  assert.equal(tab.browserTurnId,f.ids.turnId)
+  const ids={chatId:tab.chatId,turnId:tab.turnId}
+  assert.equal((await f.wait('browser',ids)).canControl,true)
+  assert.equal(f.state.opened.length,1)
+  assert.equal(f.calls.length,1)
+  await f.read('stop',ids)
+  assert.equal(f.state.closed,1)
+})
+
 test('manual startup caps unstable reads and fails closed when the approved origin changes',async t=>{
   const f=await local(t)
   f.state.inspect=tab=>{tab.serial++}

@@ -154,14 +154,13 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
         <button data-do="agent-open" data-id="${id}" title="Open file">${icon('File')}<span class="cut">${esc(f.name)}</span><small>${f.size<1024?f.size+' B':(f.size/1024).toFixed(1)+' KB'}</small></button>
         ${f.size?small('agent-copy','Copy','Copy file text',id):''}${small('agent-download','Download','Download file',id)}</div>`
     }
-    const compact=outputs && msg.phase==='complete' && steps.every(s=>s?.state==='done')
-    const earlier=compact?steps.length:steps.length>5?steps.length-3:0
-    return `<section class="agent-trace" aria-label="Agent progress">
-      <div class="agent-line">${icon('Layers3')}<strong>Activity</strong><span dir="auto">${esc(turnLabel(msg,state?.()?.devices))}</span><span class="flex"></span>${progress}</div>
+    // Only progress folds away. Keep file downloads, approval cards and
+    // handoffs independently reachable even when the receipt is closed.
+    return `<details class="agent-trace" data-key="activity-${esc(msg.turnId||index)}">
+      <summary class="agent-line">${icon('Layers3')}<strong>Activity</strong><span dir="auto">${esc(turnLabel(msg,state?.()?.devices))}</span><span class="flex"></span>${progress}${icon('ChevronDown')}</summary>
       ${total>steps.length?`<p class="meta">Showing the latest ${count(steps.length,'step')} of ${total}.</p>`:''}
-      ${earlier?`<details data-key="agent-${esc(msg.turnId)}"><summary>${compact?'Review steps':'Show '+earlier+' earlier steps'}</summary><ol>${steps.slice(0,earlier).map(step).join('')}</ol></details>`:''}
-      ${earlier<steps.length?'<ol>'+steps.slice(earlier).map(step).join('')+'</ol>':''}
-      ${files.map(file).join('')}${usage}</section>${checks}`
+      ${steps.length?'<ol>'+steps.map(step).join('')+'</ol>':''}
+      ${usage}</details>${checks}${files.map(file).join('')}`
   }
   // Only an explicit click starts a list or read. A retained Agent turn keeps
   // the chat's files reachable even while the provider is unavailable.

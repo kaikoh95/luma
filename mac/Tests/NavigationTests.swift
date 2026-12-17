@@ -466,13 +466,16 @@ struct NavigationTests {
     }
 
     static func run() async throws {
-        let names = ["home", "overview", "chats", "browsers", "pool", "goals", "clipboard", "schedules", "workflows", "activity", "notes", "advanced",
+        let names = ["home", "overview", "chats", "browsers", "desktops", "pool", "goals", "clipboard", "schedules", "workflows", "activity", "notes", "advanced",
                      "usage", "settings", "account", "install", "tailscale", "pair", "join"]
         precondition(Set(Screen.allCases.map(\.rawValue)) == Set(names))
         for name in names {
             precondition(Screen(url: URL(string: "luma://open/" + name)!)?.rawValue == name)
         }
         precondition(Screen(url: URL(string: "luma://open/accounts")!) == .pool)
+        precondition(Screen(url: URL(string: "luma://open/remotes")!) == .browsers)
+        precondition(Screen(url: URL(string: "luma://open/remotes/browsers")!) == .browsers)
+        precondition(Screen(url: URL(string: "luma://open/remotes/desktops")!) == .desktops)
         precondition(Screen(url: URL(string: "luma://open/settings/account")!) == .account)
         precondition(Screen(url: URL(string: "luma://open/settings/accounts")!) == .pool)
         precondition(Screen(url: URL(string: "luma://open/settings/machine-pool")!) == .pool)
@@ -485,7 +488,7 @@ struct NavigationTests {
         let shortcuts = DashboardNavigation.sidebar
         precondition(shortcuts.map(\.page) == [.chats, .browsers, .notes, .goals, .schedules, .workflows, .clipboard,
                                                 .advanced, .usage])
-        precondition(shortcuts.map(\.title) == ["Chats", "Browsers", "Notes", "Goals", "Schedules", "Workflows", "Clipboard",
+        precondition(shortcuts.map(\.title) == ["Chats", "Remotes", "Notes", "Goals", "Schedules", "Workflows", "Clipboard",
                                                  "Advanced", "Usage"])
         precondition(shortcuts.map(\.key) == ["1","2","3","4","5","6","7","8","0"])
         precondition(shortcuts.map(\.detail) == shortcuts.map(\.key))
@@ -494,6 +497,7 @@ struct NavigationTests {
             "luma://open", "luma://open/", "luma://open/actions", "luma://open/launch",
             "luma://open/workflows?run=1", "luma://open/workflows/start",
             "luma://open/browsers/new", "luma://open/browsers?url=example.org",
+            "luma://open/remotes/desktops/start", "luma://open/remotes/desktops?target=mac",
             "luma://open/goals/", "luma://open/goals?", "luma://open/goals#", "luma://open/goals?run=1",
             "luma://open/pair?code=example", "luma://pair?url=example", "luma://open/join#code=example",
             "luma://open/%67oals", "luma://open/goals%2Fhome", "luma://open/../goals",
@@ -513,6 +517,9 @@ struct NavigationTests {
         precondition(DashboardNavigation.isDashboard(LocalServer.origin.appendingPathComponent("workflows")))
         precondition(DashboardNavigation.isDashboard(LocalServer.origin.appendingPathComponent("overview")))
         precondition(DashboardNavigation.isDashboard(LocalServer.origin.appendingPathComponent("browsers")))
+        precondition(DashboardNavigation.isDashboard(LocalServer.origin.appendingPathComponent("remotes")))
+        precondition(DashboardNavigation.isDashboard(LocalServer.origin.appendingPathComponent("remotes/browsers")))
+        precondition(DashboardNavigation.isDashboard(LocalServer.origin.appendingPathComponent("remotes/desktops")))
         for id in ["new", UUID().uuidString] {
             let note = LocalServer.origin.appendingPathComponent("notes/" + id)
             precondition(DashboardNavigation.isDashboard(note))
@@ -617,7 +624,10 @@ struct NavigationTests {
         _ = try await page.evaluateJavaScript("history.pushState(null, '', '/chats')")
         routes.request(.screen(.browsers))
         try await expect("browsers")
-        _ = try await page.evaluateJavaScript("history.pushState(null, '', '/browsers')")
+        _ = try await page.evaluateJavaScript("history.pushState(null, '', '/remotes/browsers')")
+        routes.request(.screen(.desktops))
+        try await expect("desktops")
+        _ = try await page.evaluateJavaScript("history.pushState(null, '', '/remotes/desktops')")
         routes.request(.screen(.activity))
         try await expect("activity")
         _ = try await page.evaluateJavaScript("history.pushState(null, '', '/activity')")

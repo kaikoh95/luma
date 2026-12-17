@@ -1,5 +1,5 @@
-// One take per editor. The only data passed to the host is text the user
-// explicitly inserts. A stale permission result never starts a new take.
+// One take per editor. Only text explicitly inserted or selected for review
+// goes to the editor. A stale permission result never starts a new take.
 const maxBytes=64*1024*1024,maxTime=120*60*1000,maxText=12000
 const stamp=seconds=>[Math.floor(seconds/60),Math.floor(seconds%60)].map(n=>String(n).padStart(2,'0')).join(':')
 const extension=type=>({'audio/webm':'webm','audio/mp4':'m4a','audio/x-m4a':'m4a','audio/ogg':'ogg',
@@ -139,7 +139,7 @@ function outputType(video){
 }
 const abortFile=writer=>{try{writer?.abort().catch(()=>{})}catch{}}
 
-export function noteRecorder(host,{insert,announce,recordingKey,dismiss}){
+export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask}){
   mounted.get(host)?.dispose()
   const root=document.createElement('section')
   root.className='note-recorder'
@@ -220,6 +220,7 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss}){
       <label>Draft transcript<textarea dir="auto" rows="3" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"></textarea></label>
       <p>Review or select part before adding. Inserted text follows your note’s sync settings.</p>
       <button type="button" data-nr="insert">Insert transcript</button>
+      <button type="button" data-nr="ask" hidden>Ask AI about transcript</button>
     </div>
     <p class="nr-status" role="status" aria-atomic="true"></p>
     <div class="nr-controls">
@@ -262,6 +263,7 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss}){
   const initial=microphone || display?'idle':'unavailable'
   let phase,disposed=false,take,probe,localReady=false,screen=false,selectedFile,picker
   draft.maxLength=maxText
+  draft.placeholder='Type or paste a transcript to ask about this recording.'
   const useMic=()=>!screen || el.mic.checked
   const useVideo=()=>screen && el.video.checked
   const useShared=()=>screen && el.shared.checked
@@ -322,8 +324,9 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss}){
         'Close this review and clear the draft transcript? The saved file and inserted text will stay.':
         'Remove this local recovery copy and clear the draft transcript? Downloads and inserted text will stay.'
     }
-    find('.nr-transcript').hidden=!(active && take.dictate || ready && (take.dictate || draft.value))
+    find('.nr-transcript').hidden=!(active && take.dictate || ready && (take.dictate || draft.value || ask))
     el.insert.hidden=!ready || review
+    el.ask.hidden=!ask || !ready || review
     draft.readOnly=!ready || review
     if(ready){
       updateInsert()
@@ -1131,8 +1134,19 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss}){
   }
   const selected=()=>draft.selectionStart!==draft.selectionEnd
   const excerpt=()=>selected()?draft.value.slice(draft.selectionStart,draft.selectionEnd).trim():draft.value.trim()
+  function recordingExcerpt(){
+    const recording=take,original=draft.value,text=excerpt()
+    const valid=()=>!disposed && recording && recording===take && phase==='ready' && confirmation.hidden && draft.value===original
+    if(text && valid()) return {label:selected()?'Recording · Selected transcript':'Recording · Transcript',text,valid}
+  }
+  el.ask.onclick=event=>{
+    const selection=recordingExcerpt()
+    if(selection) ask?.(selection,event)
+  }
   function updateInsert(){
     const value=excerpt()
+    el.ask.textContent=selected()?'Ask AI about selection':'Ask AI about transcript'
+    el.ask.disabled=!value
     el.insert.textContent=selected()?'Insert selection':'Insert transcript'
     el.insert.disabled=!value || take?.added===value
   }
@@ -1234,7 +1248,7 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss}){
     paint(phase)
     ;(recover?el.recover:find('.nr-title strong')).focus({preventScroll:true})
   }
-  const controls={dispose,stop,open,get busy(){return !!take},
+  const controls={dispose,stop,open,excerpt:recordingExcerpt,get busy(){return !!take},
     get hasDraft(){return !!take || phase==='setup' || phase==='recover'}}
   mounted.set(host,controls)
   host.append(root)

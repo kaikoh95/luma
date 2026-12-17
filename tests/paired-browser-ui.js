@@ -44,13 +44,23 @@ async function setup(t,pause){
   const step=pause?await f.advance(()=>f.source.hub.sessions.handle(f.actor.id,{...f.ids,op:'status'}).session.agent.browserControl):
     await f.wait('approval')
   assert.equal(step.canControl,true)
-  assert.equal(step.canPreview,undefined)
   if(pause){
+    assert.equal(step.canPreview,undefined)
     assert.equal(step.tab,'b1')
     assert.equal(step.machineId,f.machine.id)
   }else{
     assert.equal(step.liveTab,'b1')
     assert.equal(step.machine,'Study')
+    assert.equal(step.canPreview,true)
+    let done=false
+    const pending=f.read('browserPreview',{handoffId:step.id}).finally(()=>{done=true})
+    pending.catch(()=>{})
+    await f.advance(()=>done)
+    const {preview}=await pending
+    assert.ok(preview.frame?.startsWith('/9j/'))
+    assert.deepEqual(preview.controls.map(c=>[c.label,c.target]),[['Show list',true]])
+    assert.doesNotMatch(JSON.stringify(preview),/Hidden field value|manualRef|controlId/)
+    assert.equal(JSON.stringify(f.source.hub.data).includes(preview.frame),false)
     assert.equal(step.impact,'Changes the displayed layout')
     assert.equal(step.alternative,'Leave the current layout')
   }
@@ -144,7 +154,7 @@ test('stopping the owner chat during a takeover closes the hosted tab and never 
   const f=await setup(t)
   const {viewId,view}=await f.surface(f.handoff,{op:'inspect'})
   await f.read('stop')
-  await f.advance(()=>f.host.tasks.size===0 && f.page.isClosed())
+  await f.advance(()=>f.host.tasks.size===0 && f.page.isClosed() && !f.destination.hub.sessions.active.size)
   await assert.rejects(f.respond(f.handoff,'continue'),{status:409})
   await assert.rejects(f.surface(f.handoff,{op:'click',viewId,ref:view.controls[0].ref}),{status:409})
   assert.equal(f.calls.length,2)

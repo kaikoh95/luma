@@ -1,4 +1,4 @@
-// Render an exact owner review from transient structured text and controls.
+// Render an exact owner review from a transient public image, text and controls.
 // No frame, cookies, field values or user-supplied markup are persisted.
 function element(tag,text,cls){
   const node=document.createElement(tag)
@@ -37,28 +37,28 @@ export function browserFields(h){
   return fields
 }
 export function browserReview({anchor,confirm,takeover,ref,details,kind,read,reply,valid,busy}){
-  const {browserMode,canOpenWindow,canPreview,liveTab}=details
+  const {browserMode,canPreview,liveTab}=details
   if(!['visible','background'].includes(browserMode) || !['approval','browser'].includes(kind)) return
   const approval=kind==='approval',background=browserMode==='background'
-  const start=approval && typeof canOpenWindow==='boolean' && !liveTab && !canPreview
+  const start=approval && background && !liveTab && !canPreview
   const sameTab=background && details.canControl===true && !!liveTab && !details.website
   const interactive=sameTab && !approval
+  const previewable=approval && background && canPreview===true && !!liveTab && !details.website
   const host=element('section',null,'br-panel')
   host.setAttribute('aria-label','Browser session')
   const header=element('div',null,'br-heading')
-  const title=element('strong',background?'Background browser':'Browser window','br-mode')
+  const title=element('strong',background?'Luma Browser':'Browser window','br-mode')
   const badge=element('span',approval?'Awaiting review':interactive?'Agent paused':'Your turn','br-state')
   header.append(title,badge)
   const hint=element('p',null,'br-hint')
   if(interactive) hint.hidden=true
-  else if(sameTab) hint.textContent='Taking over skips this step and pauses the agent.'
+  else if(sameTab) hint.textContent='Take over to browse here. The agent will pause and skip this step.'
   else if(!background) hint.textContent=approval?'Keep the computer awake to use this tab in its browser window.':
     'The agent is paused. Finish in the browser window on the computer above, then hand back.'
   else if(!approval) hint.textContent='Open the starting page on your device. Only your confirmation goes back to the agent.'
-  else if(start) hint.textContent=canOpenWindow?
-    'Luma runs in the background by default. Keep the computer awake. The display can be off.':
-    'Keep the computer awake. Luma can run this tab without a display.'
-  else hint.textContent='The agent is waiting. The tab runs without a visible window.'
+  else if(start) hint.textContent='The tab opens in Luma. Keep the computer awake and connected.'
+  else if(previewable) hint.hidden=true
+  else hint.textContent='This request has no public preview. Check the site and action before continuing.'
   const actions=element('div',null,'br-actions')
   const content=element('div',null,'br-content')
   const info=element('p',null,'br-note')
@@ -150,7 +150,7 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
   function button(text,go,cls){
     const node=element('button',text,cls)
     node.type='button'
-    node.onclick=e=>{if(e.isTrusted && fresh() && !node.disabled && !blocked && !request) go()}
+    node.onclick=e=>{if(e.isTrusted && node.isConnected && fresh() && !node.disabled && !blocked && !request) go()}
     return node
   }
   function erase(){
@@ -158,6 +158,12 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
     clearTimeout(timeout)
     request?.abort()
     request=null
+    if(previewable){
+      minimize()
+      expand?.remove()
+      expand=null
+      content.removeAttribute('aria-busy')
+    }
     info.textContent=''
     content.replaceChildren()
     controls()
@@ -176,11 +182,43 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
     erase()
     info.textContent='Preview expired. Refresh it to check the current controls.'
   }
-  function render({preview,liveTab:tab,handoffId,previewId}){
-    if(tab!==liveTab || handoffId!==ref.handoffId || !preview || !Array.isArray(preview.controls) ||
-        preview.controls.length>150 || typeof preview.text!=='string') throw Error()
-    const map=element('div',null,'br-map')
-    map.setAttribute('aria-hidden','true')
+  async function picture(frame){
+    if(!frame) return
+    try{
+      const {validBrowserFrame}=await import('/browser-surface.js')
+      if(!validBrowserFrame(frame)) return
+      const image=element('img')
+      image.alt='Public page before the proposed action'
+      image.draggable=false
+      image.src='data:image/jpeg;base64,'+frame
+      await image.decode()
+      return image
+    }catch{
+      // A blocked or undecodable image still leaves the verified text and controls.
+    }
+  }
+  function render({preview,previewId},image){
+    const map=element('div',null,'br-frame')
+    if(image){
+      map.append(image)
+      const viewport=element('div',null,'br-viewport')
+      viewport.setAttribute('role','region')
+      viewport.setAttribute('aria-label','Page preview')
+      viewport.append(map)
+      content.append(viewport)
+      expand=button('Expand preview',()=>{
+        if(expanded) return
+        viewport.tabIndex=0
+        expanded=expandedBrowser(viewport,details.origin,()=>{
+          expanded=null
+          viewport.removeAttribute('tabindex')
+          content.prepend(viewport)
+          if(fresh() && !blocked) expand.focus({preventScroll:true})
+        })
+      },'br-toggle')
+      expand.setAttribute('aria-haspopup','dialog')
+      actions.append(expand)
+    }
     const list=element('div',null,'br-list'),selection=element('div',null,'br-selection')
     const controls=preview.controls.slice(0,100)
     let selectable=false
@@ -188,9 +226,16 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
       if(!c || typeof c.label!=='string' || !c.label.trim()) continue
       const label=c.label.slice(0,140),highlight=c.target===true
       const enabled=!highlight && c.role==='button' && uuid(previewId) && uuid(c.controlId)
-      const pick=()=>choose(previewId,c.controlId,'Use “'+label+'” instead of the proposed action?',selection)
-      if([c.x,c.y,c.width,c.height].every(n=>Number.isFinite(n) && n>=0 && n<=1) && c.width && c.height){
-        const mark=element('span',null,highlight?'br-mark br-target':'br-mark')
+      const pick=()=>{
+        minimize()
+        choose(previewId,c.controlId,'Use “'+label+'” instead of the proposed action?',selection)
+      }
+      // Only exact alternative button IDs can be reviewed. Pixels and proposed targets
+      // cannot dispatch an action, even in the expanded view.
+      if(image && (highlight || enabled) && [c.x,c.y,c.width,c.height].every(n=>Number.isFinite(n) && n>=0 && n<=1) &&
+        c.width && c.height && c.x+c.width<=1.000001 && c.y+c.height<=1.000001){
+        const mark=enabled?button('',pick,'br-mark'):element('span',null,'br-mark br-target')
+        if(enabled) mark.setAttribute('aria-label','Review “'+label+'”')
         Object.assign(mark.style,{left:c.x*100+'%',top:c.y*100+'%',width:c.width*100+'%',height:c.height*100+'%'})
         mark.title=label
         map.append(mark)
@@ -203,15 +248,23 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
       list.append(row)
       selectable||=enabled
     }
-    if(map.childElementCount) content.append(map)
-    if(preview.text){
-      const text=element('p',preview.text.slice(0,3500),'br-copy')
-      text.dir='auto'
-      content.append(text)
+    if(preview.text || list.childElementCount){
+      const transcript=element('details',null,'br-transcript')
+      transcript.open=!image
+      transcript.append(element('summary',selectable?'Page details and other actions':'Page details'))
+      if(preview.text){
+        const text=element('p',preview.text.slice(0,3500),'br-copy')
+        text.dir='auto'
+        transcript.append(text)
+      }
+      if(list.childElementCount) transcript.append(list)
+      content.append(transcript)
+    }else if(!image){
+      info.textContent='No public content to show. Refresh the preview before continuing.'
+      return
     }
-    if(list.childElementCount) content.append(list)
     content.append(selection)
-    info.textContent=selectable?'Select another button to replace this step. Check the label before confirming.':'Public page preview · Text and layout only'
+    info.textContent=image?'':'Luma can only show public text and controls for this page.'
     expires=performance.now()+30000
     timeout=setTimeout(expire,30000)
   }
@@ -219,32 +272,35 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
     erase()
     const stamp=version
     const controller=request=new AbortController()
-    const abort=setTimeout(()=>controller.abort(),12000)
+    const abort=setTimeout(()=>controller.abort(),15000)
     info.textContent='Reading the current page…'
+    content.setAttribute('aria-busy','true')
     controls()
     try{
       const data=await read({op:'browserPreview',...ref},controller.signal)
       if(!fresh() || stamp!==version) return
+      const page=data?.preview
+      if(data?.liveTab!==liveTab || data.handoffId!==ref.handoffId || !page || page.private ||
+        !Array.isArray(page.controls) || page.controls.length>150 || typeof page.text!=='string') throw Error()
+      const image=await picture(page.frame)
+      if(!fresh() || stamp!==version) return
       if(controller.signal.aborted) throw Error()
-      render(data)
+      render(data,image)
     }catch{
-      if(stamp===version && fresh()) info.textContent='Preview unavailable. Check the current request before continuing.'
+      if(stamp===version && fresh()) info.textContent=controller.signal.aborted?
+        'The tab took too long to respond. Refresh the preview to try again.':
+        'The page may have changed or become private. Refresh the preview before continuing.'
     }finally{
       clearTimeout(abort)
-      if(stamp===version){request=null;controls()}
+      if(stamp===version){request=null;content.removeAttribute('aria-busy');controls()}
     }
   }
   if(background && kind==='approval'){
     if(start){
-      confirm.textContent='Run in background'
+      confirm.textContent='Open in Luma'
       describe(hint)
-      if(canOpenWindow){
-        const visible=button('Open in window',()=>reply('approve',{browserMode:'visible'}))
-        visible.setAttribute('aria-describedby',anchor.id+' '+hint.id)
-        actions.append(visible)
-      }
     }
-    if(canPreview && liveTab) actions.append(button('Preview page',preview,'br-preview'))
+    if(previewable) actions.append(button('Refresh preview',preview,'br-preview'))
     if(liveTab && !takeover.hidden) describeTakeover(takeover,browserMode,sameTab)
   }
   function pause(){
@@ -255,7 +311,8 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
     }
   }
   function resume(){
-    if(document.hidden || blocked || (viewer && !fresh())) return pause()
+    if(!fresh() || blocked) return pause()
+    if(previewable && !request && !content.childElementCount && !info.textContent) void preview()
     if(surface){
       surface.block(false)
       badge.textContent='You control this tab'
@@ -265,6 +322,7 @@ export function browserReview({anchor,confirm,takeover,ref,details,kind,read,rep
   window.addEventListener('pagehide',pause)
   window.addEventListener('pageshow',resume)
   if(viewer) queueMicrotask(mount)
+  if(previewable) queueMicrotask(resume)
   return {
     block(value){
       if(disposed) return
@@ -334,88 +392,141 @@ function expandedBrowser(viewer,origin,onClose){
   return close
 }
 
-// A summary identifies a pending request but never supplies a browser view.
-// Read the exact handoff only after the owner explicitly opens it.
-export function popupBrowser(button,read){
+// A transcript can only identify the tab. Recheck the exact owner session
+// before mounting a surface, including when a hidden chat becomes visible.
+const browserIdentity=row=>row && JSON.stringify([row.chatId,row.turnId,row.target,row.agent.handoff.id,
+  row.browserOnly,row.browserChatId,row.browserTurnId,row.browserOrigin])
+
+export function popupBrowser(button,read,inline){
   let key,close
-  const identity=row=>row && JSON.stringify([row.chatId,row.turnId,row.target,row.agent.handoff.id,
-    row.browserOnly,row.browserChatId,row.browserTurnId,row.browserOrigin])
   function sync(row){
     const h=row?.agent?.handoff
     const ready=read && row?.luma && !row.linked && !row.parentChatId && row.state==='running' &&
       !row.agent?.pending && h?.kind==='browser' && uuid(h.id)
-    const next=ready?identity(row):undefined
+    const next=ready?browserIdentity(row):undefined
     if(next===key) return
     key=next
     close?.()
     button.hidden=!ready
-    button.onclick=ready?event=>{if(event.isTrusted && next===key) void show(row,next)}:null
-  }
-  async function show(row,id){
-    if(document.hidden || document.querySelector('dialog[open]')) return
-    const {chatId,turnId}=row,handoffId=row.agent.handoff.id
-    const card=activeReview?.ref
-    if(card?.chatId===chatId && card.turnId===turnId && card.handoffId===handoffId){
-      close=activeReview.show(button)
-      return
+    button.onclick=null
+    if(!ready) return
+    if(inline) return show(row,next)
+    button.onclick=event=>{
+      if(!event.isTrusted || next!==key || document.hidden || document.querySelector('dialog[open]')) return
+      const card=activeReview?.ref
+      if(card?.chatId===row.chatId && card.turnId===row.turnId && card.handoffId===h.id)
+        close=activeReview.show(button)
+      else show(row,next)
     }
-    const stop=new AbortController()
-    const valid=()=>!stop.signal.aborted && key===id && !document.hidden && button.isConnected
+  }
+  function show(row,id){
+    const {chatId,turnId}=row,handoffId=row.agent.handoff.id
     const viewer=element('div',null,'br-surface')
     const status=element('p','Checking the browser…','br-note')
     status.role='status'
     viewer.append(status)
-    let surface
-    close=expandedBrowser(viewer,'Luma Browser',()=>{
-      stop.abort()
-      surface?.dispose()
-      document.removeEventListener('visibilitychange',close)
-      close=undefined
-    })
-    document.addEventListener('visibilitychange',close)
-    try{
-      const {session}=await read({op:'status',chatId,turnId},AbortSignal.any([stop.signal,AbortSignal.timeout(15000)]))
-      if(!valid()) return
-      const h=session?.agent?.handoff
-      if(!session?.luma || session.linked || session.parentChatId || session.state!=='running' ||
-        session.agent?.pending || h?.kind!=='browser' || identity(session)!==id) throw Error()
-      if(h.website!==undefined || h.canControl!==true || h.browserMode!=='background' || !/^b[1-9]\d{0,7}$/.test(h.liveTab) ||
-        !publicStart(h.origin) || new URL(h.origin).origin!==h.origin){
-        status.textContent='This step needs a separate browser. Review the request in chat.'
-        return
-      }
-      const {browserSurface}=await import('/browser-surface.js')
-      if(!valid()) return
-      const bar=viewer.closest('dialog').querySelector('.br-heading')
-      bar.querySelector('.br-mode').textContent=h.origin
-      let end
-      if(row.browserOnly){
-        if(h.origin!==row.browserOrigin) throw Error()
-        end=element('button','Close tab','br-toggle')
-        end.type='button'
-        end.onclick=async event=>{
-          if(!valid() || !event.isTrusted || end.disabled) return
-          end.disabled=true
-          surface.block(true)
-          try{
-            const result=await read({op:'stop',chatId,turnId},AbortSignal.any([stop.signal,AbortSignal.timeout(15000)]))
-            if(!result?.ok) throw Error()
-            if(valid()) close?.()
-          }catch{
-            if(!valid()) return
-            end.remove()
-            surface.dispose()
-            status.textContent='Couldn’t confirm the close. Check the tab in Browsers.'
-            viewer.append(status)
-          }
+    let surface,stop,end,collapse,disposed=false,origin=row.browserOrigin||'Luma Browser'
+    const toolbar=()=>viewer.closest('dialog')?.querySelector('.br-heading')||inline
+    const expand=()=>{
+      if(disposed || collapse || document.hidden || document.querySelector('dialog[open]')) return
+      collapse=expandedBrowser(viewer,origin,()=>{
+        collapse=null
+        if(!inline) return dispose()
+        if(!disposed && key===id){
+          if(end) inline.append(end)
+          inline.append(viewer)
         }
-        bar.append(end)
-      }
-      surface=browserSurface({host:viewer,ref:{chatId,turnId,handoffId},details:h,read,valid,
-        busy:value=>{if(end) end.disabled=value}})
-    }catch{
-      if(valid()) status.textContent='This tab is unavailable. Check the latest request in chat.'
+      })
+      if(end) toolbar().append(end)
     }
+    function clear(){
+      stop?.abort()
+      stop=null
+      surface?.dispose()
+      surface=null
+      end?.remove()
+      end=null
+    }
+    function dispose(){
+      if(disposed) return
+      disposed=true
+      document.removeEventListener('visibilitychange',visibility)
+      clear()
+      viewer.remove()
+      collapse?.()
+      close=undefined
+    }
+    function visibility(){
+      if(!document.hidden) return void load()
+      if(!inline) return dispose()
+      collapse?.()
+      clear()
+      viewer.replaceChildren()
+    }
+    async function load(){
+      if(stop || document.hidden || key!==id) return
+      const controller=stop=new AbortController()
+      const valid=()=>!controller.signal.aborted && key===id && !document.hidden && viewer.isConnected
+      const signal=()=>AbortSignal.any([controller.signal,AbortSignal.timeout(15000)])
+      status.textContent='Checking the browser…'
+      viewer.replaceChildren(status)
+      try{
+        const {session}=await read({op:'status',chatId,turnId},signal())
+        if(!valid()) return
+        const h=session?.agent?.handoff
+        if(!session?.luma || session.linked || session.parentChatId || session.state!=='running' ||
+          session.agent?.pending || h?.kind!=='browser' || browserIdentity(session)!==id) throw Error()
+        if(h.website!==undefined || h.canControl!==true || h.browserMode!=='background' || !/^b[1-9]\d{0,7}$/.test(h.liveTab) ||
+          !publicStart(h.origin) || new URL(h.origin).origin!==h.origin){
+          status.textContent='This step needs a separate browser. Review the request in chat.'
+          return
+        }
+        if(row.browserOnly && h.origin!==row.browserOrigin) throw Error()
+        const {browserSurface}=await import('/browser-surface.js')
+        if(!valid()) return
+        origin=h.origin
+        toolbar().querySelector('.br-mode').textContent=origin
+        if(row.browserOnly){
+          end=element('button','Close tab','br-toggle')
+          end.type='button'
+          end.onclick=async event=>{
+            if(!valid() || !event.isTrusted || end.disabled) return
+            end.disabled=true
+            surface.block(true)
+            try{
+              const result=await read({op:'stop',chatId,turnId},signal())
+              if(!result?.ok) throw Error()
+              if(valid()) dispose()
+            }catch{
+              if(!valid()) return
+              end.remove()
+              surface.dispose()
+              status.textContent='Couldn’t confirm the close. Check the tab in Remotes.'
+              viewer.append(status)
+            }
+          }
+          toolbar().append(end)
+        }
+        surface=browserSurface({host:viewer,ref:{chatId,turnId,handoffId},details:h,read,valid,
+          busy:value=>{if(end) end.disabled=value}})
+      }catch{
+        if(!valid()) return
+        status.textContent='This tab is unavailable. Check the latest request in chat.'
+        if(inline){
+          const retry=element('button','Retry','br-toggle')
+          retry.type='button'
+          retry.onclick=()=>{if(valid()){clear();void load()}}
+          viewer.append(retry)
+        }
+      }
+    }
+    close=dispose
+    if(inline){
+      inline.append(viewer)
+      button.onclick=event=>{if(event.isTrusted && key===id) expand()}
+    }else expand()
+    document.addEventListener('visibilitychange',visibility)
+    void load()
   }
   return sync
 }
@@ -460,35 +571,44 @@ export function returnedBrowsers(state){
     publicStart(t.browserOrigin) && new URL(t.browserOrigin).origin===t.browserOrigin)
 }
 
-// Draw the same compact result in the conversation and Luma panel. Keep
-// the viewer mounted across state polls. Never store a capture in chat.
+// The floating panel and the transcript can both reference the same
+// live result. Move one viewer between them so independent inspections
+// cannot invalidate each other's action references. No frames go into chat.
+const resultViews=new Map()
 export function browserResults(read){
-  const cards=new Map()
+  const owned=new Set()
   return (tabs=[],target)=>{
-    const visible=new Set()
-    for(const tab of tabs){
-      const host=target(tab)
-      if(!host) continue
-      const key=tab.turnId
-      visible.add(key)
-      if(!cards.has(key)){
+    const visible=new Map()
+    for(const row of tabs){
+      const host=target(row)
+      if(host) visible.set(browserIdentity(row),{host,row})
+    }
+    for(const key of owned) if(!visible.has(key)){
+      const card=resultViews.get(key)
+      owned.delete(key)
+      card.hosts.delete(owned)
+      if(card.hosts.size) Array.from(card.hosts.values()).at(-1).append(card.node)
+      else{
+        card.sync()
+        card.node.remove()
+        resultViews.delete(key)
+      }
+    }
+    for(const [key,{host,row}] of visible){
+      if(!resultViews.has(key)){
         const node=element('div',null,'br-panel br-result')
-        const site=element('strong',null,'br-mode'),button=element('button','Open browser','br-toggle')
+        const site=element('strong',row.browserOrigin,'br-mode'),button=element('button','Open browser','br-toggle')
         button.type='button'
         button.setAttribute('aria-haspopup','dialog')
         node.append(site,button)
-        cards.set(key,{node,site,sync:popupBrowser(button,read)})
+        resultViews.set(key,{node,hosts:new Map(),sync:popupBrowser(button,read,node)})
       }
-      const {node,site,sync}=cards.get(key)
-      const name=new URL(tab.browserOrigin).hostname
-      if(site.textContent!==name) site.textContent=name
-      if(node.parentElement!==host) host.append(node)
-      sync(tab)
-    }
-    for(const [id,card] of cards) if(!visible.has(id)){
-      card.sync()
-      card.node.remove()
-      cards.delete(id)
+      const {node,hosts,sync}=resultViews.get(key)
+      owned.add(key)
+      hosts.set(owned,host)
+      const container=Array.from(hosts.values()).at(-1)
+      if(node.parentElement!==container) container.append(node)
+      sync(row)
     }
   }
 }

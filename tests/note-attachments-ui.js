@@ -7,6 +7,59 @@ import {randomBytes} from 'node:crypto'
 import {site} from '../hub/cloud.js'
 import {portalFixture} from './portal-outbound-ui.js'
 
+// Exercise the same reader against the local and portal PDF workers. No
+// attachment is fetched until it is chosen, even when a writer is available.
+async function checkExcerpts(page,pdf){
+  const data=await page.evaluate(async pdf=>{
+    const {noteAttachments}=await import('/note-attachments.js')
+    const host=document.createElement('div')
+    document.body.append(host)
+    const files=[],reads=[],content=new Map()
+    async function fixture(name,mime,bytes){
+      const id=crypto.randomUUID(),size=bytes.length
+      const fingerprint=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),
+        n=>n.toString(16).padStart(2,'0')).join('')
+      const file={name,id,size,mime,fingerprint}
+      files.push(file)
+      content.set(id,bytes)
+      return file
+    }
+    const encode=value=>new TextEncoder().encode(value)
+    const text=await fixture('Test.md','application/octet-stream',encode('Review only this paragraph.'))
+    const paper=await fixture('Test.pdf','application/pdf',Uint8Array.from(atob(pdf),c=>c.charCodeAt(0)))
+    const audio=await fixture('Voice.mp3','audio/mpeg',encode('Private recording bytes'))
+    const bad=await fixture('Broken.txt','text/plain',Uint8Array.of(0xff))
+    let resolve
+    const chosen=new Promise(done=>{resolve=done})
+    const reader=noteAttachments(host,{list:()=>files,ask:resolve,request:async({action,fileId:id,offset})=>{
+      if(action!=='read') throw Error()
+      reads.push(id)
+      const chunk=content.get(id).slice(offset,offset+2048)
+      return {id,offset,bytes:btoa(String.fromCharCode(...chunk))}
+    }})
+    try{
+      const initial=reads.length
+      host.querySelector('button.nf-ask').click()
+      const selected=await chosen,first=reads.slice()
+      const documentText=await reader.excerpt(paper)
+      const metadata=await reader.excerpt(audio)
+      const invalid=await reader.excerpt(bad).then(()=>false,()=>true)
+      const before=selected.valid()
+      files.shift()
+      paper.fingerprint='0'.repeat(64)
+      const modified=await reader.excerpt(paper).then(()=>false,()=>true)
+      return {initial,first:first.length===1 && first[0]===text.id,selected:selected.text,before,after:selected.valid(),
+        document:documentText.text,metadata:metadata.text,readMedia:reads.includes(audio.id),invalid,modified}
+    }finally{reader.dispose();host.remove()}
+  },pdf.toString('base64'))
+  assert.equal(data.initial,0)
+  assert(data.first && data.before && !data.after && data.invalid && data.modified)
+  assert.equal(data.selected,'Review only this paragraph.')
+  assert.match(data.document,/Field trip agenda/)
+  assert.match(data.metadata,/File details only/)
+  assert(!data.readMedia && !data.metadata.includes('Private recording bytes'))
+}
+
 const picture={name:'Luma.png',mimeType:'image/png',buffer:readFileSync(new URL('../web/favicon.png',import.meta.url))}
 const text={name:'Notes.txt',mimeType:'text/plain',buffer:Buffer.from('Do not insert this text into the note.')}
 const large={name:'A long file name for a mobile workspace '.repeat(3)+'資料.bin',mimeType:'application/octet-stream',
@@ -183,6 +236,13 @@ await portalFixture(async({page,hub,cloud,local,history,settled})=>{
   assert.equal(saved().id,emptyId)
   assert.equal(saved().text,'')
   assert.equal(saved().attachments,undefined)
+  const paper=await desktop.context().browser().newPage()
+  await paper.setContent('<p>Field trip agenda</p>')
+  const pdf=await paper.pdf()
+  await paper.close()
+  await page.route('**/pdf-*.js',r=>r.fulfill({path:'site/node_modules/pdfjs-dist/build/pdf'+
+    (r.request().url().endsWith('worker.js')?'.worker':'')+'.min.mjs',contentType:'text/javascript'}))
+  for(const context of [desktop,page]) await checkExcerpts(context,pdf)
   assert.equal(history().revision,revision)
   assert.deepEqual(calls,[])
   assert.deepEqual(errors,[])

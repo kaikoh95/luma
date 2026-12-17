@@ -211,7 +211,7 @@ export class PairedAgents {
       browserStart===held.origin+'/',409,stale)
     const task={id:randomUUID(),provider:id,brief,revision:providerRevision,...(notesV1?{notesV1}:{}),...(browserStart?{browserStart}:{}),...(browserOnly?{browserOnly:true}:{}),...(chat?{chat:true,options,context}:{}),
       ...(keep?{browserReturnV1:true}:{}),...(held?{returnTab:held.previous}:{}),
-      ...(chat && host.browser && browser?{browserV1:true}:{})}
+      ...(chat && host.browser && browser?{browserV1:true,browserPreviewV1:true}:{})}
     return new Promise((resolve,reject)=>{
       let question,last,control
       // A browser action may arrive just before the next watch is armed.
@@ -222,7 +222,7 @@ export class PairedAgents {
         host.wake?.(true)
       }
       const update=({prompt,review,round,stage,browser:proposal,tab,execution:settings,usage:counts})=>{
-        const request=task.browserV1 && !prompt && browserReview(proposal)
+        const request=task.browserV1 && !prompt && browserReview(proposal,task.browserPreviewV1)
         // Never copy step text from the peer. Rebuild progress from known
         // stages and a counter so a receipt cannot masquerade as a prompt.
         const number=Number.isSafeInteger(round) && round>0?round:0
@@ -270,9 +270,10 @@ export class PairedAgents {
         const decline=()=>respond({decision:'decline'})
         if(request){
           const {id:remoteId,...details}=request
-          if(request.kind==='browser' && request.canControl){
+          if(request.canPreview || request.kind==='browser' && request.canControl){
             const surface=job.surface=new PairedSurface(task.id,request,controller.signal,cue)
-            details.surface=input=>surface.read(input)
+            if(request.canPreview) details.preview=()=>surface.read({op:'inspect'})
+            else details.surface=input=>surface.read(input)
           }
           browser(details,controller.signal).then(respond,decline)
         }else ask(prompt.message,controller.signal).then(respond,decline)
@@ -366,6 +367,7 @@ export class GoalHost {
       }
       const chat=task.chat===true
       entry.browser=chat && task.browserV1===true
+      entry.browserPreview=entry.browser && task.browserPreviewV1===true
       if(task.browserStart!==undefined) requireThat(entry.browser && view.browserStart===true && (!task.browserOnly || view.browserInline===true),409,stale)
       const request=chat?validateOptions(choice.options,task.options):undefined
       requireThat(!request?.permissions || Object.keys(request.permissions).every(key=>key==='default'),400,'Check this permission.')
@@ -428,7 +430,7 @@ export class GoalHost {
     const {sessions}=this.hub
     const handoff=sessions.handoffs.view(row,true)
     const prompt=handoff?.kind==='question'?{id:handoff.id,message:handoff.message}:undefined
-    const browser=entry.browser && browserReview(handoff)
+    const browser=entry.browser && browserReview(handoff,entry.browserPreview)
     const tab=entry.browser && !handoff && sessions.handoffs.browserControl(row)
     entry.offer=tab?.id
     entry.proof=browser?reviewProof(id,browser):undefined
@@ -460,7 +462,7 @@ export class GoalHost {
         if(decision!=='answer' && decision!=='decline') continue
         result={handoffId,decision,...(decision==='answer'?{answer}:{})}
       }else{
-        const prompt=entry.browser && browserReview(handoff)
+        const prompt=entry.browser && browserReview(handoff,entry.browserPreview)
         if(!prompt || proof!==entry.proof || proof!==reviewProof(reply.id,prompt) ||
           !['approve','continue','takeover','decline'].includes(decision)) continue
         result={handoffId,decision,...(browserMode!==undefined?{browserMode}:{})}
@@ -503,7 +505,7 @@ export class GoalHost {
         ...(view.browserStart?{browserStartV1:true}:{}),...(view.browserInline?{browserInlineV1:true,browserReturnV1:true}:{})})
     }else{
       for(const entry of this.tasks.values()) if(entry.read?.reply){
-        const current=browserReview(this.hub.sessions.handoffs.view(entry.row,true))
+        const current=browserReview(this.hub.sessions.handoffs.view(entry.row,true),entry.browserPreview)
         if(current && reviewProof(entry.read.reply.id,current)===entry.read.proof){
           read=entry.read
           data.surface=read.parts?.[0] || read.reply

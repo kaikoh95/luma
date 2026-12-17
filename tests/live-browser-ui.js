@@ -256,6 +256,7 @@ test('a background action has an exact, one-use public layout, allowing a differ
   assert.equal(current.handoffId,f.h.id)
   assert.equal(current.liveTab,'b1')
   assert.notEqual(current.previewId,earlier.previewId)
+  assert.ok(current.preview.frame?.startsWith('/9j/'))
   assert.doesNotMatch(JSON.stringify(current),/PRIVATE FIELD|https:|value|"ref"|manualRef|image|base64/)
   const {controls}=current.preview
   assert.equal(controls.length,3)
@@ -295,12 +296,47 @@ test('a changed or private document retires a preview and cannot dispatch the re
     }else{
       await f.page.getByText('Change heading').evaluate(node=>node.replaceWith(node.cloneNode(true)))
       f.click(snapshot)
+      const check=await f.pending('browser')
+      assert.match(check.message,/skipped/)
+      assert.equal(check.canControl,true)
+      assert.equal(await f.page.locator('h1').textContent(),'Plant journal')
+      f.handle('stop')
     }
     const final=await f.done
-    assert.equal(final.session.state,scenario==='private'?'stopped':'failed')
+    assert.equal(final.session.state,'stopped')
     assert.doesNotMatch(JSON.stringify(f.prompts)+f.saved(),/Private screen marker|Changed by person|Saved locally/)
     assert.equal(f.connected(),false)
   }
+})
+
+test('approval after a target replacement shows the current tab and never replays the proposed action',async t=>{
+  const f=await review(t)
+  await f.page.getByText('Save entry').evaluate(node=>node.replaceWith(node.cloneNode(true)))
+  await assert.rejects(f.read(),{status:409})
+  f.act(f.h,'approve')
+  const check=await f.pending('browser')
+  assert.equal(check.canControl,true)
+  assert.match(check.message,/skipped/)
+  assert.equal(await f.page.locator('h1').textContent(),'Plant journal')
+  assert.throws(()=>f.act(f.h,'approve'),{status:409})
+  f.act(check,'continue')
+  assert.equal((await f.done).session.state,'complete')
+  assert.match(last(f.prompts[2]).actionStatus,/did not run/)
+  assert.doesNotMatch(JSON.stringify(f.prompts),/Saved locally/)
+  assert.deepEqual(f.requests,['/'])
+})
+
+test('an unrelated change during review leaves the exact action available once',async t=>{
+  const f=await review(t)
+  await f.page.locator('h1').evaluate(node=>node.textContent='Garden list')
+  const {preview}=await f.read()
+  assert.ok(preview.frame?.startsWith('/9j/'))
+  assert.match(preview.text,/Garden list/)
+  assert.deepEqual(preview.controls.map(c=>[c.label,c.target]),[['Save entry',true]])
+  f.act(f.h,'approve')
+  assert.equal((await f.done).session.state,'complete')
+  assert.match(last(f.prompts[2]).text,/Saved locally/)
+  assert.equal(f.prompts.length,3)
 })
 
 test('private background transition offers only a fresh landing page, never exports state or retries',async t=>{

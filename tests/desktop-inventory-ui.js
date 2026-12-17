@@ -14,7 +14,7 @@ const stateFor=(patch={})=>{
     ...(patch.host?{accounts:[{id:'owner',name:'Ada'}],cloud:{enabled:true,paired:patch.paired}}:{}),
     assistance:{terminalV1:patch.terminal,terminalInline:patch.inline??patch.terminal,
       terminalRefs:patch.localRefs,
-      ...(patch.host?{hostPlatform:'macos',hostAvailable:true,accounts:patch.allow?['owner']:[]}:{}),
+      ...(patch.host?{hostPlatform:'macos',hostAvailable:true,trustedCount:patch.trustedCount,accounts:patch.allow?['owner']:[]}:{}),
       targets:[{id:'peer',name:'Linux peer',platform:'linux',canRequest:!patch.direct,inventoryV1:true,
         ...(patch.direct?{terminalDirect:true,terminalInline:true,sessionManage:true,terminalRefs:patch.directRefs}:{})}],session:patch.screen},
     pool:{id:patch.pool||'first',coordinatorId:patch.coordinator||'mac',offers:[],reserve:{},
@@ -55,7 +55,7 @@ async function open(mode){
       if(path===(linked?'/v1/linked/state':'/v1/state') && method==='GET')
         return f.disconnect?Response.json({error:'Disconnected'},{status:401}):Response.json(f.state)
       if(path==='/v1/browser/screen-qr' && method==='GET')
-        return Response.json({url:'https://self-host.example/workspace/advanced',qr:document.createElement('canvas').toDataURL()})
+        return Response.json({url:'https://self-host.example/workspace/remotes/desktops',qr:document.createElement('canvas').toDataURL()})
       if(path==='/v1/organizer' && method==='POST' && JSON.parse(body).op==='list')
         return Response.json({...JSON.parse(body),libraryV1:true,notes:[],pageSize:10,noteCount:0,
           totalNotes:0,pinnedCount:0,openTaskCount:0})
@@ -620,7 +620,7 @@ try{
   const link=page.locator('dialog[open] #screen-qr')
   await link.locator('img').waitFor()
   await link.getByRole('button',{name:'Copy link'}).click()
-  assert.equal(await page.evaluate(()=>fixture.copied),'https://self-host.example/workspace/advanced')
+  assert.equal(await page.evaluate(()=>fixture.copied),'https://self-host.example/workspace/remotes/desktops')
   assert.equal(await page.evaluate(()=>fixture.requests.length),2)
   const incoming={id:'incoming',target:'mac',hosting:true,active:false,sender:'viewer',name:'Viewer',account:'Ada',until:Date.now()+60000}
   await set({...host,screen:incoming})
@@ -633,6 +633,14 @@ try{
   await control('Stop sharing').click()
   assert.deepEqual(await page.evaluate(()=>fixture.stopped),{op:'stop',id:'incoming'})
   await control('Share this screen').waitFor()
+  await set({...host,trustedCount:0})
+  await go('desktops')
+  const local=page.locator('#desktops li').filter({hasText:'Studio & Desk'})
+  await local.getByRole('button',{name:'Set up full control'}).click()
+  assert.deepEqual(await page.evaluate(()=>fixture.native.pop()),['permissions','fullControl'])
+  await set({...host,trustedCount:1})
+  await local.getByRole('button',{name:'Manage full control'}).waitFor()
+  assert.match(await local.innerText(),/1 trusted pairing/)
   await go('home')
   await closed()
   assert(!await page.evaluate(()=>JSON.stringify(localStorage).includes('2026-09-01T08:00:00Z')))

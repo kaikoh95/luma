@@ -14,8 +14,9 @@
   border-radius:4px;color:var(--teal);background:linear-gradient(currentColor,currentColor) 0 3px/100% 1.5px no-repeat
 }
 .br-panel.br-result{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;
-  width:100%;box-sizing:border-box;max-width:580px;padding:10px 12px;border-radius:14px;background:var(--surface,var(--paper))}
-.br-result .br-mode{min-width:0;overflow-wrap:anywhere}
+  width:100%;box-sizing:border-box;max-width:100%;padding:10px 12px;border-radius:14px;background:var(--surface,var(--paper))}
+.br-result>.br-surface{flex:1 0 100%;order:1}
+.br-result .br-mode{min-width:0;margin-inline-end:auto;overflow-wrap:anywhere}
 .br-result button.br-toggle{background:var(--mint);color:color-mix(in srgb,var(--teal),var(--ink) 25%);border-color:transparent}
 .br-state{border-radius:30px;font-weight:580;font-size:12px;gap:7px;background:var(--mint);color:var(--ink);padding:5px 10px}
 .br-state::before{content:'';width:7px;height:7px;flex:none;border-radius:50%;background:var(--teal)}
@@ -32,7 +33,7 @@
 .br-advice strong{font-size:12px;font-weight:620;color:color-mix(in srgb,var(--teal),var(--ink) 22%)}
 .br-advice b{font-size:13px;font-weight:600}
 .br-advice p{white-space:pre-wrap;unicode-bidi:isolate;user-select:text}
-.br-panel :is(.br-content,.br-note,.br-selection,.br-actions,.br-surface):empty{display:none}
+.br-panel :is(.br-content,.br-note,.br-selection,.br-actions,.br-surface):empty:not([aria-busy=true]){display:none}
 .br-panel .br-actions,.br-selection{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 #agent-handoff .br-panel :is(.br-actions,.br-content) button{
   background:var(--surface,#fff);color:var(--ink);border:1px solid var(--line);border-radius:12px;
@@ -46,13 +47,28 @@
 @container browser-review (max-width:360px){
   #agent-handoff .br-panel>dl:not(:empty){grid-template-columns:minmax(0,1fr);gap:1px}
   #agent-handoff .br-panel>dl dd+dt{margin-top:6px}
-  #agent-handoff .br-panel :is(.br-actions,.br-selection) button{width:100%;text-align:center}
+  #agent-handoff .br-panel .br-actions button{flex:1 1 112px;padding-inline:8px;text-align:center}
+  #agent-handoff .br-panel .br-selection button{width:100%;text-align:center}
   .br-advice{padding:9px 10px}
 }
 @media(max-width:480px){.br-panel{padding:12px;gap:10px}}
-.br-map{position:relative;overflow:hidden;aspect-ratio:1.8;border:1px solid var(--line);background:var(--surface,#fff);border-radius:13px;max-width:440px;width:100%;margin:auto}
-.br-mark{position:absolute;border-radius:4px;display:block;background:color-mix(in srgb,var(--dim) 19%,transparent);border:1px solid color-mix(in srgb,var(--dim) 50%,transparent);min-width:4px;min-height:3px}
-.br-mark.br-target{border:2px solid var(--teal);background:var(--mint);box-shadow:0 0 0 3px color-mix(in srgb,var(--teal) 24%,transparent);z-index:1}
+.br-content[aria-busy=true]:empty::before{
+  content:'';display:block;aspect-ratio:16/9;border-radius:12px;background:linear-gradient(110deg,var(--surface),var(--line),var(--surface))
+}
+.br-viewport{min-width:0;overflow:auto;border:1px solid var(--line);border-radius:12px}
+.br-frame{position:relative;line-height:0}
+.br-frame img{display:block;width:100%;max-height:none;height:auto;user-select:none;-webkit-user-select:none}
+dialog.br-expanded .br-frame{width:max-content;min-width:100%}
+dialog.br-expanded .br-frame img{width:auto;min-width:100%;max-width:none}
+:is(#agent-handoff,.br-expanded) .br-panel .br-frame .br-mark{
+  position:absolute;display:block;box-sizing:border-box;min-height:0;min-width:0;overflow:hidden;
+  background:transparent;border:0;border-radius:4px;padding:0;margin:0
+}
+:is(#agent-handoff,.br-expanded) .br-panel .br-frame :is(.br-target,.br-mark:hover,.br-mark:focus-visible){
+  outline:2px solid #006957;outline-offset:-1px;box-shadow:0 0 0 2px #fff;background:#4de9cb33;z-index:1
+}
+.br-frame .br-target{pointer-events:none}
+.br-transcript summary{padding:10px 0;font-weight:550;cursor:pointer}
 .br-copy,.br-list{max-height:190px;overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;scroll-padding:6px}
 .br-list>div{padding:7px 5px;display:flex;flex-wrap:wrap;gap:5px;align-items:center;border-bottom:1px solid var(--line)}
 .br-list>div small{flex:0 0 80px;color:var(--dim);font-size:12px}

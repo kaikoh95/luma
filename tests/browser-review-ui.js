@@ -97,6 +97,9 @@ try{
   assert.equal(await page.locator('#takeover').textContent(),'Finish on my device')
   assert.equal(await card.locator('.br-advice').count(),0)
   assert.equal(await page.locator('#confirm').getAttribute('aria-describedby'),'facts')
+  await show('approval',{liveTab:null,canControl:false})
+  assert.equal(await page.locator('#confirm').textContent(),'Open in Luma')
+  assert.equal(await card.locator('.br-actions button').count(),0)
   for(const details of [{canControl:'yes'},{canControl:false},{liveTab:null},{website:'https://example.com'},{browserMode:'visible'}]){
     await show('browser',details)
     assert.equal(await card.locator('.br-surface').count(),0)
@@ -119,9 +122,40 @@ try{
   assert.deepEqual(await page.evaluate(()=>test.events),['mounted',true,false,'disposed'])
   assert.equal(await card.count(),0)
   assert.equal(await page.locator('#agent-handoff > #facts').count(),1)
+  // Only a verified, current public approval should read this exact tab.
+  await page.evaluate(()=>{
+    test.reads=[]
+    test.read=(body,signal)=>new Promise(resolve=>test.reads.push({body,signal,resolve}))
+    test.response={handoffId:test.ref.handoffId,liveTab:'b3',preview:{text:'Public text',controls:[]}}
+  })
+  for(const details of [{canPreview:'yes'},{canPreview:true,liveTab:null},{canPreview:true,website:site},
+    {canPreview:true,browserMode:'visible'}]) await show('approval',details)
+  assert.equal(await page.evaluate(()=>test.reads.length),0)
+  await show('approval',{canPreview:true})
+  assert.deepEqual(await page.evaluate(()=>test.reads.map(r=>r.body)),
+    [{op:'browserPreview',chatId:'synthetic',turnId:'turn',handoffId:'current'}])
+  await page.evaluate(()=>{
+    test.handle.block(true)
+    test.reads[0].resolve(test.response)
+    test.handle.block(false)
+    test.handle.block(false)
+  })
+  assert(await page.evaluate(()=>test.reads[0].signal.aborted && test.reads.length===2))
+  await page.evaluate(()=>test.reads[1].resolve({...test.response,liveTab:'b4'}))
+  await card.getByText(/page may have changed/).waitFor()
+  assert.equal(await card.locator('.br-copy').count(),0)
+  await card.getByRole('button',{name:'Refresh preview'}).click()
+  await page.evaluate(()=>test.reads[2].resolve(test.response))
+  await card.getByText('Public text',{exact:true}).waitFor()
+  await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')))
+  assert.equal(await card.locator('.br-copy').count(),0)
+  await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')))
+  assert.equal(await page.evaluate(()=>test.reads.length),4)
+  await page.evaluate(()=>{test.handle.dispose();test.reads[3].resolve(test.response)})
+  assert.equal(await card.count(),0)
   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0])
   assert.deepEqual(errors,[])
-  console.log('PASS Browser review · 320px, inert advice, separate window, current tab, stale import and cleanup')
+  console.log('PASS Browser review · 320px, inert advice, exact public preview, current tab, stale reads and cleanup')
 }finally{
   release.resolve()
   await browser.close()

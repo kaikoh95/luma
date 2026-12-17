@@ -676,7 +676,6 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
       panel.querySelectorAll(':scope > :not(details,.agent-checks,.chat-outputs)').forEach(el=>el.remove())
     }else{
       detail.append(title)
-      detail.open=working && !agent.live
       panel.append(detail)
     }
     checks(stream)
@@ -717,7 +716,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
             if(decision==='steer'){
               const steer=$('session-steer')
               if(!steer || steer.hidden || steer.disabled) return
-              if(steer.getAttribute('aria-pressed')==='true') focus()
+              if(steer.getAttribute('aria-checked')==='true') focus()
               else steer.click()
             }else reviewAction?.(job,active,decision,button)
           }

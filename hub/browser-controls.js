@@ -5,6 +5,7 @@ import {permittedLabel} from './desktop-task.js'
 import {publicFrame} from './browser-frame.js'
 
 const changed='The page or control changed. Inspect the current tab again.'
+class MovingFrame extends Problem{}
 const invalid='Choose a listed control and a non-sensitive value for that action.'
 const hidden=()=>({private:true,text:'',controls:[]})
 const dispose=handle=>handle?.dispose().catch(()=>{})
@@ -99,6 +100,11 @@ function snapshot({origin,frame}){
   walk(document.body,0)
   const text=parts.join('\n')
   if(privatePage || /\b(?:verify (?:that )?you|are you (?:a )?human|not a robot|checking your browser|security check|verification code|enter (?:the |your )?code|confirm your identity|(?:log|sign) in to continue|payment (?:details|method)|card number|(?:h|re)?captcha)\b/i.test(words(text))) return blocked
+  // A malformed action on an unrelated form must not invalidate the page.
+  const searchForm=form=>{
+    if(form.getAttribute('role')==='search') return true
+    try{return /(?:^|\/)search\/?$/i.test(new URL(form.action).pathname)}catch{return false}
+  }
   const entries=[]
   for(const node of candidates){
     const attr=a=>node.getAttribute(a)||''
@@ -113,11 +119,21 @@ function snapshot({origin,frame}){
     else continue
     const labelled=attr('aria-labelledby').split(/\s+/).map(id=>names.get(document.getElementById(id))).join(' ').trim()
     const printed=Array.from(node.labels||[],el=>names.get(el)).join(' ').trim() || names.get(node) || ''
-    const label=clean(labelled || attr('aria-label') || printed || attr('placeholder') || attr('title'))
+    // A native search submit often has no text node or ARIA name. Its
+    // printed caption is a static HTML attribute. Recognize only these
+    // literal search labels, never a user's typed value or a hidden field.
+    const form=node.form
+    const searchSubmit=node.matches('input[type="submit"]') && form?.method==='get' &&
+      !form.target && !node.matches('[formaction],[formmethod],[formtarget]') &&
+      !document.querySelector('base[target]') && !form.querySelector('[formaction],[formmethod],[formtarget]') &&
+      searchForm(form) &&
+      form.querySelector('input[type="search"],textarea[name="q"],input[name="q"]') &&
+      /^(?:Google Search|Search|Search Google|Find)$/i.test(attr('value'))
+    const label=clean(labelled || attr('aria-label') || printed || attr('placeholder') || attr('title') ||
+      (searchSubmit?attr('value'):''))
     if(node.matches(field) && restricted(label+' '+printed)) return blocked
     if(!label || label.length>110 || task(label+' '+printed) || node.closest('label')?.control?.type==='file' ||
       node.querySelector('input[type="file"]')) continue
-    const form=node.form
     if(form?.querySelector('input[type="file"],input[type="password"]')) continue
     const destination=role==='link'?node.href:node.hasAttribute('formaction')?node.formAction:form?.action
     let path=''
@@ -155,10 +171,10 @@ function snapshot({origin,frame}){
     if(owner && form && (role==='searchbox'||role==='textbox') && form.method==='get' &&
       (!form.target || form.target==='_self') && !document.querySelector('base[target]') &&
       /^(?:q|s|query|search|keywords)$/i.test(node.name) &&
-      (role==='searchbox' || form.getAttribute('role')==='search' || /(?:^|\/)search\/?$/i.test(new URL(form.action).pathname)) &&
+      (role==='searchbox' || searchForm(form)) &&
       !form.querySelector('[formaction],[formmethod],[formtarget]') &&
       Array.from(form.elements).every(el=>el===node || el.type==='hidden' || el.type==='submit')) meta.search=true
-    const signature=JSON.stringify([meta,expanded,printed,type,attr('name'),destination,form?.method,attr('formmethod'),attr('target'),attr('formtarget'),ordinary,owner])
+    const signature=JSON.stringify([meta,expanded,printed,type,attr('name'),destination,form?.method,attr('formmethod'),attr('target'),attr('formtarget'),ordinary,owner,searchSubmit])
     entries.push({node,meta,signature,form,options,ordinary,owner})
     if(entries.length===36) break
   }
@@ -217,6 +233,24 @@ export class BrowserControls {
     requireThat(generation===this.#generation && !this.#page.isClosed() &&
       new URL(this.#page.url()).origin===this.#origin,409,changed)
   }
+  // Both kinds of owner views use identical privacy and layout checks.
+  // Frames never become planner observations or reusable action inputs.
+  async #capture(handle,view,boxes,generation){
+    if(!boxes || !view.visual || hasSecret(view.painted.join('\n')) ||
+      view.painted.some(line=>unsafe(line) && !/^(?:©\s*)?(?:19|20)\d{2}(?:\s+[\p{L} ]+)?$/u.test(line))) return
+    const image=await publicFrame(this.#page).catch(()=>undefined)
+    this.#current(generation)
+    const after=await this.#page.evaluateHandle(snapshot,{origin:this.#origin,frame:true})
+    try{
+      if(await after.evaluate(s=>s.private)) return null
+      const current=await this.#page.evaluate(layout,{before:handle,after})
+      if(!current || JSON.stringify(current)!==JSON.stringify(boxes) ||
+        !await after.evaluate((s,prior)=>s.visual && JSON.stringify(s.painted)===JSON.stringify(prior.painted) && s.viewport.every((v,i)=>v===prior.viewport[i]),handle))
+        throw new MovingFrame(409,changed)
+      this.#current(generation)
+      return image
+    }finally{dispose(after)}
+  }
   async inspect({surface=false,frame=false}={}){
     if(!surface || !frame) return this.#inspect(surface,frame)
     // Incoming fonts and page transitions can move controls between the
@@ -246,23 +280,9 @@ export class BrowserControls {
       if(!view || hasSecret(view.text)) return hidden()
       const boxes=surface && await this.#page.evaluate(layout,{before:handle,after:handle})
       this.#current(generation)
-      let image
-      if(boxes && view.visual && !hasSecret(view.painted.join('\n')) &&
-        !view.painted.some(line=>unsafe(line) && !/^(?:©\s*)?(?:19|20)\d{2}(?:\s+[\p{L} ]+)?$/u.test(line))){
-        // Capture only on an explicit owner read. A second pass must still
-        // see the same public document, viewport, text and controls.
-        image=await publicFrame(this.#page).catch(()=>undefined)
-        this.#current(generation)
-        const after=await this.#page.evaluateHandle(snapshot,scan)
-        try{
-          if(await after.evaluate(s=>s.private)) return hidden()
-          const current=await this.#page.evaluate(layout,{before:handle,after})
-          if(!current || JSON.stringify(current)!==JSON.stringify(boxes) ||
-            !await after.evaluate((s,prior)=>s.visual && JSON.stringify(s.painted)===JSON.stringify(prior.painted) && s.viewport.every((v,i)=>v===prior.viewport[i]),handle))
-            throw new Problem(409,changed)
-          this.#current(generation)
-        }finally{dispose(after)}
-      }
+      const image=await this.#capture(handle,view,boxes,generation)
+      this.#current(generation)
+      if(image===null) return hidden()
       let bytes=0
       const controls=[]
       for(const [index,{label,role,options,checked,navigate,search}] of view.controls.entries()){
@@ -291,7 +311,17 @@ export class BrowserControls {
     finally{dispose(handle)}
   }
   describe(input){return this.#check(input,false)}
-  preview(input){return this.#check(input,false,'preview')}
+  async preview(input){
+    const generation=this.#generation
+    try{return await this.#check(input,false,'preview')}
+    catch(error){
+      // A moving page can invalidate a screenshot even with an unchanged
+      // proposal. Discard it and verify the exact target again, text only.
+      if(!(error instanceof MovingFrame)) throw error
+      this.#current(generation)
+      return this.#check(input,false,'layout')
+    }
+  }
   manual(ref){return this.#check({op:'click',ref},true,'manual')}
   perform(input){return this.#check(input,true)}
   async #check(input,perform,mode){
@@ -307,11 +337,11 @@ export class BrowserControls {
       ['button','link','checkbox','radio'].includes(role),400,invalid)
     if(record.rect && op==='fill') requireThat(!/(?:\d[ ().+-]*){9}/u.test(value.normalize('NFKC')),400,invalid)
     const generation=this.#generation
-    let after,node,choice
+    let after,node,choice,dispatched=false
     try{
       this.#current(generation)
       const before=this.#snapshot
-      after=await this.#page.evaluateHandle(snapshot,{origin:this.#origin})
+      after=await this.#page.evaluateHandle(snapshot,{origin:this.#origin,frame:mode==='preview'})
       const text=await after.evaluate(s=>s.private?null:s.text)
       requireThat(text!==null && !hasSecret(text),409,changed)
       node=await this.#page.evaluateHandle(exact,{before,after,index})
@@ -325,14 +355,20 @@ export class BrowserControls {
         requireThat(boxes?.[index]?.owner && JSON.stringify(boxes[index])===JSON.stringify(record.rect),409,changed)
       }
       if(mode){
-        const boxes=await this.#page.evaluate(layout,{before,after})
+        const unchanged=await this.#page.evaluate(layout,{before,after})
+        // A dynamic counter or search suggestion may have changed the
+        // surrounding layout. Keep only the exact, already-verified target
+        // in that case. Alternative clicks still require the full old layout.
+        const boxes=unchanged || mode!=='manual' && await this.#page.evaluate(layout,{before:after,after})
         this.#current(generation)
         requireThat(Array.isArray(boxes) && boxes.length<=36,409,changed)
         const controls=[],names=new Map()
         const key=label=>label.normalize('NFKC').toLowerCase()
         for(const {label} of this.#refs.values()) names.set(key(label),(names.get(key(label))||0)+1)
+        const target=unchanged?index:await after.evaluate((s,node)=>s.entries.findIndex(e=>e.node===node),node)
         for(const [token,item] of this.#refs){
-          const rect=boxes[item.index]
+          if(!unchanged && token!==ref) continue
+          const rect=boxes[unchanged?item.index:target]
           requireThat(boxValid(rect),409,changed)
           const {x,y,width,height}=rect
           const manual=rect.ordinary===true && item.role==='button' && names.get(key(item.label))===1 && permittedLabel(item.label)
@@ -340,13 +376,19 @@ export class BrowserControls {
           controls.push({role:item.role,label:item.label,x,y,width,height,target:token===ref,
             ...(manual && token!==ref?{manualRef:token}:{})})
         }
-        if(mode==='preview') return {text:text.split('\n').filter(line=>!unsafe(line)).join('\n').slice(0,1200).toWellFormed(),controls}
+        if(mode!=='manual'){
+          const frame=mode==='preview'?await this.#capture(after,await after.evaluate(s=>({visual:s.visual,painted:s.painted})),boxes,generation):undefined
+          this.#current(generation)
+          requireThat(frame!==null && controls.some(item=>item.target),409,changed)
+          return {text:text.split('\n').filter(line=>!unsafe(line)).join('\n').slice(0,1200).toWellFormed(),controls,...(frame?{frame}:{})}
+        }
       }
       if(!perform) return {role,label}
       // Retire the entire snapshot before dispatch, even if the outcome is
       // uncertain. Use Playwright's actionability checks with no force.
       this.clear()
       const timeout=2000
+      dispatched=true
       if(op==='click') await element.click({timeout})
       else if(op==='fill'){
         await element.fill(value,{timeout})
@@ -372,9 +414,12 @@ export class BrowserControls {
         requireThat(choice.asElement(),409,changed)
         await element.selectOption(choice.asElement(),{timeout})
       }
-    }catch{
+    }catch(error){
+      if(error instanceof MovingFrame && mode==='preview') throw error
       if(generation===this.#generation) this.clear()
-      throw new Problem(409,changed)
+      const problem=new Problem(409,changed)
+      if(dispatched) problem.dispatched=true
+      throw problem
     }finally{dispose(node);dispose(choice);dispose(after)}
   }
 }

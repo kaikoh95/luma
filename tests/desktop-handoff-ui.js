@@ -94,7 +94,7 @@ async function open(kind,options={}){
           ]}})
       }
       if(body.op==='browserPreview') return Response.json({liveTab:handoff.liveTab,handoffId:handoff.id,
-        previewId:'3001bf1b-8edd-46d9-a86c-abe74b7c77a1',preview:{text:'Text <img src=x> is inert.',controls:[
+        previewId:'3001bf1b-8edd-46d9-a86c-abe74b7c77a1',preview:{frame:f.frame,text:'Text <img src=x> is inert.',controls:[
          {role:'button',label:'Proposed step',x:.2,y:.1,width:.1,height:.1,target:true},
          {role:'button',label:'Another view',x:.7,y:.4,width:.15,height:.1,controlId:'d52bbb9a-3b7a-4e36-acaf-06e026581999'}]}})
       if(body.op==='watch') return new Promise(reply=>f.watch.push(reply))
@@ -228,7 +228,8 @@ async function question(){
   assert.equal(await card.locator('b,img,a').count(),0)
   assert.match(await card.innerText(),/Agent provider.*passwords.*keys.*codes.*secrets/)
   assert.ok(await page.isEnabled('[data-do=stop-turn]'))
-  assert.equal(await page.getAttribute('#send','aria-label'),'Steer this chat')
+  assert(await page.isHidden('#send'))
+  assert(await page.isVisible('#session-stop'))
   assert.ok(await send.isDisabled())
   await page.fill('#input','Keep this draft')
   await field.fill('  ')
@@ -322,7 +323,9 @@ async function planningTab(){
   await take.waitFor()
   await page.evaluate(()=>window.staleTab())
   assert.deepEqual(await responses(page),[])
-  assert.ok(await bar.locator('[data-do="pause-turn"]').isVisible())
+  await page.click('#composer .la-more')
+  assert.ok(await page.locator('#session-pause').isVisible())
+  await page.keyboard.press('Escape')
   assert.ok(await bar.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1))
   await page.fill('#input','Preserved')
   await take.press('Enter')
@@ -343,14 +346,14 @@ async function planningTab(){
 }
 async function backgroundBrowser(){
   const first=await open('approval',{background:true})
-  await first.getByRole('button',{name:'Run in background'}).waitFor()
-  await first.getByRole('button',{name:'Open in window'}).click()
+  await first.getByRole('button',{name:'Open in Luma'}).click()
   await first.waitForFunction(()=>!!fixture.finish)
-  assert.deepEqual(await responses(first),[{op:'respond',...ids,handoffId:'ephemeral-id',decision:'approve',browserMode:'visible'}])
+  assert.deepEqual(await responses(first),[{op:'respond',...ids,handoffId:'ephemeral-id',decision:'approve'}])
   await first.close()
   const page=await open('approval',{background:true,liveTab:'b3',width:320})
-  await page.click('.br-preview')
-  await page.waitForSelector('.br-mark.br-target')
+  await page.waitForSelector('.br-list button')
+  assert.equal(await page.locator('.br-frame').count(),0)
+  assert.equal(await page.evaluate(()=>fixture.requests.filter(r=>r.op==='browserPreview').length),1)
   assert.equal(await page.locator('.br-copy img').count(),0)
   assert.equal(await page.locator('.br-list button').count(),1)
   await check(page)
@@ -359,7 +362,14 @@ async function backgroundBrowser(){
   await page.clock.fastForward(31000)
   await page.getByText('Preview expired.',{exact:false}).waitFor()
   assert.equal(await page.locator('.br-commit').count(),0)
+  await page.evaluate(()=>{
+    const canvas=document.createElement('canvas')
+    fixture.frame=canvas.toDataURL('image/jpeg').split(',')[1]
+  })
   await page.click('.br-preview')
+  await page.waitForSelector('.br-frame img')
+  await page.waitForSelector('.br-mark.br-target')
+  await page.click('.br-transcript summary')
   await page.click('.br-list button')
   await page.click('.br-commit')
   await page.waitForFunction(()=>!!fixture.finish)

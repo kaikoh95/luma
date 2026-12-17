@@ -1,13 +1,14 @@
 // Only page destinations belong here. Commands, invitations and account IDs
 // deliberately have no routable equivalent.
 export const sharedScreens = ['home','pool','goals','activity','clipboard','schedules','usage']
-export const ownerScreens = [...sharedScreens,'overview','workflows','chats','browsers','notes','advanced','settings','account','install','tailscale','pair','join']
+export const ownerScreens = [...sharedScreens,'overview','workflows','chats','browsers','desktops','notes','advanced','settings','account','install','tailscale','pair','join']
 export const overlays = ['tailscale','pair','join']
 export const installerPlatforms = ['macos','windows','linux-x64','linux-arm64']
 
 export function screenPath(screen,linked=false){
   const base=linked?'/linked':''
   if(screen==='home') return base || '/'
+  if(!linked && (screen==='browsers' || screen==='desktops')) return '/remotes/'+screen
   if(!linked && screen==='install') return '/setup'
   if(!linked && screen==='tailscale') return '/setup/tailscale'
   return base+'/'+screen
@@ -25,6 +26,7 @@ export function parsePage(path,privateBrowser=false){
   if(installer) return {page:'install',platform:installer[1]||'',guide:!!installer[2]}
   if(!privateBrowser){
     if(notePathId(path)) return {page:'index',screen:'notes',linked:false}
+    if(path==='/browsers' || path==='/remotes') return {page:'index',screen:'browsers',linked:false}
     const child=new Map([['/settings/account','account'],['/settings/install','install'],['/settings/history','activity'],['/settings/activity','activity'],['/settings/accounts','pool'],['/accounts','pool'],
       ['/constellation','pool'],['/settings/constellation','pool'],['/settings/machine-pool','pool'],['/settings/pool','pool'],['/history','activity']]).get(path)
     if(child) return {page:'index',screen:child,linked:false}

@@ -12,7 +12,7 @@ const screens=[
   ['overview','.wh-summary'],
   ['chats','.library-head'],
   ['chat','.chat','#transcript:not(:empty)'],
-  ...['browsers','notes','goals','schedules','workflows'].map(name=>[name,'.library-head']),
+  ...['browsers','desktops','notes','goals','schedules','workflows'].map(name=>[name,'.library-head']),
   ['clipboard','.list-title','.page-title'],
   ['advanced','.advanced-tools','.advanced-picker'],
   ['usage','#usage-totals','#usage'],
@@ -25,6 +25,7 @@ const screens=[
 ]
 const aliases={notes:'organizer',clipboard:'clips',pool:'machines',home:'chat'}
 function action(screen,portal){
+  if(screen==='desktops') return '#browsers .remote-tabs a[href$=desktops]'
   if(screen==='overview') return portal?'#workspace-home':'[data-do=overview]'
   if(screen==='home') return portal?'#new-chat':'aside [data-do=new]'
   if(screen==='chat') return '#chat-library [data-chat]'

@@ -472,7 +472,7 @@ export function delegatedTasks(open,issue){
 
 // A model reply is untrusted text. Only the matching coordinator turn may
 // supply a page or a delegated chat to open, never a URL in the transcript.
-const resultPages=new Map(Object.entries({chats:'Chats',browsers:'Browsers',organizer:'Notes',goals:'Goals',schedules:'Schedules',
+const resultPages=new Map(Object.entries({chats:'Chats',browsers:'Browsers',desktops:'Desktops',organizer:'Notes',goals:'Goals',schedules:'Schedules',
   workflows:'Workflows',clips:'Clipboard',machines:'Constellation',advanced:'Advanced',
   activity:'History',settings:'Settings',account:'Account',usage:'Usage'}))
 export function chatResults(field,{open,navigate,issue}){

@@ -428,7 +428,10 @@ test('full control needs local native confirmation for an exact existing pairing
   assert.equal((await native('trust',change,'')).status,403)
   assert.equal((await native('trust',change)).status,200)
   const request=async from=>(await screen.handle(from,{op:'request',target:'mac'})).session
+  assert.equal(screen.status(deviceId).targets[0].trusted,true)
+  assert.equal(screen.status(other).targets[0].trusted,false)
   const first=await request(other)
+  assert.equal(first.connecting,undefined)
   assert.equal(first.active,false)
   const status=async proof=>fetch(host+'status',{headers:{authorization:'Bearer '+token,...(proof?{'x-luma-host':permissionsProof}:{})}}).then(r=>r.json())
   assert.equal((await status(false)).screenPaired,undefined)
@@ -463,6 +466,7 @@ test('full control needs local native confirmation for an exact existing pairing
   screen.session.host-=10000
   assert.equal(screen.status(deviceId).session,null)
   const again=await request(deviceId)
+  assert.equal(again.connecting,true)
   assert.equal((await native('indicator',{id:again.id})).status,200)
   await screen.handle('mac',{op:'access',accountId:'owner',allow:false})
   assert.equal(screen.session,null)

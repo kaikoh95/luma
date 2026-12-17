@@ -360,6 +360,7 @@ try{
   })
   await render(undefined)
   assert.equal(await brief.count(),0,'Older coordinators have no turn-level usage')
+  assert.equal(await details.evaluate(el=>el.open),false)
   assert.match(await text(summary),/On-device/)
   const delegated={turn:{parentChatId:'private-parent',target:'pc',requestedTarget:'mac'},provider:'Claude Code',host:'mac',
     devices:[{id:'mac',name:'Studio'},{id:'pc',name:'Office PC'}]}
@@ -377,6 +378,8 @@ try{
   assert.match(await text(summary),/Machine agent · Office PC · Claude Code/)
   assert.doesNotMatch(await text(summary),/via Office PC/)
   await render(undefined)
+  assert.equal(await details.evaluate(el=>el.open),false)
+  await summary.press('Enter')
   await checkLayout(1140)
   const receipt=details.locator('.agent-settings-receipt')
   assert.equal(await receipt.count(),0)

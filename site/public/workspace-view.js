@@ -88,7 +88,7 @@ const nativeLink=$('open-desktop')
 const windows=/Windows NT/i.test(navigator.userAgent)
 const mac=/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints<2
 function appLink(page){
-  const supported=(mac || windows && !['overview','browsers','advanced','workflows','activity','install'].includes(page)) &&
+  const supported=(mac || windows && !['overview','browsers','desktops','advanced','workflows','activity','install'].includes(page)) &&
     !navigator.userAgentData?.mobile && !/\bMobile\b/i.test(navigator.userAgent)
   nativeLink.hidden=!supported
   if(supported) nativeLink.href='luma://open/'+nativePages[page]
@@ -236,7 +236,7 @@ document.addEventListener('keydown',event=>{
   }
 })
 $('text').addEventListener('keydown',event=>{
-  if(event.key==='Enter' && !event.shiftKey && !event.isComposing && !compact.matches){
+  if(event.key==='Enter' && !event.shiftKey && !event.isComposing && (!compact.matches || !$('session-stop').hidden)){
     event.preventDefault()
     if(!event.repeat && !$('send').disabled) $('ask').requestSubmit()
   }

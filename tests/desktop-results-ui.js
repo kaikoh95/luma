@@ -78,7 +78,7 @@ try{
   assert.ok(await outputs.evaluate(host=>[host,...host.children].every(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1)))
   await page.evaluate(()=>fixture.turn.agent.usage={input:8,output:2,calls:1,measured:1})
   await tick(page)
-  await page.locator('.agent-usage').waitFor()
+  await page.locator('.agent-usage').waitFor({state:'attached'})
   assert.ok(await toggle.evaluate(el=>el===document.activeElement && el.ariaExpanded==='true'))
   assert.deepEqual(await page.locator('#input').evaluate(el=>[el.value,el.selectionStart,el.selectionEnd]),['Leave my draft',1,4])
   await card.locator('[data-do=agent-copy]').click()

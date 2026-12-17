@@ -14,8 +14,8 @@ await portalFixture(async({page,hub,web,desk,pair,cloud,open,refresh,settled,his
     agent:{steps:[],provider:'Fixture model',serial:0}}
   const question='Which <private> option?'
   const rawAnswer='Use the afternoon slot'
-  const calls=[],reads=[],answers=[],surfaceRequests=[]
-  let owner=true,details,wrong,held,stream,deny,drop=false
+  const calls=[],reads=[],answers=[],surfaceRequests=[],previews=[]
+  let owner=true,details,wrong,held,stream,deny,drop=false,frame
   function request(kind,message,extra={}){
     const marker={kind,id:randomUUID()}
     details={...marker,message,...extra}
@@ -51,8 +51,10 @@ await portalFixture(async({page,hub,web,desk,pair,cloud,open,refresh,settled,his
         view:{text:data.input.op==='scroll'?'Second public section':'First public section',controls:[]}}
     }
     if(data.op==='browserPreview'){
+      previews.push(data)
+      if(deny==='preview') throw new Problem(409,'Synthetic private error')
       return {handoffId:details.id,liveTab:details.liveTab,previewId:'3001bf1b-8edd-46d9-a86c-abe74b7c77a1',
-        preview:{text:'Text <img src=x> is inert.',controls:[
+        preview:{frame,text:'Text <img src=x> is inert.',controls:[
           {role:'button',label:'Proposed step',x:.2,y:.1,width:.1,height:.1,target:true},
           {role:'button',label:'Another view',x:.7,y:.4,width:.15,height:.1,controlId:'d52bbb9a-3b7a-4e36-acaf-06e026581999'}]}}
     }
@@ -71,10 +73,12 @@ await portalFixture(async({page,hub,web,desk,pair,cloud,open,refresh,settled,his
   const takeover=button('Take over tab'),handback=button('Hand back to agent')
   const ready=async b=>{await b.waitFor();await settled()}
   const canControl=async()=>{
+    await page.click('#ask .la-more')
     for(const id of ['session-steer','session-stop']){
       const b=page.locator('#'+id)
       assert(await b.isVisible() && await b.isEnabled())
     }
+    await page.keyboard.press('Escape')
   }
   const checkLayout=async()=>{
     assert(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1))
@@ -453,25 +457,56 @@ await portalFixture(async({page,hub,web,desk,pair,cloud,open,refresh,settled,his
   delete turn.agent.browserControl
   const openTab=request('approval','Start a new tab',{browserMode:'background',canOpenWindow:true})
   await refresh()
-  await ready(button('Open in window'))
-  await button('Open in window').click()
+  await ready(button('Open in Luma'))
+  assert.equal(await panel.locator('.br-actions button').count(),0)
+  await button('Open in Luma').click()
   await info.filter({hasText:/sent/i}).waitFor()
   await settled()
-  assert.deepEqual(answers.at(-1),{op:'respond',chatId,turnId,handoffId:openTab,decision:'approve',browserMode:'visible'})
+  confirm(openTab,'approve')
+  assert.deepEqual(previews,[])
+  frame=await page.evaluate(()=>{
+    const canvas=document.createElement('canvas')
+    canvas.width=960
+    canvas.height=540
+    canvas.getContext('2d').fillText('Synthetic public page',20,30)
+    return canvas.toDataURL('image/jpeg').split(',')[1]
+  })
   const preview=request('approval','Review browser step',{...tab,browserMode:'background',canPreview:true})
   await refresh()
-  await ready(button('Preview page'))
-  await page.click('.br-preview')
-  await page.waitForSelector('.br-list button')
+  const photo=panel.locator('.br-frame img')
+  await photo.waitFor()
+  const capture={op:'browserPreview',chatId,turnId,handoffId:preview}
+  assert.deepEqual(previews,[capture])
+  assert(await photo.evaluate(img=>img.naturalWidth===960 && img.clientWidth<=img.closest('.br-panel').clientWidth))
+  assert.equal(await panel.locator('.br-mark.br-target').count(),1)
   assert.equal(await panel.locator('.br-copy img').count(),0)
   await checkLayout()
-  await page.click('.br-list button')
+  await button('Expand preview').click()
+  await page.locator('dialog.br-expanded .br-frame img').waitFor()
+  const full=page.getByRole('dialog',{name:'Luma Browser'}).getByRole('region',{name:'Page preview'})
+  assert(await full.evaluate(el=>el.tabIndex===0 && el.scrollWidth>el.clientWidth))
+  await page.keyboard.press('Escape')
+  await photo.waitFor()
+  assert.deepEqual(previews,[capture])
+  deny='preview'
+  await button('Refresh preview').click()
+  await panel.getByText(/page may have changed/).waitFor()
+  assert.equal(await photo.count(),0)
+  assert.doesNotMatch(await panel.innerText(),/Synthetic private error/)
+  deny=undefined
+  await button('Refresh preview').click()
+  await photo.waitFor()
+  assert.deepEqual(previews,[capture,capture,capture])
+  await panel.locator('button.br-mark').click()
+  confirm(openTab,'approve')
   await page.click('.br-commit')
   await info.filter({hasText:/sent/i}).waitFor()
   await settled()
   assert.deepEqual(answers.at(-1),{op:'respond',chatId,turnId,handoffId:preview,decision:'click',
     previewId:'3001bf1b-8edd-46d9-a86c-abe74b7c77a1',controlId:'d52bbb9a-3b7a-4e36-acaf-06e026581999'})
   assert.equal(await panel.locator('.br-copy').count(),0)
+  assert.equal(await photo.count(),0)
+  assert(!await page.evaluate(value=>JSON.stringify([localStorage,sessionStorage]).includes(value),frame))
   const background={...tab,browserMode:'background',canControl:true}
   const chooseTab=request('approval','Check this page',{...background,impact:'Changes viewed results.',alternative:'Read the page first.'})
   await refresh()

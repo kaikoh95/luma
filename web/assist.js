@@ -35,8 +35,8 @@ export function screenFor(a,id){
   if(Array.isArray(a?.targets)) return a.targets.find(d=>d.id===id)
   if(id==='mac' && a?.available) return {id,platform:'macos',canRequest:a.canRequest,namedButtons:a.namedButtons}
 }
-export function assistancePanel({owner=false,relay=false,state,api,refresh,button,esc,icon,modal,$,toast,close,handlers,chatId,terminal,before,
-  destination=()=>'mac',selected=()=>true,machineName=()=>'Coordinator Mac'}){
+export function assistancePanel({owner=false,relay=false,state,api,refresh,button,esc,icon,modal,$,toast,close,handlers,chatId,chatTitle,terminal,before,screenChat,openScreenChat,
+  canSaveScreenChat=()=>true,destination=()=>'mac',selected=()=>true,machineName=()=>'Coordinator Mac'}){
   const main=$('main'), host=document.createElement('section')
   host.id='live-assist'
   if(before) before.before(host)
@@ -67,7 +67,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     row.append(message,done)
     host.append(row)
   }
-  let work=null,workStamp='',workBusy=false,workVersion=0,hostActive=false,formChat=''
+  let work=null,workStamp='',workBusy=false,workVersion=0,hostActive=false,formChat='',savedTask
   const wrongMachine='Choose an available computer in the machine picker to request its screen.'
   const access=()=>state()?.assistance
   const session=()=>access()?.session
@@ -154,6 +154,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       minimum=170
       clearFrame()
       work=null
+      savedTask=undefined
       workStamp=''
       workBusy=false
       workVersion++
@@ -181,6 +182,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     const title=local?(s.active?'Sharing with '+s.name:s.connecting?'Connecting '+s.name:s.name+' requests screen control'):
       !visible?'Screen connection unavailable':s.active?machineName()+' · Live':
       s.permissionRequired?'Waiting for Mac permissions · '+machineName():
+      s.connecting?'Connecting to '+machineName():
       (target()?.platform==='macos'?'Waiting for Mac approval · ':'Waiting for approval · ')+machineName()
     host.innerHTML=`<div class="live-bar">${icon('Monitor')}<span class="cut" title="${esc(title)}">${esc(title)}</span>
       <time id="live-time"></time>${!s.active&&local&&!s.connecting?button('assist-review','Review','primary',s.id):''}${button('assist-stop',s.active?'Stop':local?'Decline':'Cancel','danger',s.id)}</div>`
@@ -224,10 +226,41 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   }
   const feedback=text=>{if($('#live-feedback')) $('#live-feedback').textContent=text}
   const liveWork=()=>['running','waiting'].includes(work?.stage)
+  // Only a confirmed task with an explicit save choice may write to a chat.
+  // Repeated frames often carry the same status. Serialize changes to this
+  // one message and never replay a screen command on a history write failure.
+  function saveProgress(retry=false){
+    const task=savedTask
+    if(!task || work?.chatId!==task.chatId || (task.done && !retry)) return
+    const {stage,detail,steps,application}=work
+    const stamp=JSON.stringify([stage,detail,steps,application])
+    if(!retry && task.stamp===stamp) return
+    task.stamp=stamp
+    task.done=!liveWork()
+    task.failed=false
+    const {taskId,text,chatId,target}=task
+    task.chain=task.chain.then(async()=>{
+      if(savedTask!==task || !session()?.active || scope!==identity(session()) || !viewer(session())) return
+      try{
+        // A chat can become busy between confirmation and the first frame.
+        // Later updates replace this same receipt without moving the tail.
+        if(!task.saved && !canSaveScreenChat(chatId)) throw Error()
+        if(await screenChat({taskId,text,chatId,target,stage,detail,steps,application})===false) throw Error()
+        task.saved=true
+        if(task.done && stamp===task.stamp) task.text=''
+      }catch{
+        if(savedTask!==task || stamp!==task.stamp) return
+        task.failed=true
+        toast('Couldn’t save the screen task to chat. You can retry without running it again.')
+      }
+      if(savedTask===task) renderWork()
+    })
+  }
   function setWork(next){
     if(!next || typeof next.chatId!=='string' || !['running','waiting','complete','stopped','failed'].includes(next.stage)) return
     work=next
     if(liveWork()) clearPlan()
+    saveProgress()
     renderWork()
   }
   function renderTerminal(s){
@@ -260,12 +293,10 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   function renderWork(){
     const area=$('#live-work')
     renderTerminal(session())
-    if(!area || !session()?.automation || session()?.terminalRef) return
+    if(!area) return
+    const s=session()
+    if(!s?.automation || !s.agent || s.manual || s.terminalRef){area.hidden=true;return}
     const same=work?.chatId===chatId(),stage=same?work.stage:''
-    const controls=liveWork()?same?
-      (stage==='running'?button('assist-takeover','Take over','primary',active):button('assist-resumeGoal','Hand back','primary',active))+
-        button('assist-stopGoal','End task','danger',active):'':
-      button('assist-task','App task','',active)
     const detail=same?[work.application,work.detail,Number.isInteger(work.steps)?work.steps+' '+(work.steps===1?'step':'steps'):''].filter(Boolean).join(' · '):
       liveWork()?'Return to the original chat for task controls.':'Run a task in the current app.'
     if(area.hidden){
@@ -279,12 +310,22 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     const text=[label,detail].filter(Boolean).join(' · ')
     if(info.textContent!==text) info.textContent=text
     info.dataset.stage=stage
-    const key=liveWork()?(same?stage:'other'):'idle'
+    const key=[liveWork()?(same?stage:'other'):'idle',savedTask?.taskId,savedTask?.failed,savedTask?.saved].join(':')
     if(actions.dataset.stage!==key){
-      const focused=actions.contains(document.activeElement)
+      const focused=actions.contains(document.activeElement) && document.activeElement.dataset.do
+      const controls=liveWork()?same?
+        (stage==='running'?button('assist-takeover','Take over','primary',active):button('assist-resumeGoal','Hand back to Luma','primary',active))+
+          button('assist-stopGoal','End task','danger',active):'':
+        button('assist-task','Hand to Luma','primary',active)
       actions.dataset.stage=key
-      actions.innerHTML=controls
-      if(focused){info.tabIndex=-1;info.focus({preventScroll:true})}
+      actions.innerHTML=controls+
+        (savedTask?.failed?button('assist-save-chat','Retry save','',savedTask.taskId):'')+
+        (savedTask?.saved && openScreenChat?button('assist-open-chat','Open chat','',savedTask.taskId):'')
+      if(focused){
+        info.tabIndex=-1
+        const next=[...actions.children].find(el=>el.dataset.do===focused)
+        ;(next||info).focus({preventScroll:true})
+      }
     }
     for(const b of actions.children) b.disabled=workBusy
     for(const el of host.querySelectorAll('.live-tools button:not([data-do=assist-zoom]), #live-key')) el.disabled=locked()
@@ -292,24 +333,42 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   }
   async function taskControl(op,id,initialText){
     const s=session(),chat=chatId()
-    if(!s?.active || !s.automation || id!==active || !viewer(s) || workBusy || !chat || document.hidden) return
+    if(!s?.active || !s.agent || !s.automation || s.manual || id!==active || !viewer(s) || workBusy || !chat || document.hidden) return
     if((op==='goal'||op==='resumeGoal'||op==='task') && !fresh())
       return toast('Wait for a fresh screen before starting an app task.')
     if(op==='task'){
       if(liveWork()) return
       formChat=chat
-      modal('App task',`<p><strong>${esc(machineName())}</strong></p><label for="live-goal">What should Luma do in the current app?</label>
+      const title=chatTitle?.()
+      const thread=typeof title==='string' && title.trim()?`<bdi>“${esc(title.trim())}”</bdi>`:'a new chat'
+      const busy=screenChat && !canSaveScreenChat(chat)
+      modal('Hand to Luma',`<p><strong>${esc(machineName())}</strong></p><label for="live-goal">What should Luma do in the current app?</label>
         <textarea id="live-goal" rows="3" maxlength="1000" autocomplete="off" spellcheck="false" placeholder="For example, switch to the week view"></textarea>
         <p>The coordinator’s AI provider receives your task, app name and visible control labels in one foreground window. Luma can activate buttons there without asking at each step. It skips text fields.</p>
-        <p class="meta">Keep private details out. You can take over or end the task at any time. This goal stays out of chat history.</p>
-        <div class="row">${button('assist-goal','Start','primary',id)}${button('close','Cancel')}</div>`)
-      if(initialText && $('dialog[open] #live-goal')) $('dialog[open] #live-goal').value=initialText
+        <p class="meta">Keep private details out. You can take over or end the task at any time.</p>
+        ${screenChat?`<label class="toggle"><input type="checkbox" id="live-save-chat" ${busy?'disabled aria-describedby="live-save-hint"':''}><span>Save task, app name and progress in ${thread}</span></label>
+          <p class="meta" id="live-save-hint" role="status" ${busy?'':'hidden'}>This chat is busy. Start without saving, or wait until the chat is ready.</p>`:''}
+        <div class="row">${button('assist-goal','Start task','primary',id)}${button('close','Cancel')}</div>`)
+      const field=$('dialog[open] #live-goal')
+      if(field){
+        if(initialText) field.value=initialText
+        field.focus({preventScroll:true})
+      }
       return
     }
     const text=op==='goal'?$('#live-goal')?.value.trim():undefined
+    const save=text && screenChat && $('#live-save-chat')?.checked
     if(op==='goal'){
       if(liveWork() || chat!==formChat || !$('dialog[open] #live-goal')) return
       if(!text || text.length>1000) return toast('Enter a task of up to 1,000 characters.')
+      if(save && !canSaveScreenChat(chat)){
+        const choice=$('#live-save-chat')
+        choice.checked=false
+        choice.disabled=true
+        choice.setAttribute('aria-describedby','live-save-hint')
+        $('#live-save-hint').hidden=false
+        return
+      }
       close()
     }else if(!liveWork() || work.chatId!==chat || (op==='takeover' && work.stage!=='running') ||
         (op==='resumeGoal' && work.stage!=='waiting')) return
@@ -321,6 +380,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       const result=await send(op,{chatId:chat,...(text?{text}:{})})
       if(version!==workVersion || id!==active || chat!==chatId() || !viewer(session())) return
       if(result?.ok!==true || result.work?.chatId!==chat) throw new Error()
+      if(op==='goal') savedTask=save?{taskId:crypto.randomUUID(),chatId:chat,target:assigned(s),text,chain:Promise.resolve()}:undefined
       setWork(result.work)
     }catch{
       if(version===workVersion && id===active) feedback('Task update unconfirmed. Check the screen before trying again.')
@@ -549,6 +609,16 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       return notify('approve',{agent:automation || !!$('#allow-agent')?.checked,...(a.automation===true?{automation}:{}),...(s.terminalOffer && $('#allow-terminal')?.checked?{terminal:true}:{})})
     }
     if(!s?.active || !viewer(s)) return
+    if((action==='assist-open-chat'||action==='assist-save-chat') && savedTask && id===savedTask.taskId &&
+      !workBusy && !document.hidden && !s.manual && s.automation && s.agent && !s.terminalRef){
+      if(action==='assist-save-chat'){
+        if(savedTask.failed){saveProgress(true);renderWork()}
+      }else if(savedTask.saved && openScreenChat){
+        if(host.classList.contains('expanded')) await command('assist-zoom')
+        await openScreenChat(savedTask.chatId)
+      }
+      return
+    }
     if(action==='assist-terminal'||action==='assist-detach'){
       if(!terminal || !s.terminalV1 || s.manual || s.id!==active || id!==active || workBusy || liveWork() || document.hidden) return
       if(action==='assist-terminal') return terminal.open(s)

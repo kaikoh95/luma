@@ -427,7 +427,7 @@ async function pauseFixture(){
   }
   const client=await signedInProfile(),{tab}=client
   const refresh=async()=>{await tab.locator('#refresh').evaluate(button=>button.click());await client.fresh()}
-  const pause=tab.getByRole('button',{name:/^Pause Agent and keep verified work/}),next=tab.locator('#agent-continue')
+  const pause=tab.locator('#session-pause'),next=tab.locator('#agent-continue')
   const transcript=text=>tab.locator('#transcript').getByText(text,{exact:true})
   const chat=title=>tab.locator('#chat-library .cl-list button').filter({hasText:title})
   await tab.keyboard.press('Control+1')
@@ -437,18 +437,22 @@ async function pauseFixture(){
   assert(await tab.isVisible('#session-stop'))
   t.agent.canPause=true
   await refresh()
+  await tab.click('#ask .la-more')
   await pause.waitFor()
+  await tab.keyboard.press('Escape')
   t.state='waiting'
   await refresh()
-  assert(await pause.isHidden())
+  assert(await pause.evaluate(el=>el.hidden))
   t.state='running'
   await refresh()
   await tab.setViewportSize({width:320,height:680})
   await tab.fill('#text','Keep my draft')
+  await tab.click('#ask .la-more')
   await tab.click('#session-steer')
   assert(await tab.locator('#chat-session').evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth))
+  await tab.click('#ask .la-more')
   await pause.press('Enter')
-  await tab.waitForSelector('#session-pause:disabled')
+  await tab.waitForSelector('#session-pause:disabled',{state:'attached'})
   await pause.evaluate(el=>el.click())
   // A delayed activation must not change the active chat while Pause is in flight.
   await tab.evaluate(()=>window.trySwitch())
@@ -472,12 +476,14 @@ async function pauseFixture(){
   await tab.setViewportSize({width:1170,height:840})
   await tab.keyboard.press('Control+1')
   await chat('Finish first').click()
+  await tab.click('#ask .la-more')
   await pause.click()
   await transcript('Finished before pause arrived.').waitFor()
   assert(await pause.isHidden() && await next.isHidden())
   assert.equal(await transcript(paused).count(),0)
   await tab.keyboard.press('Control+1')
   await chat('Lost acknowledgement').click()
+  await tab.click('#ask .la-more')
   await pause.click()
   await next.waitFor()
   await refresh()

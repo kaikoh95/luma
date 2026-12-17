@@ -605,6 +605,7 @@ async function interruptedAgent(){
   await page.evaluate(()=>fixture.receipt())
   await page.clock.runFor(60)
   assert.equal(await review.count(),1)
+  await page.locator('.agent-trace>summary').click()
   assert.match(await page.locator('.agent-trace').innerText(),/42/)
   await page.evaluate(()=>{
     document.querySelector('aside [data-do=usage]').click()
@@ -748,13 +749,13 @@ async function pauseAgent(){
   assert.match(await stop.getAttribute('title'),/without a Continue/)
   assert.ok(await page.evaluate(()=>{
     const bar=document.querySelector('#session-bar')
-    const pause=bar.querySelector('[data-do="pause-turn"]').getBoundingClientRect()
     const stop=bar.querySelector('[data-do="stop-turn"]').getBoundingClientRect()
-    return bar.scrollWidth<=bar.clientWidth+1 && pause.right<=stop.left && pause.top===stop.top && stop.right<=innerWidth
+    return bar.scrollWidth<=bar.clientWidth+1 && stop.width>=38 && stop.right<=innerWidth
   }))
   await draft.fill('Keep this paused draft')
   await draft.evaluate(el=>el.setSelectionRange(3,6,'backward'))
   const original=await cursor()
+  await page.click('#composer .la-more')
   await pause.focus()
   await page.evaluate(()=>{fixture.data.chatSessions[0].agent.canPause=false})
   await tick()
@@ -769,6 +770,7 @@ async function pauseAgent(){
   await page.evaluate(()=>{fixture.fail=false})
   await tick()
   assert.deepEqual(await calls(),[])
+  await page.click('#composer .la-more')
   await pause.press('Space')
   assert.ok(await pause.isDisabled() && await stop.isDisabled())
   assert.deepEqual(await calls(),[{op:'pause',chatId:'c0',turnId:'t0-59'}])
@@ -776,6 +778,7 @@ async function pauseAgent(){
   assert.equal(await pause.getAttribute('data-id'),'t1-59')
   assert.ok(await pause.isEnabled() && await stop.isEnabled())
   await draft.fill('Keep the other draft')
+  await page.click('#composer .la-more')
   await pause.press('Enter')
   await tick()
   assert.equal(await pause.count(),0,'A stale request was rejected between tools')
@@ -794,6 +797,7 @@ async function pauseAgent(){
   await tick()
   assert.equal(await review.count(),0,'Stopped by user')
   await chat(2)
+  await page.click('#composer .la-more')
   await pause.click()
   await tick()
   assert.match(await page.locator('.chat-turn:last-child .answer').innerText(),/Already finished/)
@@ -819,6 +823,7 @@ async function pauseAgent(){
     fixture.data.chatSessions[0].agent.usage={calls:2,measured:2,input:900,output:109,cached:400,ms:275,cost:0}
   })
   await tick()
+  await page.locator('.chat-turn:last-child .agent-trace>summary').click()
   const receipt=page.locator('.chat-turn:last-child .agent-usage')
   assert.match(await receipt.innerText(),/1,009 tokens/)
   await receipt.locator('summary').click()
@@ -1068,7 +1073,7 @@ try{
     input.dispatchEvent(new Event('input',{bubbles:true}))
     input.focus()
     input.setSelectionRange(2,6,'backward')
-    document.querySelector('.agent-trace details').open=true
+    document.querySelector('.agent-trace').open=true
     fixture.answer=document.querySelector('.answer')
     fixture.last=document.querySelector('.chat-turn:last-child .answer')
     document.querySelector('#content').scrollTop=80
@@ -1093,7 +1098,7 @@ try{
   for(const period of [1930,50,50,50,20]) await page.clock.runFor(period)
   assert.deepEqual(await page.evaluate(()=>[
     fixture.answer===document.querySelector('.answer'),fixture.last.isConnected,
-    document.querySelector('.agent-trace details').open,document.querySelector('#content').scrollTop,
+    document.querySelector('.agent-trace').open,document.querySelector('#content').scrollTop,
     document.activeElement.id,document.activeElement.selectionStart,document.activeElement.selectionEnd,
     document.activeElement.selectionDirection
   ]),[true,false,true,80,'input',2,6,'backward'])

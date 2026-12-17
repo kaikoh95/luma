@@ -82,7 +82,8 @@
   margin:5px 0 7px;padding:9px 11px;font-size:14px;line-height:1.5;font-weight:420;
   color:var(--nr-text);background:var(--nr-surface);border:1px solid var(--nr-line);border-radius:11px
 }
-.note-recorder .nr-transcript button[data-nr=insert]{margin-top:9px}
+.note-recorder .nr-transcript button[data-nr]{margin-top:9px}
+.note-recorder .nr-transcript button[data-nr=ask]{background:var(--nr-tint);color:var(--nr-strong)}
 .note-recorder .nr-status:not(:empty){margin-top:10px;color:var(--nr-strong);font-weight:510}
 .note-recorder .nr-status:empty{display:none}
 @container recorder (max-width:490px){

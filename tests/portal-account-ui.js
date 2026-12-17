@@ -444,6 +444,7 @@ async function agentPreferences(page){
   await openConversation(page,accountChat)
   assert.equal(await page.inputValue('#text'),draft)
   assert.match(await model.textContent(),/Codex agent/)
+  assert(await page.isHidden('#external-model'))
   await page.click('#new-chat')
   assert.match(await model.textContent(),/Codex agent/)
   assert.equal(await page.inputValue('#text'),'')
@@ -609,8 +610,9 @@ async function agentPreferences(page){
   await page.fill('#text',pausePrompt)
   await page.click('#send')
   try{
-    await page.waitForSelector('#session-pause:visible')
     await page.waitForSelector('#ask:not([aria-busy])')
+    await page.waitForSelector('#session-stop:visible:enabled')
+    await page.click('#ask .la-more')
     await page.click('#session-pause')
     await page.waitForSelector('#agent-continue:visible')
     await page.waitForSelector('#ask:not([aria-busy])')
@@ -655,7 +657,8 @@ async function agentPreferences(page){
 }
 try {
   let grantType,passportChallenge
-  const slugs={activity:'history',machines:'constellation',clips:'clipboard',organizer:'notes'}
+  const slugs={activity:'history',machines:'constellation',clips:'clipboard',organizer:'notes',
+    browsers:'remotes/browsers',desktops:'remotes/desktops'}
   function workspaceURL(section){
     return host+'/workspace'+(section?'/'+(slugs[section]||section):'')
   }
@@ -965,6 +968,8 @@ try {
   for(const [hash,screen] of [['notes','organizer'],['clipboard','clips'],['pool','machines'],['settings/pool','machines']])
     await signedOut(page,'#'+hash,screen)
   await signedOut(page,'#accounts','machines')
+  await signedOut(page,'#browsers','browsers')
+  await signedOut(page,'#remotes','browsers')
   await signedOut(page,'#settings/accounts','machines')
   await signedOut(page,'#settings/history','activity')
   const guest=page.getByRole('button',{name:'Login',exact:true}),menu=page.locator('#account-panel')
@@ -1002,7 +1007,7 @@ try {
   await page.getByRole('heading',{name:'Create your account'}).waitFor()
   await page.keyboard.press('Escape')
   await page.waitForURL(host+'/')
-  for(const section of ['','chats','browsers','goals','schedules','workflows','clips','organizer','machines','advanced','activity','usage','settings'])
+  for(const section of ['','chats','browsers','desktops','goals','schedules','workflows','clips','organizer','machines','advanced','activity','usage','settings'])
     await signedOut(page,section)
   await page.click('#signin a')
   await page.waitForSelector('#auth-dialog[open]')
@@ -1206,8 +1211,9 @@ try {
   }
   await askLong(slowAsk)
   await fresh.reload()
-  await fresh.waitForSelector('#session-steer:visible')
+  await fresh.waitForSelector('#session-stop:visible:enabled')
   await accessibility(fresh,'background-task')
+  await fresh.click('#ask .la-more')
   await fresh.click('#session-steer')
   await fresh.fill('#text','What is a complementary color?')
   await fresh.press('#text','Enter')
@@ -1303,6 +1309,13 @@ try {
   await fresh.locator('#ask .la-options:not([hidden])').filter({hasText:'Claude Code'}).waitFor({state:'attached'})
   assert.match(await fresh.textContent('#agent-log summary'),/Apple Intelligence/)
   assert.equal(await model.textContent(),'Claude Code')
+  const noDisclosure=async()=>{
+    assert(await warning.isHidden())
+    assert.equal(await warning.textContent(),'')
+    assert.doesNotMatch(await fresh.getAttribute('#text','aria-describedby')||'',/external-model/)
+  }
+  await noDisclosure()
+  await fresh.click('#new-chat')
   assert.match(await warning.textContent(),/Luma Intelligence sends your prompt, recent messages and tool results to Claude Code, your selected provider on .+\. Your provider’s rates and limits apply\./)
   assert.match(await fresh.textContent('#ai-description'),/Apple Intelligence/)
   assert.match(await fresh.textContent('#agent-settings'),/Claude Code/)
@@ -1318,16 +1331,20 @@ try {
   await fresh.click('#send')
   await fresh.locator('#transcript').getByText('Simulated assistant reply 1').waitFor()
   await fresh.waitForSelector('#ask:not([aria-busy])')
-  assert(await warning.isVisible())
+  await noDisclosure()
   await fresh.fill('#text','Keep the example short')
+  await noDisclosure()
   await fresh.click('#send')
   await fresh.locator('#transcript').getByText('Simulated assistant reply 2').waitFor()
   await fresh.waitForSelector('#ask:not([aria-busy])')
   assert.deepEqual(cliTurns,['Outline an example','Keep the example short'])
   await fresh.setViewportSize({width:1340,height:850})
   await fresh.reload()
-  await warning.filter({hasText:'Claude Code'}).waitFor()
+  await fresh.locator('#transcript').getByText('Simulated assistant reply 2').waitFor()
+  await noDisclosure()
   assert.equal(await model.textContent(),'Claude Code')
+  await openConversation(fresh,accountChat)
+  await noDisclosure()
   await hub.hub.agent.handle('mac',{op:'set',enabled:false})
   await refreshWorkspace(fresh)
   await fresh.locator('#agent-description').filter({hasText:'Apple Intelligence'}).waitFor()
@@ -1342,6 +1359,7 @@ try {
   await fresh.waitForSelector('#ask:not([aria-busy])')
   await fresh.reload()
   await fresh.waitForSelector('#ask .la-more[aria-haspopup=menu]:visible')
+  await openConversation(fresh,accountChat)
   const priorCount=hub.hub.data.chatRuns.length
   await fresh.fill('#text','Draft for later')
   await fresh.press('#ask .la-more','ArrowUp')
@@ -1476,7 +1494,8 @@ try {
   await page.reload()
   await page.waitForSelector('#target option',{state:'attached'})
   const syncedChats=await chatList(page)
-  assert.equal(await syncedChats.count(),3)
+  assert.equal(await syncedChats.count(),4)
+  assert.equal(await syncedChats.filter({hasText:'Outline an example'}).count(),1)
   assert.equal(await syncedChats.filter({hasText:'How about another regular reply?'}).count(),1)
   const owner=user,ownerAccess=access
   user={...owner,id:randomUUID()}

@@ -91,6 +91,11 @@ await portalFixture(async({page,hub,cloud,web,desk,chatId,turnId,other,open,sett
   reading.session.agent.usage={calls:1,input:435,output:5,external:1,measured:1,reportedCosts:1,reportedUSD:0.01,cost:0.01,ms:231}
   first(reading)
   await stage('Checking the result')
+  const line=panel.locator('details')
+  assert(await line.evaluate(el=>!el.open && el.offsetHeight<=48))
+  assert.equal(await checks.count(),0)
+  await line.locator('summary').evaluate(el=>el.click())
+  assert(await line.evaluate(el=>el.open))
   assert.match(await page.innerText('.agent-brief'),/440 tokens.*\$0\.01/s)
   assert.match(await page.textContent('.agent-usage'),/Includes \$0\.01 reported by the provider for 1 call/)
   assert.doesNotMatch(await page.textContent('.agent-usage'),/~/)
@@ -119,6 +124,7 @@ await portalFixture(async({page,hub,cloud,web,desk,chatId,turnId,other,open,sett
   later.session.agent.usage={...reading.session.agent.usage,calls:2,measured:2,input:671,output:29}
   second(later)
   await stage('Checking <literal> & result')
+  assert(await line.evaluate(el=>el.open),'Polling preserves the expanded progress line')
   assert.match(await checks.innerText(),/3 of 11 checks verified/)
   const current=await checks.elementHandle()
   release()

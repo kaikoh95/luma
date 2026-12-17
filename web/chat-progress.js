@@ -79,12 +79,13 @@ export function chatProgress({content,read,finish}){
     const pinned=content.scrollHeight-content.clientHeight-content.scrollTop<64
     const top=content.scrollTop
     if(!panel){
-      panel=document.createElement('section')
-      panel.className='run-progress'
+      panel=document.createElement('details')
+      panel.className='run-progress progress-strip'
       panel.setAttribute('aria-label','Live Agent progress')
-      panel.innerHTML='<div class="run-progress-head"><span></span><bdi></bdi></div>'+
-        '<p dir="auto"></p><ol aria-label="Previous updates"></ol><small><time aria-live="off"></time><span></span></small>'+
-        '<span class="sr-agent" role="status" aria-live="polite" aria-atomic="true"></span>'
+      panel.innerHTML='<summary><span dir="auto" class="progress-stage"></span>'+
+        '<span class="sr-agent" role="status" aria-live="polite" aria-atomic="true"></span></summary>'+
+        '<div class="run-progress-head"><span></span><bdi></bdi></div>'+
+        '<ol aria-label="Previous updates"></ol><small><time aria-live="off"></time><span></span></small>'
     }
     const {session,events}=latest
     const event=events.at(-1)
@@ -98,7 +99,7 @@ export function chatProgress({content,read,finish}){
     }
     show('.run-progress-head span',session.state==='queued'?'Agent queued':'Live progress')
     show('bdi',name)
-    show('p',stage)
+    show('.progress-stage',stage)
     const recent=[...new Set(events.slice(0,-1).reverse().map(e=>e.text).filter(s=>s && s!==stage))].slice(0,2)
     const list=panel.querySelector('ol')
     if(recent.length!==list.children.length || recent.some((s,i)=>s!==list.children[i].textContent)){
@@ -130,7 +131,7 @@ export function chatProgress({content,read,finish}){
     if(!announcement && spoken.textContent!==stage+' · '+name){
       announcement=setTimeout(()=>{
         announcement=null
-        show('[role=status]',panel.querySelector('p').textContent+' · '+panel.querySelector('bdi').textContent)
+        show('[role=status]',panel.querySelector('.progress-stage').textContent+' · '+panel.querySelector('bdi').textContent)
       },850)
     }
     content.scrollTop=pinned?content.scrollHeight:top

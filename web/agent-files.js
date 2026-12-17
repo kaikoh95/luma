@@ -172,7 +172,7 @@ export function composerActions(trigger,menu){
   for(const item of items){
     if(isMenu){
       item.tabIndex=-1
-      item.setAttribute('role','menuitem')
+      item.setAttribute('role',item.id==='session-steer'?'menuitemcheckbox':'menuitem')
     }
     if(item.matches('.la-attach,.lm-trigger')){
       const label=document.createElement('span')
@@ -294,7 +294,7 @@ function mainActions(host,library,attach){
   const trigger=document.createElement('button'),menu=document.createElement('div')
   menu.id='chat-file-menu'
   menu.setAttribute('role','menu')
-  const items=[attach.form.querySelector('.la-options'),attach,...host.querySelectorAll('.lm-trigger'),
+  const items=[...host.querySelectorAll('[data-session-action]'),attach.form.querySelector('.la-options'),attach,...host.querySelectorAll('.lm-trigger'),
     library,host.querySelector('#preview-open')]
   menu.append(...items.filter(Boolean))
   host.classList.add('la-tools')

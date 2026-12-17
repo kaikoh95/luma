@@ -42,9 +42,11 @@ In **Chats**, choose **Archive chat** on a row to move it to **Archived**. You c
 
 ## With the monitor off
 
-Open **Browsers → New browser**, choose a machine and enter a public web address. Browse first. To start a chat with the same tab, enter a task and select **Hand to Luma**. You can also ask Luma to [start browsing from chat](docs/agent.md#work-in-a-live-tab).
+In the app or portal, open **Remotes → Browsers → New browser**. Choose a machine and enter a public HTTPS address. You can browse without starting a chat. To give Luma a task in the same tab, enter it and choose **Hand to Luma**. You can also [start browsing from chat](docs/agent.md#work-in-a-live-tab).
 
-Keep the selected machine awake and connected. **Open in window** shows the full tab on the host desktop. [Screen sharing](docs/control.md#work-together-on-screen) needs an unlocked desktop that the operating system can still draw.
+Keep the machine awake and connected. It needs a configured AI provider and a supported installation of Chrome, Edge or Chromium. Review proposed actions and take over the tab inside Luma. Use your own browser for private steps or sites that block access.
+
+To [share a screen](docs/control.md#work-together-on-screen), choose **Remotes → Desktops → Request control**. Screen sharing needs an unlocked desktop with an active display.
 
 ## Your machines and your data
 

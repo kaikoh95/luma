@@ -138,6 +138,53 @@ test('describe is inert, fill uses plain text, select uses exact display labels,
   assert.equal(await page.locator('button').textContent(),'Sent')
 })
 
+test('search previews confirm the exact target through delayed suggestions and native submit captions',async t=>{
+  const {page,controls,action}=await fixture(t,'<h1>Garden</h1><form method="get" action="/search" role="search">'+
+    '<textarea name="q" role="combobox" aria-label="Search"></textarea>'+
+    '<input type="submit" value="Google Search"><input type="submit" value="PRIVATE MARKER">'+
+    '<input type="hidden" name="s" value="Hidden"><input hidden type="submit" value="Find"></form>'+
+    '<form action="https://["><input name="q"><input type="submit" value="Find"></form>')
+  const owner=await controls.inspect({surface:true})
+  assert.deepEqual(owner.controls.map(item=>[item.label,item.search]),[['Search',true]])
+  const fill=await action('Search','fill','orchids')
+  const first=await controls.preview(fill)
+  assert.ok(validFrame(first.frame))
+  assert.equal(first.controls.find(c=>c.target).role,'textbox')
+  assert.deepEqual(first.controls.map(c=>c.label),['Search','Google Search'])
+  await controls.perform(fill)
+  const submit=await action('Google Search')
+  await page.locator('textarea').evaluate(node=>node.insertAdjacentHTML('afterend','<p>Suggested plants</p><button>Flowers</button>'))
+  const current=await controls.preview(submit)
+  assert.ok(validFrame(current.frame))
+  assert.deepEqual(current.controls.map(c=>[c.label,c.target,c.manualRef]),[['Google Search',true,undefined]])
+  assert.doesNotMatch(JSON.stringify(current),/PRIVATE MARKER|orchids/)
+  await controls.perform(submit)
+  await page.waitForURL(origin+'/search?q=orchids&s=Hidden')
+  assert.equal((await controls.inspect()).frame,undefined)
+  await assert.rejects(controls.perform(submit),stale)
+})
+
+test('a moving preview drops the frame without retiring an unchanged target or allowing a clone',async t=>{
+  const {page,controls,action}=await fixture(t,'<h1>Garden</h1><button onclick="this.textContent=\'Picked\'">Pick</button>')
+  const click=await action('Pick')
+  const capture=page.screenshot.bind(page)
+  page.screenshot=async options=>{
+    const image=await capture(options)
+    await page.locator('h1').evaluate(node=>node.textContent='Updated')
+    return image
+  }
+  const review=await controls.preview(click)
+  assert.equal(review.frame,undefined)
+  assert.match(review.text,/Updated/)
+  assert.equal(review.controls[0].target,true)
+  await controls.perform(click)
+  assert.equal(await page.locator('button').textContent(),'Picked')
+  const next=await action('Picked')
+  await page.locator('button').evaluate(node=>node.replaceWith(node.cloneNode(true)))
+  await assert.rejects(controls.preview(next),stale)
+  await assert.rejects(controls.perform(next),stale)
+})
+
 test('an exact ref cannot move to a clone, another label, changed destination, disabled or covered control',async t=>{
   const html='<button aria-label="Next">Next</button><a href="/first">More</a>'
   const {page,controls,action}=await fixture(t,html)

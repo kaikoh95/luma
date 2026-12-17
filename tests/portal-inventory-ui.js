@@ -214,6 +214,97 @@ await portalFixture(async({page,hub,cloud,desk,web,settled,refresh})=>{
   assert.deepEqual(actions,['request'])
   assert(!await page.evaluate(()=>document.body.textContent.includes('attended-row')))
 })
+// Remotes opens the approved desktop here. Only an explicit opt-in writes
+// a task and its single, updated progress line to the encrypted chat.
+await portalFixture(async({page,hub,cloud,desk,web,settled,refresh,history,chats})=>{
+  const state=hub.state.bind(hub),handle=cloud.handle.bind(cloud),target=desk.id
+  const image=await page.evaluate(()=>document.createElement('canvas').toDataURL('image/jpeg'))
+  const thread=crypto.randomUUID(),title='Plan <sample> & '+'A'.repeat(46)
+  await chats.append(thread,{role:'user',text:title})
+  const commands=[],prompt='Show the month',revision=history().revision
+  const activeTurn={state:'running',chatId:thread,turnId:crypto.randomUUID(),target,self:web.id,accountId:'owner'}
+  let session,busy=false
+  hub.state=id=>{
+    const snapshot=state(id)
+    Object.assign(snapshot.devices.find(d=>d.id===target),{online:true,platform:'macos'})
+    if(busy) snapshot.chatSessions=[activeTurn]
+    return snapshot
+  }
+  let trusted=false
+  const status=()=>({available:true,targets:[{id:target,platform:'macos',canRequest:true,automation:true,trusted}],session})
+  cloud.services.assistance.status=status
+  cloud.handle=async(self,req,signal)=>{
+    if(req.op!=='assist') return handle(self,req,signal)
+    const {op,chatId}=req.data
+    if(op==='frame') return {image,work:session?.work}
+    commands.push(req.data)
+    if(op==='request'){
+      session={id:'fixture-screen',target,sender:web.id,hosting:false,active:false,agent:true,automation:true,until:Date.now()+90000}
+      return status()
+    }
+    if(op==='stop'){session=undefined;return {ok:true}}
+    session.work={chatId,stage:op==='takeover'?'waiting':'running',steps:1,application:'Calendar',detail:'Private control label'}
+    return {ok:true,work:session.work}
+  }
+  await page.goto(site+'/workspace/remotes/desktops')
+  await settled()
+  const live=page.locator('#live-assist'),action=op=>live.locator('[data-do="assist-'+op+'"]')
+  const card=page.locator('#desktops li').filter({has:page.locator('[data-action=request]')})
+  await card.getByRole('button',{name:'Request control',exact:true}).waitFor()
+  assert.match(await card.innerText(),/Ask each time/)
+  trusted=true
+  await refresh()
+  assert.deepEqual(commands,[],'An existing native grant never starts a session by itself')
+  await card.getByRole('button',{name:'Connect',exact:true}).click()
+  await action('stop').waitFor()
+  assert(await action('task').isHidden())
+  session.active=true
+  await refresh()
+  await page.waitForFunction(()=>document.getElementById('live-frame')?.naturalWidth)
+  await page.setViewportSize({width:340,height:740})
+  busy=true
+  await refresh()
+  await action('task').click()
+  await page.locator('#live-save-hint').waitFor()
+  assert(await page.isDisabled('#live-save-chat'))
+  assert.match(await page.innerText('dialog[open]'),/Plan <sample>/)
+  await page.keyboard.press('Escape')
+  busy=false
+  await refresh()
+  await action('task').click()
+  assert.equal(history().revision,revision)
+  const checkbox=page.getByRole('checkbox',{name:'Save task, app name and progress in “'+title+'”'})
+  await checkbox.waitFor()
+  assert(await checkbox.evaluate(el=>el.parentElement.scrollWidth<=el.parentElement.clientWidth+1))
+  assert(!await page.isChecked('#live-save-chat'))
+  await page.fill('#live-goal',prompt)
+  await page.check('#live-save-chat')
+  await page.click('dialog[open] [data-do=assist-goal]')
+  await action('open-chat').waitFor()
+  const {chatId}=session.work
+  assert.equal(chatId,thread)
+  const rows=()=>chats.messages(chatId).map(m=>[m.role,m.text])
+  const original=rows()
+  const saved=()=>page.waitForResponse(r=>r.url()===site+'/api/tasks' && r.request().postDataJSON().op==='saveTranscript')
+  for(const op of ['takeover','resumeGoal']) await Promise.all([saved(),action(op).click()])
+  const completed=saved()
+  session.work={...session.work,stage:'complete',steps:2}
+  await completed
+  await action('open-chat').click()
+  const transcript=page.locator('#transcript'),reply='Calendar · Complete · 2 steps'
+  await transcript.getByText(reply,{exact:true}).waitFor()
+  assert.doesNotMatch(await transcript.innerText(),/Private control label/)
+  assert.equal(await page.inputValue('#target'),target)
+  await action('stop').click()
+  await live.waitFor({state:'hidden'})
+  assert.deepEqual(commands.map(c=>c.op),['request','goal','takeover','resumeGoal','stop'])
+  assert(commands.every(c=>c.target===target && (!c.chatId || c.chatId===chatId)))
+  await chats.refresh()
+  assert.deepEqual(rows(),[...original,['user',prompt],['assistant',reply]])
+  await page.reload()
+  await settled()
+  await transcript.getByText(reply,{exact:true}).waitFor()
+})
 // An owner link can browse the coordinator before it has any screen rights.
 // Only this tab's approved, human-operated screen can display a live pane.
 for(const coordinator of [true,false]) await portalFixture(async({page,hub,cloud,desk,web,settled,refresh,history})=>{

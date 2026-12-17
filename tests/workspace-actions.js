@@ -34,7 +34,7 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other,fixtur
   await wide('#ask')
   const navButtons=page.locator('#rail nav button')
   assert.deepEqual(await navButtons.evaluateAll(items=>items.map(item=>[...item.childNodes].find(n=>n.nodeType===3)?.textContent)),
-    ['New chat','Chats','Browsers','Notes','Goals','Schedules','Workflows','Clipboard','Advanced'])
+    ['New chat','Chats','Remotes','Notes','Goals','Schedules','Workflows','Clipboard','Advanced'])
   const numbered=page.locator('#rail nav [data-nav]')
   assert.deepEqual(await numbered.evaluateAll(nodes=>nodes.map(el=>el.getAttribute('aria-keyshortcuts'))),
     [1,2,3,4,5,6,7,8].map(n=>`Meta+${n} Control+${n} Alt+Shift+${n}`))
@@ -52,9 +52,17 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other,fixtur
   assert.deepEqual(await hints(),destinations.map(key=>'⌥⇧'+key))
   await page.keyboard.up('Alt')
   await page.keyboard.press('Alt+Shift+2')
-  await page.locator('#browsers h1').filter({hasText:/^Browsers$/}).waitFor()
-  assert.equal(await page.title(),'Luma · Browsers')
+  await page.locator('#browsers h1').filter({hasText:/^Remotes$/}).waitFor()
+  assert.equal(await page.title(),'Luma · Remotes')
+  assert.equal(page.url(),site+'/workspace/remotes/browsers')
   assert.equal(await page.locator('#rail [data-nav=browsers]').getAttribute('aria-current'),'page')
+  await page.click('#browsers .remote-tabs a[href$="/remotes/desktops"]')
+  await page.locator('#desktops h1').filter({hasText:/^Remotes$/}).waitFor()
+  assert.equal(page.url(),site+'/workspace/remotes/desktops')
+  assert.equal(await page.locator('#rail [data-nav=browsers]').getAttribute('aria-current'),'page')
+  assert.equal(await native.getAttribute('href'),'luma://open/desktops')
+  await page.goBack()
+  await page.locator('#browsers').waitFor()
   await page.goBack()
   await input.waitFor()
   await page.keyboard.press('Meta+b')
@@ -115,7 +123,7 @@ await portalFixture(async({page,cloud,settled,desk,hub,refresh,open,other,fixtur
     }else await page.click(pageName==='chat'?'#new-chat':'#rail [data-nav='+pageName+']')
     const section=page.locator('[data-page='+pageName+']')
     await section.waitFor()
-    const slug=({organizer:'notes',machines:'constellation',activity:'history',clips:'clipboard'})[pageName]||pageName
+    const slug=({browsers:'remotes/browsers',organizer:'notes',machines:'constellation',activity:'history',clips:'clipboard'})[pageName]||pageName
     assert.equal(page.url(),site+'/workspace/'+slug)
     if(pageName!=='chat') await wide('[data-page='+pageName+']')
     await account.click()
@@ -252,7 +260,14 @@ console.log('PASS portal sidebar, appearance menu, draft selection and retired s
 
 await portalFixture(async({page,hub,settled})=>{
   const {id}=handleOrganizer(hub,'mac',{op:'create',kind:'notes',text:'Note for route test'}).notes[0]
-  const routes={'':'overview',chat:'chat',chats:'chats',browsers:'browsers',notes:'organizer',goals:'goals',schedules:'schedules',
+  for(const path of ['/browsers','/remotes','#browsers']){
+    await page.goto(site+'/workspace'+path)
+    await settled()
+    await page.locator('#browsers').waitFor()
+    assert.equal(page.url(),site+'/workspace/remotes/browsers')
+  }
+  const routes={'':'overview',chat:'chat',chats:'chats','remotes/browsers':'browsers','remotes/desktops':'desktops',
+    notes:'organizer',goals:'goals',schedules:'schedules',
     workflows:'workflows',clipboard:'clips',advanced:'advanced',history:'activity',settings:'settings',usage:'usage',
     constellation:'machines',install:'install','notes/new':'organizer',['notes/'+id]:'organizer'}
   for(const [name,target] of Object.entries(routes)){
@@ -260,6 +275,10 @@ await portalFixture(async({page,hub,settled})=>{
     await page.goto(url)
     await settled()
     await page.locator('[data-page='+target+']').first().waitFor()
+    if(name.startsWith('remotes/')){
+      assert.equal(await page.locator('#rail [data-nav=browsers]').getAttribute('aria-current'),'page')
+      assert.equal(await page.title(),'Luma · Remotes')
+    }
     if(name.startsWith('notes/')) await page.locator('.note-page .ne-rich').waitFor()
     assert.equal(page.url(),url)
   }

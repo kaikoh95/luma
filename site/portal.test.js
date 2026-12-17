@@ -60,7 +60,8 @@ test('portal versions appearance, usage charts and their shared assets together'
     req.end()
   })
   const paths={account:'account','settings/account':'account',install:'install','settings/install':'install','settings/history':'activity','settings/accounts':'machines','settings/machine-pool':'machines',history:'activity',
-    chat:'chat',home:'overview',overview:'overview',chats:'chats',browsers:'browsers',goals:'goals',schedules:'schedules',workflows:'workflows',
+    chat:'chat',home:'overview',overview:'overview',chats:'chats',goals:'goals',schedules:'schedules',workflows:'workflows',
+    browsers:'remotes/browsers',remotes:'remotes/browsers','remotes/desktops':'remotes/desktops',
     accounts:'machines','settings/pool':'machines','settings/activity':'activity',activity:'activity',notes:'organizer',clipboard:'clips',pool:'machines',advanced:'advanced',settings:'settings',usage:'usage'}
   const page=await get('/workspace')
   for(const [path,panel] of Object.entries(paths)){
@@ -71,7 +72,8 @@ test('portal versions appearance, usage charts and their shared assets together'
   }
   for(const id of ['new','c6c03b38-8397-45d6-9cbe-b6ed511882aa'])
     assert.ok(await get('/workspace/notes/'+id)===page)
-  for(const path of ['advanced?command=go','browsers/new','browsers?url=example.org','run','pair','//example.org','notes/private','%61dvanced'])
+  for(const path of ['advanced?command=go','browsers/new','browsers?url=example.org','remotes/desktops?target=mac',
+    'remotes/browsers/new','remotes/unknown','run','pair','//example.org','notes/private','%61dvanced'])
     assert.deepEqual(await nav('/workspace/'+path),[404,undefined])
   const version=page.match(/src="\/workspace\.js(\?v=[a-f0-9]+)"/)[1]
   const install=await get('/install')

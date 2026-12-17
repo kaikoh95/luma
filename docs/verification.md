@@ -37,7 +37,7 @@
 
 ## Version 0.6.64
 
-- Open a public site in **Browsers** in the app and portal. Check a page without form controls, a redirect, a page that refreshes itself and a site that refuses access. Verify the viewer recovers or explains the refusal without repeating any click.
+- Open a public site in **Remotes → Browsers** in the app and portal. Check a page without form controls, a redirect, a page that refreshes itself and a site that refuses access. Verify the viewer recovers or explains the refusal without repeating any click.
 - Hand a tab to Luma on a local and a paired machine. After a successful task, open the same tab in the reply and the Luma panel, then close it. Check that viewing creates no extra chat or model call and that revoking access clears the viewer.
 - Compare the run details in a reply and **Usage**. Check a provider that reports its settings, one with explicit choices and one using CLI defaults. Check a run from an earlier build.
 - Run `node scripts/sync-setup-prompt.js --check`. Compare the public prompt, the install guide and a single-platform prompt. Check that a phone points to the web workspace and a private install keeps its own download instructions.
@@ -59,7 +59,7 @@
 
 - Archive a running chat. Confirm that only **Archived** lists it in Chats, its pending requests still reach the banner and restoring it preserves its messages. Check both sides of a linked workspace.
 - Start a voice call and watch the receiver lift. Check the listening tilt, speaking mouth, pause and hang-up in the header and panel. Try a question, a private review, switching pages and returning from the background. Repeat at phone width with reduced motion.
-- Open a public page from **Browsers**, interact with a control and close the tab. Check that no chat was added. Try again with **Hand to Luma** and check that one chat opens, keeping the same tab through takeover, expansion and handback.
+- Open a public page from **Remotes → Browsers**, interact with a control and close the tab. Check that no chat was added. Try again with **Hand to Luma** and check that one chat opens, keeping the same tab through takeover, expansion and handback.
 - Compare the model, effort and permission settings in a run and in **Usage**. Check a provider that reports only some fields and an older run with no settings.
 - Check that ⌘1 through ⌘8 follow the sidebar order from Chats to Advanced. Try Ctrl on Windows or Alt+Shift with the same numbers in the portal.
 
@@ -92,7 +92,7 @@
 ## Version 0.6.45
 
 - Start two goals with different providers. Check the chosen machine, chat receipts and usage. Disconnect a test machine mid-run and verify no duplicate or fallback run.
-- On **Advanced**, share this desktop with your signed-in portal. Review the request on the host and stop sharing from either side.
+- From **Advanced → Screen sharing**, scan the screen QR code. Verify it opens **Remotes → Desktops** in your signed-in portal without requesting access. Choose **Request control**, review the request on the host and stop sharing from either side.
 - Check Chats, Notes, Goals, Schedules and Workflows while loading, empty and populated on desktop and phone. Check keyboard access, reduced motion and both themes.
 - Scroll the terminal input completely offscreen in a phone browser. Tap a sequence of letters on the Luma keyboard. The keys should stay in place.
 
@@ -108,8 +108,8 @@
 
 ## Version 0.6.42
 
-- Start a public live tab with **Run in background**. Review a button from the linked workspace. Let a preview expire, refresh it and test one replacement. A private step must open a separate public page.
-- Choose **Open in window** for another turn. Confirm that takeover and handback use the same tab.
+- Start a public live tab from chat. Review a button from the linked workspace. Let a preview expire, refresh it and test one replacement. Change the proposed control before approval and check that Luma skips the changed action. A private step must open a separate public page.
+- Choose **Take over tab**, **Expand browser** and **Back to chat**. Confirm that the agent remains paused until you select **Hand back to agent** and that takeover and handback use the same tab.
 - Share a test desktop. Stop it, then try lock and display disconnection separately. Check that frames and input stop, other machine tasks stay independent and a new share requires valid access.
 
 ## Version 0.6.41
@@ -120,7 +120,7 @@
 
 ## Version 0.6.40
 
-- Open Advanced with ⌘7 or Ctrl 7. Use Settings to reach Constellation and History. Check appearance in the sidebar profile menu.
+- Open Remotes with ⌘2 or Ctrl 2 and Advanced with ⌘8 or Ctrl 8. Use Settings to reach Constellation and History. Check appearance in the sidebar profile menu.
 - On Mac, choose **All Chats** from the menu bar with Luma hidden. Check **File → Transcribe Recording** on macOS 26 or later.
 - In **Install on another device**, visit GitHub and check Back from the QR code, AI prompt and install steps. Only the explicit copy button should change the clipboard.
 - Choose a workflow and a note with `@`. Check the exact copies in the sent message. Test a machine change and disconnection before sending.

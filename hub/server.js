@@ -390,7 +390,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(local && get && path==='/v1/browser/release-qr') return {qr:await QRCode.toDataURL(releasePage,{margin:2,width:500,errorCorrectionLevel:'M'})}
     if(local && get && path==='/v1/browser/screen-qr'){
       // A public page destination only. No invitation, credentials or device identifiers.
-      const url=site+'/workspace/advanced'
+      const url=site+'/workspace/remotes/desktops'
       return {url,qr:await QRCode.toDataURL(url,{margin:4,width:500,errorCorrectionLevel:'M'})}
     }
     if(local && get && path==='/v1/browser/qr'){

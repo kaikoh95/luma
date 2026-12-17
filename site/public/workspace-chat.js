@@ -183,7 +183,25 @@ export function createChats({pool,key,load,save,conditional=false}){
     update()
     if(conflicts.size) throw conflict()
   }
-  async function sync(removal,appending=false){
+  let savedScreen
+  function screenRows({chatId:chat,turnId:id,text,reply}){
+    const answer=answerId(id)
+    const prior=view.find(row=>row.id===id),result=view.find(row=>row.id===answer)
+    if(prior || result){
+      if(prior?.chat!==chat || prior.role!=='user' || prior.text!==text || prior.target!=='Screen task' ||
+        result?.chat!==chat || result.role!=='assistant' || result.target!=='Screen task' || result.jobId) throw conflict()
+      if(result.text===reply) return view
+      return newest(view.map(row=>row===result?{...row,text:reply}:row))
+    }
+    // A late progress signal must never recreate a deleted conversation.
+    if(savedScreen===id) throw conflict()
+    const time=Date.now(),target='Screen task'
+    const prompt={chat,id,text,time,target,role:'user'}
+    const receipt={chat,id:answer,text:reply,time,target,role:'assistant'}
+    if(!valid(prompt) || !valid(receipt)) throw invalid()
+    return newest([...view,prompt,receipt])
+  }
+  async function sync(removal,appending=false,screen){
     const removing=removal?.chat
     for(let attempt=0;attempt<4;attempt++){
       // A single fresh append can go directly to a conditional write.
@@ -203,6 +221,9 @@ export function createChats({pool,key,load,save,conditional=false}){
           update()
           return
         }
+      }else if(screen){
+        next=screenRows(screen)
+        if(next===view && !pending.length) return
       }else if(!pending.length) return
       if(revision>=Number.MAX_SAFE_INTEGER) throw invalid()
       const box=await seal(next,revision+1)
@@ -222,6 +243,16 @@ export function createChats({pool,key,load,save,conditional=false}){
   }
   return {
     refresh:()=>queue(()=>sync()),
+    // Commit the opted-in task and its single progress line in the same
+    // encrypted revision. Always rebase against concurrent chat edits.
+    screenTask({chatId,turnId,text,reply}){
+      if(typeof turnId!=='string' || !uuid.test(turnId) || turnId[14]==='8' ||
+        !string(reply,160) || !reply.trim()) throw invalid()
+      return queue(async()=>{
+        await sync(undefined,false,{chatId,turnId,text,reply})
+        savedScreen=turnId
+      })
+    },
     linked(rows,mergeLinkedTurns){
       foreign=rows
       merge=mergeLinkedTurns

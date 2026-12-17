@@ -7,7 +7,7 @@ let sequence=0
 
 // Only the current excerpt leaves this pane, and only on an explicit click.
 // All ranges refer to the editable textarea's original UTF-16 offsets.
-export function noteSource(host,{insert,review,canReview,blocked,invalidate,dismiss}){
+export function noteSource(host,{insert,review,canReview,canAsk,blocked,invalidate,dismiss}){
   editors.get(host)?.dispose()
   const root=document.createElement('details'),id='transcript-'+(++sequence)
   root.className='note-source'
@@ -45,6 +45,7 @@ export function noteSource(host,{insert,review,canReview,blocked,invalidate,dism
         <pre dir="auto" tabindex="0" role="region" aria-label="Excerpt preview"></pre>
         <div class="ns-actions">
           <button type="button" class="ns-add">Insert into note</button>
+          <button type="button" class="ns-ask" aria-describedby="${id}-consent">Ask AI about excerpt</button>
           <button type="button" class="ns-review" aria-describedby="${id}-consent">Review in Writing tools</button>
         </div>
         <p class="ns-consent" id="${id}-consent"></p>
@@ -66,6 +67,8 @@ export function noteSource(host,{insert,review,canReview,blocked,invalidate,dism
   const pick=get('pick'),fileInput=root.querySelector('input[type=file]')
   const writing=canReview===true && typeof review==='function'
   stage.hidden=get('consent').hidden=!writing
+  const ask=get('ask')
+  ask.hidden=!writing || !canAsk
   let text='',parts=[],index=0,disposed=false,busy,choice,before,batch,reading
   const current=()=>!disposed && root.parentNode===host && root.isConnected
   const locked=()=>!current() || !root.open || !!blocked?.()
@@ -76,7 +79,7 @@ export function noteSource(host,{insert,review,canReview,blocked,invalidate,dism
   }
   function actions(){
     add.disabled=!choice?.valid
-    stage.disabled=busy || !writing || add.disabled
+    ask.disabled=stage.disabled=busy || !writing || add.disabled
   }
   function show(){
     const start=field.selectionStart,end=field.selectionEnd,manual=start!==end
@@ -261,7 +264,7 @@ export function noteSource(host,{insert,review,canReview,blocked,invalidate,dism
     if(!locked() && !main.inert && field.value===text) show()
   }
   field.onselectionchange=field.onselect=field.onkeyup=field.onpointerup=field.onblur=selected
-  function use(writingTool,pointer=false){
+  function use(writingTool,pointer=false,question=false){
     if(locked() || main.inert || !choice?.valid || (writingTool && (busy || !writing))) return
     if(field.value!==text) return
     const prior=choice
@@ -270,7 +273,7 @@ export function noteSource(host,{insert,review,canReview,blocked,invalidate,dism
     const {label,start,end}=choice,value=text.slice(start,end)
     if(value!==preview.textContent) return
     tell()
-    const accepted=writingTool?review({text:value,label},pointer):insert(value)
+    const accepted=writingTool?review({text:value,label},pointer,question):insert(value)
     if(current() && !accepted){
       status.textContent=writingTool?'This excerpt is still here. Finish any open preview first.':
         'The note is unchanged. Try a shorter selection.'
@@ -278,6 +281,7 @@ export function noteSource(host,{insert,review,canReview,blocked,invalidate,dism
   }
   add.onclick=()=>use(false)
   stage.onclick=event=>use(true,event.detail>0)
+  ask.onclick=event=>use(true,event.detail>0,true)
   function keep(){
     main.inert=false
     confirm.hidden=true

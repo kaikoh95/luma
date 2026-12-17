@@ -1,4 +1,4 @@
-import {noteRich} from '/note-rich.js'
+import {noteRich,notePreview} from '/note-rich.js'
 import {noteSource} from '/note-source.js'
 import {noteRecorder} from '/note-recorder.js'
 import {noteRows,moveNoteAnchor} from '/note-lines.js'
@@ -269,11 +269,6 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 4 2.5 7.5L20 14l-7.5 2.5L10 23l-2.5-6.5L1 14l6.5-2.5L10 4ZM19 1v6m-3-3h6"/></svg>
           <span>Writing tools</span><bdi class="ne-model"></bdi>
         </summary>
-        <div class="ne-passage" hidden>
-          <p class="ne-passage-title"></p>
-          <textarea dir="auto" aria-label="Selected transcript passage" rows="4" readonly></textarea>
-          <button type="button" class="ne-btn ne-unset">Use note instead</button>
-        </div>
         <div class="ne-plan">
           <fieldset class="ne-providers" hidden>
             <legend>Preview settings</legend>
@@ -292,6 +287,19 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
           </fieldset>
           <fieldset class="ne-modes"><legend>Choose a preview</legend><div class="ne-choices"></div></fieldset>
           <p class="ne-description"></p>
+          <div class="ne-passage" hidden>
+            <p class="ne-passage-title"></p>
+            <div class="ne-drawing-preview" hidden></div>
+            <button type="button" class="ne-btn ne-drawing-text" hidden>Show diagram text</button>
+            <textarea dir="auto" aria-label="Selected transcript passage" rows="4" readonly></textarea>
+            <div class="ne-excerpt-controls" hidden>
+              <p>Edit the excerpt or highlight the part you want to send. The original stays unchanged.</p>
+              <button type="button" class="ne-btn ne-trim" disabled>Use highlighted text</button>
+            </div>
+            <p class="ne-excerpt-error" role="status" hidden></p>
+            <fieldset class="ne-includes" hidden><legend>Include in selection</legend></fieldset>
+            <button type="button" class="ne-btn ne-unset">Use note instead</button>
+          </div>
           <label class="ne-instruct" hidden><span>Additional instructions (optional)</span><textarea class="ne-instructions" maxlength="2000" rows="2" dir="auto" placeholder="For example, turn these ideas into a project update"></textarea></label>
           <label class="ne-consent"><input type="checkbox" autocomplete="off"><span></span></label>
           <button class="ne-btn ne-generate" type="button">Generate preview</button>
@@ -329,15 +337,18 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
     </div>`
   const find=name=>root.querySelector('.ne-'+name)
   const draft=find('draft'),preview=find('result textarea'),undo=find('undo')
+  const sample=find('passage textarea'),includes=find('includes'),drawingText=find('drawing-text')
   const tools=find('write'),consent=find('consent input'),create=find('generate')
   const body=find('body'),review=find('confirm'),status=find('status'),submit=find('save')
   const {enabled,canCustomize:custom}=writing||{}
   let {name,external,revision}=writing||{},provider,native,machine,overrides,optionError
   const radioGroup='note-writing-'+(++sequence)
+  sample.id=radioGroup+'-excerpt'
+  drawingText.setAttribute('aria-controls',sample.id)
   find('confirm p').id=radioGroup+'-warning'
   find('keep').setAttribute('aria-describedby',find('confirm p').id)
   let disposed=false,saving=false,generating=false,original,addition,source,added,confirming,formatted
-  let passage,fromPassage=false,transcript,mentions,approvedInstructions
+  let passage,fromPassage=false,transcript,mentions,approvedInstructions,reading
   const current=()=>!disposed && root.isConnected && root.parentNode===host
   const valid=()=>draft.value.length<=max && !!draft.value.trim()
   // A saved note keeps its identity and files even when all text is cleared.
@@ -358,9 +369,16 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
     find('copy-note').disabled=!valid()
     submit.disabled=saving || transferring || !canSave()
     submit.textContent=saving?'Saving…':'Save note'
-    const ready=!!name && !!revision && !optionError && !scanning && !generating
+    const limit=passage && (passage.text.length>max?'Shorten the excerpt to 5,000 characters before sending.':
+      !passage.text.trim()?'Enter some text to send.':'')
+    find('excerpt-error').hidden=!limit
+    find('excerpt-error').textContent=limit||''
+    const ready=!!name && !!revision && !optionError && !scanning && !generating && !reading && !limit
+    includes.disabled=!!reading || generating || !find('result').hidden
+    sample.readOnly=!passage?.editable || includes.disabled
+    find('excerpt-controls').hidden=sample.readOnly
     create.disabled=!ready || (!passage && !valid()) || !consent.checked || (mode==='custom' && !instructions.value.trim())
-    find('replace').hidden=!passage?.original
+    find('replace').hidden=!passage?.original || !!passage.drawing
     find('replace').disabled=passage?.original!==draft.value
     highlight()
     transcript?.setBusy(generating || !find('result').hidden)
@@ -475,22 +493,61 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
       'Paste a smaller portion to stay within 5,000 characters.',true)
   }
 
-  // Consent belongs to one immutable passage or to this exact note.
+  function showDiagramText(show){
+    sample.hidden=!show
+    drawingText.setAttribute('aria-expanded',String(show))
+    drawingText.textContent=show?'Hide diagram text':'Show diagram text'
+  }
+  drawingText.onclick=()=>showDiagramText(sample.hidden)
+  // Changing the excerpt or destination always clears the prior consent.
   function choosePassage(value){
+    const prior=passage
     passage=value
     consent.checked=false
-    const content=value?.original?'only this note selection':value?'only the transcript excerpt shown here':'the full note text'
+    const content=value?.original?'only this note selection':value?.transcript?'only the transcript excerpt shown here':
+      value?'only the selected text shown here':'the full note text'
     const label=content+(mentions?', instructions and selected references':custom?' and any instructions':'')
     const destination=machine?name+' on '+machine.name:name
-    find('passage textarea').setAttribute('aria-label',value?.original?'Selected note text':'Selected transcript passage')
+    sample.setAttribute('aria-label',!value || value.transcript?'Selected transcript passage':
+      value.original?'Selected note text':value.label)
     find('consent span').textContent=!name?'Choose a model to review where your text will go.':native?
       'I agree to send '+label+' to '+destination+' through its signed-in CLI. This external agent runs in an isolated temporary workspace for this preview. Charges may apply.':external?
       'I agree to send '+label+' to '+destination+', an external provider. Charges may apply.':
       'I agree to send '+label+' to '+destination+' for local processing.'
     find('passage-title').textContent=value?value.label+' · '+value.text.length.toLocaleString()+' characters':''
-    find('passage textarea').value=value?.text||''
+    if(sample.value!==(value?.text||'')){
+      sample.value=value?.text||''
+      sample.setSelectionRange(0,0)
+      sample.scrollTop=0
+    }
+    const drawings=find('drawing-preview')
+    drawingText.hidden=!value?.drawing || !!value.editable
+    if(prior!==value) showDiagramText(drawingText.hidden)
+    if(value?.drawing && prior?.drawing!==value.drawing) void notePreview(drawings,value.drawing,{card:true})
+    drawings.hidden=!value?.drawing
+    if(drawings.hidden) drawings.replaceChildren()
+    if(!value?.includes){
+      includes.hidden=true
+      includes.replaceChildren(includes.firstElementChild)
+    }
+    updateTrim()
     find('passage').hidden=!value
     paint()
+  }
+  function updateTrim(){
+    find('trim').disabled=!sample.value.slice(sample.selectionStart,sample.selectionEnd).trim()
+  }
+  sample.onselectionchange=sample.onselect=updateTrim
+  sample.oninput=()=>{
+    if(!sample.readOnly) choosePassage({...passage,text:sample.value,includes:false,drawing:undefined})
+  }
+  find('trim').onclick=()=>{
+    if(sample.readOnly) return
+    const text=sample.value.slice(sample.selectionStart,sample.selectionEnd)
+    if(!text.trim()) return
+    sample.value=text
+    sample.oninput()
+    sample.focus()
   }
   find('unset').onclick=()=>{
     if(blocked() || generating || !find('result').hidden) return
@@ -503,23 +560,86 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
   }
   function highlight(){
     const field=find('highlight')
-    field.hidden=!custom || tools.hidden || !eligible()
+    field.hidden=tools.hidden || !eligible()
     field.disabled=generating || !find('result').hidden || field.hidden
   }
-  function useSelection(event,workflow=false){
-    if(blocked() || !eligible() || generating || !find('result').hidden) return
-    const {selectionStart:start,selectionEnd:end}=draft
-    const value=draft.value.slice(start,end)
-    if(value.length>4500) return announce('Choose up to 4,500 characters for one preview.',true)
-    choosePassage({label:'Selected note text',text:value,start,end,original:draft.value})
+  function reviewSelection(value,event,workflow=false){
+    if(blocked() || tools.hidden || !value?.text?.trim()) return false
+    if(reading || generating || !find('result').hidden){
+      announce('Finish the current preview before choosing another selection.',true)
+      return false
+    }
+    if(!value.editable && value.text.length>max){
+      announce('Choose up to 5,000 characters for one preview.',true)
+      return false
+    }
+    choosePassage(value)
     tools.open=true
     if(workflow) return true
-    const field=find('passage textarea')
+    if(custom) find('choices input[value=custom]').click()
+    const field=custom && value.text.length<=max?instructions:sample.hidden?drawingText:sample
     field.toggleAttribute('data-quiet-focus',event?.detail>0)
     field.focus()
-    announce('Review this selection, then choose a writing tool.')
+    if(field===instructions) field.scrollIntoView({block:'end'})
+    announce(custom?'Ask about the selected content. Review it before sending.':'Review the selection and choose a writing tool.')
+    return true
+  }
+  function selectNote({text,start,end},event,workflow=false,direct=false){
+    if(text!==draft.value) return false
+    const selected=text.slice(start,end)
+    const drawing=selected.includes('\x60\x60\x60luma-diagram\n')?selected:undefined
+    const label=direct?'Selected diagram':'Selected note text'
+    const value={label,text:selected,start,end,original:text,drawing}
+    if(!reviewSelection(value,event,workflow)) return false
+    offerMedia(value)
+    if(!workflow && document.activeElement===instructions && !includes.hidden) instructions.scrollIntoView({block:'end'})
+    return true
+  }
+  function useSelection(event,workflow=false){
+    if(!eligible()) return false
+    return selectNote({text:draft.value,start:draft.selectionStart,end:draft.selectionEnd},event,workflow)
   }
   find('highlight').onclick=useSelection
+  // Attachments are separate from the Markdown. A range may cross their
+  // anchors, but reading an excerpt always requires a separate choice.
+  function offerMedia(note){
+    const rows=media.within(note.start,note.end)
+    if(!rows.length) return
+    includes.hidden=false
+    note.includes=true
+    for(const row of rows){
+      const label=document.createElement('label'),input=document.createElement('input')
+      input.type='checkbox'
+      label.append(input,row.label)
+      includes.append(label)
+      input.onchange=async()=>{
+        if(includes.disabled || blocked()) return
+        const previous=passage
+        consent.checked=false
+        reading=true
+        paint()
+        try{
+          const item=input.checked?await row.read():undefined
+          if(!current() || previous!==passage) return
+          if(input.checked && (!item?.text?.trim() || item.valid?.()===false))
+            throw Error('No text available. Check the file or recording transcript.')
+          row.item=item
+          const items=rows.map(x=>x.item).filter(Boolean)
+          choosePassage(!items.length?note:{
+            text:[note.text,...items.map(i=>i.label+'\n'+i.text)].join('\n\n'),
+            label:'Selected content',editable:true,includes:true,drawing:note.drawing,
+            valid:()=>items.every(i=>i.valid?.()!==false)
+          })
+        }catch(error){
+          input.checked=false
+          if(current()) announce(error.message||'Could not read this selection.',true)
+        }finally{
+          reading=false
+          if(current()) paint()
+        }
+      }
+    }
+  }
   const picker=find('provider'),target=find('machine'),instructions=find('instructions')
   const remote=()=>!!machine && machine.id!=='mac'
   let scanning=false,mode='brief'
@@ -629,6 +749,8 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
     }
   }
   function readInstructions(){
+    if(passage && (passage.valid?.()===false || passage.text!==sample.value))
+      throw Error('The selection changed. Select it again before sending.')
     if(!custom || find('instruct').hidden) return ''
     if(!tools.open || tools.hidden || find('plan').hidden) throw Error('Open Writing tools to review your instructions.')
     if(instructions.value.length>instructions.maxLength) throw Error('Shorten the instructions to 2,000 characters.')
@@ -666,8 +788,9 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
       const result=await generate({mode,text:source,revision,consent:true,
         ...(custom?{provider,instructions:directions,...overrides,...(remote()?{target:machine.id}:{}),...(native?{workerConsent:true}:{})}:{})})
       if(!current()) return
-      if(selectionAtRequest && passage!==selectionAtRequest){
-        announce('The transcript changed. Select a passage again for a fresh preview.')
+      if(selectionAtRequest && (passage!==selectionAtRequest || selectionAtRequest.valid?.()===false)){
+        announce(selectionAtRequest.transcript?'The transcript changed. Select a passage again for a fresh preview.':
+          'The selection changed. Select it again for a fresh preview.')
         return
       }
       if(typeof result?.text!=='string' || !result.text.trim() || result.text.length>max)
@@ -675,6 +798,7 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
       find('caption').textContent=[modes[mode][0],selectionAtRequest?.label,result.model||name].filter(Boolean).join(' · ')
       preview.value=result.text
       added=undefined
+      find('result').before(find('passage'))
       find('plan').hidden=true
       find('result').hidden=false
       selection()
@@ -757,6 +881,7 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
     source=added=formatted=undefined
     fromPassage=false
     find('caption').textContent=''
+    find('instruct').before(find('passage'))
     find('result').hidden=true
     find('plan').hidden=false
     consent.checked=false
@@ -789,7 +914,8 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
   keyTarget.addEventListener('keydown',escape)
   keyTarget.addEventListener('keydown',shortcut)
   dialog?.addEventListener('close',closed)
-  const recorder=noteRecorder(root.querySelector('.note-audio'),{recordingKey,
+  const askMedia=tools.hidden?undefined:(value,event)=>reviewSelection({...value,editable:true},event)
+  const recorder=noteRecorder(root.querySelector('.note-audio'),{recordingKey,ask:askMedia,
     dismiss:()=>media.hide('audio'),insert(value){
     const at=draft.selectionEnd,stamp=/^\[\d+:\d+\]$/.test(value)
     const prefix=at && !/\s/.test(draft.value[at-1])?(stamp?' ':'\n'):''
@@ -799,21 +925,22 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
     if(!generating && !saving && !status.classList.contains('ne-error')) announce()
   }})
   transcript=noteSource(find('source'),{
-    blocked,canReview:!tools.hidden,dismiss:()=>media.hide('source'),
+    blocked,canReview:!tools.hidden,canAsk:custom,dismiss:()=>media.hide('source'),
     insert:value=>{
       const at=draft.selectionEnd
       return insert((at && !/\s/.test(draft.value[at-1])?'\n':'')+value+(/\S/.test(draft.value[at]||'')?'\n':''))
     },
     invalidate(){
-      if(!passage) return
+      if(!passage?.transcript) return
       source=undefined
       choosePassage()
       if(!generating && find('result').hidden) announce('The selection was cleared. Choose a passage again to review it.')
     },
-    review(value,pointer){
+    review(value,pointer,ask){
       if(blocked() || tools.hidden || generating || !find('result').hidden ||
          !value?.text?.trim() || value.text.length>4500) return false
-      choosePassage({text:value.text,label:value.label})
+      if(ask) return reviewSelection({...value,transcript:true,editable:true},{detail:pointer?1:0})
+      choosePassage({text:value.text,label:value.label,transcript:true})
       tools.open=true
       const field=find('passage textarea')
       field.toggleAttribute('data-quiet-focus',!!pointer)
@@ -840,7 +967,9 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
     transcript.dispose()
     rich.dispose()
     passage=undefined
-    find('passage textarea').value=''
+    sample.value=''
+    find('drawing-preview').replaceChildren()
+    includes.replaceChildren()
     draft.value=preview.value=instructions.value=''
     approvedInstructions=undefined
     text=original=addition=source=added=confirming=formatted=undefined
@@ -980,13 +1109,14 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
     uploadAt=rich.selection()?.end??draft.selectionEnd
     filePicker.click()
   }:undefined
-  const rich=noteRich(draft,{announce,blocked,insertChecklist,workflow,devices:references?.devices,attach})
+  const rich=noteRich(draft,{announce,blocked,insertChecklist,workflow,devices:references?.devices,attach,
+    askDiagram:tools.hidden?undefined:(range,event)=>selectNote(range,event,false,true)})
   const media=noteMedia(root,draft,rich,recorder,transcript,blocked,id=>{
     let anchor=files.list().find(file=>file.id===id)?.anchor
     const source=files.source?.()??original
     if(anchor!==undefined && source.includes('\r\n')) anchor=source.slice(0,anchor).replaceAll('\r\n','\n').length
     return moveNoteAnchor(anchor,original,draft.value)??draft.value.length
-  })
+  },file=>attachments.excerpt(file))
   if(attach){
     const fileButton=root.querySelector('[data-ne-attach]')
     const lock=value=>{
@@ -1002,7 +1132,7 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
     }
     const ready=import('/note-attachments.js').then(({noteAttachments})=>{
       if(!current()) return
-      attachments=noteAttachments(find('files'),{...files,blocked,lock,place:media.files,checkpoint:async()=>{
+      attachments=noteAttachments(find('files'),{...files,blocked,lock,place:media.files,ask:askMedia,checkpoint:async()=>{
         if(!existing && draft.value && !draft.value.trim()) rich.replaceRange(0,draft.value.length,'')
         if(draft.value.length>max) throw Error('Shorten the note before attaching files.')
         lock(true)
@@ -1053,7 +1183,7 @@ export function noteEditor(host,{recordingKey,text='',existing=!!text,writing,re
 
 // Keep interactive controls outside contenteditable. Reserve the space after
 // the chosen row so neither copying nor an editor repaint touches live media.
-function noteMedia(root,draft,rich,recorder,transcript,blocked,filePosition){
+function noteMedia(root,draft,rich,recorder,transcript,blocked,filePosition,readFile){
   const slot=root.querySelector('.ne-media'),body=slot.parentNode,{surface}=rich
   const panes={audio:slot.querySelector('.note-audio'),source:slot.querySelector('.ne-source')}
   const resume={audio:root.querySelector('.ne-return-audio'),source:root.querySelector('.ne-return-source')}
@@ -1131,7 +1261,16 @@ function noteMedia(root,draft,rich,recorder,transcript,blocked,filePosition){
     rich.focus()
   }
   for(const kind of Object.keys(resume)) resume[kind].onclick=()=>show(kind)
-  return {show,hide,files,dispose:reset}
+  function within(start,end){
+    const selected=at=>at>=start && at<=end
+    const items=entries.filter(({file})=>selected(filePosition(file.id))).map(({file})=>({
+      label:file.name,read:()=>readFile(file)
+    }))
+    if(!panes.audio.hidden && selected(anchor) && recorder.excerpt())
+      items.push({label:'Recording transcript',read:()=>recorder.excerpt()})
+    return items
+  }
+  return {show,hide,files,within,dispose:reset}
 }
 
 // The query lives at the caret so keyboard, dictation and touch input all

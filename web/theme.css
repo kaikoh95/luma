@@ -215,15 +215,60 @@ aside .rail-bottom::before,aside>button.settings[data-do=usage]::before{content:
 .linked-automation bdi{font-weight:550;min-width:0}
 :root{--library-top:24px;--library-copy:#53635d}
 :root[data-theme=dark]{--library-copy:#b5c6c2}
-main:is([data-page=chats],[data-page=browsers],[data-page=notes],[data-page=goals],[data-page=schedules],[data-page=workflows]) #content{
+main:is([data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=notes],[data-page=goals],[data-page=schedules],[data-page=workflows]) #content{
   padding-block:var(--library-top) 32px
 }
-.page:is([data-page=chats],[data-page=browsers],[data-page=organizer],[data-page=goals],[data-page=schedules],[data-page=workflows]){
+.page:is([data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=organizer],[data-page=goals],[data-page=schedules],[data-page=workflows]){
   margin-block:var(--library-top) 32px
 }
 .library-head{
   display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;
   min-width:0;margin:0 0 20px
+}
+:root[data-theme=dark] :is(.remote-tabs,.remote-desktops){--rail-accent:var(--teal)}
+.remote-tabs{
+  order:2;flex:1 0 100%;display:flex;gap:6px;margin-top:8px;border-bottom:1px solid var(--line)
+}
+.remote-tabs a{
+  display:inline-flex;align-items:center;justify-content:center;min-height:44px;gap:8px;
+  padding:0 14px;color:var(--library-copy);text-decoration:none;font-weight:550;font-size:14px;
+  border-bottom:2px solid transparent;margin-bottom:-1px;border-radius:10px 10px 0 0
+}
+.remote-tabs a:hover{background:var(--mint)}
+.remote-tabs a[aria-current]{color:var(--rail-accent,#0b6052);border-color:currentColor}
+.remote-tabs svg,.remote-icon svg{width:18px;height:18px;stroke-width:1.8;flex:none}
+#desktops #live-assist:not(.expanded){margin:0 0 16px;max-height:none;width:100%;box-sizing:border-box}
+#desktops #live-assist:not(.expanded) #live-frame{max-height:56dvh}
+#desktops #live-assist.expanded{position:fixed}
+.remote-desktops{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.remote-desktops li{
+  display:flex;align-items:center;flex-wrap:wrap;gap:14px;padding:clamp(14px,2vw,22px);
+  background:var(--surface,#fff);border:1px solid var(--line);border-radius:18px
+}
+.remote-icon{
+  display:grid;place-items:center;border-radius:14px;height:44px;width:44px;
+  background:var(--paper);color:var(--library-copy);align-self:flex-start
+}
+.remote-icon svg{width:22px;height:22px}
+.remote-desktops .online .remote-icon,.remote-actions button.soft{background:var(--mint);color:var(--rail-accent,#0b6052)}
+.remote-desktops li>div:first-of-type{min-width:0;flex:1 1 min(280px,68%);overflow-wrap:anywhere}
+.remote-desktops li h2{margin:0 0 2px;font-size:17px;font-weight:600;color:var(--ink)}
+.remote-desktops li small,.remote-desktops li p{color:var(--library-copy);font-size:13px;line-height:1.5;margin:5px 0 0}
+.remote-actions{display:flex;gap:8px;flex-wrap:wrap}
+.remote-actions:empty{display:none}
+.remote-actions button,.remote-empty button{
+  display:inline-flex;align-items:center;justify-content:center;min-height:44px;
+  padding:9px 15px;border-radius:12px;background:var(--teal);color:var(--accent-ink,#fff);
+  font-size:14px;font-weight:560;border:0;cursor:pointer
+}
+.remote-actions button.danger{color:var(--red,#c04234);background:color-mix(in srgb,currentColor 10%,transparent)}
+.remote-actions button:enabled:hover,.remote-empty button:hover{filter:brightness(.93)}
+.remote-actions button:disabled{opacity:.6;cursor:wait}
+.remote-empty button{margin:12px 0;display:flex}
+@media(max-width:540px){
+  .remote-tabs a{flex:1;padding-inline:4px}
+  .remote-actions{width:100%}
+  .remote-actions button{flex:auto}
 }
 .library-head h1{
   color:var(--ink);margin:0;font-size:clamp(23px,2vw,28px);font-weight:610;
@@ -364,6 +409,43 @@ main:is([data-page=chats],[data-page=browsers],[data-page=notes],[data-page=goal
   margin:0;width:var(--menu-width);height:auto;box-sizing:border-box;color:inherit;
   max-height:calc(100dvh - var(--menu-bottom) - max(12px,env(safe-area-inset-top)));
   overscroll-behavior:contain;scroll-padding:8px
+}
+/* A single status line owns live progress in both chat views. */
+details.progress-strip{
+  min-width:0;position:relative;box-sizing:border-box;border:1px solid var(--line);
+  border-radius:14px;color:var(--ink);font-size:13px;line-height:1.5;overflow-wrap:anywhere;
+  background:linear-gradient(105deg,color-mix(in srgb,var(--mint) 55%,transparent),transparent)
+}
+details.progress-strip>summary{
+  list-style:none;display:flex;align-items:center;min-height:44px;gap:10px;
+  padding:0 14px;cursor:pointer;font-weight:530;border-radius:inherit;text-align:start
+}
+details.progress-strip>summary::-webkit-details-marker{display:none}
+details.progress-strip>summary::before{content:'';width:7px;height:7px;border-radius:50%;background:var(--teal);flex:none}
+details.progress-strip>summary::after{
+  content:'';width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;
+  transform:translateY(-2px) rotate(45deg);margin-inline-start:auto;flex:none
+}
+details.progress-strip[open]>summary::after{transform:translateY(2px) rotate(225deg)}
+details.progress-strip .progress-stage{min-width:0}
+details.progress-strip:not([open]) .progress-stage{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+details.progress-strip[open]{padding-bottom:12px}
+details.progress-strip[open]>:not(summary){margin-inline:14px}
+details.progress-strip[open]>summary{padding-block:7px}
+#controls #queued-follow-up:not([hidden]){
+  display:flex;align-items:center;gap:10px;min-width:0;margin:0 auto 6px;padding:4px 8px 4px 14px;
+  box-sizing:border-box;border-radius:14px;background:var(--mint);color:var(--ink);font-size:13px
+}
+#controls #queued-follow-up span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#controls :is(#session-queue,#cancel-follow-up,#edit-follow-up){
+  color:color-mix(in srgb,var(--teal) 65%,var(--ink));font-size:13px;font-weight:570;
+  background:var(--mint);padding:6px 12px;border:none;min-height:38px;border-radius:12px;flex:none;cursor:pointer
+}
+#controls :is(#cancel-follow-up,#edit-follow-up){background:transparent}
+#controls :is(#session-queue,#cancel-follow-up,#edit-follow-up):enabled:hover{background:color-mix(in srgb,var(--teal) 18%,var(--mint))}
+#controls :is(#session-queue,#cancel-follow-up,#edit-follow-up):disabled{opacity:.6;cursor:default}
+@media(max-width:600px){
+  #controls :is(#session-queue,#cancel-follow-up,#edit-follow-up){min-height:44px;padding-inline:8px}
 }
 /* Older embedded browsers without top-layer popovers. */
 aside:has(.rail-bottom #account-panel:not([popover],[hidden])){overflow:visible}

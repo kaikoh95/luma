@@ -5,7 +5,7 @@ import WebKit
 @MainActor
 final class DashboardNavigation {
     enum Screen: String, CaseIterable {
-        case home, overview, chats, browsers, pool, goals, clipboard, schedules, workflows, activity, notes, advanced, usage, settings, account, install, tailscale, pair, join
+        case home, overview, chats, browsers, desktops, pool, goals, clipboard, schedules, workflows, activity, notes, advanced, usage, settings, account, install, tailscale, pair, join
 
         init?(url: URL) {
             // Match the canonical spelling before decoding. No credentials, ports,
@@ -16,6 +16,7 @@ final class DashboardNavigation {
             let name = String(raw.dropFirst(prefix.count))
             // Older desktop and browser invitations used a separate Accounts page.
             let aliases = [
+                "remotes": "browsers", "remotes/browsers": "browsers", "remotes/desktops": "desktops",
                 "constellation": "pool", "settings/constellation": "pool",
                 "accounts": "pool", "settings/accounts": "pool", "settings/machine-pool": "pool",
                 "settings/pool": "pool", "settings/machines": "pool", "history": "activity",
@@ -31,7 +32,7 @@ final class DashboardNavigation {
         let detail: String
         var key: String { detail }
         var modifiers: NSEvent.ModifierFlags { .command }
-        var title: String { page.rawValue.capitalized }
+        var title: String { page == .browsers ? "Remotes" : page.rawValue.capitalized }
     }
 
     static let sidebar = [
@@ -88,6 +89,7 @@ final class DashboardNavigation {
         guard LocalServer.owns(url), let path = url?.path else { return false }
         if LocalServer.linked(url) { return true }
         if path == "/" || path == "/setup" || path == "/setup/tailscale" { return true }
+        if path == "/remotes" || path == "/remotes/browsers" || path == "/remotes/desktops" { return true }
         if path.hasPrefix("/notes/") { return noteID(url) != nil }
         return Screen.allCases.contains { $0 != .install && path == "/" + $0.rawValue }
     }

@@ -201,6 +201,7 @@ try{
   await page.evaluate(async()=>{
     const {noteRecorder}=await import('/note-recorder.js')
     window.mount=(recordingKey='A'.repeat(43))=>{window.recorder=noteRecorder(document.querySelector('#host'),{recordingKey,
+      ask:selection=>fixture.selection=selection,
       insert:value=>{if(fixture.accept) fixture.inserts.push(value);return fixture.accept},
       announce:text=>fixture.announcements.push(text)
     })}
@@ -317,7 +318,15 @@ try{
   assert.equal(await page.evaluate(()=>fixture.plays),0)
   const draft=root.locator('textarea')
   assert.equal(await draft.inputValue(),'Start <b>literal</b> next after pause')
+  await draft.fill('Private intro. Discuss this passage. Private ending.')
+  await draft.evaluate(el=>{el.setSelectionRange(15,36);el.dispatchEvent(new Event('select'))})
+  await click('ask')
+  assert.deepEqual(await page.evaluate(()=>[fixture.selection.text,fixture.selection.valid(),recorder.excerpt().text]),
+    ['Discuss this passage.',true,'Discuss this passage.'])
   await draft.fill('Reviewed transcript')
+  assert.equal(await page.evaluate(()=>fixture.selection.valid()),false)
+  await click('ask')
+  assert.equal(await page.evaluate(()=>fixture.selection.text),'Reviewed transcript')
   await page.evaluate(()=>fixture.accept=false)
   await click('insert')
   assert.match(await root.getByRole('status').textContent(),/Couldn’t add/)

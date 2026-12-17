@@ -38,13 +38,15 @@ If a pinned machine is offline, unpaired or no longer allowed, the request stops
 ## Work together on screen
 
 1. On the receiving desktop, use its local Luma dashboard to enable requests in **Settings → Constellation → People**. For a linked host, pair that dashboard to the main computer first. Its screen is available only to the same paired account. A native task receiver by itself does not start a screen host. A coordinator can also accept requests from a different account if explicitly granted. Pair only with a trusted coordinator. It relays your screen and input.
-2. In **Settings → Constellation** or **Advanced**, choose the computer and select **Request control**. A coordinator can request a linked desktop, a paired workspace can request its coordinator, and a linked peer can request another eligible desktop. The request expires after one minute.
+2. In **Remotes → Desktops**, find the computer and choose **Request control**. A coordinator can request a linked desktop, a paired workspace can request its coordinator, and a linked peer can request another eligible desktop. The request expires after one minute.
 3. At the sharing computer, review the requester and choose **Share screen**. On Mac, use **Review screen request** to bring Luma forward. Mac approval requires the Luma app and macOS Screen Recording and Accessibility permissions. Windows uses a supported foreground window. On [compatible Linux desktops](linux-screen.md) confirm the display and input in the Wayland portal. Leave the host dashboard running.
 4. Click, scroll, send a named key or type a short line. **Expand** keeps the same session. Refreshes speed up after input and slow down on still screens. The relay and network can limit the rate. An unchanged frame can use a short acknowledgement. A stale frame blocks input.
 5. With reviewed steps enabled, try `Agent: scroll down then press tab` in this chat. Check the plan before sending input. Each plan lasts up to 30 seconds and can include up to six scroll, key or text steps. The selected model may receive the instruction to interpret. Screenshots stay out of its prompt.
 6. Choose **Stop** at either end or **Stop Sharing** on Mac. An active session has no fixed time limit. Revocation, loss of contact or an uncertain input delivery ends it. Check the result before retrying. To stop receiving requests use **Turn off** on the host, even when offline.
 
-On a Mac coordinator, open **Luma → Mac permissions…** and check the installed helper as well as the app. **Allow full control…** requires local macOS confirmation for an existing owner pairing. This lets that computer or every signed-in browser on that linked workspace start future sessions without another prompt on the Mac. Agent access is a separate choice. The Mac displays **Stop Sharing** while connected. Choose **Require approval** to restore individual prompts, or **Turn off** to disable requests. Members and new pairings cannot inherit this setting.
+From the computer you want to share, **Advanced → Screen sharing → Share this screen** can display a QR code. Scan it on the viewing device and sign in to your paired workspace. The link opens **Remotes → Desktops**. You still need to request control.
+
+On a Mac coordinator, open **Luma → Mac permissions…** and check the installed helper as well as the app. For repeat access, open **Remotes → Desktops → Set up full control** on that Mac. After granting access, use **Connect** from the trusted workspace. **Allow full control…** requires local macOS confirmation for an existing owner pairing. This lets that computer or every signed-in browser on that linked workspace start future sessions without another prompt on the Mac. Agent access is a separate choice. The Mac displays **Stop Sharing** while connected. Choose **Require approval** to restore individual prompts, or **Turn off** to disable requests. Members and new pairings cannot inherit this setting.
 
 ### With a monitor off
 
@@ -68,15 +70,17 @@ Agent screen actions are blocked while attached. **Detach** disconnects Luma’s
 
 With the Mac app active, press **⌘L** to open the Luma panel. Choose **Float** to keep the panel in view. Select **Work on screen · This Mac**, dictate or type a task, then press **Enter** or choose **Review task**. If access is missing, choose **Mac permissions** to check it. Confirm on the Mac and bring the intended window forward during the countdown. Use the native controls to pause or stop.
 
-In the portal or on another desktop, connect to an authorized shared screen with app tasks enabled. Select the Luma mascot and choose **Work on screen**. Check the destination and instruction before pressing **Start**. Use **Take over** for private steps and **Hand back** when ready.
+In the portal or on another desktop, connect to an authorized shared screen with app tasks enabled. Select the Luma mascot and choose **Work on screen**, or [start from Remotes](#run-an-app-task). Check the destination and instruction before pressing **Start task**. Stop sharing before entering private details.
 
 The agent receives the task, app name and ordinary control labels from one foreground window. It can operate supported controls. Handle typing, sign-in, purchases and irreversible actions yourself. The task pauses or stops if the window can no longer be verified.
 
 ### Run an app task
 
-Use a regular screen session in an owner workspace with Agent enabled on the coordinator. Have the person at the Mac or Windows desktop opt into **Allow app tasks**. Bring the app to the front and choose **App task**. Try “Switch to week view” in an app with a labeled Week tab. The coordinator’s selected AI provider gets your instruction, app name and filtered accessible labels, roles and selected states. Names can contain private information. Keep sensitive windows closed.
+In **Remotes → Desktops**, connect to a shared screen as the owner with Agent enabled on the coordinator. Have the person at the Mac or Windows desktop opt into **Allow app tasks**. Bring the app to the front and choose **Hand to Luma**. Try “Switch to week view” in an app with a labeled Week tab. The coordinator’s selected AI provider gets your instruction, app name and filtered accessible labels, roles and selected states. Names can contain private information. Keep sensitive windows closed.
 
-Luma rechecks the window and exact control after each model decision. It can press ordinary labeled controls, with no automatic typing or model-directed pixel clicks. Support varies by app. If a step needs a person, select **Take over** and finish it. Choose **Hand back** from that same chat and window to inspect it again, or **End task**. The result still needs your review. A different window, uncertain step, repeated action or changed provider can pause or stop the task.
+Before choosing **Start task**, you can opt to save the task, app name and progress in the chat shown. Choose **Open chat** to continue with a follow-up. The chat receives a short status with a step count. Screen images and remote keystrokes stay out of the transcript.
+
+Luma rechecks the window and exact control after each model decision. It can press ordinary labeled controls, with no automatic typing or model-directed pixel clicks. Support varies by app. If a step needs a person, select **Take over** and finish it. Choose **Hand back to Luma** from that same session and window to inspect it again, or **End task**. The result still needs your review. A different window, uncertain step, repeated action or changed provider can pause or stop the task.
 
 The host and viewer must remain present. A guided manual step inside an Agent conversation keeps Agent input off in that view. The host must approve any other session separately.
 
@@ -103,6 +107,7 @@ Messages in Chat and Agent use the selected model. Luma uses reported provider c
 | Goals, schedules, activity, clipboard or usage | `/goals`, `/schedules`, `/activity`, `/clipboard`, `/usage` |
 | Local owner screens | `/workflows`, `/accounts`, `/notes`, `/settings`, `/pair`, `/join`, `/setup`, `/setup/tailscale` |
 | Workspace account | App `/account` or `luma://open/account` · Portal `/workspace/account` |
+| Remotes | App `/remotes/browsers` or `/remotes/desktops` · Portal `/workspace/remotes/browsers` or `/workspace/remotes/desktops` |
 | Second Mac workspace | `/linked/goals`, `/linked/usage` |
 | Install Luma | App `/setup` or `luma://open/install` · Portal `/workspace/install` · Public `/install` |
 | Platform downloads | `/install/macos`, `/install/windows`, `/install/linux-x64`, `/install/linux-arm64` |

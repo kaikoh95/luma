@@ -4,6 +4,10 @@
 const uuid=s=>typeof s==='string' && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(s)
 const plain=(s,n)=>typeof s==='string' && s.trim() && s.length<=n && !/[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(s)
 const roles={click:['button','checkbox','radio','link'],fill:['searchbox','textbox'],select:['combobox']}
+export function validBrowserFrame(frame){
+  return typeof frame==='string' && frame.length<=144000 && frame.length%4===0 &&
+    /^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(frame)
+}
 function checked(data,ref,details){
   const view=data?.view
   if(!view || data.handoffId!==ref.handoffId || data.liveTab!==details.liveTab || !uuid(data.viewId) ||
@@ -21,8 +25,7 @@ function checked(data,ref,details){
     ids.add(item.ref)
   }
   const {frame}=view
-  if(frame!==undefined && (typeof frame!=='string' || frame.length>144000 || frame.length%4 ||
-    !/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(frame))) throw Error()
+  if(frame!==undefined && !validBrowserFrame(frame)) throw Error()
   return view
 }
 function make(tag,cls,text){
@@ -39,8 +42,9 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
     sheet.id='browser-surface-css'
     document.head.append(sheet)
   }
-  let disposed=false,blocked=false,flight,viewId,expires=0,timeout,lastChoice
-  const current=()=>!disposed && !blocked && host.isConnected && !document.hidden && valid()
+  let disposed=false,blocked=false,flight,viewId,expires=0,timeout,lastChoice,poll
+  const hidden=()=>document.hidden || !!host.closest('[hidden]')
+  const current=()=>!disposed && !blocked && host.isConnected && !hidden() && valid()
   function button(label,run,cls=''){
     const el=make('button',cls,label)
     el.type='button'
@@ -96,27 +100,53 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
   movement.append(back,forward,address,icon('Go to page','M5 12h14m-7-7 7 7-7 7',go))
   const page=make('div','bs-page'),choice=make('div','bs-choice')
   const nav=make('div','bs-nav')
-  const zoom=button('Zoom in',()=>{
+  const enlarge='M9 2a7 7 0 1 0 0 14 7 7 0 0 0 0-14m5 12 7 7M6 9h6m-3-3v6'
+  const zoom=icon('Zoom in',enlarge,()=>{
     const expanded=page.classList.toggle('bs-zoom')
-    zoom.textContent=expanded?'Fit to width':'Zoom in'
+    zoom.title=expanded?'Fit to width':'Zoom in'
+    zoom.setAttribute('aria-label',zoom.title)
+    zoom.querySelector('path').setAttribute('d',expanded?'M3 4v16m18-16v16M6 12h12m-4-4 4 4-4 4M10 8l-4 4 4 4':enlarge)
+  })
+  // The full visual tab is the primary view. Offer a separate text view
+  // without adding a second set of tab stops beneath a working image.
+  let textMode=false,searchTarget
+  const reader=icon('Text view','M4 5h16M4 10h16M4 15h16M4 20h10',()=>{
+    resetChoice()
+    textMode=!textMode
+    setMode()
+  })
+  function setMode(){
+    reader.setAttribute('aria-pressed',String(textMode))
+    page.querySelector('.bs-scroll').hidden=textMode
+    page.querySelector('.bs-reader').hidden=!textMode
+    zoom.hidden=textMode
+    search.hidden=textMode || !searchTarget
+  }
+  const search=icon('Search this site','M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14m5 12 6 6',()=>{
+    if(searchTarget) choose(searchTarget.control,searchTarget.mark)
   })
   nav.append(icon('Scroll up','M6 12l6-6 6 6m-6-6v13',()=>load({op:'scroll',direction:'up'})),
     icon('Scroll down','M6 12l6 6 6-6m-6 6V5',()=>load({op:'scroll',direction:'down'})))
   const tabName=make('b','','Tab '+details.liveTab.slice(1))
-  top.append(tabName,movement,zoom,refresh,nav)
+  const tools=make('div','bs-tools')
+  tools.append(search,reader,zoom,refresh,nav)
+  top.append(tabName,movement,tools)
   host.replaceChildren(top,state,page,choice)
   function resetChoice(){
+    lastChoice?.removeAttribute('aria-pressed')
+    lastChoice=undefined
     choice.onkeydown=null
     choice.replaceChildren()
     if(choice.parentNode!==host) host.append(choice)
-    choice.classList.remove('bs-search')
+    choice.classList.remove('bs-search','bs-edit')
   }
   function clear(){
-    viewId=lastChoice=undefined
+    viewId=searchTarget=undefined
     clearTimeout(timeout)
+    clearTimeout(poll)
     resetChoice()
     page.replaceChildren()
-    zoom.hidden=movement.hidden=true
+    reader.hidden=zoom.hidden=movement.hidden=search.hidden=true
     tabName.hidden=false
     nav.hidden=true
     refresh.hidden=false
@@ -131,25 +161,28 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
     if(!current()) return clear()
     // A one-use reference expires independently of the open tab. Preserve
     // the visible public snapshot until refresh, hiding or disposal.
-    const focus=choice.contains(document.activeElement) || page.contains(document.activeElement)
-    viewId=lastChoice=undefined
-    resetChoice()
-    nav.hidden=movement.hidden=true
-    for(const el of page.querySelectorAll('button')) el.disabled=true
+    const focus=page.contains(document.activeElement)
+    viewId=undefined
+    clearTimeout(poll)
+    // Never transfer an unfinished entry to a different reference.
+    const editing=choice.querySelector('input,select')
+    if(editing) choice.querySelector('.bs-go').disabled=true
+    else resetChoice()
+    movement.hidden=search.hidden=nav.hidden=true
+    searchTarget=undefined
+    for(const el of page.querySelectorAll('.bs-photo button,.bs-options button')) el.disabled=true
     state.textContent='Showing the last view. Refresh to use the page again.'
-    if(focus) refresh.focus({preventScroll:true})
+    if(focus && !editing) refresh.focus({preventScroll:true})
   }
   function choose(c,source){
     if(!viewId || performance.now()>=expires) return expire()
     if(c.navigate===true) return load({op:'click',ref:c.ref})
     resetChoice()
-    lastChoice?.removeAttribute('aria-pressed')
     source.setAttribute('aria-pressed','true')
     lastChoice=source
     const closeChoice=()=>{
       resetChoice()
-      source.removeAttribute('aria-pressed')
-      source.focus()
+      ;(source.disabled?refresh:source).focus({preventScroll:true})
     }
     const cancel=button('Cancel',closeChoice)
     const name=make('b','','“'+c.label+'”')
@@ -182,7 +215,7 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
     }
     if(value){
       go.disabled=true
-      value.oninput=()=>{go.disabled=!value.value.trim()}
+      value.oninput=()=>{go.disabled=!viewId || !value.value.trim()}
       label.append(value)
     }
     choice.replaceChildren(label,make('p','bs-warning',value?'The site will receive this value. Keep personal details, passwords and codes out.':
@@ -193,12 +226,13 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
       event.stopPropagation()
       closeChoice()
     }
-    const viewport=c.search && source.closest('.bs-scroll')
+    const viewport=source.closest('.bs-scroll')
     if(viewport){
-      // Edit search in the page, next to the public field the user chose.
-      // Anchor only to the rendered control, never to raw input coordinates.
+      // Place the edit or confirmation next to the verified control. The
+      // only thing sent back is its one-use reference, never a coordinate.
       const outer=viewport.getBoundingClientRect(),target=source.getBoundingClientRect()
       choice.classList.add('bs-search')
+      if(value) choice.classList.add('bs-edit')
       viewport.append(choice)
       const x=target.left-outer.left-(choice.offsetWidth-target.width)/2
       const y=target.top-outer.top-10
@@ -246,10 +280,13 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
       if(!start || !event.isTrusted || event.pointerId!==start.pointerId || !viewId || flight ||
          !current() || choice.childElementCount) return
       const dy=start.clientY-event.clientY
-      if(Math.abs(dy)>Math.max(35,Math.abs(event.clientX-start.clientX)) && !local(dy)) scroll(dy)
+      if(Math.abs(dy)>Math.max(35,Math.abs(event.clientX-start.clientX))){
+        if(local(dy)) viewport.scrollBy(0,dy)
+        else scroll(dy)
+      }
     }
   }
-  function render(view){
+  function render(view,image){
     if(view.private){
       const code=view.browserStatus
       state.textContent=Number.isInteger(code) && code>=400 && code<=599?
@@ -271,19 +308,11 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
       forward.disabled=view.navigation.forward!==true
     }
     const count=view.controls.length
-    const content=make('div','bs-viewport'),list=make('div','bs-options')
-    const photo=view.frame?make('div','bs-photo'):null
+    const content=make('div','bs-viewport'),list=make('div','bs-options'),alternative=make('div','bs-reader')
+    const photo=image?make('div','bs-photo'):null
     if(photo){
-      const image=make('img','')
       image.alt='Current browser page'
       image.draggable=false
-      image.onerror=()=>{
-        if(!current() || !page.contains(image) || flight || !viewId) return
-        page.replaceChildren()
-        zoom.hidden=true
-        render({...view,frame:undefined})
-      }
-      image.src='data:image/jpeg;base64,'+view.frame
       photo.append(image)
       const viewport=make('div','bs-scroll')
       viewport.tabIndex=0
@@ -293,7 +322,8 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
       scrolling(viewport)
       viewport.append(photo)
       content.append(viewport)
-      zoom.hidden=false
+      reader.hidden=!view.text && !count
+      if(reader.hidden) textMode=false
       state.textContent=count?'':'No available controls here. Scroll or refresh the page.'
     }else{
       state.textContent='Page image unavailable. Luma only shows images it can share safely.'
@@ -302,17 +332,14 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
     if(view.text){
       const text=make('p','bs-text',view.text)
       text.dir='auto'
-      if(photo){
-        const summary=make('details','bs-transcript')
-        summary.append(make('summary','','Page text'),text)
-        content.append(summary)
-      }else content.append(text)
+      alternative.append(text)
     }
     if(count){
       const controls=make('details','bs-controls')
       controls.append(make('summary','','Page controls ('+count+')'),list)
       list.setAttribute('role','group')
       list.setAttribute('aria-label','Page controls')
+      const searches=view.controls.filter(c=>c.search)
       for(const c of view.controls){
         const entry=button('',source=>choose(c,source))
         const role=typeof c.checked==='boolean'?(c.checked?'Checked':'Unchecked'):c.search?'Search':
@@ -327,18 +354,37 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
         if(c.op!=='click'){
           mark.className='bs-input'
           mark.append(make('bdi','',c.label))
+          if(c.search && searches.length===1) searchTarget={control:c,mark}
         }
         Object.assign(mark.style,{left:c.x*100+'%',top:c.y*100+'%',width:c.width*100+'%',height:c.height*100+'%'})
-        const highlight=on=>mark.classList.toggle('bs-active',on)
-        entry.onpointerenter=entry.onfocus=()=>highlight(true)
-        entry.onpointerleave=entry.onblur=()=>highlight(false)
         photo.append(mark)
       }
-      content.append(controls)
+      alternative.append(controls)
     }
-    if(content.childElementCount) page.append(content)
+    content.append(alternative)
+    page.append(content)
+    if(photo) setMode()
   }
-  async function load(command){
+  // Refresh the paused owner's public frame before its one-use references
+  // expire. Never send a command or copy an edit to the replacement view.
+  let visible=false,deferred=false
+  function update(){
+    if(!current() || flight) return
+    if(!visible){deferred=true;return}
+    if(choice.childElementCount || textMode || address===document.activeElement ||
+      page.querySelector('.bs-photo button:is(:focus,:active)') ||
+      (document.querySelector('dialog[open]') && !host.closest('dialog[open]'))){
+      if(viewId) poll=setTimeout(update,2000)
+      return
+    }
+    void load({op:'inspect'},true)
+  }
+  const observer=new IntersectionObserver(([entry])=>{
+    visible=entry.isIntersecting
+    if(visible && deferred) update()
+  })
+  observer.observe(host)
+  async function load(command,automatic=false){
     if(!current() || flight) return
     const action=command.op!=='inspect'
     if(action && (!viewId || performance.now()>=expires)) return expire()
@@ -348,34 +394,45 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
     const left=viewport?.scrollLeft,top=viewport?.scrollTop
     const request=flight=new AbortController()
     const abort=setTimeout(()=>request.abort(),15000)
-    if(command.op==='scroll' && viewport){
-      clearTimeout(timeout)
+    const retain=viewport && (automatic || command.op==='scroll')
+    clearTimeout(timeout)
+    clearTimeout(poll)
+    deferred=false
+    if(retain){
       for(const button of viewport.querySelectorAll('button')) button.disabled=true
     }else{
       clear()
       placeholder()
     }
     refresh.disabled=true
+    address.readOnly=true
     host.setAttribute('aria-busy','true')
-    state.textContent=command.op==='scroll' && viewport?'':action?'Updating the tab…':'Reading the tab…'
+    if(!retain) state.textContent=action?'Updating the tab…':'Reading the tab…'
     try{
       busy?.(true)
       const data=await read({op:'browserSurface',...ref,input},request.signal)
       if(request!==flight || !current()) return
       if(request.signal.aborted) throw Error()
       const view=checked(data,ref,details)
+      let image
+      if(view.frame){
+        // Decode before swapping frames so a wheel gesture or a background
+        // refresh cannot produce a blank frame or detached hit targets.
+        image=make('img','')
+        image.src='data:image/jpeg;base64,'+view.frame
+        try{await image.decode()}catch{image=undefined}
+        if(request!==flight || !current()) return
+      }
       const restoreFocus=viewport?.contains(document.activeElement)
       clear()
       viewId=data.viewId
-      render(view)
+      render(view,image)
       if(restoreFocus) page.querySelector('.bs-scroll')?.focus({preventScroll:true})
-      if((left || top) && view.frame){
-        const photo=page.querySelector('.bs-photo img')
-        if(photo) photo.onload=()=>photo.closest('.bs-scroll')?.scrollTo(left,top)
-      }
+      if(image && (left || top)) image.closest('.bs-scroll').scrollTo(left,top)
       if(!view.private){
         expires=performance.now()+30000
         timeout=setTimeout(expire,30000)
+        if(image) poll=setTimeout(update,action && command.op!=='scroll'?1800:20000)
       }
     }catch{
       if(request===flight && current()){
@@ -387,16 +444,20 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
       if(request===flight){
         flight=undefined
         refresh.disabled=false
+        address.readOnly=false
         host.removeAttribute('aria-busy')
         busy?.(false)
         if(hadFocus && document.activeElement===document.body && current()) refresh.focus({preventScroll:true})
       }
     }
   }
-  function block(value){
-    if(value===blocked) return
-    blocked=value
-    if(!value){void load({op:'inspect'});return}
+  let paused=true
+  function sync(){
+    const pause=disposed || blocked || hidden()
+    if(pause===paused) return
+    paused=pause
+    if(!pause){void load({op:'inspect'});return}
+    deferred=false
     if(flight){
       flight.abort()
       flight=undefined
@@ -406,6 +467,19 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
     host.removeAttribute('aria-busy')
     state.textContent=''
   }
-  void load({op:'inspect'})
-  return {block,dispose(){disposed=true;block(true);host.replaceChildren()}}
+  const visibility=new MutationObserver(sync)
+  for(let el=host;el;el=el.parentElement) visibility.observe(el,{attributeFilter:['hidden']})
+  document.addEventListener('visibilitychange',sync)
+  sync()
+  return {
+    block(value){blocked=value;sync()},
+    dispose(){
+      disposed=true
+      observer.disconnect()
+      visibility.disconnect()
+      document.removeEventListener('visibilitychange',sync)
+      sync()
+      host.replaceChildren()
+    }
+  }
 }

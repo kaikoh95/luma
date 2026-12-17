@@ -172,7 +172,7 @@ function turnBar(){
   steer.setAttribute('aria-pressed',String(!!steering))
   steer.textContent=steering?'Keep working':'Steer'
   const notice=$('#provider-notice'),ai=data.intelligence
-  const summary=canUseAgent()?(data.agent.name||'Agent')+(data.agent.external?
+  const summary=messages.length || turn?'':canUseAgent()?(data.agent.name||'Agent')+(data.agent.external?
     ' · External. This provider receives prompts and tool results. Charges may apply.':
     ' · Luma can work on your authorized machines.'):
     ai?.enabled && ai.local===false?ai.name+' receives prompts and recent context. Provider charges may apply.':''

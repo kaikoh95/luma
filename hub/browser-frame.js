@@ -23,15 +23,19 @@ export function validFrame(value){
 
 // Exclude fields and subdocuments at capture time, including ones added
 // after the DOM check. Never save to disk or attach a frame to model input.
-const hidden='input,textarea,select,button[contenteditable],iframe,frame,object,embed,output,'+
+// Preserve decorative icons and the site's own backgrounds. Opaque boxes
+// over every aria-hidden node used to blank out whole toolbars. Only fixed
+// search captions may be drawn from input attributes, never entered values.
+const caption='[type="submit"]:is([value="Search" i],[value="Google Search" i],[value="Search Google" i],[value="Find" i])'
+const hidden='input:not('+caption+'),textarea,select,iframe,frame,object,embed,output,'+
   'canvas,video,audio,datalist,[contenteditable],[role="textbox"],[role="searchbox"],[role="combobox"],'+
-  '[inert],[hidden],[aria-hidden="true"],svg text,svg foreignObject'
+  '[inert],[hidden],svg text,svg foreignObject'
 export async function publicFrame(page){
   const size=page.viewportSize()
   if(!size || size.width>1280 || size.height>800) return
   const options={type:'jpeg',scale:'css',timeout:1500,
-    mask:[page.locator(hidden)],maskColor:'#eef2f2',
-    style:':is('+hidden+'){opacity:0!important} *::before,*::after{visibility:hidden!important}'}
+    style:':is('+hidden+'){opacity:0!important} *::before,*::after{visibility:hidden!important}'+
+      '[aria-hidden="true"],[aria-hidden="true"] *{-webkit-text-fill-color:transparent!important;text-shadow:none!important}'}
   let image=await page.screenshot({...options,quality:62})
   // Keep detailed pages within the existing transport budget. Both reads
   // are covered by the same public-page and layout checks in BrowserControls.

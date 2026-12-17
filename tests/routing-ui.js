@@ -79,7 +79,12 @@ try{
     await page.waitForFunction(()=>!document.querySelector('#app').classList.contains('thinking'))
   }
   await ask('Note review sample')
-  assert.equal(app.hub.data.jobs.at(0).target,linux.deviceId)
+  const job=app.hub.data.jobs.at(0)
+  assert.equal(job.target,linux.deviceId)
+  // A routed action stays active until its destination responds.
+  await app.hub.resolve(linux.deviceId,job.id,{status:'running'})
+  await app.hub.resolve(linux.deviceId,job.id,{status:'done',result:'Note saved on Studio Linux'})
+  await page.locator('#send').waitFor()
   await ask('How are you today?')
   await page.getByText('Here is a test response.').waitFor()
   assert.equal(await page.locator('#content [data-do=usage]').count(),0)

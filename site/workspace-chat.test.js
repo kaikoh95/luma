@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {createChats} from './public/workspace-chat.js'
-import {mergeLinkedTurns} from '../web/chat-history.js'
+import {mergeLinkedTurns,screenTaskTurn} from '../web/chat-history.js'
 
 // In-memory conditional transport. No cookies, browser storage or live accounts.
 const pool='a'.repeat(64), one=crypto.randomUUID(), two=crypto.randomUUID()
@@ -29,6 +29,37 @@ async function packet(input,revision){
   const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData},key,Buffer.from(JSON.stringify(input)))
   return Buffer.concat([iv,Buffer.from(bytes)]).toString('base64url')
 }
+
+test('one encrypted screen task survives a concurrent follow-up without leaking views or resurrecting deletion',async()=>{
+  const {server,client}=fixture(),a=client(),b=client()
+  const input={chatId:one,taskId:crypto.randomUUID(),target:'mac',text:'Show this week',stage:'running',
+    steps:0,application:'Calendar',detail:'Secret screen contents',image:'pixels'}
+  const save=change=>a.screenTask(screenTaskTurn({...input,...change}))
+  await save()
+  await save()
+  assert.equal(server.revision,1)
+  assert.equal(a.list()[0].id,one)
+  assert.equal(a.list()[0].title,input.text)
+  assert.ok(a.hasReceipt(one,input.taskId))
+  assert.doesNotMatch(server.box,/Calendar|Show this week|Secret|pixels/)
+  await b.refresh()
+  assert.deepEqual(b.messages(one).map(m=>m.text),[input.text,'Calendar · In progress · 0 steps'])
+  const turnId=crypto.randomUUID()
+  await b.append(one,{role:'user',turnId,text:'What happens next?'})
+  await save({stage:'waiting',steps:1})
+  await b.append(one,{role:'assistant',turnId,text:'Review the calendar.'})
+  await save({stage:'complete',steps:2})
+  await b.refresh()
+  assert.deepEqual(b.messages(one).map(m=>m.text),[input.text,'Calendar · Complete · 2 steps','What happens next?','Review the calendar.'])
+  assert.ok(b.atTurn(one,turnId,true))
+  await assert.rejects(save({text:'Another prompt'}),{status:409})
+  await assert.rejects(save({chatId:two}),{status:409})
+  await assert.rejects(save({taskId:turnId,text:'What happens next?'}),{status:409})
+  await b.clear(one)
+  await assert.rejects(save({stage:'stopped'}),{status:409})
+  await a.refresh()
+  assert.deepEqual(a.list(),[])
+})
 
 test('retained execution details attach to earlier replies without changing encrypted v1 rows',async()=>{
   const {client,server}=fixture(),a=client(),b=client()

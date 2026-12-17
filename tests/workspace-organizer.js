@@ -142,6 +142,8 @@ try{
   await page.click('#new-note')
   await page.fill('.note-page .ne-rich','<img src=x>\nSample text')
   await submit()
+  // The formatted preview mounts after the note card.
+  await page.locator('.org-note').filter({hasText:'Sample text'}).waitFor()
   assert.equal(await page.locator('.org-note').innerText(),'<img src=x>\nSample text')
   assert.equal(await page.locator('#organizer img').count(),0)
   await click('Edit')

@@ -119,7 +119,11 @@ async function exercise(mode){
   const card=page.locator('.run-progress')
   const checks=page.getByRole('group',{name:'Execution checks'})
   assert.equal(await checks.count(),0)
-  const stage=card.locator('p')
+  const stage=card.locator('.progress-stage')
+  assert.equal(await card.evaluate(el=>el.open),false)
+  assert(await card.evaluate(el=>el.offsetHeight<=48))
+  await card.locator('summary').press('Enter')
+  assert(await card.evaluate(el=>el.open))
   const count=()=>page.evaluate(()=>fixture.watch.length)
   const tick=(ms=300)=>page.clock.runFor(ms)
   assert.equal(await count(),1)
@@ -164,6 +168,7 @@ async function exercise(mode){
     fixture.push(3,'Comparing totals')
   })
   await tick(800)
+  assert(await card.evaluate(el=>el.open),'Polling preserves the expanded progress line')
   assert.equal(await stage.innerText(),'Comparing totals')
   assert.equal(await card.locator('[role=status]').textContent(),'Comparing totals · Tablet & Desk')
   assert.equal(await card.locator('time').textContent(),desktop?'1 hr':'')
@@ -236,6 +241,10 @@ async function exercise(mode){
     await tick()
     await page.getByText('Verified final receipt',{exact:true}).waitFor()
     assert.equal(await card.count(),0)
+    if(desktop){
+      assert.equal(await checks.count(),0)
+      await page.locator('.agent-trace>summary').press('Enter')
+    }
     assert.match(await checks.innerText(),/3 of 4 checks verified.*Summary only/s)
     assert.equal(await checks.locator('li').count(),0)
     assert.match(await checks.textContent(),/Review the result for quality/)
@@ -323,6 +332,7 @@ async function peerAgent(mode){
     const expected=enabled?/Agent provider/:/Chat provider/
     await notice.filter({hasText:expected}).waitFor({state:'attached'})
     assert.match(await notice.textContent(),expected)
+    assert.equal(await draft.getAttribute('aria-describedby'),'provider-notice')
   }
   const change=async enabled=>{
     await page.evaluate(enabled=>{
@@ -339,6 +349,8 @@ async function peerAgent(mode){
     await page.clock.runFor(100)
     await page.getByText('Reply to '+text,{exact:true}).waitFor()
     assert.deepEqual(await page.evaluate(()=>{const m=fixture.asks.at(-1);return [m.text,m.agent===true]}),[text,agent])
+    assert(await page.locator('#provider-notice').isHidden())
+    assert.equal(await draft.getAttribute('aria-describedby'),null)
   }
   await draft.waitFor()
   await selected(true)
@@ -371,7 +383,9 @@ async function peerAgent(mode){
   const resumed=await open(mode,false,'resume')
   await resumed.page.locator('#session-bar').waitFor()
   assert.equal(await resumed.page.locator('#agent-toggle').count(),0)
-  assert.match(await resumed.page.locator('#provider-notice').textContent(),/Agent provider/)
+  assert(await resumed.page.locator('#provider-notice').isHidden())
+  assert.equal(await resumed.page.locator('#provider-notice').textContent(),'')
+  assert.equal(await resumed.page.locator('#input').getAttribute('aria-describedby'),null)
   await resumed.page.close()
   const member=await open(mode,false,'member')
   await member.page.locator('#input').waitFor()

@@ -16,8 +16,17 @@ test('desktop note links are owner pages for a new draft or a UUID only',()=>{
 })
 
 test('each dashboard destination has one page and no route can run actions',()=>{
-  assert.deepEqual(parsePage('/browsers'),{page:'index',screen:'browsers',linked:false})
-  for(const path of ['/linked/browsers','/browsers/new','/browsers?url=example.org']) assert.equal(parsePage(path),null)
+  for(const screen of ['browsers','desktops']){
+    const path='/remotes/'+screen
+    assert.equal(screenPath(screen),path)
+    assert.deepEqual(parsePage(path),{page:'index',screen,linked:false})
+    for(const bad of ['/linked'+path,path+'/new',path+'?target=mac']) assert.equal(parsePage(bad),null)
+  }
+  for(const alias of ['/browsers','/remotes']){
+    assert.deepEqual(parsePage(alias),{page:'index',screen:'browsers',linked:false})
+    assert.equal(parsePage(alias,true),null)
+  }
+  for(const path of ['/linked/browsers','/browsers/new','/browsers?url=example.org','/remotes/unknown']) assert.equal(parsePage(path),null)
   assert.equal(parsePage('/advanced')?.screen,'advanced')
   for(const path of ['/linked/advanced','/advanced/tmux','/advanced?machine=mac']) assert.equal(parsePage(path),null)
   for(const [path,screen] of [['/account','account'],['/settings/account','account'],['/accounts','pool'],['/settings/accounts','pool'],['/settings/machine-pool','pool'],['/history','activity'],['/settings/history','activity']]){

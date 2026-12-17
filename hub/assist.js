@@ -199,7 +199,10 @@ export class Assistance {
     if(!owner && hostAvailable){
       const d=this.hub.allDevices()[0]
       targets.push({id:baseId,name:this.hub.data.pool?.name||d.name,platform:d.platform,
-        canRequest:this.allowed(self),namedButtons,automation:!!this.adapter.automation})
+        canRequest:this.allowed(self),namedButtons,automation:!!this.adapter.automation,
+        // Only report this viewer’s existing pairing. Granting trust
+        // requires the native permissions panel on the receiving Mac.
+        ...(this.candidates().some(d=>d.id===self)?{trusted:this.trusted(self)}:{})})
     }
     for(const [id,host] of this.relay.hosts){
       if(!this.relay.eligible(self,id)) continue
@@ -224,7 +227,7 @@ export class Assistance {
       ...(owner?{accounts:this.hub.data.assistAccounts}:{canRequest:this.allowed(self)}),
       session:visible?{id:s.id,sender:s.sender,name:s.name,account:s.account,until:s.until,active:s.active,agent:s.agent,
         ...(s.active?{started:s.started}:{}),...(s.permissionRequired?{permissionRequired:true}:{}),
-        ...(hosting && !s.active && s.trusted?{connecting:true}:{}),
+        ...(!s.active && s.trusted?{connecting:true}:{}),
         automation:!!s.automation,hosting,target:s.target,...(s.manual?{manual:true}:{}),
         ...(s.terminalOffer && !s.manual && hosting && !s.active?{terminalOffer:true}:{}),
         ...(s.terminalV1 && !s.manual && s.active?{terminalV1:true,terminalInline:true,...this.terminalStatus(s)}:{}),

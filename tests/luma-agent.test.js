@@ -81,9 +81,11 @@ test('owner voice text creates exactly one inert note, workflow and bounded page
   assert.equal(state.chatSessions[0].luma,true)
   assert.deepEqual(state.chatSessions[0].lumaAction,{page:'usage'})
   assert(!JSON.stringify(state.chatSessions).includes('Action items'))
-  decisions.push(decide('luma.navigate',{page:'browsers'}))
-  const browsers=await portal.call('ask',ask('Show Browsers',{chatId:first.chatId}))
-  assert.deepEqual(browsers.lumaAction,{page:'browsers'})
+  for(const page of ['browsers','desktops']){
+    decisions.push(decide('luma.navigate',{page}))
+    const result=await portal.call('ask',ask('Show '+page,{chatId:first.chatId}))
+    assert.deepEqual(result.lumaAction,{page})
+  }
   assert.deepEqual(hub.data.jobs,[])
   hub.clipOwner(portal.id).expiresAt=new Date(0).toISOString()
   assert.equal(hub.sessions.list(portal.id)[0].lumaAction,undefined)

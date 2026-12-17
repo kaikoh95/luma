@@ -1,6 +1,7 @@
 // Only staged assets, generated text and an in-memory MediaRecorder fixture.
 // No provider, microphone, system clipboard, account or remote service.
 import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
 import {existsSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
@@ -14,7 +15,7 @@ async function exercise(portal){
   page.setDefaultTimeout(4000)
   page.on('pageerror',e=>errors.push(e.message))
   const styles=portal?['workspace.css','workspace-organizer.css']:['app.css','panels.css','appearance.css']
-  styles.push('workflows.css')
+  styles.push('workflows.css','note-library.css')
   await page.route('**/*',r=>{
     const url=new URL(r.request().url()),name=url.pathname.slice(1)
     if(url.origin===origin && r.request().method()==='GET'){
@@ -22,7 +23,7 @@ async function exercise(portal){
         <meta charset="utf-8"><title>Notes</title>
         ${[...styles,'note-recorder.css','note-editor.css','note-source.css'].map(s=>'<link rel="stylesheet" href="/'+s+'">').join('')}
         <main><dialog aria-label="Note editor" class="${portal?'org-dialog':''}"><div></div></dialog></main></html>`})
-      if([...styles,'workflows.js','workflow-plan.js','diagram.js','agent-routing.js','note-editor.js','note-rich.js','note-attachments.js','note-editor.css','note-lines.js','note-source.js','note-source.css','note-passages.js','note-recorder.js','note-recorder.css','inter.woff2'].includes(name))
+      if([...styles,'workflows.js','workflow-plan.js','diagram.js','constellation.js','agent-routing.js','note-editor.js','note-rich.js','note-attachments.js','note-editor.css','note-lines.js','note-source.js','note-source.css','note-passages.js','note-recorder.js','note-recorder.css','inter.woff2'].includes(name))
         return r.fulfill({path:fileURLToPath(new URL((name.startsWith('workspace')?'../site/public/':'../web/')+name,import.meta.url))})
     }
     errors.push('Unexpected network access')
@@ -55,7 +56,7 @@ async function exercise(portal){
     f.mount=(text='',writing,source=true)=>{
       f.editor?.dispose()
       if(!dialog.open) dialog.showModal()
-      f.editor=noteEditor(dialog.firstElementChild,{text,writing,recordingKey:'A'.repeat(43),
+      f.editor=noteEditor(dialog.firstElementChild,{text,writing,recordingKey:'A'.repeat(43),files:f.files,autosave:!!f.files,
         references:f.references?Object.assign(()=>f.references.filter(r=>r.kind!=='Note'),{
           allowed:()=>!!f.references,notes:async query=>f.references.filter(r=>r.kind==='Note' && r.name.toLowerCase().includes(query.toLowerCase()))
         }):undefined,
@@ -885,6 +886,139 @@ async function exercise(portal){
   assert(await generate.isDisabled())
   assert.equal(await page.evaluate(()=>f.calls.length),originalCalls+2)
   assert.equal(await sourceDraft.inputValue(),note+' ')
+  // A real inline drawing and two independent attachments. Only an
+  // explicit action reads a file, and only the reviewed text goes to AI.
+  const ticks='\x60'.repeat(3)
+  const diagram=[ticks+'luma-diagram','canvas 960 600','A human 60 40 180 80 "Start"',
+    'B machine 450 100 160 100 macos "Studio"','C arrow A -> B "Next"',ticks].join('\n')
+  const noteBody='Confidential intro\nShare this\n'+diagram+'\nOnly this\nPrivate tail'
+  const read=dialog.locator('.ne-passage textarea'),reads=()=>page.evaluate(()=>f.reads)
+  const textFiles=['Roadmap for Friday','Public line\n'+'Private notes. '.repeat(410)]
+  const descriptors=textFiles.map((text,i)=>({
+    id:String(i),name:'File '+i+'.txt',size:text.length,mime:'text/plain',anchor:noteBody.indexOf('Share this')+4,
+    fingerprint:createHash('sha256').update(text).digest('hex')
+  }))
+  await page.evaluate(([rows,contents])=>{
+    f.rows=rows
+    f.reads=[]
+    f.files={source:()=>document.querySelector('.ne-draft').value,list:()=>f.rows,limits:{},request:async({action,fileId,offset})=>{
+      if(action!=='read') throw Error('Unexpected file change')
+      f.reads.push(fileId)
+      return {id:fileId,offset,bytes:btoa(contents[fileId])}
+    }}
+  },[descriptors,textFiles])
+  await withRefs(noteBody,[])
+  const askDrawing=button('Ask AI about this diagram')
+  await askDrawing.press('Enter')
+  assert(await instructions.evaluate(el=>el===document.activeElement))
+  assert(await dialog.getByRole('radio',{name:'Custom'}).isChecked())
+  assert(await read.isHidden())
+  await button('Show diagram text').click()
+  assert(await read.isVisible())
+  assert.equal(await read.inputValue(),diagram)
+  assert(await dialog.locator('.ne-drawing-preview svg.dg-surface').isVisible())
+  assert(await dialog.locator('.ne-includes').isHidden())
+  assert.deepEqual(await reads(),[])
+  await instructions.fill('Which machine is connected?')
+  await consent.check()
+  await generate.click()
+  const direct=await page.evaluate(()=>f.calls.at(-1))
+  assert.equal(direct.text,diagram)
+  assert.equal(direct.instructions,'Which machine is connected?')
+  await page.evaluate(()=>f.ai.resolve({text:'Studio'}))
+  await preview.waitFor()
+  assert(await button('Replace selection').isHidden())
+  await button('Discard preview').click()
+  await rich.evaluate(el=>{
+    const lines=el.querySelectorAll('.ne-line')
+    el.focus()
+    getSelection().setBaseAndExtent(lines[3].firstChild,9,lines[1].firstChild,0)
+  })
+  await button('Ask AI about selection').click()
+  const chosenText='Share this\n'+diagram+'\nOnly this'
+  assert.equal(await read.inputValue(),chosenText)
+  assert.deepEqual(await reads(),[])
+  await consent.check()
+  await dialog.getByRole('checkbox',{name:'File 0.txt'}).check()
+  await page.waitForFunction(()=>document.querySelector('.ne-passage textarea').value.includes('Roadmap'))
+  assert(!await consent.isChecked())
+  assert.deepEqual(await reads(),['0'])
+  await layout()
+  await instructions.fill('Link these items.')
+  await consent.check()
+  await generate.click()
+  const mixed=await page.evaluate(()=>f.calls.at(-1))
+  assert.equal(mixed.text,chosenText+'\n\nFile · File 0.txt\n'+textFiles[0])
+  assert.equal(mixed.instructions,'Link these items.')
+  assert.equal(await sourceDraft.inputValue(),noteBody)
+  await page.evaluate(()=>f.ai.resolve({text:'A linked summary'}))
+  await preview.waitFor()
+  await button('Discard preview').click()
+  await dialog.locator('.nf-ask').nth(1).click()
+  await dialog.locator('.ne-excerpt-error:visible').waitFor()
+  assert(await consent.isDisabled())
+  assert.equal(await read.inputValue(),textFiles[1].trim())
+  await read.evaluate(el=>el.setSelectionRange(0,11))
+  await button('Use highlighted text').click()
+  assert.equal(await read.inputValue(),'Public line')
+  await instructions.fill('Clarify this.')
+  await consent.check()
+  await read.fill('Revised public line')
+  assert(!await consent.isChecked())
+  await consent.check()
+  await generate.click()
+  assert.equal(await page.evaluate(()=>f.calls.at(-1).text),'Revised public line')
+  await page.evaluate(()=>f.ai.resolve({text:'Clarified.'}))
+  await preview.waitFor()
+  await button('Discard preview').click()
+  await consent.check()
+  await page.evaluate(()=>f.rows.pop())
+  const count=await page.evaluate(()=>f.calls.length)
+  await generate.click()
+  assert.equal(await page.evaluate(()=>f.calls.length),count)
+  assert(!await consent.isChecked())
+  assert.match(await status.textContent(),/selection changed/)
+  assert.equal(await sourceDraft.inputValue(),noteBody)
+  await page.evaluate(()=>{f.files=undefined})
+  await withRefs('',[])
+  await page.keyboard.type('/transcript')
+  await page.keyboard.press('Enter')
+  await transcript.fill('Private preface. Selected phrase. More private text.')
+  await transcript.evaluate(el=>{
+    el.setSelectionRange(17,33)
+    el.dispatchEvent(new Event('select'))
+  })
+  await button('Ask AI about excerpt').click()
+  assert.equal(await read.inputValue(),'Selected phrase.')
+  assert(await dialog.getByRole('radio',{name:'Custom'}).isChecked())
+  assert(!await consent.isChecked())
+  assert.equal(await page.evaluate(()=>f.calls.length),count)
+
+  // A recording can be discussed using a selected transcript excerpt only.
+  await withRefs('Private note ',[])
+  await page.keyboard.type('/audio')
+  await page.keyboard.press('Enter')
+  await page.locator('[data-nr=consent]').check()
+  await button('Start recording').click()
+  await button('Stop recording').click()
+  const speech=page.locator('.nr-transcript textarea')
+  await speech.fill('Private preface. Discuss this line. Private ending.')
+  await speech.evaluate(el=>el.setSelectionRange(17,35))
+  await page.locator('[data-nr=ask]').click()
+  assert.equal(await read.inputValue(),'Discuss this line.')
+  assert(await instructions.evaluate(el=>el===document.activeElement))
+  assert(!await consent.isChecked())
+  assert.equal(await page.evaluate(()=>f.calls.length),count)
+  await instructions.fill('Make this a question.')
+  await consent.check()
+  await generate.click()
+  const recording=await page.evaluate(()=>f.calls.at(-1))
+  assert.equal(recording.text,'Discuss this line.')
+  assert(!JSON.stringify(recording).includes('Private'))
+  await speech.fill('Edited after review.')
+  await page.evaluate(()=>f.ai.resolve({text:'Obsolete answer'}))
+  await status.filter({hasText:'selection changed'}).waitFor()
+  assert(!await preview.isVisible())
   await page.close()
 }
 try{

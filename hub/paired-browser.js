@@ -13,7 +13,7 @@ const plain=(s,n)=>typeof s==='string' && s.trim() && s.length<=n && s.isWellFor
 
 // Apply the same boundary in both directions. Do not transmit machine
 // labels, desktop grants, arbitrary links, browser profiles or preview refs.
-export function browserReview(h){
+export function browserReview(h,previews=false){
   if(!uuid(h?.id) || !['browser','approval'].includes(h.kind) ||
     !plain(h.action,500) || !plain(h.message,1000)) return
   try{
@@ -32,6 +32,7 @@ export function browserReview(h){
     if(h.liveTab) prompt.liveTab=h.liveTab
     if(h.browserMode) prompt.browserMode=h.browserMode
     if(typeof h.canOpenWindow==='boolean' && !h.liveTab && h.kind==='approval') prompt.canOpenWindow=h.canOpenWindow
+    if(previews && h.kind==='approval' && h.liveTab && h.browserMode==='background' && h.canPreview===true) prompt.canPreview=true
     if(h.canControl===true && h.liveTab && h.browserMode==='background') prompt.canControl=true
     for(const key of ['impact','alternative']) if(h[key]!==undefined){
       if(!plain(h[key],180)) return
@@ -85,6 +86,19 @@ function publicView(view){
   return {text,controls,...(navigation?{navigation}:{})}
 }
 
+// A paired approval is read-only. Send only the proposed target. Never
+// accept a remote click token or turn a preview into an interactive view.
+function publicPreview(view){
+  const item=Array.isArray(view?.controls) && view.controls.find(c=>c?.target===true)
+  requireThat(item && plain(item.label,110) && typeof view.text==='string' &&
+    ['button','link','textbox','searchbox','radio','checkbox','combobox'].includes(item.role),409,stale)
+  const {x,y,width,height,role,label}=item
+  requireThat([x,y,width,height].every(n=>Number.isFinite(n) && n>=0 && n<=1) &&
+    width && height && x+width<=1.000001 && y+height<=1.000001,409,stale)
+  const text=view.text.split('\n').filter(line=>!sensitive(line)).join('\n').slice(0,800).toWellFormed()
+  return {text,controls:[{x,y,width,height,role,label,target:true}]}
+}
+
 // Coordinator side. One outstanding command, with two independent layout
 // IDs. A timeout invalidates the last layout, never resends a mutation.
 export class PairedSurface {
@@ -133,10 +147,11 @@ export class PairedSurface {
     delete this.query
     try{
       requireThat(reply && uuid(reply.viewId) && reply.liveTab===this.handoff.liveTab,409,stale)
-      const view=publicView(reply.view)
+      const preview=this.handoff.kind==='approval'
+      const view=preview?publicPreview(reply.view):publicView(reply.view)
       if(!view.private && typeof reply.image==='string' && validFrame(reply.image)) view.frame=reply.image
       else if(!view.private && frame && reply.length===frame.length && validFrame(frame)) view.frame=frame
-      if(!view.private) this.viewId=reply.viewId
+      if(!preview && !view.private) this.viewId=reply.viewId
       resolve(view)
     }catch{reject(new Problem(409,stale))}
   }
@@ -148,17 +163,21 @@ export async function serveSurface(entry,handoffs,query,wake){
   const {id,proof,request,handoffId,sequence,command}=query
   if(!entry?.browser || !uuid(request) || !Number.isSafeInteger(sequence) || sequence<1 ||
       entry.proof!==proof || !entry.row || !command) return
-  const prompt=browserReview(handoffs.view(entry.row,true))
-  if(!prompt?.canControl || prompt.kind!=='browser' || prompt.id!==handoffId || reviewProof(id,prompt)!==proof) return
+  const prompt=browserReview(handoffs.view(entry.row,true),entry.browserPreview)
+  if(!prompt || prompt.id!==handoffId || reviewProof(id,prompt)!==proof) return
+  const preview=prompt.kind==='approval'
+  if(preview?(!prompt.canPreview || command.op!=='inspect' || Object.keys(command).length!==1):!prompt.canControl) return
   if(entry.read?.proof===proof && entry.read.sequence>=sequence) return
   entry.read?.controller.abort()
   const read=entry.read={proof,sequence,controller:new AbortController()}
   const response={id,request,handoffId,proof}
   try{
-    const data=await handoffs.surface(entry.row,handoffId,command,read.controller.signal)
+    const data=preview?await handoffs.preview(entry.row,handoffId,read.controller.signal):
+      await handoffs.surface(entry.row,handoffId,command,read.controller.signal)
     if(data.liveTab===prompt.liveTab && data.handoffId===handoffId){
-      Object.assign(response,{view:publicView(data.view),liveTab:data.liveTab,viewId:data.viewId})
-      const frame=data.view.frame
+      const view=preview?publicPreview(data.preview):publicView(data.view)
+      Object.assign(response,{view,liveTab:data.liveTab,viewId:preview?data.previewId:data.viewId})
+      const frame=preview?data.preview.frame:data.view.frame
       if(query.frameV1===true && !response.view.private && validFrame(frame)){
         if(Buffer.byteLength(JSON.stringify(response))+frame.length<15000) response.image=frame
         else{

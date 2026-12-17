@@ -1,12 +1,13 @@
 // Only public page names and opaque note IDs belong in paths. Pairing
 // invitations stay in fragments and are consumed by workspace-pools.
 const paths=new Map([
-  ['overview',''],['chat','chat'],['chats','chats'],['browsers','browsers'],['organizer','notes'],['goals','goals'],
+  ['overview',''],['chat','chat'],['chats','chats'],['browsers','remotes/browsers'],['desktops','remotes/desktops'],
+  ['organizer','notes'],['goals','goals'],
   ['schedules','schedules'],['workflows','workflows'],['clips','clipboard'],['advanced','advanced'],
   ['usage','usage'],['settings','settings'],['account','account'],['machines','constellation'],['activity','history'],['install','install']
 ])
 const names=new Map([
-  ['home','overview'],['pool','machines'],['accounts','machines'],
+  ['home','overview'],['pool','machines'],['accounts','machines'],['remotes','browsers'],
   ['settings/account','account'],['settings/constellation','machines'],['settings/pool','machines'],['settings/accounts','machines'],
   ['settings/machine-pool','machines'],['settings/machines','machines'],['settings/install','install'],
   ['settings/activity','activity'],['settings/history','activity']

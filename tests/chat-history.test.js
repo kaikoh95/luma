@@ -1,9 +1,63 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {mergeChats,readChats,linkedChatFeed,localConversation,projectPortalChats} from '../web/chat-history.js'
+import {mergeChats,readChats,linkedChatFeed,localConversation,projectPortalChats,screenTaskTurn,recordScreenTask,followUps} from '../web/chat-history.js'
 const message=(turnId,text='Hello')=>({turnId,text,phase:'running'})
 const chat=(id,msg)=>({id,title:msg.text||'Background task',items:[msg],target:'mac'})
 const done=(msg,reply='Completed')=>({...msg,received:true,phase:'complete',reply})
+
+test('a follow-up waits for the right final receipt, with independent drafts and no replay',()=>{
+  const queue=followUps()
+  const entry={chatId:'work',turnId:'one',scope:'owner',text:'Now summarize',target:'mac',provider:'Selected'}
+  const completed={...entry,phase:'complete',received:true}
+  assert.ok(queue.add(entry))
+  assert.ok(!queue.add({...entry,text:'Another message'}))
+  assert.ok(queue.add({...entry,chatId:'elsewhere'}))
+  for(const phase of ['queued','running','waiting']) assert.equal(queue.check({...completed,phase}),undefined)
+  assert.equal(queue.check({...completed,received:false}),undefined)
+  assert.equal(queue.check(completed).text,entry.text)
+  assert.equal(queue.check(completed),undefined)
+  assert.equal(queue.get('elsewhere').text,entry.text)
+  queue.remove('elsewhere')
+  assert.equal(queue.get('elsewhere'),undefined)
+  for(const change of [{turnId:'two'},{provider:'Changed'},{target:'desk'},{phase:'stopped'},{phase:'failed'},{phase:'review'}]){
+    assert.ok(queue.add(entry))
+    assert.equal(queue.check({...completed,...change}),undefined)
+    assert.equal(queue.get(entry.chatId).review,true)
+    assert.equal(queue.check(completed),undefined)
+    queue.clear()
+  }
+  assert.ok(queue.add(entry))
+  queue.review(entry.chatId)
+  assert.equal(queue.check(completed),undefined)
+  assert.equal(queue.check({...completed,scope:'different account'}),undefined)
+  assert.equal(queue.get(entry.chatId),undefined)
+})
+
+test('an opted-in remote task creates one local turn and updates it without recording screen contents',()=>{
+  const history=[],input={chatId:crypto.randomUUID(),taskId:crypto.randomUUID(),text:'Show this week',target:'desk',
+    stage:'running',application:'Calendar',steps:0,detail:'Private screen text',image:'private pixels'}
+  const {chat,item}=recordScreenTask(history,screenTaskTurn(input))
+  assert.equal(chat.id,input.chatId)
+  assert.equal(chat.target,'desk')
+  assert.equal(chat.title,input.text)
+  assert.equal(item.received,true)
+  assert.equal(item.reply,'Calendar · In progress · 0 steps')
+  assert.equal(item.phase,undefined)
+  const follow=message(crypto.randomUUID(),'What happens next?')
+  chat.items.push(follow)
+  const update=screenTaskTurn({...input,stage:'complete',steps:1})
+  assert.equal(recordScreenTask(history,update,true).item,item)
+  assert.equal(item.reply,'Calendar · Complete · 1 step')
+  assert.equal(chat.items.at(-1),follow)
+  assert.equal(chat.items.length,2)
+  assert.equal(history.length,1)
+  assert.doesNotMatch(JSON.stringify(history),/private|pixels|image/i)
+  assert.throws(()=>recordScreenTask(history,{...update,text:'Different prompt'}))
+  assert.throws(()=>recordScreenTask(history,{...update,turnId:follow.turnId}))
+  assert.throws(()=>recordScreenTask([],{...update},true))
+  assert.throws(()=>screenTaskTurn({...input,stage:'private pixels'}))
+  assert.equal(screenTaskTurn({...input,application:'alex@example.com'}).reply,'Screen task · In progress · 0 steps')
+})
 
 test('a concurrent refresh recovers the real prompt instead of an in-memory placeholder',()=>{
   const local=[chat('a',message('1',''))]

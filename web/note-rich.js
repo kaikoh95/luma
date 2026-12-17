@@ -337,7 +337,7 @@ function dateDialog(){
   return dialog
 }
 
-export function noteRich(draft,{announce,blocked,insertChecklist,workflow,devices,attach}){
+export function noteRich(draft,{announce,blocked,insertChecklist,workflow,devices,attach,askDiagram}){
   const bar=node('div','ne-tools'),surface=node('div','ne-rich')
   const buttons={},past=[],future=[],events=new AbortController()
   const on=(el,type,fn)=>el.addEventListener(type,fn,{signal:events.signal})
@@ -447,12 +447,25 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
       caption.textContent='Edit diagram'
       button.append(svg,caption)
       line.append(button)
+      if(askDiagram){
+        const ask=node('button','ne-ask-diagram')
+        ask.type='button'
+        ask.contentEditable='false'
+        ask.textContent='Ask AI'
+        ask.setAttribute('aria-label','Ask AI about this diagram')
+        line.append(ask)
+      }
       fitDiagram(svg)
     }
     const part={node:line,start,end,diagram:true}
     parts.push(part)
     const row={line,source:block,offset:start,start,end,first:part,last:part,type:'diagram',diagram:true,next:stop+1}
     button.onclick=()=>diagram({text:current.text,start,end},block)
+    // Reused thumbnails can move when an earlier line is edited.
+    if(askDiagram) button.nextElementSibling.onclick=event=>{
+      if(!unavailable() && !editing && !composition && current.text===draft.value)
+        askDiagram({text:current.text,start,end},event)
+    }
     button.onkeydown=event=>{
       if(!['Backspace','Delete'].includes(event.key) || event.metaKey || event.ctrlKey || event.isComposing) return
       event.preventDefault()

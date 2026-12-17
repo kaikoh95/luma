@@ -40,7 +40,7 @@ Choose **Settings → AI provider** (⌘ ,) to select the regular chat model, co
 | Transcribe Recording… | File menu | Opens the audio picker on macOS 26 or later. Review the language and permission before starting. |
 | Open web dashboard | File menu | Opens the same Mac hub in your default browser. |
 
-Use ⌘ 1 through ⌘ 8 in sidebar order for Chats, Browsers, Notes, Goals, Schedules, Workflows, Clipboard and Advanced. Open Constellation and History from Settings. Use ⌘ 0 for Usage, ⌘ , for Settings and ⌘ K for a new chat.
+Use ⌘ 1 through ⌘ 8 in sidebar order for Chats, Remotes, Notes, Goals, Schedules, Workflows, Clipboard and Advanced. In Remotes, choose Browsers or Desktops. Open Constellation and History from Settings. Use ⌘ 0 for Usage, ⌘ , for Settings and ⌘ K for a new chat.
 
 Luma registers global shortcuts independently. If another app owns one, open the corresponding menu item in Luma.
 

@@ -5,7 +5,7 @@ import {composerActions,composerFiles} from '/agent-files.js'
 import {renderRich,delegatedTasks} from '/chat-rich.js'
 import {markReferences,mentionField,requestText} from '/workflows.js'
 
-const pages=new Map(Object.entries({chats:'Chats',browsers:'Browsers',organizer:'Notes',goals:'Goals',schedules:'Schedules',
+const pages=new Map(Object.entries({chats:'Chats',browsers:'Browsers',desktops:'Desktops',organizer:'Notes',goals:'Goals',schedules:'Schedules',
   workflows:'Workflows',clips:'Clipboard',machines:'Constellation',advanced:'Advanced',
   activity:'History',settings:'Settings',account:'Account',usage:'Usage'}))
 const stages={requesting:'Connecting…',listening:'Listening',waiting:'Working',speaking:'Speaking',paused:'Mic paused',held:'Call on hold'}

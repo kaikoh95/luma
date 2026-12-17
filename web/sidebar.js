@@ -7,7 +7,7 @@ const rail=document.querySelector('#rail, #app > aside')
 // order and shortcuts. Legacy portal routes keep existing bookmarks usable.
 const pages=[
   ['chats','Chats','MessageSquareText'],
-  ['browsers','Browsers','Globe'],
+  ['browsers','Remotes','Monitor'],
   ['notes','Notes','StickyNote','organizer'],
   ['goals','Goals','ListChecks'],
   ['schedules','Schedules','CalendarClock'],
@@ -16,7 +16,7 @@ const pages=[
   ['advanced','Advanced','SlidersHorizontal']
 ]
 const footer=[['usage','Usage','Sparkles'],['settings','Settings','Settings']]
-const screens=[...pages,...footer,['overview','Workspace'],['account','Account'],
+const screens=[...pages,...footer,['desktops','Remotes'],['overview','Workspace'],['account','Account'],
   ['pool','Constellation',null,'machines'],['activity','History'],['install','Install Luma']]
 export const titles=Object.fromEntries(screens.map(([key,label])=>[key,label]))
 export const workspaceRoutes=Object.fromEntries(screens.map(([key,,,alias=key])=>[alias,key]))
@@ -24,7 +24,7 @@ export const workspaceRoutes=Object.fromEntries(screens.map(([key,,,alias=key])=
 // Keep the profile highlighted on child pages. Constellation has its own
 // menu entry, while History and Install are reached through Settings.
 export function selectSidebarPage(screen){
-  const target=screen==='activity'||screen==='install'?'settings':screen
+  const target=screen==='desktops'?'browsers':screen==='activity'||screen==='install'?'settings':screen
   document.getElementById('account-button').classList.toggle('selected',['settings','account','pool'].includes(target))
   for(const button of document.querySelectorAll('aside nav button,aside .rail-bottom>button,#account-panel>button:is([data-nav],[data-do])')){
     const page=button.dataset.do==='account-page'?'account':button.dataset.do||workspaceRoutes[button.dataset.nav]
@@ -137,6 +137,111 @@ export function libraryHeader(key,create){
   header.append(heading)
   if(create) header.append(createButton(key,create))
   return header
+}
+// These are ordinary destinations, so copy link, history and opening in
+// another tab work. Following a URL never initiates a control request.
+export function remoteHeader(key,create,go){
+  const header=libraryHeader(key,create)
+  const links=document.createElement('nav')
+  links.className='remote-tabs'
+  links.setAttribute('aria-label','Remotes')
+  for(const [id,label,glyph] of [['browsers','Browsers','Globe'],['desktops','Desktops','Monitor']]){
+    const link=document.createElement('a')
+    link.href=(rail?.id==='rail'?'/workspace':'')+'/remotes/'+id
+    link.innerHTML=icon(glyph)+label
+    if(id===key) link.setAttribute('aria-current','page')
+    link.onclick=event=>{
+      if(event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+      event.preventDefault()
+      if(id!==key) go(id)
+    }
+    links.append(link)
+  }
+  header.querySelector('h1').after(links)
+  return header
+}
+
+export function desktopControl(device,{session,ready,available,occupied,pending,trusted,request,view,stop}){
+  const actions=[]
+  let message
+  if(session){
+    const {active,id,permissionRequired}=session
+    message=active?'You’re viewing this screen.':permissionRequired?'Waiting for Mac permissions.':
+      session.connecting?'Connecting to the desktop…':'Waiting for approval on this computer.'
+    if(active) actions.push({key:'view-'+id,text:'View screen',run:()=>view(id)})
+    actions.push({key:'stop-'+id,text:active?'Stop sharing':'Cancel request',kind:'danger',run:()=>stop(id)})
+  }else if(!device.online) message='Reconnect this computer to request control.'
+  else if(occupied) message='Finish the current screen session before starting another.'
+  else if(!available) message=trusted===false?'On this Mac, open Remotes → Desktops to set up full control.':
+    'Check screen access in Settings → Constellation on this computer.'
+  else{
+    message=trusted?'Full control · Connect without another approval.':trusted===false?
+      'Ask each time · For repeat access, set up full control on this Mac.':'Approve the request on this computer.'
+    actions.push({key:'request',text:pending?'Connecting…':trusted?'Connect':'Request control',disabled:!ready||pending,run:request})
+  }
+  return {...device,message,actions}
+}
+
+// Keep controls in place while state polls update individual machines.
+export function remoteDesktops(host,go){
+  const description=document.createElement('p'),list=document.createElement('ul')
+  description.className='library-info'
+  description.textContent='Control a paired desktop or hand an app task to Luma. Either person can stop sharing.'
+  list.className='remote-desktops'
+  list.setAttribute('aria-label','Desktop computers')
+  const empty=document.createElement('p')
+  empty.className='remote-empty'
+  empty.textContent='No paired computers available.'
+  const pair=document.createElement('button')
+  pair.type='button'
+  pair.textContent='Open Constellation'
+  pair.onclick=()=>go('pool')
+  empty.append(pair)
+  host.replaceChildren(remoteHeader('desktops',null,go),description,list,empty)
+  const cards=new Map()
+  return machines=>{
+    const ids=new Set(machines.map(machine=>machine.id))
+    for(const [id,card] of cards) if(!ids.has(id)){
+      card.remove()
+      cards.delete(id)
+    }
+    empty.hidden=!!machines.length
+    for(const {id,name,platform,online,local,message,actions} of machines){
+      let card=cards.get(id)
+      if(!card){
+        card=document.createElement('li')
+        card.innerHTML='<span class="remote-icon">'+icon('Monitor')+'</span><div><h2><bdi></bdi></h2><small></small><p role="status"></p></div><div class="remote-actions"></div>'
+        list.append(card)
+        cards.set(id,card)
+      }
+      const label=({macos:'Mac',linux:'Linux',windows:'Windows'})[platform]||'Computer'
+      const status=[local?'This computer':label,online?'Online':'Offline'].join(' · ')
+      card.classList.toggle('online',!!online)
+      for(const [selector,copy] of [['bdi',name||label],['small',status],['p',message]]){
+        const node=card.querySelector(selector)
+        if(node.textContent!==copy) node.textContent=copy
+      }
+      const controls=card.lastElementChild
+      // Replace a button when its session changes so a stale press cannot
+      // carry over to another request. Updates to copy preserve focus.
+      for(const [i,{key,text,kind='primary',run,disabled=false}] of actions.entries()){
+        let button=controls.children[i]
+        if(button?.dataset.action!==key){
+          const next=document.createElement('button')
+          next.type='button'
+          next.dataset.action=key
+          if(button) button.replaceWith(next)
+          else controls.append(next)
+          button=next
+        }
+        button.className=kind
+        if(button.textContent!==text) button.textContent=text
+        button.disabled=disabled
+        button.onclick=()=>{if(button.isConnected && !host.hidden && !button.disabled) run()}
+      }
+      while(controls.children.length>actions.length) controls.lastElementChild.remove()
+    }
+  }
 }
 // Linked work is a view into the original automation. It never creates a
 // second schedule or attaches the current viewer's controls to another job.

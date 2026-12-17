@@ -85,10 +85,18 @@ Choose **Import transcript** for a UTF-8 TXT, WebVTT, SRT or supported JSON expo
 1. Keep the original in a file you control. On supported Macs, use **Save Text…** in the transcription window to save the edited transcript to a new local UTF-8 file.
 2. In a note, type `/transcript`, choose **Review transcript** and paste up to 160,000 characters. This is a temporary working copy. It disappears when you leave the editor. Some emoji count as multiple characters.
 3. Browse passages or highlight up to 4,500 characters. Compare the excerpt with the original. Choose **Insert into note** to add the exact text. The note still has a 5,000-character limit.
-4. For an AI preview, choose **Review in Writing tools**. Check the displayed excerpt, model and processing location. Select a tool and consent to sending the excerpt. Only that passage goes into this request. The model cannot know what happened in the rest of the meeting.
+4. For an AI preview, choose **Ask AI about excerpt** or **Review in Writing tools**. Check the displayed excerpt, model and processing location. Select a tool and consent to sending the excerpt. Only that passage goes into this request. The model cannot know what happened in the rest of the meeting.
 5. Review the suggestion, add any useful text and save the note. Choose **Use note instead** to return to full-note previews.
 
 Changing the transcript clears your staged excerpt and consent. Keep names and dates in the passage if the model needs them. Check any proposed action or decision against its source before relying on it.
+
+## Ask about part of a note
+
+Highlight a passage and choose **Ask AI about selection**, or use **Ask AI** on a diagram or file. If your selection spans several items, tick the ones you want to include. Check the preview before sending. The original items stay in the note.
+
+- Diagrams include the shapes, labels and connections. You can ask who hands a task to whom.
+- For text files and PDFs with selectable text, trim the excerpt to 5,000 characters or fewer. The reader opens up to 64,000 characters and the first 100 PDF pages. Other file types show details only. Add a description or paste a transcript if the content matters.
+- After recording, highlight part of the draft transcript and choose **Ask AI about selection**, or ask about the whole transcript. If there is no transcript, type or paste one. On a supported Mac, **File → Transcribe Recording…** can prepare text locally. Luma leaves the audio and video out of the request.
 
 ## Use the writing tools
 

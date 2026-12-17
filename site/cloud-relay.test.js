@@ -98,13 +98,15 @@ test('workerd serves workspace deep links with the same private shell and header
   })
   await start()
   const note=randomUUID()
-  const pages=['','/chat','/chats','/browsers','/notes','/notes/new','/notes/'+note,'/goals','/schedules',
+  const pages=['','/chat','/chats','/remotes/browsers','/remotes/desktops','/notes','/notes/new','/notes/'+note,'/goals','/schedules',
     '/workflows','/clipboard','/advanced','/usage','/settings','/account','/constellation','/history','/install']
   const aliases=[['/',''],['/home',''],['/organizer','/notes'],['/organizer/note/'+note,'/notes/'+note],
+    ['/browsers','/remotes/browsers'],['/remotes','/remotes/browsers'],
     ['/clips','/clipboard'],['/machines','/constellation'],['/settings/account','/account'],['/settings/accounts','/constellation'],
     ['/settings/pool','/constellation'],['/settings/history','/history'],['/settings/install','/install']]
   const invalid=['/unknown','/notes/not-a-note','/notes/'+note+'/edit','/notes/new?bad=1',
-    '/settings/unknown','/chat/extra','/chat/','/browsers/new','/browsers?url=example.org','/settings/pool?bad=1']
+    '/settings/unknown','/chat/extra','/chat/','/browsers/new','/browsers?url=example.org','/settings/pool?bad=1',
+    '/remotes/desktops?target=mac','/remotes/browsers/new','/remotes/unknown']
   for(const method of ['GET','HEAD']){
     for(const path of pages){
       const res=await get(origin+'/workspace'+path,method)

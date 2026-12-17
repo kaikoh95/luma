@@ -5,7 +5,7 @@ import {Problem,requireThat} from './core.js'
 import {publicPage,browserPage} from './agent-public-page.js'
 import {baseId} from './coordinator.js'
 import {privatePairing} from './pairing-code.js'
-import {browserErrorStatus} from './browser-frame.js'
+import {browserErrorStatus,validFrame} from './browser-frame.js'
 
 export const browserTaskQuestion='What would you like Luma to do in this tab?'
 // A site may redirect its root to www. Offer only the submitted path in a
@@ -352,7 +352,7 @@ export class AgentHandoffs {
     entry.reading=true
     delete entry.choice
     try{
-      const {text,controls}=await entry.preview()
+      const {text,controls,frame}=await entry.preview()
       requireThat(entry===this.#current(row) && !signal?.aborted,409,expired)
       const previewId=randomUUID(),refs=new Map()
       const preview={text,controls:controls.map(({manualRef,...publicControl})=>{
@@ -361,6 +361,7 @@ export class AgentHandoffs {
         refs.set(controlId,manualRef)
         return {...publicControl,controlId}
       })}
+      if(validFrame(frame)) preview.frame=frame
       entry.choice={previewId,refs,expires:performance.now()+30000}
       return {handoffId,liveTab:entry.prompt.liveTab,previewId,preview}
     }finally{entry.reading=false}

@@ -56,7 +56,12 @@ export class LiveBrowser{
   // observations and pending approvals belong exclusively to the old turn.
   release(){
     const tab=this.#active,instance=this.#window
-    if(!instance || !this.canControl) return
+    // Navigation while the model finishes invalidates action refs. It
+    // needn't destroy a same-origin tab returned to the owner for a fresh
+    // privacy check. Never transfer a foreign, blocked or private page.
+    if(!instance || this.mode!=='background' || !this.activeId || !tab.view ||
+      tab.view.private || !tab.window.readable) return
+    try{if(new URL(tab.window.page.url()).origin!==tab.origin) return}catch{return}
     for(const other of this.#tabs.values()){
       this.#forget(other)
       if(other!==tab) void other.window.close().catch(()=>{})
@@ -95,14 +100,17 @@ export class LiveBrowser{
     const tabs=[...this.#tabs.values()].map(({id,origin})=>({tab:id,site:origin}))
     return result({active:this.#active?.id||null,tabs},detail||'Listed live tabs')
   }
-  #part(tab,offset,limit,detail,reviewed=false,manual=false){
+  #part(tab,offset,limit,detail,reviewed=false,manual=false,recovery){
     this.#ensure(tab)
     const view=tab.view
     requireThat(view && tab.serial===tab.window.serial && tab.window.readable,400,'Inspect the active tab again.')
     requireThat(Number.isSafeInteger(offset) && offset>=0 && (!offset || offset<view.controls.length),400,invalid)
     const data={untrusted:'visible website content',site:tab.origin,tab:tab.id,
       ...(manual?{ownerChoice:'The owner replaced your proposed action with a different click. Verify the resulting page. Never repeat your proposed action.'}:{}),
-      ...(reviewed?{handoff:this.mode==='background'?
+      ...(recovery?{actionStatus:recovery==='uncertain'?
+        'The action might have run. Inspect the current result. Do not repeat it or assume it succeeded.':
+        'The proposed action did not run. Discard its reference. Use the current page and request fresh approval for any further changes.'}:{}),
+      ...(reviewed?{handoff:recovery?'Control returned from the owner. Verify the visible result.':this.mode==='background'?
         'The owner may have acted in this tab. Inspect the current public result. Any prior proposal was skipped. Do not repeat it.':
         'Control returned. No private step was observed or verified.'}:{}),controls:[]}
     let size=JSON.stringify(data).length+55
@@ -130,7 +138,7 @@ export class LiveBrowser{
     if(manual) observation.manualChoice=true
     return observation
   }
-  async #control(tab,opening){
+  async #control(tab,opening,recovery){
     // The paused owner gets a separate set of one-use references in the same
     // tab. No actor can reuse the planner's old snapshot after handback.
     const {window,controls}=tab,{page}=window
@@ -182,7 +190,7 @@ export class LiveBrowser{
       const {op}=input
       if(op==='inspect'){
         keys(input,[])
-        return inspect(true)
+        return inspect(true,true)
       }
       requireThat(!privatePage && serial===window.serial && window.readable,409,unavailable)
       if(op==='navigate' || op==='history'){
@@ -210,7 +218,7 @@ export class LiveBrowser{
         guard()
         await page.waitForLoadState('domcontentloaded')
       }
-      return inspect(true)
+      return inspect(true,true)
     }
     const surface=async input=>{
       guard()
@@ -223,10 +231,13 @@ export class LiveBrowser{
       }finally{pending=undefined}
     }
     try{
-      if((await inspect(false,opening)).private) return false
+      if((await inspect(false,true)).private) return false
+      const reason=recovery==='uncertain'?'The last action may have run. Check the result before handing back. ':
+        recovery==='unstable'?'The page was still changing. Check the current tab before handing back. ':
+        recovery?'The page changed. The proposed action was skipped. Review the current tab. ':'The agent is paused. '
       await this.ask({kind:'browser',browserMode:'background',origin:tab.origin,liveTab:tab.id,surface,
         action:'Use tab '+tab.id,
-        message:'The agent is paused. Use the public controls here. Keep private information out of this tab. When you hand back, visible public content is shared with '+this.provider+'.'},window.signal)
+        message:reason+'Use the public controls here. Keep private information out of this tab. When you hand back, visible public content is shared with '+this.provider+'.'},window.signal)
       return !privatePage
     }finally{
       open=false
@@ -256,31 +267,47 @@ export class LiveBrowser{
     }
     return result({site:tab.origin,handoff:'The owner returned from a separate browser. No action, private content or outcome was observed. Task tabs for this site closed. Do not repeat the step or reopen this site.'},'You handed back to Agent',true)
   }
-  async #snapshot(tab,limit,detail,{handoff=false,opening=false,manual=false}={}){
+  async #snapshot(tab,limit,detail,{handoff=false,opening=false,manual=false,recovery}={}){
     this.#ensure(tab)
     // A manual launch goes directly to the owner's public-page checks.
     // Taking over from an agent still requires a current public snapshot.
     let humanFirst=opening || handoff
-    const allowed=opening || handoff && tab.view && !tab.view.private && tab.window.readable && tab.serial===tab.window.serial
+    const allowed=opening || handoff && tab.view && !tab.view.private && tab.window.readable &&
+      (tab.serial===tab.window.serial || this.mode==='background')
     const before=tab.window.serial
     this.#forget(tab)
     await tab.window.page.bringToFront()
     let reviewed=false
     for(;;){
       this.#ensure(tab)
-      if(!humanFirst && tab.window.readable){
-        const serial=tab.window.serial
-        const view=await tab.controls.inspect()
-        this.#ensure(tab)
-        if(!view.private && serial===tab.window.serial && tab.window.readable){
-          tab.view=view
-          tab.serial=serial
-          return this.#part(tab,0,limit,reviewed?'You handed back tab '+tab.id:detail,reviewed,manual)
+      let unstable=false
+      // A search result or delayed redirect can replace the document
+      // after DOMContentLoaded, including during a handback. Read again
+      // in the same approved tab only. Never replay a navigation or edit.
+      if(!humanFirst){
+        for(let attempt=0;tab.window.readable;attempt++){
+          this.#ensure(tab)
+          const serial=tab.window.serial
+          let view
+          try{view=await tab.controls.inspect()}
+          catch(error){
+            if(!(error instanceof Problem && error.status===409)) throw error
+          }
+          this.#ensure(tab)
+          if(view?.private || !tab.window.readable) break
+          if(view && serial===tab.window.serial){
+            tab.view=view
+            tab.serial=serial
+            return this.#part(tab,0,limit,reviewed?'You handed back tab '+tab.id:detail,reviewed,manual,recovery)
+          }
+          if(attempt>=2){unstable=true;break}
+          tab.controls.clear()
+          await delay(100*(attempt+1),undefined,{signal:tab.window.signal})
         }
       }
       this.#forget(tab)
       if(this.mode==='background'){
-        if(allowed && !reviewed && await this.#control(tab,opening)){
+        if((unstable || allowed && !reviewed) && await this.#control(tab,opening,unstable?'unstable':recovery)){
           humanFirst=false
           reviewed=true
           this.revision++
@@ -314,7 +341,7 @@ export class LiveBrowser{
       }
       if(op==='open'){
         keys(input,['url'])
-        // The owner submitted this exact address in Browsers. No other
+        // The owner submitted this exact address in Remotes. No other
         // navigation, including a later agent open, inherits that decision.
         const manual=this.version===0 && this.manualStart!==undefined && input.url===this.manualStart
         let url=manual?browserPage(input.url):publicPage(input.url)
@@ -324,9 +351,9 @@ export class LiveBrowser{
         const response=manual?{browserMode:'background'}:await this.ask({kind:'approval',origin:url.origin,action:'Open '+url.href,
           browserMode:this.mode||'background',...(!this.mode?{canOpenWindow}:{}),
           message:'This site can run scripts and contact other sites. '+this.provider+
-            ' can read visible content. Review each change here. The active public background tab may stay open in Browsers after this task. '+
+            ' can read visible content. Review each change here. The active public tab may stay open in Remotes after this task. '+
             (this.mode==='visible'?'The agent may see signed-in pages after handback.':
-              'Private steps require a separate browser in background mode.'+(canOpenWindow?' Choose a window for same-tab takeover, which can share signed-in content after handback.':''))})
+              'Use your own browser for private steps.')})
         this.mode??=response.browserMode||'background'
         this.claim(this.mode)
         this.version++
@@ -405,8 +432,15 @@ export class LiveBrowser{
         requireThat(typeof text==='string' && text.length<=180 && text.trim() && text.isWellFormed() &&
           !/[\p{C}\u2028\u2029]/u.test(text) && !sensitive(text) &&
           !/(?:\d[ ().+-]*){9}|@\w|:\/\//u.test(text.normalize('NFKC')),400,invalid)
-      requireThat(tab.view && tab.window.readable && tab.serial===tab.window.serial,400,'Inspect the active tab again.')
-      const {role,label}=await tab.controls.describe(command)
+      const refresh=()=>this.#snapshot(tab,limit,'Page changed before the action. Checked the updated tab.',{recovery:'refresh'})
+      if(!tab.view || !tab.window.readable || tab.serial!==tab.window.serial) return await refresh()
+      let description
+      try{description=await tab.controls.describe(command)}
+      catch(error){
+        if(!(error instanceof Problem && error.status===409)) throw error
+        return await refresh()
+      }
+      const {role,label}=description
       const action=(op==='click'?'Click ':op==='select'?'Select in ':'Fill ')+role+' “'+label+'”'+
         (op==='click'?'':' with “'+input.value+'”')
       requireThat(action.length<=500,400,'Shorten the proposed value so it fits in the review.')
@@ -431,11 +465,19 @@ export class LiveBrowser{
       this.revision++
       if(decision.decision==='takeover') return await this.#snapshot(tab,limit,'',{handoff:true})
       const manual=background && decision.decision==='click'
-      requireThat((decision.decision==='approve'||manual) && tab.window.readable && tab.serial===tab.window.serial,409,unavailable)
-      if(manual) await tab.controls.manual(decision.ref)
-      else await tab.controls.perform(command)
+      requireThat(decision.decision==='approve'||manual,409,unavailable)
+      const review=recovery=>this.#snapshot(tab,limit,'',{handoff:true,recovery})
+      if(!tab.window.readable || tab.serial!==tab.window.serial) return await review('changed')
+      try{
+        if(manual) await tab.controls.manual(decision.ref)
+        else await tab.controls.perform(command)
+      }catch(error){
+        if(!(error instanceof Problem && error.status===409)) throw error
+        return await review(error.dispatched?'uncertain':'changed')
+      }
       this.#ensure(tab)
-      await tab.window.page.waitForLoadState('domcontentloaded')
+      try{await tab.window.page.waitForLoadState('domcontentloaded')}
+      catch{return await review('uncertain')}
       return await this.#snapshot(tab,limit,manual?'You chose a different button in '+tab.id:
         ({click:'Clicked a control',fill:'Filled a field',select:'Selected an option'})[op]+' in '+tab.id,{manual})
     }catch(error){

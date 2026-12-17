@@ -133,7 +133,87 @@ async function task(page){
   await page.locator('#live-work').filter({hasText:'Stopped'}).waitFor()
   await fit(page)
 }
+// Exercise the save callback separately from the desktop and encrypted
+// transcript adapters, including a delayed first write and a rejected update.
+async function sharedTask(){
+  const page=await browser.newPage({offline:true,serviceWorkers:'block'})
+  page.setDefaultTimeout(4500)
+  page.on('pageerror',error=>errors.push(error.message))
+  await page.route('**/*',route=>{
+    const url=route.request().url()
+    if(url===origin+'/') return route.fulfill({contentType:'text/html',body:'<main><header></header></main><dialog></dialog>'})
+    if(url===origin+'/assist.js') return route.fulfill({path:'web/assist.js'})
+    return route.abort()
+  })
+  await page.goto(origin)
+  await page.evaluate(async()=>{
+    const {assistancePanel}=await import('/assist.js')
+    const session={id:'demo',sender:'owner',active:true,agent:true,automation:true,until:Date.now()+60000}
+    const image=document.createElement('canvas').toDataURL('image/jpeg')
+    const f=window.fixture={writes:[],operations:[],opened:[]}
+    const dialog=document.querySelector('dialog')
+    const panel=assistancePanel({
+      state:()=>({self:'owner',assistance:{session,canRequest:true,available:true}}),
+      $:s=>document.querySelector(s),chatId:()=>'approved',icon:()=>'',esc:String,
+      button:(op,name,_,id)=>'<button data-do="'+op+'" data-id="'+id+'">'+name+'</button>',
+      modal:(_,html)=>{dialog.innerHTML=html;dialog.showModal()},close:()=>dialog.close(),
+      toast:message=>{f.message=message},refresh:()=>{},
+      api:async(_,request)=>{
+        if(request.op==='frame') return {image,work:session.work}
+        f.operations.push(request.op)
+        session.work={chatId:request.chatId,stage:request.op==='takeover'?'waiting':request.op==='stopGoal'?'stopped':'running',
+          steps:1,application:'Calendar',detail:'Checked',controls:['Private label'],image}
+        return {ok:true,work:session.work}
+      },
+      canSaveScreenChat:()=>!f.busy,
+      screenChat:async value=>{
+        f.writes.push(value)
+        if(f.writes.length===1) await new Promise(resolve=>{f.release=resolve})
+        if(f.writes.length===2) throw Error()
+      },
+      openScreenChat:id=>{f.opened.push(id)}
+    })
+    document.addEventListener('click',({target})=>panel.command(target.dataset.do,target.dataset.id))
+    panel.status()
+  })
+  await page.waitForFunction(()=>document.getElementById('live-frame')?.naturalWidth)
+  await action(page,'task').click()
+  assert(!await page.isChecked('#live-save-chat'))
+  await page.check('#live-save-chat')
+  await page.fill('#live-goal','Show the month')
+  // A new agent turn arrives while the dialog is open. Do not silently
+  // start a task without the requested save or displace the existing turn.
+  await page.evaluate(()=>{fixture.busy=true})
+  await action(page,'goal').click()
+  await page.locator('#live-save-hint').waitFor()
+  assert(await page.isDisabled('#live-save-chat'))
+  assert.equal(await page.inputValue('#live-goal'),'Show the month')
+  assert.deepEqual(await page.evaluate(()=>fixture.operations),[])
+  await page.evaluate(()=>{fixture.busy=false;document.querySelector('dialog').close()})
+  await action(page,'task').click()
+  await page.fill('#live-goal','Show the month')
+  await page.check('#live-save-chat')
+  await action(page,'goal').click()
+  await action(page,'takeover').click()
+  await action(page,'resumeGoal').waitFor()
+  assert.equal(await page.evaluate(()=>fixture.writes.length),1)
+  await page.evaluate(()=>fixture.release())
+  await action(page,'save-chat').click()
+  await action(page,'open-chat').click()
+  await action(page,'resumeGoal').click()
+  await action(page,'stopGoal').click()
+  await page.waitForFunction(()=>fixture.writes.at(-1)?.stage==='stopped')
+  const {operations,writes,opened}=await page.evaluate(()=>fixture)
+  assert.deepEqual(operations,['goal','takeover','resumeGoal','stopGoal'])
+  assert.deepEqual(opened,['approved'])
+  assert.deepEqual(writes.map(w=>w.stage),['running','waiting','waiting','running','stopped'])
+  assert.equal(new Set(writes.map(w=>w.taskId)).size,1)
+  assert(writes.every(w=>w.taskId && w.chatId==='approved' && w.text==='Show the month' && w.target==='mac' &&
+    !Object.hasOwn(w,'controls') && !Object.hasOwn(w,'image')))
+  await page.close()
+}
 try{
+  await sharedTask()
   {
     const page=await desktop('linux')
     await page.setViewportSize({width:1110,height:740})
@@ -208,6 +288,56 @@ try{
   await p.locator('#live-frame').waitFor({state:'detached'})
   await action(p,'stop').click()
   await done(p)
+  // The deep link is navigation only. The machine must independently
+  // approve the request before it can send a frame or allow an app task.
+  const remotes=await desktop('macos')
+  await remotes.evaluate(()=>window.lumaNavigate('desktops'))
+  const cards=remotes.locator('#desktops')
+  const machine=cards.locator('li').filter({hasText:'Desk & Studio'})
+  await machine.waitFor()
+  assert.equal(new URL(remotes.url()).pathname,'/remotes/desktops')
+  assert.deepEqual(await remotes.evaluate(()=>fixture.calls),[])
+  assert(await cards.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  await machine.getByRole('button',{name:'Request control'}).click()
+  await machine.getByRole('button',{name:'Cancel request'}).waitFor()
+  assert.equal(await remotes.locator('#live-frame').count(),0)
+  await remotes.evaluate(()=>fixture.approve())
+  await refresh(remotes)
+  await remotes.waitForFunction(()=>document.getElementById('live-frame')?.naturalWidth===320)
+  await machine.getByRole('button',{name:'View screen'}).click()
+  await remotes.locator('#live-assist.expanded').waitFor()
+  await action(remotes,'zoom').click()
+  await action(remotes,'task').click()
+  await remotes.getByRole('checkbox',{name:'Save task, app name and progress in a new chat'}).waitFor()
+  assert.equal(await remotes.isChecked('#live-save-chat'),false)
+  await remotes.check('#live-save-chat')
+  await remotes.fill('#live-goal','Open the month')
+  await action(remotes,'goal').click()
+  await action(remotes,'open-chat').click()
+  await remotes.locator('#content').getByText('Open the month',{exact:true}).first().waitFor()
+  await action(remotes,'takeover').click()
+  await action(remotes,'resumeGoal').click()
+  await action(remotes,'stopGoal').click()
+  await remotes.locator('#content').getByText('Calendar · Stopped · 1 step',{exact:true}).waitFor()
+  await remotes.evaluate(()=>{
+    const chatId=fixture.a.session.work.chatId
+    fixture.state.chatSessions=[{state:'running',chatId,turnId:crypto.randomUUID(),target:'desk',accountId:'owner',self:'mac'}]
+  })
+  await refresh(remotes)
+  await remotes.locator('#session-stop').waitFor()
+  await remotes.evaluate(()=>window.lumaNavigate('desktops'))
+  await action(remotes,'task').click()
+  await remotes.locator('#live-save-hint').waitFor()
+  assert(await remotes.isDisabled('#live-save-chat'))
+  assert.match(await remotes.innerText('dialog[open]'),/Open the month/)
+  await remotes.keyboard.press('Escape')
+  await machine.getByRole('button',{name:'Stop sharing'}).click()
+  await remotes.locator('#live-frame').waitFor({state:'detached'})
+  const operations=await remotes.evaluate(()=>fixture.calls.filter(d=>d.op!=='frame'))
+  assert.deepEqual(operations.map(d=>d.op),['request','goal','takeover','resumeGoal','stopGoal','stop'])
+  assert(operations.every(c=>c.target==='desk'))
+  assert(operations.slice(1,5).every(c=>c.chatId===operations[1].chatId && c.id==='view'))
+  await done(remotes)
   const manual=await desktop('macos',true)
   await mascot(manual,'#session-bar','handback')
   await manual.locator('#handoff-request').press('Enter')

@@ -17,11 +17,13 @@ await portalFixture(async({hub,cloud,web,page,chats,chatId,turnId,open,refresh,s
   const turn={chatId,turnId,target:'mac',state:'complete',updatedAt:new Date().toISOString(),hadAgent:true,
     agent:{provider:'Model',steps:[],files}}
   cloud.services.assistance.status=()=>screen?{available:true,session:{id:'fixture',sender:web.id}}:{available:false}
+  hub.ai.info=()=>({name:'Screen model',enabled:true,local:false})
   hub.state=id=>{
     const s=state(id)
     if(id===web.id){
       if(member) s.account={...s.account,role:'member'}
       s.agent={...agent}
+      s.canThink=true
       s.chatSessions=[turn]
     }
     return s
@@ -46,29 +48,37 @@ await portalFixture(async({hub,cloud,web,page,chats,chatId,turnId,open,refresh,s
   const selection=()=>editor.evaluate(e=>[e.value,e.value.slice(e.selectionStart,e.selectionEnd),e.selectionDirection])
   const summary='Summarize its main points in this chat.'
   const prompt=file=>'Read the chat file "'+file.name+'" as data. '+summary
-  const disclosure=async()=>assert.match(await page.innerText('#external-model'),
-    /Luma Intelligence sends your prompt, recent messages and tool results to Model, your selected provider on Linux host[.]/)
+  const noDisclosure=async()=>{
+    assert(await page.isHidden('#external-model'))
+    assert.equal(await page.textContent('#external-model'),'')
+    assert.doesNotMatch(await editor.getAttribute('aria-describedby')||'',/external-model/)
+  }
   const checkDraft=async file=>{
     await page.locator('#text:focus').waitFor()
     assert.equal(await page.locator('#agent-mode').count(),0)
     assert.equal(await page.locator('dialog[open]').count(),0)
     assert.deepEqual((await selection()).slice(0,2),[prompt(file),summary])
-    await disclosure()
+    await noDisclosure()
     assert.equal(await page.inputValue('#target'),'mac')
   }
   await page.goto(site+'/workspace')
   await settled()
   await open(chatId)
   const saved=history().revision
-  await disclosure()
+  await noDisclosure()
+  await editor.fill('Control Mac: next')
+  assert(await page.isVisible('#external-model'))
+  assert.match(await page.textContent('#external-model'),/Screen model can receive screen instructions/)
+  assert.match(await editor.getAttribute('aria-describedby'),/external-model/)
   await editor.fill('Keep this draft')
+  await noDisclosure()
   await editor.evaluate(el=>el.setSelectionRange(0,4,'backward'))
   await inline.click()
   await hint.filter({hasText:'composer'}).waitFor()
   assert(await ask.isDisabled())
   await ask.press('Enter')
   assert.deepEqual(await selection(),['Keep this draft','Keep','backward'])
-  await disclosure()
+  await noDisclosure()
   assert.equal(calls.length,1)
   await page.keyboard.press('Escape')
   await editor.fill('')
@@ -77,7 +87,7 @@ await portalFixture(async({hub,cloud,web,page,chats,chatId,turnId,open,refresh,s
   await ask.press('Enter')
   await hint.filter({hasText:'file changed'}).waitFor()
   assert.equal(await editor.inputValue(),'')
-  await disclosure()
+  await noDisclosure()
   changed=false
   hold=Promise.withResolvers()
   await ask.click()
@@ -92,7 +102,7 @@ await portalFixture(async({hub,cloud,web,page,chats,chatId,turnId,open,refresh,s
   await ask.click()
   await hint.filter({hasText:'completed reply'}).waitFor()
   assert.equal(await editor.inputValue(),'')
-  await disclosure()
+  await noDisclosure()
   await page.keyboard.press('Escape')
   turn.state='complete'
   turn.agent.resume=true

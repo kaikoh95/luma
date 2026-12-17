@@ -499,7 +499,15 @@ try{
     }
     return value
   }
+  const expandActivity=async()=>{
+    const latest=page.locator('.chat-turn:last-child')
+    const card=latest.locator('.agent-trace')
+    await card.waitFor({state:'attached'})
+    if(await latest.locator('.run-progress:not([open])').count()) await latest.locator('.run-progress>summary').click()
+    if(!await card.evaluate(node=>node.open)) await card.locator('>summary').click()
+  }
   await send('Prepare the report')
+  await expandActivity()
   await page.waitForSelector('.agent-trace .running')
   assert.equal(requests.at(-1).agent,true)
   await page.waitForSelector('.agent-machine')
@@ -542,6 +550,7 @@ try{
   await page.waitForSelector('.agent-file')
   await page.reload()
   await page.waitForSelector('.agent-file')
+  await expandActivity()
   await see('.agent-usage summary','Run usage')
   assert.equal(await page.locator('.agent-trace li.done').count(),2)
   await usageToggle.press('Space')
@@ -873,9 +882,13 @@ try{
   await see('#session-state','Running')
   // Use the actual coordinator counters after restoring its normal summaries.
   const newest='.chat-turn:last-child .agent-usage'
+  await expandActivity()
   await see(newest+' summary','No completed calls yet')
+  await page.click('#composer .la-more')
+  await page.click('#session-steer')
   await send('Follow the new instructions')
   await see('.answer','Agent finished Follow the new instructions')
+  await expandActivity()
   await see(newest+' summary','Run usage')
   const actual=app.hub.sessions.list('mac').find(row=>row.turnId===requests.at(-1).turnId).agent.usage
   assert.equal(actual.calls,1)
@@ -889,7 +902,9 @@ try{
   await page.waitForSelector('#session-bar',{state:'hidden'})
   await click('new')
   await send('Agent: Prepare the report')
+  await expandActivity()
   await page.waitForSelector('.agent-trace .running')
+  await page.click('#decision-steer')
   await send('Skip the proposed action')
   await see('.answer','Agent finished Skip the proposed action')
   await page.waitForSelector('.agent-trace .failed')
