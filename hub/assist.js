@@ -234,7 +234,7 @@ export class Assistance {
     s.manual=true
     s.agent=s.automation=s.canAutomate=s.terminalV1=s.terminalOffer=s.inventoryV1=false
     s.plan=s.review=s.match=s.offered=null
-    if(s.task?.running || s.task?.status()?.stage==='waiting') s.task.stop()
+    if(s.chatControl || s.task?.running || s.task?.status()?.stage==='waiting' || s.task?.queue().length) s.task.stop()
   }
   expire(){
     if(this.interruption?.until<=this.now()) this.interruption=undefined
@@ -376,8 +376,11 @@ export class Assistance {
       throw new Problem(403,'Detach tmux first.')
     let command
     const hash=v=>typeof v==='string' && /^[0-9a-f]{64}$/.test(v)
-    if(op==='frame') command={op}
-    else if(op==='locate' || op==='pressLabel'){
+    if(op==='frame'){
+      if(raw.taskOnly===true) requireThat(raw.checkOnly===true && !s.manual && !s.taskPaused && s.agent &&
+        s.automation && this.adapter.automation && !this.attached(s) && !s.terminalBusy,403,'App tasks are off.')
+      command={op}
+    }else if(op==='locate' || op==='pressLabel'){
       requireThat(!s.taskPaused && s.agent && this.adapter.namedButtons!==false && typeof raw.label==='string' &&
         raw.label.trim() && raw.label.length<=96 && !/[\p{C}]/u.test(raw.label),403,'Review a visible button first.')
       if(op==='pressLabel') requireThat(hash(raw.signature) && s.match?.signature===raw.signature &&

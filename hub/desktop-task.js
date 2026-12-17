@@ -125,6 +125,7 @@ export function desktopControls(service,row,revision,signal){
     async run(tool,input){
       const s=current()
       requireThat(s,400,'Open the selected desktop in Remotes and enable app tasks for this screen.')
+      if(tool==='desktop.inspect') requireThat(!Object.keys(input).length,400,'Inspect takes no arguments.')
       if(tool==='desktop.inspect' && !lease){
         s.task??=new DesktopTask(service,s)
         lease=await s.task.acquire(row.chatId,AbortSignal.any([signal,s.cancel.signal]))
@@ -149,7 +150,6 @@ export function desktopControls(service,row,revision,signal){
           controls:validControls(state,approved?.scope,approved?.application)}
       }
       if(tool==='desktop.inspect'){
-        requireThat(!Object.keys(input).length,400,'Inspect takes no arguments.')
         view=undefined
         try{view=await read()}catch{throw new Problem(400,'The current app controls could not be read. Check the sharing desktop.')}
         if(unconfirmed && (unconfirmed.grant!==s || unconfirmed.scope!==view.scope)){
@@ -508,10 +508,11 @@ export class DesktopTask {
       run.validate(data)
       const used=this.running || this.status()?.stage==='waiting' || this.s.chatControl || this.#pending.length
       if(!used){
+        const result=run.handle(data)
         this.current=run
-        return run.handle(data)
+        return result
       }
-      requireThat(!this.s.nativeTask && this.status()?.chatId!==data.chatId &&
+      requireThat(!this.s.nativeTask && this.status()?.chatId!==data.chatId && this.s.chatControl?.chatId!==data.chatId &&
         !this.#pending.some(task=>task.chatId===data.chatId),409,'This task already has desktop control or a queue position.')
       requireThat(this.#pending.length<16,409,'The desktop queue is full.')
       this.#pending.push({op:'goal',chatId:data.chatId,text:data.text,vision:data.vision})

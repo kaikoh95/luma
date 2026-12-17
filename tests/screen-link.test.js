@@ -5,6 +5,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {test} from 'node:test'
 import {fixture} from './cloud-fixture.js'
 import {Assistance} from '../hub/assist.js'
+import {DesktopTask} from '../hub/desktop-task.js'
 import {Hub} from '../hub/core.js'
 import {LinkedMac} from '../hub/linked.js'
 
@@ -349,4 +350,50 @@ test('a delivered activation with a lost reply is never replayed and can be chec
   assert.equal(service.session.id,id)
   service.stop()
   await completed
+})
+
+test('the paired receiving desktop can pause and hand back the exact active chat control',async t=>{
+  const {coordinator,web,host,trust,poll,request}=await linkedMac(t)
+  const scope='a'.repeat(64),signature='b'.repeat(64),image='data:image/jpeg;base64,/9j/Af/Z'
+  const actions=[]
+  host.adapter=Object.assign(async cmd=>{
+    actions.push(cmd.op)
+    if(cmd.op==='frame') return {ok:true,image}
+    if(cmd.op==='inspect') return {ok:true,application:'Studio',scope,controls:[{label:'Next',role:'button',signature}]}
+    return {ok:true}
+  },host.adapter)
+  coordinator.hub.agent.state=()=>({runRevision:'fixture'})
+  trust(true,true)
+  const {id}=await request(web.id)
+  await host.confirmIndicator(id)
+  const initial=poll()
+  const frame=web.call('assist',{op:'frame',id})
+  await initial
+  const publishing=poll()
+  await frame
+  const s=coordinator.session,chatId=randomUUID()
+  s.task=new DesktopTask(coordinator,s)
+  const lease=await s.task.acquire(chatId,s.cancel.signal)
+  await publishing
+  const control=(op,chat=chatId)=>host.handle('mac',{op,id,chatId:chat})
+  await control('takeover')
+  assert.equal(lease.paused,true)
+  await poll()
+  assert.equal(host.status('mac').session.control.stage,'waiting')
+  await assert.rejects(host.receive(host.session,{op:'inspect'}),{status:403})
+  await assert.rejects(host.receive(host.session,{op:'frame',checkOnly:true,taskOnly:true,vision:true}),{status:403})
+  assert.equal(host.status('mac').session.id,id)
+  await assert.rejects(control('resumeGoal',randomUUID()),{status:409})
+  await control('resumeGoal')
+  assert.equal(lease.paused,false)
+  const show=poll()
+  const fresh=coordinator.dispatch(s,{op:'inspect'})
+  await show
+  const observed=poll()
+  assert.equal((await fresh).application,'Studio')
+  assert.deepEqual(actions,['frame','inspect'])
+  await control('stopGoal')
+  assert.equal(coordinator.status(web.id).session.control,undefined)
+  await web.call('assist',{op:'stop',id})
+  await observed
 })

@@ -94,7 +94,7 @@ export class ScreenRelay {
     if(data.taskControl){
       const {op,chatId,before}=data.taskControl
       requireThat(s?.id===data.id && s.active && s.remote===host && host.device===device && host.instance===data.instance &&
-        device.accountId==='owner' && s.automation && !s.manual && s.task &&
+        device.accountId==='owner' && data.enabled===true && data.active===true && s.automation && !s.manual && s.task &&
         ['takeover','resumeGoal','stopGoal','moveGoal'].includes(op),403,'The desktop task is unavailable.')
       return s.task.handle({op,chatId,before})
     }
