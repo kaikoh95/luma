@@ -750,7 +750,7 @@ function syncBeamWorkflows(page=view.route()){
 }
 const beamChat=chatBeams({send:beamSend,portal:true,go:page=>view.go(page),context:()=>{
   const chat=activeChat()
-  return {chat,enabled:!!(chat && peer && latest?.account?.id==='owner' && (popup || !feed.hidden)),active:latest?.beamChats?.includes(chat)}
+  return {chat,scope:peer?.id,target:popup?.target||$('target').value||'mac',enabled:!!(chat && peer && latest?.account?.id==='owner' && (popup || !feed.hidden)),active:latest?.beamChats?.includes(chat)}
 }})
 const remotes=chatRemotes({
   context:()=>(popup || !feed.hidden) && peer && chats && latest?.self===peer.id &&

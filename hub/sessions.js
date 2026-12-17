@@ -848,7 +848,7 @@ export class ChatSessions {
     if(resumeTurnId) requireThat(prior && prior.turnId===resumeTurnId &&
       (prior.requestedTarget||prior.target)===target && this.summary(prior).agent?.resume,
       409,'This checkpoint changed. Reopen the original chat and check its machine.')
-    let manualContext,linkedHistory
+    let manualContext,linkedHistory,beamSteer
     if(steer===true){
       requireThat(!prior?.browserStart,409,'Use the browser handoff or stop this task before sending a new request.')
       requireThat(prior && previousTurnId===prior.turnId && current(this.summary(prior).state),409,'The task changed. Check its result before steering.')
@@ -870,6 +870,7 @@ export class ChatSessions {
         requireThat(this.hasCapacity(self),429,'Finish one of your active turns first.')
         linkedHistory=linkedContext(this,self,linkedPrior)
       }
+      if(!linkedPrior && agent && luma && target===baseId) beamSteer=this.hub.beams?.steering(chatId,prior.turnId)
       this.stop(prior)
     }else requireThat(!prior || !(background?current(this.summary(prior).state):busy(prior.state)),409,'This chat is working. Steer it or stop the current turn.')
     requireThat(this.hasCapacity(self),429,'Finish one of your active turns first.')
@@ -960,7 +961,7 @@ export class ChatSessions {
         const result=await this.metrics.track(self,chatId,'Chat',()=>{
           if(steps) return runWorkflow(this,row,steps,allowed)
           if(agent && !directPhone) return this.hub.agent.run(self,{text:query,context,knowledge,modelFirst,attachments,browserStart,
-            retainBrowser,held:continuation?.held,advise:input.advise,inventorySession:input.inventorySession},row,resumeTurnId?prior.agent:undefined)
+            retainBrowser,held:continuation?.held,beamSteer,advise:input.advise,inventorySession:input.inventorySession},row,resumeTurnId?prior.agent:undefined)
           row.usage=this.metrics.startRun(self,chatId)
           return this.hub.ask(self,{...input,text:query,context},knowledgeContext?universeGuide+'\n'+knowledgeContext:undefined)
         },{turn:row,agent,directPhone,deferRequest:browserOnly})

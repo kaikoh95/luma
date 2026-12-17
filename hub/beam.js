@@ -15,7 +15,8 @@ const text=(s,n=90)=>typeof s==='string'?s.replace(/[\p{C}]/gu,'').slice(0,n).to
 const clean=(s,n)=>text(s,n).replace(/\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b|\b\d{5,}\b|\b[A-Za-z0-9_-]{24,}\b/gi,'[redacted]')
 const browserLocations=[
   {id:'chrome',name:'Google Chrome',folder:'Google/Chrome',app:'Google Chrome.app'},
-  {id:'comet',name:'Comet',folder:'Perplexity/Comet',app:'Comet.app'}
+  // Comet's macOS native host lookup also checks Chrome's user host directory.
+  {id:'comet',name:'Comet',folder:'Google/Chrome',app:'Comet.app'}
 ]
 export const beamURL=raw=>beamAddress(raw)?.href
 
@@ -46,18 +47,18 @@ function view(value){
 }
 
 export class Beams {
-  constructor(hub,dir,{home=homedir(),platform=process.platform,chrome=true,location='/Applications'}={}){
-    Object.assign(this,{hub,dir,home,platform,location,chrome,links:new Map(),tabs:new Map(),queues:new Map(),
+  constructor(hub,dir,{home=homedir(),platform=process.platform,location='/Applications'}={}){
+    Object.assign(this,{hub,dir,home,platform,location,links:new Map(),tabs:new Map(),queues:new Map(),
       chats:new Map(),recordings:new Map()})
   }
   get profiles(){return this.hub.data.beams??={}}
   detected(){
     if(this.platform!=='darwin') return []
     return browserLocations.filter(b=>[this.location,join(this.home,'Applications')].some(path=>existsSync(join(path,b.app))))
-      .map(({id,name})=>({id,name,supported:id==='chrome' && this.chrome}))
+      .map(({id,name})=>({id,name,supported:true}))
   }
   async start(){
-    if(this.platform!=='darwin' || !this.chrome) return
+    if(this.platform!=='darwin') return
     const path=mkdtempSync(join(tmpdir(),'luma-beam-'))
     this.socketDir=path
     const route=join(path,'app.sock')
@@ -82,7 +83,7 @@ export class Beams {
     safeWrite(join(hostDir,beamHost+'.json'),JSON.stringify({name:beamHost,description:'Luma Beam native connection',
       path:launcher,type:'stdio',allowed_origins:[beamOrigin]}))
     this.enrollment={browser,code:String(randomInt(0,100000000)).padStart(8,'0'),expires:Date.now()+300000,attempts:0}
-    return {code:this.enrollment.code,expires:this.enrollment.expires,folder:fileURLToPath(new URL('../beam/',import.meta.url))}
+    return {browser:entry.name,code:this.enrollment.code,expires:this.enrollment.expires,folder:fileURLToPath(new URL('../beam/',import.meta.url))}
   }
   accept(socket){
     const timer=setTimeout(()=>socket.destroy(),4500)
@@ -92,7 +93,7 @@ export class Beams {
     beamPackets(socket,message=>{
       try{
         if(!link){
-          requireThat(message?.type==='hello' && idPattern.test(message.profile),403,'Connect Beam from its browser extension.')
+          requireThat(message?.type==='hello' && typeof message.profile==='string' && idPattern.test(message.profile),403,'Connect Beam from its browser extension.')
           const {profile}=message
           let known=this.profiles[profile]
           if(!known){
@@ -153,8 +154,10 @@ export class Beams {
     if(event==='frame' && tab.controller==='human' && !tab.private && typeof value==='string' &&
       value.length<=9300 && /^[A-Za-z0-9+/]+={0,2}$/.test(value)){
       const raw=Buffer.from(value,'base64')
-      if(raw[0]===255 && raw[1]===216 && raw.at(-2)===255 && raw.at(-1)===217)
-        tab.frame={data:value,until:Date.now()+18000}
+      if(raw[0]===255 && raw[1]===216 && raw.at(-2)===255 && raw.at(-1)===217){
+        const frame=tab.frame={data:value,until:Date.now()+18000}
+        setTimeout(()=>{if(tab.frame===frame) delete tab.frame},18000).unref()
+      }
       return
     }
     const recording=this.recordings.get(tab.key)
@@ -215,8 +218,13 @@ export class Beams {
       waiting:(this.queues.get(tab.key)||[]).slice(1).map(job=>job.owner),
       windowWaiting:(this.queues.get(tab.beam+':window:'+tab.window)||[]).slice(1).map(job=>job.owner)}
   }
+  steering(chat,run){
+    const tab=[...this.tabs.values()].find(t=>t.chat===chat && t.run===run && t.active)
+    if(tab) return {key:tab.key,run,version:tab.controlVersion||0,agent:tab.controller==='agent'}
+  }
   choose(chat,wanted){
     const choices=[...this.links.keys()]
+    requireThat(!wanted || typeof wanted==='string',400,'Choose a named Beam profile.')
     const explicit=wanted && Object.entries(this.profiles).filter(([id,p])=>id===wanted || p.name.toLowerCase()===wanted.toLowerCase())
     requireThat(!wanted || explicit.length===1,409,'Choose a named Beam from Remotes.')
     const beam=explicit?explicit[0][0]:[this.chats.get(chat),this.hub.data.beamDefault,...(choices.length===1?choices:[])].find(id=>choices.includes(id))
@@ -268,6 +276,7 @@ export class Beams {
     if(op==='takeover' || op==='private'){
       const wasPrivate=tab.private
       tab.controller='human'
+      tab.controlVersion=(tab.controlVersion||0)+1
       tab.private=wasPrivate || op==='private'
       delete tab.view
       delete tab.frame

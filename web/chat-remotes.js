@@ -155,6 +155,13 @@ export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browse
 
 export function chatBeams(options){
   const trigger=document.getElementById('use-beams')
+  if(!trigger) return {sync(){}}
+  const glyph=name=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">'+icons[name]+'</svg>'
+  const label=document.createElement('span')
+  label.textContent=trigger.textContent
+  trigger.replaceChildren(label)
+  trigger.insertAdjacentHTML('afterbegin',glyph('Layers3'))
+  trigger.insertAdjacentHTML('beforeend',glyph('ChevronRight'))
   let dialog
   trigger.onclick=async()=>{
     if(!options.context()?.enabled || document.querySelector('dialog[open]')) return

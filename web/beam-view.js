@@ -127,7 +127,7 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
       nodes.push(el('h2','Beam workflows'))
     }else{
       const browsers=el('div','','beam-card')
-      browsers.append(el('h2',state.machine||'Connected profiles'))
+      browsers.append(el('h2',state.machine||'Connected profiles'),el('p','These profiles run on this workspace’s coordinator.','meta'))
       for(const entry of state.beams){
         const profile=el('div','','beam-profile')
         profile.append(el('strong',entry.name),el('span',entry.browser+(entry.connected?' · Connected':' · Disconnected')+(entry.default?' · Default':''),'meta'))
@@ -148,13 +148,13 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
           browsers.append(button('Set up '+browser.name,action('install',{browser:browser.id},result=>{
             setup?.remove()
             setup=el('section','','beam-card')
-            setup.append(el('h2','Connect the browser profile'),el('p','In Chrome, open chrome://extensions. Turn on Developer mode, choose Load unpacked and select this folder.'),
-              el('code',result.folder),el('p','Open Luma Beam from Chrome’s Extensions menu and enter this five-minute code.'),
+            setup.append(el('h2','Connect the browser profile'),el('p','In '+result.browser+', open chrome://extensions. Turn on Developer mode, choose Load unpacked and select this folder.'),
+              el('code',result.folder),el('p','Open Luma Beam from the Extensions menu and enter this five-minute code.'),
               el('strong',result.code))
             host.append(setup)
           })))
         browsers.append(link(path(portal,'install'),'Beam installation'))
-        if(!state.browsers.some(entry=>entry.supported)) browsers.append(el('p','Beam setup is available in Google Chrome on a Mac running Luma.','meta'))
+        if(!state.browsers.some(entry=>entry.supported)) browsers.append(el('p','Beam setup is available in Google Chrome and Comet on a Mac running Luma.','meta'))
       }else browsers.append(link(path(portal,'beams'),'Manage Beam connections'))
       nodes.push(browsers)
       if(state.beams.some(entry=>entry.connected)) nodes.push(startForm(state))
@@ -213,7 +213,7 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
       actions.append(button('Verify correction and continue',action('replay',{id:claim.id,key:tab.key,verified:true},finishReplay)))
     if(!tab.run || tab.controller==='human')
       actions.append(button('Release tab',action('release',{key:tab.key},()=>{current=null;viewer.replaceChildren()})))
-    if(tab.private || view?.private) controls.append(el('p','Private step. Complete it in Chrome, then hand back.','meta'))
+    if(tab.private || view?.private) controls.append(el('p','Private step. Complete it in the browser, then hand back.','meta'))
     else if(view){
       if(view.pageText) controls.append(el('p',view.pageText,'beam-page-text'))
       for(const title of view.headings||[]) controls.append(el('p',title))
@@ -226,7 +226,7 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
         }
       }
     }
-    const note=el('p','For a visual preview, take over, open Luma Beam in Chrome, then review and send a preview of the current tab. Previews expire after 18 seconds.','meta')
+    const note=el('p','For a visual preview, take over, open Luma Beam in the browser, then review and send a preview of the current tab. Previews expire after 18 seconds.','meta')
     if(tab.uncertain) controls.append(el('p','Input was not confirmed. Inspect the current page before continuing.','meta'))
     if(frame) frame.removeAttribute('src')
     frame=undefined
@@ -267,16 +267,23 @@ export function beamDialog({send,context,portal=false,go}){
   const body=el('div')
   dialog.append(heading,button('Close',()=>dialog.close()),body)
   document.body.append(dialog)
-  let mounted,key
+  let mounted,key,scope,target
   function open(){
     if(!context()?.enabled || document.querySelector('dialog[open]')) return
-    key=context().chat
+    const state=context()
+    key=state.chat
+    scope=state.scope
+    target=state.target
     dialog.showModal()
+    if(target!=='mac'){
+      body.replaceChildren(el('p','Beam is available on your workspace’s coordinator Mac. Choose that Mac in chat to use Beam.'))
+      return
+    }
     mounted=mountBeams(body,{send,portal,go,embedded:true,chat:key})
   }
   dialog.addEventListener('close',()=>{mounted?.stop();mounted=undefined;body.replaceChildren()})
   return {open,sync(){
     const state=context()
-    if(dialog.open && (!state?.enabled || state.chat!==key)) dialog.close()
+    if(dialog.open && (!state?.enabled || (state.chat!==key || state.scope!==scope || state.target!==target))) dialog.close()
   }}
 }

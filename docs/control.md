@@ -135,3 +135,13 @@ Keep the original hub address when sharing a browser path. Browser history, relo
 The private browser listener accepts its verified numeric Tailscale address and checks the browser origin. The browser session is bound to the account, browser profile and originating Tailscale IP. A new hostname would require explicit host and origin support, plus a new browser invitation. Do not forward the local administrator dashboard.
 
 The simplest private design keeps downloads and control on Tailscale. People allowed to reach TCP 9443 can get packages before signing in. A friendly internal name could come from [MagicDNS](https://tailscale.com/docs/features/magicdns) with an explicit allowed hostname. Tailscale’s [publicly trusted HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) record device names in certificate transparency logs. The current installer uses no public DNS records, no certificate issuance and no [Funnel](https://tailscale.com/docs/features/tailscale-funnel).
+
+## Work in a browser tab with Luma Beam
+
+Beam connects a profile in Google Chrome or Comet to the Mac that hosts your workspace coordinator. After pairing your workspace, open **Remotes → Beams** in the Mac app and choose your browser. Open `chrome://extensions` in that browser, turn on Developer mode, and load the extension from the folder displayed by Luma. Open Beam from the browser's Extensions menu and enter the setup code from Luma.
+
+Grant site access in the extension, then choose **Use Beams** in a chat or open a tab from **Remotes → Beams**. Select the coordinator Mac in chat, ask Luma to use `@Beam`, and give it the page address. Use chat or voice to steer the current task; Luma checks the same Beam tab before acting. Use the mention picker to choose a specific connected profile. Only the owner account can use Beam.
+
+**Take over** brings the assigned tab to the foreground. **Private step** pauses page observation and input while you sign in or enter private information. Use **Hand back** once the tab is ready. To share an image, open Beam from the browser toolbar while that tab is active and review the preview before sending it. The viewer displays the shared image briefly. Closing the viewer leaves the tab and run open.
+
+Use **Record workflow** while you control a Beam tab. Review the starting address and ordered steps before saving. Text entry stays a manual step. Replay from **Workflows** opens a fresh tab and pauses when it reaches a manual step or the expected page changes. Use **Disconnect** to pause a profile's connection or **Revoke connection** to require pairing again.
