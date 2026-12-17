@@ -782,7 +782,11 @@ export function tasks({clientId, secret, supabase, origin, dir, store, receiveMs
       return reply(403)
     }
     try {
-      limit(proof('address', req.clientAddress || req.socket?.remoteAddress || 'local'), 480)
+      // One 32 MiB upload and download behind the same router need 86
+      // writes plus 430 sends, polls and replies. Reserve part of the
+      // Worker's 600 requests per minute for the new native write route.
+      const write=req.body?.op==='clipFile'
+      limit(proof(write?'clipAddress':'address', req.clientAddress || req.socket?.remoteAddress || 'local'), write?120:480)
       if (!/^application\/json(?:;|$)/i.test(h['content-type'] || '')) return reply(415)
       if (Number(h['content-length']) > maxResult + 1024) return reply(413)
       if (!valid(req.body)) return reply(400)

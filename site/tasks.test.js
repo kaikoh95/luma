@@ -253,3 +253,25 @@ test('one native pairing can send 86 clipboard chunks and is limited to 100 per 
   await request({op:'remove',...other})
   await pending
 })
+
+test('a phone and a second viewer behind one router can transfer a full clipboard attachment',async t=>{
+  const {request,key,route,receive}=await isolated(t)
+  const peer={key,pin:pin()}
+  await request({op:'activate',...route})
+  await request({op:'create',...peer})
+  await request({op:'activate',...peer})
+  async function transfer(op,pin){
+    const pending=request({op,pin,box:box()})
+    const {tasks:[task]}=await request(receive)
+    const result=box()
+    await request({op:'result',key,id:task.id,box:result})
+    assert.equal((await pending).box,result)
+  }
+  await transfer('send',route.pin)
+  for(let n=0;n<86;n++) await transfer('clipFile',route.pin)
+  for(let n=0;n<86;n++) await transfer('send',peer.pin)
+  // Both peers share the same address allowance, even for invalid routes.
+  for(let n=86;n<120;n++) await request({op:'clipFile',pin:pin(),box:box()},{},403)
+  await request({op:'clipFile',pin:peer.pin,box:box()},{},429)
+  await transfer('send',peer.pin)
+})
