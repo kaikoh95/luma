@@ -121,7 +121,7 @@ export async function workspaceSession(req,options){
   const config=settings(options)
   const s=await activeSession(req,config,options.origin)
   if(typeof s?.binding==='string' && /^[\w-]{43}$/.test(s.binding))
-    return {sub:workspaceSubject(config,s.sub),binding:s.binding,email:s.email,name:s.name,expires:s.exp*1000,...(config.acl?{jwt:s.jwt}:{})}
+    return {sub:workspaceSubject(config,s.sub),binding:s.binding,email:s.email,name:s.name,expires:s.exp*1000,...(config.acl?{jwt:s.jwt,universeScope:config.project.url+'/auth/v1/'+s.sub.slice(namespace(config.project).length)}:{})}
 }
 
 export async function universeSession(req,options){

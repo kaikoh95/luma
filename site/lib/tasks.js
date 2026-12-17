@@ -310,7 +310,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, receiveMs
     requireThat(s && s.expires > Date.now() && (!acl || s.jwt),401)
     requireThat(req.headers['x-luma-binding'] === s.binding)
     const user = {account:proof('account',s.sub), session:proof('session',s.binding), expires:s.expires}
-    return {user,jwt:s.jwt,email:s.email,name:s.name}
+    return {user,jwt:s.jwt,email:s.email,name:s.name,universeScope:s.universeScope}
   }
   async function remote(action) {
     try { return await action() }
@@ -558,6 +558,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, receiveMs
       checkOwner(entry,user.account)
       entry.name=auth.name
       entry.methods=methods
+      entry.universeAccount=typeof auth.universeScope==='string'?createHash('sha256').update(auth.universeScope).digest('base64url'):undefined
       entry.owner=user.account
       entry.email=typeof auth.email==='string'?auth.email.slice(0,320):undefined
       entry.until=Math.min(entry.until,user.expires,Date.now()+60000)
@@ -589,7 +590,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, receiveMs
     })
     deviceCodes.delete(code)
     return {id:machineId(key),email:entry.email,name:entry.name,
-      ...(entry.methods?{methods:entry.methods}:{}),...(registration?{key:registration,expires:untilRemoved}:{})}
+      ...(entry.methods?{methods:entry.methods}:{}),...(entry.universeAccount?{universeAccount:entry.universeAccount}:{}),...(registration?{key:registration,expires:untilRemoved}:{})}
   }
 
   async function run(req, res) {

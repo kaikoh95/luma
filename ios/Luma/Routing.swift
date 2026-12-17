@@ -10,7 +10,7 @@ enum LumaURL: Equatable {
     // by the caller, a note identifier or a query string into the web view.
     enum WorkspacePage: String, CaseIterable {
         case chat, chats, remotes, browsers = "remotes/browsers", desktops = "remotes/desktops"
-        case notes, newNote = "notes/new", goals, schedules, workflows, clipboard, advanced
+        case notes, newNote = "notes/new", goals, schedules, workflows, clipboard, universe, advanced
         case usage, settings, account, constellation, history, install
 
         var url: URL {

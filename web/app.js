@@ -7,6 +7,7 @@ import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountB
 import {clipboardPanel} from './workspace-clips.js'
 import {mountConductor,wakeLuma} from './conductor.js'
 import {workflowLibrary,referenceSource,mentionField,referenceReceipt} from './workflows.js'
+import {universeClient,universeHttp,universeReferences} from './universe-client.js'
 import {modelPicker,providerBadge} from './model-settings.js'
 import {agentPanel} from './agent.js'
 import {liveSessions,resumableSession,ownerRow as belongsToOwner,waitingChats,manualDevice} from './live-sessions.js'
@@ -15,7 +16,7 @@ import {readChats,mergeChats,linkedSession,linkedChatFeed,localConversation,proj
 import {localReader} from './local-snapshot.js'
 import {poolPanel} from './pool.js'
 import {tmuxReceipt,tmuxCard,chatReply,loadSessionView} from './tmux-card.js'
-import {ownerScreens,overlays,screenPath,parsePage,writeRoute,notePathId} from './routes.js'
+import {ownerScreens,overlays,screenPath,parsePage,writeRoute,notePathId,universePathId} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel,screenFor,desktopGuide,desktopBlocked,refreshDisplaySettings} from './assist.js'
 import {remoteHeader,remoteDesktops,desktopControl,linkedAutomation,workspaceHome,chartView,chatLibrary,pendingReview,mountSidebar,stopChatOnEscape,inputQueue,bannerStack,manualStep,connectionStep,nativeHints,validNativeStep,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,libraryHeader,libraryBlank,openingNotePage} from './sidebar.js'
@@ -141,7 +142,9 @@ function permissionContext(){
     eligible:(canUseAgent() || agent?.phoneOnly && belongsToOwner({},state)) && !input.dataset.reviewTarget && !row?.parentChatId && !row?.scheduleId && !row?.agentGoalId &&
       !row?.goalId && !(chatId && current?.automation)}
 }
-const references=referenceSource(()=>state,(query,signal)=>api('organizer',query,signal))
+const universe=universeClient(universeHttp('/v1/universe',()=>({Authorization:'Bearer '+token})))
+let universeView
+const references=referenceSource(()=>state,(query,signal)=>api('organizer',query,signal),(query,signal)=>universe.search(query,signal))
 const chatRefs=mentionField(input,{references,checkLength:false,buttonHost:$('#composer .flex'),
   enabled:()=>canUseAgent() && ['home','chat'].includes(view),
   machine:{
@@ -364,6 +367,10 @@ async function readState() {
       uploads.restore()
       chatRefs.restore()
     }else if(workflowScope(updated)!==workflowScope(state)) leaveNote()
+    if(state.cloud?.machineId!==updated.cloud?.machineId || state.cloud?.signedIn!==updated.cloud?.signedIn){
+      universe.lock()
+      if(universeView){universeView.dispose();universeView=undefined;sections.delete('page')}
+    }
     const previousDraft=firstDraft()
     state=updated
     if(previousDraft===screenDraft && firstDraft()===homeDraft && view==='home' &&
@@ -2356,6 +2363,7 @@ function useWorkflow(kind,brief,diagram){
 function pagePatch(){
   if(view!=='desktops') updateDesktops=null
   if(view!=='browsers' && browserPage){browserPage.dispose();browserPage=null}
+  if(view!=='universe' && universeView){universeView.dispose();universeView=undefined}
   if(view!=='workflows' && workflowPage){workflowPage.reset();workflowPage=null}
   if(view!=='activity') mountedActivity=null
   if(view!=='usage' && sections.delete('usage-chart')){
@@ -2390,6 +2398,19 @@ function pagePatch(){
     case 'pool': data=[state.pool,state.devices,state.assistance?.targets,!!state.assistance?.session,online,scopeOf(state)];break
   }
   const replace=changed('page',[view,data])
+  if(view==='universe' && replace) return ()=>{
+    content.replaceChildren()
+    import('./universe-page.js').then(({universePage})=>{
+      if(view!=='universe' || universeView) return
+      universeView=universePage(content,{client:universe,link:id=>'/universe'+(id?'/'+id:''),
+        navigate:id=>navigate('universe',id),
+        devices:()=>state.devices.filter(d=>d.platform!=='web' && !d.shared && d.accountId==='owner'),
+        deviceScope:()=>state.cloud?.machineId,
+        references:id=>(state.workflows||[]).filter(row=>universeReferences(JSON.stringify(row)).includes(id)).map(row=>row.name),
+        classify:id=>api('universe-classify',{id})})
+      universeView.show(universePathId(location.pathname))
+    }).catch(()=>{content.textContent='Could not load Universe. Reopen this page to try again.'})
+  }
   if(view==='install' && replace) return ()=>{
     media.prune()
     content.innerHTML='<div id="install-page"><div class="luma-skeleton page-load" role="status" aria-label="Loading downloads"></div></div>'
@@ -2491,7 +2512,7 @@ function pagePatch(){
   if(view==='workflows') return replace?()=>{
     if(!workflowPage){
       content.replaceChildren(document.createElement('div'))
-      workflowPage=workflowLibrary(content.firstChild,{libraryHeader,libraryBlank,notify:toast,use:useWorkflow,discover,
+      workflowPage=workflowLibrary(content.firstChild,{libraryHeader,libraryBlank,notify:toast,use:useWorkflow,discover,references,
         run:async(text,workflow)=>{
           if(view!=='workflows' || !online) throw Error('Reconnect to run this workflow.')
           const ref=await submitLuma(text,undefined,undefined,{workflow})
@@ -3066,7 +3087,7 @@ async function restoreRoute(){
     navigate('pool',null,false)
     return command(sheets.get(screen))
   }
-  navigate(screen,null,false)
+  navigate(screen,screen==='universe'?universePathId(location.pathname):null,false)
   if(screen==='browsers' && view===screen) writeRoute(screenPath(screen),true)
   if(screen==='notes') openLinkedNote()
 }
@@ -3195,7 +3216,8 @@ function navigate(next,id,push=true) {
     advancedMachine=id && desktopMachines().some(d=>d.id===id)?id:session?.active && session.hosting===false && session.target===target?target:'mac'
   }
   view=next
-  if(push) writeRoute(screenPath(next==='chat'?'home':next),false,next==='chat'?{chat:current.id}:null)
+  if(push) writeRoute(screenPath(next==='chat'?'home':next)+(next==='universe' && id?'/'+id:''),false,next==='chat'?{chat:current.id}:null)
+  if(next==='universe') universeView?.show(id)
   document.title=titles[next]?'Luma · '+titles[next]:'Luma'
   render(true)
   if(view==='advanced' && id && id===advancedMachine) $('#advanced-tmux').open=true
@@ -4253,7 +4275,7 @@ async function command(action,id='',checkpointId,pointer=false){
     case 'stop-turn':await interruptTurn(id,'stop');break
     case 'advanced-screen':return openScreenControls(id)
     case 'share-screen':return shareScreen()
-    case 'workflows': case 'overview': case 'chats': case 'browsers': case 'desktops': case 'advanced': case 'pool': case 'usage': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
+    case 'workflows': case 'overview': case 'chats': case 'browsers': case 'desktops': case 'universe': case 'advanced': case 'pool': case 'usage': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
       if(action==='chat' && view==='activity' && !historyList.some(c=>c.id===id)){
         const row=state.chatSessions?.find(s=>s.chatId===id)
         if(scheduledRow(row)) return openScheduled(row.chatId,row.turnId,row.scheduleId)

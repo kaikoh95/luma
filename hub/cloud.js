@@ -240,7 +240,7 @@ export class CloudTasks {
         (!entry.pool || this.workspace.pool(d)!==entry.pool)).map(d=>d.id)
       const previous=old?.machineId && old.machineId!==update.id?undefined:old?.localWork
       hub.data.cloud={...(old||{key:update.key,origin:site,expires:untilRemoved}),machineId:update.id,email,
-        name,methods,profileUpdated:Date.now(),
+        name,methods,universeAccount:credential.test(update.universeAccount||'')?update.universeAccount:undefined,profileUpdated:Date.now(),
         localWork:this.signedIn && previous?previous:localInventory(hub,previous)}
       if(unverified.length) hub.data.cloud.unverifiedChatLinks=unverified
       else delete hub.data.cloud.unverifiedChatLinks
@@ -585,6 +585,7 @@ export class CloudTasks {
       }
       case 'ask': return hub.sessions.ask(self,data)
       case 'agent': return hub.agent.handle(self,data,{signal})
+      case 'universeClassify': return hub.universe.classify(self,data.id)
       case 'sessions': return hub.sessions.handle(self,data,{signal})
       case 'inventory': return sessionInventory(hub,self,data,signal)
       case 'catalog': {

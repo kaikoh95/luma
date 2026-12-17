@@ -10,7 +10,7 @@ enum ScreenLink {
     WORKSPACE_BROWSERS("remotes/browsers"), WORKSPACE_DESKTOPS("remotes/desktops"),
     WORKSPACE_NOTES("notes"), WORKSPACE_NEW_NOTE("notes/new"), WORKSPACE_GOALS("goals"),
     WORKSPACE_SCHEDULES("schedules"), WORKSPACE_WORKFLOWS("workflows"), WORKSPACE_CLIPBOARD("clipboard"),
-    WORKSPACE_ADVANCED("advanced"), WORKSPACE_USAGE("usage"), WORKSPACE_SETTINGS("settings"),
+    WORKSPACE_UNIVERSE("universe"), WORKSPACE_ADVANCED("advanced"), WORKSPACE_USAGE("usage"), WORKSPACE_SETTINGS("settings"),
     WORKSPACE_ACCOUNT("account"), WORKSPACE_CONSTELLATION("constellation"),
     WORKSPACE_HISTORY("history"), WORKSPACE_INSTALL("install"),
     HOME("home", false), GOALS("goals", true), CLIPBOARD("clipboard", true),

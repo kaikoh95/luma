@@ -31,6 +31,8 @@ jobs:
         with:
           version: 2.109.0
       - name: Install migrations in a fresh local database
-        run: supabase db start
+        run: supabase start >/tmp/luma-supabase-start.log 2>&1
+      - name: Install Universe Storage policies
+        run: docker exec -i supabase_db_luma-standalone psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/universe-storage.sql
       - name: Verify the Luma schema
-        run: supabase db query --local --file supabase/tests/installation.sql
+        run: docker exec -i supabase_db_luma-standalone psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/tests/installation.sql

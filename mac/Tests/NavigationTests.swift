@@ -466,7 +466,7 @@ struct NavigationTests {
     }
 
     static func run() async throws {
-        let names = ["home", "overview", "chats", "browsers", "desktops", "pool", "goals", "clipboard", "schedules", "workflows", "activity", "notes", "advanced",
+        let names = ["home", "overview", "chats", "browsers", "desktops", "pool", "goals", "clipboard", "schedules", "workflows", "activity", "notes", "universe", "advanced",
                      "usage", "settings", "account", "install", "tailscale", "pair", "join"]
         precondition(Set(Screen.allCases.map(\.rawValue)) == Set(names))
         for name in names {
@@ -487,10 +487,10 @@ struct NavigationTests {
         checkRecordingMenus()
         let shortcuts = DashboardNavigation.sidebar
         precondition(shortcuts.map(\.page) == [.chats, .browsers, .notes, .goals, .schedules, .workflows, .clipboard,
-                                                .advanced, .usage, .overview])
+                                                .universe, .advanced, .usage, .overview])
         precondition(shortcuts.map(\.title) == ["Chats", "Remotes", "Notes", "Goals", "Schedules", "Workflows", "Clipboard",
-                                                 "Advanced", "Usage", "Workspace Home"])
-        precondition(shortcuts.map(\.key) == ["1","2","3","4","5","6","7","8","0","H"])
+                                                 "Universe", "Advanced", "Usage", "Workspace Home"])
+        precondition(shortcuts.map(\.key) == ["1","2","3","4","5","6","7","8","9","0","H"])
         precondition(shortcuts.map(\.detail) == shortcuts.map(\.key))
         precondition(shortcuts.allSatisfy { $0.modifiers == .command })
         for invalid in [

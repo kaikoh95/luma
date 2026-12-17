@@ -41,6 +41,8 @@ import { outline } from './outline.js'
 import { Schedules, unattended } from './schedules.js'
 import { Goals } from './goals.js'
 import {localModels} from './intelligence.js'
+import {universeRuntime} from './universe.js'
+import {universeGraphLimit,universeOriginalLimit} from '../web/universe-crypto.js'
 import { Hub, Problem, requireThat, secret } from './core.js'
 
 const root = fileURLToPath(new URL('../',import.meta.url))
@@ -202,6 +204,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   const sessions=hub.sessions=new ChatSessions(hub,metrics)
   const schedules=new Schedules(hub)
   const cloud=new CloudTasks(hub,{metrics,goals,schedules,assistance},cloudSend)
+  hub.universe=universeRuntime(hub,cloud)
   hub.workspaceOwner=id=>cloud.pairingOwner(id)
   hub.workspacePool=id=>cloud.workspace.pool(hub.clipOwner(id))
   if(nativeMac && assistAdapter?.begin) assistance.trustEligible=d=>
@@ -309,6 +312,50 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       const counter=last && Date.now()<last.end ? last : {n:0,end:Date.now()+60000}
       limits.set(key,counter)
       requireThat(++counter.n<=180,429,'Please wait a minute.')
+    }
+    const universe=/^\/v1\/universe(?:\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}))?$/.exec(path)
+    if(local && universe){
+      requireThat(req.headers.authorization==='Bearer '+token,401,'Reopen the dashboard from Luma on this computer.')
+      const {method}=req,id=universe[1]
+      requireThat(method==='GET' || method==='PUT' || id && method==='DELETE',405,'Unknown method.')
+      const {store,verify}=await hub.universe.connection(baseId)
+      if(!id && get) return store.read()
+      let data
+      if(method==='PUT'){
+        const type=id?'application/octet-stream':'application/json'
+        requireThat(req.headers['content-type']===type,415,'Check the Universe content type.')
+        const max=id?universeOriginalLimit+28:universeGraphLimit+256
+        let length=0
+        const chunks=[]
+        for await(const chunk of req){
+          length+=chunk.length
+          requireThat(length<=max,413,'This Universe upload is too large.')
+          chunks.push(chunk)
+        }
+        data=Buffer.concat(chunks,length)
+      }
+      try{
+        verify()
+        if(id){
+          if(method==='PUT') requireThat(data.length>=28,400,'Invalid Universe original.')
+          const file=await store.original(method,id,data)
+          verify()
+          if(file){
+            res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':file.length})
+            res.end(file)
+            return
+          }
+        }else{
+          let value
+          try{value=JSON.parse(data.toString())}catch{throw new Problem(400,'Invalid Universe update.')}
+          await store.write(value)
+          verify()
+        }
+        return {ok:true}
+      }catch(error){
+        if(error instanceof Problem) throw error
+        throw new Problem(error?.status||503,'Universe storage is unavailable. Try again.')
+      }
     }
     requireThat(get || req.method==='POST',405,'Unknown method.')
     const pair=!get && !local && path==='/v1/pair'

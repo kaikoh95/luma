@@ -3,7 +3,7 @@
 const paths=new Map([
   ['overview',''],['chat','chat'],['chats','chats'],['browsers','remotes/browsers'],['desktops','remotes/desktops'],
   ['organizer','notes'],['goals','goals'],
-  ['schedules','schedules'],['workflows','workflows'],['clips','clipboard'],['advanced','advanced'],
+  ['schedules','schedules'],['workflows','workflows'],['clips','clipboard'],['universe','universe'],['advanced','advanced'],
   ['usage','usage'],['settings','settings'],['account','account'],['machines','constellation'],['activity','history'],['install','install']
 ])
 const names=new Map([
@@ -17,15 +17,19 @@ for(const [page,slug] of paths){
   names.set(slug,page)
 }
 const validNote=/^(?:new|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i
+const validUniverse=/^(?:system|intelligence|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/
 export function workspacePath(page,id){
   const slug=paths.get(page)
   if(!slug) return '/workspace'
   const note=page==='organizer' && typeof id==='string' && validNote.test(id)
-  return '/workspace/'+slug+(note?'/'+id:'')
+  const universe=page==='universe' && typeof id==='string' && validUniverse.test(id)
+  return '/workspace/'+slug+(note||universe?'/'+id:'')
 }
 function parse(name){
   const page=names.get(name)
   if(page) return {page,path:workspacePath(page)}
+  const universe=/^universe\/(.+)$/.exec(name)?.[1]
+  if(universe && validUniverse.test(universe)) return {page:'universe',id:universe,path:workspacePath('universe',universe)}
   const id=/^(?:notes|organizer\/note)\/(.+)$/.exec(name)?.[1]
   if(id && validNote.test(id)) return {page:'organizer',id,path:workspacePath('organizer',id)}
 }

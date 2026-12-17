@@ -28,11 +28,13 @@ trap 'exit 1' INT TERM HUP
 if [[ -f "$base/google-client-id" ]]; then cp "$base/google-client-id" "$data/google-client-id"; fi
 if [[ ! -f "$base/supabase.json" ]]; then test -s "$data/google-client-id"; fi
 app="$stage/app"
-mkdir -p "$app/site/lib" "$app/site/public" "$stage/agents" "$stage/old"
+mkdir -p "$app/site/lib" "$app/site/public" "$app/hub" "$app/web" "$stage/agents" "$stage/old"
 cp -X scripts/portal-{web,tunnel}.sb "$app/"
 cp -X site/lib/*.js "$app/site/lib/"
+cp -X hub/universe-store.js "$app/hub/"
+cp -X web/universe-crypto.js "$app/web/"
 cp -X site/{server.js,package.json,package-lock.json} "$app/site/"
-cp -X site/public/* web/install-page.{js,css} web/install-public.html web/builds.js web/release.js web/note-{editor,recorder,library,source}.{js,css} web/note-passages.js web/note-previews.js web/note-rich.js web/note-attachments.js web/agent-routing.{js,css} web/note-lines.js web/assist.js web/session-view.js web/session-view.css web/run-stream.js web/usage-chart.js web/usage-chart.css web/usage-search.js web/agent-files.js web/schedule-time.js web/usage-report.js web/table-data.js web/table-preview.js web/table-preview.css web/work-preview.js web/work-preview.css web/workspace-home.css web/chat-history.js web/desktop-button.js web/chat-rich.js web/chat-rich.css web/host-{move.js,move.css,plan.js} web/workflows.{js,css} web/workflow-plan.js web/workflow-canvas.{js,css} web/constellation.{js,css} web/diagram.js web/diagram-export.js web/account-methods.js web/phone-preview.js web/chat-remotes.js web/browser-review.{js,css} web/browser-surface.{js,css} web/conductor.{js,css} web/voice-session.js web/sidebar.js web/icons.js web/lucide-LICENSE.txt web/theme.js web/theme.css web/tmux-card.js "$app/site/public/"
+cp -X site/public/* web/install-page.{js,css} web/install-public.html web/builds.js web/release.js web/note-{editor,recorder,library,source}.{js,css} web/note-passages.js web/note-previews.js web/note-rich.js web/note-attachments.js web/agent-routing.{js,css} web/note-lines.js web/assist.js web/session-view.js web/session-view.css web/run-stream.js web/usage-chart.js web/usage-chart.css web/usage-search.js web/agent-files.js web/schedule-time.js web/usage-report.js web/table-data.js web/table-preview.js web/table-preview.css web/work-preview.js web/work-preview.css web/workspace-home.css web/chat-history.js web/desktop-button.js web/chat-rich.js web/chat-rich.css web/host-{move.js,move.css,plan.js} web/workflows.{js,css} web/workflow-plan.js web/workflow-canvas.{js,css} web/constellation.{js,css} web/diagram.js web/diagram-export.js web/account-methods.js web/phone-preview.js web/chat-remotes.js web/browser-review.{js,css} web/browser-surface.{js,css} web/conductor.{js,css} web/voice-session.js web/sidebar.js web/icons.js web/lucide-LICENSE.txt web/theme.js web/theme.css web/tmux-card.js web/universe-{client,crypto,page}.js web/universe.css "$app/site/public/"
 cp -X "$node" "$app/node"
 export PATH="$(dirname "$node"):$PATH"
 if [[ -f "$base/supabase.json" ]]; then
@@ -66,7 +68,7 @@ config=base/'cloudflared.yml'
     'no-autoupdate':True, 'loglevel':'error'
 }))
 for kind,command,params in [
-  ('web',[str(app/'node'),'--permission','--allow-fs-read='+str(app/'site'),'--allow-fs-read='+str(data),'--allow-fs-write='+str(data),str(app/'site/server.js')],
+  ('web',[str(app/'node'),'--permission','--allow-fs-read='+str(app/'site'),'--allow-fs-read='+str(app/'hub'),'--allow-fs-read='+str(app/'web'),'--allow-fs-read='+str(data),'--allow-fs-write='+str(data),str(app/'site/server.js')],
    dict(APP_DIR=app,STATE_DIR=data)),
   ('tunnel',[os.environ['LUMA_CLOUDFLARED'],'tunnel','--config',str(config),'--no-autoupdate','run',tunnel],
    dict(CONFIG=config,CREDENTIAL=base/'tunnel.json',SOCKET=socket))

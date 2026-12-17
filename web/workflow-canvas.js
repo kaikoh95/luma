@@ -1,3 +1,4 @@
+import {mentionField,universeMentionSource} from '/workflows.js'
 import {constellationArt} from '/constellation.js'
 import {workflowTarget,workflowAnnotation as note,workflowStep as step,workflowShapeSize as shapeSize,workflowSize} from '/workflow-plan.js'
 import icons from '/icons.js'
@@ -106,7 +107,7 @@ function line(from,to,edge,compact){
   return {d,start,end,left,top:top-shift}
 }
 
-export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}={}){
+export function workflowCanvas(host,{graph,devices=[],configure,references,onChange=()=>{}}={}){
   const root=el('div','editor'),bar=el('div','bar'),palette=el('div','palette')
   const board=el('div','board'),world=el('div','world')
   const wires=document.createElementNS(svgNS,'svg')
@@ -485,7 +486,10 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
       changed()
     }
   }
+  let mentions
+  const universeSource=universeMentionSource(references)
   function inspect(){
+    mentions?.dispose()
     inspector.replaceChildren()
     const n=find(selected),link=edge(selected)
     if(!n && !link){
@@ -562,6 +566,10 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
         actions.append(settings(n))
     }
     editText(instructions,link||n,'instructions',refreshActions)
+    if(universeSource){
+      mentions=mentionField(instructions,{references:universeSource})
+      extra.append(mentions.element)
+    }
     refreshActions()
     if(link?.bend) inspector.append(button('Straighten '+edgeName(link).toLowerCase(),'M4 20L20 4',()=>{
       remember()
@@ -902,5 +910,5 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
   })
   resize.observe(board)
   fit()
-  return {read,dispose(){resize.disconnect();root.remove()}}
+  return {read,dispose(){mentions?.dispose();resize.disconnect();root.remove()}}
 }

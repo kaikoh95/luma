@@ -6,7 +6,7 @@ import {renderRich,delegatedTasks} from '/chat-rich.js'
 import {markReferences,mentionField,requestText} from '/workflows.js'
 
 const pages=new Map(Object.entries({chats:'Chats',browsers:'Browsers',desktops:'Desktops',organizer:'Notes',goals:'Goals',schedules:'Schedules',
-  workflows:'Workflows',clips:'Clipboard',machines:'Constellation',advanced:'Advanced',
+  workflows:'Workflows',clips:'Clipboard',machines:'Constellation',universe:'Universe',advanced:'Advanced',
   activity:'History',settings:'Settings',account:'Account',usage:'Usage'}))
 const stages={requesting:'Connecting…',listening:'Listening',waiting:'Working',speaking:'Speaking',paused:'Mic paused',held:'Call on hold'}
 const active=row=>row && ['running','waiting','queued','review','checking','sending'].includes(row.state)
