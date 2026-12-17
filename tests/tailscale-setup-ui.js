@@ -461,7 +461,8 @@ try {
     await phone.goto(landing+'/?fixture='+encodeURIComponent(ua))
     await phone.waitForSelector('#unavailable')
     await assertHome()
-    assert.equal(await phone.getAttribute('#recommended','href'),release+installers[id])
+    assert.equal(await phone.getAttribute('#recommended','href'),'/install/'+id)
+    assert.equal(await phone.getAttribute('#all-platforms','href'),'#downloads')
   }
   await phone.close()
   assert.deepEqual(errors,[])

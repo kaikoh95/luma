@@ -160,7 +160,6 @@ function returned() {
 window.addEventListener('focus', returned)
 document.addEventListener('visibilitychange', returned)
 
-// Keep the recommended desktop download independent of the platform guide links.
 function desktopPlatform() {
   const ua = navigator.userAgent
   if (navigator.userAgentData?.mobile || /\bMobile\b/i.test(ua)) return ''
@@ -189,7 +188,7 @@ function recommend() {
     byId('member-home').querySelector('.caption').hidden = true
   }
   const card = byId(platform)
-  link.href = card.dataset.download
+  link.href = card.getAttribute('href')
   link.querySelector('span').textContent = 'Download for ' + card.querySelector('strong').textContent
   const requirements = {
     macos: 'Apple silicon · macOS 14 or later',
