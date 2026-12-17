@@ -4,6 +4,7 @@ import {Problem,requireThat} from './core.js'
 import {desktopJPEG} from './providers.js'
 import {sensitive} from './agent-handoffs.js'
 import {explicitButton} from '../web/desktop-button.js'
+import {linkedViewer} from './linked-history.js'
 
 const hash=v=>typeof v==='string' && /^[a-f0-9]{64}$/.test(v)
 const short=(v,n)=>typeof v==='string' && v.trim() && v.length<=n && v.isWellFormed() && !/[\p{C}\p{Zl}\p{Zp}]/u.test(v)
@@ -98,6 +99,72 @@ function desktopInput(service,s,guard,signal,observed){
       guard()
       return response
     }finally{s.pendingAction=null;service.busy=false}
+  }
+}
+
+// Reuse the window-scoped controls of the owner's live Remotes session.
+// The model sees only ordinary labels and ephemeral indices from its read.
+export function desktopControls(service,row,revision,signal){
+  let grant,view,inspectedAt,unconfirmed
+  const current=()=>{
+    service?.expire()
+    const s=service?.session
+    if(!s || signal.aborted || s.sender!==row.self && !linkedViewer(service.hub.sessions,s.sender,row) ||
+      s.target!==row.target || row.account!=='owner' ||
+      s.providerRevision!==revision || !s.active || !s.agent || !s.automation || s.upstream || s.nativeTask || s.manual ||
+      !s.frameAt || service.now()-s.frameAt>=6000 || s.terminalBusy || service.attached(s) || s.inventory?.delivered ||
+      s.task?.running || s.task?.status()?.stage==='waiting' || s.plan || s.review || service.locating) return
+    return s
+  }
+  const display=({application,controls})=>({application,controls:controls.map(({label,role,checked},index)=>
+    ({ref:index+1,label,role,checked}))})
+  return {
+    available:()=>!!current(),
+    async run(tool,input){
+      const s=current()
+      requireThat(s,400,'Open the selected desktop in Remotes and enable app tasks for this screen.')
+      const guard=()=>requireThat(current()===s,409,expired)
+      const active=AbortSignal.any([signal,s.cancel.signal])
+      const request=desktopInput(service,s,guard,active)
+      const read=async()=>{
+        const state=await request({op:'inspect'})
+        return {application:state?.application,scope:state?.scope,controls:validControls(state)}
+      }
+      if(tool==='desktop.inspect'){
+        requireThat(!Object.keys(input).length,400,'Inspect takes no arguments.')
+        view=undefined
+        try{view=await read()}catch{throw new Problem(400,'The current app controls could not be read. Check the sharing desktop.')}
+        if(unconfirmed && (unconfirmed.grant!==s || unconfirmed.scope!==view.scope)){
+          view=undefined
+          throw new Problem(400,'Return to the original window to verify the previous input.')
+        }
+        unconfirmed=undefined
+        grant=s
+        inspectedAt=service.now()
+        return {text:JSON.stringify(display(view)),detail:'Read the current app controls'}
+      }
+      const target=view?.controls[input.ref-1]
+      requireThat(Object.keys(input).length===1 && Number.isSafeInteger(input.ref) && target && grant===s &&
+        service.now()-inspectedAt<6000,400,'Inspect the current app and use one of its displayed control references.')
+      const before=view
+      view=undefined
+      const sameWindow=async()=>{
+        const fresh=await read()
+        requireThat(fresh.scope===before.scope && fresh.application===before.application,409,expired)
+        return fresh.controls
+      }
+      try{requireThat(sameView(before.controls,await sameWindow()),409,expired)}
+      catch{throw new Problem(400,'The window changed. Inspect again before attempting input.')}
+      try{
+        const result=await request({op:'activate',scope:before.scope,signature:target.signature})
+        if(result?.ok===true){
+          const verified=await verifyPress(sameWindow,before.controls,target,active)
+          if(verified) return {text:JSON.stringify({outcome:verified.detail,...display({...before,controls:verified.controls})}),detail:verified.detail}
+        }
+      }catch{ /* The native input may already have reached the window. */ }
+      unconfirmed={grant:s,scope:before.scope}
+      return {uncertain:true,text:'The input outcome is uncertain. Inspect the current app before choosing your next step.',detail:'Input outcome unconfirmed'}
+    }
   }
 }
 

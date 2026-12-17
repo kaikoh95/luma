@@ -141,9 +141,10 @@ export function tmuxPendingRequest(message){
 
 export async function tmuxPending(hub,self,device,select,signal){
   const reply=(text,failed=false)=>({reply:text,job:null,...(failed?{failed:true}:{}),engine:{type:'observation',name:'tmux'}})
-  const sender=hub.clipOwner(self)
+  const sender=hub.clipOwner(self),target=hub.clipOwner(device.id)
   const valid=()=>!signal?.aborted && sender && sender===hub.clipOwner(self) && hub.identity(self).id==='owner' &&
-    (self===baseId || hub.workspaceOwner?.(self)) && !device.shared && device.accountId==='owner' && ['macos','linux'].includes(device.platform)
+    target && target===hub.clipOwner(device.id) && (self===baseId || hub.workspaceOwner?.(self)) &&
+    !device.shared && device.accountId==='owner' && ['macos','linux'].includes(device.platform)
   if(!valid()) return reply('Open the owner workspace and choose your Mac or Linux desktop to check tmux.',true)
   if(!device.online) return reply('This machine is offline. Reconnect it to check tmux.',true)
   try{
@@ -152,8 +153,9 @@ export async function tmuxPending(hub,self,device,select,signal){
     if(!valid()) return reply(accessChanged,true)
     if(!Array.isArray(result.pending) || result.pending.length!==select.length)
       return reply(result?.text || unavailable,true)
+    const states=result.pending.map(value=>Object.hasOwn(pendingStates,value)?value:'unknown')
     return reply('tmux on '+label(device.name)+'\n'+select.map((name,i)=>
-      '• '+name+' · '+(Object.hasOwn(pendingStates,result.pending[i])?pendingStates[result.pending[i]]:pendingStates.unknown)).join('\n'))
+      '• '+name+' · '+pendingStates[states[i]]).join('\n'),states.some(value=>value==='unknown' || value==='ambiguous'))
   }catch{
     return reply(device.id===baseId?unavailable:'Check that linked tmux access is enabled for this machine in Constellation.',true)
   }

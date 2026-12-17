@@ -1,7 +1,7 @@
 // The coordinator, sessions, encrypted envelopes and account grants are real.
 // All providers and computers use disposable synthetic data.
 import assert from 'node:assert/strict'
-import {randomUUID} from 'node:crypto'
+import {randomBytes,randomUUID} from 'node:crypto'
 import {setTimeout as delay} from 'node:timers/promises'
 import test from 'node:test'
 import {fixture,sha} from './cloud-fixture.js'
@@ -470,6 +470,113 @@ function workerFixture(hub){
   hub.data.workerPreferences={'worker:codex':{model:'alpha',effort:'low',permissions:{chat:'read-only',default:'workspace-write'}}}
 }
 
+test('Luma preserves a direct tmux read and observes Calendar on the selected native agent',async t=>{
+  const {hub,portal,calls,cloud}=await open(t)
+  assert.equal(cloud.workspace.run(hub.clipOwner(portal.id),{op:'bind',pool:randomBytes(16).toString('hex'),
+    access:randomBytes(64).toString('base64url')}).status,200)
+  const tmux=ask('Check pending input in tmux sessions Alpha and Beta')
+  hub.readTmux=async options=>{
+    assert.deepEqual(options.select,['Alpha','Beta'])
+    assert.equal(options.inspect,true)
+    assert(options.authorized())
+    return {pending:['waiting','clear']}
+  }
+  const sessions=await portal.call('ask',tmux)
+  assert.match(sessions.reply,/Alpha · The current pane shows a prompt waiting for input/)
+  assert.match(sessions.reply,/Beta · No recognizable approval or input prompt/)
+  assert.deepEqual(calls,[])
+
+  workerFixture(hub)
+  const view=await portal.call('agent',{op:'chatProviders',target:'mac'})
+  const text='Read next week’s Calendar agenda and check pending meeting invitations.'
+  hub.agent.worker=async()=>decide('native.run')
+  let ran=0
+  hub.agent.taskRunner=async(provider,prompt,signal,options)=>{
+    assert.equal(provider,'worker:codex')
+    assert.equal(options.model,'beta')
+    assert.match(prompt,/LUMA_OUTCOME/)
+    assert(prompt.endsWith(text))
+    ran++
+    return {text:'Next week has a project review. One invitation is pending.\nLUMA_OUTCOME {"status":"verified","observed":"Read next week’s events and the invitation list"}'}
+  }
+  const calendar=await portal.call('ask',ask(text,{agentChoice:{id:'worker:codex',revision:view.revision,model:'beta'}}))
+  assert.equal(ran,1)
+  assert.equal(calendar.session.state,'complete')
+  assert.match(calendar.reply,/One invitation is pending/)
+  assert.match(calendar.session.agent.steps.at(-1).detail,/observed result/)
+})
+
+test('a native capability limit can use Remotes while an uncertain input requires a fresh inspection',async t=>{
+  const {hub,portal}=await open(t)
+  workerFixture(hub)
+  const view=await portal.call('agent',{op:'chatProviders',target:'mac'})
+  const commands=[],choice={id:'worker:codex',revision:view.revision}
+  const share=hub.assistance
+  const signature='c'.repeat(64)
+  let change=false,lost=false
+  share.adapter=Object.assign(async({op})=>{
+    commands.push(op)
+    if(op==='frame') return {ok:true,image:'data:image/jpeg;base64,TEST'}
+    if(op==='activate'){
+      change=true
+      if(lost) throw Error('No reply')
+      return {ok:true}
+    }
+    assert.equal(op,'inspect')
+    return {ok:true,application:'Sample Studio',scope:'e'.repeat(64),controls:[
+      {label:'Gallery',role:'tab',signature,checked:change},
+      {label:'Trust This Computer',role:'button',signature:'f'.repeat(64)}]}
+  },{automation:true})
+  await share.handle('mac',{op:'access',accountId:'owner',allow:true})
+  const {session:{id}}=await share.handle(portal.id,{op:'request',target:'mac'})
+  await share.handle('mac',{op:'approve',id,agent:true,automation:true})
+  await share.handle(portal.id,{op:'frame',id})
+  const plans=[]
+  hub.agent.worker=async(_id,prompt)=>{
+    const request=JSON.parse(prompt.user)
+    assert(request.interactive.some(([tool])=>tool==='desktop.inspect'))
+    assert(!request.observations.includes('Trust This Computer'))
+    return plans.shift()(request)
+  }
+  hub.agent.taskRunner=async()=>({text:'No direct integration is installed.\nLUMA_OUTCOME {"status":"unavailable","observed":"No app integration available"}'})
+  plans.push(()=>decide('native.run'),request=>{
+    assert.match(request.observations,/No app integration available/)
+    return decide('desktop.inspect')
+  },request=>{
+    assert.match(request.observations,/Sample Studio/)
+    return decide('desktop.activate',{ref:1})
+  },request=>{
+    assert.match(request.observations,/Tab selected/)
+    return finish('The Gallery tab is selected.')
+  })
+  const text='Show Gallery in Sample Studio.'
+  const result=await portal.call('ask',ask(text,{agentChoice:choice}))
+  assert.equal(result.session.state,'complete',result.reply)
+  assert.deepEqual(commands,['frame','inspect','inspect','activate','inspect'])
+  assert.equal(change,true)
+
+  change=false
+  lost=true
+  plans.push(()=>decide('desktop.inspect'),()=>decide('desktop.activate',{ref:1}),()=>decide('desktop.activate',{ref:1}),
+    request=>{
+      assert.match(request.observations,/Inspect the current app/)
+      return decide('desktop.inspect')
+    },request=>{
+      assert.match(request.observations,/checked\\":true/)
+      return finish('The Gallery tab is selected.')
+    })
+  const recovered=await portal.call('ask',ask(text,{agentChoice:choice}))
+  assert.equal(recovered.session.state,'complete',recovered.reply)
+  assert.equal(commands.filter(op=>op==='activate').length,2)
+
+  plans.push(()=>decide('native.run'))
+  hub.agent.taskRunner=async()=>({text:'The app said it queued the change.'})
+  const unverified=await portal.call('ask',ask(text,{agentChoice:choice}))
+  assert.equal(unverified.session.state,'failed')
+  assert.match(unverified.reply,/The app said it queued the change[\s\S]*could not be verified/)
+  assert.equal(commands.filter(op=>op==='activate').length,2)
+})
+
 test('opening settings leaves existing chat picks valid until the scanned tool list changes',async t=>{
   const {portal,hub}=await open(t)
   workerFixture(hub)
@@ -503,7 +610,7 @@ test('owner chat choices are scoped to provider, machine and discovery revision,
   }
   hub.agent.taskRunner=async(id,prompt,signal,options)=>{
     native.push({id,options})
-    return {text:'Verified.'}
+    return {text:'Verified.\nLUMA_OUTCOME {"status":"verified","observed":"Read the current workspace changes"}'}
   }
   const send=input=>portal.call('ask',input)
   const agentChoice={id:'worker:codex',revision:view.revision,model:'beta',effort:'high',permission:'workspace-write'}

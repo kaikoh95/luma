@@ -10,6 +10,7 @@ import {CloudTasks} from '../hub/cloud.js'
 import {Metrics} from '../hub/metrics.js'
 import {checkLinkedTurn} from '../hub/linked-history.js'
 import {fixture as cloudFixture} from './cloud-fixture.js'
+import {setTimeout as delay} from 'node:timers/promises'
 
 const hex=()=>randomBytes(16).toString('hex')
 const untilRemoved=Date.UTC(9999,11,31)
@@ -81,6 +82,48 @@ test('the read-only projection requires a single live, bound web owner and an en
   device.expiresAt=new Date(0).toISOString()
   deny('mac',stamp)
   assert.throws(()=>read(web,stamp),{status:401})
+})
+
+test('linked surfaces decide the same pending machine action and hand back the original turn',async t=>{
+  const {hub,mac,web}=await ownerAgent(t)
+  delete hub.agent.run
+  hub.agent.browser.detect=()=>false
+  const note='A checked test note'
+  let plans=0
+  hub.agent.callModel=async()=>({text:JSON.stringify(plans++%2===0?
+    {tool:'machines.act',input:{command:'Note '+note},answer:''}:
+    {tool:'finish',input:{},answer:'Finished the requested steps.'})})
+  const status=async(viewer,ref,kind)=>{
+    for(let i=0;i<80;i++){
+      const data=await viewer.call('sessions',{...ref,op:'status'})
+      if(data.session.agent?.handoff?.kind===kind) return data.session.agent.handoff
+      await delay(10)
+    }
+    assert.fail('Missing '+kind+' decision')
+  }
+  for(const [origin,viewer,decision] of [[mac,web,'approve'],[web,mac,'takeover']]){
+    const request=turn({text:'Propose a note titled Test',agent:true,luma:true,modelFirst:true,background:true})
+    const ref={chatId:request.chatId,turnId:request.turnId,linked:true}
+    await origin.call('ask',request)
+    const marker=await status(viewer,ref,'approval')
+    const exact={...ref,handoffId:marker.id}
+    const {session}=await viewer.call('sessions',{...exact,op:'status'})
+    assert.equal(session.agent.handoff.deviceAction,true)
+    assert.equal(session.agent.handoff.action,note)
+    assert.equal(session.agent.handoff.canTakeover,true)
+    await assert.rejects(viewer.call('sessions',{...exact,op:'respond',decision,answer:'Change the action'}),{status:400})
+    assert.deepEqual(await viewer.call('sessions',{...exact,op:'respond',decision}),{ok:true})
+    await assert.rejects(viewer.call('sessions',{...exact,op:'respond',decision}),{status:409})
+    if(decision==='takeover'){
+      const manual=await status(viewer,ref,'computer')
+      assert.deepEqual(await viewer.call('sessions',{...ref,handoffId:manual.id,op:'respond',decision:'continue'}),{ok:true})
+    }
+    for(let i=0;i<80 && hub.sessions.rows.find(row=>row.turnId===request.turnId).state==='running';i++) await delay(10)
+    const row=hub.sessions.rows.find(row=>row.turnId===request.turnId)
+    assert.equal(row.state,'complete')
+    assert.equal(row.reply,'Finished the requested steps.')
+  }
+  assert.deepEqual(hub.data.jobs.map(job=>job.status).sort(),['cancelled','done'])
 })
 
 test('a browser handoff cannot skip a newer completed turn in the linked owner transcript',t=>{

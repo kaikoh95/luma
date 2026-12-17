@@ -3210,7 +3210,7 @@ function agentHandoff(){
       item.kind==='browser'?'Complete the step yourself in the visible browser'+(machine?' on the machine above':'')+'. Return here and choose Continue when finished.':
       'Approve only if you recognize this request and want Agent to proceed.'
     $('handoff-response').hidden=!question
-    takeover.hidden=!liveTab || item.kind!=='approval'
+    takeover.hidden=item.kind!=='approval' || !(liveTab || details.deviceAction && details.canTakeover)
     confirm.textContent=connection?connectionStep[1]:returning?'Hand back to agent':website?'Hand back to Agent':choices[item.kind][1]
     item.details=details
     browserPanel?.dispose()
@@ -3250,6 +3250,11 @@ function agentHandoff(){
       (row.requestedTarget||row.target)!==item.target || computerDevice(latest,item.target)?.name!==machine)) return
     for(const [field,max] of [[action,500],[origin,300],[machine,100]])
       if(field!==undefined && (typeof field!=='string' || field.length>max)) return
+    if(h.deviceAction!==undefined){
+      if(!item.ref.linked || item.kind!=='approval' || h.deviceAction!==true ||
+        typeof h.canTakeover!=='boolean' || !action || !h.machineId || origin!==undefined) return
+      return {message,action,machine,deviceAction:true,canTakeover:h.canTakeover}
+    }
     if(item.kind==='manual' || h.nativeStep!==undefined){
       if(!validNativeStep(h)) return
       const connection=macConnection(h,computerDevice(latest,h.machineId)?.platform)
@@ -3277,7 +3282,7 @@ function agentHandoff(){
   }
   async function check(item,decision,extra){
     if(!item || item.request || !valid(item) || sent.has(item.key) || (decision && !item.details)) return
-    if(decision==='takeover' && (item.kind!=='approval' || !item.details.liveTab)) return
+    if(decision==='takeover' && (item.kind!=='approval' || !(item.details.liveTab || item.details.canTakeover))) return
     const handback=guided(item) && decision==='continue'
     if(handback && (!selected(item) || (sharing() && !manualReady(item)))) return
     const response=decision==='answer'?answer.value.trim():null

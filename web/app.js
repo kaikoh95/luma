@@ -1826,7 +1826,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device,linked}){
   const [title,label,decision,hint]=handoffKinds[kind]
   const currentCard=()=>handoff?.node===card && key===handoffRequest()?.key
   const validAnswer=()=>!!field.value.trim() && field.value.length<=1000
-  let browserPanel,read,phase='new',reviewed,website,liveTab,nativeStep,nextOpen=0,readingTab=false,localButton
+  let browserPanel,read,phase='new',reviewed,website,liveTab,nativeStep,deviceAction,nextOpen=0,readingTab=false,localButton
   const heading=get('heading')
   const symbol=device?deviceIcon(device):icon(kind==='browser'?'Globe':kind==='approval'?'ShieldCheck':kind==='manual'?'Monitor':'Sparkles')
   heading.innerHTML=symbol+title
@@ -1960,7 +1960,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device,linked}){
     browserPanel=null
     field.value=''
     reviewed=null
-    website=liveTab=nativeStep=undefined
+    website=liveTab=nativeStep=deviceAction=undefined
     offered=false
     takeover.hidden=true
     hideLink()
@@ -1974,7 +1974,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device,linked}){
   }
   async function verify(choice,extra){
     if(!online || !currentCard() || read || responding.has(key)) return
-    if(choice && ((!liveTab && !nativeStep && choice!=='screen') || !reviewed || phase!=='ready' || reviewLocked() || document.hidden)) return
+    if(choice && ((!liveTab && !nativeStep && !deviceAction && choice!=='screen') || !reviewed || phase!=='ready' || reviewLocked() || document.hidden)) return
     const controller=read=new AbortController()
     const deadline=setTimeout(()=>controller.abort(),15000)
     show('checking','Checking this request…')
@@ -1989,6 +1989,8 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device,linked}){
       if(h.localButton!==undefined){
         if(linked || !validLocalButton(h,session) || !localMacHost(interactiveTurn()?.row,h.machine)) return changed()
       }else if((kind==='manual' || h.nativeStep!==undefined) && !validNativeStep(h)) return changed()
+      if(h.deviceAction!==undefined && (!linked || kind!=='approval' || h.deviceAction!==true ||
+        typeof h.canTakeover!=='boolean' || !h.action || !h.machineId || h.origin!==undefined)) return changed()
       if(h.website!==undefined && (kind!=='browser' || !handoffSite(h.website,h.origin))) return changed()
       const host=h.machineId!==undefined && kind!=='computer'?targetDevice(h.machineId):undefined
       if(h.machineId!==undefined && kind!=='computer'){
@@ -2003,7 +2005,7 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device,linked}){
         (h.canRequestScreen && (device.id==='mac' || !['macos','windows','linux'].includes(device.platform) || h.machine!==device.name)) ||
         !h.machine?.trim() || !h.action?.trim())) return changed()
       const connection=macConnection(h,host?.platform)
-      const identity=JSON.stringify([h.message,connection,h.machine,h.origin,h.action,h.website,h.machineId,h.canRequestScreen,h.liveTab,h.nativeStep,
+      const identity=JSON.stringify([h.message,connection,h.machine,h.origin,h.action,h.website,h.machineId,h.canRequestScreen,h.liveTab,h.nativeStep,h.deviceAction,h.canTakeover,
         h.localButton?.label,h.localButton?.application,browserFields(h),session.target])
       if(reviewed && reviewed!==identity) return changed()
       // A live tab can change independently while the person is using it.
@@ -2033,9 +2035,10 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device,linked}){
       website=h.website
       liveTab=h.liveTab
       nativeStep=h.nativeStep
+      deviceAction=h.deviceAction
       if(nativeStep) confirm.setAttribute('aria-describedby','handoff-message handoff-facts handoff-hint')
       const returning=liveTab && kind==='browser'
-      takeover.hidden=!liveTab || kind!=='approval'
+      takeover.hidden=kind!=='approval' || !(liveTab || deviceAction && h.canTakeover)
       confirm.textContent=returning?'Hand back to agent':website?'Hand back to Agent':label
       if(liveTab){
         heading.innerHTML=icon('Globe')+(returning?'Your turn in Luma Browser':'Review a Luma Browser action')
@@ -2136,10 +2139,10 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device,linked}){
     finally{stop.disabled=false}
   }
   field.oninput=update
-  confirm.onclick=event=>localButton?reviewButton(event):liveTab || nativeStep?verify(decision):respond(decision)
+  confirm.onclick=event=>localButton?reviewButton(event):liveTab || nativeStep || deviceAction?verify(decision):respond(decision)
   confirm.onkeydown=event=>{if(localButton && event.repeat) event.preventDefault()}
   takeover.onclick=()=>{if(!takeover.hidden && !takeover.disabled && kind==='approval') void verify('takeover')}
-  decline.onclick=()=>respond('decline')
+  decline.onclick=()=>deviceAction?verify('decline'):respond('decline')
   retry.onclick=()=>verify()
   function sync(){
     const content=popup?.host.closest('.la-body') || $('#content')

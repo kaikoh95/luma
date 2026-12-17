@@ -144,7 +144,7 @@ export class PairedAgents {
     const host=this.hosts.get(target)
     if(host) this.expire(target,host)
   }
-  poll(target,{instance,revision,providers,defaultProvider,done,update,chatV1,nativeV1,browserV1,browserStartV1,browserInlineV1,browserReturnV1,browserInfoV1,surface}){
+  poll(target,{instance,revision,providers,defaultProvider,done,update,chatV1,nativeV1,coordinatorV1,browserV1,browserStartV1,browserInlineV1,browserReturnV1,browserInfoV1,surface}){
     const device=this.hub.clipOwner(target)
     requireThat(target!==baseId && validMachine(device),403,'Only a paired owner desktop can host goals.')
     let host=this.hosts.get(target)
@@ -162,7 +162,7 @@ export class PairedAgents {
       const browser=chat && browserV1===true
       const browserStart=browser && browserStartV1===true
       const browserInline=browserStart && browserInlineV1===true
-      host={device,instance,chat,native:chat && nativeV1===true,browser,browserStart,browserInline,browserReturn:browserInline && browserReturnV1===true,
+      host={device,instance,chat,native:chat && nativeV1===true,coordinator:chat && coordinatorV1===true,browser,browserStart,browserInline,browserReturn:browserInline && browserReturnV1===true,
         view:{providers:list.map(({noteRevision,...p})=>p),defaultProvider,revision},jobs:new Map()}
       this.hosts.set(target,host)
     }
@@ -194,8 +194,10 @@ export class PairedAgents {
         retained={origin:done.browserOrigin,instance,previous:done.id}
       const note=!!job.task.notesV1
       const noteError=note && done.failed!==false && [413,429].includes(done.noteError)?done.noteError:undefined
+      const coordinatorAction=job.task.coordinatorV1 && done.failed===false?done.coordinatorAction:undefined
       job.end({reply:note?done.reply:done.reply.slice(0,10000),failed:done.failed!==false,
-        usage:runUsage(done.usage),execution:execution(done.execution),retained,...(noteError?{noteError}:{})})
+        usage:runUsage(done.usage),execution:execution(done.execution),retained,...(noteError?{noteError}:{}),
+        ...(coordinatorAction?{coordinatorAction}:{})})
     }
     const running=update && host.jobs.get(update.id)
     if(running?.sent){
@@ -221,7 +223,7 @@ export class PairedAgents {
     return {active:[...host.jobs.keys()],...(watch?{watch:true}:{}),...(retained?{returnTab:retained.previous}:{}),
       ...(next?{task:next.task}:{}),...(answers.length?{answers}:{}),...(queries.length?{queries}:{})}
   }
-  run({target,providerRevision,id,chat,options,notesV1},brief,signal,{ask,native,progress,usage,context,browser,offer,browserStart,browserOnly,returnBrowser,held}={}){
+  run({target,providerRevision,id,chat,options,notesV1},brief,signal,{ask,native,progress,usage,context,browser,offer,browserStart,browserOnly,returnBrowser,held,coordinator}={}){
     const view=this.inventory(target),host=this.hosts.get(target)
     const choice=view.providers.find(p=>p.id===id)
     requireThat((!chat || host.chat) && view.revision===providerRevision && choice,409,stale)
@@ -234,6 +236,7 @@ export class PairedAgents {
       browserStart===held.origin+'/',409,stale)
     const task={id:randomUUID(),provider:id,brief,revision:providerRevision,...(notesV1?{notesV1}:{}),...(browserStart?{browserStart}:{}),...(browserOnly?{browserOnly:true}:{}),...(chat?{chat:true,options,context}:{}),
       ...(keep?{browserReturnV1:true}:{}),...(held?{returnTab:held.previous}:{}),
+      ...(chat && host.coordinator && coordinator && !browserStart && !browserOnly?{coordinatorV1:true}:{}),
       ...(chat && host.native && native && choice.kind==='worker' && !browserStart && !browserOnly?{nativeV1:true}:{}),
       ...(chat && host.browser && browser?{browserV1:true,browserPreviewV1:true}:{})}
     return new Promise((resolve,reject)=>{
@@ -396,6 +399,7 @@ export class GoalHost {
         return
       }
       const chat=task.chat===true
+      const coordinator=chat && task.coordinatorV1===true && !task.browserStart && !task.browserOnly
       entry.native=chat && task.nativeV1===true && choice.kind==='worker' && !task.browserStart && !task.browserOnly
       entry.browser=chat && task.browserV1===true
       entry.browserPreview=entry.browser && task.browserPreviewV1===true
@@ -424,9 +428,11 @@ export class GoalHost {
       const run=hub.sessions.ask(baseId,{target:baseId,text:task.brief,agent:true,background:true,modelFirst:true,
         chatId,turnId,browserStart:task.browserStart,browserOnly:task.browserOnly,...(chat?{context:task.context}:{})},undefined,undefined,undefined,
         {id:choice.id,name:choice.name,external:choice.external,target:baseId,revision:hub.agent.revision,
-          providerRevision:view.revision,paired:true,...(entry.native?{nativeV1:true}:{}),...(chat?{chat:true,options}:{})},keep?{held,offer}:undefined)
+          providerRevision:view.revision,paired:true,...(coordinator?{coordinatorV1:true,outcomeV1:true}:{}),
+          ...(entry.native?{nativeV1:true}:{}),...(chat?{chat:true,options}:{})},keep?{held,offer}:undefined)
       entry.row=hub.sessions.liveRows.find(r=>r.self===baseId && r.turnId===turnId)
-      await run
+      const result=await run
+      if(coordinator && result?.coordinatorAction) entry.coordinatorAction=result.coordinatorAction
       if(!entry.row) entry.failed=true
     }catch{
       entry.failed=true
@@ -434,7 +440,7 @@ export class GoalHost {
     }
   }
   receipt(){
-    for(const [id,{row,failed,held,writer,preview}] of this.tasks){
+    for(const [id,{row,failed,held,writer,preview,coordinatorAction}] of this.tasks){
       if(writer){
         if(preview) return {id,...preview}
         continue
@@ -450,6 +456,7 @@ export class GoalHost {
         reply=reply.slice(0,end)+'…\nOpen this chat on the paired machine to read the full reply.'
       }
       return {id,reply,failed:session.state!=='complete',...(held?{browserOrigin:held.origin}:{}),
+        ...(coordinatorAction?{coordinatorAction}:{}),
         usage:runUsage(row.agent?.usage),execution:execution(row.agent?.execution)}
     }
   }
@@ -543,7 +550,7 @@ export class GoalHost {
         const match=writers?.find(w=>w.id===p.id && w.name===p.name && w.external===p.external && w.kind===p.kind)
         return match?{...p,noteRevision:match.revision}:p
       })})
-      Object.assign(data,{providers,defaultProvider:view.defaultProvider,chatV1:true,nativeV1:true,browserV1:true,
+      Object.assign(data,{providers,defaultProvider:view.defaultProvider,chatV1:true,nativeV1:true,coordinatorV1:true,browserV1:true,
         ...(view.browserStart?{browserStartV1:true}:{}),...(view.browserInline?{browserInlineV1:true,browserReturnV1:true}:{})})
     }else{
       for(const entry of this.tasks.values()) if(entry.read?.reply){

@@ -169,6 +169,11 @@ export function linkedTurnForControl(sessions,self,chatId,turnId){
   return row
 }
 
+export function linkedViewer(sessions,self,row){
+  const link=binding(sessions.hub,self)
+  return !!link && linkedControls(sessions,self,link.other).get(row.chatId)===row
+}
+
 function browserReview(prompt){
   const {kind,origin,action,browserMode,canOpenWindow,liveTab,website,canControl,canPreview,impact,alternative}=prompt
   if(!['approval','browser'].includes(kind) || !origin) return
@@ -212,7 +217,11 @@ function review(sessions,self,row,prompt){
   }
   if(action) result.action=action
   if(nativeStep) result.nativeStep=true
-  if(kind==='computer') result.canRequestScreen=false
+  if(kind==='computer'){
+    const access=self!==target.id && hub.assistance?.status(self)
+    result.canRequestScreen=!!(access && (access.targets?.some(t=>t.id===target.id && t.canRequest===true) ??
+      (target.id===baseId && access.canRequest===true)))
+  }
   if(machineId===row.target && self!==row.target && macConnection(prompt,target.platform))
     result.canRequestScreen=true
   return result
@@ -221,15 +230,40 @@ function review(sessions,self,row,prompt){
 // A linked handoff can enter the existing manual viewer after ordinary
 // screen grants are checked. Recheck the exact authorized turn each time.
 export function linkedManualScreen(sessions,self,row,prompt){
-  const link=binding(sessions.hub,self)
-  return !!link && linkedControls(sessions,self,link.other).get(row.chatId)===row &&
+  return linkedViewer(sessions,self,row) &&
     review(sessions,self,row,prompt)?.canRequestScreen===true
+}
+
+function deviceReview(sessions,self,row){
+  const {hub}=sessions,id=row.agent?.pending
+  if(!id || row.state!=='running' || row.agent?.handoff || !hub.agent.canConfigure(self)) return
+  const job=hub.data.jobs.find(j=>j.id===id && j.from===row.self && j.target===row.target &&
+    j.status==='pending' && !j.approvedUntil)
+  const step=row.agent.steps.find(s=>s.jobId===id && s.state==='running' && s.target===row.target)
+  const device=hub.devices(self).find(d=>d.id===row.target)
+  if(!job || !step || !sessions.handoffs.canReviewAction(row,job) || requested(row) || !device?.online || device.shared || device.accountId!=='owner' ||
+    !device.capabilities.includes(job.action) || typeof job.value!=='string' || !job.value.trim() || job.value.length>500 ||
+    sensitive(job.value) || typeof job.summary!=='string' || !job.summary.trim() || job.summary.length>1000 || sensitive(job.summary)) return
+  try{hub.reviewTarget(row.self,job)}catch{return}
+  return {id,kind:'approval',message:job.summary,action:job.value,machine:device.name,machineId:device.id,
+    deviceAction:true,canTakeover:sessions.handoffs.takeoverJob(row)===id}
+}
+
+export async function respondLinkedDevice(sessions,self,row,{handoffId,decision,...extra}){
+  const proposal=deviceReview(sessions,self,row)
+  if(proposal?.id!==handoffId) return
+  requireThat(!Object.keys(extra).length && (['approve','decline'].includes(decision) ||
+    decision==='takeover' && proposal.canTakeover),400,'Choose a supported action for this request.')
+  if(decision==='takeover') return sessions.handoffs.takeAction(row,handoffId)
+  if(decision==='approve') await sessions.hub.approveOwn(row.self,handoffId)
+  else await sessions.hub.resolve(row.self,handoffId,{status:'cancelled'})
+  return {ok:true}
 }
 
 export function linkedSession(sessions,self,row,handoffId){
   const marker=sessions.handoffs.view(row)
   const prompt=marker && sessions.handoffs.view(row,true)
-  const allowed=prompt && review(sessions,self,row,prompt)
+  const allowed=marker?prompt && review(sessions,self,row,prompt):deviceReview(sessions,self,row)
   if(handoffId!==undefined) requireThat(allowed && allowed.id===handoffId,409,
     'The linked request changed. Refresh the chat and review the current step.')
   const {chatId,turnId,target,updatedAt}=row,requestedTarget=requested(row)
@@ -243,8 +277,8 @@ export function linkedSession(sessions,self,row,handoffId){
     if(allowed) agent.handoff=handoffId?allowed:{id:allowed.id,kind:allowed.kind}
   }
   const delegated=row.delegating && sessions.delegates(row).some(child=>child.needsInput)
-  const linkedReview=pending || delegated || marker && !allowed
-  const detail=linkedReview || marker?'Waiting for your input':
+  const linkedReview=pending && !allowed || delegated || marker && !allowed
+  const detail=linkedReview || marker || allowed?'Waiting for your input':
     delegateActivity(row,job) || (job?.status==='running'?'Running on the machine':job?'Waiting for the machine':'Working on your request')
   return {chatId,turnId,target,updatedAt,detail,luma:row.luma===true,state:active(row.state)?row.state:'waiting',
     linked:true,linkedControl:true,...(row.browserStart?{linkedStopOnly:true,browserStart:true}:{}),

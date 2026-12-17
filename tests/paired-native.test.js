@@ -22,7 +22,7 @@ async function pairedNative(t,{desktop,steps}){
     invocations.push({id,prompt})
     const pending=steps[invocations.length-1]
     const text=typeof pending==='function'?await pending(review):
-      pending?'LUMA_WAIT '+JSON.stringify(pending):'Verified the example build.'
+      pending?'LUMA_WAIT '+JSON.stringify(pending):'Verified the example build.\nLUMA_OUTCOME {"status":"verified","observed":"Read the installed build identifier"}'
     return {text,usage:{input:5,output:3}}
   }
   await agent.scan()
@@ -79,7 +79,7 @@ test('a desktop user can review a live command on a paired machine without start
   const command={kind:'approval',action:'xcrun devicectl list devices',message:'Check for a connected phone.'}
   const f=await pairedNative(t,{desktop:true,steps:[async review=>{
     assert.deepEqual(await review(command),{decision:'approve'})
-    return 'Checked device list.'
+    return 'Checked device list.\nLUMA_OUTCOME {"status":"verified","observed":"Read the current device list"}'
   }]})
   const pending=await f.wait('approval')
   assert.equal(pending.action,command.action)
@@ -87,6 +87,32 @@ test('a desktop user can review a live command on a paired machine without start
   await f.respond(pending,'approve')
   assert.equal((await f.finish()).reply,'Checked device list.')
   assert.equal(f.invocations.length,1)
+})
+
+test('a selected paired provider sends Luma product work back to the owner coordinator',async t=>{
+  const f=await pairedBrowser(t,{browser:{detect:()=>false}})
+  const remote=f.destination.hub
+  remote.agent.scanWorkers=async()=>[{...worker,detected:true,available:true}]
+  remote.agent.worker=async(_id,prompt)=>{
+    const request=JSON.parse(prompt.user)
+    assert.match(request.goal,/A single paired note/)
+    assert(request.availableTools.some(([name])=>name==='notes.create'))
+    return {text:JSON.stringify({tool:'notes.create',input:{text:'A single paired note'},answer:''})}
+  }
+  await remote.agent.scan()
+  await remote.agent.handle('mac',{op:'set',enabled:true,provider:worker.id,consent:true,workerConsent:true})
+  await f.poll()
+  const target=f.machine.id
+  const catalog=await f.actor.call('agent',{op:'chatProviders',target})
+  const turn={...f.ids,target,text:'Save a Luma note: A single paired note',agent:true,modelFirst:true,luma:true,
+    background:true,agentChoice:{id:worker.id,revision:catalog.revision}}
+  await f.actor.call('ask',turn)
+  const result=await f.finish()
+  assert.equal(result.reply,'Saved a new note in Luma.')
+  assert.deepEqual(remote.data.notes,[])
+  assert.deepEqual(f.source.hub.data.notes.map(note=>note.text),['A single paired note'])
+  assert.deepEqual((await f.actor.call('ask',turn)).lumaAction,result.lumaAction)
+  assert.equal(f.source.hub.data.notes.length,1)
 })
 
 test('a lost native decision asks for fresh review, and a tampered action or decline never resumes the paired worker',async t=>{

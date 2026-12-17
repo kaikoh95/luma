@@ -5,7 +5,7 @@ import {Problem,requireThat} from './core.js'
 import {publicPage,browserPage} from './agent-public-page.js'
 import {nativeDesktopStep,macConnection} from '../web/desktop-button.js'
 import {baseId} from './coordinator.js'
-import {linkedManualScreen} from './linked-history.js'
+import {linkedManualScreen,linkedViewer} from './linked-history.js'
 import {privatePairing} from './pairing-code.js'
 import {browserErrorStatus,validFrame} from './browser-frame.js'
 
@@ -147,6 +147,11 @@ export class AgentHandoffs {
       return job.id
     }catch{return}
   }
+  canReviewAction(row,job){
+    try{
+      return this.#check(row,job.id).id===job.target && row.agent.pending===job.id
+    }catch{return false}
+  }
   // Only immutable proposals from this live, owner-initiated conversation
   // qualify. Never broaden an approval to another host or an arbitrary URL.
   #scope(self,job){
@@ -210,7 +215,7 @@ export class AgentHandoffs {
   screenMode(self,target){
     let mode
     for(const [row,entry] of this.#pending){
-      if(row.self!==self || row.target!==target) continue
+      if(row.target!==target || row.self!==self && !linkedViewer(this.sessions,self,row)) continue
       if(entry.kind==='browser'){
         if(!entry.screenCheck?.()) return 'private'
         mode='manual'
@@ -522,7 +527,7 @@ export class AgentHandoffs {
       assistance?.expire()
       const share=assistance?.session
       if(share?.target===(entry.prompt.machineId||baseId)){
-        requireThat(share.active && share.manual && share.sender===row.self && !share.upstream && !share.nativeTask &&
+        requireThat(share.active && share.manual && (share.sender===row.self || linkedViewer(this.sessions,share.sender,row)) && !share.upstream && !share.nativeTask &&
           (entry.kind==='computer' || entry.kind==='manual' || entry.screenCheck?.()),409,'End the screen request or sharing session before continuing.')
         requireThat(!share.controlling && !share.terminalBusy && !share.pendingAction,409,'Wait for the current screen action to finish.')
       }

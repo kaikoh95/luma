@@ -1055,7 +1055,7 @@ test('a native button proposal needs an exact in-chat decision and a fresh appro
     const proposal='LUMA_WAIT '+JSON.stringify({kind:'button',application:'Calendar',label:'Next',message:'Show the next month.'})
     const {request,respond,wait}=await nativeReviewChat(t,async(id,prompt)=>{
       prompts.push(prompt)
-      return {text:prompts.length===1?proposal:'I checked the view.'}
+      return {text:prompts.length===1?proposal:'I checked the view.\nLUMA_OUTCOME {"status":"verified","observed":"Read the displayed month"}'}
     },async({hub,owner})=>{
       const adapter=async command=>{
         const {op}=command
@@ -1117,7 +1117,7 @@ test('native task keeps its owner turn through a device check, a question and a 
     'Device not ready.\n\n**Pending for Luma:** Choose Allow on the Mac for the iPhone, then Trust if prompted.',
     'LUMA_WAIT {"kind":"question","message":"Which build?"}',
     'LUMA_WAIT {"kind":"approval","action":"Install the test build on this phone","message":"This replaces the previous build."}',
-    'Verified installed version.'
+    'Verified installed version.\nLUMA_OUTCOME {"status":"verified","observed":"Read the installed version from the phone"}'
   ]
   const {input,owner,pair,hub,calls,request,respond,wait}=await nativeReviewChat(t,async(id,prompt)=>{
     assert.equal(id,'worker:codex')
@@ -1169,7 +1169,7 @@ test('a live CLI command approval resumes the same process and excludes human wa
     executions++
     const result=await review({kind:'approval',message:'List connected devices in this project.',action:'xcrun devicectl list devices'})
     assert.deepEqual(result,{decision:'approve'})
-    return {text:'Checked once.'}
+    return {text:'Checked once.\nLUMA_OUTCOME {"status":"verified","observed":"Read the connected device listing"}'}
   })
   const proposal=await request('approval')
   const start=performance.now()

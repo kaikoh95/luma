@@ -12,6 +12,7 @@ const tools=new Map(Object.entries({
   'files.read':'Read text','files.search':'Search files','files.verify':'Verify file',
   'math.calculate':'Calculation','data.query':'Table query','machines.act':'Device action',
   'route':'Skill or connector','askUser':'Question','waitForUser':'Browser review','computer':'Computer review',
+  'desktop.inspect':'App inspection','desktop.activate':'App control',
   'machines.inspect':'Machine check','apps.search':'App search','notes.search':'Note search',
   'notes.create':'Note','workflows.create':'Workflow','luma.navigate':'Page selection','agents.delegate':'Delegation',
   'schedules.list':'Schedule check','shortcuts.list':'Shortcut search'
@@ -56,7 +57,7 @@ export function linkedSteps(steps){
 }
 const progress=new Set(['Preparing the workspace','Checking missing deliverables','Running the selected agent',
   'Using a native tool','Reviewing tool results','Review the request on the paired machine',
-  'Checking the result','Reviewing a failed step','Planning your request'])
+  'Checking the result','Checking another route','Reviewing a failed step','Planning your request'])
 export const retryLabel=seconds=>Number.isInteger(seconds) && seconds>=1 && seconds<=120?
   'Rate limited · waiting '+seconds+(seconds===1?' second':' seconds'):undefined
 const targetId=value=>value===baseId || (typeof value==='string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value))
@@ -74,6 +75,7 @@ const activity=new Map(Object.entries({
   'files.list':'Listing files','files.read':'Reading a file','files.search':'Searching files',
   'files.write':'Saving a file','files.edit':'Editing a file','files.verify':'Verifying a file',
   'math.calculate':'Calculating','data.query':'Checking data','machines.act':'Preparing device action',
+  'desktop.inspect':'Inspecting the current app','desktop.activate':'Using an app control',
   'machines.inspect':'Checking the machine','apps.search':'Looking for an app','notes.search':'Searching notes'
 }))
 export function delegateActivity(row,job){

@@ -22,7 +22,7 @@ import {checkDelegate,checkLuma} from './luma-agent.js'
 import {browserPage,publicPage} from './agent-public-page.js'
 import {checkedAttachments} from './agent-tools.js'
 import {archiveChat,archiveId,forgetArchive,readLinkedHistory,checkLinkedTurn,linkedTurnForControl,
-  linkedSession,linkedContext} from './linked-history.js'
+  linkedSession,linkedContext,respondLinkedDevice} from './linked-history.js'
 import {interactive,markLocalChat} from './local-work.js'
 
 const valid=value=>typeof value==='string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
@@ -585,7 +585,10 @@ export class ChatSessions {
       if(respond){
         // Validate the linked review first. The worker rechecks the same
         // pending ID, decision, provider and original sender synchronously.
-        linkedSession(this,self,row,handoffId)
+        const status=linkedSession(this,self,row,handoffId)
+        if(status.agent?.handoff?.deviceAction)
+          return respondLinkedDevice(this,self,row,{handoffId,decision,...(answer!==undefined?{answer}:{}),
+            ...(browserMode!==undefined?{browserMode}:{}),...(previewId!==undefined?{previewId}:{}),...(controlId!==undefined?{controlId}:{})})
         const {linked:_,...response}=data
         return this.handoffs.respond(row,response)
       }
