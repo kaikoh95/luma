@@ -56,14 +56,20 @@ try{
   source.close()
 }
 
-await portalFixture(async({page,hub,chatId,open})=>{
+await portalFixture(async({page,hub,desk,chatId,open})=>{
   browserFixture(hub)
   await page.goto(site+'/workspace/remotes/beams')
   await exercise(page,'/workspace')
   await page.goto(site+'/workspace/chats')
   await open(chatId)
+  await page.locator('#target').selectOption(desk.id)
   await page.getByRole('button',{name:'Use Beams',exact:true}).click()
   const dialog=page.getByRole('dialog',{name:'Beams',exact:true})
+  await dialog.getByText('Beam is available on your workspace’s coordinator Mac.',{exact:false}).waitFor()
+  assert.equal(await dialog.getByRole('button',{name:'Open in Beam'}).count(),0)
+  await dialog.getByRole('button',{name:'Close',exact:true}).click()
+  await page.locator('#target').selectOption('mac')
+  await page.getByRole('button',{name:'Use Beams',exact:true}).click()
   await dialog.waitFor()
   await dialog.getByRole('textbox',{name:'Website address'}).fill(url)
   await dialog.getByRole('button',{name:'Open in Beam'}).click()
