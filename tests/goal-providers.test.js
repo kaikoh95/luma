@@ -97,10 +97,12 @@ test('a portal workflow dispatches each phase with the paired machine defaults, 
   }}]
   const machine={kind:'machine',machineId:peer.id,text:'Studio'}
   const nodes=[{kind:'human'},{kind:'luma'},machine,{kind:'phase',text:'Outline'},
-    {...machine,choice:pinned},{kind:'phase',text:'Draft'},{kind:'phase',text:'Check',choice:override},
+    {...machine,choice:pinned,instructions:'Use team vocabulary.'},{kind:'phase',text:'Draft'},
+    {kind:'diamond',text:'Quality',instructions:'Check',choice:override},
     {kind:'phase',text:'Summary'},{kind:'result'}]
     .map((n,i)=>({id:'n'+i,x:i*120,y:0,text:'',...n}))
   const edges=nodes.slice(1).map((n,i)=>({id:'e'+i,from:nodes[i].id,to:n.id,label:''}))
+  edges[5].instructions='Check the draft only.'
   const {workflows:[{id,version,name}]}=await owner.call('goals',{op:'saveWorkflow',name:'Writing',prompt:'',graph:{nodes,edges}})
   const ids={chatId:randomUUID(),turnId:randomUUID()}
   await owner.call('ask',{...ids,agent:true,luma:true,modelFirst:true,background:true,
@@ -124,7 +126,10 @@ test('a portal workflow dispatches each phase with the paired machine defaults, 
     assert.equal(next.chat,true)
     assert.equal(next.revision,revision)
     assert.deepEqual(next.options,{model,effort,permissions:{default:permission}})
-    assert.equal(next.brief,brief)
+    const scope=brief==='Outline'?'':'Use team vocabulary.\n\n'
+    const handoff=brief==='Check'?'Check the draft only.\n':''
+    assert.equal(next.brief.split('\n\n').slice(1).join('\n\n'),scope+handoff+brief)
+    if(brief==='Check') assert.match(next.brief,/#6 phase → \[#7 diamond\] → #8 phase/)
     assert.equal(next.context,context)
     assert.equal((await poll()).task,undefined,'A phase must wait for its predecessor’s receipt')
     const reply=brief+' ready'

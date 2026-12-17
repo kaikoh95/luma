@@ -102,6 +102,9 @@ test('portal versions appearance, usage charts and their shared assets together'
   assert.ok((await get('/tmux-card.js'+version)).includes('/session-view.js'+version))
   assert.match(await get('/session-view.js'+version),/function sessionView/)
   assert.match(await get('/diagram.js'+version),/function editDiagram/)
+  for(const file of ['diagram','workflows'])
+    assert.ok((await get('/'+file+'.js'+version)).includes('/diagram-export.js'+version))
+  assert.ok((await get('/diagram-export.js'+version)).includes('/workflow-plan.js'+version))
   for(const file of ['workflows','chat-rich','note-rich'])
     assert.ok((await get('/'+file+'.js'+version)).includes('/diagram.js'+version))
   assert.match(await get('/session-view.css'+version),/session-view/)
@@ -183,7 +186,7 @@ test('only exact static revisions persist in the browser, and optional previews 
   assert.ok((await fetchPage('/workspace-view.js'+version)).body.includes('/sidebar.js'+version))
   const hints=Array.from(home.body.matchAll(/rel="modulepreload" href="([^"]+)"/g),m=>m[1])
   const expected=['browser-review','conductor','voice-session','workspace-accounts','icons','workspace-agent','workspace-agent-settings','workspace-automations','workspace-clips',
-    'workspace-organizer','workspace-progress','workspace-view','workspace-routes','sidebar','workflows','workflow-plan','tmux-card','chat-rich','chat-history','workspace-chat',
+    'workspace-organizer','workspace-progress','workspace-view','workspace-routes','sidebar','workflows','workflow-plan','diagram-export','tmux-card','chat-rich','chat-history','workspace-chat',
     'workspace-pools','agent-files','agent-routing','schedule-time','usage-report','usage-chart','usage-search']
   assert.deepEqual(hints.sort(),expected.map(file=>'/'+file+'.js'+version).sort())
   assert.ok(!hints.some(path=>/^\/(?:table-|note-|pdf-|session-view|work-preview|host-move|host-plan)/.test(path)))

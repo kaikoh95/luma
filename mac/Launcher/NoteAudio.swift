@@ -1,5 +1,67 @@
 import AppKit
+import UniformTypeIdentifiers
 import WebKit
+
+// Match the temporary download link to a trusted click on the same visible
+// group of local export controls before presenting the native save panel.
+enum DiagramExport {
+    static let gestures = """
+        (() => {
+            let pending
+            const selector = '.diagram-exports > button:is([data-diagram-export="png"],[data-diagram-export="json"]):enabled'
+            const visible = button => button?.isConnected && button.matches(selector) &&
+                button.getClientRects().length && !button.closest('[inert],[hidden]') &&
+                !document.hidden && document.hasFocus()
+            const current = intent => {
+                const button = intent?.button.deref()
+                return visible(button) && button.parentElement === intent.group.deref() &&
+                    button.dataset.diagramExport === intent.format && location.href === intent.href &&
+                    performance.now() <= intent.until
+            }
+            document.addEventListener('click', event => {
+                if (event.isTrusted) {
+                    pending = null
+                    const button = event.target.closest?.(selector)
+                    if (event.button !== 0 || event.defaultPrevented || !visible(button)) return
+                    pending = {button:new WeakRef(button), group:new WeakRef(button.parentElement),
+                        format:button.dataset.diagramExport, href:location.href, until:performance.now()+5000}
+                    return
+                }
+                const link = event.target
+                if (!pending || pending.url || !link.matches?.('a[download]')) return
+                if (!current(pending) || link.parentElement !== pending.group.deref() ||
+                    !link.href.startsWith('blob:' + location.origin + '/') || link.target ||
+                    !['luma-diagram.', 'luma-workflow.'].some(prefix => link.download === prefix + pending.format)) {
+                    pending = null
+                    return
+                }
+                pending.name = link.download
+                pending.url = link.href
+            }, true)
+            globalThis.takeDiagramExport = url => {
+                const intent = pending
+                pending = null
+                return url && intent?.url === url && current(intent) ? {diagram:intent.name} : false
+            }
+        })()
+        """
+
+    static func type(_ name: String) -> UTType? {
+        switch name {
+        case "luma-diagram.png", "luma-workflow.png": return .png
+        case "luma-diagram.json", "luma-workflow.json": return .json
+        default: return nil
+        }
+    }
+
+    @MainActor static func accepts(_ response: URLResponse, name: String) -> Bool {
+        guard NoteAudio.isLocalBlob(response.url), let type = type(name),
+              let mime = response.mimeType?.lowercased().split(separator: ";").first,
+              mime == (type == .png ? "image/png" : "application/json") else { return false }
+        let maximum: Int64 = type == .png ? 32 * 1024 * 1024 : 1024 * 1024
+        return (1...maximum).contains(response.expectedContentLength)
+    }
+}
 
 /// All permission decisions remain with WebKit and the person at this Mac.
 /// The isolated script records trusted user actions only. Page scripts can't
@@ -243,7 +305,8 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler, NSO
     private var download: WKDownload?
     private var destination: RecordingDestination?
     private var downloadName = ""
-    private var savingAttachment = false
+    private enum DownloadKind { case audio, attachment, diagram }
+    private var downloadKind = DownloadKind.audio
     private var savePanel: NSSavePanel?
     private var downloadBytes: Int64?
     private var generation = 0
@@ -271,6 +334,8 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler, NSO
         }
         let script = WKUserScript(source: Self.gestures, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world)
         view.configuration.userContentController.addUserScript(script)
+        view.configuration.userContentController.addUserScript(WKUserScript(source: DiagramExport.gestures,
+            injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
         route = view.observe(\.url, options: [.old, .new]) { [weak self] _, change in
             MainActor.assumeIsolated {
                 guard let self, change.oldValue != change.newValue else { return }
@@ -311,15 +376,18 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler, NSO
         main && isNotes(page) && DashboardNavigation.isDashboard(frame) && !LocalServer.linked(frame)
     }
 
-    private var foreground: Bool {
+    private var dashboardActive: Bool {
         guard let web, let window = web.window else { return false }
         return NSApp.isActive && window.isKeyWindow && window.isVisible && !window.isMiniaturized &&
-            window.attachedSheet == nil && hub?.ready == true && Self.isNotes(web.url)
+            window.attachedSheet == nil && hub?.ready == true
     }
 
-    private func accepts(_ view: WKWebView, _ frame: WKFrameInfo) -> Bool {
-        view === web && frame.webView === view && foreground && Self.local(frame.securityOrigin) &&
-            Self.allowed(page: view.url, frame: frame.request.url, main: frame.isMainFrame)
+    private func accepts(_ view: WKWebView, _ frame: WKFrameInfo, diagram: Bool = false) -> Bool {
+        guard view === web, frame.webView === view, dashboardActive, Self.local(frame.securityOrigin) else { return false }
+        if diagram {
+            return !view.isLoading && ChatFilePicker.allows(frame: frame.request.url, page: view.url, main: frame.isMainFrame)
+        }
+        return Self.allowed(page: view.url, frame: frame.request.url, main: frame.isMainFrame)
     }
 
     private func take(_ action: String) async -> Bool {
@@ -378,6 +446,7 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler, NSO
         approvedBlob = nil
         savePanel?.cancel(nil)
         if let web {
+            web.evaluateJavaScript("globalThis.takeDiagramExport?.('')", in: nil, in: world, completionHandler: nil)
             if Self.isNotes(web.url) {
                 web.evaluateJavaScript("globalThis.checkNoteAction?.('clear')", in: nil, in: world, completionHandler: nil)
             }
@@ -394,17 +463,25 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler, NSO
 
     func allowDownload(_ view: WKWebView, action: WKNavigationAction) async -> Bool {
         guard let url = action.request.url, action.shouldPerformDownload, Self.isLocalBlob(url),
-              download == nil, accepts(view, action.sourceFrame) else { return false }
+              download == nil, accepts(view, action.sourceFrame, diagram: true) else { return false }
         // A microphone transitioning to .none during this await is expected
         // on Stop. Switching editors still invalidates this response.
         let stamp = editorGeneration
-        let result = try? await view.callAsyncJavaScript("return globalThis.checkNoteAction?.('save', url)",
+        let result = try? await view.callAsyncJavaScript("""
+            return globalThis.takeDiagramExport?.(url) || globalThis.checkNoteAction?.('save', url)
+            """,
             arguments: ["url": url.absoluteString], contentWorld: world)
-        let file = (result as? [String: String])?["attachment"]
-        guard stamp == editorGeneration, let name = file ?? (result as? String),
-              file == nil ? RecordingDestination.validName(name) : Self.attachmentName(name),
-              download == nil, accepts(view, action.sourceFrame) else { return false }
-        savingAttachment = file != nil
+        let info = result as? [String: String]
+        let diagram = info?["diagram"], file = info?["attachment"]
+        guard stamp == editorGeneration, let name = diagram ?? file ?? (result as? String),
+              download == nil, accepts(view, action.sourceFrame, diagram: diagram != nil) else { return false }
+        if diagram != nil {
+            guard DiagramExport.type(name) != nil else { return false }
+            downloadKind = .diagram
+        } else {
+            guard file == nil ? RecordingDestination.validName(name) : Self.attachmentName(name) else { return false }
+            downloadKind = file == nil ? .audio : .attachment
+        }
         // WebKit delivers the transfer in a later callback. A switch to
         // another editor invalidates the original gesture in the meantime.
         approvedBlob = url
@@ -415,7 +492,8 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler, NSO
     func beginDownload(_ view: WKWebView, action: WKNavigationAction, transfer: WKDownload) {
         guard download == nil, transfer.webView === view, Self.isLocalBlob(action.request.url),
               action.request.url == approvedBlob,
-              action.request.url == transfer.originalRequest?.url, accepts(view, action.sourceFrame)
+              action.request.url == transfer.originalRequest?.url,
+              accepts(view, action.sourceFrame, diagram: downloadKind == .diagram)
         else { transfer.cancel(nil); return }
         download = transfer
         transfer.delegate = self
@@ -461,21 +539,31 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler, NSO
     func panel(_ sender: Any, validate url: URL) throws {
         guard Self.freshDestination(url) else {
             throw NSError(domain: "Luma", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: "Choose a new file name to save this attachment."
+                NSLocalizedDescriptionKey: "Choose a new file name."
             ])
         }
     }
 
-    private func saveAttachment(_ transfer: WKDownload, response: URLResponse, completion: @escaping (URL?) -> Void) {
-        guard foreground, let window = web?.window, response.url == approvedBlob,
-              response.url == transfer.originalRequest?.url, Self.attachmentResponse(response) else {
+    private func saveFile(_ transfer: WKDownload, response: URLResponse, completion: @escaping (URL?) -> Void) {
+        let diagram = downloadKind == .diagram
+        guard dashboardActive, let window = web?.window, response.url == approvedBlob,
+              response.url == transfer.originalRequest?.url,
+              diagram ? DiagramExport.accepts(response, name: downloadName) :
+                Self.isNotes(web?.url) && Self.attachmentResponse(response) else {
             completed(nil)
             completion(nil)
             return
         }
         let panel = NSSavePanel(), stamp = editorGeneration
-        panel.title = "Save Attachment"
-        panel.message = "Save a copy of this note attachment as a new file."
+        if diagram, let type = DiagramExport.type(downloadName) {
+            panel.title = "Export Diagram"
+            panel.message = "Save a copy of this diagram as a new file."
+            panel.allowedContentTypes = [type]
+            panel.allowsOtherFileTypes = false
+        } else {
+            panel.title = "Save Attachment"
+            panel.message = "Save a copy of this note attachment as a new file."
+        }
         panel.nameFieldStringValue = downloadName
         panel.isExtensionHidden = false
         panel.delegate = self
@@ -485,7 +573,8 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler, NSO
             self.savePanel = nil
             guard answer == .OK, let url = panel.url, let window, self.web?.window === window,
                   self.editorGeneration == stamp, self.approvedBlob == response.url, self.hub?.ready == true,
-                  Self.freshDestination(url) else {
+                  Self.freshDestination(url),
+                  !diagram || url.pathExtension.lowercased() == DiagramExport.type(self.downloadName)?.preferredFilenameExtension else {
                 self.completed(nil)
                 completion(nil)
                 return
@@ -497,11 +586,11 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler, NSO
     func download(_ transfer: WKDownload, decideDestinationUsing response: URLResponse,
                   suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
         guard download === transfer else { completionHandler(nil); return }
-        if savingAttachment {
-            saveAttachment(transfer, response: response, completion: completionHandler)
+        if downloadKind != .audio {
+            saveFile(transfer, response: response, completion: completionHandler)
             return
         }
-        guard foreground, response.url == approvedBlob,
+        guard dashboardActive, Self.isNotes(web?.url), response.url == approvedBlob,
               response.url == transfer.originalRequest?.url, let ext = Self.audioExtension(response),
               let pending = try? RecordingDestination(stem: Self.audioStem(downloadName, suffix: ext), suffix: ext)
         else {
@@ -543,8 +632,8 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler, NSO
 
     private func completed(_ saved: URL?) {
         let name = downloadName
-        let notify = approvedBlob != nil && !savingAttachment
-        savingAttachment = false
+        let notify = approvedBlob != nil && downloadKind == .audio
+        downloadKind = .audio
         savePanel = nil
         download = nil
         destination = nil

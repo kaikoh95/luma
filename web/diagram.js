@@ -1,3 +1,5 @@
+import {exportControls} from './diagram-export.js'
+
 // The Markdown block is also the model input. Positions are top-left pixels,
 // and connected endpoints follow node IDs. There is no executable SVG in storage.
 const W=960,H=600,header='```luma-diagram',end=header.slice(0,3)
@@ -9,6 +11,11 @@ const round=o=>o.kind==='oval'||o.kind==='circle'
 const idPattern=/^[A-Z][0-9]{0,2}$/
 const coord=p=>typeof p==='string'?p:p.join(',')
 const validLabel=value=>typeof value==='string' && value.length<=140 && !/[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(value)
+const validInstructions=value=>typeof value==='string' && value.length<=400 &&
+  !/[\p{Cc}\p{Cs}\u202a-\u202e\u2066-\u2069]/u.test(value.replaceAll('\n',''))
+// Match whole quoted tokens before decoding so escaped quotes and the word
+// "instructions" inside either string cannot change the structure of a row.
+const objectText=/^("(?:[^"\\]|\\.)*")(?: instructions ("(?:[^"\\]|\\.)*"))?[ \t]*$/
 export function encodeDiagram(shapes){
   const rows=shapes.map(o=>{
     const row=[o.id,o.kind]
@@ -19,7 +26,9 @@ export function encodeDiagram(shapes){
       row.push(o.x,o.y,o.w,o.h)
       if(o.kind==='machine' && o.platform) row.push(o.platform)
     }
-    return [...row,JSON.stringify(o.label)].join(' ')
+    row.push(JSON.stringify(o.label))
+    if(o.instructions!==undefined) row.push('instructions',JSON.stringify(o.instructions))
+    return row.join(' ')
   })
   return [header,'canvas 960 600',...rows,end].join('\n')
 }
@@ -33,10 +42,17 @@ export function parseDiagram(block){
     if(start<1||line[start-1]!==' ') return null
     const [id,kind,...parts]=line.slice(0,start-1).split(' ')
     if(!idPattern.test(id)||ids.has(id)) return null
-    let label
-    try{label=JSON.parse(line.slice(start))}catch{return null}
-    if(!validLabel(label)) return null
-    const o={id,kind,label}
+    const text=objectText.exec(line.slice(start))
+    if(!text) return null
+    const o={id,kind}
+    try{
+      o.label=JSON.parse(text[1])
+      if(!validLabel(o.label)) return null
+      if(text[2]!==undefined){
+        o.instructions=JSON.parse(text[2])
+        if(!validInstructions(o.instructions)) return null
+      }
+    }catch{return null}
     if(edge(o)){
       const point=p=>{
         if(idPattern.test(p)) return p
@@ -157,13 +173,16 @@ function drawEntity(g,o){
   g.append(icon)
   drawLabel(g,o,cx,o.y+(o.h+space)/2,o.w,o.h-space)
 }
+const shapeTitle=o=>o.id+' · '+labels[o.kind]+
+  (o.kind==='arrow'?' '+coord(o.a)+' → '+coord(o.b):'')+(o.label?' · '+o.label:'')
 function paint(surface,shapes,selected,editable=false,preview){
   const children=[]
   const objects=preview?[preview]:[...shapes.filter(edge),...shapes.filter(n=>!edge(n))]
   for(const o of objects){
     const draft=o.id==='draft',focus=o.id===selected && !draft
     const g=svg('g',{'data-shape':o.id,'data-kind':o.kind,class:'dg-shape'+(focus?' dg-active':'')+(draft?' dg-draft':'')})
-    g.append(svg('title',{},o.id+' · '+o.kind+(o.label?' · '+o.label:'')))
+    g.append(svg('title',{},shapeTitle(o)))
+    if(o.instructions) g.append(svg('desc',{},o.instructions))
     if(edge(o)){
       const [[x1,y1],[x2,y2]]=endpoints(shapes,o)
       const [mx,my]=midpoint(shapes,o),[tx,ty]=o.via||[x1,y1]
@@ -195,12 +214,16 @@ function paint(surface,shapes,selected,editable=false,preview){
 function surface(){
   return svg('svg',{viewBox:'0 0 960 600',class:'dg-surface',xmlns:'http://www.w3.org/2000/svg'})
 }
+// Preserve source order and geometry even when the preview is cropped or zoomed.
+const previewShapes=new WeakMap()
 export function diagramPreview(block){
   const shapes=parseDiagram(block)
   if(!shapes) return null
   const image=surface()
+  previewShapes.set(image,shapes)
   image.setAttribute('role','img')
-  image.setAttribute('aria-label','Diagram. '+shapes.map(o=>o.id+' '+o.kind+' '+(edge(o)?coord(o.a)+' to '+coord(o.b)+' ':'')+o.label).join('. '))
+  image.setAttribute('aria-label','Diagram. '+shapes.map(o=>o.id+' '+o.kind+' '+(edge(o)?coord(o.a)+' to '+coord(o.b)+' ':'')+
+    o.label+(o.instructions?' — '+o.instructions:'')).join('. '))
   paint(image,shapes)
   return image
 }
@@ -228,6 +251,24 @@ export function diagramReader(image){
     dialog.innerHTML='<header>'+zoomControls+'<button type="button" data-dg="close">Close</button></header>'+
       '<div class="dg-viewport" role="region" aria-label="Drawing" tabindex="0"></div>'
     const view=dialog.querySelector('.dg-viewport')
+    const shapes=previewShapes.get(image)
+    dialog.querySelector('[data-dg=close]').before(exportControls(()=>({kind:'diagram',shapes})))
+    const notes=shapes.filter(o=>o.instructions)
+    if(notes.length){
+      const details=document.createElement('details'),summary=document.createElement('summary'),list=document.createElement('dl')
+      details.className='dg-instructions'
+      details.open=true
+      summary.textContent='Instructions ('+notes.length+')'
+      list.tabIndex=0
+      for(const note of notes){
+        const title=document.createElement('dt'),body=document.createElement('dd')
+        title.textContent=shapeTitle(note)
+        body.textContent=note.instructions
+        list.append(title,body)
+      }
+      details.append(summary,list)
+      view.after(details)
+    }
     const button=key=>dialog.querySelector('[data-dg="'+key+'"]')
     let scale=1
     function zoom(next){
@@ -280,11 +321,15 @@ export function editDiagram({block='',maxLength=5000,signal,allowDelete=false,de
     '<div class="dg-palette" role="group" aria-label="Entities"></div>'+
     '<div class="dg-tools" role="group" aria-label="Drawing tools"></div>'+
     '<div class="dg-area"><div class="dg-frame"></div></div>'+
-    '<div class="dg-inspector"><select aria-label="Selected object"></select><input aria-label="Label" maxlength="140" placeholder="Label the selected shape or connector" autocomplete="off"></div>'+
+    '<div class="dg-inspector"><select aria-label="Selected object"></select><input aria-label="Label" maxlength="140" placeholder="Label" autocomplete="off">'+
+    '<textarea aria-label="Instructions" maxlength="400" rows="2" placeholder="Instructions for this object (optional)"></textarea></div>'+
     '<div class="dg-footer"><span role="status"></span><span class="dg-count"></span>'+zoomControls+'</div>'+
     '<div class="dg-discard" hidden><strong>Discard your changes?</strong><button type="button" data-dg="keep">Keep editing</button><button type="button" data-dg="discard">Discard</button></div>'
   const find=q=>d.querySelector(q),tools=find('.dg-tools'),palette=find('.dg-palette'),canvas=surface(),field=find('input'),select=find('select')
+  const instructions=find('textarea')
   const btn=k=>find('[data-dg="'+k+'"]'),hint=find('[role=status]'),confirm=find('.dg-discard')
+  const downloads=exportControls(()=>({kind:'diagram',shapes}))
+  find('.dg-zoom').before(downloads)
   const machines=document.createElement('select')
   machines.setAttribute('aria-label','Machine')
   const options=((typeof devices==='function'?devices():devices)||[]).map(({name,platform})=>({
@@ -343,10 +388,13 @@ export function editDiagram({block='',maxLength=5000,signal,allowDelete=false,de
     select.value=selected??''
     field.disabled=!target
     if(field.value!==(target?.label||'')) field.value=target?.label||''
+    instructions.disabled=!target
+    if(instructions.value!==(target?.instructions||'')) instructions.value=target?.instructions||''
     btn('undo').disabled=!undo.length
     btn('redo').disabled=!redo.length
     btn('remove').disabled=!target
     btn('apply').disabled=!shapes.length || over || !!pending
+    downloads.inert=!shapes.length || !!pending
     find('.dg-count').textContent=shapes.length+' / 80'
     hint.textContent=over?'Shorten by '+(value.length-limit)+' characters to fit.':pending?'Choose the other end. Escape cancels.':
       edge({kind:tool})?'Connect two shapes or points.':tool!=='select'?'Tap to place or drag to size.':
@@ -523,17 +571,21 @@ export function editDiagram({block='',maxLength=5000,signal,allowDelete=false,de
     shapes=drag.before.value;drag=null;update()
   }
   canvas.ondblclick=()=>{if(item()){field.focus();field.select()}}
-  field.oninput=()=>{
-    if(!item()) return
-    const before=snap()
-    const value=field.value
-    if(!validLabel(value)){field.value=item().label;return}
-    item().label=value
-    if(lastInput!==selected) record(before)
-    lastInput=selected
-    update()
+  for(const [input,key,valid] of [[field,'label',validLabel],[instructions,'instructions',validInstructions]]){
+    input.oninput=()=>{
+      const target=item(),value=input.value
+      if(!target) return
+      if(!valid(value)){input.value=target[key]||'';return}
+      if(value===(target[key]||'')) return
+      const before=snap()
+      if(key==='instructions' && !value) delete target.instructions
+      else target[key]=value
+      if(lastInput!==input) record(before)
+      lastInput=input
+      update()
+    }
+    input.onblur=()=>{lastInput=null}
   }
-  field.onblur=()=>{lastInput=null}
   select.onchange=()=>{
     const id=select.value
     const obj=shapes.find(n=>n.id===id)

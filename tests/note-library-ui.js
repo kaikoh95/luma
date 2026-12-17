@@ -23,7 +23,7 @@ async function exercise(portal){
       if(!name) return r.fulfill({contentType:'text/html',body:`<!doctype html><html lang="en"><meta charset="utf-8">
         <title>Notes</title>${styles.map(s=>'<link rel="stylesheet" href="/'+s+'">').join('')}
         <script src="/theme.js"></script><body>${body}</body></html>`})
-      if([...styles,'theme.js','note-lines.js','note-library.js','note-rich.js','note-attachments.js','diagram.js','inter.woff2'].includes(name))
+      if([...styles,'theme.js','note-lines.js','note-library.js','note-rich.js','note-attachments.js','diagram.js','diagram-export.js','workflow-plan.js','inter.woff2'].includes(name))
         return r.fulfill({path:fileURLToPath(new URL((name.startsWith('workspace')?'../site/public/':'../web/')+name,import.meta.url))})
     }
     errors.push('Unexpected network request')

@@ -1,7 +1,7 @@
 // Exercise the actual diagram editor in both dashboard styles. All note
 // persistence is in memory and all assets come from this checkout.
 import assert from 'node:assert/strict'
-import {existsSync} from 'node:fs'
+import {existsSync,readFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
 
@@ -20,7 +20,7 @@ async function verify(portal){
   const styles=[...(portal?['workspace.css','workspace-organizer.css']:['app.css','panels.css','appearance.css']),
     'note-recorder.css','note-editor.css','note-source.css','workflows.css']
   const assets=[...styles,'workflows.js','workflow-plan.js','agent-routing.js','note-editor.js','note-rich.js','note-attachments.js','note-lines.js','note-source.js',
-    'note-passages.js','note-recorder.js','inter.woff2','diagram.js']
+    'note-passages.js','note-recorder.js','inter.woff2','diagram.js','diagram-export.js']
   let loads=0
   await page.route('**/*',request=>{
     const url=new URL(request.request().url()),file=url.pathname.slice(1)
@@ -51,6 +51,12 @@ async function verify(portal){
   const mount=(text,autosave)=>page.evaluate(a=>fixture.mount(...a),[text,autosave])
   const rich=page.locator('.ne-rich'),draft=page.locator('.ne-draft')
   const preview=rich.getByRole('button',{name:'Edit diagram'}),editor=page.locator('.dg-editor[open]')
+  const instructions=editor.getByRole('textbox',{name:'Instructions',exact:true})
+  const exportJSON=async root=>{
+    const [file]=await Promise.all([page.waitForEvent('download'),root.getByRole('button',{name:'Export JSON'}).press('Enter')])
+    assert.equal(file.suggestedFilename(),'luma-diagram.json')
+    return JSON.parse(readFileSync(await file.path(),'utf8'))
+  }
   const value=()=>draft.inputValue()
   const key=code=>page.keyboard.press(code)
   const source=()=>page.click('[data-format=source]')
@@ -70,11 +76,34 @@ async function verify(portal){
   await editor.getByRole('button',{name:'Rectangle'}).click()
   await key('Enter')
   await editor.getByLabel('Label',{exact:true}).fill('Start')
+  await key('Tab')
+  assert(await instructions.evaluate(el=>el===document.activeElement))
+  assert.equal(await instructions.getAttribute('maxlength'),'400')
+  await page.keyboard.type('Review "draft"')
+  await key('Enter')
+  await page.keyboard.type('<b>Then revise</b>!')
+  await key('Backspace')
+  const instruction='Review "draft"\n<b>Then revise</b>'
+  assert.equal(await instructions.inputValue(),instruction)
+  await key('Control+z')
+  assert.equal(await instructions.inputValue(),'')
+  assert.equal(await editor.getByLabel('Label',{exact:true}).inputValue(),'Start')
+  await key('Control+Shift+z')
+  assert.equal(await instructions.inputValue(),instruction)
+  assert(await editor.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  const exported=await exportJSON(editor)
+  assert.equal(exported.kind,'diagram')
+  assert.equal(exported.nodes[0].instructions,instruction)
+  assert.equal(exported.nodes[0].label,'Start')
+  assert(!JSON.stringify(exported).includes('Intro'))
   await editor.getByRole('button',{name:'Insert diagram'}).click()
   await close()
   await preview.waitFor()
   const inserted=await value()
   assert(inserted.startsWith('Intro\n'+tick+'luma-diagram\n') && inserted.endsWith(tick+'\n'))
+  assert(inserted.includes('"Start" instructions '+JSON.stringify(instruction)))
+  assert.equal(await preview.locator('desc').textContent(),instruction)
+  assert.equal(await preview.locator('b').count(),0)
   assert(!inserted.includes('svg'))
   await page.waitForFunction(t=>fixture.saves.at(-1)===t,inserted)
   assert.deepEqual(await page.evaluate(()=>fixture.saves),[inserted])
@@ -196,6 +225,18 @@ async function verify(portal){
   await mount('Another note')
   await page.locator('.ne-date-dialog').waitFor({state:'detached'})
   assert.equal(await value(),'Another note')
+  await page.evaluate(async text=>{
+    const {notePreview}=await import('/note-rich.js')
+    fixture.editor.dispose()
+    const body=document.createElement('div')
+    document.querySelector('dialog').replaceChildren(body)
+    await notePreview(body,text)
+  },inserted)
+  await page.getByRole('button',{name:'Expand diagram'}).press('Enter')
+  const reader=page.getByRole('dialog',{name:'Diagram preview'})
+  assert.deepEqual(await exportJSON(reader),exported)
+  await reader.getByRole('button',{name:'Close'}).click()
+  await close()
   assert.deepEqual(errors,[])
   await page.close()
 }

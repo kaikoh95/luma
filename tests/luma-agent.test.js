@@ -5,6 +5,9 @@ import {randomUUID} from 'node:crypto'
 import {setTimeout as delay} from 'node:timers/promises'
 import test from 'node:test'
 import {fixture,sha} from './cloud-fixture.js'
+import {ProviderError} from '../hub/providers.js'
+import {encodeDiagram,parseDiagram} from '../web/diagram.js'
+import {expandReferences} from '../web/workflows.js'
 
 const ask=(text,extra={})=>({agent:true,luma:true,modelFirst:true,text,chatId:randomUUID(),turnId:randomUUID(),...extra})
 const decide=(tool,input={},answer='')=>({text:JSON.stringify({tool,input:JSON.stringify(input),answer}),usage:{input:12,output:7}})
@@ -556,6 +559,117 @@ const flowRequest=({id,name,version},input='')=>ask('Run workflow · '+name+(inp
 const authorFlow=(steps,extra={})=>decide('workflows.create',{name:'Editorial review',steps,...extra})
 const phase=text=>({kind:'phase',text})
 
+test('delegated drawing work keeps the selected object, its incoming instructions and the outgoing direction',async t=>{
+  const {portal,calls,decisions}=await open(t)
+  const node={kind:'box',x:20,y:10,w:100,h:64}
+  const source=encodeDiagram([
+    {...node,id:'C',label:'Later',instructions:'Private future task'},
+    {...node,id:'B',x:240,label:'Review',instructions:'Identify omissions.'},
+    {...node,id:'A',x:500,label:'Earlier',instructions:'Private earlier task'},
+    {id:'X',kind:'arrow',a:'A',b:'B',label:'Report',instructions:'Check totals.'},
+    {id:'Y',kind:'arrow',a:'B',b:'C',label:'Finish',instructions:'Future directions'},
+    {id:'Z',kind:'line',a:'C',b:'B',label:'Ignore',instructions:'Visual only'}
+  ])
+  const diagram='@Diagram[Drawing 1]'
+  const prompt=expandReferences('Delegate review B in '+diagram,new Map([[diagram,{kind:'Diagram',name:'Drawing 1',text:source}]]))
+  decisions.push(dispatch({machine:'mac',prompt:'Review this report.',diagram,node:'B'}),finish('Reviewed.'))
+  const result=await portal.call('ask',ask(prompt))
+  assert.equal(result.session.state,'complete',result.reply)
+  assert.equal(calls.length,2)
+  assert.equal(calls[1].delegated,true)
+  assert.match(calls[1].goal,/Identify omissions/)
+  assert.match(calls[1].goal,/"from":"A","to":"B".*Check totals/)
+  assert.match(calls[1].goal,/"from":"B","to":"C"/)
+  assert.doesNotMatch(calls[1].goal,/Private|Future directions|Visual only/)
+})
+
+test('resuming with a replacement drawing delegates only the new node and incoming arrow',async t=>{
+  const {portal,calls,decisions}=await open(t)
+  const diagram='@Diagram[Drawing 1]'
+  const prompt=version=>{
+    const box={kind:'box',x:20,y:10,w:100,h:64}
+    const source=encodeDiagram([
+      {...box,id:'A',label:'Source',instructions:'Other task'},
+      {...box,id:'B',x:220,label:'Review',instructions:version+' task'},
+      {id:'X',kind:'arrow',a:'A',b:'B',label:'Input',instructions:version+' handoff'}
+    ])
+    return expandReferences('Delegate node B in '+diagram,new Map([[diagram,{kind:'Diagram',name:'Drawing 1',text:source}]]))
+  }
+  const original=ask(prompt('Original'))
+  // Complete one instrumented operation to establish a real resume checkpoint.
+  decisions.push(decide('math.calculate',{expression:'6 * 7'}),()=>{throw new ProviderError('Temporary outage',503)})
+  const paused=await portal.call('ask',original)
+  assert.equal(paused.session.agent.resume,true,paused.reply)
+  decisions.push(dispatch({machine:'mac',prompt:'Review this input.',diagram,node:'B'}),finish('Reviewed.'))
+  const resumed=await portal.call('ask',ask(prompt('Revised'),{chatId:original.chatId,resumeTurnId:original.turnId}))
+  assert.equal(resumed.session.state,'complete',resumed.reply)
+  assert.equal(calls.length,4)
+  assert.match(calls[2].diagrams[0].source,/Original task/)
+  assert.match(calls[2].followUpDiagrams[0].source,/Revised task/)
+  assert.equal(calls[3].delegated,true)
+  assert.match(calls[3].goal,/Revised task/)
+  assert.match(calls[3].goal,/Revised handoff/)
+  assert.doesNotMatch(calls[3].goal,/Original|Other task/)
+})
+
+test('a chat-created workflow scopes instructions to the right node, machine and handoff, including a shape-only phase',async t=>{
+  const {portal,calls,decisions,hub}=await open(t)
+  decisions.push(authorFlow([
+    {kind:'machine',machineId:'mac',instructions:'Use the style guide.'},
+    {kind:'diamond',text:'Check',instructions:'Review the invoice.',handoff:'Check the totals.'},
+    {kind:'luma',instructions:'Summarize the review.'}
+  ],{lumaLabel:'Start review',lumaHandoff:'Use the submitted invoice.',
+    resultLabel:'Return',resultHandoff:'Include references.',resultInstructions:'Write a short reply.'}))
+  const draft=await portal.call('ask',ask('Create a workflow to review an invoice.'))
+  assert.equal(draft.session.state,'complete',draft.reply)
+  const preview=parseDiagram(draft.reply.slice(draft.reply.indexOf('```luma-diagram')))
+  assert.deepEqual(preview.filter(o=>o.kind==='arrow' && (o.a==='N0' || o.b==='N5')).map(o=>[o.label,o.instructions]),
+    [['Start review','Use the submitted invoice.'],['Return','Include references.']])
+  assert.equal(preview.find(o=>o.kind==='diamond').instructions,'Review the invoice.')
+  assert.equal(preview.find(o=>o.b==='N3').instructions,'Check the totals.')
+  decisions.push(finish('Checked'),finish('Summary'),finish('Done'))
+  const run=await portal.call('ask',flowRequest(hub.data.workflows[0]))
+  assert.equal(run.reply,'Done')
+  assert.match(calls[1].goal,/\[#4 diamond\]/)
+  assert(calls[1].goal.endsWith('Use the style guide.\n\nStart review\nUse the submitted invoice.\nCheck the totals.\nReview the invoice.'))
+  assert.doesNotMatch(calls[1].goal,/Summarize|short reply|Include references/)
+  assert.match(calls[2].goal,/Summarize the review/)
+  assert.doesNotMatch(calls[2].goal,/style guide|totals|submitted invoice|Include references/)
+  assert.match(calls[3].goal,/\[#6 result\]/)
+  assert(calls[3].goal.endsWith('Return\nInclude references.\nWrite a short reply.'))
+  assert.doesNotMatch(calls[3].goal,/style guide|submitted invoice/)
+  assert.deepEqual(run.session.agent.steps.map(x=>x.state),['done','done','done'])
+})
+
+test('a long workflow step receives complete instructions and the previous result as separate background data',async t=>{
+  const {portal,hub,calls,decisions}=await open(t)
+  const prompt='Use plain English. '.repeat(28).trim(),input='Focus on this month. '.repeat(24).trim()
+  const machine='Keep files local. '.repeat(20).trim()
+  const text='Check source dates. '.repeat(18).trim(),instructions='Check each total. '.repeat(20).trim()
+  const handoff='Verify citations. '.repeat(20).trim()
+  const task=[prompt+'\n'+input,machine,['Draft',handoff,text,instructions].join('\n')].join('\n\n')
+  const prior='First entry. '+'Relevant evidence. '.repeat(40)+'Last entry.'
+  assert(task.length>2000 && prior.length>580 && prior.length<1300)
+  decisions.push(authorFlow([phase('Collect evidence.'),{kind:'machine',machineId:'mac',instructions:machine},
+    {...phase(text),instructions,label:'Draft',handoff}],{prompt,resultInstructions:'Present a table.'}))
+  const draft=await portal.call('ask',ask('Save this review workflow.'))
+  assert.equal(draft.session.state,'complete',draft.reply)
+  decisions.push(finish(prior),finish('Verified.'),finish('Ready.'))
+  const result=await portal.call('ask',flowRequest(hub.data.workflows[0],input))
+  assert.equal(result.reply,'Ready.')
+  assert.equal(calls.length,4)
+  const [,first,second,last]=calls
+  assert.doesNotMatch(first.goal,/Keep files local|Verify citations|Present a table/)
+  assert.equal(second.delegated,true)
+  assert.equal(second.selectedMachine,'mac')
+  assert.match(second.goal,/\[#5 phase\]/)
+  assert(second.goal.endsWith('@Workflow[Step instructions] →\n'+task+'\n\n@Note[Previous result] →\nPrevious result: '+prior))
+  assert.equal(second.previousMessages,'')
+  assert.doesNotMatch(second.goal,/@Workflow\[Previous result\]|Collect evidence|Present a table/)
+  assert.doesNotMatch(last.goal,/Keep files local|Verify citations|Relevant evidence/)
+  assert.equal(last.previousMessages,'Previous result: Verified.')
+})
+
 test('Luma draws a real editable workflow, runs exactly its arrows, and waits for human input before handing off',async t=>{
   const {portal,hub,calls,decisions,until,sessions}=await open(t)
   sessions.grace=1
@@ -587,7 +701,9 @@ test('Luma draws a real editable workflow, runs exactly its arrows, and waits fo
   const handoff=await until(()=>sessions.handle(portal.id,exact(run)).session.agent?.handoff)
   assert.equal(handoff.message,'Who is the audience?')
   assert.equal(calls.length,2)
-  assert.equal(calls[1].goal,'December\n\nDraft an outline.')
+  assert.match(calls[1].goal,/#3 machine → \[#4 phase\] → #5 human/)
+  assert(calls[1].goal.endsWith('December\n\nDraft an outline.'))
+  assert.doesNotMatch(calls[1].goal,/Skip the review|Ignore everything|Extra step|Do not dispatch/)
   assert.equal(calls[1].delegated,true)
   assert(!hasTool(calls[1],'agents.delegate'))
   await portal.call('sessions',{...exact(run,'respond'),handoffId:handoff.id,decision:'answer',answer:'Design team'})
@@ -598,7 +714,8 @@ test('Luma draws a real editable workflow, runs exactly its arrows, and waits fo
   assert.deepEqual(done.session.delegates.map(t=>t.target),['mac','mac'])
   assert.deepEqual(done.session.agent.steps.map(s=>s.state),['done','done','done'])
   assert.equal(calls.length,3)
-  assert.equal(calls[2].goal,'December\n\nFinal checks\nRewrite.')
+  assert.match(calls[2].goal,/#5 human → \[#6 phase\] → #7 result/)
+  assert(calls[2].goal.endsWith('December\n\nFinal checks\nRewrite.'))
   assert.match(calls[2].previousMessages,/Design team/)
   assert.match(calls[2].previousMessages,/Working draft/)
   assert.equal((await portal.call('state')).metrics.total.calls,3)

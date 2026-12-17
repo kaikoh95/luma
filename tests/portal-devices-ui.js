@@ -130,7 +130,14 @@ try{
   login={...credential,binding:secret()}
   await confirm.click()
   await page.locator('#signin').waitFor()
-  assert.match(await page.textContent('#status'),/Your session changed/)
+  assert.equal(await page.textContent('#status'),'')
+  assert(await page.isHidden('#status'))
+  assert.equal(claims.length,2)
+  // A broken session response still needs a visible error.
+  login={...credential,binding:''}
+  await page.reload()
+  await page.locator('#status').filter({hasText:'Unable to verify sign-in.'}).waitFor()
+  assert(await page.isVisible('#signin'))
   assert.equal(claims.length,2)
   login=credential
   await page.reload()

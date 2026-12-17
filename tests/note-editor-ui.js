@@ -23,7 +23,7 @@ async function exercise(portal){
         <meta charset="utf-8"><title>Notes</title>
         ${[...styles,'note-recorder.css','note-editor.css','note-source.css'].map(s=>'<link rel="stylesheet" href="/'+s+'">').join('')}
         <main><dialog aria-label="Note editor" class="${portal?'org-dialog':''}"><div></div></dialog></main></html>`})
-      if([...styles,'workflows.js','workflow-plan.js','diagram.js','constellation.js','agent-routing.js','note-editor.js','note-rich.js','note-attachments.js','note-editor.css','note-lines.js','note-source.js','note-source.css','note-passages.js','note-recorder.js','note-recorder.css','inter.woff2'].includes(name))
+      if([...styles,'workflows.js','workflow-plan.js','diagram-export.js','diagram.js','constellation.js','agent-routing.js','note-editor.js','note-rich.js','note-attachments.js','note-editor.css','note-lines.js','note-source.js','note-source.css','note-passages.js','note-recorder.js','note-recorder.css','inter.woff2'].includes(name))
         return r.fulfill({path:fileURLToPath(new URL((name.startsWith('workspace')?'../site/public/':'../web/')+name,import.meta.url))})
     }
     errors.push('Unexpected network access')

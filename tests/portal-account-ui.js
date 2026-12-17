@@ -665,13 +665,15 @@ try {
   async function signedOut(tab,section,expected=section){
     await tab.goto(section.startsWith('#')?host+'/workspace'+section:workspaceURL(section))
     const href='/#signin-workspace'+(expected?'-'+expected:'')
-    await tab.waitForSelector('#signin a[href="'+href+'"]')
+    await tab.waitForSelector('#signin')
     await tab.waitForSelector('#account-login')
     assert(await tab.isHidden('#account-button'))
     assert.equal(await tab.textContent('#status'),'')
+    assert.equal(await tab.getAttribute('#workspace-login','href'),href)
+    assert.equal(await tab.isVisible('#workspace-login'),activePortal===app)
     assert.equal(await tab.getAttribute('#workspace-signup','href'),href.replace('signin','signup'))
     assert.equal(await tab.isVisible('#workspace-signup'),activePortal===app)
-    assert.equal(await tab.textContent('#workspace-login-label'),activePortal===shared?'Sign in or create an account':'Sign in to your workspace')
+    assert.equal(await tab.isVisible('#auth-passport'),activePortal===shared)
   }
   const intercept=async route=>{
     const r=route.request(), url=new URL(r.url())
@@ -757,35 +759,39 @@ try {
   await signedOut(page,'#settings/history','activity')
   assert(await page.isHidden('#workspace-signup'))
   const entry=page.url()
-  const dialog=page.locator('#auth-dialog')
-  for(const [width,scheme,login] of [[320,'dark','#account-login'],[1180,'light','#workspace-login']]){
+  const inline=page.locator('#signin').getByRole('button',{name:'Continue with kaikoh.io',exact:true})
+  for(const [width,scheme] of [[320,'dark'],[1180,'light']]){
     await page.setViewportSize({width,height:680})
     await page.emulateMedia({colorScheme:scheme})
-    await page.locator(login).press('Enter')
-    await dialog.waitFor()
+    await inline.waitFor()
     assert.equal(page.url(),entry)
     assert(await page.isHidden('#account-panel'))
-    assert(await page.isVisible('#auth-title:focus'))
     assert.equal(await page.textContent('#auth-title'),'Sign in to Luma')
-    assert(await dialog.evaluate(el=>el.matches(':modal') && el.scrollWidth<=el.clientWidth &&
+    assert.equal(await page.locator('#auth-dialog,[aria-controls=auth-dialog]').count(),0)
+    assert(await inline.evaluate(el=>el.scrollWidth<=el.clientWidth &&
       el.getBoundingClientRect().left>=0 && el.getBoundingClientRect().right<=innerWidth))
     await accessibility(page,'workspace-login-'+scheme)
-    await page.keyboard.press('Escape')
-    assert(await page.isVisible(login+':focus'))
     assert.equal(await page.evaluate(()=>sessionStorage.length),0)
   }
+  // A failed redirect leaves the real error and a retry on the same page.
+  await page.evaluate(()=>{Storage.prototype.setItem=()=>{throw Error('Storage unavailable')}})
+  await page.locator('#account-login').press('Enter')
+  await page.locator('#signin #auth-error').filter({hasText:'Couldn’t start sign-in'}).waitFor()
+  assert(await page.isVisible('#account-login:focus'))
+  assert(await inline.isEnabled())
+  assert.equal(await page.locator('dialog[open]').count(),0)
   // A stored cookie can expire during a previous visit. The signed-out
   // page already explains the next step, without a warning or a menu.
   await page.route(host+'/api/session',r=>r.fulfill({json:{user:null,reauth:true,supabase:{...config,passportClientId}}}),{times:1})
   await page.reload()
-  await page.locator('#account-login').click()
+  await inline.waitFor()
   assert.equal(await page.textContent('#status'),'')
   assert.equal(page.url(),entry)
   // The provider returns to /. Delay verification and observe the outgoing
   // page too. A fast redirect must not hide a flash of the public homepage.
   verifyLogin=Promise.withResolvers()
   try{
-    await page.getByRole('button',{name:'Continue with kaikoh.io'}).click()
+    await inline.click()
     await page.locator('#signin-loading .run-luma').waitFor()
     assert(await page.isVisible('#signin-loading [role=status]'))
     assert(await page.isHidden('#luma-landing'))
@@ -815,8 +821,9 @@ try {
     channel.postMessage({signedOut:true})
     channel.close()
   })
-  await page.locator('#account-login').click()
-  await dialog.waitFor()
+  await inline.waitFor()
+  assert.equal(await page.textContent('#status'),'')
+  assert(await page.isVisible('#account-login'))
   assert.equal(page.url(),host+'/workspace/history')
   await page.reload()
   await page.waitForSelector('#connect:visible')
@@ -1009,7 +1016,7 @@ try {
   await page.waitForURL(host+'/')
   for(const section of ['','chats','browsers','desktops','goals','schedules','workflows','clips','organizer','machines','advanced','activity','usage','settings'])
     await signedOut(page,section)
-  await page.click('#signin a')
+  await page.click('#workspace-login')
   await page.waitForSelector('#auth-dialog[open]')
   await page.fill('#auth-email',user.email)
   await page.fill('#auth-password','example-passphrase-1')
@@ -1108,7 +1115,7 @@ try {
   monitor(fresh)
   async function google(section,expected){
     await signedOut(fresh,section,expected)
-    await fresh.click('#signin a')
+    await fresh.click('#workspace-login')
     await fresh.click('#auth-google')
     await fresh.waitForURL(workspaceURL(expected))
     assert.equal(grantType,'pkce')

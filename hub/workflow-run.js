@@ -7,6 +7,27 @@ import {workflowsFor} from './agent-goals.js'
 import {sensitive} from './agent-handoffs.js'
 import {checkDelegate,checkLuma} from './luma-agent.js'
 
+// Route numbers match the run review. Only structure crosses between
+// machines. Other steps' prompts and provider choices stay with their owners.
+function position(route,index){
+  return route.map(({kind},i)=>{
+    const part='#'+(i+1)+' '+kind
+    return i===index?'['+part+']':part
+  }).join(' → ')
+}
+
+function stepMessage(step,previous=''){
+  const refs=new Map()
+  function reference(name,text,kind='Workflow'){
+    const marker='@'+kind+'['+name+']'
+    refs.set(marker,{kind,name,text})
+    return marker
+  }
+  const task=step.header.length+step.prompt.length+2<=2000?step.prompt:reference('Step instructions',step.prompt)
+  const text=[step.header,task,previous && reference('Previous result',previous,'Note')].filter(Boolean).join('\n\n')
+  return refs.size?expandReferences(text,refs):text
+}
+
 // Only the owner can name an exact saved version in a fresh Luma chat.
 // Neither natural language nor a pasted diagram is an execution token.
 export function prepareWorkflow(hub,self,ref,text){
@@ -15,13 +36,19 @@ export function prepareWorkflow(hub,self,ref,text){
   const input=ref.input||''
   requireThat(typeof input==='string' && input.length<=600 && input.isWellFormed() && !input.includes('\0') &&
     workflowMessage(saved.name,input)===text,400,'Check the workflow name and input.')
-  const {steps}=workflowPlan(saved.graph)
+  const {steps,route}=workflowPlan(saved.graph)
   const common=[saved.prompt,input.trim()].filter(Boolean).join('\n')
   for(const s of steps){
+    const human=s.kind==='human'
     const instructions=[...s.labels,s.text].join('\n')
-    s.prompt=s.kind==='human'?instructions:[common,instructions].filter(Boolean).join('\n\n')
-    requireThat(s.prompt.length<=(s.kind==='human'?1000:2000),400,'Shorten the instructions or input before running this workflow.')
+    s.prompt=human?instructions:[common,s.machineInstructions,instructions].filter(Boolean).join('\n\n')
     requireThat(!sensitive(s.prompt) && !referencePrompt(s.prompt),400,'Leave credentials and nested references out of the workflow.')
+    if(human) requireThat(s.prompt.length<=1000,400,'Shorten the Human question and its incoming instructions to 1,000 characters.')
+    else{
+      s.header='Workflow path: '+position(route,s.index)+'\nComplete only the bracketed step. Luma handles the next handoff.'
+      try{stepMessage(s)}
+      catch{throw new Problem(400,'Shorten the instructions or input for workflow node #'+(s.index+1)+'.')}
+    }
     s.target=s.machine||baseId
   }
   return steps
@@ -133,7 +160,7 @@ export async function runWorkflow(sessions,row,steps,allowed){
       const human=kind==='human'
       const pick=human?undefined:await resolveStep(sessions,row,step,i,null,check)
       check()
-      const title='Step '+(i+1)+' of '+steps.length+' · '+(human?'Your input':machine(hub,self,target).name)
+      const title='Step '+(i+1)+' of '+steps.length+' · #'+(step.index+1)+' '+step.kind+' · '+(human?'Your input':machine(hub,self,target).name)
       const receipt={title,state:'running',detail:human?'Waiting for your answer':'Working',
         tool:human?'askUser':'agents.delegate',...(!human?{target}:{})}
       agent.steps.push(receipt)
@@ -149,13 +176,13 @@ export async function runWorkflow(sessions,row,steps,allowed){
         // Results are prior context only. Never concatenate an agent's output
         // into the instructions, change the next target or forward a grant.
         let context=[answer?'Human input: '+answer:'',output?'Previous result: '+output:''].filter(Boolean).join('\n')
-        let text=prompt
-        if(context.length>1300){
-          // The normal chat history is tail-limited. Use the existing bounded
-          // reference format to pass a full report without losing its start.
-          const ref={kind:'Workflow',name:'Previous result',text:context},marker='@Workflow[Previous result]'
-          try{text=expandReferences(prompt+'\n'+marker,new Map([[marker,ref]]))}
-          catch{throw new Problem(409,'The last result is too long to pass on. Review it in the step chat.')}
+        // Even the smallest provider history window must fit the entire result.
+        const referenceResult=context.length>580
+        let text
+        try{text=stepMessage(step,referenceResult?context:'')}
+        catch{throw new Problem(409,'The last result is too long to pass on. Review it in the step chat.')}
+        if(referenceResult){
+          // The full result is already included in a bounded reference.
           context=''
         }
         const result=await sessions.ask(self,{chatId:randomUUID(),turnId:randomUUID(),text,

@@ -1,6 +1,7 @@
 // Use the portal's encrypted task relay, real coordinator and session history.
 // portalFixture intercepts all requests. The model finishes without any tools.
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
 import {site} from '../hub/cloud.js'
 import {portalFixture} from './portal-outbound-ui.js'
 
@@ -298,12 +299,19 @@ await portalFixture(async({page,hub,web,settled,refresh})=>{
     }})
   const button=(root,name)=>root.getByRole('button',{name,exact:true})
   const library=page.locator('#workflows'),editor=page.locator('dialog.wf-builder[open]')
+  const download=async(scope,format)=>{
+    const [file]=await Promise.all([page.waitForEvent('download'),button(scope,'Export '+format).click()])
+    assert(file.suggestedFilename().endsWith('.'+format.toLowerCase()))
+    if(process.env.LUMA_SHOTS && format==='PNG') await file.saveAs(process.env.LUMA_SHOTS+'/flow-portal-export.png')
+    return readFileSync(await file.path())
+  }
   await page.goto(site+'/workspace/workflows')
   await settled()
   await button(library,'New workflow').click()
   await editor.locator('.wc-editor').waitFor()
   await editor.getByLabel('Name',{exact:true}).fill('Review')
   await editor.locator('.wc-inspector select').selectOption('mac')
+  await editor.getByLabel('Instructions',{exact:true}).fill('Include a short table.')
   await button(editor,'Phase 1').click()
   await page.keyboard.type('Summarize.')
   await page.mouse.click(2,2)
@@ -326,24 +334,44 @@ await portalFixture(async({page,hub,web,settled,refresh})=>{
     if(process.env.LUMA_SHOTS) await page.screenshot({path:process.env.LUMA_SHOTS+'/flow-portal-'+width+'.png'})
     assert(await editor.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
   }
+  if(process.env.LUMA_SHOTS){
+    await button(editor,'Export PNG').scrollIntoViewIfNeeded()
+    await page.screenshot({path:process.env.LUMA_SHOTS+'/flow-portal-exports-320.png'})
+  }
   await button(editor,'Save workflow').click()
   await button(library,'Run workflow').waitFor()
   await settled()
   const [item]=hub.data.workflows
   assert.equal(item.graph.nodes.find(n=>n.kind==='phase').choice.id,'current')
+  const exported=JSON.parse(await download(library,'JSON'))
+  assert.equal(exported.kind,'workflow')
+  assert.deepEqual(exported.nodes.map(n=>n.id),item.graph.nodes.map(n=>n.id))
+  assert.deepEqual(exported.edges.map(e=>e.id),item.graph.edges.map(e=>e.id))
+  assert(exported.nodes.some(n=>n.instructions==='Include a short table.'))
+  assert(Array.isArray(exported.steps) && exported.steps.length===1)
+  assert.equal(exported.steps[0].settings.provider,'current')
+  assert.equal(exported.steps[0].machineInstructions,'Include a short table.')
   assert.deepEqual(calls,[])
   await button(library,'Edit').click()
   await editor.locator('.wc-configured').waitFor()
+  await editor.getByLabel('Name',{exact:true}).fill('Unsaved review')
+  const draft=JSON.parse(await download(editor,'JSON'))
+  assert.equal(draft.name,'Unsaved review')
+  assert.equal(item.name,'Review')
   await button(editor,'Cancel').click()
   await button(library,'Run workflow').click()
   const review=page.locator('dialog.wf-review[open]')
   await review.getByLabel('Input for this run (optional)').fill('Monthly totals')
   assert(await review.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  const png=await download(review,'PNG')
+  assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a')
+  assert(png.readUInt32BE(16)>512 && png.readUInt32BE(20)>128)
   assert.deepEqual(calls,[])
   await button(review,'Run in chat').click()
   await page.locator('#transcript .assistant .body').filter({hasText:'Report is ready.'}).waitFor()
   await settled()
-  assert.deepEqual(calls.map(x=>[x.self,x.goal]),[[web.id,'Monthly totals\n\nSummarize.']])
+  const path='Workflow path: #1 human → #2 luma → #3 machine → [#4 phase] → #5 result\nComplete only the bracketed step. Luma handles the next handoff.\n\n'
+  assert.deepEqual(calls.map(x=>[x.self,x.goal]),[[web.id,path+'Monthly totals\n\nInclude a short table.\n\nSummarize.']])
   assert.equal(hub.data.workflows[0].version,item.version)
   console.log('Portal visual workflow passed save, edit, provider selection, mobile review, encrypted relay and chat completion.')
 
@@ -383,7 +411,7 @@ await portalFixture(async({page,hub,web,settled,refresh})=>{
   await refresh()
   await banner.waitFor({state:'hidden'})
   assert.equal(calls.length,2)
-  assert.deepEqual([calls[1].self,calls[1].selectedMachine,calls[1].goal],[web.id,'mac','Weekly totals\n\nSummarize.'])
+  assert.deepEqual([calls[1].self,calls[1].selectedMachine,calls[1].goal],[web.id,'mac',path+'Weekly totals\n\nInclude a short table.\n\nSummarize.'])
   assert.deepEqual(hub.sessions.children(waiting).map(row=>[row.chatSelection.id,row.chatSelection.host,row.state]),
     [['current','mac','complete']])
   const saved=hub.data.workflows.find(w=>w.id===stale.id)

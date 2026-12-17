@@ -2,6 +2,13 @@
 
 [Build and test](../README.md#build-and-test) · [First device](#first-live-device-check) · [Release checks](../scripts/build-release.md)
 
+## Version 0.6.72
+
+- Export PNG and JSON from a note, a chat drawing and a workflow before and after saving. Check the entire image at different zoom levels. Verify arrow directions, disconnected objects, instructions, machine names and settings in the JSON. Confirm the Mac Save panel offers the corresponding file and cancels without writing it.
+- Open a signed-out workspace link, including one for a specific page. Check that the main button and header Login lead directly to kaikoh.io. Verify the return page, expired session, storage failure and retry.
+- Add instructions to a machine, an arrow and a shape. Insert the shape into a workflow and move it to the opposite side of the canvas. Check that review numbers, step receipts, destination, provider settings, previous result and instructions follow the arrows.
+- In a note and chat, edit a drawing with instructions on nodes and arrows, then reopen it. Ask about an incoming handoff. Check that the drawing alone starts no work.
+
 ## Version 0.6.71
 
 - On the app and portal dashboards, select **Reviews needed**. Match the count to **Chats → Needs you**. Confirm normal running, archived and paused chats stay out of the count.

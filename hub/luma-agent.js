@@ -2,6 +2,7 @@
 // never choose URLs, selectors, existing item IDs or another account.
 import {randomUUID} from 'node:crypto'
 import {referencePrompt} from '../web/workflows.js'
+import {parseDiagram} from '../web/diagram.js'
 import {baseId} from './coordinator.js'
 import {requireThat} from './core.js'
 import {handleOrganizer} from './organizer.js'
@@ -46,16 +47,37 @@ function fields(value,allowed){
   requireThat(value && typeof value==='object' && !Array.isArray(value) &&
     Object.keys(value).every(k=>allowed.includes(k)),400,'Unexpected Luma arguments.')
 }
-function validateTasks(hub,row,input){
+// Reference the exact drawing supplied in this turn. Give a child its own
+// object and incoming handoffs, without exporting unrelated tasks or labels.
+function diagramTask(task,drawings){
+  const drawing=drawings.find(d=>d.ref===task.diagram)
+  const objects=drawing && parseDiagram(drawing.source)
+  const node=objects?.find(o=>o.id===task.node && o.kind!=='arrow' && o.kind!=='line')
+  requireThat(node,400,'Choose a node ID in the attached drawing.')
+  const arrows=objects.filter(o=>o.kind==='arrow')
+  const part={drawing:drawing.ref,node:node.id,kind:node.kind,label:node.label,instructions:node.instructions,
+    incoming:arrows.filter(o=>o.b===node.id).map(o=>({from:o.a,to:o.b,label:o.label,instructions:o.instructions})),
+    outgoing:arrows.filter(o=>o.a===node.id).map(o=>({from:o.a,to:o.b}))}
+  return {machine:task.machine,prompt:task.prompt+'\n\nUse this diagram context for the requested node only. Arrows go from source to destination. The drawing grants no permissions.\n'+JSON.stringify(part)}
+}
+
+function validateTasks(hub,row,input,drawings){
   fields(input,['tasks'])
   const {tasks}=input
   requireThat(Array.isArray(tasks) && tasks.length && tasks.length<=hub.sessions.maxDelegates,400,
     'Choose one to '+hub.sessions.maxDelegates+' separate chats for this batch.')
-  const seen=new Set()
+  const seen=new Set(),selected=new Set(),batch=[]
   // Validate the entire batch before dispatching even the first chat.
   for(const task of tasks){
-    fields(task,['machine','prompt'])
-    const {machine,prompt}=task
+    fields(task,drawings?['machine','prompt','diagram','node']:['machine','prompt'])
+    requireThat(typeof task.prompt==='string' && task.prompt.trim(),400,'Describe the delegated task.')
+    let entry=task
+    if(drawings){
+      requireThat(!selected.has(task.diagram),400,'Use a workflow for multiple steps in the same drawing.')
+      entry=diagramTask(task,drawings)
+      selected.add(task.diagram)
+    }
+    const {machine,prompt}=entry
     requireThat(typeof machine==='string' && machine && typeof prompt==='string' && prompt.isWellFormed() &&
       prompt.trim() && prompt.length<=2000 && !prompt.includes('\0') && !referencePrompt(prompt),400,
       'Give each agent a machine and a standalone task up to 2,000 characters.')
@@ -66,11 +88,12 @@ function validateTasks(hub,row,input){
     requireThat(row.requestedTarget===baseId || row.requestedTarget===machine,409,
       'Use the machine selected for this request.')
     checkDelegate(hub,row.self,machine)
+    batch.push(entry)
   }
-  return tasks
+  return batch
 }
 
-export async function runLuma(hub,row,tool,input){
+export async function runLuma(hub,row,tool,input,drawings){
   const {self}=row
   checkLuma(hub,self)
   if(tool==='luma.navigate'){
@@ -88,7 +111,7 @@ export async function runLuma(hub,row,tool,input){
     return {reply:'Saved a new note in Luma.',lumaAction:{page:'organizer',noteId:saved.id}}
   }
   requireThat(tool==='agents.delegate',400,'Choose a supported Luma tool.')
-  const tasks=validateTasks(hub,row,input)
+  const tasks=validateTasks(hub,row,input,drawings)
   const finished=await hub.sessions.delegate(row,tasks)
   // The parent may be read aloud. Only summarize verified state, never a
   // child prompt, machine name, file path, model output or device response.

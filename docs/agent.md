@@ -180,14 +180,18 @@ On upgrade, Agent ignores previous manual step limits and selections of built-in
 
 ## Workflows and goals
 
-In **Workflows → New workflow**, connect **Human → Luma intelligence → Machine → Phase → Result**. Drag the nodes to arrange them. Select a node or arrow to edit it. Follow one continuous path, with a phase after each machine. Arrows determine the order and their labels become instructions. Text boxes, shapes and plain lines are for readers only.
+In **Workflows → New workflow**, connect **Human → Luma intelligence → Machine → Phase → Result**. Drag the nodes to arrange them. Select a node or arrow to edit it. Follow one continuous path. Add a phase or an instructed shape after each machine. Arrows set the order, even if you rearrange the drawing. An arrow’s label and instructions travel together to the next step. The last arrow into a blank Result describes what the previous step should return.
+
+Every node and connector has an **Instructions** field. A text box or shape starts as a visual annotation. Add instructions and choose **Insert on arrow** to make it a step. Its label stays on the drawing. Lines and connections to visual annotations remain for readers only.
 
 Choose a starting node and point at the destination to preview an arrow. Drag an endpoint to reconnect it or the middle handle to bend it. Resize shapes with the corner handle. Zoom in for detail or fit the whole workflow to the canvas. Backspace or Delete removes a selected item. While editing a label, those keys edit its text. Escape or a click outside the editor keeps a temporary draft in this workspace. Cancel discards it.
 
 - Leave the first Human blank to start immediately after review. Add a question there or later to pause for an answer in chat. The workspace banner takes you back to pending requests.
 - Give Luma instructions to run a step on the coordinator. A blank Luma node routes work without an extra model call. A blank Result returns the final reply.
-- A machine uses its own defaults. Select **AI settings** on a machine or phase to choose from the providers, models, effort levels and permissions it offers. A phase override applies once. Luma asks before using an available default if a saved choice is missing.
-- Choose **Run workflow**, review the route and enter any input for this run. **Run in chat** starts the saved version. Each phase receives the previous result. If a computer disconnects before dispatch, reconnect it and approve a new check. A stopped or failed step ends the run.
+- Machine instructions and AI defaults apply to its phases and instructed shapes until the next Machine, Luma or Result. Use **AI settings** for the provider, model, effort and permissions available on that computer. A step override applies once. Luma asks before using an available default if a saved choice is missing.
+- Choose **Run workflow**, review the route and enter any input for this run. **Run in chat** starts the saved version. Each agent receives the numbered route with its current node marked, its own instructions and the previous result. The step receipt shows the same node number. If a computer disconnects before dispatch, reconnect it and approve a new check. A stopped or failed step ends the run.
+
+Choose **PNG** for a picture of the full canvas or **JSON** for the workflow definition. Both work in the editor, on saved workflows and during review. The JSON includes shared instructions, named machines, AI settings, nodes and connectors. Read `route` for the path and `steps` for ordered tasks, handoffs and human questions. Unfinished paths export as drafts with a reason and no run steps. One-time run input and conversation history stay out of the file.
 
 You can also ask Luma to create a workflow diagram in chat. Try “Create a workflow that drafts an outline on my Mac, asks me who the audience is, then rewrites it for that audience.” Open the saved diagram to edit or run it.
 

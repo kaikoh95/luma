@@ -1,5 +1,5 @@
 import {constellationArt} from '/constellation.js'
-import {workflowTarget,workflowAnnotation as note,workflowSize} from '/workflow-plan.js'
+import {workflowTarget,workflowAnnotation as note,workflowStep as step,workflowShapeSize as shapeSize,workflowSize} from '/workflow-plan.js'
 import icons from '/icons.js'
 
 const kinds={human:'Human',luma:'Luma intelligence',machine:'Machine',phase:'Phase',result:'Result',
@@ -7,7 +7,6 @@ const kinds={human:'Human',luma:'Luma intelligence',machine:'Machine',phase:'Pha
 const labels={human:'UsersRound',luma:'Sparkles',machine:'Laptop',phase:'Layers3',result:'CheckCircle2',
   text:'MessageSquareText',rectangle:'M3 5h18v14H3z',diamond:'M12 2l10 10-10 10L2 12z',
   circle:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0',ellipse:'M3 12a9 7 0 1 0 18 0 9 7 0 1 0-18 0'}
-const shapeSize=n=>n.w!==undefined?[n.w,n.h]:n.kind==='circle'?[96,96]:n.kind==='diamond'?[146,96]:[134,70]
 const edgeName=e=>e?.kind==='line'?'Line':'Arrow'
 const clamp=(n,min,max)=>Math.min(max,Math.max(n,min))
 const point=n=>Math.round(clamp(n,-8000,8000))
@@ -43,7 +42,7 @@ function button(title,icon,handler,visible=false){
 // Follow arrows when arranging. Disconnected items remain available for repair.
 function sequence(graph){
   const {nodes}=graph,edges=graph.edges.filter(e=>e.kind!=='line')
-  const remaining=new Map(nodes.filter(n=>!note(n)).map(n=>[n.id,n]))
+  const remaining=new Map(nodes.filter(step).map(n=>[n.id,n]))
   const ordered=[]
   while(remaining.size){
     let n=[...remaining.values()].find(n=>!edges.some(e=>e.to===n.id && remaining.has(e.from))) || remaining.values().next().value
@@ -63,7 +62,7 @@ function layout(graph,width){
     node.y=(rowOffset+row)*160+(cols>=path.length && !rowOffset?Math.round(-34*Math.sin(i*Math.PI/Math.max(1,path.length-1))):0)
   }
   path.forEach((n,i)=>position(n,i))
-  graph.nodes.filter(note).forEach((n,i)=>position(n,i,Math.ceil(path.length/cols)))
+  graph.nodes.filter(n=>!step(n)).forEach((n,i)=>position(n,i,Math.ceil(path.length/cols)))
 }
 
 // Reflow saved automatic layouts across phone and desktop. Even a small
@@ -101,7 +100,7 @@ function line(from,to,edge,compact){
   const dx=end.x-(curve||start).x,dy=end.y-(curve||start).y,distance=Math.hypot(dx,dy)||1
   const x=dx/distance,y=dy/distance
   const left=bend?.x??(start.x+end.x)/2,top=bend?.y??(start.y+end.y)/2
-  const shift=label && Math.abs(x)>.75?(compact?22:16):0
+  const shift=(label || edge.instructions?.trim()) && Math.abs(x)>.75?(compact?22:16):0
   let d='M'+start.x+' '+start.y+(curve?'Q'+curve.x+' '+curve.y+' ':'L')+end.x+' '+end.y
   if(kind!=='line') d+='m'+(-9*x-5*y)+' '+(-9*y+5*x)+'L'+end.x+' '+end.y+'l'+(-9*x+5*y)+' '+(-9*y-5*x)
   return {d,start,end,left,top:top-shift}
@@ -172,7 +171,7 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
     if(open){
       const n=find(selected)
       palette.firstChild.textContent=taskEdge(edge(selected))?'Insert on arrow':
-        !n || note(n)?'Workflow':n.kind==='result'?'Insert before Result':'Insert after '+title(n)
+        !n || !step(n)?'Workflow':n.kind==='result'?'Insert before Result':'Insert after '+title(n)
     }
   }
   showPalette(false)
@@ -185,11 +184,26 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
       }
       palette.append(el('strong',null,'Linked machines'),list)
     }
-    if(kind==='human'||kind==='text') palette.append(el('strong',null,kind==='human'?'Workflow':'Annotations'))
+    if(kind==='human'||kind==='text') palette.append(el('strong',null,kind==='human'?'Workflow':'Text and shapes'))
     palette.append(button(name,labels[kind],()=>add(kind),true))
   }
   function taskEdge(e){
-    return e && e.kind!=='line' && !note(find(e.from)) && !note(find(e.to))
+    return e && e.kind!=='line' && step(find(e.from)) && step(find(e.to))
+  }
+  function canInsert(e){
+    return taskEdge(e) && find(e.from).kind!=='result' && workflowTarget(data,e.from)
+  }
+  function startInsert(n){
+    const stop=connecting?.insert===n
+    cancelArrow()
+    if(stop) return
+    showPalette(false)
+    connecting={insert:n}
+    status.textContent='Choose an arrow after Luma intelligence to insert this step.'
+    const candidates=data.edges.filter(canInsert)
+    for(const e of candidates) paths.get(e.id).classList.add('wc-insert')
+    status.scrollIntoView({block:'nearest'})
+    items.get(candidates[0]?.id)?.focus({preventScroll:true})
   }
   function clearPreview(){
     hovered?.classList.remove('wc-destination')
@@ -198,6 +212,7 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
   }
   function cancelArrow(){
     if(connecting?.link) paths.get(connecting.link.id)?.classList.remove('wc-rewiring')
+    if(connecting?.insert) for(const path of paths.values()) path.classList.remove('wc-insert')
     connecting=null
     clearPreview()
     status.textContent=''
@@ -241,10 +256,10 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
     autoFocused=null
     if(e.key==='Escape' && (connecting || !palette.hidden)){
       e.preventDefault()
-      const target=connecting?(connecting.lineOnly?drawLine:connect):choose
+      const target=connecting?.insert?inspector.querySelector('.wc-insert-step'):connecting?(connecting.lineOnly?drawLine:connect):choose
       cancelArrow()
       showPalette(false)
-      target.focus()
+      target?.focus()
     }
     if(e.key==='Enter' && e.target.tagName==='INPUT') e.preventDefault()
   })
@@ -280,13 +295,13 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
     const next=node(kind,machine),picked=taskEdge(edge(selected)) && edge(selected)
     const path=sequence(data)
     let prior=find(selected)
-    if(!prior || note(prior)) prior=path.at(-1)
+    if(!prior || !step(prior)) prior=path.at(-1)
     // Insert into the selected arrow or after the selected step. Adding to a
     // finished path places the new phase immediately before its result.
     const link=picked || data.edges.find(e=>taskEdge(e) &&
       (prior?.kind==='result'?e.to===prior.id:e.from===prior?.id))
     const before=link?find(link.from):prior
-    const join=!note(next) && before && !note(before) && (!link || !note(find(link.to)))
+    const join=step(next) && before && step(before)
     if(join && data.edges.length>=edgeLimit){status.textContent='Remove an arrow before inserting a node.';return}
     remember()
     data.nodes.push(next)
@@ -300,9 +315,9 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
     else{
       next.x=before?.x||0
       next.y=before?.y||0
-      const step=next.y>0?-150:150
+      const increment=next.y>0?-150:150
       while(data.nodes.some(n=>n!==next && Math.abs(n.x-next.x)<(n.w||134)/2+81 && Math.abs(n.y-next.y)<(n.h||134)/2+67))
-        next.y+=step
+        next.y+=increment
     }
     redraw(next.id)
     fit()
@@ -317,8 +332,12 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
     data.nodes=data.nodes.filter(n=>n.id!==selected)
     data.edges=data.edges.filter(e=>e.id!==selected && e.from!==selected && e.to!==selected)
     const from=inEdges[0]?.from,to=out[0]?.to
-    if(inEdges.length===1 && out.length===1 && from!==to && !note(prior) && !data.edges.some(e=>e.kind!=='line' && e.from===from && e.to===to))
-      data.edges.push(arrow(from,to,inEdges[0].label||out[0].label))
+    if(inEdges.length===1 && out.length===1 && from!==to && step(prior) && !data.edges.some(e=>e.kind!=='line' && e.from===from && e.to===to)){
+      const replacement=arrow(from,to,inEdges[0].label||out[0].label)
+      const instructions=inEdges[0].instructions||out[0].instructions
+      if(instructions) replacement.instructions=instructions
+      data.edges.push(replacement)
+    }
     if(automatic) layout(data,board.clientWidth)
     redraw(to||from)
     fit()
@@ -328,6 +347,19 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
   function select(id){
     showPalette(false)
     if(connecting){
+      if(connecting.insert){
+        const link=edge(id),n=connecting.insert
+        if(!canInsert(link)) return
+        if(data.edges.length>=edgeLimit){status.textContent='Remove a connection before inserting a step.';return}
+        remember()
+        data.edges.push(arrow(n.id,link.to))
+        link.to=n.id
+        if(automatic) layout(data,board.clientWidth)
+        redraw(n.id)
+        fit()
+        changed()
+        return
+      }
       if(!find(id)){status.textContent='Choose a node.';return}
       const {source,lineOnly,side,link}=connecting
       if(!source){
@@ -368,24 +400,29 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
   function describe(row){
     const button=items.get(row.id)
     const annotation=note(row)
+    const instructions=row.instructions?.trim()
+    if(instructions) button.setAttribute('aria-description',instructions)
+    else button.removeAttribute('aria-description')
     if(row.from){
       const start=title(find(row.from)),end=title(find(row.to))
       button.setAttribute('aria-label',edgeName(row)+' from '+start+' to '+end+(row.label?' · '+row.label:''))
       button.replaceChildren()
-      if(row.label) button.append(el('span',null,row.label))
-      button.title=(row.label||'Label '+edgeName(row).toLowerCase())+' · Drag to bend'
+      if(row.label || instructions) button.append(el('span',null,row.label||instructions))
+      button.title=(row.label||edgeName(row))+' · Drag to bend'+(instructions?'\n'+instructions:'')
       return
     }
     const name=title(row)
     button.classList.toggle('wc-configured',!!row.choice)
+    button.classList.toggle('wc-step',annotation && step(row))
     button.setAttribute('aria-label',name+(row.text && row.kind!=='machine'?' · '+row.text:''))
     button.title=button.getAttribute('aria-label')
     if(row.choice) button.title+=' · '+summary(row.choice)
-    button.querySelector('.wc-title').textContent=annotation?row.text||name:name
+    if(instructions) button.title+='\n'+instructions
+    button.querySelector('.wc-title').textContent=annotation?row.text||instructions||name:name
     const detail=button.querySelector('.wc-sub')
     if(detail){
       detail.textContent=row.kind==='machine'?(device(row)?.online?'Online':device(row)?'Offline':row.machineId?'Unavailable':'Select below'):
-        row.text || (row.kind==='phase'?'Add instructions':'')
+        row.text || instructions || (row.kind==='phase'?'Add instructions':'')
     }
   }
   function summary(choice){
@@ -394,8 +431,8 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
   }
   function settings(n){
     const target=workflowTarget(data,n.id)
-    const inherited=target?.kind==='luma'?'From Luma':target?'From '+title(target):'Connect this phase'
-    const description=n.choice?summary(n.choice):n.kind==='phase'?
+    const inherited=target?.kind==='luma'?'From Luma':target?'From '+title(target):'Connect this step'
+    const description=n.choice?summary(n.choice):n.kind==='result'?'Luma default':n.kind==='phase' || note(n)?
       inherited+(target?.choice?' · '+summary(target.choice):''):'Machine default'
     const ai=button('AI settings','SlidersHorizontal',async()=>{
       if(ai.disabled) return
@@ -424,6 +461,30 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
     ai.lastChild.append(el('span','summary',description))
     return ai
   }
+  function editText(field,row,key,refresh){
+    field.dir='auto'
+    field.maxLength=key==='label'?80:400
+    field.value=row[key]||''
+    let editing=false
+    field.onblur=()=>{editing=false}
+    field.oninput=()=>{
+      if(connecting) cancelArrow()
+      if(!editing) remember()
+      editing=true
+      const wasStep=note(row) && step(row)
+      if(key==='instructions' && !field.value.trim()) delete row.instructions
+      else row[key]=field.value
+      if(note(row) && wasStep!==step(row)){
+        if(!step(row)) delete row.choice
+        for(const e of data.edges) if(e.to===row.id || e.from===row.id)
+          paths.get(e.id).classList.toggle('wc-dashed',!taskEdge(e))
+        refresh?.()
+      }
+      describe(row)
+      if(row.from) positionEdge(row)
+      changed()
+    }
+  }
   function inspect(){
     inspector.replaceChildren()
     const n=find(selected),link=edge(selected)
@@ -434,7 +495,7 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
     const label=el('label','field'),removeButton=button(link?'Remove '+edgeName(link).toLowerCase():'Remove node','Trash2',remove)
     removeButton.classList.add('wc-remove')
     const startingHuman=n?.kind==='human' && !data.edges.some(e=>e.to===n.id && taskEdge(e))
-    const captions={human:'Human prompt',phase:n?.kind==='phase'?title(n):'',luma:'Luma instructions',result:'Result instructions'}
+    const captions={human:'Human prompt',phase:n?.kind==='phase'?title(n):'',luma:'Luma prompt',result:'Result prompt'}
     const caption=link?edgeName(link)+' label':n.kind==='machine'?'Machine':captions[n.kind]||'Annotation'
     const field=el(link?'input':n.kind==='machine'?'select':'textarea')
     field.setAttribute('aria-label',caption)
@@ -459,27 +520,49 @@ export function workflowCanvas(host,{graph,devices=[],configure,onChange=()=>{}}
         focusField()
       }
     }else{
-      field.dir='auto'
-      field.maxLength=link?80:400
-      field.value=(link?link.label:n.text)||''
-      field.placeholder=link?(taskEdge(link)?'Describe this handoff':'For readers only'):note(n)?'For readers only':n.kind==='phase'?'What should happen on this machine?':
+      field.placeholder=link?(taskEdge(link)?'Describe this handoff':'Label this connection'):note(n)?'Label this shape':n.kind==='phase'?'What should happen in this phase?':
         n.kind==='result'?'How should Luma present the result?':startingHuman?'Ask an opening question or leave blank to start right away.':
         n.kind==='human'?'What should the person provide?':'Leave blank to route only, or give Luma a task.'
       if(!link) field.rows=2
-      let editing=false
-      field.onblur=()=>{editing=false}
-      field.oninput=()=>{
-        if(!editing) remember()
-        editing=true
-        if(link) link.label=field.value
-        else n.text=field.value
-        describe(link||n)
-        if(link) positionEdge(link)
-        changed()
-      }
+      editText(field,link||n,link?'label':'text')
     }
-    inspector.append(label)
-    if(configure && ['machine','luma','phase'].includes(n?.kind)) inspector.append(settings(n))
+    const fields=el('div','fields'),extra=el('label','field'),instructions=el('textarea','instructions')
+    const context=el('small','context'),actions=el('div','step-actions')
+    instructions.rows=2
+    instructions.setAttribute('aria-label','Instructions')
+    instructions.placeholder='Add instructions (optional)'
+    extra.append(el('span',null,'Instructions'),instructions,context)
+    fields.append(label,extra)
+    inspector.append(fields,actions)
+    const guidance={
+      human:'Include these details in the question for the person.',
+      machine:'Applies to phases and shapes until the next Machine, Luma or Result.',
+      luma:'Give Luma a task or add details to its prompt.',
+      phase:'Use the prompt, instructions or both for this phase.',
+      result:'Tell Luma how to present the result.'
+    }
+    function refreshActions(){
+      actions.replaceChildren()
+      const shape=n && note(n)
+      const incoming=shape && data.edges.some(e=>e.to===n.id && taskEdge(e))
+      const outgoing=shape && data.edges.some(e=>e.from===n.id && taskEdge(e))
+      const detached=shape && !incoming && !outgoing
+      context.textContent=link?(taskEdge(link)?'Pass the label and instructions to the next step once.':'For readers only.'):
+        !shape?guidance[n.kind]:!step(n)?'Add instructions to turn this shape into a step.':
+        detached?'Insert on an arrow or connect this step with arrows.':
+        !incoming?'Add an incoming arrow to this step.':!outgoing?'Add an arrow to the next step.':
+        'This step runs the instructions. Its label is for readers.'
+      instructions.setAttribute('aria-description',context.textContent)
+      if(detached && step(n) && data.edges.some(canInsert)){
+        const insert=button('Insert on arrow','ArrowRight',()=>startInsert(n),true)
+        insert.classList.add('wc-insert-step')
+        actions.append(insert)
+      }
+      if(configure && (['machine','luma','phase','result'].includes(n?.kind) || shape && step(n) && workflowTarget(data,n.id)))
+        actions.append(settings(n))
+    }
+    editText(instructions,link||n,'instructions',refreshActions)
+    refreshActions()
     if(link?.bend) inspector.append(button('Straighten '+edgeName(link).toLowerCase(),'M4 20L20 4',()=>{
       remember()
       delete link.bend

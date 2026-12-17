@@ -1,4 +1,5 @@
 import {workflowMessage,workflowPlan,workflowTarget} from './workflow-plan.js'
+import {exportControls} from './diagram-export.js'
 
 // Copy instructions into the brief, so each run or schedule owns the exact
 // text the user saw. Editing a workflow later never changes an existing task.
@@ -113,17 +114,23 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
   function routeSummary(plan,full=false){
     const route=element('ol',null,full?'wf-route wf-full':'wf-route')
     route.setAttribute('aria-label','Workflow steps')
-    const names={human:'Human',luma:'Luma intelligence',result:'Result',phase:'Phase'}
+    const names={human:'Human',luma:'Luma intelligence',result:'Result',phase:'Phase',
+      rectangle:'Rectangle',circle:'Circle',ellipse:'Ellipse',diamond:'Diamond',text:'Text box'}
     let phase=0
-    for(const node of plan.route){
+    for(const [index,node] of plan.route.entries()){
       const device=devices.find(d=>d.id===node.machineId)
       const title=node.kind==='machine'?device?.name||node.text:node.kind==='phase'?'Phase '+(++phase):names[node.kind]
       const item=element('li',null,'wf-node wf-'+node.kind)
-      if(full && node.label) item.append(element('small',node.label))
+      if(full){
+        if(node.label) item.append(element('small',node.label))
+        if(node.incoming?.instructions) item.append(element('small','Handoff · '+node.incoming.instructions,'wf-handoff'))
+        item.append(element('small','Node #'+(index+1),'wf-position'))
+      }
       item.append(element('strong',title))
       if(node.kind==='machine' && !device?.online) item.append(element('small',device?'Offline':'Unavailable','wf-offline'))
       if(full){
         if(node.kind!=='machine' && node.text) item.append(element('span',node.text))
+        if(node.instructions) item.append(element('span',node.instructions,'wf-instructions'))
         if(node.choice){
           const {id,model,effort,permission}=node.choice
           item.append(element('small',[id==='current'?'Current provider':id,model,effort,permission].filter(Boolean).join(' · ')))
@@ -132,6 +139,9 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
       route.append(item)
     }
     return route
+  }
+  function savedExports(item){
+    return exportControls(()=>({kind:'workflow',name:item.name,brief:item.prompt,graph:item.graph,devices}))
   }
   function canOpen(){
     if(!root.isConnected || add.disabled || document.querySelector('dialog[open]')) return false
@@ -172,10 +182,12 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
     brief.rows=2
     if(review){
       const plan=workflowPlan(item.graph)
+      // One-off run input stays in the chat, outside the saved workflow export.
+      footer.append(savedExports(item))
       if(item.prompt) form.append(element('p',item.prompt,'wf-brief'))
       form.append(routeSummary(plan,true),
         field('Input for this run (optional)',brief,600,draft?.brief,'Add context for the phases…'),
-        element('small','Luma sends each step and the previous result to the next selected provider. Your provider rates and limits apply.'))
+        element('small','Each provider sees the route, its own instructions and the previous result. Your provider rates and limits apply.'))
       submit.disabled=plan.machines.some(id=>!devices.some(d=>d.id===id))
       if(submit.disabled) form.append(element('p','A machine is no longer linked. Edit the workflow to choose another machine.','wf-offline'))
       else if(plan.machines.some(id=>devices.some(d=>d.id===id && !d.online)))
@@ -215,7 +227,7 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
     form.oninput=changed
     const configure=async(graph,id)=>{
       const target=workflowTarget(graph,id)
-      const device=target && devices.find(d=>d.id===(target.kind==='luma'?'mac':target.machineId))
+      const device=target && devices.find(d=>d.id===(target.kind==='machine'?target.machineId:'mac'))
       if(!device) return alert('Connect this phase to Luma or choose a machine first.')
       try{
         const {workflowProviderPicker}=await import('/agent-routing.js')
@@ -232,6 +244,9 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
       import('/workflow-canvas.js').then(({workflowCanvas})=>{
         if(!dialog.open) return
         view=workflowCanvas(canvas,{devices,graph:draft?.graph??item?.graph,onChange:changed,configure})
+        footer.prepend(exportControls(()=>({
+          kind:'workflow',name:name.value.trim(),brief:brief.value.trim(),graph:view.read(),devices
+        })))
         canvas.removeAttribute('aria-busy')
         submit.disabled=false
       }).catch(()=>{canvas.textContent='Could not load the workflow. Reconnect and try again.'})
@@ -410,7 +425,8 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
       const editButton=action('Edit',()=>edit(item))
       editButton.dataset.edit=''
       controls.append(editButton,action('Remove',()=>edit(item,true),'wf-remove'))
-      if(!item.graph) card.append(heading,detail)
+      if(item.graph) controls.append(savedExports(item))
+      else card.append(heading,detail)
       card.append(controls)
       list.append(card)
     }

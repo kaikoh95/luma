@@ -98,7 +98,7 @@ class PortalRetention(unittest.TestCase):
                      "web/constellation.js", "web/constellation.css",
                      "web/workflow-plan.js", "web/workflow-canvas.js", "web/workflow-canvas.css",
                      "web/browser-review.js", "web/browser-review.css", "web/browser-surface.js", "web/browser-surface.css", "web/conductor.js", "web/conductor.css", "web/voice-session.js",
-                     "web/theme.css", "web/theme.js", "web/host-move.js", "web/host-move.css", "web/host-plan.js", "web/workflows.js", "web/diagram.js", "web/workflows.css", "web/sidebar.js", "web/icons.js", "web/lucide-LICENSE.txt", "web/workspace-home.css", "web/chat-history.js", "web/chat-rich.js", "web/chat-rich.css", "web/work-preview.js", "web/work-preview.css", "web/tmux-card.js", "web/assist.js", "web/session-view.js", "web/session-view.css", "web/run-stream.js", "web/usage-chart.js", "web/usage-chart.css", "web/usage-search.js", "web/agent-files.js", "web/note-editor.js", "web/note-editor.css",
+                     "web/theme.css", "web/theme.js", "web/host-move.js", "web/host-move.css", "web/host-plan.js", "web/workflows.js", "web/diagram.js", "web/diagram-export.js", "web/workflows.css", "web/sidebar.js", "web/icons.js", "web/lucide-LICENSE.txt", "web/workspace-home.css", "web/chat-history.js", "web/chat-rich.js", "web/chat-rich.css", "web/work-preview.js", "web/work-preview.css", "web/tmux-card.js", "web/assist.js", "web/session-view.js", "web/session-view.css", "web/run-stream.js", "web/usage-chart.js", "web/usage-chart.css", "web/usage-search.js", "web/agent-files.js", "web/note-editor.js", "web/note-editor.css",
                      "web/note-source.js", "web/note-source.css", "web/note-passages.js",
                      "web/note-recorder.js", "web/note-recorder.css",
                      "web/agent-routing.js", "web/agent-routing.css", "web/note-rich.js", "web/note-attachments.js", "web/note-lines.js", "web/note-library.js", "web/note-library.css", "web/schedule-time.js", "web/usage-report.js", "web/table-preview.js", "web/table-data.js", "web/table-preview.css"):
@@ -131,7 +131,7 @@ class PortalRetention(unittest.TestCase):
             self.assertIn(f"print {new} {old}", events)
             self.assertEqual((self.base / "app/site/server.js").read_text(), new)
             self.assertTrue((self.base / "app/site/public/auth-client.js").is_file())
-            for asset in ("constellation.js", "constellation.css", "workflow-plan.js", "workflow-canvas.js", "workflow-canvas.css"):
+            for asset in ("constellation.js", "constellation.css", "diagram-export.js", "workflow-plan.js", "workflow-canvas.js", "workflow-canvas.css"):
                 self.assertTrue((self.base / "app/site/public" / asset).is_file(), asset)
             pdf = self.base / "app/site/node_modules/pdfjs-dist"
             self.assertEqual({str(p.relative_to(pdf)) for p in pdf.rglob("*") if p.is_file()},

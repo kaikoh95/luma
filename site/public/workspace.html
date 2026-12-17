@@ -103,32 +103,20 @@
     <p>Check your connection, then try opening your workspace again.</p>
     <a class="primary" href="/workspace">Try again</a>
   </section>
-  <div id="signin" hidden>
+  <main id="signin" aria-labelledby="auth-title" hidden>
     <img src="/orb.webp" alt="" width="84" height="84">
-    <h1>Your Luma workspace</h1>
-    <p>Sign in to see your devices and chats. Pair a computer to run tasks on it.</p>
+    <h1 id="auth-title">Sign in to Luma</h1>
+    <p id="auth-subtitle">Access your workspace, devices and chats.</p>
     <p id="signin-next" hidden></p>
-    <a class="primary" id="workspace-login" href="/#signin-workspace"><span id="workspace-login-label">Sign in to your workspace</span> <i data-icon="arrow"></i></a>
+    <button type="button" class="primary" id="auth-passport" hidden>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6.5 19a5 5 0 0 1-.9-9.9A6.5 6.5 0 0 1 18.4 10a4.5 4.5 0 0 1-.9 9Z"/><circle cx="12" cy="12" r="9" stroke-dasharray="42 15"/></svg>
+      Continue with kaikoh.io
+    </button>
+    <a class="primary" id="workspace-login" href="/#signin-workspace">Sign in to your workspace <i data-icon="arrow"></i></a>
     <a id="workspace-signup" href="/#signup-workspace" hidden>Create an account</a>
-  </div>
-
-  <dialog id="auth-dialog" aria-labelledby="auth-title" aria-describedby="auth-subtitle">
-    <button type="button" id="auth-close" aria-label="Close"><i data-icon="close"></i></button>
-    <div class="auth-logo" aria-hidden="true">
-      <img width="50" height="50" src="/orb.webp" alt="">
-      <div class="face"><span></span><em></em><span></span></div>
-    </div>
-    <h2 id="auth-title" tabindex="-1" autofocus>Sign in to Luma</h2>
-    <p id="auth-subtitle"></p>
-    <div id="auth-options">
-      <button type="button" id="auth-passport">
-        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6.5 19a5 5 0 0 1-.9-9.9A6.5 6.5 0 0 1 18.4 10a4.5 4.5 0 0 1-.9 9Z"/><circle cx="12" cy="12" r="9" stroke-dasharray="42 15"/></svg>
-        Continue with kaikoh.io
-      </button>
-    </div>
     <p id="auth-error" role="alert" hidden></p>
-    <p id="auth-privacy">Pair devices separately. <a href="/privacy">Privacy policy</a></p>
-  </dialog>
+    <p id="auth-privacy">Pair a computer to run tasks on it. <a href="/privacy">Privacy policy</a></p>
+  </main>
   <section id="connect" aria-labelledby="connect-title" hidden>
     <div class="setup-page">
       <button type="button" class="quiet" id="back-desk" hidden><i data-icon="back"></i>Back to workspace</button>

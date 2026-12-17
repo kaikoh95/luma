@@ -744,8 +744,7 @@ try{changes=new BroadcastChannel('luma.workspace.sessions')}catch{}
 
 // Carry only the current named panel to sign-in. Never copy the URL, a
 // pairing link, a pool identifier or a chat draft into the sign-in flow.
-const loginLinks=[$('workspace-login'),$('workspace-signup')]
-const signInDialog=$('auth-dialog'),continueLogin=$('auth-passport')
+const continueLogin=$('auth-passport'),headerLogin=$('account-login')
 let guestProject,rememberDevice,loginAttempt
 function signInLink(){
   const page=view.route()
@@ -756,67 +755,50 @@ function signInLink(){
 function accountHeader(){
   $('account-name').textContent=account?.email||''
   profileName(account?.name||account?.email||'Account',account?.email,account?'Signed in · Web workspace':'')
-  $('account-login').hidden=!!account
+  headerLogin.hidden=!!account
   // One preference control follows the account across login and sign-out.
   const guest=$('guest-actions'),picker=guest.querySelector('details')
   guest.hidden=!!account
   picker.open=false
   const host=account?$('account-panel').querySelector('.appearance'):picker
   host.append(document.querySelector('luma-appearance'))
-  if(account && signInDialog.open) signInDialog.close()
+  releaseLogin()
+  $('auth-error').hidden=true
 }
 function configureLogin(project){
   guestProject=project?.passportClientId?project:null
   const registration=project?.email===true && project.signup!==false
-  $('workspace-login-label').textContent=guestProject && registration?
-    'Sign in or create an account':'Sign in to your workspace'
+  $('auth-subtitle').textContent=guestProject?
+    project.signup===false?'Use your existing kaikoh.io account. New registrations are closed.':
+      'Sign in or create an account on kaikoh.io to see your devices and chats.':
+    'Access your workspace, devices and chats.'
+  continueLogin.hidden=!guestProject
+  $('workspace-login').hidden=!!guestProject
   $('workspace-signup').hidden=!!guestProject || !registration
-  for(const link of [$('account-login'),$('workspace-login')]){
-    if(guestProject){
-      link.setAttribute('aria-haspopup','dialog')
-      link.setAttribute('aria-controls','auth-dialog')
-    }else{
-      link.removeAttribute('aria-haspopup')
-      link.removeAttribute('aria-controls')
-    }
-  }
 }
-$('account-login').onclick=()=>$('workspace-login').click()
-for(const link of loginLinks) link.addEventListener('click',event=>{
-  if(!guestProject || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey){
-    rememberDevice?.()
-    return
-  }
-  event.preventDefault()
-  if(account || signInDialog.open) return
-  $('auth-subtitle').textContent=guestProject.signup===false?
-    'Use an existing account. New registrations are closed.':
-    'Sign in or create an account on kaikoh.io. You’ll return to Luma.'
-  $('auth-error').hidden=true
-  signInDialog.showModal()
-})
-$('auth-close').onclick=()=>signInDialog.close()
+for(const link of [$('workspace-login'),$('workspace-signup')]) link.addEventListener('click',()=>rememberDevice?.())
 function releaseLogin(){
   clearTimeout(loginAttempt?.timer)
   loginAttempt=null
-  continueLogin.disabled=false
+  headerLogin.disabled=continueLogin.disabled=false
   continueLogin.removeAttribute('aria-busy')
 }
-signInDialog.onclose=releaseLogin
-window.addEventListener('pagehide',()=>signInDialog.close())
-continueLogin.onclick=async()=>{
-  if(account || !guestProject || !signInDialog.open || loginAttempt) return
-  const attempt=loginAttempt={project:guestProject,version:generation}
-  const valid=()=>attempt===loginAttempt && signInDialog.open && !account &&
+window.addEventListener('pagehide',releaseLogin)
+headerLogin.onclick=continueLogin.onclick=async event=>{
+  if(account || $('signin').hidden || loginAttempt) return
+  if(!guestProject) return $('workspace-login').click()
+  const trigger=event.currentTarget
+  const attempt=loginAttempt={project:guestProject,version:generation,page:view.route()}
+  const valid=()=>attempt===loginAttempt && !$('signin').hidden && !account &&
     attempt.version===generation && guestProject===attempt.project
   const fail=message=>{
     if(!valid()) return
     releaseLogin()
     $('auth-error').textContent=message
     $('auth-error').hidden=false
-    continueLogin.focus()
+    trigger.focus()
   }
-  continueLogin.disabled=true
+  headerLogin.disabled=continueLogin.disabled=true
   continueLogin.setAttribute('aria-busy','true')
   $('auth-error').hidden=true
   attempt.timer=setTimeout(()=>fail('Sign-in didn’t open. Please try again.'),12000)
@@ -825,7 +807,7 @@ continueLogin.onclick=async()=>{
     await sequence(async()=>{
       if(!valid()) return
       rememberDevice?.()
-      await startWorkspacePassport(guestProject,view.route())
+      await startWorkspacePassport(attempt.project,attempt.page)
     })
   }catch{fail('Couldn’t start sign-in. Check your connection and browser storage, then try again.')}
 }
@@ -875,10 +857,9 @@ function clearAccount(){
   pools=[]
   reset()
 }
-function lostSession(){
-  const interrupted=!!account
+function lostSession(problem){
   clearAccount()
-  if(interrupted) status('Your session changed. Sign in again to continue.',true)
+  if(problem) status(problem,true)
   throw new Error(signInError)
 }
 function status(value,warn=false){
@@ -1166,7 +1147,7 @@ async function session(legacy=false,stop){
   // A tab can open signed in and later lose its session through another tab.
   if(!account || !next.user) configureLogin(next.supabase)
   if(next.user===null) lostSession()
-  if(!next.user?.email || typeof next.binding!=='string' || !next.binding) lostSession()
+  if(!next.user?.email || typeof next.binding!=='string' || !next.binding) lostSession('Unable to verify sign-in.')
   if(binding && binding!==next.binding){
     // A regular wake can notice a switch before any message arrives. Stop
     // this operation and open the current account separately, without replay.
@@ -1174,7 +1155,7 @@ async function session(legacy=false,stop){
     lostSession()
   }
   if(account && account.email!==next.user.email) lostSession()
-  if(!next.sync && available) lostSession()
+  if(!next.sync && available) lostSession('Cross-network sync is not enabled. Open Luma on a paired computer.')
   const imported=key || (next.sync && await accountKey(next.poolKey))
   if(version!==generation) throw new Error(signInError)
   key=imported
@@ -4535,6 +4516,7 @@ function checkAccount(){
       if(snapshot!==generation || previous!==binding) return checkAccount()
       if(working || document.hidden || !online){accountCheckQueued=true;return}
       if(next.user===null){
+        if(account && next.supabase) configureLogin(next.supabase)
         if(account) lostSession()
         return
       }

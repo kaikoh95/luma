@@ -50,8 +50,65 @@ struct NoteAudioTests {
         let noClick = await NoteAudio.decision(.microphone, eligible: { true }, gesture: { false })
         precondition(stale == .deny && hidden == .deny && noClick == .deny)
         checkControls()
+        checkDiagramExport()
         try checkDownload()
-        print("Passed Notes editor routes, transcript and text imports, attachments, trusted controls, microphone and audio saving.")
+        print("Passed Notes editor routes, imports, attachments, diagram exports, trusted controls, microphone and audio saving.")
+    }
+
+    static func checkDiagramExport() {
+        let home = LocalServer.origin
+        for route in ["chats", "notes", "notes/new", "workflows"] {
+            let page = home.appendingPathComponent(route)
+            precondition(ChatFilePicker.allows(frame: home, page: page, main: true))
+            precondition(!ChatFilePicker.allows(frame: home, page: page, main: false))
+            precondition(!ChatFilePicker.allows(frame: home.appendingPathComponent("linked"), page: page, main: true))
+            precondition(!ChatFilePicker.allows(frame: home, page: home.appendingPathComponent("linked/" + route), main: true))
+        }
+        let js = JSContext()!
+        js.exceptionHandler = { _, error in fatalError(error?.toString() ?? "Script failed") }
+        js.evaluateScript("""
+            let tick = 0, click, focus = true, shown = true
+            const performance = {now: () => tick}
+            const location = {origin:'http://127.0.0.1:9043', href:'http://127.0.0.1:9043/workflows'}
+            const document = {hidden:false, hasFocus:()=>focus, addEventListener:(name, callback)=>{
+                if (name === 'click') click = callback
+            }}
+            const group = {}, url = 'blob:' + location.origin + '/\(UUID().uuidString)'
+            const button = {parentElement:group, isConnected:true, dataset:{diagramExport:'png'},
+                matches:s=>s.startsWith('.diagram-exports > button') && ['png','json'].includes(button.dataset.diagramExport),
+                closest:s=>button.matches(s)?button:null, getClientRects:()=>shown?[{}]:[]}
+            function tap(format = 'png', changes = {}) {
+                button.dataset.diagramExport = format
+                click({isTrusted:true, target:button, button:0, ...changes})
+            }
+            function exportLink(download = 'luma-diagram.png', parentElement = group, href = url) {
+                const target = {download,parentElement,href,matches:s=>s==='a[download]'}
+                click({isTrusted:false,target})
+            }
+            """)
+        js.evaluateScript(DiagramExport.gestures)
+        func expect(_ script: String, _ result: Bool) {
+            precondition(js.evaluateScript(script)?.toBool() == result, script)
+        }
+        expect("exportLink(); takeDiagramExport(url)", false)
+        for change in ["{isTrusted:false}", "{button:2}", "{defaultPrevented:true}"] {
+            expect("tap('png',\(change)); exportLink(); takeDiagramExport(url)", false)
+        }
+        expect("tap(); tick+=4900; exportLink(); takeDiagramExport(url).diagram==='luma-diagram.png'", true)
+        expect("takeDiagramExport(url)", false)
+        expect("tap('json'); exportLink('luma-workflow.json'); takeDiagramExport(url).diagram==='luma-workflow.json'", true)
+        expect("tap('json'); exportLink(); takeDiagramExport(url)", false)
+        expect("tap(); exportLink('other.png'); takeDiagramExport(url)", false)
+        expect("tap(); exportLink('luma-workflow.png', {}); takeDiagramExport(url)", false)
+        expect("tap(); exportLink(); takeDiagramExport(url+'other')", false)
+        expect("takeDiagramExport(url)", false)
+        expect("tap(); exportLink(); tick+=5001; takeDiagramExport(url)", false)
+        expect("tap(); exportLink(); location.href+='#other'; takeDiagramExport(url)", false)
+        expect("tap(); exportLink(); button.isConnected=false; takeDiagramExport(url)", false)
+        expect("button.isConnected=true; shown=false; tap(); shown=true; exportLink(); takeDiagramExport(url)", false)
+        expect("tap(); exportLink(); focus=false; takeDiagramExport(url)", false)
+        expect("focus=true; tap(); exportLink(); document.hidden=true; takeDiagramExport(url)", false)
+        expect("document.hidden=false; tap(); exportLink(); takeDiagramExport(''); takeDiagramExport(url)", false)
     }
 
     static func checkControls() {
@@ -237,6 +294,23 @@ struct NoteAudioTests {
         precondition(!attachment("application/octet-stream", 32 * 1024 * 1024 + 1))
         precondition(!attachment("application/octet-stream", 0))
         precondition(!attachment("text/html", 10))
+        func diagram(_ name: String, _ mime: String, _ size: Int = 100, url: URL? = nil) -> Bool {
+            DiagramExport.accepts(URLResponse(url: url ?? blob, mimeType: mime, expectedContentLength: size,
+                                              textEncodingName: nil), name: name)
+        }
+        for stem in ["luma-diagram", "luma-workflow"] {
+            precondition(diagram(stem + ".json", "application/json;charset=utf-8"))
+            precondition(diagram(stem + ".png", "image/png", 32 * 1024 * 1024))
+            precondition(!diagram(stem + ".png", "image/png", 32 * 1024 * 1024 + 1))
+            precondition(!diagram(stem + ".json", "application/json", 1024 * 1024 + 1))
+            precondition(!diagram(stem + ".json", "application/json", 0))
+            precondition(!diagram(stem + ".png", "image/png", -1))
+            precondition(!diagram(stem + ".png", "application/json"))
+            precondition(!diagram(stem + ".json", "text/html"))
+            precondition(!diagram(stem + ".png", "image/png", url: URL(string: "https://example.invalid/file")))
+        }
+        precondition(!diagram("other.png", "image/png"))
+        precondition(!diagram("../luma-diagram.json", "application/json"))
         precondition(NoteAudio.attachmentName("My holiday 日本.mp4"))
         for value in ["", ".hidden", "../file", "a:b", "file\\name", "a\nname", "a\u{202e}name",
                       String(repeating: "x", count: 241)] {

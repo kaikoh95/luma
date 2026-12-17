@@ -67,6 +67,7 @@
 .wc-wires path:last-child{stroke:var(--wc-line);stroke-width:2}
 .wc-dashed path:last-child{stroke-dasharray:6 6;stroke:var(--wc-violet)}
 .wc-wires g:is(:hover,.wc-active) path:last-child{stroke:var(--wc-accent);stroke-width:3.5}
+.wc-wires g.wc-insert path:last-child{stroke:var(--wc-accent);stroke-width:4;stroke-dasharray:8 3}
 .wc-wires .wc-preview:last-child{pointer-events:none;stroke-dasharray:6 5;stroke-width:3;stroke:var(--wc-accent)}
 .wc-wires .wc-rewiring{opacity:.24}
 .wc-board button.wc-grip,.wc-board button.wc-grip:is(:hover,:active,:focus){
@@ -136,10 +137,11 @@
 .wc-compact .wc-node[data-kind=luma] .wc-title{font-size:18px;padding-inline:2px}
 .wc-board .wc-compact button.wc-label.wc-vertical{font-size:18px;max-width:172px}
 .wc-node[aria-pressed=true] .wc-title{color:var(--wc-accent)}
-.wc-node.wc-configured::after{
+.wc-node.wc-configured:not(.wc-annotation)::after,.wc-annotation.wc-configured .wc-title::before{
   content:'AI';position:absolute;top:-3px;right:26px;padding:1px 6px;border-radius:12px;
   background:var(--wc-violet);color:var(--wc-surface);font-size:11px;font-weight:650;letter-spacing:.01em
 }
+.wc-annotation.wc-configured .wc-title::before{top:-8px;right:0}
 .wc-board button.wc-annotation,.wc-board button.wc-annotation:is(:hover,:active,:focus){
   pointer-events:auto;isolation:isolate;box-sizing:border-box;justify-content:center;
   padding:6px 10px;transform:translate(-50%,-50%)
@@ -163,13 +165,24 @@
 }
 .wc-annotation[data-kind=diamond]:is([aria-pressed=true],:hover,.wc-destination)::before{background:var(--wc-accent)}
 .wc-annotation[data-kind=diamond]::after{inset:3px;background:var(--wc-lilac)}
+.wc-annotation.wc-step::before{background:var(--wc-fill);border:1.5px solid var(--wc-line)}
+.wc-annotation.wc-step[data-kind=diamond]::before{background:var(--wc-line)}
+.wc-annotation.wc-step[data-kind=diamond]::after{background:var(--wc-fill)}
 .wc-board.wc-linking,.wc-board.wc-linking .wc-node{cursor:crosshair}
 .wc-board.wc-grab,.wc-board.wc-grab .wc-node{cursor:grabbing}
-.wc-editor .wc-inspector{gap:6px;min-height:64px;scroll-margin-block-end:68px}
-.wc-editor .wc-field{display:flex;align-items:center;min-width:0;margin:0;gap:10px;flex:1 1 210px}
-.wc-editor .wc-field>span{max-width:108px;font-size:13px;color:var(--wc-ink)}
+.wc-editor .wc-inspector{gap:8px;min-height:64px;scroll-margin-block-end:68px}
+.wc-editor .wc-fields{
+  display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:10px;
+  flex:1 1 470px;min-width:0;align-items:start
+}
+.wc-editor .wc-field{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;margin:0;gap:4px}
+.wc-editor .wc-field>span{font-size:13px;color:var(--wc-ink)}
+.wc-editor .wc-context{font-size:12px;color:var(--wc-muted);font-weight:430}
+.wc-editor .wc-step-actions{display:flex;min-width:0;max-width:100%;flex:0 1 198px}
+.wc-editor .wc-step-actions:empty{display:none}
+.wc-editor button.wc-insert-step{background:var(--wc-fill);color:var(--wc-accent)}
 .wc-editor .wc-field :is(textarea,input,select){
-  font:inherit;font-weight:400;font-size:14px;padding:9px 12px;min-width:0;flex:1;width:100%;margin:0;
+  font:inherit;font-weight:400;font-size:14px;padding:9px 12px;min-width:0;box-sizing:border-box;width:100%;margin:0;
   border:1px solid var(--wc-edge);border-radius:12px;background:var(--wc-surface);line-height:1.45;
   color:var(--wc-ink)
 }
@@ -182,9 +195,7 @@
 @container workflow (max-width:450px){
   .wc-editor .wc-bar{gap:2px}
   .wc-editor .wc-board{height:clamp(300px,48dvh,418px)}
-  .wc-editor .wc-field{display:grid;gap:4px}
-  .wc-editor .wc-field>span{max-width:none}
-  .wc-editor .wc-field :is(textarea,input){font-size:16px}
+  .wc-editor .wc-field :is(textarea,input,select){font-size:16px}
   .wc-editor button.wc-control{min-width:34px;padding-inline:6px}
 }
 @media (forced-colors:active){
@@ -201,6 +212,7 @@
   font-size:12px;color:var(--wc-muted);font-weight:430
 }
 @container workflow (max-width:540px){
-  .wc-editor .wc-inspector>.wc-field:has(+.wc-ai){flex-basis:100%}
-  .wc-editor button.wc-ai{flex:1}
+  .wc-editor .wc-fields{grid-template-columns:minmax(0,1fr);gap:6px;flex-basis:100%}
+  .wc-editor .wc-step-actions,.wc-editor button.wc-ai{flex:1}
+  .wc-editor .wc-remove{margin-inline-start:auto}
 }
