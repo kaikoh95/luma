@@ -1,20 +1,24 @@
 # Luma
 
-Talk or type to Luma. Capture notes, create workflows and delegate work to agents on paired computers. Luma uses the models and tools your machines already have. Luma is free. Your provider’s rates and limits still apply.
+Use Luma on **Mac, Windows, Linux, iPhone and Android** or in a browser. Capture notes, create workflows and send tasks to your paired computers and phones. Luma uses your own AI providers. Luma is free. Your provider’s rates and limits still apply.
 
-[Download the latest release](https://github.com/kaikoh95/luma/releases/latest) · [Open the web workspace](https://luma.kaikoh.io/workspace) · [Buy Me a Coffee](https://buymeacoffee.com/kaikoh)
+[Download for desktop](https://github.com/kaikoh95/luma/releases/latest) · [Install on iOS or Android](docs/mobile.md) · [Open the web workspace](https://luma.kaikoh.io/workspace) · [Buy Me a Coffee](https://buymeacoffee.com/kaikoh)
 
 ## Start here
 
-Open [Install Luma](https://luma.kaikoh.io/install) or choose **Settings → Install Luma** in the app or portal. Choose your computer and download the app or choose **Copy AI prompt**. The [setup guide](docs/install.md) includes the [same prompt for all platforms](docs/install.md#ask-an-ai-assistant-for-help). For your own portal, use the [self-hosting prompt](#your-machines-and-your-data).
+Choose a device below or open [Install Luma](https://luma.kaikoh.io/install). Desktop installers are available to download. For a phone, build and sign the app from this repository. You can also [ask an agent to help install on a connected phone](docs/mobile.md#install-with-an-agent).
 
-| Computer | Download | First launch |
+| Device | Download or source | Install and open |
 | --- | --- | --- |
 | Apple silicon Mac | [DMG](https://github.com/kaikoh95/luma/releases/latest/download/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/latest/download/Luma-macOS-arm64.zip) | Drag Luma into Applications and open it. |
 | Windows x64 | [ZIP](https://github.com/kaikoh95/luma/releases/latest/download/Luma-Windows-x64.zip) | Extract everything. Open `Luma.exe` and choose **Start coordinator**. |
 | Linux desktop | [x64](https://github.com/kaikoh95/luma/releases/latest/download/Luma-Linux-x64.tar.gz) · [Arm64](https://github.com/kaikoh95/luma/releases/latest/download/Luma-Linux-arm64.tar.gz) | Extract and run `./Luma.sh` as your regular user. |
+| iPhone · iOS 17+ | [iOS project](ios/) | On a Mac, open `ios/Luma.xcodeproj` in Xcode 26.1+. Select your signing team for **Luma** and **LumaQuick**, choose your iPhone and press **Run**. |
+| Android 8+ | [Android project](android/) | Open `android/` in Android Studio, select your phone and press **Run**, or [build and install with Gradle](docs/mobile.md#install-a-personal-build). |
 
-These are development builds. [Check the download and platform requirements](docs/install.md). The [iOS](ios/) and [Android](android/) apps live in this repo. [Build, sign and pair your phone](docs/mobile.md) to receive device actions. On phones and tablets, use the [web workspace](https://luma.kaikoh.io/workspace) in your browser.
+**On your phone**, sign in to **Workspace** to use chats, Notes and Remotes. To receive tasks on the phone itself, [pair it with your main computer](docs/mobile.md#connect-and-try-a-task). For browser access alone, open the [web workspace](https://luma.kaikoh.io/workspace) without installing anything.
+
+[Installation guide](docs/install.md) · [AI setup prompt](docs/install.md#ask-an-ai-assistant-for-help) · [Self-hosting prompt](#your-machines-and-your-data)
 
 1. Choose your main computer (the coordinator). Keep it awake and online for remote work and schedules.
 2. [Scan for AI tools](docs/install.md#discover-ai-on-this-computer), choose a provider and review permissions.
@@ -79,6 +83,7 @@ New supported desktop pairings enable sync by default. Check **Clipboard → Man
 | Task | Guide |
 | --- | --- |
 | Set up a computer | [Mac](mac/README.md) · [Windows](windows/README.md) · [Linux](scripts/package-coordinator.md) |
+| Set up a phone | [iOS](ios/README.md) · [Android](android/README.md) · [Agent installation prompt](docs/mobile.md#install-with-an-agent) · [Pair your phone](docs/mobile.md#connect-and-try-a-task) |
 | Manage access | [Pairing and sharing](docs/sharing.md) · [Screen control](docs/control.md) · [tmux](docs/install.md#attach-to-an-existing-tmux-session) |
 | Run tasks | [Agent](docs/agent.md) · [Models](docs/ai.md) · [Schedules](docs/agent.md#schedule-agent-tasks) · [Usage](docs/agent.md#read-the-usage-for-one-run) |
 | Capture a meeting | [Notes, recordings and recovery](docs/notes.md) |

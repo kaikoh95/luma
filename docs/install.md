@@ -1,6 +1,6 @@
 # Install Luma
 
-[Copy the AI setup prompt](#ask-an-ai-assistant-for-help) · [Open the web workspace](https://luma.kaikoh.io/workspace)
+[Copy the AI setup prompt](#ask-an-ai-assistant-for-help) · [Install on iPhone or Android with an agent](mobile.md#install-with-an-agent) · [Open the web workspace](https://luma.kaikoh.io/workspace)
 
 1. Pick one computer to run Luma. This **coordinator** manages your machines, permissions and results.
 2. [Download its package](#choose-your-package) and [verify the checksum](#verify-the-download) before opening it.
@@ -18,12 +18,14 @@ The [latest release](https://github.com/kaikoh95/luma/releases/latest) includes 
 
 **Luma Browser** is part of the app. It uses the selected machine’s default browser when supported. Install Chrome, Edge, Chromium or, on macOS, Comet. Remotes shows which browser will run if the default is unsupported. Luma uses a separate profile. **Hand to Luma** keeps the same tab. You can view and use that tab from the portal without installing an extension.
 
-| Computer | Download | Requirements |
+| Device | Download or source | Requirements |
 | --- | --- | --- |
 | [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/luma/releases/latest/download/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/latest/download/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |
 | [Windows](../windows/README.md) | [Luma-Windows-x64.zip](https://github.com/kaikoh95/luma/releases/latest/download/Luma-Windows-x64.zip) | Windows x64 |
 | Linux x64 | [Luma-Linux-x64.tar.gz](https://github.com/kaikoh95/luma/releases/latest/download/Luma-Linux-x64.tar.gz) | Desktop Linux, `uname -m` returns `x86_64` |
 | Linux arm64 | [Luma-Linux-arm64.tar.gz](https://github.com/kaikoh95/luma/releases/latest/download/Luma-Linux-arm64.tar.gz) | Desktop Linux, `uname -m` returns `aarch64` |
+| [iPhone](mobile.md) | [iOS project](../ios/) | iOS 17+, Mac with Xcode 26.1+ and your Apple Account |
+| [Android](mobile.md) | [Android project](../android/) | Android 8+, Android Studio or Gradle and the Android SDK |
 
 Linux requires kernel 4.18+, glibc 2.28+ and `xdg-open` for automatic browser launch.
 

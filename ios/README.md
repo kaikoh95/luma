@@ -1,5 +1,7 @@
 # Luma for iPhone
 
+[Install with an agent](../docs/mobile.md#install-with-an-agent) · [Run in Xcode](#try-it) · [Pair your iPhone](../docs/mobile.md#connect-and-try-a-task)
+
 Luma for iPhone requires iOS 17 or later. The Xcode project includes the SwiftUI app, Shortcuts support and a WidgetKit extension. It has no third-party Swift dependencies.
 
 **Workspace** opens your [current Luma workspace](https://luma.kaikoh.io/workspace) in the app. Sign in to use chats, Notes, workflows and Remotes. If a sign-in method requires your browser, choose **Open workspace** and sign in there. The browser and the in-app workspace have separate sign-in sessions.

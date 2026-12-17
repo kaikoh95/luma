@@ -1,5 +1,7 @@
 # Luma for Android
 
+[Install with an agent](../docs/mobile.md#install-with-an-agent) · [Build with Gradle](#build-and-test) · [Pair your phone](../docs/mobile.md#connect-and-try-a-task)
+
 The Android development build opens the [Luma workspace](https://luma.kaikoh.io/workspace) by default. The **This phone** tab pairs Android as a task destination. Switching tabs keeps your native connection and the open workspace in place.
 
 ## Open your workspace

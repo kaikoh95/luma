@@ -46,6 +46,8 @@ Choose **Codex agent**, **Claude Code agent** or **Gemini agent** on a supported
 
 For **machine tasks** like working on a local project, the selected agent can run your request with its existing tools, connectors and permissions. It starts in your home folder. Include the project name or path if needed. A CLI may have different permissions when running without a terminal. If it reports missing access, review that CLI’s settings and macOS permissions on the machine.
 
+To install Luma on an iPhone or Android phone connected to that Mac, use the [phone installation prompt](mobile.md#install-with-an-agent). You handle device trust, signing choices and pairing.
+
 For **Luma actions** like saving a workflow, the model proposes an action and Luma checks and performs it. These planning calls use a temporary workspace and can take up to two minutes each. The planning timeout does not limit a native machine task.
 
 For Codex planning on Mac, Luma uses the model and supported reasoning effort from the standard Codex profile when available. It can also follow **Read only** and **Workspace write** within its temporary workspace. Full access, approval bypass, personal instructions, hooks and connectors stay out of planning. If a value is missing or unsupported, the planner uses its built-in default for that field. A scan shows the available defaults in **Luma intelligence**.
