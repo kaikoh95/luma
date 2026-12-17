@@ -151,7 +151,7 @@ export function universePage(host,{client,link,navigate,runtime,devices=()=>[],d
     const source=el('input','',{maxlength:'240'}),tags=el('input','',{maxlength:'600'}),scope=el('input','',{maxlength:'180'})
     const machine=el('select'),topics=el('select','',{multiple:'',size:'4'}),apply=el('select'),use=el('select')
     const related=el('select','',{multiple:'',size:'4'})
-    const file=el('input','',{type:'file'})
+    const file=el('input','',{type:'file','data-universe-upload':''})
     title.value=entry?.title||learned?.title||''
     text.value=entry?.text||learned?.text||''
     source.value=entry?.source||''
@@ -281,7 +281,7 @@ export function universePage(host,{client,link,navigate,runtime,devices=()=>[],d
         catch(err){statusLine.textContent=err.message}
         finally{checking=false}
       }),el('p','This computer can use knowledge in scheduled runs until the current account session expires.'))
-      else if(runtime.link) group.append(el('a','Manage access in the linked workspace',{href:runtime.link,rel:'noopener',target:'_blank'}))
+      else if(runtime.link) group.append(el('a','Manage access in the linked workspace',{href:runtime.link,rel:'noopener noreferrer',target:'_blank','data-universe-portal':''}))
       if(expires && runtime.remove) group.append(button('Remove coordinator access',async()=>{
         if(checking) return
         checking=true
@@ -293,7 +293,7 @@ export function universePage(host,{client,link,navigate,runtime,devices=()=>[],d
     void runtime.status().then(show).catch(err=>{
       if(dialog!==sheet) return
       statusLine.textContent=err.message
-      if(runtime.link) group.append(el('a','Open the linked workspace',{href:runtime.link,rel:'noopener',target:'_blank'}))
+      if(runtime.link) group.append(el('a','Open the linked workspace',{href:runtime.link,rel:'noopener noreferrer',target:'_blank','data-universe-portal':''}))
     })
   }
   function proposal(row){
@@ -339,12 +339,26 @@ export function universePage(host,{client,link,navigate,runtime,devices=()=>[],d
     }
     const use=entry.use==='instruction'?'Standing instructions':'Reference material'
     sheet.append(el('p',[use,entry.apply==='always'?'Always within scope':entry.apply==='relevant'?'When relevant':'When mentioned',entry.scope].filter(Boolean).join(' · ')))
-    if(entry.original) sheet.append(action('Download original',async()=>{
-      const file=await client.original(id)
-      const href=URL.createObjectURL(file.blob),a=el('a','',{href,download:file.name})
-      a.click()
-      setTimeout(()=>URL.revokeObjectURL(href),30000)
-    }))
+    if(entry.original){
+      const native=!!window.webkit?.messageHandlers?.lumaClipboard
+      const download=action(native?'Prepare original':'Download original',async()=>{
+        const file=await client.original(id)
+        if(dialog!==sheet) return
+        const href=URL.createObjectURL(file.blob)
+        const clean=file.name.replace(/[\\/:]/g,'_').replace(/^\.+|\.+$/g,'').trim()
+        const name=Array.from(clean).slice(0,56).join('')||'Original'
+        const a=el('a',native?'Download original':'',{href,download:native?name:file.name,'data-universe-original':''})
+        if(native){
+          download.replaceWith(a)
+          sheet.addEventListener('close',()=>URL.revokeObjectURL(href),{once:true})
+          a.focus()
+        }else{
+          a.click()
+          setTimeout(()=>URL.revokeObjectURL(href),30000)
+        }
+      })
+      sheet.append(download)
+    }
     const showSuggestion=suggested=>{
       const suggestion=modal('Review suggested classification',()=>navigate(id))
       suggestion.append(el('p',[suggested.theme,...suggested.tags].filter(Boolean).join(' · ')),action('Apply suggestions',async()=>{
@@ -410,7 +424,7 @@ export function universePage(host,{client,link,navigate,runtime,devices=()=>[],d
         if(!runtime?.link) throw err
         if(!disposed && current===revision)
           main.append(el('p','Authorize this coordinator to open Universe.'),
-            el('a','Open Universe in the linked workspace',{href:runtime.link,rel:'noopener',target:'_blank'}))
+            el('a','Open Universe in the linked workspace',{href:runtime.link,rel:'noopener noreferrer',target:'_blank','data-universe-portal':''}))
         return
       }
       if(disposed || current!==revision) return

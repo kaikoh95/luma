@@ -93,12 +93,23 @@ final class DashboardNavigation {
         return id == "new" || (id.count == 36 && UUID(uuidString: id) != nil) ? id : nil
     }
 
+    static func isUniverse(_ url: URL?) -> Bool {
+        let base = LocalServer.origin.appendingPathComponent("universe").absoluteString
+        guard let raw = url?.absoluteString else { return false }
+        if raw == base { return true }
+        guard raw.hasPrefix(base + "/") else { return false }
+        let id = String(raw.dropFirst(base.count + 1))
+        return id == "system" || id == "intelligence" ||
+            (id.count == 36 && UUID(uuidString: id)?.uuidString.lowercased() == id)
+    }
+
     static func isDashboard(_ url: URL?) -> Bool {
         guard LocalServer.owns(url), let path = url?.path else { return false }
         if LocalServer.linked(url) { return true }
         if path == "/" || path == "/setup" || path == "/setup/tailscale" { return true }
         if path == "/remotes" || path == "/remotes/browsers" || path == "/remotes/desktops" { return true }
         if path.hasPrefix("/notes/") { return noteID(url) != nil }
+        if path.hasPrefix("/universe") { return isUniverse(url) }
         return Screen.allCases.contains { $0 != .install && path == "/" + $0.rawValue }
     }
 
@@ -218,6 +229,8 @@ enum DashboardLink {
                 if (link.matches('main[data-page="chat"] #agent-handoff #handoff-site > a#handoff-open-site[href]')) return true
                 if (link.matches('dialog#dialog[open] #modal .modal-body a#workspace-signin[href]'))
                     return link.href.split('#')[0] === 'https://luma.kaikoh.io/workspace' && (!link.hash || /^#(device=|pair=)/.test(link.hash))
+                if (link.matches('.universe-page a[data-universe-portal][href]'))
+                    return link.href === 'https://luma.kaikoh.io/workspace/universe'
                 if (link.matches('#workspace-account #passport-settings li[data-method] > a[href]'))
                     return methods.has(link.href) && link.getAttribute('href') === link.href &&
                         link.hash === '#' + link.parentElement.dataset.method
