@@ -5,7 +5,7 @@ import WebKit
 @MainActor
 final class DashboardNavigation {
     enum Screen: String, CaseIterable {
-        case home, overview, chats, browsers, desktops, pool, goals, clipboard, schedules, workflows, activity, notes, universe, advanced, usage, settings, account, install, tailscale, pair, join
+        case home, overview, chats, browsers, desktops, beams, pool, goals, clipboard, schedules, workflows, activity, notes, universe, advanced, usage, settings, account, install, tailscale, pair, join
 
         init?(url: URL) {
             // Match the canonical spelling before decoding. No credentials, ports,
@@ -16,7 +16,7 @@ final class DashboardNavigation {
             let name = String(raw.dropFirst(prefix.count))
             // Older desktop and browser invitations used a separate Accounts page.
             let aliases = [
-                "remotes": "browsers", "remotes/browsers": "browsers", "remotes/desktops": "desktops",
+                "remotes": "browsers", "remotes/browsers": "browsers", "remotes/desktops": "desktops", "remotes/beams": "beams",
                 "constellation": "pool", "settings/constellation": "pool",
                 "accounts": "pool", "settings/accounts": "pool", "settings/machine-pool": "pool",
                 "settings/pool": "pool", "settings/machines": "pool", "history": "activity",
@@ -107,7 +107,7 @@ final class DashboardNavigation {
         guard LocalServer.owns(url), let path = url?.path else { return false }
         if LocalServer.linked(url) { return true }
         if path == "/" || path == "/setup" || path == "/setup/tailscale" { return true }
-        if path == "/remotes" || path == "/remotes/browsers" || path == "/remotes/desktops" { return true }
+        if path == "/remotes" || path == "/remotes/browsers" || path == "/remotes/desktops" || path == "/remotes/beams" { return true }
         if path.hasPrefix("/notes/") { return noteID(url) != nil }
         if path.hasPrefix("/universe") { return isUniverse(url) }
         return Screen.allCases.contains { $0 != .install && path == "/" + $0.rawValue }

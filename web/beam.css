@@ -1,0 +1,13 @@
+.beam-dialog{width:min(720px,calc(100vw - 24px));max-height:calc(100dvh - 30px);overflow:auto;padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink)}
+.beam-dialog::backdrop{background:#0008}
+.beam-list,.beam-viewer{display:grid;gap:14px}
+.beam-card,.beam-viewer:not(:empty){margin-top:10px;padding:14px;border:1px solid var(--line);border-radius:12px}
+.beam-card h2,.beam-viewer h2{margin:0 0 8px;font-size:17px}
+.beam-card form,.beam-card label{display:grid;gap:6px}
+.beam-card :is(input,select,textarea),.beam-viewer input{max-width:100%;font:inherit;padding:6px}
+.beam-card :is(input,select,textarea){margin:4px}
+.beam-card code{overflow-wrap:anywhere}
+.beam-profile{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:5px 0}
+.beam-profile .meta{min-width:0;overflow-wrap:anywhere}
+.beam-page-text{white-space:pre-line;overflow-wrap:anywhere}
+.beam-frame{display:block;width:min(100%,540px);border-radius:8px;image-rendering:auto}

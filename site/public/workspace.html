@@ -315,6 +315,7 @@
           <div id="chat-remote-tools" role="group" aria-label="Chat remotes">
             <button type="button" data-chat-remote="desktops" aria-haspopup="dialog" aria-controls="chat-remote-dialog">Use desktops</button>
             <button type="button" data-chat-remote="browsers" aria-haspopup="dialog" aria-controls="chat-remote-dialog">Use browsers</button>
+            <button type="button" id="use-beams" aria-haspopup="dialog" aria-controls="chat-beams-dialog">Use Beams</button>
           </div>
           <form id="ask" class="la-composer">
             <label for="text" class="sr-only">Message Luma</label>
@@ -348,6 +349,7 @@
       <section class="page" data-page="overview" id="overview" aria-label="Workspace" hidden></section>
       <section class="page" data-page="chats" id="chat-library" hidden></section>
       <section class="page" data-page="browsers" id="browsers" hidden></section>
+      <section class="page" data-page="beams" id="beams" hidden></section>
       <section class="page" data-page="desktops" id="desktops" hidden></section>
       <section class="page" data-page="universe" id="universe" aria-label="Universe" hidden></section>
       <section class="page" data-page="advanced" id="advanced" aria-labelledby="advanced-title" hidden>
@@ -372,7 +374,7 @@
         </details>
       </section>
       <section class="page" data-page="goals" id="goals" hidden></section>
-      <section class="page" data-page="workflows" id="workflows" hidden></section>
+      <section class="page" data-page="workflows" hidden><div id="workflows"></div><div id="beam-workflows"></div></section>
       <section class="page" data-page="schedules" id="schedules" hidden></section>
       <section class="page" data-page="clips" id="clips" hidden></section>
       <section class="page" data-page="organizer" id="organizer" hidden></section>

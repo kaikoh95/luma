@@ -1,7 +1,7 @@
 // Only page destinations belong here. Commands, invitations and account IDs
 // deliberately have no routable equivalent.
 export const sharedScreens = ['home','pool','goals','activity','clipboard','schedules','usage']
-export const ownerScreens = [...sharedScreens,'overview','workflows','chats','browsers','desktops','notes','universe','advanced','settings','account','install','tailscale','pair','join']
+export const ownerScreens = [...sharedScreens,'overview','workflows','chats','browsers','desktops','beams','notes','universe','advanced','settings','account','install','tailscale','pair','join']
 export const overlays = ['tailscale','pair','join']
 export const installerPlatforms = ['macos','windows','linux-x64','linux-arm64']
 const phoneGuides = ['ios','android']
@@ -9,7 +9,7 @@ const phoneGuides = ['ios','android']
 export function screenPath(screen,linked=false){
   const base=linked?'/linked':''
   if(screen==='home') return base || '/'
-  if(!linked && (screen==='browsers' || screen==='desktops')) return '/remotes/'+screen
+  if(!linked && (screen==='browsers' || screen==='desktops' || screen==='beams')) return '/remotes/'+screen
   if(!linked && screen==='install') return '/setup'
   if(!linked && screen==='tailscale') return '/setup/tailscale'
   return base+'/'+screen

@@ -61,6 +61,11 @@ export function installPage(host,{platform,privateAccess=false,pool}={}){
           ${privateAccess?'<button type="button" data-do="link-private">Private network options</button>':''}
         </section>
         <section class="install-card">
+          <h2>Luma Beam</h2>
+          <p>Connect a Chrome profile on your Mac after pairing Luma. In the app, open <strong>Remotes → Beams</strong> for the extension folder and profile code.</p>
+          <div class="install-actions"><a href="luma://open/remotes/beams">Open Beam setup</a></div>
+        </section>
+        <section class="install-card">
           <h2>On another device</h2><p id="share-description"></p>
           <div class="install-actions"><button id="copy-release" type="button">${icon('Copy')}Copy link</button>
             <button id="show-qr" type="button" aria-controls="install-code" aria-expanded="false">${icon('QrCode')}<span>Show QR</span></button></div>

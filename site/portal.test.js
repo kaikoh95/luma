@@ -61,7 +61,7 @@ test('portal versions appearance, usage charts and their shared assets together'
   })
   const paths={account:'account','settings/account':'account',install:'install','settings/install':'install','settings/history':'activity','settings/accounts':'machines','settings/machine-pool':'machines',history:'activity',
     chat:'chat',home:'overview',overview:'overview',chats:'chats',goals:'goals',schedules:'schedules',workflows:'workflows',
-    browsers:'remotes/browsers',remotes:'remotes/browsers','remotes/desktops':'remotes/desktops',
+    browsers:'remotes/browsers',remotes:'remotes/browsers','remotes/desktops':'remotes/desktops','remotes/beams':'remotes/beams',
     accounts:'machines','settings/pool':'machines','settings/activity':'activity',activity:'activity',notes:'organizer',clipboard:'clips',pool:'machines',advanced:'advanced',settings:'settings',usage:'usage'}
   const page=await get('/workspace')
   for(const [path,panel] of Object.entries(paths)){

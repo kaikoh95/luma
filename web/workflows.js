@@ -458,7 +458,7 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
 // time, no resolution of pasted text, no recursive expansion of notes or AI output.
 // Keep the snapshot readable in plain text receipts and older clients.
 const separator='\n\nLuma references\n'
-const marker=/@(Workflow|Goal|Schedule|Note|Machine|Tool|Diagram)\[([^\]\r\n]{1,96})\]/gu
+const marker=/@(Workflow|Goal|Schedule|Note|Machine|Tool|Diagram|Beam)\[([^\]\r\n]{1,96})\]/gu
 const headline=value=>Array.from(String(value||'').trim().split(/\r?\n/)[0]
   .replace(/\p{C}/gu,' ').replaceAll('[','(').replaceAll(']',')').replace(/\s+/g,' ').trim()).slice(0,46).join('')
 export const universeReference=/@Universe\[([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|system)\]/gu
@@ -468,7 +468,7 @@ export const universeReferences=text=>{
   if(/(^|\s)@System(?:$|[\s.,!?])/i.test(value)) ids.push('system')
   return [...new Set(ids)]
 }
-const token=row=>row.kind==='Universe'?'@Universe['+row.id+']':'@'+row.kind+'['+row.name+']'
+const token=row=>row.kind==='Beam'?(row.id==='beam'?'@Beam':'@Beam['+row.name+']'):row.kind==='Universe'?'@Universe['+row.id+']':'@'+row.kind+'['+row.name+']'
 export function universeMentionSource(references){
   if(!references?.universe) return
   const source=()=>[]
@@ -501,6 +501,8 @@ export function referenceSource(state,loadNotes,searchUniverse){
       if(!name || !text?.trim() || !item.id) return
       rows.push({kind,id:item.id,name,text,detail})
     }
+    rows.push({kind:'Beam',id:'beam',name:'Beam',text:'Use the connected Beam profile.',detail:'Browser capability'})
+    for(const beam of s.beams||[]) add('Beam',beam,beam.name,'Use this Beam profile.','Connected browser profile')
     for(const w of s.workflows||[]) if(!w.graph) add('Workflow',w,w.name,w.prompt)
     for(const d of s.devices||[]){
       if(d.online && d.platform!=='web' && d.capabilities?.length)
@@ -570,7 +572,7 @@ function activeTokens(raw){
 }
 
 export function expandReferences(raw,bindings,checkLength=true){
-  const selected=activeTokens(raw).filter(key=>!key.startsWith('@Universe['))
+  const selected=activeTokens(raw).filter(key=>!key.startsWith('@Universe[') && !key.startsWith('@Beam['))
   if(!selected.length) return raw
   const contents=selected.map(key=>{
     const item=bindings.get(key)

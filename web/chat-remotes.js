@@ -2,12 +2,12 @@ import icons from '/icons.js'
 import {libraryHeader,libraryBlank,remoteDesktops} from '/sidebar.js'
 import {mountBrowsers,publicStart} from '/browser-review.js'
 
-// The chat owns the two entry points. A session outlives its viewer. Only
+// The chat owns the remote entry points. A session outlives its viewer. Only
 // the open viewer may fetch pixels, and only for its original chat scope.
 export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browserData,browserActions}){
   const dialog=document.getElementById('chat-remote-dialog')
   const tools=document.getElementById('chat-remote-tools')
-  const buttons=tools.querySelectorAll('button')
+  const buttons=tools.querySelectorAll('[data-chat-remote]')
   // Move the real toolbar with its live indicators. Only one chat at a time
   // can own the viewer and its approval controls.
   const anchor=document.createComment('Chat remotes')
@@ -151,4 +151,28 @@ export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browse
     screen()?.status()
   }
   return {sync,open,close,showing,place,mount}
+}
+
+export function chatBeams(options){
+  const trigger=document.getElementById('use-beams')
+  let dialog
+  trigger.onclick=async()=>{
+    if(!options.context()?.enabled || document.querySelector('dialog[open]')) return
+    if(!dialog){
+      try{
+        const {beamDialog}=await import('/beam-view.js')
+        dialog??=beamDialog(options)
+      }catch{
+        trigger.title='Could not load Beams. Try opening it again.'
+        return
+      }
+    }
+    dialog.open()
+  }
+  return {sync(){
+    const state=options.context()
+    trigger.disabled=!state?.enabled
+    trigger.classList.toggle('active',!!state?.active)
+    dialog?.sync()
+  }}
 }

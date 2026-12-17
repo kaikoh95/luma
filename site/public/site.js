@@ -96,7 +96,7 @@ let fresh = false
 // A fixed local panel is the only sign-in return target. Never accept a
 // redirect URL or concatenate a query string from a callback or storage.
 const workspacePanels = new Map([
-  ['install','install'],['chats','chats'],['browsers','remotes/browsers'],['desktops','remotes/desktops'],
+  ['install','install'],['chats','chats'],['browsers','remotes/browsers'],['desktops','remotes/desktops'],['beams','remotes/beams'],
   ['goals','goals'],['schedules','schedules'],
   ['workflows','workflows'],['clips','clipboard'],['organizer','notes'],['machines','constellation'],
   ['accounts','constellation'],['activity','history'],['usage','usage'],['universe','universe'],['advanced','advanced'],['settings','settings'],['account','account']
