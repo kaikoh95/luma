@@ -18,6 +18,7 @@ import {prepareWorkflow,runWorkflow} from './workflow-run.js'
 import {updateAgentGoal} from './agent-goals.js'
 import {recordAgentRun} from './agent-schedules.js'
 import {currentDraft} from './agent-drafts.js'
+import {joinUniverse,universeGuide} from './universe.js'
 import {checkDelegate,checkLuma} from './luma-agent.js'
 import {browserPage,publicPage} from './agent-public-page.js'
 import {checkedAttachments} from './agent-tools.js'
@@ -947,18 +948,28 @@ export class ChatSessions {
       const retainBrowser=allowed?.canConfigure && account==='owner' && (luma || continuation?.offer) &&
         device.online && !device.shared && device.accountId===account?held=>{retained=held}:undefined
       try{
+        const knowledge=goalSelection?.paired && goalSelection.universe
+          ? goalSelection.universe
+          : !browserOnly && this.hub.universe?.wants(self,query,parent)
+            ? await this.hub.universe.prepare(row,query,parent)
+            : undefined
+        this.check()
+        const knowledgeContext=joinUniverse(knowledge)
+        if(knowledgeContext && directPhone) throw new Problem(409,'Choose a coordinator or desktop agent to use this Universe material.')
+        if(knowledgeContext && device.shared) throw new Problem(403,'Choose a machine on your own account to use Universe knowledge.')
         const result=await this.metrics.track(self,chatId,'Chat',()=>{
           if(steps) return runWorkflow(this,row,steps,allowed)
-          if(agent && !directPhone) return this.hub.agent.run(self,{text:query,context,modelFirst,attachments,browserStart,
+          if(agent && !directPhone) return this.hub.agent.run(self,{text:query,context,knowledge,modelFirst,attachments,browserStart,
             retainBrowser,held:continuation?.held,advise:input.advise,inventorySession:input.inventorySession},row,resumeTurnId?prior.agent:undefined)
           row.usage=this.metrics.startRun(self,chatId)
-          return this.hub.ask(self,{...input,text:query,context})
+          return this.hub.ask(self,{...input,text:query,context},knowledgeContext?universeGuide+'\n'+knowledgeContext:undefined)
         },{turn:row,agent,directPhone,deferRequest:browserOnly})
         this.check()
         if(!modelFirst && !result.failed && privateRead(result)) row.liveQuery=query
         if(result.failed) this.withdraw(row)
         this.finish(row,result)
         this.hub.save()
+        if(luma) void this.hub.universe?.review(row,result)
         if(retained && row.state==='complete' && !this.closed){
           if(luma) this.#returnBrowser(row,retained)
           else continuation.offer(retained)

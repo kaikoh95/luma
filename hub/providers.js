@@ -276,10 +276,10 @@ export function desktopJPEG(value){
   if(image.at(-2)===255 && image.at(-1)===217 && image.toString('base64')===data) return image
 }
 
-function buildRequest(kind,model,{system,user,format},desktopImage){
+function buildRequest(kind,model,{system,user,format,maxOutput,effort},desktopImage){
   if(!validId(model) || typeof system!=='string' || typeof user!=='string' || !user.trim() ||
      (format!=null && (typeof format!=='object' || Array.isArray(format)))) throw new ProviderError(badSettings,400)
-  const limit=2048
+  const limit=Number.isInteger(maxOutput) && maxOutput>=100 && maxOutput<=2048?maxOutput:2048
   // Older Claude models and compatible Ollama endpoints can use a schema in
   // the instructions even when their API doesn't support native JSON mode.
   if(format && ['anthropic','compatible','xai'].includes(kind)){
@@ -294,6 +294,7 @@ function buildRequest(kind,model,{system,user,format},desktopImage){
   switch(kind){
     case 'openai':
       return ['responses',{model,instructions:system,store:false,max_output_tokens:limit,
+        ...((/^o[134](?:-|$)|^gpt-5(?:-|$)/.test(model) && ['low','medium','high'].includes(effort))?{reasoning:{effort}}:{}),
         input:desktopImage?[{role:'user',content:[{type:'input_text',text:user},
           {type:'input_image',image_url:desktopImage,detail:'auto'}]}]:user,
         ...(format?{text:{format:{type:'json_schema',name:'luma_response',schema:format,strict:true}}}:{})}]
@@ -311,7 +312,7 @@ function buildRequest(kind,model,{system,user,format},desktopImage){
     case 'ollama':
       if(data) messages[1].images=[data]
       return ['chat',{model,stream:false,think:false,messages,format:format??undefined,
-        options:{num_predict:700,temperature:0.2}}]
+        options:{num_predict:Math.min(700,limit),temperature:0.2}}]
     case 'xai':
       return ['chat/completions',{model,messages,max_completion_tokens:limit,
         ...(format?{response_format:{type:'json_object'}}:{})}]

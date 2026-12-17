@@ -13,6 +13,7 @@ const pages=[
   ['schedules','Schedules','CalendarClock'],
   ['workflows','Workflows','Layers3'],
   ['clipboard','Clipboard','Clipboard','clips'],
+  ['universe','Universe','CircleDashed'],
   ['advanced','Advanced','SlidersHorizontal']
 ]
 const footer=[['usage','Usage','Sparkles'],['settings','Settings','Settings']]

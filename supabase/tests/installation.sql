@@ -1,4 +1,4 @@
--- Read-only checks for a fresh install. An exception fails the CLI command.
+-- Checks for a fresh install. Synthetic test writes are rolled back. An exception fails the CLI command.
 do $test$
 declare
   grants_table regclass := 'luma.pool_access'::regclass;
@@ -46,3 +46,77 @@ begin
   end if;
 end
 $test$;
+
+-- Synthetic accounts are limited to this transaction.
+begin;
+insert into auth.users (id) values
+  ('00000000-0000-4000-8000-000000000101'),
+  ('00000000-0000-4000-8000-000000000102');
+insert into auth.sessions (id, user_id) values
+  ('00000000-0000-4000-8000-000000000201', '00000000-0000-4000-8000-000000000101'),
+  ('00000000-0000-4000-8000-000000000202', '00000000-0000-4000-8000-000000000102');
+grant select, insert, update, delete on storage.objects to authenticated;
+grant usage on schema storage to authenticated;
+
+set local role authenticated;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-4000-8000-000000000101","session_id":"00000000-0000-4000-8000-000000000201","role":"authenticated"}', true);
+insert into luma.universe (version, ciphertext)
+values ('00000000-0000-4000-8000-000000000301', repeat('A', 40));
+update luma.universe set version = '00000000-0000-4000-8000-000000000302';
+insert into storage.objects (bucket_id, name)
+values ('luma-universe', '00000000-0000-4000-8000-000000000101/00000000-0000-4000-8000-000000000401');
+
+do $test$
+begin
+  if not exists (select 1 from luma.universe where version = '00000000-0000-4000-8000-000000000302')
+     or (select count(*) from storage.objects where bucket_id = 'luma-universe') <> 1
+     or has_column_privilege('authenticated', 'luma.universe', 'account_id', 'update')
+     or has_table_privilege('anon','luma.universe','select') then
+    raise exception 'Universe owner permissions failed';
+  end if;
+  begin
+    insert into storage.objects (bucket_id, name)
+    values ('luma-universe', '00000000-0000-4000-8000-000000000102/00000000-0000-4000-8000-000000000401');
+    raise exception 'Cross-account Storage upload allowed';
+  exception when insufficient_privilege then null;
+  end;
+  update storage.objects set metadata = '{}' where bucket_id = 'luma-universe';
+  if found then raise exception 'Universe objects must be immutable'; end if;
+end
+$test$;
+
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-4000-8000-000000000102","session_id":"00000000-0000-4000-8000-000000000202","role":"authenticated"}', true);
+do $test$
+begin
+  if exists (select 1 from luma.universe) or exists (select 1 from storage.objects where bucket_id = 'luma-universe') then
+    raise exception 'Another account could see Universe ciphertext';
+  end if;
+  update luma.universe set ciphertext = repeat('B', 40);
+  if found then raise exception 'Another account could change Universe'; end if;
+end
+$test$;
+
+reset role;
+delete from auth.sessions where id = '00000000-0000-4000-8000-000000000201';
+do $test$
+begin
+  if not exists (select 1 from storage.buckets where id = 'luma-universe' and not public
+     and file_size_limit = 26214428 and allowed_mime_types = array['application/octet-stream']) then
+    raise exception 'Universe original bucket allows unexpected access or object types';
+  end if;
+end
+$test$;
+
+set local role authenticated;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-4000-8000-000000000101","session_id":"00000000-0000-4000-8000-000000000201","role":"authenticated"}', true);
+do $test$
+begin
+  if exists (select 1 from luma.universe) or exists (select 1 from storage.objects where bucket_id = 'luma-universe') then
+    raise exception 'Revoked session could access Universe';
+  end if;
+end
+$test$;
+rollback;

@@ -223,7 +223,7 @@ export class PairedAgents {
     return {active:[...host.jobs.keys()],...(watch?{watch:true}:{}),...(retained?{returnTab:retained.previous}:{}),
       ...(next?{task:next.task}:{}),...(answers.length?{answers}:{}),...(queries.length?{queries}:{})}
   }
-  run({target,providerRevision,id,chat,options,notesV1},brief,signal,{ask,native,progress,usage,context,browser,offer,browserStart,browserOnly,returnBrowser,held,coordinator}={}){
+  run({target,providerRevision,id,chat,options,notesV1},brief,signal,{ask,native,progress,usage,context,universe,browser,offer,browserStart,browserOnly,returnBrowser,held,coordinator}={}){
     const view=this.inventory(target),host=this.hosts.get(target)
     const choice=view.providers.find(p=>p.id===id)
     requireThat((!chat || host.chat) && view.revision===providerRevision && choice,409,stale)
@@ -234,7 +234,7 @@ export class PairedAgents {
     const keep=returnBrowser && host.browserReturn && browser && chat
     if(held) requireThat(keep && browserOnly && uuid(held.previous) && held.instance===host.instance &&
       browserStart===held.origin+'/',409,stale)
-    const task={id:randomUUID(),provider:id,brief,revision:providerRevision,...(notesV1?{notesV1}:{}),...(browserStart?{browserStart}:{}),...(browserOnly?{browserOnly:true}:{}),...(chat?{chat:true,options,context}:{}),
+    const task={id:randomUUID(),provider:id,brief,revision:providerRevision,...(notesV1?{notesV1}:{}),...(browserStart?{browserStart}:{}),...(browserOnly?{browserOnly:true}:{}),...(chat?{chat:true,options,context}:{}),...(universe?.length?{universe}:{}),
       ...(keep?{browserReturnV1:true}:{}),...(held?{returnTab:held.previous}:{}),
       ...(chat && host.coordinator && coordinator && !browserStart && !browserOnly?{coordinatorV1:true}:{}),
       ...(chat && host.native && native && choice.kind==='worker' && !browserStart && !browserOnly?{nativeV1:true}:{}),
@@ -377,6 +377,12 @@ export class GoalHost {
     this.tasks.set(task.id,entry)
     try{
       requireThat(choice && typeof task.brief==='string',400,'Check the task.')
+      const chat=task.chat===true
+      const universe=task.universe
+      if(universe!==undefined)
+        requireThat((chat || task.notesV1) && Array.isArray(universe) && Buffer.byteLength(JSON.stringify(universe))<=24000 &&
+          universe.length<=32 && universe.every(value=>value && typeof value.title==='string' && typeof value.text==='string' &&
+            typeof value.instruction==='boolean' && typeof value.id==='string' && value.id.length<=36),400,stale)
       if(task.notesV1){
         // Keep the poll loop free for cancellations. A note job never
         // creates a chat, invokes a planner or receives any tools.
@@ -384,7 +390,7 @@ export class GoalHost {
         requireThat(!task.chat && !task.browserV1 && !task.brief && writer.provider===choice.id &&
           !Object.hasOwn(writer,'target') && writer.op==='insights',400,stale)
         entry.writer=new AbortController()
-        const report={id:randomUUID(),signal:entry.writer.signal}
+        const report={id:randomUUID(),signal:entry.writer.signal,universe:universe||[]}
         previewNote(hub,baseId,writer,hub.agent.metrics,report).then(({text})=>{
           requireThat(Buffer.byteLength(JSON.stringify(text))<=13000,413,stale)
           entry.preview={reply:text,failed:false}
@@ -398,7 +404,6 @@ export class GoalHost {
         })
         return
       }
-      const chat=task.chat===true
       const coordinator=chat && task.coordinatorV1===true && !task.browserStart && !task.browserOnly
       entry.native=chat && task.nativeV1===true && choice.kind==='worker' && !task.browserStart && !task.browserOnly
       entry.browser=chat && task.browserV1===true
@@ -428,7 +433,7 @@ export class GoalHost {
       const run=hub.sessions.ask(baseId,{target:baseId,text:task.brief,agent:true,background:true,modelFirst:true,
         chatId,turnId,browserStart:task.browserStart,browserOnly:task.browserOnly,...(chat?{context:task.context}:{})},undefined,undefined,undefined,
         {id:choice.id,name:choice.name,external:choice.external,target:baseId,revision:hub.agent.revision,
-          providerRevision:view.revision,paired:true,...(coordinator?{coordinatorV1:true,outcomeV1:true}:{}),
+          providerRevision:view.revision,paired:true,...(coordinator?{coordinatorV1:true,outcomeV1:true}:{}),...(universe?{universe}:{}),
           ...(entry.native?{nativeV1:true}:{}),...(chat?{chat:true,options}:{})},keep?{held,offer}:undefined)
       entry.row=hub.sessions.liveRows.find(r=>r.self===baseId && r.turnId===turnId)
       const result=await run

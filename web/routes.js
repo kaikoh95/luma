@@ -1,7 +1,7 @@
 // Only page destinations belong here. Commands, invitations and account IDs
 // deliberately have no routable equivalent.
 export const sharedScreens = ['home','pool','goals','activity','clipboard','schedules','usage']
-export const ownerScreens = [...sharedScreens,'overview','workflows','chats','browsers','desktops','notes','advanced','settings','account','install','tailscale','pair','join']
+export const ownerScreens = [...sharedScreens,'overview','workflows','chats','browsers','desktops','notes','universe','advanced','settings','account','install','tailscale','pair','join']
 export const overlays = ['tailscale','pair','join']
 export const installerPlatforms = ['macos','windows','linux-x64','linux-arm64']
 const phoneGuides = ['ios','android']
@@ -22,6 +22,9 @@ export function installerPath(platform='',guide=false){
 export function notePathId(path){
   return /^\/notes\/(new|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})$/.exec(path)?.[1]
 }
+export function universePathId(path){
+  return /^\/universe\/(system|intelligence|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.exec(path)?.[1]
+}
 export function parsePage(path,privateBrowser=false){
   if(typeof path!=='string' || path.length>64) return null
   const installer=/^\/install(?:\/(macos|windows|linux-x64|linux-arm64))?(\/tailscale)?$/.exec(path)
@@ -30,6 +33,7 @@ export function parsePage(path,privateBrowser=false){
     // Phones use the public source guide. Private package manifests are desktop-only.
     const phone=phoneGuides.find(key=>path==='/install/'+key)
     if(phone) return {page:'install',platform:phone,guide:false}
+    if(universePathId(path)) return {page:'index',screen:'universe',linked:false}
     if(notePathId(path)) return {page:'index',screen:'notes',linked:false}
     if(path==='/browsers' || path==='/remotes') return {page:'index',screen:'browsers',linked:false}
     const child=new Map([['/settings/account','account'],['/settings/install','install'],['/settings/history','activity'],['/settings/activity','activity'],['/settings/accounts','pool'],['/accounts','pool'],

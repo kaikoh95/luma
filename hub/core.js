@@ -484,8 +484,8 @@ export class Hub {
     this.save()
     return {ok:true}
   }
-  async ask(self,input) {
-    try {return await this.planRequest(self,input)}
+  async ask(self,input,universeContext) {
+    try {return await this.planRequest(self,input,universeContext)}
     catch(error){
       if(error.destination) return {reply:error.message,job:null}
       throw error
@@ -515,7 +515,7 @@ export class Hub {
   }
   // Interactive Chat is one model turn. Keep the existing command protocol
   // for older clients and explicitly invoked machine operations only.
-  async conversation(self,{text:raw,target=self,context='',advise,inventorySession}){
+  async conversation(self,{text:raw,target=self,context='',advise,inventorySession},universeContext){
     const message=text(raw,Infinity)
     const device=this.device(target,self)
     const setup=this.agent?.state(self)?.enabled?'Switch to Agent to use the configured assistant, or choose a Chat model in Settings → Luma intelligence.':
@@ -527,7 +527,7 @@ export class Hub {
       capabilities.push('tmux','tmux_create')
     if(this.agent?.canConfigure(self) && !device.shared && device.platform!=='web') capabilities.push('schedule')
     const query={text:message,context:typeof context==='string'?context.slice(-1300):'',capabilities,
-      browsers:route.planner.browsers,modelFirst:true}
+      browsers:route.planner.browsers,modelFirst:true,...(universeContext?{universeContext}:{})}
     const engine={type:'model',name:this.ai?.info(self).name||'Chat'}
     const result=await this.withModel(()=>{
       this.sessions.check()
@@ -562,7 +562,7 @@ export class Hub {
     if(choice) return {...choice,engine}
     return {...await this.dispatch(self,chosen,message,proposal),engine}
   }
-  async planRequest(self,{text:raw,target=self,context='',advise=false,inventorySession,modelFirst}) {
+  async planRequest(self,{text:raw,target=self,context='',advise=false,inventorySession,modelFirst},universeContext) {
     const original=text(raw,Infinity)
     // A direct phone question goes to the selected device as one literal
     // prompt, including words like "then" or "tomorrow". Never fall back.
@@ -577,7 +577,7 @@ export class Hub {
       if(proposal?.action!=='ask_ai') return {reply:proposal?.reply||'Include a question after Ask device AI.',job:null,failed:true}
       return this.dispatch(self,device,message,proposal)
     }
-    if(modelFirst===true) return this.conversation(self,{text:raw,target,context,advise,inventorySession})
+    if(modelFirst===true) return this.conversation(self,{text:raw,target,context,advise,inventorySession},universeContext)
     const timing=this.goalRunner && !/^(?:note|copy|clipboard)\b/i.test(original)?readTiming(original):undefined
     if(timing?.error) return {reply:timing.error,job:null}
     const request=timing?.message||original

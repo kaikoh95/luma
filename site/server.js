@@ -10,6 +10,7 @@ import {gzipSync,brotliCompressSync,constants as zlib} from 'node:zlib'
 import {tasks} from './lib/tasks.js'
 import {identity,publicSupabase} from './lib/auth.js'
 import {headers} from './lib/headers.js'
+import {universeRequest,universeRoute} from './lib/universe.js'
 import {installPlatformRoute,workspaceRoute} from './public/workspace-routes.js'
 
 export const origin='https://luma.kaikoh.io'
@@ -52,7 +53,7 @@ export function assets(supabase){
     source.set(path,{type:'js',bytes,pdf:true})
     revision.update(path).update(bytes)
   }
-  const shared=['account-methods.js','constellation.js','constellation.css','install-page.js','install-page.css','install-public.html','builds.js','release.js','phone-preview.js','chat-remotes.js','browser-review.js','browser-review.css','browser-surface.js','browser-surface.css','conductor.js','conductor.css','workspace-clips.js','workspace-clips.css','voice-session.js','diagram.js','diagram-export.js','sidebar.js','icons.js','lucide-LICENSE.txt','host-move.js','host-plan.js','host-move.css','workflow-plan.js','workflow-canvas.js','workflow-canvas.css','workflows.js','workflows.css','theme.js','theme.css','workspace-home.css','chat-history.js','desktop-button.js','chat-rich.js','chat-rich.css','work-preview.js','work-preview.css','tmux-card.js','note-source.js','note-source.css','note-passages.js','note-previews.js','note-library.js','note-library.css','note-lines.js','note-rich.js','note-attachments.js','agent-routing.css','agent-routing.js','note-editor.js','note-editor.css','note-recorder.js','note-recorder.css','assist.js','session-view.js','session-view.css','run-stream.js','usage-chart.js','usage-chart.css','usage-search.js','agent-files.js','schedule-time.js','usage-report.js','table-data.js','table-preview.js','table-preview.css']
+  const shared=['universe-page.js','universe-client.js','universe-crypto.js','universe.css','account-methods.js','constellation.js','constellation.css','install-page.js','install-page.css','install-public.html','builds.js','release.js','phone-preview.js','chat-remotes.js','browser-review.js','browser-review.css','browser-surface.js','browser-surface.css','conductor.js','conductor.css','workspace-clips.js','workspace-clips.css','voice-session.js','diagram.js','diagram-export.js','sidebar.js','icons.js','lucide-LICENSE.txt','host-move.js','host-plan.js','host-move.css','workflow-plan.js','workflow-canvas.js','workflow-canvas.css','workflows.js','workflows.css','theme.js','theme.css','workspace-home.css','chat-history.js','desktop-button.js','chat-rich.js','chat-rich.css','work-preview.js','work-preview.css','tmux-card.js','note-source.js','note-source.css','note-passages.js','note-previews.js','note-library.js','note-library.css','note-lines.js','note-rich.js','note-attachments.js','agent-routing.css','agent-routing.js','note-editor.js','note-editor.css','note-recorder.js','note-recorder.css','assist.js','session-view.js','session-view.css','run-stream.js','usage-chart.js','usage-chart.css','usage-search.js','agent-files.js','schedule-time.js','usage-report.js','table-data.js','table-preview.js','table-preview.css']
   for(const file of ['index.html','site.js','signin-loading.js','site.css','auth.css',...(supabase?['auth-client.js','passport-session.js']:[]),'privacy.html','privacy.css','workspace.html','workspace.js','workspace-view.js','workspace-routes.js','workspace-agent.js','workspace-progress.js','workspace-chat.js','workspace-pools.js','workspace.css',
     ...['automations','accounts','organizer','agent-settings'].flatMap(part=>['workspace-'+part+'.js','workspace-'+part+'.css']),'orb.png','orb.webp','social.png','favicon.ico',
     'icon-96.png','icon-192.png','icon-512.png','apple-touch-icon.png','inter.woff2','manifest.webmanifest','robots.txt','sitemap.xml',...shared]){
@@ -79,10 +80,12 @@ export function assets(supabase){
       bytes=Buffer.from(bytes.toString('utf8').replace('</head>',workspaceHints(source)+'\n</head>'))
     }
     if(['/diagram.js','/diagram-export.js','/workflows.js'].includes(path)){
-      bytes=Buffer.from(bytes.toString('utf8').replace(/'\.\/(workflow-plan|diagram-export)\.js'/g,"'/$1.js'"))
+      bytes=Buffer.from(bytes.toString('utf8').replace(/'\.\/(workflow-plan|diagram-export|workflows)\.js'/g,"'/$1.js'"))
     }
+    if(path==='/universe-page.js' || path==='/universe-client.js')
+      bytes=Buffer.from(bytes.toString('utf8').replace(/'\.\/(universe-[a-z]+)\.js'/g,"'/$1.js'"))
     if(path==='/release.js') bytes=Buffer.from(bytes.toString('utf8').replace("'./builds.js'","'/builds.js'"))
-    if(type==='html'||path==='/phone-preview.js'||path==='/chat-remotes.js'||path==='/browser-review.js'||path==='/browser-surface.js'||path==='/install-page.js'||path==='/release.js'||path==='/sidebar.js'||path==='/conductor.js'||path==='/voice-session.js'||path==='/tmux-card.js'||path==='/diagram.js'||path==='/diagram-export.js'||path==='/workflow-canvas.js'||path==='/workflows.js'||path==='/chat-rich.js'||path==='/host-move.js'||path==='/work-preview.js'||path==='/workspace-organizer.js'||path==='/note-editor.js'||path==='/note-rich.js'||path==='/note-attachments.js'||path==='/workspace-agent-settings.js'||path==='/note-source.js'||path==='/note-library.js'||path==='/site.js'||path==='/signin-loading.js'||path==='/workspace.js'||path==='/workspace-view.js'||path==='/workspace-agent.js'||path==='/workspace-automations.js'||path==='/usage-chart.js'||path==='/agent-files.js'||path==='/table-preview.js'){
+    if(type==='html'||path==='/universe-page.js'||path==='/universe-client.js'||path==='/phone-preview.js'||path==='/chat-remotes.js'||path==='/browser-review.js'||path==='/browser-surface.js'||path==='/install-page.js'||path==='/release.js'||path==='/sidebar.js'||path==='/conductor.js'||path==='/voice-session.js'||path==='/tmux-card.js'||path==='/diagram.js'||path==='/diagram-export.js'||path==='/workflow-canvas.js'||path==='/workflows.js'||path==='/chat-rich.js'||path==='/host-move.js'||path==='/work-preview.js'||path==='/workspace-organizer.js'||path==='/note-editor.js'||path==='/note-rich.js'||path==='/note-attachments.js'||path==='/workspace-agent-settings.js'||path==='/note-source.js'||path==='/note-library.js'||path==='/site.js'||path==='/signin-loading.js'||path==='/workspace.js'||path==='/workspace-view.js'||path==='/workspace-agent.js'||path==='/workspace-automations.js'||path==='/usage-chart.js'||path==='/agent-files.js'||path==='/table-preview.js'){
       const text=bytes.toString('utf8').replace(/(["'])(\/[a-z-]+\.(?:js|css))\1/g,
         (original,quote,url)=>source.has(url)?quote+url+'?v='+version+quote:original)
       bytes=Buffer.from(text)
@@ -150,8 +153,9 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
       return fail(403)
     }
     try{
-      if(path==='/api/session'||path==='/api/tasks'){
-        if(path!==req.url || !['GET','POST','DELETE'].includes(req.method)) return fail(405)
+      const universe=universeRoute.exec(path)
+      if(path==='/api/session'||path==='/api/tasks'||universe){
+        if(path!==req.url || !['GET','POST','PUT','DELETE'].includes(req.method) || req.method==='PUT' && !universe) return fail(405)
         const ip=trustTunnel?req.headers['cf-connecting-ip']:req.socket.remoteAddress
         if(!isIP(ip)) return fail(403)
         if(Date.now()>reset){byIP.clear();reset=Date.now()+60000}
@@ -159,6 +163,17 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
         const used=(byIP.get(ip)||0)+1
         if(used>600) return fail(429)
         byIP.set(ip,used)
+        if(universe){
+          req.read=async(limit,type)=>{
+            if((req.headers['content-type']||'').split(';')[0].toLowerCase()!==type)
+              throw Object.assign(Error(),{status:415})
+            try{return await read(req,limit)}catch{throw Object.assign(Error(),{status:413})}
+          }
+          const result=await universeRequest(req,{id:universe[1],settings})
+          res.statusCode=result.status
+          res.setHeader('Content-Type',result.type)
+          return res.end(result.body)
+        }
         if(req.method==='POST'){
           if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')) return fail(415)
           try{req.body=JSON.parse((await read(req,path==='/api/session'?12288:788000)).toString('utf8'))}

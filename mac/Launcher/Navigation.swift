@@ -5,7 +5,7 @@ import WebKit
 @MainActor
 final class DashboardNavigation {
     enum Screen: String, CaseIterable {
-        case home, overview, chats, browsers, desktops, pool, goals, clipboard, schedules, workflows, activity, notes, advanced, usage, settings, account, install, tailscale, pair, join
+        case home, overview, chats, browsers, desktops, pool, goals, clipboard, schedules, workflows, activity, notes, universe, advanced, usage, settings, account, install, tailscale, pair, join
 
         init?(url: URL) {
             // Match the canonical spelling before decoding. No credentials, ports,
@@ -42,7 +42,7 @@ final class DashboardNavigation {
     }
 
     static let sidebar = [
-        Screen.chats, .browsers, .notes, .goals, .schedules, .workflows, .clipboard, .advanced
+        Screen.chats, .browsers, .notes, .goals, .schedules, .workflows, .clipboard, .universe, .advanced
     ].enumerated().map { index, page in
         SidebarShortcut(page: page, detail: String(index + 1))
     } + [SidebarShortcut(page: .usage, detail: "0"),

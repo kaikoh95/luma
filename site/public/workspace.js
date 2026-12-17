@@ -19,6 +19,8 @@ import {tmuxReceipt,tmuxCard,chatReply,loadSessionView} from '/tmux-card.js'
 import {renderOutputs,chatResults,chatApprovalScope,chatAvatar} from '/chat-rich.js'
 import {createChats} from '/workspace-chat.js'
 import {followUps,linkedSession,linkedChildTurn,linkedProgress,linkedChatFeed,mergeLinkedTurns,screenTaskTurn} from '/chat-history.js'
+import {universeClient,universeHttp,universeReferences} from '/universe-client.js'
+import {workspacePath,currentWorkspace} from '/workspace-routes.js'
 import * as poolAPI from '/workspace-pools.js'
 
 const {accountKey,openPools,exchange,linkPool,invitation,legacyAccess,removeLegacy}=poolAPI
@@ -65,7 +67,9 @@ const settings=()=>$('agent-setup').click()
 const permissions=chatProviderPicker({button:$('ask').querySelector('.la-options'),discover,settings,
   changed:refreshComposer})
 const editor=$('text')
-const references=referenceSource(()=>latest,(query,signal)=>task('organizer',query,undefined,signal))
+const universe=universeClient(universeHttp())
+let universeView
+const references=referenceSource(()=>latest,(query,signal)=>task('organizer',query,undefined,signal),(query,signal)=>universe.search(query,signal))
 const chatRefs=mentionField(editor,{references,checkLength:false,buttonHost:$('ask').querySelector('.grow'),
   enabled:()=>!!latest?.agent?.enabled,machine:$('target')})
 editor.after(chatRefs.element)
@@ -757,7 +761,7 @@ function syncRemotes(){
   if(viewer) remotes.place(viewer,screenAnchor)
   remotes.sync()
 }
-const workflowPage=workflowLibrary($('workflows'),{libraryHeader,libraryBlank,notify:status,discover,
+const workflowPage=workflowLibrary($('workflows'),{libraryHeader,libraryBlank,notify:status,discover,references,
   async run(text,workflow){
     if(view.route()!=='workflows' || !online || !available) throw Error('Reconnect to run this workflow.')
     const ref=await submitLuma(text,undefined,undefined,{workflow})
@@ -899,6 +903,25 @@ function updatePageLoading(){
 }
 document.querySelector('.workspace').addEventListener('workspacepage',({detail})=>{
   initialPage=detail
+  if(detail==='universe'){
+    const accountAtOpen=account
+    const host=$('universe')
+    const node=currentWorkspace().id
+    if(universeView) universeView.show(node)
+    else import('/universe-page.js').then(({universePage})=>{
+      if(view.route()!=='universe' || account!==accountAtOpen || universeView) return
+      universeView=universePage(host,{client:universe,link:id=>workspacePath('universe',id),
+        navigate:id=>view.go('universe',true,id),
+        classify:id=>task('universeClassify',{id}),
+        devices:()=>(latest?.devices||[]).filter(d=>d.platform!=='web' && !d.shared && d.accountId==='owner'),
+        deviceScope:()=>peer?.pool,
+        references:id=>(latest?.workflows||[]).filter(row=>universeReferences(JSON.stringify(row)).includes(id)).map(row=>row.name)})
+      universeView.show(currentWorkspace().id)
+    }).catch(()=>{host.textContent='Could not load Universe. Reopen this page to try again.'})
+  }else if(universeView){
+    universeView.dispose()
+    universeView=undefined
+  }
   phone.sync()
   refreshMethods()
   updatePageLoading()
@@ -1049,6 +1072,8 @@ function refreshMethods(){
   }).finally(()=>{if(read===methodsRequest) methodsRequest=null})
 }
 function clearAccount(){
+  universeView?.dispose();universeView=undefined
+  universe.lock()
   account=binding=key=null
   refreshMethods()
   available=false

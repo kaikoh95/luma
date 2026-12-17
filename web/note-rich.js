@@ -1,3 +1,4 @@
+import {universeReference} from '/universe-client.js'
 import {fitsNoteDocument,noteDocumentBytes,noteDocumentMessage,noteRows,noteWireBytes} from '/note-lines.js'
 
 // The textarea is the document. The editable surface is a view of its literal
@@ -79,9 +80,26 @@ function lineView({raw,offset,fenced,opensFence,closesFence},parts,marks,cell){
   if(type) line.dataset.block=type
   function plain(parent,value,start){
     if(!value) return
-    const text=document.createTextNode(value)
-    parts.push({node:text,start,end:start+value.length})
-    parent.append(text)
+    function append(target,text,at){
+      if(!text) return
+      const fragment=document.createTextNode(text)
+      parts.push({node:fragment,start:at,end:at+text.length})
+      target.append(fragment)
+    }
+    let cursor=0
+    if(!marks && !fenced && parent.tagName!=='A' && parent.tagName!=='CODE'){
+      for(const match of value.matchAll(universeReference)){
+        append(parent,value.slice(cursor,match.index),start+cursor)
+        const link=node('a','ne-link')
+        link.href=(location.pathname.startsWith('/workspace')?'/workspace':'')+'/universe/'+match[1]
+        link.title=match[1]==='system'?'System in Universe':'Open Universe reference'
+        link.setAttribute('aria-label',link.title)
+        append(link,match[0],start+match.index)
+        parent.append(link)
+        cursor=match.index+match[0].length
+      }
+    }
+    append(parent,value.slice(cursor),start+cursor)
   }
   function inline(parent,value,at,depth=0){
     if(fenced || depth>=3) return plain(parent,value,at)
@@ -1168,7 +1186,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
     })
   }
   paint()
-  return {sync,focus,selection,replaceRange,diagram,date,link,surface,dropPosition,lineAt:pos=>rowAt(pos)?.line,dispose(){
+  return {sync,focus,selection,replaceRange,diagram,date,link,surface,toolbar:bar,dropPosition,lineAt:pos=>rowAt(pos)?.line,dispose(){
     events.abort()
     surface.replaceChildren()
     surface.remove()

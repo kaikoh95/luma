@@ -3,7 +3,7 @@ import {noteRich,notePreview} from '/note-rich.js'
 import {noteSource} from '/note-source.js'
 import {noteRecorder} from '/note-recorder.js'
 import {fitsNoteDocument,noteDocumentBytes,noteDocumentMessage,noteRows,moveNoteAnchor} from '/note-lines.js'
-import {mentionField,promptLimit} from '/workflows.js'
+import {mentionField,promptLimit,universeMentionSource} from '/workflows.js'
 import {writingOptions} from '/agent-routing.js'
 
 const editors=new WeakMap()
@@ -808,6 +808,7 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
       const source=()=>references().filter(row=>row.kind!=='Machine' && row.kind!=='Tool')
       source.allowed=references.allowed
       source.notes=references.notes
+      source.universe=references.universe
       mentions=mentionField(instructions,{references:source})
       find('instruct').after(mentions.element)
       tools.ontoggle=()=>{if(current()) mentions.refresh()}
@@ -1068,6 +1069,7 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
     commands.dispose()
     media.dispose()
     mentions?.dispose()
+    noteMention?.close()
     recorder.dispose()
     transcript.dispose()
     rich.dispose()
@@ -1242,6 +1244,38 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
   }:undefined
   const rich=noteRich(draft,{announce,blocked,insertChecklist,workflow,devices:references?.devices,attach,
     askDiagram:tools.hidden?undefined:(range,event)=>selectNote(range,event,false,true)})
+  const universeSource=universeMentionSource(references)
+  let noteMention
+  if(universeSource){
+    const insert=document.createElement('button')
+    insert.type='button'
+    insert.textContent='Add Universe reference'
+    insert.onclick=()=>{
+      if(blocked() || noteMention) return
+      const original=draft.value
+      const range=rich.selection()||{start:draft.selectionStart,end:draft.selectionEnd}
+      const panel=document.createElement('dialog'),search=document.createElement('input'),cancel=document.createElement('button')
+      search.setAttribute('aria-label','Search Universe')
+      cancel.type='button'
+      cancel.textContent='Cancel'
+      cancel.onclick=()=>panel.close()
+      panel.setAttribute('aria-label','Add Universe reference')
+      const picker=mentionField(search,{references:universeSource})
+      noteMention=panel
+      panel.append(search,picker.element,cancel)
+      panel.onclose=()=>{picker.dispose();panel.remove();if(noteMention===panel) noteMention=undefined}
+      search.addEventListener('input',()=>{
+        const token=/^@Universe\[([a-f0-9-]{36}|system)\]\s*$/.exec(search.value)?.[0]?.trim()
+        if(!token || draft.value!==original || blocked()) return
+        rich.replaceRange(range.start,range.end,token+' ')
+        panel.close()
+      })
+      root.append(panel)
+      panel.showModal()
+      picker.open('Universe')
+    }
+    rich.toolbar.append(insert)
+  }
   media=noteMedia(root,draft,rich,recorder,transcript,blocked,highlight,id=>{
     let anchor=files.list().find(file=>file.id===id)?.anchor
     const source=files.source?.()??original

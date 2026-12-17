@@ -1,3 +1,4 @@
+import {mentionField,universeMentionSource} from './workflows.js'
 import {exportControls} from './diagram-export.js'
 
 // The Markdown block is also the model input. Positions are top-left pixels,
@@ -310,7 +311,7 @@ const icons={
   line:'M4 20L20 4',undo:'M3 11h11a6 6 0 0 1 0 12M9 5l-6 6 6 6',redo:'M21 11H10a6 6 0 0 0 0 12M15 5l6 6-6 6',
   remove:'M4 7h16M9 7V4h6v3m3 0-1 14H7L6 7m4 4v6m4-6v6'
 }
-export function editDiagram({block='',maxLength=5000,signal,allowDelete=false,devices=[]}={}){
+export function editDiagram({block='',maxLength=5000,signal,allowDelete=false,devices=[],references}={}){
   if(signal?.aborted) return Promise.resolve(null)
   let shapes=block?parseDiagram(block):[]
   if(!shapes) throw Error('This drawing has unsupported shapes. Edit its source first.')
@@ -326,7 +327,9 @@ export function editDiagram({block='',maxLength=5000,signal,allowDelete=false,de
     '<div class="dg-footer"><span role="status"></span><span class="dg-count"></span>'+zoomControls+'</div>'+
     '<div class="dg-discard" hidden><strong>Discard your changes?</strong><button type="button" data-dg="keep">Keep editing</button><button type="button" data-dg="discard">Discard</button></div>'
   const find=q=>d.querySelector(q),tools=find('.dg-tools'),palette=find('.dg-palette'),canvas=surface(),field=find('input'),select=find('select')
-  const instructions=find('textarea')
+  const instructions=find('textarea'),universe=universeMentionSource(references)
+  const mentions=universe && mentionField(instructions,{references:universe})
+  if(mentions) instructions.after(mentions.element)
   const btn=k=>find('[data-dg="'+k+'"]'),hint=find('[role=status]'),confirm=find('.dg-discard')
   const downloads=exportControls(()=>({kind:'diagram',shapes}))
   find('.dg-zoom').before(downloads)
@@ -390,6 +393,7 @@ export function editDiagram({block='',maxLength=5000,signal,allowDelete=false,de
     if(field.value!==(target?.label||'')) field.value=target?.label||''
     instructions.disabled=!target
     if(instructions.value!==(target?.instructions||'')) instructions.value=target?.instructions||''
+    mentions?.refresh()
     btn('undo').disabled=!undo.length
     btn('redo').disabled=!redo.length
     btn('remove').disabled=!target
@@ -687,7 +691,7 @@ export function editDiagram({block='',maxLength=5000,signal,allowDelete=false,de
   return new Promise(resolve=>{
     const abort=()=>{saved=null;d.close()}
     signal?.addEventListener('abort',abort,{once:true})
-    d.onclose=()=>{signal?.removeEventListener('abort',abort);d.remove();resolve(saved)}
+    d.onclose=()=>{mentions?.dispose();signal?.removeEventListener('abort',abort);d.remove();resolve(saved)}
     document.body.append(d)
     update()
     d.showModal()

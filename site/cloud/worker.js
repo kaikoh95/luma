@@ -4,6 +4,7 @@ import {createTaskStore,tasks} from '../lib/tasks.js'
 import {identity,publicSupabase} from '../lib/auth.js'
 import {headers as portalHeaders} from '../lib/headers.js'
 import {installPlatformRoute,workspaceRoute} from '../public/workspace-routes.js'
+import {universeRequest,universeRoute} from '../lib/universe.js'
 import {origin,version} from '../build/cloud/generated.js'
 
 const api=new Set(['/api/session','/api/tasks'])
@@ -24,6 +25,21 @@ export default {
     try{
       const url=new URL(request.url),path=url.pathname
       if(url.origin!==origin) return error(404)
+      const universe=universeRoute.exec(path)
+      if(universe){
+        if(url.search) return error(405)
+        const req={method:request.method,headers:Object.fromEntries(request.headers),
+          async read(limit,type){
+            if((request.headers.get('content-type')||'').split(';')[0].toLowerCase()!==type)
+              throw Object.assign(Error(),{status:415})
+            const bytes=await readBytes(request,limit)
+            if(!bytes) throw Object.assign(Error(),{status:413})
+            return bytes
+          }}
+        const result=await universeRequest(req,{id:universe[1],settings:options(env)})
+        return new Response(result.body,{status:result.status,headers:{
+          'Cache-Control':'no-store','Content-Type':result.type,'X-Content-Type-Options':'nosniff'}})
+      }
       if(api.has(path)){
         if(url.search || !['GET','POST','DELETE'].includes(request.method)) return error(405)
         if(path==='/api/tasks' && request.method!=='POST') return error(405)
@@ -57,7 +73,7 @@ export default {
   }
 }
 
-async function json(request,limit){
+async function readBytes(request,limit){
   if(Number(request.headers.get('content-length'))>limit || !request.body) return
   const chunks=[]
   let n=0
@@ -65,7 +81,13 @@ async function json(request,limit){
     if((n+=bytes.length)>limit) return
     chunks.push(bytes)
   }
-  const value=JSON.parse(Buffer.concat(chunks,n).toString('utf8'))
+  return Buffer.concat(chunks,n)
+}
+
+async function json(request,limit){
+  const bytes=await readBytes(request,limit)
+  if(!bytes) return
+  const value=JSON.parse(bytes.toString('utf8'))
   if(value && typeof value==='object' && !Array.isArray(value)) return value
 }
 

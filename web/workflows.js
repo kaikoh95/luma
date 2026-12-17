@@ -76,7 +76,7 @@ async function showDrawings(node){
     if(parts.length) node.replaceChildren(...parts,value.slice(at))
   }catch{ /* Source text is usable offline. */ }
 }
-export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader,libraryBlank}){
+export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader,libraryBlank,references}){
   const root=element('section',null,'wf-library')
   // Escape and backdrop clicks pause editing. Drafts belong only to this
   // library, workspace and version. Explicit Cancel and Save discard them.
@@ -245,7 +245,7 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
       name.focus()
       import('/workflow-canvas.js').then(({workflowCanvas})=>{
         if(!dialog.open) return
-        view=workflowCanvas(canvas,{devices,graph:draft?.graph??item?.graph,onChange:changed,configure})
+        view=workflowCanvas(canvas,{devices,graph:draft?.graph??item?.graph,onChange:changed,configure,references})
         footer.prepend(exportControls(()=>({
           kind:'workflow',name:name.value.trim(),brief:brief.value.trim(),graph:view.read(),devices
         })))
@@ -461,7 +461,15 @@ const separator='\n\nLuma references\n'
 const marker=/@(Workflow|Goal|Schedule|Note|Machine|Tool|Diagram)\[([^\]\r\n]{1,96})\]/gu
 const headline=value=>Array.from(String(value||'').trim().split(/\r?\n/)[0]
   .replace(/\p{C}/gu,' ').replaceAll('[','(').replaceAll(']',')').replace(/\s+/g,' ').trim()).slice(0,46).join('')
-const token=row=>'@'+row.kind+'['+row.name+']'
+const stableMarker=/@Universe\[([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|system)\]/gu
+const token=row=>row.kind==='Universe'?'@Universe['+row.id+']':'@'+row.kind+'['+row.name+']'
+export function universeMentionSource(references){
+  if(!references?.universe) return
+  const source=()=>[]
+  source.allowed=references.allowed
+  source.universe=references.universe
+  return source
+}
 export function referencePrompt(text){
   if(typeof text!=='string') return false
   const i=text.indexOf(separator)
@@ -477,7 +485,7 @@ function diagramDevices(state){
   return (state?.devices||[]).filter(d=>d.platform!=='web' && !d.shared && d.accountId==='owner')
 }
 
-export function referenceSource(state,loadNotes){
+export function referenceSource(state,loadNotes,searchUniverse){
   const source=()=>{
     const s=state()
     if(!s || s.account?.id!=='owner' || !s.agent?.canConfigure) return []
@@ -521,6 +529,15 @@ export function referenceSource(state,loadNotes){
       detail:n.text.length.toLocaleString()+' characters · '+(n.updatedAt||n.createdAt||'').slice(0,10)
     }))
   }
+  if(searchUniverse) source.universe=async(query,signal)=>{
+    if(!source.allowed()) return []
+    const entries=await searchUniverse(query,signal)
+    if(signal.aborted || !source.allowed()) return []
+    const rows=entries.map(row=>({kind:'Universe',id:row.id,name:headline(row.title),detail:row.kind,text:''}))
+    if(!query || 'system'.includes(query.toLowerCase()))
+      rows.unshift({kind:'Universe',id:'system',name:'System',detail:'Product guidance',text:''})
+    return rows
+  }
   return source
 }
 
@@ -543,11 +560,11 @@ function activeTokens(raw){
   // A saved snapshot may itself be the starting point of a new schedule.
   // Its existing prompt and all quoted text remain literal.
   if(referencePrompt(raw)) return []
-  return [...new Set(Array.from(raw.matchAll(marker),m=>m[0]))]
+  return [...new Set([...raw.matchAll(marker),...raw.matchAll(stableMarker)].map(m=>m[0]))]
 }
 
 export function expandReferences(raw,bindings,checkLength=true){
-  const selected=activeTokens(raw)
+  const selected=activeTokens(raw).filter(key=>!key.startsWith('@Universe['))
   if(!selected.length) return raw
   const contents=selected.map(key=>{
     const item=bindings.get(key)
@@ -565,8 +582,11 @@ export function markReferences(node){
   if(!node || node.childElementCount || !node.textContent.includes('@')) return node
   const value=node.textContent,parts=[]
   let cursor=0
-  for(const match of value.matchAll(marker)){
-    parts.push(value.slice(cursor,match.index),element('strong',match[0],'lm-mark'))
+  for(const match of [...value.matchAll(marker),...value.matchAll(stableMarker)].sort((a,b)=>a.index-b.index)){
+    const id=match[0].startsWith('@Universe[')?match[1]:''
+    const link=element(id?'a':'strong',id==='system'?'@System':id?'Universe reference':match[0],'lm-mark')
+    if(id) link.href=(location.pathname.startsWith('/workspace')?'/workspace':'')+'/universe/'+id
+    parts.push(value.slice(cursor,match.index),link)
     cursor=match.index+match[0].length
   }
   if(cursor) node.replaceChildren(...parts,value.slice(cursor))
@@ -587,7 +607,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
   }
   const trigger=action(buttonHost?'@':'@ Reference',()=>open(),'lm-trigger')
   trigger.setAttribute('aria-label','Add reference')
-  trigger.title='Reference a workflow, note, goal or schedule'
+  trigger.title='Add a reference'
   feedback.setAttribute('role','status')
   preview.hidden=menu.hidden=true
   menu.id='lm-'+crypto.randomUUID()
@@ -607,6 +627,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
       if(!available()) throw Error('Reconnect to the owner workspace to use references.')
       for(const key of activeTokens(field.value)){
         const item=snapshots.get(key)
+        if(!item) continue
         if(item.kind==='Machine' || item.kind==='Tool'){
           if(!references().some(r=>r.kind===item.kind && r.id===item.id && r.name===item.name))
             throw Error('This '+item.kind.toLowerCase()+' is unavailable. Remove it or choose another.')
@@ -646,7 +667,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
     const controller=drawController=new AbortController()
     try{
       const {editDiagram}=await import('/diagram.js')
-      const block=await editDiagram({block:row?.text,devices:references?.devices?.(),maxLength:5000,signal:controller.signal})
+      const block=await editDiagram({block:row?.text,devices:references?.devices?.(),maxLength:5000,signal:controller.signal,references})
       if(!block || controller.signal.aborted || !field.isConnected || field.value!==before || !available()) return
       if(!row) return addDiagram(block)
       const next=new Map(snapshots).set(key,{...row,text:block})
@@ -669,7 +690,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
       field.value=value.split(key).join('')
       changed(value.indexOf(key))
     },'lm-remove'))
-    const hint=row.kind==='Machine'?'Selected as the task destination.':
+    const hint=row.kind==='Universe'?'The runtime opens this entry when the task runs.':row.kind==='Machine'?'Selected as the task destination.':
       row.kind==='Workflow'?'These instructions will be included.':
       row.kind==='Tool'?'This requests the tool within its existing permissions.':
       'This copy will be included in the prompt.'
@@ -689,6 +710,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
     chips.replaceChildren()
     for(const key of keys){
       const row=snapshots.get(key)
+      if(!row && key.startsWith('@Universe[')) continue
       const chip=action('',()=>{
         close()
         if(row){
@@ -756,7 +778,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
       const used=activeTokens(next)
       if(used.filter(k=>nextMap.get(k)?.kind==='Machine').length>1)
         throw Error('Choose one destination per task. Remove the first machine to switch.')
-      if(used.every(k=>nextMap.has(k))) expandReferences(next,nextMap,checkLength)
+      if(used.every(k=>k.startsWith('@Universe[')||nextMap.has(k))) expandReferences(next,nextMap,checkLength)
       if(item.kind==='Machine' && !option(item.id)) throw Error('This machine is no longer available.')
     }catch(e){feedback.textContent=e.message;return}
     snapshots=nextMap
@@ -850,7 +872,19 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
     if(category) terms.shift()
     const matches=candidates.filter(r=>(!category || r.kind.toLowerCase()===category) &&
       terms.every(term=>(r.kind+' '+r.name+(r.kind==='Tool'?' '+r.id:'')).toLowerCase().includes(term)))
-    present(matches)
+    const universe=/^universe(?:\s+(.*))?$/u.exec(filter)
+    if(references.universe && (!category || universe)){
+      const controller=search=new AbortController()
+      if(universe) present([],'Searching Universe…')
+      else present(matches)
+      delay=setTimeout(async()=>{
+        try{
+          const rows=await references.universe(universe?.[1]??(universe?'':filter),controller.signal)
+          if(!controller.signal.aborted && field.isConnected)
+            present(universe?rows:[...matches,...rows],universe?'No accessible Universe entries. Unlock Universe and try again.':undefined)
+        }catch{if(!controller.signal.aborted && universe) present([],'Could not search Universe. Unlock Universe and try again.')}
+      },220)
+    }else present(matches)
   }
   function open(kind=''){
     field.focus()
