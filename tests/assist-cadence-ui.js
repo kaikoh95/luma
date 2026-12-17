@@ -48,16 +48,23 @@ try{
           f.inputs.push({now,id:data.id,...data.input})
           return {ok:true}
         }
-        if(data.op==='plan' && f.interactive) return {plan:'one',steps:['Press Tab']}
+        if(data.op==='plan' && f.interactive){
+          f.plans=(f.plans||0)+1
+          return {plan:'one',steps:['Press Tab']}
+        }
         if(data.op!=='frame') throw Error('Unexpected operation')
         const count=f.times.push(now)
         if(f.throttle){
           f.throttle=false
+          f.nextFrame=new Promise(resolve=>{f.resumeFrame=resolve})
           throw Object.assign(Error('Frame throttled'),{status:429})
         }
         // Four moving frames then a stationary desktop. Hold the tenth
         // and later reads to model a click landing mid-capture.
-        if(f.interactive) return {...frames[0],frameTag:crypto.randomUUID()}
+        if(f.interactive){
+          if(f.nextFrame) await f.nextFrame
+          return {...frames[0],frameTag:crypto.randomUUID()}
+        }
         if(count<10) await new Promise(resolve=>setTimeout(resolve,20))
         else await new Promise(resolve=>{f.release=mode=>{f.release=null;resolve();f.mode=mode}})
         if(f.mode==='fail') throw Error('Fixture unavailable')
@@ -185,21 +192,27 @@ try{
   const key=name=>deck.locator('[data-key="'+name+'"]')
   const sent=()=>page.evaluate(()=>fixture.inputs.map(i=>i.text||i.key||i.op).join(''))
   // A quick return for a new review keeps the previous frame rate limit.
-  // A throttle on that first read must not erase or enable the new review.
+  // Hold the review until a fresh frame arrives, even if the first read is throttled.
   await image.waitFor()
-  await page.evaluate(async()=>{
+  await page.evaluate(()=>{
     const main=document.querySelector('main')
     main.hidden=true
     fixture.panel.status()
     main.hidden=false
     fixture.throttle=true
     fixture.panel.status()
-    await fixture.panel.chat('Agent: press Tab')
+    fixture.review=fixture.panel.chat('Agent: press Tab')
   })
   await page.waitForFunction(()=>document.querySelector('#live-feedback').textContent==='Frame throttled')
   assert(await page.evaluate(()=>fixture.times.at(-1)-fixture.times.at(-2)>=165))
   const run=page.locator('[data-do=assist-run]')
-  assert.equal(await run.getAttribute('aria-disabled'),'true')
+  assert.equal(await run.count(),0)
+  assert.equal(await page.evaluate(()=>fixture.plans||0),0)
+  await page.evaluate(()=>{
+    fixture.resumeFrame()
+    return fixture.review
+  })
+  assert.equal(await page.evaluate(()=>fixture.plans),1)
   await page.waitForFunction(()=>document.querySelector('[data-do=assist-run]')?.getAttribute('aria-disabled')==='false')
   assert.equal(await sent(),'')
   await image.click()
