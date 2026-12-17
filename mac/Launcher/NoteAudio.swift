@@ -4,6 +4,48 @@ import WebKit
 
 // Match the temporary download link to a trusted click on the same visible
 // group of local export controls before presenting the native save panel.
+enum UniverseFiles {
+    static let gestures = """
+        (() => {
+            let pending, picked, opened
+            const upload = '.universe-modal[open] input[data-universe-upload][type=file]:enabled'
+            const visible = field => field?.isConnected && field.matches(upload) && !field.multiple &&
+                !field.webkitdirectory && field.getClientRects().length > 0 && !field.closest('[inert],[hidden]') && !document.hidden
+            const valid = link => link?.isConnected &&
+                link.matches('.universe-modal[open] a[data-universe-original][download]') &&
+                link.href.startsWith('blob:' + location.origin + '/') &&
+                link.getClientRects().length > 0 && !link.closest('[inert],[hidden]') && !document.hidden && document.hasFocus()
+            document.addEventListener('click', event => {
+                pending = picked = null
+                if (!event.isTrusted || event.defaultPrevented || event.button !== 0) return
+                const field = event.target.closest?.(upload)
+                if (visible(field) && document.hasFocus())
+                    picked = {field:new WeakRef(field),page:location.href,until:performance.now()+2500}
+                const link = event.target.closest?.('a[download]')
+                if (valid(link)) pending = {link:new WeakRef(link),url:link.href,name:link.download,
+                    page:location.href,until:performance.now()+2500}
+            }, true)
+            globalThis.takeUniversePick = selected => {
+                const intent = selected ? opened : picked
+                picked = opened = null
+                if (!visible(intent?.field.deref()) || intent.page !== location.href) return false
+                if (!selected) {
+                    if (performance.now() > intent.until) return false
+                    opened = intent
+                }
+                return true
+            }
+            globalThis.takeUniverseDownload = url => {
+                const intent = pending
+                pending = null
+                const link = intent?.link.deref()
+                return valid(link) && intent.url === url && link.href === url && link.download === intent.name &&
+                    location.href === intent.page && performance.now() <= intent.until ? {universe:intent.name} : false
+            }
+        })()
+        """
+}
+
 enum DiagramExport {
     static let gestures = """
         (() => {
@@ -81,16 +123,23 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler, NSO
         regularFile(url, types: transcriptTypes, maximum: 2 * 1024 * 1024) != nil
     }
 
-    private static func regularFile(_ url: URL, types: [String]? = nil, maximum: off_t) -> stat? {
+    private static func regularFile(_ url: URL, types: [String]? = nil, minimum: off_t = 1, maximum: off_t) -> stat? {
         guard url.isFileURL, (url.host ?? "").isEmpty, !url.hasDirectoryPath,
               url.user == nil, url.password == nil, url.port == nil, url.query == nil, url.fragment == nil,
               !url.path.utf8.contains(0), types?.contains(url.pathExtension.lowercased()) != false else { return nil }
         var file = stat()
         guard lstat(url.path, &file) == 0, file.st_mode & S_IFMT == S_IFREG,
-              (1...maximum).contains(file.st_size),
+              (minimum...maximum).contains(file.st_size),
               let values = try? url.resourceValues(forKeys: [.isAliasFileKey]), values.isAliasFile != true
         else { return nil }
         return file
+    }
+
+    static func universeFile(_ url: URL) -> Bool {
+        guard let file = regularFile(url, minimum: 0, maximum: 25 * 1024 * 1024),
+              file.st_nlink == 1, attachmentName(url.lastPathComponent)
+        else { return false }
+        return true
     }
 
     static func attachmentFiles(_ urls: [URL]) -> Bool {
@@ -305,7 +354,7 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler, NSO
     private var download: WKDownload?
     private var destination: RecordingDestination?
     private var downloadName = ""
-    private enum DownloadKind { case audio, attachment, diagram }
+    private enum DownloadKind { case audio, attachment, diagram, universe }
     private var downloadKind = DownloadKind.audio
     private var savePanel: NSSavePanel?
     private var downloadBytes: Int64?
@@ -334,6 +383,8 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler, NSO
         }
         let script = WKUserScript(source: Self.gestures, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world)
         view.configuration.userContentController.addUserScript(script)
+        view.configuration.userContentController.addUserScript(WKUserScript(source: UniverseFiles.gestures,
+            injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
         view.configuration.userContentController.addUserScript(WKUserScript(source: DiagramExport.gestures,
             injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
         route = view.observe(\.url, options: [.old, .new]) { [weak self] _, change in
@@ -396,6 +447,15 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler, NSO
         let result = try? await web.callAsyncJavaScript("return globalThis.checkNoteAction?.(action) === true",
             arguments: ["action": action], contentWorld: world)
         return stamp == generation && result as? Bool == true
+    }
+
+    func universeGesture(_ view: WKWebView, frame: WKFrameInfo, selected: Bool) async -> Bool {
+        guard DashboardNavigation.isUniverse(view.url), accepts(view, frame, diagram: true) else { return false }
+        let stamp = editorGeneration
+        let answer = try? await view.callAsyncJavaScript("return globalThis.takeUniversePick?.(selected) === true",
+            arguments: ["selected": selected], contentWorld: world)
+        return stamp == editorGeneration && answer as? Bool == true && DashboardNavigation.isUniverse(view.url) &&
+            accepts(view, frame, diagram: true)
     }
 
     func fileGesture(_ view: WKWebView, frame: WKFrameInfo, selected: Bool) async -> FileKind? {
@@ -468,14 +528,17 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler, NSO
         // on Stop. Switching editors still invalidates this response.
         let stamp = editorGeneration
         let result = try? await view.callAsyncJavaScript("""
-            return globalThis.takeDiagramExport?.(url) || globalThis.checkNoteAction?.('save', url)
+            return globalThis.takeUniverseDownload?.(url) || globalThis.takeDiagramExport?.(url) || globalThis.checkNoteAction?.('save', url)
             """,
             arguments: ["url": url.absoluteString], contentWorld: world)
         let info = result as? [String: String]
-        let diagram = info?["diagram"], file = info?["attachment"]
-        guard stamp == editorGeneration, let name = diagram ?? file ?? (result as? String),
-              download == nil, accepts(view, action.sourceFrame, diagram: diagram != nil) else { return false }
-        if diagram != nil {
+        let diagram = info?["diagram"], file = info?["attachment"], universe = info?["universe"]
+        guard stamp == editorGeneration, let name = universe ?? diagram ?? file ?? (result as? String),
+              download == nil, accepts(view, action.sourceFrame, diagram: diagram != nil || universe != nil) else { return false }
+        if universe != nil {
+            guard DashboardNavigation.isUniverse(view.url), Self.attachmentName(name) else { return false }
+            downloadKind = .universe
+        } else if diagram != nil {
             guard DiagramExport.type(name) != nil else { return false }
             downloadKind = .diagram
         } else {
@@ -493,7 +556,8 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler, NSO
         guard download == nil, transfer.webView === view, Self.isLocalBlob(action.request.url),
               action.request.url == approvedBlob,
               action.request.url == transfer.originalRequest?.url,
-              accepts(view, action.sourceFrame, diagram: downloadKind == .diagram)
+              accepts(view, action.sourceFrame, diagram: downloadKind == .diagram ||
+                downloadKind == .universe && DashboardNavigation.isUniverse(view.url))
         else { transfer.cancel(nil); return }
         download = transfer
         transfer.delegate = self
@@ -545,11 +609,14 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler, NSO
     }
 
     private func saveFile(_ transfer: WKDownload, response: URLResponse, completion: @escaping (URL?) -> Void) {
-        let diagram = downloadKind == .diagram
+        let diagram = downloadKind == .diagram, universe = downloadKind == .universe
+        let original = DashboardNavigation.isUniverse(web?.url) && Self.isLocalBlob(response.url) &&
+            response.mimeType?.lowercased() == "application/octet-stream" &&
+            (0...25 * 1024 * 1024).contains(response.expectedContentLength)
         guard dashboardActive, let window = web?.window, response.url == approvedBlob,
               response.url == transfer.originalRequest?.url,
               diagram ? DiagramExport.accepts(response, name: downloadName) :
-                Self.isNotes(web?.url) && Self.attachmentResponse(response) else {
+                universe ? original : Self.isNotes(web?.url) && Self.attachmentResponse(response) else {
             completed(nil)
             completion(nil)
             return
@@ -561,8 +628,8 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler, NSO
             panel.allowedContentTypes = [type]
             panel.allowsOtherFileTypes = false
         } else {
-            panel.title = "Save Attachment"
-            panel.message = "Save a copy of this note attachment as a new file."
+            panel.title = universe ? "Save Universe Original" : "Save Attachment"
+            panel.message = "Save a new local copy."
         }
         panel.nameFieldStringValue = downloadName
         panel.isExtensionHidden = false

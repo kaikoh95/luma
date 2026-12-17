@@ -891,7 +891,11 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         else { completionHandler(nil); return }
         Task { @MainActor in
             let kind: FileChoice
-            if webView.url?.path == "/notes" || NoteAudio.isEditor(webView.url) {
+            if DashboardNavigation.isUniverse(webView.url) {
+                guard await audio.universeGesture(webView, frame: frame, selected: false)
+                else { completionHandler(nil); return }
+                kind = .universe
+            } else if webView.url?.path == "/notes" || NoteAudio.isEditor(webView.url) {
                 guard let noteKind = await audio.fileGesture(webView, frame: frame, selected: false)
                 else { completionHandler(nil); return }
                 kind = .note(noteKind)
@@ -909,7 +913,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         }
     }
 
-    private enum FileChoice: Equatable { case chat, note(NoteAudio.FileKind), preview }
+    private enum FileChoice: Equatable { case chat, note(NoteAudio.FileKind), preview, universe }
 
     private func previewIntent(_ view: WKWebView, selected: Bool) async -> String? {
         let value = try? await view.callAsyncJavaScript("return globalThis.takeWorkPreview?.(selected)",
@@ -938,6 +942,10 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             panel.title = "Attach files to this note"
             panel.message = "Choose up to 10 files, each up to 32 MiB. Attachments stay with the note."
             extensions = []
+        case .universe:
+            panel.title = "Choose a Universe original"
+            panel.message = "Choose one file up to 25 MiB."
+            extensions = []
         case .preview:
             panel.title = "Preview a file"
             panel.message = "Only on this Mac. Text and code up to 512 KiB, PDFs and images up to 32 MiB, audio and video up to 512 MiB."
@@ -949,7 +957,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = attach
         panel.resolvesAliases = false
-        if !attach { panel.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0) } }
+        if !attach && kind != .universe { panel.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0) } }
         importPanel = panel
         panel.beginSheetModal(for: window) { [weak self, weak webView] response in
             guard let self, self.importPanel === panel else { completion(nil); return }
@@ -963,6 +971,13 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
                 return
             }
             Task { @MainActor in
+                if kind == .universe {
+                    guard await self.audio.universeGesture(webView, frame: frame, selected: true),
+                          self.canUseLocalDocument(webView, from: frame), NoteAudio.universeFile(url)
+                    else { completion(nil); return }
+                    completion([url])
+                    return
+                }
                 if kind == .preview {
                     guard await self.previewIntent(webView, selected: true) == "preview",
                           self.canUseLocalDocument(webView, from: frame), webView.url == LocalServer.origin,

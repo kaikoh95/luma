@@ -483,6 +483,13 @@ struct NavigationTests {
         precondition(Screen(url: URL(string: "luma://open/settings/history")!) == .activity)
         precondition(Screen(url: URL(string: "luma://open/settings/history?show=1")!) == nil)
         precondition(Screen(url: URL(string: "luma://open/accounts?show=1")!) == nil)
+        let universe = LocalServer.origin.appendingPathComponent("universe")
+        let node = universe.appendingPathComponent("00000000-0000-4000-8000-000000000601")
+        precondition(DashboardNavigation.isDashboard(universe))
+        precondition(DashboardNavigation.isDashboard(node))
+        precondition(DashboardNavigation.isDashboard(universe.appendingPathComponent("system")))
+        precondition(!DashboardNavigation.isDashboard(universe.appendingPathComponent("unknown")))
+        precondition(!DashboardNavigation.isDashboard(URL(string: node.absoluteString + "?open=1")))
         checkPanelMenu()
         checkRecordingMenus()
         let shortcuts = DashboardNavigation.sidebar
