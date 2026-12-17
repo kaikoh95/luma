@@ -47,7 +47,7 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{}}
   // Application holds are independent of the user's microphone pause.
   // Never reopen input while waiting for a task or a private decision.
   const holds=new Set()
-  let waiting=false,queued,started=false
+  let waiting=false,queued,playbackTail,started=false
   const state=()=>({active:!!call,phase,paused,muted,source,supported,canSpeak,error})
   const notify=next=>{phase=next;onState(state())}
   function interim(text){
@@ -81,6 +81,7 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{}}
   }
   function silence(){
     env.clearTimeout(playback)
+    playbackTail=undefined
     if(!utterance) return
     utterance=undefined
     try{synth.cancel()}catch{ /* The browser already stopped. */ }
@@ -235,29 +236,37 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{}}
     waiting=wait
     queued=undefined
     if(holds.size || env.document.hidden){
-      if(!muted && !paused) queued={text,wait}
+      if(!muted) queued={text,wait}
       return notify('held')
     }
+    error=''
     const chunks=canSpeak && !muted?sentences(text):[]
     let index=0
+    function playbackFailed(){
+      silence()
+      error=errors.playback
+      if(waiting) notify('waiting')
+      else listen()
+    }
     function next(){
       env.clearTimeout(playback)
       if(!call) return
       if(index>=chunks.length){
         if(utterance) quietUntil=env.performance.now()+300
-        utterance=undefined
+        utterance=playbackTail=undefined
         if(waiting) return notify('waiting')
         return listen()
       }
       try{
+        playbackTail={text:chunks.slice(index).join(' '),wait}
         const part=utterance=new Utterance(chunks[index++])
         part.lang=lang
         part.onend=()=>{if(part===utterance) next()}
-        part.onerror=()=>{if(part===utterance) fail('playback')}
+        part.onerror=()=>{if(part===utterance) playbackFailed()}
         playback=env.setTimeout(part.onerror,45000)
         if(phase!=='speaking') notify('speaking')
         if(part===utterance) synth.speak(part)
-      }catch{fail('playback')}
+      }catch{playbackFailed()}
     }
     next()
   }
@@ -269,12 +278,13 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{}}
     if(holds.size){
       if(phase==='held') return
       quiet()
+      queued??=playbackTail
       silence()
       return notify('held')
     }
     const reply=queued
     queued=undefined
-    if(reply && !paused && !muted) speak(reply.text,{wait:reply.wait})
+    if(reply && !muted) speak(reply.text,{wait:reply.wait})
     else if(waiting) notify('waiting')
     else listen()
   }

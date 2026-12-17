@@ -28,20 +28,23 @@ function inventory(raw){
   return rows
 }
 
-export async function tmuxSnapshot({run=execute,installed=existsSync,filter='all',countOnly=false,allowNames=true,
-                                   deviceName='Coordinator',authorized=()=>true,signal,issue}={}){
-  const binary=binaries.find(installed)
-  if(!binary) return failure('I couldn’t find tmux on this coordinator.')
-  const deadline=performance.now()+3000
+function tmuxReader({run=execute,installed=existsSync,authorized=()=>true,signal}={}){
+  const binary=binaries.find(installed),deadline=performance.now()+3000
   const valid=()=>!signal?.aborted && authorized()
-  async function read(args,maxBuffer){
-    const timeout=Math.ceil(deadline-performance.now())
-    if(timeout<=0 || !valid()) throw Error()
+  async function read(args,maxBuffer,limit=deadline){
+    const timeout=Math.ceil(limit-performance.now())
+    if(!binary || timeout<=0 || !valid()) throw Error()
     const {stdout,truncated,code}=await run(binary,args,{shell:false,encoding:'utf8',timeout,maxBuffer,signal,
       env:{HOME:homedir(),PATH:'/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin',LANG:'en_US.UTF-8'}})
     if(truncated || code || typeof stdout!=='string' || Buffer.byteLength(stdout)>maxBuffer) throw Error()
     return stdout
   }
+  return {binary,deadline,valid,read}
+}
+
+export async function tmuxSnapshot({filter='all',countOnly=false,allowNames=true,deviceName='Coordinator',issue,select,inspect,...options}={}){
+  const {binary,deadline,valid,read}=tmuxReader(options)
+  if(!binary) return failure('I couldn’t find tmux on this coordinator.')
   let raw
   try{raw=await read(['list-sessions','-F',format],65536)}
   catch(error){
@@ -56,6 +59,7 @@ export async function tmuxSnapshot({run=execute,installed=existsSync,filter='all
   const checkedAt=new Date().toISOString()
   const checked=checkedAt.slice(0,19).replace('T',' ')+' UTC'
   const source=(label(deviceName)||'Coordinator')+' · Default server · '+checked
+  if(inspect && !all.length) return {pending:select.map(()=>'missing')}
   if(!all.length) return {text:'No active tmux sessions on the default server.\n'+source,
     inventory:{checkedAt,total:0,attached:0,...(countOnly?{}:{sessions:[]})}}
   const rows=filter==='all'?all:all.filter(row=>row.attached===(filter==='attached'))
@@ -80,6 +84,7 @@ export async function tmuxSnapshot({run=execute,installed=existsSync,filter='all
   }
   await Promise.all(Array.from({length:Math.min(4,selected.length)},worker))
   if(!valid()) return failure(accessChanged)
+  if(inspect) return {pending:await pendingPanes({selected,names,select,read,valid,complete:selected.length===rows.length && names.filter(Boolean).length===selected.length})}
   const partial=names.filter(Boolean).length!==selected.length
   const sessions=[]
   selected.forEach(({windows,attached},index)=>{
@@ -92,6 +97,66 @@ export async function tmuxSnapshot({run=execute,installed=existsSync,filter='all
   if(rows.length>limit) lines.push((partial?'Limited to':'Showing')+' the first '+limit+' sessions.')
   if(partial) lines.push('Some sessions changed or could not be read. Ask for a fresh list.')
   return {text:lines.join('\n'),failed:partial,inventory:{...snapshot,sessions,...(partial?{partial:true}:{})}}
+}
+
+const sessionKey=name=>name.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().replace(/ app$/,'')
+export const pendingSelectors=names=>Array.isArray(names) && names.length>=1 && names.length<=4 &&
+  names.every(name=>typeof name==='string' && /^[a-z0-9][a-z0-9 _.-]{0,59}$/i.test(name))
+
+export const pendingStates={
+  missing:'No matching session on this machine.',
+  ambiguous:'Several sessions match. Use the exact name from Advanced → tmux.',
+  unknown:'The current pane could not be checked.',
+  waiting:'The current pane shows a prompt waiting for input.',
+  clear:'No recognizable approval or input prompt in the current pane.'
+}
+async function pendingPanes({selected,names,select,read,valid,complete}){
+  const deadline=performance.now()+1700
+  return Promise.all(select.map(async name=>{
+    const matches=selected.filter((_,i)=>names[i] && sessionKey(names[i])===sessionKey(name))
+    if(matches.length!==1) return matches.length?'ambiguous':complete?'missing':'unknown'
+    const row=matches[0]
+    try{
+      const inspect=['display-message','-p','-t',row.id+':','#{session_id}\t#{session_created}\t#{pane_id}']
+      const meta=await read(inspect,4096,deadline)
+      const [id,created,pane]=meta.trimEnd().split('\t')
+      if(id!==row.id || created!==row.line.split('\t')[3] || !/^%\d{1,10}$/.test(pane)) return 'unknown'
+      const screen=await read(['capture-pane','-p','-t',pane,'-S','-8'],96000,deadline)
+      if(!valid() || await read(inspect,4096,deadline)!==meta || !valid()) return 'unknown'
+      // Look only for a prompt near the current cursor. Raw pane output
+      // stays on the host and never reaches a model, relay or transcript.
+      const tail=screen.split('\n').map(line=>line.trim()).filter(Boolean).slice(-10)
+      return tail.some(line=>/^(?:would you like to (?:run|allow|proceed)|(?:do you )?(?:approve|allow) (?:this|the|execution)|waiting for (?:your )?(?:input|approval)|allow once|approve once|press enter to continue|continue\?)/i.test(line) ||
+        /\[(?:y\/n|yes\/no)\]\s*[:?]?$/i.test(line))?'waiting':'clear'
+    }catch{return 'unknown'}
+  }))
+}
+
+export function tmuxPendingRequest(message){
+  const match=/^(?:(?:please |can you )?(?:show|tell|check)(?: me)? )?(?:what(?:['’]s| is) pending|pending (?:input|requests|prompts)) (?:in|on) (?:my |the )?tmux(?: sessions?)? (?:for |in )?(.+?)[?!]*$/i.exec(message.trim())
+  if(!match) return
+  const names=match[1].split(/\s+and\s+|,\s*/i).map(name=>name.trim().replace(/^"|"$/g,''))
+  if(pendingSelectors(names)) return names
+}
+
+export async function tmuxPending(hub,self,device,select,signal){
+  const reply=(text,failed=false)=>({reply:text,job:null,...(failed?{failed:true}:{}),engine:{type:'observation',name:'tmux'}})
+  const sender=hub.clipOwner(self)
+  const valid=()=>!signal?.aborted && sender && sender===hub.clipOwner(self) && hub.identity(self).id==='owner' &&
+    (self===baseId || hub.workspaceOwner?.(self)) && !device.shared && device.accountId==='owner' && ['macos','linux'].includes(device.platform)
+  if(!valid()) return reply('Open the owner workspace and choose your Mac or Linux desktop to check tmux.',true)
+  if(!device.online) return reply('This machine is offline. Reconnect it to check tmux.',true)
+  try{
+    const result=device.id===baseId?await (hub.readTmux||tmuxSnapshot)({select,inspect:true,authorized:valid,signal}):
+      await hub.assistance.relay.direct(self,device.id,{op:'pending',select},signal)
+    if(!valid()) return reply(accessChanged,true)
+    if(!Array.isArray(result.pending) || result.pending.length!==select.length)
+      return reply(result?.text || unavailable,true)
+    return reply('tmux on '+label(device.name)+'\n'+select.map((name,i)=>
+      '• '+name+' · '+(Object.hasOwn(pendingStates,result.pending[i])?pendingStates[result.pending[i]]:pendingStates.unknown)).join('\n'))
+  }catch{
+    return reply(device.id===baseId?unavailable:'Check that linked tmux access is enabled for this machine in Constellation.',true)
+  }
 }
 
 // Keep the text interface used by the standalone package check.
@@ -164,6 +229,10 @@ export function sessionFollowUp(message,prior){
 }
 export function observe(hub,self,device,message,{timing,readTmux=tmuxSnapshot,inventorySession}={}){
   const {kind,filter,countOnly}=selection(message)||{}
+  if(!timing){
+    const pending=tmuxPendingRequest(message)
+    if(pending) return tmuxPending(hub,self,device,pending,hub.sessions?.signal?.())
+  }
   if(!kind) return
   const reply=(text,failed=false)=>({reply:text,job:null,...(failed?{failed:true}:{}),engine:{type:'observation',name:kind==='tmux'?'tmux':kind==='resources'?'Machine resources':'Luma'}})
   if(kind==='unsupported') return reply('For a live session list, ask “List my tmux”. To attach and type, open Advanced and choose the machine. I don’t run terminal commands from chat.',true)

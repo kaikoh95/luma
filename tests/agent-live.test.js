@@ -146,6 +146,35 @@ test('no browser capability on another target or host with no supported browser,
 })
 
 
+test('named tmux status in model-led chat reads the selected machine without a model or a device handoff',async t=>{
+  const f=await setup(t,[])
+  const checks=[]
+  f.hub.assistance.observeDesktop('locked')
+  f.hub.readTmux=async options=>{
+    assert(options.authorized())
+    checks.push(options.select)
+    return {pending:['waiting','clear']}
+  }
+  const final=await f.run('Show me what’s pending in my tmux for companion app and zodiac app',{luma:true,modelFirst:true})
+  assert.equal(final.session.state,'complete')
+  assert.match(final.reply,/companion app.*waiting for input/s)
+  assert.match(final.reply,/zodiac app.*No recognizable/s)
+  assert.deepEqual(checks,[['companion app','zodiac app']])
+  assert.equal(f.prompts.length,0)
+  assert.equal(final.session.agent.handoff,undefined)
+})
+
+test('web research recovers from a proposed personal launch and uses observed public content',async t=>{
+  const f=await setup(t,[call('machines.act',{command:'Open '+url}),open])
+  const result=f.run('Open '+url+' and tell me what’s trending')
+  f.respond(await f.prompt('approval'),'approve')
+  assert.equal((await result).session.state,'complete')
+  assert.deepEqual(f.actions,[])
+  assert.deepEqual(f.visits,[url])
+  assert.match(f.prompts[1].observations,/only confirms the launch/)
+  assert.match(f.prompts[2].observations,/Marker headline/)
+})
+
 test('a real browser action receipt can lead to a manual step without sharing a browser session',async t=>{
   const f=await setup(t,[call('machines.act',{command:'Open https://example.com/guide'}),call('waitForUser')])
   const result=f.run('Help me check a public website')

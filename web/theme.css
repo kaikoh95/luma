@@ -98,19 +98,6 @@ dialog.input-queue button small{display:block;font-size:13px;font-weight:450;col
 #alerts[data-banner-stack=empty],#alerts>.alert[data-banner-folded]{display:none!important}
 #alerts[data-banner-stack]{--banner-space:46px;position:relative;isolation:isolate}
 #alerts[data-banner-stack]>.alert{grid-column:1;padding-inline-end:var(--banner-space)}
-#alerts[data-banner-stack=collapsed]{
-  padding-bottom:7px;cursor:pointer
-}
-#alerts[data-banner-stack=collapsed][data-banner-depth="3"]{padding-bottom:13px}
-#alerts[data-banner-stack=collapsed]::before,
-#alerts[data-banner-stack=collapsed][data-banner-depth="3"]::after{
-  content:"";position:absolute;inset:auto 12px 0;height:24px;border-radius:0 0 15px 15px;z-index:-1;
-  background:color-mix(in srgb,var(--teal) 24%,var(--paper))
-}
-#alerts[data-banner-stack=collapsed][data-banner-depth="3"]::before{bottom:6px}
-#alerts[data-banner-stack=collapsed][data-banner-depth="3"]::after{
-  inset-inline:24px;z-index:-2;background:color-mix(in srgb,var(--teal) 13%,var(--paper))
-}
 #alerts>:is(.banner-toggle,.banner-clear,.banner-dismiss){
   display:inline-flex;align-items:center;justify-content:center;gap:5px;
   grid-column:1;grid-row:1;align-self:center;justify-self:end;z-index:1;
@@ -147,7 +134,7 @@ dialog.input-queue button small{display:block;font-size:13px;font-weight:450;col
   @keyframes banner-open{from{opacity:.55;transform:translateY(-5px)}}
 }
 @media(forced-colors:active){
-  #alerts[data-banner-stack]>.alert,#alerts[data-banner-stack]::before,#alerts[data-banner-stack]::after{outline:1px solid CanvasText;outline-offset:-1px}
+  #alerts[data-banner-stack]>.alert{outline:1px solid CanvasText;outline-offset:-1px}
 }
 
 /* One rail for the linked workspace, local dashboard and direct device view. */
@@ -876,4 +863,28 @@ main[data-view] #desktop-loading,main:not([data-view]) #desktop-loading~:is(#con
 }
 #agent-handoff[data-connection-review] #handoff-screen :is(#handoff-request,#handoff-view):enabled:hover{
   filter:brightness(.95)
+}
+
+/* The transcript mascot is shared by the app, portal and their popups. */
+.luma-chat-avatar{
+  position:relative;width:38px;height:38px;flex:none;margin-top:-3px;
+  animation:luma-chat-float 7s ease-in-out infinite
+}
+#la-panel .luma-chat-avatar{width:26px;height:26px}
+.luma-chat-avatar>img{display:block;width:100%;height:100%;object-fit:contain}
+.luma-chat-face{position:absolute;inset:36% 23% 32%;display:flex;align-items:center;justify-content:space-evenly}
+.luma-chat-face>span{
+  display:block;position:relative;height:36%;width:13%;background:#143c40;border-radius:60%;
+  box-shadow:inset 0 1.5px 2px #102e34,0 1px 2px #f2ffff8a;animation:luma-chat-blink 6s infinite
+}
+.luma-chat-face>span::after{position:absolute;content:"";border-radius:50%;background:#ebfffb;width:38%;height:22%;top:15%;left:20%}
+.luma-chat-face::before,.luma-chat-face::after{position:absolute;content:"";width:24%;height:18%;background:#ff9f8091;border-radius:50%;top:68%;filter:blur(2px)}
+.luma-chat-face::before{left:0}
+.luma-chat-face::after{right:0}
+.luma-chat-face>em{display:block;border:1px solid #143c40;border-top:0;width:17%;height:15%;border-radius:0 0 10px 10px;transform:translateY(2px)}
+.plain .luma-chat-face{display:none}
+@keyframes luma-chat-float{50%{transform:translateY(-5px) rotate(3deg)}}
+@keyframes luma-chat-blink{0%,32%,36%,92%,96%,100%{transform:scaleY(1)}34%,94%{transform:scaleY(.08)}}
+@media(prefers-reduced-motion:reduce){
+  .luma-chat-avatar,.luma-chat-face>span{animation:none}
 }

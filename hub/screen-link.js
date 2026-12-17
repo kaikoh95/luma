@@ -1,3 +1,4 @@
+import {screenIssue} from './screen-interruption.js'
 import {PairedTerminal,directTerminal,checkDirect,pollDirect,trimInventory} from './paired-terminal.js'
 import {terminalOp,terminalRef,terminalState,terminalInput} from './terminal.js'
 // Screen links are outbound from the paired desktop over its existing
@@ -115,6 +116,7 @@ export class ScreenRelay {
     host.terminalV1=host.inventoryV1 && data.terminalV1===true
     host.terminalInline=host.terminalV1 && data.terminalInline===true
     host.screenRequests=data.screenRequests!==false
+    host.blocked=host.screenRequests?screenIssue(data.blocked)?.screenReason:undefined
     host.ownerAccess=host.screenRequests && typeof data.ownerAccess==='boolean'?data.ownerAccess:undefined
     if(host.terminalGrant!==data.terminalGrant) host.direct?.finish()
     host.terminalGrant=data.terminalGrant
@@ -182,7 +184,7 @@ export class ScreenRelay {
     service.expire()
     if(service.session!==s) return {session:null}
     const session={id:s.id,name:s.name,account:s.account,until:s.until,active:s.active,manual:!!s.manual,canAutomate:s.canAutomate,
-      ...(s.ownerRequest?{ownerRequest:true}:{}),
+      ...(s.ownerRequest?{ownerRequest:true}:{}),...(s.trustedOnly?{trustedOnly:true}:{}),
       ...(s.terminalOffer && !s.manual?{terminalOffer:true,terminalInline:true}:{}),
       ...(s.inventoryV1 && !s.manual?{inventoryV1:true}:{})}
     const cmd=s.command||s.inventory
@@ -295,10 +297,11 @@ export class LinkedScreen {
   send(data){
     const {adapter}=this.service
     const pairing=this.enabled && this.service.linkedPairing()
+    const blocked=this.enabled && this.service.desktopIssue()?.screenReason
     const directRefs=this.terminal.enabled?this.terminal.localRefs:undefined
     return this.link.call('assist',{op:'host',instance:this.instance,enabled:true,
       ...(!this.enabled?{screenRequests:false}:{}),
-      ...(pairing?{ownerAccess:pairing.trusted}:{}),
+      ...(pairing?{ownerAccess:pairing.trusted}:{}),...(blocked?{blocked}:{}),
       ...(directRefs?{terminalDirect:true,terminalGrant:this.terminal.grant,directRef:directRefs.at(-1),directRefs}:{}),
       automation:adapter?.automation===true,namedButtons:adapter?.namedButtons!==false,
       ...(this.inventoryV1?{inventoryV1:true}:{}),
@@ -387,8 +390,17 @@ export class LinkedScreen {
           await this.send({id:offer.id,stop:true})
           return
         }
+        const localIssue=service.desktopIssue()
+        if(localIssue){
+          await this.send({id:offer.id,stop:true,screenReason:localIssue.screenReason})
+          return
+        }
+        if(offer.trustedOnly===true && (!offer.ownerRequest || !service.linkedPairing()?.trusted || offer.manual===true)){
+          await this.send({id:offer.id,stop:true})
+          return
+        }
         await service.incoming({id:offer.id,upstream:device,name:offer.name,account:offer.account,
-          ownerRequest:offer.ownerRequest===true,
+          ownerRequest:offer.ownerRequest===true,trustedOnly:offer.trustedOnly===true,
           terminalOffer:!!(service.hub.terminal && offer.terminalOffer===true && offer.terminalInline===true && this.inventoryV1 && offer.inventoryV1===true && offer.manual!==true),
           inventoryV1:this.inventoryV1 && offer.inventoryV1===true && offer.manual!==true,
           until:Math.min(offer.until,service.now()+60000),manual:offer.manual===true,canAutomate:offer.canAutomate===true && offer.manual!==true})

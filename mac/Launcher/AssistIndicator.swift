@@ -221,7 +221,7 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
         if active || wakingID != nil {
             let sleeping = notification.name == NSWorkspace.willSleepNotification ||
                 notification.name == NSWorkspace.screensDidSleepNotification
-            endSharing(session:previous, issue:sleeping ? .asleep : .locked)
+            endSharing(session:previous, issue:sleeping ? .asleep : issue ?? .consoleUnavailable)
         }
     }
 
@@ -290,7 +290,7 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
             // or be reviewed locally if the user returns before expiry.
             guard let session else { return }
             guard await prepareDisplay(session,hub:hub) else {
-                if self.hub === hub, !Task.isCancelled { endSharing(session:session,issue:issue ?? .locked) }
+                if self.hub === hub, !Task.isCancelled { endSharing(session:session,issue:issue ?? .asleep) }
                 return
             }
         }

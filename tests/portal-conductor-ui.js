@@ -46,7 +46,7 @@ await portalFixture(async({page,hub,web,desk,open,chatId,turnId,refresh,settled,
           if(state.scope!==window.snapshot?.scope) window.ref=null
           window.snapshot=state
         },
-        chatMood(){},
+        chatMood(){},trackCall(){},rejectCall(){},
         tracking:()=>window.ref,
         receive:receipt=>window.replies.push(receipt)
       }
@@ -828,7 +828,35 @@ await portalFixture(async({page,hub,web,settled,chats})=>{
   assert.equal(answers.length,1)
   current={...current,state:'complete',agent:undefined}
   await page.waitForFunction(()=>window.utterance?.text==='Voice answer 5')
+  await page.evaluate(()=>window.utterance.onend())
+  await page.waitForSelector('.la-chat-call[data-phase=listening]')
+  handoff=undefined
+  await page.fill('#text','A typed follow-up')
+  await page.press('#text','Enter')
+  await page.waitForFunction(()=>window.utterance?.text==='Voice answer 6')
+  assert.equal(asks[5].chatId,asks[0].chatId)
+  assert.equal(asks[5].text,'A typed follow-up')
   await bar.locator('[data-end]').click()
+  await settled()
+  await page.fill('#text','A text-only follow-up')
+  await page.press('#text','Enter')
+  await page.waitForFunction(()=>document.body.innerText.includes('Voice answer 7'))
+  assert.equal(asks[6].chatId,asks[0].chatId)
+  assert(await page.evaluate(()=>!window.utterance))
+  await settled()
+  await page.click('.la-launch')
+  await page.click('.la-start')
+  await page.waitForSelector('#la-panel[data-phase=listening]')
+  await page.click('.la-collapse')
+  await page.fill('#text','Typed during the popup call')
+  await page.press('#text','Enter')
+  await page.waitForFunction(()=>window.utterance?.text==='Voice answer 8')
+  assert.equal(asks[7].chatId,asks[0].chatId)
+  await page.evaluate(()=>window.utterance.onend())
+  await say('Spoken with the popup minimized')
+  await page.waitForFunction(()=>window.utterance?.text==='Voice answer 9')
+  assert.equal(asks[8].chatId,asks[0].chatId)
+  await page.click('.la-hangup')
 })
 console.log('Portal direct voice calls kept drafts, selected thread and navigation intact.')
 

@@ -10,14 +10,14 @@ import {workflowLibrary,referenceSource,mentionField,referenceReceipt,promptLimi
 import {modelPicker,providerBadge} from './model-settings.js'
 import {agentPanel} from './agent.js'
 import {liveSessions,resumableSession,ownerRow as belongsToOwner,waitingChats,manualDevice} from './live-sessions.js'
-import {renderRich,renderOutputs,chatResults,chatApprovalScope} from './chat-rich.js'
+import {renderRich,renderOutputs,chatResults,chatApprovalScope,chatAvatar} from './chat-rich.js'
 import {readChats,mergeChats,linkedSession,linkedChatFeed,localConversation,projectPortalChats,screenTaskTurn,recordScreenTask,followUps} from './chat-history.js'
 import {localReader} from './local-snapshot.js'
 import {poolPanel} from './pool.js'
 import {tmuxReceipt,tmuxCard,chatReply,loadSessionView} from './tmux-card.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute,notePathId} from './routes.js'
 import {destinations,machines} from './destinations.js'
-import {assistancePanel,screenFor,desktopGuide,refreshDisplaySettings} from './assist.js'
+import {assistancePanel,screenFor,desktopGuide,desktopBlocked,refreshDisplaySettings} from './assist.js'
 import {remoteHeader,remoteDesktops,desktopControl,linkedAutomation,workspaceHome,chartView,chatLibrary,pendingReview,mountSidebar,stopChatOnEscape,inputQueue,bannerStack,manualStep,connectionStep,nativeHints,validNativeStep,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,libraryHeader,libraryBlank,openingNotePage} from './sidebar.js'
 import {currentUsage,conversationUsage,usageTotals,usageInfo,sessionPanel} from './metrics.js'
 import {actorTotals,delegatedUsage} from './usage-report.js'
@@ -912,11 +912,6 @@ function jobCard(job,turn){
       !approval && job.status==='pending'?`<div class="result">${hint}</div>`:''}
     ${controls?'<div class="row">'+controls+'</div>':''}</article>`
 }
-const avatar=(()=>{
-  const mark=$('.art .orb').cloneNode(true)
-  mark.querySelector('.face').removeAttribute('style')
-  return mark.outerHTML
-})()
 const chatBusy=chat=>submitting.has(chat) || !!activeTurn(chat)
 function checkpoint(thread=view==='chat'?current:null){
   if(!thread || !historyList.includes(thread) || chatBusy(thread)) return
@@ -930,7 +925,7 @@ function checkpoint(thread=view==='chat'?current:null){
 function chatTurn(msg,i,job,activeGoal,files,canContinue,canSchedule,outputs){
   const progress=msg.detail || ({sending:'Sending…',checking:'Checking with the coordinator…',running:'Working in the background…',queued:'Queued on the coordinator.',waiting:'Waiting for a result.',stopped:'Stopped.',failed:'This request could not finish.',complete:'Complete.',review:'Ready for your review.'})[msg.phase]
   return `${msg.text?`<div class="user bubble">${esc(msg.text)}</div>`:''}
-    <div class="answer ${job?.status==='pending'?'waiting':''}">${avatar}<div>
+    <div class="answer ${job?.status==='pending'?'waiting':''}">${chatAvatar}<div>
     ${agent.trace(msg,i,files,outputs)}
     ${msg.jobId || (msg.agent?.pending && job)?jobCard(job,msg):`<div class="bubble">${msg.reply?'':esc(progress || 'Request interrupted. Check History.')}</div>
     ${pool.choice(msg.offerId)}
@@ -1240,10 +1235,11 @@ function renderScreenCard(){
   }else if(a?.session){
     status='Finish the current screen session before starting another.'
   }else if(!local){
-    const trusted=screen && screenFor(a,device.id)?.trusted===true
-    status=trusted?'Full control · Connect without another approval.':
-      screen?'Either person can stop sharing.':'Screen control is unavailable. Check linked screen requests in Settings → Constellation on that computer.'
-    if(screen) actions=button('advanced-screen',trusted?'Connect':'Request control','primary',device.id)
+    const access=screenFor(a,device.id),blocked=desktopBlocked(access?.blocked)
+    const trusted=screen && access?.trusted===true
+    status=blocked || (trusted?'Full control · Connect without another approval.':
+      screen?'Either person can stop sharing.':'Screen control is unavailable. Check linked screen requests in Settings → Constellation on that computer.')
+    if(screen && !blocked) actions=button('advanced-screen',trusted?'Connect':'Request control','primary',device.id)
   }else if(!(a?.hostAvailable??a?.available)){
     status='Screen sharing is unavailable on this computer. Check the installed Luma app and its screen permissions.'
     if(handlers?.lumaPermissions) actions=button('mac-permissions','Mac permissions…','primary')
@@ -1287,7 +1283,7 @@ async function shareScreen(){
     if(current()) panel.textContent='Open your linked web workspace on the other device.'
   }
 }
-async function openScreenControls(id){
+async function openScreenControls(id,trustedOnly=false){
   const fromChat=remotes.showing('desktops')
   const chosen=fromChat || view==='desktops'?id!==state.self && advancedAccess(id).screen:view==='pool'?online && id!==state.self && id!=='mac' && targetDevice(id)?.online &&
     screenFor(state.assistance,id)?.canRequest && !state.assistance.session:
@@ -1304,7 +1300,7 @@ async function openScreenControls(id){
   if(!fromChat || !popup) target=id
   renderControls()
   const fromPool=view==='pool',thread=screenChatID
-  await assist.command('assist-request')
+  await assist.command(trustedOnly?'assist-connect-trusted':'assist-request')
   if(fromPool && view==='pool' && screenChatID===thread && target===id &&
      state.assistance?.session?.target===id && !state.assistance.session.hosting) navigate('home')
 }
@@ -1654,6 +1650,7 @@ function popupChat({row,host,remoteTools,target:machine}){
     if(take.parentNode!==host) host.prepend(take)
   }else takeoverAnchor.after(take)
   placeScreen()
+  renderAlerts(pending(),needsInput())
   syncHandoff()
   followRun()
   remotes.sync()
@@ -1813,8 +1810,9 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device,linked}){
   const field=get('answer'),confirm=get('confirm'),decline=get('decline'),retry=get('retry')
   const takeover=get('takeover'),request=get('request'),stop=get('stop'),viewScreen=get('view')
   let offered=false,connectionReview=false
+  const screenBlock=()=>device && desktopBlocked(screenFor(state.assistance,device.id)?.blocked)
   const eligible=()=>device && offered && device.id!=='mac' && device.id===reviewTarget() &&
-    !reviewChoosing() && screenFor(state.assistance,reviewTarget())?.canRequest===true && !state.assistance.session
+    !reviewChoosing() && !screenBlock() && screenFor(state.assistance,reviewTarget())?.canRequest===true && !state.assistance.session
   const connectedShare=()=>{
     const live=state.assistance?.session
     if(device && live?.id && !live.hosting && live.sender===state.self && live.target===device.id &&
@@ -1915,10 +1913,10 @@ function handoffCard({chatId,turnId,handoffId,kind,key,device,linked}){
       const note=ready?(kind==='manual'?'Sharing stays on. Continue when you’ve finished the step.':
         'Sharing stays on. Hand back when you’re done.'):live?connected?(live.active?'Stop sharing before handing back.':live.permissionRequired?'Waiting for Mac permissions.':
         live.connecting?'Connecting to the desktop…':'Waiting for approval. Cancel to work at the device instead.'):
-        'End screen sharing before handing back.':offered && reviewTarget()!==device.id?'Select '+device.name+' in the machine picker.':
+        'End screen sharing before handing back.':screenBlock() || (offered && reviewTarget()!==device.id?'Select '+device.name+' in the machine picker.':
         eligible() && trusted?(kind==='manual'?'Use the desktop here. Some prompts require you at the device.':'Optional · Connect for manual control. Keep private steps off screen.'):
         eligible()?'Request desktop access. This computer may ask someone to approve sharing.':
-        connectionReview?'Desktop access is unavailable for this request. A prompt shown only on the connected phone needs to be reviewed there.':''
+        connectionReview?'Desktop access is unavailable for this request. A prompt shown only on the connected phone needs to be reviewed there.':'')
       if(get('screen-note').textContent!==note) get('screen-note').textContent=note
       get('screen').hidden=!note
       request.hidden=!eligible()
@@ -2297,13 +2295,13 @@ function desktopCards(){
       session,ready:!requestingDesktop && (!remotes.showing('desktops') || reviewTarget()===d.id ||
         !popup && !(input.value || uploads.pending || visibleTurn() || input.dataset.reviewTarget)),
       available:access.screen,occupied:!!a?.session || remotes.showing('desktops') && !!handoffRequest()?.device,
-      trusted:screenFor(a,d.id)?.trusted,
+      trusted:screenFor(a,d.id)?.trusted,blocked:desktopBlocked(screenFor(a,d.id)?.blocked),
       pending:requestingDesktop===d.id,
-      async request(){
+      async request(trustedOnly){
         if(requestingDesktop) return
         requestingDesktop=d.id
         render()
-        try{await openScreenControls(d.id)}
+        try{await openScreenControls(d.id,trustedOnly)}
         catch(error){toast(error.message)}
         finally{requestingDesktop=null;render()}
       },
@@ -2900,12 +2898,13 @@ function timerBanner({id,endsAt}){
     <button type="button" data-do="stop-timer" data-id="${esc(id)}">${elapsed?'Remove timer':'Stop timer'}</button></div>`
 }
 function renderAlerts(waiting,attention){
-  const entries=attention.map(({chatId:id,turnId:turn,id:handoff,kind})=>({
+  const displayed=reviewChat()?.id
+  const entries=attention.filter(row=>row.chatId!==displayed).map(({chatId:id,turnId:turn,id:handoff,kind})=>({
     key:JSON.stringify([scopeOf(state),id,turn,handoff]),kind,
     title:historyList.find(chat=>chat.id===id)?.title,
     open:()=>openWaiting({id,turn,handoff,kind})
   }))
-  for(const job of waiting) entries.push({
+  for(const job of view==='activity'?[]:waiting) entries.push({
     key:JSON.stringify([scopeOf(state),job.id]),kind:'device',
     title:job.summary,open:()=>reviewPending(job.id)
   })
@@ -2924,7 +2923,7 @@ function renderAlerts(waiting,attention){
   const localPrompt=work && !work.reviewed
     ?`<button type="button" class="alert handoff-jump" data-banner-key="local-work" data-do="cloud-info">
       ${icon('Laptop')}<span>${workCount(work)} on this computer only</span><strong>Review sync</strong>${icon('ChevronRight')}</button>`:''
-  const permission=permissionWarning(),warning=pool.warning(target)
+  const permission=permissionWarning(),warning=view==='pool'?'':pool.warning(target)
   const linked=linkedWork()?`<div class="alert" data-banner-key="linked:${esc(current.items.at(-1).turnId)}" role="status">${linkedMessage}</div>`:''
   const machine=warning && state.pool.machines.find(m=>m.id===target)
   const pressure=machine && JSON.stringify(['pressure',target,machine.status,[...(machine.pressure||[])].sort()])
@@ -3644,6 +3643,7 @@ async function ask(message,resume=null){
     focusComposer()
     return
   }
+  const callTurn=request.luma && assistant.trackCall(fresh?screenChatID:chat.id,{...request,chatId:chat.id})
   if(fresh){
     current=chat
     historyList.unshift(chat)
@@ -3654,9 +3654,10 @@ async function ask(message,resume=null){
     steering=null
   }
   chat.target=target
-  return deliver(chat,request,{prior,resume})
+  return deliver(chat,request,{prior,resume,callTurn})
 }
-async function deliver(chat,request,{prior,resume,queued,floating}){
+async function deliver(chat,request,{prior,resume,queued,floating,callTurn}){
+  if(queued && request.luma) callTurn=assistant.trackCall(chat.id,request)
   const scope=scopeOf(state)
   const item={text:request.text,target:request.target,turnId:request.turnId,phase:'sending'}
   chat.items.push(item)
@@ -3687,6 +3688,7 @@ async function deliver(chat,request,{prior,resume,queued,floating}){
   }catch(error){
     changedTurn(chat,item)
     if(error.status && error.status<500){
+      assistant.rejectCall(callTurn,error.message)
       // A stale manual step rejected by the coordinator leaves its successor
       // actionable. A failed placeholder would hide the current review.
       if(queued && prior && historyList.includes(chat) && workspaceIdentity()===queued.scope && chat.items.at(-1)===item){
@@ -4526,7 +4528,7 @@ function placeScreen(){
 }
 const remotes=chatRemotes({
   context:()=>(popup || ['chat','home'].includes(view)) && state?.self && JSON.stringify([scopeOf(state),reviewChat()?.id||screenChatID,popup?.target]),
-  screen:()=>assist,go:navigate,desktopCards,browserActions,
+  screen:()=>assist,go:navigate,desktopCards,desktopTarget:reviewTarget,browserActions,
   browserData:()=>({...browserData(),chatId:reviewChat()?.id})
 })
 function fileDraft(thread,name){

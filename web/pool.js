@@ -33,7 +33,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
     if(self!=='mac' || account?.id!=='owner' || account.role!=='owner' || pool?.coordinatorId!=='mac' ||
       d?.online!==true || d.shared || d.accountId!=='owner' || !['macos','linux'].includes(d.platform) ||
       !pool.machines?.some(row=>row.id===target && !!row.coordinator===local && row.status!=='offline')) return
-    const session=!local && assistance?.session
+    const session=assistance?.session?.target===target?assistance.session:undefined
     const host=local?assistance:assistance?.targets?.find(t=>t.id===target)
     const direct=!local && !session && host?.terminalDirect===true && host.terminalInline===true
     if(!local && !direct){
@@ -41,21 +41,21 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
          session.active!==true || session.hosting!==false || session.sender!==self || session.target!==target ||
          session.manual || typeof session.id!=='string' || !session.id || !(session.until>Date.now())) return
     }
-    const sessionId=session?.id
-    const interactive=direct || (local?((!assistance?.session || !!assistance?.terminalRef) && assistance?.terminalV1 && assistance.terminalInline):session.terminalV1 && session.terminalInline && !['running','waiting'].includes(session.work?.stage))===true
+    const sessionId=local?undefined:session?.id
+    const interactive=direct || (local?((!session || !!assistance?.terminalRef) && assistance?.terminalV1 && assistance.terminalInline):session.terminalV1 && session.terminalInline && !['running','waiting'].includes(session.work?.stage))===true
     // The local owner, a direct peer and an attended screen have separate
     // grants. Only the selected grant can name this view's attached clients.
     const grant=interactive?(local || direct?host:session):undefined
     const refs=Array.isArray(grant?.terminalRefs)?grant.terminalRefs:undefined
     const ref=grant?.terminalRef
-    const manage=interactive && !assistance?.session && host?.sessionManage===true
+    const manage=interactive && !session && host?.sessionManage===true
     return {target,sessionId,interactive,ref,refs,manage,until:session?.until,key:JSON.stringify([scope,target,sessionId,d.platform,d.name,interactive,manage])}
   }
   let inventory,changingTerminal=false
   function terminalAllows(access,op,ref){
     if(!access?.interactive || typeof ref!=='string' || !/^[0-9a-f]{32}$/.test(ref)) return false
     if(op==='terminalAttach'){
-      if(access.target==='mac' && state().assistance?.session) return false
+      if(access.target==='mac' && state().assistance?.session?.target===access.target) return false
       return access.refs?!access.refs.includes(ref):!access.ref
     }
     return access.refs?access.refs.includes(ref):access.ref===ref
@@ -137,7 +137,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
         input:(ref,input)=>interact('terminalInput',ref,input),
         hint:'Enter runs the current line. Detach leaves the session and other clients running.'
       }:{hint:sessionId?'To attach, ask the owner to allow tmux in a new screen session.':
-        state().assistance?.session?'Finish screen sharing before attaching locally.':'Install tmux 3.4 or later to attach inside Luma.'}
+        state().assistance?.session?.target===target?'Finish sharing this desktop before attaching.':'Install tmux 3.4 or later to attach inside Luma.'}
       const manage=access.manage?{
         create:name=>call('session-manage',{target,action:'create',name}),
         kill:ref=>call('session-manage',{target,action:'kill',ref})

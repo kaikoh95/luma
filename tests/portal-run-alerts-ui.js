@@ -339,15 +339,11 @@ await portalFixture(async({page,hub,web,pair,chatId,turnId,history,refresh,settl
   const saved=history().revision
   await toggle.waitFor()
   assert.equal(await toggle.innerText(),'3 notifications')
-  assert(await toggle.evaluate(control=>{
-    const alert=control.parentElement.querySelector('.alert:not([data-banner-folded])')
-    const header=control.getBoundingClientRect(),banner=alert.getBoundingClientRect()
-    return header.left<=banner.left+2 && header.bottom<=banner.top
-  }))
-  assert.deepEqual(await visible(),['waiting-input'])
+  assert.deepEqual(await visible(),[])
   await toggle.press('Enter')
   assert.deepEqual(await visible(),['waiting-input','mac-warning','machine-warning'])
   await button('Collapse notifications').press('Space')
+  assert.deepEqual(await visible(),[])
   await page.setViewportSize({width:320,height:680})
   await toggle.click()
   assert(await alerts.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
@@ -372,7 +368,15 @@ await portalFixture(async({page,hub,web,pair,chatId,turnId,history,refresh,settl
   turn.agent.serial++
   await refresh()
   assert.deepEqual(await visible(),['waiting-input'])
-  await alerts.locator('.banner-dismiss').click()
+  await alerts.locator('#waiting-input').click()
+  await page.locator('#agent-handoff').waitFor()
+  assert(await alerts.locator('#waiting-input').isHidden())
+  assert.equal(calls.at(-1)?.chatId,chatId)
+  await page.goto(site+'/workspace/usage')
+  await settled()
+  await alerts.locator('.banner-toggle').click()
+  await button('Clear all notifications').click()
+  calls.length=0
   hub.pool.record(study.id,{...reading,macPermissionReview:'accessibility'})
   await refresh()
   assert.deepEqual(await visible(),['mac-warning'])

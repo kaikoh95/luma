@@ -35,6 +35,25 @@ async function setup(t){
   return {...f,owner,send,calls,relay:f.send}
 }
 
+test('tmux status checks only requested pane IDs and never returns pane contents',async()=>{
+  const calls=[]
+  const metadata=(id,name)=>line(id)+'\t'+name+'\n'
+  const result=await tmuxSnapshot({installed:()=>true,inspect:true,select:['companion app','zodiac app'],
+    run:async(_binary,args)=>{
+      calls.push(args)
+      if(args[0]==='list-sessions') return {stdout:[1,2,3].map(line).join('\n')+'\n'}
+      if(args[0]==='display-message'){
+        const id=Number(args[3].slice(1,-1))
+        if(args[4].includes('session_name')) return {stdout:metadata(id,['companion','zodiac','unrelated'][id-1])}
+        return {stdout:'$'+id+'\t1700100100\t%'+id+'\n'}
+      }
+      assert.equal(args[0],'capture-pane')
+      return {stdout:'Private contents\n'+(args[3]==='%1'?'Would you like to run the command?':'Task finished yesterday')}
+    }})
+  assert.deepEqual(result,{pending:['waiting','clear']})
+  assert.deepEqual(calls.filter(args=>args[0]==='capture-pane').map(args=>args[3]).sort(),['%1','%2'])
+})
+
 test('on-demand session counts and names use distinct fresh reads without touching chat',async t=>{
   const f=await setup(t),{calls,hub,send,wire}=f
   const totals=await send(counts)
@@ -465,7 +484,8 @@ test('neither a request to see this screen nor opening a different screen interr
   assert.deepEqual(clients.detached,[])
   await local(f,'terminal',detach(ref))
   assert.deepEqual(clients.detached,['$1'])
-  await local(f,'terminal',attach(next),409)
+  await local(f,'terminal',attach(next))
+  await local(f,'terminal',detach(next))
   await host({op:'stop',id:session.id})
 })
 
@@ -695,9 +715,19 @@ test('a paired terminal grant works without a screen, is limited to its owner an
   assert.deepEqual(status().terminalRefs,[otherRef])
   await local(f,'terminal',detach(otherRef,target))
   assert.equal(status().terminalRef,undefined)
+  // An independent terminal is usable even when its console is blocked
+  // and another computer occupies the coordinator's screen channel.
+  service.observeDesktop('locked')
+  const otherDesktop=await f.pair('owner','linux','Other screen')
+  await otherDesktop.call('assist',{op:'host',instance:randomUUID(),enabled:true})
+  const otherScreen=(await coordinator.handle('mac',{op:'request',target:otherDesktop.id})).session
+  const reader=hub.readTmux
+  hub.readTmux=options=>options.inspect?{pending:options.select.map(()=> 'waiting')}:reader(options)
+  assert.deepEqual(await direct({op:'pending',select:['fixture'],client}),{pending:['waiting']})
   const result=await direct({...list,client})
   const webRef=result.inventory.sessions[0].ref
   const otherWebRef=result.inventory.sessions[1].ref
+  await coordinator.handle('mac',{op:'stop',id:otherScreen.id})
   assert.deepEqual(result.terminalRefs,[])
   const open={op:'terminalAttach',ref:webRef,client}
   await assert.rejects(direct({...open,client:randomUUID()}),{status:409})

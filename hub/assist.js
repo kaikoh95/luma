@@ -199,6 +199,19 @@ export class Assistance {
     if(!s.remote) this.adapter?.end?.()
     if(s.upstream) this.link.end(s,issue?.screenReason)
   }
+  observeDesktop(reason){
+    if(reason==='ready'){
+      this.desktopBlock=undefined
+      return
+    }
+    const issue=screenIssue(reason)
+    if(!issue) return
+    this.desktopBlock={reason,until:this.now()+20000}
+    if(this.session && !this.session.remote && !this.session.nativeTask) this.stop(reason)
+  }
+  desktopIssue(){
+    return this.desktopBlock?.until>this.now()?screenIssue(this.desktopBlock.reason):undefined
+  }
   ended(self){
     const e=this.interruption
     if(!e || this.session) return
@@ -235,12 +248,16 @@ export class Assistance {
     }
     const mode=!s.upstream && this.hub.sessions?.handoffs?.screenMode?.(s.sender,s.target)
     if(mode==='private') return this.stop()
-    if(mode==='manual') this.manualOnly(s)
+    if(mode==='manual'){
+      if(!s.active && s.trustedOnly) return this.stop()
+      this.manualOnly(s)
+    }
     if(this.session!==s) return
     const authorized=s.upstream?this.link.current===s:s.remote?
       this.relay.eligible(s.sender,s.target)===s.remote:this.allowed(s.sender)
     if(s.until<=now || !authorized || (s.trusted && !this.pairingFor(s)?.trusted) ||
       (s.remote && s.ownerRequest && !this.relay.ownerViewer(s.sender,s.remote)) ||
+      (s.trustedOnly && (s.remote?s.remote.ownerAccess!==true:!s.trusted)) ||
       (s.active && (now-s.host>9000 || now-s.viewer>15000))) return this.stop()
     // Keep a bounded deadline on the wire for stale clients. A state read
     // alone never extends it. Both sides must still be in contact.
@@ -281,6 +298,7 @@ export class Assistance {
       const d=this.hub.allDevices()[0]
       targets.push({id:baseId,name:this.hub.data.pool?.name||d.name,platform:d.platform,
         canRequest:this.allowed(self),namedButtons,automation:!!this.adapter.automation,
+        ...(this.allowed(self) && this.desktopIssue()?{blocked:this.desktopIssue().screenReason}:{}),
         // Only report this viewer’s existing pairing. Granting trust
         // requires the native permissions panel on the receiving Mac.
         ...(this.candidates().some(d=>d.id===self)?{trusted:this.trusted(self)}:{})})
@@ -291,6 +309,7 @@ export class Assistance {
       const direct=directOwner(this,self,host)
       if(!host.screenRequests && !direct) continue
       targets.push({id,name,platform,canRequest:host.screenRequests,namedButtons:host.namedButtons,automation:host.automation,
+        ...(host.screenRequests && host.blocked?{blocked:host.blocked}:{}),
         ...(host.ownerAccess!==undefined && this.relay.ownerViewer(self,host)?{trusted:host.ownerAccess}:{}),
         ...(direct?{terminalDirect:true,terminalInline:true,sessionManage:true,
           ...(owner?terminalState(host.terminalRef,host.terminalRefs):{})}:{}),
@@ -482,10 +501,16 @@ export class Assistance {
       const remote=target!==baseId && this.relay.eligible(self,target)
       requireThat(target===baseId?this.allowed(self):remote?.screenRequests,403,'The receiving desktop must allow screen requests for your account.')
       requireThat(target!==baseId || !hub.terminal?.current,409,'Detach the current tmux client before sharing this screen.')
+      const issue=remote?screenIssue(remote.blocked):this.desktopIssue()
+      if(issue) throw issue
       requireThat(!s,409,'Another screen request or session is already active.')
       const d=hub.device(self,self)
       const mode=hub.sessions?.handoffs?.screenMode?.(self,target)
       requireThat(mode!=='private',403,'Finish the private step at the computer with sharing off.')
+      const trustedOnly=data.trustedOnly===true
+      if(trustedOnly) requireThat(mode!=='manual' && data.handoffId===undefined &&
+        (remote?remote.ownerAccess===true && this.relay.ownerViewer(self,remote):this.trusted(self)),
+        403,'Full control is no longer available. Review screen access before connecting.')
       const guided=data.handoffId!==undefined
       if(guided) requireThat(hub.sessions.handoffs.manualScreen(self,target,data.handoffId),
         409,'That request changed. Check the current step before opening the desktop.')
@@ -495,7 +520,7 @@ export class Assistance {
       const canAutomate=!!(!manual && d.accountId==='owner' && revision && (remote||this.adapter).automation===true)
       const terminalOffer=!manual && !!(remote?remote.terminalInline:hub.terminal) && inventoryOwner(hub,self)
       this.interruption=undefined
-      const offer=this.session={terminalOffer,id:randomUUID(),cancel:new AbortController(),target,remote,sender:self,name:d.name,
+      const offer=this.session={terminalOffer,trustedOnly,id:randomUUID(),cancel:new AbortController(),target,remote,sender:self,name:d.name,
         account:d.accountName,trusted:!remote && this.trusted(self),active:false,agent:false,automation:false,manual,canAutomate,providerRevision:revision,until:this.now()+60000}
       if(remote && this.relay.ownerViewer(self,remote)){
         offer.ownerRequest=true

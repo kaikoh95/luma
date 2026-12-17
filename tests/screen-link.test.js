@@ -114,14 +114,30 @@ async function linkedMac(t){
   await upstream(true)
   await poll()
   const trust=(enabled,agent=false,requestId)=>host.setTrust({deviceId:'linked:'+target,enabled,agent,requestId})
-  const request=async viewer=>{
-    const {session}=await coordinator.handle(viewer,{op:'request',target})
+  const request=async (viewer,options)=>{
+    const {session}=await coordinator.handle(viewer,{op:'request',target,...options})
     await poll()
     assert.equal(host.status('mac').session.id,session.id)
     return session
   }
   return {f,coordinator,target,web,unbound,starts,host,trust,poll,request,upstream}
 }
+
+test('a locked Mac stays paired and reports why its desktop cannot connect', async t=>{
+  const {coordinator,web,target,host,poll,request,starts}=await linkedMac(t)
+  const info=()=>coordinator.status(web.id).targets.find(d=>d.id===target)
+  host.observeDesktop('locked')
+  await poll()
+  assert.equal(info().blocked,'locked')
+  assert.equal(info().canRequest,true)
+  await assert.rejects(coordinator.handle(web.id,{op:'request',target}),/Unlock the sharing computer/)
+  assert.equal(starts.length,0)
+  assert.equal(coordinator.session,null)
+  host.observeDesktop('ready')
+  await poll()
+  assert.equal(info().blocked,undefined)
+  assert((await request(web.id)).id)
+})
 
 test('a linked share observes manual takeover in place and keeps heartbeat pixels on the receiving desktop',async t=>{
   const {coordinator,web,unbound,host,trust,poll,request,target}=await linkedMac(t)
@@ -195,6 +211,8 @@ test('a paired task refresh permits only fresh scoped controls and never advance
 
 test('remembering an owner request authorizes the coordinator and its linked workspace, with separate agent consent',async t=>{
   const {coordinator,web,starts,host,trust,poll,request,target}=await linkedMac(t)
+  await assert.rejects(coordinator.handle(web.id,{op:'request',target,trustedOnly:true}),{status:403})
+  assert.equal(coordinator.session,null)
   const first=await request('mac')
   assert.equal(first.connecting,undefined)
   assert.equal(host.status('mac').session.canRemember,true)
@@ -216,7 +234,7 @@ test('remembering an owner request authorizes the coordinator and its linked wor
   await sharing
   assert.equal(host.session,null)
   assert.equal(coordinator.status(web.id).targets.find(d=>d.id===target).trusted,true)
-  const again=await request(web.id)
+  const again=await request(web.id,{trustedOnly:true})
   assert.equal(again.connecting,true)
   assert.equal(host.status('mac').session.canRemember,undefined)
   await assert.rejects(host.handle('mac',{op:'approve',id:again.id,agent:true}),{status:403})

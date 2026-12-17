@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto'
 import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
 import {inventoryOwner,localInventory,project} from './session-inventory.js'
+import {pendingSelectors,pendingStates,tmuxSnapshot} from './observations.js'
 import {manageLocalSession,sessionName} from './session-manage.js'
 import {terminalOp,terminalRef,terminalState,terminalInput,terminalResult} from './terminal.js'
 
@@ -14,6 +15,7 @@ function commandOK(data){
   if(!data || typeof data!=='object') return false
   const {op,ref,input,countOnly,action,name}=data
   const size=Object.keys(data).length
+  if(op==='pending') return size===2 && pendingSelectors(data.select)
   if(op==='inventory') return size===2 && typeof countOnly==='boolean'
   if(op==='sessionManage'){
     if(action==='create') return name===undefined?size===2 || size===3 && Object.hasOwn(data,'name'):
@@ -25,7 +27,7 @@ function commandOK(data){
 }
 export function directOwner(service,viewer,host){
   const {hub}=service
-  return !!(host?.terminalDirect && !service.session && inventoryOwner(hub,viewer) &&
+  return !!(host?.terminalDirect && service.session?.target!==host.device.id && inventoryOwner(hub,viewer) &&
     (viewer===baseId || hub.workspaceOwner?.(viewer)) &&
     !hub.sessions?.handoffs?.screenMode?.(viewer,host.device.id))
 }
@@ -55,6 +57,11 @@ export async function directTerminal(relay,viewer,target,{client,...command},sig
     host.wake?.()
   })
   requireThat(valid(),403,denied)
+  if(command.op==='pending'){
+    requireThat(Array.isArray(data.pending) && data.pending.length===command.select.length &&
+      data.pending.every(row=>Object.hasOwn(pendingStates,row)),409,changed)
+    return {pending:data.pending}
+  }
   if(command.op==='inventory') return {ok:true,inventory:project(data.inventory,command.countOnly,true),
     ...terminalState(data.terminalRef,data.terminalRefs)}
   if(command.op==='sessionManage'){
@@ -74,7 +81,7 @@ export function checkDirect(host,data,device,now){
 }
 export async function pollDirect(relay,host,data){
   const {service}=relay,{now}=service
-  if(!host.terminalDirect || service.session){
+  if(!host.terminalDirect || service.session?.target===host.device.id){
     host.direct?.finish()
     return
   }
@@ -118,7 +125,7 @@ export class PairedTerminal {
   async receive(task){
     const {link}=this,{service,instance}=link,{hub,now}=service
     const {key,expires,grant,viewer,client,command}=task
-    const live=()=>!link.closed && instance===link.instance && grant===this.grant && this.enabled && !service.session
+    const live=()=>!link.closed && instance===link.instance && grant===this.grant && this.enabled && service.session?.target!==baseId
     const valid=()=>live() && expires>now()
     if(!uuid(key) || !Number.isSafeInteger(expires) || expires>now()+8500 || !valid() ||
        !(viewer===baseId || uuid(viewer)) || !(client===undefined || uuid(client)) ||
@@ -145,6 +152,10 @@ export class PairedTerminal {
       scope.until=now()+120000
       const signal=AbortSignal.any([scope.cancel.signal,AbortSignal.timeout(Math.max(1,expires-now()))])
       const {op}=command
+      if(op==='pending'){
+        const result=await (hub.readTmux||tmuxSnapshot)({select:command.select,inspect:true,authorized:valid,signal})
+        return valid() && Array.isArray(result.pending)?{ok:true,pending:result.pending}:{ok:false}
+      }
       if(op==='inventory'){
         const inventory=await localInventory(hub,command.countOnly,valid,signal,scope)
         trimInventory(inventory)

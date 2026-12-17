@@ -46,7 +46,7 @@ export async function manageLocalSession(hub,scope,data,authorized,signal,run=ex
 }
 export async function manageSession(hub,self,data,signal){
   const {target,action,name,ref,client}=data
-  const allowed=()=>inventoryOwner(hub,self) && !signal?.aborted && !hub.assistance?.session
+  const allowed=()=>inventoryOwner(hub,self) && !signal?.aborted && hub.assistance?.session?.target!==target
   requireThat(allowed(),403,denied)
   requireThat(Object.keys(data).every(k=>[action==='create'?'name':'ref','target','action',...(self!==baseId?['client']:[])].includes(k)) &&
     (action==='create'?(name===undefined || name==='' || sessionName(name)):action==='kill' && terminalRef(ref)),400,'Choose a valid tmux session.')

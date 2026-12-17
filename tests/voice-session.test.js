@@ -145,7 +145,7 @@ test('unsupported input, secure contexts, denied access, service errors and sile
   assert.equal(call.state().phase,'error')
 })
 
-test('hiding holds the call, while page exit and failed playback release all pending work',()=>{
+test('page exit stops the call and playback failure leaves the call available',()=>{
   const {call,env,inputs,spoken,cancels,tick,timers,hidden}=fake()
   hidden(true)
   assert.equal(call.start(),false)
@@ -169,8 +169,11 @@ test('hiding holds the call, while page exit and failed playback release all pen
   call.start()
   call.speak('next')
   spoken[1].onerror()
-  assert.equal(call.state().phase,'error')
   assert.match(call.state().error,/play/)
+  tick(301)
+  assert.equal(call.state().active,true)
+  assert.equal(call.state().phase,'listening')
+  call.stop()
   assert.ok(inputs.every(r=>r.stopped))
 })
 
@@ -239,6 +242,21 @@ test('waiting survives interruptions and a blocked reply plays once when the las
   assert.deepEqual(sent,['Check the garden'])
   call.stop()
   assert.equal(timers.size,0)
+})
+
+test('a paused microphone does not prevent an interrupted voice reply from resuming',()=>{
+  const {call,inputs,spoken,hidden}=fake()
+  call.start()
+  call.pause()
+  call.speak('The answer is ready.')
+  hidden(true)
+  spoken[0].onend()
+  assert.equal(spoken.length,1)
+  hidden(false)
+  assert.equal(spoken[1].text,'The answer is ready.')
+  spoken[1].onend()
+  assert.equal(call.state().phase,'paused')
+  assert.equal(inputs.length,1)
 })
 
 test('private replies keep input off until the task explicitly returns control',()=>{

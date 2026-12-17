@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 enum LocalServer {
@@ -199,6 +200,8 @@ final class Hub {
             request.setValue(permissionsProof, forHTTPHeaderField: "X-Luma-Host")
             request.setValue(virtualDisplay, forHTTPHeaderField: "X-Luma-Virtual-Display")
             request.setValue(permissionReview, forHTTPHeaderField: "X-Luma-Mac-Permission-Review")
+            let desktopIssue = ShareDisplay.consoleIssue ?? (NSApp.isProtectedDataAvailable ? nil : .consoleUnavailable)
+            request.setValue(desktopIssue?.reason ?? "ready", forHTTPHeaderField: "X-Luma-Desktop-Block")
         } else {
             request.setValue("Bearer \(token).\(permissionsProof)", forHTTPHeaderField: "Authorization")
         }

@@ -27,7 +27,7 @@ export async function workspaceTerminal(cloud,self,data,signal){
     return hub.assistance.relay.direct(self,target,{op,ref,client,...(input?{input}:{})},signal)
   }
   const allowed=()=>hub.clipOwner(self)===device && cloud.pairingOwner(self) && !!hub.terminal &&
-    ['macos','linux'].includes(hub.hostPlatform) && !hub.assistance?.session
+    ['macos','linux'].includes(hub.hostPlatform) && hub.assistance?.session?.target!==baseId
   requireThat(allowed() && target===baseId &&
     !signal?.aborted && Object.keys(data).length===((op==='terminalInput' || op==='sessionManage')?5:4),403,invalid)
   let clients=views.get(device)

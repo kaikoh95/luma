@@ -5,7 +5,7 @@ import {currentWorkspace,workspacePath} from '/workspace-routes.js'
 import glyphs from '/icons.js'
 import {usageChart} from '/usage-chart.js'
 import {executionList,executionSummary,lastCallSummary,delegatedUsage,workSummary,hasWorkDetails,sessionWork,actorTotals} from '/usage-report.js'
-import {renderRich} from '/chat-rich.js'
+import {renderRich,chatAvatar} from '/chat-rich.js'
 import {sessionSearch} from '/usage-search.js'
 const $=id=>document.getElementById(id)
 const root=document.querySelector('.workspace')
@@ -601,12 +601,7 @@ function renderMessages(log,messages){
     const user=role==='user'
     const block=el('div',null,'message '+(user?'user':'assistant'))
     const content=el('div')
-    if(!user){
-      const image=el('img')
-      image.src='/orb.webp'
-      image.alt=''
-      block.append(image)
-    }
+    if(!user) block.insertAdjacentHTML('beforeend',chatAvatar)
     const body=el('div',null,'body')
     if(role==='assistant' && !jobId) renderRich(body,text)
     else body.textContent=text

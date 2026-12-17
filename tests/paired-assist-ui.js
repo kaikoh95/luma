@@ -363,6 +363,28 @@ try{
   assert.equal(gestures[2].vision,undefined)
   await done(picker)
 
+  const trusted=await desktop('macos')
+  await trusted.evaluate(()=>{
+    Object.assign(fixture.a.targets[0],{trusted:true,blocked:'locked'})
+    window.lumaNavigate('new')
+  })
+  await refresh(trusted)
+  await trusted.locator('#target').click()
+  await trusted.locator('#target-menu button').filter({hasText:'Desk & Studio'}).click()
+  assert.deepEqual(await trusted.evaluate(()=>fixture.calls),[])
+  await trusted.locator('[data-chat-remote=desktops]').click()
+  const trustedDesk=viewer(trusted).locator('li').filter({hasText:'Desk & Studio'})
+  await trustedDesk.getByText(/locked desktop.*Unlock/i).waitFor()
+  assert.equal(await trustedDesk.getByRole('button',{name:'Connect',exact:true}).count(),0)
+  assert.deepEqual(await trusted.evaluate(()=>fixture.calls),[])
+  await back(trusted)
+  await trusted.evaluate(()=>delete fixture.a.targets[0].blocked)
+  await refresh(trusted)
+  await trusted.locator('[data-chat-remote=desktops]').click()
+  await trusted.waitForFunction(()=>fixture.calls.some(call=>call.op==='request'))
+  assert.deepEqual(await trusted.evaluate(()=>fixture.calls[0]),{op:'request',target:'desk',trustedOnly:true})
+  await done(trusted)
+
   const p=await desktop('macos')
   assert(await p.isHidden('#request-peer-screen'))
   const originalMachine=await p.innerText('#target')
@@ -621,7 +643,7 @@ await portalFixture(async({page,cloud,desk,web,chatId,turnId,open,settled,refres
     const body=request.data
     calls.push(body)
     if(body.op==='request'){
-      a.session={id:manual?'manual-view':'view',target:desk.id,active:!manual,connecting:manual,agent:true,sender:web.id,automation:true,until:Date.now()+60000}
+      a.session={id:manual?'manual-view':body.trustedOnly?'trusted-view':'view',target:desk.id,active:!manual,connecting:manual,agent:true,sender:web.id,automation:true,until:Date.now()+60000}
       return a
     }
     if(body.op==='frame') return {image,work:a.session.work}
@@ -696,6 +718,29 @@ await portalFixture(async({page,cloud,desk,web,chatId,turnId,open,settled,refres
   ])
   await page.locator('#desktops').getByRole('button',{name:'Stop sharing',exact:true}).click()
   await page.locator('#desktops').getByRole('button',{name:'Request control',exact:true}).waitFor()
+  await open(chatId)
+  screen.trusted=true
+  await refresh()
+  await page.selectOption('#target',desk.id)
+  screen.blocked='locked'
+  await refresh()
+  const beforeTrusted=calls.length
+  await page.locator('[data-chat-remote=desktops]').click()
+  const lockedDesktop=viewer(page).locator('li').filter({hasText:/locked desktop.*Unlock/i})
+  await lockedDesktop.waitFor()
+  assert.equal(await lockedDesktop.getByRole('button',{name:'Connect',exact:true}).count(),0)
+  assert.equal(calls.slice(beforeTrusted).filter(c=>c.op==='request').length,0)
+  await back(page)
+  delete screen.blocked
+  await refresh()
+  await page.locator('[data-chat-remote=desktops]').click()
+  await viewer(page).waitFor()
+  await page.waitForFunction(()=>document.getElementById('live-frame')?.naturalWidth===320)
+  assert.deepEqual(calls.slice(beforeTrusted).find(c=>c.op==='request'),{op:'request',target:desk.id,trustedOnly:true})
+  await page.locator('.live-bar [data-do="assist-stop"]').press('Enter')
+  await page.locator('#live-frame').waitFor({state:'detached'})
+  await back(page)
+  screen.trusted=false
   await open(chatId)
   a.session=null
   screen.canRequest=true

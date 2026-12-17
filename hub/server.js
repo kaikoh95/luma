@@ -342,9 +342,11 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(local && get && path==='/v1/host/move') return readiness(hub.data,{
       sharing:!!assistance.session,terminal:!!hub.terminal?.current,invite:hub.invite?.expires>Date.now()})
     if(local && get && path==='/v1/host/status'){
+      const native=nativeMac && req.headers['x-luma-host']===permissionsProof && !req.headers.origin
+      if(native) assistance.observeDesktop(req.headers['x-luma-desktop-block'])
       const status=hostStatus(hub,assistance,linked)
-      const current=assistance.session
-      if(nativeMac && req.headers['x-luma-host']===permissionsProof && !req.headers.origin){
+      if(native){
+        const current=assistance.session
         const display=req.headers['x-luma-virtual-display']
         if(display!==undefined) pool.observeDisplay(display)
         const review=req.headers['x-luma-mac-permission-review']

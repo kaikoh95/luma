@@ -19,7 +19,7 @@ async function checkNotificationLifetime(page){
     add('four')
     const state=()=>host.dataset.bannerStack
     stack.sync('owner')
-    const depth=host.dataset.bannerDepth
+    const collapsedRows=host.querySelectorAll('.alert:not([data-banner-folded])').length
     const mutations=new MutationObserver(()=>{})
     mutations.observe(host,{childList:true,subtree:true,attributes:true})
     stack.sync('owner')
@@ -54,9 +54,9 @@ async function checkNotificationLifetime(page){
     const reduced=button.dataset.bannerKey===original
     update([{...a,key:'private request C'}])
     const refreshed=button.dataset.bannerKey!==original && !button.dataset.bannerKey.includes('private')
-    return {depth,writes,cleared,replaced,returned,retriggered,reset,reordered,reduced,refreshed}
+    return {collapsedRows,writes,cleared,replaced,returned,retriggered,reset,reordered,reduced,refreshed}
   })
-  assert.deepEqual(result,{depth:'3',writes:0,cleared:'empty',replaced:'empty',returned:'single',
+  assert.deepEqual(result,{collapsedRows:0,writes:0,cleared:'empty',replaced:'empty',returned:'single',
     retriggered:'single',reset:'collapsed',reordered:true,reduced:true,refreshed:true})
 }
 
@@ -80,14 +80,13 @@ export async function checkBannerStack(page){
   const toggle=alerts.getByRole('button',{name:'Show all 2 notifications'})
   await toggle.waitFor()
   assert.match(await alerts.locator('.pool-warning').textContent(),/Low storage/)
-  assert.equal(await alerts.locator('.alert:visible').count(),1)
-  assert(await alerts.locator('.handoff-jump').isVisible())
+  assert.equal(await alerts.locator('.alert:visible').count(),0)
+  assert(await alerts.locator('.handoff-jump').isHidden())
   assert.equal(await alerts.locator('.pool-warning').getAttribute('hidden'),null)
-  assert.equal(await alerts.locator('.banner-dismiss').count(),1)
-  assert.equal(await alerts.getAttribute('data-banner-depth'),'2')
-  const collapsed=await alerts.boundingBox()
-  await alerts.click({position:{x:collapsed.width/2,y:collapsed.height-3}})
+  assert.equal(await alerts.locator('.banner-dismiss').count(),0)
+  await toggle.click()
   await alerts.getByRole('button',{name:'Collapse notifications'}).click()
+  assert.equal(await alerts.locator('.alert:visible').count(),0)
   await toggle.press('Enter')
   assert(await alerts.getByRole('button',{name:'Collapse notifications',expanded:true}).isVisible())
   assert(await alerts.getByRole('button',{name:'Clear all notifications'}).isVisible())

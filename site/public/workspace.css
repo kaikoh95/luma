@@ -146,11 +146,11 @@ label{font-size:13px;font-weight:540}
 :is(#transcript,#la-panel) .message{display:flex;align-items:flex-start;gap:12px;min-width:0}
 :is(#transcript,#la-panel) .message>div{min-width:0;max-width:100%}
 :is(#transcript,#la-panel) .body{font-size:15.5px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;letter-spacing:-.017em}
-.message img{width:30px;height:30px;flex:none}
+.message>.luma-chat-avatar{align-self:start}
 .message small{margin-top:5px;font-size:11.5px;line-height:1.4}
 :is(#transcript,#la-panel) .user{align-self:flex-end;max-width:85%}
 #chat-live:not([hidden]){display:flex;align-items:flex-start;gap:11px;margin:4px 0 13px;overflow-wrap:anywhere}
-#chat-live>img{margin-top:7px}
+#chat-live>.luma-chat-avatar{margin-top:7px}
 #chat-live .progress-strip{flex:1}
 #chat-live:not([hidden]):has(.progress-strip:not([open]))~#agent-log>:is(details,.agent-checks){display:none}
 #chat-live .live-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 10px;font-size:12px}
@@ -549,7 +549,6 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   .stat strong{font-size:18px}
   :is(#transcript,#la-panel) .body{font-size:15px}
   :is(#transcript,#la-panel) .message{gap:8px}
-  .message img{width:26px;height:26px}
   .usage-info{font-size:13px;padding:16px}
   #screen-dialog{padding:18px}
 }

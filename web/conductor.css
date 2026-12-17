@@ -171,7 +171,6 @@
 #la-panel .message{gap:8px}
 #la-panel .chat-turn{gap:12px}
 #la-panel .chat-turn>.answer{gap:8px;margin-bottom:0}
-#la-panel .answer .orb{width:26px;height:26px}
 #la-panel .chat-turn .bubble{font-size:14px;line-height:1.55}
 #la-panel .chat-turn>.chat-outputs,#la-panel #agent-log{margin:0}
 #la-panel #agent-handoff{margin:10px 0 0;padding:13px}
@@ -239,9 +238,14 @@
 :is(#composer,#ask,#la-panel) .la-tools button:is(:hover,[aria-expanded=true],[data-custom]){background:var(--mint);color:var(--teal)}
 #la-panel .la-tools>button:is([type=submit],.la-stop,.la-start){margin-left:auto}
 #la-panel .la-tools>button:is([type=submit],.la-start):not([hidden])~button{margin-left:0}
-#la-panel .la-tools>button:is([type=submit],.la-stop){background:var(--teal);color:var(--accent-ink,#fff)}
-#la-panel .la-tools>.la-stop:hover{filter:brightness(.92)}
-#la-panel .la-tools>.la-stop svg{stroke:none;width:20px;height:20px}
+#la-panel .la-tools>button:is([type=submit]:not(.la-queue),.la-stop){
+  box-sizing:border-box;flex:0 0 40px;inline-size:40px;block-size:40px;min-height:40px;
+  aspect-ratio:1;border:1px solid transparent;border-radius:50%;background:var(--teal);color:var(--accent-ink,#fff)
+}
+#la-panel .la-tools>button[type=submit]:not(.la-queue) svg{width:21px;height:21px;stroke-width:2.2}
+#la-panel .la-tools>button:is([type=submit]:not(.la-queue),.la-stop):enabled:hover{filter:brightness(.92)}
+#la-panel .la-tools>button[type=submit]:not(.la-queue):disabled{background:var(--mint);color:var(--dim)}
+#la-panel .la-tools>.la-stop svg{stroke:none;fill:currentColor;width:19px;height:19px}
 #la-panel .la-tools>.la-start{font-size:0;gap:0;background:var(--mint);color:var(--teal)}
 #la-panel .la-tools button.la-queue{width:auto;padding-inline:10px;border-radius:14px;background:var(--mint);color:var(--ink)}
 #la-panel .la-queue svg{display:none}

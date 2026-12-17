@@ -127,7 +127,6 @@ export function bannerStack(container){
     if(count<2) expanded=false
     const stack=count<2?count?'single':'empty':expanded?'expanded':'collapsed'
     syncAttr(container,'data-banner-stack',stack)
-    syncAttr(container,'data-banner-depth',String(Math.min(count,3)))
     if(count>1){
       const label=expanded?'Collapse notifications':'Show all '+count+' notifications'
       syncAttr(toggle,'aria-label',label)
@@ -146,7 +145,7 @@ export function bannerStack(container){
     }
     let line=count>1?2:1
     for(const row of rows){
-      const id=key(row),show=!row.hidden && !dismissed.has(id) && (expanded || visible[0]===row)
+      const id=key(row),show=!row.hidden && !dismissed.has(id) && (expanded || count===1)
       row.toggleAttribute('data-banner-folded',!show)
       if(!show){
         buttons.get(id)?.remove()
@@ -171,12 +170,6 @@ export function bannerStack(container){
     if(focused?.parentElement===container && document.activeElement===document.body)
       focused.focus({preventScroll:true})
   }
-  // The slivers and unused space expand the stack. Preserve native buttons
-  // and links, including banners whose entire surface is a button.
-  container.addEventListener('click',event=>{
-    if(container.dataset.bannerStack==='collapsed' && !event.target.closest('button,a,input,select,textarea'))
-      toggle.click()
-  })
   // Notes can park a recording independently of either shell's render loop.
   const observer=new MutationObserver(changes=>{
     if(changes.some(m=>m.type==='attributes'?m.target.parentElement===container && m.target.matches('.alert'):
@@ -304,7 +297,7 @@ export function remoteHeader(key,create,go){
   return header
 }
 
-export function desktopControl(device,{session,ready,available,occupied,pending,trusted,request,view,stop,reconnect}){
+export function desktopControl(device,{session,ready,available,occupied,pending,trusted,request,view,stop,reconnect,blocked}){
   const actions=[]
   let message
   if(session){
@@ -314,6 +307,7 @@ export function desktopControl(device,{session,ready,available,occupied,pending,
     if(active) actions.push({key:'view-'+id,text:'View screen',run:()=>view(id)})
     actions.push({key:'stop-'+id,text:active?'Stop sharing':'Cancel request',kind:'danger',run:()=>stop(id)})
   }else if(!device.online) message='Reconnect this computer to request control.'
+  else if(blocked) message=blocked
   else if(reconnect){
     message='An earlier connection is still open for this workspace. Reconnect to open a fresh viewer.'
     actions.push({key:'reconnect',text:pending?'Reconnecting…':'Reconnect',disabled:!ready||pending,run:reconnect})
@@ -323,9 +317,10 @@ export function desktopControl(device,{session,ready,available,occupied,pending,
   else{
     message=trusted?'Full control · Connect without another approval.':trusted===false?
       'Ask each time · For repeat access, set up full control on this Mac.':'Approve the request on this computer.'
-    actions.push({key:'request',text:pending?'Connecting…':trusted?'Connect':'Request control',disabled:!ready||pending,run:request})
+    actions.push({key:'request',text:pending?'Connecting…':trusted?'Connect':'Request control',disabled:!ready||pending,run:()=>request()})
   }
-  return {...device,message,actions}
+  const connect=trusted && ready && !pending && actions.some(action=>action.key==='request')?()=>request(true):undefined
+  return {...device,message,actions,connect}
 }
 
 // Keep controls in place while state polls update individual machines.

@@ -194,6 +194,17 @@ function desktopKeyboard(image,toggle,deck,send){
   }
 }
 
+const endedText=new Map([
+  ['asleep','The display went to sleep. Wake it before reconnecting.'],
+  ['locked','Locked desktop. Unlock the computer before connecting.'],
+  ['secure-input','Secure Input became active on the Mac. Finish or leave the secure entry, then reconnect.'],
+  ['console','The shared login session became unavailable. Return to that session, then reconnect.'],
+  ['display','The shared display changed. Check the connected display before reconnecting.'],
+  ['capture','Screen frames stopped. Check display power and capture permissions before reconnecting.']
+])
+
+export const desktopBlocked=reason=>endedText.get(reason)||''
+
 export function assistancePanel({owner=false,relay=false,state,api,refresh,button,esc,icon,modal,$,toast,close,handlers,chatId,terminal,before,screenChat,openScreenChat,
   taskChat=()=>undefined,explicitButton=()=>undefined,canSaveScreenChat=()=>true,canReconnect=()=>true,destination=()=>'mac',selected=()=>true,machineName=()=>'Coordinator Mac'}){
   const main=$('main'), host=document.createElement('section')
@@ -206,16 +217,8 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   let timer,stale,epoch=0,pictureVersion=0,stopping='',scope=''
   let idle=0,idleUntil=0,budget=0,minimum=170
   let dismissed,away=false,nextPulse=0
-  const endedText=new Map([
-    ['asleep','The display went to sleep. Wake it before reconnecting.'],
-    ['locked','The sharing computer reported a locked desktop. Unlock it before reconnecting.'],
-    ['secure-input','Secure Input became active on the Mac. Finish or leave the secure entry, then reconnect.'],
-    ['console','The shared login session became unavailable. Return to that session, then reconnect.'],
-    ['display','The shared display changed. Check the connected display before reconnecting.'],
-    ['capture','Screen frames stopped. Check display power and capture permissions before reconnecting.']
-  ])
   const reconnectable=ended=>!!ended && endedText.has(ended.reason) && ended.id!==dismissed &&
-    !session() && ended.target===destination() && selected() && !!target()?.canRequest &&
+    !session() && !target()?.blocked && ended.target===destination() && selected() && !!target()?.canRequest &&
     (!owner || ended.target!==state().self) && canReconnect(ended)
   function showInterruption(ended){
     host.classList.remove('expanded')
@@ -224,7 +227,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     const row=document.createElement('div'),message=document.createElement('p'),done=document.createElement('button')
     row.className='share-ended'
     message.setAttribute('role','status')
-    message.textContent='Sharing stopped. '+endedText.get(ended.reason)+' Background browsing can continue while the coordinator is awake.'
+    message.textContent='Sharing stopped. '+endedText.get(ended.reason)+' Background browsers and independently authorized tmux can continue while the machine is awake.'
     done.textContent='Dismiss'
     done.type='button'
     done.onclick=()=>{dismissed=ended.id;row.remove()}
@@ -261,9 +264,11 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     const s=session()
     if(owner && ['access','upstream','terminalAccess'].includes(op)) return api('assist',{op,...extra})
     if(op==='request'){
-      if(s || !selected() || !target()?.canRequest || (owner && destination()===state().self))
+      if(target()?.blocked) return Promise.reject(Error(desktopBlocked(target().blocked)))
+      if(s || !selected() || !target()?.canRequest || (owner && destination()===state().self) ||
+        (extra.trustedOnly && target()?.trusted!==true))
         return Promise.reject(new Error(wrongMachine))
-      return api('assist',{op,target:destination()})
+      return api('assist',{op,target:destination(),...(extra.trustedOnly?{trustedOnly:true}:{})})
     }
     if(!s || (op!=='stop' && (hosting(s)?!['approve','heartbeat'].includes(op):!viewer(s))))
       return Promise.reject(new Error('Screen access changed. Check your connection.'))
@@ -972,7 +977,12 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       if(document.hidden || !id || a?.ended?.id!==id || !reconnectable(a.ended)) return
       return notify('request')
     }
-    if(action==='assist-request'){
+    if(action==='assist-request' || action==='assist-connect-trusted'){
+      if(action==='assist-connect-trusted'){
+        if(selected() && target()?.trusted===true && target()?.canRequest)
+          return notify('request',{trustedOnly:true})
+        return
+      }
       if(!selected()) return modal('Screen control',wrongMachine)
       if(!target()?.canRequest) return modal('Screen control is off','Ask the owner to allow screen control requests for your account in Settings → Constellation on the selected computer.')
       return notify('request')

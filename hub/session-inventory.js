@@ -74,9 +74,10 @@ export async function sessionInventory(hub,self,data,signal){
     const service=hub.assistance
     service?.expire()
     const s=service?.session
-    const scope=self===baseId && !s?hub:
+    const scope=self===baseId && s?.target!==baseId?hub:
       s?.active && s.terminalV1 && !s.manual && s.sender===self && s.target===baseId?s:undefined
-    const access=()=>authorized() && (!scope || service?.session===s && !s?.cancel.signal.aborted)
+    const access=()=>authorized() && (!scope || (scope===hub?service?.session?.target!==baseId:
+      service?.session===s && !s.cancel.signal.aborted))
     return localInventory(hub,countOnly,access,signal,scope)
   }
 

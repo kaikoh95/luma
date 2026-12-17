@@ -66,19 +66,13 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     $('agent-description').textContent=''
     panel.replaceChildren()
     known.clear()
-    chatFileAccess(opener,false)
-    floatingFiles.remove()
-    opener=pageFiles
+    chatFileAccess(pageFiles,false)
     closeFiles()
   }
   function controls(){
     if(state) showProvider(state,screenCommand())
   }
-  const pageFiles=$('chat-files'),floatingFiles=make('button','Chat files')
-  floatingFiles.type='button'
-  floatingFiles.className='minor'
-  floatingFiles.setAttribute('aria-haspopup','dialog')
-  let opener=pageFiles
+  const pageFiles=$('chat-files')
   const browser=$('chat-file-dialog'),list=$('chat-file-list')
   const search=$('chat-file-search'),sort=$('chat-file-sort'),refresh=$('chat-file-refresh'),note=$('chat-file-status')
   const add=$('chat-file-add'),review=$('chat-file-review'),confirm=$('chat-file-confirm'),cancel=$('chat-file-cancel')
@@ -163,7 +157,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     host.remove()
   }
   function outputAllowed(){
-    return outputs && !opener.hidden && active?.agent && !panel.hidden &&
+    return outputs && !pageFiles.hidden && active?.agent && !panel.hidden &&
       (!active.accountId || active.accountId===state.account.id) && outputs.visible(active)
   }
   function syncOutputs(){
@@ -246,13 +240,13 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
   // Metadata is fetched on Open, Refresh or a verified import. Changing scope
   // cancels the read without blocking chat, Stop or a different workspace.
   async function load(file,added){
-    if(reading || adding || opener.hidden || preview.open) return
+    if(reading || adding || pageFiles.hidden || preview.open) return
     if(!connected()) return status('Reconnect before opening chat files.',true)
     const id=chat,turn=active.turnId,self=state.self,check=current(),fromList=browser.open,prior=note.textContent
     const operation=reading=new AbortController(),{signal}=operation
     const valid=()=>{
       try{check()}catch{return false}
-      return id===chat && turn===active?.turnId && self===state?.self && connected() && !opener.hidden
+      return id===chat && turn===active?.turnId && self===state?.self && connected() && !pageFiles.hidden
     }
     const live=()=>reading===operation && valid() && browser.open===fromList
     if(!file){files=fileScope=null;list.replaceChildren()}
@@ -323,7 +317,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     }
   }
   function eligible(){
-    return !opener.hidden && state?.agent?.enabled===true && state.agent.canImport===true && !!state.agent.revision &&
+    return !pageFiles.hidden && state?.agent?.enabled===true && state.agent.canImport===true && !!state.agent.revision &&
       active?.state==='complete' && !!(active.agent || active.hadAgent===true)
   }
   function syncImport(){
@@ -478,8 +472,8 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
       refresh.focus()
     }
   }
-  pageFiles.onclick=floatingFiles.onclick=event=>{
-    if(event.currentTarget!==opener || opener.hidden || reading || preview.open || browser.open) return
+  pageFiles.onclick=()=>{
+    if(pageFiles.hidden || reading || preview.open || browser.open) return
     if(!connected()) return status('Reconnect before opening chat files.',true)
     browser.showModal()
     if(!event.detail || matchMedia('(pointer:fine)').matches) search.focus({preventScroll:true})
@@ -618,26 +612,17 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     const accounting=useStream?source.agent:active.agent
     usage(detail,{...accounting,execution:source.agent.execution??active.agent.execution},
       ['running','queued','waiting'].includes(source.state))
-    syncChecks(detail,!opener.hidden && allowed(active) && source.agent.checks)
+    syncChecks(detail,!pageFiles.hidden && allowed(active) && source.agent.checks)
   }
-  function render(snapshot,id,turn,retained=false,stream,host){
-    // Leave the page menu intact. Never let its file action open a
-    // different conversation's folder while the floating view owns it.
-    const next=host?floatingFiles:pageFiles
-    if(opener!==next){
-      chatFileAccess(opener,false)
-      if(host) host.append(floatingFiles)
-      else floatingFiles.remove()
-      opener=next
-    }
+  function render(snapshot,id,turn,retained=false,stream,floating=false){
     const sameOwner=state?.self===snapshot?.self && state?.account?.id===snapshot?.account?.id
     const sameTurn=sameOwner && chat===id && active?.turnId===turn?.turnId
     if(!sameOwner) known.clear()
     const own=retained && id && snapshot?.self && snapshot.agent && snapshot.account?.role==='owner' &&
       turn?.turnId && turn.chatId===id && (turn.self===undefined || turn.self===snapshot.self)
     if(own && (turn.agent || turn.hadAgent===true)) known.add(id)
-    chatFileAccess(opener,!!own && known.has(id))
-    if(!sameTurn || opener.hidden || JSON.stringify(active?.agent?.files)!==JSON.stringify(turn?.agent?.files)){
+    chatFileAccess(pageFiles,!floating && !!own && known.has(id))
+    if(!sameTurn || pageFiles.hidden || JSON.stringify(active?.agent?.files)!==JSON.stringify(turn?.agent?.files)){
       if(reading || browser.open || preview.open || latestFile) closeFiles()
     }
     state=snapshot
@@ -667,7 +652,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     const takeover=quick && pending.agent.takeoverJob===job.id && pending.target===job.target &&
       (!pending.requestedTarget || pending.requestedTarget===job.target) && !pending.scheduleId
     const label=agent && turnLabel(turn,state.devices)
-    const key=JSON.stringify([id,turn?.turnId,turn?.state,opener.hidden,label,agent?.steps,agent?.files,agent?.stepCount,agent?.elapsedMs,live?null:agent?.inputWaitMs,
+    const key=JSON.stringify([id,turn?.turnId,turn?.state,pageFiles.hidden,label,agent?.steps,agent?.files,agent?.stepCount,agent?.elapsedMs,live?null:agent?.inputWaitMs,
       job && [job.id,job.target,job.createdAt,job.status,job.action,job.summary,job.value,job.canReview,job.approvedUntil,device?.name,device?.online,
         quick,grant,takeover,!!pending,pending?.target,pending?.updatedAt,state.agent?.revision,state.agent?.runRevision]])
     if(sameTurn && rendered===key){
@@ -762,7 +747,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
       }
       panel.prepend(card)
     }
-    if(!opener.hidden && agent.files?.length){
+    if(!pageFiles.hidden && agent.files?.length){
       const buttons=make('div')
       buttons.className='agent-files'
       try{buttons.append(...fileList(agent.files).map(file=>fileButton(file)))}

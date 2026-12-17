@@ -108,6 +108,13 @@ async function check({page,hub,settled,url}){
       await page.locator('#luma-agent[data-phase=working] .la-launch .run-luma').waitFor()
     }finally{firstTurn.resolve()}
     await transcript.getByText('Brief started.',{exact:true}).waitFor()
+    const avatar=transcript.locator('.luma-chat-avatar').first()
+    assert.equal(await avatar.locator('img').getAttribute('src'),'/orb.png')
+    assert.equal(await avatar.evaluate(el=>el.getBoundingClientRect().width),38)
+    await page.emulateMedia({reducedMotion:'no-preference'})
+    assert.equal(await avatar.locator('.luma-chat-face span').first().evaluate(el=>getComputedStyle(el).animationName),'luma-chat-blink')
+    await page.emulateMedia({reducedMotion:'reduce'})
+    assert.equal(await avatar.locator('.luma-chat-face span').first().evaluate(el=>getComputedStyle(el).animationName),'none')
     await page.locator('#luma-agent[data-phase=idle]').waitFor()
     assert.equal(calls[0].goal,first)
     assert.match(calls[0].system,/You are Luma,/)
@@ -128,6 +135,11 @@ async function check({page,hub,settled,url}){
     const viewport=page.viewportSize()
     const panel=page.locator('#la-panel')
     await header.locator('.la-launch').click()
+    assert.equal(await panel.getByRole('button',{name:'Chat files',exact:true}).count(),0)
+    assert(await panel.locator('.la-tools button[type=submit]').evaluate(el=>{
+      const {width,height}=el.getBoundingClientRect()
+      return width===40 && height===width && getComputedStyle(el).borderRadius==='50%'
+    }))
     const target=panel.locator('.la-target')
     await checkMachinePicker(page,target)
     await target.click()

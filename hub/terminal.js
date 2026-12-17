@@ -83,7 +83,7 @@ export class TerminalSessions {
   close(){for(const c of this.clients.values()) c.controller.abort()}
   local(hub,self,data){
     requireThat(self===baseId && data?.target===baseId && Object.keys(data).length===(data.op==='terminalInput'?4:3),403,denied)
-    requireThat(data.op!=='terminalAttach' || !hub.assistance?.session,409,'Finish screen sharing first.')
+    requireThat(data.op!=='terminalAttach' || hub.assistance?.session?.target!==baseId,409,'Finish sharing this desktop before attaching.')
     return this.handle(hub,data,()=>true)
   }
   async handle(scope,{op,ref,input},authorized){

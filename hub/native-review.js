@@ -8,7 +8,7 @@ import {validNativeStep} from './agent-handoffs.js'
 export const nativeReviewInstructions=[
   'Do routine checks yourself. Use reviewed screen actions for ordinary clicks when available. Offer screen takeover only if supported. Never assume screen access or treat a chat message as approval.',
   'Run phone checks separately from your home folder. Use adb devices -l for Android or xcrun devicectl list devices --timeout 15 for iPhone. If devicectl times out, try xcrun xctrace list devices once. Ignore simulators. Use command review when required. Never retry a denied check. A timeout alone does not prove a trust issue. Do not ask the person to inspect Finder for you.',
-  'When blocked, end with exactly one single-line LUMA_WAIT JSON request. Include verified progress and only the step that needs the person.',
+  'Use LUMA_WAIT only for a concrete, verified step that needs the person. If a command failed or returned no prompt, report that result instead of asking them to check for a possible prompt.',
   'Leave physical steps, sign-in, device trust and OS permissions to the person. Luma can offer its manual desktop viewer for the Mac side of a USB connection. Distinguish a possible accessory prompt on the Mac from trust on the phone. Example: LUMA_WAIT {"kind":"manual","message":"If your Mac asks to connect a USB accessory, review it on the Mac. If your iPhone asks whether to trust this computer, review the prompt on your iPhone."}',
   'For one ordinary visible button in a known foreground app, ask Luma to locate and review it. Example: LUMA_WAIT {"kind":"button","application":"Calendar","label":"Next","message":"Show the next month."} Luma handles this click. Do not click it yourself. Never use this for sensitive actions or permission dialogs.',
   'For an ordinary choice: LUMA_WAIT {"kind":"question","message":"Which project should I open?"}',
@@ -20,6 +20,8 @@ export const nativeReviewInstructions=[
 const invalid='The agent could not provide a clear review request. Check the task on the machine before trying again.'
 const onDevice=/\b(?:trust this computer|allow accessory|device trust|usb debugging|(?:security|privacy|permission|system|trust|usb(?: accessory)?) (?:alert|prompt|dialog)|(?:click|tap|press|select|choose) [“"'‘*]*(?:allow|trust)\b)/i
 const unsafe=/\b(?:sudo|bypass|escalat\w*|outside (?:of )?(?:the )?sandbox|disable (?:protections?|security)|full disk access|grant (?:access|permissions?)|run (?:a |the )?(?:command|script)|terminal|powershell|osascript|shell|bash|zsh|curl)\b/i
+
+export const genericDeviceStep='If a prompt appears on your device, review it there. Keep private information out of chat.'
 
 // Keep device consent separate from routine checks, even if a worker asks
 // the person to inspect Finder and approve a connection in the same card.
@@ -35,7 +37,7 @@ function deviceStep(text){
   if(steps.length) return steps.join(' ')
   return /\b(?:usb|iphone|ipad|android|phone|accessory)\b/i.test(text)?
     'If your computer or phone shows a connection prompt, review it on that device.':
-    'If a prompt appears on your device, review it there. Keep private information out of chat.'
+    genericDeviceStep
 }
 
 function manual(message){

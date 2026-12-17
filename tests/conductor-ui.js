@@ -290,6 +290,10 @@ try{
     assert.equal(await popup.locator('.la-actions :is(.la-view,.la-stop,.la-steer)').count(),0)
     const stop=popup.locator('.la-tools .la-start + .la-stop')
     assert(await stop.locator('svg rect').isVisible())
+    assert(await stop.evaluate(el=>{
+      const {width,height}=el.getBoundingClientRect()
+      return width===40 && height===width && getComputedStyle(el).borderRadius==='50%'
+    }))
     assert(await popup.locator('.la-compose button[type=submit]').isHidden())
     await popup.locator('.la-compose textarea').fill('Queue this in the same chat')
     const more=popup.getByRole('button',{name:'More actions'})
@@ -453,6 +457,14 @@ try{
   const first=hub.data.chatRuns[0]
   assert.equal(first.text,'Voice in main chat')
   await page.click('.la-chat-call [data-skip]')
+  await page.waitForSelector('.la-chat-call[data-phase=listening]')
+  scripts.push(decide('finish',{},'Here is the typed answer.'))
+  await page.fill('#input','A typed follow-up')
+  await page.press('#input','Enter')
+  await page.waitForFunction(()=>window.utterance?.text==='Here is the typed answer.')
+  assert.equal(hub.data.chatRuns[0].chatId,first.chatId)
+  assert.equal(hub.data.chatRuns[0].text,'A typed follow-up')
+  await page.evaluate(()=>window.utterance.onend())
   await page.waitForSelector('.la-chat-call[data-phase=listening]')
   await page.evaluate(()=>window.lumaNavigate('usage'))
   await page.waitForSelector('.la-chat-call.la-docked')

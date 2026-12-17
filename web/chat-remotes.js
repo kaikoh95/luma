@@ -4,7 +4,7 @@ import {mountBrowsers} from '/browser-review.js'
 
 // The chat owns the two entry points. A session outlives its viewer. Only
 // the open viewer may fetch pixels, and only for its original chat scope.
-export function chatRemotes({context,desktopCards,screen,go,browserData,browserActions}){
+export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browserData,browserActions}){
   const dialog=document.getElementById('chat-remote-dialog')
   const tools=document.getElementById('chat-remote-tools')
   const buttons=tools.querySelectorAll('button')
@@ -117,7 +117,11 @@ export function chatRemotes({context,desktopCards,screen,go,browserData,browserA
     button.replaceChildren(label)
     button.insertAdjacentHTML('afterbegin',icon[name])
     button.insertAdjacentHTML('beforeend',glyph('ChevronRight'))
-    button.onclick=()=>open(name)
+    button.onclick=event=>{
+      open(name)
+      if(event.isTrusted && name==='desktops' && showing(name))
+        void desktopCards().find(device=>device.id===desktopTarget())?.connect?.()
+    }
   }
   // Leave incoming grants and reconnect notices accessible even when the
   // viewer is closed. Move the single viewer only when its location changes.

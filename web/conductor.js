@@ -56,7 +56,7 @@ function chatVoice(trigger,{editor,context,fields,show,result},voice,submit,sess
     }
     if(bar.hidden) return
     bar.dataset.phase=phase
-    const status=notice || (phase!=='held' && prompt()) || stages[phase] || 'On call'
+    const status=notice || error || (phase!=='held' && prompt()) || stages[phase] || 'On call'
     if(label.textContent!==status) label.textContent=status
     back.hidden=!docked || !ref.turnId || !!ref.sending
     mic.hidden=!active
@@ -74,24 +74,37 @@ function chatVoice(trigger,{editor,context,fields,show,result},voice,submit,sess
   }
   function speak(reply){
     ref.waiting=false
-    if(voice.state().paused) voice.listen()
-    else voice.speak(reply)
+    notice=''
+    voice.speak(reply)
+  }
+  function track(source,{chatId,turnId,target}){
+    if(!ref || !voice.state().active || ref.sending || source!==ref.id ||
+        target!==ref.target || !chatId || !turnId || ref.turnId===turnId) return
+    Object.assign(ref,{id:chatId,chatId,turnId,waiting:true,draft:false})
+    notice=''
+    voice.wait()
+    return {ref,turnId}
+  }
+  function rejected(binding,reply){
+    if(!binding || ref!==binding.ref || ref.turnId!==binding.turnId || !ref.waiting) return
+    speak(reply || 'The message was not sent. You can try again.')
   }
   function sync(){
     if(!ref || ref.sending || !ref.turnId) return draw()
-    const row=sessions().find(s=>s.chatId===ref.chatId)
-    if(!row || row.turnId!==ref.turnId) return stop()
+    const row=sessions().find(s=>exact(s,ref))
     if(ref.waiting){
-      if(['failed','stopped'].includes(row.state)) return stop('Call ended. Check your last message.')
-      const reply=row.state==='complete' && result(ref.chatId,ref.turnId)
+      const reply=result(ref.chatId,ref.turnId)
       if(reply) speak(reply)
+      else if(row && ['failed','stopped'].includes(row.state))
+        speak(row.state==='stopped'?'The task stopped. I’m still here.':
+          'The task could not finish. You can check the details in chat.')
     }
     draw()
   }
   async function transcript(text){
     const bound=ref,here=context()
     const same=here?.id===bound.id
-    if(text.length>editor.maxLength) return stop('That phrase is too long for one message.')
+    if(text.length>editor.maxLength) return speak('That phrase was too long. Try a shorter message.')
     // Never send a half-written draft, attachment or steering instruction.
     if(bound.draft || same && (here.draft || editor.value)){
       if(!same || editor.value.length+text.length+1>editor.maxLength) return stop('Your draft is unchanged.')
@@ -100,7 +113,7 @@ function chatVoice(trigger,{editor,context,fields,show,result},voice,submit,sess
       return stop('Dictation added. Review your message before sending.')
     }
     if(same && (here.blocked || here.target!==bound.target || here.turnId!==bound.turnId))
-      return stop('The chat changed. Check the machine and start again.')
+      return speak('Check the selected machine and wait for the chat to sync before trying again.')
     bound.sending=true
     try{
       const next=await submit(text,bound.chatId,bound.turnId,bound.options,bound.id)
@@ -113,7 +126,10 @@ function chatVoice(trigger,{editor,context,fields,show,result},voice,submit,sess
       if(next.receipt?.reply) speak(next.receipt.reply)
       sync()
     }catch(error){
-      if(ref===bound) stop(error.message||'Open Chats to check your message.')
+      if(ref===bound){
+        bound.sending=false
+        speak(error.message||'Open Chats to check your message.')
+      }
     }
   }
   trigger.onclick=()=>{
@@ -134,7 +150,7 @@ function chatVoice(trigger,{editor,context,fields,show,result},voice,submit,sess
   skip.onclick=()=>voice.interrupt()
   end.onclick=()=>{stop();trigger.focus({preventScroll:true})}
   editor.addEventListener('input',()=>{if(!ref && notice) stop()})
-  return {stop,sync,draw,transcript,bound:()=>!!ref,turn:()=>ref?.waiting && ref,draft:text=>{heard.textContent=text}}
+  return {stop,sync,draw,transcript,track,rejected,bound:()=>!!ref,turn:()=>ref?.waiting && ref,draft:text=>{heard.textContent=text}}
 }
 
 // The panel owns one foreground conversation. Replies reach it by exact turn,
@@ -264,7 +280,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   button.dataset.hotkey=panelKey
   button.setAttribute('aria-keyshortcuts',floating?'Meta+L':'Alt+Shift+L')
   let pinned=false,visibleMood=''
-  let scope='',available=false,reason='',ticket,reply,action,sessions=[],busy=false,issue='',revision=0,speakingTurn
+  let scope='',available=false,reason='',ticket,reply,action,sessions=[],busy=false,issue='',revision=0,speakingTurn,externalCallTurn
   // Floating drafts own the destination, references and files they submit.
   // A page change underneath the panel must never redirect a voice request.
   const target=$('.la-target'),options=$('.la-options'),extras=$('.la-extras')
@@ -321,7 +337,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     onState:state=>{
       if(!state.active){
         callGeneration++
-        speakingTurn=undefined
+        speakingTurn=externalCallTurn=undefined
         resetRequest()
       }
       draw()
@@ -370,7 +386,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     request=undefined
   }
   function reviewTarget(){
-    const binding=inline.bound()?inline.turn():speakingTurn && ticket?.turnId===speakingTurn && ticket
+    const binding=inline.bound()?inline.turn():externalCallTurn || (speakingTurn && ticket?.turnId===speakingTurn && ticket)
     const parent=binding && sessions.find(row=>exact(row,binding) && !row.linked && row.luma)
     if(!parent) return
     const child=parent.delegates?.find(needs)
@@ -956,8 +972,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     const voice=call.state()
     if(voice.active && !inline.bound() && speakingTurn===ticket.turnId){
       resetRequest()
-      if(voice.paused) call.listen()
-      else call.speak(reply)
+      call.speak(reply)
     }
     speakingTurn=undefined
     draw()
@@ -978,8 +993,9 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     if(!text || !available || busy || text.length>2000 || (waiting() && !steering && !queue) ||
         (steering && (!canSteer() || !exact(steering,visibleTurn())))){
       if(spoken){
-        call.stop()
         issue=text.length>2000?'That phrase was too long. Try a shorter request.':'Wait for the current task, then try again.'
+        if(waiting()) call.wait()
+        else call.listen()
         draw()
       }
       return
@@ -989,7 +1005,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     const history=reading?[...preview.childNodes]:null
     const generation=callGeneration
     const onCall=()=>generation===callGeneration && call.state().active && !inline.bound()
-    if(onCall()){resetRequest();call.wait()}
+    if(onCall() && !queue){resetRequest();call.wait()}
     issue=''
     action=undefined
     busy=true
@@ -1021,18 +1037,36 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
         uploads.restore()
       }
       syncTools()
+      if(inline.bound()) inline.track?.(ref?.chatId,{...ticket,target:route.target})
       speakingTurn=onCall()?ticket.turnId:undefined
       reply=undefined
       line([requestText(message),...(opts.attachments||[]).map(f=>f.name)].join('\n'),true)
       if(next.receipt) receive({...next.receipt,...ticket})
     }catch(error){
       if(version!==revision) return
-      if(onCall()) call.stop()
-      if(!box.value) box.value=text
+      if(!box.value && !spoken) box.value=text
       issue=error.message||'Check Chats before sending again.'
+      if(onCall()) call.speak(issue)
     }finally{
       if(version===revision){busy=false;draw();bottom()}
     }
+  }
+  function trackCall(source,next){
+    const binding=inline.track?.(source,next)
+    if(binding || inline.bound() || !call.state().active || busy || desktop) return binding
+    const ref=reading||ticket
+    if(!ref || ref.chatId!==source || next.chatId!==source || next.turnId===ref.turnId ||
+        next.target!==contextForChat().target) return
+    externalCallTurn={chatId:next.chatId,turnId:next.turnId}
+    resetRequest()
+    call.wait()
+    return externalCallTurn
+  }
+  function finishExternalCallTurn(binding,text){
+    if(!binding || externalCallTurn!==binding) return
+    externalCallTurn=undefined
+    resetRequest()
+    call.speak(text)
   }
   function sync(data){
     agent=data.agent
@@ -1054,14 +1088,10 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     archived=new Set(data.archivedChatIds)
     reason=data.reason||'Select a provider in Settings to start.'
     if(root.hidden!==!scope) root.hidden=trigger.hidden=!scope
-    if(data.checking){
+    if(data.checking || call.state().active && !available){
       call.hold('workspace',true)
       draw()
       return
-    }
-    if(call.state().active && !available){
-      call.stop()
-      issue='Connection changed. The call ended.'
     }
     if(call.state().active && (inline.bound() || !steering)) void syncRequest()
     inline.sync()
@@ -1069,8 +1099,8 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     // Follow its latest turn without moving a draft into a different chat.
     const ref=reading||ticket
     const latest=!busy && ref && sessions.find(s=>selectable(s) && s.chatId===ref.chatId)
-    if(latest && !exact(ref,latest)){
-      if(call.state().active && !inline.bound()) end()
+    if(latest && !exact(ref,latest) && (!externalCallTurn || exact(latest,externalCallTurn))){
+      if(call.state().active && !inline.bound() && !externalCallTurn) end()
       const review=hasDraft() || steering
       reading={chatId:latest.chatId,turnId:latest.turnId}
       if(ticket?.chatId===latest.chatId) ticket=reply=action=undefined
@@ -1080,9 +1110,16 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     }else if(!busy && steering && !canSteer() && call.state().active && !inline.bound()){
       end()
     }
+    if(externalCallTurn){
+      const pending=externalCallTurn,row=sessions.find(s=>exact(s,pending))
+      const answer=mainVoice?.result(pending.chatId,pending.turnId)
+      if(answer || row && ['stopped','failed'].includes(row.state)){
+        reading={chatId:pending.chatId,turnId:pending.turnId}
+        finishExternalCallTurn(pending,answer || row.detail || 'Open the chat to check this task.')
+      }
+    }
     const row=current()
     if(!busy && tracking() && row && ['stopped','failed'].includes(row.state)){
-      if(!inline.bound()) call.stop()
       receive({...ticket,reply:row.detail||'Open the chat to check this task.'})
     }
     call.hold('workspace',false)
@@ -1206,7 +1243,6 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   async function stopTask(t){
     if(!exact(t,visibleTurn()) || !canStop() || busy) return
     steering=undefined
-    if(!inline.bound()) end()
     const version=revision
     busy=true
     draw()
@@ -1302,7 +1338,11 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     toggle(true)
     return true
   }
-  return {sync,receive,tracking,chatMood,reviewLocalClick,openClipboard}
+  return {sync,receive,tracking,chatMood,reviewLocalClick,openClipboard,
+    trackCall,rejectCall(turn,reply){
+      if(turn && turn===externalCallTurn) finishExternalCallTurn(turn,reply)
+      else inline.rejected?.(turn,reply)
+    }}
 }
 
 // Keep the first read and wake on the same opaque backdrop. The caller can

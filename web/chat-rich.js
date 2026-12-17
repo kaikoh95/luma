@@ -267,6 +267,8 @@ function format(text){
 
 // Expects an empty, dedicated content container. The raw source stays with
 // the caller, including for Copy answer, note creation and history sync.
+export const chatAvatar='<div class="luma-chat-avatar" aria-hidden="true"><img src="/orb.png" alt=""><div class="luma-chat-face"><span></span><em></em><span></span></div></div>'
+
 export function renderRich(host,text){
   let formatted
   if(typeof text==='string' && text.length<=MAX_TEXT && hasMarkup.test(text)){
