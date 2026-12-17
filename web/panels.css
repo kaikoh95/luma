@@ -18,10 +18,9 @@
 .advanced-tools label{font-size:13px;font-weight:560;margin-bottom:-8px}
 .advanced-tools select{width:100%;max-width:100%;min-width:0;text-overflow:ellipsis}
 .advanced-tools #advanced-sessions{min-width:0}
-.advanced-tools>.row{margin-top:6px}
 .advanced-tools h3{font-size:16px;margin:0;letter-spacing:-.25px;font-weight:590}
 .advanced-tools .badge{margin-left:auto;color:var(--teal);background:var(--mint)}
-.advanced-tools>p{font-size:14px;color:color-mix(in srgb,var(--ink) 40%,var(--dim));line-height:1.55;margin:12px 0 16px}
+.advanced-tools #advanced-status{font-size:14px;color:color-mix(in srgb,var(--ink) 40%,var(--dim));line-height:1.55;margin:0}
 .advanced-tools p:last-child{margin-bottom:0}
 .advanced-tools .btn:disabled{cursor:default;background:var(--paper);color:var(--dim);opacity:1}
 @media(max-width:480px){.advanced-tools .btn{width:100%}.advanced-tools .badge{margin-left:0}}

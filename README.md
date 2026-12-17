@@ -30,7 +30,7 @@ Choose a device below or open [Install Luma](https://luma.kaikoh.io/install). De
 
 ## Your workspace
 
-Click the Luma logo to see your Constellation, recent chats and active work. A signed-in coordinator and its linked owner portal share recent conversations, notes and workflows. Continue a chat on either side with its recent context. Manage active runs, goals and schedules where you started them. The other side shows their status.
+Click the Luma logo to see your Constellation, recent chats and active work. A signed-in coordinator and its linked owner portal share recent conversations, notes and workflows. Continue a chat on either side with its recent context. In either chat view, follow a live task, queue a message, steer the agent or stop it. Manage goals and schedules where you started them.
 
 When you first connect, choose **Sync to my account** to include earlier local work, or **Keep local**. Review the choice later under **Manage Luma sync**. New work syncs automatically while linked. Keep the coordinator online. Pairing another computer does not import its library. Recordings and unsent drafts stay where you made them.
 

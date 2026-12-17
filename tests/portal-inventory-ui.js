@@ -50,7 +50,14 @@ await portalFixture(async({page,hub,cloud,desk,settled,refresh,history})=>{
   const moduleGate=Promise.withResolvers()
   await page.route('**/session-view.js',async route=>{await moduleGate.promise;await route.fallback()},{times:1})
   await page.keyboard.press('Control+8')
+  const panel=page.locator('#advanced-tmux'),sessions=panel.locator('summary')
   const skeleton=page.locator('#advanced-sessions .sv-loading')
+  await sessions.waitFor()
+  await refresh()
+  assert.equal(await panel.evaluate(el=>el.open),false)
+  assert.equal(await skeleton.count(),0)
+  assert.deepEqual(calls,[])
+  await sessions.press('Enter')
   await skeleton.waitFor()
   assert.equal(await skeleton.getAttribute('aria-label'),'Loading tmux sessions')
   assert.deepEqual(calls,[])
@@ -98,7 +105,8 @@ await portalFixture(async({page,hub,cloud,desk,settled,refresh,history})=>{
   await skeleton.waitFor()
   assert.equal(await list.locator('.sv-results').getAttribute('aria-busy'),'true')
   assert(await list.locator('ul').evaluate(el=>el.inert))
-  await page.evaluate(()=>location.hash='usage')
+  assert.match(await list.locator('.sv-bottom [role=status]').textContent(),/Checking sessions/)
+  await sessions.press('Space')
   await list.waitFor({state:'detached'})
   hold.done.resolve()
   await refresh()
@@ -106,7 +114,18 @@ await portalFixture(async({page,hub,cloud,desk,settled,refresh,history})=>{
   assert(!(await page.locator('body').textContent()).includes('private-label'))
   assert(!await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]).includes('private-label')))
   assert.equal(history().revision,revision)
+  assert.deepEqual(calls,[false,false,false,false])
+  hold={started:Promise.withResolvers(),done:Promise.withResolvers()}
+  await sessions.click()
+  await hold.started.promise
+  await skeleton.waitFor()
+  await page.evaluate(()=>location.hash='usage')
+  await list.waitFor({state:'detached'})
+  hold.done.resolve()
+  await refresh()
   hold=null
+  assert.equal(await panel.evaluate(el=>el.open),false)
+  assert(!(await page.locator('body').textContent()).includes('private-label'))
   const before=calls.length
   hub.ai.enabled=()=>true
   hub.think=async query=>{
@@ -186,6 +205,8 @@ await portalFixture(async({page,hub,cloud,desk,web,settled,refresh})=>{
   await page.goto(site+'/workspace#advanced')
   await settled()
   const list=page.locator('#advanced section.session-view')
+  assert.deepEqual(calls,[])
+  await page.click('#advanced-tmux>summary')
   await list.getByText('attended-row').waitFor()
   assert.deepEqual(calls.splice(0),[{target:'mac',countOnly:false}])
   await page.selectOption('#advanced-machine',target)
@@ -409,6 +430,8 @@ for(const coordinator of [true,false]) await portalFixture(async({page,hub,cloud
   const sessions=page.locator('#live-assist [data-do=assist-terminal]'),detach=page.locator('#live-assist [data-do=assist-detach]')
   await advanced.click()
   if(!coordinator) await picker.selectOption(target)
+  assert.deepEqual(reads,[])
+  await page.click('#advanced-tmux>summary')
   if(coordinator) await label.waitFor()
   assert.equal(await button('Attach').count(),0)
   assert.equal(session,undefined)
@@ -418,7 +441,7 @@ for(const coordinator of [true,false]) await portalFixture(async({page,hub,cloud
   await label.waitFor()
   assert.equal(new URL(page.url()).pathname,'/workspace/advanced')
   assert.equal(await button('Attach').count(),0)
-  assert.match(await page.innerText('#advanced-guide'),/next screen request/)
+  assert.match(await page.innerText('#advanced-attach'),/next screen request/)
   for(const restriction of [{terminalInline:false},{work:{stage:'running'}},{work:{stage:'waiting'}}]){
     session={...grant,...restriction}
     await refresh()
@@ -619,6 +642,8 @@ await portalFixture(async({page,hub,web,cloud,desk,settled,history})=>{
   try{
     await page.goto(site+'/workspace#advanced')
     await settled()
+    assert.deepEqual(requests,[])
+    await page.click('#advanced-tmux>summary')
     const panel=page.locator('#advanced-sessions'),output=panel.locator('.sv-terminal pre')
     const button=name=>panel.getByRole('button',{name,exact:true})
     for(const target of ['mac',desk.id]){

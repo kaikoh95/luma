@@ -173,11 +173,32 @@ test('the shared view fetches a revision once and publishes only complete pages'
   await new Promise(resolve=>setImmediate(resolve))
   assert.deepEqual(calls,[['history',0],['history',1]])
   assert.deepEqual(updates,[])
+  assert.equal(feed.current(state),false)
   gate.resolve()
   await Promise.all(jobs)
   for(let i=0;i<1000;i++) await refresh()
   assert.equal(calls.length,2)
   assert.deepEqual(updates,[rows])
+  assert.equal(feed.current(state),true)
+  assert.equal(feed.current(owner('b')),false)
+  assert.equal(feed.current({...state,self:'another'}),false)
+  const failure=await feed.sync(owner('b'),async()=>{throw Error('offline')},()=>assert.fail())
+  assert.equal(failure,false)
+  assert.equal(feed.current(owner('b')),false)
+})
+test('a linked follow-up keeps its chosen machine and excludes old status text from chat',async()=>{
+  const turn={...projected(),state:'running',requestedTarget:crypto.randomUUID(),reply:'Running on the other device.'}
+  let chats=[]
+  await linkedChatFeed().sync(owner(),async({revision})=>({revision,rows:[turn]}),
+    rows=>{chats=projectPortalChats(chats,rows,()=>{})})
+  assert.equal(chats[0].items[0].reply,'')
+  assert.equal(chats[0].target,turn.requestedTarget)
+  const selected=crypto.randomUUID()
+  chats[0].target=selected
+  const [finished]=projectPortalChats(chats,[{...turn,state:'complete',reply:'Ready'}],()=>{})
+  assert.equal(finished.target,selected)
+  const [next]=projectPortalChats(chats,[{...turn,turnId:crypto.randomUUID()}],()=>{})
+  assert.equal(next.target,turn.requestedTarget)
 })
 test('a removed pairing invalidates an in-flight read, including after a reconnect',async()=>{
   const feed=linkedChatFeed(),updates=[],gate=Promise.withResolvers(),row=projected()
@@ -202,4 +223,20 @@ test('local writes keep local titles and object identity even with portal turns 
   assert.equal(saved.title,first.text)
   assert.deepEqual(saved.items,[first,last])
   assert.equal(projectPortalChats(view,[],()=>{})[0].items[1],last)
+})
+
+test('linked desktop activity remains in memory and only a terminal turn has a receipt',()=>{
+  const requestedTarget=crypto.randomUUID(),turn={...projected(),requestedTarget}
+  const local=done(message(crypto.randomUUID(),'Local'))
+  const list=[{id:turn.chatId,title:'Local',items:[local]}]
+  for(const state of ['running','queued','waiting','complete']){
+    const agent={execution:{model:'test'},steps:[{title:'Read text',state:'done'}],usage:{calls:2}}
+    const [chat]=projectPortalChats(list,[{...turn,state,before:local.turnId,agent}],()=>{})
+    const item=chat.items.at(-1)
+    assert.equal(item.received,state==='complete')
+    assert.equal(item.requestedTarget,requestedTarget)
+    assert.equal(item.linked,true)
+    assert.deepEqual(item.agent,agent)
+    assert.deepEqual(localConversation(chat).items,[local])
+  }
 })

@@ -24,6 +24,7 @@
   display:flex;align-items:center;gap:10px
 }
 .session-view :is(.sv-top,.sv-bottom,.sv-access){flex-wrap:wrap;justify-content:space-between;font-size:13px;color:var(--sv-dim)}
+.session-view .sv-access[hidden]+.sv-panes{margin-top:10px}
 .session-view .sv-totals{flex-wrap:wrap;gap:4px 13px}
 .session-view .sv-totals strong{letter-spacing:-.025em;font-size:16px;font-weight:590;color:var(--ink)}
 .session-view .sv-access{margin:5px 0 11px;line-height:1.55}

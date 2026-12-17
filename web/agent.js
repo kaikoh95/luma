@@ -86,7 +86,7 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
   function runUsage(msg,index){
     const a=msg.agent,m=a?.usage
     const metric=(title,value)=>`<div><dt>${title}</dt><dd>${value}</dd></div>`
-    const settings=executionFields(msg.linked?msg.linkedExecution:a?.execution,m?.calls>0)
+    const settings=executionFields(a?.execution??msg.linkedExecution,m?.calls>0)
       .map(([label,value])=>metric(label,esc(value))).join('')
     const key=esc(msg.turnId||index)
     const usage=usageInfo(m)
@@ -128,11 +128,11 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
   }
   function trace(msg,index,latestFiles,outputs){
     const a=msg.agent
-    if(msg.linked) return runUsage(msg,index)
+    if(msg.linked && !a) return runUsage(msg,index)
     if(!a) return ''
     // The receipt keeps recent activity, including any pending approval.
     const steps=(Array.isArray(a.steps)?a.steps:[]).slice(-32)
-    const files=(Array.isArray(a.files)?a.files:[]).slice(0,16)
+    const files=(!msg.linked && Array.isArray(a.files)?a.files:[]).slice(0,16)
     const usage=runUsage(msg,index)
     const checks=agentChecks(a.checks)?.outerHTML||''
     if(!steps.length && !files.length && !usage) return checks

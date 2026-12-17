@@ -139,6 +139,18 @@ try{
     if(inPopup){
       await page.click('.la-launch')
       await popup.locator('.la-preview').getByText(row.text,{exact:true}).waitFor()
+      if(action==='stop'){
+        const activity=popup.locator('.la-preview .agent-trace')
+        row.agent.steps.push({tool:'files.read',state:'done'})
+        await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+        await popup.locator('.la-preview .run-progress > summary').click()
+        await activity.locator('summary').first().click()
+        await activity.getByText('Read text',{exact:true}).waitFor()
+        row.agent.steps.push({tool:'math.calculate',state:'running'})
+        await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+        await activity.getByText('Calculation',{exact:true}).waitFor()
+        assert.doesNotMatch(await popup.innerText(),/Running on the other device/i)
+      }
     }
     const seen=requests.length
     if(action==='stop'){
@@ -151,7 +163,7 @@ try{
       assert(!requests.slice(seen).some(r=>r.path==='/v1/ask'))
     }else{
       const message='Revise the '+surface+' plan',box=inPopup?popup.locator('textarea'):input
-      if(!inPopup) await page.click('#composer .la-more')
+      await (inPopup?popup.locator('.la-more'):page.locator('#composer .la-more')).click()
       await (inPopup?popup.locator('.la-steer'):page.locator('#session-steer')).click()
       await box.fill(message)
       assert(!controller.signal.aborted)
@@ -172,6 +184,77 @@ try{
     assert.equal(row.state,'stopped')
     if(inPopup) await popup.locator('.la-collapse').click()
   }
+  assert.equal(completions.length,3)
+  // Use the real coordinator and live review promises, including their exact
+  // owner checks. Only the model's tool choices and answers are synthetic.
+  const run=hub.agent.run.bind(hub.agent),responses=[]
+  const prompt={question:'Which weekday works?',manual:'Check the open window on your Mac.'}
+  hub.agent.run=async(self,task,row,...rest)=>{
+    if(self!==deviceId) return run(self,task,row,...rest)
+    const kind=task.text==='Choose a workshop day'?'question':'manual'
+    const review={tool:'askUser',title:'Private review detail',state:'running'}
+    row.agent={provider:'Fixture assistant',modelLed:true,startedAt:new Date().toISOString(),rounds:2,
+      steps:[{tool:'files.read',title:'Private file name',state:'done'},review],files:[],usage:{calls:2,input:12}}
+    hub.save()
+    const value=await hub.sessions.handoffs.request(row,{kind,message:prompt[kind],
+      ...(kind==='manual'?{nativeStep:true}:{})},hub.sessions.signal())
+    responses.push(value)
+    review.state='done'
+    return {reply:'Workshop date confirmed.'}
+  }
+  for(const kind of ['question','manual']){
+    const text=kind==='question'?'Choose a workshop day':'Inspect the workshop window'
+    const follow=kind==='question'?'Write the agenda for that date':'Skip that step and summarize'
+    const chatId=randomUUID(),turnId=randomUUID(),seen=requests.length
+    const {session}=await hub.sessions.ask(deviceId,{chatId,turnId,text,target:'mac',
+      luma:true,agent:true,modelFirst:true,background:true})
+    const {id:handoffId}=session.agent.handoff
+    runs.push(hub.sessions.rows.find(r=>r.turnId===turnId))
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+    await open(text)
+    await page.locator('#handoff-message').filter({hasText:prompt[kind]}).waitFor()
+    assert(requests.slice(seen).some(r=>r.op==='status' && r.linked && r.chatId===chatId &&
+      r.turnId===turnId && r.handoffId===handoffId))
+    const progress=transcript.locator('.run-progress')
+    await progress.locator('.progress-stage').filter({hasText:'Waiting for your input'}).waitFor()
+    await progress.locator('summary').click()
+    await progress.getByText('Read text',{exact:true}).waitFor()
+    assert.doesNotMatch(await transcript.innerText(),/Private file name|Private review detail/)
+    await input.fill(follow)
+    await input.press('Enter')
+    if(kind==='question'){
+      await page.locator('#queued-follow-up').filter({hasText:follow}).waitFor()
+      assert(!requests.slice(seen).some(r=>r.op==='respond' || r.path==='/v1/ask'))
+      await page.fill('#handoff-answer','Tuesday')
+      await page.click('#handoff-confirm')
+      await transcript.getByText('Workshop date confirmed.',{exact:true}).waitFor()
+    }
+    await transcript.getByText(answer,{exact:true}).waitFor()
+    assert(await page.isHidden('#queued-follow-up'))
+    const sent=requests.slice(seen),asks=sent.filter(r=>r.path==='/v1/ask')
+    assert.equal(asks.length,1)
+    const [ask]=asks
+    assert.equal(ask.chatId,chatId)
+    assert.equal(ask.text,follow)
+    assert.notEqual(ask.turnId,turnId)
+    assert(!sent.some(r=>r.op==='watch' && r.turnId===turnId))
+    if(kind==='question'){
+      assert(!ask.steer && !ask.linked)
+      assert.match(completions.at(-1).previousMessages,/Workshop date confirmed/)
+      assert.deepEqual(sent.filter(r=>r.op==='respond'),[
+        {path:'/v1/sessions',op:'respond',chatId,turnId,handoffId,linked:true,decision:'answer',answer:'Tuesday'}])
+      const activity=transcript.locator('.agent-trace[data-key="activity-'+turnId+'"]')
+      await activity.locator('summary').first().click()
+      await activity.getByText('Read text',{exact:true}).waitFor()
+      assert.doesNotMatch(await activity.innerText(),/Private file name|Private review detail/)
+    }else{
+      assert(ask.steer && ask.linked && ask.previousTurnId===turnId && ask.previousHandoffId===handoffId)
+      assert(!sent.some(r=>r.op==='respond' || r.op==='stop'))
+    }
+    assert.deepEqual(responses,[{decision:'answer',answer:'Tuesday'}])
+    const updated=(await assertPrivate()).find(chat=>chat.id===chatId)
+    assert.deepEqual(updated.items.map(item=>item.text),[follow])
+  }
   await open(ready.text)
   await transcript.getByText(ready.reply,{exact:true}).waitFor()
   hub.unpair(deviceId)
@@ -181,9 +264,9 @@ try{
   await page.click('aside [data-do=chats]')
   assert(!await page.locator('.cl-list').getByText(active.text).count())
   assert.equal((await assertPrivate()).find(chat=>chat.id===ready.chatId).items[0].text,question)
-  assert.equal(completions.length,3)
+  assert.equal(completions.length,5)
   assert.deepEqual(errors,[])
-  console.log('PASS Desktop projects portal chats, preserves drafts, stops and steers live linked turns in chat and popup and drops revoked messages.')
+  console.log('PASS Desktop linked chat activity, reviews, queued follow-ups, Stop and Steer in chat and popup, draft preservation and revocation.')
 }finally{
   await browser?.close()
   await app?.close()

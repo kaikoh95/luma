@@ -614,3 +614,30 @@ test('linked messages interleave at verified turn boundaries without acquiring r
   a.linked([],mergeLinkedTurns)
   assert.deepEqual(values(),[])
 })
+
+test('a queued follow-up accepts only the exact completed linked reply and waits for pending writes',async()=>{
+  const {client}=fixture(),writing=Promise.withResolvers(),sent=Promise.withResolvers()
+  const a=client({save:async()=>{writing.resolve();return sent.promise}})
+  const turnId=crypto.randomUUID(),requestedTarget=crypto.randomUUID(),before=crypto.randomUUID()
+  const head={chatId:one,turnId,requestedTarget,before,text:'Question',reply:'Answer',target:'mac',state:'complete',
+    agent:{steps:[{title:'Read text',state:'done'}],usage:{calls:2}},updatedAt:new Date().toISOString()}
+  await a.refresh()
+  for(const change of [{state:'running'},{state:'stopped'},{state:'failed'},{reply:''},{reply:'  '}]){
+    a.linked([{...head,...change}],mergeLinkedTurns)
+    assert(!a.hasLinkedReceipt(one,turnId))
+  }
+  a.linked([head],mergeLinkedTurns)
+  assert.equal(a.linkedTurn(one).requestedTarget,requestedTarget)
+  assert.deepEqual(a.linkedTurn(one).agent,head.agent)
+  assert(a.hasLinkedReceipt(one,turnId))
+  assert(!a.hasReceipt(one,turnId) && !a.hasLinkedReceipt(one,before) && !a.hasLinkedReceipt(two,turnId))
+  const append=a.append(one,{...user('Earlier local turn',1),turnId:before})
+  await writing.promise
+  assert.equal(a.linkedTurn(one).turnId,turnId)
+  assert(!a.hasLinkedReceipt(one,turnId))
+  sent.resolve({revision:1})
+  await append
+  assert(a.hasLinkedReceipt(one,turnId))
+  a.linked([],mergeLinkedTurns)
+  assert(!a.hasLinkedReceipt(one,turnId))
+})

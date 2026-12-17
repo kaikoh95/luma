@@ -158,6 +158,9 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
     </button>
     <button class="la-pin" data-luma-float type="button" aria-pressed="false" hidden>Float</button>
+    <button class="la-view" type="button" aria-label="Open chat" title="Open chat" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7"/></svg>
+    </button>
     <button class="la-collapse" aria-label="Minimize Luma" title="Minimize" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></div>
     <div id="la-list" role="group" aria-label="Luma chats" hidden>
       <button class="la-new" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>New chat</button>
@@ -176,11 +179,8 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       <div class="la-actions">
         <button class="la-settings" type="button" hidden>Open Settings</button>
         <button class="la-browser" type="button" aria-haspopup="dialog" hidden>Open browser</button>
-        <button class="la-view" type="button" hidden>Open chat</button>
         <button class="la-back" type="button" hidden>Back to draft</button>
         <button class="la-reveal" type="button" hidden></button>
-        <button class="la-steer" type="button" aria-pressed="false" hidden>Steer</button>
-        <button class="la-stop" type="button" hidden>Stop task</button>
       </div>
       <p class="la-warning" role="status" hidden></p>
     </div>
@@ -208,9 +208,15 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
           </label>
           <button class="la-more" type="button" hidden></button>
           <div class="la-extras" id="la-extras" role="group" hidden>
+            <button class="la-steer" type="button" aria-pressed="false" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg><span>Steer</span>
+            </button>
             <button class="la-options" type="button" hidden></button>
           </div>
-          <button type="submit" title="Send" aria-label="Send to Luma" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+          <button type="submit" title="Send" aria-label="Send to Luma" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg><span hidden></span></button>
+          <button class="la-stop" type="button" aria-label="Stop task" title="Stop this task without a Continue option" hidden>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="3" fill="currentColor"/></svg>
+          </button>
         </div>
       </form>
       <div class="la-call">
@@ -255,7 +261,8 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   const uploads=composerFiles(box,extras)
   const refs=mentionField(box,{references,buttonHost:extras,machine:target,enabled:()=>available})
   box.after(refs.element)
-  extras.prepend(options)
+  const steerButton=$('.la-steer'),viewButton=$('.la-view')
+  extras.prepend(steerButton,options)
   const {close:closeActions,update:updateActions}=composerActions($('.la-more'),extras)
   document.addEventListener('focusin',event=>{
     if(!list.hidden && !list.contains(event.target) && event.target!==switcher) closeList()
@@ -451,10 +458,28 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   const waiting=()=>reading?!selected() || active(selected()):!!tracking() || active(current())
   const canStop=()=>(!visibleTurn()?.linked || visibleTurn()?.linkedControl===true) && ['queued','running','waiting'].includes(visibleTurn()?.state)
   const canSteer=()=>canStop() && !visibleTurn().browserStart && !visibleTurn().linkedStopOnly
-  const steerButton=$('.la-steer')
+  let stopButton=$('.la-stop'),stopRef
   const queueBar=$('.la-queued')
   const queued=()=>followUps?.get(visibleTurn()?.chatId)
-  const canQueue=()=>followUps && !steering && !busy && active(visibleTurn()) && !visibleTurn().linked && !queued()
+  const canQueue=()=>followUps && !steering && !busy && canStop() && !queued()
+  function syncStop(shown){
+    // A press begun before a thread switch must not stop the replacement turn.
+    if(!canStop()){
+      stopRef=undefined
+      stopButton.hidden=true
+      return
+    }
+    if(!exact(stopRef,shown)){
+      const replacement=stopButton.cloneNode(true)
+      const ref={chatId:shown.chatId,turnId:shown.turnId}
+      replacement.onclick=()=>{if(replacement.isConnected && !replacement.hidden) void stopTask(ref)}
+      stopButton.replaceWith(replacement)
+      stopButton=replacement
+      stopRef=ref
+    }
+    stopButton.hidden=false
+    stopButton.disabled=busy
+  }
   function changeQueue(edit){
     const entry=queued()
     if(!entry || busy || entry.checking || edit && hasDraft()) return
@@ -685,6 +710,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   function clear(reset=true){
     closeActions()
     closeList()
+    stopRef=undefined
     if(reset){
       drafts.clear()
       queueBar.hidden=true
@@ -729,12 +755,21 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       $('.la-cancel-queue').disabled=busy || !!entry.checking
       $('.la-cancel-queue').textContent=entry.review?'Discard':'Cancel'
     }
-    const queue=canQueue()
-    const label=queue?'Queue follow-up':steering?'Steer this chat':'Send to Luma'
-    sendButton.setAttribute('aria-label',label)
-    sendButton.title=label
-    sendButton.classList.toggle('la-queue',!!queue)
-    sendButton.disabled=!available || busy || (waiting() && !steering && !queue) || !box.value.trim()
+    const queue=canQueue(),reply=queue && followUps.manualReply?.(visibleTurn(),target.value)
+    const typing=!!box.value.trim(),follow=!!(steering || queue),pending=waiting(),caption=sendButton.lastElementChild
+    const label=steering?'Steer this chat':reply?'Send follow-up':queue?'Queue follow-up':'Send to Luma'
+    if(sendButton.getAttribute('aria-label')!==label){
+      sendButton.setAttribute('aria-label',label)
+      sendButton.title=steering?'Replace the running task':reply?'Send without confirming the device step':
+        queue?'Send after this task finishes':label
+      sendButton.classList.toggle('la-queue',follow)
+      caption.hidden=!follow
+      caption.textContent=steering?'Steer':reply?'Send':queue?'Queue':''
+    }
+    sendButton.hidden=canStop() && (!typing || !follow)
+    sendButton.disabled=!available || busy || (pending && !follow) || !typing
+    box.placeholder=steering?'What should I change?':reply?'Send a follow-up…':queue?'Queue a follow-up…':
+      pending && !canSteer()?'Reply when this task finishes…':pending?'Choose Steer in More actions to change this task…':'Ask Luma…'
     if(box.readOnly===busy) return
     box.readOnly=busy
     for(const el of fields) el.inert=busy
@@ -814,18 +849,19 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     $('.la-progress').hidden=!message || !!desktop
     if($('.la-progress').textContent!==message) $('.la-progress').textContent=message
     $('.la-settings').hidden=available || !!row
-    $('.la-view').hidden=!ticket && !row
-    $('.la-view').textContent=local?'Expand chat':'Open chat'
+    viewButton.hidden=!!desktop || (!ticket && !row)
+    viewButton.title=local?'Expand chat':'Open chat'
+    viewButton.setAttribute('aria-label',viewButton.title)
     const saved=drafts.has(ticket?.chatId||'')
     $('.la-back').hidden=!reading || busy || (!ticket && !saved)
     $('.la-back').textContent=saved?'Back to draft':'Back to my chat'
     $('.la-reveal').hidden=!action || !!row
     if(action) $('.la-reveal').textContent=action.noteId?'View note':action.workflowId?'View workflow':'Open '+pages.get(action.page)
-    $('.la-stop').hidden=busy || !canStop()
+    syncStop(shown)
     steerButton.hidden=busy || !canSteer()
-    steerButton.textContent=steering?'Cancel steering':'Steer'
+    steerButton.lastElementChild.textContent=steering?'Cancel steering':'Steer'
     steerButton.setAttribute('aria-pressed',String(!!steering))
-    box.placeholder=steering?'What should I change?':canQueue()?'Queue a follow-up…':pending && !canSteer()?'Reply when this task finishes…':pending?'Choose Steer to change this task…':'Ask Luma…'
+    updateActions()
     showMessages(shown,local)
     preview.hidden=!!desktop || !reading
     popupChat?.(!desktop && local && shown?{row:shown,host:live,remoteTools,target:target.value}:{})
@@ -848,8 +884,8 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       inCall?voice.phase==='held'?stages.held:request?.label || 'Each finished phrase goes to your agent. End call stops the mic. Tasks continue.':
       'Your '+(voice.source==='mac'?'Mac':'browser')+' may send audio to its speech service. Finished phrases go to your agent as chat.'
     const compact=hasStory && !desktop
-    const voiceButton=$('.la-start')
-    if(compact && voiceButton.parentNode!==sendButton.parentNode) sendButton.before(voiceButton)
+    const voiceButton=$('.la-start'),primary=stopButton.hidden?sendButton:stopButton
+    if(compact && voiceButton.nextElementSibling!==primary) primary.before(voiceButton)
     if(!compact && voiceButton.parentNode!==$('.la-call')) $('.la-call').prepend(voiceButton)
     voiceButton.setAttribute('aria-describedby','la-voice-hint')
     voiceButton.title=$('.la-privacy').textContent
@@ -1088,7 +1124,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   $('.la-back').onclick=()=>showThread()
   $('.la-collapse').onclick=()=>toggle(false)
   $('.la-settings').onclick=()=>visit(()=>navigate({page:'settings'}))
-  $('.la-view').onclick=()=>{
+  viewButton.onclick=()=>{
     const ref=visibleTurn() || attention() || ticket
     if(ref) void visit(()=>open(ref.chatId,ref.turnId))
   }
@@ -1127,9 +1163,8 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     draw()
     box.focus({preventScroll:true})
   }
-  $('.la-stop').onclick=async()=>{
-    const t=visibleTurn()
-    if(!active(t) || !canStop() || !available || busy) return
+  async function stopTask(t){
+    if(!exact(t,visibleTurn()) || !canStop() || busy) return
     steering=undefined
     if(!inline.bound()) end()
     const version=revision

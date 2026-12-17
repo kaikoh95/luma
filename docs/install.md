@@ -160,7 +160,7 @@ In **Luma → Mac permissions**, select an owner pairing under **Full control**.
 
 Use tmux 3.4+ on a Mac or Linux desktop, with the default server under the same user as Luma. Windows cannot host tmux in Luma.
 
-1. As owner, open **Advanced** and choose a machine. The coordinator and its linked owner workspace can use the coordinator’s tmux directly.
+1. As owner, open **Advanced**, choose a machine and expand **tmux sessions** to load its sessions. The coordinator and its linked owner workspace can use the coordinator’s tmux directly.
 2. For ongoing access on a paired desktop, turn on **Settings → Constellation → People → Linked account · tmux access** there. This allows the owner to use **New session**, **End** and **Attach** without sharing the screen. For one session, choose **Request control** and have the host select **Allow tmux attachment** instead.
 3. Choose **Attach**. Attach another session on the same machine to collapse the first. Select its name above the terminal to switch back. Only the expanded session receives your typing. The active pane may be off screen on the host. Input can run commands as that user. Avoid secrets. Agent screen actions are blocked while attached.
 4. Focus the output to type, or tap **Keyboard**. Modifiers apply to the next key. **Fn** has F1–F12 and navigation keys. Use **Device keyboard** for your input language. **Tab** and **Shift+Tab** go to the terminal. Press **Esc** then **Tab** to move focus out.

@@ -1,11 +1,14 @@
 // One enrolled coordinator and its bound owner workspace share a projection.
-// Stopping an exact head is the only operation on the other sender's worker.
+// Only the exact current turn can expose live activity and owner reviews.
 import {createHash} from 'node:crypto'
 import {requestText} from '../web/workflows.js'
 import {execution} from '../web/usage-report.js'
 import {baseId} from './coordinator.js'
 import {requireThat} from './core.js'
 import {interactive} from './local-work.js'
+import {agentHost,runUsage} from './metrics.js'
+import {delegateActivity,linkedSteps} from './run-events.js'
+import {sensitive} from './agent-handoffs.js'
 
 const pageRows=24,pageBytes=192*1024
 const enrolled=id=>typeof id==='string' && /^[0-9a-f]{32}$/.test(id)
@@ -60,11 +63,38 @@ export function linkedWork(hub,self){
   }
 }
 
-// Avoid a new portal transfer for every progress tick. Only the visible
-// state and answer matter, never the tool trace, checkpoint, or live receipt.
+// Publish labels from the coordinator's operation vocabulary. A step's raw
+// title, detail, file manifest or tool result can include private content.
+const providers=new Set(['Codex agent','Claude Code agent','Gemini agent','Codex CLI','Claude Code','Gemini CLI',
+  'Apple Intelligence','Gemini Nano','OpenAI','Claude','Gemini','Grok','Ollama','Ollama endpoint','LM Studio','llama.cpp'])
+function activity(row,settings,live=false){
+  const agent=row.agent
+  if(!agent) return
+  const steps=linkedSteps(agent.steps)
+  if(!live && !steps.length && !agent.usage && !agent.startedAt && !agent.stepCount)
+    return settings?{execution:settings}:undefined
+  const host=agentHost(row),out={steps,files:[],stepCount:steps.length}
+  if(settings) out.execution=settings
+  if(agent.usage) out.usage=runUsage(agent.usage)
+  if(agent.modelLed===true) out.modelLed=true
+  if(host===baseId || uuid(host)) out.host=host
+  const provider=typeof agent.provider==='string' && agent.provider.split(' · ',1)[0]
+  if(providers.has(provider)) out.provider=provider
+  for(const key of ['rounds','elapsedMs','inputWaitMs'])
+    if(Number.isSafeInteger(agent[key]) && agent[key]>=0) out[key]=agent[key]
+  if(Number.isSafeInteger(agent.stepCount) && agent.stepCount>steps.length) out.stepCount=agent.stepCount
+  if(typeof agent.startedAt==='string' && Number.isFinite(Date.parse(agent.startedAt)))
+    out.startedAt=new Date(agent.startedAt).toISOString()
+  return out
+}
+const requested=row=>row.requestedTarget!==row.target && (row.requestedTarget===baseId || uuid(row.requestedTarget))?
+  row.requestedTarget:undefined
+// Progress belongs to the current state snapshot. Only finished activity
+// goes in the paged transcript, so ticks cannot invalidate an in-flight page.
 const cache=new WeakMap()
 function answer(row,state){
-  if(active(state)) return state==='waiting'?'Waiting for input.':'Running on the other device.'
+  // A live task has no assistant reply yet. Its current stage comes from state.
+  if(active(state)) return state==='waiting'?'Waiting for input.':''
   if(state==='stopped') return 'Stopped.'
   if(row.engine?.name==='tmux' || row.liveQuery?.kind==='tmux' || row.agent?.steps?.some(step=>step.tool==='live.tmux'))
     return 'Check tmux on the original device.'
@@ -74,7 +104,7 @@ function answer(row,state){
 }
 
 function visible(sessions,row){
-  const {chatId,turnId,target}=row
+  const {chatId,turnId,target}=row,requestedTarget=requested(row)
   const raw=row.jobId || row.offerId?sessions.summary(row,true).state:row.state
   const state=raw==='queued'?'running':raw
   const last=cache.get(row)
@@ -83,10 +113,12 @@ function visible(sessions,row){
   const settings=execution(row.agent?.execution)
   if(last && last.time===time && last.text===row.text && last.value.reply===reply && last.value.state===state &&
       JSON.stringify(last.value.agent?.execution)===JSON.stringify(settings) &&
-      last.value.target===target && last.value.luma===luma && last.value.chatId===chatId && last.value.turnId===turnId)
+      last.value.target===target && last.value.requestedTarget===requestedTarget && last.value.luma===luma &&
+      last.value.chatId===chatId && last.value.turnId===turnId)
     return last
+  const agent=active(state)?settings && {execution:settings}:activity(row,settings)
   const value={chatId,turnId,text:requestText(row.text),reply,state,updatedAt:new Date(time).toISOString(),target,luma,
-    ...(settings?{agent:{execution:settings}}:{})}
+    ...(requestedTarget?{requestedTarget}:{}),...(agent?{agent}:{})}
   const digest=createHash('sha256').update(JSON.stringify(value)).digest('base64url')
   const entry={value,digest,text:row.text,time,runningSince:active(state)?time:undefined}
   cache.set(row,entry)
@@ -133,6 +165,75 @@ export function linkedTurnForControl(sessions,self,chatId,turnId){
   const row=linkedControls(sessions,self,link.other).get(chatId)
   requireThat(row && row.turnId===turnId,409,'The linked task changed. Refresh the chat and try again.')
   return row
+}
+
+// Browser and local app controls, shared screens and job grants belong to
+// the initiating sender. Never turn one of them into a plain "Approve".
+function review(sessions,self,row,prompt){
+  const {hub}=sessions
+  if(!hub.agent?.canConfigure(self) || row.browserStart || prompt.localButton || prompt.liveTab ||
+    prompt.browserMode || prompt.origin || prompt.website ||
+    !['question','manual','approval','computer'].includes(prompt.kind)) return
+  const devices=hub.devices(self),target=devices.find(d=>d.id===row.target)
+  if(!target || target.shared || target.accountId!=='owner' || target.platform==='web') return
+  const {id,kind,message,action,machineId,nativeStep}=prompt
+  if(kind==='approval' && (!action || sensitive(message) || sensitive(action))) return
+  const result={id,kind,message}
+  if(machineId){
+    if(!target.online || machineId!==target.id || requested(row)) return
+    // The same host has different display names in its two owner views.
+    Object.assign(result,{machineId,machine:target.name})
+  }else if(prompt.machine){
+    // A workflow can ask to change provider on a different machine.
+    // Don't guess which target an ambiguous label refers to.
+    const matches=hub.devices(row.self).filter(d=>!d.shared && d.platform!=='web' && d.name===prompt.machine)
+    if(matches.length!==1) return
+    result.machine=devices.find(d=>d.id===matches[0].id)?.name
+    if(!result.machine) return
+  }
+  if(action) result.action=action
+  if(nativeStep) result.nativeStep=true
+  if(kind==='computer') result.canRequestScreen=false
+  return result
+}
+
+export function linkedSession(sessions,self,row,handoffId){
+  const marker=sessions.handoffs.view(row)
+  const prompt=marker && !row.browserStart && marker.kind!=='browser' && sessions.handoffs.view(row,true)
+  const allowed=prompt && review(sessions,self,row,prompt)
+  if(handoffId!==undefined) requireThat(allowed && allowed.id===handoffId,409,
+    'The linked request changed. Refresh the chat and review the current step.')
+  const {chatId,turnId,target,updatedAt}=row,requestedTarget=requested(row)
+  const jobId=row.agent?.pending||row.jobId
+  const job=jobId && sessions.hub.data.jobs.find(j=>j.id===jobId && j.from===row.self)
+  const pending=job?.status==='pending' && !job.approvedUntil
+  const agent=activity(row,execution(row.agent?.execution),true)
+  if(agent){
+    agent.live=true
+    agent.serial=sessions.events.serial(row)
+    if(allowed) agent.handoff=handoffId?allowed:{id:allowed.id,kind:allowed.kind}
+  }
+  const delegated=row.delegating && sessions.delegates(row).some(child=>child.needsInput)
+  const linkedReview=pending || delegated || marker && !allowed
+  const detail=linkedReview?'Review this step on the machine where the task started.':marker?'Waiting for your input':
+    delegateActivity(row,job) || (job?.status==='running'?'Running on the machine':job?'Waiting for the machine':'Working on your request')
+  return {chatId,turnId,target,updatedAt,detail,luma:row.luma===true,state:active(row.state)?row.state:'waiting',
+    linked:true,linkedControl:true,...(row.browserStart?{linkedStopOnly:true,browserStart:true}:{}),
+    ...(linkedReview?{linkedReview:true}:{}),
+    ...(requestedTarget?{requestedTarget}:{}),...(agent?{agent}:{})}
+}
+
+// Rebuild only from admitted, public turns. A client can be stale and its
+// context may contain private references, local terminals or job results.
+export function linkedContext(sessions,self,prior){
+  const turns=[]
+  for(const row of sharedRows(sessions,self,prior.self)){
+    if(row.chatId!==prior.chatId) continue
+    const {value}=visible(sessions,row)
+    turns.push('User: '+value.text+(row===prior?'':'\nLuma: '+value.reply))
+    if(turns.length===4) break
+  }
+  return turns.reverse().join('\n')
 }
 
 // Keep flags with the sender that owns the turn. A linked owner can see
@@ -187,7 +288,7 @@ export function archiveChat(sessions,self,data){
 export function historyState(sessions,self){
   const ids=new Set(sessions.hub.data.chatArchives?.[self])
   const view=linkedHistory(sessions,self,ids)
-  return {archivedChatIds:[...ids],...(view?{linkedChatRevision:view.revision}:{})}
+  return {archivedChatIds:[...ids],...(view?{linkedChatRevision:view.revision,linkedChatSessions:view.live}:{})}
 }
 
 export function linkedHistory(sessions,self,archives){
@@ -196,7 +297,7 @@ export function linkedHistory(sessions,self,archives){
   const {other,scope}=link
   const controls=linkedControls(sessions,self,other)
   const archived=archives && new Set(sessions.hub.data.chatArchives?.[other])
-  const rows=[],older=new Map(),newer=new Map(),ordinals=new Map()
+  const rows=[],live=[],older=new Map(),newer=new Map(),ordinals=new Map()
   const anchors=[],hash=createHash('sha256').update(JSON.stringify(['luma.history.v1',...scope]))
   // Source order is admission order. A long task can finish later than its
   // neighbors, and device clocks need not agree. Supply both local anchors.
@@ -212,6 +313,7 @@ export function linkedHistory(sessions,self,archives){
       const {value,digest}=visible(sessions,row),after=newer.get(chatId)
       const item={...value,order,...(after?{after}:{})}
       if(controls.get(chatId)===row){
+        if(archives) live.push(linkedSession(sessions,self,row))
         item.linkedControl=true
         if(row.browserStart) item.linkedStopOnly=true
         hash.update(row.browserStart?'stop':'steer')
@@ -230,7 +332,7 @@ export function linkedHistory(sessions,self,archives){
       hash.update(JSON.stringify([row.order,before,row.after]))
     }
   }
-  return {revision:hash.digest('base64url'),rows}
+  return {revision:hash.digest('base64url'),rows,live}
 }
 
 export function readLinkedHistory(sessions,self,{revision,offset,...rest}){

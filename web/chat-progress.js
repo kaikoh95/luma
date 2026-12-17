@@ -1,5 +1,6 @@
 // Loaded on demand only for coordinators that advertise live Agent turns.
 // A watch response can update this view, never the transcript or an action.
+import {linkedProgress} from './chat-history.js'
 import {runStream} from './run-stream.js'
 import {syncChecks} from './agent-files.js'
 
@@ -55,7 +56,7 @@ export function chatProgress({content,read,finish}){
   }
   function follow(session,scope,placeholder,targets){
     if(!session || !placeholder?.isConnected) return stop()
-    const identity=JSON.stringify([scope,session.chatId,session.turnId])
+    const identity=JSON.stringify([scope,session.chatId,session.turnId,!!session.linked])
     if(key!==identity){
       stop()
       key=identity
@@ -63,15 +64,15 @@ export function chatProgress({content,read,finish}){
       audience=Array.isArray(scope)?scope:JSON.parse(scope)
     }
     if(!allowed(session)) return stop()
-    stream.follow(session)
+    if(!session.linked) stream.follow(session)
     if(ended) return
     if(slot!==placeholder && slot?.classList.contains('bubble')) slot.hidden=false
     slot=placeholder
     devices=targets
     // State refreshes and watches may arrive in either order. Keep the newest
     // stage attached even if an ordinary state read recreated the answer.
-    if(!latest || session.agent.serial>latest.cursor){
-      latest={session,cursor:session.agent.serial,events:[]}
+    if(!latest || session.agent.serial>latest.cursor || session.linked && session.detail!==latest.session.detail){
+      latest=session.linked?linkedProgress(session):{session,cursor:session.agent.serial,events:[]}
     }
     draw()
   }

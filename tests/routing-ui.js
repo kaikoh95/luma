@@ -51,13 +51,16 @@ try{
   assert.equal(path(),'/advanced')
   await page.reload()
   await page.locator('#advanced-machine').waitFor()
-  assert.equal(await page.locator('dialog.session-view').count(),0)
+  assert.equal(await page.locator('.session-view').count(),0)
+  assert.equal(await page.locator('#advanced-tmux').evaluate(el=>el.open),false)
   await page.setViewportSize({width:1494,height:800})
   const width=async selector=>{
     const box=await page.locator(selector).boundingBox()
     assert(box.width>1150 && box.x>235 && box.x<276,JSON.stringify(box))
   }
-  await width('.session-view')
+  await width('#advanced-tmux')
+  await page.click('#advanced-tmux>summary')
+  await page.locator('#advanced-tmux .session-view').waitFor()
   await page.evaluate(()=>window.lumaNavigate('accounts'))
   await click('dest-edit')
   await page.selectOption('#dest-action','note')

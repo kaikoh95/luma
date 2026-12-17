@@ -91,10 +91,12 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
   async function inspect(host){
     syncInventory()
     const access=inventoryAccess()
-    if(!access || !host?.isConnected || inventory || document.hidden || $('#dialog').open) return
+    const panel=host?.closest('details')
+    if(!access || !host?.isConnected || !panel?.open || inventory || document.hidden || $('#dialog').open) return
     const {target,sessionId,key}=access
+    host.replaceChildren()
     const entry=inventory={events:new AbortController()}
-    const active=entry.active=()=>inventory===entry && host.isConnected && !document.hidden && !$('#dialog').open && inventoryAccess()?.key===key
+    const active=entry.active=()=>inventory===entry && host.isConnected && panel.open && !document.hidden && !$('#dialog').open && inventoryAccess()?.key===key
     if(sessionId) entry.expiry=setTimeout(syncInventory,Math.max(1,access.until-Date.now()+1))
     const {signal}=entry.events
     window.addEventListener('pagehide',dismissInventory,{signal})
@@ -144,7 +146,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
       else close()
     }catch{
       if(active()) host.textContent='Could not load sessions. Refresh Luma and try again.'
-      close()
+      else close()
     }
   }
   const label=id=>{

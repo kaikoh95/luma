@@ -44,6 +44,16 @@ function readerLabel(step){
   return labels?{title:labels[0],detail:'Luma Browser · '+labels[index]}:{title:'Browser task',
     detail:'Browser task'+['',' started',' completed',' stopped'][index]}
 }
+// A linked owner can follow the operations without receiving the other
+// sender's file names, connector titles, arguments, receipts or job IDs.
+export function linkedSteps(steps){
+  if(!Array.isArray(steps)) return []
+  return steps.slice(-32).filter(s=>['running','done','failed'].includes(s?.state)).map(step=>{
+    const label=step.tool==='browser'||step.tool==='liveBrowser'?readerLabel(step):
+      {title:tools.get(step.tool)||'Tool'}
+    return {...label,state:step.state,...(targetId(step.target)?{target:step.target}:{})}
+  })
+}
 const progress=new Set(['Preparing the workspace','Checking missing deliverables','Running the selected agent',
   'Using a native tool','Reviewing tool results','Review the request on the paired machine',
   'Checking the result','Reviewing a failed step','Planning your request'])

@@ -648,7 +648,7 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     syncImport()
     if(picking?.suspended) void resumePicker()
     controls()
-    const agent=turn?.agent
+    const agent=turn?.linked && turn.agent?{...turn.agent,steps:Array.isArray(turn.agent.steps)?turn.agent.steps:[],files:[]}:turn?.agent
     const working=['running','queued'].includes(turn?.state)
     const live=working || turn?.state==='waiting'
     const step=agent?.pending && agent.steps.find(s=>s.jobId===agent.pending)

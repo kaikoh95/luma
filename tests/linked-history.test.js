@@ -9,6 +9,7 @@ import {ChatSessions} from '../hub/sessions.js'
 import {CloudTasks} from '../hub/cloud.js'
 import {Metrics} from '../hub/metrics.js'
 import {checkLinkedTurn} from '../hub/linked-history.js'
+import {fixture as cloudFixture} from './cloud-fixture.js'
 
 const hex=()=>randomBytes(16).toString('hex')
 const untilRemoved=Date.UTC(9999,11,31)
@@ -229,7 +230,11 @@ for(const origin of ['mac','web']) test('linked steering from the other owner re
   const update=turn({chatId,text:'Shorten the outline',steer:true,previousTurnId:turnId,background:true,linked:true,
     context:'Unverified client transcript'})
   assert.equal(page(viewer).rows[0].linkedControl,true)
-  for(const op of ['approve','respond','status','forget','pause','watch']){
+  const status={...stop,op:'status'}
+  assert.deepEqual(sessions.handle(viewer,status),{session:hub.state(viewer).linkedChatSessions[0]})
+  assert.throws(()=>sessions.handle(viewer,{...status,self:sender}),{status:400})
+  assert.throws(()=>sessions.handle(viewer,{...status,handoffId:randomUUID()}),{status:409})
+  for(const op of ['approve','respond','forget','pause','watch']){
     assert.throws(()=>sessions.handle(viewer,{...stop,op}),{status:400})
   }
   assert.throws(()=>sessions.handle(viewer,{...stop,self:sender}),{status:400})
@@ -271,6 +276,9 @@ test('linked actions revalidate the live owner binding, admission order and visi
   const update=turn({chatId,steer:true,previousTurnId:turnId,linked:true,background:true})
   const denied=async(self,status)=>{
     assert.throws(()=>sessions.handle(self,stop),{status})
+    assert.throws(()=>sessions.handle(self,{...stop,op:'status'}),{status})
+    assert.throws(()=>sessions.handle(self,{...stop,op:'respond',handoffId:randomUUID(),decision:'approve'}),{status})
+    assert(!hub.state(self).linkedChatSessions?.some(row=>row.turnId===turnId))
     await assert.rejects(sessions.ask(self,update),{status})
     assert(!controller.signal.aborted)
   }
@@ -332,6 +340,143 @@ test('a linked stop withdraws a pending device request without returning its job
   assert.deepEqual(sessions.handle('mac',{op:'stop',chatId,turnId,linked:true}),{ok:true})
   assert.equal(hub.data.jobs[0].status,'cancelled')
   assert.equal(page('mac').rows[0].state,'stopped')
+})
+
+async function ownerAgent(t){
+  const f=await cloudFixture({hostPlatform:'macos'})
+  t.after(f.close)
+  const {hub,cloud}=f,{sessions}=hub
+  hub.ai.agentModel=()=>({name:'Codex agent',provider:'ollama',local:true,enabled:true})
+  sessions.grace=1
+  const web=await f.pair('owner','web')
+  hub.data.cloud.machineId=hex()
+  assert.equal(cloud.workspace.run(hub.clipOwner(web.id),{op:'bind',pool:hex(),
+    access:randomBytes(64).toString('base64url')}).status,200)
+  const mac={id:'mac',call:async(op,input)=>{
+    const response=await fetch(f.origin+'/v1/'+op,{headers:{authorization:'Bearer '+f.token,'content-type':'application/json'},
+      ...(input?{method:'POST',body:JSON.stringify(input)}:{})})
+    if(!response.ok) throw Object.assign(Error('Desktop request rejected'),{status:response.status})
+    return response.json()
+  }}
+  const history=async viewer=>{
+    const {linkedChatRevision:revision}=await viewer.call('state')
+    return viewer.call('sessions',{op:'history',revision,offset:0})
+  }
+  const prompts=[],responses=[]
+  hub.agent.run=async(self,task,row)=>{
+    prompts.push(task)
+    const step={tool:'files.read',title:'hidden-title',detail:'hidden-result',target:'mac',state:'done'}
+    const review={tool:'askUser',title:'hidden-question',state:'running'}
+    row.agent={steps:[step,review],files:[{name:'hidden-file'}],provider:'Codex agent',rounds:1,execution:{model:'gpt-5'},
+      usage:{calls:1,input:300,extra:'hidden-usage'},startedAt:new Date().toISOString(),recovery:'hidden-context'}
+    sessions.mark(row,'running','Planning step 1')
+    hub.save()
+    if(task.text==='Replacement') return {reply:'Updated.'}
+    const kind=task.text
+    const input=kind==='question'?{kind,message:'Choose a hidden-colour.'}:
+      kind==='manual'?{kind,nativeStep:true,message:'Check the open window on your Mac.'}:
+      kind==='browser'?{kind:'approval',origin:'https://example.org',message:'Review the hidden-page.',action:'Open hidden-page'}:
+      {kind:'approval',nativeStep:true,message:'Confirm hidden-action.',action:'Choose hidden-action'}
+    responses.push(await sessions.handoffs.request(row,input,sessions.signal()))
+    review.state='done'
+    return {reply:'Received.'}
+  }
+  return {hub,mac,web,history,prompts,responses}
+}
+
+for(const origin of ['mac','web']) test('only the linked owner reviews exact live requests from '+origin+' with bounded public activity',async t=>{
+  const {hub,web,mac,history,responses}=await ownerAgent(t)
+  const [sender,viewer]=origin==='mac'?[mac,web]:[web,mac]
+  const req=turn({text:'question',background:true,agent:true})
+  const {chatId,turnId}=req,ref={chatId,turnId,linked:true}
+  const {session}=await sender.call('ask',req)
+  const marker=session.agent.handoff
+  const initial=await history(viewer)
+  const snapshot=await viewer.call('state')
+  const [live]=snapshot.linkedChatSessions
+  assert.equal(live.linkedControl,true)
+  assert.equal(live.detail,'Waiting for your input')
+  assert.equal(live.agent.provider,'Codex agent')
+  assert.deepEqual(live.agent.handoff,marker)
+  assert.deepEqual(live.agent.steps,[{title:'Read text',state:'done',target:'mac'},{title:'Question',state:'running'}])
+  assert.equal(live.agent.usage.input,300)
+  const status={...ref,op:'status'}
+  const summary=await viewer.call('sessions',status)
+  assert.deepEqual(summary.session.agent.handoff,marker)
+  assert.doesNotMatch(JSON.stringify([live,summary,initial]),/hidden-/)
+  const row=hub.sessions.rows[0]
+  row.agent.rounds=2
+  row.agent.usage.calls=2
+  hub.save()
+  const refreshed=await viewer.call('state')
+  assert.equal(refreshed.linkedChatRevision,initial.revision)
+  assert.equal(refreshed.linkedChatSessions[0].agent.rounds,2)
+  const handoffId=marker.id
+  const full=await viewer.call('sessions',{...status,handoffId})
+  assert.equal(full.session.agent.handoff.message,'Choose a hidden-colour.')
+  const respond={...ref,op:'respond',handoffId,decision:'answer',answer:'Blue'}
+  for(const change of [{handoffId:randomUUID()},{turnId:randomUUID()},{self:sender.id},{answer:'password: sample'}])
+    await assert.rejects(viewer.call('sessions',{...respond,...change}))
+  assert.deepEqual(responses,[])
+  assert.deepEqual(await viewer.call('sessions',respond),{ok:true})
+  await assert.rejects(viewer.call('sessions',respond))
+  assert.deepEqual(responses,[{decision:'answer',answer:'Blue'}])
+  assert.deepEqual((await viewer.call('state')).linkedChatSessions,[])
+  const final=await history(viewer)
+  assert.notEqual(final.revision,initial.revision)
+  const receipt=final.rows[0]
+  assert.equal(receipt.state,'complete')
+  assert.equal(receipt.agent.steps.at(-1).state,'done')
+  assert.equal(receipt.agent.usage.calls,2)
+  assert.doesNotMatch(JSON.stringify(final),/hidden-|Blue|handoff/)
+})
+
+test('linked steering rechecks the exact manual step and carries verified mixed history without private details',async t=>{
+  const {hub,web,mac,prompts,responses}=await ownerAgent(t)
+  const req=turn({text:'manual',background:true,agent:true}),{chatId}=req
+  hub.sessions.rows.push(stored(web.id,{chatId,text:'Earlier web turn',reply:'Earlier reply'}),
+    stored(mac.id,{chatId,text:'Prior @Note[Trip]\n\nLuma references\n@Note[Trip] →\nhidden-note',reply:'First answer'}))
+  const {session}=await mac.call('ask',req)
+  const ref={linked:true,chatId,turnId:req.turnId,op:'status',handoffId:session.agent.handoff.id}
+  const read=await web.call('sessions',ref)
+  const machine=(await web.call('state')).devices.find(d=>d.id==='mac')
+  assert.equal(read.session.agent.handoff.machine,machine.name)
+  const replacement=turn({...req,turnId:randomUUID(),text:'Replacement',steer:true,linked:true,
+    previousTurnId:req.turnId,previousHandoffId:ref.handoffId,context:'hidden-injected'})
+  await assert.rejects(web.call('ask',{...replacement,previousHandoffId:randomUUID()}),{status:409})
+  await assert.rejects(web.call('ask',{...replacement,target:web.id}))
+  assert.equal((await web.call('sessions',ref)).session.agent.handoff.id,ref.handoffId)
+  const result=await web.call('ask',replacement)
+  assert.equal(result.reply,'Updated.')
+  assert.match(prompts[1].context,/First answer[\s\S]*Earlier web turn[\s\S]*Earlier reply[\s\S]*manual[\s\S]*Check the open window/)
+  assert.match(prompts[1].context,/No approval or completion was recorded/)
+  assert.doesNotMatch(prompts[1].context,/hidden-/)
+  assert.deepEqual(responses,[])
+  assert.equal((await web.call('ask',replacement)).reply,'Updated.')
+  assert.equal(prompts.length,2)
+})
+
+test('an owner can respond to a linked native approval but cannot transfer browser controls',async t=>{
+  const {mac,web,responses}=await ownerAgent(t)
+  for(const text of ['approval','browser']){
+    const {session}=await mac.call('ask',turn({text,background:true,agent:true}))
+    const {chatId,turnId}=session,ref={linked:true,chatId,turnId,handoffId:session.agent.handoff.id}
+    const [live]=(await web.call('state')).linkedChatSessions
+    const response={...ref,op:'respond',decision:'approve'}
+    if(text==='approval'){
+      assert.equal(live.agent.handoff.id,ref.handoffId)
+      const {session:review}=await web.call('sessions',{...ref,op:'status'})
+      assert.equal(review.agent.handoff.action,'Choose hidden-action')
+      assert.deepEqual(await web.call('sessions',response),{ok:true})
+    }else{
+      assert.equal(live.linkedReview,true)
+      assert.equal(live.agent.handoff,undefined)
+      await assert.rejects(web.call('sessions',{...ref,op:'status'}),{status:409})
+      await assert.rejects(web.call('sessions',response),{status:409})
+      await mac.call('sessions',{chatId,turnId,op:'stop'})
+    }
+  }
+  assert.deepEqual(responses,[{decision:'approve'}])
 })
 
 test('pending device actions block new turns, and committed or retired IDs cannot be replayed across the link',async t=>{

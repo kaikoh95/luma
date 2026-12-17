@@ -85,6 +85,10 @@ await portalFixture(async({page,hub,web,cloud,open,other,chats,history,refresh,s
   }
   await choose(active.text)
   assert(await panel.locator('.la-stop').isHidden() && await panel.locator('.la-steer').isHidden())
+  await panel.locator('.la-compose textarea').fill('Check this request')
+  assert(await panel.getByRole('button',{name:'Queue follow-up'}).isHidden())
+  assert(await panel.getByRole('button',{name:'Send to Luma'}).isDisabled())
+  await panel.locator('.la-compose textarea').fill('')
   assert(!operations.length && !asks.length)
   assert.equal(history().revision,before)
   await choose(second.text)
@@ -148,7 +152,7 @@ await portalFixture(async({page,hub,web,cloud,open,other,chats,history,refresh,s
   assert(!operations.some(action=>[first,second,active].some(row=>row.turnId===action.turnId)))
   assert.equal(asks.length,2)
 
-  // A live worker with the same owner now permits exact Stop or Steer.
+  // A live worker with the same owner permits exact controls and follow-ups.
   // Keep the coordinator and encrypted transport real. Only the model is synthetic.
   const running=text=>{
     const row=desktop(text,'')
@@ -158,9 +162,11 @@ await portalFixture(async({page,hub,web,cloud,open,other,chats,history,refresh,s
   }
   const live=running('Plan a walk'),floating=running('Prepare a checklist')
   const browser=running('Review the garden'),dismiss=running('Review my calendar')
-  const stale=running('Sort the receipts')
+  const stale=running('Sort the receipts'),queued=running('Plan a picnic')
+  queued.agent={provider:'Codex agent',steps:[{tool:'files.read',state:'running',target:'mac',
+    title:'Private step title',detail:'Private file contents'}],files:[]}
   browser.browserStart=true
-  hub.agent.authorize=()=>({canConfigure:true})
+  hub.ai.agentModel=()=>({name:'Codex agent',provider:'ollama',local:true,enabled:true})
   hub.agent.run=async(self,{text})=>({action:'chat',reply:'Revised plan for '+text})
   const checkSteer=(row,text)=>{
     const request=asks.at(-1)
@@ -196,7 +202,8 @@ await portalFixture(async({page,hub,web,cloud,open,other,chats,history,refresh,s
   await open(live.chatId)
   await page.locator('#session-stop').waitFor()
   await page.fill('#text','Include the coast')
-  assert(await page.isHidden('#session-queue'))
+  assert(await page.isVisible('#session-queue') && await page.isEnabled('#session-queue'))
+  assert.equal(await page.textContent('#session-queue'),'Queue')
   await page.click('#ask .la-more')
   await page.click('#session-steer')
   await page.click('#session-queue')
@@ -211,6 +218,14 @@ await portalFixture(async({page,hub,web,cloud,open,other,chats,history,refresh,s
   checkStop(browser)
   await page.click('.la-launch')
   await choose(floating.text)
+  assert(await panel.locator('.la-tools .la-stop').isVisible())
+  assert(await panel.locator('.la-steer').isHidden())
+  await panel.locator('.la-compose textarea').fill('Check the list again')
+  await panel.getByRole('button',{name:'Queue follow-up'}).click()
+  await panel.locator('.la-queued').getByText(/Check the list again/).waitFor()
+  assert(!asks.some(request=>request.chatId===floating.chatId))
+  await panel.locator('.la-cancel-queue').click()
+  await panel.locator('.la-more').click()
   await panel.locator('.la-steer').click()
   await panel.locator('textarea').fill('Only three items')
   await panel.getByRole('button',{name:'Steer this chat'}).click()
@@ -226,5 +241,88 @@ await portalFixture(async({page,hub,web,cloud,open,other,chats,history,refresh,s
   assert.deepEqual(chats.messages(browser.chatId),[])
   assert.deepEqual(chats.messages(dismiss.chatId),[])
   assert.deepEqual(chats.messages(live.chatId).map(m=>m.text),['Include the coast','Revised plan for Include the coast'])
+
+  // Progress can change without a transcript revision. The disclosure and
+  // queued request must stay bound to the desktop turn while it runs.
+  await panel.locator('.la-collapse').click()
+  await open(queued.chatId)
+  const activity=page.locator('#agent-log details')
+  await page.locator('#chat-live .progress-strip summary').filter({hasText:'Reading a file'}).click()
+  await activity.locator('summary').filter({hasText:'1 step'}).click()
+  await activity.locator('[data-state=running]').filter({hasText:'Read text'}).waitFor()
+  assert.doesNotMatch(await activity.innerText(),/Private/)
+  assert.doesNotMatch(await transcript.innerText(),/Running on the other device|Running on the linked computer/i)
+  const prior=asks.length
+  await page.fill('#text','List the picnic food')
+  await page.click('#session-queue')
+  await page.locator('#queued-follow-up').filter({hasText:'List the picnic food'}).waitFor()
+  const revision=hub.state(web.id).linkedChatRevision
+  queued.agent.steps[0].state='done'
+  queued.agent.steps.push({tool:'math.calculate',state:'running'})
+  await refresh()
+  assert.equal(hub.state(web.id).linkedChatRevision,revision)
+  await activity.locator('[data-state=done]').filter({hasText:'Read text'}).waitFor()
+  await activity.locator('[data-state=running]').filter({hasText:'Calculation'}).waitFor()
+  assert.equal(asks.length,prior)
+  await page.click('.la-launch')
+  await panel.locator('#agent-log summary').filter({hasText:'2 steps'}).waitFor()
+  await panel.locator('.la-queued').getByText(/List the picnic food/).waitFor()
+  await panel.locator('.la-collapse').click()
+  hub.sessions.active.delete(queued)
+  queued.agent.steps[1].state='done'
+  queued.state='complete'
+  queued.reply='The picnic has six guests.'
+  queued.updatedAt=new Date().toISOString()
+  await refresh()
+  await transcript.getByText('Portal answer '+(prior+1)).waitFor()
+  await refresh()
+  assert.equal(asks.length,prior+1)
+  const follow=asks.at(-1)
+  assert.deepEqual([follow.chatId,follow.target,follow.text],[queued.chatId,'mac','List the picnic food'])
+  assert(!follow.steer && !follow.linked && !follow.previousTurnId)
+  assert(follow.context.includes(queued.reply))
+  assert(await page.isHidden('#queued-follow-up'))
+
+  // Only the owner who retrieves this exact prompt can answer it. Use the
+  // coordinator's real handoff and replacement paths on a desktop turn.
+  const responses=[]
+  hub.sessions.grace=1
+  hub.agent.run=async(self,{text},row)=>{
+    if(self===web.id) return {reply:'Updated instructions received.'}
+    const question=text==='Choose a colour'
+    const prompt=question?{kind:'question',message:'Which colour should I use?'}:
+      {kind:'manual',nativeStep:true,message:'Check the open window on the computer.'}
+    row.agent={provider:'Codex agent',files:[],steps:[{tool:question?'askUser':'native.run',state:'running'}]}
+    responses.push(await hub.sessions.handoffs.request(row,prompt))
+    return {reply:'Colour selected.'}
+  }
+  const startOnDesktop=async text=>{
+    const {session}=await hub.sessions.ask('mac',{chatId:randomUUID(),turnId:randomUUID(),target:'mac',
+      text,agent:true,luma:true,background:true,modelFirst:true})
+    await refresh()
+    return {chatId:session.chatId,turnId:session.turnId,linked:true,handoffId:session.agent.handoff.id}
+  }
+  const question=await startOnDesktop('Choose a colour')
+  await open(question.chatId)
+  await page.locator('#handoff-message').getByText('Which colour should I use?').waitFor()
+  await page.fill('#handoff-answer','Blue')
+  await page.click('#handoff-confirm')
+  await transcript.getByText('Colour selected.').waitFor()
+  assert.deepEqual(operations.filter(op=>op.op==='respond'),[{...question,op:'respond',decision:'answer',answer:'Blue'}])
+  assert.deepEqual(responses,[{decision:'answer',answer:'Blue'}])
+  await settled()
+  const manual=await startOnDesktop('Check my window')
+  await page.click('.la-launch')
+  await choose('Check my window')
+  await panel.locator('#handoff-message').getByText('Check the open window on the computer.').waitFor()
+  await panel.locator('.la-compose textarea').fill('Switch to the checklist')
+  await panel.getByRole('button',{name:'Send follow-up'}).click()
+  await panel.getByText('Updated instructions received.').first().waitFor()
+  const replacement=asks.at(-1)
+  assert.deepEqual([replacement.chatId,replacement.previousTurnId,replacement.previousHandoffId],
+    [manual.chatId,manual.turnId,manual.handoffId])
+  assert(replacement.linked && replacement.steer)
+  assert.equal(operations.filter(op=>op.op==='respond').length,1,'A new instruction never confirms the manual step')
+  assert.deepEqual(responses,[{decision:'answer',answer:'Blue'}])
 })
-console.log('PASS linked desktop chats, portal + popup stop and steer, stale drafts and encrypted reload.')
+console.log('PASS linked desktop chats, live activity, queue delivery, owner handoffs, portal + popup controls, stale drafts and encrypted reload.')

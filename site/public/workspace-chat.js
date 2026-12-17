@@ -124,8 +124,9 @@ export function createChats({pool,key,load,save,conditional=false}){
       })
       const last=heads.get(combined.at(-1))
       if(last){
-        const {turnId,target,luma,state,updatedAt}=last
+        const {turnId,target,requestedTarget,luma,state,updatedAt,agent}=last
         linkedHeads.set(chat,{chatId:chat,turnId,target,luma,state,updatedAt,linked:true,
+          ...(requestedTarget?{requestedTarget}:{}),...(agent?{agent}:{}),
           ...(last.linkedControl===true?{linkedControl:true}:{}),...(last.linkedStopOnly===true?{linkedStopOnly:true}:{})})
       }
       messages.set(chat,combined)
@@ -277,6 +278,14 @@ export function createChats({pool,key,load,save,conditional=false}){
     },
     linkedTurns:()=>linkedHeads.values(),
     linkedTurn:chat=>linkedHeads.get(chat),
+    // A linked receipt can release the next queued message. It never
+    // substitutes for a local committed receipt or a resumable checkpoint.
+    hasLinkedReceipt(chat,id){
+      const last=linkedHeads.get(chat)
+      if(last?.state!=='complete' || last.turnId!==id || pending.some(r=>r.chat===chat)) return false
+      const answer=display.findLast(r=>r.chat===chat)
+      return answer?.role==='assistant' && !!answer.text.trim()
+    },
     hasLocal:chat=>view.some(row=>row.chat===chat),
     needsReply(chat,id){
       return view.some(r=>r.chat===chat && r.role==='user' && r.id===id) &&

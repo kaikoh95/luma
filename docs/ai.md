@@ -14,7 +14,7 @@ Use **@** for references or draw a diagram. With a coordinator provider, attach 
 
 ## When a machine needs you
 
-Open **Chats → Needs you** in the workspace where you started the task. You can leave the page and return while Luma runs on the host. To use a paired Mac, update both computers.
+Open **Chats → Needs you** in the app or its linked owner portal. Both show supported questions and approvals. For actions tied to a private tab or local device, use the original workspace. You can leave the page and return while Luma runs on the host. To use a paired Mac, update both computers.
 
 - **Approve once** lets the selected agent proceed with the displayed action. Check the machine and scope. A [supported Codex command](agent-cli.md#codex-command-reviews) waits for your decision inside the running process.
 - **I’ve done this · Continue** asks the agent to check the device again. Handle system prompts directly on the device. This button grants no new access.
@@ -81,7 +81,7 @@ Luma keeps details for up to 250 recent sessions. Older activity can appear as *
 
 1. Pick **Run on** or name an authorized machine. Try `On my Mac, open Calendar then on my laptop, set a 5 minute timer`. Substitute your devices. A name that matches multiple machines needs clarification.
 2. Check each destination and review requests in chat. Use **Schedules** to run a task later.
-3. To replace unfinished work, choose **Steer** in the active chat and send your change. On the coordinator, look in the composer’s **More actions** menu. **Queue** saves a follow-up for the end of the current turn. Use **New chat** for an independent request.
+3. In the main chat or popup, use **More actions → Steer** to replace unfinished work. Type a message and choose **Queue** to send it after the current turn finishes. Keep the app or tab where you queued it open. You can switch pages. Use **New chat** for an independent request.
 4. **Stop** cancels generation and withdraws pending work. An action already running on a machine can still finish. A previous action is not undone. Check **History** before repeating it. Pause a recurring schedule separately to prevent future runs.
 
 The coordinator keeps the conversation alive when a tab closes. Keep it awake with Luma running. The receiving device must be reachable and able to run the action. On a phone, open the web workspace and choose a paired desktop as the destination. Reopen the same chat to retrieve a result. The coordinator never automatically retries an uncertain action after a restart.

@@ -85,6 +85,26 @@ export function mergeLinkedTurns(local,linked,turnOf,expand){
 }
 
 const uuid=value=>typeof value==='string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value)
+// Only attach live progress to the matching owner, chat and current turn.
+// Never write this state into the projected transcript.
+export function linkedSession(state,head){
+  if(!head?.linked || !head.linkedControl || state?.account?.role!=='owner' || state.account.id!=='owner') return head
+  const live=state.linkedChatSessions?.find(s=>s.linked===true && s.linkedControl===true &&
+    s.chatId===head.chatId && s.turnId===head.turnId && ['queued','running','waiting'].includes(s.state))
+  return live?{...head,...live,linkedStopOnly:!!(head.linkedStopOnly || live.linkedStopOnly)}:head
+}
+
+// The original sender owns the long poll. Other clients receive coordinator
+// updates with each state snapshot, without a second stream.
+export function linkedProgress(session){
+  const {agent}=session
+  const events=(agent.steps||[]).slice(-3).filter(s=>s.title).map((step,seq)=>
+    ({seq,kind:'tool',text:step.title,target:step.target}))
+  const text=session.detail || events.at(-1)?.text || 'Working on your request'
+  if(events.at(-1)?.text!==text) events.push({seq:events.length,kind:'progress',text,target:session.target})
+  return {session,cursor:agent.serial,events}
+}
+
 // Keep explicit follow-ups local to this page. A poll, navigation or repeated
 // receipt can claim a draft only once. An exact manual wait can also
 // accept a follow-up as a new turn. It never counts as a handback.
@@ -167,6 +187,7 @@ export function recordScreenTask(list,{chatId,turnId,target,text,reply,previousT
 const phases=new Set(['queued','running','waiting','complete','failed','stopped','review'])
 const projectionRow=row=>uuid(row?.chatId) && uuid(row.turnId) &&
   (row.target==='mac' || uuid(row.target)) && phases.has(row.state) &&
+  (row.requestedTarget===undefined || row.requestedTarget==='mac' || uuid(row.requestedTarget)) &&
   (row.linkedControl===undefined || row.linkedControl===true && ['queued','running','waiting'].includes(row.state)) &&
   (row.linkedStopOnly===undefined || row.linkedStopOnly===true && row.linkedControl===true) &&
   typeof row.text==='string' && typeof row.reply==='string' && typeof row.luma==='boolean' &&
@@ -182,11 +203,16 @@ export function linkedChatFeed(){
     request=flight=undefined
     failures=retryAt=0
   }
-  async function sync(state,load,publish){
+  function identity(state){
     const version=state?.linkedChatRevision
-    const key=state?.account?.role==='owner' && state.account.id==='owner' &&
+    return state?.account?.role==='owner' && state.account.id==='owner' &&
       typeof version==='string' && /^[a-zA-Z0-9_-]{43}$/.test(version) &&
       JSON.stringify([state.self,state.pool?.coordinatorId,state.pool?.id,state.cloud?.machineId])
+  }
+  const current=state=>!!revision && revision===state?.linkedChatRevision && scope===identity(state)
+  async function sync(state,load,publish){
+    const version=state?.linkedChatRevision
+    const key=identity(state)
     if(!key || scope!==key){
       const visible=!!revision
       clear()
@@ -211,7 +237,9 @@ export function linkedChatFeed(){
           for(const row of page.rows){
             if(!projectionRow(row) || seen.has(row.turnId)) throw Error()
             seen.add(row.turnId)
-            rows.push(row)
+            // Older coordinators sent a placeholder as a live assistant reply.
+            // Never present that as a message or send it back as context.
+            rows.push(['queued','running','waiting'].includes(row.state)?{...row,reply:''}:row)
           }
           if(page.next===undefined) break
           if(!page.rows.length || page.next!==rows.length) throw Error()
@@ -233,7 +261,7 @@ export function linkedChatFeed(){
     })()
     return flight
   }
-  return {sync,clear}
+  return {sync,clear,current}
 }
 
 // Never serialize a portal message into desktop storage. An owner can write
@@ -261,15 +289,17 @@ export function projectPortalChats(list,rows,changed){
     if(!other.length && !chat.items.some(item=>item.linked)){result.push(chat);continue}
     const local=chat.items.filter(item=>!item.linked)
     const items=mergeLinkedTurns(local,other,item=>item.turnId,
-      ({turnId,target,text,reply,state:phase,luma,updatedAt,agent,linkedControl,linkedStopOnly})=>[
-        {turnId,target,text,reply,phase,luma,updatedAt,linked:true,received:true,model:'Portal',
+      ({turnId,target,requestedTarget,text,reply,state:phase,luma,updatedAt,agent,linkedControl,linkedStopOnly})=>[
+        {turnId,target,text,reply,phase,luma,updatedAt,linked:true,received:!['queued','running','waiting'].includes(phase),model:'Portal',
+          ...(requestedTarget?{requestedTarget}:{}),...(agent?{agent}:{}),
           ...(linkedControl===true?{linkedControl:true}:{}),...(linkedStopOnly===true?{linkedStopOnly:true}:{}),
           ...(agent?.execution?{linkedExecution:agent.execution}:{})}
       ])
     if(!items.length) continue
     const last=items.at(-1)
     if(!local.length || last.linked){
-      chat.target=last.target
+      // Rebuilding the same linked turn must preserve a machine picked for a follow-up.
+      if(!chat.target || chat.items.at(-1)?.turnId!==last.turnId) chat.target=last.requestedTarget||last.target
       chat.luma=last.luma
     }
     chat.title=titleFor(items.find(m=>m.text)?.text||'Background task')
