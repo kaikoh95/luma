@@ -342,7 +342,7 @@ export function remoteHeader(key,create,go){
   return header
 }
 
-export function desktopControl(device,{session,ready,available,occupied,pending,trusted,request,view,stop,reconnect,blocked}){
+export function desktopControl(device,{session,ready,available,occupied,pending,trusted,request,view,stop,reconnect,blocked,queueSession,queueAction,chatTitle}){
   const actions=[]
   let message
   if(session){
@@ -365,7 +365,7 @@ export function desktopControl(device,{session,ready,available,occupied,pending,
     actions.push({key:'request',text:pending?'Connecting…':trusted?'Connect':'Request control',disabled:!ready||pending,run:()=>request()})
   }
   const connect=trusted && ready && !pending && actions.some(action=>action.key==='request')?()=>request(true):undefined
-  return {...device,message,actions,connect}
+  return {...device,message,actions,connect,session:queueSession||session,queueAction,chatTitle}
 }
 
 // Keep controls in place while state polls update individual machines.
@@ -385,6 +385,50 @@ export function remoteDesktops(host,go,embedded=false){
   empty.append(pair)
   host.replaceChildren(...(embedded?[]:[remoteHeader('desktops',null,go)]),description,list,empty)
   const cards=new Map()
+  const queueState=new WeakMap()
+  function showQueue(card,session,queueAction,chatTitle){
+    const panel=card.querySelector('.desktop-queue')
+    const active=session?.control
+    const tasks=session?.queue||[]
+    const rows=[...(active?[active]:[]),...tasks].map(task=>({...task,title:chatTitle?.(task.chatId)||'Desktop task'}))
+    const before=queueState.get(card)
+    const stamp=JSON.stringify([session?.id,rows,!!queueAction])
+    const state={stamp,queueAction,session}
+    queueState.set(card,state)
+    if(before?.stamp===stamp) return
+    panel.hidden=!rows.length
+    panel.replaceChildren()
+    if(!rows.length) return
+    const title=document.createElement('h3'),queue=document.createElement('ol')
+    title.textContent='Desktop queue'
+    for(const [i,row] of rows.entries()){
+      const item=document.createElement('li'),detail=document.createElement('span')
+      detail.textContent=(row.stage==='waiting'?'You have control':row.stage==='running'?'Luma has control':'Queued')+
+        ' · '+row.title+' · '+row.detail
+      item.append(detail)
+      const action=(op,label,previous)=>{
+        const button=document.createElement('button')
+        button.type='button'
+        button.textContent=label
+        button.onclick=async()=>{
+          const latest=queueState.get(card)
+          if(!button.isConnected || latest?.stamp!==stamp || button.disabled) return
+          button.disabled=true
+          try{await latest.queueAction(latest.session,op,row.chatId,previous)}
+          finally{button.disabled=false}
+        }
+        item.append(button)
+      }
+      if(queueAction){
+        if(row.stage==='running') action('takeover','Take over')
+        if(row.stage==='waiting') action('resumeGoal','Hand back')
+        if(row.stage==='queued' && rows[i-1]?.stage==='queued') action('moveGoal','Move up',rows[i-1].chatId)
+        action('stopGoal',row.stage==='queued'?'Cancel':'End task')
+      }
+      queue.append(item)
+    }
+    panel.append(title,queue)
+  }
   return machines=>{
     const ids=new Set(machines.map(machine=>machine.id))
     for(const [id,card] of cards) if(!ids.has(id)){
@@ -392,11 +436,11 @@ export function remoteDesktops(host,go,embedded=false){
       cards.delete(id)
     }
     empty.hidden=!!machines.length
-    for(const {id,name,platform,online,local,message,actions} of machines){
+    for(const {id,name,platform,online,local,message,actions,session,queueAction,chatTitle} of machines){
       let card=cards.get(id)
       if(!card){
         card=document.createElement('li')
-        card.innerHTML='<span class="remote-icon">'+icon('Monitor')+'</span><div><h2><bdi></bdi></h2><small></small><p role="status"></p></div><div class="remote-actions"></div>'
+        card.innerHTML='<span class="remote-icon">'+icon('Monitor')+'</span><div><h2><bdi></bdi></h2><small></small><p role="status"></p></div><div class="remote-actions"></div><section class="desktop-queue" hidden></section>'
         list.append(card)
         cards.set(id,card)
       }
@@ -407,7 +451,8 @@ export function remoteDesktops(host,go,embedded=false){
         const node=card.querySelector(selector)
         if(node.textContent!==copy) node.textContent=copy
       }
-      const controls=card.lastElementChild
+      showQueue(card,session,queueAction,chatTitle)
+      const controls=card.querySelector('.remote-actions')
       // Replace a button when its session changes so a stale press cannot
       // carry over to another request. Updates to copy preserve focus.
       for(const [i,{key,text,kind='primary',run,disabled=false}] of actions.entries()){

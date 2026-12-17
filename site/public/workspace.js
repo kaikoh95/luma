@@ -564,7 +564,6 @@ async function openLuma(id,turnId){
   }
   const valid=()=>source===chats && currentHistory() && !document.hidden && location.href===page && linked(row)
   if(working || !valid()) throw Error(lumaUnavailable)
-  if(assistance?.session && id!==chatId) throw Error('Finish screen control before switching chats.')
   // A delegation has no browser transcript until the owner chooses it.
   if(!row.linked && !row.luma && !source.messages(id).length){
     await lumaRequest(async version=>{
@@ -644,6 +643,17 @@ function showDesktops(){
   }
   updateDesktops(desktopCards('desktops'))
 }
+async function desktopQueueAction(live,op,chatId,before){
+  const scope=generation,current=peer
+  const valid=()=>scope===generation && current===peer && !document.hidden && available &&
+    latest?.assistance?.session?.id===live.id && live.sender===current?.id && latest.account?.role==='owner'
+  try{
+    if(!valid()) return
+    await session()
+    if(valid()) await task('assist',{op,id:live.id,target:live.target,chatId,...(before?{before}:{})})
+  }catch(error){if(valid()) notice(error.message)}
+  finally{if(valid()) void refreshState()}
+}
 function desktopCards(source='chat'){
   if(!peer || !latest || latest.self!==peer.id) return []
   const owner=latest.account.id==='owner' && latest.account.role==='owner'
@@ -653,6 +663,8 @@ function desktopCards(source='chat'){
     const session=screen?.sessionFor(d.id)
     return desktopControl(d,{
       session:session?.id===initiatedScreen?session:null,
+      queueSession:latest.assistance?.session?.target===d.id?latest.assistance.session:undefined,
+      queueAction:desktopQueueAction,chatTitle:id=>chats?.list().find(chat=>chat.id===id)?.title,
       ready:!!screen && !working && !accessRequest && screenReady() &&
         (source!=='chat' || screenDestination()===d.id || !popup && !editor.value && !inFlight(head(chatId)) && !continuation),
       trusted:screenTarget(assistance,d.id)?.trusted,blocked:desktopBlocked(screenTarget(latest.assistance,d.id)?.blocked),
@@ -3928,7 +3940,7 @@ function showChat(id,page='chat'){
   keepDraft()
   id??=blankChat()
   if(assistance?.session && id!==chatId){
-    if(screen?.taskActive && !screen.canOpenTask(id) || (handoff.manual() && manualScreen?.key && manualScreen.id===assistance.session.id))
+    if(handoff.manual() && manualScreen?.key && manualScreen.id===assistance.session.id)
       return notice('Stop screen control before switching chats.')
     const destination=destinations.get(id)||head(id)?.requestedTarget||head(id)?.target
     if(destination && destination!==(assistance.session.target||'mac')){

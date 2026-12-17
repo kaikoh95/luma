@@ -375,3 +375,10 @@ main[data-view=list] #chat-remotes:has(.live-stage):not(:has(.expanded,dialog[op
 .pt-viewer p{grid-row:3}
 .pt-viewer .pt-stop{grid-row:4;justify-self:center}
 @media print{.pt-viewer[open]{display:none}}
+
+.desktop-queue{flex:1 0 100%;min-width:0}
+.desktop-queue h3{margin:.25rem 0;font-size:.9rem}
+.desktop-queue ol{display:grid;gap:.45rem;margin:.35rem 0;padding-inline-start:1.2rem}
+.remote-desktops .desktop-queue li{display:list-item;padding:0;background:none;border:0;border-radius:0;font-size:.85rem;overflow-wrap:anywhere}
+.desktop-queue button{margin:.25rem .3rem 0 0}
+@media(pointer:coarse){.desktop-queue button{min-height:44px}}

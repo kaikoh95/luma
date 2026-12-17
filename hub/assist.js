@@ -234,7 +234,7 @@ export class Assistance {
     s.manual=true
     s.agent=s.automation=s.canAutomate=s.terminalV1=s.terminalOffer=s.inventoryV1=false
     s.plan=s.review=s.match=s.offered=null
-    if(s.task?.running || s.task?.status()?.stage==='waiting') s.task.stop()
+    if(s.chatControl || s.task?.running || s.task?.status()?.stage==='waiting' || s.task?.queue().length) s.task.stop()
   }
   expire(){
     if(this.interruption?.until<=this.now()) this.interruption=undefined
@@ -321,6 +321,8 @@ export class Assistance {
         ...(host.inventoryV1?{inventoryV1:true}:{})})
     }
     const work=visible && s.task?.status(),ended=this.ended(self)
+    const control=visible && this.taskControl(s)
+    const queue=visible && (s.task?.queue() || s.upstreamQueue)
     return {
       ...(ended?{ended}:{}),
       available:hostAvailable || !!targets.length,hostAvailable,hostPlatform:this.hub.hostPlatform,
@@ -342,8 +344,14 @@ export class Assistance {
         automation:!!s.automation,hosting,target:s.target,...(s.manual?{manual:true}:{}),
         ...(s.terminalOffer && !s.manual && hosting && !s.active?{terminalOffer:true}:{}),
         ...(s.terminalV1 && !s.manual && s.active?{terminalV1:true,terminalInline:true,...this.terminalStatus(s)}:{}),
-        ...(s.inventoryV1 && !s.manual && (s.upstream || s.active && s.remote?.inventoryV1)?{inventoryV1:true}:{}),...(work?{work}:{})}:null
+        ...(s.inventoryV1 && !s.manual && (s.upstream || s.active && s.remote?.inventoryV1)?{inventoryV1:true}:{}),...(work?{work}:{}),...(queue?.length?{queue}:{}),...(control?{control}:{})}:null
     }
+  }
+  taskControl(s){
+    const work=s.task?.status()
+    return s.chatControl?{chatId:s.chatControl.chatId,stage:s.chatControl.paused?'waiting':'running',
+      detail:s.chatControl.paused?'Waiting for handback':'Working in the approved window'}:
+      ['running','waiting'].includes(work?.stage)?work:s.upstreamControl
   }
   async dispatch(s,command,signal=s.cancel.signal){
     requireThat(!signal.aborted && s===this.session && s.active,409,'Screen session ended.')
@@ -368,16 +376,19 @@ export class Assistance {
       throw new Problem(403,'Detach tmux first.')
     let command
     const hash=v=>typeof v==='string' && /^[0-9a-f]{64}$/.test(v)
-    if(op==='frame') command={op}
-    else if(op==='locate' || op==='pressLabel'){
-      requireThat(s.agent && this.adapter.namedButtons!==false && typeof raw.label==='string' &&
+    if(op==='frame'){
+      if(raw.taskOnly===true) requireThat(raw.checkOnly===true && !s.manual && !s.taskPaused && s.agent &&
+        s.automation && this.adapter.automation && !this.attached(s) && !s.terminalBusy,403,'App tasks are off.')
+      command={op}
+    }else if(op==='locate' || op==='pressLabel'){
+      requireThat(!s.taskPaused && s.agent && this.adapter.namedButtons!==false && typeof raw.label==='string' &&
         raw.label.trim() && raw.label.length<=96 && !/[\p{C}]/u.test(raw.label),403,'Review a visible button first.')
       if(op==='pressLabel') requireThat(hash(raw.signature) && s.match?.signature===raw.signature &&
         s.match.label===raw.label && this.now()-s.match.at<30000,403,'Button changed.')
       command={op,label:raw.label,...(op==='pressLabel'?{signature:raw.signature}:{})}
       s.match=null
     }else if(op==='inspect'||op==='activate'){
-      requireThat(s.agent && s.automation && this.adapter.automation,403,'App tasks are off.')
+      requireThat(!s.taskPaused && s.agent && s.automation && this.adapter.automation,403,'App tasks are off.')
       if(op==='inspect') command={op}
       else{
         requireThat(hash(raw.scope) && hash(raw.signature) && raw.scope===s.scope &&
@@ -399,7 +410,7 @@ export class Assistance {
         result.image.startsWith('data:image/jpeg;base64,'),409,'Screen unavailable.')
       if(raw.checkOnly===true){
         if(raw.taskOnly!==true) return {ok:true}
-        requireThat(s.active && !s.manual && s.agent && s.automation && this.adapter.automation &&
+        requireThat(s.active && !s.manual && !s.taskPaused && s.agent && s.automation && this.adapter.automation &&
           !this.attached(s) && !s.terminalBusy,403,'App tasks are off.')
         s.taskCheckedAt=this.now()
         s.offered=null
@@ -446,7 +457,7 @@ export class Assistance {
     }
     const typing=op==='terminalInput'
     requireThat(terminalRef(ref) && Object.keys(data).length===(typing?5:4) && (!typing || terminalInput(data.input)) && valid(),403,'No approved terminal on this screen.')
-    requireThat(!s.terminalBusy && !s.task?.running && s.task?.status()?.stage!=='waiting' &&
+    requireThat(!s.terminalBusy && !s.chatControl && !s.task?.running && s.task?.status()?.stage!=='waiting' &&
       !s.plan && !s.review && !s.controlling,409,'Finish current input or Agent work before using tmux.')
     const state=this.terminalStatus(s)
     const attached=state?.terminalRefs?.includes(ref)??(state?.terminalRef===ref)
@@ -586,6 +597,16 @@ export class Assistance {
     }
     requireThat(s.active,403,'Wait for approval on the receiving desktop.')
     if(hosting && op==='heartbeat'){if(!s.trusted) s.host=this.now();return {ok:true}}
+    const queueOp=['stopGoal','moveGoal','takeover','resumeGoal'].includes(op)
+    if(hosting && queueOp){
+      requireThat(s.automation && !s.manual,403,'App tasks are unavailable.')
+      if(s.upstream){
+        const {chatId,before}=data
+        return this.link.send({id:s.id,active:true,until:s.until,taskControl:{op,chatId,before}})
+      }
+      requireThat(s.task,409,'The desktop task ended.')
+      return s.task.handle(data)
+    }
     requireThat(!hosting && !s.upstream,403,'Only the approved requester can control this session.')
     // A viewer can navigate away without ending their share. Check the
     // same display through the native helper so its own lock, permission
@@ -600,13 +621,14 @@ export class Assistance {
     // Do not queue input against an old picture while the peer reads a list.
     if(s.inventory?.delivered && ['input','run','plan','goal','resumeGoal'].includes(op))
       throw new Problem(409,'Wait for the session check and a fresh screen.')
-    if(['goal','stopGoal','takeover','resumeGoal'].includes(op)){
+    if(['goal','stopGoal','moveGoal','takeover','resumeGoal'].includes(op)){
       requireThat(s.automation,403,'App tasks were not approved on the sharing computer.')
       s.task??=new DesktopTask(this,s)
       return s.task.handle(data)
     }
     const capture=op==='frame' || checkOnly
-    requireThat(capture || !s.task?.running,409,'Take over the app task before sending input.')
+    requireThat(capture || !s.task?.running && (!s.chatControl || s.chatControl.paused),409,'Take over the app task before sending input.')
+    if(s.task?.status()?.stage==='waiting' || s.chatControl?.paused) requireThat(!['plan','run'].includes(op),409,'End the paused task before planning other input.')
     s.viewer=this.now()
     if(checkOnly && (this.busy || s.viewer-Math.max(s.lastFrame||0,s.lastCheck||0)<1500)) return {ok:true}
     const recheck=()=>{

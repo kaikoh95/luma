@@ -105,33 +105,51 @@ function desktopInput(service,s,guard,signal,observed){
 // Reuse the window-scoped controls of the owner's live Remotes session.
 // The model sees only ordinary labels and ephemeral indices from its read.
 export function desktopControls(service,row,revision,signal){
-  let grant,view,inspectedAt,unconfirmed
+  let grant,approvedWindow,view,inspectedAt,unconfirmed,lease,inspectionRevision
+  const uncertainActions=new Set()
+  const release=()=>{view=undefined;lease?.release();lease=undefined}
   const current=()=>{
     service?.expire()
     const s=service?.session
     if(!s || signal.aborted || s.sender!==row.self && !linkedViewer(service.hub.sessions,s.sender,row) ||
       s.target!==row.target || row.account!=='owner' ||
       s.providerRevision!==revision || !s.active || !s.agent || !s.automation || s.upstream || s.nativeTask || s.manual ||
-      !s.frameAt || service.now()-s.frameAt>=6000 || s.terminalBusy || service.attached(s) || s.inventory?.delivered ||
-      s.task?.running || s.task?.status()?.stage==='waiting' || s.plan || s.review || service.locating) return
+      !s.frameAt || s.terminalBusy || service.attached(s) || s.inventory?.delivered ||
+      s.plan || s.review || s.controlling || service.locating) return
     return s
   }
   const display=({application,controls})=>({application,controls:controls.map(({label,role,checked},index)=>
     ({ref:index+1,label,role,checked}))})
   return {
-    available:()=>!!current(),
+    available:()=>!!current(),release,
     async run(tool,input){
       const s=current()
       requireThat(s,400,'Open the selected desktop in Remotes and enable app tasks for this screen.')
-      const guard=()=>requireThat(current()===s,409,expired)
+      if(tool==='desktop.inspect') requireThat(!Object.keys(input).length,400,'Inspect takes no arguments.')
+      if(tool==='desktop.inspect' && !lease){
+        s.task??=new DesktopTask(service,s)
+        lease=await s.task.acquire(row.chatId,AbortSignal.any([signal,s.cancel.signal]))
+      }
+      if(lease?.paused) await lease.resume.promise
+      const revision=lease?.revision
+      const guard=()=>requireThat(current()===s && lease && lease===s.chatControl &&
+        !lease.paused && lease.revision===revision,400,expired)
+      guard()
       const active=AbortSignal.any([signal,s.cancel.signal])
       const request=desktopInput(service,s,guard,active)
+      let checkedAt=0
       const read=async()=>{
+        if(service.now()-Math.max(s.frameAt,checkedAt)>=4000){
+          const checked=await request(s.remote?{op:'frame',checkOnly:true,taskOnly:true,vision:false}:{op:'frame'})
+          requireThat(checked?.ok && (!s.remote || checked.taskOnly===true),400,'Wait for a fresh screen.')
+          checkedAt=service.now()
+        }
         const state=await request({op:'inspect'})
-        return {application:state?.application,scope:state?.scope,controls:validControls(state)}
+        const approved=grant===s?approvedWindow:undefined
+        return {application:state?.application,scope:state?.scope,
+          controls:validControls(state,approved?.scope,approved?.application)}
       }
       if(tool==='desktop.inspect'){
-        requireThat(!Object.keys(input).length,400,'Inspect takes no arguments.')
         view=undefined
         try{view=await read()}catch{throw new Problem(400,'The current app controls could not be read. Check the sharing desktop.')}
         if(unconfirmed && (unconfirmed.grant!==s || unconfirmed.scope!==view.scope)){
@@ -140,13 +158,17 @@ export function desktopControls(service,row,revision,signal){
         }
         unconfirmed=undefined
         grant=s
+        approvedWindow={scope:view.scope,application:view.application}
         inspectedAt=service.now()
+        inspectionRevision=revision
         return {text:JSON.stringify(display(view)),detail:'Read the current app controls'}
       }
       const target=view?.controls[input.ref-1]
-      requireThat(Object.keys(input).length===1 && Number.isSafeInteger(input.ref) && target && grant===s &&
+      requireThat(Object.keys(input).length===1 && Number.isSafeInteger(input.ref) && target && grant===s && revision===inspectionRevision &&
         service.now()-inspectedAt<6000,400,'Inspect the current app and use one of its displayed control references.')
       const before=view
+      const key=JSON.stringify([s.id,before.scope,target.role,target.label])
+      requireThat(!uncertainActions.has(key),400,'This action might already have reached the window. Verify the outcome without repeating it.')
       view=undefined
       const sameWindow=async()=>{
         const fresh=await read()
@@ -162,6 +184,7 @@ export function desktopControls(service,row,revision,signal){
           if(verified) return {text:JSON.stringify({outcome:verified.detail,...display({...before,controls:verified.controls})}),detail:verified.detail}
         }
       }catch{ /* The native input may already have reached the window. */ }
+      uncertainActions.add(key)
       unconfirmed={grant:s,scope:before.scope}
       return {uncertain:true,text:'The input outcome is uncertain. Inspect the current app before choosing your next step.',detail:'Input outcome unconfirmed'}
     }
@@ -181,7 +204,7 @@ export async function prepareDesktopButton(service,row,button,signal){
       row.account==='owner' && !row.parentChatId && !row.scheduleId && !row.agentGoalId &&
       !s.upstream && !s.nativeTask && !s.manual && s.active && s.automation && s.agent &&
       s.providerRevision && service.hub.agent.state(row.self)?.runRevision===s.providerRevision &&
-      !s.terminalBusy && !service.attached(s) && !s.inventory?.delivered && !s.task?.running &&
+      !s.terminalBusy && !s.chatControl && !service.attached(s) && !s.inventory?.delivered && !s.task?.running &&
       s.task?.status()?.stage!=='waiting' && !s.plan && !service.locating &&
       s.frameAt && service.now()-s.frameAt<6000 && service.now()<until
   }
@@ -215,12 +238,9 @@ export async function prepareDesktopButton(service,row,button,signal){
 
 // Transient work only. A takeover aborts the planner and invalidates all its
 // pending references. Handback starts with a new native inspection.
-export class DesktopTask {
-  // A one-shot request is consumed even if the native reply is lost.
-  #oneShots=new Set()
-  constructor(service,session){
-    this.service=service
-    this.s=session
+class DesktopRun {
+  constructor(service,session,oneShots,updated){
+    Object.assign(this,{service,s:session,oneShots,updated})
   }
   status(){return this.work && view(this.work)}
   get running(){return this.work?.stage==='running'}
@@ -233,47 +253,55 @@ export class DesktopTask {
       this.work.goal=''
       this.work.prior=[]
     }
+    this.updated()
   }
-  handle(data){
-    const {s,service}=this
+  validate(data){
+    const {s}=this
     const {chatId,op}=data
     const button=op==='goal'?explicitButton(data.text):undefined
     requireThat(short(chatId,96) && s.active && s.automation && s.agent && !s.upstream,403,'Enable app tasks on the sharing desktop for this session.')
     requireThat(data.vision===undefined || data.vision===false ||
       (op==='goal' && data.vision===true && s.vision===true && !s.nativeTask && !s.manual && button===undefined),
       403,'Use an approved visual task with a supported provider.')
+    if(op==='goal'){
+      requireThat(!this.oneShots.has(chatId),409,'Check the app and start a new task for another click.')
+      requireThat(short(data.text,1000) && !sensitive(data.text),400,'Enter a short task without credentials or codes.')
+      requireThat(button===undefined || permittedLabel(button),403,'Review this control yourself on the device.')
+    }
+    return button
+  }
+  handle(data,queued=false){
+    const {s,service}=this
+    const {chatId,op}=data
+    const button=this.validate(data)
     if(op!=='goal'){
       requireThat(this.work?.chatId===chatId,409,'Return to the chat that started this task.')
       if(op==='takeover'||op==='stopGoal'){
         if(op==='takeover'){
           requireThat(this.running,409,'This task is already paused.')
-          if(this.#oneShots.has(chatId)) this.stop('stopped','You have control. Check the app before requesting another click.')
+          if(this.oneShots.has(chatId)) this.stop('stopped','You have control. Check the app before requesting another click.')
           else this.stop('waiting','You have control. Return to the same window to hand back.')
         }else this.stop()
         return {ok:true,work:this.status()}
       }
       requireThat(op==='resumeGoal' && this.work.stage==='waiting',409,'Choose a paused task to resume.')
-    }else{
-      requireThat(!this.running && this.work?.stage!=='waiting',409,'End the current app task first.')
-      requireThat(!this.#oneShots.has(chatId),409,'Check the app and start a new task for another click.')
-      requireThat(short(data.text,1000) && !sensitive(data.text),400,'Enter a short task without credentials or codes.')
-      requireThat(button===undefined || permittedLabel(button),403,'Review this control yourself on the device.')
     }
     // A local Mac task is observed in person. No pixels are requested.
     // Its native Stop panel must remain alive and the helper re-inspects
     // the originally approved window before every action.
     const recent=(at,age)=>at && service.now()>=at && service.now()-at<age
     const observed=()=>s.nativeTask?s.preview && s.until>service.now():recent(s.frameAt,6000)
-    requireThat(observed(),409,'Wait for a fresh screen before starting an app task.')
+    requireThat(observed() || queued,409,'Wait for a fresh screen before starting an app task.')
     const agent=service.hub.agent
     const settings=agent.authorize(s.sender)
     requireThat(s.providerRevision && settings.runRevision===s.providerRevision,403,expired)
+    if(op==='resumeGoal') requireThat(!s.manual && !s.pendingAction && !s.controlling,409,
+      'Check the current desktop input before handing back.')
     if(op==='goal'){
-      if(button!==undefined) this.#oneShots.add(chatId)
+      if(button!==undefined) this.oneShots.add(chatId)
       this.work={chatId,goal:data.text.trim(),vision:data.vision===true,steps:0,prior:[],seen:new Set(),...(s.nativeTask?s.preview:{})}
     }else{
       this.work.prior.push('Human returned control. Verify the current view.')
-      this.work.seen.clear()
     }
     s.plan=s.review=null
     const work=this.work
@@ -363,6 +391,8 @@ export class DesktopTask {
         }
         const target=controls[ref-1]
         requireThat(target,409,expired)
+        const actionKey=JSON.stringify([target.role,target.label])
+        if(work.uncertain?.has(actionKey)) return this.stop('waiting','The earlier press may have run. Verify the result and complete this step yourself.')
         const fingerprint=createHash('sha256').update(JSON.stringify([choices,ref])).digest('hex')
         if(work.seen.has(fingerprint)) return this.stop('waiting','Paused before repeating a step. Check the app.')
         work.seen.add(fingerprint)
@@ -376,9 +406,18 @@ export class DesktopTask {
         work.detail='Step '+(work.steps+1)+' · Activating the '+target.role
         work.result=undefined
         issue='Could not confirm the press. Check the foreground app before trying again.'
+        work.uncertain??=new Set()
+        work.uncertain.add(actionKey)
         const response=await request({op:'activate',scope:work.scope,signature:target.signature})
         guard()
-        requireThat(response?.ok===true,409,expired)
+        if(response?.ok!==true){
+          if(exact) return this.stop('failed',issue)
+          // The input might have reached the receiving desktop. Inspect
+          // before the next choice, and permanently retire this action.
+          controls=await read()
+          work.prior.push('A press could not be confirmed. Do not repeat it. Verify the current view.')
+          continue
+        }
         work.steps++
         work.detail='Step '+work.steps+' · Verifying the result'
         issue='Pressed once but could not verify the result. Check the foreground app.'
@@ -387,6 +426,7 @@ export class DesktopTask {
         if(!result) return this.stop(exact?'failed':'waiting',
           'Pressed once without a visible control change. Check the result in the app.')
         issue=undefined
+        work.uncertain.delete(actionKey)
         work.result=result.detail
         if(exact) return this.stop('complete','Pressed once. '+result.detail+'.')
         work.prior.push('Pressed '+target.label+'. '+result.detail+'.')
@@ -397,5 +437,117 @@ export class DesktopTask {
       if(this.controller===controller) this.stop('failed',issue||'Could not verify this step. Check the foreground app before trying again.')
     })
     return {ok:true,work:this.status()}
+  }
+}
+
+// The connection owns the desktop queue. Queued goals hold no window or
+// action references. A promoted goal always inspects its current window.
+export class DesktopTask {
+  #pending=[]
+  #oneShots=new Set()
+  constructor(service,session){
+    Object.assign(this,{service,s:session})
+  }
+  status(){return this.current?.status()}
+  get running(){return this.current?.running===true}
+  queue(){
+    return this.#pending.map(({chatId})=>({chatId,stage:'queued',detail:'Waiting for desktop control'}))
+  }
+  stop(){
+    for(const task of this.#pending.slice()) task.cancel?.()
+    this.#pending=[]
+    this.s.chatControl?.release()
+    this.current?.stop()
+  }
+  #drain(){
+    if(!this.#pending.length || this.running || this.status()?.stage==='waiting' || this.s.chatControl ||
+      this.service.session!==this.s) return
+    const data=this.#pending.shift()
+    if(data.acquire) return data.acquire()
+    const run=this.current=this.#run()
+    try{run.handle(data,true)}
+    catch{
+      run.work={chatId:data.chatId,steps:0,stage:'failed',detail:'Could not start this task. Check desktop access.'}
+      queueMicrotask(()=>this.#drain())
+    }
+  }
+  released(){queueMicrotask(()=>this.#drain())}
+  acquire(chatId,signal){
+    requireThat(!signal.aborted && this.#pending.length<16 && !this.#pending.some(task=>task.chatId===chatId),
+      409,'The desktop queue is unavailable.')
+    return new Promise((resolve,reject)=>{
+      const task={chatId,acquire:()=>{
+        if(signal.aborted) return task.cancel()
+        const lease={chatId,revision:0,release:()=>{
+          lease.resume?.resolve()
+          signal.removeEventListener('abort',abort)
+          if(this.s.chatControl===lease) this.s.chatControl=null
+          this.released()
+        }}
+        this.s.chatControl=lease
+        resolve(lease)
+      },cancel:()=>{
+        const at=this.#pending.indexOf(task)
+        if(at>=0) this.#pending.splice(at,1)
+        signal.removeEventListener('abort',abort)
+        reject(new Problem(409,'The desktop task was cancelled.'))
+      }}
+      const abort=()=>{
+        if(this.s.chatControl?.chatId===chatId) this.s.chatControl.release()
+        else task.cancel()
+      }
+      signal.addEventListener('abort',abort,{once:true})
+      this.#pending.push(task)
+      this.#drain()
+    })
+  }
+  #run(){return new DesktopRun(this.service,this.s,this.#oneShots,()=>this.released())}
+  handle(data){
+    if(data.op==='goal'){
+      const run=this.#run()
+      run.validate(data)
+      const used=this.running || this.status()?.stage==='waiting' || this.s.chatControl || this.#pending.length
+      if(!used){
+        const result=run.handle(data)
+        this.current=run
+        return result
+      }
+      requireThat(!this.s.nativeTask && this.status()?.chatId!==data.chatId && this.s.chatControl?.chatId!==data.chatId &&
+        !this.#pending.some(task=>task.chatId===data.chatId),409,'This task already has desktop control or a queue position.')
+      requireThat(this.#pending.length<16,409,'The desktop queue is full.')
+      this.#pending.push({op:'goal',chatId:data.chatId,text:data.text,vision:data.vision})
+      return {ok:true,work:this.queue().at(-1),queue:this.queue()}
+    }
+    const lease=this.s.chatControl
+    if(lease?.chatId===data.chatId && ['takeover','resumeGoal','stopGoal'].includes(data.op)){
+      if(data.op==='takeover'){
+        requireThat(!lease.paused,409,'This task is already paused.')
+        lease.paused=true
+        lease.revision++
+        lease.resume=Promise.withResolvers()
+      }else if(data.op==='resumeGoal'){
+        requireThat(lease.paused && !this.s.pendingAction && !this.s.controlling,409,'Wait for current desktop input to finish.')
+        lease.paused=false
+        lease.resume.resolve()
+      }else lease.release()
+      return {ok:true}
+    }
+    if(data.op==='moveGoal' || data.op==='stopGoal' && this.status()?.chatId!==data.chatId){
+      const at=this.#pending.findIndex(task=>task.chatId===data.chatId)
+      requireThat(at>=0,409,'The desktop queue changed.')
+      if(data.op==='stopGoal'){
+        if(this.#pending[at].cancel) this.#pending[at].cancel()
+        else this.#pending.splice(at,1)
+      }
+      else {
+        const before=this.#pending.findIndex(task=>task.chatId===data.before)
+        requireThat(before===at-1 && before>=0,409,'The desktop queue changed.')
+        const [task]=this.#pending.splice(at,1)
+        this.#pending.splice(before,0,task)
+      }
+      return {ok:true,queue:this.queue()}
+    }
+    requireThat(this.current,409,'The desktop task ended.')
+    return this.current.handle(data)
   }
 }
