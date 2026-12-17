@@ -366,7 +366,7 @@ try {
   const headline='Your AI. Your machines. One Luma'
   assert.equal(await phone.locator('#public-home h1').textContent(),headline+'.')
   assert.match(await phone.locator('#public-home p').first().innerText(),
-    /Use Luma to take notes, delegate multi-step tasks, schedule recurring work, and share your clipboard across paired machines\./)
+    /Run and schedule AI tasks, take notes, and share your clipboard across paired machines\./)
   assert.match(await phone.locator('#multiple-agents p').first().textContent(),/New chat.*select the Luma mascot.*Chat settings/)
   assert.equal(await phone.title(),'Luma Companion | Coordinate AI agents across your machines')
   for(const [attribute,format] of [['property','og'],['name','twitter']]){
@@ -441,13 +441,13 @@ try {
   assert.ok(await phone.locator('#setup-prompt:focus').count())
   assert.equal(await phone.getAttribute('#recommended','href'),'/workspace')
   assert.match(await phone.innerText('#recommended'),/Open web workspace/)
-  assert.ok(await phone.isVisible('#all-platforms'))
-  assert.equal(await phone.innerText('#build-note'),'Use Luma in your browser. No installation needed, you just need to pair the machines you want to control.')
+  assert.equal(await phone.locator('#public-home a').count(),1)
+  assert.equal(await phone.locator('nav').getByRole('link',{name:'Downloads'}).getAttribute('href'),'/#downloads')
   signedIn=true
   await phone.goto(landing+'/?member')
   await phone.waitForSelector('#member-home')
   await assertHome()
-  assert.match(await phone.locator('#member-home').innerText(),/Mira.*multi-step tasks across paired machines.*separate chats.*schedule recurring work.*your own AI.*No Luma subscription required/s)
+  assert.match(await phone.locator('#member-home').innerText(),/Mira.*Pick up your chats and scheduled work across paired machines/s)
   assert.equal(await phone.locator('#member-home .primary').getAttribute('href'),'/workspace')
   assert(await phone.isHidden('#open-app'))
   for(const width of [320,390,768,1160]) await fits(width)
@@ -462,7 +462,7 @@ try {
     await phone.waitForSelector('#unavailable')
     await assertHome()
     assert.equal(await phone.getAttribute('#recommended','href'),'/install/'+id)
-    assert.equal(await phone.getAttribute('#all-platforms','href'),'#downloads')
+    assert.equal(await phone.locator('#public-home a').count(),1)
   }
   await phone.close()
   assert.deepEqual(errors,[])

@@ -175,28 +175,14 @@ function recommend() {
   const platform = desktopPlatform()
   const link = byId('recommended')
   if (!platform) {
-    byId('open-app').hidden = true
-    byId('member-home').querySelector('.caption').hidden = true
     link.href = '/workspace'
     link.querySelector('span').textContent = 'Open web workspace'
     link.querySelector('use').setAttribute('href','#arrow')
-    byId('build-note').textContent = byId('web-install-note').textContent
     return
-  }
-  if (platform.startsWith('linux-')) {
-    byId('open-app').hidden = true
-    byId('member-home').querySelector('.caption').hidden = true
   }
   const card = byId(platform)
   link.href = card.getAttribute('href')
   link.querySelector('span').textContent = 'Download for ' + card.querySelector('strong').textContent
-  const requirements = {
-    macos: 'Apple silicon · macOS 14 or later',
-    windows: 'Windows x64 · Unsigned ZIP',
-    'linux-x64': 'Linux x64 · Coordinator archive',
-    'linux-arm64': 'Linux Arm64 · Coordinator archive'
-  }
-  byId('build-note').textContent = requirements[platform] + ' · Free'
 }
 
 function showError(message) {
@@ -242,6 +228,7 @@ function showMember(user, provider) {
     byId('greeting-name').hidden = !greet
     home.inert = true
     byId('member-home').hidden = false
+    byId('open-app').hidden = !['macos','windows'].includes(desktopPlatform())
   }
   selectedUserEmail = user.email
   if (settings) {
@@ -291,6 +278,7 @@ function clearMember() {
   if (home) {
     byId('name').textContent = ''
     byId('member-home').hidden = true
+    byId('open-app').hidden = true
     home.inert = false
   }
 }

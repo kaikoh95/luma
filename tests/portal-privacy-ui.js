@@ -50,9 +50,9 @@ try {
       ])
       assert.equal(await downloads.getByRole('link',{name:'Instructions',exact:true}).getAttribute('href'),'/install')
       assert.match(await page.locator('#public-home p').first().textContent(),
-        /Use Luma to take notes, delegate multi-step tasks, schedule recurring work, and share your clipboard across paired machines\. No Luma subscription required\./)
+        /Run and schedule AI tasks, take notes, and share your clipboard across paired machines\./)
       assert.match(await page.locator('#member-home p').first().textContent(),
-        /multi-step tasks.*paired machines.*schedule recurring work.*your own AI.*No Luma subscription required/)
+        /Pick up your chats and scheduled work across paired machines/)
       const providers=page.getByRole('region',{name:'Bring your own AI'})
       assert.match(await providers.innerText(),/Web chats use the AI you choose on your computer.*Luma adds no AI fees.*Your provider’s rates and limits still apply/)
       assert.deepEqual(await providers.locator('li p').allTextContents(),[
