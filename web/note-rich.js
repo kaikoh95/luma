@@ -1,4 +1,4 @@
-import {universeReference} from '/universe-client.js'
+import {universeReference} from '/workflows.js'
 import {fitsNoteDocument,noteDocumentBytes,noteDocumentMessage,noteRows,noteWireBytes} from '/note-lines.js'
 
 // The textarea is the document. The editable surface is a view of its literal

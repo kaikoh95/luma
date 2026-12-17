@@ -42,14 +42,16 @@ guard="$PWD/scripts"
 (cd "$base/app" && /usr/bin/sandbox-exec -D "HOME_DIR=$home" -D "APP_DIR=$base/app" -D "STATE_DIR=$base/state" \
   -f "$guard/portal-web.sb" ./node --input-type=module -e "$verify" "$home" "$base" web)
 # Run registration, pairing, revocation and restart tests under both layers.
-mkdir -p "$base/app/site/node_modules"
+mkdir -p "$base/app/site/node_modules" "$base/app/hub" "$base/app/web"
+cp "$guard/../hub/universe-store.js" "$base/app/hub/"
+cp "$guard/../web/universe-crypto.js" "$base/app/web/"
 cp -R "$guard/../site/lib" "$guard/../site/tasks.test.js" "$guard/../site/history.test.js" "$guard/../site/package.json" "$base/app/site/"
 # Include the account test's portal and coordinator imports inside the disposable fixture.
 site/node_modules/.bin/esbuild site/account-links.test.js --bundle --platform=node --format=esm \
   --external:jose --outfile="$base/app/site/account-links.test.js" --log-level=warning
 cp -R "$guard/../site/node_modules/jose" "$base/app/site/node_modules/"
 (cd "$base/app" && TMPDIR="$base/state" /usr/bin/sandbox-exec -D "HOME_DIR=$home" -D "APP_DIR=$base/app" -D "STATE_DIR=$base/state" \
-  -f "$guard/portal-web.sb" ./node --permission --allow-fs-read="$base/app/site" --allow-fs-read="$base/state" --allow-fs-write="$base/state" --input-type=module -e 'await import("./site/tasks.test.js"); await import("./site/history.test.js"); await import("./site/account-links.test.js")')
+  -f "$guard/portal-web.sb" ./node --permission --allow-fs-read="$base/app/site" --allow-fs-read="$base/app/hub" --allow-fs-read="$base/app/web" --allow-fs-read="$base/state" --allow-fs-write="$base/state" --input-type=module -e 'await import("./site/tasks.test.js"); await import("./site/history.test.js"); await import("./site/account-links.test.js")')
 cp -X "$node" "$fixture/node"
 (cd / && /usr/bin/sandbox-exec -D "HOME_DIR=$home" -D "CONFIG=$base/cloudflared.yml" -D "CREDENTIAL=$base/tunnel.json" \
   -D "SOCKET=$base/state/portal.sock" -f "$guard/portal-tunnel.sb" "$fixture/node" --input-type=module -e "$verify" "$home" "$base" tunnel)

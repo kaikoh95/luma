@@ -586,6 +586,7 @@ export class CloudTasks {
       case 'ask': return hub.sessions.ask(self,data)
       case 'agent': return hub.agent.handle(self,data,{signal})
       case 'universeClassify': return hub.universe.classify(self,data.id)
+      case 'universeEnrollment': return hub.universe.enrollment(self,data)
       case 'sessions': return hub.sessions.handle(self,data,{signal})
       case 'inventory': return sessionInventory(hub,self,data,signal)
       case 'catalog': {

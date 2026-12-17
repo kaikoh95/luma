@@ -17,13 +17,19 @@ function fromBase64(text){
   return bytes
 }
 export const createUniverseRecovery=()=>universeEncode(crypto.getRandomValues(new Uint8Array(32)))
-export async function universeKey(recovery,scope){
+export async function universeKeyBytes(recovery,scope){
   if(typeof recovery!=='string' || recovery.length!==43 || typeof scope!=='string' || !scope)
     throw Error('Enter a Universe recovery key.')
-  const key=await crypto.subtle.importKey('raw',fromBase64(recovery),'HKDF',false,['deriveKey'])
-  return crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:encode.encode(scope),info:encode.encode('luma.universe.v1')},
-    key,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])
+  const key=await crypto.subtle.importKey('raw',fromBase64(recovery),'HKDF',false,['deriveBits'])
+  return new Uint8Array(await crypto.subtle.deriveBits({name:'HKDF',hash:'SHA-256',salt:encode.encode(scope),
+    info:encode.encode('luma.universe.v1')},key,256))
 }
+export async function importUniverseKey(data){
+  if(typeof data==='string') data=fromBase64(data)
+  if(data?.length!==32) throw Error('Invalid Universe runtime key.')
+  return crypto.subtle.importKey('raw',data,'AES-GCM',false,['encrypt','decrypt'])
+}
+export const universeKey=async(recovery,scope)=>importUniverseKey(await universeKeyBytes(recovery,scope))
 const params=(iv,kind,id)=>({name:'AES-GCM',iv,additionalData:encode.encode(JSON.stringify(['luma.universe.v1',kind,id]))})
 export async function sealUniverseBytes(key,kind,id,bytes){
   const iv=crypto.getRandomValues(new Uint8Array(12))

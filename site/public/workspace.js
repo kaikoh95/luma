@@ -4,7 +4,7 @@ import {chatRemotes} from '/chat-remotes.js'
 import {phonePreview} from '/phone-preview.js'
 import {composerFiles,checkChatSize} from '/agent-files.js'
 import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers,returnedBrowsers,browserMonitor} from '/browser-review.js'
-import {workflowLibrary,referenceSource,mentionField,promptLimit} from '/workflows.js'
+import {workflowLibrary,referenceSource,mentionField,promptLimit,universeReferences} from '/workflows.js'
 import {mountConductor,wakeLuma} from '/conductor.js'
 import {workspaceAccounts} from '/workspace-accounts.js'
 import {workspaceAgent,actionDetails,actionNames} from '/workspace-agent.js'
@@ -19,7 +19,6 @@ import {tmuxReceipt,tmuxCard,chatReply,loadSessionView} from '/tmux-card.js'
 import {renderOutputs,chatResults,chatApprovalScope,chatAvatar} from '/chat-rich.js'
 import {createChats} from '/workspace-chat.js'
 import {followUps,linkedSession,linkedChildTurn,linkedProgress,linkedChatFeed,mergeLinkedTurns,screenTaskTurn} from '/chat-history.js'
-import {universeClient,universeHttp,universeReferences} from '/universe-client.js'
 import {workspacePath,currentWorkspace} from '/workspace-routes.js'
 import * as poolAPI from '/workspace-pools.js'
 
@@ -67,9 +66,24 @@ const settings=()=>$('agent-setup').click()
 const permissions=chatProviderPicker({button:$('ask').querySelector('.la-options'),discover,settings,
   changed:refreshComposer})
 const editor=$('text')
-const universe=universeClient(universeHttp())
+let universe
+const universeRuntime={
+  status:()=>task('universeEnrollment',{op:'status'}),
+  async enroll(){
+    const target=peer,login=binding
+    const unchanged=()=>{if(peer!==target || binding!==login || !universe.unlocked()) throw Error('The workspace changed. Reopen Universe.')}
+    const dataKey=await universe.enrollmentKey()
+    unchanged()
+    const {challenge}=await task('universeEnrollment',{op:'start'})
+    unchanged()
+    const {key,box}=await sender()({op:'authorizeUniverse',challenge})
+    unchanged()
+    return task('universeEnrollment',{op:'finish',challenge,key,box,dataKey})
+  },
+  remove:()=>task('universeEnrollment',{op:'remove'})
+}
 let universeView
-const references=referenceSource(()=>latest,(query,signal)=>task('organizer',query,undefined,signal),(query,signal)=>universe.search(query,signal))
+const references=referenceSource(()=>latest,(query,signal)=>task('organizer',query,undefined,signal),(query,signal)=>universe?.search(query,signal)||[])
 const chatRefs=mentionField(editor,{references,checkLength:false,buttonHost:$('ask').querySelector('.grow'),
   enabled:()=>!!latest?.agent?.enabled,machine:$('target')})
 editor.after(chatRefs.element)
@@ -920,9 +934,10 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
     const host=$('universe')
     const node=currentWorkspace().id
     if(universeView) universeView.show(node)
-    else import('/universe-page.js').then(({universePage})=>{
+    else import('/universe-page.js').then(({universePage,universeClient,universeHttp})=>{
       if(view.route()!=='universe' || account!==accountAtOpen || universeView) return
-      universeView=universePage(host,{client:universe,link:id=>workspacePath('universe',id),
+      universe??=universeClient(universeHttp())
+      universeView=universePage(host,{client:universe,runtime:universeRuntime,link:id=>workspacePath('universe',id),
         navigate:id=>view.go('universe',true,id),
         classify:id=>task('universeClassify',{id}),
         devices:()=>(latest?.devices||[]).filter(d=>d.platform!=='web' && !d.shared && d.accountId==='owner'),
@@ -1085,7 +1100,7 @@ function refreshMethods(){
 }
 function clearAccount(){
   universeView?.dispose();universeView=undefined
-  universe.lock()
+  universe?.lock()
   account=binding=key=null
   refreshMethods()
   available=false
