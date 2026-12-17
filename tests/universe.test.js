@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {createHash,randomUUID} from 'node:crypto'
-import {mkdtemp,rm} from 'node:fs/promises'
+import {mkdtemp,rm,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import test from 'node:test'
@@ -133,7 +133,10 @@ test('a linked coordinator uses a one-use account lease and revocation closes st
     return Response.json(url.endsWith('/session_active')?live:[encrypted])
   }})
   await assert.rejects(runtime.enrollment('guest',{op:'start'}),/owner workspace/)
-  assert.match((await runtime.retrieve('mac','Consult @System'))[0].text,/Luma workspace pages/)
+  await writeFile(join(dir,'universe-system-guidance.txt'),'Internal prompt fixture',{mode:0o600})
+  const guidance=(await runtime.retrieve('mac','Consult @System'))[0].text
+  assert.match(guidance,/Luma workspace pages/)
+  assert.doesNotMatch(guidance,/Internal prompt fixture/)
   await assert.rejects(runtime.retrieve('guest','Consult @System'),/owner workspace/)
   const {challenge}=await runtime.enrollment('owner-link',{op:'start',automatic:true})
   assert.equal(challenge,request.challenge)

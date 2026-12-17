@@ -57,6 +57,13 @@ async function exercise(page,portal,settled){
         }
       }
     }
+    await page.keyboard.press('Control+Shift+H')
+    const homeTitle=host.locator('.wh-greeting h1')
+    await homeTitle.waitFor()
+    const greeting=await homeTitle.boundingBox()
+    const date=await host.locator('.wh-date').boundingBox()
+    assert(Math.abs(greeting.x-first.left)<=1 && Math.abs(greeting.y-first.top)<=1 &&
+      date.y>=greeting.y+greeting.height,shell+' '+width+' greeting aligns with library titles and date below')
     await page.keyboard.press('Control+7')
     await head.getByRole('heading',{name:'Clipboard',exact:true}).waitFor()
     const clipboard=await head.boundingBox()

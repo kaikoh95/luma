@@ -1,3 +1,4 @@
+import {universeMap} from '/universe-map.js'
 import {universeKinds,planetDesigns,matchUniverse,universeName,universeReferences} from './universe-client.js'
 export {universeClient,universeHttp,universeRelay} from './universe-client.js'
 import {universeId,universeOriginalLimit} from './universe-crypto.js'
@@ -20,7 +21,6 @@ function control(title,field){
   return label
 }
 const split=text=>[...new Set(text.split(',').map(value=>universeName(value,60)).filter(Boolean))].slice(0,24)
-const none='Personal knowledge'
 const sourceKinds=new Set(['notes','chats','workflows'])
 const nodeId=id=>id==='system'||id==='intelligence'||universeId.test(id)
 
@@ -32,9 +32,9 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
   const header=el('div','',{class:'library-head'})
   const status=el('p','',{role:'status'})
   const switcher=el('div','',{class:'universe-switch cs-map',role:'group','aria-label':'Available Universes'})
+  if(!document.getElementById('constellation-css'))
+    document.head.append(el('link','',{id:'constellation-css',rel:'stylesheet',href:'/constellation.css'}))
   if(spaces){
-    if(!document.getElementById('constellation-css'))
-      document.head.append(el('link','',{id:'constellation-css',rel:'stylesheet',href:'/constellation.css'}))
     for(const [key,title] of [['local',spaces.localLabel||'This computer'],['linked','Linked workspace']]){
       const item=button(title,()=>spaces.open(key))
       item.setAttribute('aria-pressed',String(spaces.active===key))
@@ -50,7 +50,7 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
   if(spaces) root.append(switcher)
   root.append(status,toolbar,main)
   host.replaceChildren(root)
-  let graph,mode='graph',expanded=new Set(),pending,dialog,opened,revision=0,disposed=false,needsSync=false,checkedSync=false,locked=false
+  let graph,mode='graph',map,pending,dialog,opened,revision=0,disposed=false,needsSync=false,checkedSync=false,locked=false
   async function syncCoordinator(){
     if(disposed || !runtime?.enroll || checkedSync) return
     checkedSync=true
@@ -107,51 +107,46 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
     }))
   }
   const visible=()=>graph.entries.filter(entry=>matchUniverse(entry,search.value))
+  const toggle=button('List view',()=>{
+    mode=mode==='graph'?'list':'graph'
+    paint()
+  })
+  const addTheme=button('Add theme',()=>themeEditor())
   function paint(){
     if(!graph) return
     updateTitle()
-    const toggle=button(mode==='graph'?'List view':'Graph view',()=>{
-      mode=mode==='graph'?'list':'graph'
-      paint()
-      toolbar.lastElementChild.focus()
-    })
-    toolbar.replaceChildren(search,toggle)
     const value=search.value.trim(),rows=visible()
-    const board=el('div','',{class:mode==='graph' && !value?'universe-graph':'universe-list'})
-    function node(title,id,design,size=0){
-      const anchor=el('a',title,{href:link(id),class:'universe-node',
-        'data-design':design,'data-size':String(Math.min(3,Math.floor(Math.sqrt(size))))})
-      anchor.onclick=event=>{
+    if(!search.isConnected) toolbar.append(search,addTheme,toggle)
+    toggle.textContent=mode==='graph'?'List view':'Graph view'
+    addTheme.hidden=mode!=='graph' || !!value
+    map?.dispose()
+    map=undefined
+    function node(title,id,design,special=false,kind){
+      const route=()=>navigate(id)
+      const target=special?button('',route):el('a','',{href:link(id)})
+      if(!special) target.onclick=event=>{
         if(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
         event.preventDefault()
-        navigate(id)
+        route()
       }
-      return anchor
+      target.className='universe-node'
+      target.dataset.design=design
+      const glyph=el('span','',{class:'universe-glyph','aria-hidden':'true'})
+      if(design==='sun') glyph.append(el('img','',{src:'/orb.png',alt:''}))
+      target.append(glyph,el('span',title,{class:'universe-label'}))
+      if(kind) target.append(el('small',kind,{class:'universe-kind','aria-hidden':'true'}))
+      return target
     }
-    const entryNode=entry=>node(entry.title,entry.id,entry.design,entry.related.length+entry.themes.length)
-    if(!value || 'system'.includes(value.toLowerCase())) board.append(node('System','system','hole'))
-    if(!value || 'luma intelligence'.includes(value.toLowerCase()))
-      board.prepend(node('Luma Intelligence','intelligence','sun',graph.themes.length+graph.machines.length))
+    let board
     if(mode==='list' || value){
-      board.append(...rows.map(entryNode))
+      board=el('div','',{class:'universe-list'})
+      if(!value || 'luma intelligence'.includes(value.toLowerCase())) board.append(node('Luma Intelligence','intelligence','sun',true))
+      if(!value || 'system'.includes(value.toLowerCase())) board.append(node('System','system','hole',true))
+      for(const entry of rows) board.append(node(entry.title,entry.id,entry.design,false,entry.kind))
       if(value && !board.children.length) board.append(el('p','No matching entries.'))
     }else{
-      const groups=[{id:'personal',name:none,items:rows.filter(entry=>!entry.machine)},
-        ...graph.machines.map(machine=>({id:machine.id,name:machine.name+(machine.former?' · Formerly paired':''),
-          items:rows.filter(entry=>entry.machine===machine.id)})),
-        ...graph.themes.map(theme=>({id:theme.id,name:theme.title,theme,items:rows.filter(entry=>entry.themes.includes(theme.id))}))]
-      for(const group of groups){
-        const branch=el('details','',{class:'universe-branch'})
-        branch.open=expanded.has(group.id)
-        branch.ontoggle=()=>branch.open?expanded.add(group.id):expanded.delete(group.id)
-        branch.append(el('summary',group.name+' ('+group.items.length+')'))
-        const children=el('div')
-        if(group.theme) children.append(button('Manage theme',()=>themeEditor(group.theme)))
-        children.append(...group.items.map(entryNode))
-        branch.append(children)
-        board.append(branch)
-      }
-      board.append(button('Add theme',()=>themeEditor()))
+      map=universeMap({entries:rows,machines:graph.machines,themes:graph.themes,node,editTheme:themeEditor})
+      board=map.board
     }
     const content=[board]
     if(graph.proposals.length){
@@ -191,7 +186,7 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
     tags.value=(entry?.tags||learned?.tags||[]).join(', ')
     scope.value=entry?.scope||''
     kind.append(...universeKinds.map(name=>new Option(name,name,false,name===(entry?.kind||'Note'))))
-    machine.append(new Option(none,''),...graph.machines.map(row=>new Option(row.name+(row.former?' · Formerly paired':''),row.id,false,entry?.machine===row.id)))
+    machine.append(new Option('Personal knowledge',''),...graph.machines.map(row=>new Option(row.name+(row.former?' · Formerly paired':''),row.id,false,entry?.machine===row.id)))
     // If a proposal suggests a new theme, the review can adopt that theme.
     const themeName=el('input','',{maxlength:'120'})
     themeName.value=learned?.theme||''
@@ -345,11 +340,11 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
     const entry=graph.entries.find(row=>row.id===id)
     const sheet=modal(entry?.title||({system:'System',intelligence:'Luma Intelligence'})[id]||'Entry unavailable',()=>navigate(''))
     if(id==='system'){
-      sheet.append(el('p','Use @System to consult product-managed guidance.'))
+      sheet.append(el('p','Mention @System to consult Luma Intelligence guidance on features and how to use them.'))
       return
     }
     if(id==='intelligence'){
-      sheet.append(el('p','Luma retrieves relevant Universe material when a trusted runtime has access.'))
+      sheet.append(el('p','Luma Intelligence uses entries you mention and standing instructions you’ve enabled for this Universe.'))
       return
     }
     if(!entry){
@@ -467,6 +462,8 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
     needsSync=false
     close()
     graph=undefined
+    map?.dispose()
+    map=undefined
     updateTitle()
     toolbar.replaceChildren()
     main.replaceChildren()
@@ -539,6 +536,6 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
   }
   void load().catch(error)
   return {show(id){opened=id;if(graph){if(id) detail(id);else close()}},dispose(){
-    disposed=true;revision++;window.removeEventListener('focus',resumeSync);close();host.replaceChildren()
+    disposed=true;revision++;map?.dispose();window.removeEventListener('focus',resumeSync);close();host.replaceChildren()
   }}
 }

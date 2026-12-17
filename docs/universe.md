@@ -20,7 +20,7 @@ An original of up to 25 MiB is preserved byte for byte in private Storage. Downl
 
 Luma selects a discovered small model on the selected compatible provider when one is available. Universe settings allow a connection ID, model and effort override. Supported reasoning adapters apply the effort setting. Suggestions use a bounded excerpt and reviewable tags or a theme. Self-improvement is enabled initially and reviews the overall Luma run once. Review, edit or dismiss a proposal in Universe. Only the owner can save a proposal or entry as standing instructions. Turning Self-improvement off stops automated retrospectives.
 
-The System node has no inspect or export controls. For self-hosted coordinators, the product operator can install an owner-readable `universe-system-guidance.txt` in the coordinator data directory containing only approved guidance suitable for model use. Keep product-internal instruction sources out of that file. A coordinator without guidance reports that System consultation is unavailable.
+The System node explains how to ask about Luma Intelligence. Mention `@System` to include a short guide to what Luma can do. The reference does not read internal prompts, local instruction files, or runtime configuration.
 
 ## Install
 

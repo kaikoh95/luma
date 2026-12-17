@@ -277,10 +277,10 @@ aside .rail-bottom::before,aside>button.settings[data-do=usage]::before{content:
 .linked-automation bdi{font-weight:550;min-width:0}
 :root{--library-top:24px;--library-copy:#53635d}
 :root[data-theme=dark]{--library-copy:#b5c6c2}
-main:is([data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=beams],[data-page=notes],[data-page=goals],[data-page=schedules],[data-page=workflows],[data-page=universes],[data-page=clipboard],[data-page=advanced],[data-page=usage],[data-page=activity],[data-page=install]) #content{
+main:is([data-page=overview],[data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=beams],[data-page=notes],[data-page=goals],[data-page=schedules],[data-page=workflows],[data-page=universes],[data-page=clipboard],[data-page=advanced],[data-page=usage],[data-page=activity],[data-page=install]) #content{
   padding-block:var(--library-top) 32px
 }
-.page:is([data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=beams],[data-page=organizer],[data-page=goals],[data-page=schedules],[data-page=workflows],[data-page=universes],[data-page=clips],[data-page=advanced],[data-page=usage],[data-page=activity],[data-page=install],[data-page=settings],[data-page=account]){
+.page:is([data-page=overview],[data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=beams],[data-page=organizer],[data-page=goals],[data-page=schedules],[data-page=workflows],[data-page=universes],[data-page=clips],[data-page=advanced],[data-page=usage],[data-page=activity],[data-page=install],[data-page=settings],[data-page=account]){
   margin-block:var(--library-top) 32px
 }
 .library-head{

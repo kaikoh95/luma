@@ -543,7 +543,7 @@ export function referenceSource(state,loadNotes,searchUniverse){
     if(signal.aborted || !source.allowed()) return []
     const rows=entries.map(row=>({kind:'Universe',id:row.id,name:headline(row.title),detail:row.kind,text:''}))
     if(!query || 'system'.includes(query.toLowerCase()))
-      rows.unshift({kind:'Universe',id:'system',name:'System',detail:'Product guidance',text:''})
+      rows.unshift({kind:'Universe',id:'system',name:'System',detail:'Luma Intelligence guidance',text:''})
     return rows
   }
   return source

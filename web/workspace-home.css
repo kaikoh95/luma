@@ -4,7 +4,7 @@
 }
 .workspace-home .library-head{gap:12px 24px;margin-bottom:24px}
 .workspace-home .wh-greeting{min-width:0;overflow-wrap:anywhere}
-.workspace-home .wh-greeting span{display:block;margin-bottom:6px;color:var(--library-copy);font-size:14px}
+.workspace-home .wh-greeting .wh-date{margin:6px 0 0;color:var(--library-copy);font-size:14px}
 .workspace-home .wh-title{display:flex;align-items:center;gap:8px}
 .workspace-home .wh-title button[data-home]{
   display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:42px;

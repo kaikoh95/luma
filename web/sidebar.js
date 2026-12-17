@@ -1073,7 +1073,7 @@ export function workspaceHome(root,{go,create,openChat,openReviews,usageChart}){
   ]
   home.innerHTML=`
     <div class="library-head">
-      <div class="wh-greeting"><span></span><h1></h1></div>
+      <div class="wh-greeting"><h1></h1><p class="wh-date"></p></div>
     </div>
     <div class="wh-summary" role="group" aria-label="Workspace overview">
       ${summary.map(([id,label,symbol])=>`<button type="button" data-home="${id}">
@@ -1115,7 +1115,7 @@ export function workspaceHome(root,{go,create,openChat,openReviews,usageChart}){
     const now=new Date(),hour=now.getHours()
     const day=hour<12?'morning':hour<18?'afternoon':'evening'
     const first=name?.trim().split(/\s+/)[0]
-    text(find('.wh-greeting span'),date.format(now))
+    text(find('.wh-date'),date.format(now))
     text(find('h1'),'Good '+day+(first && !first.includes('@')?', '+first:''))
     const counts=[
       chats.filter(row=>!row.archived && state(row)[0]==='attention').length,
