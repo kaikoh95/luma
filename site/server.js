@@ -10,6 +10,7 @@ import {gzipSync,brotliCompressSync,constants as zlib} from 'node:zlib'
 import {tasks} from './lib/tasks.js'
 import {identity,publicSupabase} from './lib/auth.js'
 import {headers} from './lib/headers.js'
+import {universeRequest,universeRoute} from './lib/universe.js'
 import {installPlatformRoute,workspaceRoute} from './public/workspace-routes.js'
 
 export const origin='https://luma.kaikoh.io'
@@ -150,8 +151,9 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
       return fail(403)
     }
     try{
-      if(path==='/api/session'||path==='/api/tasks'){
-        if(path!==req.url || !['GET','POST','DELETE'].includes(req.method)) return fail(405)
+      const universe=universeRoute.exec(path)
+      if(path==='/api/session'||path==='/api/tasks'||universe){
+        if(path!==req.url || !['GET','POST','PUT','DELETE'].includes(req.method) || req.method==='PUT' && !universe) return fail(405)
         const ip=trustTunnel?req.headers['cf-connecting-ip']:req.socket.remoteAddress
         if(!isIP(ip)) return fail(403)
         if(Date.now()>reset){byIP.clear();reset=Date.now()+60000}
@@ -159,6 +161,17 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
         const used=(byIP.get(ip)||0)+1
         if(used>600) return fail(429)
         byIP.set(ip,used)
+        if(universe){
+          req.read=async(limit,type)=>{
+            if((req.headers['content-type']||'').split(';')[0].toLowerCase()!==type)
+              throw Object.assign(Error(),{status:415})
+            try{return await read(req,limit)}catch{throw Object.assign(Error(),{status:413})}
+          }
+          const result=await universeRequest(req,{id:universe[1],settings})
+          res.statusCode=result.status
+          res.setHeader('Content-Type',result.type)
+          return res.end(result.body)
+        }
         if(req.method==='POST'){
           if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')) return fail(415)
           try{req.body=JSON.parse((await read(req,path==='/api/session'?12288:788000)).toString('utf8'))}
