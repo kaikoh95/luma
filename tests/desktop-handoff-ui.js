@@ -161,7 +161,7 @@ async function open(kind,options={}){
     }
   },{ids,kind,options})
   await page.goto(origin)
-  await page.locator(options.start?'#handoff-next':'#session-bar').waitFor()
+  await page.locator(options.start?'#handoff-next':'#session-bar').waitFor({state:options.start?'attached':'visible'})
   // Live turns load the progress module on demand before scheduling the first watch.
   if(options.watch) await page.locator('.run-progress').waitFor()
   await page.clock.runFor(60)
@@ -258,7 +258,8 @@ async function dismissNotifications(){
     fixture.row.agent.handoff.id=fixture.handoff.id='fresh-request'
     fixture.data.pool.machines[0].pressure=[]
   })
-  assert(await waiting.isVisible() && await alerts.locator('time').isHidden())
+  assert.equal(await toggle.getAttribute('aria-label'),'Show 1 notification')
+  assert(await waiting.isHidden() && await alerts.locator('time').isHidden())
   await poll(page,()=>{fixture.data.pool.machines[0].pressure=['disk']})
   assert.equal(await toggle.getAttribute('aria-label'),'Show all 2 notifications')
   await toggle.click()
@@ -269,6 +270,7 @@ async function dismissNotifications(){
   await toggle.press('Enter')
   await alerts.getByRole('button',{name:'Clear all notifications'}).click()
   await page.clock.runFor(22000)
+  await toggle.press('Enter')
   assert(await alerts.getByText('Time’s up',{exact:true}).isVisible())
   assert(await alerts.getByRole('button',{name:'Remove timer'}).isVisible())
   assert(await waiting.isHidden() && await warning.isHidden())
@@ -280,13 +282,13 @@ async function requests(){
   await page.evaluate(()=>window.lumaNavigate('settings'))
   await page.locator('#settings-links').waitFor()
   const banner=page.locator('#handoff-next'),queue=page.locator('dialog.input-queue')
-  assert.match(await banner.innerText(),/2 requests need your input/)
-  await banner.focus()
+  const notifications=page.locator('[data-notification-control] .banner-toggle')
+  assert.match(await banner.textContent(),/2 requests need your input/)
+  await notifications.focus()
   await poll(page,()=>{
     fixture.data.linkedMac={id:'peer',online:true,pending:2,accountName:'Linked'}
     fixture.data.pool.machines.push({id:'mac',status:'ready',pressure:['disk']})
   })
-  const notifications=page.locator('[data-notification-control] .banner-toggle')
   assert(await notifications.evaluate(el=>el===document.activeElement))
   assert.match(await banner.textContent(),/4 requests need your input/)
   assert.equal(await page.locator('#alerts>.alert').count(),2)
