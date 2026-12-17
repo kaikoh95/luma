@@ -93,6 +93,64 @@ dialog.input-queue button small{display:block;font-size:13px;font-weight:450;col
   }
 }
 
+/* Keep each close button beside its alert in the tab order and over the
+   same grid row visually. In particular, never nest it in a jump button. */
+#alerts[data-banner-stack=empty],#alerts>.alert[data-banner-folded]{display:none!important}
+#alerts[data-banner-stack]{--banner-space:46px;position:relative;isolation:isolate}
+#alerts[data-banner-stack]>.alert{grid-column:1;padding-inline-end:var(--banner-space)}
+#alerts[data-banner-stack=collapsed]{
+  --banner-space:100px;padding-bottom:7px;cursor:pointer
+}
+#alerts[data-banner-stack=collapsed][data-banner-depth="3"]{padding-bottom:13px}
+#alerts[data-banner-stack=collapsed]::before,
+#alerts[data-banner-stack=collapsed][data-banner-depth="3"]::after{
+  content:"";position:absolute;inset:auto 12px 0;height:24px;border-radius:0 0 15px 15px;z-index:-1;
+  background:color-mix(in srgb,var(--teal) 24%,var(--paper))
+}
+#alerts[data-banner-stack=collapsed][data-banner-depth="3"]::before{bottom:6px}
+#alerts[data-banner-stack=collapsed][data-banner-depth="3"]::after{
+  inset-inline:24px;z-index:-2;background:color-mix(in srgb,var(--teal) 13%,var(--paper))
+}
+#alerts>:is(.banner-toggle,.banner-clear,.banner-dismiss){
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  grid-column:1;grid-row:1;align-self:center;justify-self:end;z-index:1;
+  margin:0;border:0;border-radius:24px;min-width:36px;min-height:36px;padding:0 11px;
+  font:inherit;font-size:13px;font-weight:570;line-height:1.2;cursor:pointer;
+  color:var(--ink);background:transparent;outline-offset:-3px
+}
+#alerts>:is(.banner-toggle,.banner-clear,.banner-dismiss):hover{background:color-mix(in srgb,currentColor 10%,transparent)}
+#alerts>:is(.banner-dismiss,.banner-toggle) svg{width:16px;height:16px;stroke-width:2;flex:none}
+#alerts>.banner-dismiss{width:38px;height:38px;padding:0;margin-inline-end:3px}
+#alerts[data-banner-stack=collapsed]>.banner-toggle{
+  margin-inline-end:44px;font-variant-numeric:tabular-nums;padding:0 8px;gap:3px;
+  background:color-mix(in srgb,currentColor 7%,transparent)
+}
+#alerts[data-banner-stack=collapsed]>.banner-toggle:hover{background:color-mix(in srgb,currentColor 14%,transparent)}
+#alerts[data-banner-stack=expanded]>.banner-toggle{justify-self:start}
+#alerts[data-banner-stack=expanded]>.banner-toggle svg{transform:rotate(180deg)}
+#alerts>.banner-clear{color:#0b6052;background:var(--mint)}
+:root[data-theme=dark] #alerts>.banner-clear{color:var(--teal)}
+@media(pointer:coarse){
+  #alerts>:is(.banner-dismiss,.banner-toggle,.banner-clear){min-height:44px;min-width:44px}
+  #alerts>.banner-dismiss{margin:0}
+}
+@container alerts (max-width:560px){
+  #alerts[data-banner-stack]>:is(.pool-warning,.mac-permission-warning){
+    padding-inline-end:calc(var(--banner-space) + 20px)
+  }
+  #alerts[data-banner-stack]>:is(.pool-warning,.mac-permission-warning) button{
+    width:calc(100% - var(--banner-space));padding-inline-end:0;margin-inline-start:0
+  }
+}
+@media(prefers-reduced-motion:no-preference){
+  #alerts>.banner-toggle svg{transition:transform .18s ease-out}
+  #alerts[data-banner-stack=expanded]{animation:banner-open .16s ease-out}
+  @keyframes banner-open{from{opacity:.55;transform:translateY(-5px)}}
+}
+@media(forced-colors:active){
+  #alerts[data-banner-stack]>.alert,#alerts[data-banner-stack]::before,#alerts[data-banner-stack]::after{outline:1px solid CanvasText;outline-offset:-1px}
+}
+
 /* One rail for the linked workspace, local dashboard and direct device view. */
 :root{--rail:235px;--rail-padding:15px;--rail-drawer:min(298px,88vw)}
 @media(max-width:990px){

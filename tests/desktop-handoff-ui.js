@@ -44,7 +44,7 @@ async function open(kind,options={}){
       delete handoff.origin
       delete handoff.action
       Object.assign(handoff,{nativeStep:true,machineId:row.target,machine:'Studio',
-        message:'Check the iPhone on your Mac.\nFinish the step on the device.'})
+        message:options.message||'Check the iPhone on your Mac.\nFinish the step on the device.'})
     }
     if(kind==='computer'){
       if(options.mobile){
@@ -59,6 +59,17 @@ async function open(kind,options={}){
     if(!localStorage.chats) localStorage.chats=JSON.stringify([
       {id:ids.chatId,title:'Fixture',target:'mac',agentMode:true,items:[{text:'Work on a sample',turnId:ids.turnId,phase:'running',target:'mac'}]},
       {id:'other',title:'Another chat',items:[{text:'Hello',reply:'Welcome',received:true}]}])
+    if(options.popup){
+      data.agent.lumaAgent=true
+      row.luma=true
+      const chats=JSON.parse(localStorage.chats),thread=chats[0]
+      thread.luma=true
+      thread.items.unshift(...Array.from({length:8},(_,index)=>({
+        turnId:'prior-'+index,target:'mac',phase:'complete',received:true,
+        text:'Earlier request '+index,reply:'Earlier answer '+index
+      })))
+      localStorage.chats=JSON.stringify(chats)
+    }
     if(options.multiple){
       const next={...row,chatId:'second',turnId:'two',agent:{...row.agent,handoff:{id:'approval-id',kind:'approval'}}}
       data.chatSessions.push(next)
@@ -212,6 +223,54 @@ async function priority(start){
   await check(page)
   await page.close()
 }
+async function dismissNotifications(){
+  const page=await open('question',{width:320,start:'other'})
+  await poll(page,()=>{
+    fixture.data.pool.machines.push({id:'mac',status:'ready',pressure:['disk'],usage:{cpu:31,memory:67,disk:92}})
+    fixture.data.timers.push({id:'timer-1',endsAt:Date.now()+20000})
+  })
+  const alerts=page.locator('#alerts'),toggle=alerts.locator('.banner-toggle')
+  const waiting=alerts.locator('#handoff-next'),warning=alerts.locator('.pool-warning')
+  assert.equal(await toggle.getAttribute('aria-label'),'Show all 3 notifications')
+  assert(await waiting.isVisible() && await warning.isHidden())
+  await toggle.press('Enter')
+  await warning.waitFor()
+  const pool=warning.getByRole('button',{name:'Constellation'})
+  await pool.focus()
+  await poll(page,()=>{fixture.data.pool.machines[0].usage.cpu=39})
+  assert(await pool.evaluate(el=>document.activeElement===el))
+  assert.match(await warning.textContent(),/39%/)
+  await alerts.locator('.pool-warning + .banner-dismiss').press('Enter')
+  await poll(page,()=>{fixture.data.pool.machines[0].usage.disk=93})
+  assert(await warning.isHidden(),'Updating a reading must not restore a dismissed warning')
+  assert(await waiting.isVisible() && await alerts.locator('time').isVisible())
+  await alerts.getByRole('button',{name:'Clear all notifications'}).click()
+  await poll(page)
+  assert.equal(await alerts.getAttribute('data-banner-stack'),'empty')
+  assert.equal(await page.textContent('#count'),'1')
+  assert.deepEqual(await page.evaluate(()=>[fixture.requests,fixture.unexpected,fixture.data.timers.length]),[[],[],1])
+  // A fresh request in the same chat and a recurring warning are independent.
+  await poll(page,()=>{
+    fixture.row.agent.handoff.id=fixture.handoff.id='fresh-request'
+    fixture.data.pool.machines[0].pressure=[]
+  })
+  assert(await waiting.isVisible() && await alerts.locator('time').isHidden())
+  await poll(page,()=>{fixture.data.pool.machines[0].pressure=['disk']})
+  assert.equal(await toggle.getAttribute('aria-label'),'Show all 2 notifications')
+  await toggle.click()
+  assert(await warning.isVisible())
+  await alerts.getByRole('button',{name:'Clear all notifications'}).click()
+  await poll(page,()=>{fixture.data.pool.id='second'})
+  assert.equal(await toggle.getAttribute('aria-label'),'Show all 3 notifications')
+  await toggle.press('Enter')
+  await alerts.getByRole('button',{name:'Clear all notifications'}).click()
+  await page.clock.runFor(22000)
+  assert(await alerts.getByText('Time’s up',{exact:true}).isVisible())
+  assert(await alerts.getByRole('button',{name:'Remove timer'}).isVisible())
+  assert(await waiting.isHidden() && await warning.isHidden())
+  await check(page)
+  await page.close()
+}
 async function requests(){
   const page=await open('question',{width:320,start:'home',multiple:true})
   await page.evaluate(()=>window.lumaNavigate('settings'))
@@ -226,7 +285,7 @@ async function requests(){
   assert(await banner.evaluate(el=>el===document.activeElement))
   assert.match(await banner.innerText(),/4 requests need your input/)
   assert.equal(await page.locator('#alerts>.alert').count(),2)
-  assert(await page.locator('#alerts .pool-warning').isVisible())
+  assert.equal(await page.locator('#alerts .banner-toggle').getAttribute('aria-expanded'),'false')
   await banner.press('Enter')
   await queue.getByText('2 requests on linked coordinator').waitFor()
   await poll(page,()=>{delete fixture.data.linkedMac})
@@ -326,6 +385,66 @@ async function review(kind,decline=false){
   const decision=decline?'decline':kind==='approval'?'approve':'continue'
   await card.getByRole('button',{name:decline?'Decline':kind==='approval'?'Approve once':'Continue'}).click()
   assert.deepEqual(await responses(page),[{op:'respond',...ids,handoffId:'ephemeral-id',decision}])
+  await page.evaluate(()=>fixture.finish())
+  await page.close()
+}
+async function popupQuestion(){
+  const page=await open('question',{width:390,start:'other',popup:true})
+  const draft=page.locator('#input'),panel=page.locator('#la-panel')
+  await draft.fill('Keep this other chat draft')
+  await draft.evaluate(el=>el.setSelectionRange(2,6,'backward'))
+  await page.click('.la-launch')
+  await panel.locator('.la-chats').click()
+  await panel.locator('#la-list').getByRole('button',{name:/Fixture/}).click()
+  const transcript=panel.locator('.la-preview')
+  await transcript.getByText('Earlier request 0',{exact:true}).waitFor()
+  for(let i=0;i<8;i++){
+    assert(await transcript.getByText('Earlier request '+i,{exact:true}).isVisible())
+    assert(await transcript.getByText('Earlier answer '+i,{exact:true}).isVisible())
+  }
+  assert(await transcript.getByText('Work on a sample',{exact:true}).isVisible())
+  assert.equal(await transcript.getByText('Welcome',{exact:true}).count(),0)
+  assert.equal(await transcript.getByRole('button',{name:'Copy answer',exact:true}).count(),8)
+  assert(await panel.locator('.la-body').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  const card=panel.locator('#agent-handoff'),field=card.getByRole('textbox',{name:'Your answer'})
+  await field.waitFor()
+  assert(await card.evaluate(el=>el.getBoundingClientRect().top>=document.querySelector('#la-panel .la-hero').getBoundingClientRect().bottom-1))
+  assert.equal(await page.locator('#agent-handoff').count(),1)
+  assert.equal(await card.locator('#handoff-message').innerText(),'Private handoff <b>details</b> & next steps')
+  await field.fill('private answer')
+  await field.evaluate(el=>el.setSelectionRange(0,7))
+  await poll(page,()=>{fixture.row.agent.serial++;fixture.row.detail='New progress'})
+  assert.deepEqual(await field.evaluate(el=>[el===document.activeElement,el.value,el.selectionStart,el.selectionEnd]),
+    [true,'private answer',0,7])
+  assert.deepEqual(await responses(page),[])
+  await check(page)
+  await card.getByRole('button',{name:'Send answer'}).press('Enter')
+  await page.waitForFunction(()=>!!fixture.finish)
+  assert.deepEqual(await responses(page),[{op:'respond',...ids,handoffId:'ephemeral-id',decision:'answer',answer:'private answer'}])
+  await page.evaluate(()=>{delete fixture.row.agent.handoff;fixture.finish()})
+  await poll(page)
+  assert(await card.isHidden())
+  await panel.locator('.la-collapse').click()
+  assert(await page.locator('#content').getByText('Welcome',{exact:true}).isVisible())
+  assert.deepEqual(await draft.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection]),
+    ['Keep this other chat draft',2,6,'backward'])
+  await check(page)
+  await page.close()
+}
+async function localConnection(){
+  // The running machine is this Mac. A phone-only report can still mean
+  // an accessory prompt on the host, but mirroring the same screen cannot help.
+  const message='If your iPhone asks whether to trust this computer, review the request there.'
+  const page=await open('manual',{width:320,nativeStep:true,message})
+  const card=page.locator('#agent-handoff'),retry=card.getByRole('button',{name:'Check connection again'})
+  await retry.waitFor()
+  assert.match(await card.innerText(),/Mac.*accessory.*iPhone.*trust/is)
+  assert(await card.locator('#handoff-screen').isHidden())
+  assert.deepEqual(await responses(page),[])
+  await check(page)
+  await retry.press('Enter')
+  await page.waitForFunction(()=>!!fixture.finish)
+  assert.deepEqual(await responses(page),[{op:'respond',...ids,handoffId:'ephemeral-id',decision:'continue'}])
   await page.evaluate(()=>fixture.finish())
   await page.close()
 }
@@ -956,11 +1075,14 @@ async function failure(){
   await page.close()
 }
 try{
+  await popupQuestion()
+  await localConnection()
   await nativeSteps()
   await localButtonReviews()
   await manualFollowUps()
   await priority('other')
   await priority('home')
+  await dismissNotifications()
   await requests()
   await question()
   await review('approval')
@@ -984,5 +1106,5 @@ try{
   await page.locator('#agent-handoff').waitFor({state:'detached'})
   assert.deepEqual(await responses(page),[])
   assert.deepEqual(errors,[])
-  console.log('PASS Desktop Agent handoff cards · owner scope, watch, questions, approvals, browser, live tab takeover and handback, manual device steps, decline, stop, stale and offline, keyboard and 320 px')
+  console.log('PASS Desktop Agent handoff cards · popup history, draft isolation, owner scope, watch, questions, approvals, browser, live tab takeover and handback, manual device steps, decline, stop, stale and offline, keyboard and 320 px')
 }finally{await browser.close()}

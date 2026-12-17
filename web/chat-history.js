@@ -167,6 +167,8 @@ export function recordScreenTask(list,{chatId,turnId,target,text,reply,previousT
 const phases=new Set(['queued','running','waiting','complete','failed','stopped','review'])
 const projectionRow=row=>uuid(row?.chatId) && uuid(row.turnId) &&
   (row.target==='mac' || uuid(row.target)) && phases.has(row.state) &&
+  (row.linkedControl===undefined || row.linkedControl===true && ['queued','running','waiting'].includes(row.state)) &&
+  (row.linkedStopOnly===undefined || row.linkedStopOnly===true && row.linkedControl===true) &&
   typeof row.text==='string' && typeof row.reply==='string' && typeof row.luma==='boolean' &&
   typeof row.updatedAt==='string' && Number.isFinite(Date.parse(row.updatedAt)) &&
   [row.before,row.after].every(id=>id===undefined || uuid(id))
@@ -259,8 +261,9 @@ export function projectPortalChats(list,rows,changed){
     if(!other.length && !chat.items.some(item=>item.linked)){result.push(chat);continue}
     const local=chat.items.filter(item=>!item.linked)
     const items=mergeLinkedTurns(local,other,item=>item.turnId,
-      ({turnId,target,text,reply,state:phase,luma,updatedAt,agent})=>[
+      ({turnId,target,text,reply,state:phase,luma,updatedAt,agent,linkedControl,linkedStopOnly})=>[
         {turnId,target,text,reply,phase,luma,updatedAt,linked:true,received:true,model:'Portal',
+          ...(linkedControl===true?{linkedControl:true}:{}),...(linkedStopOnly===true?{linkedStopOnly:true}:{}),
           ...(agent?.execution?{linkedExecution:agent.execution}:{})}
       ])
     if(!items.length) continue

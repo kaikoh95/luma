@@ -49,6 +49,7 @@ const libraryCopy={
 }
 const icon=name=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round">${icons[name]}</svg>`
 export const manualStep=['Finish on your device','I’ve done this · Continue','continue']
+export const connectionStep=['Check the connection','Check connection again']
 export const nativeHints={
   manual:'Luma will check again when you continue. This grants no new access.',
   approval:'Approve only this action on the machine shown. Handle any system prompts on the device.',
@@ -73,8 +74,127 @@ const requestKinds={
   device:['Laptop','A device needs approval'],
   linked:['Link2','Open linked requests']
 }
+
+// Keep the original alert nodes and their actions in place. A dismissal only
+// hides the current occurrence, never its underlying timer, request or work.
+export function bannerStack(container){
+  const dismissed=new Set(),buttons=new Map()
+  let scope,expanded=false
+  const syncAttr=(node,name,value)=>{
+    if(node.getAttribute(name)!==value) node.setAttribute(name,value)
+  }
+  container.setAttribute('role','region')
+  container.setAttribute('aria-label','Notifications')
+  function control(name,content,run){
+    const button=document.createElement('button')
+    button.type='button'
+    button.className='banner-'+name
+    button.innerHTML=content
+    button.onclick=event=>{
+      event.stopPropagation()
+      if(button.parentElement===container) run(button)
+    }
+    return button
+  }
+  const toggle=control('toggle','<span></span>'+icon('ChevronDown'),()=>{
+    expanded=!expanded
+    render()
+    container.scrollTop=0
+  })
+  if(container.id) toggle.setAttribute('aria-controls',container.id)
+  const clear=control('clear','Clear all',()=>dismiss([...buttons.keys()],clear))
+  clear.setAttribute('aria-label','Clear all notifications')
+  function dismiss(keys,source){
+    const move=document.activeElement===source
+    const index=[...container.querySelectorAll('.banner-dismiss')].indexOf(source)
+    for(const key of keys) dismissed.add(key)
+    render()
+    if(move){
+      const next=container.querySelectorAll('.banner-dismiss')
+      const target=next[index]||next[next.length-1]||document.querySelector('.la-launch,header button:not([hidden]):not([disabled])')
+      target?.focus({preventScroll:true})
+    }
+  }
+  function render(){
+    const focused=document.activeElement
+    const rows=[...container.querySelectorAll(':scope > .alert')]
+    const key=row=>row.dataset.bannerKey||row
+    const active=rows.filter(row=>!row.hidden)
+    const keys=new Set(active.map(key))
+    for(const id of dismissed) if(!keys.has(id)) dismissed.delete(id)
+    const visible=active.filter(row=>!dismissed.has(key(row)))
+    const count=visible.length
+    if(count<2) expanded=false
+    const stack=count<2?count?'single':'empty':expanded?'expanded':'collapsed'
+    syncAttr(container,'data-banner-stack',stack)
+    syncAttr(container,'data-banner-depth',String(Math.min(count,3)))
+    if(count>1){
+      const label=expanded?'Collapse notifications':'Show all '+count+' notifications'
+      syncAttr(toggle,'aria-label',label)
+      syncAttr(toggle,'aria-expanded',String(expanded))
+      syncAttr(toggle,'title',label)
+      const text=count+(expanded?' notifications':'')
+      if(toggle.firstChild.textContent!==text) toggle.firstChild.textContent=text
+      if(container.firstElementChild!==toggle) container.prepend(toggle)
+    }else toggle.remove()
+    if(expanded){
+      if(toggle.nextElementSibling!==clear) toggle.after(clear)
+    }else clear.remove()
+    for(const [id,button] of buttons) if(!keys.has(id) || dismissed.has(id)){
+      button.remove()
+      buttons.delete(id)
+    }
+    let line=expanded?2:1
+    for(const row of rows){
+      const id=key(row),show=!row.hidden && !dismissed.has(id) && (expanded || visible[0]===row)
+      row.toggleAttribute('data-banner-folded',!show)
+      if(!show){
+        buttons.get(id)?.remove()
+        continue
+      }
+      let button=buttons.get(id)
+      if(!button){
+        button=control('dismiss',icon('X'),source=>dismiss([id],source))
+        button.title='Dismiss notification'
+        buttons.set(id,button)
+      }
+      const heading=row.querySelector('.flex strong,.flex .cut')||row.querySelector('[role=status],span:not(:empty)')
+      const title=heading?.textContent.trim() ||
+        row.getAttribute('aria-label') || (row.querySelector('time')?'Timer':'')
+      syncAttr(button,'aria-label','Dismiss notification'+(title?' · '+title.slice(0,80):''))
+      const position=String(line++)
+      if(button.style.gridRow!==position) button.style.gridRow=position
+      if(row.style.gridRow!==position) row.style.gridRow=position
+      if(row.nextElementSibling!==button) row.after(button)
+    }
+    // A machine reading may replace a row while its close button has focus.
+    if(focused?.parentElement===container && document.activeElement===document.body)
+      focused.focus({preventScroll:true})
+  }
+  // The slivers and unused space expand the stack. Preserve native buttons
+  // and links, including banners whose entire surface is a button.
+  container.addEventListener('click',event=>{
+    if(container.dataset.bannerStack==='collapsed' && !event.target.closest('button,a,input,select,textarea'))
+      toggle.click()
+  })
+  // Notes can park a recording independently of either shell's render loop.
+  const observer=new MutationObserver(changes=>{
+    if(changes.some(m=>m.type==='attributes'?m.target.parentElement===container && m.target.matches('.alert'):
+      m.target===container && [...m.addedNodes,...m.removedNodes].some(n=>n.matches?.('.alert')))) render()
+  })
+  observer.observe(container,{childList:true,subtree:true,attributeFilter:['hidden','data-banner-key']})
+  return {sync(next){
+    if(scope!==next){
+      scope=next
+      dismissed.clear()
+      expanded=false
+    }
+    render()
+  }}
+}
+
 export function inputQueue(button){
-  let entries=[],version=''
+  let entries=[],version='',serial=0
   const dialog=document.createElement('dialog')
   dialog.className='input-queue'
   dialog.setAttribute('aria-label','Needs your input')
@@ -103,10 +223,18 @@ export function inputQueue(button){
     if(focus>=0) (nodes[focus]||close).focus()
   }
   return function update(next=[]){
+    const previous=entries
     entries=next
-    const revision=JSON.stringify(next.map(({key,kind,title})=>[key,kind,title]))
+    const revision=JSON.stringify(next.map(({key,kind,title,count})=>[key,kind,title,count]))
     if(version===revision) return
     version=revision
+    // A new request deserves attention even after the queue was dismissed.
+    // Reordering, changing a title or resolving a request does not.
+    const known=new Map(previous.map(item=>[item.key,item]))
+    if(next.some(({key,kind,count})=>{
+      const old=known.get(key)
+      return !old || old.kind!==kind || (old.count||1)<(count||1)
+    })) button.dataset.bannerKey='input-'+(++serial)
     button.hidden=!next.length
     if(!next.length){
       button.onclick=null

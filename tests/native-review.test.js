@@ -57,6 +57,10 @@ test('the worker performs phone checks and can request one ordinary action witho
   assert.match(continuation(request,{decision:'approve'},history),/only the exact proposed action once/)
   const manual=nativeReview(wait({kind:'manual',message:'Connect the cable.'})).request
   assert.equal(manual.message,'Connect the cable.')
+  const trust=nativeReview(wait({kind:'manual',message:'Check the iPhone trust prompt.'})).request
+  const recheck=continuation(trust,{decision:'continue'},[])
+  assert.match(recheck,/requested a recheck.*Do not assume.*not approval/)
+  assert.doesNotMatch(recheck,/handled the step/)
   assert.match(continuation(manual,{decision:'continue'},history),/Verify the current state.*not approval/)
 })
 

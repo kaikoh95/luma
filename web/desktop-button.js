@@ -10,6 +10,20 @@ export function explicitButton(text){
   if(label && label.trim()===label && label.length<=96 && !/\b(?:and then|then click|then tap)\b/i.test(label)) return label
 }
 
+// The host platform comes from the verified turn. A conditional iPhone
+// trust check may also need a USB accessory check on the connected Mac.
+// Expand only the known device guidance, never arbitrary worker text.
+export const macAccessory='If your Mac asks to connect a USB accessory, review the request on your Mac.'
+export const appleTrust=device=>'If your '+device+' asks whether to trust this computer, review the request there.'
+export function macConnection(h,platform){
+  if(platform!=='macos' || h?.nativeStep!==true || h.kind!=='manual') return
+  if(h.message===macAccessory) return macAccessory
+  for(const name of ['iPhone','iPad']){
+    const phone=appleTrust(name)
+    if(h.message===phone || h.message===macAccessory+' '+phone) return macAccessory+' '+phone
+  }
+}
+
 // Offer the viewer only for desktop steps. “Trust this computer” is
 // typically shown on the phone, even when the host is a Mac.
 export function nativeDesktopStep(h){

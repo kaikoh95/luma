@@ -148,7 +148,10 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
     if(!parked || !active()) return
     const work=editor.activity
     const message=work?.label||'Note ready'
-    if(label.textContent!==message) label.textContent=message
+    if(label.textContent!==message){
+      label.textContent=message
+      bar.dataset.bannerKey='note-'+crypto.randomUUID()
+    }
     timer.textContent=work?.duration||''
     if(!work?.stop && document.activeElement===stop) show.focus({preventScroll:true})
     stop.hidden=!work?.stop

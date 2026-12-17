@@ -143,12 +143,12 @@ label{font-size:13px;font-weight:540}
 @keyframes blink{0%,32%,36%,92%,96%,100%{transform:scaleY(1)}34%,94%{transform:scaleY(.08)}}
 
 #transcript:not(:empty){display:flex;flex-direction:column;gap:26px;padding:20px 0 14px}
-#transcript .message{display:flex;align-items:flex-start;gap:12px;min-width:0}
-#transcript .message>div{min-width:0;max-width:100%}
-#transcript .body{font-size:15.5px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;letter-spacing:-.017em}
+:is(#transcript,#la-panel) .message{display:flex;align-items:flex-start;gap:12px;min-width:0}
+:is(#transcript,#la-panel) .message>div{min-width:0;max-width:100%}
+:is(#transcript,#la-panel) .body{font-size:15.5px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;letter-spacing:-.017em}
 .message img{width:30px;height:30px;flex:none}
 .message small{margin-top:5px;font-size:11.5px;line-height:1.4}
-#transcript .user{align-self:flex-end;max-width:85%}
+:is(#transcript,#la-panel) .user{align-self:flex-end;max-width:85%}
 #chat-live:not([hidden]){display:flex;align-items:flex-start;gap:11px;margin:4px 0 13px;overflow-wrap:anywhere}
 #chat-live>img{margin-top:7px}
 #chat-live .progress-strip{flex:1}
@@ -553,8 +553,8 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   .note{font-size:12px}
   .stat{padding:12px 10px}
   .stat strong{font-size:18px}
-  #transcript .body{font-size:15px}
-  #transcript .message{gap:8px}
+  :is(#transcript,#la-panel) .body{font-size:15px}
+  :is(#transcript,#la-panel) .message{gap:8px}
   .message img{width:26px;height:26px}
   .usage-info{font-size:13px;padding:16px}
   #screen-dialog{padding:18px}

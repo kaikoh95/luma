@@ -6,7 +6,7 @@ Luma uses your own AI account, API connection or local model. You don’t need a
 
 **Run on** selects the destination. By default, Luma uses the AI provider set up on your coordinator. To use a provider installed on a paired machine, enable hosting there, then choose its provider in **Chat settings**. Model, effort and permission options depend on the installation. Overrides apply to that chat and machine in the current window. Reloading restores the defaults.
 
-Select the header mascot on any page. **Chats** shows the current conversation, work in progress and recent chats. Choose a conversation to preview its messages, then **Open chat** to continue or review a request. **Chats → New chat** starts a separate conversation. Use **More actions** for chat settings, files, diagrams and references, or **Start voice** to speak.
+Select the header mascot on any page. **Chats** shows the current conversation, work in progress and recent chats. Choose a conversation to read the full thread, reply or review requests directly in the popup. **Expand chat** opens the conversation on the main page. The popup keeps its draft separate from the page draft. **Chats → New chat** starts a separate conversation. Use **More actions** for chat settings, files, diagrams and references, or **Start voice** to speak.
 
 Hold **⌘** on Mac or **Ctrl** on Windows and Linux for shortcut hints. Press **⌘B** or **Ctrl+B** to toggle the sidebar. Notes keeps Bold in the editor. Press **⌘⇧H** or **Ctrl+Shift+H** to return to Workspace Home. **Alt+Shift+H** also works. Press **Esc** in the main chat to stop the current task. Escape dismisses an open menu, dialog or chat popup first. In the portal, use **Alt+Shift** with a number if your browser reserves numbered shortcuts for tabs.
 
@@ -18,7 +18,10 @@ Open **Chats → Needs you** in the workspace where you started the task. You ca
 
 - **Approve once** lets the selected agent proceed with the displayed action. Check the machine and scope. A [supported Codex command](agent-cli.md#codex-command-reviews) waits for your decision inside the running process.
 - **I’ve done this · Continue** asks the agent to check the device again. Handle system prompts directly on the device. This button grants no new access.
+- **Check connection again** retries a phone connection check. Review any accessory prompt on the Mac and any trust prompt on the phone. If a remote Mac is available, use **Open desktop** or **Request screen** to see it from chat.
 - **Send answer** gives the selected agent a missing detail. Keep credentials and codes out of chat.
+
+When several notifications arrive, select the count or the stacked edges to see every banner. Dismiss one with **×** or choose **Clear all**. This hides notices for the current workspace session and leaves tasks, timers and requests alone. A new request, a warning that clears and recurs, or a timer reaching zero will appear again.
 
 A native agent can also pause by returning a request at the end of its run. Your response starts a follow-up with that agent in the same chat. The agent receives the original task and recent decisions and must check the result before continuing. Provider rates and limits apply. A refusal or lost connection can still end the task. Check what ran before retrying.
 
@@ -78,7 +81,7 @@ Luma keeps details for up to 250 recent sessions. Older activity can appear as *
 
 1. Pick **Run on** or name an authorized machine. Try `On my Mac, open Calendar then on my laptop, set a 5 minute timer`. Substitute your devices. A name that matches multiple machines needs clarification.
 2. Check each destination and review requests in chat. Use **Schedules** to run a task later.
-3. While a task is active, steer it with new instructions. In the web workspace choose **Steer** and send your change. On the coordinator type your update in the active chat. The new instruction replaces unfinished work. Use **New chat** for an independent request.
+3. To replace unfinished work, choose **Steer** in the active chat and send your change. On the coordinator, look in the composer’s **More actions** menu. **Queue** saves a follow-up for the end of the current turn. Use **New chat** for an independent request.
 4. **Stop** cancels generation and withdraws pending work. An action already running on a machine can still finish. A previous action is not undone. Check **History** before repeating it. Pause a recurring schedule separately to prevent future runs.
 
 The coordinator keeps the conversation alive when a tab closes. Keep it awake with Luma running. The receiving device must be reachable and able to run the action. On a phone, open the web workspace and choose a paired desktop as the destination. Reopen the same chat to retrieve a result. The coordinator never automatically retries an uncertain action after a restart.

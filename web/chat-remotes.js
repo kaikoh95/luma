@@ -6,7 +6,18 @@ import {mountBrowsers} from '/browser-review.js'
 // the open viewer may fetch pixels, and only for its original chat scope.
 export function chatRemotes({context,desktopCards,screen,go,browserData,browserActions}){
   const dialog=document.getElementById('chat-remote-dialog')
-  const buttons=document.querySelectorAll('#chat-remote-tools button')
+  const tools=document.getElementById('chat-remote-tools')
+  const buttons=tools.querySelectorAll('button')
+  // Move the real toolbar with its live indicators. Only one chat at a time
+  // can own the viewer and its approval controls.
+  const anchor=document.createComment('Chat remotes')
+  tools.before(anchor)
+  function mount(host){
+    if(host?tools.parentNode===host:tools.previousSibling===anchor) return
+    if(kind) close()
+    if(host) host.append(tools)
+    else anchor.after(tools)
+  }
   const find=selector=>dialog.querySelector(selector)
   const machines=find('.cr-machines'),tabs=find('.cr-tabs'),current=find('.cr-current')
   const slot=find('.cr-screen'),desktops=find('#chat-desktops'),browsers=find('#chat-browsers')
@@ -119,5 +130,5 @@ export function chatRemotes({context,desktopCards,screen,go,browserData,browserA
     else return
     screen()?.status()
   }
-  return {sync,open,close,showing,place}
+  return {sync,open,close,showing,place,mount}
 }

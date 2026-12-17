@@ -364,6 +364,28 @@ test('screen access stays opt-in and another sender’s pending or live session 
   assert.deepEqual(await remote,{decision:'continue'})
 })
 
+test('a Mac USB recheck keeps phone trust manual and binds its optional desktop to the original request',async t=>{
+  const {hub,sessions,pair}=open(t)
+  const self=pair(),other=pair()
+  const prompt={kind:'manual',nativeStep:true,message:'If your iPhone asks whether to trust this computer, review the request there.'}
+  for(const platform of ['macos','windows']){
+    hub.hostPlatform=platform
+    const outcome=worker(hub,prompt),{session}=await sessions.ask(self,input())
+    const {id}=session.agent.handoff
+    const exact=sessions.handle(self,status(session)).session.agent.handoff
+    assert.equal(exact.kind,'manual')
+    assert.equal(exact.action,undefined)
+    if(platform==='macos') assert.match(exact.message,/If your Mac.*USB accessory.*If your iPhone.*trust/)
+    else assert.equal(exact.message,prompt.message)
+    assert.equal(sessions.handoffs.manualScreen(self,'mac',id),platform==='macos')
+    assert.equal(sessions.handoffs.manualScreen(other,'mac',id),false)
+    assert.throws(()=>sessions.handle(self,reply(session,'approve')),{status:400})
+    assert.deepEqual(sessions.handle(self,reply(session,'continue')),{ok:true})
+    assert.deepEqual(await outcome,{decision:'continue'})
+    assert.equal(sessions.handoffs.manualScreen(self,'mac',id),false)
+  }
+})
+
 test('a desktop request bound to a native manual step requires the exact sender, host and live request',async t=>{
   const {hub,sessions,pair}=open(t)
   const self=pair(),other=pair(),target=pair('owner','windows')

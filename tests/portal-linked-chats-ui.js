@@ -16,7 +16,7 @@ await portalFixture(async({page,hub,web,cloud,open,other,chats,history,refresh,s
   const second=desktop('Plan a short trip','Visit the gardens.')
   const active=desktop('Organize my desk','')
   hub.sessions.rows.push(active,second,first)
-  let loads=0
+  let loads=0,beforeLinked
   cloud.handle=async(self,request,signal)=>{
     assert.equal(self,web.id)
     const {op,data}=request
@@ -30,6 +30,11 @@ await portalFixture(async({page,hub,web,cloud,open,other,chats,history,refresh,s
     }
     if(op==='ask'){
       asks.push(data)
+      if(data.linked){
+        beforeLinked?.()
+        beforeLinked=undefined
+        return bridge(self,request,signal)
+      }
       const {chatId,turnId,target,luma}=data
       const session={chatId,turnId,target,luma,updatedAt:new Date().toISOString(),state:'complete'}
       const reply='Portal answer '+asks.length
@@ -142,5 +147,84 @@ await portalFixture(async({page,hub,web,cloud,open,other,chats,history,refresh,s
   assert.deepEqual(await transcript.locator('.body').allTextContents(),['Add one question','Portal answer 2'])
   assert(!operations.some(action=>[first,second,active].some(row=>row.turnId===action.turnId)))
   assert.equal(asks.length,2)
+
+  // A live worker with the same owner now permits exact Stop or Steer.
+  // Keep the coordinator and encrypted transport real. Only the model is synthetic.
+  const running=text=>{
+    const row=desktop(text,'')
+    hub.sessions.rows.unshift(row)
+    hub.sessions.active.set(row,new AbortController())
+    return row
+  }
+  const live=running('Plan a walk'),floating=running('Prepare a checklist')
+  const browser=running('Review the garden'),dismiss=running('Review my calendar')
+  const stale=running('Sort the receipts')
+  browser.browserStart=true
+  hub.agent.authorize=()=>({canConfigure:true})
+  hub.agent.run=async(self,{text})=>({action:'chat',reply:'Revised plan for '+text})
+  const checkSteer=(row,text)=>{
+    const request=asks.at(-1)
+    assert.deepEqual([request.chatId,request.previousTurnId,request.target,request.text],
+      [row.chatId,row.turnId,'mac',text])
+    assert(request.linked && request.background && request.steer && request.luma && request.agent)
+    assert(request.turnId && request.turnId!==row.turnId)
+    assert(!request.previousHandoffId && !request.resumeTurnId && !request.context)
+    assert(hub.sessions.active.get(row).signal.aborted)
+    assert.equal(hub.sessions.rows.find(r=>r.turnId===request.turnId).self,web.id)
+  }
+  const checkStop=row=>{
+    assert.deepEqual(operations.at(-1),{op:'stop',chatId:row.chatId,turnId:row.turnId,linked:true})
+    assert(hub.sessions.active.get(row).signal.aborted)
+  }
+  await refresh()
+  await open(stale.chatId)
+  await page.click('#ask .la-more')
+  await page.click('#session-steer')
+  await page.fill('#text','Retain my draft')
+  // Complete on desktop while the new instructions are in transit.
+  beforeLinked=()=>{
+    hub.sessions.active.delete(stale)
+    stale.state='complete'
+    stale.reply='Sorted on desktop'
+  }
+  await page.click('#session-queue')
+  await transcript.getByText('Sorted on desktop').waitFor()
+  assert.equal(await page.inputValue('#text'),'Retain my draft')
+  assert.equal(asks.at(-1).previousTurnId,stale.turnId)
+  await chats.refresh()
+  assert.deepEqual(chats.messages(stale.chatId),[])
+  await open(live.chatId)
+  await page.locator('#session-stop').waitFor()
+  await page.fill('#text','Include the coast')
+  assert(await page.isHidden('#session-queue'))
+  await page.click('#ask .la-more')
+  await page.click('#session-steer')
+  await page.click('#session-queue')
+  await transcript.getByText('Revised plan for Include the coast').waitFor()
+  checkSteer(live,'Include the coast')
+  await settled()
+  await open(browser.chatId)
+  await page.locator('#session-stop').waitFor()
+  assert(await page.locator('#session-steer').evaluate(el=>el.hidden))
+  await page.click('#session-stop')
+  await transcript.getByText('Stopped.',{exact:true}).waitFor()
+  checkStop(browser)
+  await page.click('.la-launch')
+  await choose(floating.text)
+  await panel.locator('.la-steer').click()
+  await panel.locator('textarea').fill('Only three items')
+  await panel.getByRole('button',{name:'Steer this chat'}).click()
+  await panel.getByText('Revised plan for Only three items').first().waitFor()
+  checkSteer(floating,'Only three items')
+  await settled()
+  await choose(dismiss.text)
+  await panel.locator('.la-stop').click()
+  await panel.locator('.la-preview').getByText('Stopped.',{exact:true}).waitFor()
+  checkStop(dismiss)
+  await settled()
+  await chats.refresh()
+  assert.deepEqual(chats.messages(browser.chatId),[])
+  assert.deepEqual(chats.messages(dismiss.chatId),[])
+  assert.deepEqual(chats.messages(live.chatId).map(m=>m.text),['Include the coast','Revised plan for Include the coast'])
 })
-console.log('PASS linked desktop chats, portal + floating follow-ups, draft isolation and encrypted reload.')
+console.log('PASS linked desktop chats, portal + popup stop and steer, stale drafts and encrypted reload.')

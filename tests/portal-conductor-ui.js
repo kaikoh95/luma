@@ -524,7 +524,7 @@ await portalFixture(async({page,hub,web,chatId,turnId,chats,open,settled})=>{
   await settled()
   await page.evaluate(()=>document.querySelector('#refresh').click())
   await page.locator('#la-panel[data-phase=review] .la-orb[data-mood=waiting]').waitFor()
-  await panel.getByRole('button',{name:'Review in chat'}).tap()
+  await panel.getByRole('button',{name:'Expand chat'}).tap()
   await page.locator('#transcript').getByText('Plan my next meeting').waitFor()
   assert.equal(asks,0)
   await page.setViewportSize({width:1080,height:780})
@@ -631,15 +631,20 @@ await portalFixture(async({page,hub,web,desk,chatId,turnId,other,chats,open,sett
   assert.equal(await field.inputValue(),'Unsent new chat draft')
   await choose(/Plan a trip/)
   const steer=panel.locator('.la-steer'),stop=panel.locator('.la-stop')
+  const queue=panel.getByRole('button',{name:'Queue follow-up'})
+  await field.fill('Keep this in the queue')
+  await queue.click()
+  await panel.locator('.la-queued').getByText(/Keep this in the queue/).waitFor()
+  assert.equal(asks.length,1,'No new request while the current task is running')
+  await panel.locator('.la-cancel-queue').click()
   await field.fill('Include the coast')
-  assert(await send.isDisabled())
+  assert(await queue.isEnabled())
   await steer.click()
   await panel.getByRole('button',{name:'Cancel steering'}).click()
-  assert(await send.isDisabled())
+  assert(await queue.isEnabled())
   assert.equal(await field.inputValue(),'Include the coast')
   await steer.click()
-  assert(await send.isEnabled())
-  await send.click()
+  await panel.getByRole('button',{name:'Steer this chat'}).click()
   await panel.getByText('Include the coast',{exact:true}).waitFor()
   await settled()
   assert.equal(asks.length,2)
@@ -808,3 +813,194 @@ await portalFixture(async({page,hub,web,settled,chats})=>{
   await bar.locator('[data-end]').click()
 })
 console.log('Portal direct voice calls kept drafts, selected thread and navigation intact.')
+
+// The popup follows the selected thread, leaving the page draft and live
+// question intact. Remote dialogs also work without navigating to Chat.
+await portalFixture(async({page,hub,web,chatId,turnId,chats,open,settled})=>{
+  const state=hub.state.bind(hub),answers=[]
+  function question(id,turn,message){
+    return {chatId:id,turnId:turn,luma:true,target:'mac',state:'running',updatedAt:new Date().toISOString(),
+      agent:{provider:'Fixture',serial:1,steps:[],handoff:{id:randomUUID(),kind:'question',message}}}
+  }
+  const a=question(chatId,turnId,'First question'),b=question(randomUUID(),randomUUID(),'Second question')
+  for(let i=1;i<=4;i++){
+    const id=randomUUID()
+    await chats.append(b.chatId,{role:'user',text:'Budget review '+i,turnId:id})
+    await chats.append(b.chatId,{role:'assistant',text:'Completed **item '+i+'**',turnId:id})
+  }
+  await chats.append(b.chatId,{role:'user',text:'Review the total',turnId:b.turnId})
+  hub.state=id=>{
+    const base=state(id)
+    return id===web.id?{...base,agent:{...base.agent,enabled:true,canConfigure:true,lumaAgent:true},
+      chatSessions:[a,b].map(t=>{
+        const copy=structuredClone(t)
+        delete copy.agent.handoff.message
+        return copy
+      })}:base
+  }
+  let stale=false
+  hub.sessions.handle=(id,data)=>{
+    assert.equal(id,web.id)
+    const turn=[a,b].find(t=>t.chatId===data.chatId && t.turnId===data.turnId)
+    assert(turn)
+    if(data.op==='status') return {session:stale?{...turn,turnId:randomUUID()}:turn}
+    assert.equal(data.op,'respond')
+    answers.push(data)
+    return {ok:true}
+  }
+  await page.goto(site+'/workspace')
+  await settled()
+  await open(chatId)
+  const panel=page.locator('#la-panel'),launch=page.locator('.la-launch')
+  const reply=page.locator('#handoff-answer'),card=panel.locator('#agent-handoff')
+  await page.fill('#text','Main draft')
+  await reply.fill('Main answer')
+  await launch.click()
+  await card.getByText('First question').waitFor()
+  const select=async name=>{
+    await panel.locator('.la-chats').click()
+    await panel.locator('#la-list').getByRole('button',{name}).click()
+  }
+  await select(/Budget review/)
+  await card.getByText('Second question').waitFor()
+  assert.equal(await reply.inputValue(),'')
+  await reply.fill('Floating answer')
+  assert.equal(await panel.locator('.la-preview .message').count(),9)
+  assert.equal(await panel.locator('.la-preview .assistant strong').first().textContent(),'item 1')
+  await page.keyboard.press('Escape')
+  await page.locator('#chat-feed #handoff-message').getByText('First question').waitFor()
+  assert.equal(await reply.inputValue(),'Main answer')
+  assert.equal(await page.inputValue('#text'),'Main draft')
+  await page.click('#rail [data-nav=usage]')
+  await launch.click()
+  await card.getByText('Second question').waitFor()
+  assert.equal(await reply.inputValue(),'Floating answer')
+  for(const kind of ['browsers','desktops']){
+    await panel.locator('[data-chat-remote='+kind+']').click()
+    await page.locator('#chat-remote-dialog .cr-back').click()
+    assert(await panel.isVisible() && await page.isHidden('#chat'))
+  }
+  stale=true
+  await card.getByRole('button',{name:'Send answer'}).click()
+  await card.locator('#handoff-status').filter({hasText:'changed'}).waitFor()
+  assert.deepEqual(answers,[])
+  stale=false
+  await card.getByRole('button',{name:'Check again'}).click()
+  await reply.fill('Floating answer')
+  await card.getByRole('button',{name:'Send answer'}).click()
+  await card.getByText(/Response sent/).waitFor()
+  assert.deepEqual(answers,[{op:'respond',chatId:b.chatId,turnId:b.turnId,handoffId:b.agent.handoff.id,
+    decision:'answer',answer:'Floating answer'}])
+})
+console.log('Portal popup retained the full history, machine dialogs and separate answers while rejecting a stale handoff.')
+
+await portalFixture(async({page,hub,cloud,web,desk,chatId,turnId,open,settled,other})=>{
+  const state=hub.state.bind(hub),handle=cloud.handle.bind(cloud),decisions=[]
+  const {job}=hub.enqueue(web.id,hub.device(desk.id,web.id),'Fixture',{action:'note',summary:'Save a note',value:'Review me'})
+  const turn={chatId,turnId,luma:true,state:'running',target:desk.id,updatedAt:new Date().toISOString(),
+    agent:{provider:'Fixture model',pending:job.id,steps:[{title:'Save a note',state:'running',jobId:job.id,target:desk.id}]}}
+  let revision='first'
+  hub.state=id=>{
+    const base=state(id)
+    return id===web.id?{...base,agent:{...base.agent,enabled:true,lumaAgent:true,canConfigure:true,revision},
+      chatSessions:[structuredClone(turn)]}:base
+  }
+  cloud.handle=async(self,request,signal)=>{
+    if(request.op==='approve') decisions.push(request.id)
+    return handle(self,request,signal)
+  }
+  await page.goto(site+'/workspace')
+  await settled()
+  await open(other)
+  await page.fill('#text','Keep this draft')
+  await page.locator('.la-launch').click()
+  const panel=page.locator('#la-panel')
+  await panel.locator('.la-chats').click()
+  await panel.locator('#la-list').getByRole('button',{name:/Organize a note/}).click()
+  const card=panel.getByRole('group',{name:'Proposed Agent action'})
+  const approve=card.getByRole('button',{name:'Approve once'})
+  await approve.waitFor()
+  await card.getByRole('button',{name:'Steer'}).click()
+  assert.equal(await panel.locator('.la-steer').getAttribute('aria-pressed'),'true')
+  assert.equal(await page.locator('#session-steer').getAttribute('aria-checked'),'false')
+  await panel.locator('.la-steer').click()
+  revision='second'
+  await approve.click()
+  await settled()
+  assert.deepEqual(decisions,[])
+  await approve.press('Enter')
+  await card.getByText('Waiting for the machine’s receipt').waitFor()
+  assert.deepEqual(decisions,[job.id])
+  await page.keyboard.press('Escape')
+  assert.equal(await page.inputValue('#text'),'Keep this draft')
+  assert.equal(await page.locator('#chat-feed #agent-log .agent-request').count(),0)
+})
+console.log('Portal popup bound Steer and device reviews to the selected chat and required a fresh proposal.')
+
+// The phone connection notice can offer a desktop even when another
+// machine owns the draft on the page. All screen frames are test canvases.
+await portalFixture(async({page,hub,cloud,web,desk,chatId,turnId,open,settled,other,refresh})=>{
+  const state=hub.state.bind(hub),handle=cloud.handle.bind(cloud),requests=[],assist=cloud.services.assistance
+  const step={id:randomUUID(),kind:'manual'}
+  const turn={chatId,turnId,luma:true,state:'running',target:'mac',updatedAt:new Date().toISOString(),
+    agent:{provider:'Fixture model',handoff:step,steps:[],serial:1}}
+  const image=await page.evaluate(()=>document.createElement('canvas').toDataURL('image/jpeg'))
+  assist.adapter=async command=>command.op==='frame'?{ok:true,image}:{ok:false}
+  hub.state=id=>{
+    const base=state(id)
+    Object.assign(base.devices.find(d=>d.id==='mac'),{name:'Studio Mac',platform:'macos',online:true,shared:false})
+    base.devices.find(d=>d.id===desk.id).online=true
+    return id===web.id?{...base,agent:{...base.agent,enabled:true,lumaAgent:true,canConfigure:true,revision:'one'},
+      chatSessions:[structuredClone(turn)]}:base
+  }
+  cloud.handle=async(self,request,signal)=>{
+    const {op,data}=request
+    if(op==='assist' && data.op==='request') requests.push(data)
+    if(op==='sessions' && data.op==='status'){
+      const session=structuredClone(turn)
+      Object.assign(session.agent.handoff,{message:'If your iPhone asks whether to trust this computer, review the request there.',nativeStep:true,machine:'Studio Mac',machineId:'mac'})
+      return {session}
+    }
+    return handle(self,request,signal)
+  }
+  hub.sessions.handoffs.screenMode=(self,target)=>self===web.id && target==='mac'?'manual':undefined
+  hub.sessions.handoffs.manualScreen=(self,target,id)=>self===web.id && target==='mac' && id===step.id
+  await assist.handle('mac',{op:'access',accountId:'owner',allow:true})
+  await page.goto(site+'/workspace')
+  await settled()
+  await open(other)
+  await page.selectOption('#target',desk.id)
+  await page.fill('#text','Keep this draft')
+  await page.setViewportSize({width:320,height:680})
+  await page.locator('.la-launch').click()
+  const panel=page.locator('#la-panel')
+  await panel.locator('.la-chats').click()
+  await panel.locator('#la-list').getByRole('button',{name:/Organize a note/}).click()
+  await panel.getByRole('button',{name:'Check connection again'}).waitFor()
+  assert(await panel.evaluate(el=>{
+    const card=el.querySelector('#agent-handoff')
+    const body=el.querySelector('.la-body')
+    return card.getBoundingClientRect().top>=el.querySelector('.la-hero').getBoundingClientRect().bottom &&
+      card.getBoundingClientRect().top<body.getBoundingClientRect().bottom &&
+      [el,body,card,...el.querySelectorAll('.la-live,.la-foot,.la-remotes,#chat-remote-tools')].every(node=>node.scrollWidth<=node.clientWidth+1)
+  }))
+  await auditPanel(page)
+  assert.deepEqual(requests,[])
+  await panel.getByRole('button',{name:'Request screen'}).click()
+  await panel.getByRole('button',{name:'Cancel request'}).waitFor()
+  assert.deepEqual(requests,[{op:'request',target:'mac',handoffId:step.id}])
+  const session=assist.status('mac').session
+  assert(session.manual)
+  await assist.handle('mac',{op:'approve',id:session.id,agent:true})
+  await refresh()
+  await panel.getByRole('button',{name:'View screen'}).click()
+  await page.waitForFunction(()=>document.getElementById('live-frame')?.naturalWidth===300)
+  await page.locator('#chat-remote-dialog .cr-back').click()
+  await page.keyboard.press('Escape')
+  assert.equal(await page.inputValue('#target'),desk.id)
+  assert.equal(await page.inputValue('#text'),'Keep this draft')
+  await page.locator('.la-launch').click()
+  await panel.getByRole('button',{name:'Stop sharing'}).click()
+  await panel.getByRole('button',{name:'Request screen'}).waitFor()
+})
+console.log('Portal popup requested only the matching manual desktop and preserved the page destination and draft.')

@@ -1,5 +1,5 @@
 import {Problem,requireThat} from './core.js'
-import {explicitButton} from '../web/desktop-button.js'
+import {explicitButton,macAccessory,appleTrust} from '../web/desktop-button.js'
 import {permittedLabel} from './desktop-task.js'
 import {validNativeStep} from './agent-handoffs.js'
 
@@ -9,7 +9,7 @@ export const nativeReviewInstructions=[
   'Do routine checks yourself. Use reviewed screen actions for ordinary clicks when available. Offer screen takeover only if supported. Never assume screen access or treat a chat message as approval.',
   'Run phone checks separately from your home folder. Use adb devices -l for Android or xcrun devicectl list devices --timeout 15 for iPhone. If devicectl times out, try xcrun xctrace list devices once. Ignore simulators. Use command review when required. Never retry a denied check. A timeout alone does not prove a trust issue. Do not ask the person to inspect Finder for you.',
   'When blocked, end with exactly one single-line LUMA_WAIT JSON request. Include verified progress and only the step that needs the person.',
-  'Leave physical steps, sign-in, device trust and OS permissions to the person on the device. Example: LUMA_WAIT {"kind":"manual","message":"If your iPhone asks whether to trust this computer, review the prompt on your iPhone."}',
+  'Leave physical steps, sign-in, device trust and OS permissions to the person on the device. For a USB connection on Mac, distinguish the possible accessory prompt on the Mac from trust on the phone. Example: LUMA_WAIT {"kind":"manual","message":"If your Mac asks to connect a USB accessory, review it on the Mac. If your iPhone asks whether to trust this computer, review the prompt on your iPhone."}',
   'For one ordinary visible button in a known foreground app, ask Luma to locate and review it. Example: LUMA_WAIT {"kind":"button","application":"Calendar","label":"Next","message":"Show the next month."} Luma handles this click. Do not click it yourself. Never use this for sensitive actions or permission dialogs.',
   'For an ordinary choice: LUMA_WAIT {"kind":"question","message":"Which project should I open?"}',
   'For one specific action within your existing permissions: LUMA_WAIT {"kind":"approval","action":"Install this build on the selected phone","message":"This updates the existing app. You can keep the current version instead."}',
@@ -26,10 +26,10 @@ const unsafe=/\b(?:sudo|bypass|escalat\w*|outside (?:of )?(?:the )?sandbox|disab
 function deviceStep(text){
   const steps=[]
   if(/\bmac(?:os)?\b/i.test(text) && /\b(?:usb|accessory|iphone|ipad)\b/i.test(text) && /\b(?:allow|accessory)\b/i.test(text))
-    steps.push('If your Mac asks to connect a USB accessory, review the request on your Mac.')
+    steps.push(macAccessory)
   if(/\b(?:iphone|ipad)\b/i.test(text) && /\btrust\b/i.test(text)){
     const device=/\biphone\b/i.test(text)?'iPhone':'iPad'
-    steps.push('If your '+device+' asks whether to trust this computer, review the request there.')
+    steps.push(appleTrust(device))
   }
   if(/\busb debugging\b/i.test(text)) steps.push('If your Android device asks about USB debugging, review the request there.')
   if(steps.length) return steps.join(' ')
@@ -97,7 +97,10 @@ export function continuation(request,reply,history){
   const instruction=reply.decision==='pressed'?
     'Luma pressed that exact button once. Verify the result. Never press it again or request a second click.':
     kind==='manual'?
-    'The person indicated they handled the step on their device. Verify the current state before proceeding. This is not approval to perform any action or change permissions.':
+      (message===macAccessory || ['iPhone','iPad'].some(name=>message.endsWith(appleTrust(name)))?
+        'The person requested a recheck. Do not assume a device prompt appeared or was accepted. ':
+        'The person indicated they handled the step on their device. ')+
+      'Verify the current state before proceeding. This is not approval to perform any action or change permissions.':
     kind==='approval'?
       'The person approved only the exact proposed action once within your existing permissions. Check the target and state first. If anything changed, request a new decision.':
       'Use the answer only for the requested choice. It grants no permission.'

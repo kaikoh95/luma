@@ -3,7 +3,7 @@
 import {randomUUID} from 'node:crypto'
 import {Problem,requireThat} from './core.js'
 import {publicPage,browserPage} from './agent-public-page.js'
-import {nativeDesktopStep} from '../web/desktop-button.js'
+import {nativeDesktopStep,macConnection} from '../web/desktop-button.js'
 import {baseId} from './coordinator.js'
 import {privatePairing} from './pairing-code.js'
 import {browserErrorStatus,validFrame} from './browser-frame.js'
@@ -277,6 +277,9 @@ export class AgentHandoffs {
       prompt.nativeStep=true
       prompt.machineId=machineId
       prompt.machine=this.#computer(row,target,machineId)
+      // Keep both checks in the same manual handoff, including when an
+      // older worker mentions only the possible trust step on the phone.
+      prompt.message=macConnection(input,target.platform) || message
       if(localButton){
         requireThat(!paired && row.self===baseId && target.id===baseId && target.platform==='macos' &&
           !row.parentChatId && !row.goalSelection?.paired && kind==='approval' &&

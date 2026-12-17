@@ -21,7 +21,7 @@ import {currentDraft} from './agent-drafts.js'
 import {checkDelegate,checkLuma} from './luma-agent.js'
 import {browserPage,publicPage} from './agent-public-page.js'
 import {checkedAttachments} from './agent-tools.js'
-import {archiveChat,archiveId,forgetArchive,readLinkedHistory,checkLinkedTurn} from './linked-history.js'
+import {archiveChat,archiveId,forgetArchive,readLinkedHistory,checkLinkedTurn,linkedTurnForControl} from './linked-history.js'
 import {interactive,markLocalChat} from './local-work.js'
 
 const valid=value=>typeof value==='string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
@@ -48,7 +48,8 @@ function actionDetail(job){
 const recoverable=row=>!!(row.agent?.recovery && !row.jobId && !row.goalId && !row.offerId &&
   !row.agent.pending && !row.agent.steps.some(s=>s.state==='running'||(s.jobId && s.state!=='done')))
 const safeError=e=>e instanceof Problem?e.message:'This turn couldn’t finish. Check History before retrying.'
-const signature=({text,target,agent,resumeTurnId,modelFirst,agentPermission,luma,agentChoice,attachments,browserStart,browserOnly,workflow,previousHandoffId,previousTurnId})=>createHash('sha256')
+const signature=({text,target,agent,resumeTurnId,modelFirst,agentPermission,luma,agentChoice,attachments,browserStart,browserOnly,workflow,previousHandoffId,previousTurnId,linked})=>createHash('sha256')
+  .update(linked?'linked:'+previousTurnId+':':'')
   .update(previousHandoffId?'manual:'+previousTurnId+':'+previousHandoffId+':':'')
   .update(workflow?'workflow:'+JSON.stringify([workflow.id,workflow.version,workflow.input])+':':'')
   .update(browserOnly?'inline:':browserStart?'browser:':'')
@@ -554,6 +555,14 @@ export class ChatSessions {
   }
   handle(self,data,{signal}={}){
     const {chatId,turnId,op,after}=data
+    if(data.linked!==undefined){
+      requireThat(data.linked===true && op==='stop' && valid(chatId) && valid(turnId) &&
+        Object.keys(data).length===4,400,'Choose the exact linked turn to stop.')
+      this.hub.maintain()
+      this.stop(linkedTurnForControl(this,self,chatId,turnId))
+      // Never return the other sender's private session, agent state or job.
+      return {ok:true}
+    }
     if(op==='watch'){
       requireThat(valid(chatId) && valid(turnId) && Number.isSafeInteger(after) && after>=0,400,'Choose a turn and progress cursor.')
       return this.events.watch(self,chatId,turnId,after,signal)
@@ -682,6 +691,10 @@ export class ChatSessions {
       400,'Open a Luma chat to use account actions.')
     if(luma || parent) checkLuma(this.hub,self)
     const {agentChoice,browserStart,browserOnly,workflow,previousHandoffId}=input
+    if(input.linked!==undefined) requireThat(input.linked===true && steer===true && background===true &&
+      valid(input.turnId) && valid(previousTurnId) && previousHandoffId===undefined && !resumeTurnId &&
+      !scheduled && !agentGoal && !parent && !goalSelection && !continuation,400,
+      'Steer the current linked task with a new turn.')
     if(previousHandoffId!==undefined) requireThat(valid(previousHandoffId) && valid(previousTurnId) &&
       steer===true && background===true && input.agent===true && !scheduled && !agentGoal && !parent &&
       !continuation && !goalSelection,400,'Send a follow-up from the waiting chat.')
@@ -729,7 +742,7 @@ export class ChatSessions {
     this.hub.maintain()
     const account=this.hub.identity(self).id
     const prev=this.liveRows.filter(r=>r.self===self && r.account===account)
-    const proofOfInput=signature({text,target,agent,resumeTurnId,modelFirst,agentPermission,luma,agentChoice,attachments,browserStart,browserOnly,workflow,previousHandoffId,previousTurnId})
+    const proofOfInput=signature({text,target,agent,resumeTurnId,modelFirst,agentPermission,luma,agentChoice,attachments,browserStart,browserOnly,workflow,previousHandoffId,previousTurnId,linked:input.linked})
     const closed=this.#closedBrowsers.get(retiredId(self,turnId))
     if(closed){
       requireThat(closed.session.chatId===chatId && closed.session.turnId===turnId && closed.account===account &&
@@ -742,7 +755,8 @@ export class ChatSessions {
       const {session,result}=this.status(repeat)
       return result?{...result,session}:{session,background:true}
     }
-    if(!scheduled && !agentGoal && !parent) checkLinkedTurn(this,self,chatId,turnId,retiredId)
+    const linkedPrior=input.linked && linkedTurnForControl(this,self,chatId,previousTurnId)
+    if(!scheduled && !agentGoal && !parent) checkLinkedTurn(this,self,chatId,turnId,retiredId,linkedPrior)
     const proof=retiredId(self,turnId)
     requireThat(!this.hub.data.retiredTurns?.some(([id,until])=>id===proof && until>Date.now()),
       409,'This turn has left chat history. Check History before sending a new request.')
@@ -758,7 +772,7 @@ export class ChatSessions {
         409,'Luma intelligence settings changed. Review the current provider and permissions before continuing.')
     }
     const thread=prev.filter(r=>r.chatId===chatId)
-    const prior=thread[0]
+    const prior=linkedPrior||thread[0]
     const device=this.hub.device(target,self)
     const linked=steer || resumeTurnId
     if(workflow) requireThat(!prior,409,'Start a new chat for this workflow.')
@@ -816,6 +830,9 @@ export class ChatSessions {
         manualContext='\nUnfinished step (context only): '+JSON.stringify(wait.message)+
           '\nThe user sent a follow-up. No approval or completion was recorded. Verify the current state before acting.'
       }
+      // A linked replacement occupies a slot on the requesting sender.
+      // Check it before interrupting the other sender's exact worker.
+      if(linkedPrior) requireThat(this.hasCapacity(self),429,'Finish one of your active turns first.')
       this.stop(prior)
     }else requireThat(!prior || !(background?current(this.summary(prior).state):busy(prior.state)),409,'This chat is working. Steer it or stop the current turn.')
     requireThat(this.hasCapacity(self),429,'Finish one of your active turns first.')
@@ -880,7 +897,9 @@ export class ChatSessions {
     const recent=thread.slice(0,4)
     const useClient=!browserStart && !recent.some(r=>r.jobId) && !thread.some(privateRead) &&
       typeof input.context==='string' && input.context.trim()
-    const history=useClient?input.context:recent.reverse().map(r=>{
+    // Use only the interrupted prompt's public projection when switching
+    // senders. Private references, action details and approvals stay put.
+    const history=linkedPrior?'User: '+requestText(linkedPrior.text):useClient?input.context:recent.reverse().map(r=>{
       if(r.jobId){
         const {job}=this.references(r)
         const where=r.target===baseId?'Coordinator':'Paired machine'

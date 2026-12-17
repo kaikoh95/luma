@@ -604,33 +604,33 @@ details.agent-trace[open]{padding-bottom:12px}
 }
 
 /* The active Agent turn presents one immutable proposal. */
-#agent-decision{
+:is(#agent-decision,#popup-agent-decision){
   border-color:color-mix(in srgb,var(--teal) 27%,var(--line));
   padding:16px;overflow-wrap:anywhere;line-height:1.5
 }
 .decision-head{display:flex;align-items:center;gap:11px}
 .decision-head>div{min-width:0}
-.decision-by,#decision-label{color:color-mix(in srgb,var(--teal) 75%,var(--ink));font-size:12px;font-weight:560}
-#decision-title{color:var(--ink);font-weight:600;font-size:16px;line-height:1.4}
+.decision-by,:is(#decision-label,#popup-decision-label){color:color-mix(in srgb,var(--teal) 75%,var(--ink));font-size:12px;font-weight:560}
+:is(#decision-title,#popup-decision-title){color:var(--ink);font-weight:600;font-size:16px;line-height:1.4}
 .decision-summary{margin-top:10px;color:var(--ink);font-size:14px;white-space:pre-wrap}
-#decision-label{margin:12px 0 5px;color:var(--ink)}
-#decision-value{
+:is(#decision-label,#popup-decision-label){margin:12px 0 5px;color:var(--ink)}
+:is(#decision-value,#popup-decision-value){
   background:var(--paper);color:var(--ink);padding:11px 12px;margin:0;border:1px solid var(--line);
   border-radius:12px;max-height:clamp(140px,26dvh,380px);overflow:auto;scrollbar-width:thin;
   font:14px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text
 }
-#decision-value:focus-visible,#decision-status:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
-#decision-status{font-size:13px;margin:9px 0 12px;color:color-mix(in srgb,var(--dim),var(--ink) 35%)}
+:is(#decision-value,#popup-decision-value):focus-visible,:is(#decision-status,#popup-decision-status):focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+:is(#decision-status,#popup-decision-status){font-size:13px;margin:9px 0 12px;color:color-mix(in srgb,var(--dim),var(--ink) 35%)}
 .decision-buttons{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-#decision-scope{margin-top:8px;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+:is(#decision-scope,#popup-decision-scope){margin-top:8px;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
 .decision-buttons .btn{min-height:40px;padding:8px 12px;font-size:13px}
-#decision-takeover{color:color-mix(in srgb,var(--teal) 72%,var(--ink));background:var(--mint)}
-#decision-review,.decision-buttons [data-do]{background:transparent}
-#decision-review:hover,.decision-buttons [data-do]:hover{background:var(--paper)}
+:is(#decision-takeover,#popup-decision-takeover){color:color-mix(in srgb,var(--teal) 72%,var(--ink));background:var(--mint)}
+:is(#decision-review,#popup-decision-review),.decision-buttons [data-do]{background:transparent}
+:is(#decision-review,#popup-decision-review):hover,.decision-buttons [data-do]:hover{background:var(--paper)}
 @media(max-width:560px){
-  #agent-decision{padding:13px}
-  .agent-trace~#agent-decision{margin-inline-start:-50px}
+  :is(#agent-decision,#popup-agent-decision){padding:13px}
+  .agent-trace~:is(#agent-decision,#popup-agent-decision){margin-inline-start:-50px}
   .decision-buttons{display:grid;align-items:stretch;grid-template-columns:repeat(2,minmax(0,1fr))}
   .decision-buttons .btn{min-height:44px;padding-inline:6px;white-space:normal}
-  .decision-buttons:has(#decision-takeover):not(:has(#decision-chat)) #decision-once,.decision-buttons:not(:has(#decision-once)) #decision-review{grid-column:1/-1}
+  .decision-buttons:has(:is(#decision-takeover,#popup-decision-takeover)):not(:has(:is(#decision-chat,#popup-decision-chat))) :is(#decision-once,#popup-decision-once),.decision-buttons:not(:has(:is(#decision-once,#popup-decision-once))) :is(#decision-review,#popup-decision-review){grid-column:1/-1}
 }

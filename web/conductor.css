@@ -14,7 +14,7 @@
   height:auto;row-gap:0;padding:max(6px,env(safe-area-inset-top)) clamp(10px,2vw,25px) 6px
 }
 #luma-agent {position:relative;display:flex;align-items:center;--la-scale:1.64}
-#luma-agent button,#la-panel button,#chat-file-menu button,.tools .la-voice {
+#luma-agent button,#la-panel button:not(:where(.la-live *,.la-log *,.la-preview *,.la-remotes *)),#chat-file-menu button,.tools .la-voice {
   display:inline-flex;align-items:center;justify-content:center;gap:8px;
   min-width:0;min-height:36px;flex-shrink:0;padding:8px 12px;
   background:var(--paper);border:1px solid transparent;border-radius:14px;
@@ -157,6 +157,21 @@
 #la-panel #la-list small{color:var(--dim);font-weight:450;font-size:12px}
 #la-panel #la-list button:is([aria-current],:hover) small{color:var(--ink)}
 #la-panel :is(.la-preview,.la-log){display:flex;flex-direction:column;gap:15px;font-size:14px;color:var(--ink)}
+/* The popup hosts the same transcript, reviews and remote controls as
+   the workspace. Give the narrow pane its own gutters and type scale. */
+#la-panel :is(.la-live,.la-preview,.la-log,.chat-turn,.message,.message>div){min-width:0}
+#la-panel .message{gap:8px}
+#la-panel .chat-turn{gap:12px}
+#la-panel .chat-turn>.answer{gap:8px;margin-bottom:0}
+#la-panel .answer .orb{width:26px;height:26px}
+#la-panel .chat-turn .bubble{font-size:14px;line-height:1.55}
+#la-panel .chat-turn>.chat-outputs,#la-panel #agent-log{margin:0}
+#la-panel #agent-handoff{margin:10px 0 0;padding:13px}
+#la-panel #handoff-answer{border:1px solid var(--line)}
+#la-panel #session-takeover{margin-top:8px}
+#la-panel #chat-remote-tools button{flex:1;min-height:38px;padding-inline:6px;gap:5px;white-space:normal}
+#la-panel #chat-remote-tools svg:last-child{display:none}
+#la-panel .la-body:has(:is(.progress-strip,#agent-handoff,.agent-decision):not([hidden])) .la-progress{display:none}
 #la-panel :is(.la-mine,.la-reply:not(.chat-rich),.la-heard){white-space:pre-wrap;overflow-wrap:anywhere;margin:0;line-height:1.55;font-size:14px}
 #la-panel .chat-rich .chat-table{font-size:13px}
 #la-panel .chat-rich .chat-table :is(th,td){min-width:3.5em;padding:8px 6px}
@@ -175,9 +190,9 @@
   width:calc(44px * var(--la-scale));aspect-ratio:1;margin:8px 0 16px;
   border:1px solid transparent;border-radius:50%;background:var(--la-wash);box-shadow:0 7px 32px #1fcda625
 }
-#la-panel.la-used .la-hero{flex-direction:row;gap:14px;text-align:left;position:sticky;top:-4px;z-index:2;background:var(--la-card);margin:0 0 12px;padding:6px 0 12px;border-bottom:1px solid var(--line)}
-#la-panel.la-used .la-body{scroll-padding-top:96px}
-#la-panel.la-used .la-orb{--la-scale:1.46;flex:none;margin:0;box-shadow:none}
+#la-panel.la-used .la-hero{flex-direction:row;gap:10px;text-align:left;position:sticky;top:-4px;z-index:2;background:var(--la-card);margin:0 0 10px;padding:3px 0 7px;border-bottom:1px solid var(--line)}
+#la-panel.la-used .la-body{scroll-padding-top:64px}
+#la-panel.la-used .la-orb{--la-scale:1.3;flex:none;margin:0;box-shadow:none}
 #la-panel.la-used .la-hero h2{font-size:16px;letter-spacing:-.01em;min-width:0;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
 #la-panel .la-mine{align-self:flex-end;max-width:91%;padding:9px 13px;background:var(--mint);border-radius:18px 18px 4px 18px}
 #la-panel .la-heard{color:var(--dim);font-style:italic;margin-top:8px}
@@ -187,7 +202,7 @@
 #la-panel:not(.la-used):has(textarea:not(:placeholder-shown),.la-attachments:not([hidden])) .la-orb{--la-scale:1.46;margin:2px 0 8px}
 #la-panel .la-compose{display:flex;flex-direction:column;padding:7px;margin:0;border:1px solid var(--line);border-radius:20px;background:var(--paper)}
 #la-panel .la-compose:focus-within{border-color:var(--teal)}
-#la-panel textarea{width:100%;min-width:0;min-height:38px;max-height:100px;field-sizing:content;border:0;background:transparent;box-shadow:none;resize:none;outline:none;color:inherit;padding:7px 8px;font:inherit;font-size:15px;line-height:1.5;margin:0}
+#la-panel .la-compose textarea{width:100%;min-width:0;min-height:38px;max-height:100px;field-sizing:content;border:0;background:transparent;box-shadow:none;resize:none;outline:none;color:inherit;padding:7px 8px;font:inherit;font-size:15px;line-height:1.5;margin:0}
 #la-panel .la-tools{display:flex;align-items:center;gap:6px;padding-top:4px}
 #la-panel .la-tools>button{width:40px;height:40px;padding:0;border-radius:50%;background:transparent}
 :is(#composer,#ask,#la-panel) .la-more{position:relative;color:var(--dim)}
@@ -215,6 +230,14 @@
 :is(#composer,#ask,#la-panel) .la-extras .lm-trigger span{font-size:14px}
 :is(#composer,#ask,#la-panel) .la-tools button:is(:hover,[aria-expanded=true],[data-custom]){background:var(--mint);color:var(--teal)}
 #la-panel .la-tools button[type=submit]{margin-left:auto;background:var(--teal);color:var(--accent-ink,#fff)}
+#la-panel .la-tools>.la-start{margin-left:auto;font-size:0;gap:0;background:var(--mint);color:var(--teal)}
+#la-panel .la-tools>.la-start:not([hidden])+button[type=submit]{margin-left:0}
+#la-panel .la-tools button.la-queue{width:auto;padding-inline:10px;border-radius:14px;background:var(--mint);color:var(--teal)}
+#la-panel .la-queue svg{display:none}
+#la-panel .la-queue:after{content:"Queue"}
+#la-panel .la-queued{display:flex;align-items:center;gap:4px;margin:0 0 6px;padding:4px 6px 4px 10px;background:var(--mint);border-radius:14px;font-size:13px}
+#la-panel .la-queued span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+#la-panel .la-queued button{background:transparent;padding-inline:6px}
 #la-panel .la-machine{position:relative;display:flex;align-items:center;min-width:0;max-width:calc(100% - 94px)}
 #la-panel .la-machine svg{position:absolute;pointer-events:none;width:16px;height:16px;left:11px}
 #la-panel .la-machine svg:last-child{width:14px;left:auto;right:10px;color:var(--dim)}
@@ -264,7 +287,7 @@
 @keyframes la-beat{0%,100%{transform:scaleY(.55)}50%{transform:scaleY(1.1)}}
 @media(max-width:650px){
   #la-panel{--la-gap:8px;--la-default-width:100vw}
-  #la-panel textarea{font-size:16px}
+  #la-panel .la-compose textarea{font-size:16px}
   #la-panel .la-target{font-size:16px}
   #la-panel .la-foot{padding-inline:9px}
   .tools .la-voice{width:40px;height:40px}

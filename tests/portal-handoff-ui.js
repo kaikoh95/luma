@@ -224,19 +224,25 @@ await portalFixture(async({page,hub,web,desk,pair,cloud,open,refresh,settled,his
   await open(other)
   assert(await next.isVisible())
   await checkBannerStack(page)
-  // The queue and health alerts stay outside the scrolling page. Permission
-  // review takes priority over storage without hiding the pending question.
+  // The queue and health alerts stay outside the scrolling page. A new
+  // permission warning precedes storage and leaves both actions available.
   await page.keyboard.press('Control+1')
   const alerts=page.locator('#alerts')
   const permission=alerts.locator('#mac-warning')
+  const expandWarnings=async()=>{
+    const more=alerts.locator('.banner-toggle[aria-expanded=false]')
+    if(await more.isVisible()) await more.click()
+  }
+  await expandWarnings()
   assert(await page.locator('#machine-warning').isVisible())
   assert(await next.isVisible())
   const study=await pair('owner','macos','Study Mac')
   hub.pool.record(study.id,{...reading,macPermissionReview:'both'})
   await refresh()
+  await expandWarnings()
   await permission.waitFor()
-  assert(await next.isVisible())
-  assert(await page.locator('#machine-warning').isHidden())
+  assert.deepEqual(await alerts.locator('.alert:visible').evaluateAll(rows=>rows.map(row=>row.id)),
+    ['waiting-input','mac-warning','machine-warning'])
   await page.keyboard.press('Control+3')
   await page.locator('[data-page=organizer]:visible').waitFor()
   assert(await permission.isVisible())
@@ -253,6 +259,7 @@ await portalFixture(async({page,hub,web,desk,pair,cloud,open,refresh,settled,his
   await page.setViewportSize({width:1160,height:820})
   hub.pool.record(study.id,reading)
   await refresh()
+  await expandWarnings()
   await page.locator('#machine-warning').waitFor()
   assert(await permission.isHidden())
   await open(other)
@@ -260,6 +267,7 @@ await portalFixture(async({page,hub,web,desk,pair,cloud,open,refresh,settled,his
   assert(await page.locator('#machine-warning').isHidden())
   assert(await next.isVisible())
   await page.locator('#target').selectOption('mac')
+  await expandWarnings()
   assert(await page.locator('#machine-warning').isVisible())
   await editor.fill('Other unsent draft')
   await editor.evaluate(el=>el.setSelectionRange(2,7,'backward'))
@@ -910,6 +918,18 @@ await portalFixture(async({page,hub,web,desk,cloud,refresh,settled,open,history,
     await ready(done)
     assert(await card.locator('#handoff-screen').isHidden() && await done.isEnabled())
   }
+  // A Mac host reporting only the possible phone prompt can also have
+  // a USB prompt. Offer the desktop, without opening or answering it.
+  const phoneStep='If your iPhone asks whether to trust this computer, review the request there.'
+  const recheck=button('Check connection again')
+  nativeStep(phoneStep)
+  await refresh()
+  await ready(recheck)
+  assert.match(await card.innerText(),/Mac.*accessory.*iPhone.*trust/is)
+  assert(await request.isVisible() && await recheck.isEnabled())
+  assert.equal(requests.length,before)
+  assert.equal(decisions.length,answered)
+  await assertPhone()
   nativeStep()
   await refresh()
   await ready(request)
@@ -933,21 +953,23 @@ await portalFixture(async({page,hub,web,desk,cloud,refresh,settled,open,history,
   await card.locator('#handoff-status').filter({hasText:'Screen access could not be confirmed'}).waitFor()
   assert.deepEqual(requests.slice(before),[{op:'request',target:'mac',handoffId:stale}])
   assert.equal(assist.status('mac').session,null)
-  const exact=nativeStep()
+  const exact=nativeStep('If your Mac asks to connect a USB accessory, review the request on your Mac. '+phoneStep)
   current=true
   await refresh()
   await ready(request)
+  assert.equal((await card.innerText()).match(/USB accessory/gi)?.length,1)
+  assert(await recheck.isEnabled())
   await assertPhone()
   assert.equal(requests.length,before+1)
   await request.press('Enter')
   await ready(button('Cancel request'))
   assert.deepEqual(requests.at(-1),{op:'request',target:'mac',handoffId:exact})
   const manual=assist.status('mac').session
-  assert(manual.manual && !manual.active && await done.isDisabled())
+  assert(manual.manual && !manual.active && await recheck.isDisabled())
   await assist.handle('mac',{op:'approve',id:manual.id,agent:true})
   await refresh()
   await ready(stop)
-  assert(await done.isEnabled())
+  assert(await recheck.isEnabled())
   await viewDesktop()
   assert.equal(decisions.length,answered)
   assert.equal(await entry.inputValue(),'Keep this unrelated draft')

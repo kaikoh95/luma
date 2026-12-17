@@ -1,5 +1,5 @@
-// A read-only view across one enrolled coordinator and its bound owner
-// workspace. Source turns and their controls always stay with their sender.
+// One enrolled coordinator and its bound owner workspace share a projection.
+// Stopping an exact head is the only operation on the other sender's worker.
 import {createHash} from 'node:crypto'
 import {requestText} from '../web/workflows.js'
 import {execution} from '../web/usage-report.js'
@@ -102,6 +102,39 @@ function* sharedRows(sessions,self,other){
   }
 }
 
+// Admission order, not timestamps, determines the head. A newer private
+// turn or competing worker must never let a stale control reach older work.
+function linkedControls(sessions,self,other){
+  const seen=new Set(),controls=new Map()
+  if(sessions.closed) return controls
+  const held=new Set(sessions.hub.data.cloud.localWork?.chatIds)
+  const pending=row=>row.jobId && row.state!=='stopped' &&
+    ['pending','running'].includes(sessions.references(row).job?.status)
+  for(const row of sessions.liveRows){
+    if(row.account!=='owner' || row.self!==self && row.self!==other) continue
+    const {chatId}=row
+    if(seen.has(chatId)){
+      const candidate=controls.get(chatId)
+      if(candidate && (candidate.turnId===row.turnId || active(row.state) || pending(row)))
+        controls.delete(chatId)
+      continue
+    }
+    seen.add(chatId)
+    if(row.self!==other || held.has(chatId) || row.browserOnly || row.goalSelection?.paired || !readable(row)) continue
+    const running=active(row.state) && sessions.active.get(row)?.signal.aborted===false
+    if(running || pending(row)) controls.set(chatId,row)
+  }
+  return controls
+}
+
+export function linkedTurnForControl(sessions,self,chatId,turnId){
+  const link=binding(sessions.hub,self)
+  requireThat(link,403,'Open the linked owner workspace.')
+  const row=linkedControls(sessions,self,link.other).get(chatId)
+  requireThat(row && row.turnId===turnId,409,'The linked task changed. Refresh the chat and try again.')
+  return row
+}
+
 // Keep flags with the sender that owns the turn. A linked owner can see
 // and change only the same turns as in the history projection. Older IDs
 // with no retained turns are private to the submitting device.
@@ -161,6 +194,7 @@ export function linkedHistory(sessions,self,archives){
   const link=binding(sessions.hub,self)
   if(!link) return
   const {other,scope}=link
+  const controls=linkedControls(sessions,self,other)
   const archived=archives && new Set(sessions.hub.data.chatArchives?.[other])
   const rows=[],older=new Map(),newer=new Map(),ordinals=new Map()
   const anchors=[],hash=createHash('sha256').update(JSON.stringify(['luma.history.v1',...scope]))
@@ -177,6 +211,11 @@ export function linkedHistory(sessions,self,archives){
       if(archived?.has(chatId)) archives.add(chatId)
       const {value,digest}=visible(sessions,row),after=newer.get(chatId)
       const item={...value,order,...(after?{after}:{})}
+      if(controls.get(chatId)===row){
+        item.linkedControl=true
+        if(row.browserStart) item.linkedStopOnly=true
+        hash.update(row.browserStart?'stop':'steer')
+      }
       anchors.push(item)
       rows.push(item)
       hash.update(digest)
@@ -231,7 +270,7 @@ export function checkLinkedTurn(sessions,self,chatId,turnId,retiredId,prior){
   for(const row of sessions.rows){
     if(row.self!==other || row.account!=='owner') continue
     requireThat(!uuid(row.turnId) || row.turnId.toLowerCase()!==key,409,duplicate)
-    if(row.chatId===chatId) requireThat(!active(sessions.summary(row,true).state),409,
+    if(row.chatId===chatId && row!==prior) requireThat(!active(sessions.summary(row,true).state),409,
       'This conversation is active on the other device. Wait for it to finish there.')
   }
   const proof=retiredId(other,turnId)

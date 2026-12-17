@@ -65,6 +65,7 @@ export function chatProgress({content,read,finish}){
     if(!allowed(session)) return stop()
     stream.follow(session)
     if(ended) return
+    if(slot!==placeholder && slot?.classList.contains('bubble')) slot.hidden=false
     slot=placeholder
     devices=targets
     // State refreshes and watches may arrive in either order. Keep the newest
@@ -76,8 +77,9 @@ export function chatProgress({content,read,finish}){
   }
   function draw(){
     if(!slot?.isConnected || !latest) return
-    const pinned=content.scrollHeight-content.clientHeight-content.scrollTop<64
-    const top=content.scrollTop
+    const scroll=slot.closest('.la-body') || content
+    const pinned=scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop<64
+    const top=scroll.scrollTop
     if(!panel){
       panel=document.createElement('details')
       panel.className='run-progress progress-strip'
@@ -134,7 +136,7 @@ export function chatProgress({content,read,finish}){
         show('[role=status]',panel.querySelector('.progress-stage').textContent+' · '+panel.querySelector('bdi').textContent)
       },850)
     }
-    content.scrollTop=pinned?content.scrollHeight:top
+    scroll.scrollTop=pinned?scroll.scrollHeight:top
   }
   return {follow,stop}
 }

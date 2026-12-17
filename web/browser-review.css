@@ -193,7 +193,7 @@ dialog.br-expanded .br-heading{position:sticky;top:0;z-index:5;background:var(--
   max-height:46dvh;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain
 }
 #chat-remotes:not(:has(.phone-task,dialog[open],#live-assist:not(:empty),#screen-notice:not([hidden]))),
-main[data-view=list] #chat-remotes:has(.live-stage):not(:has(.expanded)),#chat-browser-review:not(:empty)+#chat-browser-live{display:none}
+main[data-view=list] #chat-remotes:has(.live-stage):not(:has(.expanded,dialog[open])),#chat-browser-review:not(:empty)+#chat-browser-live{display:none}
 #chat-remotes:has(#live-assist.expanded){overflow:visible}
 #chat-remotes:has(.phone-task){flex-shrink:0}
 #chat-remotes:has(.cr-screen .live-stage):not(:has(.phone-task,#screen-notice:not([hidden]))){margin-bottom:0}

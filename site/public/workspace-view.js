@@ -592,6 +592,11 @@ function chat(messages=[]){
   const thread=$('chat'),log=$('transcript')
   const nearBottom=thread.scrollHeight-thread.scrollTop-thread.clientHeight<90 || !log.childElementCount
   $('welcome').hidden=messages.length>0
+  renderMessages(log,messages)
+  if(!messages.length) thread.scrollTop=0
+  else if(nearBottom) thread.scrollTop=thread.scrollHeight
+}
+function renderMessages(log,messages){
   log.replaceChildren(...messages.map(({role,text,time,target,jobId,execution})=>{
     const user=role==='user'
     const block=el('div',null,'message '+(user?'user':'assistant'))
@@ -618,8 +623,6 @@ function chat(messages=[]){
     block.append(content)
     return block
   }))
-  if(!messages.length) thread.scrollTop=0
-  else if(nearBottom) thread.scrollTop=thread.scrollHeight
 }
 
 function render(state,{name,chatId}={}){
@@ -657,4 +660,4 @@ function reset(){
   chat([])
   go('chat',false)
 }
-export const view={go,link,chat,recent,sessions,render,reset,route,showMap}
+export const view={go,link,chat,renderMessages,recent,sessions,render,reset,route,showMap}

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {site} from '../hub/cloud.js'
+import {reading} from './cloud-fixture.js'
 import {portalFixture} from './portal-outbound-ui.js'
 
 await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,chatId,turnId,history,chats})=>{
@@ -309,3 +310,69 @@ await portalFixture(async({page,hub,cloud,web,desk,settled,refresh,chatId,turnId
   assert.deepEqual(await notices(),[])
   console.log('Portal task alerts passed explicit permission, support, keyboard, axe, phone, locks, transitions, privacy, click and revocation checks.')
 })
+
+// Workspace notices are repeatable status, not a way to act on a job.
+// Distinguish changes to a request from polls of the same machine metrics.
+await portalFixture(async({page,hub,web,pair,chatId,turnId,history,refresh,settled})=>{
+  const initial=hub.state.bind(hub),calls=[]
+  const study=await pair('owner','macos','Study Mac')
+  const turn={chatId,turnId,target:'mac',state:'running',updatedAt:new Date().toISOString(),
+    agent:{provider:'Model',steps:[],serial:1,handoff:{kind:'question',id:randomUUID()}}}
+  hub.state=id=>{
+    const base=initial(id)
+    return id===web.id?{...base,agent:{...base.agent,enabled:true,name:'Model',canConfigure:true},
+      chatSessions:[structuredClone(turn)]}:base
+  }
+  hub.sessions.handle=(id,data)=>{
+    calls.push(data)
+    return {session:{...turn,agent:{...turn.agent,handoff:{...turn.agent.handoff,message:'Private question'}}}}
+  }
+  const record=cpuPercent=>hub.pool.record('mac',{...reading,cpuPercent,diskAvailableBytes:8*2**30})
+  record(24)
+  hub.pool.record(study.id,{...reading,macPermissionReview:'both'})
+  await page.goto(site+'/workspace/usage')
+  await settled()
+  const alerts=page.getByRole('region',{name:'Notifications',exact:true})
+  const visible=()=>alerts.locator('.alert:visible').evaluateAll(rows=>rows.map(row=>row.id))
+  const button=name=>alerts.getByRole('button',{name})
+  const toggle=button('Show all 3 notifications')
+  const saved=history().revision
+  await toggle.waitFor()
+  assert.deepEqual(await visible(),['waiting-input'])
+  await toggle.press('Enter')
+  assert.deepEqual(await visible(),['waiting-input','mac-warning','machine-warning'])
+  await button('Collapse notifications').press('Space')
+  await page.setViewportSize({width:320,height:680})
+  await toggle.click()
+  assert(await alerts.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  assert.deepEqual(await alerts.evaluate(async el=>(await axe.run(el,{
+    runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
+  })).violations.map(v=>v.id)),[])
+  await button(/Dismiss notification.*Check Mac permissions/).click()
+  assert.deepEqual(await visible(),['waiting-input','machine-warning'])
+  await button('Clear all notifications').press('Enter')
+  assert(await page.locator('#alerts').isHidden())
+  record(31)
+  await refresh()
+  assert(await page.locator('#alerts').isHidden(),'Changed readings must not restore a dismissed warning')
+  assert.equal(history().revision,saved)
+  assert.deepEqual(calls,[])
+  // The original request remains available through Chats after Clear all.
+  await page.keyboard.press('Control+1')
+  await page.locator('#chat-library [data-state=attention]').waitFor()
+  assert.deepEqual(calls,[])
+  await page.keyboard.press('Control+0')
+  turn.agent.handoff.id=randomUUID()
+  turn.agent.serial++
+  await refresh()
+  assert.deepEqual(await visible(),['waiting-input'])
+  await alerts.locator('.banner-dismiss').click()
+  hub.pool.record(study.id,{...reading,macPermissionReview:'accessibility'})
+  await refresh()
+  assert.deepEqual(await visible(),['mac-warning'])
+  await button('Review permissions').click()
+  await page.locator('#mac-guide[open]').waitFor()
+  await page.keyboard.press('Escape')
+  assert.deepEqual(calls,[])
+})
+console.log('Portal banners passed collapse, narrow-screen accessibility, dismissal, polling and request isolation checks.')

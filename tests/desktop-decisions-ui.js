@@ -10,7 +10,7 @@ const exact='\n<strong>Review & decide</strong>\r\n\t'+('🍐'.repeat(25))
 const id='acdfac45-61b2-4f32-bd0b-56f9ba36ac0d'
 const post=page=>page.evaluate(()=>fixture.posts)
 const tick=page=>page.clock.runFor(2100)
-async function open(local=false){
+async function open(local=false,luma=false){
   const page=await browser.newPage({offline:true,serviceWorkers:'block',reducedMotion:'reduce',viewport:{width:320,height:780}})
   page.setDefaultTimeout(4500)
   page.on('pageerror',e=>errors.push(e.message))
@@ -25,20 +25,20 @@ async function open(local=false){
   })
   await page.clock.install({time:new Date('2026-03-01T10:00:00Z')})
   await page.clock.pauseAt(new Date('2026-03-01T10:00:01Z'))
-  await page.addInitScript(({local,id,exact})=>{
+  await page.addInitScript(({local,id,exact,luma})=>{
     const device={accountId:'owner',name:'Studio',id:'mac',online:true,platform:'macos',shared:false,capabilities:['note','shortcut']}
     const pc={...device,name:'Lab & Office',id:'pc',platform:'windows'}
     const target=local?device:pc
     const job={id,from:'mac',target:target.id,action:'note',summary:'Save a project note',value:exact,
       status:'pending',createdAt:new Date().toISOString(),...(!local?{canReview:true}:{})}
-    const turn={chatId:'c',turnId:'one',state:'running',target:target.id,detail:'Review this step',
+    const turn={luma,chatId:'c',turnId:'one',state:'running',target:target.id,detail:'Review this step',
       agent:{provider:'Orchid',steps:[{title:'Save a note',state:'running',jobId:id,target:target.id}],pending:id,takeoverJob:id}}
-    const agent={enabled:true,provider:'fixture',name:'Orchid',canConfigure:true,runRevision:'config-1',tools:[]}
+    const agent={lumaAgent:luma,enabled:true,provider:'fixture',name:'Orchid',canConfigure:true,runRevision:'config-1',tools:[]}
     const data={self:'mac',account:{id:'owner',role:'owner'},profile:{},devices:[device,pc],managedDevices:[],accounts:[],
       jobs:[job],timers:[],clips:[],goals:[],schedules:[],notes:[],addresses:[],shares:[],agent,chatSessions:[turn],
       pool:{id:'pool',machines:[],offers:[],reserve:{}}}
     sessionStorage.setItem('luma','offline')
-    localStorage.chats=JSON.stringify([{id:'c',title:'Review',target:target.id,agentMode:true,items:[
+    localStorage.chats=JSON.stringify([{id:'c',luma,title:'Review',target:target.id,agentMode:true,items:[
       {text:'Prepare a note',turnId:turn.turnId,phase:'running',target:target.id}]},
       {id:'other',title:'Other chat',items:[{text:'Hi',reply:'Hello'}]}])
     history.replaceState({chat:'c'},'',location.pathname)
@@ -69,12 +69,27 @@ async function open(local=false){
       else if(path.endsWith('/resolve')) job.status='running'
       return Response.json({job})
     }
-  },{local,id,exact})
+  },{local,id,exact,luma})
   await page.goto(origin)
   await page.locator('#decision-once').waitFor()
   return page
 }
 try{
+  {
+    const page=await open(false,true)
+    await page.fill('#input','Keep the page draft')
+    await page.click('.la-launch')
+    const panel=page.locator('#la-panel'),decision=panel.locator('.agent-decision')
+    await decision.waitFor()
+    assert.equal(await decision.locator('pre').textContent(),exact)
+    assert(await panel.locator('.la-body').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+    assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('[id]')].filter(el=>el.id && document.getElementById(el.id)!==el).map(el=>el.id)),[])
+    await decision.getByRole('button',{name:'Approve once',exact:true}).click()
+    await decision.waitFor({state:'hidden'})
+    assert.deepEqual(await post(page),[['/v1/jobs/'+id+'/approve',{}]])
+    assert.equal(await page.inputValue('#input'),'Keep the page draft')
+    await page.close()
+  }
   for(const local of [false,true]){
     const page=await open(local)
     const card=page.locator('#agent-decision'),once=card.getByRole('button',{name:'Approve once',exact:true})

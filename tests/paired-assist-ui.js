@@ -12,7 +12,7 @@ const browser=await chromium.launch({channel:existsSync('/Applications/Google Ch
 const errors=[]
 const width=320
 const action=(page,name)=>page.locator('[data-do="assist-'+name+'"]')
-async function desktop(platform,manual=false){
+async function desktop(platform,manual=false,peerPlatform='windows'){
   const page=await browser.newPage({offline:true,serviceWorkers:'block',reducedMotion:'reduce',viewport:{width,height:770}})
   page.setDefaultTimeout(5000)
   page.on('pageerror',e=>errors.push(e.message))
@@ -23,10 +23,10 @@ async function desktop(platform,manual=false){
     errors.push('Unexpected request')
     return route.abort()
   })
-  await page.addInitScript(({platform,manual})=>{
+  await page.addInitScript(({platform,manual,peerPlatform})=>{
     sessionStorage.setItem('luma','fixture')
     const here={id:'mac',name:'Home',platform,accountId:'owner',online:true,capabilities:['note']}
-    const remote={...here,id:'desk',name:'Desk & Studio',platform:'windows'}
+    const remote={...here,id:'desk',name:'Desk & Studio',platform:peerPlatform}
     const target={...remote,canRequest:true,namedButtons:true,automation:true}
     const a={available:true,hostAvailable:true,hostPlatform:platform,automation:true,upstream:{enabled:false},targets:[target],accounts:[]}
     const state={self:'mac',account:{id:'owner',name:'Alex',role:'owner'},profile:{},assistance:a,
@@ -59,6 +59,7 @@ async function desktop(platform,manual=false){
       const body=JSON.parse(init.body||'{}')
       if(path==='/v1/sessions' && body.op==='respond' && manual){
         f.decision=body.decision
+        f.response=body
         const agent=state.chatSessions[0].agent
         delete agent.handoff
         agent.serial++
@@ -94,7 +95,7 @@ async function desktop(platform,manual=false){
       }
       return Response.json(a)
     }
-  },{platform,manual})
+  },{platform,manual,peerPlatform})
   await page.goto(origin)
   await page.locator('#target:not(:empty)').waitFor()
   return page
@@ -498,8 +499,15 @@ try{
   await remotes.locator('#chat-library .cl-list [data-chat="'+threads[1].id+'"]').click()
   assert.equal(await remotes.inputValue('#input'),'Keep the first task draft')
   await done(remotes)
-  const native=await desktop('macos','Review the window on your desktop.')
+  // A paired Mac can show a connection prompt before the iPhone does.
+  // Opening its desktop must leave the exact step pending for the user.
+  const phoneStep='If your iPhone asks whether to trust this computer, review the request there.'
+  const native=await desktop('macos',phoneStep,'macos')
   await native.locator('#handoff-request').filter({hasText:'Request screen'}).waitFor()
+  assert.match(await native.innerText('#agent-handoff'),/Mac.*accessory.*iPhone.*trust/is)
+  const recheck=native.getByRole('button',{name:'Check connection again'})
+  await recheck.waitFor()
+  await fit(native)
   await native.evaluate(()=>{fixture.a.targets[0].trusted=true})
   await refresh(native)
   await native.locator('#handoff-request').filter({hasText:'Open desktop'}).waitFor()
@@ -509,6 +517,8 @@ try{
   assert.deepEqual(await native.evaluate(()=>fixture.calls[0]),{op:'request',target:'desk',handoffId:'ephemeral'})
   await native.evaluate(()=>{fixture.approve();fixture.a.session.manual=true})
   await refresh(native)
+  await native.locator('#agent-handoff').getByRole('button',{name:'View screen'}).press('Enter')
+  await viewer(native).waitFor()
   await openDesktop(native)
   assert.equal(await native.evaluate(()=>fixture.decision),undefined)
   assert(await action(native,'task').isHidden())
@@ -518,13 +528,17 @@ try{
   assert(!await native.evaluate(()=>fixture.calls.some(c=>c.op==='plan')))
   assert.equal(await native.inputValue('#input'),'Click “Next”')
   await native.fill('#input','')
-  await native.locator('#handoff-confirm:enabled').press('Enter')
+  await recheck.press('Enter')
   await native.waitForFunction(()=>fixture.decision==='continue')
+  assert.deepEqual(await native.evaluate(()=>fixture.response),{op:'respond',chatId:'thread',turnId:'one',handoffId:'ephemeral',decision:'continue'})
   await openDesktop(native)
   await native.locator('.live-bar [data-do="assist-stop"]').click()
   await done(native)
-  const phone=await desktop('macos','If your iPhone asks whether to trust this computer, review the request there.')
+  // Only a Mac host gets the extra Mac guidance. The viewer is on macOS
+  // in both cases, so this also catches use of the viewer's own platform.
+  const phone=await desktop('macos',phoneStep)
   await phone.locator('#handoff-confirm:enabled').waitFor()
+  assert.equal(await phone.innerText('#handoff-message'),phoneStep)
   assert(await phone.isHidden('#handoff-request'))
   assert.deepEqual(await phone.evaluate(()=>fixture.calls),[])
   await done(phone)

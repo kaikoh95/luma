@@ -67,12 +67,19 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
     panel.replaceChildren()
     known.clear()
     chatFileAccess(opener,false)
+    floatingFiles.remove()
+    opener=pageFiles
     closeFiles()
   }
   function controls(){
     if(state) showProvider(state,screenCommand())
   }
-  const opener=$('chat-files'),browser=$('chat-file-dialog'),list=$('chat-file-list')
+  const pageFiles=$('chat-files'),floatingFiles=make('button','Chat files')
+  floatingFiles.type='button'
+  floatingFiles.className='minor'
+  floatingFiles.setAttribute('aria-haspopup','dialog')
+  let opener=pageFiles
+  const browser=$('chat-file-dialog'),list=$('chat-file-list')
   const search=$('chat-file-search'),sort=$('chat-file-sort'),refresh=$('chat-file-refresh'),note=$('chat-file-status')
   const add=$('chat-file-add'),review=$('chat-file-review'),confirm=$('chat-file-confirm'),cancel=$('chat-file-cancel')
   const known=new Set()
@@ -471,8 +478,8 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
       refresh.focus()
     }
   }
-  opener.onclick=event=>{
-    if(opener.hidden || reading || preview.open || browser.open) return
+  pageFiles.onclick=floatingFiles.onclick=event=>{
+    if(event.currentTarget!==opener || opener.hidden || reading || preview.open || browser.open) return
     if(!connected()) return status('Reconnect before opening chat files.',true)
     browser.showModal()
     if(!event.detail || matchMedia('(pointer:fine)').matches) search.focus({preventScroll:true})
@@ -613,7 +620,16 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
       ['running','queued','waiting'].includes(source.state))
     syncChecks(detail,!opener.hidden && allowed(active) && source.agent.checks)
   }
-  function render(snapshot,id,turn,retained=false,stream){
+  function render(snapshot,id,turn,retained=false,stream,host){
+    // Leave the page menu intact. Never let its file action open a
+    // different conversation's folder while the floating view owns it.
+    const next=host?floatingFiles:pageFiles
+    if(opener!==next){
+      chatFileAccess(opener,false)
+      if(host) host.append(floatingFiles)
+      else floatingFiles.remove()
+      opener=next
+    }
     const sameOwner=state?.self===snapshot?.self && state?.account?.id===snapshot?.account?.id
     const sameTurn=sameOwner && chat===id && active?.turnId===turn?.turnId
     if(!sameOwner) known.clear()
@@ -718,10 +734,12 @@ export function workspaceAgent({task,run,session,current,connected,focus,status,
             if(decision==='approveChat' && !event.isTrusted) return
             if(!button.isConnected || chat!==id || active?.turnId!==turn.turnId) return
             if(decision==='steer'){
-              const steer=$('session-steer')
+              const floating=panel.closest('#la-panel')
+              const steer=floating?floating.querySelector('.la-steer'):$('session-steer')
               if(!steer || steer.hidden || steer.disabled) return
-              if(steer.getAttribute('aria-checked')==='true') focus()
-              else steer.click()
+              if(steer.getAttribute(floating?'aria-pressed':'aria-checked')!=='true') steer.click()
+              else if(floating) floating.querySelector('.la-compose textarea').focus()
+              else focus()
             }else reviewAction?.(job,active,decision,button)
           }
           buttons.append(button)

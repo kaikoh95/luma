@@ -183,7 +183,7 @@ test('only display text crosses the link and progress ticks leave the projection
   assert.equal(page(web).rows[0].reply,'Finished reading.')
 })
 
-test('an active sender controls its task and clearing its history never republishes that turn',async t=>{
+test('sender-only commands stay local and clearing history never republishes a turn',async t=>{
   const model=Promise.withResolvers()
   const {web,sessions,page,hub}=fixture(t,{think:()=>model.promise})
   const request=turn({background:true})
@@ -211,6 +211,127 @@ test('an active sender controls its task and clearing its history never republis
     assert.equal(page('mac').rows[0].turnId,continued.turnId)
     assert.equal(hub.state(web).chatSessions[0].turnId,continued.turnId)
   }finally{model.resolve({action:'chat',reply:'Ignored'})}
+})
+
+for(const origin of ['mac','web']) test('linked steering from the other owner replaces a '+origin+' turn, then stops in reverse',async t=>{
+  const {web,hub,sessions,page}=fixture(t)
+  const [sender,viewer]=origin==='mac'?['mac',web]:[web,'mac']
+  const calls=[],result=Promise.withResolvers()
+  hub.ask=(self,{text,context})=>{
+    calls.push({self,text,context,signal:sessions.signal()})
+    return result.promise
+  }
+  t.after(()=>result.resolve({reply:'Late answer'}))
+  const original=turn({background:true,text:'Discuss @Note[Trip]\n\nLuma references\n@Note[Trip] →\nPrivate note.'})
+  const {chatId,turnId}=original
+  await sessions.ask(sender,original)
+  const stop={op:'stop',chatId,turnId,linked:true}
+  const update=turn({chatId,text:'Shorten the outline',steer:true,previousTurnId:turnId,background:true,linked:true,
+    context:'Unverified client transcript'})
+  assert.equal(page(viewer).rows[0].linkedControl,true)
+  for(const op of ['approve','respond','status','forget','pause','watch']){
+    assert.throws(()=>sessions.handle(viewer,{...stop,op}),{status:400})
+  }
+  assert.throws(()=>sessions.handle(viewer,{...stop,self:sender}),{status:400})
+  assert.throws(()=>sessions.handle(sender,stop),{status:409})
+  await assert.rejects(sessions.ask(viewer,{...update,previousHandoffId:randomUUID()}),{status:400})
+  await assert.rejects(sessions.ask(viewer,{...update,previousTurnId:randomUUID()}),{status:409})
+  await assert.rejects(sessions.ask(viewer,{...update,turnId}),{status:409})
+  assert.equal(calls[0].signal.aborted,false)
+  const reply=await sessions.ask(viewer,update)
+  assert.equal(reply.session.turnId,update.turnId)
+  assert.equal(calls[0].signal.aborted,true)
+  assert.equal(calls[1].self,viewer)
+  assert.match(calls[1].context,/Discuss @Note\[Trip\].*interrupted/s)
+  assert.doesNotMatch(calls[1].context,/Private note|Unverified client transcript/)
+  assert.equal(page(viewer).rows[0].state,'stopped')
+  assert.equal(page(sender).rows[0].linkedControl,true)
+  assert.throws(()=>sessions.handle(viewer,stop),{status:409})
+  await assert.rejects(sessions.ask(viewer,{...update,previousTurnId:randomUUID()}),{status:409})
+  assert.equal((await sessions.ask(viewer,update)).session.turnId,update.turnId)
+  assert.equal(calls.length,2)
+  assert.equal(calls[1].signal.aborted,false)
+  assert.deepEqual(sessions.handle(sender,{...stop,turnId:update.turnId}),{ok:true})
+  assert.equal(calls[1].signal.aborted,true)
+  result.resolve({reply:'Late answer'})
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(page(sender).rows[0].state,'stopped')
+  assert.equal(page(sender).rows[0].linkedControl,undefined)
+})
+
+test('linked actions revalidate the live owner binding, admission order and visibility before stopping',async t=>{
+  const {web,hub,sessions,page,pair}=fixture(t)
+  const job=Promise.withResolvers()
+  hub.ask=()=>job.promise
+  t.after(()=>job.resolve({reply:'Done'}))
+  const original=turn({background:true}),{chatId,turnId}=original
+  await sessions.ask('mac',original)
+  const row=sessions.rows[0],controller=sessions.active.get(row)
+  const stop={op:'stop',chatId,turnId,linked:true}
+  const update=turn({chatId,steer:true,previousTurnId:turnId,linked:true,background:true})
+  const denied=async(self,status)=>{
+    assert.throws(()=>sessions.handle(self,stop),{status})
+    await assert.rejects(sessions.ask(self,update),{status})
+    assert(!controller.signal.aborted)
+  }
+  const guest=pair({accountId:hub.manage({op:'create',name:'Guest'}).account.id})
+  await denied(guest,403)
+  await denied(pair({platform:'windows'}),403)
+  await denied(pair({direct:true}),403)
+  const second=pair()
+  await denied(web,403)
+  hub.unpair(second)
+  hub.data.cloud.signedOut=true
+  await denied(web,403)
+  hub.data.cloud.signedOut=false
+  hub.data.cloud.localWork={chatIds:[chatId]}
+  await denied(web,409)
+  delete hub.data.cloud.localWork
+  row.historyCleared=true
+  await denied(web,409)
+  delete row.historyCleared
+  row.goalSelection={paired:true}
+  await denied(web,409)
+  delete row.goalSelection
+  sessions.active.delete(row)
+  row.jobId=randomUUID()
+  assert(!page(web).rows[0].linkedControl)
+  await denied(web,409)
+  delete row.jobId
+  sessions.active.set(row,controller)
+  for(const self of [web,'mac']){
+    sessions.rows.unshift(stored(self,{chatId}))
+    assert(!page(web).rows.some(r=>r.linkedControl))
+    await denied(web,409)
+    sessions.rows.shift()
+  }
+  for(const stale of [stored(web,{chatId,turnId}),stored('mac',{chatId,state:'running'})]){
+    sessions.rows.push(stale)
+    await denied(web,409)
+    sessions.rows.pop()
+  }
+  const other=Array.from({length:6},()=>stored(web,{state:'running'}))
+  sessions.rows.push(...other)
+  await assert.rejects(sessions.ask(web,update),{status:429})
+  assert(!controller.signal.aborted)
+  row.browserStart=true
+  assert.equal(page(web).rows[0].linkedStopOnly,true)
+  await assert.rejects(sessions.ask(web,update),{status:409})
+  assert(!controller.signal.aborted)
+  assert.deepEqual(sessions.handle(web,stop),{ok:true})
+  assert(controller.signal.aborted)
+})
+
+test('a linked stop withdraws a pending device request without returning its job',async t=>{
+  const {web,sessions,page,pair,hub}=fixture(t)
+  const request=turn({text:'Set a 5 minute timer',target:pair({platform:'windows'})})
+  const {chatId,turnId}=request
+  await sessions.ask(web,request)
+  assert.equal(page('mac').rows[0].linkedControl,true)
+  assert.equal(hub.data.jobs[0].status,'pending')
+  assert.deepEqual(sessions.handle('mac',{op:'stop',chatId,turnId,linked:true}),{ok:true})
+  assert.equal(hub.data.jobs[0].status,'cancelled')
+  assert.equal(page('mac').rows[0].state,'stopped')
 })
 
 test('pending device actions block new turns, and committed or retired IDs cannot be replayed across the link',async t=>{

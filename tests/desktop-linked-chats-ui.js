@@ -30,13 +30,17 @@ try{
     text,reply,state:reply?'complete':'running',updatedAt:new Date().toISOString(),luma:true})
   const active=turn('Prepare a reading list'),ready=turn('Write a workshop outline','Portal agenda ready.')
   hub.sessions.rows.push(active,ready)
-  const completions=[],requests=[],errors=[]
+  // The orphaned active row above has no worker. Only a live head should
+  // advertise a control in the main composer or in the popup.
+  const runs=[],completions=[],requests=[],errors=[]
   hub.ai.agentModel=()=>({provider:'ollama',name:'Fixture assistant',enabled:true,local:true})
   hub.data.agentSettings={...hub.agent.settings(),enabled:true}
   hub.agent.browser.detect=()=>false
   hub.agent.chatProviders=async()=>({host:'mac',revision:'fixture',providers:[{id:'model',name:'Fixture assistant'}]})
-  hub.ai.agentCompletion=async(id,prompt)=>{
-    completions.push(JSON.parse(prompt.user))
+  hub.ai.agentCompletion=async(id,prompt,signal,self)=>{
+    // Keep every portal request in the model until the desktop interrupts it.
+    if(self===deviceId) await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}))
+    else completions.push(JSON.parse(prompt.user))
     return {text:JSON.stringify({tool:'finish',input:'{}',answer}),usage:{input:10,output:6}}
   }
   const origin='http://127.0.0.1:'+app.port
@@ -61,6 +65,7 @@ try{
     const local=await localChats()
     const raw=JSON.stringify(local)
     for(const value of [active.text,ready.text,ready.reply,active.turnId,ready.turnId]) assert(!raw.includes(value))
+    for(const row of runs) assert(!raw.includes(row.turnId) && !raw.includes(row.text))
     return local
   }
   await page.goto(origin+'/#token='+app.token)
@@ -120,16 +125,65 @@ try{
   const combined=await transcript.innerText()
   assert(combined.indexOf(ready.reply)>=0 && combined.indexOf(ready.reply)<combined.indexOf(question))
   assert.equal(combined.split(ready.text).length,2)
+  for(const surface of ['main','popup']) for(const action of ['stop','steer']){
+    const chatId=randomUUID(),turnId=randomUUID(),text='Review the '+surface+' '+action+' plan'
+    const started=await hub.sessions.ask(deviceId,{chatId,turnId,text,target:'mac',
+      luma:true,agent:true,modelFirst:true,background:true})
+    assert.equal(started.background,true)
+    const row=hub.sessions.rows.find(r=>r.turnId===turnId),controller=hub.sessions.active.get(row)
+    runs.push(row)
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+    const inPopup=surface==='popup'
+    await open(row.text)
+    await transcript.getByText(row.text,{exact:true}).waitFor()
+    if(inPopup){
+      await page.click('.la-launch')
+      await popup.locator('.la-preview').getByText(row.text,{exact:true}).waitFor()
+    }
+    const seen=requests.length
+    if(action==='stop'){
+      const response=page.waitForResponse(res=>res.url()===origin+'/v1/sessions' && res.request().postDataJSON().op==='stop')
+      await (inPopup?popup.locator('.la-stop'):page.locator('#session-stop')).click()
+      assert.deepEqual(await (await response).json(),{ok:true})
+      assert.deepEqual(requests.slice(seen).filter(r=>r.op==='stop'),[
+        {path:'/v1/sessions',op:'stop',chatId:row.chatId,turnId:row.turnId,linked:true}])
+      await (inPopup?popup.locator('.la-stop'):page.locator('#session-stop')).waitFor({state:'hidden'})
+      assert(!requests.slice(seen).some(r=>r.path==='/v1/ask'))
+    }else{
+      const message='Revise the '+surface+' plan',box=inPopup?popup.locator('textarea'):input
+      if(!inPopup) await page.click('#composer .la-more')
+      await (inPopup?popup.locator('.la-steer'):page.locator('#session-steer')).click()
+      await box.fill(message)
+      assert(!controller.signal.aborted)
+      await box.press('Enter')
+      await (inPopup?popup:transcript).getByText(answer,{exact:true}).waitFor()
+      const asks=requests.slice(seen).filter(r=>r.path==='/v1/ask')
+      assert.equal(asks.length,1)
+      const [ask]=asks
+      assert.deepEqual([ask.linked,ask.steer,ask.background,ask.previousTurnId,ask.chatId,ask.text],
+        [true,true,true,row.turnId,row.chatId,message])
+      assert.notEqual(ask.turnId,row.turnId)
+      assert(!requests.slice(seen).some(r=>r.op==='stop'))
+      assert(completions.at(-1).previousMessages.includes(row.text))
+      const saved=(await assertPrivate()).find(chat=>chat.id===row.chatId)
+      assert.deepEqual(saved.items.map(item=>item.text),[message])
+    }
+    assert(controller.signal.aborted)
+    assert.equal(row.state,'stopped')
+    if(inPopup) await popup.locator('.la-collapse').click()
+  }
+  await open(ready.text)
+  await transcript.getByText(ready.reply,{exact:true}).waitFor()
   hub.unpair(deviceId)
   await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
   await transcript.getByText(ready.reply,{exact:true}).waitFor({state:'detached'})
   assert(await transcript.getByText(answer,{exact:true}).isVisible())
   await page.click('aside [data-do=chats]')
   assert(!await page.locator('.cl-list').getByText(active.text).count())
-  assert.equal((await assertPrivate())[0].items[0].text,question)
-  assert.equal(completions.length,1)
+  assert.equal((await assertPrivate()).find(chat=>chat.id===ready.chatId).items[0].text,question)
+  assert.equal(completions.length,3)
   assert.deepEqual(errors,[])
-  console.log('PASS Desktop projects portal chats, preserves local follow-ups and drafts, isolates active controls and drops revoked messages.')
+  console.log('PASS Desktop projects portal chats, preserves drafts, stops and steers live linked turns in chat and popup and drops revoked messages.')
 }finally{
   await browser?.close()
   await app?.close()

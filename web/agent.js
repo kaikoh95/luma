@@ -165,8 +165,8 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
   // Only an explicit click starts a list or read. A retained Agent turn keeps
   // the chat's files reachable even while the provider is unavailable.
   let viewer
-  function fileChat(){
-    const thread=chat(),s=state()
+  function fileChat(thread=chat()){
+    const s=state()
     if(!thread?.items?.length || !s.self || !s.account?.id || !s.agent || s.agent.canConfigure===false ||
       (s.account.role && s.account.role!=='owner') || (thread.self && thread.self!==s.self)) return
     const self=s.devices?.find(d=>d.id===s.self)
@@ -205,12 +205,12 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       viewer?.syncQuestion?.()
     }
   }
-  function startView(root,guard){
-    const thread=fileChat(),binding=scope()
+  function startView(root,guard,source=chat){
+    const thread=fileChat(source() || null),binding=scope()
     if(!thread || !online()) throw Error('Reconnect and open this chat again.')
     const chatId=thread.id
     const view={thread,root,version:0,live:(version=view.version)=>viewer===view && version===view.version &&
-      online() && binding===scope() && thread.id===chatId && fileChat()===thread && (!guard || guard()) &&
+      online() && binding===scope() && thread.id===chatId && fileChat(source() || null)===thread && (!guard || guard()) &&
       (!view.importing || (view.importing===importTurn(thread) && view.revision===state().agent.revision)) &&
       (root?root.isConnected && dialog.open:!dialog.open)}
     viewer=view
@@ -323,9 +323,9 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       if(valid()) toast(error.message||'Couldn’t open this file. Refresh Chat files and try again.')
     }
   }
-  async function artifact(action,id){
+  async function artifact(action,id,source=chat){
     if(dialog.open) return
-    const [i,n]=id.split('/').map(Number),thread=fileChat()
+    const [i,n]=id.split('/').map(Number),thread=fileChat(source() || null)
     const item=thread?.items[i],file=item?.agent?.files?.[n]
     if(!validFile(file)) throw Error('This file is no longer available.')
     const exact=()=>{
@@ -333,12 +333,12 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       return item===thread.items[i] && entry?.name===file.name && entry.sha256===file.sha256 && entry.size===file.size &&
         !thread.items.slice(i+1).some(m=>Array.isArray(m.agent?.files) && m.agent.files.some(f=>f?.name===file.name))
     }
-    const view=startView(null,exact)
+    const view=startView(null,exact,source)
     try{
       await readFile(view,file,action.slice(6),text=>{
         modal('File preview','<div id="inline-preview"></div>')
         const root=$('#inline-preview')
-        preview(startView(root,exact),root,file,text)
+        preview(startView(root,exact,source),root,file,text)
       })
     }finally{if(viewer===view) releaseFiles()}
   }
@@ -858,11 +858,11 @@ export function agentPanel({state,api,esc,icon,button,small,deviceName,modal,dia
       if(live()) root.innerHTML='<p>Couldn’t load Luma intelligence. Check the coordinator and try again.</p>'+button('agent-setup','Try again')
     }
   }
-  function command(action,id){
+  function command(action,id,source){
     if(action==='agent-dismiss') return dismiss()
     if(action==='agent-setup') return setup()
     if(action==='agent-files') return chatFiles()
-    return artifact(action,id)
+    return artifact(action,id,source)
   }
   return {controls,settingsEntry,trace,command,syncFiles,releaseFiles,hasFilesOpen:()=>!!viewer,
     fileChat,validFile,verifiedText,fileActions}
