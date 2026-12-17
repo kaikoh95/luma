@@ -1,4 +1,5 @@
-import {createHash,randomUUID} from 'node:crypto'
+import {item} from './note-item.js'
+import {randomUUID} from 'node:crypto'
 import {handleNotePreviews} from './note-previews.js'
 import {noteWriter,previewNote,selectNoteWriter} from './note-writing.js'
 import {requireThat} from './core.js'
@@ -21,23 +22,6 @@ function withShareChange(hub,id,operation){
   return Promise.resolve().then(operation).finally(()=>pending.delete(id))
 }
 const publishedNote=row=>row.draft?row.published:row
-const stamp=row=>createHash('sha256').update(JSON.stringify(row)).digest('base64url')
-function item(kind,row,includeFiles=true){
-  const data=kind==='notes'
-    ? {id:row.id,text:row.text,createdAt:row.createdAt,updatedAt:row.updatedAt}
-    : {id:row.id,seconds:row.seconds,endsAt:row.endsAt}
-  // Legacy notes are already published. Preserve their optimistic versions.
-  if(kind==='notes' && row.draft===true){
-    data.draft=true
-    data.hasPublished=!!row.published
-  }
-  if(kind==='notes' && row.pinned===true) data.pinned=true
-  if(kind==='notes' && row.attachments?.length) data.attachments=row.attachments.map(
-    ({id,name,kind,mime,size,fingerprint,anchor})=>({id,name,kind,mime,size,fingerprint,...(anchor===undefined?{}:{anchor})}))
-  const version=stamp(data)
-  if(!includeFiles) delete data.attachments
-  return {...data,version}
-}
 function pageIndex(value){
   requireThat(value===undefined || (Number.isSafeInteger(value) && value>=0),400,'Choose a valid page.')
   return value??0

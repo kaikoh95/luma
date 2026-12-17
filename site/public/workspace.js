@@ -106,6 +106,7 @@ const references=referenceSource(()=>latest,(query,signal)=>task('organizer',que
     available.push({label:'Linked workspace'+(local?.linkedId?' · '+local.linkedId:''),client:accountUniverse})
   return searchUniverses(available,query,signal)
 })
+references.chats=()=>currentHistory()?chats.list().map(row=>({...row,items:chats.messages(row.id)})):[]
 const chatRefs=mentionField(editor,{references,checkLength:false,buttonHost:$('ask').querySelector('.grow'),
   enabled:()=>!!latest?.agent?.enabled,machine:$('target')})
 editor.after(chatRefs.element)
@@ -989,19 +990,27 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
       const target=peer
       const send=coordinatorUniverseSender(target,scopeAtOpen)
       const localState=target?send({op:'status',entry:node}).catch(()=>null):null
-      Promise.all([import('/universe-page.js'),localState]).then(([{universePage,universeClient,universeHttp,universeRelay},localState])=>{
+      Promise.all([import('/universe-page.js'),localState]).then(async ([{universePage,universeClient,universeHttp,universeRelay},localState])=>{
+        const recording=await recordingKey()
         if(view.route()!=='universes' || generation!==scopeAtOpen || $('desk').hidden || universeView) return
         accountUniverse??=universeClient(universeHttp())
+        const linked=accountUniverse.unlocked() || await accountUniverse.status().then(value=>value.exists,()=>null)
+        if(localState && !localState.available && linked===false){
+          // First use on a paired client initializes the same coordinator graph as desktop.
+          await send({op:'key'})
+          localState=await send({op:'status'})
+        }
         if(localState?.available) coordinatorUniverse??=universeClient(universeRelay(send))
+        if(!loader.isConnected || generation!==scopeAtOpen || universeView) return
         function open(choice){
           universeView?.dispose()
           universeChoice=choice
           const local=choice==='local'
           universe=local?coordinatorUniverse:accountUniverse
-          universeView=universePage(host,{client:universe,
+          universeView=universePage(host,{client:universe,recordingKey:recording,
             runtime:local?{local:true,unlock:()=>send({op:'key'})}:target?universeRuntime:undefined,
-            spaces:localState?.available?{active:choice,local:localState.id,localLabel:'Coordinator',
-              linked:localState.linkedId||target.pool.slice(0,8),destination:async()=>{
+            identity:local?localState.id:localState?.linkedId,spaces:linked && localState?.available?{active:choice,local:localState.id,localLabel:'Coordinator',
+              linked:localState.linkedId||'Account',destination:async()=>{
                 const other=local?accountUniverse:coordinatorUniverse
                 if(!local && !other.unlocked()) await other.unlockWithDataKey(()=>send({op:'key'}))
                 return other
@@ -1017,8 +1026,8 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
           universeView.show(currentWorkspace().id)
         }
         const requested=new URLSearchParams(location.search).get('space')
-        open(localState?.available && (requested===localState.id || localState.entryLocal ||
-          (!requested && universeChoice==='local'))?'local':'linked')
+        open(localState?.available && (!linked || requested && requested!==localState.linkedId || localState.entryLocal ||
+          (!requested && !node && universeChoice!=='linked'))?'local':'linked')
       }).catch(error=>{if(loader.isConnected) host.textContent=error.message||'Could not load Universes. Reopen this page to try again.'})
     }
   }else if(universeView){

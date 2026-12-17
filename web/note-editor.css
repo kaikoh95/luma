@@ -516,3 +516,6 @@ dialog:has(.note-editor)>div{padding:22px}
   border-radius:5px;padding:.08em .34em;font-weight:600;box-decoration-break:clone;overflow-wrap:anywhere
 }
 .note-editor .ne-commands [role="option"] svg{width:16px;height:16px;vertical-align:middle}
+
+.note-editor .ne-rich:not([data-empty])::before,.note-editor .ne-rich::after{content:'';display:block;height:var(--ne-before,0px);pointer-events:none}
+.note-editor .ne-rich::after{height:var(--ne-after,0px)}

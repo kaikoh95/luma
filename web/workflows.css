@@ -319,3 +319,13 @@ dialog.wf-edit:has(.wf-footer){
   .wf-edit .wf-footer .wf-confirmation{grid-template-columns:repeat(2,minmax(64px,max-content))}
   .wf-edit .wf-footer .wf-confirmation button{padding-inline:10px}
 }
+textarea.lm-storage,input.lm-storage{position:absolute!important;opacity:0!important;pointer-events:none!important;width:1px!important;min-width:0!important;height:1px!important;min-height:0!important;padding:0!important}
+.lm-refs .lm-chips[contenteditable]{display:block;white-space:pre-wrap;overflow-wrap:anywhere;min-height:42px;max-height:32dvh;line-height:1.9;padding:6px 10px;cursor:text;border-radius:12px;margin:0;font:inherit;font-size:16px}
+.lm-chips[contenteditable]:focus-visible{outline:2px solid var(--lm-green);outline-offset:1px}
+.lm-refs .lm-chips button.lm-chip{display:inline-flex;vertical-align:middle;padding:3px 9px;min-height:29px;margin:2px;user-select:all;max-width:calc(100% - 5px)}
+.ne-reference[role=button]{cursor:pointer}
+.ne-reference[role=button]:hover{text-decoration:underline}
+dialog.lm-inspect{width:min(430px,95vw);max-height:80dvh;border-radius:18px;background:var(--lm-surface);color:var(--lm-text);border:1px solid var(--lm-line);padding:20px}
+.lm-inspect strong{font-size:18px}
+.lm-inspect p{max-height:48dvh;overflow:auto;white-space:pre-wrap}
+.lm-inspect a,.lm-preview a{color:var(--lm-green);margin-inline-end:12px}

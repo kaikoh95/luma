@@ -156,8 +156,7 @@ async function request(client,path,payload,fetcher,signal,imageBytes=0){
   let body
   if(payload){
     try{body=JSON.stringify(payload)}catch{throw new ProviderError(badSettings,400)}
-    // Preserve the text request limit. Only validated, inline JPEG data
-    // has a separate allowance, even on adapters that accept larger files.
+    // Only validated inline content receives an additional allowance.
     if(Buffer.byteLength(body)>maxRequest+imageBytes) throw failure(413)
   }
   let response,data
@@ -382,6 +381,37 @@ function content(kind,data,report){
   return message?.content
 }
 
+function includeMedia(kind,config,payload,media){
+  let bytes=0
+  for(const {mime,data} of media){
+    if(typeof data!=='string' || !data || (bytes+=data.length)>16*1024*1024 ||
+        !/^[A-Za-z0-9+/]+={0,2}$/.test(data) || !/^(?:image\/(?:jpeg|png|webp|gif)|audio\/(?:mpeg|mp4|wav|webm|ogg|aac)|video\/(?:mp4|webm|quicktime)|application\/pdf)$/.test(mime))
+      throw new ProviderError('Unsupported attachment. Choose supported media up to 12 MiB in total.',415)
+    const image=mime.startsWith('image/')
+    if(image && !supportsImageInput(config)) throw new ProviderError('Choose an image-capable model.',415)
+    if(kind==='gemini'){
+      payload.contents[0].parts.push({inlineData:{mimeType:mime,data}})
+      continue
+    }
+    if(!image) throw new ProviderError('Choose a Gemini model that accepts this recording or file.',415)
+    const url='data:'+mime+';base64,'+data
+    if(kind==='openai'){
+      if(typeof payload.input==='string') payload.input=[{role:'user',content:[{type:'input_text',text:payload.input}]}]
+      payload.input[0].content.push({type:'input_image',image_url:url,detail:'auto'})
+    }else if(kind==='ollama'){
+      const message=payload.messages[1]
+      message.images??=[]
+      message.images.push(data)
+    }else{
+      const message=payload.messages.at(-1)
+      if(typeof message.content==='string') message.content=[{type:'text',text:message.content}]
+      message.content.push(kind==='anthropic'?{type:'image',source:{type:'base64',media_type:mime,data}}:
+        {type:'image_url',image_url:{url}})
+    }
+  }
+  return bytes
+}
+
 export async function complete(config,prompt,fetcher=fetch,interrupt){
   const client=adapter(config),timeout=AbortSignal.timeout(27000)
   const signal=interrupt?AbortSignal.any([timeout,interrupt]):timeout
@@ -389,14 +419,16 @@ export async function complete(config,prompt,fetcher=fetch,interrupt){
   if(desktopImage!==undefined && (!supportsImageInput(config) || !desktopJPEG(desktopImage)))
     throw new ProviderError(badSettings,400)
   const [path,payload]=buildRequest(client.kind,config.model,prompt,desktopImage)
+  const mediaBytes=includeMedia(client.kind,config,payload,prompt.media||[])
   if(client.local){
     // A tag can be replaced with a cloud model after the owner chose it.
     const check=AbortSignal.any([signal,AbortSignal.timeout(2500)])
-    const present=desktopImage?await localOllamaSupportsImages(config.model,fetcher,check):
+    const present=desktopImage || mediaBytes?await localOllamaSupportsImages(config.model,fetcher,check):
       (await discover(client,fetcher,check)).includes(config.model)
     if(!present) throw new ProviderError('This local model is unavailable. Refresh the installed model list.',404)
   }
-  const data=await request(client,path,payload,fetcher,signal,desktopImage?desktopImage.length-jpegPrefix.length:0)
+  const noteBytes=Number.isSafeInteger(prompt.noteBytes)?Math.min(1024*1024,Math.max(0,prompt.noteBytes)):0
+  const data=await request(client,path,payload,fetcher,signal,noteBytes+mediaBytes+(desktopImage?desktopImage.length-jpegPrefix.length:0))
   const usage=usageFor(client.kind,data)
   const model=client.kind==='gemini'?data.modelVersion:data.model
   const snapshot=reportedExecution(model,data.reasoning?.effort??data.reasoning_effort)

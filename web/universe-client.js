@@ -125,63 +125,79 @@ export function universeClient(storage){
     try{if(!data.row) await persist(entry,null,newUniverse())}
     catch(error){if(active===entry) active=undefined;throw error}
   }
+  function scoped(spaceId){
+  function project(root){
+    const graph=spaceId?root.universes?.find(item=>item.id===spaceId):root
+    if(!graph) throw Error('This Universe is no longer available.')
+    return graph
+  }
   function change(update){
     const key=active
     return serial(async()=>{
       verify(key)
       const {graph,version,entry}=await read()
-      const value=update(graph)
+      const value=update(project(graph))
       await persist(entry,version,graph)
       return value
     })
   }
   async function withOriginal(file,id,update){
     const key=verify(active)
-    if(file && file.size>universeOriginalLimit) throw Error('Choose an original up to 25 MiB.')
-    const original=file?{id,name:universeName(file.name,220)||'Original',type:file.type}:undefined
+    const files=Array.isArray(file)?file:file?[file]:[]
+    const uploaded=[]
     try{
-      if(original){
-        const boxed=await sealUniverseBytes(key.key,'original',id,await file.arrayBuffer())
+      for(const file of files){
+        if(file.size>universeOriginalLimit) throw Error('Choose an original up to 25 MiB.')
+        const item={id:uploaded.length?crypto.randomUUID():id,name:universeName(file.name,220)||'Original',type:file.type}
+        const boxed=await sealUniverseBytes(key.key,'original',item.id,await file.arrayBuffer())
         verify(key)
-        await storage.original('PUT',id,boxed)
+        await storage.original('PUT',item.id,boxed)
+        uploaded.push(item)
       }
-      return await change(graph=>{verify(key);return update(graph,original)})
+      return await change(graph=>{verify(key);return update(graph,uploaded[0],uploaded.slice(1))})
     }catch(error){
-      // A lost acknowledgement can follow a successful write. Only delete
-      // an upload after checking that the current graph does not reference it.
-      if(original && key===active) try{
+      if(uploaded.length && key===active) try{
         const {graph}=await read()
-        if(!graph.entries.some(entry=>entry.original?.id===id)) await storage.original('DELETE',id)
+        for(const {id} of uploaded) if(!project(graph).entries.some(entry=>entry.original?.id===id || entry.files?.some(f=>f.id===id))){
+          verify(key)
+          await storage.original('DELETE',id)
+        }
       }catch{}
       throw error
     }
   }
   function add(input,file,{unique=false}={}){
     const id=crypto.randomUUID()
-    return withOriginal(file,id,(graph,original)=>{
+    return withOriginal(file,id,(graph,original,files)=>{
       if(unique && graph.entries.some(entry=>entry.kind===input.kind && entry.title===input.title && entry.text===input.text))
         throw Error('This entry is already in the destination Universe.')
       const entry={...input,id,design:planetDesigns[crypto.getRandomValues(new Uint32Array(1))[0]%planetDesigns.length],
-        ...(original?{original}:{}),createdAt:new Date().toISOString()}
+        ...(original?{original,files}:{}),createdAt:new Date().toISOString()}
       graph.entries.push(entry)
       return entry
     })
   }
   function edit(id,input,file,{removeOriginal=false}={}){
-    return withOriginal(file,crypto.randomUUID(),(graph,original)=>{
+    return withOriginal(file,crypto.randomUUID(),(graph,original,files)=>{
       const entry=graph.entries.find(row=>row.id===id)
       if(!entry) throw Error('This entry was removed. Reload Universe.')
-      if(original || removeOriginal){
+      if(removeOriginal){
+        for(const file of entry.files||[]) graph.garbage.push(file.id)
+        delete entry.files
         if(entry.original) graph.garbage.push(entry.original.id)
-        if(original) entry.original=original
-        else delete entry.original
+        delete entry.original
+      }
+      if(original){
+        if(entry.original) entry.files=[...(entry.files||[]),original,...files]
+        else Object.assign(entry,{original,files})
       }
       Object.assign(entry,input)
     })
   }
-  async function original(id){
+  async function original(id,fileId){
     const {graph,entry}=await read()
-    const file=graph.entries.find(row=>row.id===id)?.original
+    const row=project(graph).entries.find(row=>row.id===id)
+    const file=fileId?[row?.original,...(row?.files||[])].find(f=>f?.id===fileId):row?.original
     if(!file || !universeId.test(file.id)) throw Error('This original is unavailable.')
     const bytes=await storage.original('GET',file.id)
     verify(entry)
@@ -191,7 +207,7 @@ export function universeClient(storage){
   }
   async function clean(){
     const {graph,entry}=await read()
-    for(const id of graph.garbage){
+    for(const id of project(graph).garbage){
       verify(entry)
       try{await storage.original('DELETE',id)}catch(error){if(error?.status!==404) throw error}
       await change(current=>{current.garbage=current.garbage.filter(value=>value!==id)})
@@ -210,8 +226,8 @@ export function universeClient(storage){
       if(current===epoch) active={scope,key,raw}
     }finally{if(active?.raw!==raw) raw.fill(0)}
   }
-  return {unlock,unlockWithDataKey,add,edit,change,original,clean,createRecovery:createUniverseRecovery,
-    snapshot:signal=>read(signal).then(({graph})=>graph),
+  return {scoped,unlock,unlockWithDataKey,add,edit,change,original,clean,createRecovery:createUniverseRecovery,
+    snapshot:signal=>read(signal).then(({graph})=>project(graph)),
     status:async()=>({exists:!!(await storage.read()).row}),
     unlocked:()=>!!active,
     async enrollmentKey(){
@@ -220,11 +236,18 @@ export function universeClient(storage){
       return universeEncode(entry.raw)
     },
     lock(){epoch++;active?.raw.fill(0);active=undefined},
-    async search(query,signal){
+    async search(query,signal,includeSystem=false){
       if(!active) return []
       const {graph}=await read(signal)
-      return graph.entries.filter(entry=>matchUniverse(entry,query)).slice(0,20)
+      return [graph,...(graph.universes||[])].flatMap(space=>{
+        const entries=space.entries.filter(entry=>matchUniverse(entry,query))
+        if(includeSystem && (!query || 'system luma intelligence guidance'.includes(query.toLowerCase())))
+          entries.unshift({id:'system',title:'System',kind:'Luma Intelligence guidance'})
+        return entries.map(entry=>space.id?{...entry,universe:space.name+' · '+space.id.slice(0,8)}:entry)
+      })
     }}
+  }
+  return scoped()
 }
 
 // Include the origin alongside each result. Entries with the same title in
@@ -241,10 +264,8 @@ export async function searchUniverses(spaces,query,signal){
       }
       await pending
     }
-    const entries=await client.search(query,signal)
-    if(!query || 'system luma intelligence guidance'.includes(query.toLowerCase()))
-      entries.unshift({id:'system',title:'System',kind:'Luma Intelligence guidance'})
-    return entries.map(entry=>({...entry,universe:label}))
+    const entries=await client.search(query,signal,true)
+    return entries.map(entry=>({...entry,universe:entry.universe||label}))
   }))
   signal?.throwIfAborted()
   return results.flatMap(result=>result.status==='fulfilled'?result.value:[])

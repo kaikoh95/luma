@@ -107,6 +107,10 @@ test('a linked coordinator uses a one-use account lease and revocation closes st
   const image=Buffer.from([255,216,255,224,0,2,255,217])
   graph.entries.push(makeEntry({id:textId,text:'Keep secrets out of fixtures.',original:{id:textId,type:'text/plain'}}),
     makeEntry({id:imageId,text:'JPEG fixture',original:{id:imageId,type:'image/jpeg'}}))
+  const sibling={...newUniverse(),id:randomUUID(),name:'Design studio',members:['studio','laptop']}
+  const sketch=makeEntry({id:randomUUID(),title:'Studio sketch'})
+  sibling.entries.push(sketch)
+  graph.universes=[sibling]
   const ciphertext=await sealUniverseGraph(privateKey,version,graph)
   let encrypted={version,ciphertext},calls=0
   const originals=new Map([
@@ -156,6 +160,13 @@ test('a linked coordinator uses a one-use account lease and revocation closes st
   await assert.rejects(runtime.enrollment('owner-link',finish),/Start enrollment again/)
   const {store,verify}=await runtime.connection('mac')
   assert.equal((await store.read()).row.version,version)
+  const mention='Use @Universe['+sketch.id+']'
+  await assert.rejects(runtime.retrieve('mac',mention),/unavailable/)
+  for(const machine of sibling.members){
+    const [result]=await runtime.retrieve('mac',mention,[],{machine})
+    assert.equal(result.origin,'linked/'+sibling.id)
+    assert.equal(result.title,sketch.title)
+  }
   const text=await runtime.retrieve('mac','Use @Universe['+textId+']')
   assert.equal(text[0].text,'Keep secrets out of fixtures.\n\n'+originalText)
   await assert.rejects(runtime.retrieve('mac','Use @Universe['+imageId+']'),/image-capable/)
@@ -177,9 +188,9 @@ test('a linked coordinator uses a one-use account lease and revocation closes st
   await runtime.review(done,{reply:'The test verified the outcome.'})
   await runtime.review(done,{reply:'The test verified the outcome.'})
   const learned=await openUniverseGraph(privateKey,encrypted)
-  assert.equal(learned.proposals.length,1)
-  assert.equal(learned.proposals[0].evidence,'The test verified the outcome.')
-  assert.equal(learned.proposals[0].use,undefined)
+  assert.equal(learned.proposals.length,0)
+  assert.equal(learned.entries.at(-1).learning.evidence,'The test verified the outcome.')
+  assert.equal(learned.entries.at(-1).use,'reference')
   assert.equal(calls,1)
   learned.settings.learning=false
   encrypted={version:randomUUID()}

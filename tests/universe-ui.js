@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import {setTimeout as delay} from 'node:timers/promises'
 import {site} from '../hub/cloud.js'
 import {portalFixture} from './portal-outbound-ui.js'
-import {universeClient} from '../web/universe-client.js'
-import {universeEncode,universeKeyBytes} from '../web/universe-crypto.js'
+import {universeClient,newUniverse} from '../web/universe-client.js'
+import {createUniverseRecovery,sealUniverseGraph,universeKey,universeEncode,universeKeyBytes} from '../web/universe-crypto.js'
 
 const sample=Buffer.from([0,255,204,141,66,9,71])
 const title='Fixture document'
@@ -63,15 +63,13 @@ await portalFixture(async({page,local,hub,web,desk,cloud,settled})=>{
     await page.getByRole('heading',{name:'Universes',exact:true}).waitFor()
   }
   const button=(name)=>page.getByRole('button',{name,exact:true})
+  recovery=createUniverseRecovery()
+  const version=crypto.randomUUID()
+  row={version,ciphertext:await sealUniverseGraph(await universeKey(recovery,fixtureScope),version,newUniverse())}
   await page.goto(site+'/workspace/universes')
   await settled()
-  try{await button('Create Universe').click()}
-  catch(error){
-    throw Error('Universe setup was unavailable at '+new URL(page.url()).pathname+' · '+await page.locator('#universes').textContent(),
-      {cause:error})
-  }
-  recovery=await page.getByRole('textbox',{name:'Universe recovery key'}).inputValue()
-  await button('I saved the key').click()
+  await page.getByLabel('Recovery key',{exact:true}).fill(recovery)
+  await button('Unlock').click()
   await Promise.race([enrolled.promise,delay(6000,undefined,{ref:false}).then(()=>{throw Error('Automatic sync did not run')})])
   await button('Add theme').click()
   await page.getByRole('dialog',{name:'Add theme'}).getByLabel('Name').fill('Engineering')
@@ -79,22 +77,21 @@ await portalFixture(async({page,local,hub,web,desk,cloud,settled})=>{
   await page.getByRole('button',{name:'Manage theme Engineering'}).waitFor()
   await button('Add entry').click()
   await page.getByLabel('Title',{exact:true}).fill(title)
-  await page.getByText('Entry settings',{exact:true}).click()
-  await page.getByLabel('Themes',{exact:true}).selectOption({label:'Engineering'})
-  await page.getByLabel('Type',{exact:true}).selectOption('File')
-  await page.getByRole('dialog',{name:'Add entry'}).getByLabel('Machine',{exact:true}).selectOption(desk.id)
-  await page.getByLabel('Tags (comma separated)').fill('user-applied')
+  await page.getByText('Organisation',{exact:true}).click()
+  await button('Engineering').click()
+  await page.getByLabel('Tags',{exact:true}).fill('user-applied')
   await page.getByLabel('Attach a file or recording').setInputFiles({name:'sample.bin',mimeType:'application/octet-stream',buffer:sample})
   await button('Save').click()
   await page.getByRole('link',{name:title,exact:true}).waitFor()
   await button('Add entry').click()
   const related=page.getByRole('dialog',{name:'Add entry'})
   await related.getByLabel('Title',{exact:true}).fill('Related fixture')
-  await related.getByText('Entry settings',{exact:true}).click()
-  await related.getByLabel('Related entries',{exact:true}).selectOption({label:title})
   await button('Save').click()
   const map=page.locator('.universe-graph')
-  await map.locator('[data-edge=related]').waitFor({state:'attached'})
+  await button('Arrow').click()
+  await map.getByRole('link',{name:title,exact:true}).click()
+  await map.getByRole('link',{name:'Related fixture',exact:true}).click()
+  await map.locator('[data-edge=arrow]').waitFor({state:'attached'})
   await map.locator('[data-edge=guidance]').waitFor({state:'attached'})
   const canvas=map.locator('.universe-viewport')
   await canvas.focus()
@@ -109,7 +106,7 @@ await portalFixture(async({page,local,hub,web,desk,cloud,settled})=>{
   await page.mouse.up()
   assert.notEqual(await planet.evaluate(el=>el.style.translate),'')
   await button('Reset view').click()
-  assert.equal(await planet.evaluate(el=>el.style.translate),'')
+  assert.notEqual(await planet.evaluate(el=>el.style.translate),'')
   assert.equal(await map.getByRole('link',{name:title,exact:true}).count(),1)
   assert.equal(await map.getByRole('button',{name:'Luma Intelligence'}).getAttribute('href'),null)
   await map.getByRole('link',{name:'Related fixture',exact:true}).waitFor()
@@ -127,7 +124,7 @@ await portalFixture(async({page,local,hub,web,desk,cloud,settled})=>{
     await page.locator('.universe-surface').screenshot({path:process.env.LUMA_SHOTS+'/universes-phone.png'})
   }
   await page.setViewportSize({width:1160,height:820})
-  await button('List view').click()
+  assert.equal(await button('List view').count(),0)
   const entry=page.getByRole('link',{name:title,exact:true})
   const deep=await entry.getAttribute('href')
   await entry.click()
@@ -142,7 +139,7 @@ await portalFixture(async({page,local,hub,web,desk,cloud,settled})=>{
   await button('Close').click()
   await page.getByRole('button',{name:'System',exact:true}).click()
   const system=page.getByRole('dialog',{name:'System'})
-  await system.getByText(/consult Luma Intelligence guidance/).waitFor()
+  await system.getByText(/Luma Intelligence guidance/).waitFor()
   assert.equal(await system.getByRole('button').count(),1)
   await button('Close').click()
   await page.waitForURL('**/workspace/universes')
@@ -158,7 +155,7 @@ await portalFixture(async({page,local,hub,web,desk,cloud,settled})=>{
   }
   await button('Unlock').click()
   await page.getByRole('link',{name:title,exact:true}).click()
-  await page.getByRole('dialog',{name:title}).getByText(/Formerly paired/).waitFor()
+  await page.getByRole('dialog',{name:title}).getByText(/Tags · user-applied/).waitFor()
   await button('Close').click()
   await page.setViewportSize({width:360,height:720})
   await page.route(local.origin+'/**',route=>{
@@ -187,11 +184,29 @@ await portalFixture(async({page,local,hub,web,desk,cloud,settled})=>{
   await native.unlockWithDataKey(()=>localGraph)
   const saved=await native.add({title:'Coordinator knowledge',kind:'Note',text:'Only in the local Universe',
     tags:[],themes:[],related:[],source:'',use:'reference',apply:'mention',scope:''})
-  await page.goto(site+'/workspace/universes/'+saved.id)
+  row=null
+  await page.goto(site+'/workspace/universes')
   await settled()
+  await page.getByRole('link',{name:'Coordinator knowledge',exact:true}).click()
   const localEntry=page.getByRole('dialog',{name:'Coordinator knowledge'})
   await localEntry.getByText('Only in the local Universe').waitFor()
-  assert.equal(await page.locator('.universe-switch button[aria-pressed=true]').first().textContent().then(text=>text.startsWith('Coordinator')),true)
+  assert.equal(await page.locator('.universe-switch').count(),0)
+  await button('Close').click()
+  await button('Create Universe').click()
+  const creation=page.getByRole('dialog',{name:'Create Universe'})
+  await creation.getByLabel('Universe name').fill('Design studio')
+  if(process.env.LUMA_SHOTS) await creation.screenshot({path:process.env.LUMA_SHOTS+'/create.png'})
+  await creation.getByRole('button',{name:'Create Universe'}).click()
+  await creation.waitFor({state:'hidden'})
+  await page.getByLabel('Active Universe').waitFor()
+  if(process.env.LUMA_SHOTS) await page.locator('.universe-page').screenshot({path:process.env.LUMA_SHOTS+'/created.png'})
+  const created=(await native.snapshot()).universes[0]
+  assert.equal(created.name,'Design studio')
+  assert(created.members.length)
+  assert.equal(await page.getByLabel('Recovery key',{exact:true}).count(),0)
+  assert.equal(await page.getByRole('link',{name:'Coordinator knowledge',exact:true}).count(),0)
+  await page.getByLabel('Active Universe').getByRole('button',{name:/My Universe/}).click()
+  await page.getByRole('link',{name:'Coordinator knowledge',exact:true}).waitFor()
   assert.equal(await page.getByRole('link',{name:'Related fixture',exact:true}).count(),0)
 })
 console.log('PASS Universe portal and desktop · byte-exact encrypted upload, node deep link, retained machine and private System')

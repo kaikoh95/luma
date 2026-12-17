@@ -1,8 +1,8 @@
 import icons from '/icons.js'
-import {noteRich,notePreview} from '/note-rich.js'
-import {mentionField} from '/workflows.js'
+import {notePreview} from '/note-rich.js'
+import {noteEditor} from '/note-editor.js'
 import {universeMap} from '/universe-map.js'
-import {universeKinds,planetDesigns,matchUniverse,universeName,universeReferences} from './universe-client.js'
+import {newUniverse,planetDesigns,universeName,universeReferences} from './universe-client.js'
 export {universeClient,universeHttp,universeRelay} from './universe-client.js'
 import {universeId,universeOriginalLimit} from './universe-crypto.js'
 
@@ -27,7 +27,10 @@ const split=text=>[...new Set(text.split(',').map(value=>universeName(value,60))
 const sourceKinds=new Set(['notes','chats','workflows'])
 const nodeId=id=>id==='system'||id==='intelligence'||universeId.test(id)
 
-export function universePage(host,{client,link,navigate,runtime,spaces,devices=()=>[],deviceScope=()=>'',references=()=>[],mentionReferences,discover,classify}){
+export function universePage(host,{client,link,navigate,runtime,recordingKey,spaces,identity,devices=()=>[],deviceScope=()=>'',references=()=>[],mentionReferences,discover,classify}){
+  const storage=client
+  let selected,primaryName,requested=new URLSearchParams(location.search).get('space')
+  const picker=el('div','',{class:'universe-origins',role:'group','aria-label':'Active Universe'})
   const css='/universe.css'
   if(!document.querySelector('link[data-universe-css]'))
     document.head.append(el('link','',{rel:'stylesheet',href:css,'data-universe-css':''}))
@@ -50,10 +53,8 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
   }
 
   const main=el('div'),toolbar=el('div','',{class:'universe-tools'})
-  const searchIcon=el('span','',{'aria-hidden':'true',class:'universe-search-icon'})
-  searchIcon.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">'+icons.Search+'</svg>'
-  const searchBox=el('label','',{class:'universe-search'})
-  const activeName=spaces?.active==='local'?(spaces.localLabel||'Coordinator'):'Linked workspace'
+  const activeName='Universe'
+  const nameplate=el('strong','',{class:'universe-name'})
   const surface=el('section','',{class:'universe-surface cs-map','aria-label':spaces?
     activeName+' Universe · '+spaces[spaces.active]:'Universe'})
   const controls=el('div','',{class:'universe-control-group'})
@@ -67,13 +68,11 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
   preferences.className='universe-secondary'
   addIcon(add,'Plus')
   addIcon(preferences,'SlidersHorizontal')
-  const search=el('input','',{type:'search',placeholder:'Search Universe','aria-label':'Search Universe'})
   root.append(header)
   if(spaces) root.append(switcher)
-  searchBox.append(searchIcon,search)
   root.append(status,main)
   host.replaceChildren(root)
-  let graph,mode='graph',map,pending,dialog,opened,revision=0,disposed=false,needsSync=false,checkedSync=false
+  let graph,map,pending,dialog,opened,revision=0,disposed=false,needsSync=false,checkedSync=false
   async function syncCoordinator(){
     if(disposed || !runtime?.enroll || checkedSync) return
     checkedSync=true
@@ -89,11 +88,11 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
   }
   if(runtime?.link) window.addEventListener('focus',resumeSync)
   const error=err=>{if(!disposed) status.textContent=err.message}
-  const perform=run=>async()=>{
+  const perform=run=>async(...args)=>{
     if(pending) return
     pending=true
     status.textContent=''
-    try{await run()}catch(err){error(err)}
+    try{await run(...args)}catch(err){error(err)}
     finally{pending=false}
   }
   function close(){
@@ -125,25 +124,62 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
   }
   function updateTitle(){
     header.replaceChildren(el('h1','Universes',{id:'universes-title'}))
+    if(runtime?.local && graph){
+      const create=button('Create Universe',createSpace)
+      create.className='universe-secondary'
+      addIcon(create,'Plus')
+      header.append(create)
+    }
   }
-  const visible=()=>graph.entries.filter(entry=>matchUniverse(entry,search.value))
-  const toggle=button('List view',()=>{
-    mode=mode==='graph'?'list':'graph'
+  const history={back:[],forward:[],go:step=>moveHistory(step)}
+  const capture=data=>({edges:data.edges||[],layout:data.layout||{},groups:data.entries.map(e=>[e.id,e.themes])})
+  const moveHistory=perform(async step=>{
+    const [from,to]=step<0?[history.back,history.forward]:[history.forward,history.back]
+    if(!from.length) return
+    const state=from.at(-1)
+    await change(data=>{
+      data.edges=state.edges
+      data.layout=state.layout
+      const groups=new Map(state.groups)
+      for(const entry of data.entries) entry.themes=groups.get(entry.id)||entry.themes
+    },false)
+    from.pop()
+    to.push(capture(history.previous))
     paint()
   })
+  async function change(update,remember=true){
+    const before=graph
+    await client.change(data=>{
+      if(JSON.stringify(capture(before))!==JSON.stringify(capture(data))) throw Error('The map changed. Reopen it to see the latest layout.')
+      data.edges??=[]
+      data.layout??={}
+      update(data)
+    })
+    history.previous=before
+    if(remember){
+      history.back.push(capture(before))
+      history.forward=[]
+    }
+    graph=await client.snapshot()
+    if(!disposed) paint()
+  }
   const addTheme=button('Add theme',()=>themeEditor())
+  const arrange=button('Arrange',()=>change(data=>{data.layout={}}).catch(error))
   function paint(){
     if(!graph) return
     updateTitle()
-    const value=search.value.trim(),rows=visible()
+    const name=graph.name||(spaces?spaces.active==='local'?'Coordinator':'Account':'My Universe')
+    const code=selected?.slice(0,8)||identity
+    nameplate.textContent=name+(code?' · '+code:'')
+    nameplate.hidden=runtime?.local && !picker.hidden
+    if(spaces) switcher.querySelector('[aria-pressed=true]').childNodes[1].textContent=selected?primaryName:name
     if(!toolbar.parentNode){
-      controls.append(addTheme,toggle,preferences,add)
-      for(const control of [addTheme,toggle]) control.className='universe-secondary'
-      toolbar.append(searchBox,controls)
+      controls.append(add,addTheme,arrange,preferences)
+      for(const control of [addTheme,arrange]) control.className='universe-secondary'
+      if(runtime?.local) surface.append(picker)
+      toolbar.append(nameplate,controls)
       surface.append(toolbar)
     }
-    toggle.textContent=mode==='graph'?'List view':'Graph view'
-    addTheme.hidden=mode!=='graph' || !!value
     map?.controls.remove()
     map?.dispose()
     map=undefined
@@ -163,18 +199,10 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
       if(kind) target.append(el('small',kind,{class:'universe-kind','aria-hidden':'true'}))
       return target
     }
-    let board
-    if(mode==='list' || value){
-      board=el('div','',{class:'universe-list'})
-      if(!value || 'luma intelligence'.includes(value.toLowerCase())) board.append(node('Luma Intelligence','intelligence','sun',true))
-      if(!value || 'system'.includes(value.toLowerCase())) board.append(node('System','system','hole',true))
-      for(const entry of rows) board.append(node(entry.title,entry.id,entry.design,false,entry.kind))
-      if(value && !board.children.length) board.append(el('p','No matching entries.'))
-    }else{
-      map=universeMap({entries:rows,machines:graph.machines,themes:graph.themes,node,editTheme:themeEditor})
-      board=map.board
-      toolbar.append(map.controls)
-    }
+    map=universeMap({graph,node,editTheme:themeEditor,history,create:()=>edit(),
+      change:update=>change(update).catch(error),duplicate:entry=>edit(undefined,undefined,entry)})
+    const board=map.board
+    toolbar.append(map.controls)
     if(toolbar.nextSibling) toolbar.nextSibling.replaceWith(board)
     else surface.append(board)
     const content=[surface]
@@ -190,7 +218,6 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
       main.append(...content.slice(1))
     }
   }
-  search.oninput=paint
   function withForm(title,fields,save){
     const sheet=modal(title),form=el('form'),issue=el('p','',{role:'alert'})
     const submit=el('button','Save',{type:'submit',class:'universe-primary'})
@@ -211,62 +238,80 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
     sheet.append(form)
     return sheet
   }
-  function edit(entry,learned){
-    const title=el('input','',{required:'',maxlength:'120'}),kind=el('select'),text=el('textarea','',{rows:'9',maxlength:'40000'})
-    const source=el('input','',{maxlength:'240'}),tags=el('input','',{maxlength:'600'}),scope=el('input','',{maxlength:'180'})
-    const machine=el('select'),topics=el('select','',{multiple:'',size:'4'}),apply=el('select'),use=el('select')
-    const related=el('select','',{multiple:'',size:'4'})
-    const file=el('input','',{type:'file','data-universe-upload':''})
-    title.value=entry?.title||learned?.title||''
-    text.value=entry?.text||learned?.text||''
-    source.value=entry?.source||''
-    tags.value=(entry?.tags||learned?.tags||[]).join(', ')
-    scope.value=entry?.scope||''
-    kind.append(...universeKinds.map(name=>new Option(name,name,false,name===(entry?.kind||'Note'))))
-    machine.append(new Option('Personal knowledge',''),...graph.machines.map(row=>new Option(row.name+(row.former?' · Formerly paired':''),row.id,false,entry?.machine===row.id)))
-    // If a proposal suggests a new theme, the review can adopt that theme.
-    const themeName=el('input','',{maxlength:'120'})
-    themeName.value=learned?.theme||''
-    const namedTheme=graph.themes.find(row=>row.title.toLowerCase()===themeName.value.toLowerCase())
-    if(namedTheme) themeName.value=''
-    topics.append(...graph.themes.map(row=>new Option(row.title,row.id,false,entry?.themes.includes(row.id)||namedTheme?.id===row.id)))
-    related.append(...graph.entries.filter(row=>row.id!==entry?.id).map(row=>new Option(row.title,row.id,false,entry?.related.includes(row.id))))
-    use.append(new Option('Reference material','reference'),new Option('Standing instructions','instruction'))
-    use.value=entry?.use||'reference'
-    apply.append(new Option('When explicitly mentioned','mention'),new Option('When relevant','relevant'),new Option('Always within scope','always'))
-    apply.value=entry?.apply||'mention'
+  function edit(entry,learned,copy){
+    const title=el('input','',{required:'',maxlength:'120'})
+    const initial=entry||learned||copy
+    title.value=copy?copy.title+' copy':initial?.title||''
     title.placeholder='Give this entry a name'
-    text.placeholder='Write your note…'
-    const writeup=el('div','',{class:'universe-writeup note-editor'})
-    text.className='ne-draft'
-    text.setAttribute('aria-label','Content')
-    writeup.append(text)
+    const writeup=el('div','',{class:'universe-writeup'})
+    const file=el('input','',{type:'file',multiple:'','aria-label':'Attach a file or recording'})
+    const fileButton=button('Attach files',()=>file.click())
+    fileButton.className='universe-secondary'
+    file.hidden=true
+    const files=el('div','',{class:'universe-files'})
+    const filenames=el('span')
+    const selectedFiles=[]
+    function addFiles(items){
+      if(items.some(f=>f.size>universeOriginalLimit)) throw Error('Choose attachments up to 25 MiB each.')
+      selectedFiles.push(...items)
+      filenames.replaceChildren()
+      for(const item of selectedFiles){
+        const remove=button(item.name+' ×',()=>{
+          selectedFiles.splice(selectedFiles.indexOf(item),1)
+          remove.remove()
+        })
+        remove.className='universe-secondary'
+        remove.setAttribute('aria-label','Remove '+item.name)
+        filenames.append(remove)
+      }
+    }
+    file.onchange=()=>{
+      try{addFiles([...file.files])}
+      catch(err){sheet.querySelector('[role=alert]').textContent=err.message}
+      file.value=''
+    }
+    files.append(file,fileButton,filenames)
+    const tags=el('input')
+    tags.value=(initial?.tags||[]).join(', ')
+    const always=el('input','',{type:'checkbox'})
+    always.checked=entry?.apply==='always'
+    const topics=el('div','',{class:'universe-topics'})
+    const chosen=new Set(initial?.themes||[])
+    for(const theme of graph.themes){
+      const toggle=button(theme.title,()=>{
+        if(chosen.has(theme.id)) chosen.delete(theme.id)
+        else chosen.add(theme.id)
+        toggle.setAttribute('aria-pressed',String(chosen.has(theme.id)))
+      })
+      toggle.setAttribute('aria-pressed',String(chosen.has(theme.id)))
+      topics.append(toggle)
+    }
     const details=el('details','',{class:'universe-entry-details'})
-    details.append(el('summary','Entry settings'),control('Type',kind),control('Source',source),
-      control('Machine',machine),control('Themes',topics),control('Related entries',related),control('Tags (comma separated)',tags),
-      ...(learned?[control('Create suggested theme',themeName)]:[]),
-      control('Use as',use),control('Apply',apply),control('Scope terms (comma separated)',scope))
+    const follow=control('Always follow',always)
+    follow.className='universe-toggle'
+    details.append(el('summary','Organisation'),topics,control('Tags',tags),follow)
+    const themeName=el('input')
+    themeName.value=learned?.theme||''
+    if(learned) details.append(control('Suggested theme',themeName))
     const removeOriginal=el('input','',{type:'checkbox'})
     const inputs=[control('Title',title),writeup]
-    if(!learned) inputs.push(control(entry?.original?'Replace attachment':'Attach a file or recording',file))
-    if(entry?.original){
-      const remove=control('Remove '+entry.original.name,removeOriginal)
-      remove.className='universe-toggle'
-      inputs.push(remove)
-    }
+    if(!learned) inputs.push(files)
+    if(entry?.original) inputs.push(control('Remove attachments',removeOriginal))
     inputs.push(details)
     const sheet=withForm(entry?'Edit '+entry.title:learned?'Review lesson':'Add entry',inputs,async()=>{
-      if(use.value==='instruction' && !text.value.trim()) throw Error('Write the standing instructions.')
-      if(apply.value==='always' && (!scope.value.trim() || use.value!=='instruction'))
-        throw Error('Choose standing instructions and enter at least one scope term.')
-      if(file.files[0]?.size>universeOriginalLimit) throw Error('Choose an original up to 25 MiB.')
-      const data={title:universeName(title.value),kind:kind.value,text:text.value.trim(),source:source.value.trim(),
-        tags:split(tags.value),machine:machine.value,themes:[...topics.selectedOptions].map(option=>option.value),
-        related:[...related.selectedOptions].map(option=>option.value),use:use.value,apply:apply.value,scope:scope.value.trim()}
+      if(editor.busy) throw Error('Finish the current recording or transfer before saving.')
+      if(always.checked && !editor.value.trim()) throw Error('Write the instructions to follow.')
+      const preserve=entry && always.checked===(entry.apply==='always')
+      const data={title:universeName(title.value),kind:entry?.kind||(selectedFiles.length?'File':'Note'),
+        text:editor.value,source:entry?.source||'',tags:split(tags.value),machine:entry?.machine||'',
+        themes:[...chosen],related:entry?.related||[],use:preserve?entry.use:always.checked?'instruction':'reference',
+        apply:preserve?entry.apply:always.checked?'always':'mention',scope:preserve?entry.scope:'',
+        global:preserve?!!entry.global:always.checked}
       if(!data.title) throw Error('Enter a title.')
+      if(entry?.learning) data.learning={...entry.learning,edited:true}
       if(entry){
-        await client.edit(entry.id,data,file.files[0],{removeOriginal:removeOriginal.checked})
-        if(file.files[0] || removeOriginal.checked) void client.clean().catch(()=>{})
+        await client.edit(entry.id,data,selectedFiles,{removeOriginal:removeOriginal.checked})
+        if(selectedFiles[0] || removeOriginal.checked) void client.clean().catch(()=>{})
       }
       else if(learned) await client.change(current=>{
         if(!current.proposals.some(row=>row.id===learned.id)) throw Error('This proposal was already reviewed.')
@@ -283,7 +328,7 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
         current.proposals=current.proposals.filter(row=>row.id!==learned.id)
       })
       else{
-        const saved=await client.add(data,file.files[0])
+        const saved=await client.add(data,selectedFiles)
         if(classify) void classify(saved.id).then(async suggested=>{
           if(!suggested || !client.unlocked()) return
           await client.change(current=>{
@@ -294,20 +339,16 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
       }
       await load()
     })
-    const editor=noteRich(text,{announce:message=>{sheet.querySelector('[role=alert]').textContent=message},
-      blocked:()=>dialog!==sheet,devices,references:mentionReferences})
-    text.addEventListener('input',editor.sync)
-    const mention=mentionReferences && mentionField(text,{references:mentionReferences,
-      anchor:always=>always || !editor.surface.hidden?editor.surface:text,
-      chooseReference:(from,to,value)=>editor.replaceRange(from,to,value)})
-    if(mention) writeup.append(mention.element)
-    sheet.addEventListener('close',()=>{editor.dispose();mention?.dispose()},{once:true})
+    sheet.classList.add('universe-editor')
+    const editor=noteEditor(writeup,{text:initial?.text||'',references:mentionReferences,recordingKey,addFiles,attachFiles:()=>file.click(),
+      close:()=>sheet.close(),save:()=>sheet.querySelector('form').requestSubmit()})
+    sheet.addEventListener('close',()=>editor.dispose(),{once:true})
     title.focus()
   }
   function themeEditor(theme){
     const title=el('input','',{required:'',maxlength:'120'})
     title.value=theme?.title||''
-    withForm(theme?'Manage theme':'Add theme',[control('Name',title)],async()=>{
+    const sheet=withForm(theme?'Manage theme':'Add theme',[control('Name',title)],async()=>{
       const name=universeName(title.value)
       if(!name) throw Error('Enter a theme name.')
       await client.change(current=>{
@@ -324,8 +365,68 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
       })
       await load()
     })
+    if(theme){
+      sheet.append(action(theme.collapsed?'Expand theme':'Collapse theme',async()=>{
+        await client.change(data=>{data.themes.find(t=>t.id===theme.id).collapsed=!theme.collapsed})
+        await load()
+      }),button('Delete theme',()=>{
+        const confirm=modal('Delete '+theme.title+'?')
+        confirm.append(el('p','Entries will stay in this Universe.'),action('Delete theme',async()=>{
+          await client.change(data=>{
+            data.themes=data.themes.filter(t=>t.id!==theme.id)
+            for(const entry of data.entries) entry.themes=entry.themes.filter(id=>id!==theme.id)
+            const key='theme:'+theme.id
+            data.edges=data.edges?.filter(e=>e.from!==key && e.to!==key)
+            if(data.layout) delete data.layout[key]
+          })
+          await load()
+        }))
+      }))
+    }
+  }
+  function membership(members){
+    const group=el('fieldset','',{class:'universe-members'})
+    group.append(el('legend','Machines'))
+    const choices=devices().map(device=>{
+      const box=el('input','',{type:'checkbox'})
+      box.checked=!members || members.includes(device.id)
+      const label=control(device.name,box)
+      label.className='universe-toggle'
+      group.append(label)
+      return {id:device.id,box}
+    })
+    return {group,read(){
+      const ids=choices.filter(item=>item.box.checked).map(item=>item.id)
+      if(!ids.length) throw Error('Choose at least one paired machine.')
+      return [...ids,...(members||[]).filter(id=>!choices.some(item=>item.id===id))]
+    }}
+  }
+  function createSpace(){
+    const name=el('input','',{required:'',maxlength:'120',placeholder:'Project or team name'})
+    const machines=membership()
+    const form=withForm('Create Universe',[control('Universe name',name),machines.group,
+      el('p','Selected machines share this knowledge. Your existing Universes stay separate.')],async()=>{
+      const title=universeName(name.value)
+      if(!title) throw Error('Enter a Universe name.')
+      const id=crypto.randomUUID(),members=machines.read()
+      await storage.change(root=>{
+        root.universes??=[]
+        root.universes.push({...newUniverse(),id,name:title,members})
+      })
+      selected=id
+      const url=new URL(location.href)
+      url.searchParams.set('space',id.slice(0,8))
+      window.history.replaceState(window.history.state,'',url)
+      opened=undefined
+      await load()
+    })
+    form.querySelector('[type=submit]').textContent='Create Universe'
+    name.focus()
   }
   function settings(){
+    const machines=runtime?.local && devices().length?membership(graph.members):null
+    const name=el('input','',{maxlength:'120'})
+    name.value=graph.name||'My Universe'
     const current=graph.settings,learning=el('input','',{type:'checkbox'})
     const provider=el('select'),model=el('select'),effort=el('select')
     const defaultProvider=new Option('Use Luma Intelligence provider','')
@@ -351,9 +452,9 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
     effort.value=current.effort
     const learningControl=control('Self-improvement',learning)
     learningControl.className='universe-toggle'
-    const sheet=withForm('Universe settings',[learningControl,control('AI provider',provider),
+    const sheet=withForm('Universe settings',[control('Universe name',name),...(machines?[machines.group]:[]),learningControl,control('AI provider',provider),
       control('Model',model),control('Effort',effort)],async()=>{
-      await client.change(data=>{data.settings={learning:learning.checked,provider:provider.value,model:model.value,effort:effort.value}})
+      await client.change(data=>{if(machines) data.members=machines.read();data.name=universeName(name.value);data.settings={learning:learning.checked,provider:provider.value,model:model.value,effort:effort.value}})
       await load()
     })
     if(discover){
@@ -391,7 +492,7 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
     const entry=graph.entries.find(row=>row.id===id)
     const sheet=modal(entry?.title||({system:'System',intelligence:'Luma Intelligence'})[id]||'Entry unavailable',()=>navigate(''))
     if(id==='system'){
-      sheet.append(el('p','Mention @System to consult Luma Intelligence guidance on features and how to use them.'))
+      sheet.append(el('p','Luma Intelligence guidance on features and how to use them.'))
       return
     }
     if(id==='intelligence'){
@@ -401,6 +502,21 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
     if(!entry){
       sheet.append(el('p','This entry may have been removed.'))
       return
+    }
+    if(entry.learning){
+      const info=el('details','',{class:'universe-entry-details'})
+      info.append(el('summary',entry.learning.action+' by Luma · '+new Date(entry.learning.date).toLocaleDateString()),
+        el('p',entry.learning.evidence))
+      if(entry.learning.previous && !entry.learning.edited) info.append(action('Restore previous text',async()=>{
+        await client.change(data=>{
+          const saved=data.entries.find(row=>row.id===entry.id)
+          if(saved?.learning?.turn!==entry.learning.turn || saved.learning.edited) throw Error('The entry changed. Reopen it first.')
+          saved.text=saved.learning.previous
+          saved.learning.edited=true
+        })
+        await load()
+      }))
+      sheet.append(info)
     }
     if(entry.text){
       const content=el('div','',{class:'universe-content'})
@@ -422,12 +538,11 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
       const a=el('a',related.title,{href:link(related.id)})
       sheet.append(a)
     }
-    const use=entry.use==='instruction'?'Standing instructions':'Reference material'
-    sheet.append(el('p',[use,entry.apply==='always'?'Always within scope':entry.apply==='relevant'?'When relevant':'When mentioned',entry.scope].filter(Boolean).join(' · ')))
-    if(entry.original){
+    if(entry.use==='instruction') sheet.append(el('p',entry.scope?'Follow for '+entry.scope:'Always follow'))
+    for(const original of [entry.original,...(entry.files||[])].filter(Boolean)){
       const native=!!window.webkit?.messageHandlers?.lumaClipboard
-      const download=action(native?'Prepare original':'Download original',async()=>{
-        const file=await client.original(id)
+      const download=action(entry.files?.length?'Download '+original.name:native?'Prepare original':'Download original',async()=>{
+        const file=await client.original(id,original.id)
         if(dialog!==sheet) return
         const href=URL.createObjectURL(file.blob)
         const clean=file.name.replace(/[\\/:]/g,'_').replace(/^\.+|\.+$/g,'').trim()
@@ -474,9 +589,9 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
         action('Copy entry',async()=>{
           const destination=await spaces.destination()
           if(!destination?.unlocked()) throw Error('Open '+other+' to unlock it, then try again.')
-          const original=entry.original?await client.original(id):null
+          const originals=await Promise.all([entry.original,...(entry.files||[])].filter(Boolean).map(f=>client.original(id,f.id)))
           if(disposed || dialog!==confirmation) return
-          const file=original?new File([original.blob],original.name,{type:original.type}):undefined
+          const file=originals.map(f=>new File([f.blob],f.name,{type:f.type}))
           await destination.add({
             title:entry.title,kind:entry.kind,text:entry.text,tags:entry.tags,
             source:'Universe '+spaces[spaces.active],related:[],themes:[],use:'reference',apply:'mention',scope:''
@@ -491,7 +606,8 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
   }
   function confirmRemoval(entry){
     const sheet=modal('Delete '+entry.title+'?',()=>navigate(entry.id))
-    const affected=graph.entries.filter(row=>row.related.includes(entry.id) || universeReferences(row.text).includes(entry.id))
+    const dependent=row=>graph.edges?.some(edge=>edge.from===entry.id && edge.to===row.id)
+    const affected=graph.entries.filter(row=>dependent(row) || row.related.includes(entry.id) || universeReferences(row.text).includes(entry.id))
     const external=references(entry.id)
     sheet.append(el('p',affected.length||external.length?'Affected references are listed below.':'No references were found in the loaded workspace.'))
     const list=el('ul')
@@ -503,7 +619,9 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
         if(!existing) return
         const now=current.entries.filter(row=>row.related.includes(entry.id)||universeReferences(row.text).includes(entry.id))
         if(now.some(row=>!affected.some(old=>old.id===row.id))) throw Error('References changed. Reopen this confirmation.')
-        if(existing.original) current.garbage.push(existing.original.id)
+        for(const file of [existing.original,...(existing.files||[])]) if(file) current.garbage.push(file.id)
+        current.edges=current.edges?.filter(edge=>edge.from!==entry.id && edge.to!==entry.id)
+        if(current.layout) delete current.layout[entry.id]
         current.entries=current.entries.filter(row=>row!==existing)
         for(const row of current.entries) row.related=row.related.filter(id=>id!==entry.id)
       })
@@ -548,29 +666,52 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
         return
       }
       if(disposed || current!==revision) return
+      if(!exists){
+        main.replaceChildren(el('p','Connect your coordinator to see your Universes.',{class:'universe-setup'}))
+        return
+      }
       const card=el('section','',{class:'universe-setup'})
       const recovery=el('input','',{type:'password',autocomplete:'off','aria-label':'Universe recovery key',spellcheck:'false'})
       recovery.maxLength=43
-      const create=()=>{
-        const key=client.createRecovery()
-        const sheet=modal('Save your Universe recovery key')
-        const backup=el('input','',{readonly:'',value:key,'aria-label':'Universe recovery key'})
-        sheet.append(el('p','Keep this key somewhere safe. You need it to enroll another browser or recover Universe.'),
-          backup,action('I saved the key',async()=>{await client.unlock(key,true);await load()}))
-      }
       const unlock=action('Unlock',async()=>{await client.unlock(recovery.value.trim());await load()})
       recovery.onkeydown=event=>{if(event.key==='Enter') unlock.click()}
-      card.append(el('h2',exists?'Unlock Universe':'Create your Universe'),
-        exists?control('Recovery key',recovery):el('p','Save knowledge, files, and standing instructions for Luma.'),
-        exists?unlock:button('Create Universe',create))
+      card.append(el('h2','Unlock Universe'),control('Recovery key',recovery),unlock)
       main.replaceChildren(card)
       return
     }
-    let contents=await client.snapshot()
+    let contents=await storage.snapshot()
+    if(runtime?.local){
+      const all=[contents,...(contents.universes||[])]
+      primaryName=contents.name||'My Universe'
+      const target=opened && all.find(space=>space.entries.some(entry=>entry.id===opened))
+      if(target) selected=target.id
+      else if(requested) selected=all.find(space=>space.id?.startsWith(requested))?.id
+      requested=null
+      const chosen=all.find(space=>space.id===selected)||contents
+      selected=chosen.id
+      client=selected?storage.scoped(selected):storage
+      picker.hidden=all.length<2
+      picker.replaceChildren(...all.map(space=>{
+        const item=button('',()=>{
+          if(selected===space.id) return
+          selected=space.id
+          opened=undefined
+          const url=new URL(location.href)
+          url.searchParams.set('space',selected?.slice(0,8)||identity)
+          window.history.replaceState(window.history.state,'',url)
+          void load().catch(error)
+        })
+        item.setAttribute('aria-pressed',String(space===chosen))
+        item.append(el('span','',{class:'universe-sun','aria-hidden':'true'}),el('strong',space.name||primaryName),
+          el('small',space.id?.slice(0,8)||identity||'Coordinator'))
+        return item
+      }))
+      contents=chosen
+    }
     if(disposed || current!==revision) return
     const known=devices(),scope=deviceScope()
     if(scope && known.length){
-      const next=known.map(row=>({id:row.id,name:universeName(row.name),platform:row.platform,former:false,scope}))
+      const next=known.filter(row=>!contents.members || contents.members.includes(row.id)).map(row=>({id:row.id,name:universeName(row.name),platform:row.platform,former:false,scope}))
       const merge=rows=>rows.map(row=>next.find(d=>d.id===row.id)||(row.scope===scope?{...row,former:true}:row))
         .concat(next.filter(row=>!rows.some(d=>d.id===row.id)))
       const fresh=merge(contents.machines)
@@ -580,6 +721,7 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
         if(disposed || current!==revision) return
       }
     }
+    history.back=[];history.forward=[]
     graph=contents
     paint()
     void syncCoordinator()
@@ -587,7 +729,7 @@ export function universePage(host,{client,link,navigate,runtime,spaces,devices=(
     if(graph.garbage.length) void client.clean().catch(()=>{})
   }
   void load().catch(error)
-  return {show(id){opened=id;if(graph){if(id) detail(id);else close()}},dispose(){
+  return {show(id){opened=id;if(graph){if(id && universeId.test(id) && !graph.entries.some(row=>row.id===id)) void load().catch(error);else if(id) detail(id);else close()}},dispose(){
     disposed=true;revision++;map?.dispose();window.removeEventListener('focus',resumeSync);close();host.replaceChildren()
   }}
 }

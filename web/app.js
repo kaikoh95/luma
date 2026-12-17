@@ -162,6 +162,7 @@ const references=referenceSource(()=>state,(query,signal)=>api('organizer',query
   if(spaces.ready) available.push({label:'Linked workspace · '+spaces.linkedId,client:linkedUniverse,unlock:universeRuntime.unlock})
   return searchUniverses(available,query,signal)
 })
+references.chats=()=>historyList.map(chat=>({...chat,items:chat.items.filter(item=>ownerRow(item))}))
 const chatRefs=mentionField(input,{references,checkLength:false,buttonHost:$('#composer .flex'),
   enabled:()=>canUseAgent() && ['home','chat'].includes(view),
   machine:{
@@ -2438,7 +2439,7 @@ function pagePatch(){
     loader.setAttribute('role','status')
     loader.setAttribute('aria-label','Loading Universes')
     content.append(loader)
-    Promise.all([import('./universe-page.js'),api('universe-spaces',{entry:universeNodePathId(location.pathname)})]).then(([{universePage,universeClient,universeHttp},spaces])=>{
+    Promise.all([import('./universe-page.js'),api('universe-spaces',{recording:true,entry:universeNodePathId(location.pathname)})]).then(([{universePage,universeClient,universeHttp},spaces])=>{
       if(view!=='universes' || universeView || !loader.isConnected) return
       universeClients(universeClient,universeHttp)
       function open(choice){
@@ -2446,8 +2447,8 @@ function pagePatch(){
         universeChoice=choice
         const local=choice==='local'
         universe=local?localUniverse:linkedUniverse
-        universeView=universePage(content,{client:universe,runtime:local?localUniverseRuntime:universeRuntime,
-          spaces:spaces.linkedId?{active:choice,local:spaces.id,linked:spaces.linkedId,destination:async()=>{
+        universeView=universePage(content,{client:universe,recordingKey:spaces.recordingKey,runtime:local?localUniverseRuntime:universeRuntime,
+          identity:local?spaces.id:spaces.linkedId,spaces:spaces.linkedId?{active:choice,local:spaces.id,linked:spaces.linkedId,destination:async()=>{
             const other=local?linkedUniverse:localUniverse
             if(!other.unlocked()) await other.unlockWithDataKey(local?universeRuntime.unlock:localUniverseRuntime.unlock)
             return other
@@ -2464,7 +2465,7 @@ function pagePatch(){
         universeView.show(universeNodePathId(location.pathname))
       }
       const requested=new URLSearchParams(location.search).get('space')
-      open(requested===spaces.id || spaces.entryLocal?'local':requested && requested===spaces.linkedId?'linked':spaces.linkedId && universeChoice==='linked'?'linked':spaces.ready && !universeChoice?'linked':'local')
+      open(requested===spaces.id || spaces.entryLocal?'local':requested && requested===spaces.linkedId?'linked':spaces.linkedId && universeChoice==='linked'?'linked':spaces.ready && !universeChoice && !!universeNodePathId(location.pathname)?'linked':'local')
     }).catch(error=>{if(loader.isConnected) content.textContent=error.message||'Could not load Universes. Reopen this page to try again.'})
   }
   if(view==='install' && replace) return ()=>{

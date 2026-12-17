@@ -22,7 +22,7 @@ async function exercise(portal){
       if(!name) return route.fulfill({contentType:'text/html',body:'<!doctype html><html lang="en" data-theme="'+(portal?'light':'dark')+'">'+
         '<meta charset="utf-8"><title>Workflows</title>'+styles.map(s=>'<link rel="stylesheet" href="/'+s+'">').join('')+
         '<body><dialog aria-label="Workflow" class="wf-edit" style="width:min(1024px,95vw)"><form><div id="map"></div></form></dialog>'})
-      if([...styles,'workflow-canvas.js','workflow-plan.js','constellation.js','icons.js','inter.woff2','orb.png','orb.webp'].includes(name)){
+      if([...styles,'workflows.js','diagram-export.js','workflow-canvas.js','workflow-plan.js','constellation.js','icons.js','inter.woff2','orb.png','orb.webp'].includes(name)){
         const folder=name.startsWith('workspace') || name==='orb.webp'?'../site/public/':'../web/'
         return route.fulfill({path:fileURLToPath(new URL(folder+name,import.meta.url))})
       }

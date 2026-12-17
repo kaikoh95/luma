@@ -139,7 +139,7 @@ function outputType(video){
 }
 const abortFile=writer=>{try{writer?.abort().catch(()=>{})}catch{}}
 
-export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onActivity}){
+export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onActivity,attachRecording}){
   mounted.get(host)?.dispose()
   const root=document.createElement('section')
   root.className='note-recorder'
@@ -230,6 +230,7 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
       <button type="button" data-nr="stop" class="nr-stop">Stop recording</button>
       <button type="button" data-nr="mark">Insert timestamp</button>
       <button type="button" data-nr="download" class="nr-primary">Download audio</button>
+      <button type="button" data-nr="attach" hidden>Attach recording</button>
       <button type="button" data-nr="discard">Discard</button>
     </div>
     <div class="nr-confirm" hidden>
@@ -314,6 +315,7 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
     if(active) el.mark.disabled=false
     el.mark.title=ready?'Insert the current playback position':'Insert the current recording time'
     el.discard.hidden=!ready || review
+    el.attach.hidden=!ready || !attachRecording || !take.blob || review || take.attached===true
     el.download.hidden=!ready || !take.url || review || take.saved
     if(ready){
       el.download.disabled=el.discard.disabled=!!take.nativeWait || !!take.removing
@@ -490,7 +492,7 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
         return
       }
       const r={...item,ms:0,local,meta:item,marks:new Set(),tracks:new Set(),nodes:[],
-        recovered:true,unlock:release,url:URL.createObjectURL(blob)}
+        recovered:true,unlock:release,blob,url:URL.createObjectURL(blob)}
       release=null
       take=r
       removal.observe(document,{childList:true,subtree:true})
@@ -973,7 +975,7 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
     r.parts=[]
     r.rec=null
     if(blob){
-      try{r.url=URL.createObjectURL(blob)}
+      try{r.url=URL.createObjectURL(blob);r.blob=blob}
       catch{r.reason=r.saved?'File saved. Preview unavailable here.':'Couldn’t prepare a download. Try Recover recording.'}
     }
     if(!r.url && !draft.value) return clear(r.reason || (r.video?'No video was captured. Check screen sharing and try again.':
@@ -1178,6 +1180,15 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
       showTimes(r,seconds)
       updateReview()
     }
+  }
+  el.attach.onclick=event=>{
+    if(!event.isTrusted || !attachRecording || !take?.blob || phase!=='ready' || take.attached) return
+    try{
+      attachRecording(new File([take.blob],take.name,{type:take.blob.type}))
+      take.attached=true
+      el.attach.hidden=true
+      say('Recording selected. Close the review and check your attachments before saving.')
+    }catch(error){say(error.message)}
   }
   el.download.onclick=event=>{if(event.isTrusted) download(take)}
   el.discard.onclick=()=>{

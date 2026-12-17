@@ -391,3 +391,40 @@ test('only a rejected completion with an explicit bounded retry delay and no con
     assert.equal(fetcher.calls.length,1)
   }
 })
+
+test('selected note delivers the complete diagram and original media once, including a recording',async()=>{
+  const {readNoteReferences}=await import('../hub/note-references.js')
+  const {item}=await import('../hub/note-item.js')
+  const {referenceSource,expandReferences,noteRevisions,referenceLabel,referenceMarker}=await import('../web/workflows.js')
+  const bytes=[Buffer.from('photo'),Buffer.from('recording'),Buffer.from('content of the file')]
+  const note={id:'note',draft:true,text:'@Universe[system;System;Studio%20Space]\n'+'x'.repeat(265822)+'\n```luma-diagram\ncanvas 960 600\n```',
+    attachments:['image/png','audio/webm','text/plain'].map((mime,i)=>({id:String(i),mime,name:'test'+i,size:bytes[i].length}))}
+  const hub={data:{notes:[note]},noteFiles:{handle(h,self,row,{fileId,offset}){
+    assert.equal(row,note)
+    return {bytes:bytes[fileId].subarray(offset,offset+3).toString('base64url')}
+  }}}
+  const projected=item('notes',note)
+  const source=referenceSource(()=>({agent:{canConfigure:true},account:{id:'owner'}}),
+    async({op})=>op==='list'?{notes:[{...projected,text:note.text.slice(0,5000),excerpt:true}]}:{note:projected})
+  const signal=new AbortController().signal
+  const [result]=await source.notes('',signal)
+  const row=await source.resolve(result,signal)
+  assert.equal(row.name,'@System · Studio Space')
+  const marker='@Note['+row.name+';v='+row.version+']'
+  const prompt=expandReferences(marker+' '+marker,new Map([[marker,row]]))
+  assert.equal(referenceLabel([...prompt.matchAll(referenceMarker)][0]),'@System · Studio Space')
+  const revisions=noteRevisions(prompt)
+  assert.deepEqual(revisions,[projected.version])
+  const [context]=readNoteReferences(hub,'mac',revisions)
+  assert(context.text.includes('canvas 960 600'))
+  assert(context.text.includes('content of the file'))
+  const fetcher=transport({candidates:[{content:{parts:[{text:'{}'}]}}]})
+  await complete(gemini,{...structured,user:context.text,noteBytes:Buffer.byteLength(context.text),media:context.media},fetcher)
+  const parts=fetcher.calls[0].json.contents[0].parts
+  assert.deepEqual(parts.slice(1).map(p=>Buffer.from(p.inlineData.data,'base64')),bytes.slice(0,2))
+  await assert.rejects(complete(openai,{...structured,media:context.media},fetcher),/recording/)
+  assert.equal(fetcher.calls.length,1)
+  assert.throws(()=>readNoteReferences(hub,'guest',revisions),/owner workspace/)
+  note.text+=' Changed'
+  assert.throws(()=>readNoteReferences(hub,'mac',revisions),/changed/)
+})

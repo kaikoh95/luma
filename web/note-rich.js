@@ -1,7 +1,7 @@
-import {referenceMarker,referenceLabel,universeReference,universeReferenceHref} from '/workflows.js'
+import {inspectReference,referenceMarker,referenceLabel,universeReference,universeReferenceHref} from '/workflows.js'
 import {fitsNoteDocument,longNoteSource,noteDocumentBytes,noteDocumentMessage,noteRows,noteWireBytes} from '/note-lines.js'
 
-// The textarea is the document. The editable surface is a view of its literal
+// The draft is the document. The editable surface is a view of its literal
 // Markdown, never a source of HTML for storage, generation or copy/paste.
 const mark={bold:'**',italic:'*',underline:'<u>',code:'\x60'}
 const controls=[
@@ -15,6 +15,35 @@ const node=(tag,cls)=>{
   return el
 }
 const snapshot=field=>({text:field.value,start:field.selectionStart,end:field.selectionEnd,dir:field.selectionDirection})
+// Browsers build an internal line tree even for a hidden textarea. Keep the
+// draft API used by autosave, commands and attachments while rich editing a
+// large document. Restore the native field before it receives focus or input.
+export function bufferDraft(field){
+  if(Object.hasOwn(field,'value')) return
+  const initial=snapshot(field)
+  const range=(start,end,dir='none')=>{
+    field.selectionEnd=Math.max(0,Math.min(field.value.length,end))
+    field.selectionStart=Math.max(0,Math.min(start,field.selectionEnd))
+    field.selectionDirection=dir
+  }
+  const properties={value:initial.text,selectionStart:initial.start,selectionEnd:initial.end,
+    selectionDirection:initial.dir,setSelectionRange:range,
+    setRangeText(text,start,end,mode){
+      field.value=field.value.slice(0,start)+text+field.value.slice(end)
+      const at=start+text.length
+      range(mode==='end'?at:start,at)
+    }}
+  for(const [name,value] of Object.entries(properties))
+    Object.defineProperty(field,name,{configurable:true,writable:true,value})
+  return (restore=true)=>{
+    const state=snapshot(field)
+    for(const name of Object.keys(properties)) delete field[name]
+    if(restore){
+      field.value=state.text
+      field.setSelectionRange(state.start,state.end,state.dir)
+    }
+  }
+}
 const graphemes=new Intl.Segmenter(undefined,{granularity:'grapheme'})
 let diagramModule
 const diagramHeader='\x60\x60\x60luma-diagram'
@@ -116,6 +145,18 @@ function lineView({raw,offset,fenced,opensFence,closesFence},parts,marks,cell){
         const reference=node(id && !marks?'a':'span','ne-reference')
         reference.textContent=referenceLabel(match)
         if(id && !marks) reference.href=universeReferenceHref(match)
+        else{
+          reference.tabIndex=0
+          reference.setAttribute('role','button')
+          reference.onclick=event=>{
+            event.preventDefault()
+            event.stopPropagation()
+            inspectReference(match,reference.closest('.ne-rich')?.referenceSource)
+          }
+          reference.onkeydown=event=>{
+            if(event.key==='Enter' || event.key===' '){event.preventDefault();event.stopPropagation();reference.click()}
+          }
+        }
         if(marks){
           reference.contentEditable='false'
           reference.dataset.noteReference=''
@@ -381,17 +422,9 @@ function dateDialog(){
   return dialog
 }
 
-export function noteRich(draft,{announce,blocked,insertChecklist,workflow,devices,references,attach,askDiagram}){
+export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,workflow,devices,references,attach,askDiagram}){
   const bar=node('div','ne-tools'),surface=node('div','ne-rich')
-  const sections=node('nav','ne-sections'),prev=node('button','ne-btn'),next=node('button','ne-btn'),sectionStatus=node('span')
-  sections.setAttribute('aria-label','Note sections')
-  sectionStatus.setAttribute('aria-live','polite')
-  prev.type=next.type='button'
-  prev.textContent='Previous section'
-  next.textContent='Next section'
-  sections.append(prev,sectionStatus,next)
-  prev.onclick=()=>showSection(-1)
-  next.onclick=()=>showSection(1)
+  surface.referenceSource=references
   const buttons={},past=[],future=[],events=new AbortController()
   const on=(el,type,fn)=>el.addEventListener(type,fn,{signal:events.signal})
   bar.setAttribute('role','group')
@@ -441,17 +474,36 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
   surface.setAttribute('aria-label','Note')
   surface.setAttribute('aria-multiline','true')
   surface.setAttribute('aria-placeholder',draft.placeholder)
-  draft.before(bar,sections,surface)
+  draft.before(bar,surface)
   draft.hidden=true
   let page=0,pageStarts=[0],documentRows=[],indexedText
   let windowStart=0,windowEnd=0
-  function showSection(step){
-    const row=documentRows[pageStarts[page+step]]
-    if(!row || unavailable() || composition) return
-    moveTo(row.offset)
-    focus()
-    surface.scrollTop=0
+  let scrollFrame,windowPage=0,scrollPaint=false
+  const rowHeight=32
+  function virtualScroll(){
+    if(scrollFrame || pageStarts.length<2 || surface.hidden) return
+    scrollFrame=requestAnimationFrame(()=>{
+      scrollFrame=0
+      if(composition || unavailable() || !surface.isConnected || surface.hidden || pageStarts.length<2) return
+      const top=surface.scrollTop,first=pageStarts[windowPage]
+      const head=first*rowHeight
+      const tail=(documentRows.length-(pageStarts[windowPage+3]??documentRows.length))*rowHeight
+      if(top>=head+180 && top+surface.clientHeight<=surface.scrollHeight-tail-180 ||
+        !first && top<head+180 || !tail && top+surface.clientHeight>surface.scrollHeight-180) return
+      const back=top<head+180
+      const approx=back?Math.floor(top/rowHeight):documentRows.length-Math.floor((surface.scrollHeight-top-surface.clientHeight)/rowHeight)
+      const next=Math.max(0,pageStarts.findLastIndex(index=>index<=approx)-1)
+      if(next===windowPage) return
+      const anchor=lines.find(l=>l.line.offsetTop>=top)
+      const gap=anchor && anchor.line.offsetTop-top
+      scrollPaint=true
+      paint(next)
+      scrollPaint=false
+      const after=anchor && lines.find(l=>l.offset===anchor.offset)
+      if(after) surface.scrollTop=after.line.offsetTop-gap
+    })
   }
+  on(surface,'scroll',virtualScroll)
   let lines=[],marks=[],parts=[],tables=[],rendered='',composition,pending='',lastEdit='',lastAt=0
   let current=snapshot(draft),placed,loading,loadFailed=false,editing=false
   let diagrams=[],renderedRows=[],lineCache=[],surfaceDirty=false
@@ -460,10 +512,6 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
   const enclosing=(kind,{start,end}=current)=>marks.find(m=>m.kind===kind && m.left<=start && m.right>=end)
   function tools(){
     const line=rowAt(current.start)
-    sections.hidden=surface.hidden || pageStarts.length===1
-    prev.disabled=page===0
-    next.disabled=page===pageStarts.length-1
-    sectionStatus.textContent=(page+1)+' of '+pageStarts.length
     style.disabled=surface.hidden
     style.value=line?.line.dataset.level||'0'
     if(tables.length){
@@ -497,10 +545,16 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
     if(!diagramModule){
       if(!loading) loading=import('/diagram.js').then(module=>{
         diagramModule=module
-        if(!unavailable() && !surface.hidden && !composition && !editing){paint();restore(false)}
+        if(!unavailable() && !surface.hidden && !composition && !editing){
+          paint(windowPage)
+          if(current.end>=windowStart && current.start<=windowEnd) restore(false)
+        }
       },()=>{
         loadFailed=true
-        if(!unavailable() && !surface.hidden && !composition && !editing){paint();restore(false)}
+        if(!unavailable() && !surface.hidden && !composition && !editing){
+          paint(windowPage)
+          if(current.end>=windowStart && current.start<=windowEnd) restore(false)
+        }
       })
     }
     const settled=!!diagramModule || loadFailed
@@ -609,7 +663,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
     const start=!next && line.start>0?line.start-1:line.start
     apply(text.slice(0,start)+text.slice(line.end+(next?1:0)),start)
   }
-  function paint(){
+  function paint(viewPage){
     if(indexedText!==current.text){
       indexedText=current.text
       documentRows=Array.from(noteRows(indexedText))
@@ -618,7 +672,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
         let first=0
         for(let i=1;i<documentRows.length;i++){
           const row=documentRows[i],previous=documentRows[i-1]
-          if(i-first<180 && row.offset-documentRows[first].offset<28_000) continue
+          if(i-first<60 && row.offset-documentRows[first].offset<10_000) continue
           if(row.fenced && !row.opensFence ||
              /^\s*\|/.test(previous.raw) && /^\s*\|/.test(row.raw)) continue
           pageStarts.push(i)
@@ -628,12 +682,17 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
     }
     const position=current.dir==='backward'?current.start:current.end
     const currentPage=lowerBound(pageStarts,position+1,index=>documentRows[index].offset)
-    const selectedPage=(currentPage===undefined?pageStarts.length:pageStarts.indexOf(currentPage))-1
+    const selectedPage=viewPage??Math.max(0,(currentPage===undefined?pageStarts.length:pageStarts.indexOf(currentPage))-2)
+    windowPage=selectedPage
+    const last=pageStarts[windowPage+3]??documentRows.length
+    surface.style.setProperty('--ne-before',pageStarts[windowPage]*rowHeight+'px')
+    surface.style.setProperty('--ne-after',(documentRows.length-last)*rowHeight+'px')
+    surface.style.overflowAnchor='none'
     const previous=surfaceDirty || selectedPage!==page?[]:diagrams
     const oldRows=surfaceDirty || selectedPage!==page?[]:renderedRows,oldCache=lineCache
     page=selectedPage
     parts=[];marks=[];lines=[];tables=[];diagrams=[]
-    const rows=documentRows.slice(pageStarts[page],pageStarts[page+1]),nodes=[]
+    const rows=documentRows.slice(pageStarts[page],last),nodes=[]
     windowStart=rows[0].offset
     windowEnd=rows.at(-1).offset+rows.at(-1).raw.length
     const cache=[]
@@ -775,7 +834,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
       return [s.anchorNode,s.anchorOffset,s.focusNode,s.focusOffset]
   }
   function remember(){
-    if(composition || surface.hidden || unavailable()) return
+    if(composition || scrollPaint || surface.hidden || unavailable()) return
     const here=positions()
     if(!here || here.every((v,i)=>v===placed?.[i])) return
     const [a,x,b,y]=here,start=offset(a,x),end=offset(b,y)
@@ -835,8 +894,21 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
       announce(noteDocumentMessage,true)
       return false
     }
+    // Plain typing within a line leaves block boundaries and fence state intact.
+    if(group==='text' && indexedText===current.text && current.start===current.end && start>current.start){
+      const at=lowerBound(documentRows,current.start,row=>row.offset+row.raw.length)
+      const inserted=text.slice(current.start,start)
+      if(at && !at.task && !at.fenced && current.start>at.offset && !/[\n\r`~|]/.test(inserted) &&
+          text.length-current.text.length===inserted.length && !/^\s*[|~`]/.test(at.raw)){
+        const line=at.line
+        documentRows[line]={...at,raw:text.slice(at.offset,at.offset+at.raw.length+inserted.length)}
+        for(let i=line+1;i<documentRows.length;i++) documentRows[i].offset+=inserted.length
+        indexedText=text
+      }
+    }
     if(text!==current.text && group!=='history') record(group==='paste'?'':group)
     pending=''
+    if(!surface.hidden && !releaseDraft && longNoteSource(text)) releaseDraft=bufferDraft(draft)
     draft.value=text
     draft.setSelectionRange(start,end,dir)
     current=snapshot(draft)
@@ -980,7 +1052,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
         return apply(text.slice(0,start-1)+text.slice(start),start-1)
     }
     if(!back && start===windowEnd && windowEnd<text.length && !line.diagram && !line.block){
-      const next=documentRows[pageStarts[page+1]]
+      const next=documentRows[pageStarts[page+3]]
       if(next && !next.fenced && !/^\s*\|/.test(next.raw)) return apply(text.slice(0,start)+text.slice(next.offset),start)
     }
     const at=visibleOffset(start)-(back?1:0)
@@ -1139,6 +1211,10 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
     if(key==='checklist') return insertChecklist()
     if(key==='workflow') return workflow()
     if(key==='source'){
+      if(!surface.hidden){
+        releaseDraft?.()
+        releaseDraft=undefined
+      }else if(longNoteSource(draft.value)) releaseDraft=bufferDraft(draft)
       surface.hidden=!surface.hidden
       draft.hidden=!surface.hidden
       pending=lastEdit=''
@@ -1211,18 +1287,24 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
     if(!event.clipboardData || unavailable() || composition) return
     remember()
     const {text,start,end}=current
-    if(start===end || (start>=windowStart && end<=windowEnd && !parts.some(p=>(p.diagram || p.atomic) && p.start<end && p.end>start))) return
+    if(start===end) return
     event.preventDefault()
-    event.clipboardData.setData('text/plain',text.slice(start,end))
+    const source=text.slice(start,end)
+    event.clipboardData.setData('text/plain',source)
+    event.clipboardData.setData('text/markdown',source)
     if(type==='cut') replace('')
   })
   on(surface,'paste',event=>{
     event.preventDefault()
     if(unavailable()||composition) return
-    const plain=event.clipboardData?.getData('text/plain')
+    const plain=event.clipboardData?.getData('text/markdown')||event.clipboardData?.getData('text/plain')
     if(!plain) return announce('Paste plain text into the note.')
     remember()
-    replace(plain,'paste')
+    const {start,end,text}=current
+    const block=/^(```luma-diagram|\|.+\|)/m.test(plain)
+    const prefix=block && start>0 && text[start-1]!=='\n' && !plain.startsWith('\n')?'\n':''
+    const suffix=block && end<text.length && text[end]!=='\n' && !plain.endsWith('\n')?'\n':''
+    replace(prefix+plain+suffix,'paste')
   })
   on(surface,'drop',event=>event.preventDefault())
   on(surface,'dragstart',event=>event.preventDefault())
@@ -1301,7 +1383,7 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
       const key=event.key.toLowerCase()
       if(key==='a' && field===surface){
         event.preventDefault()
-        draft.select()
+        draft.setSelectionRange(0,draft.value.length)
         current=snapshot(draft)
         restore(false)
         return
@@ -1317,7 +1399,8 @@ export function noteRich(draft,{announce,blocked,insertChecklist,workflow,device
     surface.replaceChildren()
     surface.remove()
     bar.remove()
-    sections.remove()
+    cancelAnimationFrame(scrollFrame)
+    releaseDraft?.(false)
     draft.hidden=false
     past.length=future.length=lines.length=marks.length=parts.length=tables.length=diagrams.length=0
     current=composition=placed=null

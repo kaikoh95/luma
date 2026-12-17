@@ -182,8 +182,9 @@ test('exact writer consent covers custom directions and preserves the original p
     '\n\n@Note[Draft] →\n').padEnd(10000,'z')
   await send(select(provider,{instructions:expanded}))
   assert.ok(calls.at(-1).input.text.includes(JSON.stringify(expanded)))
-  await assert.rejects(send(select(provider,{instructions:expanded+'!'})),{status:400})
-  assert.equal(calls.length,4)
+  await send(select(provider,{instructions:expanded+'!'}))
+  assert.ok(calls.at(-1).input.text.includes(JSON.stringify(expanded+'!')))
+  assert.equal(calls.length,5)
   const diagram='\x60\x60\x60luma-diagram\ncanvas 960 600\nA human 0 0 60 60 "Lead"\nB result 140 0 60 60 "Summary"\nC arrow A -> B "writes"\n\x60\x60\x60'
   await send(select(provider,{instructions:'Who writes the summary?',text:diagram}))
   const {input}=calls.at(-1)

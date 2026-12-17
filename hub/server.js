@@ -322,15 +322,15 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       const linked=cloud.status.paired && hub.data.cloud?.universeAccount
       const linkedId=linked?linked.slice(0,8):undefined
       const ready=linked?await hub.universe.connection(baseId).then(()=>true,()=>false):false
-      const {entry}=await body(req,{})
+      const {entry,recording}=await body(req,{})
       let entryLocal=false
       if(entry && linkedId){
         const {importUniverseKey,openUniverseGraph}=await import('../web/universe-crypto.js')
         const {row}=store.read()
         const graph=await openUniverseGraph(await importUniverseKey(dataKey),row)
-        entryLocal=graph.entries.some(value=>value.id===entry)
+        entryLocal=[graph,...(graph.universes||[])].some(space=>space.entries.some(value=>value.id===entry))
       }
-      return {id,linkedId,ready,entryLocal}
+      return {id,linkedId,ready,entryLocal,...(recording?{recordingKey:recordingKey(dir)}:{})}
     }
     if(local && ['/v1/universe-unlock','/v1/local-universe-unlock'].includes(path) && req.method==='POST'){
       requireThat(req.headers.authorization==='Bearer '+token,401,'Reopen the dashboard from Luma on this computer.')

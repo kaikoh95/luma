@@ -1,6 +1,6 @@
 import icons from '/icons.js'
 import {previewHistory} from '/note-previews.js'
-import {noteRich,notePreview} from '/note-rich.js'
+import {bufferDraft,noteRich,notePreview} from '/note-rich.js'
 import {noteSource} from '/note-source.js'
 import {noteRecorder} from '/note-recorder.js'
 import {fitsNoteDocument,noteDocumentBytes,noteDocumentMessage,noteRows,longNoteSource,moveNoteAnchor} from '/note-lines.js'
@@ -309,7 +309,7 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
     get id(){return row?.id||'new'},get busy(){return editor.busy},restore:()=>route.show(row?.id,true)}
 }
 
-export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text,writing,references,save,close,generate,configure,files,publish,runs,isDraft,publicShare,autosave=false}){
+export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,text='',existing=!!text,writing,references,save,close,generate,configure,files,publish,runs,isDraft,publicShare,autosave=false}){
   editors.get(host)?.dispose()
   const root=document.createElement('div')
   root.className='note-editor'
@@ -437,10 +437,18 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
   let disposed=false,saving=false,generating=false,original,addition,source,added,confirming,formatted
   let passage,fromPassage=false,transcript,mentions,reading,historyView,reviewed,media
   const current=()=>!disposed && root.isConnected && root.parentNode===host
-  const valid=()=>fitsNoteDocument(draft.value) && !!draft.value.trim()
+  let checkedText,withinBudget
+  const fits=()=>{
+    if(checkedText!==draft.value){
+      checkedText=draft.value
+      withinBudget=fitsNoteDocument(checkedText)
+    }
+    return withinBudget
+  }
+  const valid=()=>fits() && !!draft.value.trim()
   // A saved note keeps its identity and files even when all text is cleared.
   // Generation and saving a new copy still require nonempty text.
-  const canSave=()=>existing?fitsNoteDocument(draft.value):valid()
+  const canSave=()=>existing?fits():valid()
   const hasPreview=()=>!find('result').hidden && (!reviewed || preview.value!==reviewed.text) && !!preview.value.trim() && added!==preview.value
   let transferring=false,attachments,publishing=false,pendingFiles=0
   const blocked=()=>!current() || saving || transferring || !!confirming
@@ -494,7 +502,7 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
     saver?.changed()
     added=undefined
     paint()
-    if(!fitsNoteDocument(draft.value)) announce(noteDocumentMessage,true)
+    if(!fits()) announce(noteDocumentMessage,true)
     else if(!generating) announce()
   }
   // Never replace a selection, even if it changed while a request was in flight.
@@ -818,6 +826,7 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
       const source=()=>references().filter(row=>row.kind!=='Machine' && row.kind!=='Tool')
       source.allowed=references.allowed
       source.notes=references.notes
+      source.resolve=references.resolve
       source.universe=references.universe
       mentions=mentionField(instructions,{references:source})
       find('instruct').after(mentions.element)
@@ -1029,7 +1038,9 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
   keyTarget.addEventListener('keydown',shortcut)
   dialog?.addEventListener('close',closed)
   const askMedia=tools.hidden?undefined:(value,event)=>reviewSelection({...value,media:true,editable:true},event)
+  let addAttachment=addFiles
   const recorder=noteRecorder(root.querySelector('.note-audio'),{recordingKey,ask:askMedia,onActivity,
+    attachRecording:addFiles || (files && autosave)?file=>addAttachment([file]):undefined,
     dismiss:()=>media.hide('audio'),insert(value){
     const at=draft.selectionEnd,stamp=/^\[\d+:\d+\]$/.test(value)
     const prefix=at && !/\s/.test(draft.value[at-1])?(stamp?' ':'\n'):''
@@ -1206,7 +1217,8 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
   if(publish) find('cancel').textContent='Close'
   find('cancel').onclick=()=>requestClose()
   find('title').textContent=existing?'Edit note':'New note'
-  draft.value=text
+  const releaseDraft=longNoteSource(text)?bufferDraft(draft):undefined
+  draft.value=text.replace(/\r\n?/g,'\n')
   original=draft.value
   const caret=longNoteSource(original)?0:original.length
   draft.setSelectionRange(caret,caret)
@@ -1268,27 +1280,27 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
   const filePicker=find('attach')
   // Hold the insertion point while the native picker temporarily takes focus.
   let uploadAt
-  const attach=files && saver?()=>{
+  const attach=attachFiles || (files && saver?()=>{
     if(blocked()) return
     uploadAt=rich.selection()?.end??draft.selectionEnd
     filePicker.click()
-  }:undefined
-  const rich=noteRich(draft,{announce,blocked,insertChecklist,workflow,devices:references?.devices,attach,references,
+  }:undefined)
+  const rich=noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,workflow,devices:references?.devices,attach,references,
     askDiagram:tools.hidden?undefined:(range,event)=>selectNote(range,event,false,true)})
   const noteReferences=references && mentionField(draft,{references,enabled:()=>!blocked(),
     anchor:always=>always || !rich.surface.hidden?rich.surface:draft,
     chooseReference:(from,to,value)=>rich.replaceRange(from,to,value)})
   if(noteReferences) rich.surface.after(noteReferences.element)
   let noteMention
-  async function insertUniverse({text,start,end}){
+  async function insertUniverse({text,start,end},kind='Universe'){
     if(blocked() || noteMention || draft.value!==text) return
     const panel=document.createElement('dialog'),heading=document.createElement('h3'),search=document.createElement('input')
     const actions=document.createElement('div'),cancel=document.createElement('button')
     panel.className='ne-link-dialog ne-universe-dialog'
-    panel.setAttribute('aria-label','Insert Universe reference')
-    heading.textContent='Insert Universe reference'
+    panel.setAttribute('aria-label','Insert '+kind+' reference')
+    heading.textContent='Insert '+kind+' reference'
     search.type='search'
-    search.placeholder='Search Universe'
+    search.placeholder='Search '+kind
     search.setAttribute('aria-label',search.placeholder)
     actions.className='ne-buttons'
     cancel.type='button'
@@ -1302,8 +1314,11 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
       }
     })
     let reference
-    const picker=mentionField(search,{references,inlineSearch:true,searchKind:'Universe',
-      chooseReference:(_from,_to,value)=>{reference=value;panel.close()}})
+    const picker=mentionField(search,{references,inlineSearch:true,searchKind:kind,
+      chooseReference:(_from,_to,value,item)=>{
+        reference=kind==='Diagram'?'\n'+item.text+'\n':value
+        panel.close()
+      }})
     noteMention=panel
     actions.append(cancel)
     panel.append(heading,search,picker.element,actions)
@@ -1311,7 +1326,7 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
     const closed=new Promise(resolve=>{panel.onclose=resolve})
     try{
       panel.showModal()
-      picker.open('Universe')
+      picker.open(kind)
       await closed
     }finally{
       picker.dispose()
@@ -1329,7 +1344,7 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
     if(anchor!==undefined && source.includes('\r\n')) anchor=source.slice(0,anchor).replaceAll('\r\n','\n').length
     return moveNoteAnchor(anchor,original,draft.value)??draft.value.length
   },file=>attachments.excerpt(file))
-  if(attach){
+  if(attach && files && saver){
     const fileButton=root.querySelector('[data-ne-attach]')
     const lock=value=>{
       transferring=value
@@ -1346,7 +1361,7 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
       if(!current()) return
       attachments=noteAttachments(find('files'),{...files,blocked,lock,onActivity,place:media.files,ask:askMedia,checkpoint:async()=>{
         if(!existing && draft.value && !draft.value.trim()) rich.replaceRange(0,draft.value.length,'')
-        if(!fitsNoteDocument(draft.value)) throw Error(noteDocumentMessage)
+        if(!fits()) throw Error(noteDocumentMessage)
         lock(true)
         await saver.flush()
         if(!current() || draft.value!==original) throw Error('Save the note before changing files.')
@@ -1360,6 +1375,7 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
       void ready.then(api=>{if(current()) return api?.add(selected,anchor)})
         .finally(()=>{pendingFiles--;onActivity?.()})
     }
+    addAttachment=add
     filePicker.disabled=false
     filePicker.onchange=()=>{add(filePicker.files,uploadAt);filePicker.value=''}
     for(const type of ['dragover','drop','paste']) body.addEventListener(type,event=>{
@@ -1371,7 +1387,7 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
     },true)
   }
   const commands=noteCommands(root,rich,draft,{id:radioGroup+'-commands',announce,blocked,workflow,media,attach,onActivity,
-    universe:references?.universe?insertUniverse:undefined,
+    universe:references?.universe?insertUniverse:undefined,lookup:references?insertUniverse:undefined,
     pause:()=>{selectingCommand=true;saver?.idle()},
     resume:()=>{selectingCommand=false;saver?.changed()},
     write:tools.hidden?null:()=>{
@@ -1409,7 +1425,7 @@ export function noteEditor(host,{recordingKey,onActivity,text='',existing=!!text
   changed()
   rich.focus({preventScroll:true})
   const fileBusy=()=>!!(transferring || pendingFiles || attachments?.busy || commands.reading)
-  const editor={dispose,requestClose,
+  const editor={dispose,requestClose,get value(){return draft.value},
     suspend(){
       closeAfterStart=undefined
       commands.hide()
@@ -1585,7 +1601,7 @@ function noteMedia(root,draft,rich,recorder,transcript,blocked,changed,filePosit
 
 // The query lives at the caret so keyboard, dictation and touch input all
 // edit the same string. Only a completed choice replaces its exact range.
-function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,workflow,media,attach,onActivity,universe}){
+function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,workflow,media,attach,onActivity,universe,lookup}){
   const events=new AbortController(),{signal}=events
   const menu=document.createElement('div')
   menu.id=id
@@ -1617,6 +1633,7 @@ function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,wo
     [null,'Universe reference','mention knowledge base link',universe],
     ['✧','Ask AI','write summarize custom task prompt model',write],
     ['↳','Workflow','apply saved instructions',workflow],
+    ...(lookup?['Diagram','Chat','Note','Goal','Schedule','Workflow'].map(kind=>['↗','Existing '+kind.toLowerCase(),'add insert '+kind.toLowerCase(),{lookup:kind}]):[]),
     ['◉','Record audio','microphone meeting start recording',()=>record('record')],
     ['▣','Record screen','video tab share start screen recording',()=>record('screen')],
     ['↺','Recover recording','local recordings restore download',()=>record('recover')],
@@ -1757,11 +1774,11 @@ function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,wo
     const {start,end,text}=query
     const [,title,,action]=matches[index]
     hide()
-    if(action===rich.diagram || action===rich.link || action===rich.date || action===universe){
+    if(action.lookup || action===rich.diagram || action===rich.link || action===rich.date || action===universe){
       // Keep the slash query in the draft until Apply. A cancellation,
       // module load failure or stale result must never erase existing text.
       pause()
-      void action({text,start,end}).finally(()=>{if(!signal.aborted) resume()})
+      void (action.lookup?lookup({text,start,end},action.lookup):action({text,start,end})).finally(()=>{if(!signal.aborted) resume()})
       return
     }
     const insert=typeof action==='object'?action:{}

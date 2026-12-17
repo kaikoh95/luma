@@ -818,7 +818,7 @@ async function exercise(portal){
 
   await withRefs(note+' ')
   await page.keyboard.type('/workflow')
-  await page.getByRole('option',{name:'Workflow'}).waitFor()
+  await page.getByRole('option',{name:'Workflow',exact:true}).waitFor()
   await page.keyboard.press('Enter')
   await options.filter({hasText:'Weekly'}).waitFor()
   assert(await dialog.locator('.ne-passage').isHidden())
