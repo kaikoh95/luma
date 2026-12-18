@@ -200,9 +200,11 @@ async function session(method = 'GET', payload, methods = false) {
     options.headers = { 'Content-Type': 'application/json' }
     options.body = JSON.stringify(payload)
   }
-  const response = await fetch('/api/session', options)
+  const checked = method === 'GET' && !methods
+    ? await (await import('/passport-session.js')).readSession(options) : null
+  const response = checked?.response ?? await fetch('/api/session', options)
   if (!response.ok) throw new Error('Session unavailable')
-  const result = await response.json()
+  const result = checked?.data ?? await response.json()
   if (method === 'POST' && result.user) announceSession()
   return result
 }
@@ -473,7 +475,7 @@ async function attempt(label, action, redirectButton) {
   }
 }
 
-async function finishLogin(accessToken) {
+async function finishLogin(accessToken, passportRefresh) {
   if (!accessToken) throw new Error('No sign-in response. Please try again.')
   let result, clearedAccount = false
   try {
@@ -483,14 +485,14 @@ async function finishLogin(accessToken) {
       challengeTime = Date.now()
       if (current.user) {
         // Another tab signed in while this page was idle.
-        switchToken = accessToken
+        switchToken = {accessToken, passportRefresh}
         return changeView('switch')
       }
     }
     if (!challenge && (mode === 'switch' || mode === 'recovery')) {
       // A callback may arrive in an already signed-in tab. Only replace that
       // session after an explicit confirmation or password form submission.
-      const cleared = await session('DELETE')
+      const cleared = await (await import('/passport-session.js')).sequence(() => session('DELETE'))
       if (!cleared.ok) throw new Error()
       clearedAccount = true
       clearMember()
@@ -499,7 +501,7 @@ async function finishLogin(accessToken) {
       challengeTime = Date.now()
     }
     if (!challenge) throw new Error()
-    result = await session('POST', {accessToken, nonce:challenge})
+    result = await session('POST', {accessToken, nonce:challenge, ...(passportRefresh ? {passportRefresh} : {})})
   } catch {
     // Never announce the transient signed-out state during a successful switch.
     if (clearedAccount) announceSession(true)
@@ -575,7 +577,7 @@ function bindLogin() {
     const secret = password.value
     const label = {forgot:'Sending reset link…', signup:'Creating account…', recovery:'Updating password…'}
     attempt(label[mode] || 'Signing in…', async () => {
-      if (mode === 'switch') return finishLogin(switchToken)
+      if (mode === 'switch') return finishLogin(switchToken?.accessToken, switchToken?.passportRefresh)
       if (mode === 'forgot') {
         await auth.forgot(address)
         return changeView('sent')
@@ -655,8 +657,8 @@ async function configureAccount({user, provider, nonce, supabase}) {
     if (result?.accessToken) {
       workspaceLogin = result.workspace === true
       workspacePanel = workspaceLogin ? panel(result.panel) : ''
-      if (!user) return await finishLogin(result.accessToken)
-      switchToken = result.accessToken
+      if (!user) return await finishLogin(result.accessToken, result.passportRefresh)
+      switchToken = {accessToken:result.accessToken, passportRefresh:result.passportRefresh}
       return changeView('switch')
     }
   } catch (error) {

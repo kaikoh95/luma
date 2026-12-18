@@ -207,7 +207,7 @@ export function createAuth(config,returnPanel=()=>location.hash==='#signin-works
           if(here.hash){passport.clear();throw new Error()}
           const tokens=await passport.exchange(query,pending)
           const data=result(await client.setSession(tokens))
-          return {...success(data),workspace:!!pending.panel,panel:pending.panel}
+          return {...success(data),passportRefresh:data.session.refresh_token,workspace:!!pending.panel,panel:pending.panel}
         })
       }
       return attempt(true,linkError,async()=>{

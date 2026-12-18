@@ -116,6 +116,81 @@ test('only a fresh token verified by the configured project opens an eight-hour 
   assert.equal(remote.mock.callCount(),1)
 })
 
+test('Passport renews an expired ACL session with the same workspace binding',async t=>{
+  const passportClientId=randomUUID()
+  const config={...options,supabase:{...supabase,passportClientId,acl:true}}
+  const {request,jar,subject}=browser(config)
+  const workspace={'x-luma-workspace':'1','x-luma-pools':'1'}
+  const nonce=(await request()).json.nonce
+  const accessToken=await token({client_id:passportClientId})
+  const signed=await request('POST',{nonce,accessToken,passportRefresh:'fixture-refresh'})
+  assert.equal(signed.status,200)
+  assert.equal(signed.ages['__Host-luma-renewal'],30*86400)
+  assert.doesNotMatch(JSON.stringify(signed.json),/fixture-refresh/)
+  assert.doesNotMatch(jar.get('__Host-luma-renewal'),/fixture-refresh/)
+  const {json:before}=await request('GET',undefined,workspace)
+  assert.equal(before.renew,undefined)
+  t.mock.timers.tick(3_601_000)
+  assert.equal(await subject(),undefined)
+  assert.equal((await request('GET',undefined,workspace)).json.renew,true)
+  assert.equal((await request('POST',{renew:true},{origin:'https://other.invalid'})).status,403)
+  assert.equal(remote.mock.callCount(),1)
+
+  let exchanges=0, outcome='unavailable'
+  remote.mock.mockImplementation(async(url,init)=>{
+    if(!url.endsWith('/oauth/token')) return Response.json(user)
+    exchanges++
+    assert.equal(url,supabase.url+'/auth/v1/oauth/token')
+    assert.equal(init.body.get('grant_type'),'refresh_token')
+    assert.equal(init.body.get('client_id'),passportClientId)
+    assert.equal(init.body.get('refresh_token'),outcome==='revoked'?'fixture-rotated':'fixture-refresh')
+    if(outcome==='unavailable') return new Response(null,{status:503})
+    if(outcome==='revoked') return Response.json({error:'invalid_grant'},{status:400})
+    return Response.json({access_token:await token({client_id:passportClientId}),refresh_token:'fixture-rotated'})
+  })
+  assert.equal((await request('POST',{renew:true})).status,503)
+  assert.equal((await request('GET',undefined,workspace)).json.renew,true)
+  outcome='success'
+  const results=await Promise.all([request('POST',{renew:true}),request('POST',{renew:true})])
+  assert.deepEqual(results.map(result=>result.json),[{ok:true},{ok:true}])
+  assert.equal(exchanges,2)
+  const {json:after}=await request('GET',undefined,workspace)
+  assert.deepEqual(after,before)
+  assert.equal((await request('POST',{renew:true})).json.ok,true)
+  assert.equal(exchanges,2)
+
+  t.mock.timers.tick(3_601_000)
+  outcome='revoked'
+  assert.equal((await request('POST',{renew:true})).json.ok,false)
+  assert.equal(jar.has('__Host-luma-renewal'),false)
+  assert.equal((await request('GET',undefined,workspace)).json.user,null)
+  assert.equal((await request('POST',{renew:true})).json.ok,false)
+  assert.equal(exchanges,3)
+})
+
+test('Passport renewal cannot change identity and local sign-out clears renewal after expiry',async t=>{
+  const passportClientId=randomUUID()
+  const config={...options,supabase:{...supabase,passportClientId,acl:true}}
+  const {request,jar}=browser(config)
+  const login=async()=>{
+    const nonce=(await request()).json.nonce
+    const accessToken=await token({client_id:passportClientId})
+    return request('POST',{nonce,accessToken,passportRefresh:'fixture-refresh'})
+  }
+  assert.equal((await login()).status,200)
+  t.mock.timers.tick(3_601_000)
+  const wrong=await token({client_id:passportClientId,session_id:randomUUID()})
+  remote.mock.mockImplementation(async(url)=>url.endsWith('/oauth/token')
+    ?Response.json({access_token:wrong,refresh_token:'fixture-rotated'}):Response.json(user))
+  assert.equal((await request('POST',{renew:true})).json.ok,false)
+  assert.equal((await request()).json.user,null)
+  assert.equal((await login()).status,200)
+  t.mock.timers.tick(3_601_000)
+  assert.equal((await request('DELETE')).json.ok,true)
+  assert.equal(jar.has('__Host-luma-renewal'),false)
+  assert.equal((await request('POST',{renew:true})).json.ok,false)
+})
+
 test('same-origin challenge and closed login schema are required before contacting Auth',async t=>{
   const {request,jar}=browser({...options,clientId})
   const nonce=(await request()).json.nonce, accessToken=await token()

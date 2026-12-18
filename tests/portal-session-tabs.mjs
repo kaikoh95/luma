@@ -7,6 +7,7 @@ const origin='https://portal.test', browser=await chromium.launch({channel:exist
 const context=await browser.newContext({serviceWorkers:'block',reducedMotion:'reduce'})
 const errors=[],reads=new Map()
 let member='alice', revision=1, fail=false
+let renewal='', renewals=0
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 context.setDefaultTimeout(4000)
 context.on('page',p=>p.on('pageerror',e=>errors.push(e.message)))
@@ -21,9 +22,16 @@ await context.route('**/*',async route=>{
       if(fail) return route.fulfill({status:503,json:{}})
     }
     if(req.method()==='DELETE'){member=null;return route.fulfill({json:{ok:true}})}
-    if(req.method()==='POST'){member='bob';revision++}
+    if(req.method()==='POST'){
+      if(req.postDataJSON().renew){
+        if(renewal==='unavailable') return route.fulfill({status:503,json:{}})
+        if(renewal==='expired'){renewal='';renewals++}
+        return route.fulfill({json:{ok:true}})
+      }
+      member='bob';revision++
+    }
     const user=member?{name:member,email:member+'@example.test'}:null
-    return route.fulfill({json:{user,nonce:user?undefined:'test',binding:user && req.headers()['x-luma-workspace']==='1'?'binding'+revision:undefined,
+    return route.fulfill({json:{user:renewal?null:user,renew:!!renewal,nonce:user?undefined:'test',binding:user && req.headers()['x-luma-workspace']==='1'?'binding'+revision:undefined,
       sync:true,supabase:{google:true,email:true}}})
   }
   if(path==='/auth-client.js')return route.fulfill({contentType:'text/javascript',body:`
@@ -96,6 +104,16 @@ try{
   fail=true;await event(other);await pause(350);fail=false
   assert.equal(await work.locator('#link').inputValue(),'unsent')
   await email(front,'#email','alice')
+  renewal='unavailable'
+  await event(other); await pause(350)
+  assert.equal(await work.locator('#link').inputValue(),'unsent')
+  assert(await work.locator('#signin').isHidden())
+  renewal='expired'
+  await event(other); await pause(350)
+  assert.equal(renewals,1)
+  assert.equal(await work.locator('#link').inputValue(),'unsent')
+  await email(front,'#email','alice')
+  await email(work,'#account-name','alice')
   const observer=await open('/observer')
   await observer.evaluate(()=>{
     window.messages=[]

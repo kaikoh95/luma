@@ -171,7 +171,7 @@ When using a tunnel, the portal host must stay awake and connected. The Mac Laun
 
 | Resource | Limit |
 | --- | --- |
-| Website session | Up to 8 hours, shorter if the database access token expires |
+| Website access cookie | Up to 8 hours, shorter if the database access token expires. Passport renews it on eligible portals. |
 | Setup code and pending route | 5 minutes each, one-use code |
 | Coordinator registration and linked web access | Until disconnected or revoked, up to 16 Constellation links per portal identity |
 | In-flight requests | 24 per coordinator, 256 total |

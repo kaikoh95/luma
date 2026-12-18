@@ -1203,6 +1203,7 @@ function clearAccount(){
   accountUniverse?.lock()
   accountUniverse=undefined
   account=binding=key=null
+  sessionExpires=0
   refreshMethods()
   available=false
   pools=[]
@@ -1488,7 +1489,7 @@ function retryAt(error,count){
 // An older, slower request must not undo a more recent deployment check.
 const revisionPattern=/^[0-9a-f]{16}$/
 const [moduleRevision,...extraVersions]=new URL(import.meta.url).searchParams.getAll('v')
-let sessionRead=0,lastRevisionRead=0
+let sessionRead=0,lastRevisionRead=0,sessionExpires=0
 function showUpdate(visible){
   const notice=$('workspace-update'),button=$('account-button')
   if(notice.hidden===!visible) return
@@ -1498,21 +1499,22 @@ function showUpdate(visible){
   button.title=visible?'Account menu · Workspace update available':'Account menu'
   $('update-status').textContent=visible?'Workspace update available in the account menu.':''
 }
+async function readWorkspaceSession(headers,signal){
+  const {readSession}=await import('/passport-session.js')
+  return readSession({cache:'no-store',redirect:'error',headers,signal})
+}
 async function session(legacy=false,stop){
   const read=++sessionRead
   const version=generation
   const headers={'X-Luma-Workspace':'1'}
   if(!key) headers['X-Luma-Pools']='1'
   if(legacy) headers['X-Luma-Remember']='1'
-  const response=await fetch('/api/session',{cache:'no-store',redirect:'error',headers,signal:signalFor(8000,stop)})
+  const {response,data:next}=await readWorkspaceSession(headers,signalFor(12000,stop))
   stop?.throwIfAborted()
   if(version!==generation) throw new Error(signInError)
-  if(response.status===401 || response.status===403) lostSession()
+  if(response.status===401) lostSession()
   if(response.status===429) throw throttled(response)
   if(!response.ok) throw Object.assign(new Error('Unable to verify sign-in.'),{status:response.status})
-  const next=await response.json()
-  stop?.throwIfAborted()
-  if(version!==generation) throw new Error(signInError)
   const passport=!!next.supabase?.passportClientId
   $('account-passport').hidden=!passport || !next.user || next.provider!=='supabase'
   // A tab can open signed in and later lose its session through another tab.
@@ -1537,6 +1539,8 @@ async function session(legacy=false,stop){
   if(shared) $('signout').setAttribute('aria-describedby','logout-scope')
   else $('signout').removeAttribute('aria-describedby')
   binding=next.binding
+  const expires=Number(response.headers.get('X-Luma-Session-Expires'))
+  if(Number.isSafeInteger(expires)) sessionExpires=Math.max(sessionExpires,expires)
   available=next.sync===true
   if($('account-name').textContent!==account.email) accountHeader()
   if($('passport-settings')?.hidden && !$('workspace-account').hidden) refreshMethods()
@@ -1554,6 +1558,11 @@ function sender(stop,operation){
   return async payload=>{
     current(version)
     stop?.throwIfAborted()
+    if(sessionExpires && sessionExpires<=Date.now()+60000){
+      await session(false,stop)
+      current(version)
+      if(login!==binding) throw new Error(signInError)
+    }
     // Only replaceable reads get a shorter deadline. A mutating request may
     // already be running on the machine when a response takes a long time.
     const timeout=['transcript','pools'].includes(payload.op)?8000:operation==='state' && stop?12000:50000
@@ -5160,13 +5169,12 @@ function checkAccount(){
     if(working || document.hidden || !online){accountCheckQueued=true;return}
     const snapshot=generation, previous=binding
     try{
-      const response=await fetch('/api/session',{cache:'no-store',redirect:'error',
-        headers:{'X-Luma-Workspace':'1'},signal:signalFor(8000)})
+      const {response,data}=await readWorkspaceSession({'X-Luma-Workspace':'1'},signalFor(12000))
       // A confirmed expired session follows the same quiet guest transition
       // as a successful session check with no user. Keep transient failures separate.
-      const expired=response.status===401 || response.status===403
+      const expired=response.status===401
       if(!expired && !response.ok) return
-      const next=expired?{user:null}:await response.json()
+      const next=expired?{user:null}:data
       if(version!==accountCheckVersion) return
       if(snapshot!==generation || previous!==binding) return checkAccount()
       if(working || document.hidden || !online){accountCheckQueued=true;return}
