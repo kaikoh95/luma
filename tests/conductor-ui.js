@@ -133,9 +133,11 @@ try{
   await checkCall('listening','.run-luma','la-listen')
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('.la-launch .la-receiver')).opacity==='1')
   const popup=page.locator('#la-panel'),recent=popup.locator('#la-list')
-  const chats=popup.locator('.la-chats'),newChat=recent.locator('.la-new')
+  const chats=popup.getByRole('button',{name:'Chats',exact:true}),newChat=recent.locator('.la-new')
   const startNewChat=async()=>{
     assert(await popup.locator('.la-new').isHidden(),'New is only available inside Chats')
+    assert.equal((await chats.textContent()).trim(),'')
+    assert.equal(await chats.locator('svg').count(),2)
     await chats.click()
     await recent.waitFor()
     assert(await recent.locator('button.la-new:first-child').isVisible(),'New chat is the first row')

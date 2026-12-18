@@ -1,3 +1,4 @@
+import icons from '/icons.js'
 import {voiceSession} from '/voice-session.js'
 import {popupBrowser,browserResults} from '/browser-review.js'
 import {chatProviderPicker} from '/agent-routing.js'
@@ -169,12 +170,13 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13 13 5M6 19 19 6"/></svg>
     </button>
     <strong>Luma</strong>
-    <button class="la-chats" type="button" aria-expanded="false" aria-controls="la-list" hidden>Chats
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    <button class="la-chats la-menu-toggle" type="button" aria-label="Chats" title="Chats" aria-expanded="false" aria-controls="la-list" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true">${icons.MessageSquareText}</svg>
+      <svg class="la-menu-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
     </button>
-    <button class="la-clipboard-toggle" type="button" aria-label="Clipboard history" title="Clipboard history" aria-expanded="false" aria-controls="la-clipboard" hidden>
+    <button class="la-clipboard-toggle la-menu-toggle" type="button" aria-label="Clipboard history" title="Clipboard history" aria-expanded="false" aria-controls="la-clipboard" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 3h6v5H9z"/></svg>
-      <svg class="la-clip-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      <svg class="la-menu-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
     </button>
     <button class="la-pin" data-luma-float type="button" aria-pressed="false" hidden>Float</button>
     <button class="la-view" type="button" aria-label="Open chat" title="Open chat" hidden>
