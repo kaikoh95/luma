@@ -165,12 +165,12 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             self.updateBadge(self.pending)
         }
         shortcut("All Chats", symbol: "bubble.left.and.bubble.right", action: #selector(openChats))
-        shortcut("Clipboard History", symbol: "doc.on.clipboard", action: #selector(openHistory))
+        shortcut("Clipboard History", symbol: "doc.on.clipboard", action: #selector(openHistoryFromStatus))
         shortcut("Schedules", symbol: "calendar.badge.clock", action: #selector(openSchedules))
         #if compiler(>=6.0)
         if #available(macOS 15, *) {
             statusMenu.addItem(.separator())
-            shortcut("Record Meeting or Screen…", symbol: "record.circle", action: #selector(openMeeting))
+            shortcut("Record Meeting or Screen…", symbol: "record.circle", action: #selector(openMeetingFromStatus))
         }
         #endif
         workItem = shortcut(activity.summary, symbol: "chart.bar", action: #selector(openWork))
@@ -380,17 +380,28 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     }
 
     @objc private func openChats() { fromStatus(.screen(.chats)) }
-    @objc private func openHistory() { fromStatus(.clipboard) }
+    @objc private func openHistoryFromStatus() { fromStatus(.clipboard) }
     @objc private func openSchedules() { fromStatus(.schedules) }
-    @objc private func openMeeting() { fromStatus(.record) }
+    @objc private func openMeetingFromStatus() { fromStatus(.record) }
+
+    private var dashboardAcceptsShortcuts: Bool {
+        guard let window else { return false }
+        return NSApp.isActive && window.isKeyWindow && window.isVisible && !window.isMiniaturized
+    }
+
+    @objc private func openHistory() {
+        guard dashboardAcceptsShortcuts else { return }
+        openHistoryFromStatus()
+    }
+    @objc private func openMeeting() {
+        guard dashboardAcceptsShortcuts else { return }
+        openMeetingFromStatus()
+    }
     @objc private func openSidebar(_ sender: NSMenuItem) {
-        guard let name = sender.representedObject as? String,
-              let shortcut = DashboardNavigation.sidebar.first(where: { $0.page.rawValue == name }) else { return }
-        if let window, window.isKeyWindow, let web, DashboardNavigation.isDashboard(web.url), !LocalServer.linked(web.url) {
-            web.evaluateJavaScript("window.dispatchEvent(new CustomEvent('lumaSidebar',{detail:'\(shortcut.detail)'}))")
-        } else if NSApp.keyWindow == nil {
-            showCoordinator(.screen(shortcut.page))
-        }
+        guard dashboardAcceptsShortcuts, let name = sender.representedObject as? String,
+              let shortcut = DashboardNavigation.sidebar.first(where: { $0.page.rawValue == name }),
+              let web, DashboardNavigation.isDashboard(web.url), !LocalServer.linked(web.url) else { return }
+        web.evaluateJavaScript("window.dispatchEvent(new CustomEvent('lumaSidebar',{detail:'\(shortcut.detail)'}))")
     }
     @objc private func openPermissions() { permissions.open() }
     @objc private func openDashboard() { show() }
@@ -401,10 +412,16 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         if audio.active { NSSound.beep(); return }
         transcriber.open(from: window)
     }
-    @objc private func openSettings() { showCoordinator(.screen(.settings)) }
+    @objc private func openSettings() {
+        guard dashboardAcceptsShortcuts else { return }
+        showCoordinator(.screen(.settings))
+    }
     @objc private func openGuide() { NSWorkspace.shared.open(DashboardLink.guide) }
     @objc private func openSupport() { NSWorkspace.shared.open(DashboardLink.support) }
-    @objc private func openConductor() { showCoordinator(.conductor) }
+    @objc private func openConductor() {
+        guard dashboardAcceptsShortcuts else { return }
+        showCoordinator(.conductor)
+    }
     @objc private func restoreWindow() { agentWindow.restore() }
     @objc private func openAgent() { showCoordinator(.agentSetup) }
     @objc private func openWork() { fromStatus(.screen(.activity)) }
@@ -692,8 +709,8 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     // A user reload keeps the visible page and the running coordinator.
     // Ask the page about work at risk without copying draft text into AppKit.
     @objc private func reloadPage() {
-        guard !checkingReload, hub?.ready == true, window.attachedSheet == nil,
-              window.isKeyWindow, !web.isLoading else { return }
+        guard dashboardAcceptsShortcuts, !checkingReload, hub?.ready == true,
+              window.attachedSheet == nil, !web.isLoading else { return }
         guard let page = web.url, DashboardNavigation.isDashboard(page) else { reload(); return }
         checkingReload = true
         Task { @MainActor in

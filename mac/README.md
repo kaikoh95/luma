@@ -42,7 +42,7 @@ Choose **Settings → AI provider** (⌘ ,) to select the regular chat model, co
 
 Use ⌘ 1 through ⌘ 8 in sidebar order for Chats, Remotes, Notes, Goals, Schedules, Workflows, Clipboard and Advanced. In Remotes, choose Browsers or Desktops. Open Constellation and History from Settings. Use ⌘ 0 for Usage, ⌘ , for Settings and ⌘ K for a new chat.
 
-Keyboard shortcuts work while the Luma app or portal is active. You can click the circular menu bar icon to open its commands while using another app.
+Luma’s shortcuts work in its focused window or portal tab. You can click the circular menu bar icon to open its commands while using another app.
 
 ## Keep the Mac awake during Agent work
 
