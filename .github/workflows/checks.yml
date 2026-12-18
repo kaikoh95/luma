@@ -99,7 +99,21 @@ jobs:
           ./node_modules/.bin/wrangler deployments list --json | node -e '
             const history=JSON.parse(require("fs").readFileSync(0,"utf8"))
             if (!Array.isArray(history) || !history.length) throw Error("Bootstrap the portal first")'
-          ./node_modules/.bin/wrangler deploy --no-autoconfig --route "${ORIGIN#https://}/*"
+          report="$(mktemp)"
+          trap 'unlink "$report"' EXIT
+          WRANGLER_OUTPUT_FILE_PATH="$report" ./node_modules/.bin/wrangler deploy --no-autoconfig --route "${ORIGIN#https://}/*"
+          version=$(jq -ers '[.[] | select(.type=="deploy")][-1].version_id | select(type=="string" and length>0)' "$report")
+          for attempt in {1..5}; do
+            if ./node_modules/.bin/wrangler deployments list --json | jq -e --arg id "$version" '
+              max_by(.created_on).versions | length==1 and .[0].version_id==$id and .[0].percentage==100
+            ' >/dev/null; then
+              echo "Confirmed Worker $version receives 100% of traffic" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "::error::Could not confirm the deployed version is active"
+          exit 1
 
   smoke:
     name: Verify live workspace

@@ -15,6 +15,13 @@ Enable Actions on your fork. **Luma checks** runs on pull requests, pushes to ma
 5. Configure the environment variable `CLOUDFLARE_ACCOUNT_ID` and environment secret `CLOUDFLARE_API_TOKEN` inside **portal-production**. Create a dedicated deployment token limited to the intended account and zone with the Workers Scripts and Workers Routes access needed by Wrangler. Use a dedicated account for stronger isolation. Keep the local Wrangler login, database credentials, portal key, user data and signing keys outside Actions.
 6. Set the repository variable `LUMA_DEPLOY_PORTAL` to `true` last. Run **Luma checks** manually on main. Subsequent main pushes deploy only after verification succeeds. Pull requests cannot select this deployment job. Only the deployment step receives the token. It checks for an existing deployment, updates code and assets and passes the expected script digest to a separate job. That job opens the live workspace in a fresh Chromium profile, checks the signed-out session and compares the loaded script with the build. Retry just the failed verification job to avoid redeploying. Check the session and a harmless paired operation in your own browser.
 
+Deployment requires Cloudflare to report the new version receiving all traffic. If Cloudflare explicitly challenges the hosted browser, the run shows a warning and live verification remains inconclusive. Ordinary HTTP errors and mismatched scripts fail verification. To repeat the browser check independently, check out the deployed commit, install the locked dependencies and Chromium, and run the following with the configured portal origin.
+
+```sh
+npm run --prefix site build:cloud
+ORIGIN="$LUMA_PORTAL_ORIGIN" WORKSPACE_SHA="$(shasum -a 256 site/build/cloud/static/workspace.js | cut -d' ' -f1)" node scripts/check-live-portal.js
+```
+
 Leave the switch unset for checks only. Disable it to pause future deployments. Revoke the token to remove access. An unsuccessful post-deploy check may mean code is already live. Check Worker version history and follow [recovery instructions](cloud-hosting.md#updates-and-recovery) before trying again.
 
 Protect the code that runs in production. A maintainer who can change approved workflow steps or Worker code may be able to use their privileges. Review dependency changes and pin third-party actions. GitHub's [secure use guidance](https://docs.github.com/en/actions/reference/security/secure-use) and [deployment protections](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments) describe the trust boundary.
