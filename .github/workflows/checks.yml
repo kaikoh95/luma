@@ -51,6 +51,8 @@ jobs:
   portal:
     name: Update configured portal
     needs: verify
+    outputs:
+      workspace_sha: ${{ steps.bundle.outputs.sha }}
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
@@ -83,6 +85,9 @@ jobs:
           npm ci --prefix site --include=dev --ignore-scripts --no-audit --no-fund
           npm run --prefix site build:cloud
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+      - name: Identify the workspace bundle
+        id: bundle
+        run: echo "sha=$(sha256sum site/build/cloud/static/workspace.js | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Update existing Worker
         working-directory: site
         env:
@@ -95,15 +100,26 @@ jobs:
             const history=JSON.parse(require("fs").readFileSync(0,"utf8"))
             if (!Array.isArray(history) || !history.length) throw Error("Bootstrap the portal first")'
           ./node_modules/.bin/wrangler deploy --no-autoconfig --route "${ORIGIN#https://}/*"
-      - name: Verify session endpoint and served bundle
-        working-directory: site
+
+  smoke:
+    name: Verify live workspace
+    needs: portal
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.18.0'
+          package-manager-cache: false
+      - name: Install browser
         run: |
-          set -euo pipefail
-          for attempt in {1..6}; do
-            status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$ORIGIN/api/session") || status=000
-            echo "Session check $attempt returned HTTP $status"
-            if [[ "$status" == 200 ]] &&
-              curl -fsS --max-time 10 "$ORIGIN/workspace.js" | cmp - build/cloud/static/workspace.js; then exit 0; fi
-            sleep 5
-          done
-          exit 1
+          npm ci --include=dev --ignore-scripts --no-audit --no-fund
+          ./node_modules/.bin/playwright install --with-deps chromium
+      - name: Verify session and deployed script in a fresh browser
+        env:
+          ORIGIN: ${{ vars.LUMA_PORTAL_ORIGIN }}
+          WORKSPACE_SHA: ${{ needs.portal.outputs.workspace_sha }}
+        run: node scripts/check-live-portal.js
