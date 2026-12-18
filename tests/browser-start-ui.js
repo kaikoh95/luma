@@ -10,6 +10,8 @@ const url='https://example.org/garden?q=red+roses&page=1#result',task='Describe 
 const answer='The open tab shows roses.',followAnswer='Roses.'
 async function exercise({page,hub,origin,token}){
   const portal=!origin
+  const launches=[]
+  hub.execute=async action=>{launches.push(action);return {ok:true}}
   const calls=[],pages=[],empty=async()=>[],planning=Promise.withResolvers()
   const browser={info:()=>({preferred:'Comet',selected:'Comet',available:['Google Chrome','Comet']}),detect:()=>'/fixture',canOpenWindow:()=>portal,async live(path,signal,mode){
     assert.equal(mode,'background')
@@ -41,12 +43,22 @@ async function exercise({page,hub,origin,token}){
   await page.goto(portal?site+'/workspace/browsers':origin+'/browsers#token='+token)
   const library=page.locator('#browsers .browser-library')
   const panel=library.locator('.bl-tab')
+  const mode=library.locator('select[id$="-mode"]')
+  await library.getByText(/Comet · Opens on/).waitFor()
+  assert.equal(await mode.inputValue(),'native')
+  await library.getByRole('textbox',{name:'Website'}).fill(url)
+  await library.locator('[type=submit]').click()
+  await library.getByText('Sent to the default browser.').waitFor()
+  assert.deepEqual(launches,[{action:'open_url',value:url}])
+  assert.equal(pages.length,0)
+  assert.equal(calls.length,0)
+  await mode.selectOption('managed')
   await library.getByText(/Comet · Machine default/).waitFor()
   const button=name=>panel.getByRole('button',{name,exact:true})
   assert.equal(await library.getByRole('button',{name:'New browser'}).count(),0)
   assert.equal(await library.locator('.remote-intro').innerText(),'Browse a site yourself, then hand the tab to Luma with a task.')
   const address=library.getByRole('textbox',{name:'Website'})
-  assert.equal(await library.locator('select').inputValue(),'mac')
+  assert.equal(await library.locator('select[id$="-machine"]').inputValue(),'mac')
   await address.fill(url)
   await library.locator('[type=submit]').click()
   const composer=page.locator(portal?'#text':'#input')
@@ -74,7 +86,7 @@ async function exercise({page,hub,origin,token}){
   await panel.getByText(/Fresh roses/).first().waitFor({state:'attached'})
   assert.equal(pages.length,1)
   assert.equal(await pages[0].locator('h1').innerText(),'Fresh roses')
-  await button('All browsers').click()
+  await library.locator('.bl-switch').getByRole('button',{name:'All',exact:true}).click()
   const sessions=library.getByRole('list',{name:'Browser sessions'})
   await sessions.getByRole('button',{name:/Your turn/}).waitFor()
   assert(!((await sessions.innerText()).includes('red+roses')))
@@ -196,6 +208,7 @@ async function exercise({page,hub,origin,token}){
   // From the same chat, start another manual tab without navigating to
   // Remotes or creating a provider turn. Closing the viewer keeps it open.
   const start=viewer.getByRole('textbox',{name:'Website'})
+  await viewer.locator('select[id$="-mode"]').selectOption('managed')
   await start.fill(url)
   await viewer.locator('.bl-start [type=submit]').click()
   await liveImage.waitFor()
@@ -212,11 +225,12 @@ async function exercise({page,hub,origin,token}){
   await back.click()
   await page.keyboard.press(portal?'Alt+Shift+2':'Control+2')
   await address.waitFor()
+  await mode.selectOption('managed')
   await address.fill(url)
   await library.locator('[type=submit]').click()
   await panel.locator('.bs-photo img').waitFor()
   const first=pages.at(-1)
-  await button('New browser').click()
+  await library.locator('.bl-switch').getByRole('button',{name:'New browser'}).click()
   await address.waitFor()
   assert(await address.evaluate(el=>el===document.activeElement))
   await sessions.getByRole('button',{name:/Your turn/}).waitFor()
@@ -225,13 +239,25 @@ async function exercise({page,hub,origin,token}){
     const style=getComputedStyle(el)
     return style.paddingTop===style.paddingBottom && parseFloat(style.paddingTop)>=16
   }))
+  await mode.selectOption('managed')
   await address.fill(url)
   await library.locator('.bl-start [type=submit]').click()
   await panel.locator('.bs-photo img').waitFor()
-  assert.notEqual(first,pages.at(-1))
+  const second=pages.at(-1)
+  assert.notEqual(first,second)
+  const tabs=library.locator('.bl-switch')
+  async function switchTo(selector){
+    const prior=await panel.elementHandle()
+    await tabs.locator(selector).click()
+    assert(await prior.evaluate(el=>!el.isConnected))
+    await panel.locator('.bs-photo img').waitFor()
+  }
+  await switchTo('button[data-id="'+firstTurn+'"]')
+  await switchTo('button[aria-label^="Tab "]:not([data-id="'+firstTurn+'"])')
   assert(!first.isClosed())
   await button('Close tab').click()
   await address.waitFor()
+  assert(second.isClosed())
   // Both tabs have the same origin. The portal refreshes its session list asynchronously.
   await sessions.getByRole('button',{name:/Your turn/}).nth(1).waitFor({state:'hidden'})
   await sessions.locator('button[data-turn="'+firstTurn+'"]').click()

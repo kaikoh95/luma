@@ -283,7 +283,7 @@ try{
     await page.evaluate(()=>window.blocked=true)
     await panel.getByRole('button',{name:'Refresh browser controls'}).click()
     const copy=panel.getByRole('button',{name:'Copy site address'})
-    for(const [status,reason] of [[403,'refused access'],[429,'Too many requests'],[404,'Page not found'],[500,'having trouble']]){
+    for(const [status,reason] of [[403,'refused access'],[429,'Site temporarily limited access'],[404,'Page not found'],[500,'having trouble']]){
       if(status!==403){
         await page.evaluate(status=>window.refused=status,status)
         await submit.click()

@@ -7,7 +7,7 @@ import {sessionFollowUp} from './observations.js'
 import {AsyncLocalStorage} from 'node:async_hooks'
 import {isDeepStrictEqual} from 'node:util'
 import {baseId} from './coordinator.js'
-import {devicePrompt} from './planner.js'
+import {devicePrompt,validate} from './planner.js'
 import {Problem,requireThat} from './core.js'
 import {agentHost,runUsage} from './metrics.js'
 import {execution} from '../web/usage-report.js'
@@ -556,6 +556,22 @@ export class ChatSessions {
     this.hub.agent?.cancelCheck?.()
     for(const c of [...this.active.values(),...this.goals.values()]) c.abort()
   }
+  // A direct owner click opens the OS browser. No model, page inspection or
+  // second navigation if the receiving machine loses its acknowledgement.
+  async openSite(self,{target,url}){
+    const hub=this.hub
+    hub.maintain()
+    requireThat(hub.identity(self).id==='owner' && (self===baseId || hub.clipOwner(self)?.platform==='web'),
+      403,'Open Browsers from the owner workspace.')
+    const device=hub.device(target,self)
+    requireThat(device.online && !device.shared && device.platform!=='web',403,'Choose one of your online machines.')
+    const link=browserPage(url).href
+    const proposal=validate('open_url',link,device)
+    requireThat(proposal.action==='open_url' && proposal.value===link,400,'Choose a supported machine and public HTTPS address.')
+    const {job}=hub.enqueue(self,device,'Open '+link,proposal)
+    const receipt=await hub.approveOwn(self,job.id)
+    return {status:receipt.job.status}
+  }
   handle(self,data,{signal}={}){
     const {chatId,turnId,op,after}=data
     if(data.linked!==undefined){
@@ -596,6 +612,11 @@ export class ChatSessions {
       }
       this.stop(row)
       return {ok:true}
+    }
+    if(op==='openSite'){
+      requireThat(Object.keys(data).length===3 && typeof data.target==='string' && typeof data.url==='string',
+        400,'Choose a machine and site.')
+      return this.openSite(self,data)
     }
     if(op==='watch'){
       requireThat(valid(chatId) && valid(turnId) && Number.isSafeInteger(after) && after>=0,400,'Choose a turn and progress cursor.')

@@ -394,3 +394,15 @@ main[data-view=list] #chat-remotes:has(.live-stage):not(:has(.expanded,dialog[op
 .remote-desktops .desktop-queue li{display:list-item;padding:0;background:none;border:0;border-radius:0;font-size:.85rem;overflow-wrap:anywhere}
 .desktop-queue button{margin:.25rem .3rem 0 0}
 @media(pointer:coarse){.desktop-queue button{min-height:44px}}
+
+.bl-switch{position:relative;display:flex;gap:6px;overflow-x:auto;min-width:0;margin-bottom:14px;padding:4px;scrollbar-width:thin}
+.bl-switch button{flex:none;max-width:min(225px,65%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:9px 14px;border:1px solid var(--line);border-radius:12px;font-size:13px;font-weight:550;color:var(--library-copy);background:var(--surface)}
+.bl-switch button:hover,.bl-switch button[aria-pressed=true]{background:var(--mint);color:var(--ink);border-color:var(--teal)}
+.bl-switch button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.bl-switch button[data-id=new]{margin-left:auto}
+@container browser-library (min-width:760px){
+  .bl-start .bl-fields.bl-modes{grid-template-columns:minmax(120px,1fr) minmax(175px,1fr) minmax(180px,1.6fr) auto}
+}
+@container browser-library (max-width:759px){
+  .bl-start .bl-fields.bl-modes{grid-template-columns:minmax(0,1fr)}
+}

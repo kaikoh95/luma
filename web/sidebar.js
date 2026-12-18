@@ -101,7 +101,7 @@ export function bannerStack(container){
     expanded=!expanded
     render()
     container.scrollTop=0
-    if(expanded && slot) clear.focus({preventScroll:true})
+    if(expanded && slot) container.querySelector('.alert:not([data-banner-folded]) button,.banner-dismiss')?.focus({preventScroll:true})
   })
   function place(){
     if(!expanded || !header || !pane) return
@@ -140,8 +140,6 @@ export function bannerStack(container){
     },true)
   }
   if(container.id) toggle.setAttribute('aria-controls',container.id)
-  const clear=control('clear','Clear all',()=>dismiss([...buttons.keys()],clear))
-  clear.setAttribute('aria-label','Clear all notifications')
   function dismiss(keys,source){
     const move=document.activeElement===source
     const index=[...container.querySelectorAll('.banner-dismiss')].indexOf(source)
@@ -181,17 +179,12 @@ export function bannerStack(container){
         focused?.parentElement===container && focused.matches('.banner-dismiss')))
         toggle.focus({preventScroll:true})
     }else if(!slot) toggle.remove()
-    if(expanded){
-      if(slot){
-        if(container.firstElementChild!==clear) container.prepend(clear)
-        place()
-      }else if(toggle.nextElementSibling!==clear) toggle.after(clear)
-    }else clear.remove()
+    if(expanded && slot) place()
     for(const [id,button] of buttons) if(!keys.has(id) || dismissed.has(id)){
       button.remove()
       buttons.delete(id)
     }
-    let line=grouped?2:1
+    let line=grouped && !slot?2:1
     for(const row of rows){
       const id=key(row),show=!row.hidden && !dismissed.has(id) && (expanded || !slot && count===1)
       row.toggleAttribute('data-banner-folded',!show)

@@ -26,7 +26,7 @@ async function checkNotificationLifetime(page){
     const writes=mutations.takeRecords().length
     mutations.disconnect()
     host.querySelector('.banner-toggle').click()
-    host.querySelector('.banner-clear').click()
+    for(const button of host.querySelectorAll('.banner-dismiss')) button.click()
     const cleared=state()
     first.replaceWith(first.cloneNode(true))
     await Promise.resolve()
@@ -94,7 +94,7 @@ export async function checkBannerStack(page){
   assert.equal(await alerts.locator('.alert:visible').count(),0)
   await toggle.press('Enter')
   assert(await pill.getByRole('button',{name:'Collapse notifications',expanded:true}).isVisible())
-  assert(await alerts.getByRole('button',{name:'Clear all notifications'}).isVisible())
+  assert.equal(await alerts.locator('.banner-clear').count(),0)
   assert.equal(await alerts.locator('.banner-dismiss').count(),2)
   for(const width of [1160,320]){
     await page.setViewportSize({width,height:width===320?640:820})
@@ -109,12 +109,13 @@ export async function checkBannerStack(page){
     })
     assert.ok(box.left>=0 && box.right<=width+1 && box.top>=button.bottom,JSON.stringify({box,button}))
     assert.equal(rows.length,2)
+    assert.ok(rows[0].top-box.top<=10)
     for(const row of rows){
       assert.ok(row.left>=box.left-1 && row.left+row.width<=box.right+1,JSON.stringify({row,box}))
       assert.ok(row.overflow<=1 && row.bottom<=box.bottom+1)
     }
     assert.equal(rows[1].top-rows[0].bottom,10)
-    if(width===320){
+    if(box.width<=560){
       assert.equal(rows[0].bottom-rows[0].top,44)
       await checkCompactWarning(alerts.locator('.pool-warning'),'Constellation')
     }else{

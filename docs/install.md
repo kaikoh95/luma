@@ -16,7 +16,7 @@ Open [Install Luma](https://luma.kaikoh.io/install) or choose **Settings → Ins
 
 The [latest release](https://github.com/kaikoh95/luma/releases/latest) includes the required runtimes. Downloads need no login or VPN.
 
-**Luma Browser** is part of the app. It uses the selected machine’s default browser when supported. Install Chrome, Edge, Chromium or, on macOS, Comet. Remotes shows which browser will run if the default is unsupported. Luma uses a separate profile. **Hand to Luma** keeps the same tab. You can view and use that tab from the portal without installing an extension.
+**Remotes → Browsers** opens public HTTPS links in the selected machine’s default browser when it supports opening links. The tab stays in your usual browser. Use **Beams** to connect a supported profile for Luma controls. Choose **Inside Luma** for a temporary profile with a remote preview and **Hand to Luma**. Some sites limit access from temporary browsers.
 
 | Device | Download or source | Requirements |
 | --- | --- | --- |

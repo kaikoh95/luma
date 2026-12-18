@@ -823,9 +823,9 @@ export function browserIndex(state,threads,turns,disabledReason=''){
   if(state?.account?.id!=='owner' || state.account.role!=='owner')
     return {machines:[],rows:[],disabledReason:'Open your owner workspace to start a browser.'}
   const machines=state.devices.filter(d=>d.platform!=='web' && !d.shared && (!d.accountId || d.accountId==='owner'))
-    .map(({id,name,online})=>{
+    .map(({id,name,online,capabilities})=>{
       const info=state.agent?.browserHosts?.find(b=>b.target===id)
-      return {id,name,online:!!online,...(info?{browserInfo:info}:{})}
+      return {id,name,online:!!online,native:!!capabilities?.includes('open_url'),...(info?{browserInfo:info}:{})}
     })
     .sort((a,b)=>Number(b.online)-Number(a.online) || Number(b.id===state.pool?.coordinatorId)-Number(a.id===state.pool?.coordinatorId))
   const rows=[]
@@ -866,22 +866,21 @@ function siteError(status){
   if(status===401) return ['Sign-in required','Open the site in your usual browser to sign in privately.']
   if(status===403) return ['The site refused access','Copy the site address and try opening it in your usual browser.']
   if(status===404) return ['Page not found','Check the address or try the site’s home page.']
-  if(status===429) return ['Too many requests','Wait a little before trying this site again.']
+  if(status===429) return ['Site temporarily limited access','This can happen on the first search. Wait before retrying, or open the site in your usual browser.']
   if(status>=500) return ['The site is having trouble','Try again later or open a different site.']
   return ['The site couldn’t open this page','Check the address or try your usual browser.']
 }
 
 // Keep the tab and its command surface alive through ordinary state updates.
 // Only a successful task submission can add its turn to chat history.
-function manualTab(host,ref,{call,refresh,promote,leave,create,edit,continueChat}){
+function manualTab(host,ref,{call,refresh,promote,leave,edit,continueChat,setBusy}){
   host.classList.add('bl-opening')
   const stop=new AbortController()
   const top=element('div',null,'br-heading')
   const title=element('strong','Opening browser…','br-mode')
-  const back=element('button','All browsers','br-toggle'),close=element('button','Close tab','br-toggle')
+  const close=element('button','Close tab','br-toggle')
   const actions=element('div',null,'br-actions')
-  const add=element('button','New browser','br-toggle')
-  actions.append(back,add,close)
+  actions.append(close)
   top.append(title,actions)
   const info=element('p','Connecting to this tab…','bl-status')
   info.role='status'
@@ -907,7 +906,7 @@ function manualTab(host,ref,{call,refresh,promote,leave,create,edit,continueChat
     hand.disabled=busy || reading || !prompt.value.trim()
     prompt.readOnly=busy
     close.disabled=busy
-    back.disabled=add.disabled=busy
+    setBusy(busy)
     retry.disabled=copy.disabled=again.disabled=approve.disabled=busy
   }
   const send=(op,data={},signal)=>call('sessions',{op,...ref,...data},
@@ -1104,8 +1103,6 @@ function manualTab(host,ref,{call,refresh,promote,leave,create,edit,continueChat
     else void check('edit')
   }
   close.onclick=()=>void check('stop')
-  back.onclick=leave
-  add.onclick=create
   again.onclick=()=>void check()
   approve.onclick=()=>respond('approve')
   void check()
@@ -1129,17 +1126,21 @@ export function mountBrowsers(host,data,{discover,call,refresh,open,promote,sett
     active?.dispose()
     const panel=element('section',null,'br-panel bl-tab')
     panel.setAttribute('aria-label','Browser tab')
-    library.show(panel)
+    library.show(panel,ref)
     activeTab?.(true)
-    active=manualTab(panel,ref,{call,refresh,promote,leave,continueChat,create(){
-      leave()
-      library.edit('')
-    },edit(){
+    active=manualTab(panel,ref,{call,refresh,promote,leave,continueChat,setBusy:library.setBusy,edit(){
       leave()
       library.edit(address)
     }})
   }
-  const library=browserLibrary(host,{...data,libraryHeader,libraryBlank,settings,
+  const library=browserLibrary(host,{...data,libraryHeader,libraryBlank,settings,leave,
+    async external(target,url){
+      if(!live() || !current.machines.some(m=>m.id===target && m.online && m.native)) throw Error('Check the selected machine.')
+      const result=await call('sessions',{op:'openSite',target,url},AbortSignal.any([controller.signal,AbortSignal.timeout(20000)]))
+      if(result?.status==='done') return 'Sent to the default browser.'
+      if(result?.status==='pending' || result?.status==='running') return 'Sent to the selected machine. Check its browser.'
+      throw Error('Couldn’t confirm the open request. Check the browser on the selected machine.')
+    },
     open(ref){
       if(current.rows.some(r=>r.tab && r.chatId===ref.chatId && r.turnId===ref.turnId)) show(ref)
       else open(ref)
@@ -1174,7 +1175,7 @@ export function mountBrowsers(host,data,{discover,call,refresh,open,promote,sett
   return {update(next){current=next;library.update(next)},dispose(){controller.abort();active?.dispose();library.dispose()}}
 }
 
-export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start,checkMachine,open,settings,libraryHeader,libraryBlank}){
+export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start,checkMachine,open,settings,external,leave,libraryHeader,libraryBlank}){
   const root=element('section',null,'browser-library chat-library')
   const dialog=host.closest('dialog')
   const header=libraryHeader('browsers',dialog?create:null),add=header.querySelector('.library-create')
@@ -1205,7 +1206,10 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
   const submit=element('button','Open browser','library-create')
   submit.type='submit'
   const inputs=element('div',null,'bl-fields')
-  inputs.append(field('Machine',machine,'-machine'),field('Website',address,'-url'),submit)
+  const mode=element('select')
+  mode.append(new Option('Default browser','native'),new Option('Inside Luma','managed'))
+  const destination=field('Open in',mode,'-mode')
+  inputs.append(field('Machine',machine,'-machine'),destination,field('Website',address,'-url'),submit)
   const hint=element('p')
   const engine=element('strong')
   hint.append(engine,'Use public HTTPS links only.')
@@ -1228,12 +1232,51 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
   blank.append(form)
   const list=element('ul',null,'cl-list')
   list.setAttribute('aria-label','Browser sessions')
-  root.append(header,blank,list)
+  const strip=element('nav',null,'bl-switch')
+  strip.setAttribute('aria-label','Browser tabs')
+  root.append(header,strip,blank,list)
   host.replaceChildren(root)
 
   const labels={chat:'Open chat',opening:'Opening',review:'Review needed',manual:'Your turn',working:'Luma working',complete:'Complete',stopped:'Stopped'}
   const date=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
   let panel,expanded=!rows.length && !dialog,pending=false,disposed=false,target='',machineStamp,rowStamp
+  let selectedTab,locked=false,stamp='',notice='',order=new Map()
+  function switcher(){
+    const tabs=rows.filter(row=>row.tab && row.stage!=='chat')
+    if(selectedTab && !tabs.some(t=>t.turnId===selectedTab.turnId)) tabs.push(selectedTab)
+    // The library is sorted by activity. Keep open tabs in their original positions.
+    tabs.sort((a,b)=>(order.get(a.turnId)??Infinity)-(order.get(b.turnId)??Infinity))
+    order=new Map(tabs.map((t,i)=>[t.turnId,i]))
+    strip.hidden=!tabs.length || !leave
+    const key=JSON.stringify([selectedTab?.turnId,tabs.map(t=>[t.turnId,t.title,t.machine])])
+    if(stamp!==key){
+      stamp=key
+      const previous=strip.contains(document.activeElement)?document.activeElement.dataset.id:null
+      strip.replaceChildren()
+      function item(id,label,run){
+        const button=element('button',label)
+        button.type='button'
+        button.dataset.id=id
+        button.setAttribute('aria-pressed',String(id===(selectedTab?.turnId||'all')))
+        button.onclick=()=>{if(!locked && !pending && button.isConnected) run()}
+        strip.append(button)
+      }
+      item('all','All',()=>{if(panel) leave()})
+      for(const [i,row] of tabs.entries()){
+        const label=(row.title||'Opening…').replace(/^https:\/\//,'')
+        item(row.turnId,label,()=>{
+          if(row.turnId!==selectedTab?.turnId) open({turnId:row.turnId,chatId:row.chatId})
+        })
+        strip.lastChild.title=[label,row.machine].filter(Boolean).join(' · ')
+        strip.lastChild.setAttribute('aria-label','Tab '+(i+1)+' · '+strip.lastChild.title)
+      }
+      if(panel) item('new','New browser',()=>{leave();create()})
+      const current=strip.querySelector('[aria-pressed=true]')
+      if(previous) current?.focus({preventScroll:true})
+      if(current) strip.scrollLeft=Math.max(0,current.offsetLeft-strip.clientWidth/2+current.offsetWidth/2)
+    }
+    for(const button of strip.children) button.disabled=locked || pending
+  }
   let search,suggestion
   function cancelSearch(){
     search?.abort()
@@ -1280,37 +1323,42 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
     address.removeAttribute('aria-invalid')
   }
   function display(){
-    const available=!disabledReason && machines.length>0
+    switcher()
+    const choice=machines.find(m=>m.id===target)
+    destination.hidden=!(external && choice?.native)
+    inputs.classList.toggle('bl-modes',!destination.hidden)
+    const native=!destination.hidden && mode.value==='native'
+    const available=machines.length>0 && (!disabledReason || external && machines.some(m=>m.native))
     const current=dialog?.querySelector('.br-pinned')
     blank.hidden=!!panel || !!dialog && !!available && !expanded && !!(rows.length || current)
     if(dialog) header.hidden=!!panel || !blank.hidden
     add?.setAttribute('aria-expanded',String(!blank.hidden))
     list.hidden=!!panel || !rows.length
     const ready=machines.some(m=>m.online)
-    const choice=machines.find(m=>m.id===target)
     const selected=choice?.online
     const {preferred,selected:app}=selected && choice.browserInfo || {}
-    const description=!app?(preferred?preferred+' can’t run in Luma. Use Remotes → Desktops or install a supported browser. ':''):
+    const description=native?(preferred||'Default browser')+' · Opens on '+choice.name+'. Manage the tab there. ':
+      !app?(preferred?preferred+' can’t run in Luma. Use Remotes → Desktops or install a supported browser. ':''):
       (app===preferred?app+' · Machine default':preferred?app+' · '+preferred+' can’t run in Luma':app)+
       '. Opens inside Luma with a separate profile. '
     if(engine.textContent!==description) engine.textContent=description
     inputs.hidden=hint.hidden=!!panel || !available
     if(add){add.hidden=inputs.hidden;add.disabled=pending}
-    machine.disabled=address.disabled=pending
-    submit.disabled=pending || !available || !selected
+    mode.disabled=machine.disabled=address.disabled=pending
+    submit.disabled=pending || !available || !selected || !native && !!disabledReason
     submit.textContent=pending?'Opening…':'Open browser'
     const text=pending?'Opening the browser…':
-      disabledReason?disabledReason:
+      !native && disabledReason?disabledReason:
       !machines.length?'Set up a machine with a browser and an AI provider to get started.':
       !ready?'Bring a machine online to open a browser.':
-      !selected?(choice?choice.name+' is offline.':'This machine is unavailable.')+' Choose another machine or wait for it to reconnect.':''
+      !selected?(choice?choice.name+' is offline.':'This machine is unavailable.')+' Choose another machine or wait for it to reconnect.':notice
     if(status.textContent!==text) status.textContent=text
     if(available && ready && !selected && !pending && !blank.hidden) void findAlternative()
     else if(search) cancelSearch()
-    setup.hidden=pending || (available && ready && !alert.textContent)
+    setup.hidden=pending || (available && ready && !alert.textContent && (native || !disabledReason))
   }
-  address.oninput=()=>{clearError();display()}
-  machine.onchange=()=>{target=machine.value;clearError();display()}
+  address.oninput=mode.onchange=()=>{notice='';clearError();display()}
+  machine.onchange=()=>{notice='';target=machine.value;clearError();display()}
   form.onsubmit=async event=>{
     event.preventDefault()
     if(disposed || pending || !root.isConnected || blank.hidden || submit.disabled) return
@@ -1326,7 +1374,8 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
     pending=true
     display()
     try{
-      await start({target,url:new URL(url).href})
+      if(!destination.hidden && mode.value==='native') notice=await external(target,new URL(url).href)
+      else await start({target,url:new URL(url).href})
       if(!disposed) address.value=''
     }catch(error){
       if(!disposed) alert.textContent=error?.message || 'Couldn’t start this browser. Try again.'
@@ -1386,7 +1435,13 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
   return {update,edit(value){
     if(!address.value) address.value=value
     create()
-  },show(node){
+  },setBusy(value){
+    if(locked===value) return
+    locked=value
+    switcher()
+  },show(node,ref){
+    locked=false
+    selectedTab=ref
     panel=node
     expanded=false
     if(panel) root.append(panel)

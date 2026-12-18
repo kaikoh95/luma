@@ -32,11 +32,13 @@ The Mac activity indicator counts requests waiting for you separately from activ
 
 ## Work in a live tab
 
-In an app or portal chat, choose **Use browsers** above the message box. Reopen a tab or choose **New browser**. To start outside chat, use **Remotes → Browsers → New browser**. Choose an online computer and enter a public HTTPS address. Keep private links and sign-in codes out. The computer must stay awake and online. Its monitor can be off.
+In an app or portal chat, choose **Use browsers** above the message box. Reopen a tab or choose **New browser**. To start outside chat, use **Remotes → Browsers**. Choose an online computer and enter a public HTTPS address. Keep private links and sign-in codes out. The computer must stay awake and online. Its monitor can be off.
 
-The computer needs a default provider for agent chats and an installed browser. Luma looks for Chrome or Edge on Mac, Windows and Linux, Chromium on Mac and Linux, and Comet on Mac. It prefers the default browser when supported and shows the chosen app before opening a temporary profile. Your usual profile stays separate.
+**Default browser** sends the link to the selected machine. Manage the tab in that browser. The link is saved in machine action history. Opening it grants no page access to Luma. To share a browser profile with Luma, connect **Beam**.
 
-Browse before you start a chat. Follow supported links, select a search field or use **Back** and **Forward**. The address bar accepts pages on the same origin. If a redirect asks to change sites, check the new address first. To visit another site yourself, choose **All browsers → New browser**. Browsing manually makes no model request and closing the tab leaves no chat.
+Choose **Inside Luma** for a remote preview. The computer needs a default provider for agent chats and an installed browser. Luma looks for Chrome or Edge on Mac, Windows and Linux, Chromium on Mac and Linux, and Comet on Mac. It prefers the default browser when supported and shows the chosen app before opening a temporary profile. Your usual profile stays separate.
+
+Browse before you start a chat. Follow supported links, select a search field or use **Back** and **Forward**. The address bar accepts pages on the same origin. If a redirect asks to change sites, check the new address first. To visit another site yourself, choose **New browser** above the preview. Switch between active Luma tabs there or choose **All** for the list. Browsing manually makes no model request and closing the tab leaves no chat.
 
 To give Luma the tab, enter a task and choose **Hand to Luma**. The selected provider receives the task and current public page. From an existing chat, finish the current turn first. Luma continues in that chat. Starting from **Remotes** creates a new chat. Check the destination shown before handing over.
 

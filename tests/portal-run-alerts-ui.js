@@ -352,14 +352,14 @@ await portalFixture(async({page,hub,web,pair,chatId,turnId,history,refresh,settl
   })).violations.map(v=>v.id)),[])
   await button(/Dismiss notification.*Check Mac permissions/).click()
   assert.deepEqual(await visible(),['waiting-input','machine-warning'])
-  await button('Clear all notifications').press('Enter')
+  for(let n=await alerts.locator('.banner-dismiss').count();n;n--) await alerts.locator('.banner-dismiss').first().press('Enter')
   assert(await page.locator('#alerts').isHidden())
   record(31)
   await refresh()
   assert(await page.locator('#alerts').isHidden(),'Changed readings must not restore a dismissed warning')
   assert.equal(history().revision,saved)
   assert.deepEqual(calls,[])
-  // The original request remains available through Chats after Clear all.
+  // The original request remains available through Chats after dismissal.
   await page.keyboard.press('Control+1')
   await page.locator('#chat-library [data-state=attention]').waitFor()
   assert.deepEqual(calls,[])
@@ -377,7 +377,7 @@ await portalFixture(async({page,hub,web,pair,chatId,turnId,history,refresh,settl
   await page.goto(site+'/workspace/usage')
   await settled()
   await page.locator('[data-notification-control] .banner-toggle').click()
-  await button('Clear all notifications').click()
+  for(let n=await alerts.locator('.banner-dismiss').count();n;n--) await alerts.locator('.banner-dismiss').first().press('Enter')
   calls.length=0
   hub.pool.record(study.id,{...reading,macPermissionReview:'accessibility'})
   await refresh()
