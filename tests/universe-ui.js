@@ -11,6 +11,7 @@ const title='Fixture document'
 const fixtureScope='https://universe-fixture.supabase.co/auth/v1/00000000-0000-4000-8000-000000000501'
 
 await portalFixture(async({page,local,hub,web,desk,cloud,settled})=>{
+  let hold,fail=false,writes=0
   let row=null,recovery,expires
   const enrolled=Promise.withResolvers()
   hub.universe.enrollment=async(_self,input)=>{
@@ -36,10 +37,16 @@ await portalFixture(async({page,local,hub,web,desk,cloud,settled})=>{
     if(id==='universe-unlock')
       return route.fulfill({json:{dataKey:universeEncode(await universeKeyBytes(recovery,fixtureScope))}})
     if(id==='universe'){
+      if(hold) await hold.promise
+      if(fail && method!=='GET'){
+        fail=false
+        return route.fulfill({status:409,json:{error:'Move conflict'}})
+      }
       if(method==='GET') return route.fulfill({json:{scope:fixtureScope,row}})
       const value=req.postDataJSON()
       assert.equal(value.expected,row?.version??null)
       assert.equal(JSON.stringify(value).includes(title),false)
+      writes++
       row={version:value.version,ciphertext:value.ciphertext}
       return route.fulfill({status:204})
     }
@@ -110,6 +117,58 @@ await portalFixture(async({page,local,hub,web,desk,cloud,settled})=>{
   assert.equal(await map.getByRole('link',{name:title,exact:true}).count(),1)
   assert.equal(await map.getByRole('button',{name:'Luma Intelligence'}).getAttribute('href'),null)
   await map.getByRole('link',{name:'Related fixture',exact:true}).waitFor()
+  const cluster=map.locator('.universe-cluster')
+  const count=cluster.locator('.universe-cluster-count')
+  const loose=map.getByRole('link',{name:'Related fixture',exact:true})
+  async function drop(){
+    const a=await loose.boundingBox(),b=await cluster.boundingBox()
+    await page.mouse.move(a.x+a.width/2,a.y+16)
+    await page.mouse.down()
+    await page.mouse.move(b.x+b.width/2,b.y+30,{steps:5})
+    const start=performance.now()
+    await page.mouse.up()
+    await count.getByText('2',{exact:true}).waitFor({timeout:3000})
+    console.log('Theme drop to visible membership (ms)',Math.round(performance.now()-start))
+  }
+  assert.equal(await button('Arrange').count(),0)
+  const graphRead=universeClient({read:async()=>({scope:fixtureScope,row})})
+  await graphRead.unlock(recovery)
+  await page.locator('.universe-graph[aria-busy=false]').waitFor()
+  const initial=writes
+  hold=Promise.withResolvers()
+  await drop()
+  assert.equal(await map.getAttribute('aria-busy'),'true')
+  const box=await cluster.boundingBox()
+  await page.mouse.move(box.x+7,box.y+box.height/2)
+  await page.mouse.down()
+  await page.mouse.move(box.x+39,box.y+box.height/2+12,{steps:4})
+  await page.mouse.up()
+  assert.equal(await cluster.evaluate(el=>el.style.translate),'32px 12px')
+  assert.equal(await map.locator('.universe-canvas').evaluate(el=>el.style.translate),'')
+  assert.equal(await cluster.getByRole('link').count(),2)
+  await button('Undo').click()
+  assert.equal(await cluster.evaluate(el=>el.style.translate),'')
+  await button('Redo').click()
+  assert.equal(writes,initial)
+  hold.resolve()
+  hold=null
+  const settledMap=()=>page.locator('.universe-graph[aria-busy=false]').waitFor()
+  await settledMap()
+  assert.equal(writes,initial+1)
+  const stored=await graphRead.snapshot()
+  assert.deepEqual(stored.layout['theme:'+stored.themes[0].id],[32,12])
+  assert.equal(stored.entries.filter(e=>e.themes.includes(stored.themes[0].id)).length,2)
+  await button('Undo').click()
+  await button('Undo').click()
+  await settledMap()
+  assert.equal(await count.innerText(),'1')
+  fail=true
+  hold=Promise.withResolvers()
+  await drop()
+  hold.resolve()
+  hold=null
+  await page.getByText(/Could not save the map/).waitFor()
+  await count.getByText('1',{exact:true}).waitFor()
   if(process.env.LUMA_SHOTS){
     await page.locator('.universe-surface').screenshot({path:process.env.LUMA_SHOTS+'/universes-wide.png'})
     await button('Settings').click()

@@ -191,7 +191,8 @@
 .universe-graph .learned .universe-kind{border-radius:16px;padding:3px 8px;background:var(--space);color:var(--orbit)}
 .universe-connections>path[data-connection]{pointer-events:stroke;stroke-width:3;cursor:grab}
 .universe-connections>path[data-connection]:hover,.universe-connections>path.selected{opacity:1;stroke-width:5}
-.universe-graph .universe-node,.universe-cluster-title{cursor:grab}
+.universe-graph .universe-node,.universe-cluster,.universe-cluster-title{cursor:grab}
+.universe-viewport.cs-dragging :is(.universe-node,.universe-cluster,.universe-cluster-title){cursor:grabbing}
 .universe-page .note-editor button{margin:0}
 .universe-graph .universe-node:hover .universe-glyph{scale:1.08}
 @media(prefers-reduced-motion:no-preference){

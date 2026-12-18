@@ -49,6 +49,7 @@ export function universeMap({graph,node,editTheme,change,create,history,duplicat
   const clusters=new Map()
   for(const theme of themes){
     const cluster=element('section','universe-cluster')
+    cluster.dataset.point='theme:'+theme.id
     const summary=element('button','universe-cluster-title')
     summary.type='button'
     summary.onclick=()=>editTheme(theme)
@@ -141,7 +142,7 @@ export function universeMap({graph,node,editTheme,change,create,history,duplicat
       else duplicate(entries.find(e=>e.id===id))
     }
   }
-  viewport.ondblclick=event=>{if(!event.target.closest('button,a,path')) create()}
+  viewport.ondblclick=event=>{if(!event.target.closest('button,a,path,.universe-cluster')) create()}
   const locate=event=>{
     if(event.key==='Escape'){choose(null);board.closest('.universe-surface')?.classList.remove('expanded')}
     if((event.ctrlKey || event.metaKey) && event.key==='f' && board.isConnected && !document.querySelector('dialog[open]')){
@@ -343,5 +344,12 @@ export function universeMap({graph,node,editTheme,change,create,history,duplicat
   const observer=new ResizeObserver(schedule)
   observer.observe(canvas)
   observer.observe(viewport)
-  return {board,controls,dispose(){document.removeEventListener('keydown',locate);observer.disconnect();cancelAnimationFrame(frame)}}
+  function view(){
+    return {zoom,pan:offsets.get(canvas)}
+  }
+  function restore({zoom,pan}){
+    zoomTo(zoom)
+    if(pan) move(canvas,...pan)
+  }
+  return {board,controls,view,restore,dispose(){document.removeEventListener('keydown',locate);observer.disconnect();cancelAnimationFrame(frame)}}
 }

@@ -133,38 +133,79 @@ export function universePage(host,{client,link,navigate,runtime,recordingKey,spa
   }
   const history={back:[],forward:[],go:step=>moveHistory(step)}
   const capture=data=>({edges:data.edges||[],layout:data.layout||{},groups:data.entries.map(e=>[e.id,e.themes])})
-  const moveHistory=perform(async step=>{
+  function applyMap(data,state){
+    data.edges=state.edges
+    data.layout=state.layout
+    const groups=new Map(state.groups)
+    for(const entry of data.entries) entry.themes=groups.get(entry.id)||entry.themes
+  }
+  function moveHistory(step){
     const [from,to]=step<0?[history.back,history.forward]:[history.forward,history.back]
     if(!from.length) return
-    const state=from.at(-1)
-    await change(data=>{
-      data.edges=state.edges
-      data.layout=state.layout
-      const groups=new Map(state.groups)
-      for(const entry of data.entries) entry.themes=groups.get(entry.id)||entry.themes
-    },false)
-    from.pop()
-    to.push(capture(history.previous))
-    paint()
-  })
-  async function change(update,remember=true){
-    const before=graph
-    await client.change(data=>{
-      if(JSON.stringify(capture(before))!==JSON.stringify(capture(data))) throw Error('The map changed. Reopen it to see the latest layout.')
-      data.edges??=[]
-      data.layout??={}
-      update(data)
+    const state=from.pop()
+    to.push(capture(graph))
+    change(data=>applyMap(data,state),false)
+  }
+  // Fold rapid moves into the pending read. Once encryption starts, later
+  // moves use the client's serial queue and compare against that saved map.
+  let batch,lastSave,saveGroup={}
+  function saveMap(before,after){
+    map.board.setAttribute('aria-busy','true')
+    if(status.textContent.startsWith('Could not save the map.')) status.textContent=''
+    if(batch){
+      batch.after=after
+      return
+    }
+    const current=revision,target=client,group=saveGroup
+    const job=batch={after}
+    const save=target.change(data=>{
+      if(group.failed) throw Error('An earlier move failed.')
+      if(batch===job) batch=null
+      const knownThemes=new Set(data.themes.map(t=>t.id))
+      if(JSON.stringify(capture(before))!==JSON.stringify(capture(data)) ||
+        before.themes.some(t=>!knownThemes.has(t.id)))
+        throw Error('The map changed on another device.')
+      applyMap(data,job.after)
+    }).then(()=>{
+      if(!disposed && current===revision && lastSave===save) map.board.setAttribute('aria-busy','false')
+    }).catch(async err=>{
+      group.failed=true
+      if(batch===job) batch=null
+      if(disposed || current!==revision) return
+      // A rejected move invalidates later moves based on it. Reconcile with
+      // storage, falling back to the last confirmed state when offline.
+      saveGroup={}
+      const recovery=++revision
+      batch=null
+      history.back=[]
+      history.forward=[]
+      graph=before
+      paint()
+      error(Error('Could not save the map. '+err.message))
+      const latest=await target.snapshot().catch(()=>null)
+      if(latest && !disposed && recovery===revision && graph===before){
+        graph=latest
+        paint()
+      }
     })
-    history.previous=before
+    lastSave=save
+  }
+  function change(update,remember=true){
+    const before=graph
+    // Run the drag callback while the original DOM geometry is still live.
+    // Leave large note bodies and attachment metadata untouched.
+    const next={...before,edges:structuredClone(before.edges||[]),layout:{...before.layout},
+      entries:before.entries.map(entry=>({...entry}))}
+    update(next)
     if(remember){
       history.back.push(capture(before))
       history.forward=[]
     }
-    graph=await client.snapshot()
-    if(!disposed) paint()
+    graph=next
+    paint()
+    saveMap(before,capture(next))
   }
   const addTheme=button('Add theme',()=>themeEditor())
-  const arrange=button('Arrange',()=>change(data=>{data.layout={}}).catch(error))
   function paint(){
     if(!graph) return
     updateTitle()
@@ -174,12 +215,13 @@ export function universePage(host,{client,link,navigate,runtime,recordingKey,spa
     nameplate.hidden=runtime?.local && !picker.hidden
     if(spaces) switcher.querySelector('[aria-pressed=true]').childNodes[1].textContent=selected?primaryName:name
     if(!toolbar.parentNode){
-      controls.append(add,addTheme,arrange,preferences)
-      for(const control of [addTheme,arrange]) control.className='universe-secondary'
+      controls.append(add,addTheme,preferences)
+      addTheme.className='universe-secondary'
       if(runtime?.local) surface.append(picker)
       toolbar.append(nameplate,controls)
       surface.append(toolbar)
     }
+    const view=map?.view()
     map?.controls.remove()
     map?.dispose()
     map=undefined
@@ -200,11 +242,13 @@ export function universePage(host,{client,link,navigate,runtime,recordingKey,spa
       return target
     }
     map=universeMap({graph,node,editTheme:themeEditor,history,create:()=>edit(),
-      change:update=>change(update).catch(error),duplicate:entry=>edit(undefined,undefined,entry)})
+      change,duplicate:entry=>edit(undefined,undefined,entry)})
     const board=map.board
+    board.setAttribute('aria-busy','false')
     toolbar.append(map.controls)
     if(toolbar.nextSibling) toolbar.nextSibling.replaceWith(board)
     else surface.append(board)
+    if(view) map.restore(view)
     const content=[surface]
     if(graph.proposals.length){
       const proposals=el('section','',{class:'universe-proposals'})
@@ -679,6 +723,8 @@ export function universePage(host,{client,link,navigate,runtime,recordingKey,spa
       main.replaceChildren(card)
       return
     }
+    if(lastSave) await lastSave
+    if(disposed || current!==revision) return
     let contents=await storage.snapshot()
     if(runtime?.local){
       const all=[contents,...(contents.universes||[])]
@@ -721,6 +767,7 @@ export function universePage(host,{client,link,navigate,runtime,recordingKey,spa
         if(disposed || current!==revision) return
       }
     }
+    saveGroup={}
     history.back=[];history.forward=[]
     graph=contents
     paint()
