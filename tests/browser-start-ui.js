@@ -220,6 +220,7 @@ async function exercise({page,hub,origin,token}){
   await address.waitFor()
   assert(await address.evaluate(el=>el===document.activeElement))
   await sessions.getByRole('button',{name:/Your turn/}).waitFor()
+  const firstTurn=await sessions.getByRole('button',{name:/Your turn/}).getAttribute('data-turn')
   assert(await library.locator('.bl-launcher').evaluate(el=>{
     const style=getComputedStyle(el)
     return style.paddingTop===style.paddingBottom && parseFloat(style.paddingTop)>=16
@@ -231,7 +232,9 @@ async function exercise({page,hub,origin,token}){
   assert(!first.isClosed())
   await button('Close tab').click()
   await address.waitFor()
-  await sessions.getByRole('button',{name:/Your turn/}).click()
+  // Both tabs have the same origin. The portal refreshes its session list asynchronously.
+  await sessions.getByRole('button',{name:/Your turn/}).nth(1).waitFor({state:'hidden'})
+  await sessions.locator('button[data-turn="'+firstTurn+'"]').click()
   await panel.locator('.bs-photo img').waitFor()
   assert(!first.isClosed())
   await button('Close tab').click()
