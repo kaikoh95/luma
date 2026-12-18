@@ -100,7 +100,9 @@ jobs:
         run: |
           set -euo pipefail
           for attempt in {1..6}; do
-            if [[ "$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$ORIGIN/api/session")" == 200 ]] &&
+            status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$ORIGIN/api/session") || status=000
+            echo "Session check $attempt returned HTTP $status"
+            if [[ "$status" == 200 ]] &&
               curl -fsS --max-time 10 "$ORIGIN/workspace.js" | cmp - build/cloud/static/workspace.js; then exit 0; fi
             sleep 5
           done
