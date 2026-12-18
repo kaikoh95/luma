@@ -17,7 +17,6 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     private var meeting: MeetingControl?
     private let permissions = PermissionGuide(reviewAtLaunch: CommandLine.arguments.contains("--review-access"))
     private let clipboard = ClipboardBridge()
-    private let hotKey = HotKey()
     private var item: NSStatusItem!
     private var window: NSWindow!
     private var web: WKWebView!
@@ -29,7 +28,6 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     private var pending = 0
     private var showItem: NSMenuItem!
     private var recordingItem: NSMenuItem!
-    private var hasKey = false
     private static let awakeKey = "keepMacAwakeDuringAgentWork"
     private let activity = AgentActivity(enabled: UserDefaults.standard.bool(forKey: Luma.awakeKey)) { options, reason in
         let process = ProcessInfo.processInfo
@@ -123,7 +121,6 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         sharing.clear()
         stopWatching()
         clipboard.stop()
-        hotKey.remove()
         hub?.stop()
     }
 
@@ -142,12 +139,6 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         item.button?.toolTip = "Luma"
         let statusMenu = NSMenu()
         item.button?.imagePosition = .imageLeading
-        let shortcuts = hotKey.install()
-        hasKey = shortcuts.toggle
-        NotificationCenter.default.addObserver(self, selector: #selector(toggle(_:)),
-                                               name: HotKey.pressed, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(openHistory(_:)),
-                                               name: HotKey.historyPressed, object: nil)
         showItem = statusMenu.addItem(withTitle: "Show Luma", action: #selector(openFromMenu), keyEquivalent: "")
         showItem.target = self
         updateBadge(0)
@@ -173,23 +164,19 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
                 : NSImage(systemSymbolName: "circle.inset.filled", accessibilityDescription: "Luma")
             self.updateBadge(self.pending)
         }
-        let chats = shortcut("All Chats", symbol: "bubble.left.and.bubble.right", action: #selector(openChats))
-        let history = shortcut("Clipboard History", symbol: "doc.on.clipboard", action: #selector(openHistory(_:)))
-        if shortcuts.history {
-            history.keyEquivalent = "v"
-            history.keyEquivalentModifierMask = [.option, .shift]
-        }
-        let schedules = shortcut("Schedules", symbol: "calendar.badge.clock", action: #selector(openSchedules))
+        shortcut("All Chats", symbol: "bubble.left.and.bubble.right", action: #selector(openChats))
+        shortcut("Clipboard History", symbol: "doc.on.clipboard", action: #selector(openHistory))
+        shortcut("Schedules", symbol: "calendar.badge.clock", action: #selector(openSchedules))
         #if compiler(>=6.0)
         if #available(macOS 15, *) {
             statusMenu.addItem(.separator())
-            statusMenu.addItem(DashboardNavigation.recordingMenuItem(target: self, action: #selector(openMeeting), hidden: false))
+            shortcut("Record Meeting or Screen…", symbol: "record.circle", action: #selector(openMeeting))
         }
         #endif
         workItem = shortcut(activity.summary, symbol: "chart.bar", action: #selector(openWork))
         workItem.toolTip = "Open the dashboard to review work in progress"
         statusMenu.addItem(.separator())
-        statusMenu.addItem(withTitle: "Quit Luma", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        statusMenu.addItem(withTitle: "Quit Luma", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         sharing.install(in: web, menu: statusMenu)
         sharing.onReview = { [weak self] in self?.showCoordinator(.review) }
         item.menu = statusMenu
@@ -228,8 +215,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         let file = submenu("File")
         #if compiler(>=6.0)
         if #available(macOS 15, *) {
-            // The status menu handles shortcuts only while open.
-            file.addItem(DashboardNavigation.recordingMenuItem(target: self, action: #selector(openMeeting), hidden: true))
+            file.addItem(DashboardNavigation.recordingMenuItem(target: self, action: #selector(openMeeting)))
             meeting = MeetingRecorder(menu: statusMenu, canUse: { [weak self] in
                 guard let self else { return false }
                 return !self.sharing.active && !self.audio.active && !self.appTask.active
@@ -264,17 +250,11 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             item.keyEquivalentModifierMask = shortcut.modifiers
             item.target = self
             item.representedObject = page.rawValue
-            // Status-item key equivalents only work while that menu is open.
-            // Keep the application shortcut without duplicating the command in View.
-            if page == .chats || page == .schedules {
-                let statusItem = page == .chats ? chats : schedules
-                statusItem.keyEquivalent = shortcut.key
-                statusItem.keyEquivalentModifierMask = shortcut.modifiers
-                item.isHidden = true
-                item.allowsKeyEquivalentWhenHidden = true
-            }
         }
         view.addItem(.separator())
+        let history = view.addItem(withTitle: "Clipboard History", action: #selector(openHistory), keyEquivalent: "V")
+        history.keyEquivalentModifierMask = [.option, .shift]
+        history.target = self
         view.addItem(DashboardNavigation.panelMenuItem(target: self, action: #selector(openConductor)))
         let restore = view.addItem(withTitle:"Restore Full Window", action:#selector(restoreWindow), keyEquivalent:"")
         restore.target = self
@@ -400,7 +380,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     }
 
     @objc private func openChats() { fromStatus(.screen(.chats)) }
-    @objc private func openHistory(_ sender: Any?) { fromStatus(.clipboard) }
+    @objc private func openHistory() { fromStatus(.clipboard) }
     @objc private func openSchedules() { fromStatus(.schedules) }
     @objc private func openMeeting() { fromStatus(.record) }
     @objc private func openSidebar(_ sender: NSMenuItem) {
@@ -644,8 +624,6 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         item.button?.toolTip = count == 0 ? label : label + " · " + action
         item.button?.setAccessibilityLabel(item.button?.toolTip)
         showItem.title = action
-        showItem.keyEquivalent = hasKey && count == 0 ? " " : ""
-        showItem.keyEquivalentModifierMask = [.option]
     }
 
     private func stopWatching() {
@@ -677,10 +655,6 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     }
 
     @objc private func openFromMenu() { fromStatus(.show) }
-
-    @objc private func toggle(_ notification: Notification) {
-        if window.isKeyWindow { NSApp.hide(nil) } else { show() }
-    }
 
     private func start() {
         guard !retrying else { return }

@@ -29,12 +29,12 @@ Choose **Settings → AI provider** (⌘ ,) to select the regular chat model, co
 
 ## Mac menus
 
-| Menu item | Shortcut | What opens |
+| Menu item | In-app shortcut | What opens |
 |---|---|---|
-| Show Luma | ⌥ Space | Brings the companion forward. The shortcut toggles its visibility. Pending requests replace this item with **Review requests**. |
+| Show Luma | — | Brings the companion forward. Pending requests replace this item with **Review requests**. |
 | Show Luma Panel | ⌘ L | Opens or focuses the panel while Luma is active, including in Float. Use **Float** to pin Luma and **Restore** to return to the regular window. Minimizing keeps an ongoing voice call connected. |
 | All Chats | ⌘ 1 | Shows all chats, including conversations with work in progress. |
-| Clipboard History | ⌥ ⇧ V | Opens clipboard history in the Luma popup, including when the window is hidden. Opening it leaves your sharing and capture settings unchanged. |
+| Clipboard History | ⌥ ⇧ V | Opens clipboard history in the Luma popup. To open it while Luma is hidden, choose it from the circular menu bar icon. |
 | Schedules | ⌘ 5 | Opens schedules and their run controls. |
 | Record Meeting or Screen… | ⇧ ⌘ R | Choose sources on macOS 15 or later. Files save as you go in Movies → Luma Recordings on this Mac. To create a note, review the transcript and paste it into Notes. |
 | Transcribe Recording… | File menu | Opens the audio picker on macOS 26 or later. Review the language and permission before starting. |
@@ -42,7 +42,7 @@ Choose **Settings → AI provider** (⌘ ,) to select the regular chat model, co
 
 Use ⌘ 1 through ⌘ 8 in sidebar order for Chats, Remotes, Notes, Goals, Schedules, Workflows, Clipboard and Advanced. In Remotes, choose Browsers or Desktops. Open Constellation and History from Settings. Use ⌘ 0 for Usage, ⌘ , for Settings and ⌘ K for a new chat.
 
-Luma registers global shortcuts independently. If another app owns one, open the corresponding menu item in Luma.
+Keyboard shortcuts work while the Luma app or portal is active. You can click the circular menu bar icon to open its commands while using another app.
 
 ## Keep the Mac awake during Agent work
 

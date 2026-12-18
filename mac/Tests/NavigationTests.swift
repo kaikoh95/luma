@@ -42,21 +42,19 @@ struct NavigationTests {
     }
 
     static func checkRecordingMenus() {
-        for hidden in [false, true] {
-            let target = PanelTarget()
-            let menu = NSMenu()
-            let item = DashboardNavigation.recordingMenuItem(target: target, action: #selector(PanelTarget.openPanel), hidden: hidden)
-            menu.addItem(item)
-            precondition(item.isHidden == hidden)
-            for modifiers: NSEvent.ModifierFlags in [[], .shift, .command, [.command, .shift]] {
-                let key = modifiers.contains(.shift) ? "R" : "r"
-                let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil,
-                    characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: UInt16(kVK_ANSI_R))!
-                precondition(menu.performKeyEquivalent(with: event) == (modifiers == [.command, .shift]))
-            }
-            precondition(target.opened == 1)
+        let target = PanelTarget()
+        let menu = NSMenu()
+        let item = DashboardNavigation.recordingMenuItem(target: target, action: #selector(PanelTarget.openPanel))
+        menu.addItem(item)
+        precondition(!item.isHidden)
+        for modifiers: NSEvent.ModifierFlags in [[], .shift, .command, [.command, .shift]] {
+            let key = modifiers.contains(.shift) ? "R" : "r"
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil,
+                characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: UInt16(kVK_ANSI_R))!
+            precondition(menu.performKeyEquivalent(with: event) == (modifiers == [.command, .shift]))
         }
+        precondition(target.opened == 1)
     }
 
     // Exercise the normal AppKit -> WebKit path in a hidden, offline window.

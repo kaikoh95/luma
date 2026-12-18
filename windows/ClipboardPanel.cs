@@ -6,34 +6,7 @@ sealed partial class MainWindow {
     bool autoMedia;
     (string Account,int? Days,string? Head,long? Revision,ClipPage Page)? older;
 
-    const int ClipboardShortcut = 0x4c43;
     Form? quickClipboard;
-
-    [DllImport("user32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    static extern bool UnregisterHotKey(IntPtr window, int id);
-
-    protected override void OnHandleCreated(EventArgs e) {
-        base.OnHandleCreated(e);
-        const uint altShiftNoRepeat = 0x4005;
-        RegisterHotKey(Handle,ClipboardShortcut,altShiftNoRepeat,(uint)Keys.V);
-    }
-
-    protected override void OnHandleDestroyed(EventArgs e) {
-        UnregisterHotKey(Handle,ClipboardShortcut);
-        base.OnHandleDestroyed(e);
-    }
-
-    protected override void WndProc(ref Message message) {
-        if (message.Msg==0x0312 && message.WParam.ToInt64()==ClipboardShortcut) {
-            if (Enabled && hub!=null) BeginInvoke(() => OpenQuickClipboard());
-            return;
-        }
-        base.WndProc(ref message);
-    }
 
     void OpenQuickClipboard() {
         if (hub==null || !Enabled) return;
