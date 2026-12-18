@@ -385,9 +385,8 @@ function diagram(root,graph,prior){
   const map=el('section','map'),head=el('div','summary'),viewport=el('div','viewport'),sky=el('div','sky')
   map.setAttribute('aria-label','Constellation connections')
   const wires=svg('svg',{'aria-hidden':'true',class:'cs-wires'})
-  const info=el('div','info')
-  info.hidden=true
-  info.setAttribute('role','status')
+  const info=el('dialog','node-dialog')
+  info.oncancel=event=>{event.preventDefault();highlight()}
   head.append(el('span','total',people.length+(people.length===1?' person':' people')+' · '+devices.length+(devices.length===1?' device':' devices')))
   const legend=el('div','legend')
   legend.append(el('span','linked','Linked'))
@@ -411,7 +410,7 @@ function diagram(root,graph,prior){
       button.setAttribute('aria-pressed',String(key===id))
       button.classList.toggle('cs-muted',!!key && !near.has(id))
     }
-    info.hidden=!key
+    if(!key && info.open) info.close()
     info.replaceChildren()
     if(!key) return
     const current=index.get(key)
@@ -421,7 +420,17 @@ function diagram(root,graph,prior){
       const prefix=e.shared?(other.you?'Shared with you':other.kind==='person'?'Shared with ':'Shared · '):other.kind==='person'?'Linked to ':''
       return prefix+(e.shared && other.you?'':other.name)
     })
-    info.append(el('strong','',current.name),el('span','',description.join(' · ')||'No devices linked yet'))
+    const body=el('div','node-body')
+    const icon=nodes.get(key).querySelector('.cs-icon').cloneNode(true)
+    icon.setAttribute('aria-hidden','true')
+    const subtitle=el('span','',nodes.get(key).querySelector('.cs-sub').textContent)
+    const {close}=window.LumaModal.header(info,current.name,{icon,subtitle})
+    close.onclick=()=>highlight()
+    body.append(el('strong','',current.kind==='person'?'Connected devices':'Connections'))
+    for(const text of description.length?description:['No devices linked yet']) body.append(el('p','',text))
+    info.append(body)
+    info.setAttribute('aria-label',current.name)
+    if(!info.open) info.showModal()
   }
   for(const edge of edges){
     const path=svg('path',{class:edge.shared?'cs-share':'cs-line'})
@@ -443,6 +452,7 @@ function diagram(root,graph,prior){
       .map(e=>(e.shared?'Shared · ':'Linked · ')+index.get(e.from===n.key?e.to:e.from).name)
     const about=[...(!p&&n.online?['Online']:[]),...desc].join(', ')
     if(about) b.setAttribute('aria-description',about)
+    b.setAttribute('aria-haspopup','dialog')
     b.onclick=()=>highlight(selected===n.key?undefined:n.key)
     b.setAttribute('aria-pressed','false')
     sky.append(b)

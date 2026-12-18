@@ -70,6 +70,18 @@ try{
   const context=await fixture()
   const page=await context.newPage()
   await page.goto(origin)
+  await page.evaluate(()=>{
+    const panel=document.createElement('dialog')
+    panel.innerHTML='<header><h2>Review</h2><form method="dialog"><button value="done">Close</button></form></header>'
+    document.body.append(panel)
+    panel.showModal()
+  })
+  await page.locator('dialog .luma-modal-head .luma-dismiss').click()
+  assert.equal(await page.locator('dialog').evaluate(panel=>{
+    const result=panel.returnValue
+    panel.remove()
+    return result
+  }),'done')
   assert.equal(await page.evaluate(()=>window.initialTheme),'light')
   await expectTheme(page,'system','light')
   assert.equal(await page.evaluate(()=>localStorage.length),0)

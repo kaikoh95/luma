@@ -15,12 +15,12 @@ function element(tag,className,text=''){
   return node
 }
 
-export function universeMap({graph,node,editTheme,change,create,history,duplicate}){
+export function universeMap({graph,node,editTheme,editEdge,editMachine,change,create,history,duplicate}){
   const board=element('div','universe-graph')
   board.setAttribute('role','group')
   board.setAttribute('aria-label','Universe map')
   const canvas=element('div','universe-canvas')
-  const lines=svg('svg',{class:'universe-connections','aria-hidden':'true',focusable:'false'})
+  const lines=svg('svg',{class:'universe-connections',focusable:'false'})
   const root=element('div','universe-core')
   const sun=node('Luma Intelligence','intelligence','sun',true)
   const hole=node('System','system','hole',true)
@@ -47,6 +47,12 @@ export function universeMap({graph,node,editTheme,change,create,history,duplicat
   const edges=[['system','intelligence','guidance']]
   const {entries,themes}=graph
   const clusters=new Map()
+  const counts=new Map()
+  for(const entry of entries) for(const id of entry.themes) counts.set(id,(counts.get(id)||0)+1)
+  function resize(cluster,[width,height]){
+    cluster.style.width=width+'px'
+    cluster.style.minHeight=height+'px'
+  }
   for(const theme of themes){
     const cluster=element('section','universe-cluster')
     cluster.dataset.point='theme:'+theme.id
@@ -55,25 +61,63 @@ export function universeMap({graph,node,editTheme,change,create,history,duplicat
     summary.onclick=()=>editTheme(theme)
     summary.setAttribute('aria-label','Manage theme '+theme.title)
     summary.append(element('span','universe-cluster-orbit'),element('span','universe-cluster-name',theme.title),
-      element('span','universe-cluster-count',String(entries.filter(e=>e.themes.includes(theme.id)).length)))
+      element('span','universe-cluster-count',String(counts.get(theme.id)||0)))
     const leaves=element('div','universe-planets')
-    leaves.hidden=!!theme.collapsed
-    cluster.append(summary,leaves)
+    const key=cluster.dataset.point
+    const grip=element('button','universe-grip')
+    grip.type='button'
+    grip.setAttribute('aria-label','Resize theme '+theme.title)
+    grip.title='Drag or use arrow keys to resize'
+    if(graph.sizes?.[key]) resize(cluster,graph.sizes[key])
+    grip.onkeydown=event=>{
+      if(!event.key.startsWith('Arrow')) return
+      event.preventDefault()
+      const w=cluster.offsetWidth+({ArrowLeft:-20,ArrowRight:20}[event.key]||0)
+      const h=cluster.offsetHeight+({ArrowUp:-20,ArrowDown:20}[event.key]||0)
+      const host=board.closest('.universe-surface')
+      change(data=>{data.sizes[key]=[Math.max(144,w),Math.max(72,h)]})
+      host?.querySelector('[data-point="'+CSS.escape(key)+'"] .universe-grip')?.focus()
+
+    }
+    cluster.append(summary,grip,leaves)
     clusters.set(theme.id,cluster)
     positions.set('theme:'+theme.id,summary)
     constellation.append(cluster)
   }
+  const shared=element('div','universe-shared')
+  const devices=new Map(graph.machines.map(m=>[m.id,m]))
   for(const entry of entries){
-    const cluster=clusters.get(entry.themes.find(id=>clusters.has(id)))
+    const membership=entry.themes.filter(id=>clusters.has(id))
+    const cluster=membership.length===1 && clusters.get(membership[0])
     const planet=node(entry.title,entry.id,entry.design,false,entry.learning?entry.learning.action+' by Luma':entry.kind)
     if(entry.learning) planet.classList.add('learned')
     positions.set(entry.id,planet)
     for(const other of entry.related) edges.push([other,entry.id,'related'])
     if(cluster) cluster.lastElementChild.append(planet)
-    else constellation.append(planet)
+    else if(membership.length>1){
+      shared.append(planet)
+      planet.setAttribute('aria-description','Shared across '+membership.length+' themes')
+      for(const id of membership) edges.push([entry.id,'theme:'+id,'membership'])
+    }else constellation.append(planet)
+    if(entry.machine) edges.push([entry.id,'machine:'+entry.machine,'scope'])
   }
+  const machineIds=new Set(entries.map(e=>e.machine).filter(Boolean))
+  for(const key of Object.keys(graph.layout||{})) if(key.startsWith('machine:')) machineIds.add(key.slice(8))
+  for(const machine of machineIds){
+    const id='machine:'+machine
+    const device=element('button','universe-node')
+    device.type='button'
+    device.dataset.design='machine'
+    const glyph=element('span','universe-glyph')
+    glyph.innerHTML='<svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="1.7" fill="none">'+icons.Laptop+'</svg>'
+    device.append(glyph,element('span','universe-label',devices.get(machine)?.name||'Unavailable machine'))
+    device.onclick=()=>editMachine(machine)
+    positions.set(id,device)
+    constellation.append(device)
+  }
+  if(shared.childElementCount) canvas.insertBefore(shared,constellation)
   for(const edge of graph.edges||[]) edges.push([edge.from,edge.to,edge.kind,edge])
-  let mode,start,selectedEdge
+  let mode,start
   const selected=new Set()
   function tool(name,run){
     const control=element('button','cs-control',name)
@@ -91,7 +135,11 @@ export function universeMap({graph,node,editTheme,change,create,history,duplicat
   const arrowTool=tool('Arrow',()=>choose('arrow')),lineTool=tool('Line',()=>choose('line'))
   icon(arrowTool,icons.ArrowRight,'Arrow')
   icon(lineTool,'<path d="M4 20 20 4"/>','Line')
-  controls.prepend(arrowTool,lineTool)
+  const tools=element('div','universe-draw')
+  tools.append(arrowTool,lineTool)
+  const prompt=element('div','universe-connect-hint')
+  prompt.setAttribute('role','status')
+  board.append(prompt)
   const undo=tool('↶',()=>history.go(-1)),redo=tool('↷',()=>history.go(1))
   icon(undo,'<path d="M4 12h11a5 5 0 1 1 0 10M10 6l-6 6 6 6"/>')
   icon(redo,'<path d="M20 12H9a5 5 0 1 0 0 10M14 6l6 6-6 6"/>')
@@ -103,17 +151,14 @@ export function universeMap({graph,node,editTheme,change,create,history,duplicat
   const expand=tool('⛶',()=>board.closest('.universe-surface').classList.toggle('expanded'))
   icon(expand,icons.Maximize2)
   expand.setAttribute('aria-label','Toggle full screen')
-  const remove=tool('Remove connection',()=>change(data=>{
-    data.edges=data.edges.filter(edge=>edge.id!==selectedEdge.id)
-  }))
-  remove.hidden=true
   function choose(next){
     mode=mode===next?null:next
     start=null
     for(const target of positions.values()) target.classList.remove('connecting')
     arrowTool.setAttribute('aria-pressed',String(mode==='arrow'))
     lineTool.setAttribute('aria-pressed',String(mode==='line'))
-    remove.hidden=true
+    prompt.textContent=mode==='arrow'?'Choose a source, then a destination. Arrows pass relevant knowledge.':
+      mode==='line'?'Choose two nodes. Lines show a relationship only.':''
   }
   for(const [id,target] of positions){
     target.dataset.point=id
@@ -127,16 +172,20 @@ export function universeMap({graph,node,editTheme,change,create,history,duplicat
         target.classList.toggle('connecting',selected.has(id))
         return
       }
-      if(id==='system') return
-      if(!start){start=id;target.classList.add('connecting');return}
+      if(id.startsWith('machine:') && mode==='arrow' && !start){
+        prompt.textContent='Choose an entry or theme first, then a machine.'
+        return
+      }
+      if(id==='system' && mode==='arrow'){prompt.textContent='System guidance already flows to Luma Intelligence.';return}
+      if(!start){start=id;target.classList.add('connecting');prompt.textContent='Choose the destination or press Escape to cancel.';return}
       const from=start,kind=mode
       choose(null)
-      if(from!==id) change(data=>{
-        if(!data.edges.some(e=>e.from===from && e.to===id && e.kind===kind))
-          data.edges.push({id:crypto.randomUUID(),from,to:id,kind})
-      })
+      if(from===id) return
+      const existing=graph.edges?.find(e=>e.kind===kind && (e.from===from && e.to===id || kind==='line' && e.from===id && e.to===from))
+      if(existing){editEdge(existing);return}
+      change(data=>data.edges.push({id:crypto.randomUUID(),from,to:id,kind}))
     },true)
-    if(!['intelligence','system'].includes(id)) target.oncontextmenu=event=>{
+    if(!id.startsWith('machine:') && !['intelligence','system'].includes(id)) target.oncontextmenu=event=>{
       event.preventDefault()
       if(id.startsWith('theme:')) editTheme(themes.find(t=>t.id===id.slice(6)))
       else duplicate(entries.find(e=>e.id===id))
@@ -144,6 +193,7 @@ export function universeMap({graph,node,editTheme,change,create,history,duplicat
   }
   viewport.ondblclick=event=>{if(!event.target.closest('button,a,path,.universe-cluster')) create()}
   const locate=event=>{
+    if(document.querySelector('dialog[open]')) return
     if(event.key==='Escape'){choose(null);board.closest('.universe-surface')?.classList.remove('expanded')}
     if((event.ctrlKey || event.metaKey) && event.key==='f' && board.isConnected && !document.querySelector('dialog[open]')){
       event.preventDefault()
@@ -216,17 +266,34 @@ export function universeMap({graph,node,editTheme,change,create,history,duplicat
     const edge=event.target.dataset.connection
     const target=id?body(id):canvas
     const others=selected.has(id)?[...selected].filter(k=>k!==id).map(k=>[k,offsets.get(body(k))||[0,0]]):[]
-    const item={key:id,edge,others}
+    const size=event.target.closest('.universe-grip')?[target.offsetWidth,target.offsetHeight]:null
+    const item={key:id,edge,others,size}
     drag={...item,id:event.pointerId,target,x:event.clientX,y:event.clientY,origin:offsets.get(target)||[0,0],moved:false}
     ignoreClick=false
   }
+  // Process the latest pointer position once per frame. Flush the final
+  // position on release so a quick flick never loses the last movement.
+  let motion=0,pointer
   viewport.onpointermove=event=>{
+    if(drag?.id!==event.pointerId) return
+    pointer=event
+    if(!motion) motion=requestAnimationFrame(flush)
+  }
+  function flush(){
+    motion=0
+    if(!pointer) return
+    const event=pointer
+    pointer=null
+    advance(event)
+    if(frame){cancelAnimationFrame(frame);draw()}
+  }
+  function advance(event){
     if(drag?.id!==event.pointerId) return
     const dx=event.clientX-drag.x,dy=event.clientY-drag.y
     if(!drag.moved){
       if(Math.hypot(dx,dy)<5) return
       drag.moved=true
-      viewport.setPointerCapture(event.pointerId)
+      if(event.buttons) viewport.setPointerCapture(event.pointerId)
       viewport.classList.add('cs-dragging')
     }
     const scale=drag.target===canvas?1:zoom
@@ -238,9 +305,14 @@ export function universeMap({graph,node,editTheme,change,create,history,duplicat
       }
       return
     }
-    const snap=n=>Math.round(n/4)*4
-    for(const [k,xy] of drag.others) move(body(k),snap(xy[0]+dx/scale),snap(xy[1]+dy/scale))
-    move(drag.target,snap(drag.origin[0]+dx/scale),snap(drag.origin[1]+dy/scale))
+    if(drag.size){
+      drag.resized=[Math.max(144,Math.min(viewport.clientWidth,drag.size[0]+dx/zoom)),Math.max(72,drag.size[1]+dy/zoom)]
+      resize(drag.target,drag.resized)
+      schedule()
+      return
+    }
+    for(const [k,xy] of drag.others) move(body(k),xy[0]+dx/scale,xy[1]+dy/scale)
+    move(drag.target,drag.origin[0]+dx/scale,drag.origin[1]+dy/scale)
     if(drag.key && !drag.key.startsWith('theme:')){
       drag.group=''
       for(const [id,cluster] of clusters){
@@ -253,14 +325,19 @@ export function universeMap({graph,node,editTheme,change,create,history,duplicat
   }
   viewport.onpointerup=viewport.onpointercancel=viewport.onlostpointercapture=event=>{
     if(drag?.id!==event.pointerId) return
+    if(motion){cancelAnimationFrame(motion);flush()}
     ignoreClick=drag.moved
-    const {key,group,others,edge,bend}=drag
+    const {key,group,others,edge,bend,resized}=drag
     for(const cluster of clusters.values()) cluster.classList.remove('over')
     if(drag.moved && (key || bend)) change(data=>{
+      if(resized){data.sizes[key]=resized;return}
       if(bend){data.edges.find(e=>e.id===edge).bend=bend;return}
       for(const id of [key,...others.map(([id])=>id)]){
         const item=data.entries.find(e=>e.id===id)
-        if(item && group!==undefined && (item.themes[0]||'')!==group){
+        if(item && item.themes.length>1){
+          // Moving a shared planet must never silently discard its other memberships.
+          data.layout[id]=offsets.get(body(id))
+        }else if(item && group!==undefined && (item.themes[0]||'')!==group){
           item.themes=group?[group]:[]
           delete data.layout[id]
         }else if(item && group){
@@ -289,6 +366,27 @@ export function universeMap({graph,node,editTheme,change,create,history,duplicat
     const nextY=y+({ArrowUp:step,ArrowDown:-step}[event.key]||0)
     move(canvas,nextX,nextY)
   }
+  const paths=edges.map(([from,to,kind,edge])=>{
+    const line=svg('path',{'data-edge':kind,...(kind==='line'?{}:{'marker-end':'url(#'+marker+')'})})
+    lines.append(line)
+    let hit,label
+    if(edge){
+      hit=svg('path',{class:'universe-edge-hit','data-connection':edge.id,role:'button',tabindex:0,
+        'aria-label':'Edit '+kind+(edge.label?' '+edge.label:'')})
+      hit.onclick=()=>editEdge(edge)
+      hit.onkeydown=event=>{
+        if(event.key==='Enter' || event.key===' '){event.preventDefault();editEdge(edge)}
+      }
+      lines.append(hit)
+      if(edge.label){
+        label=svg('text',{'text-anchor':'middle','dominant-baseline':'middle',class:'universe-edge-label'})
+        label.textContent=edge.label
+        lines.append(label)
+      }
+    }
+    return {from,to,kind,edge,line,hit,label}
+  })
+  lines.prepend(def)
   function draw(){
     frame=0
     if(!canvas.isConnected) return
@@ -297,48 +395,65 @@ export function universeMap({graph,node,editTheme,change,create,history,duplicat
     lines.setAttribute('viewBox','0 0 '+bounds.width+' '+bounds.height)
     const points=new Map()
     for(const [id,node] of positions){
-      const object=node.firstElementChild.getBoundingClientRect(),label=node.getBoundingClientRect()
-      points.set(id,{x:object.left-bounds.left+object.width/2,y:object.top-bounds.top+object.height/2,r:object.width/2,
+      const label=node.getBoundingClientRect()
+      const object=id.startsWith('theme:')?label:node.firstElementChild.getBoundingClientRect()
+      points.set(id,{x:object.left-bounds.left+object.width/2,y:object.top-bounds.top+object.height/2,r:Math.min(object.width,object.height)/2,
         left:label.left-bounds.left,right:label.right-bounds.left,top:label.top-bounds.top,bottom:label.bottom-bounds.top})
     }
-    const paths=document.createDocumentFragment(),narrow=bounds.width<480
-    for(const [from,to,kind,edge] of edges){
+    const narrow=bounds.width<480
+    for(const {from,to,kind,edge,line,hit,label} of paths){
       const a=points.get(from),b=points.get(to)
       if(!a || !b || !a.r || !b.r || from===to) continue
       const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)
-      if(d<a.r+b.r+8) continue
+      if(d<a.r+b.r+8){
+        line.removeAttribute('d')
+        hit?.removeAttribute('d')
+        if(label) label.style.display='none'
+        continue
+      }
       const u=dx/d,v=dy/d
-      const x=a.x+u*(a.r+4),y=a.y+v*(a.r+4),ex=b.x-u*(b.r+5),ey=b.y-v*(b.r+5)
-      let path
-      if(kind==='guidance'){
-        path=`M ${x} ${y} L ${ex} ${ey}`
-      }else if(kind==='cluster'){
-        const start=(a.left+a.right)/2,stop=(b.left+b.right)/2,top=a.top-4,end=b.bottom+5
-        const middle=(top+end)/2
-        path=`M ${start} ${top} C ${start} ${middle}, ${stop} ${middle}, ${stop} ${end}`
+      const radius=(p,id)=>id.startsWith('theme:')?Math.min((p.right-p.left)/2/Math.abs(u),(p.bottom-p.top)/2/Math.abs(v)):p.r
+      const r=radius(a,from)+4,s=radius(b,to)+6
+      let x=a.x+u*r,y=a.y+v*r,ex=b.x-u*s,ey=b.y-v*s
+      if(kind==='membership'){
+        const box=clusters.get(to.slice(6)).getBoundingClientRect()
+        ex=Math.max(box.left-bounds.left+16,Math.min(ex,box.right-bounds.left-16))
+        ey=box.top-bounds.top-4
+      }
+      let path,mx=(x+ex)/2,my=(y+ey)/2
+      if(edge){
+        // Route stacked nodes around their captions. Keep user bends relative to that route.
+        if(narrow && Math.abs(u)<.45){
+          x=a.right+2
+          y=a.y
+          ex=b.right+2
+          ey=b.y
+          mx=(x+ex)/2
+          my=(y+ey)/2
+        }
+        const [offsetX,offsetY]=(drag?.edge===edge.id?drag.bend:null)||edge.bend||[0,0]
+        const rail=narrow && Math.abs(u)<.45?Math.max(0,Math.min(42,bounds.width-36-mx)):0
+        mx+=rail+offsetX*zoom
+        my+=offsetY*zoom
+        path='M '+x+' '+y+' Q '+(2*mx-(x+ex)/2)+' '+(2*my-(y+ey)/2)+' '+ex+' '+ey
+      }else if(kind==='guidance' || kind==='membership'){
+        path='M '+x+' '+y+' L '+ex+' '+ey
       }else if(narrow){
         const rail=bounds.width-11,side=b.x+b.r+5
         path=`M ${a.right+2} ${a.y} H ${rail-7} Q ${rail} ${a.y} ${rail} ${a.y+(dy>0?7:-7)} V ${b.y+(dy>0?-7:7)} Q ${rail} ${b.y} ${rail-7} ${b.y} H ${side}`
       }else{
-        const middle=(y+ey)/2
-        path=`M ${x} ${y} C ${x} ${middle}, ${ex} ${middle}, ${ex} ${ey}`
+        path=`M ${x} ${y} C ${x} ${my}, ${ex} ${my}, ${ex} ${ey}`
       }
-      if(edge){
-        const [dx,dy]=(drag?.edge===edge.id?drag.bend:null)||edge.bend||[0,0]
-        path='M '+x+' '+y+' Q '+((x+ex)/2+dx*2*zoom)+' '+((y+ey)/2+dy*2*zoom)+' '+ex+' '+ey
-      }
-      const line=svg('path',{d:path,'data-edge':kind,...(kind==='line'?{}:{'marker-end':'url(#'+marker+')'})})
-      if(edge){
-        line.dataset.connection=edge.id
-        line.onclick=()=>{
-          selectedEdge=edge
-          remove.hidden=false
-          for(const path of lines.querySelectorAll('[data-connection]')) path.classList.toggle('selected',path===line)
+      if(line.getAttribute('d')!==path){
+        line.setAttribute('d',path)
+        hit?.setAttribute('d',path)
+        if(label){
+          label.style.display=''
+          label.setAttribute('x',mx)
+          label.setAttribute('y',my)
         }
       }
-      paths.append(line)
     }
-    lines.replaceChildren(def,paths)
   }
   const schedule=()=>{if(!frame && canvas.isConnected) frame=requestAnimationFrame(draw)}
   const observer=new ResizeObserver(schedule)
@@ -351,5 +466,5 @@ export function universeMap({graph,node,editTheme,change,create,history,duplicat
     zoomTo(zoom)
     if(pan) move(canvas,...pan)
   }
-  return {board,controls,view,restore,dispose(){document.removeEventListener('keydown',locate);observer.disconnect();cancelAnimationFrame(frame)}}
+  return {board,controls,tools,view,restore,dispose(){document.removeEventListener('keydown',locate);observer.disconnect();cancelAnimationFrame(motion);cancelAnimationFrame(frame)}}
 }

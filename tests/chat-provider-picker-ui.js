@@ -511,7 +511,7 @@ async function panelCheck(page){
   assert.deepEqual(violations,[])
   await panel.locator('.la-start').click()
   await page.evaluate(()=>f.speak('Review this'))
-  assert.match(await field.inputValue(),/Review this/)
+  assert.match(await field.textContent(),/Review this/)
   await send.click()
   assert.equal(await page.evaluate(()=>f.sent.length),0)
   await panel.getByText(/choose the coordinator model/i).waitFor()

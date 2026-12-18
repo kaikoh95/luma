@@ -6,7 +6,7 @@ import {composerFiles,checkChatSize,composerMenu} from './agent-files.js'
 import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers,returnedBrowsers,browserMonitor} from '/browser-review.js'
 import {clipboardPanel} from './workspace-clips.js'
 import {mountConductor,wakeLuma} from './conductor.js'
-import {workflowLibrary,referenceSource,mentionField,referenceReceipt,universeReferences} from './workflows.js'
+import {workflowLibrary,bindReferenceNavigation,referenceSource,mentionField,referenceReceipt,universeReferences} from './workflows.js'
 import {modelPicker,providerBadge} from './model-settings.js'
 import {agentPanel} from './agent.js'
 import {liveSessions,resumableSession,ownerRow as belongsToOwner,waitingChats,manualDevice} from './live-sessions.js'
@@ -162,6 +162,7 @@ const references=referenceSource(()=>state,(query,signal)=>api('organizer',query
   if(spaces.ready) available.push({label:'Linked workspace · '+spaces.linkedId,client:linkedUniverse,unlock:universeRuntime.unlock})
   return searchUniverses(available,query,signal)
 })
+bindReferenceNavigation(references)
 references.chats=()=>historyList.map(chat=>({...chat,items:chat.items.filter(item=>ownerRow(item))}))
 const chatRefs=mentionField(input,{references,checkLength:false,buttonHost:$('#composer .flex'),
   enabled:()=>canUseAgent() && ['home','chat'].includes(view),
@@ -2461,7 +2462,7 @@ function pagePatch(){
           devices:()=>state.devices.filter(d=>d.platform!=='web' && !d.shared && d.accountId==='owner'),
           deviceScope:()=>local?spaces.id:state.cloud?.machineId,
           mentionReferences:references,discover,references:id=>(state.workflows||[]).filter(row=>universeReferences(JSON.stringify(row)).includes(id)).map(row=>row.name),
-          classify:id=>api('universe-classify',{id,...(local?{scope:'local'}:{})})})
+          classify:(id,draft)=>api('universe-classify',{id,draft,...(local?{scope:'local'}:{})})})
         universeView.show(universeNodePathId(location.pathname))
       }
       const requested=new URLSearchParams(location.search).get('space')
@@ -3903,7 +3904,8 @@ function modal(title,html){
   dialog.scrollTop=0
   $('#modal').innerHTML=`<div class="modal-head"><h2 id="modal-title">${title}</h2>${small('close','X','Close')}</div><div class="modal-body">${html}<div role="status" class="error" id="modal-error"></div></div>`
   pairingSession=$('#pair-panel,#link-code,#pair-account')?pairingIdentity():null
-  if(!dialog.open) dialog.showModal()
+  if(dialog.open) window.LumaModal.prepare(dialog)
+  else dialog.showModal()
 }
 function close(sync=true){
   if($('#sync-ticket')) $('#sync-ticket').value=''

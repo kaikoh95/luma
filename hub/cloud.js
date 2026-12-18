@@ -609,7 +609,7 @@ export class CloudTasks {
       case 'agent': return hub.agent.handle(self,data,{signal})
       case 'beam': return hub.beams?.handle(self,data)
       case 'localUniverse': return hub.universe.transferLocal(self,data)
-      case 'universeClassify': return hub.universe.classify(self,data.id,data.scope==='local')
+      case 'universeClassify': return hub.universe.classify(self,data.id,data.scope==='local',data.draft)
       case 'universeEnrollment': return hub.universe.enrollment(self,data)
       case 'sessions': return hub.sessions.handle(self,data,{signal})
       case 'inventory': return sessionInventory(hub,self,data,signal)

@@ -385,6 +385,21 @@ try{
   assert.deepEqual(shares.at(-1),{op:'sharePublicNote',text:revised})
   await share.getByRole('button',{name:'Stop sharing'}).click()
   await share.getByText('Sharing stopped.').waitFor()
+  await share.getByRole('button',{name:'Close',exact:true}).click()
+  const linked={id:randomUUID(),text:'@Universe[system;System;Coordinator%20%C2%B7%2084870f4b]',createdAt:new Date().toISOString()}
+  app.hub.data.notes.unshift(linked)
+  app.hub.save()
+  await page.goto(origin+'/notes')
+  const referenceCard=page.locator('article[data-note="'+linked.id+'"]')
+  await referenceCard.locator('.nl-view').click()
+  const documents=[]
+  page.on('request',request=>{if(request.isNavigationRequest()) documents.push(request.resourceType())})
+  await page.locator('.nl-preview .ne-reference').click()
+  await page.getByRole('dialog',{name:'System',exact:true}).waitFor()
+  assert.equal(page.url(),origin+'/universes/system?space=84870f4b')
+  assert.deepEqual(documents,[])
+  await page.goBack()
+  await referenceCard.waitFor()
   assert.deepEqual(errors,[])
   console.log('Desktop Notes passed private drafts, publication, background previews, search, pagination, conflicts, navigation and 320px checks.')
 }finally{

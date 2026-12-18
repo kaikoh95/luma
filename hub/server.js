@@ -524,7 +524,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if (!get && path==='/v1/shares') return hub.share(self,data)
     if(local && !get && path==='/v1/intelligence') return ai.settings(data,metrics)
     if(local && !get && path==='/v1/universe-classify')
-      return hub.universe.classify(baseId,data.id,data.scope==='local')
+      return hub.universe.classify(baseId,data.id,data.scope==='local',data.draft)
     if(local && !get && path==='/v1/universe-enrollment')
       return hub.universe.enrollment(baseId,data)
     if(!get && path==='/v1/beam') return hub.beams.handle(self,data,{local})

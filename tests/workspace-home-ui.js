@@ -56,8 +56,10 @@ async function check({page,refresh,origin,hub,self='mac'}){
   }
 
   // A snapshot refresh must keep keyboard focus and the user's map selection.
+  const height=await map.evaluate(el=>el.offsetHeight)
   await map.locator('.cs-node').first().click()
-  await first.focus()
+  await map.getByRole('dialog').waitFor()
+  assert.equal(await map.evaluate(el=>el.offsetHeight),height)
   await home.evaluate(el=>{
     window.beforeRefresh=[document.activeElement,el.querySelector('.cs-map'),el.querySelector('.cs-node[aria-pressed=true]')]
   })
@@ -73,6 +75,9 @@ async function check({page,refresh,origin,hub,self='mac'}){
     return document.activeElement===button && chart===el.querySelector('.cs-map') &&
       node && node===el.querySelector('.cs-node[aria-pressed=true]')
   }))
+  await map.getByRole('button',{name:'Close',exact:true}).click()
+  assert.equal(await map.getByRole('dialog').count(),0)
+  await first.focus()
   await usage.getByText('All time · 5 requests · 8 model calls').waitFor()
   assert.equal(await chart.locator('.uc-amount').textContent(),'137 tokens')
   assert.equal(await chart.locator('.uc-export').isVisible(),false)

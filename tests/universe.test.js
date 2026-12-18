@@ -4,7 +4,7 @@ import {mkdtemp,rm,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import test from 'node:test'
-import {selectUniverse,universeRuntime} from '../hub/universe.js'
+import {recordLesson,selectUniverse,universeRuntime} from '../hub/universe.js'
 import {universeClient,newUniverse} from '../web/universe-client.js'
 import {createUniverseRecovery,openUniverseGraph,sealUniverseBytes,sealUniverseGraph,universeEncode,universeKey,universeKeyBytes,
   universeOriginalLimit} from '../web/universe-crypto.js'
@@ -204,4 +204,36 @@ test('a linked coordinator uses a one-use account lease and revocation closes st
   await assert.rejects(runtime.enrollment('owner-link',{op:'start',automatic:true}),/sync is paused/)
   assert.throws(verify,/access changed/)
   await assert.rejects(runtime.connection('mac'),/Unlock Universe/)
+})
+
+test('machine scope gates mentions, standing instructions and upstream knowledge, while lines stay visual',()=>{
+  const id=randomUUID(),other=randomUUID(),theme=randomUUID()
+  const graph=newUniverse()
+  graph.entries=[makeEntry({id,machine:'work'}),makeEntry({id:other,themes:[theme]})]
+  graph.edges=[{from:id,to:'theme:'+theme,kind:'arrow'}]
+  const read=(machine,target)=>selectUniverse(graph,'@Universe['+target+']',[],machine)
+  assert.throws(()=>read('personal',id),/unavailable/)
+  assert.equal(read('personal',other).relevant.length,0)
+  assert.equal(read('work',other).relevant[0].id,id)
+  graph.edges[0].kind='line'
+  assert.equal(read('work',other).relevant.length,0)
+  Object.assign(graph.entries[0],{apply:'always',use:'instruction',global:true})
+  assert.equal(read('personal',other).always.length,0)
+  assert.equal(read('work',other).always.length,1)
+})
+
+test('learning updates only the target machine and leaves shared knowledge intact',()=>{
+  const graph={entries:[],themes:[]}
+  const learn=(requestedTarget,text)=>recordLesson(graph,{title:'Build',text,evidence:'Result'},{tags:[]},
+    {requestedTarget,turnId:randomUUID(),chatId:randomUUID()})
+  const shared=learn('mac','General instructions')
+  shared.machine=''
+  const local=learn('mac','Local instructions')
+  const remote=learn('desk','Other instructions')
+  assert.equal(learn('mac','Revised instructions'),local)
+  assert.equal(local.learning.action,'Updated')
+  assert.equal(local.learning.previous,'Local instructions')
+  assert.equal(remote.text,'Other instructions')
+  assert.equal(shared.text,'General instructions')
+  assert.equal(graph.entries.length,3)
 })

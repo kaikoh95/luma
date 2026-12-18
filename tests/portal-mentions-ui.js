@@ -77,6 +77,7 @@ export async function mentions({page,hub,owner,visit,ready,record,portal=false,d
 
   await visit()
   const composer=page.locator(portal?'#text':'#input')
+  const activeComposer=()=>composer.filter({visible:true}).or(page.locator('.lm-chips[contenteditable]:visible'))
   assert.equal(await page.locator(portal?'#agent-mode':'#agent-toggle').count(),0)
   if(portal){
     // A target picker change and a local reference preview are not tasks.
@@ -86,7 +87,7 @@ export async function mentions({page,hub,owner,visit,ready,record,portal=false,d
     await page.locator('[role=option]').filter({hasText:'Desk PC'}).click()
     assert.equal(await target.inputValue(),desk.id)
     assert.deepEqual(lookups,[],'Opening machine suggestions must not load Notes')
-    await composer.fill('')
+    await activeComposer().fill('')
     await target.selectOption('mac')
     await composer.pressSequentially('@note Atlas')
     await page.locator('[role=option]').filter({hasText:'Atlas planning'}).click()
@@ -95,13 +96,13 @@ export async function mentions({page,hub,owner,visit,ready,record,portal=false,d
     await page.getByText(/Keep this note private\./).first().waitFor()
     assert.deepEqual(requests,[])
     assert.deepEqual(turns,[])
-    await composer.fill('')
+    await activeComposer().fill('')
   }
-  await composer.fill('')
+  await activeComposer().fill('')
   await composer.pressSequentially('@tool files.read')
   await page.getByRole('option',{name:/Read text/}).click()
   assert.match(await composer.inputValue(),/^@Tool\[Read text\]/)
-  await composer.press('Backspace')
+  await activeComposer().press('Backspace')
   assert.equal(await composer.inputValue(),'')
   assert.equal(await page.locator('.lm-chip:visible').count(),0)
   const chat='First draft.'
@@ -158,7 +159,7 @@ export async function mentions({page,hub,owner,visit,ready,record,portal=false,d
   await nav('new')
   await page.setViewportSize(phone)
   for(const [query,title,kind] of [['@goal Second',goal,'Goal'],['@schedule Third',schedule,'Schedule']]){
-    await composer.fill('')
+    await activeComposer().fill('')
     await composer.pressSequentially(query)
     await page.getByRole('option').filter({hasText:title}).click()
     const chip=page.locator('.lm-refs:visible .lm-chip:visible').filter({hasText:title})
@@ -169,7 +170,7 @@ export async function mentions({page,hub,owner,visit,ready,record,portal=false,d
     assert(snapshot.endsWith(title+' '+marker+'\n\nLuma references\n'+marker+' →\n'+prompt))
     assert.equal(await page.locator('[data-lm-test]').count(),0)
   }
-  await composer.fill('')
+  await activeComposer().fill('')
   assert.equal(requests.length,3)
   assert.equal(turns.length,2)
 

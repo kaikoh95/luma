@@ -4,7 +4,7 @@ import {chatBeams,chatRemotes} from '/chat-remotes.js'
 import {phonePreview} from '/phone-preview.js'
 import {composerFiles,checkChatSize} from '/agent-files.js'
 import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers,returnedBrowsers,browserMonitor} from '/browser-review.js'
-import {workflowLibrary,referenceSource,mentionField,promptLimit,universeReferences} from '/workflows.js'
+import {workflowLibrary,bindReferenceNavigation,referenceSource,mentionField,promptLimit,universeReferences} from '/workflows.js'
 import {mountConductor,wakeLuma} from '/conductor.js'
 import {workspaceAccounts} from '/workspace-accounts.js'
 import {workspaceAgent,actionDetails,actionNames} from '/workspace-agent.js'
@@ -106,6 +106,7 @@ const references=referenceSource(()=>latest,(query,signal)=>task('organizer',que
     available.push({label:'Linked workspace'+(local?.linkedId?' · '+local.linkedId:''),client:accountUniverse})
   return searchUniverses(available,query,signal)
 })
+bindReferenceNavigation(references)
 references.chats=()=>currentHistory()?chats.list().map(row=>({...row,items:chats.messages(row.id)})):[]
 const chatRefs=mentionField(editor,{references,checkLength:false,buttonHost:$('ask').querySelector('.grow'),
   enabled:()=>!!latest?.agent?.enabled,machine:$('target')})
@@ -1019,7 +1020,7 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
                 open(next)
               }}:undefined,
             link:id=>workspacePath('universes',id),navigate:id=>view.go('universes',true,id),
-            classify:target?id=>task('universeClassify',{id,...(local?{scope:'local'}:{})}):undefined,
+            classify:target?(id,draft)=>task('universeClassify',{id,draft,...(local?{scope:'local'}:{})}):undefined,
             devices:()=>(latest?.devices||[]).filter(d=>d.platform!=='web' && !d.shared && d.accountId==='owner'),
             deviceScope:()=>local?localState.id:target?.pool,
             mentionReferences:references,discover,references:id=>(latest?.workflows||[]).filter(row=>universeReferences(JSON.stringify(row)).includes(id)).map(row=>row.name)})

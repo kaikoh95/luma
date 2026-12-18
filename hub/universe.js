@@ -51,7 +51,9 @@ async function readPrivate(path,max){
   }finally{await file.close()}
 }
 
-export function selectUniverse(graph,text,inherited=[]){
+export function selectUniverse(graph,text,inherited=[],machine=baseId){
+  // Machine scope applies to every path, including explicit and upstream references.
+  graph={...graph,entries:graph.entries.filter(entry=>!entry.machine || entry.machine===machine)}
   const request=taskText(text)
   const ids=new Set(universeReferences(request)),query=words(request.replace(/@Universe\[[^\]]+\]/g,''))
   const inheritedIds=new Set(inherited.map(item=>item.id))
@@ -65,7 +67,7 @@ export function selectUniverse(graph,text,inherited=[]){
     if(!incoming.has(to)) incoming.set(to,[])
     incoming.get(to).push(from)
   }
-  const connected=new Set(incoming.get('intelligence'))
+  const connected=new Set([...(incoming.get('intelligence')||[]),...(incoming.get('machine:'+machine)||[])])
   const seen=new Set([...ids,...inheritedIds])
   const byId=new Map(graph.entries.map(e=>[e.id,e]))
   const groups=new Map()
@@ -88,7 +90,8 @@ export function selectUniverse(graph,text,inherited=[]){
   for(const item of queue) seen.add(item.id)
   // Resolve upstream edges once even when a user draws a cycle.
   for(const item of queue){
-    for(const source of [...(incoming.get(item.id)||[]),...(item.related||[])]){
+    const themeSources=item.themes.flatMap(theme=>incoming.get('theme:'+theme)||[])
+    for(const source of [...(incoming.get(item.id)||[]),...themeSources,...(item.related||[])]){
       for(const id of groups.get(source)||[source]){
         const entry=byId.get(id)
         if(!entry || seen.has(id) || entry.use==='instruction') continue
@@ -114,8 +117,9 @@ export function joinUniverse(context){
 export function recordLesson(graph,value,{theme,tags},row){
   const title=universeName(value.title),text=value.text.trim()
   const normalize=value=>value.normalize('NFKC').toLowerCase().replace(/\s+/gu,' ').trim()
-  if(!title.trim() || graph.entries.some(entry=>normalize(entry.text)===normalize(text))) return
-  const prior=graph.entries.find(entry=>normalize(entry.title)===normalize(title))
+  const machine=row.requestedTarget||baseId
+  if(!title.trim() || graph.entries.some(entry=>(!entry.machine || entry.machine===machine) && normalize(entry.text)===normalize(text))) return
+  const prior=graph.entries.find(entry=>normalize(entry.title)===normalize(title) && entry.machine===machine)
   // Never overwrite a person's edit or promote learned text to an instruction.
   if(prior && (!prior.learning || prior.learning.edited || prior.use!=='reference' || prior.original)) return
   const date=new Date().toISOString()
@@ -133,7 +137,7 @@ export function recordLesson(graph,value,{theme,tags},row){
   }
   const entry={id:randomUUID(),title,text,learning,source,createdAt:date,kind:'Note',tags,
     design:planetDesigns[graph.entries.length%planetDesigns.length],themes:group?[group.id]:[],
-    use:'reference',apply:'relevant',scope:'',related:[],machine:''}
+    use:'reference',apply:'relevant',scope:'',related:[],machine}
   graph.entries.push(entry)
   return entry
 }
@@ -293,7 +297,7 @@ export function universeRuntime(hub,cloud,{fetcher=fetch,keychain}={}){
       for(const space of spaces){
         const localIds=new Set(space.graph.entries.map(e=>e.id))
         const scoped=request.replace(/@Universe\[([a-f0-9-]{36})(?:;[^\]\r\n]*)?\]/gi,(token,id)=>localIds.has(id)?token:'')
-        const {explicit,always,relevant}=selectUniverse(space.graph,scoped,inherited)
+        const {explicit,always,relevant}=selectUniverse(space.graph,scoped,inherited,machine)
         chosen.push(...[...explicit,...always].map(entry=>({entry,space,required:true})),
           ...relevant.map(entry=>({entry,space,required:false})))
       }
@@ -383,11 +387,16 @@ export function universeRuntime(hub,cloud,{fetcher=fetch,keychain}={}){
     if(sensitive([theme,...tags].join('\n'))) return
     return {theme,tags}
   }
-  async function classify(self,id,useLocal=false){
-    if(!universeId.test(id)) throw new Problem(400,'Choose a Universe entry.')
+  async function classify(self,id,useLocal=false,draft){
+    if(draft && (typeof draft.title!=='string' || typeof draft.text!=='string' ||
+      draft.title.length>120 || draft.text.length>1800 || self!==baseId && !owner(self)))
+      throw new Problem(400,'Review the entry before requesting suggestions.')
+    if(!draft && !universeId.test(id)) throw new Problem(400,'Choose a Universe entry.')
     const {graph:root,verify}=await opened(self,useLocal && (self===baseId || owner(self)))
-    const graph=[root,...(root.universes||[])].find(g=>g.entries.some(e=>e.id===id))||root
-    const entry=graph.entries.find(row=>row.id===id)
+    const graph=draft?(draft.space?root.universes?.find(g=>g.id===draft.space):root):
+      [root,...(root.universes||[])].find(g=>g.entries.some(e=>e.id===id))
+    if(!graph) throw new Problem(404,'This Universe is unavailable.')
+    const entry=draft?{title:draft.title,text:draft.text,tags:[]}:graph.entries.find(row=>row.id===id)
     if(!entry) throw new Problem(404,'This Universe entry is unavailable.')
     const summary={title:entry.title,text:entry.text.slice(0,1800),themes:graph.themes.slice(0,25).map(theme=>theme.title),tags:entry.tags}
     if(sensitive(JSON.stringify(summary))) throw new Problem(400,'Review the entry for sensitive data before requesting suggestions.')

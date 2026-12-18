@@ -1171,8 +1171,9 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
   const root=element('section',null,'browser-library chat-library')
   const dialog=host.closest('dialog')
   const header=libraryHeader('browsers',dialog?create:null),add=header.querySelector('.library-create')
-  const blank=libraryBlank('browsers'),title=blank.querySelector('h2'),emptyTitle=title.textContent
-  if(!dialog) blank.querySelector(':scope > p')?.remove()
+  const blank=dialog?libraryBlank('browsers'):element('div',null,'library-blank bl-launcher')
+  if(dialog) blank.querySelector('h2').textContent='Start a browser'
+  else blank.append(element('h2','Open a browser'))
   const form=element('form',null,'bl-start'),prefix='bl-'+(++descriptionId)
   form.id=prefix
   form.noValidate=true
@@ -1277,7 +1278,6 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
     blank.hidden=!!panel || !!dialog && !!available && !expanded && !!(rows.length || current)
     if(dialog) header.hidden=!!panel || !blank.hidden
     add?.setAttribute('aria-expanded',String(!blank.hidden))
-    title.textContent=rows.length || dialog?'Start a browser':emptyTitle
     list.hidden=!!panel || !rows.length
     const ready=machines.some(m=>m.online)
     const choice=machines.find(m=>m.id===target)

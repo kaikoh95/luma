@@ -975,3 +975,24 @@ details.agent-activity>summary:focus-visible{outline:2px solid var(--teal);outli
 .settings-section>summary{cursor:pointer;padding:14px 0;font-weight:550}
 .settings-section[open]{padding-bottom:16px}
 #workspace-preferences>header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+
+/* Shared preview, editor and confirmation dialog shell. */
+dialog::backdrop{background:#0b191966;backdrop-filter:blur(5px)}
+dialog.luma-dialog,dialog.luma-modal{border-radius:20px;box-shadow:0 18px 70px #08181740}
+dialog.luma-dialog,dialog.luma-modal{--modal-pad:clamp(16px,4vw,26px);background:var(--surface,#fff);color:var(--ink);border:1px solid var(--line)}
+dialog.luma-modal .luma-modal-head,dialog.luma-dialog .luma-modal-head{
+  display:flex;flex-shrink:0;height:auto;align-items:center;flex-wrap:nowrap;gap:6px;min-width:0;text-align:start;
+  padding:12px 14px 12px var(--modal-pad,24px);margin:0;border-bottom:1px solid var(--line)
+}
+.luma-modal-title{flex:1;min-width:0;overflow-wrap:anywhere;font-size:13px;color:var(--dim)}
+dialog .luma-modal-head :is(h2,strong){flex:1;min-width:0;overflow-wrap:anywhere;margin:0;font-size:17px;letter-spacing:-.03em;line-height:1.4;color:var(--ink);font-weight:620}
+dialog .luma-modal-head button.luma-dismiss{
+  display:grid;flex:none;place-items:center;width:40px;min-width:40px;height:40px;min-height:40px;
+  margin:0;padding:0;border:0;border-radius:11px;box-shadow:none;background:transparent;color:var(--dim)
+}
+dialog .luma-modal-head button.luma-dismiss:hover{background:var(--paper);color:var(--ink)}
+dialog .luma-modal-head .luma-dismiss svg{width:18px;height:18px;margin:0;fill:none;stroke:currentColor}
+dialog.luma-modal button.luma-modal-action{display:inline-flex;align-items:center;justify-content:center;
+  font:inherit;font-weight:560;color:var(--teal);padding:7px 13px;border:1px solid var(--line);
+  background:var(--surface,#fff);border-radius:11px;min-height:38px;white-space:nowrap}
+dialog.luma-modal button.luma-modal-action:hover{background:var(--mint)}

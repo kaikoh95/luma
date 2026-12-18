@@ -58,6 +58,11 @@ try{
     const actions=()=>page.evaluate(()=>events)
     assert.equal(await picker.inputValue(),'studio')
     await check()
+    const launcher=page.locator('.bl-launcher')
+    const card=await launcher.boundingBox(),bounds=await root.boundingBox()
+    assert(Math.abs(card.x-bounds.x)<2 && Math.abs(card.width-bounds.width)<2)
+    assert((await launcher.locator('h2').boundingBox()).y-card.y<28)
+    if(process.env.LUMA_SHOTS) await root.screenshot({path:process.env.LUMA_SHOTS+'/browsers-'+(portal?'phone':'desktop')+'.png'})
     assert.equal(await add.count(),0)
     assert(await url.isVisible())
     for(const address of ['http://example.org','https://example.org?code=example','example.org#access_token=example','example.org?%74oken=test','https://user@example.org',

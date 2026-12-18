@@ -100,10 +100,10 @@ export function viewNoteButton(row,note,{edit,copy,status,blocked,load,publishV1
     editNote.append(make('span','',versions?'Edit draft':'Edit'))
     const dismiss=button('Close preview','dismiss',close,'clear')
     dismiss.autofocus=true
-    const title=make('div','title',make('h2','','Note preview'))
     const copyNote=action('Copy','copy',(_,event)=>copy(shown,event))
-    const head=make('div','bar',title,copyNote,editNote,dismiss)
-    dialog.append(head)
+    const {head,name:title}=window.LumaModal.header(dialog,'Note preview',{actions:[copyNote,editNote],dismiss})
+    head.classList.add('nl-bar')
+    title.classList.add('nl-title')
     if(versions){
       const message=make('span','revision-status','Private to your notebook')
       message.setAttribute('role','status')
@@ -128,6 +128,7 @@ export function viewNoteButton(row,note,{edit,copy,status,blocked,load,publishV1
         toggle.setAttribute('aria-label',label)
         message.textContent=!published?'Private to your notebook':'Last published version'
       })
+      toggle.classList.add('luma-modal-action')
       dialog.append(make('div','revisions',message,toggle))
     }
     row.append(dialog)
@@ -211,7 +212,7 @@ export function openNoteShare(host,{request,trigger,onClose}){
   const panel=document.createElement('dialog')
   panel.className='nl-share-dialog'
   panel.setAttribute('aria-label','Share note')
-  panel.innerHTML='<h3>Share note</h3><p>Anyone with the link can read this snapshot. Your files and future edits stay private.</p>'+
+  panel.innerHTML='<p>Anyone with the link can read this snapshot. Your files and future edits stay private.</p>'+
     '<label hidden>Public link<input readonly></label><p role="status"></p><div class="nl-share-actions">'+
     '<button type="button" data-retry hidden>Retry</button><button type="button" data-copy hidden>Copy link</button>'+
     '<button type="button" data-revoke hidden>Stop sharing</button><button type="button" data-share class="nl-share-primary">Create public link</button>'+
@@ -247,6 +248,7 @@ export function openNoteShare(host,{request,trigger,onClose}){
     }finally{busy=false;if(panel.open) show()}
   }
   get('close').onclick=()=>panel.close()
+  window.LumaModal.header(panel,'Share note',{dismiss:get('close')})
   panel.addEventListener('keydown',event=>event.stopPropagation())
   panel.onclose=()=>{
     panel.remove()

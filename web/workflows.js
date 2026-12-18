@@ -527,6 +527,24 @@ function diagramDevices(state){
   return (state?.devices||[]).filter(d=>d.platform!=='web' && !d.shared && d.accountId==='owner')
 }
 
+let workspaceReferences
+// Only the two authenticated shells install this handler. Keep private deep
+// links in the current history so the dashboard keeps its in-memory session.
+export function bindReferenceNavigation(references){
+  workspaceReferences=references
+  document.addEventListener('click',event=>{
+    const link=event.target.closest?.('a.ne-reference,a.lm-mark,.lm-inspect a,.lm-preview a')
+    if(!link || event.defaultPrevented || event.button!==0) return
+    const url=new URL(link.href)
+    if(url.origin!==location.origin || !/^\/(workspace\/)?(universes\/[a-z0-9-]+|notes\/[a-f0-9-]+|remotes\/beams)$/.test(url.pathname)) return
+    event.preventDefault()
+    event.stopPropagation()
+    for(const panel of document.querySelectorAll('dialog[open]:is(.nl-preview,.lm-inspect,.lm-preview)')) panel.close()
+    history.pushState(null,'',url.pathname+url.search)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  },true)
+}
+
 export function referenceSource(state,loadNotes,searchUniverse){
   const source=()=>{
     const s=state()
@@ -687,12 +705,12 @@ function referenceDestination(row){
     return prefix+'/notes/'+row.id
 }
 
-export async function inspectReference(match,references){
+export async function inspectReference(match,references=workspaceReferences){
   const dialog=element('dialog',null,'lm-refs lm-inspect')
-  const title=element('strong',referenceLabel(match)),body=element('p','Loading…')
-  const close=action('Close',()=>dialog.close(),'lm-trigger')
+  const body=element('p','Loading…')
+  window.LumaModal.header(dialog,referenceLabel(match))
   const controller=new AbortController()
-  dialog.append(title,body,close)
+  dialog.append(body)
   document.body.append(dialog)
   dialog.onclose=()=>{controller.abort();dialog.remove()}
   dialog.showModal()
@@ -714,7 +732,7 @@ export async function inspectReference(match,references){
     if(href){
       const link=element('a','Open original')
       link.href=href
-      close.before(link)
+      dialog.append(link)
     }
   }catch{body.textContent='This reference is unavailable.'}
 }
@@ -894,6 +912,8 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
     if(!keys.length){
       const was=chips.isContentEditable
       chips.removeAttribute('contenteditable')
+      chips.removeAttribute('role')
+      chips.removeAttribute('aria-label')
       chips.replaceChildren()
       field.classList.remove('lm-storage')
       if(was && focused) field.focus({preventScroll:true})
@@ -966,7 +986,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
     refresh()
   }
   function changed(at){
-    field.focus({preventScroll:true})
+    target().focus({preventScroll:true})
     field.setSelectionRange(at,at)
     field.dispatchEvent(new Event('input',{bubbles:true}))
   }
@@ -1127,7 +1147,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
     }else present(matches)
   }
   function open(kind=''){
-    field.focus()
+    target().focus()
     suggest(field.selectionStart,field.selectionEnd,kind)
   }
   function change(event){

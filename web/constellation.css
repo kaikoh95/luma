@@ -55,7 +55,7 @@
   background-size:97px 89px,181px 157px,139px 143px;
   mask-image:linear-gradient(180deg,transparent,#000 30%,#000 80%,#0005)
 }
-.cs-summary,.cs-legend,.cs-legend span,.cs-info{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px}
+.cs-summary,.cs-legend,.cs-legend span{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px}
 .cs-map .cs-summary{padding:16px 20px 0;justify-content:space-between;color:var(--shade);font-size:12px;line-height:18px}
 .cs-total{font-weight:600;letter-spacing:-.01em}
 .cs-legend span{gap:6px}
@@ -113,8 +113,6 @@
 .cs-map .cs-muted{opacity:.28}
 .cs-map .cs-node.cs-muted{opacity:.7}
 .cs-map .cs-node.cs-muted:is(:hover,:focus-visible){opacity:1}
-.cs-map .cs-info{border-top:1px solid color-mix(in srgb,var(--orbit) 20%,transparent);overflow-wrap:anywhere;gap:4px 14px;padding:12px 20px;color:var(--shade);background:var(--sky)}
-.cs-map .cs-info strong{color:var(--text)}
 .cs-map [hidden]{display:none!important}
 @container constellation (width < 410px){
   .cs-map .cs-summary{padding:12px 12px 0;gap:5px 12px}
@@ -132,3 +130,12 @@
   .cs-map .cs-wires path{stroke:CanvasText}
   .cs-map .cs-node[aria-pressed=true]{outline:2px solid Highlight}
 }
+.cs-map .cs-node-dialog{
+  width:min(430px,calc(100vw - 32px));padding:0;border:1px solid var(--line);border-radius:20px;
+  color:var(--ink);background:var(--surface,#fff);box-shadow:0 16px 56px #0003;overflow-wrap:anywhere
+}
+.cs-node-dialog::backdrop{background:#06151988;backdrop-filter:blur(5px)}
+.cs-node-body{padding:clamp(16px,4vw,24px)}
+.cs-node-dialog .cs-icon{width:48px;height:48px}
+.cs-node-dialog .cs-art{width:40px;height:40px;fill:none;stroke:none}
+.cs-node-body p{margin:8px 0 0}

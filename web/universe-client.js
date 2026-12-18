@@ -166,12 +166,24 @@ export function universeClient(storage){
       throw error
     }
   }
+  function organize(graph,input){
+    const {newTheme,...data}=input
+    if(newTheme){
+      let group=graph.themes.find(t=>t.title.toLowerCase()===newTheme.toLowerCase())
+      if(!group){
+        group={id:crypto.randomUUID(),title:newTheme}
+        graph.themes.push(group)
+      }
+      data.themes=[...new Set([...data.themes,group.id])]
+    }
+    return data
+  }
   function add(input,file,{unique=false}={}){
     const id=crypto.randomUUID()
     return withOriginal(file,id,(graph,original,files)=>{
       if(unique && graph.entries.some(entry=>entry.kind===input.kind && entry.title===input.title && entry.text===input.text))
         throw Error('This entry is already in the destination Universe.')
-      const entry={...input,id,design:planetDesigns[crypto.getRandomValues(new Uint32Array(1))[0]%planetDesigns.length],
+      const entry={...organize(graph,input),id,design:planetDesigns[crypto.getRandomValues(new Uint32Array(1))[0]%planetDesigns.length],
         ...(original?{original,files}:{}),createdAt:new Date().toISOString()}
       graph.entries.push(entry)
       return entry
@@ -191,7 +203,9 @@ export function universeClient(storage){
         if(entry.original) entry.files=[...(entry.files||[]),original,...files]
         else Object.assign(entry,{original,files})
       }
-      Object.assign(entry,input)
+      const data=organize(graph,input)
+      if(graph.layout && JSON.stringify(data.themes)!==JSON.stringify(entry.themes)) delete graph.layout[id]
+      Object.assign(entry,data)
     })
   }
   async function original(id,fileId){

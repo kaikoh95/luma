@@ -115,6 +115,53 @@
   },true)
   for(const type of ['lumaFocus','lumaHistory','lumaSidebar']) window.addEventListener(type,keyboardFocus)
 
+  // Shared native dialog chrome. Keep form ownership, focus and cancel
+  // handlers with the feature, including editors that can veto dismissal.
+  function closeButton(button,label='Close'){
+    if(!button.form) button.type='button'
+    button.classList.add('luma-dismiss')
+    button.setAttribute('aria-label',label)
+    button.title=label
+    button.innerHTML='<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m6 6 12 12M6 18 18 6"/></svg>'
+    return button
+  }
+  function header(dialog,title,{actions=[],dismiss,subtitle,icon}={}){
+    const head=document.createElement('header'),name=document.createElement('div')
+    head.className='luma-modal-head'
+    name.className='luma-modal-title'
+    const heading=document.createElement('h2')
+    heading.textContent=title
+    name.append(heading)
+    if(subtitle) name.append(subtitle)
+    if(icon) head.append(icon)
+    const close=dismiss||document.createElement('button')
+    if(!dismiss) close.onclick=()=>dialog.requestClose?dialog.requestClose():dialog.close()
+    head.append(name,...actions,closeButton(close,close.getAttribute('aria-label')||'Close'))
+    dialog.classList.add('luma-modal')
+    dialog.prepend(head)
+    return {head,name,close}
+  }
+  // Keep form ownership and existing close handlers, including method=dialog.
+  function prepare(panel){
+    panel.classList.add('luma-dialog')
+    const head=panel.querySelector(':scope > :is(header,.modal-head,.dialog-head,.toolbar,.ar-chat-heading,.cr-header,.auto-bar,.wf-top),:scope > #modal > .modal-head,:scope > form > header')
+    if(!head || head.classList.contains('luma-modal-head')) return
+    const dismiss=[...head.querySelectorAll('button')].find(button=>
+      button.dataset.do==='close' || /^Close(?:$| )/i.test(button.getAttribute('aria-label')||button.title||button.textContent.trim()))
+    if(!dismiss) return
+    head.classList.add('luma-modal-head')
+    closeButton(dismiss,dismiss.getAttribute('aria-label')||dismiss.title||'Close')
+  }
+  window.LumaModal=Object.freeze({header,prepare})
+  document.addEventListener('beforetoggle',event=>{
+    if(event.newState==='open' && event.target instanceof HTMLDialogElement) prepare(event.target)
+  },true)
+  if(!('onbeforetoggle' in HTMLDialogElement.prototype)){
+    new MutationObserver(records=>{
+      for(const {target} of records) if(target instanceof HTMLDialogElement && target.open) prepare(target)
+    }).observe(document,{subtree:true,attributeFilter:['open']})
+  }
+
   // All surfaces load this script before their dialogs (including dynamically
   // created ones). Dialog backgrounds and padding share the same event target.
   // Decide on click, after both pointer events, so the tap can't reach a control

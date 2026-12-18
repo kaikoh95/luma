@@ -341,7 +341,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
         <button type="button" class="ne-btn ne-undo" hidden>Undo insertion</button>
         <button type="button" class="ne-btn ne-return-audio" hidden>Show recorder</button>
         <button type="button" class="ne-btn ne-return-source" hidden>Show transcript</button>
-        <p>Type <kbd>/</kbd> to record, review a transcript or insert content.</p>
+        <p>Use <kbd>/</kbd> or <kbd>@</kbd> for special insertions.</p>
       </div>
       <details class="ne-write" hidden>
         <summary>
