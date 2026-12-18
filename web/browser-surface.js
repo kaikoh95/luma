@@ -140,21 +140,23 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
     if(choice.parentNode!==host) host.append(choice)
     choice.classList.remove('bs-search','bs-edit')
   }
-  function clear(){
+  function clear(keepToolbar=false){
     viewId=searchTarget=undefined
     clearTimeout(timeout)
     clearTimeout(poll)
     resetChoice()
     page.replaceChildren()
+    if(keepToolbar) return
     reader.hidden=zoom.hidden=movement.hidden=search.hidden=true
     tabName.hidden=false
     nav.hidden=true
     refresh.hidden=false
   }
-  function placeholder(){
+  function placeholder(height){
     const skeleton=make('div','bs-placeholder')
     skeleton.setAttribute('aria-hidden','true')
-    skeleton.append(make('div',''),make('div',''))
+    if(height) skeleton.style.height=height+'px'
+    skeleton.append(make('div',''))
     page.replaceChildren(skeleton)
   }
   function expire(){
@@ -407,8 +409,10 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
     if(retain){
       for(const button of viewport.querySelectorAll('button')) button.disabled=true
     }else{
-      clear()
-      placeholder()
+      // Keep the previous frame's footprint, but discard its expired controls.
+      const height=viewport && page.getBoundingClientRect().height
+      clear(!!viewport)
+      placeholder(height)
     }
     refresh.disabled=true
     address.readOnly=true

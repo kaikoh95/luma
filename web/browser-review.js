@@ -864,7 +864,7 @@ export function browserIndex(state,threads,turns,disabledReason=''){
 function siteError(status){
   if(!Number.isInteger(status) || status<400 || status>599) return
   if(status===401) return ['Sign-in required','Open the site in your usual browser to sign in privately.']
-  if(status===403) return ['The site refused access','Changing Mac permissions won’t help. Try opening the site in your usual browser.']
+  if(status===403) return ['The site refused access','Copy the site address and try opening it in your usual browser.']
   if(status===404) return ['Page not found','Check the address or try the site’s home page.']
   if(status===429) return ['Too many requests','Wait a little before trying this site again.']
   if(status>=500) return ['The site is having trouble','Try again later or open a different site.']
@@ -873,13 +873,15 @@ function siteError(status){
 
 // Keep the tab and its command surface alive through ordinary state updates.
 // Only a successful task submission can add its turn to chat history.
-function manualTab(host,ref,{call,refresh,promote,leave,edit,continueChat}){
+function manualTab(host,ref,{call,refresh,promote,leave,create,edit,continueChat}){
+  host.classList.add('bl-opening')
   const stop=new AbortController()
   const top=element('div',null,'br-heading')
   const title=element('strong','Opening browser…','br-mode')
   const back=element('button','All browsers','br-toggle'),close=element('button','Close tab','br-toggle')
   const actions=element('div',null,'br-actions')
-  actions.append(back,close)
+  const add=element('button','New browser','br-toggle')
+  actions.append(back,add,close)
   top.append(title,actions)
   const info=element('p','Connecting to this tab…','bl-status')
   info.role='status'
@@ -905,7 +907,7 @@ function manualTab(host,ref,{call,refresh,promote,leave,edit,continueChat}){
     hand.disabled=busy || reading || !prompt.value.trim()
     prompt.readOnly=busy
     close.disabled=busy
-    back.disabled=busy
+    back.disabled=add.disabled=busy
     retry.disabled=copy.disabled=again.disabled=approve.disabled=busy
   }
   const send=(op,data={},signal)=>call('sessions',{op,...ref,...data},
@@ -1086,6 +1088,7 @@ function manualTab(host,ref,{call,refresh,promote,leave,edit,continueChat}){
       again.hidden=false
     }finally{
       busy=false
+      host.classList.remove('bl-opening')
       if(active()){update();resume();refresh()}
     }
   }
@@ -1102,6 +1105,7 @@ function manualTab(host,ref,{call,refresh,promote,leave,edit,continueChat}){
   }
   close.onclick=()=>void check('stop')
   back.onclick=leave
+  add.onclick=create
   again.onclick=()=>void check()
   approve.onclick=()=>respond('approve')
   void check()
@@ -1127,7 +1131,10 @@ export function mountBrowsers(host,data,{discover,call,refresh,open,promote,sett
     panel.setAttribute('aria-label','Browser tab')
     library.show(panel)
     activeTab?.(true)
-    active=manualTab(panel,ref,{call,refresh,promote,leave,continueChat,edit(){
+    active=manualTab(panel,ref,{call,refresh,promote,leave,continueChat,create(){
+      leave()
+      library.edit('')
+    },edit(){
       leave()
       library.edit(address)
     }})
@@ -1201,7 +1208,7 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
   inputs.append(field('Machine',machine,'-machine'),field('Website',address,'-url'),submit)
   const hint=element('p')
   const engine=element('strong')
-  hint.append(engine,'Open a public HTTPS page. Keep private links out.')
+  hint.append(engine,'Use public HTTPS links only.')
   hint.id=prefix+'-hint'
   const alert=element('p',null,'bl-alert'),setup=element('button','Open Settings','bl-settings')
   alert.role='alert'
@@ -1285,7 +1292,7 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
     const {preferred,selected:app}=selected && choice.browserInfo || {}
     const description=!app?(preferred?preferred+' can’t run in Luma. Use Remotes → Desktops or install a supported browser. ':''):
       (app===preferred?app+' · Machine default':preferred?app+' · '+preferred+' can’t run in Luma':app)+
-      ' · Separate browsing profile. '
+      '. Opens inside Luma with a separate profile. '
     if(engine.textContent!==description) engine.textContent=description
     inputs.hidden=hint.hidden=!!panel || !available
     if(add){add.hidden=inputs.hidden;add.disabled=pending}

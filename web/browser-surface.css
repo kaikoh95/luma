@@ -3,7 +3,7 @@
 #chat-remote-dialog .br-mode small{font-weight:500;color:var(--dim)}
 #chat-remote-dialog .bl-tab .br-actions{flex:0 1 auto}
 #chat-remote-dialog .bl-tab .br-heading button.br-toggle{flex:1 1 auto}
-#chat-remote-dialog .bl-tab .bs-page:not(.bs-zoom) .bs-photo{
+#chat-remote-dialog .bl-tab .bs-page:not(.bs-zoom) :is(.bs-photo,.bs-placeholder){
   max-width:max(440px,calc((96dvh - 264px)*16/9))
 }
 @container browser-review (max-width:520px){
@@ -19,10 +19,9 @@
 .br-surface [hidden]{display:none!important}
 .br-surface :is(.bs-choice:empty,.bs-page:empty,.bs-status:empty){display:none}
 .br-surface .bs-page{display:grid;grid-template-columns:minmax(0,1fr)}
-.bs-placeholder{display:grid;gap:10px}
+.bs-placeholder{display:grid;width:100%;aspect-ratio:16/10;max-height:calc(72dvh + 2px)}
+.br-surface[aria-busy=true]:has(.bs-placeholder) .bs-status{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 .bs-placeholder div{border-radius:14px;background:linear-gradient(105deg,var(--line) 32%,var(--surface) 50%,var(--line) 68%);background-size:240% 100%;opacity:.6}
-.bs-placeholder div:first-child{aspect-ratio:16/10;max-height:72dvh}
-.bs-placeholder div:last-child{min-height:42px}
 @media(prefers-reduced-motion:no-preference){.bs-placeholder div{animation:bs-load 1.6s linear infinite}}
 @keyframes bs-load{to{background-position:-170% 0}}
 .bs-viewport,.bs-choice{

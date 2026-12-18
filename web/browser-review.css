@@ -130,7 +130,7 @@ dialog.br-expanded .br-frame img{width:auto;min-width:100%;max-width:none}
 .browser-library{container:browser-library / inline-size}
 .browser-library [hidden]{display:none!important}
 .browser-library .library-blank{padding:clamp(20px,10dvh,140px) 0 24px}
-.browser-library:has(.cl-list:not([hidden])) .library-blank{padding-top:4px}
+.browser-library:has(.cl-list:not([hidden])) .library-blank:not(.bl-launcher){padding-top:4px}
 .browser-library:has(.cl-list:not([hidden])) .library-blank>svg{display:none}
 .bl-start{
   display:grid;justify-items:center;gap:9px;width:min(100%,780px);min-width:0;
@@ -142,7 +142,7 @@ dialog.br-expanded .br-frame img{width:auto;min-width:100%;max-width:none}
 }
 .browser-library .library-blank.bl-launcher{
   display:grid;grid-template-columns:minmax(0,1fr);justify-items:stretch;align-content:start;gap:14px;
-  text-align:start;min-height:0;width:100%;max-width:none;padding:clamp(16px,2vw,22px);margin:0 0 16px;
+  text-align:start;min-height:0;width:100%;max-width:none;box-sizing:border-box;padding:clamp(16px,2vw,22px);margin:0 0 16px;
   background:var(--surface,#fff);border:1px solid var(--line);border-radius:18px
 }
 .browser-library .bl-launcher h2{margin:0;text-align:start;font-size:17px}
@@ -200,6 +200,8 @@ dialog.br-expanded .br-heading{position:sticky;top:0;z-index:5;background:var(--
 .bl-reason{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;color:var(--ink);font-size:16px}
 .bl-reason span{font-weight:600;font-size:12px;background:var(--mint);color:color-mix(in srgb,var(--teal),var(--ink) 18%);padding:4px 9px;border-radius:8px}
 .bl-tab>.bl-status{margin:0;color:var(--library-copy)}
+.bl-tab.bl-opening>.bl-status{min-height:40px;display:flex;align-items:center}
+.bl-tab.bl-opening::after{content:'';width:100%;aspect-ratio:16/10;max-height:72dvh;border-radius:14px;background:var(--line)}
 .bl-tab>.bl-status:empty{display:none}
 .bl-tab>.br-toggle{justify-self:start}
 .bl-tab .bl-task{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
@@ -285,7 +287,7 @@ main[data-view=list] #chat-remotes:has(.live-stage):not(:has(.expanded,dialog[op
   height:24dvh;border-radius:12px;background:linear-gradient(125deg,var(--mint),var(--surface))
 }
 #chat-remotes .br-frame{max-width:120dvh;margin-inline:auto}
-#chat-remotes .bs-page:not(.bs-zoom) .bs-photo{max-width:115dvh;margin-inline:auto}
+#chat-remotes .bs-page:not(.bs-zoom) :is(.bs-photo,.bs-placeholder){max-width:115dvh;margin-inline:auto}
 #chat-remotes .br-result+.br-result{margin-top:8px}
 #chat-remotes #live-assist:not(.expanded){width:100%;margin:0;max-height:none}
 #chat-remotes .br-panel button{cursor:pointer}
