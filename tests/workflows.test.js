@@ -120,7 +120,7 @@ test('missed word limit stops after three revisions and leaves no saved note',as
 
 
 test('spoken device names resolve uniquely and ambiguous requests stay unsent',async t=>{
-  const {hub,owner,other}=setup(t)
+  const {hub,owner,other}=setup(t,{hostPlatform:'macos'})
   assert.equal((await hub.ask('mac',{text:'Set a timer for 8 minutes on my Windows'})).job,null)
   assert.equal((await hub.ask('mac',{text:'Note meeting on my Mac',target:owner})).job.value,'meeting on my Mac')
   assert.equal((await hub.ask(owner,{text:'On B, note tea'})).job.target,other)

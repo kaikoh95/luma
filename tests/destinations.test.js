@@ -11,7 +11,7 @@ function fixture(t,think=null) {
   const dir=mkdtempSync(join(tmpdir(),'luma-destinations-'))
   t.after(()=>rmSync(dir,{recursive:true,force:true}))
   const calls=[]
-  const reopen=()=>new Hub(dir,{think,catalog:{apps:['Safari','Notes'],browsers:['Safari']},
+  const reopen=()=>new Hub(dir,{hostPlatform:'macos',think,catalog:{apps:['Safari','Notes'],browsers:['Safari']},
     execute:async action=>{calls.push(action);return {ok:true,result:'Fixture receipt'}}})
   const hub=reopen()
   const goals=hub.goalRunner=new Goals(hub)
