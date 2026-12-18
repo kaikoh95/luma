@@ -35,6 +35,8 @@ jobs:
         run: |
           npm run build:cloud
           ./node_modules/.bin/wrangler deploy --no-autoconfig --dry-run
+      - name: Install browser for portal and desktop tests
+        run: ./node_modules/.bin/playwright install --with-deps chromium
       - name: Test portal and relay
         working-directory: site
         run: node --test *.test.js
@@ -42,7 +44,6 @@ jobs:
         run: npm test
       - name: Test desktop and portal browser sessions
         run: |
-          ./node_modules/.bin/playwright install --with-deps chromium
           node tests/browser-start-ui.js
           node tests/browser-library-ui.js
           node tests/browser-surface-ui.js
