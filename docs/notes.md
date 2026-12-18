@@ -51,15 +51,18 @@ If the note changes on another device while you choose a line, refresh before co
 1. Tell everyone how the recording and any transcript will be used. Proceed only with their permission.
 2. Choose **Record audio** for your microphone. On a supported browser, choose **Record screen** for a tab, window or display. Pick any supported combination of screen video, shared audio and microphone. To capture a meeting without video, turn off screen video and choose shared audio. Enable audio in the browser picker too. A tab or system source can capture playback even with headphones. Availability depends on the operating system, browser and selected source. Confirm permission, then start recording.
 3. Choose **Insert timestamp** to mark a point in the note. You can also pause and resume. Capture can continue while using another app or tab, but a browser or device may suspend it.
-4. Choose **Stop recording** and check the file on the device that started the recording. Luma suggests a dated filename with a unique suffix. The browser requests a download automatically. If the file is missing, leave the note open, allow downloads and choose **Download audio** or **Download video**. In the Mac app, check **Movies → Luma Recordings** and use **Save recording** to retry.
+4. Choose **Stop recording** and review playback. In the owner notebook, **Add to note** saves a recording at the insertion point with its draft transcript. Choose **Download** or **Save recording** for a separate copy. If saving fails, keep the review open and retry. Luma checks how much arrived before continuing.
+5. Move the caret and use **/Record audio** or **/Record screen** again. Each recording has separate playback, download, transcript and removal controls. You can attach up to 10 files per note, 32 MiB each.
 
-For longer meetings, **Choose save file** in a supported browser streams to a new, empty file as you record. Pick a local folder outside cloud sync. Wait for confirmation after stopping. This path skips the automatic download. Without a chosen file, capture stops near 64 MiB. Video can reach that limit within minutes. Both modes stop after two hours or earlier if storage runs low.
+If a phone browser lacks screen capture, use its system screen recorder, then **/Add saved recording**. In the Mac app, **/Record screen** opens the entire display picker. After stopping, use **/Add saved recording** to choose the file in **Movies → Luma Recordings**.
+
+For longer meetings, **Choose save file** in a supported browser streams to a new, empty file as you record. Pick a local folder outside cloud sync. Wait for confirmation after stopping. For recording directly into Notes, capture stops near the attachment limit. Longer files can stay on disk. Video can reach that limit within minutes. Both modes stop after two hours or earlier if storage runs low.
 
 During playback, select an inserted timestamp and choose **Jump**. Use **Back 10 seconds** to replay a detail or adjust **Speed**. Seeking depends on the playable range of the recording. Playback never starts automatically. The marker list belongs to this take and clears when you discard it. Any timestamps inserted into saved note text remain as text.
 
 ### Recover an interrupted recording
 
-With your permission, Luma saves each chunk supplied by the browser in encrypted storage on the recording device. Luma keeps recordings out of the clipboard, coordinator backups and AI requests. Only text you insert in your note follows its save and sync settings. The live transcript draft disappears when you leave.
+With your permission, Luma saves each chunk supplied by the browser in encrypted storage on the recording device. Choosing **Add to note** sends the recording and its transcript to the coordinator. Once confirmed, Luma clears the temporary recovery copy. Referencing a note in a chat can send its recordings and saved transcripts to the selected provider. The live transcript draft disappears when you leave.
 
 1. On that device, return to the same browser profile or Mac app and open a note in the same owner workspace. Select **Recover recording**.
 2. Choose the recording by date and size. Select **Review recording**, then download and check playback. Larger recordings offer **Save recovered file**. Interruptions can leave the last few seconds missing or the file unplayable.
@@ -74,6 +77,8 @@ Moving the portal to another host leaves your files on the original recording de
 On macOS 15 or later, click the Luma menu bar icon and choose **Record Meeting or Screen…**. Pick a window, app or display, decide whether to include system audio or your microphone, and check the suggested dated name. Luma writes to a private folder in **Movies → Luma Recordings** as it captures. Stop finalizes the file without another save dialog. If the Mac stops unexpectedly, check the **In progress** folder for partial media. An unfinished file may be unplayable. The floating control and Luma menu can stop recording. Screen video saves as MP4 and audio-only recording as M4A. Hiding the app stops native capture. Screen control is a separate permission.
 
 ## Use a transcript
+
+Open **Transcript** under a saved recording. Enter text manually or choose **Transcribe on Mac** when available. This uses the coordinator’s installed speech language matching your browser language, including when working from a phone. The coordinator needs macOS 26 or later, a supported format with sound and an installed language. Review the result and choose **Save transcript**. Saving a transcript updates only that block. A public note link excludes attached media and transcripts. Text inserted into the note itself can be shared.
 
 Choose **Import transcript** for a UTF-8 TXT, WebVTT, SRT or supported JSON export up to 2 MiB and 160,000 characters. A labelled transcript can retain speaker labels and source times. The importer does not infer identities from voices. Review names and edit mistakes. **Undo import** restores the previous text before further edits.
 

@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor
 protocol MeetingControl: AnyObject {
     var clock: MeetingLifecycle { get }
-    func openSetup()
+    func openSetup(forNote: Bool)
     func stop()
     func finishBeforeQuit() -> Bool
 }
@@ -131,10 +131,13 @@ final class MeetingRecorder: NSObject, ObservableObject, MeetingControl, NSWindo
             setup?.isVisible == true && setup?.attachedSheet == nil && !choosing && !clock.active
     }
 
-    func openSetup() {
+    private(set) var noteMode = false
+
+    func openSetup(forNote: Bool) {
         if let control { control.orderFrontRegardless(); return }
         guard NSApp.modalWindow == nil else { return }
         if let setup { setup.makeKeyAndOrderFront(nil); return }
+        noteMode = forNote
         fileName = RecordingDestination.datedName()
         let window = NSWindow(contentViewController: NSHostingController(rootView: MeetingSetup(recorder: self)))
         window.title = "Record Meeting or Screen"
@@ -194,7 +197,7 @@ final class MeetingRecorder: NSObject, ObservableObject, MeetingControl, NSWindo
             SCContentSharingPicker.shared.remove(request)
             self.picker = nil
             self.choosing = false
-            guard let selection else {
+            guard let selection, !self.noteMode || selection.style == .display else {
                 self.resetPicker()
                 if failed { self.warning = MeetingIssue.source.rawValue }
                 return
@@ -219,7 +222,7 @@ final class MeetingRecorder: NSObject, ObservableObject, MeetingControl, NSWindo
         choosing = true
         let shared = SCContentSharingPicker.shared
         var config = SCContentSharingPickerConfiguration()
-        config.allowedPickerModes = [.singleWindow, .singleApplication, .singleDisplay]
+        config.allowedPickerModes = noteMode ? [.singleDisplay] : [.singleWindow, .singleApplication, .singleDisplay]
         config.allowsChangingSelectedContent = false
         if let id = Bundle.main.bundleIdentifier { config.excludedBundleIDs = [id] }
         shared.defaultConfiguration = config
@@ -554,7 +557,7 @@ private struct MeetingSetup: View {
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 10) {
                 GridRow {
                     Button("Choose Source…") { recorder.chooseSource() }
-                    Text(recorder.source ?? "Window, app or display").lineLimit(1)
+                    Text(recorder.source ?? (recorder.noteMode ? "Entire display" : "Window, app or display")).lineLimit(1)
                 }
                 GridRow {
                     Text("Save as")
@@ -582,6 +585,10 @@ private struct MeetingSetup: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if recorder.saved {
+                if recorder.noteMode {
+                    Text("In Notes, type /Add saved recording and choose the file from Movies → Luma Recordings. Notes accepts files up to 32 MiB.")
+                        .foregroundStyle(.secondary)
+                }
                 Label("Recording saved", systemImage: "checkmark.circle.fill").font(.title2.bold())
                 Text(recorder.destination?.lastPathComponent ?? "Saved on this Mac").lineLimit(2)
                 Button("Show in Finder", systemImage: "folder") { recorder.reveal() }

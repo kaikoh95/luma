@@ -41,7 +41,7 @@ test('local and encrypted owner portal attach, edit, reopen and remove media acr
   const bytes=Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),randomBytes(chunkSize+37)])
   for(const from of [local,remote]){
     const draft=await from({op:'draft',id:note.id})
-    assert.deepEqual(draft.attachmentsV1,{chunkSize,maxFile,maxFiles,anchors:true})
+    assert.deepEqual(draft.attachmentsV1,{chunkSize,maxFile,maxFiles,anchors:true,recordings:true,...(hub.noteFiles.transcribe?{speech:true}:{})})
   }
   const start=upload(note,bytes.subarray(0,chunkSize),{name:'Private:圖.png',size:bytes.length})
   const {fileId,offset}=await remote(start)
@@ -324,4 +324,34 @@ test('a new file-only note appears atomically after upload with no title in the 
   assert.equal(after.attachments,undefined)
   assert.equal(after.id,draftId)
   assert.equal(hub.data.notes.length,2)
+})
+
+test('recording blocks resume after lost acknowledgements and keep separate private transcripts',async t=>{
+  const {local,remote,note,hub}=await setup(t)
+  const packet=upload(note,Buffer.from('one'),{mime:'audio/mp4',name:'one.m4a',anchor:1,draft:true,
+    size:6,recording:{sound:true,duration:9,text:'first transcript'}})
+  const id=packet.fileId
+  await remote(packet)
+  assert.equal((await remote(file(note,'uploadStatus',id))).offset,3)
+  await remote(file(note,'write',id,{offset:3,bytes:Buffer.from('two').toString('base64url')}))
+  const {saved:a}=await remote(file(note,'uploadStatus',id))
+  assert.equal(a.attachments.length,1)
+  const revision=a.attachments[0].transcript
+  assert.ok(revision)
+  assert.equal((await local(file(a,'transcript',id,{revision}))).text,'first transcript')
+  const {saved:b}=await local(upload(a,Buffer.from('two'),{name:'two.mp4',mime:'video/mp4',draft:true,
+    anchor:8,recording:{sound:true,duration:11}}))
+  const second=b.attachments[1].id
+  hub.noteFiles.transcribe=async()=>({text:'second transcript'})
+  const {jobId}=await remote(file(b,'transcribe',second,{language:'en-US'}))
+  const result=await remote(file(b,'speechStatus',second,{jobId}))
+  assert.equal(result.text,'second transcript')
+  await local(file(b,'speechStatus',id,{jobId}),404)
+  const {saved:c}=await remote(file(b,'saveTranscript',second,{draft:true,text:result.text}))
+  assert.deepEqual(c.attachments.map(f=>f.anchor),[1,8])
+  assert.equal(JSON.stringify(c).includes('second transcript'),false)
+  assert.equal((await remote(file(c,'transcript',second,{revision:c.attachments[1].transcript}))).text,result.text)
+  await local(file(b,'saveTranscript',second,{draft:true,text:'stale'}),409)
+  const {saved:d}=await local(file(c,'remove',second,{draft:true}))
+  assert.equal((await remote(file(d,'transcript',id,{revision}))).text,'first transcript')
 })

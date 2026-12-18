@@ -237,6 +237,64 @@ await portalFixture(async({page,hub,cloud,local,history,settled})=>{
   assert.equal(saved().id,emptyId)
   assert.equal(saved().text,'')
   assert.equal(saved().attachments,undefined)
+  // Import two recordings on a phone-sized portal, then reopen them on desktop.
+  await page.locator('#new-note').click()
+  await remote.locator('.ne-rich').fill('Two recordings')
+  await choose(page,()=>remote.locator('.ne-tools [data-ne-attach]').click(),[
+    {name:'Meeting.m4a',mimeType:'audio/mp4',buffer:Buffer.from('voice')},
+    {name:'Screen.mp4',mimeType:'video/mp4',buffer:Buffer.from('display')}
+  ])
+  await remote.locator('.nf-transcript').nth(1).waitFor()
+  for(const [index,text] of ['Meeting words','Screen words'].entries()){
+    const block=remote.locator('.nf-row').nth(index)
+    await block.locator('summary').click()
+    await block.locator('.nf-speech').fill(text)
+    await block.locator('.nf-save').click()
+    await block.locator('.nf-feedback').filter({hasText:'Saved'}).waitFor()
+  }
+  await checkLayout(remote)
+  await shot(page,'transcripts')
+  await remote.locator('.ne-save').click()
+  await page.locator('#organizer .nl-card').first().waitFor()
+  await desktop.reload()
+  await desktop.locator('main .nl-card .nl-body').filter({hasText:'Two recordings'}).click()
+  for(const [index,text] of ['Meeting words','Screen words'].entries()){
+    const block=desktop.locator('.nl-preview[open] .nf-row').nth(index)
+    await block.locator('summary').click()
+    await block.locator('.nf-speech:enabled').waitFor()
+    assert.equal(await block.locator('.nf-speech').inputValue(),text)
+  }
+  // Real browser encoder, synthetic microphone. No physical device permissions.
+  await page.evaluate(()=>{
+    navigator.mediaDevices.getUserMedia=async()=>{
+      const context=new AudioContext()
+      const tone=context.createOscillator(),out=context.createMediaStreamDestination()
+      tone.connect(out)
+      tone.start()
+      await context.resume()
+      return out.stream
+    }
+  })
+  await page.locator('#new-note').click()
+  for(let index=0;index<2;index++){
+    await remote.locator('.ne-rich').focus()
+    await page.keyboard.press('End')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('/record audio')
+    await page.getByRole('option',{name:'Record audio',exact:true}).click()
+    await remote.locator('[data-nr=consent]').check()
+    await remote.locator('[data-nr=start]').click()
+    await remote.locator('[data-nr=stop]').waitFor()
+    await page.waitForTimeout(400)
+    await remote.locator('[data-nr=stop]').click()
+    await remote.locator('.nr-transcript textarea').fill('Voice '+index)
+    await remote.locator('[data-nr=attach]').click()
+    await remote.locator('.nf-row').nth(index).waitFor()
+    await remote.locator('.note-recorder').waitFor({state:'hidden'})
+  }
+  assert.equal(saved().attachments.length,2)
+  assert.notEqual(saved().attachments[0].id,saved().attachments[1].id)
+  await remote.locator('.ne-save').click()
   const paper=await desktop.context().browser().newPage()
   await paper.setContent('<p>Field trip agenda</p>')
   const pdf=await paper.pdf()

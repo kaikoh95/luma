@@ -1046,7 +1046,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
     }
     changed(left.length+part.length)
     feedback.textContent=item.kind==='Machine'?'Run on · '+item.name:
-      item.kind==='Note'?item.attachments?.length?'Includes the note and its attachments.':'Note text will be included in the prompt.':''
+      item.kind==='Note'?item.attachments?.some(f=>['audio','video'].includes(f.kind))?'Includes the note, recordings, saved transcripts and other attachments.':item.attachments?.length?'Includes the note and its attachments.':'Note text will be included in the prompt.':''
   }
   function position(){
     if(inlineSearch || !range || menu.hidden) return

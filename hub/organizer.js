@@ -153,13 +153,18 @@ export function handleOrganizer(hub,self,data,metrics){
     // complete. A cancelled transfer must never leave a blank note behind.
     if(data.draftId!==undefined){
       requireThat(validDraftId(data.draftId) && id===undefined && version===undefined &&
-        ['write','cancel'].includes(data.action),400,'Choose a file for a new note.')
+        ['write','cancel','uploadStatus'].includes(data.action),400,'Choose a file for a new note.')
+      if(data.action==='uploadStatus'){
+        const existing=readable().find(row=>row.id===data.draftId)
+        if(existing && existing.attachments?.some(file=>file.id===data.fileId))
+          return hub.noteFiles.handle(hub,self,existing,data,project)
+      }
       requireThat(!notebook.some(row=>row.id===data.draftId),409,'This note already exists. Reopen it to add files.')
       return hub.noteFiles.handle(hub,self,undefined,data,project)
     }
     let note=readable().find(row=>row.id===id)
     if(data.published===true){
-      requireThat(data.action==='read',400,'Edit attachments on the current note.')
+      requireThat(['read','transcript'].includes(data.action),400,'Edit attachments on the current note.')
       if(note) note=publishedNote(note)
     }
     requireThat(note,404,'This note is no longer available.')
@@ -183,7 +188,7 @@ export function handleOrganizer(hub,self,data,metrics){
       requireThat(!task.checked,409,'This task is complete. Choose an open task.')
       return {note:{id,version},openLine:data.checkLine}
     }
-    return {autosave:true,publishV1:true,previewHistoryV1:owner,publicShareV1,writing:writing(),...(files?{attachmentsV1:noteFileLimits}:{}),...(note?{note:project(note)}:{})}
+    return {autosave:true,publishV1:true,previewHistoryV1:owner,publicShareV1,writing:writing(),...(files?{attachmentsV1:{...noteFileLimits,recordings:true,...(hub.noteFiles.transcribe?{speech:true}:{})}}:{}),...(note?{note:project(note)}:{})}
   }
   const {noteFilter='all',noteQuery=''}=data
   requireThat(['all','pinned','drafts','tasks'].includes(noteFilter),400,'Choose all notes, pinned notes, drafts or open tasks.')

@@ -217,10 +217,16 @@ test('invalid or shared recording keys stay untouched and unavailable',t=>{
 test('a running coordinator blocks preparation, stopped snapshots block startup until adoption or cancellation',async t=>{
   const from=source(t)
   const running=await start(settings(from))
+  const recording=randomUUID(),transcript=randomUUID()
   try{
     await assert.rejects(offlineMove(from,'prepare',running.port),/quit|stop/i)
     assertNotMoving(from)
-    running.hub.data.notes.push({id:randomUUID(),text:'Remember this synthetic note'})
+    const folder=running.hub.noteFiles.root
+    mkdirSync(folder,{recursive:true,mode:0o700})
+    writeFileSync(join(folder,recording),'audio',privateFile)
+    writeFileSync(join(folder,transcript),'words',privateFile)
+    running.hub.data.notes.push({id:randomUUID(),text:'Remember this synthetic note',
+      attachments:[{id:recording,name:'voice.m4a',kind:'audio',mime:'audio/mp4',size:5,transcript:{id:transcript,size:5}}]})
     running.hub.save()
   }finally{running.close()}
   await offlineMove(from,'prepare',0)
@@ -235,7 +241,11 @@ test('a running coordinator blocks preparation, stopped snapshots block startup 
   await offlineMove(dest,'adopt',0)
   const adopted=await start(settings(dest))
   try{
-    assert.equal(adopted.hub.data.notes[0].text,'Remember this synthetic note')
+    const note=adopted.hub.data.notes[0]
+    assert.equal(note.text,'Remember this synthetic note')
+    const get=data=>adopted.hub.noteFiles.handle(adopted.hub,'owner',note,{fileId:recording,...data})
+    assert.equal(Buffer.from(get({action:'read',offset:0}).bytes,'base64url').toString(),'audio')
+    assert.equal(get({action:'transcript',revision:transcript}).text,'words')
     assert.throws(()=>assertNotMoving(from))
   }finally{adopted.close()}
 })

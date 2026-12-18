@@ -30,7 +30,7 @@ import { parsePage } from '../web/routes.js'
 import https from 'node:https'
 import { execFile, execFileSync } from 'node:child_process'
 import { readFileSync, existsSync, mkdirSync } from 'node:fs'
-import { homedir, networkInterfaces, userInfo } from 'node:os'
+import { homedir, networkInterfaces, release, userInfo } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { join, extname } from 'node:path'
 import QRCode from 'qrcode'
@@ -53,7 +53,7 @@ function helper(kind) {
   if (process.platform!=='darwin' || !existsSync(bin)) return null
   return (payload,args=[],signal) => new Promise((resolve,reject)=>{
     const probe=args[0]==='--permissions'
-    const child=execFile(bin,args,{signal,timeout:probe?2200:40000,maxBuffer:probe?1024:args[0]==='--assist'?700000:64000,env:{HOME:homedir(),PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8'}},(err,out)=>{
+    const child=execFile(bin,args,{signal,timeout:probe?2200:kind==='transcribe'?840000:40000,maxBuffer:probe?1024:kind==='transcribe'?196608:args[0]==='--assist'?700000:64000,env:{HOME:homedir(),PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8'}},(err,out)=>{
       if(probe && err) return reject(new Error('Permission check failed.'))
       try { resolve(JSON.parse(out)) }
       catch { reject(new Error(err?.killed?'Timed out. Check the device before retrying.':'Native helper unavailable.')) }
@@ -158,6 +158,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   assertNotMoving(dir)
   const hub=new Hub(dir,{hostPlatform,execute,think,catalog:installedCatalog,name:/^[a-z]{1,20}$/i.test(name)?name[0].toUpperCase()+name.slice(1):''})
   const pool=hub.pool=new MachinePool(hub,{sample})
+  if(process.platform==='darwin' && Number.parseInt(release())>=25) hub.noteFiles.transcribe=helper('transcribe')
   const ai=hub.ai=localModels(hub,think,{keychain:providerKey,fetcher:providerFetch})
   hub.think=ai.engine()
   const metrics=new Metrics(hub)

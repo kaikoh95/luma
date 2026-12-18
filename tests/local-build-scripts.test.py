@@ -39,10 +39,13 @@ class LocalBuildScripts(unittest.TestCase):
             (self.root / name).mkdir(parents=True)
         mac = self.root / "mac"
         shutil.copyfile(ROOT / "mac/test.sh", mac / "test.sh")
+        (mac / "Tests").mkdir()
+        shutil.copyfile(ROOT / "mac/Tests/SigningTests.py", mac / "Tests/SigningTests.py")
+        shutil.copyfile(ROOT / "mac/signing.py", mac / "signing.py")
         for name in ("hub/server.js", "web/app.js", "web/app.css", "web/index.html", "web/luma.icns",
                      "web/favicon.png", "web/orb.png", "web/inter.woff2", "web/inter-LICENSE.txt",
                      "web/lucide-LICENSE.txt", "package.json", "package-lock.json", "mac/Action/Action.swift",
-                     "mac/Launcher/App.swift", "mac/ProviderKey.swift", "hub/Intelligence.swift"):
+                     "mac/Launcher/App.swift", "mac/ProviderKey.swift", "mac/Transcribe.swift", "hub/Intelligence.swift"):
             (self.root / name).write_text("fixture")
         (mac / "Launcher/Info.plist").write_bytes(plistlib.dumps(
             {"CFBundleShortVersionString": "1.0", "CFBundleVersion": "9"}))
@@ -55,7 +58,7 @@ cp Launcher/Info.plist "$app/Info.plist"
 cp ../web/luma.icns "$app/Resources/luma.icns"
 rm -f "$app/Resources/node"
 echo /usr/bin/true > "$app/Resources/node-path"
-for out in bin/luma-action bin/luma-credentials bin/luma-intelligence "$app/MacOS/Luma"; do
+for out in bin/luma-action bin/luma-credentials bin/luma-intelligence bin/luma-transcribe "$app/MacOS/Luma"; do
     printf '#!/bin/bash\\nexit 0\\n' > "$out"
     chmod +x "$out"
 done""")
@@ -80,7 +83,7 @@ ln -s /usr/bin/true "$2" """)
             {"CFBundleShortVersionString": "1.0", "CFBundleVersion": "8"}))
         self.invoke("mac/test.sh")
         self.assertEqual((mac / "calls").read_text().count("build"), 2)
-        for i, output in enumerate(("luma-action", "luma-credentials", "luma-intelligence",
+        for i, output in enumerate(("luma-action", "luma-credentials", "luma-intelligence", "luma-transcribe",
                                     "Luma.app/Contents/MacOS/Luma"), start=3):
             os.utime(mac / "bin" / output, (1, 1))
             self.invoke("mac/test.sh", "--desktop")

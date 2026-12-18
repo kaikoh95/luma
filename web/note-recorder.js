@@ -1,5 +1,5 @@
-// One take per editor. Only text explicitly inserted or selected for review
-// goes to the editor. A stale permission result never starts a new take.
+// One live capture per editor. Saved blocks belong to the note attachment list.
+// Keep the review and recovery copy until the coordinator acknowledges the save.
 const maxBytes=64*1024*1024,maxTime=120*60*1000,maxText=12000
 const stamp=seconds=>[Math.floor(seconds/60),Math.floor(seconds%60)].map(n=>String(n).padStart(2,'0')).join(':')
 const extension=type=>({'audio/webm':'webm','audio/mp4':'m4a','audio/x-m4a':'m4a','audio/ogg':'ogg',
@@ -139,7 +139,7 @@ function outputType(video){
 }
 const abortFile=writer=>{try{writer?.abort().catch(()=>{})}catch{}}
 
-export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onActivity,attachRecording}){
+export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onActivity,attachRecording,recordingLimit,saveSpeech}){
   mounted.get(host)?.dispose()
   const root=document.createElement('section')
   root.className='note-recorder'
@@ -230,7 +230,7 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
       <button type="button" data-nr="stop" class="nr-stop">Stop recording</button>
       <button type="button" data-nr="mark">Insert timestamp</button>
       <button type="button" data-nr="download" class="nr-primary">Download audio</button>
-      <button type="button" data-nr="attach" hidden>Attach recording</button>
+      <button type="button" data-nr="attach" hidden class="nr-primary">Add to note</button>
       <button type="button" data-nr="discard">Discard</button>
     </div>
     <div class="nr-confirm" hidden>
@@ -243,6 +243,11 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
   const find=selector=>root.querySelector(selector)
   const el=Object.fromEntries([...root.querySelectorAll('[data-nr]')].map(node=>[node.dataset.nr,node]))
   const clock=find('time'),meter=find('progress'),sound=find('audio'),video=find('video'),draft=find('textarea')
+  if(saveSpeech){
+    find('.nr-transcript p').textContent='Add to note saves this transcript with the recording. You can edit it later.'
+    find('.nr-setup p').textContent='Recording can continue when you switch tabs or apps. Stop and review it here before adding it to your private note.'
+    el.download.classList.remove('nr-primary')
+  }
   let player=sound
   const reviewBar=find('.nr-player .nr-review'),times=find('.nr-times'),seekHint=find('.nr-seek-hint')
   const support=find('.nr-support'),status=find('.nr-status'),confirmation=find('.nr-confirm')
@@ -265,6 +270,8 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
   let phase,disposed=false,take,probe,localReady=false,screen=false,selectedFile,picker
   draft.maxLength=maxText
   draft.placeholder='Type or paste a transcript to ask about this recording.'
+  const captureLimit=Math.min(recordingLimit||maxBytes,maxBytes)
+  const limitLabel=(captureLimit/1048576)+' MiB'
   const useMic=()=>!screen || el.mic.checked
   const useVideo=()=>screen && el.video.checked
   const useShared=()=>screen && el.shared.checked
@@ -296,7 +303,7 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
         take.requested?'Check Downloads. Retry here if the file is missing.':'Save a copy before closing.'):
       phase==='finishing' && take.file?'Keep this page open while saving.':
       phase==='paused'?(screen?'Recording paused. Sharing is still on.':'Microphone muted'):
-      active?take.sources:display?'Local only · Up to 2 hours':'Up to 2 hours · 64 MiB'
+      active?take.sources:display?'Local only · Up to 2 hours':'Up to 2 hours · '+limitLabel
     find('.nr-setup').hidden=phase!=='setup'
     clock.hidden=!!take?.recovered || !active && !ready && phase!=='finishing'
     meter.hidden=!active
@@ -315,7 +322,7 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
     if(active) el.mark.disabled=false
     el.mark.title=ready?'Insert the current playback position':'Insert the current recording time'
     el.discard.hidden=!ready || review
-    el.attach.hidden=!ready || !attachRecording || !take.blob || review || take.attached===true
+    el.attach.hidden=!ready || !attachRecording || !take.blob || review
     el.download.hidden=!ready || !take.url || review || take.saved
     if(ready){
       el.download.disabled=el.discard.disabled=!!take.nativeWait || !!take.removing
@@ -327,7 +334,7 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
         'Close this review and clear the draft transcript? The saved file and inserted text will stay.':
         'Remove this local recovery copy and clear the draft transcript? Downloads and inserted text will stay.'
     }
-    find('.nr-transcript').hidden=!(active && take.dictate || ready && (take.dictate || draft.value || ask))
+    find('.nr-transcript').hidden=!(active && take.dictate || ready && (take.dictate || draft.value || ask || saveSpeech && take.hasAudio!==false))
     el.insert.hidden=!ready || review
     el.ask.hidden=!ask || !ready || review
     draft.readOnly=!ready || review
@@ -345,7 +352,7 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
     el.mic.disabled=!microphone
     const supportNote=find('.nr-unsupported')
     supportNote.hidden=display && (!screen || microphone)
-    supportNote.textContent=!display?'Screen recording needs a supported desktop browser.':'Microphone access is unavailable in this browser.'
+    supportNote.textContent=!display?'Screen recording needs a supported desktop browser.'+(attachRecording?' Use /Add saved recording to import a screen capture.':''):'Microphone access is unavailable in this browser.'
     const hints=[]
     if(!useVideo()) hints.push(useShared()?'Audio only. The picker still requests a picture, which is left out of the file.':'Choose screen video or shared audio. For microphone only, use Record audio.')
     if(useShared()) hints.push('Enable audio in the picker if offered. Some sources share no sound.')
@@ -366,8 +373,8 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
     find('.nr-storage-help').textContent=selectedFile?
       'Saving to a new file · Up to 2 hours. Stop and wait for confirmation before closing.':
       !scoped?(save?'Save directly to this device.':'An update is needed to record here.'):
-      (nativeSave()?'Stop saves in Movies → Luma Recordings. ':'Stop requests a download on this device. ')+
-      'Stops near 64 MiB or 2 hours.'+(useVideo()?' Video can fill this in minutes.':'')+
+      (attachRecording?'Review before adding to the note. ':nativeSave()?'Stop saves in Movies → Luma Recordings. ':'Stop requests a download on this device. ')+
+      'Stops near '+limitLabel+' or 2 hours.'+(useVideo()?' Video can fill this in minutes.':'')+
       (save?' For longer recordings, choose a new local file.':'')
     if(!useMic()){
       cancelProbe()
@@ -868,8 +875,8 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
       finally{r.pending-=data.size}
     })
     // Leave headroom for the final dataavailable event when stopping.
-    if(buffered+data.size>=maxBytes-2*1024*1024)
-      finish(r,r.file?'Saving fell behind. Recording stopped early.':'Recording stopped near the 64 MiB memory limit.')
+    if(buffered+data.size>=(r.file?maxBytes:captureLimit)-2*1024*1024)
+      finish(r,r.file?'Saving fell behind. Recording stopped early.':'Recording stopped near the '+limitLabel+' memory limit.')
   }
   function preview(r){
     if(r.url){
@@ -981,7 +988,8 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
     if(!r.url && !draft.value) return clear(r.reason || (r.video?'No video was captured. Check screen sharing and try again.':
       'No audio was captured. Check microphone access and try again.'))
     preview(r)
-    if(r.url && !r.file) download(r,true)
+    if(r.url && !r.file && attachRecording) say(r.reason || 'Review the recording, then add it to this note or save a copy.')
+    else if(r.url && !r.file) download(r,true)
     else say(r.reason || (!r.url?'No recording was captured. You can still review the draft transcript.':'Recording saved to your file.'))
   }
   function finish(r,reason=''){
@@ -1049,6 +1057,7 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
       }
       stage='mix'
       const track=connect(r)
+      r.hasAudio=!!track
       if(!r.video && !track) throw Error()
       const stream=screen?new MediaStream([...(r.video?[picture]:[]),...(track?[track]:[])]):source
       r.sources=[r.video?'Screen':'',r.shared?'Shared audio':'',r.track?'Microphone':'',!track?'No sound':''].filter(Boolean).join(' · ')
@@ -1063,7 +1072,7 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
         if(take!==r){unlock();return}
         r.local=local
         r.unlock=unlock
-        r.meta={id,bytes:0,count:0,video:r.video}
+        r.meta={id,bytes:0,count:0,video:r.video,fileId:crypto.randomUUID(),hasAudio:r.hasAudio}
         r.writes=local.append(r.meta)
         await r.writes
         if(take!==r) return
@@ -1075,7 +1084,8 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
       }
       stage='record'
       if([...r.tracks].some(track=>track.readyState==='ended')) throw Error()
-      const mimeType=r.file?.mime || outputType(r.video)
+      const mp4=r.video?'video/mp4':'audio/mp4'
+      const mimeType=r.file?.mime || (attachRecording && MediaRecorder.isTypeSupported?.(mp4)?mp4:outputType(r.video))
       const rec=r.rec=new MediaRecorder(stream,{audioBitsPerSecond:64000,
         ...(r.video?{videoBitsPerSecond:1500000}:{}),...(mimeType?{mimeType}:{})})
       rec.ondataavailable=({data})=>chunk(r,data)
@@ -1181,14 +1191,25 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
       updateReview()
     }
   }
-  el.attach.onclick=event=>{
-    if(!event.isTrusted || !attachRecording || !take?.blob || phase!=='ready' || take.attached) return
+  el.attach.onclick=async event=>{
+    const r=take
+    if(!event.isTrusted || !attachRecording || !r?.blob || phase!=='ready' || r.saving) return
+    r.saving=root.inert=true
+    say('Adding recording…')
     try{
-      attachRecording(new File([take.blob],take.name,{type:take.blob.type}))
-      take.attached=true
-      el.attach.hidden=true
-      say('Recording selected. Close the review and check your attachments before saving.')
-    }catch(error){say(error.message)}
+      const resume=!!(r.fileId || r.recovered)
+      r.fileId??=r.meta?.fileId || crypto.randomUUID()
+      const saved=await attachRecording(new File([r.blob],r.name,{type:r.blob.type}),{
+        fileId:r.fileId,resume,sound:r.hasAudio!==false,duration:Math.round(r.ms/1000),text:draft.value.trim()
+      })
+      if(take!==r || disposed) return
+      if(!saved) return say('Recording still here. Check the file message and try again.')
+      await savedCopy(r)
+      if(take!==r || disposed) return
+      clear('',null)
+      dismiss?.()
+    }catch(error){if(take===r) say(error.message)}
+    finally{r.saving=root.inert=false}
   }
   el.download.onclick=event=>{if(event.isTrusted) download(take)}
   el.discard.onclick=()=>{

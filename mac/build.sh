@@ -42,6 +42,7 @@ xcrun clang -target "$(uname -m)-apple-macos14.0" -fobjc-arc -O2 -c VirtualMonit
 "${compiler[@]}" -D LUMA_VIRTUAL_DISPLAY -import-objc-header VirtualMonitor.h \
     Launcher/*.swift "$stage/VirtualMonitor.o" -o "$contents/MacOS/Luma"
 if [[ -f ../hub/Intelligence.swift && -d "$SDKROOT/System/Library/Frameworks/FoundationModels.framework" ]]; then
+    "${compiler[@]}" Launcher/NoteTranscriber.swift Transcribe.swift -o "$stage/luma-transcribe"
     "${compiler[@]}" ../hub/Intelligence.swift -o "$stage/luma-intelligence"
 fi
 

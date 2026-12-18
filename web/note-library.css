@@ -244,3 +244,11 @@ dialog.nl-share-dialog.luma-modal .luma-modal-head{margin:-20px -20px 16px}
 }
 .nl-share-dialog .nl-share-actions .nl-share-primary{background:#83dfc5;color:#0d342e;border-color:transparent}
 .nl-share-dialog button:disabled{opacity:.58}
+
+.ne-files .nf-kind{color:var(--ne-accent);font-weight:650;font-size:13px}
+.ne-files .nf-transcript{flex:1 0 100%;order:3;min-width:0;border-top:1px solid var(--ne-line);padding-top:8px}
+.ne-files .nf-heading{cursor:pointer;color:var(--ne-accent);font-weight:600;padding:4px 0}
+.ne-files .nf-speech{display:block;box-sizing:border-box;width:100%;padding:12px;margin:6px 0;resize:vertical;font:inherit;line-height:1.5;color:inherit;background:var(--ne-soft);border:1px solid var(--ne-line);border-radius:10px}
+.ne-files .nf-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.ne-files .nf-feedback{color:var(--ne-copy);font-size:13px}
+.ne-files .nf-actions button:disabled{opacity:.5;cursor:default}

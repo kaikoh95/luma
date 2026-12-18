@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 
 CODESIGN = "/usr/bin/codesign"
 APP_ID = "local.luma.mac"
-HELPERS = ("luma-action", "luma-credentials", "luma-intelligence")
+HELPERS = ("luma-action", "luma-credentials", "luma-intelligence", "luma-transcribe")
 INSTALLED = Path("/Applications/Luma.app")
 
 
@@ -77,7 +77,7 @@ def components(app):
     files = {}
     for name in HELPERS:
         path = helpers / name
-        if name == "luma-intelligence" and not path.exists() and not path.is_symlink():
+        if name in ("luma-intelligence", "luma-transcribe") and not path.exists() and not path.is_symlink():
             continue
         require(path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(app.resolve()),
                 "Missing or linked " + name)

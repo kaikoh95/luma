@@ -200,7 +200,7 @@ try{
   await page.addScriptTag({path:fileURLToPath(import.meta.resolve('axe-core/axe.min.js'))})
   await page.evaluate(async()=>{
     const {noteRecorder}=await import('/note-recorder.js')
-    window.mount=(recordingKey='A'.repeat(43))=>{window.recorder=noteRecorder(document.querySelector('#host'),{recordingKey,
+    window.mount=(recordingKey='A'.repeat(43),options={})=>{window.recorder=noteRecorder(document.querySelector('#host'),{recordingKey,...options,
       ask:selection=>fixture.selection=selection,
       insert:value=>{if(fixture.accept) fixture.inserts.push(value);return fixture.accept},
       announce:text=>fixture.announcements.push(text)
@@ -888,6 +888,32 @@ try{
   await recoverEmpty()
   assert.equal((await page.evaluate(()=>fixture.db())).length,initialChunks)
 
+  await page.evaluate(key=>{
+    fixture.attempted=[]
+    mount(key,{saveSpeech:true,attachRecording:async(file,meta)=>{
+      fixture.attempted.push(meta)
+      return fixture.attempted.length>1
+    }})
+  },key)
+  for(const text of ['First take','Second take']){
+    await prepare()
+    await click('start')
+    await state('recording')
+    await click('stop')
+    await state('ready')
+    await root.locator('textarea').fill(text)
+    await click('attach')
+    if(text==='First take'){
+      await state('ready')
+      assert.equal(await root.locator('textarea').inputValue(),text)
+      await click('attach')
+    }
+    await state('idle')
+  }
+  const attempts=await page.evaluate(()=>fixture.attempted)
+  assert.deepEqual(attempts.map(r=>r.text),['First take','First take','Second take'])
+  assert.equal(attempts[0].fileId,attempts[1].fileId)
+  assert.notEqual(attempts[1].fileId,attempts[2].fileId)
   await page.evaluate(()=>{window.MediaRecorder=undefined;mount()})
   await state('unavailable')
   assert.equal(await control('record').isVisible(),false)

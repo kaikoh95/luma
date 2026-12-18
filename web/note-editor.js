@@ -278,9 +278,9 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
             for(let i=0;i<anchor;i++) if(row.text[i]==='\r' && row.text[i+1]==='\n') anchor++
             data={...data,anchor}
           }
-          if(!row && data.action==='write') copyId??=crypto.randomUUID()
-          const target=row?{id:row.id,...(['write','remove'].includes(data.action)?{version:row.version}:{})}:{draftId:copyId}
-          const result=await request({op:'attachment',...data,...target,...(publishV1 && ['write','remove'].includes(data.action)?{draft:true}:{})})
+          if(!row && ['write','uploadStatus'].includes(data.action)) copyId??=crypto.randomUUID()
+          const target=row?{id:row.id,...(['write','remove','saveTranscript','uploadStatus'].includes(data.action)?{version:row.version}:{})}:{draftId:copyId}
+          const result=await request({op:'attachment',...data,...target,...(publishV1 && ['write','remove','saveTranscript','uploadStatus'].includes(data.action)?{draft:true}:{})})
           if(!active()) throw Error('Reopen Notes to check this file.')
           if(result.saved){
             const next=result.saved
@@ -1040,7 +1040,9 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
   const askMedia=tools.hidden?undefined:(value,event)=>reviewSelection({...value,media:true,editable:true},event)
   let addAttachment=addFiles
   const recorder=noteRecorder(root.querySelector('.note-audio'),{recordingKey,ask:askMedia,onActivity,
-    attachRecording:addFiles || (files && autosave)?file=>addAttachment([file]):undefined,
+    attachRecording:addFiles?async file=>{await addFiles([file]);return true}:
+      files && autosave?(file,recording)=>addAttachment([file],media.recordingPosition(),recording):undefined,
+    recordingLimit:files?.limits.maxFile,saveSpeech:files?.limits.recordings,
     dismiss:()=>media.hide('audio'),insert(value){
     const at=draft.selectionEnd,stamp=/^\[\d+:\d+\]$/.test(value)
     const prefix=at && !/\s/.test(draft.value[at-1])?(stamp?' ':'\n'):''
@@ -1127,6 +1129,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     find('confirm .ne-title').textContent=title
     find('confirm p').textContent=[
       !saveOnly && draft.value!==original?(publish && action!=='discard'?'Your note will be saved as a draft.':'Your edits won’t be saved.'):'',
+      attachments?.dirty?'Closing loses unsaved recording transcript changes. Save each transcript first.':'',
       transcript.dirty?'Closing clears the transcript. Only excerpts you inserted stay in the note.':'',
       audio?'Stop recording and check the local audio or video file before leaving. Closing can lose the last part. Encrypted recovery chunks may remain on this device.':'',
       hasPreview()?'Preview text you haven’t added will be lost.':'',
@@ -1148,7 +1151,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     }
     if(failedSave && draft.value!==original){afterConfirm=resume;return ask('discard')}
     if(!publish && saver?.pending) return announce('Finishing your save. Try again in a moment.')
-    if(transcript.dirty || recorder.busy || generating || hasPreview() || !publish && draft.value!==original){
+    if(transcript.dirty || attachments?.dirty || recorder.busy || generating || hasPreview() || !publish && draft.value!==original){
       afterConfirm=resume
       return ask('close')
     }
@@ -1190,7 +1193,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     }
   }
   find('copy-note').onclick=()=>{
-    if(!blocked() && valid() && !saver?.pending && !recorder.busy && !transcript.dirty && !generating && !hasPreview())
+    if(!blocked() && valid() && !saver?.pending && !recorder.busy && !(transcript.dirty || attachments?.dirty) && !generating && !hasPreview())
       void commit(true)
     else announce('Finish the current recording or preview before saving a copy.')
   }
@@ -1206,7 +1209,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
   }
   submit.onclick=()=>{
     if(blocked() || !canSave()) return
-    if(transcript.dirty || recorder.busy || generating || hasPreview()) return ask('save')
+    if(transcript.dirty || attachments?.dirty || recorder.busy || generating || hasPreview()) return ask('save')
     void commit()
   }
   if(root.closest('.note-page')){
@@ -1368,11 +1371,11 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
       }})
       return attachments
     }).catch(()=>{if(current()) announce('Reopen Notes to load attachments.',true)})
-    const add=(items,at=rich.selection()?.end??draft.selectionEnd)=>{
+    const add=(items,at=rich.selection()?.end??draft.selectionEnd,recording)=>{
       const selected=Array.from(items)
       const anchor=!existing && !draft.value.trim()?0:Math.min(at,draft.value.length)
       pendingFiles++
-      void ready.then(api=>{if(current()) return api?.add(selected,anchor)})
+      return ready.then(api=>{if(current()) return api?.add(selected,anchor,recording)})
         .finally(()=>{pendingFiles--;onActivity?.()})
     }
     addAttachment=add
@@ -1446,9 +1449,9 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
       if(transcript.reading) return {label:'Reading transcript…'}
       if(attachments?.failed && root.closest('.note-page[hidden]')) return {label:'Check file transfer'}
       if(recorder.busy) return {label:'Recording ready'}
-      if(transcript.dirty) return {label:'Transcript in progress'}
+      if(transcript.dirty || attachments?.dirty) return {label:'Transcript in progress'}
     },
-    get dirty(){return !disposed && (this.busy || draft.value!==original || hasPreview() || transcript.dirty)},
+    get dirty(){return !disposed && (this.busy || draft.value!==original || hasPreview() || (transcript.dirty || attachments?.dirty))},
     get busy(){return !disposed && (fileBusy() || saving || generating || recorder.busy || !!transcript.reading || !!saver?.pending)}}
   editors.set(host,editor)
   return editor
@@ -1460,7 +1463,7 @@ function noteMedia(root,draft,rich,recorder,transcript,blocked,changed,filePosit
   const slot=root.querySelector('.ne-media'),body=slot.parentNode,{surface}=rich
   const panes={audio:slot.querySelector('.note-audio'),source:slot.querySelector('.ne-source')}
   const resume={audio:root.querySelector('.ne-return-audio'),source:root.querySelector('.ne-return-source')}
-  let anchor=0,entries=[],reserved=new Set(),selectedKey
+  let recordingAt=0,recordingSource='',anchor=0,entries=[],reserved=new Set(),selectedKey
   const recordingSelect=control('Select recording','recording')
   recordingSelect.hidden=true
   panes.audio.prepend(recordingSelect)
@@ -1546,8 +1549,8 @@ function noteMedia(root,draft,rich,recorder,transcript,blocked,changed,filePosit
   function files(items){
     entries=items.map(entry=>{
       const {row,file}=entry
-      const toggle=control('Select '+file.name,file.id)
-      row.append(toggle)
+      const toggle=row.querySelector('.ne-select-media') || control('Select '+file.name,file.id)
+      if(!toggle.parentNode) row.append(toggle)
       return {...entry,toggle}
     })
     if(!selected()) selectedKey=undefined
@@ -1564,7 +1567,11 @@ function noteMedia(root,draft,rich,recorder,transcript,blocked,changed,filePosit
   }
   function show(kind,mode){
     if(blocked()) return
-    anchor=draft.selectionEnd
+    if(kind==='audio' && !recorder.hasDraft){
+      recordingAt=draft.selectionEnd
+      recordingSource=draft.value
+    }
+    anchor=kind==='audio'?recordingPosition():draft.selectionEnd
     slot.hidden=false
     const pane=panes[kind]
     pane.hidden=false
@@ -1596,7 +1603,8 @@ function noteMedia(root,draft,rich,recorder,transcript,blocked,changed,filePosit
       items.push({label:'Recording transcript',read:()=>recorder.excerpt()})
     return items
   }
-  return {show,hide,files,within,selected,highlight,dispose:reset}
+  const recordingPosition=()=>moveNoteAnchor(recordingAt,recordingSource,draft.value)??draft.selectionEnd
+  return {show,hide,recordingPosition,files,within,selected,highlight,dispose:reset}
 }
 
 // The query lives at the caret so keyboard, dictation and touch input all
@@ -1620,7 +1628,7 @@ function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,wo
     if(mode==='screen' && document.documentElement.dataset.lumaMeeting==='available'){
       const state=root.querySelector('.note-recorder')?.dataset.state
       if(!['idle','unavailable'].includes(state)) announce('Finish the current recording first.',true)
-      else announce('Choose a source in Record Meeting or Screen. You can also open it from the Luma menu bar icon.')
+      else announce('Record the entire display, then use /Add saved recording to choose the file from Movies → Luma Recordings.')
       return
     }
     media.show('audio',mode)
@@ -1634,8 +1642,10 @@ function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,wo
     ['✧','Ask AI','write summarize custom task prompt model',write],
     ['↳','Workflow','apply saved instructions',workflow],
     ...(lookup?['Diagram','Chat','Note','Goal','Schedule','Workflow'].map(kind=>['↗','Existing '+kind.toLowerCase(),'add insert '+kind.toLowerCase(),{lookup:kind}]):[]),
-    ['◉','Record audio','microphone meeting start recording',()=>record('record')],
-    ['▣','Record screen','video tab share start screen recording',()=>record('screen')],
+    ...(navigator.mediaDevices?.getUserMedia && window.MediaRecorder?[['◉','Record audio','microphone meeting start recording',()=>record('record')]]:[]),
+    ...(document.documentElement.dataset.lumaMeeting==='available' || navigator.mediaDevices?.getDisplayMedia && window.MediaRecorder?
+      [['▣','Record screen','video tab share start screen recording',()=>record('screen')]]:[]),
+    ...(attach?[['▷','Add saved recording','import screen recording phone video audio',attach]]:[]),
     ['↺','Recover recording','local recordings restore download',()=>record('recover')],
     ...(attach?[['↑','Attach files','upload attachment image audio video media pdf',attach]]:[]),
     ['↑','Insert text file','upload import markdown txt md csv',()=>pickFile()],
@@ -1744,7 +1754,7 @@ function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,wo
     menu.replaceChildren(...matches.map(([icon,title],i)=>{
       const item=document.createElement('div'),symbol=document.createElement('span')
       item.id=id+'-'+i
-      if(title==='Attach files') item.dataset.command='attach'
+      if(title==='Attach files' || title==='Add saved recording') item.dataset.command='attach'
       if(title==='Insert text file') item.dataset.command='file'
       if(title==='Record screen') item.dataset.command='screen'
       item.setAttribute('role','option')

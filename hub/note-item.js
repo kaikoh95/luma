@@ -12,7 +12,9 @@ export function item(kind,row,includeFiles=true){
   }
   if(kind==='notes' && row.pinned===true) data.pinned=true
   if(kind==='notes' && row.attachments?.length) data.attachments=row.attachments.map(
-    ({id,name,kind,mime,size,fingerprint,anchor})=>({id,name,kind,mime,size,fingerprint,...(anchor===undefined?{}:{anchor})}))
+    ({id,name,kind,mime,size,fingerprint,anchor,sound,duration,transcript})=>({id,name,kind,mime,size,fingerprint,
+      ...(sound===undefined?{}:{sound,duration}),...(transcript?{transcript:transcript.id}:{}),
+      ...(anchor===undefined?{}:{anchor})}))
   const version=stamp(data)
   if(!includeFiles) delete data.attachments
   return {...data,version}

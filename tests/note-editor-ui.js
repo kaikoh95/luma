@@ -831,7 +831,7 @@ async function exercise(portal){
   assert(await generate.isEnabled())
   assert.match(await status.textContent(),/choose.*@Note/i)
   assert.equal(await page.evaluate(()=>f.calls.length),originalCalls+1)
-  await instructions.fill('Cross-check this')
+  await dialog.locator('.lm-chips[contenteditable]').fill('Cross-check this')
   await instructions.fill('Cross-check with @note Brief')
   await options.filter({hasText:'Brief'}).click()
   await dialog.locator('.lm-chip').waitFor()

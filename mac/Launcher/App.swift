@@ -322,7 +322,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         web.configuration.userContentController.addUserScript(WKUserScript(source: WorkPreviewPicker.gesture,
             injectionTime: .atDocumentStart, forMainFrameOnly: true, in: WorkPreviewPicker.world))
         #if compiler(>=6.0)
-        audio.openMeeting = { [weak self] in self?.meeting?.openSetup() }
+        audio.openMeeting = { [weak self] in self?.meeting?.openSetup(forNote: true) }
         #endif
         audio.install(in: web, window: window)
         voice.install(in: web, window: window)
@@ -395,7 +395,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         case .record:
             show()
             guard window.attachedSheet == nil else { return }
-            meeting?.openSetup()
+            meeting?.openSetup(forNote: false)
         }
     }
 

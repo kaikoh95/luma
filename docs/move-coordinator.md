@@ -2,13 +2,17 @@
 
 The Constellation owner can move an existing coordinator using a private backup of its **stopped profile**. Schedule downtime. The Constellation will be offline until the new computer starts. **Only one copy may ever run at a time.**
 
-The move keeps memberships, pairing records, linked web workspaces, web chat history, saved notes, paused schedules and included attachments and Agent files. Local app chats, unsaved drafts and recordings stay on their original devices. Keep the same portal address and login provider. Leave DNS, the tunnel and the portal service alone. If the website itself is moving, follow [Move portal hosts](self-hosting.md#move-hosts) separately.
+The move keeps memberships, pairing records, linked web workspaces, web chat history, saved notes, paused schedules and included attachments and Agent files. Recordings attached to saved notes and their saved transcripts move with the attachments. Device-only chat history, unsaved drafts and unattached recordings stay on their original devices.
+
+**Check Universes before you move.** The move tool excludes local Universes and their device-bound keys. If you depend on one, pause the move and keep the source profile intact. Copying the graph alone cannot unlock it. Account Universes use a separate encrypted store. Verify access and recovery before retiring the previous computer.
+
+Keep the same portal address and login provider. Leave DNS, the tunnel and the portal service alone. If the website itself is moving, follow [Move portal hosts](self-hosting.md#move-hosts) separately.
 
 ## Before stopping
 
 1. Install the same trusted Luma release for each computer's platform. Both runtimes must include `hub/move-coordinator.js` and use the same portal origin. Leave the destination coordinator stopped.
 2. On the current coordinator, open **Constellation → Change coordinator**. Choose the destination or **Another computer**. In the linked owner portal, **Constellation → Change coordinator** opens the same guide with **View prompt**, **Copy prompt** and **Copy all prompts**. Copying is optional and never moves files. Keep private data, credentials, pairing links and command logs out of chat and cloud tools.
-3. Ask everyone to finish changes. Check that notes say **Saved**. On each recording device, [recover unfinished media](notes.md#recover-an-interrupted-recording), save and verify playback, or deliberately discard it. Leave recordings, recovery storage and `.recording-local` on that device.
+3. Ask everyone to finish changes. Check that notes say **Saved**. On each recording device, [recover unfinished media](notes.md#recover-an-interrupted-recording), save and verify playback, or deliberately discard it. Leave unattached recordings, recovery storage and `.recording-local` on that device.
 4. Finish or cancel active chats, goals, requests and timers. Pause schedules, end screen sharing, detach Luma terminals and cancel or let invitations expire. On the current coordinator choose **Check readiness** and resolve every outstanding check.
 5. Pause automatic launch and recovery on both computers. Quit any running coordinator on each. Leave other devices idle until verification.
 

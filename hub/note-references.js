@@ -32,6 +32,10 @@ export function readNoteReferences(hub,self,revisions){
       }
       const bytes=Buffer.concat(chunks)
       parts.push(file.name)
+      if(file.transcript){
+        const {text}=hub.noteFiles.handle(hub,self,note,{action:'transcript',fileId:file.id,revision:file.transcript.id})
+        parts.push('Recording transcript\n'+text)
+      }
       if(/^(image|audio|video)\/|^application\/pdf$/.test(file.mime)){
         media.push({mime:file.mime.split(';')[0],data:bytes.toString('base64')})
       }else{

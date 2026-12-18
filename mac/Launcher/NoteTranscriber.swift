@@ -221,7 +221,7 @@ enum TranscriptExport: String, LocalizedError {
 
 #if compiler(>=6.2)
 @available(macOS 26, *)
-private enum LocalSpeech {
+enum LocalSpeech {
     static func prepare(_ url: URL) async throws -> (LocalRecording, [Locale]) {
         let recording = try LocalRecording(url)
         try Task.checkCancellation()

@@ -15,6 +15,7 @@ test_app_is_current() {
     if [[ -f ../hub/Intelligence.swift ]]; then
         sdk=$(xcrun --sdk macosx --show-sdk-path) || return 1
         if [[ -d "$sdk/System/Library/Frameworks/FoundationModels.framework" ]]; then
+            [[ -x bin/luma-transcribe && ! Transcribe.swift -nt bin/luma-transcribe && ! Launcher/NoteTranscriber.swift -nt bin/luma-transcribe ]] || return 1
             [[ -x bin/luma-intelligence && ! ../hub/Intelligence.swift -nt bin/luma-intelligence ]] || return 1
         fi
     fi
