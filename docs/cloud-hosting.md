@@ -40,6 +40,8 @@ Sign in, check the Constellation and verify a harmless task. Once confirmed, rem
 
 ## Updates and recovery
 
+After initial setup you can [enable tested GitHub deployments](automation.md#optional-portal-deployment) in your own repository. Leave that option off for local updates.
+
 Run `node site/cloud/deploy.js update "$PRIVATE_DIR"` to deploy code while preserving live sign-in settings. To also apply a change to `supabase.json`, use `node site/cloud/deploy.js configure "$PRIVATE_DIR"`. Both commands keep `PORTAL_SECRET` and SQLite intact. Repeat the session and machine checks.
 
 For rollback, redeploy compatible prior source with `update`. Before [returning to a local host](self-hosting.md#roll-back-safely), pause traffic and reconcile current grants and revocations. There is no automatic reverse migration. Remove the Worker route before restoring tunnel traffic. Check History before retrying interrupted tasks.

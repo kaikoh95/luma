@@ -1,0 +1,26 @@
+# Automation for a Luma fork
+
+Each installation uses its own repository, domain, Cloudflare account and Supabase project. The repository contains the workflows. Production access stays with the operator.
+
+## Automatic checks
+
+Enable Actions on your fork. **Luma checks** runs on pull requests, pushes to main and manual dispatch. It installs locked dependencies, builds the portal, bundles the Worker in dry-run mode and runs tests against local fixtures. **Luma database** validates database changes against an isolated database. Neither check needs production credentials.
+
+## Optional portal deployment
+
+1. Follow the [domain and repository setup](self-hosting.md#clone-and-set-the-exact-origin). Commit your reviewed source settings on main. Verify the repository URL points at your own fork.
+2. Complete [Cloudflare setup](cloud-hosting.md) once, including Supabase, the proxied domain, initial Worker deployment and sign-in verification. Keep the Worker name consistent with site/wrangler.json. Use a dedicated account or verify you own the existing Worker before proceeding.
+3. Protect main and restrict who can edit or merge workflows. Under **Settings → Environments**, create **portal-production**. Allow only the main branch, exclude tags and require a reviewer if you want approval before each deployment.
+4. Under **Settings → Secrets and variables → Actions → Variables**, create the repository variable `LUMA_PORTAL_ORIGIN` with the exact HTTPS origin, without a trailing slash. This public value is also used by the desktop draft workflow.
+5. Configure the environment variable `CLOUDFLARE_ACCOUNT_ID` and environment secret `CLOUDFLARE_API_TOKEN` inside **portal-production**. Create a dedicated deployment token limited to the intended account and zone with the Workers Scripts and Workers Routes access needed by Wrangler. Use a dedicated account for stronger isolation. Keep the local Wrangler login, database credentials, portal key, user data and signing keys outside Actions.
+6. Set the repository variable `LUMA_DEPLOY_PORTAL` to `true` last. Run **Luma checks** manually on main. Subsequent main pushes deploy only after verification succeeds. Pull requests cannot select this deployment job. Only the deployment step receives the token. It checks for an existing deployment, updates code and assets, then verifies session health and compares the served workspace script with the build. Check the session and a harmless paired operation in your own browser.
+
+Leave the switch unset for checks only. Disable it to pause future deployments. Revoke the token to remove access. An unsuccessful post-deploy check may mean code is already live. Check Worker version history and follow [recovery instructions](cloud-hosting.md#updates-and-recovery) before trying again.
+
+Protect the code that runs in production. A maintainer who can change approved workflow steps or Worker code may be able to use their privileges. Review dependency changes and pin third-party actions. GitHub's [secure use guidance](https://docs.github.com/en/actions/reference/security/secure-use) and [deployment protections](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments) describe the trust boundary.
+
+## Desktop and database releases
+
+Build desktop packages [locally](../scripts/build-release.md) or manually run **Build desktop release draft** from main. A configured fork with no releases can build its first installer set. Later builds require the previous verified release. Check the app versions and use a fresh version before each upload. Inspect the draft and publish separately. The bundled retention workflow is restricted to the original project.
+
+Apply reviewed migrations to your own Supabase project following the [account setup](portal-accounts.md). The database check never deploys them. No upstream service credentials or private repositories are needed.

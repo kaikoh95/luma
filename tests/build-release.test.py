@@ -75,7 +75,7 @@ class ReleaseTests(unittest.TestCase):
             with patch.object(sys, "argv", ["build-release", "--check-only", *flags]), \
                     patch.object(sys, "platform", "darwin"), patch.object(release.platform, "machine", return_value="arm64"):
                 release.main()
-            refresh.assert_called_once_with(True, release.Distribution(team, profile))
+            refresh.assert_called_once_with(True, release.Distribution(team, profile), initial=False)
 
     def test_signed_release_cannot_be_replaced_by_ad_hoc_build(self):
         with checkout() as root:
@@ -258,7 +258,7 @@ class ReleaseTests(unittest.TestCase):
             (folder / "Luma-AI-prompt.txt").write_bytes(b"prior")
             old = release.checksums(folder, allow_legacy=True)
 
-            def candidate(work, commit, signing):
+            def candidate(work, commit, signing, *, initial):
                 self.assertIsNone(signing)
                 stage = work / "release"
                 return stage, fixture(stage, b"new")
@@ -285,7 +285,7 @@ class ReleaseTests(unittest.TestCase):
             fixture(folder,b"old")
             changed = folder / release.WIN
 
-            def candidate(work, commit, signing):
+            def candidate(work, commit, signing, *, initial):
                 self.assertIsNone(signing)
                 changed.write_bytes(b"new data")
                 stage = work / "release"
@@ -405,12 +405,29 @@ class ReleaseTests(unittest.TestCase):
             for name in (release.MAC, release.WIN):
                 self.assertEqual(release.digest(packages / name), release.digest(destination / name))
 
+    def test_initial_build_never_replaces_existing_downloads(self):
+        with checkout() as root:
+            current = root / "releases"
+
+            def staged(work, *_, initial):
+                self.assertTrue(initial)
+                folder = work / "release"
+                return folder, fixture(folder, b"new")
+
+            with patch.object(release, "head", return_value="revision"), patch.object(release, "build", side_effect=staged):
+                release.refresh(initial=True)
+                hashes = release.checksums(current)
+                with self.assertRaisesRegex(ValueError, "absent releases"):
+                    release.refresh(initial=True)
+                self.assertEqual(release.checksums(current), hashes)
+
     def test_failed_and_check_only_builds_keep_previous_set_and_release_lock(self):
         with checkout() as root:
             current = root / "releases"
             old = fixture(current, b"old")
 
-            def staged(work, *_):
+            def staged(work, *_, initial):
+                self.assertFalse(initial)
                 with self.assertRaisesRegex(ValueError, "already running"):
                     release.refresh()
                 folder = work / "release"
@@ -452,7 +469,8 @@ class ReleaseTests(unittest.TestCase):
             sibling = temp / "luma-release-other"
             sibling.mkdir()
 
-            def staged(active, *_):
+            def staged(active, *_, initial):
+                self.assertFalse(initial)
                 self.assertEqual(active.stat().st_ino, identity)
                 self.assertEqual(set(active.iterdir()), {work / release.MARKER, work / "temp"})
                 self.assertEqual(list((active / "temp").iterdir()), [])

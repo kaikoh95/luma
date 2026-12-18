@@ -28,7 +28,13 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(uname -m)" = arm64
-          gh release download --pattern '*' --dir releases
+          gh release list --limit 1 --json tagName > "$RUNNER_TEMP/prior.json"
+          if [[ "$(jq length "$RUNNER_TEMP/prior.json")" == 0 ]]; then
+            test "$GITHUB_REPOSITORY" != kaikoh95/luma
+            echo "INITIAL_BUILD=--initial" >> "$GITHUB_ENV"
+          else
+            gh release download --pattern '*' --dir releases
+          fi
       - name: Prepare the standalone Node runtime and Python build tools
         run: |
           set -euo pipefail
@@ -41,12 +47,17 @@ jobs:
           python3 -m venv build-env
           build-env/bin/pip install --only-binary=:all: uv==0.8.22
           echo "$PWD/build-env/bin" >> "$GITHUB_PATH"
+      - name: Check the fork's portal and download origin
+        if: github.repository != 'kaikoh95/luma'
+        env:
+          ORIGIN: ${{ vars.LUMA_PORTAL_ORIGIN }}
+        run: node scripts/configure-portal.js "$ORIGIN" --repository "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --check
       - name: Build and verify the complete installer set
         run: |
           set -euo pipefail
           npm ci --ignore-scripts --no-audit --no-fund
           bash windows/build-mac.sh --test
-          uv run --python 3.12 scripts/build-release.py
+          uv run --python 3.12 scripts/build-release.py ${INITIAL_BUILD:-}
       - name: Upload a new draft and verify each asset
         env:
           GH_TOKEN: ${{ github.token }}

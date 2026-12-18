@@ -47,3 +47,61 @@ jobs:
           node tests/browser-start-ui.js
           node tests/browser-library-ui.js
           node tests/browser-surface-ui.js
+
+  portal:
+    name: Update configured portal
+    needs: verify
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      vars.LUMA_DEPLOY_PORTAL == 'true'
+    environment: portal-production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+      ORIGIN: ${{ vars.LUMA_PORTAL_ORIGIN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.18.0'
+          package-manager-cache: false
+      - name: Verify repository and site before building
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REPOSITORY" != kaikoh95/luma ]]; then
+            node scripts/configure-portal.js "$ORIGIN" --repository "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --check
+          fi
+          node --input-type=module -e '
+            import {repository,installOrigin} from "./web/release.js"
+            if (repository !== process.env.GITHUB_SERVER_URL+"/"+process.env.GITHUB_REPOSITORY ||
+                installOrigin !== process.env.ORIGIN+"/install") throw Error("Portal configuration mismatch")'
+          npm ci --include=dev --ignore-scripts --no-audit --no-fund
+          npm ci --prefix site --include=dev --ignore-scripts --no-audit --no-fund
+          npm run --prefix site build:cloud
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+      - name: Update existing Worker
+        working-directory: site
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID" || exit 1
+          ./node_modules/.bin/wrangler deployments list --json | node -e '
+            const history=JSON.parse(require("fs").readFileSync(0,"utf8"))
+            if (!Array.isArray(history) || !history.length) throw Error("Bootstrap the portal first")'
+          ./node_modules/.bin/wrangler deploy --no-autoconfig --route "${ORIGIN#https://}/*"
+      - name: Verify session endpoint and served bundle
+        working-directory: site
+        run: |
+          set -euo pipefail
+          for attempt in {1..6}; do
+            if [[ "$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$ORIGIN/api/session")" == 200 ]] &&
+              curl -fsS --max-time 10 "$ORIGIN/workspace.js" | cmp - build/cloud/static/workspace.js; then exit 0; fi
+            sleep 5
+          done
+          exit 1

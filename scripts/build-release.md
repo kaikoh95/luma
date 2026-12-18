@@ -16,6 +16,10 @@ The release includes macOS, Windows and Linux desktop builds. The default Mac bu
 - Prepare the Windows x64 build under `windows/build/release/` with `Luma.exe`, `README.md` and the three notices. Ensure it is the intended app version. The packager checks its PE architecture and embedded icons.
 - Leave the current release intact. Both manifests must match the existing downloads. Partial sets, altered downloads and unrelated files block replacement.
 
+## First release of a fork
+
+Configure the fork’s domain and repository first. For an initial local build, use `uv run --python 3.12 scripts/build-release.py --initial` with no `releases/` directory. This builds and verifies all outputs without a prior installer. Never use it to replace a missing or damaged release history. For a manual Actions draft, see [fork automation](../docs/automation.md).
+
 ## Commands
 
 Inspect the current desktop set offline from the project root.

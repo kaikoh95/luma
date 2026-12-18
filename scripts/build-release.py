@@ -430,8 +430,8 @@ def notarize_image(stage, fingerprint, profile):
     write_manifest(stage, "Luma-Extras-SHA256SUMS")
 
 
-def build(work, commit, signing=None):
-    previous = previous_app(work, signing)
+def build(work, commit, signing=None, *, initial=False):
+    previous = None if initial else previous_app(work, signing)
     source, runtime = snapshot(work, commit)
     stage = work / "release"
     stage.mkdir()
@@ -497,7 +497,14 @@ def clean_duplicates(folder, old, new):
         folder.rmdir()
 
 
-def refresh(check_only=False, signing=None):
+def prior_set(current, initial):
+    if initial:
+        require(not os.path.lexists(current), "Initial build requires an absent releases directory")
+        return {}
+    return checksums(current, allow_legacy=True)
+
+
+def refresh(check_only=False, signing=None, *, initial=False):
     current, temp = ROOT / "releases", ROOT / "tmp"
     temp.mkdir(exist_ok=True)
     fd = os.open(directory(temp) / "release.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
@@ -510,13 +517,17 @@ def refresh(check_only=False, signing=None):
         except BlockingIOError:
             raise ValueError("Another release build is already running") from None
         commit = head()
-        old = checksums(current, allow_legacy=True)
+        old = prior_set(current, initial)
         with workspace(lock) as scratch:
-            stage, new = build(scratch, commit, signing)
-            require(head() == commit and checksums(current, allow_legacy=True) == old,
+            stage, new = build(scratch, commit, signing, initial=initial)
+            require(head() == commit and prior_set(current, initial) == old,
                     "The checkout or current releases changed during packaging")
             if check_only:
                 print("Staged build verified. Keeping existing releases.")
+                return
+            if initial:
+                stage.rename(current)
+                print("Verified initial releases for", commit)
                 return
             swap(stage, current)
         try:
@@ -529,6 +540,7 @@ def refresh(check_only=False, signing=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--initial", action="store_true", help="Build the first installer set in a new checkout")
     group.add_argument("--verify-only", action="store_true", help="Check existing downloads without building")
     group.add_argument("--check-only", action="store_true", help="Build and verify, then discard staging")
     parser.add_argument("--developer-id", metavar="TEAMID", help="Sign using the team's Developer ID Application identity")
@@ -541,7 +553,7 @@ def main():
     if args.verify_only:
         verify(ROOT / "releases")
     else:
-        refresh(args.check_only, signing)
+        refresh(args.check_only, signing, initial=args.initial)
 
 
 if __name__ == "__main__":
