@@ -28,6 +28,8 @@ Protect the code that runs in production. A maintainer who can change approved w
 
 ## Desktop and database releases
 
-Build desktop packages [locally](../scripts/build-release.md) or manually run **Build desktop release draft** from main. A configured fork with no releases can build its first installer set. Later builds require the previous verified release. Check the app versions and use a fresh version before each upload. Inspect the draft and publish separately. The bundled retention workflow is restricted to the original project.
+Build [locally](../scripts/build-release.md) or run **Build desktop release draft** from main. For automatic drafts, enable the workflow and set the repository variable `LUMA_AUTO_DESKTOP_DRAFT=true`. Pushes to main that touch desktop inputs trigger a version check. Portal-only changes skip it, except the shared installer icon. A new version must match across package.json, the Mac plist, the Windows project and web/release.js. Existing releases and drafts of that version skip the macOS build.
+
+A configured fork can start with no releases. Subsequent builds require a verified stable installer set. Review and publish the draft manually. Set `LUMA_RETIRE_OLD_DOWNLOADS=true` on a fork to retire older stable desktop downloads after publication. The original repository enables this cleanup by default. Cleanup verifies the latest files and preserves tags and release notes.
 
 Apply reviewed migrations to your own Supabase project following the [account setup](portal-accounts.md). The database check never deploys them. No upstream service credentials or private repositories are needed.

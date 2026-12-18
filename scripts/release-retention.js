@@ -69,14 +69,16 @@ export async function retire(api, {publishedId, apply = false} = {}) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const apply = process.argv[2] === '--apply'
+  const repository = process.env.GITHUB_REPOSITORY || execFileSync('gh', ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'], {encoding:'utf8'}).trim()
+  assert.match(repository, /^[a-zA-Z0-9_-]+\/[a-zA-Z0-9_.-]+$/)
   if (apply) {
     assert.equal(process.env.GITHUB_ACTIONS, 'true')
-    assert.equal(process.env.GITHUB_REPOSITORY, 'kaikoh95/luma')
+    assert(process.env.GITHUB_REPOSITORY && (repository === 'kaikoh95/luma' || process.env.LUMA_RETIRE_OLD_DOWNLOADS === 'true'))
     if (process.env.GITHUB_EVENT_NAME === 'release') assert(process.env.PUBLISHED_ID)
     else assert.equal(process.env.GITHUB_EVENT_NAME, 'workflow_dispatch')
   }
   const gh = (path, ...args) => execFileSync('gh',
-    ['api', 'repos/kaikoh95/luma/releases' + path, ...args], {maxBuffer: 32 * 1024 * 1024, timeout: 60000})
+    ['api', 'repos/' + repository + '/releases' + path, ...args], {maxBuffer: 32 * 1024 * 1024, timeout: 60000})
   await retire({
     latest: () => JSON.parse(gh('/latest')),
     releases: () => JSON.parse(gh('?per_page=100', '--paginate', '--slurp')).flat(),

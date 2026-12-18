@@ -52,9 +52,27 @@ class ReleaseTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "private files"):
                     release.snapshot(None, "HEAD")
 
+    def test_draft_requires_new_aligned_desktop_version(self):
+        import json
+        version = json.loads((release.ROOT / "package.json").read_text())["version"]
+        current = {"tag_name": "v" + version, "draft": False, "prerelease": False}
+        fork = "example/fork"
+        self.assertEqual(release.draft_base([], fork), "")
+        with self.assertRaisesRegex(ValueError, "Missing prior"):
+            release.draft_base([], "kaikoh95/luma")
+        for item in (current, dict(current, draft=True), dict(current, tag_name="v999.0.0")):
+            self.assertIsNone(release.draft_base([item], fork))
+        previous = dict(current, tag_name="v0.0.1")
+        self.assertEqual(release.draft_base([previous], fork), "v0.0.1")
+        with self.assertRaisesRegex(ValueError, "pending draft"):
+            release.draft_base([previous, dict(current, draft=True, tag_name="v0.0.2")], fork)
+        with patch.object(Path, "read_bytes", return_value=b"fake"), patch("plistlib.loads", return_value={"CFBundleShortVersionString":"0.0.0"}):
+            with self.assertRaisesRegex(ValueError, "Align package"):
+                release.draft_base([previous], fork)
+
     def test_mac_signing_inputs(self):
         import plistlib
-        for path in ("mac/Launcher/Info.plist", "mac/Launcher/Luma.entitlements", "mac/signing.py"):
+        for path in ("mac/Transcribe.swift", "mac/Launcher/Info.plist", "mac/Launcher/Luma.entitlements", "mac/signing.py"):
             self.assertIn(path, release.SOURCES)
         entitlements = plistlib.loads((script.parent.parent / "mac/Launcher/Luma.entitlements").read_bytes())
         self.assertEqual(entitlements, {"com.apple.security.device.audio-input": True})

@@ -32,7 +32,7 @@ MANIFESTS = {"SHA256SUMS": CORE, "Luma-Extras-SHA256SUMS": EXTRA}
 WINDOWS_INPUTS = {"Luma.exe", "README.md", "Desktop-LICENSE.txt", "Runtime-LICENSE.txt", "Third-party-notices.txt"}
 ASSETS = {"web/inter.woff2", "web/orb.png", "web/favicon.png", "web/inter-LICENSE.txt", "web/lucide-LICENSE.txt"}
 SOURCES = ASSETS | {"LICENSE", "package.json", "package-lock.json", "mac/build.sh", "mac/signing.py", "mac/ProviderKey.swift",
-                    "mac/VirtualMonitor.h", "mac/VirtualMonitor.m",
+                    "mac/Transcribe.swift", "mac/VirtualMonitor.h", "mac/VirtualMonitor.m",
                     "scripts/verify-installers.py",
                     "mac/Launcher/Info.plist", "mac/Launcher/Luma.entitlements",
                     "hub/Intelligence.swift", "site/public/icon-512.png",
@@ -495,6 +495,33 @@ def clean_duplicates(folder, old, new):
             path.unlink()
     if not any(folder.iterdir()):
         folder.rmdir()
+
+
+def draft_base(history, repository):
+    """Return the previous stable tag, an empty initial base, or None to skip."""
+    import plistlib
+    from xml.etree import ElementTree
+
+    version = json.loads((ROOT / "package.json").read_text())["version"]
+    require(re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", version), "Expected a stable desktop version")
+    tag = "v" + version
+    if any(row["tag_name"] == tag for row in history):
+        return None
+    stable = [row["tag_name"] for row in history if not row["draft"] and not row["prerelease"]
+              and re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+", row["tag_name"])]
+    def number(value):
+        return tuple(map(int, value[1:].split(".")))
+    previous = max(stable, key=number, default="")
+    if previous and number(tag) <= number(previous):
+        return None
+    require(previous or (not history and repository != "kaikoh95/luma"), "Missing prior stable release")
+    require(not any(row["draft"] for row in history), "Resolve the pending draft before building another")
+    mac = plistlib.loads((ROOT / "mac/Launcher/Info.plist").read_bytes())
+    windows = ElementTree.parse(ROOT / "windows/Luma.Windows.csproj").findtext("PropertyGroup/Version")
+    require(mac["CFBundleShortVersionString"] == windows == version and
+            f"export const releaseTag='{tag}'" in (ROOT / "web/release.js").read_text(),
+            "Align package, Mac, Windows and web release versions")
+    return previous
 
 
 def prior_set(current, initial):
