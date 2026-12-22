@@ -25,6 +25,9 @@ export default {
   async fetch(request,env){
     try{
       const url=new URL(request.url),path=url.pathname
+      // A link pasted without https still opens and unfurls. The API never answers plain HTTP.
+      if(url.origin===origin.replace('https:','http:') && ['GET','HEAD'].includes(request.method) && !path.startsWith('/api/'))
+        return new Response(null,{status:308,headers:{Location:origin+path+url.search,'Cache-Control':'no-store'}})
       if(url.origin!==origin) return error(404)
       if(!url.search && publicNoteRoute(path)){
         if(!['GET','HEAD'].includes(request.method)) return error(405)

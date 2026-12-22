@@ -83,6 +83,20 @@ async function browser(sub){
   return {origin,'sec-fetch-site':'same-origin','x-luma-binding':binding,cookie:[session,proof].join('; ')}
 }
 
+test('plain http pages move to https and the API stays closed',async t=>{
+  const {start,get}=await runtime(t,()=>Response.error(),()=>new Response('page',{headers:{'Content-Type':'text/html'}}))
+  await start()
+  const http=origin.replace('https:','http:')
+  for(const method of ['GET','HEAD']) for(const path of ['/','/install/ios','/?x=1','//elsewhere.invalid/a']){
+    const res=await get(http+path,method)
+    assert.equal(res.status,308,method+' '+path)
+    assert.equal(res.headers.get('Location'),origin+path)
+  }
+  assert.equal((await get(http+'/api/session')).status,404)
+  assert.equal((await get(http+'/','POST')).status,404)
+  assert.equal((await get('http://unrelated.invalid/')).status,404)
+})
+
 test('workerd serves public install guides without redirecting or exposing the workspace',async t=>{
   const assets=[]
   const {start,get}=await runtime(t,()=>Response.error(),request=>{
