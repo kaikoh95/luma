@@ -84,7 +84,10 @@ jobs:
           npm ci --include=dev --ignore-scripts --no-audit --no-fund
           npm ci --prefix site --include=dev --ignore-scripts --no-audit --no-fund
           npm run --prefix site build:cloud
-          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+      - name: Confirm main still points at this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
       - name: Identify the workspace bundle
         id: bundle
         run: echo "sha=$(sha256sum site/build/cloud/static/workspace.js | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
