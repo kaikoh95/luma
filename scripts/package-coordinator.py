@@ -17,12 +17,12 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "tmp" / "pool-builds"
 CACHE = ROOT / "tmp" / "pool-node"
-NODE = "v24.14.1"
-# From https://nodejs.org/dist/v24.14.1/SHASUMS256.txt
+NODE = "v26.13.0"
+# From https://nodejs.org/dist/v26.13.0/SHASUMS256.txt
 DIGESTS = {
-    "win-x64": "6e50ce5498c0cebc20fd39ab3ff5df836ed2f8a31aa093cecad8497cff126d70",
-    "linux-x64": "84d38715d449447117d05c3e71acd78daa49d5b1bfa8aacf610303920c3322be",
-    "linux-arm64": "71e427e28b78846f201d4d5ecc30cb13d1508ca099ef3871889a1256c7d6f67e",
+    "win-x64": "dcc60d59a0746999f99064a01c020445d54d84228c691cdbf25b49ac3b59150a",
+    "linux-x64": "d28a96af6c38596f6d9d97c0ee531c13d238d757742387d1928de822d959e997",
+    "linux-arm64": "406fe3fbde1c054adff8b297c16fdb5af6659db327c1ac8acd46b56ef1af9a92",
 }
 
 
@@ -172,7 +172,8 @@ Your coordinator's private data lives in %LOCALAPPDATA%\Luma\Hub by default.
 
 LINUX_GUIDE = """Luma for Linux {architecture}
 
-Use a desktop Linux distribution with glibc 2.28 or later and xdg-open.
+Use a desktop Linux distribution with glibc 2.28 or later, the libatomic
+runtime library (package libatomic1 or libatomic) and xdg-open.
 Extract the archive, open its folder in a terminal and run ./Luma.sh as your
 usual user. The launcher uses the bundled Node.js runtime. You do not need to
 install Node.js, npm or OpenSSL. Keep this terminal open while hosting.

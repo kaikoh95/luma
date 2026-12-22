@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
-          node-version: '24.18.0'
+          node-version: '26.13.0'
           package-manager-cache: false
       - name: Install locked dependencies
         run: |
@@ -69,7 +69,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
-          node-version: '24.18.0'
+          node-version: '26.13.0'
           package-manager-cache: false
       - name: Verify repository and site before building
         run: |
@@ -129,7 +129,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
-          node-version: '24.18.0'
+          node-version: '26.13.0'
           package-manager-cache: false
       - name: Install browser
         run: |

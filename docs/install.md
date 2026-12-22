@@ -27,7 +27,7 @@ The [latest release](https://github.com/kaikoh95/luma/releases/latest) includes 
 | [iPhone](mobile.md) | [iOS project](../ios/) | iOS 17+, Mac with Xcode 26.1+ and your Apple Account |
 | [Android](mobile.md) | [Android project](../android/) | Android 8+, Android Studio or Gradle and the Android SDK |
 
-Linux requires kernel 4.18+, glibc 2.28+ and `xdg-open` for automatic browser launch.
+Linux requires kernel 4.18+, glibc 2.28+, the `libatomic` runtime library and `xdg-open` for automatic browser launch. The library’s package is `libatomic1` on Debian and Ubuntu and `libatomic` on Fedora and RHEL.
 
 ## Verify the download
 
@@ -211,8 +211,8 @@ Open that link once and record the published tag. Get only the matching installe
 
 Apple silicon · macOS 14 or later · Luma-macOS-arm64.dmg · Luma-Extras-SHA256SUMS
 Windows x64 · Unsigned development build · Luma-Windows-x64.zip · SHA256SUMS
-Linux x64 · Kernel 4.18+ · glibc 2.28+ · Luma-Linux-x64.tar.gz · SHA256SUMS
-Linux arm64 · Kernel 4.18+ · glibc 2.28+ · Luma-Linux-arm64.tar.gz · SHA256SUMS
+Linux x64 · Kernel 4.18+ · glibc 2.28+ · libatomic · Luma-Linux-x64.tar.gz · SHA256SUMS
+Linux arm64 · Kernel 4.18+ · glibc 2.28+ · libatomic · Luma-Linux-arm64.tar.gz · SHA256SUMS
 
 Open the DMG, drag Luma to Applications and eject the disk image.
 Open Luma from Applications and check for its Dock icon. This development build is ad hoc signed without Apple notarization. Stop if macOS blocks it.

@@ -25,7 +25,7 @@ export function installSteps(builds){
 }
 function linuxBuild(arch){
   const folder='Luma-Linux-'+arch
-  const runtime='Kernel 4.18+ · glibc 2.28+'
+  const runtime='Kernel 4.18+ · glibc 2.28+ · libatomic'
   return {
     title:'Linux '+arch, publicOnly:true,
     requirements:'Linux '+arch+' · '+runtime,

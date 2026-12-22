@@ -12,7 +12,7 @@ The release includes macOS, Windows and Linux desktop builds. The default Mac bu
 ## Before you build
 
 - Use a clean checkout of `main`, including staged and untracked files. Run the project tests first.
-- Install Xcode, standalone Node.js 24 with npm and its license, and uv with Python 3.12. Set `LUMA_NODE` to select a specific Node binary if needed.
+- Install Xcode, standalone Node.js 26 with npm and its license, and uv with Python 3.12. Set `LUMA_NODE` to select a specific Node binary if needed.
 - Prepare the Windows x64 build under `windows/build/release/` with `Luma.exe`, `README.md` and the three notices. Ensure it is the intended app version. The packager checks its PE architecture and embedded icons.
 - Leave the current release intact. Both manifests must match the existing downloads. Partial sets, altered downloads and unrelated files block replacement.
 

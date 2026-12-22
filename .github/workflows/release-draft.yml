@@ -94,11 +94,11 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          archive=node-v24.18.0-darwin-arm64.tar.gz
-          curl --fail --location --retry 3 --proto '=https' "https://nodejs.org/dist/v24.18.0/$archive" -o "$archive"
-          echo "e1a97e14c99c803e96c7339403282ea05a499c32f8d83defe9ef5ec66f979ed1  $archive" | shasum -a 256 --check
+          archive=node-v26.13.0-darwin-arm64.tar.gz
+          curl --fail --location --retry 3 --proto '=https' "https://nodejs.org/dist/v26.13.0/$archive" -o "$archive"
+          echo "d38bd5e5a2ddce6bbb5ce45e46e208337da4d51fffe611e567fd32073d6439f6  $archive" | shasum -a 256 --check
           tar -xzf "$archive"
-          echo "$PWD/node-v24.18.0-darwin-arm64/bin" >> "$GITHUB_PATH"
+          echo "$PWD/node-v26.13.0-darwin-arm64/bin" >> "$GITHUB_PATH"
           python3 -m venv build-env
           build-env/bin/pip install --only-binary=:all: uv==0.8.22
           echo "$PWD/build-env/bin" >> "$GITHUB_PATH"

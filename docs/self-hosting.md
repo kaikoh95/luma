@@ -20,7 +20,7 @@ Coordinator → outbound HTTPS to https://portal.example.org/api/tasks
 
 ## Clone and set the exact origin
 
-You need a DNS zone in Cloudflare, a dedicated hostname with working HTTPS, a GitHub repository you control for desktop builds, and either a Google OAuth web client or a Supabase project. Domain registration, hosting, email and model providers may cost money. The Mac installer uses Node.js 24, npm, Git, Python 3 and `cloudflared`.
+You need a DNS zone in Cloudflare, a dedicated hostname with working HTTPS, a GitHub repository you control for desktop builds, and either a Google OAuth web client or a Supabase project. Domain registration, hosting, email and model providers may cost money. The Mac installer uses Node.js 26, npm, Git, Python 3 and `cloudflared`.
 
 1. Fork [the Luma source](https://github.com/kaikoh95/luma) and choose a trusted version. Start with an otherwise unmodified checkout of that source. Replace both example values below with your domain and fork.
 2. Preview the affected files. Confirm the two destinations before using `--apply`. The tool accepts a lowercase HTTPS DNS origin with no path, port or trailing slash. Use the repository's HTTPS page URL without `.git`.
@@ -98,7 +98,7 @@ bash -n scripts/portal-macos.sh
 Build from these configured sources. **Upstream releases use the upstream portal.** A published app, cached installer or older private download can still point there. The portal can serve its own web workspace before you distribute any desktop installers.
 
 - For a source coordinator, run `npm start` on the chosen machine and open the private URL it prints **on that computer only**. Keep the terminal open. Native Mac controls require the [Mac helpers](../mac/README.md).
-- For a movable Mac app, install Xcode developer tools and a standalone Node 24 distribution with its license. Run `./mac/build.sh --bundle` and use `mac/bin/Luma.app`. Set `LUMA_NODE` to the standalone executable if necessary. Quit any other local coordinator before opening it.
+- For a movable Mac app, install Xcode developer tools and a standalone Node 26 distribution with its license. Run `./mac/build.sh --bundle` and use `mac/bin/Luma.app`. Set `LUMA_NODE` to the standalone executable if necessary. Quit any other local coordinator before opening it.
 - For Windows and Linux, use the [portable packaging guide](../scripts/package-coordinator.md). Rebuild both the Windows executable and its bundled coordinator. Use your own `/workspace` in a phone browser.
 
 Before advertising downloads, publish only matching builds and [checksum manifests](../scripts/build-release.md) under the tag in `web/release.js` in your repository. The site also points to its latest desktop release. Replace old private installers and regenerate any setup handouts. Verify the package links, setup prompt, privacy notice and branding for your deployment. The configuration tool cannot check repository ownership or published files.
@@ -136,7 +136,7 @@ In the same Cloudflare account, add a [proxied CNAME](https://developers.cloudfl
 
 ### Run the portal manually on Linux
 
-The Mac installer and monitor use macOS APIs. On Linux, prepare the same configured release with Node.js 24, npm and `cloudflared`. On Windows, use a Linux VM or a Linux environment such as WSL with all three programs running inside it. Use a private Linux filesystem and arrange for that environment to stay running. The Windows desktop app can host a coordinator. This repository provides no native Windows portal service.
+The Mac installer and monitor use macOS APIs. On Linux, prepare the same configured release with Node.js 26, npm and `cloudflared`. On Windows, use a Linux VM or a Linux environment such as WSL with all three programs running inside it. Use a private Linux filesystem and arrange for that environment to stay running. The Windows desktop app can host a coordinator. This repository provides no native Windows portal service.
 
 1. Follow the origin and build steps above, skipping the Mac sandbox checks. Use a dedicated, unprivileged Linux user. Keep a private runtime copy of `site/` and the adjacent `web/` tree from the configured source. Install the matching dependencies on Linux and build the sign-in client there.
 2. Choose a short private directory for `LUMA_PORTAL_DATA`. For an existing portal, [restore its state first](#move-hosts). Direct Google sign-in reads `$LUMA_PORTAL_DATA/google-client-id`. For Supabase, place the private configuration at `site/supabase.json` beside the running `server.js` in the runtime copy, outside Git. Keep both configuration and state out of `site/public/`.

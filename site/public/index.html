@@ -383,7 +383,7 @@
           <dl class="systems">
             <dt>Mac</dt><dd><strong>Apple silicon · macOS 14 or later</strong>. Open the DMG, drag Luma to Applications and eject the disk image. Open Luma from Applications and check for its Dock icon. This development build is ad hoc signed without Apple notarization. Stop if macOS blocks it.</dd>
             <dt>Windows</dt><dd><strong>Windows x64 · Unsigned development build</strong>. On Windows, extract the entire ZIP under your user profile. Keep the coordinator folder beside Luma.exe. Open Luma.exe. Choose Start coordinator to host a dashboard here, or Connect to coordinator to join an existing one. Stop if Windows blocks this build.</dd>
-            <dt>Linux</dt><dd><strong>Linux x64 or arm64 · Kernel 4.18+ · glibc 2.28+</strong>. On Linux, check uname -m. Choose x64 for x86_64 or arm64 for aarch64. Extract the archive under your home directory. Run ./Luma.sh in the extracted folder as a regular user. Keep the terminal open. Automatic browser launch needs xdg-open.</dd>
+            <dt>Linux</dt><dd><strong>Linux x64 or arm64 · Kernel 4.18+ · glibc 2.28+ · libatomic</strong>. On Linux, check uname -m. Choose x64 for x86_64 or arm64 for aarch64. Extract the archive under your home directory. Run ./Luma.sh in the extracted folder as a regular user. Keep the terminal open. Automatic browser launch needs xdg-open.</dd>
             <dt>iOS</dt><dd><strong>iOS 17+ · Mac with Xcode 26.1+</strong>. <a href="#install-ios">iOS steps and AI prompt</a></dd>
             <dt>Android</dt><dd><strong>Android 8+ · Android Studio or Gradle and the Android SDK</strong>. <a href="#install-android">Android steps and AI prompt</a></dd>
             <dt>Web</dt><dd><span id="web-install-note">Use Luma in your browser. No installation needed, you just need to pair the machines you want to control.</span> <a href="/workspace">Open the web workspace</a>.</dd>
@@ -471,8 +471,8 @@ Open that link once and record the published tag. Get only the matching installe
 
 Apple silicon · macOS 14 or later · Luma-macOS-arm64.dmg · Luma-Extras-SHA256SUMS
 Windows x64 · Unsigned development build · Luma-Windows-x64.zip · SHA256SUMS
-Linux x64 · Kernel 4.18+ · glibc 2.28+ · Luma-Linux-x64.tar.gz · SHA256SUMS
-Linux arm64 · Kernel 4.18+ · glibc 2.28+ · Luma-Linux-arm64.tar.gz · SHA256SUMS
+Linux x64 · Kernel 4.18+ · glibc 2.28+ · libatomic · Luma-Linux-x64.tar.gz · SHA256SUMS
+Linux arm64 · Kernel 4.18+ · glibc 2.28+ · libatomic · Luma-Linux-arm64.tar.gz · SHA256SUMS
 
 Open the DMG, drag Luma to Applications and eject the disk image.
 Open Luma from Applications and check for its Dock icon. This development build is ad hoc signed without Apple notarization. Stop if macOS blocks it.

@@ -86,7 +86,7 @@ When a successful response lacks valid counts, Luma estimates from the visible r
 
 ## Offline tests
 
-Run `node --test --test-concurrency=1 tests/agent-cli.test.js tests/agent-discovery.test.js tests/agent-portal.test.js tests/agent-auto.test.js tests/native-tasks.test.js tests/goal-providers.test.js` with Node 24. The tests use simulated installation records, fixture processes and synthetic model responses to exercise discovery, owner permissions, consent, usage, cancellation and continuation without sending a live prompt.
+Run `node --test --test-concurrency=1 tests/agent-cli.test.js tests/agent-discovery.test.js tests/agent-portal.test.js tests/agent-auto.test.js tests/native-tasks.test.js tests/goal-providers.test.js` with Node 26. The tests use simulated installation records, fixture processes and synthetic model responses to exercise discovery, owner permissions, consent, usage, cancellation and continuation without sending a live prompt.
 
 ## Sign in to the Gemini agent on a Mac
 

@@ -10,7 +10,7 @@ python3 scripts/package-coordinator.py
 
 Rerun just the Python command after a web or hub update. The script takes the Windows executable, README and three .NET notices from `windows/build/release`. It builds a fresh production dependency tree in an isolated directory, checks package notices and imports the staged server with the build machine’s Node. It verifies the target binaries’ architectures without executing them.
 
-The first run downloads the [Node.js 24.14.1 archives](https://nodejs.org/en/download/archive/v24.14.1) to `tmp/pool-node`. The script checks every archive against pinned SHA-256 values on each run. When updating Node, verify its [signed release checksums](https://nodejs.org/dist/v24.14.1/SHASUMS256.txt.asc) and update the version and all three pins together.
+The first run downloads the [Node.js 26.13.0 archives](https://nodejs.org/en/download/archive/v26.13.0) to `tmp/pool-node`. The script checks every archive against pinned SHA-256 values on each run. When updating Node, verify its [signed release checksums](https://nodejs.org/dist/v26.13.0/SHASUMS256.txt.asc) and update the version and all three pins together.
 
 The following files appear in `tmp/pool-builds` after all three packages are ready. The command prints SHA-256 values and leaves publishing to the release workflow.
 
@@ -46,6 +46,6 @@ Publish the three new files together alongside the original downloads. Keep the 
 
 ## Validate a full local release
 
-On the Apple silicon build Mac run `python3 scripts/verify-installers.py <distribution-folder>` against the local build before publishing. Supply the folder containing both SHA-256 manifests, the Mac ZIP and DMG, Windows ZIP, both Linux archives and the app icon archive. Use Node 24.
+On the Apple silicon build Mac run `python3 scripts/verify-installers.py <distribution-folder>` against the local build before publishing. Supply the folder containing both SHA-256 manifests, the Mac ZIP and DMG, Windows ZIP, both Linux archives and the app icon archive. Use Node 26.
 
 The verifier checks archive contents, platform metadata, the Mac signature and the DMG checksum. It loads the staged coordinator code from each desktop archive using the Mac’s Node runtime with isolated data and fixture services. Only run it on trusted builds. The checksums are for comparing artifacts, and the script does not establish who published them. Test native behavior separately on each target OS.

@@ -4,7 +4,7 @@
 
 ## Prepare your portal
 
-1. Use Node.js 24. For your own domain, [configure the source and release repository](self-hosting.md#clone-and-set-the-exact-origin) and [build matching apps](self-hosting.md#build-the-coordinator-and-desktop-clients). Keep the same hostname and Supabase project when migrating.
+1. Use Node.js 26. For your own domain, [configure the source and release repository](self-hosting.md#clone-and-set-the-exact-origin) and [build matching apps](self-hosting.md#build-the-coordinator-and-desktop-clients). Keep the same hostname and Supabase project when migrating.
 2. Create or keep a **proxied DNS record** for the exact portal hostname in Cloudflare. Deployment adds a Worker route for every path on that host. An existing proxied tunnel record can stay. Keep the coordinator private.
 3. [Configure Supabase](portal-accounts.md#configure-a-project) with [database access checks](portal-accounts.md#database-access-checks). Save [supabase.json](portal-accounts.md#select-the-methods-luma-offers) with `acl` enabled in a private directory outside Git. Require email confirmation for email signup.
 4. From the repository root, replace both example values below. Confirm the account shown by Wrangler and the Worker name in [site/wrangler.json](../site/wrangler.json).

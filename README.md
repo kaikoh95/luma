@@ -95,7 +95,7 @@ New supported desktop pairings enable sync by default. Check **Clipboard → Man
 
 ## Build and test
 
-Use Node 24 and Chrome or Playwright Chromium. Run the following from the repository root.
+Use Node 26 and Chrome or Playwright Chromium. Run the following from the repository root.
 
 ```sh
 npm ci
