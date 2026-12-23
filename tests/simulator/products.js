@@ -209,7 +209,34 @@ export function products({clock}){
     evidence:row?{kind:'revision',ref:row.id,sha:sha(row.body)}
       :{kind:'digest',ref:'search',sha:sha(paged.data.map(found=>found.source))}}
 
+  // automations.list and chats.list: the title of each row, in the order of the IDs.
+  const titles=(view,names,{input,allowed})=>page(names.flatMap(table=>view.rows(table)).filter(allowed)
+    .sort((a,b)=>a.id<b.id?-1:1).map(row=>given(row,{title:row.title})),input.cursor,input.limit)
+  // One ITEM, its text cut to the page.
+  const single=(made,row)=>answer({data:[whole(made)],omitted:0,cursor:null},row)
+
+  const chatRead=(view,{input,allowed})=>{
+    const row=one(view,allowed,'chat',input.chat)
+    const items=row.body.rows.map(({author,at,text})=>whole({...given(row,{text}),author,at}))
+    return answer(page(items,input.cursor,input.limit),row)
+  }
+
   const reads={
+    'automations.list':(view,request)=>answer(titles(view,['automations','schedules','goals'],request)),
+    'chats.list.own':(view,request)=>answer(titles(view,['chats'],request)),
+    'chats.list.owner':(view,request)=>answer(titles(view,['chats'],request)),
+    'chats.read.own':chatRead,
+    'chats.read.owner':chatRead,
+    'automations.read'(view,{input,allowed}){
+      const row=one(view,allowed,'automation',input.automation,input.revision)
+      const {nodes,arrows}=row.body
+      return answer({data:[given(row,{title:row.title,nodes,arrows})],omitted:0,cursor:null},row)
+    },
+    'media.read'(view,{input,allowed}){
+      const row=one(view,allowed,'media',input.media)
+      const {type,transcript}=row.body
+      return single(given(row,{title:row.title,type,text:transcript.slice(input.from??0,input.to)}),row)
+    },
     'notes.search'(view,{input,allowed}){
       const found=search(view.rows('notes').filter(allowed),input.text,row=>row.body.text)
       return answer(page(found.map(row=>hit(view,allowed,row)),input.cursor))
@@ -224,15 +251,14 @@ export function products({clock}){
       const row=one(view,allowed,'note',input.note,input.revision)
       const made=given(row,{title:row.title,text:row.body.text.slice(input.from??0,input.to),
         diagrams:row.body.diagrams.map(({id,title})=>({id,title}))})
-      return answer({data:[whole(made)],omitted:0,cursor:null},row)
+      return single(made,row)
     },
     'universe.read'(view,{input,allowed}){
       const row=one(view,allowed,'universe-entry',input.entry,input.revision)
       if(row.universe!==input.universe || !open(view,allowed,{kind:'universe',id:input.universe})) refuse('not_found')
       const sources=sourcesOf(view,allowed,row)
       const next=row.body.next.filter(id=>open(view,allowed,{kind:'universe-entry',id}))
-      const made=given(row,{title:row.title,text:row.body.text,sources,next},{sources})
-      return answer({data:[whole(made)],omitted:0,cursor:null},row)
+      return single(given(row,{title:row.title,text:row.body.text,sources,next},{sources}),row)
     },
     'diagrams.query'(view,{input,choice,allowed}){
       const note=one(view,allowed,'note',input.note,input.revision)

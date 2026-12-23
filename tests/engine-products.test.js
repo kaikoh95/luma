@@ -344,3 +344,38 @@ test('replace-text takes what stands from one passage to the end of another',asy
   for(const [from,to,at] of [['two','four','from'],['five','four','from'],['','four','from'],['one','','to'],
     ['three','one','to']]) assert.deepEqual(apply(from,to),{ok:false,code:'invalid_input',at},from+'/'+to)
 })
+
+test('workflows, chats and recordings are listed and read, and files are not',async()=>{
+  const w=await world()
+  const {rows}=fixture
+  const byId=list=>list.map(row=>row.id).sort()
+  const source=row=>({kind:row.kind,id:row.id,revision:row.revision,sha:sha(row.body)})
+
+  const listed=read(w,'automations.list',{})
+  assert.deepEqual(listed.data.map(item=>item.source.id),byId([...rows.automations,...rows.schedules,...rows.goals]))
+  const flow=rows.automations[0]
+  const found=listed.data.find(item=>item.source.id===flow.id)
+  assert.deepEqual([found.kind,found.source,found.value],['automation',source(flow),{title:flow.title}])
+  assert.deepEqual(read(w,'automations.read',{automation:flow.id}).data.map(item=>[item.kind,item.value]),
+    [['automation',{title:flow.title,nodes:flow.body.nodes,arrows:flow.body.arrows}]])
+  assert.equal(read(w,'automations.read',{automation:flow.id,revision:2}).code,'stale_revision')
+
+  const chats=read(w,'chats.list.own',{limit:2},{allowed:row=>row.ownerOfChat==='none'})
+  assert.deepEqual(chats.data.map(item=>item.source.id),byId(rows.chats.filter(row=>row.ownerOfChat==='none')))
+  const chat=rows.chats[0]
+  const first=read(w,'chats.read.owner',{chat:chat.id,limit:1})
+  assert.deepEqual(first.data.map(item=>[item.kind,item.author,item.at,item.value]),
+    [['chat',chat.body.rows[0].author,chat.body.rows[0].at,{text:chat.body.rows[0].text}]])
+  assert.deepEqual([first.omitted,first.cursor],[1,'p1.1'])
+  assert.deepEqual(read(w,'chats.read.own',{chat:chat.id,cursor:first.cursor}).data.map(item=>item.value.text),
+    [chat.body.rows[1].text])
+  assert.deepEqual(read(w,'chats.read.own',{chat:chat.id,cursor:'2'}),{ok:false,code:'invalid_input',at:'cursor'})
+
+  const clip=rows.media[0]
+  assert.deepEqual(read(w,'media.read',{media:clip.id,from:4,to:12}).data.map(item=>[item.kind,item.value]),
+    [['media',{title:clip.title,type:clip.body.type,text:clip.body.transcript.slice(4,12)}]])
+  assert.equal(read(w,'media.read',{media:clip.id},{allowed:()=>false}).code,'not_found')
+
+  for(const action of ['files.list','files.read','files.search','files.verify'])
+    assert.deepEqual(read(w,action,{chat:chat.id}),{ok:false,code:'unsupported'})
+})
