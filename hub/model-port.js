@@ -11,28 +11,45 @@ const CUT=Symbol('cut')
 
 const refused=(code,retryAfter=null)=>({type:'refused',code,retryAfter})
 
-export function createModels({adapters,own,clock,failed}){
-  const replies=new Map(), inHand=new Set()
-  let closed=false
+// What is held in memory by its call: the newest 64 for 10 minutes. An older value is let go at the next touch, with no
+// timer. What goes in and what comes out is a copy.
+function held(clock){
+  const values=new Map()
+  // The oldest stands first.
+  const prune=()=>{
+    for(const [call,{at}] of values){
+      if(clock.now()-at<KEPT_MS) break
+      values.delete(call)
+    }
+  }
+  return {prune,clear:()=>values.clear(),
+    set(call,value){
+      values.delete(call)
+      values.set(call,{at:clock.now(),value:structuredClone(value)})
+      if(values.size>KEPT) values.delete(values.keys().next().value)
+    },
+    get(call){
+      prune()
+      return values.has(call)?structuredClone(values.get(call).value):null
+    }}
+}
 
-  const keep=(call,{text,use})=>{
-    replies.delete(call)
-    replies.set(call,{at:clock.now(),reply:structuredClone({text,use})})
-    if(replies.size>KEPT) replies.delete(replies.keys().next().value)
-  }
-  const kept=call=>{
-    const held=replies.get(call)
-    return held && clock.now()-held.at<KEPT_MS?structuredClone(held.reply):null
-  }
+export function createModels({adapters,own,clock,failed}){
+  const replies=held(clock), usages=held(clock), inHand=new Set()
+  let closed=false
+  const prune=()=>{ replies.prune(); usages.prune() }
+  const kept=call=>{ prune(); return replies.get(call) }
+  const spent=call=>{ prune(); return usages.get(call) }
   const mark=(route,code)=>{
     // A mark that cannot be written changes nothing about how the call ends.
-    try{ if(Object.hasOwn(MARKS,code)) failed(route.id,MARKS[code]) }catch{}
+    try{ if(Object.hasOwn(MARKS,code)) Promise.resolve(failed(route.id,MARKS[code])).catch(()=>{}) }catch{}
   }
   // A route on another machine is the paired adapter's, and no route of this one is.
   const adapterFor=route=>route.host!==own()?adapters.paired:
     route.provider!=='paired' && Object.hasOwn(adapters,route.provider)?adapters[route.provider]:undefined
 
   async function* call(spec,signal){
+    prune()
     if(signal?.aborted) return
     if(closed){ yield refused('unavailable'); return }
     const adapter=spec.purpose==='reasoning-only'?adapterFor(spec.route):undefined
@@ -59,15 +76,19 @@ export function createModels({adapters,own,clock,failed}){
         finally{ quiet.abort() }
         if(next===CUT || next.done) break
         const event=next.value
-        if(event.type==='usage') usage=event
+        if(event.type==='usage'){
+          usage=event
+          usages.set(spec.call,event)
+        }
         else if(event.type==='delta'){
           bytes+=Buffer.byteLength(event.text)
           if(bytes>DELTA_BYTES){ last=refused('too_large'); break }
+          if(signal?.aborted) return
           yield {type:'delta',text:event.text}
           if(signal?.aborted) return
         }
         else if(event.type==='reply'){
-          keep(spec.call,event)
+          replies.set(spec.call,{text:event.text,use:event.use})
           last={type:'reply',text:event.text,use:event.use}
           break
         }
@@ -101,7 +122,8 @@ export function createModels({adapters,own,clock,failed}){
     closed=true
     for(const end of inHand) end()
     replies.clear()
+    usages.clear()
   }
 
-  return Object.freeze({call,kept,close})
+  return Object.freeze({call,kept,spent,close})
 }
