@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict'
 import {setTimeout as delay} from 'node:timers/promises'
 import {attempts,validateOutput} from './baseline/record.js'
-import {measure,measureCell} from './baseline/notes.js'
+import {chromium} from 'playwright'
+import {instrument,measure,measureCell} from './baseline/notes.js'
 import {openStage} from './baseline/stage.js'
 
 // One limit over all cases, so a run that hangs still ends and says where.
@@ -31,6 +32,7 @@ const cell=(name,surface,profile,fixture,store='small')=>({case:name,surface,pro
 const of=(series,measure,overlap='any')=>series.find(s=>s.measure===measure && s.overlap===overlap)
 const valid=result=>validateOutput({series:result.series,missing:[],findings:[],stages:[result.stage]})
 const few={...attempts.smoke,keys:30,saves:3}
+const median=values=>values.toSorted((a,b)=>a-b)[values.length>>1]
 
 const cases={
   // Keys are real input, the note ends up holding exactly what was typed, and no warm-up key is in a series.
@@ -73,6 +75,10 @@ const cases={
       const {samples}=of(result.series,measure)
       assert.ok(Math.min(...samples)>=55,measure+' misses the block: '+Math.min(...samples))
     }
+    // The block and nothing of the wait for a frame. A frame can fall between the keydown and the input, so the median.
+    const handler=median(of(result.series,'key-handler-ms').samples)
+    console.log('  key-handler-ms median '+handler)
+    assert.ok(handler<80,'key-handler-ms holds more than the block: '+handler)
     assert.ok(log.events.length>0 && log.events.every(event=>event.duration>=48),'event timing misses the block')
     const gaps=log.keys.slice(1).map((key,i)=>key.down-log.keys[i].down).sort((a,b)=>a-b)
     const middle=gaps[gaps.length>>1]
@@ -109,8 +115,39 @@ const cases={
       const {samples}=of(result.series,measure)
       assert.ok(Math.min(...samples)>=55,measure+' misses the block: '+Math.min(...samples))
     }
+    const handler=median(of(result.series,'key-handler-ms').samples)
+    console.log('  key-handler-ms median '+handler)
+    assert.ok(handler<80,'key-handler-ms holds more than the block: '+handler)
     assert.ok(split.painted-split.down>=300,'a frame before the text change counted: '+(split.painted-split.down))
     assert.ok(split.handler>=300,'the handler ended before the text change: '+split.handler)
+  },
+
+  // An input event that the browser dispatches itself, as in a plain text field: its listeners run one by one with
+  // microtasks between them, so the page's own listener, which comes after the capture phase, is still counted.
+  async 'block-native'(){
+    const browser=await chromium.launch({channel:'chromium',headless:true})
+    try{
+      const page=await browser.newPage()
+      await page.setContent('<div class="ne-sync">Saved</div><textarea></textarea>')
+      await page.evaluate(()=>{
+        window.baselinePainted=()=>new Promise(resolve=>requestAnimationFrame(()=>resolve(performance.now())))
+        document.querySelector('textarea').addEventListener('input',()=>{
+          const end=performance.now()+60
+          while(performance.now()<end);
+        })
+      })
+      await page.evaluate(instrument)
+      await page.locator('textarea').focus()
+      for(let i=0;i<5;i++){
+        await page.keyboard.press('q')
+        await delay(150)
+      }
+      const taken=await page.evaluate(()=>window.baselineNotes.keys.map(key=>key.handler))
+      console.log('  key-handler-ms '+taken.map(ms=>Math.round(ms*10)/10).join(' '))
+      assert.equal(taken.length,5)
+      assert.ok(Math.min(...taken)>=55,'the page\'s own listener is not counted: '+Math.min(...taken))
+      assert.ok(median(taken)<80,'key-handler-ms holds more than the block: '+median(taken))
+    }finally{await browser.close()}
   },
 
   // Autosave differs from Cmd+S only by its pause: on the desktop page their bytes agree both ways.

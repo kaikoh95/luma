@@ -131,9 +131,11 @@ export function expectedText(text,at,keys){
 // ---- In the page ----
 
 // Every key press with the browser's own time for it. From the page's input event for that key, where the text
-// changes, the first frame painted after it and the time since the press until the page was free again: the
-// browser delivers a key's text apart from its keydown, and a frame can fall between them. The labels of the save notice, and the browser's event timing as a check.
-function instrument(){
+// changes, the first frame painted after it: the browser delivers a key's text apart from its keydown, and a frame
+// can fall between them. handler runs from the keydown until the page's own handling of the key is done, and holds
+// no layout, paint or wait for a frame. It ends in a microtask, because the browser holds a task back until the next
+// frame after an input. The labels of the save notice, and the browser's event timing as a check.
+export function instrument(){
   if(window.baselineNotes) return
   const log=window.baselineNotes={keys:[],labels:[],events:[]}
   let typed
@@ -144,12 +146,16 @@ function instrument(){
     log.keys.push(key)
     typed={key,start:performance.now()}
   },true)
-  addEventListener('input',()=>{
+  addEventListener('input',event=>{
     if(!typed) return
-    const {key,start}=typed,channel=new MessageChannel()
+    const {key,start}=typed
     typed=undefined
-    channel.port1.onmessage=()=>{key.handler=performance.now()-start}
-    channel.port2.postMessage(0)
+    const done=()=>{key.handler=Math.max(key.handler??0,performance.now()-start)}
+    // Where the editor sends the event itself, the microtask runs when its whole handler is done. Where the browser
+    // sends it, the microtask runs before the target's own listeners, so a listener added behind them takes the time
+    // too and the later of the two is kept.
+    queueMicrotask(done)
+    event.target.addEventListener('input',done,{once:true})
     window.baselinePainted().then(at=>{key.painted=at})
   },true)
   const notice=document.querySelector('.ne-sync')

@@ -69,8 +69,9 @@ coordinator and has no profile. No real phone or mobile network was used.
 | `constrained` | 400 ms | 400 / 400 kbit/s | not slowed | 1220 × 870 |
 | `slow-mobile` | 150 ms | 1,600 / 750 kbit/s | slowed four times | 390 × 844, touch |
 
-Each stage note in a record holds what was measured before and after that opening. The CPU factor is what the page
-measured, and `asked` is what the browser was given to reach it.
+Each stage note in a record holds what was measured before and after that opening. The clock error it prints includes
+the harness's own clock, which no series uses, so it overstates the error between the page and the coordinator. The CPU
+factor is what the page measured, and `asked` is what the browser was given to reach it.
 
 ## What cold means
 
@@ -100,7 +101,10 @@ the greeting. The case names say what.
 - `state-writes` counts saves of the whole state file. **It leaves out transcript rows**, which go to a file of their own
   (`hub/workspace-store.js:42-53`). `first-output.js` counts those apart as `transcript-writes`.
 - `optional-reads`, `probes` and `key-opens` count Universe reads, checks of the machine and opens of the key store,
-  which here is held in memory.
+  which here is held in memory. Warm turns read no probes because they follow within the 30 seconds for which the
+  product keeps its browser list (`hub/agent-browser.js:97-104`). After a longer pause the cold count comes back.
+- The figures of a turn are sums over its calls. Neither figures for each call nor the number of tools offered are
+  recorded.
 - Retries (`greeting-rate-limited`, `greeting-invalid-decision`), background work (`greeting-learning`) and child runs
   (`delegated-chat`) have series of their own, with attempt `retry`, `background` or `child`.
 
@@ -152,8 +156,9 @@ mixed note with lists, code, diagrams, other scripts and a recording.
 
 **Typing.** One key goes every 100 ms, whether or not the page has handled the last one, at the start, middle or end of
 the note, with Enter and Backspace cases in the middle. `key-to-paint-ms` runs from the key press's own event time to
-the first task after the animation frame that follows the changed text. `key-handler-ms` is the time the page stayed
-busy after the key. `mounted-rows` is the number of editor lines in the page afterwards.
+the first task after the animation frame that follows the changed text. `key-handler-ms` runs from the key press until
+the page's own handling of the key is done. It holds no layout, no paint and no wait for a frame. `mounted-rows` is the
+number of editor lines in the page afterwards.
 
 A key that met a save is in the series with overlap `save`, also when it met a state read too. A key that met only a
 state read is in `poll`, the rest in `none`, and `any` holds them all. In `typing-in-save` the unslowed pages send one
@@ -173,7 +178,11 @@ the portal start at least 1.5 s apart.
   included, and leaves out a sample whose window held any other request of the page. The series reports how many it left
   out in `harnessDrops`.
 
-A save that is refused or runs over the limit ends its case.
+Compare round trips between builds by `save-auto`: after the save shortcut the browser can hold the page's reply handling
+until the next frame, so that round trip can hold a wait that is no part of the request.
+
+A save that is refused or runs over the limit ends its case. A save that the product fails is counted as refused too, not
+ranked slowest. `check` then refuses the record for the cell that is missing.
 
 **Saved is not flushed.** The saved label means the coordinator's rewrite of the state file returned, not that the disk
 has it (`hub/core.js:110-119`).
