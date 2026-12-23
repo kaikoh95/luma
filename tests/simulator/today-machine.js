@@ -1,0 +1,279 @@
+// Today's side of the provider machine run (Contract Z): today's started coordinator, booted by Contract G, with
+// the paired host of today-pins for each machine the case names. The owner starts the run from the app or a linked
+// portal page, answers what today asks, and the outcome says what happened. No real provider, program or network.
+import {createHash,randomBytes,randomUUID} from 'node:crypto'
+import {mkdtempSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {mock} from 'node:test'
+import {cloudExchange} from '../../hub/cloud.js'
+import {changeWorkflow} from '../../hub/agent-goals.js'
+import {limits} from '../../hub/engine-contract.js'
+import {bootCoordinator} from '../baseline/coordinator.js'
+import {createTodayHost} from './today-host.js'
+import {fixture} from './fixture.js'
+import {executorSha,fixtureSha,forToday,scriptSha} from './fixture-scripts.js'
+
+// The one provider the paired host advertises.
+const provider='worker:claude'
+// Rounds of 10 ms without any change after which the run is taken to be standing still.
+const still=60
+// One step of the scripted clock, inside the 35 s for which a machine's poll holds its place.
+const beat=30000
+
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+const bytesOf=value=>Buffer.byteLength(typeof value==='string'?value:JSON.stringify(value))
+
+// today-host.js keeps the hub it was paired with. A restart makes a new one, so the host is given this in its place.
+const facade=coordinator=>({app:{hub:{
+  createInvite:(...args)=>coordinator.app.hub.createInvite(...args),
+  pair:(...args)=>coordinator.app.hub.pair(...args),
+  authenticate:(...args)=>coordinator.app.hub.authenticate(...args),
+  state:(...args)=>coordinator.app.hub.state(...args),
+  resolve:(...args)=>coordinator.app.hub.resolve(...args),
+  get agent(){return coordinator.app.hub.agent}
+}}})
+
+// The relay of a linked portal page, in memory, in the manner of tests/today-lost-replies.test.js.
+function portalRelay(){
+  const key=randomBytes(32).toString('base64url'),deliveries=new Map()
+  let coordinator
+  const relay=async message=>{
+    if(message.op==='register') return {key,expires:Date.now()+86400000}
+    if(message.op==='send'){
+      const id=randomUUID()
+      await coordinator.app.cloud.process({id,pinHash:createHash('sha256').update(message.pin).digest('hex'),box:message.box},key)
+      return deliveries.get(id)
+    }
+    if(message.op==='result') deliveries.set(message.id,{box:message.box})
+    return message.op==='receive'?{tasks:[]}:{ok:true}
+  }
+  // Who the owner is on this surface: the id of the page's device and what keeps it online.
+  async function page(booted){
+    coordinator=booted
+    const link=new URL(await booted.invite(randomBytes(32).toString('base64url'))).searchParams
+    const {token,deviceId}=await cloudExchange({pin:link.get('pin')},'pair',Buffer.from(JSON.stringify({
+      code:link.get('code'),name:'Made-up page',platform:'web',capabilities:['note','timer']})),relay)
+    return {self:deviceId,heard:()=>booted.app.hub.authenticate(token,true,link.get('pin'))}
+  }
+  return {relay,page}
+}
+
+// The machines of the case: one, or one for each machine step of the workflow. Each replays its own launches.
+async function machines(coordinator,runs,clock,seen){
+  const list=[]
+  for(const [index,script] of runs.entries()){
+    const host=createTodayHost({script,clock})
+    const link=await host.pair(facade(coordinator))
+    const {agent}=link.hostHub
+    const {worker,taskRunner}=agent
+    // Only lengths of what Luma sends are kept.
+    agent.worker=async(id,prompt,...rest)=>{
+      seen.planned(prompt)
+      return worker(id,prompt,...rest)
+    }
+    agent.taskRunner=async(id,prompt,...rest)=>{
+      seen.launched(index,prompt)
+      const result=await taskRunner(id,prompt,...rest)
+      seen.log.push({what:'report',host:index})
+      return result
+    }
+    list.push({host,link})
+    await link.poll()
+  }
+  return list
+}
+
+// today's drawing with the paired machines in the place of the fixture's two
+function saveWorkflow(hub,self,drawing,list){
+  const graph=structuredClone(drawing.graph)
+  let at=0
+  for(const node of graph.nodes) if(node.kind==='machine'){
+    node.machineId=list[at++].link.id
+    node.choice={id:provider}
+  }
+  return changeWorkflow(hub,self,{name:drawing.name,prompt:'',graph}).workflows[0]
+}
+
+async function start(coordinator,self,today,list,turn){
+  const {hub}=coordinator.app
+  const ask={...turn,agent:true,luma:true,modelFirst:true,background:true}
+  if(list.length>1){
+    const saved=saveWorkflow(hub,self,today.workflow,list)
+    return hub.sessions.ask(self,{...ask,target:'mac',text:'Run workflow · '+saved.name,
+      workflow:{id:saved.id,version:saved.version,input:''}})
+  }
+  const [{link}]=list
+  const view=await hub.agent.handle(self,{op:'chatProviders',target:link.id})
+  return hub.sessions.ask(self,{...ask,target:link.id,text:today.prompt,
+    agentChoice:{id:view.defaultProvider,revision:view.revision}})
+}
+
+const dropOf=faults=>{
+  const row=faults.find(fault=>fault.hop==='hub-executor')
+  if(!row) return null
+  if(row.message==='poll') return 'result'
+  return row.what==='drop-request'?'packet':'reply'
+}
+const final=state=>['complete','failed','stopped'].includes(state)
+
+// A SIDE of Contract Z. The last four options are for this piece's own tests: log receives what happened in order,
+// provider takes the place of the case's provider script, and answer what the owner says to its prompt.
+export async function side(value,{requester='app',route='agent-route',clock='scripted',log=[],provider:script,answer}={}){
+  const name=value.name
+  if(!/^machine-run(-|$)/.test(name)) throw new RangeError('Today\'s machine side has no case '+name+'.')
+  if(!['app','portal'].includes(requester)) throw new RangeError('Today\'s side is asked for app and portal only.')
+  if(route!=='agent-route') throw new RangeError('A machine run today takes the agent route.')
+  const today=forToday(name)
+  const prompt=today.provider.flatMap(run=>run.events).find(event=>event.type==='prompt')
+  const late=name==='machine-run-prompt-expired'?prompt.expires-fixture.at+1:0
+  const says=answer??(name==='machine-run-prompt-denied'?'decline':'allow')
+
+  const launches=[]
+  let planned=0,assembled=0,gate=null,release=()=>{},dated=false
+  const seen={log,
+    planned(input){planned++;assembled+=bytesOf(input)},
+    launched(host,input){launches.push(host);assembled+=bytesOf(input);log.push({what:'launch',host})}}
+  if(name==='machine-run-restart') gate=new Promise(resolve=>{release=resolve})
+  // Scripted: the provider waits for nothing, except where a restart has to fall inside its run.
+  const scripted={sleep:async(ms,signal)=>{
+    if(!gate) return
+    await new Promise((resolve,reject)=>{
+      const stop=()=>reject(signal.reason)
+      signal?.addEventListener('abort',stop,{once:true})
+      gate.then(()=>{signal?.removeEventListener('abort',stop);resolve()})
+    })
+  }}
+  const later=ms=>{
+    if(!dated){mock.timers.enable({apis:['Date'],now:Date.now()});dated=true}
+    mock.timers.tick(ms)
+  }
+
+  const portal=requester==='portal'?portalRelay():null
+  const coordinator=await bootCoordinator({dir:mkdtempSync(join(tmpdir(),'luma-today-machine-')),
+    model:today.model.script.length?{times:[0],script:[]}:undefined,relay:portal?.relay??null})
+  let list=[]
+  try{
+    const who=portal?await portal.page(coordinator):{self:'mac',heard:()=>{}}
+    const runs=today.provider.length>1?today.provider.map((run,i)=>[script?.[i]??run]):[script??today.provider]
+    list=await machines(coordinator,runs,clock==='real'?undefined:scripted,seen)
+    const counted=()=>list.reduce((sum,{host})=>{
+      const counts=host.counts()
+      return {launches:sum.launches+counts.launches,effects:sum.effects+counts.effects}
+    },{launches:0,effects:0})
+
+    const before=await coordinator.counts()
+    const earlier=new Set(coordinator.app.hub.data.chatRuns.map(row=>row.turnId))
+    await coordinator.marks()
+    const turn={chatId:randomUUID(),turnId:randomUUID()}
+    const states=[],cards=new Set()
+    const drop=dropOf(today.faults)
+    let lost=false,answered=false,restarted=false,state,handoff
+    const read=async()=>{
+      who.heard()
+      const {session}=await coordinator.app.hub.sessions.handle(who.self,{op:'status',...turn})
+      state=session.state
+      handoff=session.agent?.handoff
+      const word=handoff?'waiting':state==='complete'?'done':state==='queued'?'running':state
+      if(states.at(-1)!==word) states.push(word)
+    }
+    const poll=async()=>{
+      for(const {link} of list){
+        const round=await link.poll(drop && !lost?{drop}:{})
+        if(round.lost){
+          lost=true
+          log.push({what:'lost',message:round.lost})
+        }
+      }
+    }
+    const respond=async()=>{
+      if(!handoff) return
+      cards.add(handoff.id)
+      if(answered && handoff.nativeStep) return
+      const reply=!handoff.nativeStep?{decision:'answer',answer:'Go on.'}:
+        says==='decline'?{decision:'decline'}:{decision:'answer',answer:'allow'}
+      if(handoff.nativeStep){
+        answered=true
+        // Past the time the provider gave its prompt.
+        if(late) later(late)
+      }
+      who.heard()
+      await coordinator.app.hub.sessions.handle(who.self,{op:'respond',...turn,handoffId:handoff.id,...reply})
+      if(late) log.push({what:'late answer',message:'taken'})
+    }
+
+    const began=performance.now()
+    await start(coordinator,who.self,today,list,turn)
+    await read()
+    let same=0,last=''
+    while(!final(state) && same<still){
+      await poll()
+      if(gate && !restarted && counted().launches){
+        await coordinator.restart()
+        restarted=true
+        log.push({what:'restart'})
+        release()
+        // The machine finishes before it next speaks to the coordinator.
+        for(let i=0;i<still && !log.some(row=>row.what==='report');i++) await wait(10)
+        await poll()
+      }
+      await read()
+      await respond()
+      await wait(10)
+      const now=JSON.stringify([state,handoff?.id,counted(),log.length])
+      same=now===last?same+1:0
+      last=now
+    }
+    // Nothing moves any more. The simulator lets the longest time a run may take go by, then stops waiting.
+    for(let passed=0;!final(state) && passed<limits.dispatch.wallMs;passed+=beat){
+      later(beat)
+      await poll()
+      coordinator.app.hub.maintain()
+      await wait(10)
+      await read()
+    }
+    const total=performance.now()-began
+
+    const completed=final(state)
+    const after=await coordinator.counts()
+    const saves=(await coordinator.marks()).filter(mark=>mark.kind==='save-end' && mark.stateBytes!==undefined)
+    const rows=coordinator.app.hub.data.chatRuns.filter(row=>!earlier.has(row.turnId))
+    const counts=counted()
+
+    const not=[
+      {what:'receipts',why:'Today keeps no receipt for a run on a machine.'},
+      {what:'start approval',why:'Today the owner\'s own turn starts a machine run with no card, so there is nothing to deny or let expire before the launch.'},
+      {what:'provider model calls',why:'The scripted provider makes none that can be counted.'},
+      {what:'reads and probes',why:'Today counts no reads of its own, and its probes are not those of the engine.'},
+      {what:'writes of the machines',why:'Writes and run state are those of the coordinator alone, written with no flush.'},
+      {what:'second provider',why:'The paired host of today\'s side offers one scripted provider on every machine.'}
+    ]
+    if(!completed) not.push({what:'an end',why:'Today never ends this run by itself, so the simulator stopped waiting.'})
+    if(drop==='reply') not.push({what:'claim of a launch',why:'Today a machine does not claim a run: a lost reply is a lost task packet.'})
+    if(late) not.push({what:'an expiry',why:'Today a provider prompt has no time limit, so a late answer is taken.'})
+    if(restarted) not.push({what:'the run after a restart',why:'Today marks the turn failed and takes no later report from the machine.'})
+    if(name==='machine-run-bridge-draft') not.push({what:'bridge',why:'Today a provider cannot call a Luma tool inside its run.'})
+
+    return {side:'today',case:name,requester,route,
+      fixtureSha,scriptSha:scriptSha(name),executorSha:executorSha(name),
+      completed,endedBy:completed?'itself':'simulator',limitMs:completed?null:limits.dispatch.wallMs,
+      states,receipts:[],
+      effects:name==='machine-run-bridge-draft'?'unknown':counts.effects,
+      wrongTargets:launches.filter((host,i)=>host!==i).length,
+      duplicates:list.reduce((sum,{host})=>sum+Math.max(0,host.counts().launches-1),0),
+      modelCalls:{luma:planned+after.modelCalls-before.modelCalls,provider:'unknown',retry:0,background:0},
+      reads:'unknown',probes:'unknown',launches:counts.launches,cards:cards.size,
+      input:{parts:{unsplit:assembled},assembledBytes:assembled,transportBytes:'unknown',
+        estimatedInput:Math.ceil(assembled/4)},
+      writes:{appends:after.stateWrites-before.stateWrites,flushes:0,
+        bytes:saves.reduce((sum,mark)=>sum+mark.stateBytes,0)},
+      runBytes:rows.reduce((sum,row)=>sum+bytesOf(row),0),
+      ms:clock==='real'?{total,model:'unknown',added:'unknown'}:'not-timed',
+      evidence:null,not}
+  }finally{
+    release()
+    for(const {link} of list) await link.close()
+    await coordinator.close()
+    if(dated) mock.timers.reset()
+  }
+}
