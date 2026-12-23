@@ -193,6 +193,7 @@ export function machines(list,{clock,schedule,executor:createExecutor,limits,epo
   }
 
   const catalogue={
+    list:()=>[...fleet.keys()],
     routes(id){
       const some=id===null?[...fleet.values()]:fleet.has(id)?[fleet.get(id)]:[]
       return structuredClone(some.flatMap(one=>one.seen))
@@ -200,8 +201,10 @@ export function machines(list,{clock,schedule,executor:createExecutor,limits,epo
     machine(id){
       const record=fleet.get(id)?.record
       if(!record) return null
-      const {hosts,shared,account,state}=record
-      return {hosts,shared,class:record.class,account,online:state==='online'}
+      const {hosts,shared,account,state,name}=record
+      const {platform=null,load=null,actions=[],sessions=null,seenAt=null}=record
+      return {hosts,shared,class:record.class,account,online:state==='online',name,platform,load,
+        actions:structuredClone(actions),sessions,seenAt}
     },
     consented:(id,provider)=>catalogue.routes(id).some(route=>
       route.provider===provider && route.holds.includes('machine-run') && route.allowed==='yes'),
