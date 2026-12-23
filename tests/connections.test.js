@@ -236,17 +236,19 @@ test('a switch with another value is refused and nothing starts', async () => {
   const granted=['luma.ask','tasks.run','web.read','notes.save']
   const bad=[{...press,reasoning_start:'standing'},{...press,web_address:'never'},{...press,more:'press'},
     {...press,version:2},(({device_action,...rest})=>rest)(press),{}]
-  await w.stored('conn_ok','atlas',{scopes})
-  assert.ok(granted.every(id=>w.access.rights(w.view,agent('conn_ok')).actions.has(id)))
+  // The journal writes no record with a missing or another name, so these stand in a view of the test's own.
+  const held=[record('conn_ok','atlas',{scopes}),...bad.map((switches,n)=>record('conn_'+n,'agent-'+n,{scopes,switches}))]
+  const view={connections:()=>held,connection:id=>held.find(one=>one.id===id)??null,setting:()=>undefined}
+  const rights=id=>w.access.rights(view,agent(id))
+  assert.ok(granted.every(id=>rights('conn_ok').actions.has(id)))
   for(const [n,switches] of bad.entries()){
     const id='conn_'+n
-    await w.stored(id,'agent-'+n,{scopes,switches})
-    const {actions,scopes:held}=w.access.rights(w.view,agent(id))
+    const {actions,scopes:kept}=rights(id)
     assert.deepEqual(pressed.filter(action=>actions.has(action)),[],JSON.stringify(switches))
     // The reads stay, and the connection stays active.
-    assert.ok(actions.has('notes.read') && held.has('notes:read'))
-    assert.equal(state(w,id).state,'active')
-    assert.deepEqual(pressed.filter(action=>w.access.union(w.view,id).actions.has(action)).sort(),[...granted].sort(),
+    assert.ok(actions.has('notes.read') && kept.has('notes:read'))
+    assert.equal(w.access.stateOf(view,id).state,'active')
+    assert.deepEqual(pressed.filter(action=>w.access.union(view,id).actions.has(action)).sort(),[...granted].sort(),
       'the union still holds what conn_ok may start')
   }
   await w.journal.close()
