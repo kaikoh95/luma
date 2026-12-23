@@ -1,0 +1,916 @@
+// The gate (Contract W) over the real journal, operations and registry. The neighbours of wave 2 are
+// the stand-ins of Contract D, set here to the answer that a case needs.
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import * as contract from '../hub/engine-contract.js'
+import * as identity from '../hub/engine-identity.js'
+import * as operationsModule from '../hub/engine-operations.js'
+import * as registryModule from '../hub/action-registry.js'
+import {openJournal} from '../hub/engine-journal.js'
+import {createStore} from './simulator/store.js'
+import {doubles, sameShape} from './simulator/doubles.js'
+import {createGate} from '../hub/engine-gate.js'
+
+const {registry}=registryModule
+const {asks,limits}=contract
+const DAY=86400000
+const ACCOUNT='11111111-1111-4111-8111-111111111111', CONSTELLATION='22222222-2222-4222-8222-222222222222'
+const WORKSPACE='33333333-3333-4333-8333-333333333333', MACHINE='44444444-4444-4444-8444-444444444444'
+const NOTE='55555555-5555-4555-8555-555555555555', OTHER='66666666-6666-4666-8666-666666666666'
+const FOREIGN='77777777-7777-4777-8777-777777777777'
+const KEY='k'.repeat(22), KEY2='m'.repeat(22), KEY3='n'.repeat(22)
+
+const person=(kind,author)=>contract.requester({kind,id:kind==='web'?'web_1':MACHINE,account:{id:ACCOUNT,standing:'owner'},
+  constellation:CONSTELLATION,workspace:WORKSPACE,machine:MACHINE,grant:'none',origin:'none',author})
+const OWNER=person('coordinator',{kind:'owner',id:ACCOUNT,label:'none'})
+const PORTAL=person('web',{kind:'owner',id:ACCOUNT,label:'none'})
+const agent=(id='conn_one')=>contract.requester({kind:'connection',id,account:{id:ACCOUNT,standing:'owner'},constellation:CONSTELLATION,
+  workspace:WORKSPACE,machine:MACHINE,grant:1,origin:{connection:id,grant:1},author:{kind:'connection',id,label:'none'}})
+const AGENT=agent(), OTHER_AGENT=agent('conn_two')
+
+const channel=(via,over={})=>({via,account:{id:ACCOUNT,standing:'owner'},constellation:CONSTELLATION,workspace:WORKSPACE,
+  machine:MACHINE,deviceClass:{local:'hub',paired:'desktop',hosted:'worker',app:'desktop',portal:'web',bridge:'hub'}[via]??'hub',
+  shares:0,label:null,handle:null,capability:null,peer:null,insideRun:false,proof:null,...over})
+
+const ref=r=>({kind:r.kind,id:r.id,account:r.account.id,machine:r.machine,grant:r.grant,origin:r.origin})
+const everything=()=>({scopes:new Set(contract.scopes),actions:new Set(registry.actions.map(a=>a.id)),targets:new Map(),
+  providers:'all',universes:'all',automations:'all',revision:registry.revision})
+
+// One world: a journal, the gate and the settable neighbours.
+function world(rows=null){
+  const d=doubles({lib:{contract,identity,operations:operationsModule,registry:registryModule}})
+  const {ports,parts}=d
+  const journal=openJournal({store:createStore({clock:ports.clock}),clock:ports.clock,moves:contract.moves,versions:[1,0]})
+  const operations=operationsModule.createOperations({clock:ports.clock,secret:ports.secret,limits})
+  const gate=createGate({...parts,registry:rows?registryModule.createRegistry(rows):registry,machineId:ports.machineId,operations,catalogue:ports.catalogue,products:ports.products,
+    authority:ports.authority,clock:ports.clock})
+  const w={d,ports,parts,journal,gate,operations,view:journal.view,rights:everything(),who:OWNER,count:0}
+  d.set('access.stamp',(view,ch)=>({ok:true,requester:w.who}))
+  d.set('access.rights',()=>w.rights)
+  d.set('access.settings',()=>({connections:true,hosted:true}))
+  // The data rule is isolation's: here it lets everything through until a case says otherwise.
+  d.set('isolation.mayRead',true)
+  return w
+}
+
+const newRun=w=>'run_'+String(++w.count).padStart(32,'0')
+const freshOp=w=>'op_'+String(++w.count).padStart(32,'0')
+
+// A CALL of a start by the owner's app, unless a case says otherwise.
+function call(w,over={}){
+  const requester=over.requester??OWNER
+  const via=requester===PORTAL?'portal':requester.kind==='connection'?'local':'app'
+  w.who=requester
+  return {point:'admit',channel:channel(via),requester,entry:'start',action:'files.write',
+    input:{chat:'chat_1',name:'a.txt',content:'x'},key:KEY,fresh:freshOp(w),separateFrom:null,chat:null,base:null,
+    deadline:null,minted:false,review:false,run:newRun(w),origin:null,operation:null,handoff:null,admission:null,
+    ask:asks.command,...over}
+}
+
+const head=(c,r,over={})=>({epoch:r?.admission?.epoch??1,workspace:WORKSPACE,account:ACCOUNT,requester:ref(c.requester),
+  run:c.run,step:null,operation:r?.operation??c.operation,...over})
+
+// The check alone, inside a transaction, with nothing stored.
+const check=(w,c)=>w.journal.transact(view=>({value:w.gate.check(view,c)}))
+
+const write=(w,entries,changes=[])=>w.journal.transact(()=>({entries,changes,value:null}))
+
+const opened=(c,r,kind='command',over={})=>({type:'run.opened',...head(c,r),chat:'chat_1',turn:null,kind,parent:null,
+  contract:1,registry:registry.revision,asked:[0],deadline:null,automation:null,draftedBy:null,...over})
+const stepOpened=(c,r,action=c.action,index=0)=>({type:'step.opened',...head(c,r),index,action,title:'Step',required:true,
+  machine:'none',provider:'none',inputRevision:null})
+
+// Admits a call and stores what the engine would store with it.
+async function admit(w,c,{kind='command',step=true}={}){
+  const r=await check(w,c)
+  assert.equal(r.ok,true,JSON.stringify(r))
+  const entries=[opened(c,r,kind),...r.entries.map(e=>({...head(c,r),step:0,...e}))]
+  if(step) entries.push(stepOpened(c,r))
+  await write(w,entries,r.changes)
+  return r
+}
+
+// Stores the card of a raise, through the stand-in of handoffs, and the move to waiting.
+async function raise(w,c,r,given=r.raise,{wait=true}={}){
+  let handoff
+  await w.journal.transact(view=>{
+    const made=w.parts.handoffs.raise(view,{run:c.run,step:0,operation:r.operation,...given})
+    handoff=made.handoff
+    const entries=made.entries.map(e=>({...head(c,r),...e}))
+    if(wait) entries.push({type:'state',...head(c,r),of:0,from:'running',to:'waiting',reason:null},
+      {type:'state',...head(c,r),of:'run',from:'running',to:'waiting',reason:null})
+    return {entries,changes:made.changes,value:null}
+  })
+  return w.view.handoff(handoff)
+}
+
+async function answer(w,c,r,h,decision='approve'){
+  await w.journal.transact(view=>{
+    const made=w.parts.handoffs.answer(view,{handoff:h.id,digest:h.digest,decision,choice:null,text:null,
+      requester:OWNER,channel:channel('app')})
+    return {entries:made.entries.map(e=>({...head(c,r),...e})),changes:made.changes,value:null}
+  })
+}
+
+const press=(w,h,{requester=OWNER,digest=h.digest,decision='approve',choice=null,run=null}={})=>
+  call(w,{point:'press',requester,entry:'answer',action:null,
+    input:{handoff:h.id,digest,decision,choice,text:null,shown:[]},handoff:h.id,key:null,run,ask:null})
+
+const later=(w,c,r,point)=>call(w,{...c,point,channel:null,operation:r.operation,key:null,ask:null,admission:r.admission})
+
+const task=(over={})=>({action:'tasks.run',input:{machine:MACHINE,provider:'synthetic',goal:'Do the thing.'},
+  ask:asks.dispatch,...over})
+// A task that names one item, so that the data rule has something to judge.
+const referred=(over={})=>task({input:{machine:MACHINE,provider:'synthetic',goal:'Do the thing.',
+  references:[{kind:'note',id:NOTE,revision:1}]},...over})
+const draftChange=(over={})=>({action:'notes.draft.change',input:{note:NOTE,base_revision:1,content:'new text'},
+  ask:asks.draft,...over})
+
+const has=(r,type)=>r.entries.some(e=>e.type===type)
+const refused=(r,code,where,at)=>{
+  assert.equal(r.ok,false,where+" "+JSON.stringify(r))
+  assert.equal(r.code,code,where)
+  if(at!==undefined) assert.equal(r.check,at,where)
+}
+
+// ---------------------------------------------------------------- a run to stand in
+// A stored run with its own operation, for a step or a bridge call.
+async function seedRun(w,{requester=OWNER,via=requester.kind==='connection'?'local':'app',action='luma.ask',
+  input={text:'hello'},epoch=1,review=false,kind='turn'}={}){
+  const run=newRun(w), operation=freshOp(w)
+  const connection=requester.origin==='none'?'none':requester.origin.connection
+  const admission={via,connection,grant:requester.grant,epoch,registry:registry.revision,switches:null,
+    standing:'owner',constellation:CONSTELLATION,review,at:w.ports.clock.now()}
+  const c={requester,run,operation,action}
+  const text=identity.canonical(input), id='text_'+operation.slice(3)
+  await write(w,[opened(c,{admission,operation},kind),
+    {type:'operation.reserved',...head(c,{admission,operation}),action,version:1,target:{kind:'none',id:'none',revision:null},
+      digest:'digest_of_'+run,input:id,chat:null,origin:'client',keySha:null,minted:false,separateFrom:null,deadline:null,
+      base:null,commit:null,admission},
+    {type:'step.opened',...head(c,{admission,operation}),index:0,action,title:'Turn',required:true,machine:'none',
+      provider:'none',inputRevision:null}],
+    [{table:'texts',id,value:{id,author:requester.author,text,bytes:Buffer.byteLength(text),sha:identity.sha(Buffer.from(text))}}])
+  return {run,operation,admission,requester}
+}
+
+// A tool call that a provider makes inside the run.
+function bridge(w,seeded,over={}){
+  const requester=contract.bridgeOf(seeded.requester,seeded.run,'synthetic')
+  return call(w,{requester,channel:channel('bridge'),run:seeded.run,origin:['bridge',seeded.run,'op_launch',KEY2],
+    key:KEY2,...over})
+}
+
+// A step that Luma takes itself.
+const stepCall=(w,seeded,over={})=>call(w,{requester:seeded.requester,channel:null,run:seeded.run,
+  origin:['step',seeded.run,1,'none',0],key:null,...over})
+
+// ================================================================ the order
+const paused={state:'paused',code:'paused'}
+const granted=(w,edit)=>{ const rights=everything(); edit(rights); w.rights=rights }
+const stale={ok:false,code:'stale_revision',place:null,candidates:[]}
+
+// Causes of one bridge call of a connection's run, in the order of the checks.
+const causes=[
+  {name:'0 bucket full',check:'0',code:'limit_reached',apply:(w)=>w.d.set('limits.admit',{ok:false,code:'limit_reached'})},
+  {name:'1 setting off',check:'1',code:'not_connected',apply:w=>w.d.set('access.settings',()=>({connections:false,hosted:false}))},
+  {name:'2 paused',check:'2',code:'paused',apply:w=>w.d.set('access.stateOf',paused)},
+  {name:'3 old epoch',check:'3',code:'coordinator_offline',apply:w=>w.ports.authority.raise()},
+  {name:'4b scope',check:'4',code:'scope_needed',apply:w=>granted(w,r=>r.scopes.delete('tasks:run'))},
+  {name:'4d machine',check:'4',code:'target_not_granted',apply:(w,c)=>{
+    w.d.set('catalogue.machine',id=>({hosts:true,shared:false,class:'desktop',account:ACCOUNT,online:true}))
+    w.rights={...w.rights,targets:new Map([['tasks:run',new Set([MACHINE])]]),providers:new Set([MACHINE+'/synthetic'])}
+    c.input.machine=OTHER
+  }},
+  {name:'4g answer only',check:'4',code:'unsupported',answerOnly:true},
+  {name:'4 shape',check:'4',code:'invalid_input',apply:(w,c)=>{ c.input.extra=1 }},
+  {name:'4 text',check:'4',code:'text_not_displayable',apply:(w,c)=>{
+    w.d.set('cards.show',text=>text.includes('\u202e')?{ok:false,code:'text_not_displayable'}:{ok:true,quote:text})
+    c.input.goal='a\u202eb'
+  }},
+  {name:'5a data rule',check:'5',code:'not_found',apply:w=>w.d.set('isolation.mayRead','not_found')},
+  {name:'5b key',check:'5',code:'key_required',apply:(w,c)=>{ c.key=null; c.origin=['bridge',c.run,'op_launch',null] }},
+  {name:'5c revision',check:'5',code:'stale_revision',apply:w=>w.d.set('products.precheck',stale)},
+  {name:'6 count',check:'6',code:'limit_reached',apply:w=>w.d.set('limits.fits',{ok:false,code:'limit_reached'})},
+  {name:'7 same content open',check:'7',code:'possible_repeat',setup:async(w,seeded)=>{
+    const c=bridge(w,seeded,{...referred(),key:KEY3,origin:['bridge',seeded.run,'op_launch',KEY3]})
+    const r=await check(w,c)
+    assert.equal(r.ok,true,JSON.stringify(r))
+    await write(w,r.entries.map(e=>({...head(c,r),...e})),r.changes)
+  }}
+]
+
+async function bridgeCase(chosen){
+  const w=world()
+  const seeded=await seedRun(w,{requester:AGENT,input:{text:'hello',answer_only:chosen.some(c=>c.answerOnly)}})
+  for(const cause of chosen) await cause.setup?.(w,seeded)
+  const c=bridge(w,seeded,referred({key:KEY2}))
+  c.input={...c.input}
+  for(const cause of chosen) cause.apply?.(w,c)
+  return check(w,c)
+}
+
+test('the first failing check answers, for every pair of causes',async()=>{
+  const base=await bridgeCase([])
+  assert.equal(base.ok,true,JSON.stringify(base))
+  for(let first=0; first<causes.length; first++){
+    refused(await bridgeCase([causes[first]]),causes[first].code,causes[first].name,causes[first].check)
+    for(let second=first+1; second<causes.length; second++){
+      // An ask that may only answer has no task open, so these two cannot meet.
+      if(causes[first].answerOnly && causes[second].setup) continue
+      const r=await bridgeCase([causes[first],causes[second]])
+      refused(r,causes[first].code,causes[first].name+' with '+causes[second].name,causes[first].check)
+    }
+  }
+  // An unknown action is judged at 4, behind 0 to 3, and before the grant.
+  for(const cause of causes.slice(0,4)){
+    const w=world(), seeded=await seedRun(w,{requester:AGENT})
+    const c=bridge(w,seeded,{action:'no.such.action'})
+    cause.apply(w,c)
+    refused(await check(w,c),cause.code,'unknown action with '+cause.name,cause.check)
+  }
+  // Within check 1 the label from inside a run comes after the setting. Check 7 comes after 6.
+  const w=world()
+  w.d.set('access.settings',()=>({connections:false,hosted:false}))
+  const inside=call(w,{requester:AGENT,channel:channel('local',{insideRun:true,label:'a'})})
+  refused(await check(w,inside),'not_connected','setting with inside a run','1')
+})
+
+// ================================================================ the plan's table
+// Each row of the plan's table (12:224-248): the cause, the code and the check.
+const tableRows=[]
+const row=(at,cause,code,make)=>tableRows.push({at,cause,code,make})
+const agentCall=(w,over={})=>call(w,{requester:AGENT,...over})
+const withState=(code)=>w=>{ w.d.set('access.stateOf',{state:code,code}); return agentCall(w) }
+
+row('0','an admission bucket is full','limit_reached',w=>{ w.d.set('limits.admit',{ok:false,code:'limit_reached'}); return agentCall(w) })
+row('1','the Connections setting is off','not_connected',w=>{ w.d.set('access.settings',()=>({connections:false,hosted:false})); return agentCall(w) })
+row('1','the hosted switch is off','not_connected',w=>{ w.d.set('access.settings',()=>({connections:true,hosted:false}))
+  return agentCall(w,{channel:channel('hosted')}) })
+row('1','the standing is not the owner','not_connected',w=>agentCall(w,{channel:channel('local',{account:{id:ACCOUNT,standing:'member'}})}))
+row('1','a share row is on the machine','not_connected',w=>agentCall(w,{channel:channel('local',{shares:1})}))
+row('1','the device class is wrong for the door','not_connected',w=>agentCall(w,{channel:channel('local',{deviceClass:'phone'})}))
+row('1','a label from inside a run','inside_a_run',w=>agentCall(w,{channel:channel('local',{insideRun:true,label:'a'})}))
+row('1','a label from a peer that cannot be placed','inside_a_run',w=>agentCall(w,{channel:channel('local',{insideRun:null,label:'a'})}))
+row('2','the channel does not give this requester','not_connected',w=>{ const c=agentCall(w); w.who=OTHER_AGENT; return c })
+row('2','the connection is pending','not_connected',withState('not_connected'))
+row('2','the connection is paused','paused',withState('paused'))
+row('2','a sign-out suspended it','signed_out',withState('signed_out'))
+row('2','it came back from a backup','restored',withState('restored'))
+row('2','it has ended','ended',withState('ended'))
+row('3','a pending revocation ends it','ended',w=>{
+  w.d.set('access.applying',{entries:[],changed:[AGENT.id]})
+  w.d.set('access.stateOf',{state:'ended',code:'ended'}); return agentCall(w) })
+row('3','the call was admitted under an old epoch','coordinator_offline',async w=>{
+  const seeded=await seedRun(w,{requester:AGENT}); w.ports.authority.raise(); return bridge(w,seeded,task()) })
+row('4','the scope is not in the grant','scope_needed',w=>{ granted(w,r=>r.scopes.delete('ask')); return agentCall(w) })
+row('4','the action ID is not in the grant, or its press switches were refused','scope_needed',w=>{
+  granted(w,r=>r.actions.delete('files.write')); return agentCall(w) })
+row('4','the second scope is not in the grant','scope_needed',w=>{ granted(w,r=>r.scopes.delete('tasks:run'))
+  return agentCall(w,{action:'machines.inspect.providers',input:{},ask:null}) })
+row('4','a machine of the owner that the grant does not name','target_not_granted',w=>{
+  w.rights={...w.rights,targets:new Map([['tasks:run',new Set([OTHER])]]),providers:new Set([OTHER+'/synthetic'])}
+  return agentCall(w,task()) })
+row('4','a provider that the grant does not name','target_not_granted',w=>{
+  w.rights={...w.rights,providers:new Set([MACHINE+'/other'])}
+  return agentCall(w,task()) })
+row('4','a note outside the grant','not_found',w=>{ w.rights={...w.rights,targets:new Map([['notes:draft',new Set([OTHER])]])}
+  return agentCall(w,draftChange()) })
+row('4','a made up machine','not_found',w=>agentCall(w,task({input:{machine:OTHER,provider:'synthetic',goal:'x'}})))
+row('4','a machine of another account','not_found',w=>{
+  w.d.set('catalogue.machine',{hosts:true,shared:true,class:'desktop',account:FOREIGN,online:true})
+  return agentCall(w,task()) })
+row('4','outside the door\'s ceiling','unsupported',w=>agentCall(w,{channel:channel('hosted'),...task()}))
+row('4','an action that stays with a person','needs_person',w=>agentCall(w,{action:'notes.undo',
+  input:{note:NOTE,revision:1,operation:'op_x'}}))
+row('4','an action that is not offered','unsupported',async w=>stepCall(w,await seedRun(w),{action:'luma.status',input:{},ask:null}))
+row('5','the item is withheld, restricted or foreign','not_found',w=>{ w.d.set('isolation.mayRead','not_found'); return agentCall(w) })
+row('5','the key is missing','key_required',w=>agentCall(w,{key:null}))
+row('5','the key is too short','key_required',w=>agentCall(w,{key:'short'}))
+row('5','the key is too old','key_expired',async w=>{ await admit(w,agentCall(w)); await w.ports.clock.advance(31*DAY); return agentCall(w) })
+row('5','the key was used with another input','key_reused',async w=>{ await admit(w,agentCall(w))
+  return agentCall(w,{input:{chat:'chat_1',name:'b.txt',content:'y'}}) })
+row('5','the key was used with another chat','key_reused',async w=>{ await admit(w,agentCall(w)); return agentCall(w,{chat:'chat_2'}) })
+row('5','the named target fits more than one item','ambiguous',w=>{
+  w.d.set('products.precheck',{ok:false,code:'ambiguous',place:'target',candidates:[]}); return agentCall(w) })
+row('5','the named revision is stale','stale_revision',w=>{ w.d.set('products.precheck',stale); return agentCall(w) })
+row('6','a count is used up','limit_reached',w=>{ w.d.set('limits.fits',{ok:false,code:'limit_reached'}); return agentCall(w) })
+row('6','the budget does not cover it','budget_reached',w=>{ w.d.set('limits.fits',{ok:false,code:'budget_reached'}); return agentCall(w) })
+row('6','the route has no known price','unpriced_route',w=>{ w.d.set('limits.fits',{ok:false,code:'unpriced_route'}); return agentCall(w) })
+row('7','the same content is unresolved','possible_repeat',async w=>{ await admit(w,agentCall(w)); return agentCall(w,{key:KEY3}) })
+row('7','the same content was declined','declined',null)
+
+test('each cause of the plan\'s table gives its code',async t=>{
+  for(const item of tableRows){
+    const w=world()
+    let c
+    if(item.code==='declined'){
+      const first=await admit(w,agentCall(w,task()))
+      await write(w,[{type:'declined',...head(agentCall(w),first),decline:first.raise.decline,machine:MACHINE,
+        until:w.ports.clock.now()+DAY}])
+      c=agentCall(w,task({key:KEY3}))
+    } else c=await item.make(w)
+    const r=await check(w,c)
+    refused(r,item.code,item.cause,item.at)
+    // A refusal writes one activity row and no operation.
+    assert.equal(r.entries.filter(e=>e.type==='activity').length,1,item.cause)
+    assert.ok(!has(r,'operation.reserved') && !has(r,'limit.reserved'),item.cause)
+    t.diagnostic(`check ${item.at} | ${item.cause} | ${item.code}`)
+  }
+})
+
+test('another paired machine hears not_connected for every refusal before the payload',async()=>{
+  const paired=w=>call(w,{requester:AGENT,channel:channel('paired')})
+  const cases=[
+    w=>w.d.set('limits.admit',{ok:false,code:'limit_reached'}),
+    w=>w.d.set('access.settings',()=>({connections:false,hosted:false})),
+    w=>w.d.set('access.stateOf',paused),
+    w=>w.d.set('access.stateOf',{state:'ended',code:'ended'})]
+  for(const apply of cases){
+    const w=world(), c=paired(w)
+    apply(w)
+    refused(await check(w,c),'not_connected')
+  }
+  let w=world()
+  refused(await check(w,call(w,{requester:AGENT,channel:channel('paired',{insideRun:true,label:'a'})})),'not_connected')
+  // Behind the payload the cause shows again.
+  w=world()
+  const c=paired(w)
+  granted(w,r=>r.scopes.delete('ask'))
+  refused(await check(w,c),'scope_needed')
+})
+
+// ================================================================ the later points
+// A connection's task that was admitted, carded and approved.
+async function pressed(w,{requester=AGENT,over=referred()}={}){
+  const c=call(w,{requester,...over})
+  const r=await admit(w,c)
+  assert.equal(r.needs,'press')
+  const h=await raise(w,c,r)
+  await answer(w,c,r,h)
+  await write(w,[{type:'state',...head(c,r),of:0,from:'waiting',to:'running',reason:null},
+    {type:'state',...head(c,r),of:'run',from:'waiting',to:'running',reason:null}])
+  return {c,r,h}
+}
+
+test('checks 1 to 6 run again at each later point',async()=>{
+  const moved=[
+    ['1','not_connected',w=>w.d.set('access.settings',()=>({connections:false,hosted:false}))],
+    ['2','paused',w=>w.d.set('access.stateOf',paused)],
+    ['3','coordinator_offline',w=>w.ports.authority.raise()],
+    ['4','scope_needed',w=>granted(w,r=>r.actions.delete('tasks.run'))],
+    ['4','target_not_granted',w=>{ w.rights={...w.rights,providers:new Set([MACHINE+'/other'])} }],
+    ['5','not_found',w=>w.d.set('isolation.mayRead','not_found')],
+    ['6','limit_reached',w=>w.d.set('limits.fits',{ok:false,code:'limit_reached'})]]
+  for(const point of ['handover','effect','held','send']){
+    const w=world(), {c,r}=await pressed(w)
+    const good=await check(w,later(w,c,r,point))
+    assert.equal(good.ok,true,point+' '+JSON.stringify(good))
+    for(const [at,code,apply] of moved){
+      const fresh=world(), again=await pressed(fresh)
+      apply(fresh)
+      refused(await check(fresh,later(fresh,again.c,again.r,point)),code,point+' '+code,at)
+    }
+  }
+  // The revision is judged again at the effect alone.
+  let w=world(), made=await pressed(w)
+  w.d.set('products.precheck',stale)
+  refused(await check(w,later(w,made.c,made.r,'effect')),'stale_revision','effect','5')
+  assert.equal((await check(w,later(w,made.c,made.r,'send'))).ok,true)
+  // An approval that was never given.
+  w=world()
+  const c=call(w,{requester:AGENT,...task()}), r=await admit(w,c)
+  await raise(w,c,r)
+  refused(await check(w,later(w,c,r,'effect')),'needs_person','unanswered','press')
+  // Past its deadline.
+  w=world()
+  made=await pressed(w,{over:referred({deadline:w.ports.clock.now()+1000})})
+  await w.ports.clock.advance(2000)
+  refused(await check(w,later(w,made.c,made.r,'handover')),'expired','deadline')
+  // A pinned item that changed.
+  w=world()
+  made=await pressed(w)
+  w.d.set('products.item',{kind:'note',id:NOTE,revision:2,body:{text:'changed'}})
+  refused(await check(w,later(w,made.c,made.r,'effect')),'card_changed','pinned','press')
+})
+
+test('a repeat gets its receipt after check 5 and still counts at check 0',async()=>{
+  const w=world()
+  const first=await admit(w,agentCall(w))
+  const fitted=w.d.calls('limits.fits').length, admitted=w.d.calls('limits.admit').length
+  const again=await check(w,agentCall(w))
+  assert.equal(again.ok,true)
+  assert.equal(again.repeat,first.operation)
+  assert.equal(typeof again.at,'number')
+  assert.equal(w.d.calls('limits.fits').length,fitted)
+  assert.equal(w.d.calls('limits.admit').length,admitted+1)
+  w.d.set('access.stateOf',paused)
+  refused(await check(w,agentCall(w)),'paused')
+  const full=world()
+  await admit(full,agentCall(full))
+  full.d.set('limits.admit',{ok:false,code:'limit_reached'})
+  refused(await check(full,agentCall(full)),'limit_reached','a repeat at check 0','0')
+})
+
+test('a bridge call works with Connections off, and one from a connection\'s run does not',async()=>{
+  const w=world()
+  w.d.set('access.settings',()=>({connections:false,hosted:false}))
+  const own=await seedRun(w)
+  assert.equal((await check(w,bridge(w,own,task()))).ok,true)
+  const theirs=await seedRun(w,{requester:AGENT})
+  refused(await check(w,bridge(w,theirs,task())),'not_connected','connection run','1')
+})
+
+test('a message is judged by arrival after a stop and after a new epoch',async()=>{
+  const w=world(), seeded=await seedRun(w,{requester:AGENT})
+  const arrive=()=>bridge(w,seeded,{...task(),point:'arrive'})
+  assert.equal((await check(w,arrive())).ok,true)
+  await write(w,[{type:'stop.asked',epoch:1,workspace:WORKSPACE,account:ACCOUNT,requester:ref(OWNER),run:seeded.run,
+    step:null,operation:seeded.operation,by:ref(OWNER)}])
+  refused(await check(w,arrive()),'not_connected','after a stop','2')
+  const moved=world(), other=await seedRun(moved,{requester:AGENT})
+  moved.ports.authority.raise()
+  refused(await check(moved,bridge(moved,other,{...task(),point:'arrive'})),'coordinator_offline','after a new epoch','3')
+})
+
+test('the epoch is read in one place',async()=>{
+  const w=world()
+  const reads=async c=>{
+    const before=w.d.calls('authority.epoch').length
+    await check(w,c)
+    return w.d.calls('authority.epoch').length-before
+  }
+  const {c,r}=await pressed(w)
+  assert.equal(await reads(agentCall(w,{key:KEY3})),1)
+  assert.equal(await reads(later(w,c,r,'handover')),1)
+  assert.equal(await reads(later(w,c,r,'send')),1)
+  const next=call(w,{requester:AGENT,...referred({key:KEY2}),ask:asks.dispatch})
+  next.input={...next.input,goal:'Another thing.'}
+  const second=await admit(w,next)
+  assert.equal(await reads(press(w,await raise(w,next,second))),1)
+  const source=readFileSync(new URL('../hub/engine-gate.js',import.meta.url),'utf8')
+  assert.equal(source.match(/authority\.epoch\b/g).length,1)
+})
+
+test('the app, the portal and a connection share the path from check 3 on',async()=>{
+  const from=[[OWNER,'app'],[PORTAL,'portal'],[AGENT,'local']]
+  const causesFrom3=[
+    ['invalid_input',w=>{},{input:{chat:'chat_1',name:'a.txt',content:'x',extra:1}}],
+    ['not_found',w=>w.d.set('isolation.mayRead','not_found'),{}],
+    ['stale_revision',w=>w.d.set('products.precheck',stale),{}],
+    ['limit_reached',w=>w.d.set('limits.fits',{ok:false,code:'limit_reached'}),{}],
+    ['scope_needed',w=>granted(w,r=>r.actions.delete('files.write')),{}]]
+  for(const [code,apply,over] of causesFrom3){
+    for(const [requester,via] of from){
+      const w=world()
+      const c=call(w,{requester,...over})
+      apply(w)
+      refused(await check(w,c),code,via+' '+code)
+    }
+  }
+  for(const [requester] of from){
+    const w=world(), c=call(w,{requester})
+    const r=await check(w,c)
+    assert.equal(r.ok,true)
+    assert.deepEqual(Object.keys(r).sort(),['admission','changes','digest','entries','keySha','needs','needsApprover','ok',
+      'operation','raise','reservation','rights','target'])
+    assert.equal(w.d.calls('isolation.mayRead').length,1)
+    assert.equal(w.d.calls('limits.fits').length,1)
+  }
+})
+
+test('the gate judges by the channel at admission and at the press alone',async()=>{
+  const w=world(), {c,r}=await pressed(w)
+  const stamped=w.d.calls('access.stamp').length
+  for(const point of ['handover','effect','held','send']){
+    const odd={...later(w,c,r,point),channel:channel('local',{shares:5,insideRun:true,deviceClass:'phone',label:'x'})}
+    assert.equal((await check(w,odd)).ok,true,point)
+  }
+  assert.equal(w.d.calls('access.stamp').length,stamped)
+  refused(await check(w,agentCall(w,{key:KEY3,channel:channel('local',{shares:5})})),'not_connected')
+  const fresh=world(), made=await pressed(fresh)
+  refused(await check(fresh,{...press(fresh,made.h,{digest:made.h.digest}),channel:channel('local',{shares:5}),requester:AGENT}),
+    'not_connected','press','1')
+})
+
+test('the real part has the shape of its stand-in (sameShape)',()=>{
+  assert.deepEqual(sameShape(world().gate,'gate'),[])
+})
+
+test('a repeat of a committed change is answered before the stale revision is looked at',async()=>{
+  const w=world()
+  const first=await admit(w,agentCall(w))
+  w.d.set('products.precheck',stale)
+  const before=w.d.calls('products.precheck').length
+  const again=await check(w,agentCall(w))
+  assert.equal(again.repeat,first.operation)
+  assert.equal(w.d.calls('products.precheck').length,before)
+})
+
+test('bad input and a bad key each fail at their own place in the order',async()=>{
+  let w=world()
+  refused(await check(w,agentCall(w,{key:null,input:{chat:'chat_1'}})),'invalid_input','input before the key','4')
+  w=world()
+  w.d.set('isolation.mayRead','not_found')
+  refused(await check(w,agentCall(w,{key:null})),'not_found','data rule before the key','5')
+  w=world()
+  w.d.set('products.precheck',stale)
+  refused(await check(w,agentCall(w,{key:null})),'key_required','key before the revision','5')
+  w=world()
+  const bad=await check(w,agentCall(w,{input:{chat:'chat_1',name:'a.txt',content:'x',other:1}}))
+  assert.equal(typeof bad.at,'string')
+  const big=await check(w,agentCall(w,{action:'machines.inspect',input:{cursor:'x'.repeat(limits.call.bytes)},ask:null}))
+  refused(big,'invalid_input','size before shape','4')
+  assert.equal(big.at,'input')
+})
+
+test('a recheck does not count the call\'s own reservation twice',async()=>{
+  const w=world(), {c,r}=await pressed(w)
+  const open=w.view.reservations(r.operation)
+  assert.equal(open.length,1)
+  await check(w,later(w,c,r,'handover'))
+  const [,actor,ask,own]=w.d.calls('limits.fits').at(-1)
+  assert.equal(own,r.operation)
+  assert.equal(actor,'connection:conn_one')
+  assert.equal(ask.raises,0)
+  assert.equal(ask.runs,open[0].runs)
+  assert.equal(ask.calls,open[0].calls)
+})
+
+test('the review rule of the row decides who waits for a press',async()=>{
+  const needs=async(w,over)=>{ const r=await check(w,call(w,over)); assert.equal(r.ok,true,JSON.stringify(r)); return r }
+  const w=()=>world()
+  assert.equal((await needs(w(),{requester:AGENT,...task()})).needs,'press')
+  assert.equal((await needs(w(),task())).needs,'none')
+  assert.equal((await needs(w(),{...task(),review:true})).needs,'press')
+  const device={action:'devices.run.launch',input:{machine:MACHINE,action:'launch',app:'Notes'}}
+  assert.equal((await needs(w(),device)).needs,'press')
+  assert.equal((await needs(w(),{requester:AGENT,...device})).needs,'press')
+  assert.equal((await needs(w(),{requester:AGENT,action:'notes.read',input:{note:NOTE},ask:null,key:null})).needs,'none')
+  const ask={action:'luma.ask',ask:asks.words}
+  assert.equal((await needs(w(),{requester:AGENT,...ask,input:{text:'hi'}})).needs,'press')
+  assert.equal((await needs(w(),{requester:AGENT,...ask,input:{text:'hi',local_only:true}})).needs,'none')
+  assert.equal((await needs(w(),{...ask,input:{text:'hi'}})).needs,'none')
+  const press=await needs(w(),{requester:AGENT,...task()})
+  assert.equal(press.needsApprover,true)
+  assert.equal(press.raise.class,'start')
+  assert.equal(press.raise.control,'press')
+  assert.equal(press.raise.answerers,'owner')
+  assert.equal(press.raise.expires,w().ports.clock.now()+limits.cardMs)
+  assert.equal((await needs(w(),{requester:AGENT,...device})).raise.expires,w().ports.clock.now()+limits.deviceCardMs)
+})
+
+test('a named target that two items fit is refused with its candidates and reserves nothing',async()=>{
+  const w=world()
+  const candidates=[{source:{id:'a'}},{source:{id:'b'}}]
+  w.d.set('products.precheck',{ok:false,code:'ambiguous',place:'target',candidates})
+  const r=await check(w,agentCall(w))
+  refused(r,'ambiguous','target','5')
+  assert.deepEqual(r.candidates,candidates)
+  assert.ok(!has(r,'operation.reserved') && !has(r,'limit.reserved'))
+  assert.equal(r.raise,null)
+  assert.equal(w.d.calls('limits.fits').length,0)
+})
+
+test('a query of a step that two items fit comes back as a choice with its candidates',async()=>{
+  const candidates=[{source:{id:'e1'}},{source:{id:'e2'}}]
+  const query={action:'diagrams.query',input:{note:NOTE,query:'path',node:'a',to:'b'},ask:null}
+  const fits={ok:false,code:'ambiguous',place:'query',candidates}
+  const w=world()
+  w.d.set('products.precheck',fits)
+  const step=await check(w,stepCall(w,await seedRun(w),query))
+  assert.equal(step.ok,true,JSON.stringify(step))
+  assert.equal(step.needs,'choice')
+  assert.equal(step.raise.class,'question')
+  assert.equal(step.raise.answerers,'owner')
+  assert.equal(step.raise.control,'choose')
+  assert.equal(step.raise.reason,'ambiguous')
+  assert.deepEqual(step.raise.candidates,candidates)
+  assert.equal(step.raise.decline,null)
+  assert.ok(has(step,'operation.reserved'))
+  assert.equal(step.reservation!==null,true)
+  const typed=world()
+  typed.d.set('products.precheck',fits)
+  const own=await check(typed,call(typed,query))
+  assert.equal(own.needs,'choice')
+  assert.equal(own.raise.class,'ambiguity')
+  assert.equal(own.raise.answerers,'asker')
+  assert.ok(has(own,'operation.reserved'))
+})
+
+test('a question that does not exist and a foreign one give one answer',async()=>{
+  const w=world()
+  const {h}=await pressed(w,{requester:OTHER_AGENT})
+  const missing=await check(w,{...press(w,h,{requester:AGENT,decision:'choose'}),handoff:'hand_missing',
+    input:{handoff:'hand_missing',digest:h.digest,decision:'choose',choice:'a'}})
+  const foreign=await check(w,press(w,h,{requester:AGENT,decision:'choose'}))
+  refused(missing,'not_found','missing','press')
+  assert.deepEqual(missing,foreign)
+})
+
+test('a start card whose route changed is made again, and one whose route stands is not',async()=>{
+  const carded=async w=>{
+    const c=call(w,{requester:AGENT,...task()}), r=await admit(w,c)
+    return {c,r,h:await raise(w,c,r)}
+  }
+  let w=world(), made=await carded(w)
+  const chosen=w.d.calls('routes.choose').length
+  const stands=await check(w,press(w,made.h))
+  assert.equal(stands.ok,true,JSON.stringify(stands))
+  assert.equal(w.d.calls('routes.choose').length,chosen)
+  assert.deepEqual(stands.raise.pinned,made.h.pinned)
+  w=world(); made=await carded(w)
+  w.d.set('routes.changed',{same:false,route:null})
+  w.d.set('routes.choose',request=>({ok:true,why:'new',route:{...request.catalogue[0],revision:'r2'}}))
+  const changed=await check(w,press(w,made.h))
+  assert.equal(changed.raise.pinned.find(p=>p.kind==='route').revision,'r2')
+  // No route left: its code, and the card stays open.
+  w=world(); made=await carded(w)
+  w.d.set('routes.changed',{same:false,route:null})
+  w.d.set('routes.choose',{ok:false,code:'unsupported',reason:'purpose'})
+  refused(await check(w,press(w,made.h)),'unsupported','no route')
+  assert.equal(w.view.handoff(made.h.id).state,'open')
+})
+
+test('a step of a run is judged from the run\'s admission, and a missing channel without one is refused',async()=>{
+  const w=world()
+  const theirs=await seedRun(w,{requester:AGENT})
+  const step=()=>stepCall(w,theirs,task())
+  const before=w.d.calls('limits.admit').length
+  assert.equal((await check(w,step())).ok,true)
+  assert.equal(w.d.calls('limits.admit').length,before,'a step counts nothing at check 0')
+  w.d.set('access.settings',()=>({connections:false,hosted:false}))
+  refused(await check(w,step()),'not_connected','setting off','1')
+  refused(await check(w,agentCall(w,{channel:null})),'not_connected','no channel and no origin','1')
+  refused(await check(w,stepCall(w,{...theirs,run:'run_'+'z'.repeat(32)},task())),'not_connected','no run','1')
+})
+
+test('a request in words, a machine task and a new note pass the check of what may be read',async()=>{
+  const reads=w=>w.d.calls('isolation.mayRead')
+  const refs=[{kind:'note',id:NOTE,revision:1}]
+  let w=world()
+  let r=await check(w,agentCall(w,{action:'luma.ask',input:{text:'hi',references:refs},ask:asks.words}))
+  assert.equal(r.ok,true,JSON.stringify(r))
+  assert.deepEqual(reads(w).at(-1)[3],[])
+  w=world()
+  r=await check(w,agentCall(w,task({input:{machine:MACHINE,provider:'synthetic',goal:'x',references:refs}})))
+  assert.equal(r.ok,true,JSON.stringify(r))
+  assert.deepEqual(reads(w).at(-1)[3],[MACHINE])
+  w=world()
+  r=await check(w,agentCall(w,{action:'notes.draft.new',input:{title:'New'},ask:asks.draft}))
+  assert.equal(r.ok,true,JSON.stringify(r))
+  assert.equal(reads(w).length,0)
+  w=world()
+  w.d.set('isolation.mayRead','not_found')
+  refused(await check(w,agentCall(w,{action:'luma.ask',input:{text:'hi',references:refs},ask:asks.words})),'not_found','ref','5')
+})
+
+test('an answered card gives its stored answer before every later check',async()=>{
+  const w=world(), {r,h}=await pressed(w)
+  w.d.set('access.stateOf',paused)
+  w.d.set('isolation.mayRead','not_found')
+  w.ports.authority.raise()
+  const again=await check(w,press(w,h,{decision:'decline'}))
+  assert.equal(again.ok,true,JSON.stringify(again))
+  assert.equal(again.repeat,r.operation)
+  assert.equal(typeof again.at,'number')
+  refused(await check(w,press(w,h,{digest:'sha256:other'})),'card_changed','other digest','press')
+})
+
+// ---------------------------------------------------------------- drafts
+// A connection's (or the owner's) draft that was staged, with its card.
+async function staged(w,{requester=AGENT,key=KEY}={}){
+  const c=call(w,{requester,...draftChange({key}),review:requester===OWNER})
+  const r=await admit(w,c,{kind:requester===OWNER?'command':'command'})
+  const draft='draft_'+r.operation.slice(3)
+  const patch=identity.patchDigest(c.input)
+  const expires=w.ports.clock.now()+limits.drafts.days*DAY
+  const value={kind:'draft',id:draft,revision:1,title:'Draft',account:ACCOUNT,workspace:WORKSPACE,author:requester.author,
+    draftedBy:null,withheld:false,restrictedTo:'none',draftOf:requester.kind==='connection'?requester.id:'none',
+    ownerOfChat:'none',universe:'none',status:'known',operation:r.operation,digest:r.digest,
+    body:{note:NOTE,base:1,title:null,content:'new text',changes:[],patchDigest:patch,expires}}
+  await write(w,[{type:'draft.staged',...head(c,r),draft,target:{kind:'note',id:NOTE,revision:1},base:1,
+    patch:'text_'+r.operation.slice(3),patchDigest:patch,author:requester.author,expires}],[{table:'drafts',id:draft,value}])
+  if(requester!==OWNER) await write(w,[{type:'limit.settled',...head(c,r),reservation:r.reservation,used:null,bound:true}])
+  const h=await raise(w,c,r,r.raise,{wait:false})
+  return {c,r,h,draft,patch}
+}
+
+const close=(w,made,how)=>write(w,[{type:'draft.closed',...head(made.c,made.r),draft:made.draft,how}],
+  [{table:'drafts',id:made.draft,value:null}])
+
+const commitOf=(w,made)=>w.operations.commitOf({draft:made.draft,patchDigest:made.patch,note:NOTE,base:1,version:1})
+const save=(w,made,over={})=>call(w,{action:'notes.save',input:{draft:made.draft},ask:asks.command,key:KEY2,...over})
+
+test('a Save on a draft\'s card reserves the commit once',async()=>{
+  const w=world(), made=await staged(w)
+  const r=await check(w,press(w,made.h,{decision:'save'}))
+  assert.equal(r.ok,true,JSON.stringify(r))
+  const commit=commitOf(w,made)
+  assert.equal(r.operation,commit.operation)
+  assert.equal(r.digest,commit.digest)
+  assert.deepEqual(r.target,commit.target)
+  const reserved=r.entries.filter(e=>e.type==='operation.reserved')
+  assert.equal(reserved.length,1)
+  assert.equal(reserved[0].origin,'commit')
+  const places=r.entries.filter(e=>e.type==='limit.reserved')
+  assert.equal(places.length,1)
+  assert.equal(places[0].runs,1)
+  assert.equal(places[0].parent,null)
+  await write(w,r.entries.map(e=>({...head(made.c,r),...e})),r.changes)
+  await answer(w,made.c,made.r,made.h,'save')
+  const again=await check(w,press(w,made.h,{decision:'save'}))
+  assert.equal(again.repeat,commit.operation)
+  assert.ok(!has(again,'operation.reserved'))
+  assert.equal(w.view.operation(commit.operation).origin,'commit')
+})
+
+test('a save asked for after the owner saved gets the commit, after a discard declined, after its time expired',async()=>{
+  let w=world(), made=await staged(w)
+  const commit=commitOf(w,made)
+  await close(w,made,'saved')
+  const r=await check(w,save(w,made,{requester:AGENT}))
+  assert.equal(r.ok,true,JSON.stringify(r))
+  assert.equal(r.repeat,commit.operation)
+  w=world(); made=await staged(w)
+  await close(w,made,'discarded')
+  refused(await check(w,save(w,made,{requester:AGENT})),'declined','discarded','5')
+  w=world(); made=await staged(w)
+  await close(w,made,'expired')
+  refused(await check(w,save(w,made,{requester:AGENT})),'expired','expired','5')
+})
+
+test('a draft is never held back and brings its card',async()=>{
+  const w=world()
+  const r=await check(w,agentCall(w,draftChange()))
+  assert.equal(r.ok,true,JSON.stringify(r))
+  assert.equal(r.needs,'none')
+  assert.equal(r.raise.class,'save')
+  assert.equal(r.raise.control,'save-discard')
+  assert.equal(r.raise.expires,w.ports.clock.now()+limits.drafts.days*DAY)
+  assert.ok(r.raise.pinned.some(p=>p.kind==='draft' && p.sha===identity.patchDigest({content:'new text'})))
+  assert.ok(r.raise.pinned.some(p=>p.kind==='note' && p.id===NOTE && p.revision===1))
+  assert.equal(typeof r.raise.decline,'string')
+  assert.ok(r.reservation)
+  const own=world()
+  assert.equal((await check(own,call(own,draftChange()))).raise,null)
+  assert.equal((await check(own,call(own,{...draftChange({key:KEY2}),review:true}))).raise.class,'save')
+})
+
+test('a pressed address is allowed in its run and in no other',async()=>{
+  const w=world()
+  const address='https://garden.example/plan'
+  const read={action:'web.read',input:{address},ask:asks.address,requester:AGENT}
+  const seeded=await seedRun(w,{requester:AGENT})
+  const first=await check(w,stepCall(w,seeded,{...read,requester:seeded.requester}))
+  assert.equal(first.needs,'press')
+  const card=identity.canonical({addresses:[address]})
+  const operation=freshOp(w), hand='hand_'+'a'.repeat(32), id='text_'+'b'.repeat(32)
+  const c={requester:AGENT,run:seeded.run,operation}
+  await write(w,[{type:'handoff.raised',...head(c,{admission:seeded.admission,operation}),handoff:hand,class:'approval',
+    reason:null,target:{kind:'address',id:'addr_x',revision:null},digest:'sha256:a',card:id,pinned:[],candidates:null,
+    decline:null,prompt:null,expires:w.ports.clock.now()+DAY,control:'press',private:false,answerers:'owner'},
+    {type:'handoff.answered',...head(c,{admission:seeded.admission,operation}),handoff:hand,decision:'approve',
+      digest:'sha256:a',by:ref(OWNER),surface:'app',proofClass:'os-prompt',choice:null,text:null}],
+    [{table:'texts',id,value:{id,author:AGENT.author,text:card,bytes:card.length,sha:identity.sha(Buffer.from(card))}}])
+  const here=await check(w,stepCall(w,seeded,{...read,origin:['step',seeded.run,2,'none',0]}))
+  assert.equal(here.needs,'none',JSON.stringify(here))
+  const elsewhere=await seedRun(w,{requester:AGENT})
+  assert.equal((await check(w,stepCall(w,elsewhere,read))).needs,'press')
+})
+
+test('an entry that starts nothing judges its caller and whose operation it names',async()=>{
+  const w=world()
+  const mine=await admit(w,agentCall(w))
+  const ask=(entry,over={})=>call(w,{entry,action:null,input:null,requester:AGENT,key:null,ask:null,run:null,
+    operation:mine.operation,...over})
+  const ok=await check(w,ask('inspect'))
+  assert.equal(ok.ok,true,JSON.stringify(ok))
+  assert.equal(ok.needs,'none')
+  assert.equal(ok.operation,mine.operation)
+  refused(await check(w,ask('inspect',{requester:OTHER_AGENT})),'not_found','another connection')
+  refused(await check(w,ask('inspect',{operation:'op_'+'0'.repeat(32)})),'not_found','unknown')
+  assert.equal((await check(w,ask('inspect',{requester:OWNER}))).ok,true)
+  assert.equal((await check(w,ask('inspect',{requester:PORTAL}))).ok,true)
+  assert.equal((await check(w,ask('describe',{operation:null}))).ok,true)
+  refused(await check(w,ask('reconcile')),'needs_person','reconcile by a connection')
+  assert.equal((await check(w,ask('reconcile',{requester:OWNER}))).ok,true)
+  granted(w,r=>r.actions.delete('luma.stop'))
+  refused(await check(w,ask('stop')),'scope_needed','no stop tool','4')
+  w.rights=everything()
+  const steered=await check(w,ask('steer',{key:KEY2}))
+  assert.equal(steered.ok,true,JSON.stringify(steered))
+  assert.match(steered.operation,/^op_/)
+  assert.notEqual(steered.operation,mine.operation)
+  refused(await check(w,ask('steer')),'key_required','steer without a key')
+  w.d.set('access.stateOf',paused)
+  refused(await check(w,ask('inspect')),'paused','paused caller','2')
+  assert.equal((await check(w,ask('inspect',{requester:OWNER}))).ok,true,'nothing of the connection that asked is judged')
+  await write(w,[{type:'connection',...head(agentCall(w),mine),record:{v:1,id:AGENT.id,account:ACCOUNT,confirmedBy:ACCOUNT,
+    constellation:CONSTELLATION,door:'local',device:'none',label:'a',reportedName:'a',scopes:[],registryRevision:registry.revision,
+    grantRevision:1,limits,switches:{version:1,reasoning_start:'press',task_and_workflow_start:'press',
+      device_action:'press',own_note_save:'press',web_address:'press'},approved:null,lastUse:0,base:'active',holds:[{kind:'pause',by:'connection',at:1}]}}])
+  assert.equal((await check(w,ask('continue'))).ok,true,'its own pause')
+  refused(await check(w,ask('pause')),'paused')
+  // At 'held' the same lines run again, without the channel.
+  w.d.set('access.stateOf',{state:'active',code:null})
+  assert.equal((await check(w,{...ask('inspect'),point:'held',channel:null})).ok,true)
+  refused(await check(w,{...ask('inspect',{requester:OTHER_AGENT}),point:'held',channel:null}),'not_found')
+})
+
+test('a connection\'s draft is saved by an owner surface only through its card',async()=>{
+  const w=world(), made=await staged(w)
+  refused(await check(w,save(w,made)),'needs_person','the app','5')
+  refused(await check(w,save(w,made,{requester:PORTAL})),'needs_person','the portal','5')
+  const seeded=await seedRun(w)
+  refused(await check(w,stepCall(w,seeded,{action:'notes.save',input:{draft:made.draft},ask:asks.command})),
+    'needs_person','an owner\'s run','5')
+})
+
+test('an ask that may only answer stages, starts and commits nothing',async()=>{
+  const w=world()
+  const seeded=await seedRun(w,{input:{text:'hi',answer_only:true}})
+  for(const over of [draftChange(),task(),{action:'files.write',input:{chat:'chat_1',name:'a',content:'b'}}]){
+    refused(await check(w,stepCall(w,seeded,over)),'unsupported',over.action,'4')
+    refused(await check(w,bridge(w,seeded,over)),'unsupported','bridge '+over.action,'4')
+  }
+  assert.equal((await check(w,stepCall(w,seeded,{action:'notes.read',input:{note:NOTE},ask:null}))).ok,true)
+})
+
+test('a continue of a blocked dispatch gets its reservation and, for a connection\'s run, its card',async()=>{
+  const blocked=async(w,requester)=>{
+    const c=call(w,{requester,...task()}), r=await admit(w,c)
+    const entries=[{type:'state',...head(c,r),of:0,from:'running',to:'blocked',reason:'machine_offline'},
+      {type:'state',...head(c,r),of:'run',from:'running',to:'blocked',reason:'machine_offline'}]
+    if(r.reservation) entries.push({type:'limit.settled',...head(c,r),reservation:r.reservation,used:null,bound:true})
+    await write(w,entries)
+    return {c,r}
+  }
+  const resume=(w,r)=>call(w,{entry:'continue',action:null,input:null,key:null,ask:null,run:null,operation:r.operation})
+  let w=world(), made=await blocked(w,OWNER)
+  let r=await check(w,resume(w,made.r))
+  assert.equal(r.ok,true,JSON.stringify(r))
+  assert.equal(r.needs,'none')
+  const own=r.entries.filter(e=>e.type==='limit.reserved')
+  assert.equal(own.length,1)
+  assert.equal(own[0].runs,1)
+  w=world(); made=await blocked(w,AGENT)
+  r=await check(w,resume(w,made.r))
+  assert.equal(r.ok,true,JSON.stringify(r))
+  assert.equal(r.needs,'press')
+  assert.equal(r.raise.class,'start')
+  assert.equal(r.raise.expires,w.ports.clock.now()+limits.cardMs)
+  const theirs=r.entries.filter(e=>e.type==='limit.reserved')
+  assert.equal(theirs[0].runs,0)
+  assert.equal(theirs[0].raises,1)
+  w=world(); made=await blocked(w,AGENT)
+  w.d.set('limits.fits',{ok:false,code:'limit_reached'})
+  refused(await check(w,resume(w,made.r)),'limit_reached','continue','6')
+})
+
+test('a draft that waits for one save gets no second',async()=>{
+  const w=world(), made=await staged(w)
+  const c=save(w,made,{requester:AGENT})
+  const first=await check(w,c)
+  assert.equal(first.ok,true,JSON.stringify(first))
+  assert.equal(first.needs,'press')
+  assert.equal(first.raise,null)
+  const commit=commitOf(w,made)
+  assert.equal(first.entries.find(e=>e.type==='operation.reserved').commit,commit.operation)
+  await write(w,[opened(c,first),...first.entries.map(e=>({...head(c,first),...e})),stepOpened(c,first),
+    {type:'state',...head(c,first),of:0,from:'running',to:'waiting',reason:null},
+    {type:'state',...head(c,first),of:'run',from:'running',to:'waiting',reason:null}],first.changes)
+  const second=await check(w,save(w,made,{requester:AGENT,key:KEY3,separateFrom:first.operation}))
+  assert.equal(second.repeat,first.operation)
+  assert.ok(!has(second,'operation.reserved'))
+  const press2=await check(w,press(w,made.h,{decision:'save'}))
+  assert.equal(press2.ok,true,JSON.stringify(press2))
+  assert.equal(press2.operation,commit.operation)
+})
+
+test('a paired connection cannot name the coordinator as host, and a row that is not migrated answers so',async()=>{
+  let w=world()
+  refused(await check(w,call(w,{requester:AGENT,channel:channel('paired'),...task()})),'unsupported','paired','4')
+  w=world()
+  assert.equal((await check(w,call(w,{requester:AGENT,...task()}))).ok,true,'over the local door')
+  w=world(registryModule.toolRows.map(row=>row.id==='files.write'?{...row,migrated:false}:row))
+  refused(await check(w,call(w,{requester:AGENT})),'not_migrated','a check marked the row','4')
+})
+
+test('the commit that Luma takes itself is named by its draft, and a refusal of it brings the card a draft lacks',async()=>{
+  const w=world()
+  const c=call(w,draftChange()), r=await admit(w,c)
+  assert.equal(r.raise,null)
+  const draft='draft_'+r.operation.slice(3), patch=identity.patchDigest(c.input)
+  await write(w,[{type:'draft.staged',...head(c,r),draft,target:{kind:'note',id:NOTE,revision:1},base:1,
+    patch:'text_'+r.operation.slice(3),patchDigest:patch,author:OWNER.author,expires:w.ports.clock.now()+DAY}])
+  const commit=()=>call(w,{action:'notes.save',input:{draft},channel:null,run:c.run,origin:['commit',draft,patch],key:null})
+  const good=await check(w,commit())
+  assert.equal(good.ok,true,JSON.stringify(good))
+  assert.equal(good.operation,w.operations.commitOf({draft,patchDigest:patch,note:NOTE,base:1,version:1}).operation)
+  assert.equal(good.entries.find(e=>e.type==='operation.reserved').origin,'commit')
+  w.d.set('products.precheck',stale)
+  const bad=await check(w,commit())
+  refused(bad,'stale_revision','commit','5')
+  assert.equal(bad.raise.class,'save')
+})
