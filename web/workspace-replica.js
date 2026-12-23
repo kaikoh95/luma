@@ -90,7 +90,8 @@ function madeOn(row,{op,fields={}}){
 }
 
 function changed(row,{op,fields={}}){
-  if(op==='delete') return {...row,status:'deleted',body:{text:'',diagrams:[],published:null,files:[]}}
+  // The body stays with the copy until the feed brings the row, so that an undone deletion can name it.
+  if(op==='delete') return {...row,status:'deleted'}
   const {title=row.title,...body}=fields
   return {...row,...title!==undefined && {title},status:op==='restore'?'known':row.status,body:{...row.body,...body}}
 }
@@ -161,14 +162,26 @@ export function createReplica({store,link,device,account,workspace,newId}){
       // without its text waits for the feed: neither takes a change yet.
       if(change.op==='resolve'){
         if(state.rows.some(held=>held.table==='held' && held.id===change.held && held.early)) throw Error('not_found')
+        // An entry that waits can end the question or change it. The page syncs first.
+        if(state.outbox.some(entry=>entry.id===id && entry.change.op!=='resolve')) throw Error('busy')
       }else if(old?.bare) throw Error('not_found')
+      const deleted=old?.row.status==='deleted'
+      // The text of a deleted row is held where this device deleted it, not where a tombstone came by the feed.
+      const holds=deleted && !!old.kept
+      // R1: an undone deletion names what the copy still holds, unless this coordinator has held the row.
+      if(change.op==='restore' && deleted && !(state.line!==null && old.seen?.line===state.line)){
+        const {title,text,pinned,draft}=fieldsOf(old.row)
+        const found={title,...holds && {text,pinned,draft}}
+        change={...change,fields:Object.fromEntries(Object.entries(found).filter(([,value])=>value!=null))}
+      }
       const before=on===undefined?madeOn(old?.row,change):on
       if(change.op!=='resolve'){
         let row=old?.row
         if(change.op==='create') row={kind,id,revision:0,account,workspace,status:'known',body:{}}
         else if(!row) throw Error('not_found')
         const record={table,id,revision:old?.revision??0,row:changed(row,change),seen:old?.seen??null}
-        if(change.op==='restore' && row.status==='deleted' && change.fields?.text===undefined){
+        if(change.op==='delete') record.kept=!deleted || holds
+        if(change.op==='restore' && deleted && !holds && change.fields?.text===undefined){
           delete record.row.body.text
           record.bare=true
         }
@@ -304,7 +317,8 @@ export function createReplica({store,link,device,account,workspace,newId}){
       const fields=Object.fromEntries(Object.entries(fieldsOf(old.row)).filter(([name,value])=>
         !(theirs && same(theirs[name],value)) &&
         !kept(change=>{const named=namedBy(change); return name in named && same(named[name],value)})))
-      if(Object.keys(fields).length) add(kind,old.id,old.revision,{op:'edit',fields},null)
+      const undone=now?.status==='deleted' && !kept(change=>change.op==='restore')
+      if(undone || Object.keys(fields).length) add(kind,old.id,old.revision,{op:undone?'restore':'edit',fields},null)
     }
   }
 
