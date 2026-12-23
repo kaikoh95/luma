@@ -51,16 +51,23 @@ export function createHandoffs({clock,access,presence,newId}){
     return {ok:true,handoff:id,entries,changes:listed?[card,listed]:[card]}
   }
 
+  // A device answers only the card of a run that it asked for itself, with no connection behind the run or the card.
+  const ownRun=(view,record,asked,{id})=>{
+    const by=view.run(record.run).requester
+    return by.kind==='device' && by.id===id && !fromConnection(by) && !fromConnection(asked.requester)
+  }
+
   // Who may answer this record: needs_person or not_found, else null.
-  function refusedFor(record,asked,{requester,channel,decision}){
+  function refusedFor(view,record,asked,{requester,channel,decision}){
     if(requester.kind==='connection'){
       if(actorKey(asked.requester)!==actorKey(requester)) return 'not_found'
       const own=decision==='choose' && record.class==='ambiguity' && record.answerers==='asker' && doors.includes(channel.via)
       return own?null:'needs_person'
     }
-    const owner=ownerSurface(requester) && surfaces[requester.kind].via===channel.via &&
-      requester.account.id===asked.account
-    return owner && access.may(requester,'answer')?null:'needs_person'
+    const surface=requester.kind==='device'
+      ?channel.via==='device' && ownRun(view,record,asked,requester)
+      :ownerSurface(requester) && surfaces[requester.kind].via===channel.via
+    return surface && requester.account.id===asked.account && access.may(requester,'answer')?null:'needs_person'
   }
 
   function answer(view,answer){
@@ -68,7 +75,7 @@ export function createHandoffs({clock,access,presence,newId}){
     const record=view.handoff(handoff)
     if(!record) return refuse('not_found')
     const asked=view.operation(record.operation)
-    const barred=refusedFor(record,asked,answer)
+    const barred=refusedFor(view,record,asked,answer)
     if(barred) return refuse(barred)
     if(record.state==='expired') return refuse('expired')
     if(record.state==='replaced' || record.state==='withdrawn' || record.digest!==digest) return refuse('card_changed')

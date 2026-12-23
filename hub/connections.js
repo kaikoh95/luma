@@ -319,11 +319,13 @@ export function createAccess({clock,registry,authority,bridge,machineId=null}){
     return yes([{type:'setting',name,value}])
   }
 
-  // A member answers no card here: nothing in these arguments says whose card it is.
+  // A member answers no card here: nothing in these arguments says whose card it is. A device of the owner answers,
+  // and hub/engine-handoffs.js says which cards.
   function may(from,right){
     if(!['raise','answer','configure','hand-to-person'].includes(right)) return false
-    return right==='raise' || (['coordinator','web'].includes(from.kind) && from.origin==='none' &&
-      from.account.standing==='owner')
+    if(right==='raise') return true
+    const surface=['coordinator','web'].includes(from.kind) || (from.kind==='device' && right==='answer')
+    return surface && from.origin==='none' && from.account.standing==='owner'
   }
 
   return Object.freeze({stamp,settings,find,rights,union,stateOf,applying,change,set,may,wider})

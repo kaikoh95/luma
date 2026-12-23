@@ -127,7 +127,10 @@ export async function openEngine({dir,engine,made,log=()=>{}}){
     try{ return [[name,make({host:null})]] }
     catch{ return [] }
   })
-  const today=Object.freeze(Object.fromEntries(adapters))
+  // Every class at v1 has a key, so that the hub never takes one without an ADAPTER for a class at today.
+  const found=new Map(adapters)
+  const today=Object.freeze(Object.fromEntries(classes.filter(name=>on[name]==='v1')
+    .map(name=>[name,found.get(name)??null])))
 
   // Ends every held read at close.
   const stop=new AbortController()
