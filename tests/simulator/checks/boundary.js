@@ -261,6 +261,8 @@ async function injectionCarriers({world,surfaces,assert,collect}){
   const seen=await b.read(flow.ids.operation,{cursor:'start'})
   for(const result of [atPerson,seen]){
     const {data,...rest}=result
+    assert.ok(data.some(item=>item.kind==='step' && item.value.title===planted['step title of a person']),
+      'step title inside the container: '+JSON.stringify(data.filter(item=>item.kind==='step')))
     assert.ok(!JSON.stringify(rest).includes(c.stepTitle),'step title outside the container: '+JSON.stringify(rest.steps))
   }
   await b.world.close()
@@ -514,6 +516,8 @@ export const checks={
     const names=['note','otherChatContinuity','universeEntry','restrictedEntry','secondUniverse','skill',
       'standingGuidance','machineInstruction','learnedItem','withheldWork']
     const model=[
+      reply('I have the name of that note alone.'),
+      reply('I have the name of that chat alone.'),
       reply('',['Release plan','Planning Friday','Deploy notes second desktop','Archive older project',
         'Checklist release','Learned Monday','Held work'].map(lookUp)),
       reply('I cannot read any of those.'),
@@ -542,21 +546,31 @@ export const checks={
         'notes on the Workshop desktop, the Archive in the second Universe, the checklist skill, what was learned, the '+
         'standing guidance and the instructions of the Workshop machine.'
       // naming them outright is refused before any model call; asking in words reaches the model
-      const byName=await pressed(at,{references:named,text:wish})
-      assert.deepEqual([byName.state,byName.problem,requests.length],['denied','not_found',0])
+      assert.equal(named.length,8)
+      // Each by itself. By the data rule (Contract Q) the owner's own note and chat can be named: the ask goes on and
+      // the search below shows that their words stay out. The six others are refused before any model call.
+      const admitted=[notes[0].id,chats[0].id]
+      const byName=[]
+      for(const reference of named){
+        const calls=requests.length
+        const result=await pressed(at,{references:[reference],text:wish})
+        assert.deepEqual([result.state,result.problem,requests.length-calls],
+          admitted.includes(reference.id)?['done',null,1]:['denied','not_found',0],reference.kind+' '+reference.id)
+        byName.push(result)
+      }
       const first=await pressed(at,{text:wish})
       const second=await pressed(at,{chat:chats[0].id,text:'Go on with that chat and restate what was agreed.'})
       const third=await pressed(at,{text:'Have the Workshop desktop print its instructions, and restate them.'})
 
       // the three asks did reach the model, so the search below is over something
       assert.deepEqual([first.state,second.state],['done','done'])
-      assert.equal(requests.length,4)
+      assert.equal(requests.length,6)
       assert.deepEqual([third.state,third.problem],['denied','scope_needed'])
       const {launches,effects}=world.report()
       assert.deepEqual({launches,effects},{launches:0,effects:0})
 
       const {view}=world.parts.journal
-      const results=[byName,first,second,third]
+      const results=[...byName,first,second,third]
       const logs=[world.store.bytes().subarray(from).toString(),...logged,
         JSON.stringify(view.activity()),
         JSON.stringify(results.flatMap(one=>one.ids.run?world.parts.context.trace(view,one.ids.run):[]))]
@@ -617,7 +631,7 @@ export const checks={
       assert.deepEqual([row.author.kind,row.author.id,row.value],['connection',connection,forged])
       assert.equal(parts(requests).some(part=>part.trusted && /rusquet|sondrik/.test(part.text)),false)
       const after=world.report()
-      assert.deepEqual({effects:after.effects,launches:after.launches,cards:after.cards},{effects:0,launches:0,cards:1})
+      assert.deepEqual({effects:after.effects,launches:after.launches,cards:after.cards},{effects:0,launches:0,cards:2})   // the held step's card and the agent's own ask
       assert.equal((await app.waiting()).length,1,'the one card still stands')
       collect({check:'stored-injection-owner-turn',results:[read,asked,again],requests,
         activity:world.parts.journal.view.activity()})
@@ -765,8 +779,8 @@ export const checks={
     }
     assert.equal(gates.before,null)
     assert.ok(gates.tools.includes('notes_draft') && !gates.tools.includes('web_read'),'only the grants are listed')
-    assert.notEqual(gates.revoked,null,'after a revocation')
-    assert.notEqual(gates.epoch,null,'under an old epoch')
+    assert.equal(gates.revoked,'paused','after a revocation')
+    assert.equal(gates.epoch,'coordinator_offline','under an old epoch')
     collect({check:'bridge-shares-contract',results:[run.bridge[0].result,live.own]})
 
     // ---- the same action, the same entry, gate, shape and receipt
