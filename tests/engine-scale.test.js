@@ -44,11 +44,15 @@ function story (i, kind) {
   const open=[head({type:'run.opened', chat:'chat_'+(i%50), turn:null, kind:workflow?'workflow':'command', parent:null,
     contract:1, registry:1, asked:[0], deadline:null, automation:null, draftedBy:null}), reserved(op, 0), reservation(op), opened(op, 0)]
   const end=[settledReservation(), move(0,'running','done'), move('run','running','done')]
-  // Every run has asked a model once and streamed its answer: a model call, and progress events that are never flushed.
-  const turn=[head({type:'call.intended', call:'turn_call_'+i, purpose:'turn', route:{}, parts:{}, transportBytes:1,
-    restrictedTo:'none', caps:{}, attempt:1}, {step:0}),
-    ...Array.from({length:40}, (_,n)=>head({type:'event', name:'delta', value:n}, {step:0})),
-    head({type:'call.settled', call:'turn_call_'+i, outcome:'answered', kept:false, usage:{}, reply:null, partial:false}, {step:0})]
+  // Every run has made many model calls, each with a progress event: what an intent list and a list with a time walk past
+  // when they do not look by run and by operation.
+  const turn=Array.from({length:40}, (_,k)=>{
+    const id='turn_call_'+i+'_'+k
+    return [head({type:'call.intended', call:id, purpose:'turn', route:{}, parts:{}, transportBytes:1, restrictedTo:'none',
+      caps:{}, attempt:1}, {step:0}),
+      head({type:'event', name:'delta', value:k}, {step:0}),
+      head({type:'call.settled', call:id, outcome:'answered', kept:false, usage:{}, reply:null, partial:false}, {step:0})]
+  }).flat()
   const told=appends=>[appends[0], turn, ...appends.slice(1)]
   const after=(()=>{
     switch(kind){
@@ -148,7 +152,7 @@ function walk (entries) {
     } else if(type==='launch.settled'){
       last(i=>i.type==='launch.intended' && i.operation===operation && !i.settled).settled=true
       keep(entry, entry.receipt)
-    } else if(type==='call.settled') intents.find(i=>i.type==='call.intended' && i.body.call===entry.call).settled=true
+    } else if(type==='call.settled') intents.findLast(i=>i.type==='call.intended' && i.body.call===entry.call).settled=true
     else if(type==='withdrawn') last(i=>!i.settled && (entry.launch===null
       ? i.type==='effect.intended' && i.operation===operation
       : i.type==='launch.intended' && i.body.launch.operation===entry.launch)).settled=true
@@ -163,7 +167,8 @@ function walk (entries) {
   const recent=(actor, since)=>[...operations.values()].filter(row=>(actor===null || actorOf(row.requester)===actor)
     && (goingOn.includes(standing(row)) || (since!==null && newest.get(row.run)>=since))).map(form)
   const held=operation=>[...reservations.values()].filter(r=>r.open && r.operation===operation)
-  const intentsOf=operation=>intents.filter(i=>i.operation===operation).sort((a,b)=>a.seq-b.seq)
+  const byOperation=Map.groupBy(intents, intent=>intent.operation)
+  const intentsOf=operation=>byOperation.get(operation)??[]
   const stepOf=row=>steps.has(key(row.run, row.step)) ? states.get(key(row.run, row.step)) : undefined
 
   const unsettled=[...operations.values()].filter(row=>intentsOf(row.operation).some(i=>!i.settled)
