@@ -586,6 +586,24 @@ test('a workflow started inside an ask is sized as the typed one is',async()=>{
   assert.equal(inside.dispatches,2)
 })
 
+test('what an owner surface asks goes in the owner lane, and a connection goes in the usual one',async()=>{
+  const lanes=[]
+  const w=asking(async RUN=>{ await RUN.event('progress',{}); return answered() },{lanes})
+  const used=async act=>{ lanes.length=0; await act(); await idle(); return [...new Set(lanes)] }
+  assert.deepEqual(await used(()=>ask(w)),['owner'])
+  assert.deepEqual(await used(()=>w.start('portal','notes.read',{note:noteId},{key:null})),['owner'])
+  let waiting=null
+  assert.deepEqual(await used(async()=>{ waiting=await w.start('agent','notes.rename',change) }),['usual'])
+  const operation=waiting.ids.operation
+  assert.deepEqual(await used(()=>w.engine.stop({channel:channels.agent,requester:agent,input:{operation}})),['usual'])
+  assert.deepEqual(await used(()=>w.engine.stop({channel:channels.app,requester:app,input:{operation}})),['owner'])
+  let second=null
+  await used(async()=>{ second=await w.start('agent','notes.rename',{...change,content:'Another.'}) })
+  lanes.length=0
+  await w.press(second.waiting.handoff,'approve')
+  assert.equal(lanes[0],'owner',"the press is the owner's")
+})
+
 test('a refusal names the field at fault',async()=>{
   const w=world()
   const result=await w.start('app','notes.rename',{note:noteId,content:7})
@@ -948,7 +966,7 @@ test('a stop goes ahead of every waiting transaction',async()=>{
   const w=world()
   const waiting=await w.start('agent','notes.rename',change)
   const queued=[w.start('agent','notes.rename',{...change,content:'one'}),w.start('agent','notes.rename',{...change,content:'two'})]
-  const stopped=w.engine.stop({channel:channels.agent,requester:agent,input:{operation:waiting.ids.operation}})
+  const stopped=w.engine.stop({channel:channels.app,requester:app,input:{operation:waiting.ids.operation}})
   await Promise.all([...queued,stopped])
   const log=w.view.recent(null,0).map(o=>w.journal.after(o.run,0)).flat().sort((a,b)=>a.seq-b.seq)
   const asked=log.find(e=>e.type==='stop.asked').seq

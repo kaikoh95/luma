@@ -151,7 +151,12 @@ export function createEngine({ports,parts}){
   }
 
   // One transaction. What fn returns is the answer, and what it put into the writer is appended.
-  async function append(by,fn,{flush=true,lane='usual'}={}){
+  // The owner's surfaces, and runs they asked for, go ahead. A connection and its runs never do, their stop included.
+  function laneOf(by){
+    const asked=by.kind==='run'?view.run(by.id)?.requester:null
+    return ownerSurface(by) || (asked && (asked.kind==='coordinator' || asked.kind==='web') && asked.origin==='none')?'owner':'usual'
+  }
+  async function append(by,fn,{flush=true}={}){
     if(closed) throw new Halted('unavailable','coordinator_offline')
     seeEpoch()
     let ended=[], held=new Map()
@@ -166,7 +171,7 @@ export function createEngine({ports,parts}){
       held=w.held
       raised=w.entries.some(entry=>entry.type==='handoff.raised')
       return {entries:w.entries,changes:w.changes,value:answer}
-    },{flush,lane})
+    },{flush,lane:laneOf(by)})
     // The bridge of a held connection closes after the append that says so, that of a run after its last.
     for(const [connection,state] of held){
       for(const [run,controller] of signals) if(connectionOf(view.run(run).requester)===connection) controller.abort()
@@ -180,7 +185,6 @@ export function createEngine({ports,parts}){
     if(raised) arm()
     return value
   }
-  const laneOf=(by,channel)=>!fromConnection(by) && (channel?.via==='app' || channel?.via==='portal')?'owner':'usual'
   const requesterFor=operation=>requesterOf({requester:operation.requester,workspace:operation.workspace},operation.admission)
   const inputOf=operation=>JSON.parse(view.text(operation.input).text)
 
@@ -1130,7 +1134,7 @@ export function createEngine({ports,parts}){
       }
       if(first) w.add(first.entries,{run,step:0,operation})
       return {operation,call:first?.call}
-    },{lane:laneOf(by,channel),flush:false})
+    },{flush:false})
     if(made.answer) return made.answer
     if(made.repeat) return held(made.repeat,by,wait,signal,{repeatedAt:made.at})
     if(made.call) firstCalls.set(made.operation,made.call)
@@ -1245,7 +1249,7 @@ export function createEngine({ports,parts}){
   }
 
   async function answer({channel=null,requester:by,input,signal}){
-    const made=await append(by,(at,w)=>press(at,w,{channel,by,input}),{lane:laneOf(by,channel)})
+    const made=await append(by,(at,w)=>press(at,w,{channel,by,input}))
     if(made.answer) return made.answer
     if(made.repeat) return reply(made.repeat,by,{repeatedAt:made.at,point:'held',entry:'answer'})
     if(made.goes){
@@ -1264,7 +1268,7 @@ export function createEngine({ports,parts}){
     const own=at.operation(at.run(stored.run).operation)
     return fromConnection(own.requester)?stored:own
   }
-  async function other(entry,{channel=null,requester:by,input},act,lane=laneOf(by,channel)){
+  async function other(entry,{channel=null,requester:by,input},act){
     const {operation}=input
     const made=await append(by,(at,w)=>{
       const stored=at.operation(operation)
@@ -1274,7 +1278,7 @@ export function createEngine({ports,parts}){
       if(!checked.ok) return {answer:refusalOf(checked)}
       if(!stored) return {answer:refusal('not_found')}
       return act(at,w,ENDS.includes(entry)?ofRun(at,stored):stored,checked)??{}
-    },{lane})
+    })
     if(made.answer) return made.answer
     // Not named then: a transaction answers through a promise.
     // Only what is stored ends a signal.
@@ -1352,7 +1356,7 @@ export function createEngine({ports,parts}){
     else if(running.state==='running' && running.launches.length)
       return {abort,after:()=>closed?null:parts.machine.stop(handle(stored.operation),stored.operation)}
     return {abort}
-  },'owner')
+  })
   const reconcile=args=>other('reconcile',args,(at,w,stored)=>({after:async()=>{
     if(['running','unknown'].includes(at.run(stored.run).state)){
       const next=await settleOpen(stored.operation)
