@@ -28,7 +28,7 @@ const WORDS={
   'universe:read':'Read Universes'
 }
 const NEEDS={'machines:read':'targets','devices:propose':'targets','interactive:propose':'targets','tasks:run':'providers',
-  'automation:run':'targets','universe:read':'targets'}
+  'universe:read':'universes','automation:read':'automations','automation:run':'automations'}
 const RECOMMENDED=['ask','machines:read']
 const DOORS={local:'A program on that computer',paired:'A program on a paired computer',hosted:'A hosted agent'}
 const EVERY_PROGRAM='Every program of this user on this computer can use this access.'
@@ -44,8 +44,8 @@ const machineOf=(record,machines)=>{
   return {id:found?.id??record.device,name:found?.name??record.device}
 }
 
-// The words of one scope with everything that it names.
-function words(scope,named,machines){
+// The words of one scope with everything that it names. titles names Universes by ID and workflows by digest.
+function words(scope,named,machines,titles){
   const list=value=>value===undefined || value==='none' || value==='all'?[]:[...value]
   const items=[
     ...list(named.targets).map(id=>machineName(machines,id)),
@@ -53,18 +53,20 @@ function words(scope,named,machines){
       const [machine,provider]=typeof item==='string'?item.split('/'):[item.machine,item.provider]
       return `${provider} on ${machineName(machines,machine)}`
     }),
-    ...list(named.universes),...list(named.automations)
+    ...list(named.universes).map(id=>titles?.universes?.[id]??id),
+    ...list(named.automations).map(digest=>titles?.automations?.[digest]??digest)
   ]
   const text=WORDS[scope]??scope
   return items.length?`${text}: ${items.join(', ')}`:text
 }
-const accessOf=(record,machines)=>record.scopes.map(grant=>words(grant.scope,grant,machines))
+const accessOf=(record,machines,titles)=>record.scopes.map(grant=>words(grant.scope,grant,machines,titles))
 
 // What rights can do, one text for each scope. Providers, universes and automations stand with their own scope.
-function rightsWords(rights,machines){
-  const extra={'tasks:run':'providers','universe:read':'universes','automation:run':'automations'}
+function rightsWords(rights,machines,titles){
+  const extra={'tasks:run':'providers','universe:read':'universes','automation:read':'automations',
+    'automation:run':'automations'}
   return allScopes.filter(scope=>rights.scopes.has(scope)).map(scope=>words(scope,
-    {targets:rights.targets.get(scope),...extra[scope]?{[extra[scope]]:rights[extra[scope]]}:{}},machines))
+    {targets:rights.targets.get(scope),...extra[scope]?{[extra[scope]]:rights[extra[scope]]}:{}},machines,titles))
 }
 
 function limitsText(record){
@@ -89,19 +91,19 @@ function limitsText(record){
 
 const reportedOf=record=>record.reportedName===record.label?null:record.reportedName
 
-export function grantLines(record,{machines,gates,union}){
+export function grantLines(record,{machines,gates,union,titles}){
   const line=(label,text)=>({label,text})
   const reported=reportedOf(record)
   const lines=[
     line('Label',reported===null?record.label:`${record.label} (the agent calls itself ${reported})`),
     line('Machine',machineOf(record,machines).name),
     line('Door',DOORS[record.door]),
-    ...accessOf(record,machines).map(text=>line('Access',text)),
+    ...accessOf(record,machines,titles).map(text=>line('Access',text)),
     line('Limits',limitsText(record))
   ]
   if(union){
-    const own=accessOf(record,machines)
-    const others=rightsWords(union,machines).filter(text=>!own.includes(text))
+    const own=accessOf(record,machines,titles)
+    const others=rightsWords(union,machines,titles).filter(text=>!own.includes(text))
     lines.push(line('Together',`All connections of this computer together: ${[...own,...others].join('; ')}`))
   }
   lines.push(line('Who can use it',EVERY_PROGRAM),line('What it reads',OWN_PROVIDER),line('Without Luma',OWN_NETWORK))
@@ -137,7 +139,7 @@ const newActionsOf=record=>unique(record.scopes.flatMap(grant=>registry.actions
   .filter(row=>(row.scope===grant.scope || row.second===grant.scope) && !grant.actions.includes(row.id))
   .map(row=>row.id)))
 
-export function agentRows({view,access,now,machines,served,seen,live,launcher,gates,signedIn}){
+export function agentRows({view,access,now,machines,served,seen,live,launcher,gates,signedIn,titles}){
   const activity=view.activity().filter(entry=>entry.kind!=='usage' && entry.at>=now-ACTIVITY_KEPT)
   const records=view.connections()
   const rows=[]
@@ -152,7 +154,7 @@ export function agentRows({view,access,now,machines,served,seen,live,launcher,ga
     const here=record.door==='local'
     rows.push({
       connection:id, label:record.label, reported:reportedOf(record), machine:machineOf(record,machines),
-      door:record.door, state, code, holds:record.holds, access:accessOf(record,machines), scopes:record.scopes,
+      door:record.door, state, code, holds:record.holds, access:accessOf(record,machines,titles), scopes:record.scopes,
       limits:record.limits, revision:record.grantRevision,
       route:own.findLast(entry=>['direct','relay'].includes(entry.row.route))?.row.route??null,
       lastUse, waiting:view.waiting({connection:id}).length, running:view.running(key).length, hits:hitsOf(own),
@@ -169,7 +171,7 @@ export function agentRows({view,access,now,machines,served,seen,live,launcher,ga
     const active=records.filter(record=>record.door!=='hosted' && machineOf(record,machines).id===machine.id &&
       access.stateOf(view,record.id).state==='active')
     if(active.length<2) return []
-    return unique(active.flatMap(record=>rightsWords(access.union(view,record.id),machines)))
+    return unique(active.flatMap(record=>rightsWords(access.union(view,record.id),machines,titles)))
   }
 
   return {
