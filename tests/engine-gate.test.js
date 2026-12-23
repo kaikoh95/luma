@@ -1563,3 +1563,79 @@ test('a workflow whose person\'s step expired takes no place',async()=>{
   assert.equal(next.ok,true,JSON.stringify(next))
   assert.deepEqual(reserved(next),[])
 })
+
+const heldBy=(c,r)=>({type:'paused',...head(c,r),by:ref(OWNER)})
+const stopped=(c,r,state,reason)=>[{type:'state',...head(c,r),of:0,from:'running',to:state,reason},
+  {type:'state',...head(c,r),of:'run',from:'running',to:'blocked',reason},
+  ...r.reservation?[{type:'limit.settled',...head(c,r),reservation:r.reservation,used:null,bound:true}]:[]]
+
+test('a blocked dispatch is taken up whether its run is paused or not, and only where it has a reason',async()=>{
+  for(const requester of [OWNER,AGENT]) for(const pause of [false,true])
+    for(const [state,reason,taken] of [['blocked','machine_offline',true],['unavailable','machine_offline',true],['blocked',null,false]]){
+      const w=world(), c=call(w,{requester,...task()}), r=await admit(w,c)
+      await write(w,[...stopped(c,r,state,reason),...pause?[heldBy(c,r)]:[]])
+      const next=await check(w,resumed(w,r.operation)), where=[requester.kind,pause,state,reason].join(' ')
+      assert.equal(next.ok,true,where+JSON.stringify(next))
+      assert.equal(next.needs,taken && requester===AGENT?'press':'none',where)
+      assert.equal(next.raise?.class??null,taken && requester===AGENT?'start':null,where)
+      assert.deepEqual(reserved(next).map(e=>e.dispatches),taken?[1]:[],where)
+    }
+})
+
+test('a paused workflow that a reconcile settled takes a run place where it holds none',async()=>{
+  for(const requester of [OWNER,AGENT]) for(const pause of [false,true]){
+    const w=world()
+    const flow=call(w,{requester,action:'automations.run',input:{automation:'auto_1',revision:1},ask:asks.dispatch})
+    const whole=await admit(w,flow,{kind:'workflow'})
+    await write(w,[...stopped(flow,whole,'done',null),...pause?[heldBy(flow,whole)]:[]])
+    const next=await check(w,resumed(w,whole.operation)), where=requester.kind+' '+pause
+    assert.equal(next.ok,true,where+JSON.stringify(next))
+    assert.deepEqual(reserved(next).map(e=>[e.runs,e.dispatches,e.operation]),[[1,0,whole.operation]],where)
+  }
+})
+
+// One use of a tool in a turn, stored as the engine stores it, and the same use asked again at another place.
+async function turnUse(over=task()){
+  const w=world(), seeded=await seedRun(w)
+  const use=index=>stepCall(w,seeded,{...over,origin:['step',seeded.run,index,'none',index-1]})
+  const c=use(1), r=await check(w,c)
+  assert.equal(r.ok,true,JSON.stringify(r))
+  await write(w,[...r.entries.map(e=>({...head(c,r),step:1,...e})),stepOpened(c,r,c.action,1)],r.changes)
+  const move=(to,reason=null,from='running')=>write(w,[{type:'state',...head(c,r),of:1,from,to,reason}])
+  return {w,c,r,use,move,again:()=>check(w,use(2))}
+}
+const replayed=(next,first,where)=>assert.equal(next.repeat,first.operation,where+' '+JSON.stringify(next))
+
+test('a turn that asks for the same thing twice gets the first operation, waiting or settled',async()=>{
+  const waiting=await turnUse()
+  replayed(await waiting.again(),waiting.r,'running')
+  const done=await turnUse()
+  await write(done.w,[launched(done.c,done.r,1,'done',done.w)[0]])
+  await done.move('blocked','machine_offline')
+  replayed(await done.again(),done.r,'a launch that was handed over')
+})
+
+test('what is known to have had no effect does not count as the first',async()=>{
+  for(const [to,reason] of [['denied','declined'],['blocked','busy']]){
+    const t=await turnUse()
+    await t.move(to,reason)
+    const next=await t.again()
+    assert.equal(next.ok,true,JSON.stringify(next))
+    assert.equal(next.repeat,undefined,to)
+    assert.notEqual(next.operation,t.r.operation,to)
+  }
+})
+
+test('a read, another run and a workflow are not compared',async()=>{
+  const read=await turnUse(page())
+  assert.equal((await read.again()).repeat,undefined)
+  const t=await turnUse()
+  const other=await seedRun(t.w)
+  assert.equal((await check(t.w,stepCall(t.w,other,task()))).repeat,undefined)
+  const w=world(), flow=await seedRun(w,{action:'automations.run',input:{automation:'auto_1',revision:1},kind:'workflow'})
+  const use=index=>stepCall(w,flow,{...task(),origin:['step',flow.run,index,'none',0]})
+  const c=use(1), r=await check(w,c)
+  assert.equal(r.ok,true,JSON.stringify(r))
+  await write(w,[...r.entries.map(e=>({...head(c,r),step:1,...e})),stepOpened(c,r,c.action,1)],r.changes)
+  assert.equal((await check(w,use(2))).repeat,undefined)
+})
