@@ -67,7 +67,8 @@ const validNote = note => validRevision(note) && typeof note.id==='string' && !!
   (note.published===undefined || validRevision(note.published))
 const noteFields = ['id','text','createdAt','updatedAt','pinned','draft','published','attachments']
 
-const machineFields = ['self','target','requestedTarget','host','owner','machine','machineId','selected']
+const machineFields = ['self','target','requestedTarget','host','owner','machine','machineId','selected',
+  'currentTarget']
 // A row of today, whole, with the machine that today calls mac under its own ID.
 function renamed (row, machine) {
   let found=false
@@ -109,37 +110,46 @@ export async function readToday ({dir, machine='mac', account='owner', workspace
   }
 
   const attachments = join(dir, 'attachments', 'notes')
-  // Every file and transcript of one revision of a note, or the code of what is wrong with them.
+  // Every file and transcript of one revision of a note. What cannot be read is told apart, and the rest is kept.
   async function load (revision) {
-    const loaded=[]
+    const loaded=[], broken=[]
     for(const file of revision?.attachments??[]){
-      const path=join(attachments, file.id), bytes=await plainFile(path)
-      if(!bytes) return {code:'not_found'}
-      if(bytes.length!==file.size || sha(bytes)!==file.fingerprint) return {code:'invalid_input'}
-      let transcript=null
+      const path=join(attachments, file.id)
+      let bytes=await plainFile(path), transcript=null
+      if(!bytes) broken.push({id:file.id, code:'not_found'})
+      else if(bytes.length!==file.size || sha(bytes)!==file.fingerprint){
+        broken.push({id:file.id, code:'invalid_input', bytes})
+        bytes=null
+      }
       if(file.transcript){
         const heard=await plainFile(join(attachments, file.transcript.id))
-        if(!heard) return {code:'not_found'}
+        if(!heard) broken.push({id:file.transcript.id, code:'not_found'})
         // A mark at the start stays: these are the bytes of the file.
-        try { transcript=new TextDecoder('utf-8', {fatal:true, ignoreBOM:true}).decode(heard) }
-        catch { return {code:'invalid_input'} }
+        else try { transcript=new TextDecoder('utf-8', {fatal:true, ignoreBOM:true}).decode(heard) }
+        catch { broken.push({id:file.transcript.id, code:'invalid_input', bytes:heard}) }
       }
       loaded.push({file, path, bytes, transcript})
     }
-    return {loaded}
+    return {loaded, broken}
   }
 
   async function note (row, of, place) {
     if(!validNote(row)) return nameRow('notes', row?.id, place, 'invalid_input', row)
     const current=await load(row), earlier=await load(row.published)
-    const code=current.code??earlier.code
-    if(code) return nameRow('notes', row.id, place, code, row)
     const own=current.loaded.map(entry=>entry.file.id)
     const added=[...current.loaded, ...earlier.loaded.filter(entry=>!own.includes(entry.file.id))]
     if(!fresh('notes', row.id) || added.some(entry=>!fresh('media', entry.file.id)))
       return nameRow('notes', row.id, place, 'key_reused', row)
     if(Object.keys(row).some(field=>!noteFields.includes(field))) nameRow('notes', row.id, place, 'unsupported', row)
     const hidden=of===account && withheld('noteIds', row.id)
+    // Each file that cannot be read stands alone, with its note as the place. Both revisions may name it.
+    const told=new Set()
+    for(const {id, code, bytes} of [...current.broken, ...earlier.broken]){
+      if(told.has(id)) continue
+      told.add(id)
+      if(bytes) name('media', id, place, code, bytes)
+      else unresolved.push({table:'media', id, place, code})
+    }
 
     let published=null
     if(row.published){
@@ -157,13 +167,14 @@ export async function readToday ({dir, machine='mac', account='owner', workspace
     }
 
     for(const {file, path, bytes, transcript} of added){
-      const entry=bundleFile(file.id, bytes, path)
-      files.push(entry)
+      // Without its bytes the row keeps what today's descriptor says and names no piece.
+      const entry=bytes ? bundleFile(file.id, bytes, path) : {size:file.size, raw:file.fingerprint, pieces:0}
+      if(bytes) files.push(entry)
       addItem('media', 'media', file.id, file.name, of, {type:file.mime, transcript, sha:entry.raw, name:file.name,
         kind:file.kind, size:entry.size, raw:entry.raw, pieces:entry.pieces, note:row.id, anchor:file.anchor??null,
         sound:file.sound??null, duration:file.duration??null, was:file}, {withheld:hidden})
     }
-    addItem('notes', 'note', row.id, titled(row.text), of, {text:row.text, diagrams:[], published, files:own,
+    addItem('notes', 'note', row.id, null, of, {text:row.text, diagrams:[], published, files:own,
       pinned:row.pinned===true, draft:row.draft===true, createdAt:row.createdAt, updatedAt:row.updatedAt,
       was:item('notes', row).version}, {withheld:hidden})
   }
@@ -200,7 +211,8 @@ export async function readToday ({dir, machine='mac', account='owner', workspace
     const place='agent-workspaces/'+record, chat=chats.get(record.slice(0, -5))
     let list=null
     try { list=JSON.parse(bytes.toString('utf8')).files } catch {}
-    if(!Array.isArray(list) || !list.every(file=>typeof file?.name==='string' && typeof file.text==='string')){
+    if(!Array.isArray(list) || !list.every(file=>typeof file?.name==='string' && typeof file.text==='string') ||
+        new Set(list.map(file=>file.name)).size!==list.length){
       name('files', null, place, 'invalid_input', bytes); continue
     }
     if(!chat){ name('files', null, place, 'not_found', bytes); continue }
@@ -215,9 +227,10 @@ export async function readToday ({dir, machine='mac', account='owner', workspace
     if(file!=='graph.json' && !(file.endsWith('.box') && isId(file.slice(0, -4)))) continue
     const path=join(universe, file), bytes=await plainFile(path)
     if(!bytes) continue
-    const id=derived('local-universe', file)
-    files.push(bundleFile(id, bytes, path))
-    carried.push({id, name:file})
+    const entry=bundleFile(derived('local-universe', file), bytes, path)
+    files.push(entry)
+    // A later backup proves the ciphertext whole by these: no other row of a host holds them.
+    carried.push({id:entry.file, name:file, size:entry.size, raw:entry.raw, pieces:entry.pieces})
   }
   if(carried.length) addItem('universes', 'universe', derived('local-universe'), 'Local Universe', account,
     {entries:[], links:[], guidance:null, files:carried}, {status:'locked'})
@@ -263,6 +276,8 @@ export function writeToday ({rows}) {
         for(const file of published.attachments??[]) delete file.transcript?.text
       }
     }
+    // Today's note has no title, so one that a note was given is named and left out.
+    if(row.title) cannot('notes', row.id, place+'/title')
     if(body.diagrams?.length) cannot('notes', row.id, place+'/diagrams')
     out.push({id:row.id, text:body.text,
       ...defined({createdAt:body.createdAt, updatedAt:body.updatedAt, published}),
@@ -369,7 +384,8 @@ export async function importWorkspace ({from, machine, account, workspace, store
     opened=false
     return {counts:bundle.inventory.counts, unresolved:source.unresolved}
   } catch(error) {
-    if(opened) await store.close()
+    // The first error is the one that is thrown, and the clean-up runs where the store cannot be closed.
+    if(opened) try { await store.close() } catch {}
     for(const path of made.files) await rm(path, {force:true})
     // A folder that holds something else stays.
     const empty = path => rmdir(path).catch(cause=>{ if(!['ENOENT','ENOTEMPTY'].includes(cause.code)) throw cause })

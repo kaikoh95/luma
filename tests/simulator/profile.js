@@ -64,7 +64,7 @@ export async function makeProfile (dir) {
     schedules:[{id:ids.schedule, owner:'mac', name:'Morning check', firstAt:at(14), nextAt:at(15), cadence:'daily',
       timeZone:'Etc/UTC', minutes:0, autoRun:false, status:'paused', lastAt:'', lastResult:'', lastGoalId:'', history:[],
       template:{brief:'Check the list', mode:'routine', target:'mac', steps:[{kind:'action', target:'mac', state:'queued'}]}}],
-    goals:[{id:ids.goal, owner:'mac', mode:'routine', brief:'Tidy the list', target:'mac', index:0, state:'planned',
+    goals:[{id:ids.goal, owner:'mac', mode:'routine', brief:'Tidy the list', target:'mac', currentTarget:'mac', index:0, state:'planned',
       createdAt:at(16), steps:[{kind:'wait', title:'Wait', state:'queued', detail:''}]}],
     cloud:{localWork:{noteIds:[ids.withheld], chatIds:[], workflowIds:[], goalIds:[ids.goal], scheduleIds:[], reviewed:false}}
   }

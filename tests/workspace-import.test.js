@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import test from 'node:test'
@@ -127,7 +127,8 @@ test('counts, IDs and raw of each row and file after the store was closed and op
   // What the contract asks of the rows.
   assert.equal(row('notes', ids.diagram).body.text, diagramText)
   assert.deepEqual(row('notes', ids.diagram).body.diagrams, [])
-  assert.equal(row('notes', ids.diagram).title, 'Release plan')
+  // Today's note has no title, so none is made up.
+  assert.equal(row('notes', ids.diagram).title, null)
   assert.equal(row('notes', ids.withheld).withheld, true)
   assert.equal(row('goals', ids.goal).withheld, true)
   assert.equal(row('notes', ids.diagram).withheld, false)
@@ -259,4 +260,79 @@ test('the journal takes each imported row as it is', async t => {
   const journal=openJournal({store:createStore(), clock:{now:()=>0}, moves:{}, versions:[1]})
   await journal.transact(()=>({changes, value:true}))
   await journal.close()
+})
+
+test('a note whose attachment is missing or differs is imported with its text and its file list, and the file alone stands in unresolved with the note as its place', async t => {
+  const {from, scratch, data, store, transport, args}=await setup(t)
+  const path = id => join(from, 'attachments', 'notes', id)
+  await rm(path(ids.attached))
+  await rm(path(ids.oldTranscript))
+  await writeFile(path(ids.dropped), 'Other bytes than the note names.')
+  const {unresolved}=await importWorkspace(args)
+  const file = (id, note, code) => ({table:'media', id, place:'luma.json/notes/'+note, code})
+  assert.deepEqual(unresolved.slice(0, 3), [file(ids.dropped, 1, 'invalid_input'), file(ids.attached, 2, 'not_found'),
+    file(ids.oldTranscript, 2, 'not_found')])
+
+  const {items, row}=reopened(store)
+  assert.deepEqual(row('notes', ids.recorded).body.files, [ids.recording, ids.attached])
+  // A row without its bytes names no piece, so nothing asks for one.
+  assert.equal(row('media', ids.attached).body.pieces, 0)
+  const written=writeToday({rows:items}).rows
+  for(const source of data.notes.slice(0, 5)){
+    const note=written.find(entry=>entry.id===source.id)
+    assert.equal(note.text, source.text)
+    assert.equal(item('notes', note).version, item('notes', source).version, source.id)
+  }
+  const bundle=await readBundle({dir:join(scratch, 'bundle'), ...transport})
+  assert.equal(Buffer.from(await bundle.file('unresolved_0')).toString(), 'Other bytes than the note names.')
+})
+
+test('two files with one name in the record of a chat: the record stands in unresolved and the import goes on', async t => {
+  const {from, store, args}=await setup(t)
+  const [record]=await readdir(join(from, 'agent-workspaces'))
+  const path=join(from, 'agent-workspaces', record), held=JSON.parse(await readFile(path, 'utf8'))
+  await writeFile(path, JSON.stringify({...held, files:[...held.files, ...held.files]}))
+  const {unresolved}=await importWorkspace(args)
+  assert.deepEqual(unresolved[1], {table:'files', id:null, place:'agent-workspaces/'+record, code:'invalid_input'})
+  assert.equal(reopened(store).rows.filter(r=>r.table==='files').length, 0)
+})
+
+test('a store that cannot be closed still has its folder removed, and the first error is thrown', async t => {
+  const {folder, scratch, store, args}=await setup(t)
+  const stuck={...store, fill:async () => { throw Error('first') }, close () { throw Error('second') }}
+  await assert.rejects(importWorkspace({...args, store:stuck}), /first/)
+  assert.equal(existsSync(folder), false)
+  assert.equal(existsSync(join(scratch, 'bundle')), false)
+})
+
+test('the universes row lists id, name, size, raw and pieces of each file, and they equal those of the bundle', async t => {
+  const {scratch, store, transport, args}=await setup(t)
+  await importWorkspace(args)
+  const {inventory}=await readBundle({dir:join(scratch, 'bundle'), ...transport})
+  const listed=reopened(store).rows.find(r=>r.table==='universes').value.body.files
+  assert.equal(listed.length, 2)
+  for(const file of listed){
+    assert.deepEqual(Object.keys(file), ['id', 'name', 'size', 'raw', 'pieces'])
+    const [, size, raw, pieces]=inventory.files.find(entry=>entry[0]===file.id)
+    assert.deepEqual([file.size, file.raw, file.pieces], [size, raw, pieces])
+  }
+})
+
+test('writeToday names a note whose title was edited by itself in unresolved with the code unsupported, and writes the note without it', async t => {
+  const {store, args}=await setup(t)
+  await importWorkspace(args)
+  const {items, row}=reopened(store)
+  const before=row('notes', ids.diagram)
+  const titledRow={table:'notes', id:ids.diagram, text:JSON.stringify({...before, revision:2, title:'Given since'})}
+  const {rows, unresolved}=writeToday({rows:[...items.filter(r=>r.id!==ids.diagram), titledRow]})
+  assert.deepEqual(unresolved, [{table:'notes', id:ids.diagram, place:'notes/'+ids.diagram+'/title', code:'unsupported'}])
+  const written=rows.find(note=>note.id===ids.diagram)
+  assert.equal(written.title, undefined)
+  assert.equal(item('notes', written).version, before.body.was)
+})
+
+test('a goal whose currentTarget names mac has the given machine ID after the import', async t => {
+  const {store, args}=await setup(t)
+  await importWorkspace(args)
+  assert.equal(reopened(store).row('goals', ids.goal).body.currentTarget, machine)
 })
