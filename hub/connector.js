@@ -6,6 +6,7 @@ import {keyed,operationId} from './engine-identity.js'
 const LUMA={kind:'luma',id:'none',label:'none'}, PROVIDER={kind:'provider',id:'none',label:'none'}
 const MOST=limits.waitMs.most/1000, USUAL=limits.waitMs.usual/1000
 const OWNER_SURFACES=['app','portal'], CLIENTS=['coordinator','web','device']
+const OWNER_OPENERS=['coordinator','web']
 
 const isObject=value=>value!==null && typeof value==='object' && !Array.isArray(value)
 const isWait=value=>Number.isInteger(value) && value>=0
@@ -92,9 +93,14 @@ export function createContract({engine,parts,ports}){
       account:op?.account??requester.account.id,requester:op?.requester??refOf(requester),run:op?.run??null,
       step:op?.step??null,operation:op?operation:null}
   }
-  // THE JOURNAL LANE of Contract L: 'owner' for an owner surface and for a run of the owner's own, else 'usual'.
-  const laneOf=requester=>parts.access.may(requester,'configure') || (requester.kind==='run' &&
-    !fromConnection(requester) && requester.account.standing==='owner')?'owner':'usual'
+  // THE JOURNAL LANE of Contract L: 'owner' for the coordinator's app, the owner's portal and the runs that they
+  // opened, else 'usual'. A bridge's requester is of kind run, so who opened its run is read from the view.
+  const openedByOwner=requester=>{
+    const opener=journal.view.run(requester.id)?.requester
+    return requester.account.standing==='owner' && OWNER_OPENERS.includes(opener?.kind) && opener.origin==='none'
+  }
+  const laneOf=requester=>
+    (requester.kind==='run'?openedByOwner(requester):parts.access.may(requester,'configure'))?'owner':'usual'
   const append=(requester,operation,make)=>journal.transact(view=>(
     {entries:make(view).map(entry=>({...head(view,requester,operation),...entry}))}),{lane:laneOf(requester)})
 
@@ -350,26 +356,27 @@ export function createContract({engine,parts,ports}){
 // The stamp of a door. A call over an agent's door that no connection stands behind is refused before the gate can
 // see it, so it is counted here (Contract L).
 export function createStamp({parts}){
-  function count(view,channel){
+  function count(channel){
     const {via,account,workspace=null,machine='none'}=channel
-    // What admit answers changes nothing: the call is refused either way.
-    parts.limits.admit('no-connection',via)
-    // There is no requester. The head names a connection that is none, on what the channel knows. A stamp has no
-    // authority port, so the epoch is that of the newest entry, and 0 where the journal has none yet.
-    const head={epoch:view.epoch()??0,workspace,account:account?.id??null,
-      requester:{kind:'connection',id:'none',account:account?.id??null,machine,grant:'none',origin:'none'},
-      run:null,step:null,operation:null}
-    const {entries}=parts.activity.refused(view,{code:'not_connected',connection:'none',door:via})
+    // A row is appended only while the bucket says ok, so a caller with no connection cannot grow the journal.
+    if(!parts.limits.admit('no-connection',via).ok) return
     // Not awaited: the door's answer does not wait for the append.
-    parts.journal.transact(()=>({entries:entries.map(entry=>({...head,...entry}))}),{lane:'background'})
-      .catch(()=>log(parts))
+    parts.journal.transact(view=>{
+      // There is no requester. The head names a connection that is none, on what the channel knows. A stamp has no
+      // authority port, so the epoch is that of the newest entry, and 0 where the journal has none yet.
+      const head={epoch:view.epoch()??0,workspace,account:account?.id??null,
+        requester:{kind:'connection',id:'none',account:account?.id??null,machine,grant:'none',origin:'none'},
+        run:null,step:null,operation:null}
+      const {entries}=parts.activity.refused(view,{code:'not_connected',connection:'none',door:via})
+      return {entries:entries.map(entry=>({...head,...entry}))}
+    },{lane:'background'}).catch(()=>log(parts))
   }
   return channel=>{
     const {view}=parts.journal
     const stamped=parts.access.stamp(view,channel)
     if(!stamped.ok && stamped.code==='not_connected' && doors.includes(channel.via)){
       // A fault of the count leaves the answer as it is.
-      try{ count(view,channel) }catch{ log(parts) }
+      try{ count(channel) }catch{ log(parts) }
     }
     return stamped
   }

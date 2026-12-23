@@ -413,7 +413,9 @@ export function products({clock}){
     if(base!==note.revision) refuse('stale_revision')
     const before=JSON.stringify(note.body), prev='prev_'+command.operation.slice(3)
     const kept={id:prev,author:note.author,text:before,bytes:Buffer.byteLength(before),sha:sha(Buffer.from(before))}
-    return saved({...note,title:title??note.title,revision:note.revision+1,...stamped(command,author),
+    // A connection's text may stay in the note through later saves, so the row goes on saying who drafted it.
+    const draftedBy=draft.author.kind==='connection'?draft.author:note.draftedBy
+    return saved({...note,draftedBy,title:title??note.title,revision:note.revision+1,...stamped(command,author),
       body:patched(note.body,draft.body)},[dropped,{table:'texts',id:prev,value:kept}])
   }
 

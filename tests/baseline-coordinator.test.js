@@ -16,6 +16,8 @@ import {cloudExchange,site} from '../hub/cloud.js'
 import {item} from '../hub/note-item.js'
 import {tmuxSnapshot} from '../hub/observations.js'
 import {handleOrganizer} from '../hub/organizer.js'
+import {linkedHistory} from '../hub/linked-history.js'
+import {visibleNotes} from '../hub/local-work.js'
 import {complete,ProviderError} from '../hub/providers.js'
 import {fitsNoteDocument} from '../web/note-lines.js'
 import {expandReferences} from '../web/workflows.js'
@@ -685,6 +687,38 @@ test('a relay host that is not loopback numbers is refused at boot',async t=>{
     const dir=temp(t)
     assert.ok(await refusedBoot({dir,relay}) instanceof TypeError,'boot took the relay '+JSON.stringify(relay))
     assert.ok(!existsSync(dir))
+  }
+})
+
+test('with share a linked web device sees the notes the coordinator held and no chat is held back, and without it they are',async t=>{
+  for(const share of [true,false]){
+    const key=randomBytes(32).toString('base64url'),deliveries=new Map()
+    let c
+    const send=async r=>{
+      if(r.op==='register') return {key,expires:Date.now()+86400000}
+      if(r.op==='send'){
+        const id=randomUUID()
+        await c.app.cloud.process({id,pinHash:sha(r.pin),box:r.box},key)
+        return deliveries.get(id)
+      }
+      if(r.op==='result') deliveries.set(r.id,{box:r.box})
+      return r.op==='receive'?{tasks:[]}:{ok:true}
+    }
+    c=await booted(t,{relay:send,notes:[{text:'A held fixture note'}]})
+    const input=greeting()
+    await turn(c,input)
+    const ticket=randomBytes(32).toString('base64url')
+    const link=new URL(await (share?c.invite(ticket,{share}):c.invite(ticket))).searchParams
+    await cloudExchange({pin:link.get('pin')},'pair',Buffer.from(JSON.stringify({code:link.get('code'),name:'Portal page',platform:'web',
+      capabilities:['note','timer']})),send)
+    const device=c.app.hub.data.devices.find(d=>d.platform==='web')
+    assert.ok(device,'no web device was paired')
+    assert.equal(visibleNotes(c.app.hub,device.id).length,share?1:0,'notes with share '+share)
+    // Chats are no longer held. A ticket-linked device is still sent no chat of the
+    // coordinator: that history needs a sign-in (hub/linked-history.js:24-36).
+    assert.equal(c.app.hub.data.cloud.localWork.chatIds.includes(input.chatId),!share,'held chats with share '+share)
+    assert.equal(linkedHistory(c.app.hub.sessions,device.id),undefined)
+    await c.close()
   }
 })
 
