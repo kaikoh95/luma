@@ -590,7 +590,10 @@ export function createGate(parts){
     let stored=null
     if(call.operation!==null){
       stored=view.operation(call.operation)
-      if(!stored || !reaches(view,requester,stored)) no('not_found','5')
+      // A repeat that admit gave to the owner keeps that reach: a paired device hears the card of the owner's own
+      // draft. Only the engine says repeated, of the operation that admit answered with.
+      const given=call.point==='held' && call.repeated===true && !connected && requester.account.standing==='owner'
+      if(!stored || !(given?stored.account===requester.account.id:reaches(view,requester,stored))) no('not_found','5')
     }
     if(entry==='reconcile' && !ownerSurface(requester)) no('needs_person','4')
     const answer={admission,rights,operation:call.operation,digest:stored?.digest??null,keySha:stored?.keySha??null,

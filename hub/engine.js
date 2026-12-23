@@ -641,7 +641,9 @@ export function createEngine({ports,parts}){
   function send(at,w,operation,by,{repeatedAt=null,point='send',entry='start',judged=false}={}){
     const stored=at.operation(operation)
     // judged: the gate said yes to this call already, and is not asked twice.
-    const checked=judged?null:gate.check(at,callOf({point,entry,requester:by,operation,run:stored.run}))
+    // repeated: the repeat that start found, read as inspect reads. The gate keeps admit's reach for it.
+    const checked=judged?null:gate.check(at,callOf({point,entry,requester:by,operation,run:stored.run,
+      ...repeatedAt!==null && entry==='inspect' && {repeated:true}}))
     if(checked){
       w.add(checked.entries)
       if(!checked.ok) return refusal(checked.code,{ids:{operation}})

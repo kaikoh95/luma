@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import tls from 'node:tls'
+import {spawnSync} from 'node:child_process'
+import {createDecipheriv} from 'node:crypto'
 import {Readable} from 'node:stream'
-import {existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync} from 'node:fs'
+import {existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {MacLink} from '../hub/mac-link.js'
@@ -28,7 +30,7 @@ async function fixture(t){
   const invite=await response.json()
   assert.ok(!Object.hasOwn(invite,'shortCode'))
   const link=new URL(invite.link)
-  const {port}=new URL(link.searchParams.get('url'))
+  let {port}=new URL(link.searchParams.get('url'))
   link.searchParams.set('url','https://100.93.2.7:'+port)
   // Only substitute the test socket destination. Production rejects loopback URLs.
   const connect=tls.connect
@@ -41,7 +43,16 @@ async function fixture(t){
     return socket
   })
   const dir=tmp(t)
-  return {dir,hub,sent,link,client:new MacLink(dir)}
+  const reinvite=async()=>{
+    const response=await fetch('http://127.0.0.1:'+server.port+'/v1/invite',{method:'POST',
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+server.token},body:'{}'})
+    const next=new URL((await response.json()).link)
+    // A hub with no paired device closes its listener, so the next one has a new port.
+    port=new URL(next.searchParams.get('url')).port
+    next.searchParams.set('url','https://100.93.2.7:'+port)
+    return next.href
+  }
+  return {dir,hub,sent,link,reinvite,client:new MacLink(dir)}
 }
 
 test('Mac invitations require an unambiguous private IPv4 endpoint and a pin before connecting',async t=>{
@@ -123,4 +134,173 @@ test('Mac clipboard data round-trips as bounded bytes and revocation clears loca
   await assert.rejects(client.call('state'),{status:401})
   assert.equal(client.info,null)
   assert.equal(existsSync(join(dir,'mac-link.json')),false)
+})
+
+const linkKey=Buffer.alloc(32,7),otherKey=Buffer.alloc(32,9)
+const file=dir=>join(dir,'mac-link.json')
+const stored=dir=>JSON.parse(readFileSync(file(dir),'utf8'))
+async function loaded(dir,key){
+  const link=new MacLink(dir)
+  await link.load({key})
+  return link
+}
+async function paired(t){
+  const context=await fixture(t)
+  await pair(context.client,context.link.href)
+  return {...context,token:stored(context.dir).token}
+}
+
+test('a sealed file holds no token in clear, base64 or hex',async t=>{
+  const {dir,token}=await paired(t)
+  const client=await loaded(dir,linkKey)
+  const before=stored(dir)
+  assert.deepEqual(await client.seal(),{ok:true})
+  const text=readFileSync(file(dir),'utf8')
+  for(const bytes of [Buffer.from(token),Buffer.from(token,'base64url')])
+    for(const form of ['utf8','base64','base64url','hex'].map(encoding=>bytes.toString(encoding)))
+      if(form.length>=32 && !form.includes('\ufffd')) assert.ok(!text.includes(form.replace(/=+$/,'')))
+  const {sealed,...fields}=stored(dir)
+  const {token:gone,...rest}=before
+  assert.deepEqual(fields,rest)
+  const raw=Buffer.from(sealed,'base64')
+  const open=createDecipheriv('aes-256-gcm',linkKey,raw.subarray(0,12))
+  open.setAAD(Buffer.from(JSON.stringify(['luma.link.v1',before.id,before.host])))
+  open.setAuthTag(raw.subarray(-16))
+  assert.equal(Buffer.concat([open.update(raw.subarray(12,-16)),open.final()]).toString(),token)
+  assert.equal(statSync(file(dir)).mode&0o777,0o600)
+  assert.deepEqual(readdirSync(dir).filter(name=>name.startsWith('mac-link.json')),['mac-link.json'])
+  const reopened=await loaded(dir,linkKey)
+  assert.equal(reopened.locked,false)
+  assert.ok(!Object.hasOwn(reopened.info,'token') && !Object.hasOwn(reopened.info,'sealed'))
+  assert.equal((await reopened.call('state')).self,before.id)
+  reopened.setHostGoals(before.id,true)
+  assert.ok(!Object.hasOwn(stored(dir),'token'))
+  assert.equal((await loaded(dir,linkKey)).info.hostGoals,true)
+})
+
+test('no key and a wrong key give locked, send nothing and leave every byte',async t=>{
+  const {dir}=await paired(t)
+  await (await loaded(dir,linkKey)).seal()
+  const bytes=readFileSync(file(dir))
+  // The fixture's own mock takes the new behavior: a second mock would not unwind in order.
+  const connect=tls.connect.mock,calls=connect.callCount()
+  connect.mockImplementation(()=>{throw new Error('No network')})
+  for(const client of [new MacLink(dir),await loaded(dir,null),await loaded(dir,otherKey)]){
+    assert.equal(client.locked,true)
+    assert.equal(client.connected,false)
+    assert.equal(client.info,null)
+    await assert.rejects(client.call('state'),{status:409})
+    assert.deepEqual(await client.unlink(),{ok:true})
+    assert.deepEqual(await client.seal(),{ok:false,code:'no_key'})
+    assert.ok(bytes.equals(readFileSync(file(dir))))
+  }
+  assert.equal(connect.callCount(),calls)
+})
+
+// Each child is killed outright at one point of seal(), as a crash would stop it.
+const cutter=`
+import fs from 'node:fs'
+import {syncBuiltinESMExports} from 'node:module'
+const [module,dir,at,after]=process.argv.slice(1)
+const {MacLink}=await import(module)
+const link=new MacLink(dir)
+await link.load({key:Buffer.alloc(32,7)})
+let step=0
+for(const name of ['writeFileSync','writeSync','fsyncSync','renameSync','rmSync']){
+  const real=fs[name]
+  fs[name]=(...args)=>{
+    const cut=++step===Number(at)
+    if(cut && after==='false') process.kill(process.pid,'SIGKILL')
+    const result=real(...args)
+    if(cut) process.kill(process.pid,'SIGKILL')
+    return result
+  }
+}
+syncBuiltinESMExports()
+await link.seal()
+`
+test('seal() cut before and after each write leaves a file that opens',async t=>{
+  const {dir,token}=await paired(t)
+  const plain=readFileSync(file(dir))
+  const info=new MacLink(dir).info
+  let cuts=0
+  for(const after of [false,true]) for(let at=1;;at++){
+    writeFileSync(file(dir),plain)
+    const child=spawnSync(process.execPath,['--input-type=module','-e',cutter,
+      new URL('../hub/mac-link.js',import.meta.url).href,dir,String(at),String(after)],{timeout:20000})
+    const reopened=await loaded(dir,linkKey)
+    assert.deepEqual(reopened.info,info)
+    const record=stored(dir)
+    assert.ok(record.token===token ? !record.sealed : !record.token && record.sealed)
+    if(child.signal!=='SIGKILL'){
+      assert.equal(child.status,0,String(child.stderr))
+      assert.ok(record.sealed)
+      break
+    }
+    cuts++
+  }
+  assert.ok(cuts>=6,'Cut '+cuts+' times')
+})
+
+test('a plain file works as today with and without a key',async t=>{
+  const {dir}=await paired(t)
+  const bytes=readFileSync(file(dir))
+  for(const key of [linkKey,null]){
+    const client=await loaded(dir,key)
+    assert.equal(client.locked,false)
+    assert.equal(client.connected,true)
+    assert.equal((await client.call('state')).self,client.info.id)
+    assert.ok(bytes.equals(readFileSync(file(dir))))
+  }
+  assert.deepEqual(await (await loaded(dir,null)).seal(),{ok:false,code:'no_key'})
+  assert.ok(bytes.equals(readFileSync(file(dir))))
+})
+
+test('a new pairing with a key before seal() leaves the plain file of today, with token and with nothing sealed. After seal() a new pairing is sealed',async t=>{
+  const {dir,client,link,reinvite}=await fixture(t)
+  await client.load({key:linkKey})
+  await pair(client,link.href)
+  assert.ok(stored(dir).token)
+  assert.ok(!Object.hasOwn(stored(dir),'sealed'))
+  await client.seal()
+  // Pairing again over a sealed file that this key cannot open.
+  const again=await loaded(dir,otherKey)
+  await pair(again,await reinvite())
+  assert.equal(again.locked,false)
+  assert.ok(stored(dir).sealed)
+  assert.ok(!Object.hasOwn(stored(dir),'token'))
+  assert.equal((await loaded(dir,otherKey)).connected,true)
+})
+
+test('after seal() and an unpair the next pairing is sealed',async t=>{
+  const {dir,client,link,reinvite}=await fixture(t)
+  await client.load({key:linkKey})
+  await pair(client,link.href)
+  await client.seal()
+  await client.unlink()
+  assert.deepEqual(readdirSync(dir),['mac-link.sealed'])
+  assert.equal(statSync(join(dir,'mac-link.sealed')).size,0)
+  await pair(client,await reinvite())
+  assert.ok(stored(dir).sealed && !stored(dir).token)
+})
+
+test('the marker seals a pairing made after a restart',async t=>{
+  const {dir,hub,client,link,reinvite}=await fixture(t)
+  await client.load({key:linkKey})
+  const {id}=await pair(client,link.href)
+  await client.seal()
+  hub.unpair(id)
+  await assert.rejects(client.call('state'),{status:401})
+  const restarted=await loaded(dir,linkKey)
+  await pair(restarted,await reinvite())
+  assert.ok(stored(dir).sealed && !stored(dir).token)
+})
+
+test('seal() with nothing paired makes the first pairing sealed',async t=>{
+  const {dir,client,link}=await fixture(t)
+  await client.load({key:linkKey})
+  assert.deepEqual(await client.seal(),{ok:true})
+  assert.deepEqual(readdirSync(dir),['mac-link.sealed'])
+  await pair(client,link.href)
+  assert.ok(stored(dir).sealed && !stored(dir).token)
 })

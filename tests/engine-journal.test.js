@@ -812,3 +812,84 @@ test('a deleted row is taken and engine-isolation answers not_found for the owne
   assert.equal(isolation.mayRead(journal.view, asRequester(ownerRef), { ...gone, status:'known' }, []), true)
   await journal.close()
 })
+
+// Runs of the past, each with its operation, step, call, effect and reservation. Every second one has ended.
+const past = async (journal, count) => {
+  for(let i=0; i<count; i++){
+    const own={run:'run_'+i, operation:'op_'+i}
+    await write(journal, [runOpened({...own, chat:'chat_'+i}), reserved(own), limitReserved({...own, reservation:'resv_'+i}),
+      stepOpened(own), callIntended({...own, call:'call_'+i}), intended({...own, receiptId:'rcpt_'+i})])
+    if(i%2===0) await write(journal, [stateEntry(0,'running','done',own), stateEntry('run','running','done',own),
+      limitSettled({...own, reservation:'resv_'+i})])
+  }
+}
+
+test('a recent with a time answers the rows that a walk of every entry would', async () => {
+  const {journal}=fresh(), {view}=journal
+  await past(journal, 20)
+  // A late entry of an old run puts it back among the recent ones, and one of no run belongs to none.
+  await write(journal, [head({type:'delivered'}, {run:'run_2', operation:'op_2'}), head({type:'setting', name:'x', value:true}, {run:null})])
+  const newest=run=>Math.max(...journal.after(run, 0).map(entry=>entry.at))
+  for(const since of [0, newest('run_10'), newest('run_2'), newest(null)+1]){
+    const wanted=Array.from({length:20}, (_,i)=>i).filter(i=>i%2===1 || newest('run_'+i)>=since).map(i=>'op_'+i)
+    assert.deepEqual(view.recent(null, since).map(row=>row.operation), wanted, 'since '+since)
+  }
+  assert.deepEqual(journal.after(null, 0).map(entry=>entry.type), ['setting'])
+  await journal.close()
+})
+
+test('the work of a recent with a time does not grow with the entries of other runs', async () => {
+  const touched=async count=>{
+    const {store, clock, journal}=fresh()
+    await past(journal, count)
+    await journal.close()
+    let reads=0
+    const counted=entry=>new Proxy(entry, {get:(of, key)=>{ reads++; return of[key] }})
+    const again=open({...store, open:()=>{ const held=store.open(); return {...held, entries:held.entries.map(counted)} }}, clock)
+    reads=0
+    assert.equal(again.view.recent('connection:conn_a', clock.now()).length, Math.floor(count/2))
+    await again.close()
+    return reads
+  }
+  assert.equal(await touched(40), await touched(4))
+})
+
+test('a recover over many past runs gives the same view as before', async () => {
+  const {store, clock, journal}=fresh()
+  await past(journal, 12)
+  const child={run:'run_c', operation:'op_c'}
+  await write(journal, [runOpened({...child, kind:'child', parent:'run_1'})])
+  // A step that is opened again and a call that is intended again stand once, as their newest.
+  await write(journal, [stepOpened({run:'run_1', operation:'op_1', title:'Again'}),
+    callIntended({run:'run_1', operation:'op_1', call:'call_1', attempt:2})])
+  const read=view=>Array.from({length:12}, (_,i)=>['run_'+i, 'op_'+i]).map(([run, op])=>({
+    steps:view.steps(run), intents:view.intents(op), reservations:view.reservations(op), children:view.run(run).children,
+    running:view.running(null).filter(row=>row.run===run) }))
+  const before=read(journal.view), log=journal.after('run_1', 0)
+  assert.deepEqual(before[1].steps.map(step=>[step.index, step.title]), [[0,'Again']])
+  assert.deepEqual(before[1].intents.map(intent=>[intent.type, intent.body.attempt??null]),
+    [['effect.intended',null], ['call.intended',2]])
+  assert.deepEqual(before.map(row=>[row.reservations.length, row.running.length]), Array.from({length:12}, (_,i)=>[i%2, i%2]))
+  assert.deepEqual(before.map(row=>row.children), Array.from({length:12}, (_,i)=>i===1 ? ['run_c'] : []))
+  // A lost answer makes the journal read the store again. A restart does the same from nothing.
+  store.fault({at:1, when:'after-flush'})
+  await write(journal, [head({type:'setting', name:'x', value:true}, {run:null})])
+  assert.deepEqual([read(journal.view), journal.after('run_1', 0)], [before, log])
+  store.crash()
+  const again=open(store, clock)
+  assert.deepEqual([read(again.view), again.after('run_1', 0)], [before, log])
+  await again.close()
+})
+
+test("with reads queued in a connection's lane, the owner's append that arrives next is served before the queue is empty", async () => {
+  const {journal}=fresh()
+  const order=[]
+  const job=(name, lane)=>journal.transact(()=>{ order.push(name); return {entries:[head({type:'event', name:'progress', value:name})]} }, {lane})
+  let owner
+  const reads=Array.from({length:20}, (_,i)=>job('read'+i, 'usual'))
+  // It comes over a wire: a later turn of the event loop, not a microtask of the job in hand.
+  await new Promise(done=>setImmediate(()=>{ owner=job('owner', 'owner'); done() }))
+  await Promise.all([...reads, owner])
+  assert.ok(order.indexOf('owner')<=2, 'served at place '+order.indexOf('owner'))
+  await journal.close()
+})
