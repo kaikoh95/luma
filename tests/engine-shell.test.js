@@ -49,10 +49,10 @@ async function world({state=v1}={}){
     const node=element()
     node.textContent=name
     host.append(node)
-    const log={name,shell,seed,host,node,updates:[],parks:0,disposes:0}
+    const log={name,shell,seed,host,node,updates:[],parks:0,disposes:0,stoodAtPark:[]}
     log.mount={
-      update(s){log.updates.push(s);if(!node.parent) host.append(node)},
-      park(){log.parks++;node.remove()},
+      update(...args){log.updates.push(args);if(!node.parent) host.append(node)},
+      park(){log.parks++;log.stoodAtPark.push(Boolean(host.parent));node.remove()},
       dispose(){log.disposes++;node.remove()}
     }
     it.mounts.push(log)
@@ -213,4 +213,55 @@ test('loadingShell ends once in one of its four ways, and nothing shows before 1
   assert.deepEqual(withRole(host,'status'),[])
   refresh.fail('No luck',()=>{})
   assert.equal(text(host),'old')
+})
+
+test('park(name) parks a shown MOUNT, does nothing for a name that is parked or unknown, and drops a load that is still out',async()=>{
+  const it=await world()
+  const host=element()
+  const a=await it.made.mount('a',host,it.load('a'))
+  it.made.park('nothing')
+  it.made.park('a')
+  it.made.park('a')
+  assert.equal(it.mounts[0].parks,1)
+  assert.deepEqual(it.mounts[0].stoodAtPark,[true])
+  assert.equal(host.childNodes.length,0)
+  it.made.update(it.state)
+  assert.equal(it.mounts[0].updates.length,0)
+
+  // Parking a name that is parked leaves the other name of its host alone.
+  await it.made.mount('b',host,it.load('b'))
+  it.made.park('a')
+  await it.made.mount('c',host,it.load('c'))
+  assert.equal(it.mounts[1].parks,1)
+
+  const late=Promise.withResolvers()
+  const dropped=it.made.mount('d',host,()=>late.promise)
+  it.made.park('d')
+  assert.equal(host.childNodes.length,0)
+  late.resolve(it.product('d'))
+  assert.equal(await dropped,null)
+  assert.equal(it.mounts.length,3)
+  assert.equal(await it.made.mount('a',host,it.load('a')),a)
+  assert.equal(text(host),'a')
+})
+
+test('mount of a name that is there already hands its seed to update, and update of the shell hands none',async()=>{
+  const it=await world()
+  const host=element()
+  await it.made.mount('a',host,it.load('a'),{chat:1})
+  await it.made.mount('a',host,it.load('a'),{chat:2})
+  it.made.park('a')
+  await it.made.mount('a',element(),it.load('a'),{chat:3})
+  it.made.update(it.state)
+  assert.deepEqual(it.mounts[0].updates,[[it.state,{chat:2}],[it.state,{chat:3}],[it.state]])
+})
+
+test('a seed that comes while the load is still out is the one the product mounts with',async()=>{
+  const it=await world()
+  const host=element(), module=Promise.withResolvers()
+  const first=it.made.mount('a',host,()=>module.promise,{chat:1})
+  const second=it.made.mount('a',host,()=>module.promise,{chat:2})
+  module.resolve(it.product('a'))
+  assert.equal(await first,await second)
+  assert.deepEqual(it.mounts.map(m=>m.seed),[{chat:2}])
 })
