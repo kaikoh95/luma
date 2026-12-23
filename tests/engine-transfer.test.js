@@ -641,23 +641,20 @@ test('a restore whose promotion finds the epoch moved writes a new transfer with
   await host.close()
   const to = join(world.dir, 'restored')
   mkdirSync(to)
-  // Other hosts are promoted in between, four times over.
-  let left = 4
+  // Another host is promoted right before the first, second and fourth promotion, and the third one is cut.
+  let asked = 0
   const real = world.portal()
   const raced = { ...real, promote: async values => {
-    if(left){
-      const other = { machine: randomUUID(), key: 'other' }, id = 'other-' + left--
-      const { epoch } = await real.read({ workspace })
-      await real.open({ workspace, transfer: id, kind: 'move', from: epoch, destination: other })
-      await real.promote({ workspace, transfer: id, from: epoch, to: epoch + 1, destination: other })
-    }
+    asked++
+    if(asked === 3) ends('promote')
+    if(asked < 5) await promoteAnother(world)
     return real.promote(values)
   } }
-  // the first run gives up after three tries, and the next one goes on from its third transfer
-  await assert.rejects(world.restore(to, backed, recovery, { portal: raced }), { message: 'epoch_moved' })
-  assert.equal(phase(to), 'incoming')
+  await assert.rejects(world.restore(to, backed, recovery, { portal: raced }), { message: 'ended at promote' })
+  assert.ok(record(to).transfer.id.endsWith('_3'))
+  // taken up, it has its three tries again, although its transfer is the third
   const done = await world.restore(to, backed, recovery, { portal: raced })
-  assert.deepEqual([done.epoch, phase(to), record(to).transfer.id.endsWith('_4')], [6, 'active', true])
+  assert.deepEqual([done.epoch, phase(to), record(to).transfer.id.endsWith('_4')], [5, 'active', true])
 })
 
 test('a prepareMove that takes up a crash after its bundle was written stays at moving where the portal cannot be reached, and unlocks where no bundle was written yet', async t => {
