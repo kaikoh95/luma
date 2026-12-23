@@ -415,3 +415,23 @@ test('while providers.on is false every route that no pin matches gives that rea
   for(const provider of ['openai','codex','claude'])
     assert.equal(at.of(provider).reason,'Luma intelligence is off',provider)
 })
+
+test('a phone and a desktop that does not host are online by their row of devices, and one that hosts by its inventory',async()=>{
+  const third='00000000-0000-4000-8000-000000000004'
+  const rows=[...devices.map(row=>({...row, online:true})),
+    {id:third, name:'Tower', platform:'linux', accountId:'owner', shared:false, online:false}]
+  const inventory={}
+  const catalogue=createCatalogue({clock:scripted({at:1_000_000}), period:PERIOD, scan:async()=>world(),
+    today:{devices:()=>rows, actions:()=>[], inventory:id=>inventory[id] ?? null}})
+  catalogue.attach({own, name:'Desk', view:{setting:()=>undefined}, append:async()=>{}, connections:[]})
+  await catalogue.refresh(own)
+  assert.equal(catalogue.machine(phone).online,true)
+  assert.equal(catalogue.machine(other).online,true)
+  assert.equal(catalogue.machine(other).hosts,false)
+  assert.equal(catalogue.machine(third).online,false)
+  // A row that reads offline does not overrule an inventory that answers.
+  inventory[third]={providers:[], defaultProvider:'commands'}
+  assert.equal(catalogue.machine(third).hosts,true)
+  assert.equal(catalogue.machine(third).online,true)
+  catalogue.close()
+})

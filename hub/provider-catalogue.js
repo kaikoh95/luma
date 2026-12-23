@@ -396,7 +396,7 @@ export function createCatalogue({clock,scan,today,period=900_000}){
     const hosts=own || validMachine(found) && today.inventory(id)!=null
     const seenAt=machines.get(id)?.seenAt ?? null
     return {hosts, shared:own ? false : !!found.shared, class:['ios','android'].includes(found?.platform) ? 'phone' : 'desktop',
-      account:found?.accountId ?? 'owner', online:own || hosts || seenAt!==null && clock.now()-seenAt<=PAIRED_AGE,
+      account:found?.accountId ?? 'owner', online:own || hosts || found.online===true,
       name:own ? attached.name : found.name, platform:found?.platform ?? null, load:null,
       actions:found ? [...list(today.actions(found))] : [], sessions:null, seenAt}
   }
