@@ -703,7 +703,10 @@ export function createGate(parts){
     ceiling4(view,row,args,doorOf(view,admission,judged),handoff.run,asStep)
     read5(view,judged,args,target,readers(view,row,args,handoff.run,asStep?raised.origin:null),handoff.pinned)
     if(draft && input.decision==='save') precheck5(view,row,args,target,judged,raised.operation)
-    else fresh5(view,args)
+    // Only a start card that the gate made can be refused for a moved reference. A provider's prompt asks
+    // about something else, and its task runs already.
+    else if(handoff.class==='start' && handoff.control==='press' && ['tasks.run','luma.ask'].includes(raised.action))
+      fresh5(view,args)
 
     const commit=draft && input.decision==='save'?commitFor(view,draft):null
     const paying=save?.operation??raised.operation

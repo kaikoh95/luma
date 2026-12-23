@@ -1087,3 +1087,22 @@ test('the refusal of precheck passes on the field it names, and a card that cann
   w.d.set('cards.card',{ok:false,code:'text_not_displayable'})
   refused(await check(w,call(w,{requester:AGENT,...task()})),'text_not_displayable','no card','7')
 })
+
+test('a moved reference stops the press of a start card, and never that of a provider\'s prompt',async()=>{
+  const moved=w=>w.d.set('products.item',(view,{kind,id})=>({kind,id,revision:2,body:{text:'x'}}))
+  let w=world()
+  const c=call(w,{requester:AGENT,...referred()}), r=await admit(w,c)
+  const start=await raise(w,c,r)
+  moved(w)
+  const late=await check(w,press(w,start))
+  refused(late,'stale_revision','start card','5')
+  assert.equal(late.at,'references.0.revision')
+  w=world()
+  const own=call(w,referred()), running=await admit(w,own)
+  const prompt=await raise(w,own,running,{class:'provider-prompt',reason:null,target:running.target,card:{title:'May it?'},
+    digest:identity.sha({prompt:1}),pinned:[],candidates:[],decline:null,prompt:null,expires:w.ports.clock.now()+DAY,
+    control:'press',private:false,answerers:'owner'},{wait:false})
+  moved(w)
+  const approved=await check(w,press(w,prompt))
+  assert.equal(approved.ok,true,JSON.stringify(approved))
+})
