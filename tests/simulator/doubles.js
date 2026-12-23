@@ -264,13 +264,13 @@ export function doubles({lib,allow=true,answers={}}){
     hold(key){ return {ok:true,release(){}} }
   }
 
-  const written=activityRow=>({entries:[{type:'activity',row:activityRow}]})
+  const written=(kind,activityRow)=>({entries:[{type:'activity',kind,row:activityRow}]})
   const activity={
-    effect(activityRow){ return written(activityRow) },
-    read(activityRow){ return written(activityRow) },
-    usage(activityRow){ return written(activityRow) },
+    effect(activityRow){ return written('effect',activityRow) },
+    read(activityRow){ return written('read',activityRow) },
+    usage(activityRow){ return written('usage',activityRow) },
     refused(view,{connection:from,door}){
-      return written({connection:from,action:'none',target:'none',state:'denied',receipt:'none',
+      return written('refused',{connection:from,action:'none',target:'none',state:'denied',receipt:'none',
         route:door==='paired'?'relay':door==='hosted'?'hosted':'direct',count:1,address:null})
     },
     list(view,from){ return [] },
@@ -323,7 +323,9 @@ export function doubles({lib,allow=true,answers={}}){
     show(text){ return {ok:true,quote:text} },
     card(view,spec){
       const {action,target,launch}=spec
-      const shown={patch:null,text:null,files:[],addresses:[],references:spec.references??[],provider:launch?.provider??null,
+      const machine=launch?.machine??(action?.startsWith('devices.run.')?target.id:null)
+      const shown={patch:null,text:null,fields:[],files:[],addresses:[],references:spec.references??[],machine,
+        provider:launch?.provider??null,
         model:launch?.model??null,effort:launch?.effort??null,mode:launch?.mode??null,
         ceiling:{calls:limits.dispatch.calls,wallMs:limits.dispatch.wallMs,outputBytes:limits.dispatch.outputBytes,hold:'none'}}
       const face={v:contract.contractVersion,title:'A synthetic card',label:null,agent:null,action,
