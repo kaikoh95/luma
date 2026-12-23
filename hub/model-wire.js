@@ -18,7 +18,8 @@ function codeOf(status,wait){
   if(status===429 || (status===503 || status===529) && wait!==null) return 'limited'
   if(status===401 || status===403) return 'signed_out'
   if(status===413) return 'too_large'
-  if(status>=500 || status>=300 && status<400) return 'unavailable'
+  // A 404 says that a model or an address is gone: that puts the route in doubt, not the answer.
+  if(status===404 || status>=500 || status>=300 && status<400) return 'unavailable'
   return 'invalid_answer'
 }
 
@@ -26,7 +27,7 @@ function codeOf(status,wait){
 // lines: the chunks of the answer as they arrive, for events() or records(). Reading them throws
 // 'invalid_answer' over a bound, 'unavailable' when the connection ends before a first byte and 'lost'
 // after one. A signal of the caller that ends rejects with its reason, here and there.
-export async function post({url,headers,body,signal,fetcher=fetch,connectMs=15000,whole=300000}){
+export async function post({url,headers,body,signal,fetcher=fetch,connectMs=30000,whole=300000}){
   signal?.throwIfAborted()
   const sent=typeof body==='string'?body:JSON.stringify(body)
   if(Buffer.byteLength(sent)>maxRequest) return no('too_large')
