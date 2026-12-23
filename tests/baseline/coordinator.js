@@ -42,6 +42,8 @@
 // Wrapped, with no change to any result (modelFunction, keyStore, relaySend, agentFakes, instrument):
 //   the model function, the key function, the relay send and the four scans, each counted
 //   hub.sessions.ask, hub.save, hub.state and the transcript store's run, each marked or counted
+//   hub.sessions.ask  also kept, so that restart() can wait for it
+// restart() first replaces the old coordinator's hub.save with one that writes nothing and counts lateSaves.
 //
 // A process that loads this file may have one argument after its script name and no more. With two,
 // hub/beam-host.js:33-35 ends the process when the product is loaded, and prints nothing.
@@ -225,6 +227,8 @@ function modelFunction(counts,marks,instruments){
     model=scriptedProvider({times:next.times,script:next.script})
     observe=next.observe
     live=true
+  },next(script,times){
+    model=scriptedProvider({times,script})
   }}
 }
 
@@ -396,16 +400,41 @@ function instrument(app,dir,counts,marks){
   return {refuseNextSave(){refuse=true}}
 }
 
+// Taken as the module loads, so a caller's mock timers cannot stop restart()'s limit.
+const realTimeout=setTimeout,askLimit=5000
+// An ask can start another while it ends, so the list is waited for until it stops growing.
+async function settled(asks){
+  let timer
+  const all=(async()=>{
+    for(let seen=-1;seen!==asks.length;){
+      seen=asks.length
+      await Promise.allSettled(asks)
+    }
+  })()
+  const late=new Promise((_,reject)=>{
+    timer=realTimeout(()=>reject(new Error('An ask of the old coordinator had not settled after 5,000 ms.')),askLimit)
+  })
+  try{await Promise.race([all,late])}
+  finally{clearTimeout(timer)}
+}
+
 const zero=()=>({stateWrites:0,transcriptWrites:0,keyOpens:0,probes:0,modelCalls:0,relayRequests:0,relayRefused:0})
 // For this piece's own files only. No other piece may use it.
 // instruments:false is the same boot without any instrument. started(app) runs as soon as start() has returned.
+// again is restart()'s own: what the old coordinator hands on. The store is then read as it stands, not made.
 export async function boot({dir,store='small',notes=[],connection='openai',model={times:[0],script:[]},relay=null,agentOptions={}}={},
-  {instruments=true,started}={}){
+  {instruments=true,started,again}={}){
   // close() removes dir with everything in it, so a folder that already holds something is refused and left alone.
-  if(typeof dir!=='string' || !statSync(dir,{throwIfNoEntry:false})?.isDirectory() || readdirSync(dir).length)
+  if(!again && (typeof dir!=='string' || !statSync(dir,{throwIfNoEntry:false})?.isDirectory() || readdirSync(dir).length))
     throw new TypeError('dir is an empty folder the caller made.')
-  const counts=zero(),marks=[],clock={offset:0}
+  const counts=again?.counts??zero(),marks=again?.marks??[],clock={offset:0}
   let app,sender,closed=false
+  function stop(){
+    const old=app
+    app=undefined
+    old?.close()
+    sender?.close()
+  }
   function shut(){
     if(closed) return
     closed=true
@@ -419,11 +448,11 @@ export async function boot({dir,store='small',notes=[],connection='openai',model
     if(!Object.hasOwn(connections,connection)) throw new TypeError('connection is openai, anthropic or gemini.')
     if(!Array.isArray(notes) || notes.some(note=>typeof note?.text!=='string')) throw new TypeError('notes is a list of {text, recording}.')
     sender=relaySend(relay,counts)
-    const scripted=modelFunction(counts,marks,instruments)
-    const releaseDir=join(dir,'empty-releases'),nothing=join(dir,'empty-home'),token=randomBytes(32).toString('base64url')
-    mkdirSync(releaseDir)
-    mkdirSync(nothing)
-    const providerKey=keyStore(counts)
+    const scripted=again?.scripted??modelFunction(counts,marks,instruments)
+    const releaseDir=join(dir,'empty-releases'),nothing=join(dir,'empty-home'),token=again?.token??randomBytes(32).toString('base64url')
+    mkdirSync(releaseDir,{recursive:true})
+    mkdirSync(nothing,{recursive:true})
+    const providerKey=again?.providerKey??keyStore(counts)
     app=await start(startOptions({dir,releaseDir,token,cloudSend:sender.send,providerKey,providerFetch:scripted.fetcher,
       agentOptions:agentFakes(counts,clock,agentOptions)}))
     started?.(app)
@@ -437,26 +466,37 @@ export async function boot({dir,store='small',notes=[],connection='openai',model
     // The session list would otherwise find and run the real machine's tmux (hub/observations.js:31-47). The
     // product's own reader with a file check that finds none answers as on a machine without tmux.
     hub.readTmux=options=>tmuxSnapshot({...options,installed:()=>false})
-    hub.data.profile.name=ownerName
-    hub.manage({op:'rename',accountId:'owner',name:ownerName})
-    for(const name of [...Object.keys(connections).filter(name=>name!==connection),connection])
-      await hub.ai.settings({op:'set',...connections[name],consent:true},metrics)
-    await hub.agent.handle('mac',{op:'set',enabled:true,provider:'saved:'+connection,consent:true})
-    if(store==='large') await fillLarge(hub)
-    const ids=[]
-    for(const note of notes) ids.push(await addNote(hub,metrics,note))
+    if(!again){
+      hub.data.profile.name=ownerName
+      hub.manage({op:'rename',accountId:'owner',name:ownerName})
+      for(const name of [...Object.keys(connections).filter(name=>name!==connection),connection])
+        await hub.ai.settings({op:'set',...connections[name],consent:true},metrics)
+      await hub.agent.handle('mac',{op:'set',enabled:true,provider:'saved:'+connection,consent:true})
+      if(store==='large') await fillLarge(hub)
+    }
+    const ids=again?.ids??[]
+    if(!again) for(const note of notes) ids.push(await addNote(hub,metrics,note))
     const held=i=>{
       const note=hub.data.notes.find(row=>row.id===ids[i])
       if(!note) throw new RangeError('The coordinator holds no note '+i+'.')
       return note
     }
     const faults=instruments?instrument(app,dir,counts,marks):null
+    const asks=[]
+    if(instruments){
+      const ask=hub.sessions.ask
+      hub.sessions.ask=function(...args){
+        const asked=ask.apply(this,args)
+        asks.push(asked)
+        return asked
+      }
+    }
     // Last: the caller's model, a stale browser inventory, and empty marks and counts. The agent's scan result
     // stays as set-up left it: the product scans and refreshes the browser at launch (hub/server.js:623-624), so
     // a first turn on a coordinator that has just started finds it there and checks only the browser files.
-    scripted.use(model)
+    if(!again) scripted.use(model)
     clock.offset+=31000
-    Object.assign(counts,zero())
+    if(!again) Object.assign(counts,zero())
     marks.length=0
     const url='http://127.0.0.1:'+app.port
     async function invite(ticket){
@@ -479,14 +519,36 @@ export async function boot({dir,store='small',notes=[],connection='openai',model
     const noteText=async i=>held(i).text
     const close=async()=>shut()
     if(!instruments) return {app,url,token,invite,usage,sizes,noteText,close}
-    return {app,url,token,invite,
+    const handle={app,url,token,invite,
       async marks(){return marks.splice(0)},
       async counts(){return {...counts}},
       usage,sizes,noteText,
       async refuseNextSave(){faults.refuseNextSave()},
       close}
+    // Step 2's addition to Contract G, in the contract's order.
+    async function cut(){
+      if(closed || !app) throw new Error('The baseline coordinator is not running.')
+      counts.lateSaves??=0
+      app.hub.save=()=>{counts.lateSaves++}
+      stop()
+      await settled(asks)
+      return boot({dir,store,notes,connection,model,relay,agentOptions},
+        {again:{counts,marks,scripted,token,providerKey,ids}})
+    }
+    if(again) return {handle,cut}
+    // Not enumerable: the handle's listed keys stay those of step 1's Contract G.
+    let next=cut
+    return Object.defineProperties(handle,{
+      restart:{value:async()=>{
+        const fresh=await next()
+        Object.assign(handle,fresh.handle)
+        next=fresh.cut
+      }},
+      model:{value:{next:script=>scripted.next(script,model.times)}}
+    })
   }catch(error){
-    try{shut()}catch{}
+    // A restart that fails leaves the folder to close().
+    try{again?stop():shut()}catch{}
     throw error
   }
 }
