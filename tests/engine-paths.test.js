@@ -87,7 +87,7 @@ function standing({file,title},reader=read,addedTo=[]) {
 }
 
 const PATTERNS={'callModel(':/\bcallModel\(/g,'agentCompletion(':/\bagentCompletion\(/g,'withModel(':/\bwithModel\(/g,'taskRunner(':/\btaskRunner\(/g,'worker(':/\bworker\(/g,'think(':/\bthink\(/g,'cli(':/\bcli\(/g,'.complete(':/\.complete\(/g};
-const OWN=['hub/action-registry.js','hub/action-rows-today.js','hub/connections.js','hub/connector.js','hub/connector-channel.js','hub/connector-mcp.js','hub/connector-tools.js','hub/luma-mcp.js'];
+const OWN=['hub/action-registry.js','hub/action-rows-today.js','hub/connections.js','hub/connector.js','hub/connector-channel.js','hub/connector-mcp.js','hub/connector-tools.js','hub/luma-mcp.js','hub/host-secrets.js','hub/workspace.js','hub/workspace-bundle.js','hub/workspace-import.js','hub/workspace-uploads.js','hub/connector-carried.js','hub/parent-pipe.js','hub/dashboard-codes.js'];
 const own=file=>OWN.includes(file)||/^hub\/engine[^/]*\.js$/.test(file);
 const hubNow=()=>Object.fromEntries(readdirSync(new URL('hub/',root)).filter(name=>name.endsWith('.js')).map(name=>[`hub/${name}`,read(`hub/${name}`)]));
 
