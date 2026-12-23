@@ -426,7 +426,7 @@ test('each function of the view answers the fields of the contract and no other'
 
   await write(journal, [answered(), callSettled(), settledEffect(), limitSettled(), head({type:'draft.closed', draft:'draft_1', how:'saved'}),
     head({type:'delivered'}), head({type:'paused', by:ownerRef}), head({type:'stop.asked', by:ownerRef}),
-    head({type:'stop.confirmed', by:'executor'}), head({type:'withdrawn', launch:'op_launch', reason:null})])
+    head({type:'stop.confirmed', by:'executor'}), head({type:'withdrawn', launch:'op_launch', reason:'stopped'})])
   fields(view.handoff('hand_1'), handoffFields)
   assert.deepEqual([view.handoff('hand_1').state, view.handoff('hand_1').by], ['answered', ownerRef])
   assert.equal(view.answered('op_1',['approval']).id, 'hand_1')
@@ -587,6 +587,78 @@ test('a reservation counts for its actor, whoever stands in the head', async () 
   assert.equal(view.used('coordinator:m-0', 0).open.calls, 2)
   assert.deepEqual(view.running('machine:m-0'), [])
   await journal.close()
+})
+
+// Every entry of Contract J with every form whole, and the paths that may hold null: where Contract J or the contract
+// of the form writes it, and where a contract gives the value none (a command has no turn, a step no provider).
+function samples () {
+  const full = receipt({approver:{kind:'coordinator', id:'m-0', surface:'app', proofClass:'os-prompt', card:'hand_1', digest:'c', at:3}})
+  const inReceipt = ['receipt.run','receipt.step','receipt.proof','receipt.revision','receipt.evidence','receipt.approver','receipt.target.revision']
+  const usageRow = {requester:actorRef, run:'run_1', call:'call_1', kind:'turn', input:1, cacheRead:0, output:1, reasoning:0,
+    source:'provider', price:'unpriced'}
+  const activityRow = {connection:'conn_a', action:'web.read', target:'addr_a', state:'done', receipt:'rcpt_1', route:'direct',
+    count:1, address:{domain:'example.test', digest:'d', length:20}}
+  return [
+    [runOpened({automation:{id:'auto_1', revision:1, digest:'d', steps:'text_s'}, draftedBy:author}),
+      ['turn','parent','deadline','automation','draftedBy']],
+    [reserved({admission:{...admission, switches:switches()}}),
+      ['chat','keySha','separateFrom','deadline','base','commit','target.revision','admission.switches']],
+    [stepOpened(), ['machine','provider','inputRevision']],
+    [callIntended(), ['route.effort']],
+    [callSettled(), ['reply']],
+    [head({type:'draft.staged', draft:'draft_1', target, base:1, patch:'text_p', patchDigest:'p', author, expires:9}),
+      ['base','target.revision']],
+    [head({type:'draft.closed', draft:'draft_1', how:'saved'}), []],
+    [raised(), ['reason','candidates','decline','prompt','target.revision','pinned.0.revision']],
+    [answered({}, {choice:'x', text:'text_a'}), ['choice','text']],
+    [head({type:'handoff.closed', handoff:'hand_1', how:'expired'}), []],
+    [intended({draft:'draft_1', approver:full.approver}), ['draft','approver','target.revision']],
+    [head({type:'effect.settled', receipt:full}), inReceipt],
+    [launchIntended({label:'mine'}), ['label','launch.continuity','launch.effort','launch.approver','launch.resultTo.turn','launch.target.revision']],
+    [head({type:'launch.settled', receipt:full, report:'text_r', files:[{name:'n', bytes:1, sha:'s'}], usage}),
+      [...inReceipt, 'report','usage']],
+    [head({type:'withdrawn', launch:'op_launch', reason:'stopped'}), ['launch']],
+    [head({type:'stop.asked', by:ownerRef}), []],
+    [head({type:'stop.confirmed', by:'executor'}), []],
+    [head({type:'steered', text:'text_s', applied:'next'}), []],
+    [head({type:'paused', by:ownerRef}), []],
+    [head({type:'continued', by:ownerRef}), []],
+    // A state entry belongs to a run, which the moves are checked against.
+    [stateEntry('run','running','done', {step:0}), ['reason'], ['run']],
+    [limitReserved({parent:'resv_0', money:1}), ['parent','money']],
+    [limitSettled({}, zero()), ['used','used.money']],
+    [head({type:'read', receipt:full, data:'text_d'}), [...inReceipt, 'data']],
+    [head({type:'delivered'}), []],
+    [head({type:'declined', decline:'dd', machine:'m-1', until:5}), []],
+    [head({type:'connection', record:{...connection(), limits:{runs:{each:2, all:2}}}}), ['record.approved','record.lastUse']],
+    [head({type:'setting', name:'connections', value:true}), ['value']],
+    [head({type:'activity', row:activityRow}), ['row.address']],
+    [head({type:'activity', row:usageRow}), []],
+    [head({type:'event', name:'learn', value:false}), ['value']]
+  ]
+}
+function paths (value, at=[]) {
+  if(value===null || typeof value!=='object') return []
+  return Object.keys(value).flatMap(key=>[[...at,key], ...paths(value[key], [...at,key])])
+}
+
+test('every field of every entry takes null only where its contract has one', async () => {
+  const wrong=[]
+  for(const [sample, nullable, never=[]] of samples()){
+    const allowed=new Set([...nullable, 'run','step','operation'].filter(path=>!never.includes(path)))
+    // The whole form is taken before any field of it is emptied.
+    for(const path of [null, ...paths(sample)]){
+      const entry=structuredClone(sample)
+      if(path) path.slice(0,-1).reduce((row,key)=>row[key], entry)[path.at(-1)]=null
+      const {journal}=fresh()
+      if(sample.type!=='run.opened') await write(journal, [runOpened()])
+      const taken=await write(journal, [entry]).then(()=>true, ()=>false)
+      const name=path?.join('.') ?? '(whole)'
+      if(taken!==(!path || allowed.has(name))) wrong.push(sample.type+' '+name+(taken ? ' taken' : ' refused'))
+      await journal.close()
+    }
+  }
+  assert.deepEqual(wrong, [])
 })
 
 test('the simulated store passes the conformance tests of a container', async () => {
