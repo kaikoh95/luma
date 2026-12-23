@@ -658,7 +658,8 @@ export function createGate(parts){
   // The owner's continue of a blocked dispatch: the reservation of the next attempt and, where one is owed, its card.
   function attempt(view,stored){
     const run=view.run(stored.run), steps=view.steps(stored.run)
-    const step=stored.action==='automations.run'
+    // A workflow or a turn names no dispatch of its own: it is the step at which its run ended.
+    const step=stored.action==='automations.run' || (stored.action==='luma.ask' && DEAD.includes(run.state))
       ? steps.findLast(stalled)
       // A continue may name the operation of a step beside the dispatch: the run's own step is the dispatch then.
       : steps.find(found=>found.index===(stored.action==='tasks.run'?stored.step??0:0))
