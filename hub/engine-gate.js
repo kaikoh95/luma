@@ -588,6 +588,9 @@ export function createGate(parts){
   // Whether the run holds a run place.
   const holds=(view,run)=>!!view.run(run)?.operations.some(id=>view.reservations(id).some(held=>held.runs>0))
 
+  // A dispatch that did not start or did not end. One at blocked with no reason was cut by a pause.
+  const stalled=step=>step.action==='tasks.run' && (step.state==='unavailable' || (step.state==='blocked' && !!step.reason))
+
   // The reservation for a page that a continue reads again, or null where the continue is of something else. A blocked
   // dispatch goes before a page. A page is read again only where it was cut, and only for a run that waits for it: a run
   // of the page alone, one whose own step is running or waiting, or a workflow. It is nothing where a step may still be
@@ -595,7 +598,7 @@ export function createGate(parts){
   function pageAgain(view,stored){
     const steps=view.steps(stored.run)
     const page=steps.find(step=>step.action==='web.read' && DEAD.includes(step.state) && step.reason==='busy')
-    if(!page || steps.some(step=>step.action==='tasks.run' && DEAD.includes(step.state))) return null
+    if(!page || steps.some(stalled)) return null
     if(steps.some(step=>step.state==='unknown')) return {}
     const own=steps.find(step=>step.index===0)
     if(view.run(stored.run).kind!=='workflow' && own!==page && !['running','waiting'].includes(own?.state))
@@ -610,19 +613,19 @@ export function createGate(parts){
     const run=view.run(stored.run), steps=view.steps(stored.run)
     // A workflow that a reconcile settled in the middle: it gave its place back and nothing is dispatched.
     // So does one that goes on from a person's step, the last that it opened.
-    const settled=run.reason===null && !run.paused
+    const settled=run.reason===null && !steps.some(stalled)
     const last=steps.at(-1)
     const asked=last?.action==='person.step' &&
       (['running','done'].includes(last.state) || (last.state==='blocked' && last.reason==='busy'))
-    if(run.kind==='workflow' && run.state==='blocked' && (settled || (asked && !holds(view,stored.run)))){
+    if(run.kind==='workflow' && run.state==='blocked' && (settled || asked) && !holds(view,stored.run)){
       const flow=view.operation(run.operation)
       return place(view,requesterOf(flow,flow.admission),{...NONE,runs:1},run.operation,stored.run)
     }
     const step=stored.action==='automations.run'
-      ? steps.findLast(found=>DEAD.includes(found.state) && found.action==='tasks.run')
+      ? steps.findLast(stalled)
       // A continue may name the operation of a step beside the dispatch: the run's own step is the dispatch then.
       : steps.find(found=>found.index===(stored.action==='tasks.run'?stored.step??0:0))
-    if(!step || step.action!=='tasks.run' || !DEAD.includes(step.state) || run.paused) return {}
+    if(!step || !stalled(step)) return {}
     const dispatch=view.operation(step.operation??stored.operation)
     if(reported(view,run,step)){
       // Nothing to dispatch: the engine takes the stored report. A workflow goes on behind it and needs its place.

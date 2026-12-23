@@ -1563,3 +1563,33 @@ test('a workflow whose person\'s step expired takes no place',async()=>{
   assert.equal(next.ok,true,JSON.stringify(next))
   assert.deepEqual(reserved(next),[])
 })
+
+const heldBy=(c,r)=>({type:'paused',...head(c,r),by:ref(OWNER)})
+const stopped=(c,r,state,reason)=>[{type:'state',...head(c,r),of:0,from:'running',to:state,reason},
+  {type:'state',...head(c,r),of:'run',from:'running',to:'blocked',reason},
+  ...r.reservation?[{type:'limit.settled',...head(c,r),reservation:r.reservation,used:null,bound:true}]:[]]
+
+test('a blocked dispatch is taken up whether its run is paused or not, and only where it has a reason',async()=>{
+  for(const requester of [OWNER,AGENT]) for(const pause of [false,true])
+    for(const [state,reason,taken] of [['blocked','machine_offline',true],['unavailable','machine_offline',true],['blocked',null,false]]){
+      const w=world(), c=call(w,{requester,...task()}), r=await admit(w,c)
+      await write(w,[...stopped(c,r,state,reason),...pause?[heldBy(c,r)]:[]])
+      const next=await check(w,resumed(w,r.operation)), where=[requester.kind,pause,state,reason].join(' ')
+      assert.equal(next.ok,true,where+JSON.stringify(next))
+      assert.equal(next.needs,taken && requester===AGENT?'press':'none',where)
+      assert.equal(next.raise?.class??null,taken && requester===AGENT?'start':null,where)
+      assert.deepEqual(reserved(next).map(e=>e.dispatches),taken?[1]:[],where)
+    }
+})
+
+test('a paused workflow that a reconcile settled takes a run place where it holds none',async()=>{
+  for(const requester of [OWNER,AGENT]) for(const pause of [false,true]){
+    const w=world()
+    const flow=call(w,{requester,action:'automations.run',input:{automation:'auto_1',revision:1},ask:asks.dispatch})
+    const whole=await admit(w,flow,{kind:'workflow'})
+    await write(w,[...stopped(flow,whole,'done',null),...pause?[heldBy(flow,whole)]:[]])
+    const next=await check(w,resumed(w,whole.operation)), where=requester.kind+' '+pause
+    assert.equal(next.ok,true,where+JSON.stringify(next))
+    assert.deepEqual(reserved(next).map(e=>[e.runs,e.dispatches,e.operation]),[[1,0,whole.operation]],where)
+  }
+})
