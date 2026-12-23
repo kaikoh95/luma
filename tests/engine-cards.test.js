@@ -5,7 +5,8 @@ import { test } from 'node:test'
 import { createCards } from '../hub/engine-cards.js'
 import * as contract from '../hub/engine-contract.js'
 import * as identity from '../hub/engine-identity.js'
-import { registry } from '../hub/action-registry.js'
+import { createRegistry, registry, toolRows } from '../hub/action-registry.js'
+import { todayRows } from '../hub/action-rows-today.js'
 import { sameShape } from './simulator/doubles.js'
 
 const cards = createCards({ registry, limits: contract.limits })
@@ -240,4 +241,42 @@ test('the title of a person\'s step is the constant of the contract file', () =>
   const source = readFileSync(new URL('../hub/engine-cards.js', import.meta.url), 'utf8')
   assert.equal(source.includes(personTitle), false)
   assert.match(source, /personTitle/)
+})
+
+// browser.act as step 3 changes it (Contract R), written here as plain data.
+const string = maxLength => ({ type:'string', maxLength })
+const object = (properties, required) => ({ type:'object', properties, required, additionalProperties:false })
+const oneOf = values => ({ type:'string', enum:values, maxLength:Math.max(...values.map(value => value.length)) })
+const step = object({ op:oneOf(['click','type']), role:oneOf(['button','link','checkbox','radio','tab','textbox','searchbox']),
+  name:string(200), text:string(2000) }, ['op','role','name'])
+const browserAct = { ...todayRows.find(row => row.id==='browser.act'), version:2, timeoutMs:60000, freeText:['goal','steps'],
+  input:object({ machine:string(64), tab:string(64), revision:{ type:'integer', minimum:1, maximum:Number.MAX_SAFE_INTEGER },
+    address:string(2000), goal:string(2000), steps:{ type:'array', items:step, minItems:1, maxItems:20 }, key:string(64) },
+  ['machine','tab','revision','address','goal','steps','key']) }
+
+test('the card of a tab task names the machine once, the address whole, the goal as its text and the steps and the generation among its fields', () => {
+  const tabCards = createCards({ registry:createRegistry([...toolRows, browserAct]), limits:contract.limits })
+  const address = 'https://pages.example.test/a/long/path?q=1'
+  const steps = [{ op:'type', role:'textbox', name:'Search', text:'plan' }, { op:'click', role:'button', name:'Go' }]
+  const answer = tabCards.card(emptyView, spec({ class:'approval', action:'browser.act',
+    target:{ kind:'tab', id:'tab_1', revision:3 },
+    input:{ machine:'m-1', tab:'tab_1', revision:3, address, goal:'Find the plan', steps } }))
+  assert.equal(answer.ok, true, answer.code)
+  const { card, shown } = answer
+  assert.equal(card.machine, 'm-1')
+  assert.equal(shown.machine, 'm-1')
+  assert.deepEqual(card.addresses, [address])
+  assert.equal(card.text, 'Find the plan')
+  assert.deepEqual(card.fields, [{ name:'revision', value:'3' }, { name:'steps', value:identity.canonical(steps) }])
+})
+
+test('the machine of a device action and of a launch is what it was', () => {
+  const device = made(emptyView, { class:'approval', action:'devices.run.timer', target:machineTarget,
+    input:{ machine:'m-1', seconds:300 } })
+  assert.equal(device.card.machine, 'm-1')
+  const task = made(emptyView, { class:'start', action:'tasks.run', target:machineTarget, launch:{ ...launch, machine:'m-2' },
+    input:{ machine:'m-1', provider:'codex', goal:'Run it' } })
+  assert.equal(task.card.machine, 'm-2')
+  const asked = made(emptyView, { class:'start', action:'luma.ask', target:nothing, input:{ text:'hello', machine:'m-1' } })
+  assert.equal(asked.card.machine, null)
 })
