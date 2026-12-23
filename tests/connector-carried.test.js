@@ -26,9 +26,7 @@ test('a read finds its place while work waits, the sixth place is for control on
   assert.deepEqual(queue.take(call('stop-2',{class:'control'})),full)
   assert.deepEqual(queue.take(call('read-1',{class:'read'})),{ok:true,place:5})
   assert.deepEqual(queue.waiting(),{read:1,work:4,control:1})
-  queue.done('work-3')
-  queue.done('work-2')
-  queue.done('unknown')
+  for(const id of ['work-3','work-2','unknown']) queue.done({pairing:'pairing-a',id})
   assert.deepEqual(queue.waiting(),{read:1,work:2,control:1})
   assert.deepEqual(queue.take(call('work-5')),{ok:true,place:2})
 
@@ -51,7 +49,7 @@ test('a read finds its place while work waits, the sixth place is for control on
   const spend=more=>{
     const id='call-'+n++
     const answer=budget.take(call(id,more))
-    budget.done(id)
+    budget.done({pairing:more?.pairing??'pairing-a',id})
     return answer
   }
   // A busy answer and a repeat of a held id cost nothing.
@@ -60,7 +58,7 @@ test('a read finds its place while work waits, the sixth place is for control on
     assert.deepEqual(budget.take(call('held-0',{pairing:'pairing-b'})),{ok:true,place:1})
     assert.deepEqual(budget.take(call('refused-'+i,{pairing:'pairing-b'})),full)
   }
-  for(let i=0;i<5;i++) budget.done('held-'+i)
+  for(let i=0;i<5;i++) budget.done({pairing:'pairing-b',id:'held-'+i})
   for(let i=0;i<15;i++) assert.equal(spend({pairing:'pairing-b'}).ok,true)
   assert.deepEqual(spend({pairing:'pairing-b'}),over)
 
@@ -70,6 +68,25 @@ test('a read finds its place while work waits, the sixth place is for control on
   for(let i=0;i<10;i++) assert.equal(spend({connection:'connection-c'}).ok,true)
   assert.deepEqual(spend({connection:'connection-c',at:59999}),over)
   assert.deepEqual(spend({at:60000}),{ok:true,place:1})
+})
+
+test('the same id under two pairings is two calls, each with its own place, budget and done',async()=>{
+  const {createCarried}=await load()
+  const queue=createCarried()
+  const call=pairing=>({id:'same',connection:'connection-a',pairing,class:'work',bytes:0,at:0})
+  assert.deepEqual(queue.take(call('pairing-a')),{ok:true,place:1})
+  assert.deepEqual(queue.take(call('pairing-b')),{ok:true,place:2})
+  assert.deepEqual(queue.take(call('pairing-b')),{ok:true,place:2})
+  queue.done({pairing:'pairing-b',id:'same'})
+  assert.deepEqual(queue.waiting(),{read:0,work:1,control:0})
+  assert.deepEqual(queue.take(call('pairing-a')),{ok:true,place:1})
+  // The other pairing's call spent a budget of its own: 19 more of its 20 are left.
+  for(let n=0;n<19;n++) {
+    const id='more-'+n
+    assert.equal(queue.take({...call('pairing-b'),id}).ok,true,id)
+    queue.done({pairing:'pairing-b',id})
+  }
+  assert.deepEqual(queue.take({...call('pairing-b'),id:'over'}),{ok:false,code:'limit_reached'})
 })
 
 test('carried is frozen data, and a call is control, read or work by its action and effect',async()=>{
