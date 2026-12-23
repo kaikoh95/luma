@@ -170,7 +170,6 @@ test('a changed revision, draft or chat row replaces the card', async () => {
     const held = await w.open({chat: w.ports.newId('chat_')})
     const raised = await w.raise(held, typeof extra === 'function' ? await extra(held) : extra)
     assert.equal(w.handoffs.stale(w.view, raised.handoff), false)
-    await w.clock.advance(5)
     await change(held, raised)
     assert.equal(w.handoffs.stale(w.view, raised.handoff), true)
     const made = w.handoffs.replace(w.view, raised.handoff, next())
@@ -192,6 +191,20 @@ test('a changed revision, draft or chat row replaces the card', async () => {
   await replaced(held => w.write(appOwner, {entries: [{type: 'steered', run: held.run, text: w.ports.newId('text_'), applied: 'next'}]}))
   await replaced(held => w.write(appOwner, {changes: [{table: 'chats', id: held.chat, value: {...noteRow('x', 1).value,
     kind: 'chat', id: held.chat, body: {rows: [{author: {kind: 'owner', id: account, label: 'none'}, text: 'A new row.', at: w.clock.now()}]}}}]}))
+  // A row where none was pinned is the case above. A pinned row moves with its revision.
+  const chat = w.ports.newId('chat_')
+  const chatRow = revision => ({table: 'chats', id: chat, value: {...noteRow(chat, revision).value, kind: 'chat', body: {rows: []}}})
+  await w.write(appOwner, {changes: [chatRow(1)]})
+  const raised = await w.raise(await w.open({chat}), {pinned: [{kind: 'chat', id: chat, revision: 1, sha: identity.sha({rows: []})}]})
+  assert.equal(w.handoffs.stale(w.view, raised.handoff), false)
+  await w.write(appOwner, {changes: [chatRow(2)]})
+  assert.equal(w.handoffs.stale(w.view, raised.handoff), true)
+  // A run without a chat moves with a later steer of its own. The journal opens none such, so the view says so here.
+  const bare = await w.raise(await w.open())
+  const chatless = {...w.view, run: id => ({...w.view.run(id), chat: null})}
+  assert.equal(w.handoffs.stale(chatless, bare.handoff), false)
+  await w.write(appOwner, {entries: [{type: 'steered', run: bare.given.run, text: w.ports.newId('text_'), applied: 'next'}]})
+  assert.equal(w.handoffs.stale(chatless, bare.handoff), true)
 })
 
 test("a draft's own card stays when its note or its chat moves", async () => {
@@ -248,12 +261,9 @@ test('an expired and a stale card each say so', async () => {
 
 test('only the engine sets the class', async () => {
   const w = await world()
-  const held = await w.open()
-  const raised = await w.raise(held, {class: 'provider-prompt', prompt: {id: 'p1', text: 'May I?', choices: [], class: 'ambiguity'}})
-  assert.equal(w.view.handoff(raised.handoff).class, 'provider-prompt')
-  assert.equal(w.view.handoff(raised.handoff).prompt, 'p1')
-  assert.deepEqual(raised.entries.filter(entry => entry.type === 'event').map(entry => [entry.name, entry.run]),
-    [['class-ignored', held.run]])
+  const raised = await w.raise(await w.open(), {class: 'provider-prompt', prompt: 'p1'})
+  const stored = w.view.handoff(raised.handoff)
+  assert.deepEqual([stored.class, stored.prompt], ['provider-prompt', 'p1'])
   assert.equal(w.handoffs.raise(w.view, w.spec(await w.open(), {class: 'owner-says-fine'})).code, 'invalid_input')
   // An ambiguity without candidates of the engine's own is a question for the owner.
   const bare = await w.raise(await w.open(), {class: 'ambiguity', control: 'choose', answerers: 'asker'})
@@ -449,7 +459,7 @@ test('a stop closes the open card', async () => {
 test("a provider's prompt is left to its driver when it expires", async () => {
   const w = await world()
   const prompt = await w.raise(await w.open(), {class: 'provider-prompt', expires: w.clock.now() + 10,
-    prompt: {id: 'p1', text: 'May I?', choices: []}})
+    prompt: 'p1'})
   await w.clock.advance(limits.cardMs)
   assert.deepEqual(w.handoffs.expire(w.view), {entries: [], runs: []})
   assert.equal(w.view.handoff(prompt.handoff).state, 'open')
@@ -491,4 +501,21 @@ test("a save that a refusal left blocked counts as waiting on the draft's card",
   const gone = w.handoffs.expire(w.view)
   assert.deepEqual(gone.entries.map(entry => entry.how), ['expired', 'expired'])
   assert.deepEqual(gone.runs, [])
+})
+
+test("a draft's card that expires leaves its run to another open card", async () => {
+  const w = await world()
+  const day = 86400000
+  // One run holds the draft's card and a second card that is still open when the draft's time is over.
+  async function both(expires) {
+    const held = await w.open({action: 'notes.draft.change'})
+    const pin = await w.draftPin(held)
+    await w.raise(held, w.draftCard(held, pin))
+    await w.raise(held, {expires: w.clock.now() + expires})
+    return held
+  }
+  await both(8 * day)
+  const together = await both(7 * day)
+  await w.clock.advance(7 * day + 1)
+  assert.deepEqual(w.handoffs.expire(w.view).runs, [together.run])
 })
