@@ -69,3 +69,14 @@ test('a search over the bridge leaves out an entry limited to another machine th
     assert.equal(JSON.stringify(t.answers[0]).includes(SECRET),only===machine,only+' to '+machine)
   }
 })
+
+test('a chosen entry that is limited to another machine than the model\'s host reaches no model',async()=>{
+  for(const only of [S1,S2]){
+    const t=await make(only,{model:[reply('ok'),reply('ok')]})
+    const asked=await t.held(t.app.ask({text:'What does this say?',
+      references:[{kind:'universe-entry',id:ENTRY,revision:1}]}))
+    const host=t.requests[0]?.route.host ?? S1
+    assert.equal(JSON.stringify(t.requests).includes(SECRET),only===host,
+      only+' to '+host+' '+JSON.stringify([asked.state,asked.problem,t.requests.length]))
+  }
+})
