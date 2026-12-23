@@ -358,3 +358,24 @@ test('an owner\'s turn quotes a note by a connection as data with its author, an
   assert.ok(built.parts.filter(p=>p.trusted).every(p=>!p.text.includes('canary-agent')))
   assert.equal(built.learn,false)
 })
+
+test('a referenced chat with a row by a connection or an external source is not for learning',async()=>{
+  const chat=(id,author)=>item('chat',id,{body:{rows:[{author:ownerAuthor,text:'mine',at:1},{author,text:'theirs',at:2}]}})
+  const w=await world({rows:[chat('chat_a',agentAuthor),chat('chat_e',{kind:'external',id:'web',label:'none'}),
+    chat('chat_o',ownerAuthor)]})
+  const learn=id=>{
+    const built=w.ask({references:[{kind:'chat',id}]})
+    assert.equal(part(built,'references').length,1)
+    return built.learn
+  }
+  assert.equal(learn('chat_o'),true)
+  assert.equal(learn('chat_a'),false)
+  assert.equal(learn('chat_e'),false)
+})
+
+test('a Universe itself is no reference, so its guidance is not quoted to a connection',async()=>{
+  const w=await world({rows:[universe('u1','canary-guidance')]})
+  const built=w.ask({requester:agent(),references:[{kind:'universe',id:'u1'}]})
+  assert.doesNotMatch(all(built),/canary/)
+  assert.deepEqual(built.left,[{kind:'universe',reason:'not_found'}])
+})

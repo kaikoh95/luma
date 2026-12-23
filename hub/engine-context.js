@@ -35,7 +35,7 @@ export const cacheKey=(requester,route,item)=>canonical([actorKey(requester),req
 const cacheSize=256
 
 const scopeOf={note:'notes:read',draft:'notes:draft',media:'media:read','universe-entry':'universe:read',
-  universe:'universe:read',automation:'automation:read',chat:'owner_chats:read',file:'owner_chats:read',
+  automation:'automation:read',chat:'owner_chats:read',file:'owner_chats:read',
   schedule:'automation:read',goal:'automation:read'}
 // The scopes whose grant names single items. Universes and automations have lists of their own.
 const targeted=new Set(['notes:read','media:read','owner_chats:read'])
@@ -165,7 +165,9 @@ export function createContext({isolation,access,registry,products,clock}){
         if(reason){ left.push({kind,reason}); continue }
         parts.push({name:'references',text:given,trusted:false})
         manifest.push({kind,id,revision:item.revision,sha:sha(item.body),author:item.author,restrictedTo:item.restrictedTo})
-        if(learnsNothingFrom(item.author) || learnsNothingFrom(item.draftedBy)) learn=false
+        // The rows of a chat each have an author of their own, and all of them are quoted.
+        const authors=[item.author,item.draftedBy,...(kind==='chat'?item.body.rows.map(row=>row.author):[])]
+        if(authors.some(learnsNothingFrom)) learn=false
       }
     }
 
