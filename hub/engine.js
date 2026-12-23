@@ -96,6 +96,9 @@ export function createEngine({ports,parts}){
         entries.push(entry)
         follow(entry)
       }
+      // Before anything that could end the run in this same append.
+      for(const run of new Set(list.filter(e=>e.type==='launch.settled').map(e=>e.run??where.run)))
+        leftBehind(at,writing,run)
     }
     function follow(entry){
       const {type,run,operation}=entry
@@ -139,7 +142,8 @@ export function createEngine({ports,parts}){
       moveRun(run,to,clean?null:reason??steps.find(s=>s.required && s.state===to)?.reason??null)
       return to
     }
-    return {entries,changes,add,move,moveRun,roll,stepsOf,runOf,ended:[],held:new Map()}
+    const writing={entries,changes,add,move,moveRun,roll,stepsOf,runOf,ended:[],held:new Map()}
+    return writing
   }
 
   // Nobody tells the engine of a new epoch. It ends what was issued under an earlier one.
@@ -215,6 +219,7 @@ export function createEngine({ports,parts}){
       const open=at.reservations(operation)
       for(const held of open.length || at.run(run)?.state!=='unknown'?open:settledBefore(run,operation,log)){
         const {reservation,actor,parent,run:_run,at:since,...bound}=held
+        if(w.entries.some(e=>e.type==='limit.settled' && e.reservation===reservation)) continue
         const placeOnly=Object.entries(bound).every(([name,value])=>name==='runs'?value===1:!value)
         // The reservation of a later attempt counts that attempt's launch alone.
         const from=log.find(e=>e.type==='limit.reserved' && e.reservation===reservation)?.seq??0
@@ -276,6 +281,15 @@ export function createEngine({ports,parts}){
   }
   function endCard(at,w,handoff,state,reason){
     if(w.stepsOf(handoff.run).find(s=>s.index===handoff.step)?.state==='waiting') end(at,w,handoff.operation,state,reason)
+  }
+  // A settled launch has no provider left to read an answer: each open card of a step that is not required is
+  // withdrawn, as by the asker.
+  function leftBehind(at,w,run){
+    for(const handoff of at.waiting({run}).filter(h=>ofBridge(at,h))){
+      if(w.stepsOf(run).find(s=>s.index===handoff.step)?.required!==false) continue
+      w.add(handoffs.withdraw(at,handoff.id,'withdrawn').entries,{run,step:handoff.step,operation:handoff.operation})
+      endCard(at,w,handoff,'stopped',null)
+    }
   }
   // A step that ends without its effect: refused, stopped or unreachable.
   function end(at,w,operation,state,reason){

@@ -2667,14 +2667,22 @@ test('a connection that ended gets no result from a repeat of an entry',async()=
 // ------------------------------------------------------------------ a card of a bridge call, over the real parts
 // A connection's machine run whose provider reads a page over the bridge and reports 20 seconds later. The read
 // needs the owner's press. A scripted clock moves while a call is open.
-async function bridgeCard(){
+async function bridgeCard({save=false,draft='draft_unknown'}={}){
   const fx=structuredClone(forEngine('machine-run','agent'))
   const events=forEngine('machine-run','app').provider[0].events
   const at=events.findIndex(event=>event.type==='report')
   events[at].afterMs=20000
-  events.splice(at,0,{type:'tool',afterMs:200,tool:'web_read',input:{address:'https://example.com/page',
+  const note=fx.rows.notes[0]
+  const saveInput={draft,key:'33333333-3333-4333-8333-333333333333'}
+  if(save) events.splice(at,0,{type:'tool',afterMs:200,tool:'notes_draft',input:{note:note.id,base_revision:note.revision,
+    content:'Written over the bridge.',key:'22222222-2222-4222-8222-222222222222'}},
+    {type:'tool',afterMs:4000,tool:'notes_save',input:saveInput})
+  else events.splice(at,0,{type:'tool',afterMs:200,tool:'web_read',input:{address:'https://example.com/page',
     key:'11111111-1111-4111-8111-111111111111'}})
   fx.provider=[{...forEngine('machine-run','app').provider[0],events}]
+  if(save) for(const connection of fx.connections) for(const scope of ['notes:draft','notes:write'])
+    if(!connection.scopes.some(held=>held.scope===scope)) connection.scopes.push({scope,targets:'any',providers:'none',
+      universes:'none',automations:'none',actions:[scope==='notes:draft'?'notes.draft.change':'notes.save']})
   for(const connection of fx.connections) if(!connection.scopes.some(scope=>scope.scope==='web:read'))
     connection.scopes.push({scope:'web:read',targets:'any',providers:'none',universes:'none',automations:'none',actions:['web.read']})
   const w=await createWorld({fixture:fx})
@@ -2709,8 +2717,9 @@ async function bridgeCard(){
     return {id:run,run:stored.state,steps:view.steps(run).map(step=>[step.action,step.state,step.reason]),places:view.running(null).length,
       open:stored.operations.flatMap(o=>view.reservations(o)).length,settled:launch.settled?.receipt.outcome??null}
   }
+  if(save) await later(3000)
   const [card]=view.waiting({})
-  assert.equal(card.step,1,'the card of the page read stands')
+  assert.equal(card.class,save?'save':'approval','the card of the bridge call stands')
   assert.equal(state().run,'running')
   assert.equal(state().places,1)
   return {w,view,card,state,press,later,call,operation:started.ids.operation}
@@ -2736,24 +2745,6 @@ test('a declined card of a bridge call ends its own step alone, and the run goes
   await t.later(1000)
   await providerEnds(t,'reported',['denied','declined'])
   assert.equal(t.state().run,'reported')
-})
-
-test('an expired card of a bridge call ends its own step alone',async()=>{
-  const t=await bridgeCard()
-  // The owner's card outlasts the provider: the clock jumps past it while the provider still has 17 seconds to say.
-  const jump=t.card.expires-t.w.clock.now()+1
-  await t.w.clock.advance(jump)
-  await t.later(1000)
-  const now=t.state()
-  assert.equal(now.steps[1][1],'blocked')
-  assert.equal(now.steps[1][2],'expired')
-  assert.equal(t.view.waiting({}).length,0)
-  await t.later(30000)
-  const end=t.state()
-  assert.equal(end.steps[0][1],end.settled)
-  assert.equal(end.run,end.settled)
-  assert.equal(end.places,0)
-  assert.equal(end.open,0)
 })
 
 test('a stop with a card of a bridge call standing gives the place back only when the launch is settled',async()=>{
@@ -2867,4 +2858,58 @@ test('a hold on a connection blocks the step of its bridge call alone',async()=>
   assert.deepEqual(w.view.steps(run).map(s=>[s.state,s.reason]),[['running',null],['blocked','paused']])
   assert.equal(w.view.run(run).state,'running')
   assert.equal(open(w).length,0)
+})
+
+test('the launch of a run ends: an open card of a page read is withdrawn with its step, and nothing answers it later',async()=>{
+  const t=await bridgeCard()
+  await t.later(30000)
+  const end=t.state()
+  assert.deepEqual(end.steps,[['tasks.run','reported',null],['web.read','stopped',null]])
+  assert.equal(end.run,'reported')
+  assert.equal(end.places,0)
+  assert.equal(end.open,0)
+  assert.equal(t.view.waiting({}).length,0)
+  const entries=t.w.parts.journal.after(end.id,0)
+  assert.equal(entries.find(e=>e.type==='handoff.closed' && e.handoff===t.card.id).how,'withdrawn')
+  const settledOnce=entries.filter(e=>e.type==='limit.settled').map(e=>e.reservation)
+  assert.equal(new Set(settledOnce).size,settledOnce.length)
+  const late=await t.press(t.card.id,'approve')
+  assert.ok(late.problem)
+  assert.deepEqual(t.state(),end)
+})
+
+test('the launch of a run ends: a Save that waits keeps the run open until the owner answers it',async()=>{
+  // The provider's script names the draft, and the simulator takes a script before it plays it. The IDs of a world
+  // are the same each time, so a first one says which the draft will be.
+  const [made]=(await bridgeCard({save:true})).view.rows('drafts')
+  const t=await bridgeCard({save:true,draft:made.id})
+  assert.deepEqual(t.state().steps.map(step=>step[0]),['tasks.run','notes.draft.change','notes.save'])
+  await t.later(30000)
+  const open_=t.state()
+  assert.equal(open_.settled,'reported')
+  assert.equal(open_.run,'waiting')
+  assert.equal(open_.places,1)
+  assert.deepEqual(t.view.waiting({}).map(c=>c.id),[t.card.id])
+  await t.press(t.card.id,'save')
+  await t.later(1000)
+  const end=t.state()
+  assert.equal(end.run,'reported')
+  assert.equal(end.places,0)
+  assert.equal(end.open,0)
+})
+
+// Over the simulator's parts a launch ends long before a card runs out, so the launch here is a stand-in that stays.
+test('an expired card of a bridge call ends its own step alone',async()=>{
+  const w=await providing('agent')
+  const handoffs=createHandoffs({clock:w.d.ports.clock,access:w.d.parts.access,presence:w.d.ports.presence,newId:w.d.ports.newId})
+  w.d.set('handoffs.expire',view=>handoffs.expire(view))
+  await w.call('notes.rename',change)
+  const [card]=open(w)
+  await w.d.ports.clock.advance(card.expires-w.d.ports.clock.now()+1)
+  await idle()
+  assert.deepEqual(w.view.steps(w.run).map(s=>[s.state,s.reason]),[['running',null],['blocked','expired']])
+  assert.equal(w.view.run(w.run).state,'running')
+  assert.equal(w.view.running(null).length,1)
+  assert.equal(open(w).length,0)
+  assert.equal(closes(w).length,0)
 })
