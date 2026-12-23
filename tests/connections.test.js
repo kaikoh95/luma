@@ -977,6 +977,35 @@ test('a revocation that is not in the journal yet counts already', async () => {
   await w.journal.close()
 })
 
+test('the setting revocation.<id> holds the time of the row, and true where it has none', async () => {
+  const w=world()
+  const rows=[{id:'rev_time',at:1790000000000},{id:'rev_zero',at:0},{id:'rev_left_out'},{id:'rev_null',at:null}]
+  const values=[1790000000000,0,true,true]
+  const written=()=>rows.map(row=>w.view.setting('revocation.'+row.id))
+  await w.make('conn_a','atlas')
+  await w.make('conn_b','basil')
+  // applying writes it.
+  for(const row of rows) w.authority.revoke({...row,connection:'conn_a',to:'paused',reason:'owner'})
+  await w.call(at=>w.access.applying(at))
+  assert.deepEqual(written(),values)
+  // A row whose setting stands is not applied again, whatever the setting holds.
+  await w.change({op:'resume',id:'conn_a',by:'owner',confirmed})
+  assert.deepEqual(w.access.applying(w.view),{entries:[],changed:[]})
+  assert.equal(state(w,'conn_a').state,'active')
+  // change writes it too, for rows that applying has not met.
+  for(const row of rows){
+    row.id+='_changed'
+    w.authority.revoke({...row,connection:'conn_b',to:'paused',reason:'owner'})
+  }
+  await w.change({op:'pause',id:'conn_b',by:'declines'})
+  assert.deepEqual(written(),values)
+  await w.change({op:'resume',id:'conn_b',by:'owner',confirmed})
+  await w.change({op:'resume',id:'conn_b',by:'connection'})
+  assert.deepEqual(w.access.applying(w.view),{entries:[],changed:[]})
+  assert.equal(state(w,'conn_b').state,'active')
+  await w.journal.close()
+})
+
 test('one pass of the grant steps lifts an idle and a restored hold together, and never the owner\'s pause', async () => {
   const w=world()
   await w.make('conn_a','atlas')

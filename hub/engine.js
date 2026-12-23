@@ -1720,7 +1720,8 @@ export function createEngine({ports,parts}){
       return {operation,call:first?.call}
     },{flush:false})
     if(made.answer) return made.answer
-    if(made.repeat) return held(made.repeat,by,wait,signal,{repeatedAt:made.at})
+    // A repeat sends no new work: it is read as inspect reads, so that the key keeps its receipt over an epoch change.
+    if(made.repeat) return held(made.repeat,by,wait,signal,{repeatedAt:made.at,point:'held',entry:'inspect'})
     if(made.call) firstCalls.set(made.operation,made.call)
     if(!made.waits) drive(made.operation)
     return held(made.operation,by,wait,signal)
