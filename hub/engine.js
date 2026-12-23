@@ -282,7 +282,8 @@ export function createEngine({ports,parts}){
   // on, or ends it.
   function stays(at,w,operation){
     const {run}=at.operation(operation), running=at.run(run)
-    if(!running.paused || !(running.state==='unknown' || overUnknown(at,operation))) return false
+    // A stop wins over a pause: what follows ends the run as its steps and the stop say.
+    if(running.stop || !running.paused || !(running.state==='unknown' || overUnknown(at,operation))) return false
     if(w.stepsOf(run).some(s=>['running','waiting','unknown'].includes(s.state)
       || holdsReason(s))) return false
     settle(at,w,run,[operation])
