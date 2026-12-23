@@ -2,7 +2,7 @@ import test,{describe} from 'node:test'
 import assert from 'node:assert/strict'
 import * as record from './baseline/record.js'
 import {after as afterAll} from 'node:test'
-import {execFileSync,spawnSync} from 'node:child_process'
+import {execFileSync,spawn,spawnSync} from 'node:child_process'
 import {chmodSync,existsSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,realpathSync,
   renameSync,rmSync,symlinkSync,writeFileSync} from 'node:fs'
 import {hostname,tmpdir,userInfo} from 'node:os'
@@ -101,7 +101,8 @@ for(const fixture of ['note-1k','note-266k']){
     {measure:'key-to-paint-ms',case:'typing-middle',surface:'portal-web',profile:'slow-mobile',fixture},{p95:true})
 }
 ask('slow-networks','notes.js',
-  {measure:'key-to-paint-ms',case:'typing-in-save',surface:'portal-web',profile:'constrained',fixture:'note-266k'},{p95:true})
+  {measure:'key-to-paint-ms',case:'typing-in-save',surface:'portal-web',profile:'constrained',overlap:'save',
+    fixture:'note-266k'},{p95:true})
 function askSaves(name,surface,profile){
   const list=[...(name==='save-auto'?['save-wait-ms']:[]),'save-round-trip-ms','save-total-ms','state-write-ms','save-up-bytes',
     'save-down-bytes',...(surface==='portal-web'?['sign-in-reads']:[])]
@@ -1187,7 +1188,9 @@ describe('check',()=>{
     ['no p95','of keys on slow-mobile has 39 ranked values',
       'key-to-paint-ms typing-middle portal-web slow-mobile first note-1k small complete',fewRanked,'slow-networks'],
     ['no p95','of keys inside a save has 39 ranked values',
-      'key-to-paint-ms typing-in-save portal-web constrained first note-266k small complete',fewRanked,'slow-networks'],
+      'key-to-paint-ms typing-in-save portal-web constrained first save note-266k small complete',fewRanked,'slow-networks'],
+    ['an empty series','is of typing-in-save and has no key in a save, whatever the other keys show',
+      'key-to-paint-ms typing-in-save portal-web constrained first save note-266k small complete',emptied,'slow-networks'],
     ['no p95','on a constrained portal has 39 ranked values',
       'luma-added-ms first-message portal-web constrained warm first small scripted-spread complete',fewRanked,'slow-networks'],
     ['no model times','is warm and has no delays',warmFirst,noDelays,'time-to-first-output'],
@@ -2141,7 +2144,7 @@ const nearBoth=([least,most],[wantedLeast,wantedMost])=>near(least,wantedLeast)&
 const runUrl=new URL('./baseline/run.js',import.meta.url)
 // script listens on the process, so its tests start one of their own. The driver lies outside the made-up checkout and gives
 // script a world that answers as the one above does, on any system.
-function startScript(root,args){
+function scriptDriver(root){
   const driver=join(tempFolder(),'driver.mjs')
   const tools={'machdep.cpu.brand_string':macAnswers.chip,'hw.memsize':macAnswers.memory,'-productVersion':macAnswers.os,
     batt:macAnswers.power}
@@ -2153,8 +2156,10 @@ const exec=(file,args)=>file==='git'?execFileSync(file,args,{cwd:root,encoding:'
 await script(process.argv.slice(2),{root,exec,loads:()=>loads.length>1?loads.shift():loads[0],
   now:()=>new Date(${JSON.stringify(startDate)})})
 `)
-  return spawnSync(process.execPath,[driver,...args],{encoding:'utf8',timeout:30000,env:gitEnv})
+  return driver
 }
+const startScript=(root,args)=>spawnSync(process.execPath,[scriptDriver(root),...args],
+  {encoding:'utf8',timeout:30000,env:gitEnv})
 const settlesLater='await new Promise(done=>setTimeout(done,50))'
 const leftOpenScript=open=>`import {createServer} from 'node:net'
 const run=await import(process.argv[1])
@@ -2867,6 +2872,28 @@ describe('script',()=>{
         assert.ok(printed.includes('The process ended while first-output.js ran. Nothing was written.'),'no line names it')
         assert.deepEqual([status,files,ranList],[1,[],ranBefore])
       }
+    })
+  }
+
+  // A module stands in for a browser library, which takes these signals itself and lets the process go on. The signal
+  // is sent to this one process, by its own ID.
+  for(const signal of ['SIGTERM','SIGHUP']){
+    test('ends with 1 on '+signal+' while a module measures, whatever else listens for it',async()=>{
+      const first="process.on('"+signal+"',()=>{});setInterval(()=>{},1000);console.log('measuring');await new Promise(()=>{})"
+      const root=fresh(madeRoot({held:['smoke'],sources:{'first-output.js':moduleSource('first-output.js',{first})}}))
+      const child=spawn(process.execPath,[scriptDriver(root),'smoke'],{env:gitEnv,stdio:['ignore','pipe','pipe']})
+      const stuck=setTimeout(()=>child.kill('SIGKILL'),15000)
+      let printed=''
+      child.stdout.on('data',data=>{
+        const before=printed.includes('measuring\n')
+        printed+=data
+        if(!before&&printed.includes('measuring\n')) child.kill(signal)
+      })
+      const [status,killedBy]=await new Promise(done=>child.on('close',(...ended)=>done(ended)))
+      clearTimeout(stuck)
+      assert.deepEqual([status,killedBy],[1,null])
+      assert.ok(printed.includes('The process ended while first-output.js ran. Nothing was written.'),'no line names it')
+      assert.deepEqual(passFiles(root),[])
     })
   }
 

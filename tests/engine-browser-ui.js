@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
+import {EventEmitter} from 'node:events';
 import {mkdtempSync,readFileSync,rmSync,unlinkSync} from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
@@ -390,4 +391,54 @@ test('the context of a page that closed or crashed by itself is closed',async()=
   await tabs.held(closed.tab).page.close();
   tabs.held(crashed.tab).cdp.send('Page.crash').catch(()=>{});
   await until(()=>browsers[0].contexts().length===0,'both contexts to close');
+});
+
+// The gate alone, over a stand-in for the browser that only takes the address of the proxy. No browser is started.
+async function gateAlone(connect){
+  let proxy;
+  // Closing it says 'disconnected', as the browser does, so that tabs.close ends the gate.
+  const browser=Object.assign(new EventEmitter(),{isConnected:()=>true,close:async()=>{browser.emit('disconnected')},
+    newBrowserCDPSession:async()=>({on(){},send:async()=>{}}),
+    newContext:async given=>{proxy=given.proxy;throw new Error('no context in a stand-in')}});
+  const {tabs}=world({start:async()=>browser,connect});
+  await open(tabs);
+  return new URL(proxy.server);
+}
+
+test('a far server that ends first loses no byte for a client that reads slowly, in 60 reads of 2,000,000 bytes',async t=>{
+  const size=2000000;
+  const far=net.createServer(socket=>{socket.on('error',()=>{});socket.once('data',()=>socket.end(Buffer.alloc(size,1)))});
+  await new Promise(resolve=>far.listen(0,'127.0.0.1',resolve));
+  t.after(()=>far.close());
+  const gate=await gateAlone(()=>net.connect(far.address().port,'127.0.0.1'));
+  const read=()=>new Promise((resolve,reject)=>{
+    let got=0,head=false;
+    const socket=net.connect(Number(gate.port),gate.hostname,()=>socket.write('CONNECT site.example:443 HTTP/1.1\r\n\r\n'));
+    socket.on('data',chunk=>{
+      if(head)got+=chunk.length;
+      else{head=true;got+=chunk.length-chunk.indexOf('\r\n\r\n')-4;socket.write('x')}
+      socket.pause();setTimeout(()=>socket.resume(),20);
+    });
+    socket.on('error',reject);
+    socket.on('close',()=>resolve(got));
+  });
+  const missing=[];
+  for(let batch=0;batch<6;batch++)
+    missing.push(...(await Promise.all(Array.from({length:10},read))).filter(got=>got!==size).map(got=>size-got));
+  assert.deepEqual(missing,[]);
+});
+
+test('bytes that are no HTTP get no answer and the connection is closed',async()=>{
+  const gate=await gateAlone(server.connect);
+  for(const bytes of ['\x16\x03\x01\x00\x05hello','no request\r\n\r\n']){
+    const answer=await new Promise((resolve,reject)=>{
+      let got='';
+      const socket=net.connect(Number(gate.port),gate.hostname,()=>socket.write(bytes,'latin1'));
+      socket.setTimeout(5000,()=>{socket.destroy();reject(new Error('not closed'))});
+      socket.on('data',chunk=>{got+=chunk});
+      socket.on('error',()=>{});
+      socket.on('close',()=>resolve(got));
+    });
+    assert.equal(answer,'');
+  }
 });
