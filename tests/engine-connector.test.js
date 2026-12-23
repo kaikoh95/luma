@@ -400,6 +400,7 @@ test('events stand in the data of an answer that a cursor asked for',async()=>{
   const {api,seed}=world()
   const mine=agent(), made=await seed({requester:mine})
   await made.event('learn',false)
+  await made.event('class-ignored',null)
   await made.event('prompt',{text:'May I?'})
   await made.finish()
   const ask=(input,requester=mine)=>requester===mine?api.inspect(local({operation:made.operation,wait:0,...input},mine))
@@ -412,7 +413,9 @@ test('events stand in the data of an answer that a cursor asked for',async()=>{
   assert.deepEqual(events(seen)[2].value,{receipt:'rcpt_seed1',text:null})
   assert.deepEqual(events(seen)[3].value,{of:0,from:'running',to:'done',reason:null})
   assert.deepEqual(seen.data.filter(item=>item.kind==='event').map(item=>item.author.kind),['luma','luma','provider','luma','luma'])
-  assert.ok(events(await ask({cursor:'start'},person())).some(event=>event.type==='learn'))
+  const owners=events(await ask({cursor:'start'},person())).map(event=>event.type)
+  assert.ok(owners.includes('learn'))
+  assert.ok(!owners.includes('class-ignored'),'no type of that name')
   assert.ok(events(await ask({cursor:'start',includeText:false})).every(event=>event.value===null))
 
   // Events are a page of their own: what does not fit comes with the next call, and a long one is cut.
