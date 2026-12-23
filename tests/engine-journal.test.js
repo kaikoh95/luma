@@ -962,3 +962,28 @@ test('a reserved uploads row with the three nulls is taken. One null of the thre
   for(const key of ['sound','duration','block']) await refusedRow(journal, 'uploads', {...full, [key]:{}}, key)
   await journal.close()
 })
+
+test('a refused append over 20,000 earlier entries turns only its own entries into text, and still finds them where they stand and answers not_stored where they do not', async () => {
+  const {store, journal}=fresh()
+  const earlier=Array.from({length:500}, ()=>head({type:'event', name:'progress', value:1}))
+  for(let i=0; i<40; i++) await write(journal, earlier)
+  await write(journal, [runOpened()])
+  const own=[head({type:'steered', text:'text_a', applied:'now'}), head({type:'steered', text:'text_b', applied:'now'})]
+  // What becomes of one refused append, and how often an entry was made into text on the way.
+  const refused = async when => {
+    const stringify=JSON.stringify
+    let texts=0
+    JSON.stringify=(value, ...rest)=>{ if(value?.type && value?.seq) texts++; return stringify(value, ...rest) }
+    store.fault({at:1, when})
+    try { return {answer:await write(journal, own).catch(error=>error.message), texts} }
+    finally { JSON.stringify=stringify }
+  }
+  const lost=await refused('before')
+  assert.equal(lost.answer, 'not_stored')
+  assert.ok(lost.texts<=2*own.length, lost.texts+' texts')
+  const kept=await refused('after-flush')
+  assert.equal(kept.answer, 'ok')
+  assert.ok(kept.texts<=2*own.length, kept.texts+' texts')
+  assert.deepEqual(journal.after('run_1', 20001).map(entry=>entry.text), ['text_a','text_b'])
+  await journal.close()
+})
