@@ -1728,3 +1728,17 @@ test('a turn that a reconcile left blocked takes its run place back, by any hand
     assert.deepEqual(reserved(next).map(e=>[e.runs,e.dispatches,e.operation]),[[1,0,seeded.operation]],requester.kind)
   }
 })
+
+test('the continue of a turn that ended on a blocked dispatch takes that dispatch up again',async()=>{
+  for(const [state,taken] of [['blocked',true],['done',false]]){
+    const {w,c,r,move}=await turnUse()
+    const seeded=w.view.run(c.run).operation
+    await move('blocked','machine_offline')
+    const at={...head(c,r),operation:seeded,step:0}
+    const end=state==='blocked'?{to:'blocked',reason:'machine_offline'}:{to:'done',reason:null}
+    await write(w,[{type:'state',...at,of:0,from:'running',...end},{type:'state',...at,of:'run',from:'running',...end}])
+    const next=await check(w,resumed(w,seeded))
+    assert.equal(next.ok,true,state+JSON.stringify(next))
+    assert.deepEqual(reserved(next).map(e=>[e.dispatches,e.operation]),taken?[[1,r.operation]]:[],state)
+  }
+})
