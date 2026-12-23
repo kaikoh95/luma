@@ -32,6 +32,7 @@
 //   tmux               hub.readTmux is the product's own reader with a file check that finds nothing: every
 //                      machine answers as one without tmux, and POST /v1/inventory answers 503
 //   the owner          a made-up name
+//   held work          only for invite(ticket, {share: true}): what the ticket set-up held back from web devices is shared
 //   connections        three saved API connections with made-up keys, the chosen one saved last
 //   Agent              on, with the chosen connection. Set-up has scanned once, as the installed app does at launch
 //   the store          made-up notes, and in the large store 80 finished chats and filler notes
@@ -499,8 +500,14 @@ export async function boot({dir,store='small',notes=[],connection='openai',model
     if(!again) Object.assign(counts,zero())
     marks.length=0
     const url='http://127.0.0.1:'+app.port
-    async function invite(ticket){
+    async function invite(ticket,{share=false}={}){
       await app.cloud.setup({ticket})
+      // A ticket set-up holds what the coordinator already has back from web devices (hub/local-work.js:63-72).
+      // share does what the owner's share choice does (hub/cloud.js:295).
+      if(share){
+        hub.data.cloud.localWork={chatIds:[],noteIds:[],workflowIds:[],goalIds:[],scheduleIds:[],reviewed:true}
+        hub.save()
+      }
       hub.account('owner')
       return (await app.cloud.invite('owner',true)).link
     }
