@@ -1,5 +1,5 @@
 import {hostedPassport} from '../public/passport-session.js'
-import {createHmac, randomBytes} from 'node:crypto'
+import {createHash, createHmac, randomBytes} from 'node:crypto'
 import {createRemoteJWKSet, decodeJwt, decodeProtectedHeader, EncryptJWT, jwtDecrypt, jwtVerify} from 'jose'
 
 // This service knows a website profile only. The coordinator has no endpoint
@@ -11,6 +11,25 @@ const aclCookies=['__Host-luma-acl','__Host-luma-acl-1','__Host-luma-acl-2']
 const partSize=3500
 const lifetime=8*3600, ttl=600
 const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
+
+// A person who has just signed in is fresh for five minutes. Only signedInAt says when that was.
+export const freshSignIn=(signedInAt,now)=>Number.isFinite(signedInAt) && signedInAt<=now && now-signedInAt<=300000
+
+// The tokens that left this portal, by digest, until each ends. The signed part is kept beside the whole token,
+// because one signature can be written in more than one way.
+const given=new Map()
+const digests=jwt=>[jwt,jwt.slice(0,jwt.lastIndexOf('.'))].map(part=>createHash('sha256').update(part).digest('hex'))
+export function handedOut(jwt){
+  let until
+  try{until=decodeJwt(jwt).exp*1000}catch{return} // What is no token cannot be posted as a sign-in.
+  for(const [id,end] of given) if(end<=Date.now()) given.delete(id)
+  for(const id of digests(jwt)) given.set(id,until)
+}
+// An old token posted again, or one that was handed out, is no sign-in. This can only refuse.
+function justIssued(jwt){
+  const age=Date.now()/1000-decodeJwt(jwt).iat
+  return age<=300 && age>=-60 && !digests(jwt).some(id=>given.get(id)>Date.now())
+}
 
 // Whitelist fields separately from server settings. Never expose a privileged key
 // or allow a browser-supplied destination for verification requests.
@@ -122,7 +141,7 @@ export async function workspaceSession(req,options){
   const config=settings(options)
   const s=await activeSession(req,config,options.origin)
   if(typeof s?.binding==='string' && /^[\w-]{43}$/.test(s.binding))
-    return {sub:workspaceSubject(config,s.sub),binding:s.binding,email:s.email,name:s.name,expires:s.exp*1000,...(config.acl?{jwt:s.jwt,universeScope:config.project.url+'/auth/v1/'+s.sub.slice(namespace(config.project).length)}:{})}
+    return {sub:workspaceSubject(config,s.sub),binding:s.binding,email:s.email,name:s.name,expires:s.exp*1000,signedInAt:s.signedInAt,...(config.acl?{jwt:s.jwt,universeScope:config.project.url+'/auth/v1/'+s.sub.slice(namespace(config.project).length)}:{})}
 }
 
 export async function universeSession(req,options){
@@ -231,7 +250,7 @@ export function identity({clientId,secret,supabase,sync=false,keys=google,origin
     if(pieces.length>aclCookies.length) throw new Error()
     const token=await seal({...account,binding,migration,parts:pieces.length},session,age,until)
     const saved=refresh && await seal({sub:account.sub,binding,migration,refresh,issuer:project.url,
-      client:project.passportClientId,providerSession:claims.session_id},renewal,renewalAge)
+      client:project.passportClientId,providerSession:claims.session_id,signedInAt:account.signedInAt},renewal,renewalAge)
     if(token.length>3800 || saved?.length>3800 || token.length+encrypted.length+(saved?.length||0)>13000)
       throw new Error()
     const proof=aclCookies.map((name,i)=>cookie(name,pieces[i],pieces[i]?age:0))
@@ -314,7 +333,7 @@ export function identity({clientId,secret,supabase,sync=false,keys=google,origin
           res.setHeader('Set-Cookie',[cookie(session),...aclCookies.map(name=>cookie(name)),cookie(renewal)])
           return reply(res,200,{ok:false})
         }
-        res.setHeader('Set-Cookie',await aclSession(result.account,result.jwt,saved.binding,result.refresh))
+        res.setHeader('Set-Cookie',await aclSession({...result.account,signedInAt:saved.signedInAt},result.jwt,saved.binding,result.refresh))
         return reply(res,200,{ok:true})
       }catch{return error(503,'Could not renew sign-in. Try again shortly.')}
     }
@@ -325,6 +344,7 @@ export function identity({clientId,secret,supabase,sync=false,keys=google,origin
         const binding=randomBytes(32).toString('base64url')
         const migration=migrationBinding(config,account.sub)
         const clear=field(req,renewal) && !refresh ? [cookie(renewal)] : []
+        if(justIssued(project?req.body.accessToken:req.body.credential)) account={...account,signedInAt:Date.now()}
         if(config.acl){
           // The access token was verified by the pinned project above. Only
           // its encrypted envelope is split, with the count sealed in the
