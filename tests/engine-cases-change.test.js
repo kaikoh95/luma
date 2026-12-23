@@ -231,3 +231,41 @@ test('each flush that the caller waits on is in the added time',async()=>{
     assert.equal(rise>FLUSH*waited-FLUSH/2 && rise<FLUSH*waited+FLUSH,true,`${what}: rose by ${rise}`)
   }
 })
+
+// One request in words from the app on a store with a flush time: its times, and the calls of its run.
+async function inFlushes(name,flushMs){
+  const clock=realClock(), store=noting(createStore({clock,flushMs}),clock), given=forEngine(name,'app')
+  const world=await createWorld({fixture:given,store,clock})
+  try{
+    const surface=app({contract:world.contract,stamp:world.stamp,toolCall:world.toolCall,clock,faults:given.faults})
+    const began=clock.now()
+    const result=await surface.command({...given.request,wait:20000})
+    const entries=store.bytes().toString().split('\n').filter(Boolean).flatMap(line=>JSON.parse(line).entries)
+    const times=timesOf({entries,run:result.ids.run,began,script:scripts[name],stored:store.stored})
+    const calls=entries.filter(entry=>entry.type==='call.intended').map(call=>{
+      const after=entries.filter(entry=>entry.seq>call.seq)
+      return {from:store.stored(call.seq),
+        opened:after.find(entry=>['step.opened','handoff.raised','call.settled'].includes(entry.type)).at,
+        settled:after.find(entry=>entry.type==='call.settled')?.at}
+    })
+    return {state:result.state,times,calls}
+  }finally{ await world.close() }
+}
+const lasted=(calls,end)=>calls.reduce((sum,call)=>sum+call[end]-call.from,0)
+
+test('the flush that stores the card of a question is Luma’s and not the model’s',async()=>{
+  const FLUSH=200
+  const {state,times,calls}=await inFlushes('diagram-read-two-fit-in-words',FLUSH)
+  assert.equal(state,'waiting')
+  assert.equal(calls.length,3)
+  assert.equal(times.model,lasted(calls,'opened'))
+  // Four flushes are waited for: the start, after each of the first two calls, and the card. A timer may fire early.
+  assert.equal(times.added>=4*FLUSH-20,true,JSON.stringify(times))
+})
+
+test('the model time of a plain greeting ends where its call is settled',async()=>{
+  const {state,times,calls}=await inFlushes('greeting',200)
+  assert.equal(state,'done')
+  assert.equal(calls.length,1)
+  assert.equal(times.model,lasted(calls,'settled'))
+})
