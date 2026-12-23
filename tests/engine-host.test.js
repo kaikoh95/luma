@@ -411,7 +411,7 @@ test('end with the portal cut, then join: the portal names the tombstone after o
   const host = await world.start()
   await grant(host, atlas)
   world.seen.cut()
-  assert.deepEqual(await host.end(atlas.id), { ok: true })
+  assert.equal((await host.end(atlas.id)).connection.base, 'ended')
   const named = async () => (await world.owners().read({ workspace })).tombstones
   assert.deepEqual(await named(), [])
   world.seen.join()
@@ -682,10 +682,24 @@ test('end and remove close the waiting cards of the connections that they end', 
   await grant(host, atlas, paired)
   const local = await waitingAsk(world, host, atlas)
   const carried = await waitingAsk(world, host, paired)
-  assert.deepEqual(await host.end(atlas.id), { ok: true })
+  assert.equal((await host.end(atlas.id)).connection.base, 'ended')
   await closed(world, host, local)
   assert.deepEqual(await host.remove(paired.device), { ended: [paired.id] })
   await closed(world, host, carried)
+})
+
+test('moved false for notes: notes.search answers not_migrated to a connection, and the revision and the list of the registry are byte for byte those without it', async t => {
+  const listed = host => Buffer.from(JSON.stringify([host.parts.registry.revision, host.parts.registry.actions]))
+  const plain = await setup(t, { portal: false }).start()
+  const world = setup(t, { portal: false })
+  const moved = row => !row.id.startsWith('notes.')
+  const host = await world.start({ ports: { ...portsFor(world.clock), moved } })
+  await grant(host, atlas)
+  const answer = await answered(world.clock, tool(host, atlas, 'notes_search', { text: 'words' }))
+  assert.equal(answer.problem, 'not_migrated', JSON.stringify(answer))
+  assert.deepEqual(listed(host), listed(plain))
+  assert.equal(host.parts.registry.action('notes.search').migrated, false)
+  assert.deepEqual(host.parts.registry.action('luma.ask'), plain.parts.registry.action('luma.ask'))
 })
 
 // ---------------------------------------------------------------- beyond the listed titles

@@ -223,11 +223,14 @@ export function createAccess({clock,registry,authority,bridge,machineId=null}){
     return {entries,changed}
   }
 
+  // The machine that a label is one of a kind on: the device of a paired one, the coordinator for a local one.
+  const sameDoorAndMachine=(a,b)=>a.door===b.door && (a.door!=='paired' || a.device===b.device)
   const labelRefused=(view,record)=>!LABEL.test(record.label) || view.connections().some(other=>
-    other.id!==record.id && other.base!=='ended' && fold(other.label)===fold(record.label))
+    other.id!==record.id && other.base!=='ended' && sameDoorAndMachine(other,record)
+    && fold(other.label)===fold(record.label))
 
   // Whether the grant of next holds a right that the grant of record does not.
-  function wider(record,next){
+  function grantWider(record,next){
     const listed=(grant,name,items)=>items==='none'?[]:items.map(item=>`${grant.scope} ${name} ${item}`)
     const flat=of=>of.scopes.flatMap(grant=>[grant.scope,...grant.actions.map(action=>'action '+action),
       ...listed(grant,'target',grant.targets==='none' && UNNAMED.has(grant.scope)?['*']:grant.targets),
@@ -237,6 +240,12 @@ export function createAccess({clock,registry,authority,bridge,machineId=null}){
     const before=new Set(flat(record))
     // A grant that names no single item covers every named one.
     return flat(next).some(item=>!before.has(item) && !before.has(item.replace(/ target .*/,' target *')))
+  }
+
+  // Whether record holds a right that the stored grant of the connection does not.
+  function wider(view,{id,record}){
+    const stored=view.connection(id)
+    return grantWider(stored??{scopes:[]},record)
   }
 
   // 'owner' is never granted, and an action stands only under a scope that its row names.
@@ -270,7 +279,7 @@ export function createAccess({clock,registry,authority,bridge,machineId=null}){
       // The new grant keeps who the connection is and what holds it.
       const next=record?{...record,id,account:now.account,door:now.door,device:now.device,base:now.base,
         holds:now.holds}:{...now}
-      const needs=op!=='narrow' || wider(now,next) || limitsChanged(now,next)
+      const needs=op!=='narrow' || grantWider(now,next) || limitsChanged(now,next)
       if(needs && !passed(confirmed)) return no('needs_person')
       if(!pressSwitches(next.switches)) return no('invalid_input','switches')
       if(grantRefused(next)) return no('invalid_input','scopes')
@@ -317,5 +326,5 @@ export function createAccess({clock,registry,authority,bridge,machineId=null}){
       from.account.standing==='owner')
   }
 
-  return Object.freeze({stamp,settings,find,rights,union,stateOf,applying,change,set,may})
+  return Object.freeze({stamp,settings,find,rights,union,stateOf,applying,change,set,may,wider})
 }
