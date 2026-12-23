@@ -110,6 +110,18 @@ export function createAccess({clock,registry,authority,bridge}){
     return rights
   }
 
+  // A connection that only its own pause holds keeps the one action that lifts it, so that the gate can let it.
+  function ownPauseRights(record){
+    const rights=nothing(registry.revision)
+    const row=registry.action('luma.continue')
+    const only=stateFrom(record)==='paused' && record.holds.every(hold=>hold.by==='connection')
+    if(only && record.scopes.some(grant=>grant.scope===row.scope && grant.actions.includes(row.id))){
+      rights.scopes.add(row.scope)
+      rights.actions.add(row.id)
+    }
+    return rights
+  }
+
   const ownerRights=()=>({scopes:new Set(allScopes),actions:new Set(registry.actions.map(row=>row.id)),
     targets:new Map(allScopes.map(scope=>[scope,'all'])),providers:'all',universes:'all',automations:'all',
     revision:registry.revision})
@@ -168,7 +180,8 @@ export function createAccess({clock,registry,authority,bridge}){
   function rights(view,from){
     if(from.origin!=='none'){
       const record=current(view,from.origin.connection)
-      return record && record.account===from.account.id?recordRights(record):nothing(registry.revision)
+      if(!record || record.account!==from.account.id) return nothing(registry.revision)
+      return stateFrom(record)==='active'?recordRights(record):ownPauseRights(record)
     }
     const {standing}=from.account
     return standing==='owner'?ownerRights():standing==='member'?memberRights():nothing(registry.revision)
