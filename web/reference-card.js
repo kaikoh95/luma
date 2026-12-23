@@ -38,15 +38,16 @@ function dialog(document, label, from, onClose) {
   node.setAttribute('aria-label', label);
   const body = element(document, 'div');
   let closed = false;
-  const watcher = from && new document.defaultView.MutationObserver(() => { if (!from.isConnected) close(); });
-  const close = () => {
+  // A close because the element left the page restores nothing: the window may show another page by then.
+  const watcher = from && new document.defaultView.MutationObserver(() => { if (!from.isConnected) close(true); });
+  const close = gone => {
     if (closed) return;
     closed = true;
     watcher?.disconnect();
     onClose?.();
     node.close();
     node.remove();
-    restore();
+    if (gone !== true) restore();
   };
   node.addEventListener('cancel', event => { event.preventDefault(); close(); });
   node.append(button(document, 'Close', close), body);
@@ -56,10 +57,17 @@ function dialog(document, label, from, onClose) {
   return {node, body, close, closed: () => closed};
 }
 
+// An entry may stand in several Universes under one ID, so its row is told apart by the Universe too.
+const rowKey = ({reference: {kind, workspace, universe, id}}) =>
+  JSON.stringify([kind, workspace, kind === 'universe-entry' ? universe : null, id]);
+
 function results(host, {page, onPick}) {
   const document = host.ownerDocument;
-  return createList(host, {
-    label: 'References', height: 56, empty: 'Nothing found', key: hit => `${hit.reference.kind}:${hit.reference.id}`, page,
+  // The list fills its host and mounts nothing in one without a height, so the box here is bounded.
+  const box = element(document, 'div', 'luma-reference-list');
+  host.append(box);
+  const list = createList(box, {
+    label: 'References', height: 56, empty: 'Nothing found', key: rowKey, page,
     row: hit => {
       const row = button(document, undefined, () => onPick(hit.reference));
       row.classList.add('luma-reference-row');
@@ -67,6 +75,7 @@ function results(host, {page, onPick}) {
       return row;
     }
   });
+  return {search: query => list.search(query), dispose: () => { list.dispose(); box.remove(); }};
 }
 
 export function picker({client, anchor, kinds, onPick}) {
@@ -77,16 +86,17 @@ export function picker({client, anchor, kinds, onPick}) {
     close,
     open(query = '') {
       close();
-      let list, field;
+      let list, field, asked = null;
+      const search = text => (text === asked ? undefined : list.search(asked = text));
       open = dialog(document, 'Choose a reference', anchor, () => { field?.dispose(); list?.dispose(); open = null; });
       const shown = open;
       // The list is made after the field, so that the field stands above it.
-      field = searchField({label: 'Search references', search: text => { query = text; return list.search(text); }, show: () => {}});
+      field = searchField({label: 'Search references', search, show: () => {}});
       shown.body.append(field.element);
       list = results(shown.body, {
-        page: async ({cursor, query: asked, signal}) => {
+        page: async ({cursor, query: text, signal}) => {
           try {
-            const answer = await client.call('references.search', {query: asked, kinds, cursor, limit: 25}, {signal});
+            const answer = await client.call('references.search', {query: text, kinds, cursor, limit: 25}, {signal});
             return {items: answer.items, next: answer.cursor};
           } catch (error) {
             if (error.code === 'closed') shown.close();
@@ -96,9 +106,11 @@ export function picker({client, anchor, kinds, onPick}) {
         onPick: reference => { shown.close(); onPick(reference); }
       });
       const input = field.element.querySelector('input');
-      input.value = query;
       input.focus();
-      list.search(query).catch(() => {});
+      // Set as typing would, so that the field offers its clear button. The first items are asked for at once.
+      input.value = query;
+      search(query).catch(() => {});
+      input.dispatchEvent(new document.defaultView.Event('input', {bubbles: true}));
     }
   };
 }

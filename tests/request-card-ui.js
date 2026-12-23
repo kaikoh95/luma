@@ -56,7 +56,7 @@ const hit = (id, extra = {}) => ({
 
 const browser = await chromium.launch({headless: true, timeout: 15000});
 const requested = [];
-async function open({viewport = {width: 900, height: 1800}} = {}) {
+async function open({viewport = {width: 900, height: 1800}, real = false} = {}) {
   const context = await browser.newContext({viewport});
   const page = await context.newPage();
   const errors = [];
@@ -68,8 +68,9 @@ async function open({viewport = {width: 900, height: 1800}} = {}) {
     const name = url.pathname.slice(1);
     const script = {contentType: 'text/javascript'};
     if (name === '') return route.fulfill({contentType: 'text/html', body: '<!doctype html><meta charset="utf-8"><title>card</title><body><input id="draft" value="some draft text"><div id="host"></div><div style="height:2000px"></div>'});
-    if (name === 'list-window.js') return route.fulfill({...script, body: listStandIn});
-    if (name === 'search-field.js') return route.fulfill({...script, body: fieldStandIn});
+    if (real && name === 'list-window.css') return route.fulfill({contentType: 'text/css', body: await web(name)});
+    if (!real && name === 'list-window.js') return route.fulfill({...script, body: listStandIn});
+    if (!real && name === 'search-field.js') return route.fulfill({...script, body: fieldStandIn});
     if (name.endsWith('.js')) return route.fulfill({...script, body: await web(name)});
     if (name === 'request-card.css') return route.fulfill({contentType: 'text/css', body: await web(name)});
     return route.fulfill({status: 404, body: ''});
@@ -91,7 +92,7 @@ async function open({viewport = {width: 900, height: 1800}} = {}) {
       async call(entry, input) {
         world.calls.push({entry, input});
         if (world.gone) throw Object.assign(new Error('closed'), {code: 'closed'});
-        if (entry === 'inspect') return world.inspect;
+        if (entry === 'inspect') return world.inspect ?? {data: []};
         if (entry === 'references.search') return {items: world.searches[input.query] ?? [], cursor: null};
         if (entry === 'references.resolve') return world.found[input.reference.id] ?? {state: 'not_found', item: null, candidates: []};
         throw new Error('unknown entry ' + entry);
@@ -218,16 +219,20 @@ try {
     await page.locator('#host').evaluate(host => host.replaceChildren());
     const other = value({references: [], patch: null});
     await page.evaluate(v => {
-      world.inspect = {state: 'denied', problem: 'declined', data: []};
       world.handle = world.mount(v);
       world.handle.update({...v, state: 'answered'});
     }, other);
-    await has(page, 'Declined', title);
+    await has(page, 'Answered', title);
+    assert.equal(await page.locator('#host [role=status]').innerText(), 'Answered', title);
     assert.equal(await button(page, 'Approve').count(), 0, title);
 
     await page.locator('#host').evaluate(host => host.replaceChildren());
-    await page.evaluate(() => { world.replies.push({state: 'denied', problem: 'declined'}); });
-    await mount(page, value({references: [], patch: null}));
+    const declined = value({references: [], patch: null});
+    await page.evaluate(v => {
+      world.replies.push({state: 'denied', problem: 'declined', repeated: true});
+      world.inspect = {state: 'denied', problem: 'declined', data: [{kind: 'card', value: {...v, state: 'answered', decision: 'decline'}}]};
+    }, declined);
+    await mount(page, declined);
     await enabled(page, 'Approve', true, title);
     await button(page, 'Approve').click();
     await has(page, 'Declined', title);
@@ -246,7 +251,7 @@ try {
     assert.equal((await page.evaluate(() => world.calls)).filter(c => c.entry === 'inspect').at(-1).input.handoff, changed.handoff, title);
 
     await page.locator('#host').evaluate(host => host.replaceChildren());
-    await page.evaluate(() => { world.replies.push({state: 'denied', problem: 'needs_person'}); });
+    await page.evaluate(() => { world.inspect = undefined; world.replies.push({state: 'denied', problem: 'needs_person'}); });
     await mount(page, value({references: [], patch: null}));
     await enabled(page, 'Approve', true, title);
     await button(page, 'Approve').click();
@@ -497,6 +502,149 @@ try {
     await page.locator('dialog [role=listitem]').filter({hasText: name}).getByRole('button').click();
     await page.locator('.luma-reference-chip').filter({hasText: name}).click();
     await page.locator('dialog h2').filter({hasText: name}).waitFor();
+  });
+
+  await run("Save stays off until the last of 40 changes of a draft's patch was in view, and each of those strings stands in an inert block", async (page, title) => {
+    const changes = Array.from({length: 40}, (_, index) => ({op: 'append', text: `Change ${index} ${'words '.repeat(50)}`}));
+    await mount(page, value({control: 'save-discard', references: [], addresses: [], patch: {digest: 'sha256:patch', title: null, changes},
+      fields: [{name: 'base_revision', value: '7'}, {name: 'files', value: '[]'}]}, {class: 'save'}));
+    await page.waitForFunction(() => document.querySelector('link[href="/request-card.css"]')?.sheet);
+    await page.waitForTimeout(150);
+    assert.equal(await button(page, 'Save').isDisabled(), true, title);
+    await enabled(page, 'Discard', true, title);
+    assert.equal(await page.locator('.luma-card-quote').filter({hasText: /^Change \d+ /}).count(), 40, title);
+    await has(page, 'None', title);
+    await page.locator('.luma-card-quote').filter({hasText: /^Change 39 /}).scrollIntoViewIfNeeded();
+    await button(page, 'Save').scrollIntoViewIfNeeded();
+    await enabled(page, 'Save', true, title);
+  }, {viewport: {width: 900, height: 700}});
+
+  await run("after Decline on a provider's prompt whose run goes on the card says Declined, and after Approve of a later prompt of a run that ends declined it says Approved", async (page, title) => {
+    const prompt = value({references: [], patch: null, addresses: []}, {class: 'provider-prompt'});
+    for (const [name, reply, word] of [['Decline', {state: 'running', problem: null}, 'Declined'], ['Approve', {state: 'blocked', problem: 'declined'}, 'Approved']]) {
+      await page.locator('#host').evaluate(host => host.replaceChildren());
+      const later = {...prompt, handoff: `${prompt.handoff}_${name}`};
+      await page.evaluate(([v, r]) => {
+        world.replies.push(r);
+        world.inspect = {state: r.state, problem: r.problem, data: [{kind: 'card', value: {...v, state: 'answered'}}]};
+        world.mount(v);
+      }, [later, reply]);
+      await enabled(page, name, true, title);
+      await button(page, name).click();
+      await has(page, word, title);
+      assert.equal(await page.locator('#host [role=status]').innerText(), word, title);
+    }
+    // The other surface had answered first: the press gets the decision that stands, which the card cannot name.
+    await page.locator('#host').evaluate(host => host.replaceChildren());
+    await page.evaluate(() => { world.inspect = undefined; world.replies.push({state: 'denied', problem: 'declined', repeated: true}); });
+    await mount(page, value({references: [], patch: null}));
+    await enabled(page, 'Approve', true, title);
+    await button(page, 'Approve').click();
+    await has(page, 'Answered', title);
+    assert.equal(await page.locator('#host [role=status]').innerText(), 'Answered', title);
+  });
+
+  await run('a press that is refused with stale_revision, limit_reached or coordinator_offline leaves the card open with its buttons and says what Luma reported', async (page, title) => {
+    for (const problem of ['stale_revision', 'limit_reached', 'coordinator_offline']) {
+      await page.locator('#host').evaluate(host => host.replaceChildren());
+      const open = value({references: [], patch: null, addresses: [], control: 'save-discard'}, {class: 'save'});
+      await page.evaluate(([v, code]) => {
+        world.replies.push({state: 'blocked', problem: code});
+        world.inspect = {state: 'blocked', problem: code, data: [{kind: 'card', value: v}]};
+        world.mount(v);
+      }, [open, problem]);
+      await enabled(page, 'Save', true, title);
+      await button(page, 'Save').click();
+      await has(page, problem, title);
+      await enabled(page, 'Save', true, title);
+      await enabled(page, 'Discard', true, title);
+      assert.ok(!(await text(page)).includes('Answered'), title);
+    }
+  });
+
+  await run('an entry that stands in two Universes is offered once for each, and the two rows have different keys', async (page, title) => {
+    const entry = (universe, name) => {
+      const made = hit('entry_1', {universe: name});
+      made.reference = {...made.reference, kind: 'universe-entry', universe};
+      return made;
+    };
+    await page.evaluate(candidates => { world.found.entry_1 = {state: 'ambiguous', item: null, candidates}; }, [entry('uni_work', 'Work'), entry('uni_home', 'Home')]);
+    await page.evaluate(() => { world.reference.preview({...world.ref('entry_1'), kind: 'universe-entry'}, {client: world.client}); });
+    await page.waitForFunction(() => document.querySelectorAll('dialog [role=listitem]').length === 2);
+    const keys = await page.locator('dialog [role=listitem]').evaluateAll(rows => rows.map(row => row.dataset.key));
+    assert.equal(new Set(keys).size, 2, title);
+    assert.ok(keys[0].includes('uni_work') && keys[1].includes('uni_home') && keys.every(key => key.includes('ws_1')), title);
+  });
+
+  await run('with the real list the picker shows its hits and the preview its candidates in a box of bounded height', async (page, title) => {
+    const hits = Array.from({length: 12}, (_, index) => hit(`note_${index}`));
+    await page.evaluate(found => {
+      world.searches[''] = found;
+      world.searches.two = found.slice(0, 2);
+      world.found.old = {state: 'ambiguous', item: null, candidates: found.slice(0, 2)};
+      const anchor = document.createElement('button'); document.querySelector('#host').append(anchor);
+      world.picker = world.reference.picker({client: world.client, anchor, onPick: () => {}});
+      world.picker.open();
+    }, hits);
+    const rows = page.locator('dialog [role=listitem]');
+    const bounded = async () => page.locator('.luma-reference-list').evaluate(box => box.clientHeight > 0 && box.clientHeight <= 360);
+    await rows.first().waitFor({timeout: 5000}).catch(() => assert.fail(title));
+    assert.ok(await bounded(), title);
+    await page.evaluate(() => world.picker.open('two'));
+    await page.getByRole('button', {name: 'Clear search'}).waitFor({timeout: 5000});
+    await page.waitForFunction(() => document.querySelectorAll('dialog [role=listitem]').length === 2);
+    await page.evaluate(() => { world.picker.close(); world.reference.preview(world.ref('old'), {client: world.client}); });
+    await page.waitForFunction(() => document.querySelectorAll('dialog [role=listitem]').length === 2);
+    assert.ok(await bounded(), title);
+  }, {viewport: {width: 900, height: 700}, real: true});
+
+  await run('a preview that closes because its element left the page does not scroll the window', async (page, title) => {
+    await page.evaluate(() => {
+      const from = document.createElement('button'); document.querySelector('#host').append(from);
+      // The browser's own anchoring would move the page when the button goes.
+      document.documentElement.style.overflowAnchor = 'none';
+      window.scrollTo(0, 500);
+      world.reference.preview(world.ref('a'), {client: world.client, returnTo: from});
+      window.scrollTo(0, 100);
+      document.querySelector('#host').replaceChildren();
+    });
+    await page.waitForFunction(() => !document.querySelector('dialog'));
+    assert.equal(await page.evaluate(() => scrollY), 100, title);
+  }, {viewport: {width: 900, height: 700}});
+
+  await run('an answer from the other surface says Approved after approve and Declined after decline, also while the run goes on', async (page, title) => {
+    for (const [decision, word] of [['approve', 'Approved'], ['decline', 'Declined']]) {
+      await page.locator('#host').evaluate(host => host.replaceChildren());
+      const open = value({references: [], patch: null}, {decision: null});
+      await page.evaluate(([v, d]) => {
+        world.inspect = {state: 'running', problem: null, data: [{kind: 'card', value: {...v, state: 'answered', decision: d}}]};
+        world.mount(v).update({...v, state: 'answered', decision: d});
+      }, [open, decision]);
+      await has(page, word, title);
+      assert.equal(await page.locator('#host [role=status]').innerText(), word, title);
+      // The press that came after it repeats the answer that stood.
+      await page.locator('#host').evaluate(host => host.replaceChildren());
+      const pressed = value({references: [], patch: null}, {decision: null});
+      await page.evaluate(([v, d]) => {
+        world.replies.push({state: 'running', problem: null, repeated: true});
+        world.inspect = {state: 'running', problem: null, data: [{kind: 'card', value: {...v, state: 'answered', decision: d}}]};
+        world.mount(v);
+      }, [pressed, decision]);
+      const other = decision === 'approve' ? 'Decline' : 'Approve';
+      await enabled(page, other, true, title);
+      await button(page, other).click();
+      await has(page, word, title);
+      assert.equal(await page.locator('#host [role=status]').innerText(), word, title);
+    }
+  });
+
+  await run('an answer from the other surface with decision save, or with no decision, says Answered', async (page, title) => {
+    for (const rest of [{decision: 'save'}, {}, {decision: 'later'}]) {
+      await page.locator('#host').evaluate(host => host.replaceChildren());
+      await mount(page, value({references: [], patch: null, control: 'save-discard'}, {class: 'save', state: 'answered', ...rest}));
+      await has(page, 'Answered', title);
+      assert.equal(await page.locator('#host [role=status]').innerText(), 'Answered', title);
+    }
   });
 
   await run('the card fits a narrow window and keeps its controls reachable by keyboard', async (page, title) => {

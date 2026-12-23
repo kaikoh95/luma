@@ -23,6 +23,7 @@
 .luma-card :focus-visible,.luma-card:focus-visible,.luma-reference :focus-visible,.luma-reference-chip:focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
 .luma-card-status{font-weight:600;margin-top:8px!important}
 .luma-reference{width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
+.luma-reference-list{height:min(360px,50dvh)}
 .luma-reference-row{display:block;width:100%;text-align:left;border-radius:10px;margin:4px 0}
 .luma-reference-row span{display:block;font-weight:400;color:var(--dim,#6d746f)}
 @media (pointer:coarse){.luma-card-button{min-height:44px}}

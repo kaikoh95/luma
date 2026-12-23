@@ -10,6 +10,10 @@ const WORDS = {press: [['approve', 'Approve'], ['decline', 'Decline']], 'save-di
 const REFUSALS = new Set(['decline', 'discard']);
 // Answers after which nothing is recorded, so the buttons come back.
 const AGAIN = {needs_person: 'Open Luma on the coordinator to approve', busy: 'Luma is busy. Try again.'};
+// On the surface that pressed, the card says what it sent, whatever state the run is in.
+const SENT = {approve: 'Approved', decline: 'Declined', save: 'Saved', discard: 'Discarded', choose: 'Chosen', answer: 'Sent'};
+// The decision another surface gave. A save is not named: the card cannot know whether it went through.
+const DECIDED = {approve: 'Approved', decline: 'Declined', choose: 'Chosen', answer: 'Sent', discard: 'Discarded'};
 const STANDS = {answered: 'Answered', withdrawn: 'Withdrawn', expired: 'Expired', replaced: 'Replaced by a newer request'};
 
 export const unknownFields = card => Object.keys(card).filter(name => !KNOWN.has(name));
@@ -102,7 +106,7 @@ function jump(host, target) {
 function drawn({document, node, content, status, options, held}, first) {
   const make = (tag, className, text) => element(document, tag, className, text);
   let value = first, seen = new Set(), ended = false, out = false, over = false, disposed = false, turn = 0;
-  let buttons = [], watchers = [], answerText = null;
+  let buttons = [], watchers = [], answerText = null, lost = null;
 
   // Calls back once, when the end of a quote has been in view.
   const watch = (sentinel, done) => {
@@ -139,7 +143,6 @@ function drawn({document, node, content, status, options, held}, first) {
       return;
     }
     const files = new Map(card.files.map(file => [file.name, file]));
-    const quotes = [];
 
     // A QUOTE, inline or, where it is named in files, opened from the card.
     const quote = (text, name, what = 'text') => {
@@ -150,7 +153,6 @@ function drawn({document, node, content, status, options, held}, first) {
       if (!file) {
         block.append(document.createTextNode(text), sentinel);
         box.append(block);
-        quotes.push(sentinel);
         return box;
       }
       const line = make('p', 'luma-card-file', `${file.name}, ${sizeText(file.bytes)} `);
@@ -159,7 +161,7 @@ function drawn({document, node, content, status, options, held}, first) {
         block.classList.add('luma-card-long');
         block.tabIndex = 0;
         const parsed = what === 'value' ? structured(text) : null;
-        block.append(parsed === null ? document.createTextNode(text) : lines(parsed, name), sentinel);
+        block.append(parsed === null ? document.createTextNode(text) : lines(parsed, name, false), sentinel);
         box.append(block);
         watch(sentinel, () => seen.add(file.name));
       });
@@ -168,13 +170,16 @@ function drawn({document, node, content, status, options, held}, first) {
       return box;
     };
     // An object as lines of name and value.
-    const lines = (object, path) => {
+    // Inside an opened long text the box itself is the quote, so its strings carry no end mark of their own.
+    const lines = (object, path, quoted = true) => {
+      if (typeof object === 'string' && quoted) return quote(object, path);
       if (object === null || typeof object !== 'object') return make('span', 'luma-card-value', String(object));
+      const entries = Object.entries(object);
+      if (!entries.length) return make('span', 'luma-card-value', 'None');
       const list = make('dl', 'luma-card-lines');
-      for (const [name, item] of Object.entries(object)) {
+      for (const [name, item] of entries) {
         const inner = make('dd');
-        inner.append(typeof item === 'string' && path && files.has(`${path}.${name}.txt`)
-          ? quote(item, `${path}.${name}`) : lines(item, path && `${path}.${name}`));
+        inner.append(lines(item, `${path}.${name}`, quoted));
         list.append(make('dt', '', name), inner);
       }
       return list;
@@ -207,7 +212,7 @@ function drawn({document, node, content, status, options, held}, first) {
     if (card.text !== null) part('Text', quote(card.text, 'text'));
     for (const field of card.fields) {
       const parsed = files.has(`fields.${field.name}.txt`) ? null : structured(field.value);
-      part(field.name, parsed === null ? quote(field.value, `fields.${field.name}`, 'value') : lines(parsed, ''));
+      part(field.name, parsed === null ? quote(field.value, `fields.${field.name}`, 'value') : lines(parsed, `fields.${field.name}`));
     }
     if (card.patch) {
       const change = part('Change');
@@ -215,7 +220,7 @@ function drawn({document, node, content, status, options, held}, first) {
       card.patch.changes.forEach((item, index) => change.append(lines(item, `patch.changes.${index}`)));
     }
     if (card.files.length) row('Long text', card.files.map(file => `${file.name}, ${sizeText(file.bytes)}`).join('\n'));
-    for (const name of unknownFields(card)) part(name, lines(card[name], ''));
+    for (const name of unknownFields(card)) part(name, lines(card[name], name));
 
     let referenceSize = null;
     if (card.references.length) {
@@ -258,14 +263,10 @@ function drawn({document, node, content, status, options, held}, first) {
     row(null, `Expires ${new Date(card.expires).toLocaleString()}`);
 
     if (!over) controls(card, quote);
-    // The end of every inline quote, or of the card's content where it has none.
-    if (!quotes.length) {
-      const sentinel = make('span', 'luma-card-end');
-      content.append(sentinel);
-      quotes.push(sentinel);
-    }
-    let left = quotes.length;
-    for (const sentinel of quotes) watch(sentinel, () => { if (--left === 0) ended = true; });
+    // The end of the last inline quote in reading order, or of the card's content where it has none.
+    let last = [...content.querySelectorAll('.luma-card-end')].at(-1);
+    if (!last) content.append(last = make('span', 'luma-card-end'));
+    watch(last, () => { ended = true; });
     enable();
   }
 
@@ -294,15 +295,6 @@ function drawn({document, node, content, status, options, held}, first) {
     content.append(bar);
   }
 
-  // The decision that stands, as a RESULT says it.
-  const outcome = result => {
-    const saving = value.card?.control === 'save-discard';
-    if (result.problem === 'expired') return 'Expired';
-    if (result.problem === 'declined' || (result.state === 'denied' && !result.problem)) return saving ? 'Discarded' : 'Declined';
-    if (result.state === 'stopped') return 'Stopped';
-    if (result.problem) return `Answered. Luma reports ${result.problem}.`;
-    return saving ? 'Saved' : {answer: 'Sent', choose: 'Chosen'}[value.card?.control] ?? 'Approved';
-  };
   const finish = text => {
     over = true;
     for (const {made} of buttons) made.remove();
@@ -311,11 +303,12 @@ function drawn({document, node, content, status, options, held}, first) {
     say(text);
   };
 
-  async function redraw() {
-    const result = await options.client.call('inspect', {handoff: value.handoff});
-    const next = result.data?.find(item => item.kind === 'card')?.value;
+  const inspect = async () => (await options.client.call('inspect', {handoff: value.handoff}))
+    .data?.find(item => item.kind === 'card')?.value;
+
+  async function redraw(next) {
     if (disposed) return;
-    if (!next) return finish(outcome(result));
+    if (!next) return finish('Closed');
     if (held.get(value.handoff)?.node === node) held.delete(value.handoff);
     held.set(next.handoff, {node});
     value = next;
@@ -333,10 +326,27 @@ function drawn({document, node, content, status, options, held}, first) {
       const result = await press(value, decision, {client: options.client, open: options.open, choice,
         text: decision === 'answer' ? answerText.value : null, shown: shownList(value.card, seen)});
       if (disposed || decision === 'open') return;
-      if (result.problem === 'card_changed') await redraw();
+      // An answer that stood already is this surface's own only where it repeats one whose reply was lost.
+      let word = SENT[decision];
+      if (result.repeated && lost !== decision) {
+        const stood = await inspect();
+        if (disposed) return;
+        word = stood ? standing(stood) : 'Answered';
+      }
+      if (result.problem === 'card_changed') await redraw(await inspect());
       else if (AGAIN[result.problem]) say(AGAIN[result.problem]);
-      else finish(outcome(result));
+      else if (result.problem === 'expired') finish('Expired');
+      else if (!result.problem) finish(word);
+      else {
+        // A refusal records nothing and leaves the card open. The card itself says which of the two it was.
+        const next = await inspect();
+        if (disposed) return;
+        if (next?.state !== 'open') finish(next && next.state !== 'answered' ? standing(next) : word);
+        else if (next.digest !== value.digest) await redraw(next);
+        else say(`Luma reports ${result.problem}.`);
+      }
     } catch (error) {
+      if (error.code === 'unreachable') lost = decision;
       if (!disposed) say(error.code === 'unreachable' ? 'No answer from Luma. Try again.' : 'Luma could not answer. Try again.');
     } finally {
       out = false;
@@ -348,13 +358,9 @@ function drawn({document, node, content, status, options, held}, first) {
   function stands() {
     over = true;
     draw();
-    say(STANDS[value.state] ?? 'Closed');
-    if (value.state !== 'answered') return;
-    const mine = turn;
-    options.client.call('inspect', {handoff: value.handoff})
-      .then(result => { if (!disposed && mine === turn && result.state !== 'waiting') say(outcome(result)); })
-      .catch(() => {});
+    say(standing(value));
   }
+  const standing = card => (card.state === 'answered' && DECIDED[card.decision]) || (STANDS[card.state] ?? 'Closed');
 
   if (value.state === 'open') draw();
   else stands();
@@ -366,6 +372,8 @@ function drawn({document, node, content, status, options, held}, first) {
       // An outcome that is shown stays: the state only repeats it.
       if (over && next.digest === value.digest) { value = next; return; }
       value = next;
+      // While a press is out its reply says what happened, so that it is announced once.
+      if (out) return;
       if (value.state !== 'open') return stands();
       over = false;
       draw();
