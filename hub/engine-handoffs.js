@@ -89,7 +89,8 @@ export function createHandoffs({clock,access,presence,newId}){
     let proofClass='none'
     if(requester.kind!=='connection' && fromConnection(asked.requester)){
       if(channel.proof!==surfaces[requester.kind].proof) return refuse('needs_person')
-      const present=presence.check(channel)
+      // The port hears what is answered, so that a proof given for one card counts for no other.
+      const present=presence.check(channel,{handoff,digest,decision})
       if(!present.ok) return refuse('needs_person')
       proofClass=present.proofClass
     }
