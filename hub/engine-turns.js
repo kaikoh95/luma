@@ -193,7 +193,7 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
           unwritten=settled('refused',{usage,partial})
           const wait=answer.retryAfter
           if(wait>LONGEST_WAIT){
-            RUN.event('limited',{until:clock.now()+wait})
+            RUN.event('progress',{until:clock.now()+wait})
             return end('blocked','limit_reached')
           }
           if(!Number.isFinite(wait) || usage) return end('failed','busy')

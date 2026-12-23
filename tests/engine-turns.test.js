@@ -278,7 +278,7 @@ test('a rate limit that asks for more than two minutes blocks the step',async()=
   const end=await h.go()
   assert.equal(h.seen.length,1)
   assert.deepEqual([end.state,end.code],['blocked','limit_reached'])
-  assert.deepEqual(h.events,[{type:'limited',value:{until:asked+120001}}])
+  assert.deepEqual(h.events,[{type:'progress',value:{until:asked+120001}}])
 
   const within=harness({script:[rateLimit(120000),reply('Hi.')]})
   assert.equal((await within.go()).state,'done')
