@@ -2,6 +2,7 @@
 // A launch is never sent twice: what was lost is looked up, and only the owner starts another attempt.
 import {asks,contractVersion,fromConnection,actor,states} from './engine-contract.js'
 import {canonical,sha} from './engine-identity.js'
+import {levels} from './engine-levels.js'
 
 const holds={enforced:'hard',bounded:'soft',metered:'none'}
 const offline=new Set(['machine_offline','coordinator_offline'])
@@ -94,8 +95,9 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
     if(!catalogue.consented(host,provider)) return no('target_not_granted')
     if(!catalogue.installed(host,provider).ok) return no('unsupported')
 
-    const chosen=routes.choose({purpose:'machine-run',explicit:choice,saved:null,feature:null,role:null,
-      machineOverride:null,rights,dataClass:'usual',
+    const opened=view.run(run)
+    const chosen=routes.choose({purpose:'machine-run',explicit:choice,...levels(view,{action:held.action,chat:opened.chat,
+      automation:opened.automation?.id??null,machine:host,purpose:'machine-run'}),rights,dataClass:'usual',
       size:{bytes:view.text(held.input)?.bytes??0,images:0,audio:0},budget:asks.dispatch,catalogue:list})
     if(!chosen.ok) return no(chosen.code)
     const {route}=chosen
@@ -113,7 +115,6 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
     const inputs=items.map(item=>({id:item.id,revision:item.revision,sha:sha(item.body),name:item.title,
       text:textOf(item)}))
     const {calls,wallMs,outputBytes}=limits.dispatch
-    const opened=view.run(run)
     const launch={v:contractVersion,operation:launchId,run,step,machine:host,provider,connection:route.connection,
       action:held.action,version:held.version,target:held.target,digest:held.digest,requester:refOf(requester),
       actor:actor(requester),workspace:requester.workspace,goal,continuity,inputs,model:route.model,
@@ -127,7 +128,7 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
     const connection=connectionOf(launch.requester)
     const label=connection?view.connection(connection)?.label??null:null
     return {ok:true,launch,changes,
-      entries:[{type:'launch.intended',run,step,operation,launch:journalled,attempt,label}]}
+      entries:[{type:'launch.intended',run,step,operation,launch:journalled,attempt,label,price:route.price??'unpriced'}]}
   }
 
   // No reply says nothing about what happened.

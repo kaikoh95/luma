@@ -305,7 +305,7 @@ test('a child reserves out of its parent, and only its cards count beside it', a
 
 const activityRow={connection:'conn_a',action:'notes.save',target:'note-1',state:'done',receipt:'rcpt_1',route:'direct',
   count:1,address:null}
-const usageRow={requester:ref('conn_a'),run:'run_1',call:'call_1',kind:'turn',input:5,cacheRead:0,output:3,reasoning:0,
+const usageRow={requester:ref('conn_a'),run:'run_1',call:'call_1',kind:'turn',input:5,cacheRead:0,cacheWrite:0,output:3,reasoning:0,
   source:'provider',price:'unpriced'}
 
 // Appends what a function of activity answered to the real journal, at a time of the test's choosing.

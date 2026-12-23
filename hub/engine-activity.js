@@ -4,7 +4,7 @@ import {limits, refusal, states} from './engine-contract.js'
 const day=86400000, minute=60000
 const rowFields='connection action target state receipt route count address'.split(' ')
 const addressFields='domain digest length'.split(' ')
-const usageFields='requester run call kind input cacheRead output reasoning source price'.split(' ')
+const usageFields='requester run call kind input cacheRead cacheWrite output reasoning source price'.split(' ')
 const routes=['direct','relay','hosted','bridge','none']
 const usageKinds=['turn','retry','child','learning','provider']
 // The route of a row, from the via of the admission.

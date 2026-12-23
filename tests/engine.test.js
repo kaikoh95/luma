@@ -1032,6 +1032,48 @@ test('a stop between the Save and its effect leaves no open draft without a card
   assert.deepEqual([draftsOf(own),open(own).length],[0,0])
 })
 
+test('a commit of a connection\'s draft that was paused and then stopped gives the draft its card back under a new handoff ID',async()=>{
+  // With the connection's notes.save waiting the commit stands in its run, and without it in a run of the owner.
+  for(const asked of [true,false]){
+    const store=createStore({clock:doubles({lib}).ports.clock})
+    let commit=null, pausing=null, w=null
+    w=world({store:{...store,open:()=>store.open(),close:()=>store.close(),append(given){
+      // The pause is sent while the press is being written, so it comes before the effect.
+      const reserved=given.entries.find(entry=>entry.type==='operation.reserved' && entry.action==='notes.save'
+        && entry.origin==='commit')
+      if(reserved && !pausing){ commit=reserved.operation; pausing=byApp(w,'pause',commit) }
+      return store.append(given)
+    }}})
+    if(asked) await saveByAgent(w)
+    else await w.start('agent','notes.draft.change',change)
+    const [first]=saveCards(w)
+    await w.press(first.id,'save')
+    await pausing
+    await idle()
+    const {run}=w.view.operation(commit)
+    assert.deepEqual([w.view.run(run).state,w.note(),saveCards(w).length],['blocked',null,0],'paused before the effect')
+    await byApp(w,'stop',commit)
+    await idle()
+    assert.equal(w.view.run(run).state,'stopped')
+    assert.equal(w.note(),null)
+    assert.equal(draftsOf(w),1)
+    assert.equal(saveCards(w).length,1)
+    assert.notEqual(saveCards(w)[0].id,first.id)
+    assert.equal(w.view.draft(w.view.rows('drafts')[0].id).closed,null)
+  }
+  // The owner's own draft goes with its run, as at a plain stop.
+  const own=world()
+  const first=await own.start('app','notes.draft.change',change,{review:true})
+  const id=own.view.rows('drafts')[0].id
+  await Promise.all([own.press(first.waiting.handoff,'save'),byApp(own,'pause',first.ids.operation)])
+  await idle()
+  assert.deepEqual([own.view.run(first.ids.run).state,own.note(),draftsOf(own)],['blocked',null,1],'paused before the effect')
+  await byApp(own,'stop',first.ids.operation)
+  await idle()
+  assert.equal(own.view.run(first.ids.run).state,'stopped')
+  assert.deepEqual([own.view.draft(id).closed,own.note(),draftsOf(own),open(own).length],['discarded',null,0,0])
+})
+
 for(const review of [false,true]) test(`a stop behind every append of an owner's change${review?' under review':''} leaves no draft over`,async()=>{
   for(let n=1;n<=8;n++){
     const at=`review ${review}, append ${n}`
@@ -4294,3 +4336,71 @@ for(const [kind,outcomes] of Object.entries(STOPPED_AT_UNKNOWN))
     for(const outcome of Object.keys(outcomes)) got[outcome]=await stoppedAtUnknown(kind,outcome)
     assert.deepEqual(got,outcomes)
   })
+
+// The real access and card parts over the doubles, with one connection on record: what a revocation ends is then in the journal.
+async function hosting(options={}){
+  const d=doubles({lib})
+  const access=createAccess({clock:d.ports.clock,registry:d.ports.registry,authority:d.ports.authority,bridge:d.parts.bridge})
+  const handoffs=createHandoffs({clock:d.ports.clock,access,presence:d.ports.presence,newId:d.ports.newId})
+  const w=world({d,parts:{access,handoffs},...options})
+  const record={...heldRecord,id:agent.id,holds:[]}
+  await w.journal.transact(()=>({entries:[{epoch:d.ports.authority.epoch(),workspace,account,run:null,step:null,
+    operation:null,requester:{kind:'coordinator',id:machine,account,machine,grant:'none',origin:'none'},
+    type:'connection',record}]}),{flush:true,lane:'owner'})
+  const revoke=()=>d.ports.authority.revoke({id:'rev-1',connection:agent.id,to:'ended',reason:'owner'})
+  return Object.assign(w,{revoke})
+}
+
+test('applying writes a pending revocation through the engine: the waiting card is withdrawn, its run is blocked with the code of the connection, a running one gets its signal and the bridge closes',async()=>{
+  const w=await hosting()
+  let signal=null
+  w.d.set('turns.run',async RUN=>{ signal=RUN.signal; return hanging() })
+  const running=await ask(w,'agent',{wait:0})
+  // The answer waits for the turn, which goes on: it is not waited for.
+  approve(w,running).catch(()=>{})
+  await idle()
+  const waiting=await w.start('agent','notes.rename',change)
+  w.revoke()
+  assert.equal(signal.aborted,false)
+  assert.equal(await w.engine.applying({requester:app}),null)
+  await idle()
+  assert.equal(w.view.handoff(waiting.waiting.handoff).state,'withdrawn')
+  assert.deepEqual([w.view.run(waiting.ids.run).state,w.view.run(waiting.ids.run).reason],['blocked','ended'])
+  assert.equal(signal.aborted,true)
+  assert.ok(closes(w).some(([which,reason])=>which.connection===agent.id && reason==='ended'))
+  assert.equal(w.view.connection(agent.id).base,'ended')
+})
+
+test('applying with first: a tombstone that first adds counts in the same append, and the answer is what first gave',async()=>{
+  const w=await hosting()
+  const waiting=await w.start('agent','notes.rename',change)
+  const before=w.journal.after(waiting.ids.run,0).length
+  const given=await w.engine.applying({requester:app,first:view=>{
+    assert.equal(view.connection(agent.id).base,'active')
+    w.revoke()
+    return [agent.id]
+  }})
+  assert.deepEqual(given,[agent.id])
+  assert.equal(w.view.run(waiting.ids.run).state,'blocked')
+  const written=w.journal.after(waiting.ids.run,0).slice(before)
+  assert.ok(written.some(entry=>entry.type==='handoff.closed'))
+})
+
+test('applying with nothing pending writes nothing, and after close it is refused with coordinator_offline',async()=>{
+  const w=await hosting()
+  const bytes=w.store.bytes().length
+  assert.equal(await w.engine.applying({requester:app}),null)
+  assert.equal(w.store.bytes().length,bytes)
+  w.engine.close()
+  await assert.rejects(w.engine.applying({requester:app}),error=>error.code==='coordinator_offline')
+})
+
+test('applying of an owner surface goes in lane owner',async()=>{
+  const lanes=[]
+  const w=await hosting({lanes})
+  for(const requester of [app,portal]){
+    lanes.length=0
+    await w.engine.applying({requester})
+    assert.deepEqual(lanes,['owner'])
+  }
+})

@@ -566,13 +566,18 @@ export function leftOpen(print,wait=10000){
 // main returned. Without these listeners Node would print such an error's message and absolute paths.
 export async function script(args,world={}){
   const full=withDefaults(world),{print}=full
-  let result,uncaught=false
+  let result,uncaught=false,stopped=false
   process.on('exit',()=>{
     const when=atWork.name?'while '+atWork.name+' ran':'before the run was over'
     if(result===undefined) print('The process ended '+when+'. Nothing was written.')
     // Decided here and not where main returns, because what a module left behind may end the process with code 0, and
     // an error that nothing caught may arrive after main returned. Such an error always ends the command with 1.
-    process.exitCode=uncaught?1:result??1
+    process.exitCode=uncaught||stopped?1:result??1
+  })
+  // A library may take these signals itself, close what it opened and let the pass go on.
+  for(const signal of ['SIGTERM','SIGHUP']) process.on(signal,()=>{
+    stopped=true
+    process.exit(1)
   })
   for(const event of ['uncaughtException','unhandledRejection']) process.on(event,error=>{
     uncaught=atWork.uncaught=true

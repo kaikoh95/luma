@@ -1,0 +1,212 @@
+// Contract 5.6, part 4: what a connection may do, did and lost, in the words that both surfaces and the approval
+// page share. Pure: it reads what it is given and writes nothing. Nothing here is cut.
+import {createRegistry, toolRows} from './action-registry.js'
+import {todayRows} from './action-rows-today.js'
+import {actorKey, limits as usualLimits, scopes as allScopes} from './engine-contract.js'
+
+const hour=3600000, day=24*hour
+const ENDED_STAYS=30*day, ACTIVITY_KEPT=usualLimits.activityDays*day
+// The registry of engine-parts: what a grant records comes from all its rows.
+const registry=createRegistry([...toolRows,...todayRows])
+
+const WORDS={
+  status:'Check and stop its own requests',
+  ask:'Ask Luma, and work with files in its own chat',
+  'machines:read':'See machines, their apps and shortcuts',
+  'devices:propose':'Propose actions on a machine, each one for your approval',
+  'interactive:propose':'Propose browser, Beam and app tasks that you start',
+  'tasks:run':'Run tasks with a provider on a machine',
+  'notes:read':'Read notes and diagrams',
+  'notes:draft':'Draft notes and changes to them',
+  'notes:write':'Save notes',
+  'media:read':'Read recordings and transcripts',
+  'web:read':'Read web pages',
+  'owner_chats:read':'Read your own chats',
+  'automation:read':'Read automations',
+  'automation:draft':'Draft and check automations',
+  'automation:run':'Run automations',
+  'universe:read':'Read Universes'
+}
+const NEEDS={'machines:read':'targets','devices:propose':'targets','interactive:propose':'targets','tasks:run':'providers',
+  'automation:run':'targets','universe:read':'targets'}
+const RECOMMENDED=['ask','machines:read']
+const DOORS={local:'A program on that computer',paired:'A program on a paired computer',hosted:'A hosted agent'}
+const EVERY_PROGRAM='Every program of this user on this computer can use this access.'
+const OWN_PROVIDER='What the agent reads goes on to its own provider.'
+const OWN_NETWORK='An agent with its own network access can send out whatever it was allowed to read.'
+const SHELL='Running tasks is the same as a shell as this user, with Luma’s own data folder.'
+
+const unique=items=>[...new Set(items)]
+const machineName=(machines,id)=>machines.find(machine=>machine.id===id)?.name??id
+// A local record names the coordinator, whatever its device says.
+const machineOf=(record,machines)=>{
+  const found=machines.find(machine=>record.door==='local'?machine.here:machine.id===record.device)
+  return {id:found?.id??record.device,name:found?.name??record.device}
+}
+
+// The words of one scope with everything that it names.
+function words(scope,named,machines){
+  const list=value=>value===undefined || value==='none' || value==='all'?[]:[...value]
+  const items=[
+    ...list(named.targets).map(id=>machineName(machines,id)),
+    ...list(named.providers).map(item=>{
+      const [machine,provider]=typeof item==='string'?item.split('/'):[item.machine,item.provider]
+      return `${provider} on ${machineName(machines,machine)}`
+    }),
+    ...list(named.universes),...list(named.automations)
+  ]
+  const text=WORDS[scope]??scope
+  return items.length?`${text}: ${items.join(', ')}`:text
+}
+const accessOf=(record,machines)=>record.scopes.map(grant=>words(grant.scope,grant,machines))
+
+// What rights can do, one text for each scope. Providers, universes and automations stand with their own scope.
+function rightsWords(rights,machines){
+  const extra={'tasks:run':'providers','universe:read':'universes','automation:run':'automations'}
+  return allScopes.filter(scope=>rights.scopes.has(scope)).map(scope=>words(scope,
+    {targets:rights.targets.get(scope),...extra[scope]?{[extra[scope]]:rights[extra[scope]]}:{}},machines))
+}
+
+function limitsText(record){
+  const held=record.limits
+  const of=name=>({...usualLimits[name],...held[name]})
+  const one=name=>held[name]??usualLimits[name]
+  const calls=of('callsPerMinute'), runs=of('runs'), reads=of('held'), cards=of('openCards'), drafts=of('drafts')
+  const web=of('web'), local=of('localOnly'), dispatch=of('dispatch')
+  return [
+    `${record.door==='local'?calls.local:calls[record.door]} calls a minute`,
+    `${runs.each} runs at once`,
+    `${reads.each} held reads`,
+    `${cards.each} open cards`,
+    `${one('raisesPerDay')} cards raised a day`,
+    `${one('asksPerDay')} asks a day`,
+    `${drafts.open} open drafts of ${drafts.bytes} bytes in all`,
+    `${web.fetches} web pages, ${web.addresses} new addresses and ${web.bytes} bytes a day`,
+    `${local.dayMs/60000} minutes of local work a day and ${local.askMs/1000} seconds an ask`,
+    `${dispatch.calls} calls, ${dispatch.wallMs/60000} minutes and ${dispatch.outputBytes} bytes of output in one run`
+  ].join('; ')
+}
+
+const reportedOf=record=>record.reportedName===record.label?null:record.reportedName
+
+export function grantLines(record,{machines,gates,union}){
+  const line=(label,text)=>({label,text})
+  const reported=reportedOf(record)
+  const lines=[
+    line('Label',reported===null?record.label:`${record.label} (the agent calls itself ${reported})`),
+    line('Machine',machineOf(record,machines).name),
+    line('Door',DOORS[record.door]),
+    ...accessOf(record,machines).map(text=>line('Access',text)),
+    line('Limits',limitsText(record))
+  ]
+  if(union){
+    const own=accessOf(record,machines)
+    const others=rightsWords(union,machines).filter(text=>!own.includes(text))
+    lines.push(line('Together',`All connections of this computer together: ${[...own,...others].join('; ')}`))
+  }
+  lines.push(line('Who can use it',EVERY_PROGRAM),line('What it reads',OWN_PROVIDER),line('Without Luma',OWN_NETWORK))
+  if(record.scopes.some(grant=>grant.scope==='tasks:run')) lines.push(line('Shell',SHELL))
+  lines.push(...gates.sentences().map(text=>line('Note',text)))
+  return lines
+}
+
+// The copied line, in the four forms of plan 12, Install. It holds the program, the file and the label.
+function copied({node,script},label){
+  const args=[script,'--as',label]
+  const quoted=word=>`'${word.replaceAll("'",`'\\''`)}'`
+  return {
+    claude:['claude mcp add --scope user luma --',...[node,...args].map(quoted)].join(' '),
+    codex:`[mcp_servers.luma]\ncommand = ${JSON.stringify(node)}\nargs = ${JSON.stringify(args)}`,
+    gemini:JSON.stringify({mcpServers:{luma:{command:node,args}}},null,2),
+    other:JSON.stringify({name:'luma',command:node,args},null,2)
+  }
+}
+
+// A hit is a refused row that kept its code: a limit, a budget or a route with no price (Contract L).
+function hitsOf(entries){
+  const hits=new Map()
+  for(const {at,kind,row} of entries){
+    if(kind!=='refused' || !row.code) continue
+    const start=at-at%hour, name=`${start} ${row.code}`
+    hits.set(name,{code:row.code,hour:start,count:(hits.get(name)?.count??0)+row.count})
+  }
+  return [...hits.values()].sort((a,b)=>a.hour-b.hour).slice(-24)
+}
+
+const newActionsOf=record=>unique(record.scopes.flatMap(grant=>registry.actions
+  .filter(row=>(row.scope===grant.scope || row.second===grant.scope) && !grant.actions.includes(row.id))
+  .map(row=>row.id)))
+
+export function agentRows({view,access,now,machines,served,seen,live,launcher,gates,signedIn}){
+  const activity=view.activity().filter(entry=>entry.kind!=='usage' && entry.at>=now-ACTIVITY_KEPT)
+  const records=view.connections()
+  const rows=[]
+  for(const record of records){
+    const {id}=record
+    const own=activity.filter(entry=>entry.row.connection===id)
+    const lastUse=own.length?Math.max(...own.map(entry=>entry.at)):null
+    // A record holds no time of its end, so the last sign of it counts.
+    if(record.base==='ended' && now-Math.max(lastUse??0,record.approved?.at??0)>ENDED_STAYS) continue
+    const key=actorKey({kind:'connection',id})
+    const {state,code}=access.stateOf(view,id)
+    const here=record.door==='local'
+    rows.push({
+      connection:id, label:record.label, reported:reportedOf(record), machine:machineOf(record,machines),
+      door:record.door, state, code, holds:record.holds, access:accessOf(record,machines), scopes:record.scopes,
+      limits:record.limits, revision:record.grantRevision,
+      route:own.findLast(entry=>['direct','relay'].includes(entry.row.route))?.row.route??null,
+      lastUse, waiting:view.waiting({connection:id}).length, running:view.running(key).length, hits:hitsOf(own),
+      tools:!served[id] || !live[id]?'unknown':served[id]===live[id]?'current':'old',
+      reached:Boolean(seen[id]) || own.length>0,
+      newActions:newActionsOf(record),
+      lines:here && state!=='ended'?copied(launcher(),record.label):null,
+      approved:record.approved?{at:record.approved.at,surface:record.approved.surface}:null
+    })
+  }
+
+  // What the active connections of one machine can do together. One connection alone has no union to show.
+  const union=machine=>{
+    const active=records.filter(record=>record.door!=='hosted' && machineOf(record,machines).id===machine.id &&
+      access.stateOf(view,record.id).state==='active')
+    if(active.length<2) return []
+    return unique(active.flatMap(record=>rightsWords(access.union(view,record.id),machines)))
+  }
+
+  return {
+    setting:access.settings(view).connections,
+    signedIn,
+    machines:machines.map(machine=>({id:machine.id,name:machine.name,here:machine.here,union:union(machine)})),
+    offers:allScopes.filter(scope=>scope!=='owner' && scope!=='status').map(scope=>(
+      {scope,words:WORDS[scope],needs:NEEDS[scope]??null,recommended:RECOMMENDED.includes(scope)})),
+    rows,
+    sentences:gates.sentences()
+  }
+}
+
+// What a pause, an end or a new setting did to one connection. before holds the operations that ran or waited and
+// the cards that waited, both taken before the change. after is the view behind it.
+export function reportOf({before,after,connection,answer}){
+  const record=answer?.connection??after.connection(connection)
+  const held=kind=>record.holds.some(hold=>hold.kind===kind)
+  const handedOver=({operation})=>after.intents(operation).some(({type,body})=>type==='effect.intended' ||
+    type==='launch.intended' && !after.launch(body.launch.operation)?.withdrawn)
+  const still=new Set(after.waiting({connection}).map(card=>card.handoff))
+
+  const runs=new Set(before.operations.map(row=>row.run))
+  const calls=new Map()
+  for(const {kind,row} of after.activity()) if(kind==='usage' && runs.has(row.run)) calls.set(row.call,row)
+  const sum=name=>[...calls.values()].reduce((total,row)=>total+(Number.isFinite(row[name])?row[name]:0),0)
+
+  const names=rows=>rows.map(row=>row.operation)
+  return {
+    connection, label:record.label,
+    state:record.base!=='active'?record.base:held('restore')?'restored':held('suspension')?'suspended'
+      :held('pause')?'paused':'active',
+    stopped:names(before.operations.filter(row=>!handedOver(row))),
+    withdrawn:before.waiting.map(card=>card.handoff).filter(id=>!still.has(id)),
+    delivered:names(before.operations.filter(handedOver)),
+    spent:{calls:calls.size,input:sum('input'),output:sum('output')},
+    drafts:after.drafts(actorKey({kind:'connection',id:connection})).map(row=>row.draft),
+    goals:[], schedules:[]
+  }
+}

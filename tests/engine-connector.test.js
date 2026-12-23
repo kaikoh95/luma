@@ -70,9 +70,9 @@ function world(){
         at:ports.clock.now()}}])
       await state('running','done')
     }
-    const raise=async()=>{
+    const raise=async(kind='approval')=>{
       const handoff='hand_seed'+n
-      await write([{...at,type:'handoff.raised',handoff,class:'approval',reason:null,target:{kind:'note',id:'n1',revision:null},digest:'sha256:card'+n,
+      await write([{...at,type:'handoff.raised',handoff,class:kind,reason:null,target:{kind:'note',id:'n1',revision:null},digest:'sha256:card'+n,
         card:'text_card'+n,pinned:[],candidates:null,decline:null,prompt:null,expires:ports.clock.now()+limits.cardMs,
         control:'press',private:false,answerers:'owner'}],[textRow('text_card'+n,identity.canonical({title:'Approve this'}))])
       await state('running','waiting')
@@ -376,6 +376,35 @@ test('a card in describe has its handoff and digest',async()=>{
 
   const byHandoff=await api.inspect(app({handoff,wait:0}))
   assert.deepEqual([byHandoff.state,byHandoff.ids.operation,byHandoff.data[0].value.digest],['waiting',made.operation,'sha256:card1'])
+})
+
+test('the value of a card has decision: null while it is open, withdrawn, expired or replaced, and after an answer the one of handoff.answered, for a provider\'s prompt whose run goes on too',async()=>{
+  const {api,seed,write}=world()
+  const card=async handoff=>(await api.inspect(app({handoff,wait:0}))).data[0].value
+
+  const open=await seed()
+  const waiting=await open.raise()
+  assert.strictEqual((await card(waiting)).decision,null)
+  assert.strictEqual((await api.describe(app({}))).data.find(item=>item.kind==='card').value.decision,null)
+
+  for(const how of ['withdrawn','expired','replaced']){
+    const made=await seed()
+    const handoff=await made.raise()
+    await write([{...made.at,type:'handoff.closed',handoff,how}])
+    const seen=await card(handoff)
+    assert.deepEqual([seen.state,seen.decision],[how,null],how)
+  }
+
+  for(const decision of ['approve','decline']){
+    const made=await seed()
+    const handoff=await made.raise('provider-prompt')
+    await write([{...made.at,type:'handoff.answered',handoff,decision,digest:(await card(handoff)).digest,surface:'app',
+      proofClass:'none',by:made.at.requester,choice:null,text:null}])
+    await made.state('waiting','running')
+    const result=await api.inspect(app({handoff,wait:0}))
+    const seen=result.data[0].value
+    assert.deepEqual([result.state,seen.state,seen.decision],['running','answered',decision],decision)
+  }
 })
 
 test('another requester\'s operation and one that does not exist give one answer',async()=>{

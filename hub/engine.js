@@ -187,7 +187,7 @@ export function createEngine({ports,parts}){
     const asked=by.kind==='run'?view.run(by.id)?.requester:null
     return ownerSurface(by) || (asked && (asked.kind==='coordinator' || asked.kind==='web') && asked.origin==='none')?'owner':'usual'
   }
-  async function append(by,fn,{flush=true}={}){
+  async function append(by,fn,{flush=true,lane=laneOf(by)}={}){
     if(closed) throw new Halted('unavailable','coordinator_offline')
     seeEpoch()
     let ended=[], held=new Map(), goOn=new Set()
@@ -203,7 +203,7 @@ export function createEngine({ports,parts}){
       goOn=w.goOn
       raised=w.entries.some(entry=>entry.type==='handoff.raised')
       return {entries:w.entries,changes:w.changes,value:answer}
-    },{flush,lane:laneOf(by)})
+    },{flush,lane})
     // The bridge of a held connection closes after the append that says so, that of a run after its last.
     for(const [connection,state] of held){
       for(const [run,controller] of signals) if(connectionOf(view.run(run).requester)===connection) controller.abort()
@@ -1172,18 +1172,42 @@ export function createEngine({ports,parts}){
   }
 
   // ------------------------------------------------------------------ the end of a turn
-  function usageRows(at,run,operation,entries){
-    const settled=new Map(entries.filter(e=>e.type==='call.settled').map(e=>[e.call,e.usage]))
-    const row=(call,kind,{input,cacheRead,output,reasoning,source})=>
-      ({requester:at.operation(operation).requester,run,call,kind,input,cacheRead,output,reasoning,source,price:'unpriced'})
+  // Contract L: what one row cost, never a bill. A cost that the provider reported goes before every estimate. An
+  // estimate is at the row's price: input holds what was read from and written to a cache, so only the rest of it costs
+  // the input price, and reasoning is part of output.
+  function costOf(price,{input,cacheRead,cacheWrite,output,source,cost},settledAt){
+    if(cost) return {currency:cost.currency,amount:cost.amount,source:'provider',at:settledAt,basis:'reported'}
+    if(price==='unpriced' || source==='unknown') return 'unpriced'
+    // An unknown cache count is not known apart from input, so those tokens cost the input price.
+    const read=cacheRead==='unknown'?0:cacheRead, made=cacheWrite==='unknown'?0:cacheWrite
+    if(![input,read,made,output].every(n=>Number.isSafeInteger(n) && n>=0) || read+made>input) return 'unpriced'
+    const parts=[[input-read-made,price.input],[read,price.cacheRead],[made,price.cacheWrite],
+      [output,price.output]].filter(([count])=>count)
+    if(parts.some(([,each])=>each===null)) return 'unpriced'
+    const million=parts.reduce((sum,[count,each])=>sum+BigInt(count)*BigInt(each),0n)
+    return {currency:price.currency,amount:Number((million+999999n)/1000000n),source:price.source,at:price.at,
+      basis:'estimate'}
+  }
+  // One row for each call and launch of the run that has none. An earlier step may have written it, in this append too,
+  // and this append may hold the settling of a call.
+  function usageRows(at,w,run,operation,entries){
+    const settled=new Map(w.entries.filter(e=>e.type==='call.settled').map(e=>[e.call,e.usage]))
+    const written=new Set([...journal.after(run,0),...w.entries]
+      .filter(e=>e.type==='activity' && e.kind==='usage').map(e=>e.row.call))
+    // An entry of this append has no time yet: it gets that of now.
+    const row=(call,kind,price,usage,settledAt=clock.now())=>{
+      const {input,cacheRead,cacheWrite,output,reasoning,source}=usage
+      return {requester:at.operation(operation).requester,run,call,kind,input,cacheRead,cacheWrite,output,reasoning,source,
+        price:costOf(price,usage,settledAt)}
+    }
     const turns=at.run(run).calls.flatMap(call=>{
       const usage=settled.get(call)??at.call(call).settled?.usage
-      return usage?[row(call,'turn',usage)]:[]
+      return usage && !written.has(call)?[row(call,'turn',at.call(call).price,usage,at.call(call).settled?.at)]:[]
     })
     const launch=at.run(run).launches.findLast(id=>at.launch(id).operation===operation)
     const usage=launch && (entries.find(e=>e.type==='launch.settled')?.usage??at.launch(launch).settled?.usage)
-    const written=usage && journal.after(run,0).some(e=>e.type==='activity' && e.kind==='usage' && e.row.call===launch)
-    return usage && !written?[...turns,row(launch,'provider',usage)]:turns
+    return usage && !written.has(launch)
+      ?[...turns,row(launch,'provider',at.launch(launch).price,usage,at.launch(launch).settled?.at)]:turns
   }
   // The receipt of the turn's own step: the answer is no effect, so it has no proof.
   function answerReceipt(at,operation,end){
@@ -1213,7 +1237,7 @@ export function createEngine({ports,parts}){
     if(end.state==='done' && stored.action==='luma.ask') w.add([{type:'effect.settled',receipt:answerReceipt(at,operation,end)}],where)
     w.move(run,step,end.state,end.code)
     w.add(activity.effect(activityRow(at,stored,end.state,w.stepsOf(run).find(s=>s.index===step).receipt?.id)).entries,where)
-    for(const row of usageRows(at,run,operation,end.entries)) w.add(activity.usage(row).entries,where)
+    for(const row of usageRows(at,w,run,operation,end.entries)) w.add(activity.usage(row).entries,where)
     // A read of the run has no operation of its own, and its row is what its receipt says. A page wrote its row already.
     for(const {receipt} of w.stepsOf(run).filter(s=>!s.required && s.receipt))
       if(!at.operation(receipt.operation))
@@ -2068,6 +2092,12 @@ export function createEngine({ports,parts}){
     const mine={run,step:stored.step,operation:stored.operation}
     for(const id of [run,...running.children])
       if(id===run || ['running','waiting'].includes(at.run(id).state)) w.add([{type:'stop.asked',by:refOf(args.requester)}],{run:id})
+    // A commit that a pause holds before its effect never reaches it, so its draft is settled here as at a plain stop.
+    for(const step of w.stepsOf(run).filter(s=>s.action==='notes.save' && s.state==='blocked' && !s.reason)){
+      const draft=at.draft(inputOf(at.operation(step.operation)).draft)
+      // A card that stands already is not raised a second time.
+      if(draft && !at.waiting({operation:draft.operation}).some(h=>h.class==='save')) stopCommit(at,w,step.operation)
+    }
     // The card of a bridge call closes with its step. The run ends when its launch is settled, and not before.
     for(const handoff of at.waiting({run}).filter(h=>ofBridge(at,h))){
       w.add([{type:'handoff.closed',handoff:handoff.id,how:'stopped'}],{...mine,step:handoff.step})
@@ -2177,9 +2207,30 @@ export function createEngine({ports,parts}){
       return refusalOf({code:'invalid_input',at:shape.at})
     },{flush:false})
   }
+  // Only the host calls this, and it judges nothing. A revocation or a tombstone that nothing has asked about yet is
+  // written here, so that holds() ends its cards and runs in the same append. first may add the tombstone.
+  const applying=({requester:by,first=null})=>append(by,(at,w)=>{
+    const given=first?.(at)??null
+    w.add(access.applying(at).entries)
+    return given
+  })
+  // Contract O: the owner's change of a connection, with a setting beside it where one is given. holds() ends the
+  // cards, runs and bridges of a hold in this same append. It judges no proof, and a refusal writes nothing.
+  // 'host' is a change that Luma makes by itself.
+  const changeConnection=({requester:by,change:given=null,setting=null})=>append(by==='host'?luma:by,(at,w)=>{
+    const answer=given?access.change(at,given):{ok:true,entries:[]}
+    if(!answer.ok) return {ok:false,code:answer.code,at:answer.at}
+    w.add(answer.entries)
+    if(setting!==null){
+      const {name,value}=typeof setting==='boolean'?{name:'connections',value:setting}:setting
+      w.add([{type:'setting',name,value}])
+    }
+    return {ok:true,connection:answer.entries.find(entry=>entry.type==='connection')?.record??null}
+  },{lane:'owner'})
   return Object.freeze({
+    change:changeConnection,
     start,steer:given('steer',steer),pause:given('pause',pause),continue:given('continue',carryOn),stop:given('stop',stop),
-    withdraw:given('withdraw',withdraw),answer:given('answer',answer),reconcile,may,recover,
+    withdraw:given('withdraw',withdraw),answer:given('answer',answer),reconcile,may,applying,recover,
     close(){
       closed=true
       timer?.abort()

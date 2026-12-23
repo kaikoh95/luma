@@ -161,8 +161,16 @@ function claimed (list, field) {
   return all
 }
 
+// Two importers may name different fields of one key. No field has two, and no other importer takes that key whole.
+function claimedParts (list) {
+  const named=list.flatMap(importer=>Object.entries(importer.parts??{}).flatMap(([key, fields])=>fields.map(field=>({importer, key, field}))))
+  const twice=new Set(named.map(({key, field})=>JSON.stringify([key, field]))).size!==named.length
+  if(twice || named.some(({importer, key})=>list.some(other=>other!==importer && other.keys.includes(key)))) throw Error('class_taken')
+}
+
 export async function readToday ({dir, machine='mac', account='owner', workspace='none', importers:list=importers}) {
   const keys=claimed(list, 'keys'), folders=claimed(list, 'folders')
+  claimedParts(list)
   const data=JSON.parse(await readFile(join(dir, 'luma.json'), 'utf8'))
   const take = path => takeFrom(dir, path)
   const rows=[], files=[], unresolved=[]
@@ -182,15 +190,20 @@ export async function readToday ({dir, machine='mac', account='owner', workspace
   return {rows, files, unresolved}
 }
 
-export function writeToday ({rows}) {
-  const out=[], unresolved=[]
-  for(const {today} of importers){
+// parts and asis say which fields of a key the way back into a folder sets, and which keys it leaves as they stand.
+export function writeToday ({rows, importers:list=importers}) {
+  const out=[], unresolved=[], parts={}, asis=[]
+  for(const importer of list){
+    for(const [key, fields] of Object.entries(importer.parts??{})) (parts[key]??=[]).push(...fields)
+    // Only asis is wanted here. The files of a write are the business of who writes the folder.
+    asis.push(...importer.write?.({rows, files:[]}).asis??[])
+    const {today}=importer
     if(!today) continue
     const got=today({rows})
     out.push(...got.rows)
     unresolved.push(...got.unresolved)
   }
-  return {rows:out, unresolved}
+  return {rows:out, unresolved, parts, asis}
 }
 
 async function flushFolder (path) {

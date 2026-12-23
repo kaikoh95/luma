@@ -3,7 +3,8 @@ import {libraryHeader} from './sidebar.js'
 
 export function mediaPanel({state,api,button,small,esc,icon,modal,toast,$,empty,deviceName,when,withAI,handlers,token,refresh,dialog,base='/v1/'}) {
   const native=handlers?.lumaMedia
-  const auth=token?{Authorization:'Bearer '+token}:{}
+  // The key can arrive after the panel is made, so each transfer asks for it.
+  const auth=async()=>{const value=await token?.();return value?{Authorization:'Bearer '+value}:{}}
   const icons={image:'Image',video:'Film',audio:'AudioLines',file:'File',text:'AlignLeft'}
   const tags={all:'All',text:'Text',image:'Images',media:'Audio & video',file:'Files'}
   const MiB=1024*1024
@@ -111,7 +112,7 @@ export function mediaPanel({state,api,button,small,esc,icon,modal,toast,$,empty,
     if(!urls.has(clip.id)){
       const item={controller:new AbortController()}
       urls.set(clip.id,item)
-      item.promise=fetch(base+'clips/'+clip.id,{headers:auth,signal:item.controller.signal}).then(response).then(res=>res.blob()).then(blob=>{
+      item.promise=auth().then(headers=>fetch(base+'clips/'+clip.id,{headers,signal:item.controller.signal})).then(response).then(res=>res.blob()).then(blob=>{
         if(!urls.has(clip.id) || urls.get(clip.id)!==item) throw new Error('Preview closed.')
         item.url=URL.createObjectURL(blob)
         return {url:item.url,blob}
@@ -268,7 +269,7 @@ export function mediaPanel({state,api,button,small,esc,icon,modal,toast,$,empty,
         status('Sharing '+(completed+failures.length+1)+' of '+files.length+'…')
         try {
           if(!file.size || file.size>32*MiB) throw new Error('Choose a nonempty file up to 32 MiB.')
-          await response(await fetch(base+'clips',{method:'POST',body:file,headers:{...auth,
+          await response(await fetch(base+'clips',{method:'POST',body:file,headers:{...await auth(),
             'Content-Type':file.type||'application/octet-stream','X-Luma-Filename':encodeURIComponent(file.name)}}))
           completed++
         } catch(e){failures.push(file.name+' · '+e.message)}

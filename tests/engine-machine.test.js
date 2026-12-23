@@ -743,3 +743,23 @@ test('a record that close() refuses ends the driver and does not throw',async()=
   assert.equal(end.state,'unavailable')
   assert.equal(w.entries('withdrawn').length,0)
 })
+
+test('launch.intended has the price of the chosen route or \'unpriced\', and the LAUNCH that goes to the machine has the bytes of before',async()=>{
+  const price={currency:'USD',source:'synthetic-list',at:T0,input:3000000,cacheRead:null,cacheWrite:null,
+    output:15000000}
+  const run=async over=>{
+    const w=await world({routes:[route(over)]})
+    const launch=await w.intend()
+    const [entry]=w.entries('launch.intended')
+    w.far.script=[w.report()]
+    await w.part.dispatch(w.handle,launch)
+    const sent=w.far.sent.find(message=>message.op==='launch')
+    return {entry,launch,sent:identity.canonical(sent.body.launch)}
+  }
+  const priced=await run({price}), unpriced=await run({price:'unpriced'}), unsaid=await run({price:undefined})
+  assert.deepEqual(priced.entry.price,price)
+  assert.equal(unpriced.entry.price,'unpriced')
+  assert.equal(unsaid.entry.price,'unpriced')
+  assert.equal(priced.sent,unpriced.sent)
+  assert.equal('price' in priced.launch,false)
+})

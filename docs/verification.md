@@ -29,4 +29,4 @@ The [walkthrough](Luma-preview.mp4) shows a local two-step routine. The [dashboa
 
 ## Reproduction
 
-Use the commands in the [main guide](../README.md). To check a running private install service on this Mac without making changes, run `node tests/private-install-smoke.js`. To verify packaged downloads, run `cd releases && shasum -a 256 -c SHA256SUMS`. To record the demo with local Chrome and FFmpeg, run `node scripts/demo.js`. The product mark can be redrawn from the project root with `python3 scripts/orb.py` in an environment with NumPy and Pillow.
+Use the commands in the [main guide](../README.md). The [baseline of today's Luma](../tests/baseline/README.md) says how its figures were taken and how to take them again. To check a running private install service on this Mac without making changes, run `node tests/private-install-smoke.js`. To verify packaged downloads, run `cd releases && shasum -a 256 -c SHA256SUMS`. To record the demo with local Chrome and FFmpeg, run `node scripts/demo.js`. The product mark can be redrawn from the project root with `python3 scripts/orb.py` in an environment with NumPy and Pillow.

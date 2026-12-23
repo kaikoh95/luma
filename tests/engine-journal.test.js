@@ -397,8 +397,8 @@ test('each function of the view answers the fields of the contract and no other'
   fields(run.steers[0], 'text applied at seq')
   assert.deepEqual(view.runByOperation('op_save'), run)
   fields(view.steps('run_1')[0], 'index action title required machine provider inputRevision operation state reason approval attempt receipt data at seq')
-  fields(view.call('call_1'), 'call run step operation at seq purpose route parts transportBytes caps attempt settled')
-  fields(view.launch('op_launch'), 'launch run step operation at seq attempt label settled withdrawn')
+  fields(view.call('call_1'), 'call run step operation at seq purpose route parts transportBytes caps attempt price settled')
+  fields(view.launch('op_launch'), 'launch run step operation at seq attempt label price settled withdrawn')
   fields(view.running(null)[0], 'run operation step actor chat at')
   assert.equal(view.running('machine:m-1').length, 1)
   assert.equal(view.running('connection:conn_b').length, 0)
@@ -568,7 +568,7 @@ test('the forms of an approver, an activity row, a usage row and a pinned route 
   const approver={kind:'coordinator', id:'m-0', surface:'app', proofClass:'os-prompt', card:'hand_1', digest:'card-d', at:3}
   const row={connection:'conn_a', action:'web.read', target:'addr_a', state:'done', receipt:'rcpt_1', route:'direct', count:1,
     address:{domain:'example.test', digest:'d', length:20}}
-  const usageRow={requester:actorRef, run:'run_1', call:'call_1', kind:'turn', input:1, cacheRead:0, output:1, reasoning:0,
+  const usageRow={requester:actorRef, run:'run_1', call:'call_1', kind:'turn', input:1, cacheRead:0, cacheWrite:0, output:1, reasoning:0,
     source:'provider', price:'unpriced'}
   await write(journal, [runOpened(), intended({approver}), head({type:'activity', kind:'effect', row}), head({type:'activity', kind:'usage', row:usageRow}),
     raised({}, {pinned:[{kind:'route', id:'route_1', revision:1, sha:null}]})])
@@ -595,7 +595,7 @@ test('a reservation counts for its actor, whoever stands in the head', async () 
 function samples () {
   const full = receipt({approver:{kind:'coordinator', id:'m-0', surface:'app', proofClass:'os-prompt', card:'hand_1', digest:'c', at:3}})
   const inReceipt = ['receipt.run','receipt.step','receipt.proof','receipt.revision','receipt.evidence','receipt.approver','receipt.target.revision']
-  const usageRow = {requester:actorRef, run:'run_1', call:'call_1', kind:'turn', input:1, cacheRead:0, output:1, reasoning:0,
+  const usageRow = {requester:actorRef, run:'run_1', call:'call_1', kind:'turn', input:1, cacheRead:0, cacheWrite:0, output:1, reasoning:0,
     source:'provider', price:'unpriced'}
   const activityRow = {connection:'conn_a', action:'web.read', target:'addr_a', state:'done', receipt:'rcpt_1', route:'direct',
     count:1, address:{domain:'example.test', digest:'d', length:20}}
@@ -696,7 +696,7 @@ test('activity lists every activity entry, oldest first, with its row as journal
   const {journal}=fresh()
   assert.deepEqual(journal.view.activity(), [])
   const row={connection:'none', action:'luma.status', target:'none', state:'denied', receipt:'none', route:'direct', count:1, address:null}
-  const usageRow={requester:actorRef, run:'run_1', call:'call_1', kind:'turn', input:1, cacheRead:0, output:1, reasoning:0,
+  const usageRow={requester:actorRef, run:'run_1', call:'call_1', kind:'turn', input:1, cacheRead:0, cacheWrite:0, output:1, reasoning:0,
     source:'provider', price:'unpriced'}
   const activity = (kind, value, x) => head({type:'activity', kind, row:value}, x)
   await write(journal, [runOpened()])
@@ -904,5 +904,61 @@ test("with reads queued in a connection's lane, the owner's append that arrives 
   await new Promise(done=>setImmediate(()=>{ owner=job('owner', 'owner'); done() }))
   await Promise.all([...reads, owner])
   assert.ok(order.indexOf('owner')<=2, 'served at place '+order.indexOf('owner'))
+  await journal.close()
+})
+
+// The row forms that Contract J and Contract 4G gain in step 5, as plain data.
+const putRow = (journal, table, value) => write(journal, [], [{table, id:value.id, value}])
+const refusedRow = (journal, table, value, at, what) => assert.rejects(putRow(journal, table, value),
+  error => error.code==='invalid_change' && error.at==='changes.0.value.'+at, what??at)
+
+test('every old check of this file stays as it is and passes, and a row of step 4 without the new fields is taken', async () => {
+  const {journal}=fresh()
+  const text=textRow('text_old','earlier'), upload=four().uploads
+  for(const [table,value] of [['texts',text.value], ['uploads',upload]]){
+    await putRow(journal, table, value)
+    // Taken as it stands: nothing is filled in, and a missing field reads as null.
+    assert.deepEqual(journal.view.row(table, value.id), value, table)
+  }
+  await journal.close()
+})
+
+test('a texts row with a span and text null is taken. One with both, or with a span that lacks a field, is refused with its place', async () => {
+  const {journal}=fresh()
+  const whole={...textRow('prev_op','earlier').value, span:null}
+  const span={start:0, end:3, text:''}, spanned={...whole, text:null, span}
+  for(const value of [whole, spanned, {...whole, text:null}]){
+    await putRow(journal, 'texts', value)
+    assert.deepEqual(journal.view.row('texts', value.id), value)
+  }
+  await refusedRow(journal, 'texts', {...whole, span}, 'text')
+  for(const key of Object.keys(span)){
+    const {[key]:gone, ...rest}=span
+    await refusedRow(journal, 'texts', {...spanned, span:rest}, 'span.'+key)
+    await refusedRow(journal, 'texts', {...spanned, span:{...span, [key]:null}}, 'span.'+key)
+  }
+  await refusedRow(journal, 'texts', {...spanned, span:{...span, extra:1}}, 'span.extra')
+  await refusedRow(journal, 'texts', {...spanned, span:'earlier'}, 'span')
+  await journal.close()
+})
+
+test('a reserved uploads row with the three nulls is taken. One null of the three alone, and three nulls in state open, paused or done, are refused with their place', async () => {
+  const {journal}=fresh()
+  const three=['size','raw','pieces'], none={size:null, raw:null, pieces:null}
+  const full={...four().uploads, sound:null, duration:null, block:null}
+  const reserved={...full, ...none, got:[], state:'reserved', sound:true, duration:12, block:'block-1'}
+  // A reservation that was discarded keeps its nulls, and an upload that was discarded keeps its values.
+  for(const value of [reserved, {...reserved, state:'discarded'}, {...full, state:'discarded'}, full]){
+    await putRow(journal, 'uploads', value)
+    assert.deepEqual(journal.view.row('uploads', value.id), value)
+  }
+  for(const key of three){
+    for(const state of ['open','paused','done','discarded']) await refusedRow(journal, 'uploads', {...full, state, [key]:null}, key, state+' '+key)
+    // In a reserved row the place is the first of the three that holds a value.
+    await refusedRow(journal, 'uploads', {...full, state:'reserved', [key]:null}, three.find(name=>name!==key), 'reserved '+key)
+  }
+  for(const state of ['open','paused','done']) await refusedRow(journal, 'uploads', {...full, ...none, state}, 'size', state)
+  await refusedRow(journal, 'uploads', {...full, state:'reserved'}, 'size', 'reserved with values')
+  for(const key of ['sound','duration','block']) await refusedRow(journal, 'uploads', {...full, [key]:{}}, key)
   await journal.close()
 })

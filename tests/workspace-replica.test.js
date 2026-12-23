@@ -596,16 +596,59 @@ test('an entry that is refused for good is shown as refused, is not sent again, 
   assert.equal(replica.state('a'),'on your coordinator')
 })
 
-test('another line: a held delete goes out with on null',async()=>{
+test('another line: a held delete goes out again with on null and with the title and the text of its on in fields',async()=>{
+  // The held row came by the feed, or the copy made it from a receipt and no feed came since.
+  for(const early of [false,true]){
+    const {replica,world}=await synced('a')
+    await replica.edit({kind:'note',id:'a',change:{op:'edit',fields:{title:'Plan A'}}})
+    await replica.sync()
+    await replica.edit(remove('a'))
+    world.next=[{outcome:'held'}]
+    const feed=world.feed
+    if(early) world.feed=async()=>{throw Error('lost')}
+    await replica.sync()
+    world.feed=feed
+    world.line='restore_1'
+    world.held.clear()
+    world.messages.length=0
+    await replica.sync()
+    assert.deepEqual(world.messages.map(({change,on})=>[change,on]),
+      [[{op:'delete',fields:{title:'Plan A',text:'one'}},null]])
+  }
+  // The fields that the held change names itself lie over those of its on, and a null is not named.
   const {replica,world}=await synced('a')
-  await replica.edit({kind:'note',id:'a',change:{op:'delete',fields:{}}})
-  world.next=[{outcome:'held'}]
+  world.hold('earlier',{id:'a',base:1,change:{op:'delete',fields:{text:'its own'}},on:{title:null,text:'one'}})
+  world.touch('a')
   await replica.sync()
   world.line='restore_1'
   world.held.clear()
   world.messages.length=0
   await replica.sync()
-  assert.deepEqual(world.messages.map(({change,on})=>[change.op,on]),[['delete',null]])
+  assert.deepEqual(world.messages.map(({change,on})=>[change,on]),[[{op:'delete',fields:{text:'its own'}},null]])
+})
+
+test('another line: a deletion that the lost host had taken goes out with the title and the text that the copy still holds, and without them where a tombstone came by the feed',async()=>{
+  // tombstone: the feed brought it. backup: what the restored row differs in from the copy.
+  for(const [tombstone,backup,fields] of [
+    [false,{title:'',text:'zero'},{title:'Plan A',text:'one'}],
+    [false,{title:'Plan A',text:'zero'},{text:'one'}],
+    [true,{title:'',text:'zero'},{}]
+  ]){
+    const {replica,world}=await synced('a')
+    await replica.edit({kind:'note',id:'a',change:{op:'edit',fields:{title:'Plan A'}}})
+    await replica.sync()
+    const until=world.n
+    await replica.edit(remove('a'))
+    const feed=world.feed
+    if(!tombstone) world.feed=async()=>{throw Error('lost')}
+    await replica.sync()
+    world.feed=feed
+    world.restore('restore_1',until)
+    world.write('a',backup)
+    world.messages.length=0
+    await replica.sync()
+    assert.deepEqual(world.messages.map(({change,on})=>[change,on]),[[{op:'delete',fields},null]])
+  }
 })
 
 test('the plain form of a version is let go when the copy holds it no longer',async t=>{

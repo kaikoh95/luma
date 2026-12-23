@@ -9,7 +9,8 @@ const each=(names,args)=>Object.fromEntries(names.split(' ').map(name=>[name,arg
 export const shapes=deepFreeze({
   access:{stamp:['view','channel'],settings:['view'],find:['view','channel'],rights:['view','requester'],
     union:['view','connectionId'],stateOf:['view','connectionId'],applying:['view'],change:['view','change'],
-    set:['view','setting'],may:['requester','right']},
+    set:['view','setting'],may:['requester','right'],
+    wider:['view','change']},
   isolation:{mayRead:['view','requester','item','readers']},
   operations:{identify:['request'],repeatOf:['view','request'],conflictOf:['view','request'],reserve:['view','request'],
     declineDigest:['request'],declined:['view','handoff'],delivered:['view','operation'],commitOf:['request']},
@@ -28,7 +29,7 @@ export const shapes=deepFreeze({
   scheduler:{next:['view','run'],compile:['definition'],child:['view','request']},
   control:{...each('steer pause continue withdraw',['view','request']),recover:['view'],open:['view']},
   reconcile:{gather:['view','operation'],settle:['view','found']},
-  engine:{...each('start steer pause continue stop withdraw answer reconcile',['request']),may:['operation'],recover:[],close:[]},
+  engine:{...each('start steer pause continue stop withdraw answer reconcile',['request']),may:['operation'],applying:['request'],recover:[],close:[],change:['request']},
   contract:each('describe start inspect steer pause continue stop withdraw answer reconcile',['request']),
   channel:{serve:['parts','ports'],connect:['ports'],pair:['peers']},
   launcher:{run:['process']},
@@ -87,7 +88,7 @@ const noUsage={input:0,cacheRead:0,cacheWrite:0,output:0,reasoning:0,source:'pro
 const answersOk=new Set(['access.stamp','access.change','access.set','limits.admit','limits.fits','limits.hold',
   'gate.check','cards.show','cards.card','handoffs.raise','handoffs.answer','context.lookUp','routes.choose',
   'turns.first','machine.prepare','bridge.find','scheduler.child','control.steer','control.pause','control.continue',
-  'control.withdraw','stamp'])
+  'control.withdraw','engine.change','stamp'])
 
 export function doubles({lib,allow=true,answers={}}){
   const {contract,identity,registry}=lib
@@ -249,7 +250,8 @@ export function doubles({lib,allow=true,answers={}}){
       return {ok:true,entries:[{type:'connection',record:record??view.connection(id)??connection(id)}]}
     },
     set(view,{name,value}){ return {ok:true,entries:[{type:'setting',name,value}]} },
-    may(from,right){ return true }
+    may(from,right){ return true },
+    wider(view,change){ return false }
   }
 
   const isolation={mayRead(view,from,item,readers){ return item?true:'not_found' }}
@@ -496,7 +498,8 @@ export function doubles({lib,allow=true,answers={}}){
     }
   }
 
-  const engine={...answering('engine'),may(operation){ return {ok:true} },async recover(){},close(){}}
+  const engine={...answering('engine'),may(operation){ return {ok:true} },
+    async change(request){ return {ok:true,connection:null} },async recover(){},close(){}}
   const channel={
     serve(parts,given){},
     connect(given){ return {close(){}} },
