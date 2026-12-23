@@ -43,15 +43,25 @@ const answer=value=>value===true || value==='yes' ? 'yes' : value===false || val
 const validMachine=device=>device?.accountId==='owner' && !device.shared &&
   ['macos','windows','linux'].includes(device.platform)
 
-// A name from a manifest or a server is data: anything that reads as a program, a path, an address or a sentence is
-// dropped whole.
-const modelName=value=>typeof value==='string' && value.length<=100 && value!=='undisclosed' &&
-  /^[a-z0-9][a-z0-9_.-]*(?:\/[a-z0-9][a-z0-9_.-]*)?(?::[a-z0-9][a-z0-9_.-]*)?(?:@[a-z0-9_.-]+)?$/i.test(value) &&
-  !value.includes('..') && !/\.(?:exe|sh|bat|cmd|ps1|app|dll|so|py|js|mjs)$/i.test(value) &&
-  !/^(?:https?:|localhost|\d+\.\d+\.\d+\.\d+|[a-z0-9.-]+\.[a-z]{2,}(?::\d+|\/))/i.test(value)
+// A name is data. Each source is held to the rule that today's code has for it, so what works today is listed.
+// A saved connection's model: hub/intelligence.js, modelName. It is kept as the source names it, an address or not.
+const savedName=value=>typeof value==='string' && value!=='undisclosed' &&
+  /^[a-z0-9][a-z0-9_.:/@-]{0,199}$/i.test(value) && !value.includes('..') && !value.includes('//') &&
+  !/^(?:sk-|xai-|AIza)[a-z0-9_-]{18,}$/i.test(value)
+// A model that a provider or a program lists: hub/intelligence.js, listedModels.
+const listedName=value=>savedName(value) && !value.includes('@') &&
+  !/^(?:https?:|localhost:|\d+\.\d+\.\d+\.\d+)|^[\w.-]+\.[a-z]{2,}(?::\d+|\/)|(?:sk-|xai-|AIza)[a-z0-9_-]{18,}/i.test(value)
+// A model of a local server: hub/agent-discovery.js, textName.
+const localName=value=>typeof value==='string' && value!=='undisclosed' && value.length<=120 &&
+  /^[a-z0-9][a-z0-9_.-]*(?:\/[a-z0-9][a-z0-9_.-]*)?(?::[a-z0-9][a-z0-9_.-]*)?(?:@q[a-z0-9_.-]+)?$/i.test(value) &&
+  !value.includes('..') &&
+  !/^(?:sk-|xai-|AIza|gh[pousr]_|github_pat_|hf_|https?:|localhost:|\d+\.\d+\.\d+\.\d+|[a-z0-9.-]+\.[a-z]{2,}(?::\d+|\/))/i.test(value) &&
+  !/(?:^|[-_.:/])(?:cloud|remote|embeddings?|embed|rerank(?:er)?|whisper|tts|transcribe|audio|image|video|moderation)(?:$|[-_.:/])/i.test(value)
+// What a paired machine's row may name, by the type of its route.
+const NAMES={api:savedName, local:localName, cli:listedName}
 const effortName=value=>typeof value==='string' && /^[a-z]{1,16}$/.test(value)
 const modeName=value=>typeof value==='string' && /^[A-Za-z][A-Za-z_-]{0,31}$/.test(value)
-const names=values=>unique(list(values).filter(modelName)).slice(0,MODELS)
+const names=values=>unique(list(values).filter(listedName)).slice(0,MODELS)
 
 const NO_TAKES={images:false, audio:false, tools:false, schema:false}
 const takesOf=(type,source)=>type==='api' ? {...NO_TAKES, tools:true, schema:true}
@@ -114,7 +124,7 @@ function localRecords(machine,found,before,now){
     for(const row of rows){
       const model=provider==='apple' ? 'undisclosed'
         : typeof row.id==='string' && row.id.startsWith(prefix) ? row.id.slice(prefix.length) : null
-      if(model!==null && (model==='undisclosed' || modelName(model)) && !models.has(model)) models.set(model,row)
+      if(model!==null && (model==='undisclosed' || localName(model)) && !models.has(model)) models.set(model,row)
     }
     if(!models.size) return [detected(machine,provider,NO_MODEL,to)]
     return [...models].slice(0,MODELS).map(([model,row])=>record(machine,provider,{model, holds:['reasoning-only'],
@@ -130,7 +140,9 @@ function apiRecords(machine,connections,before,now,state){
     .sort((a,b)=>order.indexOf(a.provider)-order.indexOf(b.provider)).flatMap(connection=>{
       const {provider}=connection
       const listed=new Map(list(connection.models).map(each=>typeof each==='string' ? [each,null] : [each?.model,each]))
-      return names([connection.model,...listed.keys(),...Object.values(connection.variants ?? {})]).map(model=>{
+      const own=savedName(connection.model) ? [connection.model] : []
+      const others=names([...listed.keys(),...Object.values(connection.variants ?? {})])
+      return unique([...own,...others]).slice(0,MODELS).map(model=>{
         const old=before.find(each=>each.route.provider===provider && each.route.model===model)?.route.price
         let price=model===connection.model ? priceOf('api',connection.rates,now) : 'unpriced'
         // At a start the connections carry no rates, and the price that was kept stands until the scan.
@@ -179,7 +191,7 @@ function advertised(machine,row,name){
     revision,found,ready,available,reason,to}=row
   const every=(values,test)=>Array.isArray(values) && values.length<=32 && values.every(test)
   if(!Object.hasOwn(providerNames,provider) || providerNames[provider].type!==type ||
-    !(model==='undisclosed' || modelName(model)) || !(effort===null || effortName(effort)) ||
+    !(model==='undisclosed' || NAMES[type](model)) || !(effort===null || effortName(effort)) ||
     !every(efforts,effortName) || !every(holds,each=>HOLDS.includes(each) && (each!=='machine-run' || type==='cli')) ||
     !every(permissions,modeName) || !takes || !Object.keys(NO_TAKES).every(key=>typeof takes[key]==='boolean') ||
     !Number.isSafeInteger(context) || context<1 || !['enforced','bounded','metered'].includes(cap) ||
@@ -218,10 +230,10 @@ function beforeRecords(machine,providers,name){
     }else if(id==='apple') add('apple','undisclosed',{takes:NO_TAKES})
     else if(['local','lmstudio','llamacpp'].includes(head)){
       const model=rest.join(':')
-      if(modelName(model)) add(head==='local' ? 'ollama' : head,model)
+      if(localName(model)) add(head==='local' ? 'ollama' : head,model)
     }else if(head==='saved' && ofType('api').includes(rest[0])){
       const model=String(each.name ?? '').split(' · ').at(-1)
-      if(modelName(model)) add(rest[0],model)
+      if(savedName(model)) add(rest[0],model)
     }
   }
   return [...made.values()].sort((a,b)=>ORDER.indexOf(a.route.provider)-ORDER.indexOf(b.route.provider))
@@ -364,7 +376,7 @@ export function createCatalogue({clock,scan,today,period=900_000}){
     if(view.setting('providers.on')===false){
       const pins=['route.role.reasoning-only','route.feature.notes.draft'].map(name=>view.setting(name))
       made={...made, holds:made.holds.filter(purpose=>purpose!=='machine-run')}
-      if(made.allowed==='yes' && !pins.some(pin=>matches(made,pin))) made={...made, allowed:'no', reason:OFF}
+      if(!pins.some(pin=>matches(made,pin))) made={...made, allowed:'no', reason:OFF}
     }
     return structuredClone(made)
   }
