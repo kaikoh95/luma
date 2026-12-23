@@ -184,6 +184,22 @@
   {
    "name": "flush-wait",
    "limit": "The engine waits for each flush of its journal before it acts or answers and today flushes nothing, so each flushed write costs the time that flush.json records for this Mac; Windows is not measured."
+  },
+  {
+   "name": "journal-gate",
+   "limit": "Luma-v1/05-Storage.md:24: the exit check does not read flush.json, so it judges neither the 50 ms allowance for a greeting's two flushed writes nor the choice of the journal's container, whose crash-point tests are in step 4; Windows is not measured."
+  },
+  {
+   "name": "capability-and-crash-gates",
+   "limit": "Luma-v1/03-Execution.md:88-90: the exit check passes no provider and host pair through the capability gate, and it does not read crash.json, the record of the crash gate."
+  },
+  {
+   "name": "expiry-gate-open",
+   "limit": "The expiry gate of Luma-v1/03-Execution.md:89 is open: step 2 shows the rule with a fake provider only, and no real provider has been shown to take an expired or failed prompt as a denial."
+  },
+  {
+   "name": "first-points",
+   "limit": "Luma-v1/03-Execution.md:150-154: the exit check does not test that each of the five points marked First has its answer or its owner in the plans."
   }
  ],
  "gate": {
