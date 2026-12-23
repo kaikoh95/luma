@@ -80,14 +80,17 @@ test('a second handle and a second process get writer_held, and the next one ope
 
 test('40 kills of a child, by its process ID, at random moments: no acknowledged append is missing and no append is half there',async()=>{
   const file=fresh()
-  let acked=0
+  let acked=0, stand=0
   for(let round=0;round<40;round++){
     const child=start(file,'churn')
     await child.until('opening')
-    await new Promise(resolve=>setTimeout(resolve,Math.random()*80))
+    // A busy machine may not let the child append at all, so every odd round waits for an append and not for time.
+    if(round%2) await child.until('ack '+(stand+1+(round>>1)%5))
+    await new Promise(resolve=>setTimeout(resolve,Math.random()*(round%2?20:80)))
     for(const line of await child.kill()) if(line.startsWith('ack ')) acked=Math.max(acked,Number(line.slice(4)))
     const {entries,tables}=read(at(file))
     const appends=entries.length/2
+    stand=appends
     assert.ok(Number.isInteger(appends),'round '+round+': half an append')
     assert.ok(appends>=acked,'round '+round+': '+acked+' were acknowledged and '+appends+' stand')
     assert.deepEqual(entries.map(e=>e.seq),Array.from({length:entries.length},(_,i)=>i+1))
