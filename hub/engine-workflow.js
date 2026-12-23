@@ -1,0 +1,146 @@
+// Contract F: a saved workflow as one straight run. compile reads the drawn graph and never writes it. next reads
+// the steps that were sealed when the run was opened, and the journal's steps, receipts and states.
+import {asks,childOf,limits,requesterOf,whole} from './engine-contract.js'
+import {canonical,sha} from './engine-identity.js'
+
+const kinds=new Set(['step','human','result','shape'])
+const written=text=>typeof text==='string' && text.trim()!==''
+// Lines, coordinates and drawn shapes without instructions are a drawing and never a step.
+const isStep=node=>node.kind==='step' || node.kind==='human' || written(node.instructions)
+
+function compile(definition){
+  const refused=(reason,at)=>({refused:reason,at})
+  const nodes=new Map(), unsupported=[]
+  for(const node of definition.nodes){
+    if(!kinds.has(node.kind) || nodes.has(node.id)) unsupported.push(node.id)
+    nodes.set(node.id,node)
+  }
+  if(unsupported.length) return refused('unsupported-step',unsupported)
+
+  const onRoute=id=>nodes.has(id) && (nodes.get(id).kind==='result' || isStep(nodes.get(id)))
+  const out=new Map(), into=new Map(), forks=new Set(), joins=new Set()
+  for(const {from,to} of definition.arrows){
+    if(!onRoute(from) || !onRoute(to)) continue
+    if(out.has(from)) forks.add(from)
+    if(into.has(to)) joins.add(to)
+    out.set(from,to)
+    into.set(to,from)
+  }
+  if(forks.size) return refused('fork',[...forks])
+  if(joins.size) return refused('join',[...joins])
+
+  // With one arrow out of each node at most, a walk that comes back to its own start is a loop.
+  const looped=[...nodes.keys()].filter(start=>{
+    const seen=new Set()
+    for(let id=out.get(start);id!==undefined && !seen.has(id);id=out.get(id)) seen.add(id)
+    return seen.has(start)
+  })
+  if(looped.length) return refused('loop',looped)
+
+  const results=[...nodes.values()].filter(node=>node.kind==='result').map(node=>node.id)
+  if(results.length!==1 || out.has(results[0])) return refused('no-result',results)
+  const path=[]
+  for(let id=results[0];id!==undefined;id=into.get(id)) path.unshift(nodes.get(id))
+  const route=path.filter(isStep)
+  const all=[...nodes.values()].filter(isStep)
+  if(!all.length) return refused('no-start',[])
+  const detached=all.filter(node=>!route.includes(node))
+  if(detached.length) return refused('detached',detached.map(node=>node.id))
+
+  const earlier=new Set(), missing=[]
+  for(const node of route){
+    if(!written(node.instructions) || (node.kind!=='human' && !(node.machine && node.provider)) ||
+      (node.needs??[]).some(id=>!earlier.has(id))) missing.push(node.id)
+    earlier.add(node.id)
+  }
+  if(missing.length) return refused('missing-input',missing)
+
+  return {digest:sha(definition),revision:definition.revision,steps:route.map(node=>{
+    const {kind,title,instructions,machine,provider,model,mode}=node
+    return kind==='human'?{kind,action:'person.step',title,instructions}
+      :{kind,action:'tasks.run',title,instructions,machine,provider,model,mode}
+  })}
+}
+
+// Kept as today's rule has it (hub/agent-handoffs.js:32-39, hub/pairing-code.js:25-26): an engine part imports
+// neither file.
+function looksLikeCredential(text){
+  const value=text.normalize('NFKC').replace(/\p{Cf}/gu,'')
+  return /\b(?:pass(?:word|wd|phrase|code)s?|pin|otp|one[- ]?time (?:code|password)|(?:verification|sign[- ]?in|security|recovery|backup|login) codes?|(?:api|private|secret)[ _-]?keys?|secret|(?:access|auth|refresh|session)[ _-]?token|bearer)\b/i.test(value) ||
+    /luma:\/\/pair\?|\b(?:[0-9A-HJKMNP-TV-Z]{24}|(?:[0-9A-HJKMNP-TV-Z]{4}[\s-]+){5}[0-9A-HJKMNP-TV-Z]{4})\b/i.test(value) ||
+    /^[0-9A-HJKMNP-TV-Z]{24}$/i.test(value.replace(/[\s-]/g,'')) ||
+    /(?:\/#join=|https?:\/\/[^/\s]+:[^/\s]+@|(?:token|cookie|code)\s*[:=])/i.test(value) ||
+    /\b(?:(?:sk-|xai-|gh[pousr]_|github_pat_|AIza)[\w-]{10,}|eyJ[\w-]{6,}\.[\w-]{6,}\.[\w-]{6,})/.test(value) ||
+    /^(?:\d[ -]?){4,8}$/.test(value.trim()) ||
+    value.split(/\s+/).some(part=>/^[\w+/=-]{32,}$/.test(part) && /[a-z]/i.test(part) && /\d/.test(part))
+}
+
+const data=({author,text})=>({author,text})
+
+// What was typed when the run was started. It has its author and is never the human answer.
+function runInput(view,run){
+  const row=view.text(view.operation(run.operation).input)
+  const fields=JSON.parse(row.text).input??[]
+  return fields.length?{author:row.author,text:fields.map(({name,value})=>name+': '+value).join('\n')}:null
+}
+
+function next(view,id){
+  const run=view.run(id)
+  const steps=JSON.parse(view.text(run.automation.steps).text)
+  const rows=new Map(view.steps(id).map(row=>[row.index,row]))
+  let previous=null, answer=null
+  for(const [index,step] of steps.entries()){
+    const row=rows.get(index)
+    if(row?.state==='done' || row?.state==='reported'){
+      if(row.receipt?.evidence?.kind==='report') previous=data(view.text(row.receipt.evidence.ref))
+      if(step.action==='person.step'){
+        const given=run.handoffs.map(key=>view.handoff(key))
+          .findLast(handoff=>handoff.step===index && handoff.state==='answered' && handoff.text)
+        if(given) answer=data(view.text(given.text))
+      }
+      continue
+    }
+    if(row?.state==='waiting') return {wait:view.waiting({run:id}).find(handoff=>handoff.step===index).id}
+    // A step that is open and running has not acted yet or the engine would not ask (Contract O, RECOVER).
+    if(row && row.state!=='running') return {end:{state:row.state,code:row.reason}}
+    if(step.action==='person.step') return {do:{index,action:step.action,input:{title:step.title,text:step.instructions}}}
+
+    if(previous && (Buffer.byteLength(previous.text)>limits.reportBytes || looksLikeCredential(previous.text)))
+      return {end:{state:'blocked',code:'invalid_input'}}
+    const {machine,provider,model,mode,instructions}=step
+    const goal=canonical({skeleton:steps.map(other=>other.kind),position:{step:index+1,of:steps.length},instructions,
+      shared:null,machine:null,input:runInput(view,run),answer,previous})
+    return {do:{index,action:step.action,input:{machine,provider,goal,...(model&&{model}),...(mode&&{mode})}}}
+  }
+  // Every step is done or reported, so whole answers one of the two.
+  return {end:{state:whole([...rows.values()].filter(row=>row.index<steps.length)),code:null}}
+}
+
+// The bounds of a child. It opens no run.
+function child(view,{run:id,rights,budget,expiry,scopes}){
+  const refused=code=>({ok:false,code,at:null,entries:[]})
+  const run=view.run(id)
+  let depth=0
+  for(let above=run;above.kind==='child';above=view.run(above.parent)) depth++
+  if(depth>=limits.childDepth || run.children.length>=limits.childFanOut) return refused('limit_reached')
+  if(scopes.some(scope=>!rights.scopes.has(scope))) return refused('scope_needed')
+  const reserved=view.reservations(run.operation)
+  const ask=Object.fromEntries(Object.keys(asks.command).map(field=>{
+    if(field==='money'){
+      const bounds=[budget.money,...reserved.map(row=>row.money)].filter(value=>value!==null)
+      return [field,bounds.length?Math.min(...bounds):null]
+    }
+    return [field,Math.min(budget[field],reserved.reduce((sum,row)=>sum+row[field],0))]
+  }))
+  const requester=childOf(requesterOf(run,view.operation(run.operation).admission))
+  const deadlines=[run.deadline,expiry].filter(value=>value!==null)
+  return {ok:true,requester,scopes:[...scopes],ask,deadline:deadlines.length?Math.min(...deadlines):null}
+}
+
+export function linearScheduler(){
+  return Object.freeze({
+    next:(view,run)=>next(view,run),
+    compile:definition=>compile(definition),
+    child:(view,request)=>child(view,request)
+  })
+}
