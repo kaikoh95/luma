@@ -157,7 +157,7 @@ function derive(view,entries){
   })
 }
 
-export function createUsageView({names}){
+export function createUsageView({names,own=()=>null}){
   const kept=new WeakMap()
   // The rows are worked out again only when the newest usage entry has moved, or an imported block has come.
   function read(view){
@@ -171,8 +171,14 @@ export function createUsageView({names}){
     }
     return data
   }
-  const accountOf=(data,account)=>({rows:data.rows.filter(row=>row.account===account),
-    old:Object.hasOwn(data.accounts,account)?data.accounts[account]:null})
+  // The block calls the owner 'owner', whatever ID the engine has for that account. No member reads that one.
+  function accountOf(data,{account,standing}){
+    const name=standing==='owner'?'owner':account==='owner'?null:account
+    return {rows:data.rows.filter(row=>row.account===account),
+      old:name!==null && Object.hasOwn(data.accounts,name)?data.accounts[name]:null}
+  }
+  // Today calls the coordinator 'mac', and the engine knows it by the ID of the host.
+  const machineOf=stored=>stored==='mac'?own()??stored:stored
 
   function engineSessions(rows){
     const groups=new Map()
@@ -192,13 +198,13 @@ export function createUsageView({names}){
   function earlierSessions(old){
     const used=new Map()
     return (old?.sessions??[]).map(row=>{
-      const machine=row.work?.[0]?.host??row.sender??'unknown'
+      const stored=row.work?.[0]?.host??row.sender??'unknown'
       const listed=row.models?.[0]
       const provider=newNames[listed?.provider]??listed?.provider??'unknown'
       const model=row.execution?.model??listed?.model?.split(' · ')[1]??null
-      const base=row.id+':'+machine+':'+provider+':earlier', nth=(used.get(base)??0)+1
+      const base=row.id+':'+stored+':'+provider+':earlier', nth=(used.get(base)??0)+1
       used.set(base,nth)
-      return {id:nth>1?base+nth:base,chat:row.category==='Chat'?row.id:null,machine,provider,model,
+      return {id:nth>1?base+nth:base,chat:row.category==='Chat'?row.id:null,machine:machineOf(stored),provider,model,
         at:row.updatedAt??'',earlier:true,source:row}
     })
   }
@@ -214,7 +220,7 @@ export function createUsageView({names}){
     return list.filter((session,i)=>entries[i].match(query))
   }
 
-  function sessions(view,{account,cursor=null,query='',machine=null,provider=null,limit=5}){
+  function sessions(view,{account,standing,cursor=null,query='',machine=null,provider=null,limit=5}){
     if([cursor,query,machine,provider].some(value=>value!=null && typeof value!=='string') ||
       !Number.isInteger(limit) || limit<1) refuse('invalid_input',400)
     const filter=createHash('sha256').update(JSON.stringify([account,query||'',machine||'',provider||''])).digest('hex').slice(0,24)
@@ -225,7 +231,7 @@ export function createUsageView({names}){
         refuse('invalid_input',400)
     }
     const order=(a,b)=>a.at===b.at?a.id.localeCompare(b.id):a.at<b.at?1:-1
-    const list=matching(sessionsOf(accountOf(read(view),account)).filter(session=>
+    const list=matching(sessionsOf(accountOf(read(view),{account,standing})).filter(session=>
       (!machine || session.machine===machine) && (!provider || session.provider===provider)),query).sort(order)
     const rest=after?list.filter(session=>order(session,{at:after[1],id:after[2]})>0):list
     const page=rest.slice(0,Math.min(limit,25)), last=page.at(-1)
@@ -236,8 +242,8 @@ export function createUsageView({names}){
         total:session.earlier?earlierCounts(session.source):totalOf(session.rows.map(countsOf))}))}
   }
 
-  function overview(view,{account}){
-    const {rows,old}=accountOf(read(view),account)
+  function overview(view,who){
+    const {rows,old}=accountOf(read(view),who)
     const earlier=old?.total?earlierCounts(old.total):null
     const oldDays=new Map((old?.timeline?.days??[]).map(row=>[row.date,row]))
     const now=Date.now()
@@ -260,12 +266,12 @@ export function createUsageView({names}){
         providers:[...found].sort(([a],[b])=>a.localeCompare(b)).map(([provider,total])=>({provider,total}))}))}
   }
 
-  function session(view,{account,id}){
-    const found=sessionsOf(accountOf(read(view),account)).find(item=>item.id===id)
+  function session(view,{account,standing,id}){
+    const found=sessionsOf(accountOf(read(view),{account,standing})).find(item=>item.id===id)
     if(!found) refuse('not_found',404)
     if(found.earlier){
       const {sender,...row}=structuredClone(found.source)
-      const named=value=>value===undefined?{}:names.machine(value)
+      const named=value=>names.machine(machineOf(value))
       return {...row,here:false,work:(row.work??[]).map(({host,target,...item})=>({...item,
         ...(host===undefined?{}:{host:named(host)}),...(target===undefined?{}:{target:named(target)})}))}
     }
