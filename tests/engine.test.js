@@ -569,6 +569,23 @@ test("a connection's typed read that needs a press waits for it, typed and insid
   }
 })
 
+test('a workflow started inside an ask is sized as the typed one is',async()=>{
+  const automation='66666666-6666-4666-8666-666666666666'
+  const sized=async inside=>{
+    const w=inside?asking(async RUN=>{ await RUN.step({action:'automations.run',input:{automation},callId:'use-1',place:0}); return ended('waiting') }):world()
+    w.d.set('products.item',(view,{kind})=>kind==='automation'?{kind,id:automation,revision:1,body:{}}:null)
+    w.d.set('scheduler.compile',()=>({steps:[{index:0,action:'tasks.run'},{index:1,action:'tasks.run'}],digest:'sha256:flow',revision:1}))
+    if(inside) await ask(w)
+    else await w.start('app','automations.run',{automation},{wait:0})
+    await idle()
+    const {calls,wallMs,outputBytes,dispatches}=gateCalls(w).find(call=>call.action==='automations.run').ask
+    return {calls,wallMs,outputBytes,dispatches}
+  }
+  const inside=await sized(true)
+  assert.deepEqual(inside,await sized(false))
+  assert.equal(inside.dispatches,2)
+})
+
 test('a refusal names the field at fault',async()=>{
   const w=world()
   const result=await w.start('app','notes.rename',{note:noteId,content:7})

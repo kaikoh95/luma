@@ -34,7 +34,13 @@ const stepOpened=(index,row,target,input,required=true)=>({type:'step.opened',in
   machine:input.machine??null,provider:input.provider??null,inputRevision:target.revision??null})
 
 // The bound that is handed to the gate, filled as if no press were needed (Contract N).
-function askFor(row,input){
+function askFor(row,input,flow){
+  // A workflow is sized by its machine steps, however it was started.
+  if(flow){
+    const machineSteps=flow.steps?.filter(s=>s.action==='tasks.run' || s.kind==='step').length??0
+    return {...asks.workflow,...Object.fromEntries(['dispatches','calls','wallMs','outputBytes']
+      .map(name=>[name,asks.workflow[name]*machineSteps]))}
+  }
   if(!row) return asks.command
   if(isTypedRead(row)) return null
   if(row.id==='luma.ask') return input.local_only?{...asks.words,localMs:limits.localOnly.askMs}:asks.words
@@ -684,7 +690,7 @@ export function createEngine({ports,parts}){
     const row=registry.action(action)
     const made=await append(by,(at,w)=>{
       halt(at,run,stored,null,by)
-      const index=given??freeStep(at,w,run), bound=askFor(row,input)
+      const index=given??freeStep(at,w,run), bound=sizeOf(at,row,action,input)
       const checked=gate.check(at,callOf({requester:by,action,input,fresh:newId('op_'),run,
         origin:['step',run,index,callId??'none',place],ask:bound && {...bound,runs:0}}))
       if(!checked.ok){ w.add(checked.entries,{run}); return {answer:refusalOf(checked)} }
@@ -1040,6 +1046,10 @@ export function createEngine({ports,parts}){
     return made.refused?{at:made.at}:made
   }
 
+  // A workflow is compiled before the gate, for the number of steps in the ask.
+  const flowOf=(at,action,input)=>action==='automations.run'?compiled(at,input):null
+  const sizeOf=(at,row,action,input)=>askFor(row,input,flowOf(at,action,input))
+
   // A BRIDGE CALL is a step of the run its provider is inside (Contract M). The run is judged by arrival.
   const openLaunch=(at,run)=>at.run(run)?.launches.findLast(id=>{
     const launch=at.launch(id)
@@ -1055,7 +1065,7 @@ export function createEngine({ports,parts}){
       }
       const launch=openLaunch(at,run)
       if(!launch) return closedOff('not_connected')
-      const bound=askFor(row,input)
+      const bound=sizeOf(at,row,action,input)
       const checked=gate.check(at,callOf({point:'arrive',channel,requester:by,action,input,key,fresh:newId('op_'),separateFrom,
         chat:input.chat??null,base,deadline,minted,review,run,origin:['bridge',run,launch,key],ask:bound && {...bound,runs:0}}))
       if(!checked.ok){ w.add(checked.entries,{run}); return {answer:refusalOf(checked)} }
@@ -1084,11 +1094,8 @@ export function createEngine({ports,parts}){
     const row=registry.action(action)
     const made=await append(by,(at,w)=>{
       const run=newId('run_'), fresh=newId('op_')
-      // A workflow is compiled before the gate, for the number of steps in the ask.
-      const flow=action==='automations.run'?compiled(at,input):null
-      const machineSteps=flow?.steps?.filter(s=>s.action==='tasks.run' || s.kind==='step').length??0
-      const bound=flow?{...asks.workflow,...Object.fromEntries(['dispatches','calls','wallMs','outputBytes']
-        .map(name=>[name,asks.workflow[name]*machineSteps]))}:askFor(row,input)
+      const flow=flowOf(at,action,input)
+      const bound=askFor(row,input,flow)
       const checked=gate.check(at,callOf({channel,requester:by,action,input,key,fresh,separateFrom,chat:input.chat??null,base,
         deadline,minted,review,run,ask:bound}))
       if(!checked.ok){ w.add(checked.entries); return {answer:refusalOf(checked)} }
