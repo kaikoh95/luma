@@ -511,7 +511,7 @@ test('an owner\'s transactions take the owner lane and a connection\'s the usual
   }
   // A run of its own for the owner, and one that a connection stands behind.
   const runOf=requester=>contract.bridgeOf(requester,'run_of','synthetic')
-  for(const [requester,lane] of [[person(),'owner'],[person('web','web_1'),'owner'],[runOf(person()),'owner'],
+  for(const [requester,lane] of [[person(),'owner'],[person('web','web_1'),'owner'],
     [agent(),'usual'],[runOf(agent()),'usual']]){
     const call=input=>({channel:channel(requester.kind==='run'?'bridge':'local'),requester,input})
     const name=requester.kind+' '+requester.origin.connection
@@ -522,6 +522,26 @@ test('an owner\'s transactions take the owner lane and a connection\'s the usual
   const made=await seed()
   await made.finish()
   assert.deepEqual(await used(()=>api.inspect(app({operation:made.operation}))),['owner'])
+})
+
+test('a bridge call takes the lane of whoever opened its run',async()=>{
+  const {all,parts,ports,seed}=world()
+  let lanes=[]
+  const journal={...all.journal,transact:(fn,options)=>{ lanes.push(options?.lane); return all.journal.transact(fn,options) }}
+  const api=createContract({engine:parts.engine,parts:{...all,journal},ports})
+  for(const [opener,lane] of [[person(),'owner'],[person('web','web_1'),'owner'],[person('device','dev_1'),'usual'],
+    [person('schedule','sch_1'),'usual'],[agent(),'usual']]){
+    const made=await seed({requester:opener})
+    const requester=contract.bridgeOf(opener,made.run,'synthetic')
+    lanes=[]
+    await api.describe({channel:channel('bridge'),requester,input:{}})
+    await api.inspect({channel:channel('bridge'),requester,input:{since:null}})
+    assert.deepEqual(lanes,[lane,lane],opener.kind)
+  }
+  // A run that the view does not hold has no opener to go by.
+  lanes=[]
+  await api.describe({channel:channel('bridge'),requester:contract.bridgeOf(person(),'run_none','synthetic'),input:{}})
+  assert.deepEqual(lanes,['usual'])
 })
 
 test('a door\'s call with no connection is counted by the stamp and answers not_connected',async()=>{
