@@ -1,7 +1,7 @@
 // The one serial writer of the engine (Contract J). Everything it must remember goes through transact.
 // It imports nothing: the store, the clock, the state table and the contract versions are passed in.
 
-export const tableNames = Object.freeze(['notes','drafts','media','universes','automations','chats','files','schedules','goals','texts'])
+export const tableNames = Object.freeze(['notes','drafts','media','universes','automations','chats','files','schedules','goals','texts','edits','replicas','uploads','held'])
 const itemKinds = ['note','draft','media','universe','universe-entry','automation','chat','file','schedule','goal']
 const lanes = ['owner','usual','background']
 
@@ -158,6 +158,19 @@ const itemRow = shape({revision, ...maybe('id title account workspace withheld d
   ownerOfChat:(value,at)=>value==='none' ? null : ref(value,at), body:(value,at)=>isObject(value) ? null : at})
 const textRow = shape({id, author:rowAuthor, text:nullable(id), bytes:sc, sha:sc})
 
+// The rows of the other four tables (Contract 4G). Every field is there, and null only where the contract says so.
+const fourRows = {
+  edits:shape({...words('id n workspace account device item digest revision at'), ...maybe('base held'),
+    kind:oneOf('note','media'), outcome:oneOf('applied','already','merged','held')}),
+  replicas:shape({...words('id workspace account publicKey cursor keyVersion'), via:oneOf('relay','direct'),
+    envelope:shape(words('recipient keyVersion ephemeral box')), state:oneOf('active','removed')}),
+  uploads:shape({...words('id workspace account device note file name mime size raw pieces'), got:list(nullable(id)),
+    state:oneOf('open','paused','done','discarded'), ...maybe('reason anchor')}),
+  held:shape({...words('id workspace account item device at'), ...maybe('base closed'),
+    change:(value,at)=>isObject(value) ? null : at})
+}
+const rowSchema = table => table==='texts' ? textRow : Object.hasOwn(fourRows, table) ? fourRows[table] : itemRow
+
 const refuse = (code, at) => Object.assign(new Error(code+': '+at), {code, at})
 
 function checkEntry (entry, at) {
@@ -172,7 +185,7 @@ function checkChange (change, at) {
   const bad=within({table:oneOf(...tableNames), id, value:(value,path)=>value===null || isObject(value) ? null : path}, change, at)
   if(bad) throw refuse('invalid_change', bad)
   if(change.value===null) return
-  const wrong=(change.table==='texts' ? textRow : itemRow)(change.value, at+'.value')
+  const wrong=rowSchema(change.table)(change.value, at+'.value')
   if(wrong || change.value.id!==change.id) throw refuse('invalid_change', wrong??at+'.value.id')
 }
 
@@ -192,9 +205,27 @@ const bodyOf = entry => Object.fromEntries(Object.entries(entry).filter(([key])=
 function emptyState () {
   return { entries:[], tables:Object.fromEntries(tableNames.map(name=>[name,new Map()])), seq:0, epoch:null,
     runs:new Map(), operations:new Map(), steps:new Map(), calls:new Map(), launches:new Map(), drafts:new Map(),
-    handoffs:new Map(), effects:[], reservations:new Map(), receipts:new Map(), runReceipts:new Map(),
+    handoffs:new Map(), reservations:new Map(), receipts:new Map(), runReceipts:new Map(),
     delivered:new Set(), declines:[], connections:new Map(), settings:new Map(), learned:new Set(),
-    chats:new Map(), activity:[] }
+    chats:new Map(), activity:[],
+    // Indexes over the above, kept by applyEntry, so that nothing is looked up by walking all of it. A key may
+    // outlive what put it there, so a reader checks the row that it finds.
+    newest:new Map(), runOperations:new Map(), runSteps:new Map(), operationCalls:new Map(), operationEffects:new Map(),
+    launchEffects:new Map(), receiptEffects:new Map() }
+}
+
+const listed = (index, key) => {
+  if(!index.has(key)) index.set(key, [])
+  return index.get(key)
+}
+const grouped = (index, key) => {
+  if(!index.has(key)) index.set(key, new Set())
+  return index.get(key)
+}
+const addEffect = (state, intent) => {
+  listed(state.operationEffects, intent.operation).push(intent)
+  if(intent.type==='launch.intended') listed(state.launchEffects, intent.body.launch.operation).push(intent)
+  else if(!state.receiptEffects.has(intent.body.receiptId)) state.receiptEffects.set(intent.body.receiptId, intent)
 }
 
 function applyChanges (state, changes) {
@@ -213,15 +244,13 @@ function applyEntry (state, entry, group) {
   state.entries.push(entry)
   state.seq=entry.seq
   state.epoch=entry.epoch
+  state.newest.set(runId, Math.max(at, state.newest.get(runId)??at))
   const run=state.runs.get(runId)
   if(run) run.seq=entry.seq
   const stepRow = () => state.steps.get(stepKey(runId, step))
   const keepReceipt = value => {
     state.receipts.set(value.id, value)
-    if(runId!==null){
-      if(!state.runReceipts.has(runId)) state.runReceipts.set(runId, new Set())
-      state.runReceipts.get(runId).add(value.id)
-    }
+    if(runId!==null) grouped(state.runReceipts, runId).add(value.id)
     const row=stepRow()
     if(row) row.receipt=value.id
   }
@@ -239,6 +268,7 @@ function applyEntry (state, entry, group) {
       const earlier=state.operations.get(op)
       state.operations.set(op, {...bodyOf(entry), operation:op, run:runId, step, at, requester, workspace:entry.workspace,
         account:entry.account, order:earlier?.order??entry.seq})
+      grouped(state.runOperations, runId).add(op)
       if(run && !run.operations.includes(op)) run.operations.push(op)
       const row=stepRow()
       if(row) row.operation=op
@@ -246,13 +276,16 @@ function applyEntry (state, entry, group) {
     }
     case 'step.opened': {
       const read=group.find(other=>other.type==='read' && other.run===runId && other.step===entry.index)
-      const reservedHere=[...state.operations.values()].filter(o=>o.run===runId && o.step===entry.index).sort((a,b)=>b.order-a.order)[0]
+      const reservedHere=[...state.runOperations.get(runId)??[]].map(key=>state.operations.get(key))
+        .filter(o=>o.run===runId && o.step===entry.index).sort((a,b)=>b.order-a.order)[0]
+      grouped(state.runSteps, runId).add(stepKey(runId, entry.index))
       state.steps.set(stepKey(runId, entry.index), {...newStep(), ...bodyOf(entry), run:runId, at, seq:entry.seq,
         operation:reservedHere?.operation??op, state:read ? read.receipt.outcome : 'running'})
       break
     }
     case 'call.intended': {
       state.calls.set(entry.call, {...bodyOf(entry), run:runId, step, operation:op, at, seq:entry.seq, settled:null})
+      grouped(state.operationCalls, op).add(entry.call)
       if(run){
         run.calls.push(entry.call)
         // Each call narrows it: what one of them may not reach, the run may not.
@@ -299,10 +332,10 @@ function applyEntry (state, entry, group) {
       break
     }
     case 'effect.intended':
-      state.effects.push({type, at, seq:entry.seq, operation:op, body:bodyOf(entry), settled:false})
+      addEffect(state, {type, at, seq:entry.seq, operation:op, body:bodyOf(entry), settled:false})
       break
     case 'effect.settled': {
-      const intent=state.effects.find(e=>e.type==='effect.intended' && e.body.receiptId===entry.receipt.id)
+      const intent=state.receiptEffects.get(entry.receipt.id)
       if(intent) intent.settled=true
       keepReceipt(entry.receipt)
       break
@@ -311,7 +344,7 @@ function applyEntry (state, entry, group) {
       const key=entry.launch.operation
       state.launches.set(key, {launch:entry.launch, run:runId, step, operation:op, at, seq:entry.seq, attempt:entry.attempt,
         label:entry.label, settled:null, withdrawn:null})
-      state.effects.push({type, at, seq:entry.seq, operation:op, body:bodyOf(entry), settled:false})
+      addEffect(state, {type, at, seq:entry.seq, operation:op, body:bodyOf(entry), settled:false})
       run?.launches.push(key)
       const row=stepRow()
       if(row) row.attempt=entry.attempt
@@ -319,7 +352,7 @@ function applyEntry (state, entry, group) {
     }
     case 'launch.settled': {
       // It names the reserved operation: the launch is the newest one of it that is still open.
-      const intent=state.effects.findLast(e=>e.type==='launch.intended' && e.operation===op && !e.settled)
+      const intent=state.operationEffects.get(op)?.findLast(e=>e.type==='launch.intended' && !e.settled)
       if(intent){
         intent.settled=true
         state.launches.get(intent.body.launch.operation).settled={at, receipt:entry.receipt, report:entry.report,
@@ -329,9 +362,9 @@ function applyEntry (state, entry, group) {
       break
     }
     case 'withdrawn': {
-      const intent=state.effects.findLast(e=>!e.settled && (entry.launch===null
-        ? e.type==='effect.intended' && e.operation===op
-        : e.type==='launch.intended' && e.body.launch.operation===entry.launch))
+      const intent=entry.launch===null
+        ? state.operationEffects.get(op)?.findLast(e=>e.type==='effect.intended' && !e.settled)
+        : state.launchEffects.get(entry.launch)?.findLast(e=>!e.settled)
       if(intent) intent.settled=true
       const launched=state.launches.get(entry.launch)
       if(launched) launched.withdrawn={at, reason:entry.reason}
@@ -428,6 +461,14 @@ function viewOf (now) {
     ? state().steps.get(stepKey(row.run, row.step))?.state
     : state().runs.get(row.run)?.state
 
+  const stepsOf = run => [...state().runSteps.get(run)??[]].map(key=>state().steps.get(key))
+  // A call that was made again stands under its newest operation alone.
+  const intentsOf = op => [...state().operationEffects.get(op)??[],
+    ...[...state().operationCalls.get(op)??[]].map(key=>state().calls.get(key)).filter(call=>call.operation===op)
+      .map(call=>({type:'call.intended', at:call.at, operation:call.operation, settled:call.settled!==null, seq:call.seq,
+        body:{call:call.call, purpose:call.purpose, route:call.route, parts:call.parts, transportBytes:call.transportBytes,
+          restrictedTo:call.restrictedTo, caps:call.caps, attempt:call.attempt}}))]
+
   const runForm = id_ => {
     const run=state().runs.get(id_)
     if(!run) return null
@@ -467,7 +508,7 @@ function viewOf (now) {
     text:key=>copy(state().tables.texts.get(key)),
     run:runForm,
     runByOperation:op=>runForm(state().operations.get(op)?.run),
-    steps:run=>copy([...state().steps.values()].filter(step=>step.run===run).sort((a,b)=>a.index-b.index).map(step=>({
+    steps:run=>copy(stepsOf(run).sort((a,b)=>a.index-b.index).map(step=>({
       index:step.index, action:step.action, title:step.title, required:step.required, machine:step.machine,
       provider:step.provider, inputRevision:step.inputRevision, operation:step.operation, state:step.state,
       reason:step.reason, approval:step.approval, attempt:step.attempt,
@@ -479,12 +520,12 @@ function viewOf (now) {
     saves:draft=>operationsWhere(row=>row.action==='notes.save' && row.target.id===draft),
     recent:(actor, since)=>operationsWhere(row=>(actor===null || actorKey(row.requester)===actor)
       && (['waiting','running'].includes(standing(row))
-        || (since!==null && state().entries.some(entry=>entry.run===row.run && entry.at>=since)))),
-    intents:op=>copy(state().effects.concat([...state().calls.values()].map(call=>({
-      type:'call.intended', at:call.at, operation:call.operation, settled:call.settled!==null, seq:call.seq,
-      body:{call:call.call, purpose:call.purpose, route:call.route, parts:call.parts, transportBytes:call.transportBytes,
-        restrictedTo:call.restrictedTo, caps:call.caps, attempt:call.attempt}})))
-      .filter(intent=>intent.operation===op).sort((a,b)=>a.seq-b.seq)
+        || (since!==null && state().newest.get(row.run)>=since))),
+    // Contract 4A: what a recovery has to look at, in the order of recent(null, 0).
+    unsettled:()=>sorted([...state().operations.values()].filter(row=>state().runs.get(row.run)?.state==='running'
+      || ['running','waiting'].includes(state().steps.get(stepKey(row.run, row.step))?.state)
+      || intentsOf(row.operation).some(intent=>!intent.settled))).map(row=>row.operation),
+    intents:op=>copy(intentsOf(op).sort((a,b)=>a.seq-b.seq)
       .map(({type, at, body, settled})=>({type, at, body, settled}))),
     call:key=>{
       const row=state().calls.get(key)

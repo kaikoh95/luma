@@ -153,7 +153,8 @@ export function createControl({handoffs, limits}){
   // and are gone with the old process: nothing is written for them, and their handoffs stand.
   function recover(view){
     const reconcile=[], runs=new Map()
-    for(const op of view.recent(null, 0)){
+    for(const operation of view.unsettled()){
+      const op=view.operation(operation)
       const run=runs.get(op.run) ?? view.run(op.run)
       runs.set(op.run, run)
       const step=stepOf(view, op)
