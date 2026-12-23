@@ -659,3 +659,36 @@ test('a restore whose promotion finds the epoch moved writes a new transfer with
   const done = await world.restore(to, backed, recovery, { portal: raced })
   assert.deepEqual([done.epoch, phase(to), record(to).transfer.id.endsWith('_4')], [6, 'active', true])
 })
+
+test('a prepareMove that takes up a crash after its bundle was written stays at moving where the portal cannot be reached, and unlocks where no bundle was written yet', async t => {
+  // at is the step after which the first call ends
+  for(const [at, stays] of [['move.bundle', 'moving'], ['move.moving', 'active']]) await t.test(at, async t => {
+    const world = setup(t)
+    const host = await world.start()
+    const to = await world.offered()
+    const out = join(world.dir, 'bundle')
+    await assert.rejects(prepareMove({ host, destination: to.destination, out,
+      onStep: name => { if(name === at) throw new Error('ended here') } }), { message: 'ended here' })
+    await host.close()
+    assert.deepEqual([phase(world.folder), existsSync(out)], ['moving', at === 'move.bundle'])
+    const cut = world.portal()
+    cut.cut()
+    assert.deepEqual(await prepareMove({ dir: world.folder, secrets: hostSecrets({ dir: world.folder }), portal: cut, out }),
+      { ok: false, code: 'portal_offline' })
+    assert.deepEqual([phase(world.folder), record(world.folder).transfer === null], [stays, stays === 'active'])
+  })
+})
+
+test('accept in a second folder that holds the same transfer is refused with transfer_used, and one host alone is active', async t => {
+  const world = setup(t)
+  const host = await world.start()
+  const first = await world.offered('first'), second = await world.offered('second')
+  // so that the bundle opens in the second folder too
+  await second.secrets.set('transport', await first.secrets.get('transport'))
+  const out = join(world.dir, 'bundle')
+  const { transfer } = await prepareMove({ host, destination: first.destination, out })
+  await world.accept(first, out, transfer)
+  await assert.rejects(world.accept(second, out, transfer), { message: 'transfer_used' })
+  assert.equal(record(second.folder).transfer.id, record(first.folder).transfer.id)
+  assert.deepEqual([world.folder, first.folder, second.folder].map(phase), ['moving', 'active', 'incoming'])
+})
