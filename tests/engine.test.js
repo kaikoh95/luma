@@ -369,12 +369,12 @@ test("the reservation of a continued dispatch is written once",async()=>{
   assert.equal(w.launches.length,2)
 })
 
-test('the answer of an entry is checked at held with that entry and no channel',async()=>{
+test('a press is checked at held with entry answer and no channel, and a stop is not checked again',async()=>{
   const w=world()
   const held=()=>gateCalls(w).filter(call=>call.point==='held').map(call=>[call.entry,call.channel])
   const first=await w.start('agent','notes.rename',change)
   await w.engine.stop({channel:channels.agent,requester:agent,input:{operation:first.ids.operation}})
-  assert.deepEqual(held(),[['stop',null]])
+  assert.deepEqual(held(),[])
   const second=await w.start('agent','notes.rename',{...change,content:'Another.'})
   await w.press(second.waiting.handoff,'approve')
   assert.deepEqual(held().at(-1),['answer',null])
@@ -1925,16 +1925,17 @@ function guarded(){
   const d=doubles({lib})
   // A request in words may name its chat and what it refers to, as the real row lets it.
   const reference={type:'object',properties:{kind:text,id:text},required:['kind','id'],additionalProperties:false}
-  const rows=registry.createRegistry(testRows.map(r=>r.id!=='luma.ask'?r
+  const rows=registry.createRegistry([...testRows.map(r=>r.id!=='luma.ask'?r
     :{...r,input:{...r.input,properties:{...r.input.properties,chat:text,
-      references:{type:'array',maxItems:4,items:reference}}}}))
+      references:{type:'array',maxItems:4,items:reference}}}}),
+    ...['luma.steer','luma.pause','luma.continue'].map(id=>registry.toolRows.find(row=>row.id===id))])
   const operations=createOperations({clock:d.ports.clock,secret:d.ports.secret,limits})
   const handoffs=createHandoffs({clock:d.ports.clock,access:d.parts.access,presence:d.ports.presence,newId:d.ports.newId})
   const cards=createCards({registry:rows,limits})
   const gate=createGate({...d.parts,registry:rows,machineId:machine,operations,cards,catalogue:d.ports.catalogue,
     products:d.ports.products,authority:d.ports.authority,clock:d.ports.clock})
   const w=world({d,parts:{gate,handoffs,cards,registry:rows}})
-  d.set('access.rights',()=>({scopes:new Set(contract.scopes),actions:new Set(book.actions.map(a=>a.id)),targets:new Map(),
+  d.set('access.rights',()=>({scopes:new Set(contract.scopes),actions:new Set(rows.actions.map(a=>a.id)),targets:new Map(),
     providers:'all',universes:'all',automations:'all',revision:book.revision}))
   d.set('access.settings',()=>({connections:true,hosted:true}))
   d.set('access.stamp',(view,channel)=>({ok:true,requester:channel.via==='local'?agent:app}))
@@ -1944,6 +1945,7 @@ function guarded(){
     proof:null,...extra})
   const by={app:[app,far('app',{proof:'os-prompt'})],agent:[agent,far('local')]}
   return Object.assign(w,{
+    enter:(as,entry,input)=>w.engine[entry]({channel:by[as][1],requester:by[as][0],input}),
     ask:(as,action,input)=>w.engine.start({channel:by[as][1],requester:by[as][0],input:{action,input,key:w.key(),wait:0}}),
     decide:(handoff)=>w.engine.answer({channel:by.app[1],requester:app,input:{handoff:handoff.id,digest:handoff.digest,
       decision:'approve',choice:null,text:null,shown:[]}})
@@ -2614,4 +2616,46 @@ test("an address keeps its last two labels without a trailing dot",async()=>{
     const [row]=w.journal.after(waiting.ids.run,0).filter(e=>e.type==='activity')
     assert.equal(row.row.address.domain,domain,address)
   }
+})
+
+// Contract W, THE ENTRIES THAT START NOTHING: each calls the gate once. A second check at 'held' has no key.
+for(const entry of ['steer','pause','continue','stop','withdraw','reconcile']){
+  test(entry+' over the real gate answers the app and a connection, the first time and again',async()=>{
+    for(const as of ['app','agent']){
+      const w=guarded()
+      w.d.set('turns.run',()=>new Promise(()=>{}))
+      // A withdraw takes back a run that waits. The others act on a turn that is going.
+      const started=entry==='withdraw'?await w.ask('agent','notes.rename',change):await w.ask(as,'luma.ask',{text:'Please add a line.'})
+      if(as==='agent' && entry!=='withdraw'){
+        w.decide(open(w)[0]).catch(()=>{})
+      }
+      await idle()
+      const caller=entry==='withdraw' && as==='app'?'app':as
+      const input={operation:started.ids.operation,...(entry==='steer'?{text:'Be brief.',key:w.key()}:{})}
+      for(const time of ['first','again']){
+        const result=await w.enter(caller,entry,input)
+        await idle()
+        const at=as+' '+time
+        // Only the owner may ask for a recheck.
+        if(entry==='reconcile' && as==='agent'){ assert.equal(result.problem,'needs_person',at); continue }
+        assert.equal(result.problem,null,at)
+        assert.equal(result.ids.operation,started.ids.operation,at)
+      }
+    }
+  })
+}
+
+test('a connection that ended gets no result from a repeat of an entry',async()=>{
+  const w=guarded()
+  w.d.set('turns.run',()=>new Promise(()=>{}))
+  const started=await w.ask('agent','luma.ask',{text:'Please add a line.'})
+  w.decide(open(w)[0]).catch(()=>{})
+  await idle()
+  const input={operation:started.ids.operation}
+  assert.equal((await w.enter('agent','pause',input)).problem,null)
+  w.d.set('access.stateOf',()=>({state:'ended',code:'ended'}))
+  const after=await w.enter('agent','pause',input)
+  assert.equal(after.problem,'ended')
+  assert.deepEqual(after.data,[])
+  assert.equal(after.ids.run,null)
 })
