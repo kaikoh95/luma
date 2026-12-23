@@ -236,9 +236,13 @@ export function createGate(parts){
   }
 
   function read5(view,requester,row,input,target,to,pinned=[]){
-    // The target is judged under the scope of the row, also where a card pinned it. A reference has its reading scope.
+    // The target is judged under the scope of the row, also where a card pinned it, and so is the note that a draft's
+    // card pins for its draft. A reference has its reading scope.
     const isTarget=({kind,id})=>kind===target.kind && id===target.id
-    const refs=[...input.references??[],...pinned.filter(pin=>pin.kind!=='route' && !isTarget(pin))]
+    const note=target.kind==='draft'?view.draft(target.id)?.target:null
+    const pins=pinned.filter(pin=>pin.kind!=='route' && !isTarget(pin))
+    const scoped=new Set(pins.filter(pin=>pin.kind===note?.kind && pin.id===note.id))
+    const refs=[...input.references??[],...pins]
     if(ITEM_KINDS.includes(target.kind) && target.id!=='new') refs.push(target)
     for(const ref of refs){
       const {kind,id}=ref
@@ -248,7 +252,7 @@ export function createGate(parts){
         if(fromConnection(requester) && actorKey(requester)!==actorKey(draft.requester)) no('not_found','5')
         continue
       }
-      if(isolation.mayRead(view,requester,products.item(view,{kind,id}),to,ref===target?row.scope:null)!==true)
+      if(isolation.mayRead(view,requester,products.item(view,{kind,id}),to,ref===target || scoped.has(ref)?row.scope:null)!==true)
         no('not_found','5')
     }
   }

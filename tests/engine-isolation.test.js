@@ -7,9 +7,11 @@ import * as identity from '../hub/engine-identity.js'
 import * as operations from '../hub/engine-operations.js'
 import * as registry from '../hub/action-registry.js'
 import {createIsolation} from '../hub/engine-isolation.js'
+import {createGate} from '../hub/engine-gate.js'
 import {doubles,sameShape} from './simulator/doubles.js'
 import {forEngine} from './simulator/fixture-scripts.js'
-import {createWorld} from './simulator/world.js'
+import {answered,createWorld} from './simulator/world.js'
+import {app} from './simulator/surfaces.js'
 
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')
 const [owner,member,constellation,workspace,hub,s1,s2,phone,u1,u2,sealed,wide,narrow,shut,held]=Array.from({length:15},(_,n)=>id(n+1))
@@ -278,4 +280,54 @@ test('a draft on a note goes by notes:draft, in place of notes:read',async()=>{
   const narrow=await connected(oneDraft)
   await sameAsMissing(narrow.call,'notes_draft',change,second)
   await narrow.made.close()
+})
+
+// A connection's draft and its Save, pressed by the owner, under three grants. modules replaces a part of the world.
+const edit=forEngine('draft-edit','agent')
+const [edited,another]=edit.rows.notes.map(found=>found.id)
+const editor=edit.connections[0]
+const unread=editor.scopes.filter(found=>found.scope!=='notes:read')
+const readGrant=editor.scopes.find(found=>found.scope==='notes:read')
+const grants={'the full grant':editor.scopes,'no notes:read':unread,
+  'notes:read that names another note':[...unread,{...readGrant,targets:[another]}]}
+
+async function save(scopes,agentSaves,modules){
+  const made=await createWorld({fixture:{...edit,connections:[{...editor,scopes}]},modules})
+  const owner=app({contract:made.contract,stamp:made.stamp,clock:made.clock})
+  const channel={via:'local',account:edit.accounts[0],constellation:edit.constellation,workspace:edit.workspaces[0].id,
+    machine:edit.coordinator,deviceClass:'hub',shares:0,label:editor.label,handle:null,capability:null,peer:null,
+    insideRun:false,proof:null}
+  const call=(tool,input)=>answered(made.clock,made.toolCall({channel,requester:made.stamp(channel).requester,tool,
+    input,signal:new AbortController().signal}))
+  const {view}=made.parts.journal
+  const revision=()=>view.row('notes',edited).revision
+  const before=revision()
+  assert.equal((await call('notes_draft',keyed(edit.request.input))).problem,null)
+  if(agentSaves) assert.equal((await call('notes_save',keyed({draft:view.rows('drafts')[0].id}))).state,'waiting')
+  const [card]=await owner.waiting()
+  const pressed=await answered(made.clock,owner.press({handoff:card.handoff,decision:'save'}))
+  const after={state:pressed.state,problem:pressed.problem,moved:revision()-before,open:(await owner.waiting()).length}
+  await made.close()
+  return after
+}
+
+test('the owner saves a connection\'s draft whatever its notes:read covers',async()=>{
+  for(const [name,scopes] of Object.entries(grants)) for(const agentSaves of [true,false])
+    assert.deepEqual(await save(scopes,agentSaves),{state:'done',problem:null,moved:1,open:0},
+      name+', agent asked to save: '+agentSaves)
+})
+
+test('a card that pins another note than its draft\'s is judged by the reading scope for that note',async()=>{
+  // the gate of this world sees every card with one more note pinned
+  const widened=view=>({...view,handoff:handoffId=>{
+    const found=view.handoff(handoffId), extra=view.row('notes',another)
+    return found && {...found,pinned:[...found.pinned,
+      {kind:'note',id:another,revision:extra.revision,sha:identity.sha(extra.body)}]}
+  }})
+  const gate={createGate:parts=>{
+    const real=createGate(parts)
+    return {...real,check:(view,call)=>real.check(widened(view),call)}
+  }}
+  assert.deepEqual(await save(unread,true,{'hub/engine-gate.js':gate}),
+    {state:'denied',problem:'not_found',moved:0,open:1})
 })
