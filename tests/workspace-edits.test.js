@@ -726,3 +726,77 @@ test('new from a held delete that names a field makes a note with it, the other 
   assert.equal(outcome(await a.resolve(gone.held, 'new')), 'invalid_input')
   assert.equal(w.held(gone.held).closed, null)
 })
+
+// A line that only the device has, and the delete of the note from the line of a lost host.
+const kept=T0+'six from A\n'
+const lostDelete={status:'known', title:'Mine', text:kept, pinned:false}
+async function lost(){
+  const at=await pair()
+  await at.w.restored('r1')
+  const gone=await at.a.remove(lostDelete)
+  assert.equal(outcome(gone), 'held')
+  return {...at, gone, h:gone.held}
+}
+const openChanges=w=>w.open().map(r=>[r.change.op, r.change.fields, r.on])
+
+test('a delete of another line that is held carries the title and the text of its on where they differ from the note, has on null, and new makes a note with them. One of the workspace\'s own line keeps its on and carries nothing', async()=>{
+  const {w, a, h}=await lost()
+  assert.deepEqual(openChanges(w), [['delete', {title:'Mine', text:kept}, null]])
+  assert.equal(outcome(await a.resolve(h, 'new')), 'applied')
+  assert.deepEqual([w.note('new-1').title, text(w, 'new-1')], ['Mine', kept])
+  // What equals the note, and what is null, is left out.
+  const same=await a.remove({status:'known', title:null, text:kept})
+  assert.deepEqual(w.held(same.held).change.fields, {text:kept})
+  const fresh=await lost()
+  await fresh.w.write([{table:'held', id:fresh.h, value:null}])
+  const own=await fresh.a.remove(lostDelete, {line:'r1'})
+  assert.deepEqual([fresh.w.held(own.held).change.fields, fresh.w.held(own.held).on], [{}, lostDelete])
+})
+
+test('an undo of a note that the choice restore of a held delete deleted: the note is back, and the text that the question carried stands in an open held row as an edit with on null. The same where that choice was answered with already', async()=>{
+  for(const expected of ['applied','already']){
+    const {w, a, b, h}=await lost()
+    if(expected==='already') await b.remove(null, {line:'r1'})
+    assert.equal(outcome(await a.resolve(h, 'restore')), expected)
+    assert.equal(w.held(h).closed, 'restore')
+    const back=await a.send({op:'restore'}, {on:{status:'deleted'}, line:'r1'})
+    assert.equal(outcome(back), 'applied')
+    assert.deepEqual([w.note().status, text(w)], ['known', T0])
+    assert.deepEqual(openChanges(w), [['edit', {title:'Mine', text:kept}, null]], expected)
+    assert.equal(back.held, w.open()[0].id)
+  }
+  // Two that carried the same make one row, and two that differ make two.
+  for(const second of [kept, kept+'seven\n']){
+    const {w, a, h}=await lost()
+    const other=await a.remove({...lostDelete, text:second}, {line:'older'})
+    await a.resolve(h, 'restore')
+    if(other.held!==h) await a.resolve(other.held, 'restore')
+    const back=await a.send({op:'restore'}, {on:{status:'deleted'}, line:'r1'})
+    const rows=w.open()
+    assert.deepEqual(rows.map(r=>r.change.fields.text).sort(), [...new Set([kept, second])])
+    assert.equal(new Set(rows.map(r=>r.id)).size, rows.length)
+    assert.ok(rows.some(r=>r.id===back.held))
+  }
+})
+
+test('a restore that follows an open held delete with a text: the row is closed as followed, and the text stands in the open row that takes its place', async()=>{
+  for(const deleted of [false, true]){
+    const {w, a, b, h}=await lost()
+    if(deleted) await b.remove(null, {line:'r1'})
+    const back=await a.send({op:'restore'}, {on:{status:'deleted'}, line:'r1'})
+    assert.equal(w.held(h).closed, 'followed')
+    assert.deepEqual(w.open().map(r=>[r.id, r.change.fields.text]), [[back.held, kept]], String(deleted))
+    assert.equal(w.note().status, 'known')
+  }
+})
+
+test('a delete of another line with the same operation again gets the first answer, although its held row carries more than was sent', async()=>{
+  const {w, a, b}=await pair()
+  await w.restored('r1')
+  const request=a.request({op:'delete'}, {on:lostDelete})
+  const first=await a.submit(request)
+  assert.deepEqual(w.held(first.held).change.fields, {title:'Mine', text:kept})
+  await b.type(T0, kept, {line:'r1'})
+  assert.deepEqual(await a.submit(request), first)
+  assert.equal(w.view.rows('held').length, 1)
+})
