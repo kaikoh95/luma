@@ -58,6 +58,8 @@ const validUse=(use,loaded)=>{
 const validReply=(reply,loaded)=>typeof reply.text==='string' && Array.isArray(reply.use) &&
   (reply.use.length?reply.use.every(use=>validUse(use,loaded)):reply.text.length>0)
 
+// Contract E: written before the RESULT of a use that was already asked for in this turn.
+export const repeatSentence='This was already asked for. Luma did not run it again. This is how it stands.'
 export function createTurns({context,routes,limits,models,catalogue,newId,clock}){
   function first(view,request){
     const {run,requester,rights,input,chat,pinned}=request
@@ -276,11 +278,16 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
             input:handOver?{machine:input.machine,provider:input.provider,goal:input.goal}:input,
             callId:spec.call,place,...review})
           tainted||=foreign(result.data)
+          // Nobody knows whether it happened, so no call may build on it. A reconcile takes the turn from here. A use can
+          // answer done and leave another step unknown, as a draft does whose commit is lost. The run itself reads
+          // running while the turn's own step does.
+          if(result.state==='unknown' || view().steps(RUN.id).some(step=>step.state==='unknown'))
+            return end('unknown',result.problem??'unknown_outcome')
           if(result.state==='waiting') return end('waiting',null)
           // A machine run is the turn's answer: nothing is called about it.
           if(handOver) return ['done','reported'].includes(result.state)?end('done',null):end(result.state,result.problem)
           reach=result.data.reduce(narrowed,reach)
-          data(canonical({tool:use.name,input})+'\n'+asText(result),{kind:'result',author:LUMA})
+          data(canonical({tool:use.name,input})+'\n'+(result.repeated?repeatSentence+'\n':'')+asText(result),{kind:'result',author:LUMA})
         }
         const next={...spec,tools,bytes:{...spec.bytes}}
         if(schemaBytes) next.bytes['tool-schemas']=(next.bytes['tool-schemas']??0)+schemaBytes
