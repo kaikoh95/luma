@@ -72,25 +72,46 @@ function bodyFrom(later,span){
 }
 
 // ---------------------------------------------------------------- the history of one item
-// The texts that were kept, newest first, as {revision, kept}: the revision is the one that the edit made. An edit that
-// made none, such as a discard, bears a revision too and has no text. The engine names its text without 'op_'.
-function history(view,id){
+// The edits of one item by the revision that each made. An edit that made none, such as a discard, bears a revision
+// too and has no text.
+function revisions(view,id){
   const found=new Map()
   for(const edit of view.rows('edits')){
     if(edit.item!==id || edit.outcome!=='applied' && edit.outcome!=='merged') continue
-    const kept=view.text('prev_'+edit.id) ?? view.text('prev_'+edit.id.replace(/^op_/,''))
-    if(kept) found.set(edit.revision,kept)
+    const ids=found.get(edit.revision)
+    if(ids) ids.push(edit.id)
+    else found.set(edit.revision,[edit.id])
   }
-  return [...found].map(([revision,kept])=>({revision,kept})).sort((a,b)=>b.revision-a.revision)
+  return found
+}
+// The text kept at one revision. A text is as large as the note, so each is read only when the walk reaches it. The
+// engine names its text without 'op_'.
+function keptAt(view,ids){
+  for(const id of ids){
+    const kept=view.text('prev_'+id) ?? (id.startsWith('op_') ? view.text('prev_'+id.slice(3)) : null)
+    if(kept) return kept
+  }
+  return null
+}
+function runIsFull(view,id){
+  const made=revisions(view,id)
+  let spans=0
+  for(const revision of [...made.keys()].sort((a,b)=>b-a)){
+    const kept=keptAt(view,made.get(revision))
+    if(!kept) continue
+    if(!kept.span) return false
+    if(++spans===spansInARow) return true
+  }
+  return false
 }
 
 export function pack(view,{id,operation,before,after}){
   const text=canonical(before.body)
   const whole={id:'prev_'+operation, author:before.author, text, bytes:Buffer.byteLength(text), sha:bytesSha(text),
     span:null}
-  if(after.status==='deleted' || !isText(before.body.text) || !isText(after.body.text)) return whole
-  const kept=history(view,id)
-  if(kept.length>=spansInARow && kept.slice(0,spansInARow).every(one=>one.kept.span)) return whole
+  // The body before a deletion, and the one that the edit keeps as published, are read from their row directly.
+  if(after.status==='deleted' || after.body.published?.held===whole.id) return whole
+  if(!isText(before.body.text) || !isText(after.body.text) || runIsFull(view,id)) return whole
   const span=spanOfBody(before.body,after.body)
   return Buffer.byteLength(JSON.stringify(span))<whole.bytes/2 ? {...whole, text:null, span} : whole
 }
@@ -99,19 +120,28 @@ export function textAt(view,{id,revision}){
   const row=view.row('notes',id) ?? view.row('media',id)
   if(!row) return null
   if(revision===row.revision) return {body:row.body, revision}
-  const later=history(view,id).filter(one=>one.revision>revision).reverse()
-  if(later[0]?.revision!==revision+1) return null
-  // Back from the next whole text, or from the present row, one span at a time.
-  const end=later.findIndex(one=>!one.kept.span)
-  const spans=end<0 ? later : later.slice(0,end)
+  // Up to the next whole text, or to the present row, and back from there one span at a time.
+  const made=revisions(view,id), spans=[]
+  let first=null, whole=null
+  for(const next of [...made.keys()].filter(one=>one>revision).sort((a,b)=>a-b)){
+    const kept=keptAt(view,made.get(next))
+    if(!kept) continue
+    if(!first){
+      if(next!==revision+1) return null
+      first=kept
+    }
+    if(!kept.span){ whole=kept; break }
+    spans.push(kept)
+  }
+  if(!first) return null
   let body=row.body, text=null
-  if(end>=0){
-    text=later[end].kept.text
+  if(whole){
+    text=whole.text
     if(!isText(text)) return null
     try{ body=JSON.parse(text) }catch{ return null }
   }
-  for(let k=spans.length-1;k>=0 && body;k--) body=bodyFrom(body,spans[k].kept.span)
+  for(let k=spans.length-1;k>=0 && body;k--) body=bodyFrom(body,spans[k].span)
   if(!body) return null
   if(spans.length) text=canonical(body)
-  return bytesSha(text)===later[0].kept.sha ? {body,revision} : null
+  return bytesSha(text)===first.sha ? {body,revision} : null
 }

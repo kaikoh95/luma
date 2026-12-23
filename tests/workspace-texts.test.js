@@ -148,3 +148,24 @@ test('a deletion, a short text and a body without a text are kept whole',()=>{
   s.save('c',{transcript:long})
   assert.equal(s.view.text('prev_'+s.save('c',{transcript:long+'x'})).span,null)
 })
+
+test('a body that the edit names as published is kept whole under that row',()=>{
+  const s=store(), long='kept words. '.repeat(100)
+  const before={id:'a', revision:1, author:{kind:'owner', id:'none'}, status:'known', body:{text:long, published:null}}
+  const after={...before, revision:2, body:{text:long+'draft', draft:true, published:{revision:1, sha:'sha256:x', held:'prev_o1'}}}
+  const row=pack(s.view,{id:'a', operation:'o1', before, after})
+  assert.equal(row.span,null)
+  assert.equal(row.text,canonical(before.body))
+  // A published copy under another row leaves this one a span.
+  assert.ok(pack(s.view,{id:'a', operation:'o2', before, after}).span)
+})
+
+test('pack reads no more kept texts than the run of spans that it counts',()=>{
+  const s=store(), long='kept words. '.repeat(100)
+  for(let i=0;i<=200;i++) s.save('a',{text:long+i, files:[]})
+  let reads=0
+  const counted={...s.view, text:id=>{ reads++; return s.view.text(id) }}
+  const row=s.view.row('notes','a')
+  pack(counted,{id:'a', operation:'next', before:row, after:{...row, body:{...row.body, text:long+'next'}}})
+  assert.ok(reads<=31,reads+' reads')
+})
