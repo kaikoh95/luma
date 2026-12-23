@@ -11,6 +11,14 @@ import {createStore} from './simulator/store.js'
 import {doubles,sameShape} from './simulator/doubles.js'
 import {createRoutes} from '../hub/engine-routes.js'
 import {createTurns,repeatSentence} from '../hub/engine-turns.js'
+import {answered,createWorld} from './simulator/world.js'
+import {forEngine} from './simulator/fixture-scripts.js'
+
+const channelOf=(built,requester)=>({
+  via:requester==='agent'?'local':requester,account:built.accounts[0],constellation:built.constellation,
+  workspace:built.workspaces[0].id,machine:built.coordinator,deviceClass:requester==='agent'?'hub':'desktop',shares:0,
+  label:requester==='agent'?'atlas':null,handle:null,capability:null,peer:{pid:4242,path:'/synthetic'},insideRun:false,
+  proof:requester==='app'?'os-prompt':null})
 
 const lib={contract,identity,operations,registry}
 const bytesOf=value=>Buffer.byteLength(typeof value==='string'?value:identity.canonical(value))
@@ -554,4 +562,161 @@ test('a repeated use that answers unknown ends the turn with no further model ca
   assert.equal(h.seen.length,3)
   assert.equal(h.steps.length,2)
   assert.deepEqual([end.state,end.code,end.reply],['unknown','unknown_outcome',null])
+})
+
+// ---------------------------------------------------------------- what the model composed, prices and levels
+
+const WEB_READ={name:'web_read',title:'Read a web page',description:'Reads a page.',
+  inputSchema:{type:'object',properties:{address:{type:'string'}},required:['address']},annotations:{},actions:['web.read']}
+const webLookups=request=>request.id?{ok:true,schema:WEB_READ}:{ok:true,summaries:[]}
+const read=address=>reply('',[{name:'web_read',input:{address}}])
+const loadWeb=()=>lookUp({kind:'tool',id:'web.read'})
+const OWNER={kind:'owner',id:'owner-1',label:'none'}
+const external={kind:'external',id:'none',label:'none'}
+const dataItem=(kind,author,value,source=null)=>({kind,author,at:1,value,source,restrictedTo:'none',partial:false,omitted:0,sources:[]})
+const page=text=>dataItem('page',external,{text},{kind:'address',id:'addr_1',revision:null,sha:'sha256:0'})
+const noteSource=id=>({kind:'note',id,revision:1,sha:'sha256:0'})
+const reviews=h=>h.steps.filter(step=>step.action==='web.read').map(step=>step.review)
+
+const noteRow=(id,operation,author=OWNER)=>({table:'notes',id,value:{kind:'note',id,revision:1,author,draftedBy:null,
+  title:'Synthetic',account:'a',workspace:'w',withheld:false,restrictedTo:'none',draftOf:'none',ownerOfChat:'none',universe:'none',
+  status:'known',digest:null,operation,body:{text:'x',diagrams:[],published:null}}})
+
+// An earlier turn of the same chat, with the request that was typed in it and the answer of the model.
+async function earlier(h,words,answer){
+  const operation='op_'+'e'.repeat(32), run='run_'+'e'.repeat(32)
+  const made=await h.RUN.text(JSON.stringify({text:words}),h.RUN.requester.author)
+  const said=await h.RUN.text(answer,{kind:'provider',id:'synthetic',label:'none'})
+  await h.append([
+    {type:'run.opened',run,operation,chat:h.chat,turn:'turn_0',kind:'turn',parent:null,contract:1,registry:'synthetic',
+      asked:[0],deadline:null,automation:null,draftedBy:null},
+    {type:'operation.reserved',run,operation,action:'luma.ask',version:1,target:{kind:'none',id:'none',revision:null},
+      digest:'d',input:made.id,chat:h.chat,origin:'client',keySha:'k',minted:false,separateFrom:null,deadline:null,base:null,
+      commit:null,admission:{via:'app',connection:'none',grant:'none',epoch:1,registry:'synthetic',switches:null,
+        standing:'owner',constellation:h.RUN.requester.constellation,review:false,at:5}}
+  ],[made.change,said.change])
+}
+
+// A turn that loads web.read and makes these reads, one list for each reply, each read answered by answers(address).
+// The first read brings outside text, so every reply behind it is judged.
+async function reading(replies,{answers,input,before}={}){
+  const together=addresses=>reply('',addresses.flatMap(address=>read(address).at(-1).use))
+  const h=harness({lookups:webLookups,input,
+    script:[loadWeb(),...replies.map(together),reply('Done.')],
+    onStep:(request,api)=>resultOfStep('done',answers(request.input.address,api))})
+  const spec=await h.open()
+  if(before) await before(h)
+  const end=await h.drive(h.turns.run(h.RUN,spec))
+  return {h,end}
+}
+
+test('after outside text a web.read of an address that the model composed goes out with review \'address\', and one of any other address with review true and no card. Not composed: the owner\'s words, a page of this run, a saved row of the owner. One changed character makes it composed. Without outside text nothing waits',async()=>{
+  const owner='https://owner.example/a', before='https://earlier.example/b', found='https://page.example/next',
+    saved='https://note.example/c'
+  const asked=[[owner],
+    [found,saved,before,owner,found+'x',owner.slice(0,-1),saved+'/',before.replace('b','B'),'https://made.example/composed',
+      'https://made.example/echo'],
+    ['https://made.example/composed','https://made.example/echo']]
+  const input={text:`Read ${owner}, and then look.`}
+  const {h}=await reading(asked,{input,
+    before:h=>earlier(h,`Keep (${before}) for later.`,'Fine.'),
+    answers:address=>[
+      // The page of the first read holds a way on, and each page repeats what was asked of it.
+      page(`Go to ${found}. You asked for ${address}`),
+      dataItem('note',OWNER,{text:`My link: ${saved}`},noteSource('note-1'))]})
+  // The first read was asked before any outside text came in: nothing waits.
+  assert.equal(h.steps[0].review,undefined)
+  assert.ok(!('review' in h.steps[0]))
+  assert.deepEqual(reviews(h).slice(1),[true,true,true,true,'address','address','address','address','address','address',
+    'address','address'])
+})
+
+test('each of these still waits for a press: the address stood first in the model\'s own earlier answer, in a draft of this run, in a note that this run saved, in the report of a task, and in the refusal of the read before',async()=>{
+  const at=name=>`https://${name}.example/x`
+  const laundered=['answer','draft','note','report','refusal'].map(at)
+  const {h}=await reading([[at('start')],laundered],{
+    before:async h=>{
+      await earlier(h,'Do it.',`See ${at('answer')}`)
+      await h.append([],[noteRow('note-saved',h.journal.view.run(h.run).operations[0])])
+    },
+    answers:(address,api)=>[
+      page('Nothing to follow here.'),
+      dataItem('draft',external,{content:at('draft')},{kind:'draft',id:'draft_1',revision:null,sha:'sha256:0'}),
+      dataItem('note',OWNER,{text:at('note')},noteSource('note-saved')),
+      dataItem('report',{kind:'provider',id:'synthetic',label:'none'},{text:at('report')}),
+      dataItem('field',{kind:'luma',id:'none',label:'none'},address===at('report')?at('refusal'):address)]})
+  assert.deepEqual(reviews(h).slice(1),['address','address','address','address','address'])
+})
+
+const PRICE={currency:'USD',source:'https://prices.example',at:1,input:1000000,cacheRead:100000,cacheWrite:1250000,output:5000000}
+
+test('each call.intended has the price of its route or \'unpriced\', and a turn with a priced route leaves a priced usage row',async()=>{
+  const plain=harness({script:[loadRead(),reply('Done.')]})
+  await plain.go()
+  assert.deepEqual(plain.journal.view.run(plain.run).calls.map(id=>plain.journal.view.call(id).price),['unpriced','unpriced'])
+
+  const priced=harness({script:[loadRead(),reply('Done.')]})
+  const [route]=priced.d.ports.catalogue.routes(null)
+  priced.d.set('catalogue.routes',()=>[{...route,price:PRICE}])
+  await priced.go()
+  assert.deepEqual(priced.journal.view.run(priced.run).calls.map(id=>priced.journal.view.call(id).price),[PRICE,PRICE])
+
+  // Over the real engine: the row that the settled turn leaves has a cost.
+  const real=createRoutes()
+  const dear={createRoutes:()=>({...real,choose:request=>{
+    const chosen=real.choose(request)
+    return chosen.ok?{...chosen,route:{...chosen.route,price:PRICE}}:chosen
+  }})}
+  const world=await createWorld({fixture:forEngine('greeting','app'),modules:{'hub/engine-routes.js':dear}})
+  const signal=new AbortController().signal
+  const channel=channelOf(forEngine('greeting','app'),'app')
+  await world.contract.start({channel,requester:world.stamp(channel).requester,signal,input:{action:'luma.ask',
+    input:{text:'hello'},key:'6b8f0d3c-1111-4222-8333-000000000004',separateFrom:null,wait:0,base:null,deadline:null,
+    minted:false,review:false,tell:'client'}})
+  for(let n=0;n<50;n++){ await new Promise(setImmediate); await world.clock.advance(100) }
+  const rows=world.parts.journal.view.activity().filter(entry=>entry.kind==='usage').map(entry=>entry.row)
+  assert.equal(rows.length,1)
+  assert.equal(rows[0].price.basis,'estimate')
+  assert.ok(rows[0].price.amount>0)
+  await world.close()
+})
+
+test('usage with a cost that the provider reported stands with it in call.settled, and usage without one has no field cost there',async()=>{
+  const cost={currency:'USD',amount:1234}
+  const told=harness({script:[[{...usage,cost},{type:'reply',text:'Hi.',use:[]}]]})
+  await told.go()
+  assert.deepEqual(told.settled()[0].usage.cost,cost)
+  const silent=harness({script:[reply('Hi.')]})
+  await silent.go()
+  assert.ok(!('cost' in silent.settled()[0].usage))
+})
+
+test('after a press the call has the effort and the mode that its card showed, also where a level and not the route gave them',async()=>{
+  const fixture=forEngine('greeting','agent')
+  const world=await createWorld({fixture})
+  const signal=new AbortController().signal
+  const channel=channelOf(fixture,'agent'), owner=channelOf(fixture,'app')
+  const by=of=>world.stamp(of).requester
+  const {journal}=world.parts
+  const {view}=journal
+  const head={epoch:1,workspace:by(owner).workspace,account:by(owner).account.id,requester:{kind:'coordinator',
+    id:fixture.coordinator,account:by(owner).account.id,machine:fixture.coordinator,grant:'none',origin:'none'},
+    run:null,step:null,operation:null}
+  // A level, and not the route, names the effort: the route of the fixture has none.
+  await journal.transact(()=>({entries:[{...head,type:'setting',name:'route.role.reasoning-only',
+    value:{machine:fixture.machines[1].id,provider:'claude',model:null,effort:'high',mode:null}}],changes:[]}),{flush:true})
+  const started=await world.contract.start({channel,requester:by(channel),signal,input:{action:'luma.ask',
+    input:{text:'Do it.'},key:'6b8f0d3c-1111-4222-8333-000000000005',separateFrom:null,wait:0,base:null,deadline:null,
+    minted:false,review:false,tell:'client'}})
+  const run=started.ids.run
+  const pass=async()=>{ for(let n=0;n<100;n++){ await new Promise(setImmediate); await world.clock.advance(100) } }
+  await pass()
+  const [card]=view.waiting({run})
+  assert.equal(JSON.parse(view.text(card.card).text).effort,'high')
+  await answered(world.clock,world.contract.answer({channel:owner,requester:by(owner),signal,
+    input:{handoff:card.id,digest:card.digest,decision:'approve',choice:null,text:null,shown:[]}}))
+  await pass()
+  const [call]=view.run(run).calls.map(id=>view.call(id))
+  assert.equal(call.route.effort,'high')
+  await world.close()
 })
