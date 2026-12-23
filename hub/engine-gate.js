@@ -444,8 +444,8 @@ export function createGate(parts){
     const candidates=precheck5(view,row,input,commitStep?{kind:'draft',id:input.draft,revision:null}:target,requester,operation)
 
     const reads=row.effect==='read' && row.retry!=='keyed'
-    // RUN.step alone sets the flag. A run whose owner asked to look first keeps its own rules.
-    const flagged=origin?.[0]==='step' && !!call.review && !run?.review
+    // RUN.step alone sets the flag, and it holds whatever the run says.
+    const flagged=origin?.[0]==='step' && !!call.review
     const needs=candidates?'choice'
       :pressNeeded(view,row,requester,input,admission.review,call.run,flagged)?'press':'none'
     const asker=needs==='choice' && !origin
@@ -507,8 +507,9 @@ export function createGate(parts){
     else if(connection && !switchedOn(view,view.connection(connection)?.door)) no('not_connected','1')
     state2(ctx,connection)
     // A bridge call is of its run, whose epoch must still stand. At 'held' no channel says that it was one,
-    // and the run that is handed in does.
-    const run=channel?.via==='bridge' || call.point==='held'?runAdmission(view,call.run):null
+    // and the requester does: the engine hands in the run for a direct caller too.
+    const bridged=channel?.via==='bridge' || (call.point==='held' && requester.kind==='run')
+    const run=bridged?runAdmission(view,call.run):null
     const epoch=revocations3(ctx,[run,call.admission].filter(Boolean).map(held=>held.epoch))
     const held=call.admission??{via:(connection && view.connection(connection)?.door)||'app'}
     const admission=admissionNow(ctx,epoch,channel?run:held)

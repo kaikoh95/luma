@@ -1314,12 +1314,12 @@ test('a flagged notes_save that the model asks for waits for a press',async()=>{
   }
 })
 
-test('nothing changes in a run whose owner asked to look first',async()=>{
+test('a flagged step needs the press also in a run whose owner asked to look first',async()=>{
   const w=world(), seeded=await seedRun(w,{review:true})
   for(const review of [false,true]){
     const r=await check(w,stepCall(w,seeded,{action:'files.write',review,
       input:{chat:'chat_1',name:'a'+review,content:'b'},ask:asks.command}))
-    assert.equal(r.needs,'none',JSON.stringify(r))
+    assert.equal(r.needs,review?'press':'none',JSON.stringify(r))
   }
 })
 
@@ -1354,4 +1354,16 @@ test('a held bridge read gives no result once a new epoch has come while it wait
   assert.equal((await check(w,held)).ok,true,'nothing moved')
   w.ports.authority.raise()
   refused(await check(w,held),'coordinator_offline','after the new epoch','3')
+})
+
+test('a direct entry at held gets its own answer after a new epoch, whatever run is handed in',async()=>{
+  for(const requester of [OWNER,AGENT]){
+    const w=world(), seeded=await seedRun(w,{requester})
+    w.ports.authority.raise()
+    for(const entry of ['inspect','stop','pause']){
+      const r=await check(w,call(w,{requester,entry,action:null,input:null,key:null,ask:null,point:'held',channel:null,
+        run:seeded.run,operation:seeded.operation}))
+      assert.equal(r.ok,true,requester.kind+' '+entry+' '+JSON.stringify(r))
+    }
+  }
 })
