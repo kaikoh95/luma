@@ -23,23 +23,29 @@ const ledger=faults=>{
 }
 const playedHere=row=>Object.values(HOPS).flat().includes(row.hop)
 
-// The rows of these hops that never fired.
-export const used=faults=>faults.filter(row=>playedHere(row) && !ledger(faults).fired.has(row))
+// faults is the rows themselves, or a player that every hop of a world shares: {play(hop,message) -> row|null, used()}.
+const isPlayer=faults=>typeof faults.play==='function'
+
+// The rows that never fired: of these hops, or all that a shared player knows.
+export const used=faults=>isPlayer(faults)?faults.used()
+  :faults.filter(row=>playedHere(row) && !ledger(faults).fired.has(row))
+
+// The rows that fire for one message at one hop. A player counts by itself.
+function rowsFor(side,faults,hop,entry){
+  if(isPlayer(faults)) return [faults.play(hop,entry)].filter(Boolean)
+  const {counts,fired}=ledger(faults), name=hop+' '+entry
+  const nth=(counts.get(name)??0)+1
+  counts.set(name,nth)
+  const rows=faults.filter(row=>row.hop===hop && row.message===entry && row.nth===nth && ['all',side].includes(row.for))
+  for(const row of rows) fired.add(row)
+  return rows
+}
 
 // What the schedule and lose() say for one message of one surface.
 function lossesOf(side,faults,asked){
   return function losses(entry){
     const what=new Map()
-    for(const hop of HOPS[side]){
-      const {counts,fired}=ledger(faults), name=hop+' '+entry
-      const nth=(counts.get(name)??0)+1
-      counts.set(name,nth)
-      for(const row of faults){
-        if(row.hop!==hop || row.message!==entry || row.nth!==nth || !['all',side].includes(row.for)) continue
-        fired.add(row)
-        what.set(row.what,row)
-      }
-    }
+    for(const hop of HOPS[side]) for(const row of rowsFor(side,faults,hop,entry)) what.set(row.what,row)
     const at=asked.findIndex(one=>one.entry===entry)
     if(at>=0) what.set('drop-'+asked.splice(at,1)[0].what,null)
     return what

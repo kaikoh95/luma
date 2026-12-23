@@ -241,6 +241,28 @@ test('stop withdraws what still waits and stops what runs',async()=>{
   assert.equal(w.sent('contract.stop').length,2)
 })
 
+test('a shared fault player is asked at each hop and keeps the count',async()=>{
+  const asked=[], left=[{hop:'surface-hub',message:'start',what:'drop-reply'},
+    {hop:'launcher-hub',message:'start',what:'drop-request'},{hop:'hub-model',message:'call',what:'cut'}]
+  const player={
+    play(hop,message){
+      asked.push(hop+' '+message)
+      const at=left.findIndex(row=>row.hop===hop && row.message===message)
+      return at<0?null:left.splice(at,1)[0]
+    },
+    used:()=>[...left]
+  }
+  const w=world({faults:player})
+  w.set('contract.start',done)
+  w.set('toolCall',done)
+  assert.deepEqual(await app(w.deps).ask({text:'hello'}),{lost:true})
+  assert.deepEqual(await robot(w.deps).ask({text:'hello'}),{lost:true})
+  assert.deepEqual(asked,['surface-hub start','client-launcher start','launcher-hub start'])
+  assert.equal(w.sent('contract.start').length,1)
+  assert.equal(w.sent('toolCall').length,0)
+  assert.deepEqual(used(player).map(row=>row.hop),['hub-model'])
+})
+
 // ---- tests/connector.test.js, the check runner
 
 const root=fileURLToPath(new URL('..',import.meta.url))
