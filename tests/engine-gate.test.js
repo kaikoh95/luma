@@ -475,7 +475,7 @@ test('the app, the portal and a connection share the path from check 3 on',async
     const r=await check(w,c)
     assert.equal(r.ok,true)
     assert.deepEqual(Object.keys(r).sort(),['admission','changes','digest','entries','keySha','needs','needsApprover','ok',
-      'operation','raise','reservation','rights','target'])
+      'operation','raise','readers','reservation','rights','target'])
     assert.equal(w.d.calls('isolation.mayRead').length,1)
     assert.equal(w.d.calls('limits.fits').length,1)
   }
@@ -1638,4 +1638,107 @@ test('a read, another run and a workflow are not compared',async()=>{
   assert.equal(r.ok,true,JSON.stringify(r))
   await write(w,[...r.entries.map(e=>({...head(c,r),step:1,...e})),stepOpened(c,r,c.action,1)],r.changes)
   assert.equal((await check(w,use(2))).repeat,undefined)
+})
+
+test('nobody of another account reaches the owner\'s run, by any entry',async()=>{
+  const w=world(), c=call(w,task()), r=await admit(w,c)
+  const elsewhere={id:'99999999-9999-4999-8999-999999999999'}
+  const others=[['member',elsewhere],['owner',elsewhere],['guest',elsewhere]].flatMap(([standing,account])=>
+    ['coordinator','web','device'].map(kind=>({...(kind==='web'?PORTAL:OWNER),kind,account:{...account,standing}})))
+  others.push({...AGENT,account:{...elsewhere,standing:'owner'}})
+  for(const requester of others) for(const entry of ['inspect','pause','continue','stop','steer']){
+    const where=[requester.kind,requester.account.standing,entry].join(' ')
+    const answer=await check(w,call(w,{requester,entry,action:null,input:entry==='steer'?{text:'x'}:null,key:null,ask:null,
+      run:null,operation:r.operation}))
+    assert.equal(answer.ok,false,where+' '+JSON.stringify(answer))
+    assert.equal(answer.code,'not_found',where)
+  }
+})
+
+test('a scheduled start is named by its schedule and its occurrence',async()=>{
+  const w=world()
+  const scheduled=id=>contract.requester({kind:'schedule',id,account:{id:ACCOUNT,standing:'owner'},constellation:CONSTELLATION,
+    workspace:WORKSPACE,machine:MACHINE,grant:'none',origin:'none',author:{kind:'owner',id:ACCOUNT,label:'none'}})
+  const start=async(schedule)=>{
+    const c=call(w,{requester:scheduled(schedule),channel:channel('schedule',{handle:schedule}),key:KEY2,...task()})
+    w.who=c.requester
+    const r=await check(w,c)
+    assert.equal(r.ok,true,JSON.stringify(r))
+    return r.operation
+  }
+  const first=await start('sch_1')
+  assert.equal(first,identity.operationId(w.ports.secret,['schedule','sch_1',KEY2]))
+  assert.equal(await start('sch_2'),identity.operationId(w.ports.secret,['schedule','sch_2',KEY2]))
+})
+
+test('the gate answers who reads: the host of a turn\'s newest call, at admission and at the effect',async()=>{
+  const w=world(), seeded=await seedRun(w)
+  const host='a11ce000-0000-4000-8000-000000000007'
+  await write(w,[{type:'call.intended',...head({requester:seeded.requester,run:seeded.run,operation:seeded.operation},
+    {admission:w.view.operation(seeded.operation).admission,operation:seeded.operation}),step:0,call:'call_1',
+    purpose:'reasoning-only',transportBytes:1,attempt:1,caps:{calls:1,outputBytes:1,wallMs:1},restrictedTo:'none',
+    route:{connection:'p-1',provider:'synthetic',type:'synthetic',model:'m',effort:null,host,revision:'r1'},parts:{prompt:0}}])
+  const c=stepCall(w,seeded,page()), r=await check(w,c)
+  assert.equal(r.ok,true,JSON.stringify(r))
+  await write(w,[...r.entries.map(e=>({...head(c,r),step:1,...e})),stepOpened(c,r,c.action,1)],r.changes)
+  assert.deepEqual(r.readers,[host])
+  assert.deepEqual((await check(w,later(w,c,r,'effect'))).readers,r.readers)
+})
+
+test('the readers of a bridge call are the machine of the launch that it names, and later of every open one',async()=>{
+  const w=world(), c=call(w,task()), r=await admit(w,c)
+  const second='a11ce000-0000-4000-8000-000000000008'
+  const launch=(key,machine)=>{
+    const [made]=launched(c,r,0,'done',w)
+    return {...made,launch:{...made.launch,operation:key,machine}}
+  }
+  await write(w,[launch('op_one',MACHINE),launch('op_two',second)])
+  const run={run:c.run,requester:OWNER}
+  const made=bridge(w,run,{...page(),origin:['bridge',c.run,'op_one',KEY2],key:KEY3})
+  const read=await check(w,made)
+  assert.equal(read.ok,true,JSON.stringify(read))
+  assert.deepEqual(read.readers,[MACHINE])
+  await write(w,[...read.entries.map(e=>({...head(made,read),step:1,...e})),stepOpened(made,read,'web.read',1)],read.changes)
+  assert.deepEqual((await check(w,later(w,made,read,'effect'))).readers,[MACHINE,second])
+})
+
+test('a card of another account is not there to be answered',async()=>{
+  for(const standing of ['owner','member']){
+    const w=world(), c=call(w,{requester:AGENT,...task()}), r=await admit(w,c)
+    const card=await raise(w,c,r,r.raise)
+    const other={...OWNER,account:{id:'99999999-9999-4999-8999-999999999999',standing}}
+    for(const decision of ['approve','decline']){
+      w.who=other
+      refused(await check(w,press(w,card,{requester:other,decision})),'not_found',standing+' '+decision,'press')
+    }
+  }
+})
+
+test('a turn that a reconcile left blocked takes its run place back, by any hand of the owner',async()=>{
+  const device=contract.requester({kind:'device',id:'dev_1',account:{id:ACCOUNT,standing:'owner'},constellation:CONSTELLATION,
+    workspace:WORKSPACE,machine:MACHINE,grant:'none',origin:'none',author:{kind:'owner',id:ACCOUNT,label:'none'}})
+  for(const requester of [OWNER,PORTAL,device]){
+    const w=world(), seeded=await seedRun(w,{requester})
+    const at={...head({requester,run:seeded.run,operation:seeded.operation},
+      {admission:seeded.admission,operation:seeded.operation}),step:0}
+    await write(w,[{type:'state',...at,of:0,from:'running',to:'blocked',reason:null},
+      {type:'state',...at,of:'run',from:'running',to:'blocked',reason:null}])
+    const next=await check(w,resumed(w,seeded.operation,requester))
+    assert.equal(next.ok,true,requester.kind+' '+JSON.stringify(next))
+    assert.deepEqual(reserved(next).map(e=>[e.runs,e.dispatches,e.operation]),[[1,0,seeded.operation]],requester.kind)
+  }
+})
+
+test('the continue of a turn that ended on a blocked dispatch takes that dispatch up again',async()=>{
+  for(const [state,taken] of [['blocked',true],['done',false]]){
+    const {w,c,r,move}=await turnUse()
+    const seeded=w.view.run(c.run).operation
+    await move('blocked','machine_offline')
+    const at={...head(c,r),operation:seeded,step:0}
+    const end=state==='blocked'?{to:'blocked',reason:'machine_offline'}:{to:'done',reason:null}
+    await write(w,[{type:'state',...at,of:0,from:'running',...end},{type:'state',...at,of:'run',from:'running',...end}])
+    const next=await check(w,resumed(w,seeded))
+    assert.equal(next.ok,true,state+JSON.stringify(next))
+    assert.deepEqual(reserved(next).map(e=>[e.dispatches,e.operation]),taken?[[1,r.operation]]:[],state)
+  }
 })

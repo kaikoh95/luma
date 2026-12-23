@@ -29,6 +29,9 @@ const isObject=value=>value!==null && typeof value==='object' && !Array.isArray(
 const connectionOf=requester=>requester.origin==='none'?null:requester.origin.connection
 const ownerSurface=requester=>!fromConnection(requester) && ['coordinator','web'].includes(requester.kind) &&
   requester.account.standing==='owner'
+// Whoever acts for the owner by hand: the app, the portal and a paired device.
+const ownersHand=requester=>!fromConnection(requester) && ['coordinator','web','device'].includes(requester.kind) &&
+  requester.account.standing==='owner'
 const shaOf=item=>item.kind==='draft'?item.body.patchDigest:sha(item.body)
 const textsIn=value=>typeof value==='string'?[value]:value && typeof value==='object'?Object.values(value).flatMap(textsIn):[]
 const draftOf=operation=>'draft_'+operation.slice(3)
@@ -239,11 +242,19 @@ export function createGate(parts){
     no(ownerSurface(requester)?'unsupported':'not_found','5')
   }
 
-  function readers(view,row,input,runId,origin){
+  // A run can have two launches open on two machines. named is the launch that a bridge call's origin names, where this
+  // check has it. Without it the readers are the machines of all open launches, or of the newest where none is open.
+  function readers(view,row,input,runId,origin,named=null){
     if(row.id==='tasks.run') return [input.machine]
     const run=origin && runId?view.run(runId):null
     if(!run) return []
-    if(origin==='bridge') return run.launches.length?[view.launch(run.launches.at(-1)).launch.machine]:[]
+    if(origin==='bridge'){
+      const own=named && view.launch(named)
+      if(own) return [own.launch.machine]
+      const made=run.launches.map(id=>view.launch(id))
+      const open=made.filter(launch=>!launch.settled && !launch.withdrawn)
+      return [...new Set((open.length?open:made.slice(-1)).map(launch=>launch.launch.machine))]
+    }
     return run.calls.length?[view.call(run.calls.at(-1)).route.host]:[]
   }
 
@@ -373,7 +384,7 @@ export function createGate(parts){
 
   // ---------------------------------------------------------------- the answers
   const yes=(ctx,fields)=>({ok:true,admission:null,rights:null,operation:null,digest:null,keySha:null,target:null,needs:'none',
-    needsApprover:false,raise:null,reservation:null,changes:[],...fields,entries:[...ctx.applied,...fields.entries??[]]})
+    needsApprover:false,raise:null,reservation:null,readers:[],changes:[],...fields,entries:[...ctx.applied,...fields.entries??[]]})
   const repeated=(ctx,repeat,at)=>({ok:true,repeat,at,entries:ctx.applied})
 
   const headed=(entries,head)=>entries.map(entry=>{
@@ -442,12 +453,13 @@ export function createGate(parts){
     const commit=staged?commitFor(view,staged):null
     if(commitStep) target=commit.target
     if(row.id==='luma.ask' && input.chat) chat5(view,requester,input.chat)
-    read5(view,requester,row,input,commitStep?{kind:'draft',id:input.draft}:target,
-      readers(view,row,input,call.run,asStep?origin[0]:null))
+    const to=readers(view,row,input,call.run,asStep?origin[0]:null,origin?.[0]==='bridge'?origin[2]:null)
+    read5(view,requester,row,input,commitStep?{kind:'draft',id:input.draft}:target,to)
     if(!commitStep && staged && fromConnection(staged.requester) &&
       !(fromConnection(requester) && actorKey(requester)===actorKey(staged.requester))) no('needs_person','5')
 
     const named=origin??(requester.kind==='connection'?['connection',requester.id,call.key]
+      :requester.kind==='schedule'?['schedule',requester.id,call.key]
       :['client',requester.account.id,requester.workspace,call.key])
     let operation,digest,keySha=null
     if(commitStep){
@@ -529,7 +541,7 @@ export function createGate(parts){
       }
     }
     const needsApprover=commitStep?hadCard(view,staged.operation):needs==='press'
-    return yes(ctx,{admission,rights,operation,digest,keySha,target,needs,needsApprover,raise,reservation,entries,changes})
+    return yes(ctx,{admission,rights,operation,digest,keySha,target,needs,needsApprover,raise,reservation,readers:to,entries,changes})
   }
 
   // ---------------------------------------------------------------- the entries that start nothing
@@ -586,14 +598,19 @@ export function createGate(parts){
       // A page may be read again by whoever may continue it. A dispatch is the owner's to try again.
       const page=pageAgain(view,stored)
       if(page) return yes(ctx,{...answer,...page})
+      // The place goes back to a run for any hand of the owner. Another attempt stays with the app and the portal.
+      const back=ownersHand(requester) && placeBack(view,stored)
+      if(back) return yes(ctx,{...answer,...back})
       if(ownerSurface(requester)) return yes(ctx,{...answer,...attempt(view,stored)})
     }
     return yes(ctx,answer)
   }
 
   function reaches(view,requester,stored){
+    // Nobody reaches an operation of another account: the app of one machine is one actor for every account on it.
+    if(stored.account!==requester.account.id) return false
     if(requester.kind==='run') return stored.run===requester.id
-    if(ownerSurface(requester)) return stored.account===requester.account.id
+    if(ownerSurface(requester)) return true
     const actor=actorKey(requester)
     if(actorKey(stored.requester)===actor) return true
     if(stored.origin!=='commit' || !fromConnection(requester)) return false
@@ -624,20 +641,25 @@ export function createGate(parts){
       read.operation,stored.run)
   }
 
+  // The run place for a workflow or a turn that a reconcile left blocked, and for a workflow that goes on from a
+  // person's step, the last that it opened. Each gave its place back and nothing is dispatched. Else null.
+  function placeBack(view,stored){
+    const run=view.run(stored.run), steps=view.steps(stored.run)
+    if(run.state!=='blocked' || holds(view,stored.run)) return null
+    const settled=['workflow','turn'].includes(run.kind) && run.reason===null && !steps.some(stalled)
+    const last=steps.at(-1)
+    const asked=run.kind==='workflow' && last?.action==='person.step' &&
+      (['running','done'].includes(last.state) || (last.state==='blocked' && last.reason==='busy'))
+    if(!settled && !asked) return null
+    const own=view.operation(run.operation)
+    return place(view,requesterOf(own,own.admission),{...NONE,runs:1},run.operation,stored.run)
+  }
+
   // The owner's continue of a blocked dispatch: the reservation of the next attempt and, where one is owed, its card.
   function attempt(view,stored){
     const run=view.run(stored.run), steps=view.steps(stored.run)
-    // A workflow that a reconcile settled in the middle: it gave its place back and nothing is dispatched.
-    // So does one that goes on from a person's step, the last that it opened.
-    const settled=run.reason===null && !steps.some(stalled)
-    const last=steps.at(-1)
-    const asked=last?.action==='person.step' &&
-      (['running','done'].includes(last.state) || (last.state==='blocked' && last.reason==='busy'))
-    if(run.kind==='workflow' && run.state==='blocked' && (settled || asked) && !holds(view,stored.run)){
-      const flow=view.operation(run.operation)
-      return place(view,requesterOf(flow,flow.admission),{...NONE,runs:1},run.operation,stored.run)
-    }
-    const step=stored.action==='automations.run'
+    // A workflow or a turn names no dispatch of its own: it is the step at which its run ended.
+    const step=stored.action==='automations.run' || (stored.action==='luma.ask' && DEAD.includes(run.state))
       ? steps.findLast(stalled)
       // A continue may name the operation of a step beside the dispatch: the run's own step is the dispatch then.
       : steps.find(found=>found.index===(stored.action==='tasks.run'?stored.step??0:0))
@@ -721,7 +743,8 @@ export function createGate(parts){
 
     const approvalOf=commitStep?staged?.operation:stored?.operation
     const approved=approvalOf?view.answered(approvalOf,['start','approval','save']):null
-    read5(view,requester,row,input,target,readers(view,row,input,runId,asStep?origin:null),approved?.pinned)
+    const to=readers(view,row,input,runId,asStep?origin:null)
+    read5(view,requester,row,input,target,to,approved?.pinned)
     if(point==='effect' && stored){
       // What an approved card pins is judged below, as card_changed.
       if(!approved?.pinned) fresh5(view,input)
@@ -754,7 +777,7 @@ export function createGate(parts){
         raise=raiseFor(view,{row,input,target,requester,rights,operation:stored.operation,runId,chat:stored.chat})
       }else if(commitStep && staged && !hadCard(view,staged.operation)) raise=draftRaise(view,input.draft,rights)
     }
-    return yes(ctx,{admission,rights,operation:stored?.operation??null,digest:stored?.digest??null,keySha:stored?.keySha??null,
+    return yes(ctx,{readers:to,admission,rights,operation:stored?.operation??null,digest:stored?.digest??null,keySha:stored?.keySha??null,
       target,needsApprover:need,raise})
   }
 
@@ -770,7 +793,9 @@ export function createGate(parts){
     const handoff=view.handoff(call.handoff??input.handoff)
     const raised=handoff?view.operation(handoff.operation):null
     const connected=fromConnection(presser)
-    if(!raised || (connected && actorKey(raised.requester)!==actorKey(presser))) no('not_found','press')
+    // access.may judges the standing and not the account, so another account is kept out here.
+    if(!raised || raised.account!==presser.account.id || (connected && actorKey(raised.requester)!==actorKey(presser)))
+      no('not_found','press')
     const chooses=connected && input.decision==='choose' && handoff.class==='ambiguity'
     if(access.may(presser,'answer')!==true && !chooses) no('needs_person','press')
 
@@ -815,7 +840,8 @@ export function createGate(parts){
     scope4(row,rights)
     target4(view,row,rights,judged,args,target)
     ceiling4(view,row,args,doorOf(view,admission,judged),handoff.run,asStep)
-    read5(view,judged,row,args,target,readers(view,row,args,handoff.run,asStep?raised.origin:null),handoff.pinned)
+    const to=readers(view,row,args,handoff.run,asStep?raised.origin:null)
+    read5(view,judged,row,args,target,to,handoff.pinned)
     if(draft && input.decision==='save') precheck5(view,row,args,target,judged,raised.operation)
     // A card that the gate would make again with a moved reference could only be refused later. A provider's
     // prompt and a person's step ask about something else, and their work has begun.
@@ -866,7 +892,7 @@ export function createGate(parts){
           runId:handoff.run,chat:raised.chat,budget})
       }
     }
-    return yes(ctx,{...answered,admission,rights,raise,reservation,entries,changes,
+    return yes(ctx,{...answered,admission,rights,raise,reservation,readers:to,entries,changes,
       needsApprover:!!commit})
   }
 
