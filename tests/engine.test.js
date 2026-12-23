@@ -9,6 +9,7 @@ import {openJournal} from '../hub/engine-journal.js'
 import {createOperations} from '../hub/engine-operations.js'
 import * as registry from '../hub/action-registry.js'
 import {createEngine} from '../hub/engine.js'
+import {createAccess} from '../hub/connections.js'
 import {createHandoffs} from '../hub/engine-handoffs.js'
 import {createReconcile} from '../hub/engine-reconcile.js'
 import {createControl} from '../hub/engine-control.js'
@@ -3144,6 +3145,32 @@ test('a reconcile leaves a paused machine run blocked, and one continue ends it'
   await idle()
   assert.equal(w.view.run(run).state,'reported')
   assert.equal(w.launches.length,1)
+})
+
+test('a connection that paused itself and continues its own lost page read reads it, and is held no longer',async()=>{
+  const d=doubles({lib}), store=createStore({clock:d.ports.clock})
+  const access=createAccess({clock:d.ports.clock,registry:d.ports.registry,authority:d.ports.authority,bridge:d.parts.bridge})
+  let held=false, fetches=0
+  const record={...heldRecord,id:agent.id,holds:[{kind:'pause',by:'connection',at:1}]}
+  const w=world({d,store,parts:{access,control:realControl(d)},extra:()=>held?[{type:'connection',record}]:[]})
+  d.set('web.fetch',async()=>{ if(++fetches===1) store.fault({at:1,when:'before'}); return fetched })
+  const started=await w.start('agent','web.read',{address:PAGE})
+  await w.press(started.waiting.handoff,'approve').catch(()=>{})
+  await idle()
+  const {run,operation}=w.view.recent(null,0)[0]
+  assert.deepEqual([w.view.run(run).state,w.view.run(run).reason],['blocked','busy'])
+  held=true
+  await w.start('app','notes.read',{note:noteId},{key:null})
+  held=false
+  assert.equal(access.stateOf(w.view,agent.id).state,'paused')
+  await w.engine.continue({channel:channels.agent,requester:agent,input:{operation}})
+  await idle()
+  assert.equal(w.view.run(run).state,'done')
+  assert.equal(fetches,2)
+  assert.equal(access.stateOf(w.view,agent.id).state,'active')
+  // The next request is taken and asks for its press, as the first one did.
+  const next=await w.start('agent','web.read',{address:PAGE})
+  assert.deepEqual([next.problem,next.state],[null,'waiting'])
 })
 
 test('every lost append of a workflow, a command and a page read can be taken to its end, with no effect twice',async()=>{

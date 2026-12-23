@@ -1647,6 +1647,12 @@ export function createEngine({ports,parts}){
   const carryOn=args=>other('continue',args,(at,w,stored,checked)=>{
     const {run}=stored, running=at.run(run), by=args.requester
     const place=checked.entries.filter(e=>e.type==='limit.reserved')
+    // A connection's continue lifts its own pause first, so that no way below can leave it on.
+    const own=fromConnection(by) && connectionOf(by)
+    if(own && at.connection(own)?.holds.some(h=>h.kind==='pause' && h.by==='connection')){
+      const change=access.change(at,{op:'resume',id:own,record:null,by:'connection',reason:null,confirmed:null})
+      if(change.ok) w.add(change.entries)
+    }
     // AFTER A BLOCKED DISPATCH: a new attempt starts only by the owner, with a new reservation.
     const failed=!running.paused && ownerSurface(by) && w.stepsOf(run).find(s=>['blocked','unavailable'].includes(s.state)
       && registry.action(s.action)?.executors[0]==='provider')
@@ -1702,11 +1708,6 @@ export function createEngine({ports,parts}){
     }else if(!still) w.add(place,{run,step:stored.step,operation:stored.operation})
     w.add(answer.entries,{run,step:stored.step,operation:stored.operation})
     w.changes.push(...answer.changes)
-    const own=fromConnection(by) && connectionOf(by)
-    if(own && at.connection(own)?.holds.some(h=>h.kind==='pause' && h.by==='connection')){
-      const change=access.change(at,{op:'resume',id:own,record:null,by:'connection',reason:null,confirmed:null})
-      if(change.ok) w.add(change.entries)
-    }
     if(still || running.state!=='blocked' || running.reason) return {}
     resume(w,run,'blocked')
     return {after:answer.start || idle?()=>goOn(answer.start??run):null}
