@@ -23,6 +23,7 @@ import {indexBlocks,stored} from '../web/note-blocks.js'
 import {canonical,deviceKeys} from '../web/workspace-crypto.js'
 import {clock as scripted} from './simulator/clock.js'
 import {forEngine} from './simulator/fixture-scripts.js'
+import {products as simulatorProducts} from './simulator/products.js'
 import {createStore} from './simulator/store.js'
 import {app} from './simulator/surfaces.js'
 import {answered,createWorld} from './simulator/world.js'
@@ -364,16 +365,21 @@ test('undo puts back the body before, and readBack gives the revision of the ope
 test('media.read: text by range and what was consumed, and no byte of sound',async()=>{
   const w=await world([mediaRow('m1','ab\u{1F600}cd'),mediaRow('m2',null,{speech:null}),
     mediaRow('m3','Old words.',{speech:undefined})])
+  assert.ok(!('speech' in JSON.parse(JSON.stringify(w.view.row('media','m3').body))))
   const one=input=>read(w,'media.read',input).data[0]
   const all5=one({media:'m1'})
   assert.deepEqual(all5.value,{title:'Stand-up.webm',type:'audio/webm',text:'ab\u{1F600}cd',name:'Stand-up.webm',
     duration:42,consumed:'transcript'})
   const cut=one({media:'m1',from:3,to:5})
   assert.deepEqual([cut.value.text,cut.omitted,cut.partial],['\u{1F600}c',3,true])
-  for(const id of ['m2','m3']){
-    const none=one({media:id})
-    assert.deepEqual([none.value.consumed,none.value.text,none.omitted],['none','',0],id)
-  }
+  // What is said follows what is handed over, with or without a speech key.
+  assert.deepEqual([one({media:'m3'}).value.text,one({media:'m3'}).value.consumed],['Old words.','transcript'])
+  assert.deepEqual([one({media:'m3',from:0,to:3}).value.text,one({media:'m3',from:0,to:3}).value.consumed],
+    ['Old','transcript'])
+  const none=one({media:'m2'})
+  assert.deepEqual([none.value.consumed,none.value.text,none.omitted],['none','',0])
+  const empty=one({media:'m1',from:2,to:2})
+  assert.deepEqual([empty.value.consumed,empty.value.text],['none',''])
   for(const word of ['a'.repeat(64),'sha256:x','pieces','raw'])
     assert.ok(!JSON.stringify(read(w,'media.read',{media:'m1'})).includes(word),word)
 })
@@ -397,6 +403,14 @@ test('a withheld note is found by no requester with an origin connection',async(
     assert.equal(read(w,action,input,stranger).code,'not_found',action)
   }
   assert.equal(read(w,'notes.read',{note:'n3'}).code,'not_found')
+})
+
+test('the products of the simulator answer unsupported for the op append',async()=>{
+  const w=await world([noteRow('n1','T','one')])
+  const simulator=simulatorProducts({clock:w.clock})
+  const answer=simulator.change(w.view,{command:command('notes.draft.change',
+    {note:'n1',base_revision:1,changes:[append('two')]},target(noteAt(w))),item:noteAt(w),author:person})
+  assert.deepEqual(answer,{ok:false,code:'unsupported'})
 })
 
 test('freeText of each row names every field with words',()=>{

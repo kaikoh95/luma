@@ -113,12 +113,12 @@ export function notesKind({clock,diagram=null}){
   // ---- reads of one item
   // A range in UTF-16 units, moved to whole characters, then cut until the page holds the ITEM. omitted counts every
   // character of the text that is not given.
-  function ranged(row,value,text,{from=0,to=text.length}){
+  function ranged(row,valueOf,text,{from=0,to=text.length}){
     const start=units(text,from,'utf16','utf16'), end=Math.max(start,units(text,to,'utf16','utf16'))
     let part=text.slice(start,end), made, over
     for(;;){
       const omitted=text.length-part.length
-      made=given(row,{...value,text:part},{partial:omitted>0,omitted})
+      made=given(row,valueOf(part),{partial:omitted>0,omitted})
       over=JSON.stringify([made]).length-limits.page
       if(over<=0 || !part) break
       part=part.slice(0,units(part,Math.max(0,part.length-over),'utf16','utf16'))
@@ -131,14 +131,15 @@ export function notesKind({clock,diagram=null}){
     'notes.read'(view,{input,allowed}){
       const row=readableRow(view,allowed,'note',input.note,input.revision)
       const marks=(row.body.diagrams??[]).map(({id,title})=>({id,title}))
-      return ranged(row,{title:nameOf(view,row),diagrams:marks},row.body.text,input)
+      const title=nameOf(view,row)
+      return ranged(row,text=>({title,text,diagrams:marks}),row.body.text,input)
     },
-    // No image and no sound goes with it (Contract 5.12). A body without speech has consumed nothing.
+    // No image and no sound goes with it (Contract 5.12). consumed says whether the text of a transcript is given.
     'media.read'(view,{input,allowed}){
       const row=readableRow(view,allowed,'media',input.media)
-      const {type,name=null,duration=null,speech,transcript}=row.body
-      const consumed=speech && typeof transcript==='string' && transcript?'transcript':'none'
-      return ranged(row,{title:row.title,type,name,duration,consumed},consumed==='none'?'':transcript,input)
+      const {type,name=null,duration=null,transcript}=row.body
+      return ranged(row,text=>({title:row.title,type,text,name,duration,consumed:text?'transcript':'none'}),
+        transcript??'',input)
     }
   }
   const read=(view,request)=>Object.hasOwn(reads,request.action)
