@@ -1629,11 +1629,17 @@ export function createEngine({ports,parts}){
     }
     const answer=parts.control.continue(at,{operation:stored.operation,requester:by,text:null,own:null})
     if(!answer.ok) return {answer:refusal(answer.code,{ids:{operation:stored.operation}})}
-    w.add([...place,...answer.entries],{run,step:stored.step,operation:stored.operation})
+    // A workflow that a reconcile left at blocked: nothing drives it, and only the owner's continue opens its next
+    // step. It says who went on and takes a place again, since the unknown run had given its own back.
+    const idle=running.kind==='workflow' && !running.paused && running.state==='blocked' && !running.reason
+    if(idle){
+      if(!ownerSurface(by)) return {}
+      w.add([{type:'continued',by:refOf(by)}],{run,step:stored.step,operation:stored.operation})
+      w.add(place,{run,operation:running.operation})
+    }else w.add(place,{run,step:stored.step,operation:stored.operation})
+    w.add(answer.entries,{run,step:stored.step,operation:stored.operation})
     w.changes.push(...answer.changes)
-    // A workflow that a reconcile left at blocked: nothing drives it, and only the owner's continue opens its next step.
-    const idle=running.kind==='workflow' && !running.paused
-    if(running.state!=='blocked' || running.reason || (idle && !ownerSurface(by))) return {}
+    if(running.state!=='blocked' || running.reason) return {}
     resume(w,run,'blocked')
     return {after:answer.start || idle?()=>goOn(answer.start??run):null}
   })

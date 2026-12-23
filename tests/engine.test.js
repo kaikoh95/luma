@@ -2667,6 +2667,7 @@ function logged(make,parts=()=>({})){
   const spy={...store,append:batch=>{ appends.push((batch.entries??[]).map(entry=>entry.type)); return store.append(batch) }}
   return Object.assign(make(world({d,store:spy,parts:parts(d)})),{appends,fault:at=>store.fault({at,when:'before'})})
 }
+const placesOf=(w,operation)=>w.view.reservations(operation).map(held=>held.runs)
 const runs=w=>[...new Set(w.view.recent(null,0).map(operation=>operation.run))]
 const twoSteps=()=>logged(w=>{
   // A lookup finds the report of a launch whose end the store did not take.
@@ -2773,7 +2774,7 @@ test('a page read whose last append the store did not take is blocked with busy,
   assert.equal(w.view.run(run).reason,'busy')
   assert.deepEqual(w.view.steps(run).map(s=>[s.state,s.reason]),[['blocked','busy']])
   assert.equal(w.d.calls('web.fetch').length,1)
-  assert.deepEqual(w.view.running(null),[])
+  assert.deepEqual(placesOf(w,w.view.run(run).operation),[])
   await w.engine.continue(onRun(started))
   await idle()
   assert.equal(w.view.run(run).state,'done')
@@ -2793,7 +2794,7 @@ test('a page read that a restart cut is blocked with busy, and a continue reads 
   assert.equal(next.view.run(run).state,'blocked')
   assert.equal(next.view.run(run).reason,'busy')
   assert.equal(reads,1)
-  assert.deepEqual(next.view.running(null),[])
+  assert.deepEqual(placesOf(next,next.view.run(run).operation),[])
   await next.engine.continue({...control,input:{operation:next.view.run(run).operation}})
   await idle()
   assert.equal(next.view.run(run).state,'done')
@@ -2822,6 +2823,39 @@ test('a reconcile that leaves steps of a workflow to open blocks the run until t
   await w.engine.continue(onRun(started))
   await idle()
   assert.equal(w.view.run(run).state,'reported')
+  assert.equal(w.launches.length,2)
+})
+
+test("the owner's continue of a workflow that a reconcile settled says who went on and takes a place again",async()=>{
+  const whole=twoSteps()
+  await whole.run()
+  await idle()
+  const firstReport=whole.appends.findIndex(types_=>types_.includes('launch.settled'))+1
+  const {w,started,run}=await lose(twoSteps,firstReport)
+  const input={operation:w.view.run(run).operation}
+  await w.engine.reconcile({channel:channels.app,requester:app,input})
+  await idle()
+  assert.deepEqual(placesOf(w,input.operation),[])
+  // The gate hands a place with its yes, whoever asks: the engine decides whether it is written.
+  let places=0
+  w.d.set('gate.check',(view,call)=>{
+    const answer=testGate({d:w.d,operations:w.operations})(view,call)
+    if(call.entry!=='continue' || call.point!=='admit') return answer
+    return {...answer,entries:[...answer.entries,{type:'limit.reserved',operation:input.operation,actor:'coordinator:test',
+      reservation:'resv_place'+(++places),parent:null,...contract.asks.command,runs:1}]}
+  })
+  // The second provider does not end, so that the place it runs in can be read.
+  w.d.set('machine.dispatch',async(RUN,LAUNCH)=>{ w.launches.push(LAUNCH); return new Promise(()=>{}) })
+  const continued=()=>w.journal.after(run,0).filter(entry=>entry.type==='continued').map(entry=>entry.requester.kind)
+  await w.engine.continue({channel:channels.agent,requester:agent,input})
+  await idle()
+  assert.deepEqual(continued(),[])
+  assert.deepEqual(placesOf(w,w.view.run(run).operation),[])
+  await w.engine.continue(onRun(started))
+  await idle()
+  assert.equal(w.journal.after(run,0).filter(entry=>entry.type==='continued').length,1)
+  assert.equal(w.journal.after(run,0).find(entry=>entry.type==='continued').by.kind,'coordinator')
+  assert.deepEqual(placesOf(w,input.operation),[1])
   assert.equal(w.launches.length,2)
 })
 
