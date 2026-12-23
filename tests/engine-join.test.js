@@ -300,6 +300,7 @@ test('a copy is a restore, an upgrade or a backup',async()=>{
   // Access in its place, to see what a restore asks of it.
   const asked=[]
   const access={createAccess:()=>({
+    applying:()=>({entries:[],changed:[]}),
     set(view,{name,value}){
       asked.push(['set',name,value])
       return {ok:true,entries:[{type:'setting',name,value}]}

@@ -10,6 +10,7 @@ import * as operationsModule from '../../hub/engine-operations.js'
 import * as registryModule from '../../hub/action-registry.js'
 import {openJournal} from '../../hub/engine-journal.js'
 import {createExecutor} from '../../hub/engine-executor.js'
+import {leftBehind} from '../../hub/engine-continuity.js'
 
 const {contractVersion,limits,moves,entries:entryPoints,refusal}=contractWords
 
@@ -278,7 +279,12 @@ async function build(options,loaded,kit){
     if(!['restore','upgrade','backup'].includes(as)) throw new Error('a copy is a restore, upgrade or backup')
     const reached=authority.epoch()
     const next=await build({...options,store:store.copy(),clock,epoch:reached},loaded,kit)
-    await leftBehind(next.parts,as,headOf(fixture,reached))
+    // The world is the simulated restore and upgrade, so it writes what they leave behind (Contract 4D). A backup is
+    // as taken. line null is the simulator's: it has no transfer.
+    if(as!=='backup'){
+      const {journal,access}=next.parts
+      await leftBehind({journal,access,head:headOf(fixture,reached),as,backupAt:clock.now(),epoch:reached,line:null})
+    }
     await next.engine.recover()
     return next
   }
@@ -327,23 +333,6 @@ async function build(options,loaded,kit){
     contract,stamp,toolCall,clock,store,machines,models,web,authority,presence,restart,copy,close,report,
     open:()=>[...loaded.open]
   }
-}
-
-// The world is the simulated restore and upgrade, so it writes what they leave behind (Contract V): the Connections
-// setting is off after both, and each connection that had not ended is held by the backup. A backup is as taken.
-async function leftBehind({journal,access},as,head){
-  if(as==='backup') return
-  await journal.transact(view=>{
-    const restored=as==='restore'?view.connections().filter(record=>record.base!=='ended'):[]
-    const answers=[
-      access.set(view,{name:'connections',value:false,confirmed:null}),
-      ...restored.map(({id})=>access.change(view,
-        {op:'restore',id,record:null,by:'backup',reason:null,confirmed:null}))
-    ]
-    const refused=answers.find(answer=>!answer.ok)
-    if(refused) throw new Error('a '+as+' was refused: '+refused.code)
-    return {entries:answers.flatMap(answer=>answer.entries).map(entry=>({...head,...entry}))}
-  },{flush:true,lane:'owner'})
 }
 
 // The head of an entry that the world writes itself, as the coordinator.

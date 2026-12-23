@@ -1,3 +1,4 @@
+import {key,go,lost,onLost} from './local-key.js'
 import {chartView} from './sidebar.js'
 import {poolPanel} from './pool.js'
 import {parsePage,writeRoute,screenPath,ownerScreens} from './routes.js'
@@ -12,12 +13,11 @@ import {agentChecks} from './agent-files.js'
 const linked=!!parsePage(location.pathname)?.linked
 const readView=()=>parsePage(location.pathname,!linked)?.screen||'home'
 if(linked) window.lumaNavigate=screen=>{
-  if(ownerScreens.includes(screen)) location.assign(screenPath(screen))
+  if(ownerScreens.includes(screen)) void go(screenPath(screen)).catch(e=>toast(e.message))
 }
-const token=linked?sessionStorage.getItem('luma'):null
 const handlers=linked?window.webkit?.messageHandlers:undefined
 const base=linked?'/v1/linked/':'/v1/'
-const captureBridge=linked && token && handlers?.lumaClipboard
+const captureBridge=linked && handlers?.lumaClipboard
 let captureStamp,preferencesKey,changingCapture=false
 function capturePolicy(s){
   const c=s?.linkedCapture,d=s?.devices?.find(v=>v.id===s.self)
@@ -62,7 +62,12 @@ if(linked) {
   const back=$('aside .install')
   back.href='/'
   back.innerHTML=icon('Laptop')+'Back to this machine'
-  if(!token) location.replace('/')
+  // A plain link would load the page without a key.
+  for(const link of document.querySelectorAll('a[href="/"]')) link.onclick=event=>{
+    event.preventDefault()
+    void go('/').catch(e=>toast(e.message))
+  }
+  onLost(()=>{generation++;capture();$('#linked-status').hidden=true;$('#app').hidden=true})
 } else {
   $('#connect').hidden=false
   $('#code').value=join||''
@@ -201,7 +206,7 @@ const pool=poolPanel({state:()=>data,linked,button,icon,esc,modal,api,refresh,to
     msg.reply=result.reply||'Request discarded.'
   }
 }})
-const media=mediaPanel({state:()=>data||{clipSync:false,clips:[]},api,button,small,esc,icon,modal,toast,$,listTitle,empty,deviceName,when,withAI:()=>false,token,base,handlers,refresh,dialog})
+const media=mediaPanel({state:()=>data||{clipSync:false,clips:[]},api,button,small,esc,icon,modal,toast,$,listTitle,empty,deviceName,when,withAI:()=>false,token:linked?key:undefined,base,handlers,refresh,dialog})
 function modal(title,body) {
   $('#modal').innerHTML=`<div class="modal-head"><h2 id="modal-title">${title}</h2>${small('close','X','Close')}</div>
     <div class="modal-body">${body}<div class="error" role="alert" id="modal-error"></div></div>`
@@ -232,17 +237,28 @@ function reset() {
   for(const s of ['#modal','#content','#devices','#greeting','#target','#privacy']) $(s).replaceChildren()
   media.prune()
   $('#app').hidden=true
-  if(linked) {location.replace('/');return}
+  if(linked) {void go('/',{replace:true}).catch(e=>toast(e.message));return}
   $('#connect').hidden=false
   $('#pair').disabled=false
   $('#app').className=''
 }
-async function api(path,body,signal) {
+async function api(path,body,signal,again) {
   const headers=body?{'Content-Type':'application/json'}:{}
-  if(linked) headers.Authorization='Bearer '+token
+  if(linked){
+    const bearer=await key()
+    if(!bearer) throw new Error('Open the dashboard again.')
+    headers.Authorization='Bearer '+bearer
+  }
   const response=await fetch(base+path,{method:body?'POST':'GET',credentials:'same-origin',redirect:'error',cache:'no-store',
     signal,headers,body:body?JSON.stringify(body):undefined})
   if(signal?.aborted) throw signal.reason
+  if(linked && response.status===401){
+    // It may be the other machine that refused. The link is gone by the next
+    // request, so a good key then gets 409 and a dead one 401 again.
+    if(!again) return api(path,body,signal,true)
+    lost()
+    throw new Error('Open the dashboard again.')
+  }
   if((response.status===401 && path!=='pair') || (linked && path==='state' && response.status===409)) {
     reset()
     throw new Error(linked?'Machine disconnected.':'Connect this browser with a new invite.')
@@ -659,8 +675,9 @@ if(linked) {
   window.addEventListener('lumaHistory',()=>{if(data){dialog.close();navigate('clipboard');$('#search')?.focus()}})
   window.addEventListener('lumaSchedules',()=>{if(data){dialog.close();navigate('schedules')}})
 }
-if(!linked||token) refresh()
-setInterval(()=>{if((data||linked&&token)&&!document.hidden&&!busy) refresh()},3000)
+refresh()
+const poll=setInterval(()=>{if((data||linked)&&!document.hidden&&!busy) refresh()},3000)
+if(linked) onLost(()=>clearInterval(poll))
 document.addEventListener('visibilitychange',()=>{if(!document.hidden && data) refresh()})
 
 function goals() {
