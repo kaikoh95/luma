@@ -83,7 +83,7 @@ const bodies={
   'handoff.raised':'handoff class reason target digest card pinned candidates decline prompt expires control private answerers',
   'handoff.answered':'handoff decision digest by surface proofClass choice text',
   'handoff.closed':'handoff how',
-  'call.intended':'call purpose route parts transportBytes caps attempt',
+  'call.intended':'call purpose route parts transportBytes restrictedTo caps attempt',
   'call.settled':'call outcome kept usage reply partial',
   'launch.intended':'launch attempt label',
   'effect.settled':'receipt',
@@ -204,18 +204,24 @@ async function walk(world){
   assert.deepEqual(parts.handoffs.waiting(held,requester),[open])
 
   const input={run,requester,route:null,purpose:'reasoning-only',text:'hello',references:[],continues:null}
-  has(parts.context.build(view,input),'parts instructions tools manifest left learn bytes')
+  const built=parts.context.build(view,input)
+  has(built,'parts instructions tools manifest left learn restrictedTo bytes')
+  assert.equal(built.restrictedTo,'none')
   has(parts.context.lookUp(view,{run,requester,route:null,kind:'context',query:'note',id:null}),'ok summaries')
   assert.deepEqual(parts.context.trace(view,run),[])
 
   const [route]=ports.catalogue.routes(null)
   has(route,'id provider connection type host model effort holds permissions takes context price cap bridge relaysPrompts reportedMode revision seenAt found ready allowed available reason')
   has(parts.routes.choose({purpose:'reasoning-only',catalogue:[route]}),'ok route why')
-  has(parts.routes.changed([route],route),'same route')
+  // With nothing changed the answer is the catalogue's whole record, whatever form was handed in.
+  for(const given of [route,{route:route.id,revision:route.revision,effort:null,mode:null}])
+    assert.deepEqual(parts.routes.changed([route],given),{same:true,route})
+  assert.deepEqual(parts.routes.changed([],route),{same:false,route:null})
 
   const first=keep(parts.turns.first(view,{run,requester,rights:gate.rights,input:{text:'hello'},chat:'chat_x',pinned:null}))
   has(first,'ok call entries')
   has(first.call,'call run purpose route instructions parts tools schema caps manifest bytes learn')
+  assert.equal(first.entries[0].restrictedTo,'none')
   has(first.entries[0].route,'connection provider type model effort host revision')
   const end=keep(await parts.turns.run({id:run},first.call))
   has(end,'state code reply entries changes')
