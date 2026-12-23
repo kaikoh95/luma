@@ -141,3 +141,17 @@ test('--write changes the entries of one system only and keeps the form. --smoke
     }
   }finally{rmSync(root,{recursive:true,force:true});}
 });
+
+test('a record names a signature only for a program that answered, and only on macOS',async()=>{
+  const root=world({'press-needs-presence':says('passed'),'peer-observed':says('not run'),'local-bearer-not-readable':`throw new Error('crash');`});
+  const file=join(root,'results.js');
+  writeFileSync(file,readFileSync(new URL('../hub/connector-gate-results.js',import.meta.url),'utf8'));
+  try{
+    await gatesRun(root,['--write'],{file});
+    const builds=Object.entries((await load(file)).macos).map(([gate,entry])=>[gate,entry.build]);
+    // socket-private has no program here.
+    assert.deepEqual(Object.fromEntries(builds),{'press-needs-presence':'ad-hoc','peer-observed':'ad-hoc','local-bearer-not-readable':null,'socket-private':null,'windows-pipe':null});
+    await gatesRun(root,['--write','--only','press-needs-presence'],{file,system:'linux'});
+    assert.equal((await load(file)).linux['press-needs-presence'].build,null);
+  }finally{rmSync(root,{recursive:true,force:true});}
+});
