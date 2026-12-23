@@ -402,11 +402,15 @@ export async function round(seed, {restores=false, behind=false, trace=null}={})
         if(!feed) return unanswered
         const got=await world.ws.feed(device.channel, position)
         if(R()<answer) return unanswered
+        const waiting=device.outbox().length
         if(R()<before){ sessions.delete(device.name); await act(device) }
+        // What the owner just added is theirs to send.
+        if(device.outbox().length>waiting) quiet=false
         if(got.ok){
           const {line}=await device.store.load()
           knownWasHeld(device, got, line)
-          quiet=onlyBehind(device, got, line)
+          // It holds over the later pages, which are no snapshot: the outbox goes out after the last one.
+          quiet||=onlyBehind(device, got, line)
         }
         return got
       }
