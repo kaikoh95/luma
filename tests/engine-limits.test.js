@@ -216,9 +216,9 @@ test('a finished run counts what it used and holds no place', async()=>{
   assert.equal(settled.runs??0,0)
 })
 
-const draftIn=(w,from,n,bytes)=>{
+const draftIn=(w,from,n,bytes,operation)=>{
   const id='draft_'+from.id+n, text='x'.repeat(bytes), author={kind:'connection',id:from.id,label:'none'}
-  const head={epoch:1,workspace:'ws-1',account,requester:from,run:'run_d'+id,step:null,operation:'op_'+id}
+  const head={epoch:1,workspace:'ws-1',account,requester:from,run:'run_d'+id,step:null,operation:operation??'op_'+id}
   return w.write([{...head,type:'draft.staged',draft:id,target:{kind:'note',id:'note-1',revision:1},base:1,
     patch:'text_'+id,patchDigest:'p',author,expires:1}],[
     {table:'texts',id:'text_'+id,value:{id:'text_'+id,author,text,bytes,sha:'s'}},
@@ -409,4 +409,43 @@ test("each attempt counts once in the run's total", async()=>{
   const calls=new Map(w.journal.view.activity().filter(e=>e.kind==='usage' && e.run==='run_1').map(e=>[e.row.call,e.row]))
   assert.equal([...calls.values()].reduce((total,row)=>total+row.input,0),16)
   assert.deepEqual(activity.list(w.journal.view,ownerRequester),[])
+})
+
+test('a step of a run raises no card past the figure of the day', async()=>{
+  const w=world(), a=ref('conn_a')
+  const run=await w.admit(a,{raises:1})
+  const step={own:run.operation,parent:run.reservation}
+  for(let n=1;n<caps.raisesPerDay;n++) assert.equal((await w.admit(a,{raises:1},step)).ok,true)
+  assert.deepEqual(await w.admit(a,{raises:1},step),refused('limit_reached'))
+  assert.deepEqual(await w.admit(a,{raises:1}),refused('limit_reached'))
+})
+
+test('the last free draft place is given once before either draft is staged', async()=>{
+  const w=world(), a=ref('conn_a'), b=ref('conn_b')
+  await w.put(record('conn_a')); await w.put(record('conn_b'))
+  for(let n=0;n<caps.drafts.open-1;n++) await draftIn(w,a,n,10)
+  const two=await Promise.all([a,b].map(from=>w.admit(from,{drafts:1,draftBytes:100})))
+  assert.deepEqual(two.map(m=>m.ok),[true,false])
+  assert.equal(two[1].code,'limit_reached')
+  // The bytes of the open reservation count too: 190 are staged and 100 reserved.
+  assert.equal(w.fits(a,{draftBytes:caps.drafts.bytes-290}).ok,true)
+  assert.deepEqual(w.fits(a,{draftBytes:caps.drafts.bytes-289}),refused('budget_reached'))
+  // Staged while its reservation is still open, it is one draft and not two.
+  await draftIn(w,a,'last',100,two[0].operation)
+  assert.equal(w.fits(a,{draftBytes:caps.drafts.bytes-290}).ok,true)
+  await w.settle(two[0],a,ask({drafts:1,draftBytes:100}))
+  assert.equal(w.fits(a,{draftBytes:caps.drafts.bytes-290}).ok,true)
+  assert.equal(w.fits(a,{drafts:1}).ok,false)
+})
+
+test('no row is lost over the domain of its address', ()=>{
+  const {clock}=world(), activity=createActivity({clock,secret:Buffer.alloc(32,7)})
+  const made=domain=>activity.read({...activityRow,address:{domain,digest:'d',length:30}})
+  const stored=domain=>made(domain).entries[0]?.row.address.domain
+  for(const domain of ['example.com','my_host.com','a_b.my_host','localhost','192.0.2.7','[::1]','[2001:db8::1]'])
+    assert.equal(stored(domain),domain)
+  assert.equal(stored('example.com.'),'example.com')
+  assert.equal(stored('com.'),'com')
+  for(const domain of ['mail.example.com','1.2.3.4.5','999.0.2.7','::1','[::1]/a','[example.com]','example.com..'])
+    assert.equal(made(domain).at,'row.address.domain',domain)
 })
