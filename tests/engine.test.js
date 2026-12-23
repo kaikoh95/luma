@@ -2989,3 +2989,227 @@ test('a choice that a restart cut off before it was sent is sent by the next eng
   await t.w.restart()
   await t.ends()
 })
+
+// ------------------------------------------------------------------ bridge cards, the table, over the real parts
+// Contract O, THE CARD OF A BRIDGE CALL. A command, a turn and a workflow; a card that ends while the launch runs and
+// after it; a press card and a draft's card, of a connection's run and of the owner's own.
+const UUID=n=>`11111111-1111-4111-8111-${String(n).padStart(12,'0')}`
+function tableFixture({kind,as,card}){
+  const name=kind==='workflow'?'machine-run-workflow':'machine-run'
+  const fx=structuredClone(forEngine(kind==='turn'?'draft-edit-in-words':name,as))
+  const task_=fixture.requests['machine-run'].input, note=fixture.rows.notes[0]
+  const [base]=forEngine('machine-run','app').provider
+  const plain=base.events.filter(event=>event.type!=='report'), report=base.events.find(event=>event.type==='report')
+  const calls=card==='page'?[{type:'tool',afterMs:200,tool:'web_read',input:{address:'https://example.com/page',key:UUID(4)}}]
+    :card==='press'?[{type:'tool',afterMs:200,tool:'devices_run',
+      input:{machine:task_.machine,action:'timer',seconds:60,key:UUID(1)}}]
+    :[{type:'tool',afterMs:200,tool:'notes_draft',input:{note:note.id,base_revision:note.revision,content:'Over the bridge.',key:UUID(2)}},
+      {type:'tool',afterMs:600,tool:'notes_save',input:{draft:'THE-DRAFT',key:UUID(3)}}]
+  fx.provider=[1,2,3,4].map(nth=>({...base,for:{...base.for,nth},
+    events:nth===1?[...plain,...calls,{...report,afterMs:20000}]:[...plain,report]}))
+  if(kind==='turn'){
+    fx.request={action:'luma.ask',input:{text:'Please run the checks.'},prompt:'Please run the checks.'}
+    const [line]=fx.model
+    fx.model=[{...line,use:[{name:'hand_over',input:{machine:task_.machine,provider:task_.provider,goal:task_.goal}}]}]
+  }
+  if(as==='agent'){
+    const wanted={ask:['luma.ask'],'tasks:run':['tasks.run'],'notes:draft':['notes.draft.change'],'notes:write':['notes.save'],
+      'automation:run':['automations.run'],'web:read':['web.read'],'devices:propose':['devices.run.timer']}
+    for(const connection of fx.connections) for(const [scope,actions] of Object.entries(wanted))
+      if(!connection.scopes.some(held=>held.scope===scope))
+        connection.scopes.push({scope,targets:scope==='devices:propose'?[task_.machine]:'any',providers:'none',universes:'none',
+          automations:scope==='automation:run'?'any':'none',actions})
+  }
+  return fx
+}
+// cardMs: how long a card lives that is raised once a launch exists, so that it can run out inside a test.
+async function cell({kind,as,card,over,end,lost=false}){
+  const fx=tableFixture({kind,as,card})
+  const cardMs=end!=='expiry'?null:over?40000:4000
+  const real=await import('../hub/engine-handoffs.js')
+  const modules=cardMs===null?{}:{'hub/engine-handoffs.js':{createHandoffs:deps=>{
+    const made=real.createHandoffs(deps)
+    return {...made,raise:(view,spec)=>made.raise(view,view.run(spec.run)?.launches.length
+      ?{...spec,expires:deps.clock.now()+cardMs}:spec)}
+  }}}
+  const w=await createWorld({fixture:fx,modules})
+  const {accounts,constellation,workspaces,machines}=fixture
+  const channel={via:'app',account:accounts[0],constellation,workspace:workspaces[0].id,machine:machines[0].id,deviceClass:'hub',
+    shares:0,label:null,handle:null,capability:null,peer:null,insideRun:false,proof:'os-prompt'}
+  const byAgent={...channel,via:'local',label:'atlas',peer:{pid:1,path:'/made/up'},proof:null}
+  let view=w.parts.journal.view
+  const later=async ms=>{ for(let i=0;i<ms/250;i++) await w.clock.advance(250) }
+  let started=null
+  const send=(entry,input,from=channel)=>w.contract[entry]({channel:from,requester:w.stamp(from).requester,input,
+    signal:new AbortController().signal}).catch(error=>({thrown:error.message}))
+  const clone=globalThis.structuredClone
+  globalThis.structuredClone=(value,...rest)=>{
+    const made=clone(value,...rest)
+    if(made?.draft==='THE-DRAFT') made.draft=view.rows('drafts')[0]?.id??'none'
+    return made
+  }
+  try{
+    // The owner's Save step is raised only for a run that the owner asked to review.
+    send('start',{action:fx.request.action,input:fx.request.input,key:randomUUID(),...as==='app'?{review:true}:{}},
+      as==='agent'?byAgent:channel)
+      .then(result=>{ started=result })
+    const press=(handoff,decision)=>{
+      const shown=JSON.parse(view.text(handoff.card).text).files??[]
+      send('answer',{handoff:handoff.id,digest:handoff.digest,decision,choice:null,text:null,shown:shown.map(f=>f.sha)})
+    }
+    const bridgeCard=()=>view.waiting({}).find(h=>view.operation(h.operation)?.origin==='bridge'
+      && (card==='draft'?h.class==='save':h.class!=='save'))
+    const pressed=new Set()
+    for(let i=0;i<80 && !bridgeCard();i++){
+      await later(250)
+      for(const h of view.waiting({}))
+        if(view.operation(h.operation)?.origin!=='bridge' && !pressed.has(h.id)){ pressed.add(h.id); press(h,'approve') }
+    }
+    const handoff=bridgeCard()
+    if(!handoff) return {failed:'no card'}
+    const run=handoff.run
+    await later(1000)
+    // The provider's machine restarts: the launch can no longer be followed.
+    if(lost){ w.machines.restart(fixture.requests['machine-run'].input.machine); await w.restart(); view=w.parts.journal.view; await later(90000) }
+    const places=()=>view.running(null).filter(r=>r.id===run).length
+    const steps=()=>view.steps(run).map(s=>[s.action,s.state,s.reason])
+    const launched=view.run(run).launches[0]
+    let between=null
+    if(over){
+      if(end==='expiry') await later(22000)
+      else await later(25000)
+      between={run:view.run(run).state,settled:!!view.launch(launched).settled}
+    }
+    const runOp=view.run(run).operation
+    if(end==='approve') press(handoff,card==='press'?'approve':'save')
+    else if(end==='decline') press(handoff,card==='press'?'decline':'discard')
+    else if(end==='stop') send('stop',{operation:runOp})
+    else if(end==='withdraw'){
+      const target=card==='press'?handoff.operation
+        :as==='agent'?view.saves(handoff.operation.replace(/^op_/,'draft_'))[0].operation:runOp
+      send('withdraw',{operation:target})
+    }
+    await later(90000)
+    // A workflow that goes on reaches its person's step and then its next task: whoever is asked answers, to its end.
+    let asked=false
+    for(let i=0;end==='approve' && i<6;i++){
+      const [h]=view.waiting({}).filter(h=>h.run===run && view.operation(h.operation)?.origin!=='bridge')
+      if(!h) break
+      asked=true
+      if(h.class==='question') send('answer',{handoff:h.id,digest:h.digest,decision:'answer',choice:null,text:'Go on.',shown:[]})
+      else press(h,h.class==='save'?'save':'approve')
+      await later(90000)
+    }
+    const after=view.run(run).state
+    const kept=view.waiting({}).filter(h=>h.run===run)
+    // A connection's draft keeps its card after a stop or a withdraw, and it can still be saved.
+    let saves=null
+    if(as==='agent' && card==='draft' && (end==='stop' || end==='withdraw') && kept.length){
+      const revision=()=>view.row('notes',fixture.rows.notes[0].id)?.revision
+      const before=revision()
+      press(kept[0],'save')
+      await later(30000)
+      saves=revision()===before+1 && view.run(run).state===after
+    }
+    const stored=view.run(run)
+    const step=view.steps(run).find(s=>s.index>0 && s.action===({press:'devices.run.timer',draft:'notes.save',page:'web.read'})[card])
+    return {run:after,step:step?[step.state,step.reason]:null,places:places(),
+      open:stored.operations.flatMap(o=>view.reservations(o)).length,cards:kept.length,
+      between:between && between.run,saves}
+  }finally{ globalThis.structuredClone=clone }
+}
+const TABLE=['command','turn','workflow'].flatMap(kind=>[['agent','press'],['agent','draft'],['app','draft']]
+  .flatMap(([as,card])=>[false,true].flatMap(over=>['approve','decline','expiry','stop','withdraw']
+    .map(end=>({kind,as,card,over,end})))))
+const ENDED={approve:['reported','done',null],decline:['denied','denied','declined'],expiry:['blocked','blocked','expired'],
+  stop:['stopped','stopped',null],withdraw:['stopped','stopped',null]}
+function expected({as,card,over,end}){
+  // The owner's Save step has no operation of its own: only the run can be withdrawn, and a running one is not.
+  if(as==='app' && end==='withdraw' && !over)
+    return {run:'waiting',step:['waiting',null],places:0,open:null,cards:1,between:null,saves:null}
+  const [run,state,reason]=ENDED[end]
+  const kept=as==='agent' && card==='draft' && (end==='stop' || end==='withdraw')
+  return {run,step:[state,reason],places:0,open:0,cards:kept?1:0,between:over?'waiting':null,saves:kept?true:null}
+}
+for(const kind of ['command','turn','workflow']){
+  test('a card of a bridge call ends in every way, in a '+kind+', while its launch runs and after',async()=>{
+    const got={}, wanted={}
+    for(const c of TABLE.filter(c=>c.kind===kind)){
+      const name=[c.as,c.card,c.over?'launch over':'launch runs',c.end].join(', ')
+      wanted[name]=expected(c)
+      got[name]=await cell(c)
+      // A run that waits for its Save keeps what it holds.
+      if(wanted[name].open===null) got[name].open=null
+    }
+    assert.deepEqual(got,wanted)
+  })
+}
+
+// A launch that goes to unknown: the provider's machine restarts, and the next engine looks the launch up.
+for(const kind of ['command','turn','workflow']){
+  test('a launch at unknown, in a '+kind+', withdraws its page-read card and leaves a Save waiting',async()=>{
+    const at={kind,over:false,end:'none',lost:true}
+    const page=await cell({...at,as:'agent',card:'page'})
+    assert.deepEqual([page.run,page.cards,page.open,page.places],['unknown',0,0,0])
+    for(const as of ['agent','app']){
+      const waits=await cell({...at,as,card:'draft'})
+      assert.deepEqual([waits.run,waits.step,waits.cards],['waiting',['waiting',null],1],as)
+      // The press does its work, and the step at unknown stays for a reconcile.
+      const pressed=await cell({...at,as,card:'draft',end:'approve'})
+      assert.deepEqual([pressed.run,pressed.step,pressed.cards,pressed.open,pressed.places],['unknown',['done',null],0,0,0],as)
+    }
+  })
+  test('a launch that reports, in a '+kind+', withdraws the card of its page read',async()=>{
+    const got=await cell({kind,as:'agent',card:'page',over:false,end:'none'})
+    assert.deepEqual(got.step,['stopped',null])
+    // A workflow goes on to its person's step, whose card is the one that stands.
+    assert.deepEqual([got.run,got.cards,got.places],kind==='workflow'?['waiting',1,0]:['reported',0,0])
+  })
+}
+
+test("a hold gives the step of a closed provider's prompt back beside a bridge card",async()=>{
+  let hold=false
+  const w=world({extra:()=>hold?[{type:'connection',record:heldRecord}]:[]})
+  const handoffs=createHandoffs({clock:w.d.ports.clock,access:w.d.parts.access,presence:w.d.ports.presence,newId:w.d.ports.newId})
+  w.d.set('handoffs.closeOf',(view,id)=>handoffs.closeOf(view,id))
+  let driver=null
+  w.d.set('machine.dispatch',(RUN,LAUNCH)=>{ driver={RUN,LAUNCH}; return new Promise(()=>{}) })
+  const started=await w.start('agent','tasks.run',task,{wait:0})
+  w.press(started.waiting.handoff,'approve').catch(()=>{})
+  await idle()
+  const run=started.ids.run
+  await w.engine.start({channel:{via:'bridge'},requester:contract.bridgeOf(agent,run,'synthetic'),
+    input:{action:'notes.rename',input:change,key:w.key(),wait:0}})
+  const {RUN,LAUNCH}=driver
+  await RUN.record(view=>{
+    const expires=w.clock.now()+limits.cardMs
+    const card=w.d.parts.cards.card(view,{class:'provider-prompt',action:LAUNCH.action,target:LAUNCH.target,input:null,
+      requester:LAUNCH.requester,launch:null,prompt:{id:'p1',text:'May I?',choices:[]},candidates:[],references:[],
+      chat:LAUNCH.resultTo.chat,expires})
+    const raised=handoffs.raise(view,{run,step:0,operation:LAUNCH.operation,class:'provider-prompt',reason:null,
+      target:LAUNCH.target,card:card.card,digest:card.digest,pinned:[],decline:null,prompt:'p1',expires,control:'press',
+      private:false,answerers:'owner',candidates:[]})
+    assert.ok(raised.ok,raised.code)
+    return {entries:[...raised.entries,{type:'state',run,step:0,operation:LAUNCH.operation,of:0,from:'running',to:'waiting',
+      reason:null}],changes:raised.changes,value:null}
+  },{flush:true})
+  assert.deepEqual(w.view.steps(run).map(s=>s.state),['waiting','waiting'])
+  hold=true
+  await w.start('app','notes.read',{note:noteId},{key:null})
+  assert.deepEqual(w.view.steps(run).map(s=>[s.state,s.reason]),[['running',null],['blocked','paused']])
+  assert.equal(w.view.run(run).state,'running')
+  assert.equal(open(w).length,0)
+})
+
+test('a read of a turn that the product refuses names the field at fault',async()=>{
+  let said=null
+  const w=asking(async RUN=>{
+    said=await RUN.step({action:'notes.read',input:{note:noteId},callId:'use-1',place:0})
+    return answered()
+  })
+  w.d.set('products.read',()=>({ok:false,code:'invalid_input',at:'cursor'}))
+  await ask(w)
+  await idle()
+  assert.equal(said.problem,'invalid_input')
+  assert.deepEqual([said.data[0]?.kind,said.data[0]?.value],['field','cursor'])
+})
