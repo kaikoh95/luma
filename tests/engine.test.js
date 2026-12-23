@@ -1061,6 +1061,17 @@ test('a commit of a connection\'s draft that was paused and then stopped gives t
     assert.notEqual(saveCards(w)[0].id,first.id)
     assert.equal(w.view.draft(w.view.rows('drafts')[0].id).closed,null)
   }
+  // The owner's own draft goes with its run, as at a plain stop.
+  const own=world()
+  const first=await own.start('app','notes.draft.change',change,{review:true})
+  const id=own.view.rows('drafts')[0].id
+  await Promise.all([own.press(first.waiting.handoff,'save'),byApp(own,'pause',first.ids.operation)])
+  await idle()
+  assert.deepEqual([own.view.run(first.ids.run).state,own.note(),draftsOf(own)],['blocked',null,1],'paused before the effect')
+  await byApp(own,'stop',first.ids.operation)
+  await idle()
+  assert.equal(own.view.run(first.ids.run).state,'stopped')
+  assert.deepEqual([own.view.draft(id).closed,own.note(),draftsOf(own),open(own).length],['discarded',null,0,0])
 })
 
 for(const review of [false,true]) test(`a stop behind every append of an owner's change${review?' under review':''} leaves no draft over`,async()=>{
