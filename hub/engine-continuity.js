@@ -117,11 +117,17 @@ export async function leftBehind({journal,access,tombstones,head,as,fence,from,b
 }
 
 // The tombstones, then the journal, then the portal. pick reads inside the transaction, so that a connection whose
-// make waits in the queue is in the list. A portal that does not hear of an end is told by the next refresh.
-async function finish({journal,access,tombstones,portal,workspace,head},pick){
-  const ids=await journal.transact(view=>{
-    const ids=pick(view), over=overlay(view)
+// make waits in the queue is in the list. applying is the engine's: it writes what access.applying says, where a
+// tombstone counts, and closes the cards, runs and bridges in that append. A portal that does not hear of an end is
+// told by the next refresh.
+async function finish({journal,access,tombstones,portal,workspace,head,applying},pick){
+  const first=view=>{
+    const ids=pick(view)
     tombstones.add(ids)
+    return ids
+  }
+  const ids=applying?await applying(first):await journal.transact(view=>{
+    const ids=first(view), over=overlay(view)
     for(const id of ids) end(access,over,id)
     return {entries:headed(head,over.entries),value:ids}
   },flushed)
