@@ -1,6 +1,6 @@
 // The one form of a reference and the one reading of today's markers (Contract 5.3). It runs in the browser and in Node
-// and imports nothing. The middle of this file is the marker code of web/workflows.js, moved as it was. What that code
-// took from around it is handed in through markerTools.
+// and imports nothing. The middle of this file is the marker code of web/workflows.js, moved here: only the naming of a
+// note became a function of its own. What that code took from around it is handed in through markerTools.
 let workflowPlan
 let showDrawings=async()=>{}
 export function markerTools(tools){
@@ -23,6 +23,10 @@ const separator='\n\nLuma references\n'
 export const referenceMarker=/@(Workflow|Goal|Schedule|Note|Chat|Machine|Tool|Diagram|Beam)\[([^\]\r\n]{1,96})\]/gu
 const headline=value=>Array.from(String(value||'').trim().split(/\r?\n/)[0]
   .replace(/\p{C}/gu,' ').replaceAll('[','(').replaceAll(']',')').replace(/\s+/g,' ').trim()).slice(0,46).join('')
+// What today's marker takes as the name of a note, which has no title of its own.
+export function noteName(text,attachment){
+  return headline(String(text??'').replace(universeReference,(...parts)=>referenceLabel(parts)).replace(referenceMarker,'@$2').replace(/^\s*\x60{3}luma-diagram/,'Diagram'))||headline(attachment)||'Untitled note'
+}
 export const universeReference=/@Universe\[([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|system)(?:;([^;\]\r\n]{1,960});([^;\]\r\n]{1,960}))?\]/gu
 export const universeReferences=text=>{
   const value=String(text||'')
@@ -153,7 +157,7 @@ export function referenceSource(state,loadNotes,searchUniverse){
         for(const n of result.notes||[]){
           if(!n.id || seen.has(n.id)) continue
           seen.add(n.id)
-          const name=headline(n.text.replace(universeReference,(...parts)=>referenceLabel(parts)).replace(referenceMarker,'@$2').replace(/^\s*\x60{3}luma-diagram/,'Diagram'))||headline(n.attachments?.[0]?.name)||'Untitled note'
+          const name=noteName(n.text,n.attachments?.[0]?.name)
           const detail=[n.draft?'Draft':'Published',n.excerpt?'':n.text.length.toLocaleString()+' characters',
             (n.updatedAt||n.createdAt||'').slice(0,10)].filter(Boolean).join(' · ')
           const row={kind:'Note',id:n.id,name,text:n.text,detail,version:n.version,excerpt:n.excerpt,attachments:n.attachments}
@@ -316,10 +320,14 @@ const payload=r=>JSON.stringify(Object.fromEntries(fields.filter(f=>f!=='label')
 
 export function format(reference){
   if(!isReference(reference)) throw Error('invalid_reference')
-  const label=(reference.label??'').replace(/[\r\n\u2028\u2029]+/g,' ').replace(/[\\[\]]/g,'\\$&')
-  const written='['+label+'](luma:ref/1/'+encode(payload(reference))+')'
-  if(written.length>formLimit) throw Error('invalid_reference')
-  return written
+  const label=Array.from((reference.label??'').replace(/[\r\n\u2028\u2029]+/g,' '))
+  const target='](luma:ref/1/'+encode(payload(reference))+')'
+  // The label is a hint: it gives way to the limit, and an ID never does.
+  for(;;){
+    const written='['+label.join('').replace(/[\\[\]]/g,'\\$&')+target
+    if(written.length<=formLimit || !label.length) return written
+    label.pop()
+  }
 }
 
 const written=/\[((?:\\[\\[\]]|[^\\[\]\r\n])*)\]\(luma:ref\/([^\s()]*)\)/gu
