@@ -382,7 +382,7 @@ test('today of ENGINEHOST is frozen, has only classes at v1, and each function i
   assert.deepEqual(calls, [['notes', { host: null }]])
   const without = await opened(t)
   assert.ok(Object.isFrozen(without.today))
-  assert.deepEqual(without.today, {})
+  assert.deepEqual(without.today, { chat: null })
 })
 
 test('an entry with long \'file\' and one of the way notes pass the start, traits answers \'file\' for the first, and a made-up way is refused with invalid_input', async t => {
@@ -455,10 +455,22 @@ test('a function of today that throws leaves a fault and a closed host, and the 
   assert.deepEqual(failed.logged, ['adapter_failed'])
   assert.deepEqual(order, ['closed'])
   // With a fault the way of each class is made with no host.
-  assert.deepEqual(failed.today, { notes: { host: null } })
+  assert.deepEqual(failed.today, { chat: null, notes: { host: null } })
   assert.deepEqual(calls, [['notes', true], ['chat', true], ['notes', false], ['chat', false]])
   assert.equal((await call(failed, 'describe', {})).result.problem, 'coordinator_offline')
   assert.equal((await opened(t, {}, dir)).fault, null)
+})
+
+test('a class at v1 is null in today where ENGINE.today has no function for it and where its function throws with host null too. A class at today has no key', async t => {
+  const way = ({ host }) => ({ host: !!host })
+  const today = { notes: () => { throw Error('adapter_failed') }, media: way, diagrams: way }
+  const host = await opened(t, { classes: { notes: 'v1', chat: 'v1', media: 'v1' }, today })
+  assert.equal(host.fault, 'adapter_failed')
+  assert.ok(Object.isFrozen(host.today))
+  assert.deepEqual(host.today, { chat: null, notes: null, media: { host: false } })
+  const started = await opened(t, { classes: { chat: 'v1', media: 'v1' }, today })
+  assert.equal(started.fault, null)
+  assert.deepEqual(started.today, { chat: null, media: { host: true } })
 })
 
 test('no installed app sets the engine option', () => {
