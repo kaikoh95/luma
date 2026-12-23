@@ -182,7 +182,8 @@ export function write ({rows, files=[]}) {
   const out=[]
   for(const [id, {row, note}] of media){
     const file=given.get(id)
-    if(file && row.body.pieces) out.push({path:'attachments/notes/'+id, size:file.size, pieces:file.pieces, read:file.read})
+    // A null in got is a piece that has not arrived: the file is not whole and counts as missing.
+    if(file && row.body.pieces && !file.got.includes(null)) out.push({path:'attachments/notes/'+id, size:file.size, pieces:file.pieces, read:file.read})
     else unresolved.push({table:'media', id, place:'notes/'+note, code:'not_found'})
   }
   for(const [id, {text, note}] of transcripts){
