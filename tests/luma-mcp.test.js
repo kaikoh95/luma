@@ -187,6 +187,22 @@ test('a label or a capability that is not known is not_connected, and nothing is
   assert.equal(stand.calls('toolCall').length,0)
 })
 
+test('a call before a hello, or after a refused one, is stamped and answered not_connected',async()=>{
+  const stand=world()
+  const stamped=[]
+  stand.set('stamp',channel=>{ stamped.push(channel.label); return {ok:false,code:'not_connected'} })
+  const one=open(stand)
+  one.listen()
+  const call=id=>JSON.stringify({v:1,id,type:'call',tool:'luma_status',input:{}})
+  one.near.send(call(1))
+  one.near.send(hello(2,{label:'nobody'}))
+  one.near.send(call(3))
+  await until(()=>one.heard.length===3)
+  assert.deepEqual(stamped,[null,'nobody','nobody'])
+  assert.deepEqual([one.heard[0].result.problem,one.heard[2].result.problem],['not_connected','not_connected'])
+  assert.equal(stand.calls('toolCall').length,0)
+})
+
 test('the hub keeps the newest digest of a known connection',async()=>{
   const stand=world()
   const one=open(stand)
