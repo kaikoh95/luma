@@ -587,6 +587,42 @@ test('seed 69: a line that only the device has, deleted before the restore was t
     kept(w, 'six from A')
   }))
 
+// ---------------------------------------------------------------- a held delete keeps what was deleted
+// A has a line that only it holds, and deletes the note before it has taken the restore.
+async function deletedUnseen(w, a){
+  const restore=cut(w)
+  await a.type(SIX); await a.sync()
+  await restore()
+  await a.remove()
+  return restore
+}
+const openDelete=w=>open(w).find(row=>row.change.op==='delete')
+
+test('a line that only the device has, deleted before the restore was taken: it stands in the open held delete, new makes a note with it, and discard alone gives it up for good',
+  async()=>{
+    await run(async(w, a)=>{
+      await deletedUnseen(w, a); await a.sync()
+      assert.equal(openDelete(w)?.change.fields.text, SIX)
+      await a.resolve(openOnDevice(a), 'new'); await end(w)
+      assert.ok(w.view.rows('notes').some(row=>row.id!=='A' && row.body.text===SIX))
+    })
+    await run(async(w, a)=>{
+      await deletedUnseen(w, a); await a.sync()
+      await a.resolve(openOnDevice(a), 'discard'); await a.sync()
+      await a.remove(); await a.sync(); await a.undo(); await end(w)
+      assert.ok(!reachable(w).includes('six from A'))
+    })
+  })
+
+test('the coordinator falls back a second time between the receipt of a held delete and the feed: the line stands in the question that goes out again',
+  ()=>run(async(w, a)=>{
+    const restore=await deletedUnseen(w, a)
+    await a.send()
+    await restore()
+    await end(w)
+    assert.equal(openDelete(w)?.change.fields.text, SIX)
+  }))
+
 // ---------------------------------------------------------------- the random rounds
 const sets={}
 const oneLine=()=>sets.one??=rounds(1, 2000)

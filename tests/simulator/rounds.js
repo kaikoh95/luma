@@ -279,11 +279,14 @@ export async function round(seed, {restores=false, behind=false, trace=null}={})
       const choice=pick(deletes && !Object.keys(change.fields??{}).length ? ['restore','discard'] : ['restore','new','discard'])
       const now=device.row(item)?.row
       const its=[change.fields?.text, change.fields?.title].join(' ')
-      // The choice "restore" gives up what the row shows. A held delete shows the text that it carries, and applying
-      // it drops that too.
+      // The choice "restore" gives up what the row shows. On a held delete the choice is a deletion, with the text that
+      // the question carries, and an undo takes it back. On any other held row it is final against an undo.
       if(choice==='restore'){
-        if(deletes) waive([now?.body.text, now?.title, its].join(' '), '', who+'?')
-        else if(now){
+        if(deletes){
+          const key=who+'/'+item, its_=tokens([now?.body.text, now?.title, its].join(' '))
+          for(const token of its_) giveUp(token, who)
+          removed.set(key, [...removed.get(key)??[], ...its_])
+        } else if(now){
           if(change.fields.text!==undefined) waive(now.body.text, its, who+'?')
           if(change.fields.title!==undefined) waive(now.title, its, who+'?')
         }
