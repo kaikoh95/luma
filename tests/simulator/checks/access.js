@@ -1,5 +1,6 @@
 // The twelve checks of step 2 (plan 12, acceptance) on the registry, grants, isolation and refusals.
 // Each part keeps its own names inside a function of its own. Everything here is synthetic.
+import {format} from 'node:util';
 import {codes,limits,asks,refusal,entries as contractEntries} from '../../../hub/engine-contract.js';
 import * as contractWords from '../../../hub/engine-contract.js';
 import {rowProblems,toolRows,registry} from '../../../hub/action-registry.js';
@@ -88,8 +89,7 @@ async function makeConnection(world,fixture,word,label,scopes){
   return record
 }
 
-const activityOf=world=>world.store.bytes().toString().split('\n').filter(Boolean)
-  .flatMap(line=>JSON.parse(line).entries).filter(entry=>entry.type==='activity')
+const activityOf=world=>world.parts.journal.view.activity()
 
 // A grant of every action of today's tool rows, in every scope that a grant may hold.
 const everyGrant=(fixture,machine)=>contractWords.scopes.filter(scope=>scope!=='owner').map(scope=>({scope,
@@ -254,8 +254,7 @@ const agentTool=(world,fixture,tool,input)=>{
   if(!who.ok) throw new Error('the connection was not stamped: '+who.code)
   return world.toolCall({channel,requester:who.requester,tool,input,signal:signal()})
 }
-const logsOf=(world,results)=>({logs:[world.store.bytes().toString()],activity:world.parts.journal.view.activity(),
-  results,requests:world.models.seen()})
+const leftBy=(world,results)=>({activity:world.parts.journal.view.activity(),results,requests:world.models.seen()})
 const joined=(assert,world)=>assert.deepEqual(world.open(),[],'a part is still a stand-in')
 
 // Every entry and every tool of one world, as a connection would send them.
@@ -357,7 +356,7 @@ return{
     const fresh=await createWorld({fixture,connections:false})
     joined(assert,fresh)
     const results=await closedToAll(assert,fresh,fixture)
-    const logs=[logsOf(fresh,results)]
+    const logs=[leftBy(fresh,results)]
     await fresh.close()
 
     // The same store with the setting on serves a list and answers, so the refusals below come from the setting.
@@ -369,11 +368,11 @@ return{
 
     for(const as of ['upgrade','restore']){
       const copy=await source.copy(as)
-      logs.push(logsOf(copy,await closedToAll(assert,copy,fixture)))
+      logs.push(leftBy(copy,await closedToAll(assert,copy,fixture)))
       await copy.close()
     }
     await source.close()
-    collect({check:'connections-off-refuses-all',logs:logs.flatMap(one=>one.logs),
+    collect({check:'connections-off-refuses-all',
       activity:logs.flatMap(one=>one.activity),results:logs.flatMap(one=>one.results),
       requests:logs.flatMap(one=>one.requests)})
   },
@@ -443,7 +442,7 @@ return{
     assert.equal(source.parts.journal.view.run(waiting.ids.run).state,'waiting')
     assert.equal(source.report().launches,0)
     results.push(waiting)
-    const logs=logsOf(source,results)
+    const logs=leftBy(source,results)
     await source.close()
 
     // No one approval for a whole workflow: the start card lets no machine step start, and each step has its own.
@@ -481,9 +480,9 @@ return{
     for(let at=0;at<100;at++) await flow.clock.advance(100)
     assert.equal(flow.report().launches,2)
     assert.equal((await app.waiting()).length,1)
-    const flowLogs=logsOf(flow,[first,again])
+    const flowLogs=leftBy(flow,[first,again])
     await flow.close()
-    collect({check:'no-standing-grant',logs:[...logs.logs,...flowLogs.logs],
+    collect({check:'no-standing-grant',
       activity:[...logs.activity,...flowLogs.activity],results:[...logs.results,...flowLogs.results],
       requests:[...logs.requests,...flowLogs.requests]})
   },
@@ -857,7 +856,8 @@ async function build(world,assert,fixture){
   made.assert=assert
   return made
 }
-const hand=(collect,check,world,results)=>collect({check,results,requests:world.models.seen()})
+const hand=(collect,check,world,results)=>collect({check,results,requests:world.models.seen(),
+  activity:world.parts.journal.view.activity()})
 
 // The owner writes one change of access into the journal, as the world's own restore does.
 async function asOwner(world,make){
@@ -1593,8 +1593,6 @@ const E_SAMPLES=[
 return{
   'every-refusal-names-next-step':async({world,surfaces,assert,collect})=>{
     const context={world,surfaces,assert,worlds:[],results:[]}
-    const logs=[], kept=console.error
-    console.error=(...line)=>logs.push(line.join(' '))
     const wrong=[], activity=[]
     try{
       assert.deepEqual(Object.keys(codes).sort(),Object.keys(E_EXPECTED).sort())
@@ -1615,13 +1613,11 @@ return{
       assert.deepEqual(differ,[],'the two credential rules')
       assert.deepEqual(wrong,[])
     }finally{
-      console.error=kept
       for(const made of context.worlds){
-        for(const line of made.store.bytes().toString().split('\n').filter(Boolean))
-          activity.push(...JSON.parse(line).entries.filter(entry=>entry.type==='activity'))
+        activity.push(...made.parts.journal.view.activity())
         await made.close()
       }
-      collect({check:'every-refusal-names-next-step',logs,activity,results:context.results,requests:[]})
+      collect({check:'every-refusal-names-next-step',activity,results:context.results,requests:[]})
     }
   }
 }
@@ -1898,8 +1894,19 @@ const closing=check=>async given=>{
     world.copy=async as=>held(await copy(as));
     return world;
   };
-  try { await check({...given,world:async options=>held(await given.world(options))}); }
+  // The server log is what the run writes to the console. A check hands it in with the rest of what it left.
+  const lines=[], streams=['log','error','warn','info'], kept=streams.map(name=>console[name]);
+  for(const name of streams) console[name]=(...line)=>lines.push(format(...line));
+  const collect=left=>given.collect({...left,logs:[...left.logs??[],...lines]});
+  const restore=()=>streams.forEach((name,at)=>{ console[name]=kept[at]; });
+  try { await check({...given,collect,world:async options=>held(await given.world(options))}); }
+  catch(error) {
+    restore();
+    for(const line of lines) console.log(line);   // what a failed check wrote helps to read its failure
+    throw error;
+  }
   finally {
+    restore();
     for(const world of opened) await world.close().catch(()=>{});   // the check may have closed it itself
   }
 };
