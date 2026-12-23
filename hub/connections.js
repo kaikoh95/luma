@@ -216,6 +216,12 @@ export function createAccess({clock,registry,authority,bridge}){
     return flat(next).some(item=>!before.has(item) && !before.has(item.replace(/ target .*/,' target *')))
   }
 
+  // 'owner' is never granted, and an action stands only under a scope that its row names.
+  const grantRefused=record=>record.scopes.some(({scope,actions})=>scope==='owner' || actions.some(action=>{
+    const row=registry.action(action)
+    return !row || (row.scope!==scope && row.second!==scope)
+  }))
+
   const limitsChanged=(record,next)=>JSON.stringify(record.limits)!==JSON.stringify(next.limits)
   const passed=confirmed=>confirmed?.passport===true && confirmed?.owner===true
 
@@ -225,6 +231,7 @@ export function createAccess({clock,registry,authority,bridge}){
       if(record.id!==id || view.connection(id)) return no('invalid_input','id')
       if(!DOORS.includes(record.door)) return no('invalid_input','door')
       if(!pressSwitches(record.switches)) return no('invalid_input','switches')
+      if(grantRefused(record)) return no('invalid_input','scopes')
       if(labelRefused(view,record)) return no('invalid_input','label')
       if(view.connections().filter(other=>other.base!=='ended').length>=limits.connections) return no('limit_reached')
       return yes([entry({...record,base:record.base==='pending'?'pending':'active',holds:[]})])
@@ -243,6 +250,7 @@ export function createAccess({clock,registry,authority,bridge}){
       const needs=op!=='narrow' || wider(now,next) || limitsChanged(now,next)
       if(needs && !passed(confirmed)) return no('needs_person')
       if(!pressSwitches(next.switches)) return no('invalid_input','switches')
+      if(grantRefused(next)) return no('invalid_input','scopes')
       if(next.label!==now.label && labelRefused(view,next)) return no('invalid_input','label')
       next.grantRevision=now.grantRevision+1
       if(op==='regrant'){
