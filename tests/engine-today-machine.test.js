@@ -96,6 +96,9 @@ test('a restart during a provider run, and what is known after it',async()=>{
   assert.deepEqual(out.states,['running','failed'])
   assert.deepEqual(ended(out),[true,'itself',null,'failed',1,0])
   assert.ok(missing(out,'the run after a restart'))
+  // What the old coordinator saved counts too.
+  assert.ok(out.writes.appends>0 && out.writes.bytes>0,JSON.stringify(out.writes))
+  assert.ok(missing(out,'saves of the new start'))
 })
 
 test('an approval that comes too late',async()=>{

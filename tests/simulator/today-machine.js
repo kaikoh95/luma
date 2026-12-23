@@ -59,9 +59,9 @@ function portalRelay(){
   return {relay,page}
 }
 
-// The machines of the case: one, or one for each machine step of the workflow. Each replays its own launches.
-async function machines(coordinator,runs,clock,seen){
-  const list=[]
+// The machines of the case: one, or one for each machine step of the workflow. Each replays its own launches and
+// goes into list as soon as it is paired, so that the caller closes it also where a later one fails.
+async function machines(coordinator,runs,clock,seen,list){
   for(const [index,script] of runs.entries()){
     const host=createTodayHost({script,clock})
     const link=await host.pair(facade(coordinator))
@@ -81,7 +81,6 @@ async function machines(coordinator,runs,clock,seen){
     list.push({host,link})
     await link.poll()
   }
-  return list
 }
 
 // today's drawing with the paired machines in the place of the fixture's two
@@ -117,7 +116,7 @@ const dropOf=faults=>{
 }
 const final=state=>['complete','failed','stopped'].includes(state)
 
-// A SIDE of Contract Z. The last four options are for this piece's own tests: log receives what happened in order,
+// A SIDE of Contract Z. The last three options are for this piece's own tests: log receives what happened in order,
 // provider takes the place of the case's provider script, and answer what the owner says to its prompt.
 export async function side(value,{requester='app',route='agent-route',clock='scripted',log=[],provider:script,answer}={}){
   const name=value.name
@@ -152,11 +151,11 @@ export async function side(value,{requester='app',route='agent-route',clock='scr
   const portal=requester==='portal'?portalRelay():null
   const coordinator=await bootCoordinator({dir:mkdtempSync(join(tmpdir(),'luma-today-machine-')),
     model:today.model.script.length?{times:[0],script:[]}:undefined,relay:portal?.relay??null})
-  let list=[]
+  const list=[]
   try{
     const who=portal?await portal.page(coordinator):{self:'mac',heard:()=>{}}
     const runs=today.provider.length>1?today.provider.map((run,i)=>[script?.[i]??run]):[script??today.provider]
-    list=await machines(coordinator,runs,clock==='real'?undefined:scripted,seen)
+    await machines(coordinator,runs,clock==='real'?undefined:scripted,seen,list)
     const counted=()=>list.reduce((sum,{host})=>{
       const counts=host.counts()
       return {launches:sum.launches+counts.launches,effects:sum.effects+counts.effects}
@@ -165,6 +164,7 @@ export async function side(value,{requester='app',route='agent-route',clock='scr
     const before=await coordinator.counts()
     const earlier=new Set(coordinator.app.hub.data.chatRuns.map(row=>row.turnId))
     await coordinator.marks()
+    const marks=[]
     const turn={chatId:randomUUID(),turnId:randomUUID()}
     const states=[],cards=new Set()
     const drop=dropOf(today.faults)
@@ -209,6 +209,8 @@ export async function side(value,{requester='app',route='agent-route',clock='scr
     while(!final(state) && same<still){
       await poll()
       if(gate && !restarted && counted().launches){
+        // A restart empties the marks, while the counts go on.
+        marks.push(...await coordinator.marks())
         await coordinator.restart()
         restarted=true
         log.push({what:'restart'})
@@ -236,7 +238,8 @@ export async function side(value,{requester='app',route='agent-route',clock='scr
 
     const completed=final(state)
     const after=await coordinator.counts()
-    const saves=(await coordinator.marks()).filter(mark=>mark.kind==='save-end' && mark.stateBytes!==undefined)
+    marks.push(...await coordinator.marks())
+    const saves=marks.filter(mark=>mark.kind==='save-end' && mark.stateBytes!==undefined)
     const rows=coordinator.app.hub.data.chatRuns.filter(row=>!earlier.has(row.turnId))
     const counts=counted()
 
@@ -251,7 +254,8 @@ export async function side(value,{requester='app',route='agent-route',clock='scr
     if(!completed) not.push({what:'an end',why:'Today never ends this run by itself, so the simulator stopped waiting.'})
     if(drop==='reply') not.push({what:'claim of a launch',why:'Today a machine does not claim a run: a lost reply is a lost task packet.'})
     if(late) not.push({what:'an expiry',why:'Today a provider prompt has no time limit, so a late answer is taken.'})
-    if(restarted) not.push({what:'the run after a restart',why:'Today marks the turn failed and takes no later report from the machine.'})
+    if(restarted) not.push({what:'the run after a restart',why:'Today marks the turn failed and takes no later report from the machine.'},
+      {what:'saves of the new start',why:'Saves are counted once a start has returned, so one made while the new coordinator starts is in neither appends nor bytes.'})
     if(name==='machine-run-bridge-draft') not.push({what:'bridge',why:'Today a provider cannot call a Luma tool inside its run.'})
 
     return {side:'today',case:name,requester,route,
