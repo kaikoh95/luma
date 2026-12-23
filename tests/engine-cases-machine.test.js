@@ -99,12 +99,23 @@ test('with a flush of 200 ms the added time rises by about 200 for each flush th
   assert.ok(rise>900 && rise<1300,`added rose by ${rise} ms`)
 })
 
-test("on the real clock the provider's prompt is still open when it arrives",async t=>{
-  for(const [name,problem] of [['machine-run-prompt-denied','declined'],['machine-run-prompt-expired','expired']]){
-    const played=await run(t,name,'app',{clock:'real'})
-    assert.deepEqual(played.cards.map(card=>card.class),['start','provider-prompt'],name)
-    assert.equal(played.result.problem,problem,name)
-  }
+// The card that each denied or expired case ends on, and its problem. A card lasts a day, so the one that waits for a
+// card to expire has no run on the real clock.
+const ENDS=[
+  ['machine-run-denied',['start'],'declined',['scripted','real']],
+  ['machine-run-prompt-denied',['start','provider-prompt'],'declined',['scripted','real']],
+  ['machine-run-prompt-expired',['start','provider-prompt'],'expired',['scripted','real']],
+  ['machine-run-card-expired',['start'],'expired',['scripted']]
+]
+
+test('each denied and expired card and prompt ends with its problem, on both clocks',async t=>{
+  // side by side, so that the waits on the real clock overlap
+  for(const [name,cards,problem,clocks] of ENDS) for(const clock of clocks)
+    await Promise.all(SURFACES.map(async requester=>{
+      const played=await run(t,name,requester,{clock})
+      assert.deepEqual(played.cards.map(card=>card.class),cards,`${name} ${requester} ${clock}`)
+      assert.equal(played.result.problem,problem,`${name} ${requester} ${clock}`)
+    }))
 })
 
 test('the saved workflow runs on two machines with two providers',async t=>{

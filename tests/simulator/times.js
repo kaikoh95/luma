@@ -13,6 +13,12 @@
 // An entry's `at` is stamped before its append is written. What a person or a model can see is stored once the append
 // came back, so a stretch ends and a call begins there, and every flush that is waited for is in the figures.
 
+import {realClock} from './clock.js'
+
+// The real clock that starts at the fixture's time: what a script gives as a fixed moment, such as the time at which a
+// provider's prompt expires, lies ahead on it as it does on the scripted clock.
+export const fixtureClock=at=>realClock().skew(at-Date.now())
+
 const PURPOSES=['reasoning-only','machine-run']
 
 export function noting(store,clock){
