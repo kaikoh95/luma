@@ -4142,3 +4142,100 @@ for(const kind of ['command','turn','workflow']){
     assert.deepEqual([got.run,got.reason,got.problem],['blocked','paused','paused'])
   })
 }
+
+// ------------------------------------------------------------------ a turn that goes on, a pause at a deadline, a stop
+const held=(w,run)=>[w.view.run(run).state,w.view.steps(run).map(step=>step.state),
+  w.view.run(run).operations.flatMap(o=>w.view.reservations(o)).length]
+
+test("one refused append after the press on a connection's turn ends it at blocked, with nothing held",async()=>{
+  const w=asking(async()=>answered())
+  const started=await ask(w,'agent',{wait:0})
+  // The first append takes the press. The next one, the hand-over and the call, is refused.
+  w.store.fault({at:2,when:'before'})
+  await w.press(started.waiting.handoff,'approve').catch(()=>{})
+  await idle()
+  assert.deepEqual(held(w,started.ids.run),['blocked',['blocked'],0])
+  assert.equal(w.view.run(started.ids.run).reason,'busy')
+  assert.deepEqual(w.view.running(contract.actorKey(agent)),[])
+})
+
+test("one refused append after the continue of the owner's paused turn ends it at blocked, with nothing held",async()=>{
+  let release
+  const wait=new Promise(done=>{ release=done })
+  const w=asking(async RUN=>{ await wait; await RUN.step({action:'notes.read',input:{note:noteId},callId:'use-1',place:0}); return answered() })
+  const started=await ask(w,'app',{wait:0})
+  await idle()
+  await w.engine.pause(onRun(started))
+  release()
+  await idle()
+  w.store.fault({at:2,when:'before'})
+  await w.engine.continue(onRun(started))
+  await idle()
+  assert.deepEqual(held(w,started.ids.run),['blocked',['blocked'],0])
+  assert.equal(w.view.run(started.ids.run).reason,'busy')
+})
+
+// A provider that works past its deadline: once it goes on, the launch is settled as stopped and the driver answers it.
+function late(w){
+  let release
+  const deadline=new Promise(done=>{ release=done })
+  const drive=async(RUN,LAUNCH)=>{
+    await deadline
+    const kept=RUN.text('Stopped at its deadline.',RUN.requester.author)
+    await RUN.record(()=>({entries:[settled(w,LAUNCH,'stopped',kept.id)],changes:[kept.change]}),{claim:true})
+    return ended('stopped')
+  }
+  return {drive,release}
+}
+async function pastDeadline(w,release,started,enter){
+  const run=started.ids.run, input={operation:started.ids.operation}
+  await idle()
+  await enter('pause',input)
+  release()
+  await idle()
+  await enter('continue',input)
+  await idle()
+  const [state,steps,open]=held(w,run)
+  assert.deepEqual([state,steps.filter(step=>step!=='stopped'),open],['stopped',[],0])
+  assert.deepEqual(w.view.running(null),[])
+}
+const byOwner=w=>(entry,input)=>w.engine[entry]({channel:channels.app,requester:app,input})
+
+test('a paused command that ends at its deadline ends at stopped',async()=>{
+  const w=launching(()=>new Promise(()=>{})), provider=late(w)
+  w.d.set('machine.dispatch',provider.drive)
+  await pastDeadline(w,provider.release,await w.start('app','tasks.run',task,{wait:0}),byOwner(w))
+})
+
+test('a paused workflow whose task ends at its deadline ends at stopped',async()=>{
+  const base=world(), provider=late(base)
+  const w=flowing((w_,RUN,LAUNCH)=>provider.drive(RUN,LAUNCH),base)
+  await pastDeadline(w,provider.release,await w.run({wait:0}),byOwner(w))
+})
+
+test('a paused turn whose hand-over ends at its deadline ends at stopped',async()=>{
+  const w=guarded(), provider=late(w)
+  w.d.set('machine.dispatch',provider.drive)
+  w.d.set('turns.run',async RUN=>{
+    const said=await RUN.step({action:'tasks.run',input:task,callId:'use-1',place:0})
+    return ended(said.state,said.problem)
+  })
+  await pastDeadline(w,provider.release,await w.ask('app','luma.ask',{text:'Please count.'}),
+    (entry,input)=>w.enter('app',entry,input))
+})
+
+test('a turn that is stopped while its Save is held by a pause ends with its own step stopped',async()=>{
+  const w=asking(async RUN=>{
+    await RUN.step({action:'notes.draft.change',input:change,callId:'use-1',place:0})
+    return answered('waiting')
+  })
+  const started=await ask(w,'app',{review:true})
+  await idle()
+  await w.engine.pause(onRun(started))
+  await w.press(open(w)[0].id,'save')
+  await idle()
+  await w.engine.stop(onRun(started))
+  await idle()
+  assert.equal(w.view.run(started.ids.run).state,'stopped')
+  assert.equal(w.view.steps(started.ids.run)[0].state,'stopped')
+})
