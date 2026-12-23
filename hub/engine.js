@@ -130,6 +130,7 @@ export function createEngine({ports,parts}){
 
   // One transaction. What fn returns is the answer, and what it put into the writer is appended.
   async function append(by,fn,{flush=true,lane='usual'}={}){
+    if(closed) throw new Halted('unavailable','coordinator_offline')
     let ended=[]
     let raised=false
     const value=await journal.transact(at=>{
@@ -510,7 +511,8 @@ export function createEngine({ports,parts}){
     if(running.kind==='workflow' && !view.steps(run).some(s=>s.state==='running')) return void drive(running.operation)
     const next=view.steps(run).find(step=>step.state==='running')
     // A turn starts again at its first call, whatever it had begun.
-    if(next && (next.action==='luma.ask' || !view.intents(next.operation).length)) drive(next.operation)
+    if(next && (next.action==='luma.ask' || !view.intents(next.operation).length))
+      drive(next.operation).then(()=>answeredByStep(run)).catch(()=>{})
   }
   async function recover(){
     await expire()
@@ -685,6 +687,8 @@ export function createEngine({ports,parts}){
   }
   // It is written once more when the store did not take it: what it says is in hand. After that, recover settles it.
   async function finish(operation,end){
+    // After close the journal stands as it is, and recover() of the next start goes on from there.
+    if(closed) return
     const by=requesterFor(view.operation(operation))
     const caused=at=>{
       const stored=at.operation(operation)
@@ -1024,10 +1028,10 @@ export function createEngine({ports,parts}){
       return {operation,call:first?.call}
     },{lane:laneOf(by,channel)})
     if(made.answer) return made.answer
-    if(made.repeat) return held(made.repeat,by,wait,signal,{repeatedAt:made.at})
+    if(made.repeat) return held(made.repeat,by,wait,signal,{repeatedAt:made.at},channel?.via)
     if(made.call) firstCalls.set(made.operation,made.call)
     if(!made.waits) drive(made.operation)
-    return held(made.operation,by,wait,signal)
+    return held(made.operation,by,wait,signal,undefined,channel?.via)
   }
 
   // ------------------------------------------------------------------ the press
@@ -1175,7 +1179,10 @@ export function createEngine({ports,parts}){
   })
 
   const steer=args=>controlled('steer','steer',args)
-  const pause=args=>controlled('pause','pause',args)
+  const pause=args=>controlled('pause','pause',args,(at,w,stored)=>{
+    if(at.run(stored.run).state==='running' && !w.stepsOf(stored.run).some(s=>['running','waiting'].includes(s.state)))
+      w.moveRun(stored.run,'blocked')
+  })
   const carryOn=args=>other('continue',args,(at,w,stored,checked)=>{
     const {run}=stored, running=at.run(run), by=args.requester
     // AFTER A BLOCKED DISPATCH: a new attempt starts only by the owner, with a new reservation.
@@ -1239,14 +1246,15 @@ export function createEngine({ports,parts}){
 
 
   // Answers when the run is final or waits, or when wait has passed on the clock port.
-  async function held(operation,by,wait=limits.waitMs.usual/1000,signal,options){
+  async function held(operation,by,wait=limits.waitMs.usual/1000,signal,options,via=options?.channel?.via){
     const run=view.operation(operation).run
     // unknown passes while the work on it is still going: the read-back of a lost reply may yet settle it.
     const going=()=>{
       const state=resultOf(view,operation)?.state
       return state==='running' || (state==='unknown' && inFlight.has(operation))
     }
-    if(wait>0 && going()){
+    const place=wait>0 && going() && ['local','paired','hosted'].includes(via)?parts.limits.hold(actorKey(by)):null
+    if(wait>0 && going() && (!place || place.ok)){
       const timer=new AbortController()
       const late=clock.sleep(wait*1000,signal?AbortSignal.any([signal,timer.signal]):timer.signal).then(()=>true)
       // When the work has ended nothing more will change, and its fault is the caller's.
@@ -1257,7 +1265,7 @@ export function createEngine({ports,parts}){
           const changed=journal.changed(run,timer.signal).then(()=>false)
           if(await Promise.race([late,changed,ended])) break
         }
-      }finally{ timer.abort() }
+      }finally{ timer.abort(); place?.release() }
     }
     return reply(operation,by,options)
   }
@@ -1280,6 +1288,10 @@ export function createEngine({ports,parts}){
   return Object.freeze({
     start,steer:given('steer',steer),pause:given('pause',pause),continue:given('continue',carryOn),stop:given('stop',stop),
     withdraw:given('withdraw',withdraw),answer:given('answer',answer),reconcile,recover,
-    close(){ closed=true; timer?.abort() }
+    close(){
+      closed=true
+      timer?.abort()
+      for(const controller of signals.values()) controller.abort()
+    }
   })
 }

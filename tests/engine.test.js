@@ -1039,3 +1039,111 @@ test('a connection that is paused ends the signal of its turn, and the run takes
   assert.equal(run.state,'blocked')
   assert.equal(run.reason,'paused')
 })
+
+test('a closed engine ends every signal and writes nothing more, with claim or without',async()=>{
+  let run=null, refused=null
+  const w=asking(async RUN=>{
+    run=RUN
+    await new Promise(done=>RUN.signal.addEventListener('abort',done,{once:true}))
+    refused=await RUN.record(()=>({entries:[]}),{claim:true}).catch(error=>error)
+    return ended('stopped')
+  })
+  const started=await ask(w,'app',{wait:0})
+  await idle()
+  const before=w.store.counts().appends
+  w.engine.close()
+  await idle()
+  assert.equal(run.signal.aborted,true)
+  assert.equal(refused.state,'unavailable')
+  assert.equal(refused.code,'coordinator_offline')
+  assert.equal(w.store.counts().appends,before)
+  assert.equal(w.view.run(started.ids.run).state,'running')
+})
+
+test('a held wait with no place free answers as with wait 0',async()=>{
+  const w=asking(()=>new Promise(()=>{}))
+  const input={action:'luma.ask',input:{text:'Please add a line.'},key:w.key()}
+  const send=()=>w.engine.start({channel:channels.agent,requester:agent,input})
+  const waiting=await send()
+  w.press(waiting.waiting.handoff,'approve').catch(()=>{})
+  await idle()
+  const asked=[]
+  w.d.set('limits.hold',key=>{ asked.push(key); return {ok:false,code:'limit_reached'} })
+  const shown=await send()
+  assert.equal(shown.state,'running')
+  assert.deepEqual(asked,[contract.actorKey(agent)])
+})
+
+test('a pause of a run with no step open blocks the run alone, and continue goes on',async()=>{
+  const w=world()
+  const automation='66666666-6666-4666-8666-666666666666'
+  let asked=0
+  w.d.set('products.item',(view,{kind})=>kind==='automation'?{kind,id:automation,revision:1,body:{}}:null)
+  w.d.set('scheduler.compile',()=>({steps:[{index:0,action:'person.step'}],digest:'sha256:flow',revision:1}))
+  w.d.set('scheduler.next',()=>++asked===1?{wait:null}:{end:{state:'done',code:null}})
+  const started=await w.start('app','automations.run',{automation},{wait:0})
+  await idle()
+  const input={operation:started.ids.operation}
+  await w.engine.pause({channel:channels.app,requester:app,input})
+  await idle()
+  assert.equal(w.view.run(started.ids.run).state,'blocked')
+  assert.equal(asked,1)
+  await w.engine.continue({channel:channels.app,requester:app,input})
+  await idle()
+  assert.equal(w.view.run(started.ids.run).state,'done')
+})
+
+// A workflow of two machine steps: the scheduler of the test offers the next one only after done or reported.
+function flowing(dispatch,options){
+  const w=world(options)
+  const automation='66666666-6666-4666-8666-666666666666'
+  w.d.set('products.item',(view,{kind})=>kind==='automation'?{kind,id:automation,revision:1,body:{}}:null)
+  w.d.set('scheduler.compile',()=>({steps:[{index:0,action:'tasks.run'},{index:1,action:'tasks.run'}],digest:'sha256:flow',revision:1}))
+  w.d.set('scheduler.next',(view,id)=>{
+    const steps=view.steps(id)
+    const ended=steps.find(s=>['blocked','unavailable','failed','stopped','unknown','denied'].includes(s.state))
+    if(ended) return {end:{state:ended.state,code:ended.reason}}
+    if(steps.some(s=>!['done','reported'].includes(s.state))) return {wait:null}
+    return steps.length<2?{do:{index:steps.length,action:'tasks.run',input:task}}:{end:{state:'reported',code:null}}
+  })
+  const launches=[]
+  w.d.set('machine.dispatch',async(RUN,LAUNCH)=>{ launches.push(LAUNCH); return dispatch(w,RUN,LAUNCH,launches.length) })
+  return Object.assign(w,{launches,run:(extra)=>w.start('app','automations.run',{automation},extra)})
+}
+
+test('a step that a pause held is carried on by the engine after continue, and the workflow goes on',async()=>{
+  const w=flowing(reporting)
+  let pausing=true, runId=null
+  // The stand-in's own prepare: a fresh set of doubles has no reply set.
+  const prepare=doubles({lib}).parts.machine.prepare
+  w.d.set('machine.prepare',(view,request)=>{
+    runId=request.run
+    return pausing?{ok:false,code:'stale_revision'}:prepare(view,request)
+  })
+  w.d.set('catalogue.refresh',async()=>{
+    pausing=false
+    const {operation}=w.view.run(runId)
+    await w.engine.pause({channel:channels.app,requester:app,input:{operation}})
+  })
+  const started=await w.run({wait:0})
+  await idle()
+  assert.equal(w.view.run(started.ids.run).state,'blocked')
+  assert.equal(w.launches.length,0)
+  await w.engine.continue({channel:channels.app,requester:app,input:{operation:started.ids.operation}})
+  await idle()
+  assert.equal(w.launches.length,2)
+  assert.equal(w.view.run(started.ids.run).state,'reported')
+})
+
+test('a required step of a workflow that did not finish ends the run and gives back what it held',async()=>{
+  for(const state of ['blocked','failed','unavailable']){
+    const w=flowing(async()=>ended(state,state==='failed'?null:'machine_offline'))
+    const started=await w.run()
+    await idle()
+    assert.equal(w.view.run(started.ids.run).state,state,state)
+    assert.equal(w.launches.length,1,state)
+    assert.deepEqual(w.view.running(null),[],state)
+    assert.equal(types(w,started.ids.run).filter(t=>t==='limit.settled').length,
+      types(w,started.ids.run).filter(t=>t==='limit.reserved').length,state)
+  }
+})
