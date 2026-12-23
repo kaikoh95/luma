@@ -142,6 +142,8 @@ export function createEngine({ports,parts}){
       let to=whole(steps)
       if((to==='done' || to==='reported') && runOf(run).asked.some(index=>!steps.some(s=>s.index===index))) to='running'
       const clean=to==='done' || to==='reported' || to==='running' || to==='waiting'
+      // moves has no way from waiting to unknown: the run is written to running first, in the same append.
+      if(to==='unknown' && runOf(run).state==='waiting') moveRun(run,'running')
       moveRun(run,to,clean?null:reason??steps.find(s=>s.required && s.state===to)?.reason??null)
       return to
     }
@@ -286,11 +288,12 @@ export function createEngine({ports,parts}){
     if(steps.some(s=>s.state==='waiting' && s.required && at.operation(s.operation)?.origin==='bridge')){
       if(turn) w.move(run,0,'waiting')
       w.roll(run)
-    }else if(ended.origin==='bridge' && !steps.some(s=>s.state==='waiting' && s.index)){
+    }else if(ended.origin==='bridge' && !steps.some(s=>s.state==='waiting' && (s.index || !turn))){
       if(turn && steps.find(s=>s.index===0).state==='waiting') w.move(run,0,'running')
       w.moveRun(run,'running')
       w.goOn.add(run)
-    }
+    // What still waits in a workflow is a provider's prompt: the run waits for it, as a command does.
+    }else if(ended.origin==='bridge' && !turn) w.roll(run)
   }
   // A BRIDGE CALL's card stands beside a provider that goes on: answered, expired or closed, it ends or resumes
   // its own step alone, and the run follows whole(steps).
@@ -298,8 +301,10 @@ export function createEngine({ports,parts}){
     && at.operation(handoff.operation)?.origin==='bridge'
   function resumeCard(w,handoff){
     w.move(handoff.run,handoff.step,'running')
-    // A turn's own step that waited beside the card after the launch goes on with it.
-    if(w.stepsOf(handoff.run).find(s=>s.index===0)?.state==='waiting') w.move(handoff.run,0,'running')
+    // A turn's own step that waited beside the card after the launch goes on with it. In a command or a workflow step 0
+    // is a step like any other.
+    if(w.runOf(handoff.run).kind==='turn' && w.stepsOf(handoff.run).find(s=>s.index===0)?.state==='waiting')
+      w.move(handoff.run,0,'running')
     w.roll(handoff.run)
   }
   function endCard(at,w,handoff,state,reason){
@@ -410,7 +415,6 @@ export function createEngine({ports,parts}){
       if(record.base!=='ended' && !record.holds.length) continue
       const closing=handoffs.closeOf(at,record.id)
       const entries=closing.entries.filter(e=>!answered.has(e.handoff))
-      const prompts=new Set(entries.filter(e=>at.handoff(e.handoff)?.class==='provider-prompt').map(e=>e.run))
       w.add(entries)
       w.held.set(record.id,codeOfHold(record))
       const alone=new Set()
@@ -421,16 +425,12 @@ export function createEngine({ports,parts}){
         endCard(at,w,gone,'blocked',codeOfHold(record))
       }
       for(const run of closing.runs){
-        if(alone.has(run)){
-          // A closed prompt still gives its own step, and a turn's, back.
-          for(const e of entries){
-            const prompt=at.handoff(e.handoff)
-            if(prompt?.class==='provider-prompt' && prompt.run===run) resumeCard(w,prompt)
-          }
-          continue
-        }
-        if(prompts.has(run)) resume(w,run)
-        else if(w.runOf(run).state==='waiting') endWaiting(at,w,run,'blocked',codeOfHold(record))
+        // A closed prompt gives its own step, and a turn's, back. A Save step goes on waiting on its draft's card.
+        const closed=entries.map(e=>at.handoff(e.handoff)).filter(h=>h?.class==='provider-prompt' && h.run===run)
+        for(const prompt of closed)
+          if(w.stepsOf(run).find(step=>step.index===prompt.step)?.state==='waiting') resumeCard(w,prompt)
+        if(!closed.length && !alone.has(run) && w.runOf(run).state==='waiting')
+          endWaiting(at,w,run,'blocked',codeOfHold(record))
       }
     }
   }
