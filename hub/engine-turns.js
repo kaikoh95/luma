@@ -6,12 +6,15 @@ const PURPOSE='reasoning-only'
 const RETRIES=2, LONGEST_WAIT=120000
 const LUMA={kind:'luma',id:'none',label:'none'}
 const CUT=Symbol('cut')
+const FIGURES=['input','cacheRead','cacheWrite','output','reasoning','source']
 
 const bytesOf=value=>Buffer.byteLength(typeof value==='string'?value:canonical(value))
 const isText=value=>typeof value==='string' && value.length>0
 const isObject=value=>value!==null && typeof value==='object' && !Array.isArray(value)
 const foreign=items=>items.some(item=>['connection','external'].includes(item.author.kind))
 const learnNot=run=>({type:'event',run,name:'learn',value:false})
+// The journal takes all six. What the model did not say is 'unknown'.
+const usageOf=usage=>Object.fromEntries(FIGURES.map(name=>[name,usage?.[name]??'unknown']))
 
 // The first argument of model.call, and nothing else of the CALLSPEC.
 const requestOf=({call,purpose,route,instructions,parts,tools,schema})=>({call,purpose,route,instructions,parts,tools,schema})
@@ -49,6 +52,9 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
     const local=input.local_only===true
     const budget=local?{...asks.words,localMs:numbers.localOnly.askMs}:asks.words
     const known=catalogue.routes(null)
+    // The route that a pressed card showed must still be that one. No other is chosen in its place.
+    if(pinned && !routes.changed(known,{id:pinned.route,revision:pinned.revision}).same)
+      return {ok:false,code:'stale_revision',reason:null}
     const chosen=routes.choose({purpose:PURPOSE,
       explicit:pinned?{route:pinned.route,revision:pinned.revision,effort:null,mode:null}:null,
       saved:null,feature:null,role:null,machineOverride:null,rights,dataClass:local?'local-only':'usual',
@@ -101,8 +107,8 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
     let tainted=false, late=false
     const loaded=new Map()
 
-    const settled=(outcome,fields)=>({type:'call.settled',run:RUN.id,call:spec.call,outcome,kept:false,usage:null,
-      reply:null,partial:false,...fields})
+    const settled=(outcome,{usage,...fields}={})=>({type:'call.settled',run:RUN.id,call:spec.call,outcome,kept:false,
+      usage:usageOf(usage),reply:null,partial:false,...fields})
     const unmarked=()=>tainted && view().run(RUN.id).learn!==false?[learnNot(RUN.id)]:[]
     const end=(state,code,{reply=null,changes=[]}={})=>
       ({state,code,reply,entries:[...(unwritten?[unwritten]:[]),...unmarked()],changes})
@@ -219,6 +225,8 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
         const parts=[], tools=[...spec.tools]
         let schemaBytes=0
         const data=(text,fields)=>parts.push({name:'knowledge',text,trusted:false,...fields})
+        // A use was written against what its own call offered, not against what a look-up beside it brings.
+        const offered=new Map(loaded)
         for(const [place,use] of answer.use.entries()){
           if(stop.signal.aborted) return cut()
           if(use.name==='look_up'){
@@ -227,12 +235,12 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
             if(!found.ok) data(codes[found.code].sentence,{kind,author:LUMA})
             else if(found.schema){
               const {name,description,inputSchema,actions}=found.schema
-              if(!loaded.has(name)){
-                loaded.set(name,actions[0])
-                const tool={name,description,schema:inputSchema}
-                tools.push(tool)
-                schemaBytes+=bytesOf(tool)
-              }
+              // The actions of a family share a name. The newest look-up says what that name stands for.
+              const tool={name,description,schema:inputSchema}
+              const at=tools.findIndex(held=>held.name===name)
+              schemaBytes+=bytesOf(tool)-(at<0?0:bytesOf(tools[at]))
+              tools[at<0?tools.length:at]=tool
+              loaded.set(name,actions[0])
             }
             else if(kind==='tool') data(canonical(found.summaries),{kind,author:LUMA})
             else{
@@ -245,7 +253,7 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
           const handOver=use.name==='hand_over'
           // A step has no key, and validate refuses an input that holds one.
           const {key,separate_from,wait,...input}=use.input
-          const action=handOver?'tasks.run':loaded.get(use.name)
+          const action=handOver?'tasks.run':offered.get(use.name)
           const result=await RUN.step({action,
             input:handOver?{machine:input.machine,provider:input.provider,goal:input.goal}:input,
             callId:spec.call,place})

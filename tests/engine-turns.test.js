@@ -9,6 +9,7 @@ import * as registry from '../hub/action-registry.js'
 import {openJournal} from '../hub/engine-journal.js'
 import {createStore} from './simulator/store.js'
 import {doubles,sameShape} from './simulator/doubles.js'
+import {createRoutes} from '../hub/engine-routes.js'
 import {createTurns} from '../hub/engine-turns.js'
 
 const lib={contract,identity,operations,registry}
@@ -89,7 +90,7 @@ function harness({script=[],learn=false,input={text:'hello'},onStep=()=>resultOf
     }
   }
 
-  const first=()=>turns.first(journal.view,{run,requester,rights,input,chat,pinned:null})
+  const first=(pinned=null)=>turns.first(journal.view,{run,requester,rights,input,chat,pinned})
   // The first of the two flushed appends of a reasoning-only turn, as the engine makes it.
   async function open(){
     const gate=d.parts.gate.check(journal.view,{point:'admit',entry:'start',requester,action:'luma.ask',input,run,chat,
@@ -389,4 +390,61 @@ test('an owner\'s steer reaches the next call and a held one none',async()=>{
   assert.equal(spec.parts.filter(part=>part.text==='Before the first call.').length,1)
   await early.drive(early.turns.run(early.RUN,{...spec,call:early.journal.view.run(early.run).calls[0]}))
   assert.equal(early.seen[1].parts.filter(part=>part.text==='Before the first call.').length,1)
+})
+
+test('a settled call has all six usage fields, unknown where the model gave no figure',async()=>{
+  const unknown={input:'unknown',cacheRead:'unknown',cacheWrite:'unknown',output:'unknown',reasoning:'unknown',source:'unknown'}
+  const silent=harness({script:[[{type:'reply',text:'Hi.',use:[]}]]})
+  await silent.go()
+  assert.deepEqual(silent.settled()[0].usage,unknown)
+
+  const half=harness({script:[[{type:'usage',input:10,source:'provider'},{type:'reply',text:'Hi.',use:[]}]]})
+  await half.go()
+  assert.deepEqual(half.settled()[0].usage,{...unknown,input:10,source:'provider'})
+
+  const gone=harness({script:[[{type:'lost'}]]})
+  await gone.go()
+  assert.deepEqual(gone.settled()[0].usage,unknown)
+
+  // A refusal with no figure is still retried: the unknown fields are no reported usage.
+  const limited=harness({script:[rateLimit(1000),reply('Hi.')]})
+  assert.equal((await limited.go()).state,'done')
+  assert.deepEqual(limited.settled()[0].usage,unknown)
+})
+
+test('the newest look-up of a tool name decides its schema and its action',async()=>{
+  const families=[
+    ['notes_draft','notes.draft.new','notes.draft.change',{note:'note-1',base_revision:1,content:'x'}],
+    ['chats_list','chats.list.own','chats.list.owner',{}],
+    ['chats_list','chats.list.owner','chats.list.own',{}]
+  ]
+  for(const [name,older,newer,input] of families){
+    const granted={actions:new Set([older,newer]),scopes:new Set(contract.scopes)}
+    let asked=null
+    const lookups=request=>{ asked=request.requester; return {ok:true,schema:registry.registry.schemaFor(request.id,granted,request.requester)} }
+    const h=harness({lookups,script:[lookUp({kind:'tool',id:older}),lookUp({kind:'tool',id:newer}),reply('',[{name,input}]),reply('Done.')]})
+    await h.go()
+    const sent=registry.registry.schemaFor(newer,granted,asked)
+    assert.deepEqual(h.seen[2].tools.slice(2),[{name,description:sent.description,schema:sent.inputSchema}],newer)
+    assert.deepEqual(h.steps.map(step=>step.action),[newer])
+    const call=h.journal.view.call(h.seen[2].call)
+    assert.equal(call.parts['tool-schemas'],bytesOf(DISCOVERY)+bytesOf(h.seen[2].tools[2]),newer)
+  }
+})
+
+test('a pinned route that changed or vanished is stale, and no other route is chosen',async()=>{
+  const real=createRoutes()
+  const h=harness({script:[reply('Hi.')]})
+  h.d.set('routes.changed',(catalogue,route)=>real.changed(catalogue,route))
+  h.d.set('routes.choose',request=>real.choose(request))
+  const [route]=h.d.ports.catalogue.routes(null)
+  const stale={ok:false,code:'stale_revision',reason:null}
+  assert.deepEqual(h.first({route:route.id,revision:'r0'}),stale)
+  assert.deepEqual(h.first({route:'route-gone',revision:route.revision}),stale)
+  assert.equal(h.d.calls('routes.choose').length,0)
+  assert.equal(h.d.calls('context.build').length,0)
+
+  const made=h.first({route:route.id,revision:route.revision})
+  assert.equal(made.call.route.id,route.id)
+  assert.deepEqual(h.d.calls('routes.choose')[0][0].explicit,{route:route.id,revision:route.revision,effort:null,mode:null})
 })
