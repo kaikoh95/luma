@@ -2886,6 +2886,8 @@ test("a card of a bridge call leaves a turn's own step running, however the owne
     const step=open(w).find(card=>card.run===run)
     if(step) w.press(step.id,'approve').catch(()=>{})
     await idle()
+    const launch=w.view.run(run).launches.at(-1)
+    w.d.set('bridge.find',()=>({ok:true,run,launch}))
     assert.equal(w.launches.length,1,decision)
     const waiting=await w.engine.start({channel:{via:'bridge'},requester:contract.bridgeOf(agent,run,'synthetic'),
       input:{action:'notes.rename',input:change,key:w.key(),wait:0}})
@@ -2933,6 +2935,8 @@ test('a launch that ends while the card of a bridge call is open leaves the run 
   w.press(started.waiting.handoff,'approve').catch(()=>{})
   await idle()
   const run=started.ids.run
+  const launch=w.view.run(run).launches.at(-1)
+  w.d.set('bridge.find',()=>({ok:true,run,launch}))
   const waiting=await w.engine.start({channel:{via:'bridge'},requester:contract.bridgeOf(agent,run,'synthetic'),
     input:{action:'notes.rename',input:change,key:w.key(),wait:0}})
   finish()
@@ -2958,6 +2962,8 @@ test('a hold on a connection blocks the step of its bridge call alone',async()=>
   w.press(started.waiting.handoff,'approve').catch(()=>{})
   await idle()
   const run=started.ids.run
+  const launch=w.view.run(run).launches.at(-1)
+  w.d.set('bridge.find',()=>({ok:true,run,launch}))
   await w.engine.start({channel:{via:'bridge'},requester:contract.bridgeOf(agent,run,'synthetic'),
     input:{action:'notes.rename',input:change,key:w.key(),wait:0}})
   hold=true
@@ -3292,7 +3298,7 @@ for(const kind of ['command','turn','workflow']){
     const got=await cell({kind,as:'agent',card:'page',over:false,end:'none'})
     assert.deepEqual(got.step,['stopped',null])
     // A workflow goes on to its person's step, whose card is the one that stands.
-    assert.deepEqual([got.run,got.cards,got.places],kind==='workflow'?['waiting',1,0]:['reported',0,0])
+    assert.deepEqual([got.run,got.cards,got.places],kind==='workflow'?['waiting',1,1]:['reported',0,0])
   })
 }
 
@@ -3307,6 +3313,8 @@ test("a hold gives the step of a closed provider's prompt back beside a bridge c
   w.press(started.waiting.handoff,'approve').catch(()=>{})
   await idle()
   const run=started.ids.run
+  const launch=w.view.run(run).launches.at(-1)
+  w.d.set('bridge.find',()=>({ok:true,run,launch}))
   await w.engine.start({channel:{via:'bridge'},requester:contract.bridgeOf(agent,run,'synthetic'),
     input:{action:'notes.rename',input:change,key:w.key(),wait:0}})
   const {RUN,LAUNCH}=driver
