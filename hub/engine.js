@@ -689,7 +689,7 @@ export function createEngine({ports,parts}){
         origin:['step',run,index,callId??'none',place],ask:bound && {...bound,runs:0}}))
       if(!checked.ok){ w.add(checked.entries,{run}); return {answer:refusalOf(checked)} }
       if(checked.repeat) return {operation:checked.repeat,waits:true}
-      if(isTypedRead(row) && checked.needs!=='choice') return {answer:readStep(at,w,checked,row,input,by,run,index)}
+      if(isTypedRead(row) && checked.needs==='none') return {answer:readStep(at,w,checked,row,input,by,run,index)}
       return opened(at,w,checked,row,input,run,index)
     },{flush:false})
     if(made.answer) return made.answer
@@ -1065,7 +1065,7 @@ export function createEngine({ports,parts}){
         return closedOff(error.code??(error.state==='stopped'?'not_connected':'paused'))
       }
       const index=freeStep(at,w,run)
-      if(isTypedRead(row) && checked.needs!=='choice'){
+      if(isTypedRead(row) && checked.needs==='none'){
         w.add(checked.entries,{run})
         return {answer:readStep(at,w,checked,row,input,by,run,index)}
       }
@@ -1093,7 +1093,7 @@ export function createEngine({ports,parts}){
         deadline,minted,review,run,ask:bound}))
       if(!checked.ok){ w.add(checked.entries); return {answer:refusalOf(checked)} }
       if(checked.repeat){ w.add(checked.entries); return {repeat:checked.repeat,at:checked.at} }
-      if(isTypedRead(row) && checked.needs!=='choice') return {answer:(w.add(checked.entries),readNow(at,w,checked,row,input,by))}
+      if(isTypedRead(row) && checked.needs==='none') return {answer:(w.add(checked.entries),readNow(at,w,checked,row,input,by))}
       const operation=checked.operation
       // A definition that does not compile is judged after the gate.
       if(flow && !flow.steps){ return {answer:refusalOf({code:'invalid_input',at:flow.at?.join(',')??'automation'})} }

@@ -44,7 +44,9 @@ const testRows=[...rows,
   extraRow('automations.run',{title:'Run a workflow',line:'Runs a saved workflow.',effect:'execute',scope:'automation:run',
     target:'automation',input:{automation:text},review:{connection:'press',owner:'none'}}),
   extraRow('luma.stop',{title:'Stop',line:'Stops a run.',effect:'execute',scope:'status',target:'run',retry:'natural',
-    input:{operation:text},review:{connection:'none',owner:'none'}})]
+      input:{operation:text},review:{connection:'none',owner:'none'}}),
+  ...['browser.read','beam.read','desktop.inspect'].map(id=>extraRow(id,{title:'Read through',line:'Reads one thing.',effect:'read',
+    scope:'interactive:propose',target:'note',retry:'safe',input:{note:text},review:{connection:'press',owner:'none'}}))]
 const book=registry.createRegistry(testRows)
 
 const fromConnection=r=>contract.fromConnection(r)
@@ -118,7 +120,8 @@ function testGate({d,operations,refuseAt,extra,choices}){
     if(!known.ok) return refused(known.code)
     const {operation,digest,keySha}=known
     const choice=choices?.(call)
-    if(row.effect==='read' && row.retry!=='keyed' && !choice) return {...ok,admission,operation,digest,target}
+    const pressedRead=fromConnection(from) && row.review.connection==='press'
+    if(row.effect==='read' && row.retry!=='keyed' && !choice && !pressedRead) return {...ok,admission,operation,digest,target}
     const again=operations.repeatOf(view,{operation,digest,action:row,version:row.version,chat:call.chat})
     if(!again.ok) return refused(again.code)
     if(again.repeat) return {ok:true,repeat:again.repeat,at:again.at,entries:[]}
@@ -168,11 +171,13 @@ function testGate({d,operations,refuseAt,extra,choices}){
 }
 
 // One engine over a store. A second call with the same store and doubles is the engine after a restart.
-function world({d=doubles({lib}),store,refuseAt,extra,choices,parts={}}={}){
+function world({d=doubles({lib}),store,refuseAt,extra,choices,parts={},lanes}={}){
   const clock=d.ports.clock
   store??=createStore({clock})
   const ports={...d.ports,store}
-  const journal=openJournal({store,clock,moves:contract.moves,versions:[contract.contractVersion,contract.contractVersion-1]})
+  const opened=openJournal({store,clock,moves:contract.moves,versions:[contract.contractVersion,contract.contractVersion-1]})
+  // A test of the lanes reads which one each transaction asked for.
+  const journal=lanes?{...opened,transact:(fn,options)=>{ lanes.push(options.lane); return opened.transact(fn,options) }}:opened
   const operations=createOperations({clock,secret:ports.secret,limits})
   d.set('gate.check',testGate({d,operations,refuseAt,extra,choices}))
   const all={...d.parts,journal,operations,registry:book,...parts}
@@ -319,6 +324,7 @@ test('a bridge call to a run that was paused or stopped, or with no open launch,
     await w.engine[entry]({channel:channels.app,requester:app,input:{operation:w.operation}})
     const result=await w.call('notes.rename',change)
     assert.equal(result.problem,code,entry)
+    if(code==='paused') assert.equal(result.next.retry,'same-key')
     assert.equal(w.view.steps(w.run).length,1,entry)
     assert.equal(w.note(),null,entry)
   }
@@ -536,6 +542,31 @@ test('an event that the store did not take is dropped and rejects nothing',async
   const result=await ask(w)
   assert.equal(outcome,'resolved')
   assert.equal(result.state,'done')
+})
+
+test("a connection's typed read that needs a press waits for it, typed and inside an ask",async()=>{
+  for(const action of ['browser.read','beam.read','desktop.inspect']){
+    const w=world()
+    const waiting=await w.start('agent',action,{note:noteId})
+    assert.equal(waiting.state,'waiting',action)
+    assert.equal(open(w).length,1,action)
+    assert.equal(w.d.calls('products.read').length,0,action)
+    await w.press(waiting.waiting.handoff,'approve')
+    await idle()
+    assert.equal(w.d.calls('products.read').length,1,action)
+    assert.equal(shownBy(w,waiting).state,'done',action)
+
+    let inside=null
+    const x=asking(async RUN=>{ inside=await RUN.step({action,input:{note:noteId},callId:'use-1',place:0}); return ended('waiting') })
+    const asked=await ask(x,'agent')
+    x.press(asked.waiting.handoff,'approve').catch(()=>{})
+    await idle()
+    assert.equal(inside.state,'waiting',action)
+    assert.equal(x.d.calls('products.read').length,0,action)
+    await x.press(inside.waiting.handoff,'approve')
+    await idle()
+    assert.equal(x.d.calls('products.read').length,1,action)
+  }
 })
 
 test('a refusal names the field at fault',async()=>{
