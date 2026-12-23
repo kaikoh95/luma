@@ -399,11 +399,14 @@ export function createEngine({ports,parts}){
 
   // ------------------------------------------------------------------ results
   // Line 7: the gate at 'send', the result, and delivered once the one who asked has a final one.
-  function send(at,w,operation,by,{repeatedAt=null,point='send',entry='start'}={}){
+  function send(at,w,operation,by,{repeatedAt=null,point='send',entry='start',judged=false}={}){
     const stored=at.operation(operation)
-    const checked=gate.check(at,callOf({point,entry,requester:by,operation,run:stored.run}))
-    w.add(checked.entries)
-    if(!checked.ok) return refusal(checked.code,{ids:{operation}})
+    // judged: the gate said yes to this call already, and is not asked twice.
+    const checked=judged?null:gate.check(at,callOf({point,entry,requester:by,operation,run:stored.run}))
+    if(checked){
+      w.add(checked.entries)
+      if(!checked.ok) return refusal(checked.code,{ids:{operation}})
+    }
     let shown=resultOf(at,operation)
     if(repeatedAt!==null) shown=result({...shown,repeated:{at:repeatedAt}})
     if(isFinal(shown) && actorKey(by)===actorKey(stored.requester))
@@ -1511,7 +1514,8 @@ export function createEngine({ports,parts}){
     // Only what is stored ends a signal.
     if(made.abort) signals.get(made.abort)?.abort()
     if(made.after) await made.after()
-    return reply(operation,by,{point:'held',entry})
+    // Contract W, THE ENTRIES THAT START NOTHING: they call the gate once, at 'admit'.
+    return reply(operation,by,{judged:true})
   }
   const controlled=(entry,name,args,apply)=>other(entry,args,(at,w,stored,checked)=>{
     const {requester:by,input}=args
