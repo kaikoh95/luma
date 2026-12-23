@@ -91,6 +91,55 @@ test('a fifth channel under one label is closed',async()=>{
   assert.deepEqual(held.map(one=>one.closed()),[...Array(limits.channels.label).fill(false),true])
 })
 
+test('the fifth refused channel is closed, under one label and under five, and a known label still gets in',async()=>{
+  for(const fields of [()=>({label:'nobody'}),n=>({label:'nobody-'+n}),n=>({capability:'gone-'+n})]){
+    const stand=world()
+    const requester=stand.parts.stamp({}).requester
+    stand.set('stamp',channel=>channel.label==='claude'?{ok:true,requester}:{ok:false,code:'not_connected'})
+    const refused=[]
+    for(let n=0;n<=limits.channels.label;n++){
+      const one=open(stand)
+      one.listen()
+      one.near.send(hello(1,fields(n)))
+      await tick()
+      refused.push(one)
+    }
+    await until(refused.at(-1).closed)
+    assert.deepEqual(refused.map(one=>one.closed()),[...Array(limits.channels.label).fill(false),true])
+    // one that stands is counted once, however often it says hello
+    refused[0].near.send(hello(2,fields(0)))
+    await tick()
+    assert.equal(refused[0].closed(),false)
+    const known=connect({stream:open(stand).near,clock:stand.ports.clock})
+    assert.equal((await known.hello({label:'claude',served:null})).ok,true)
+  }
+})
+
+test('a hub line that is no JSON closes the stream',async()=>{
+  const stand=world()
+  const [near,far]=pair({peerA:{},peerB:{}})
+  const client=connect({stream:near,clock:stand.ports.clock})
+  let ended=false
+  ;(async()=>{ for await (const line of far.lines()); ended=true })()
+  far.send('not json')
+  await until(()=>ended)
+  assert.equal(ended,true)
+  assert.equal(client.lost(),true)
+})
+
+test('the digest of a run goes when its channel closes, and that of a label stays',async()=>{
+  const stand=world()
+  for(const [fields,left] of [[{capability:'synthetic-capability'},null],[{label:'claude'},'sha256:cc']]){
+    const one=open(stand)
+    const client=connect({stream:one.near,clock:stand.ports.clock})
+    await client.hello({...fields,served:'sha256:cc'})
+    assert.equal(one.hub.served(),'sha256:cc')
+    client.close()
+    await tick()
+    assert.equal(one.hub.served(),left)
+  }
+})
+
 test('a type, a field or an id out of order closes the channel',async()=>{
   for(const line of [
     '{"v":1,"id":2,"type":"reconcile"}',

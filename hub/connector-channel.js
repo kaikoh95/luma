@@ -30,7 +30,7 @@ const hubOf=contract=>{
 
 export function serve({contract,stamp,toolCall},{channel,stream,clock}){
   const hub=hubOf(contract)
-  const self={connection:null}
+  const self={connection:null,refused:false}
   const waits=new Map()
   const greeted=new AbortController()
   let held=null, session=null, last=-Infinity, over=false
@@ -39,6 +39,8 @@ export function serve({contract,stamp,toolCall},{channel,stream,clock}){
     if(over) return
     over=true
     hub.open.delete(self)
+    // A run's key holds its capability, which is not to outlive the channel.
+    if(held?.capability) hub.served.delete(self.connection)
     greeted.abort()
     for(const wait of waits.values()) wait.abort()
     waits.clear()
@@ -58,10 +60,17 @@ export function serve({contract,stamp,toolCall},{channel,stream,clock}){
     held=asked
     // An unknown label is refused before the rest of its hello is read, so nothing is kept for it.
     const who=stamped()
-    if(!who.ok){ held=null; return reply(message,{code:who.code}) }
+    // All refused channels count as one label, whatever they call themselves.
+    if(!who.ok){
+      held=null
+      if(!self.refused && [...hub.open].filter(one=>one.refused).length>=limits.channels.label) return end()
+      self.refused=true
+      return reply(message,{code:who.code})
+    }
     const connection=JSON.stringify([asked.via,asked.machine,asked.label??asked.capability])
     if(asked.label!==null && [...hub.open].filter(one=>one.connection===connection).length>=limits.channels.label) return end()
     self.connection=connection
+    self.refused=false
     session='session_'+(++hub.sessions)
     keep(message.served)
     reply(message,{ok:true,session,revision})
@@ -149,7 +158,7 @@ export function connect({stream,clock}){
   ;(async()=>{
     for await (const line of stream.lines()){
       let message
-      try{ message=JSON.parse(line) }catch{ break }
+      try{ message=JSON.parse(line) }catch{ stream.close(); break }
       const {v,re,...body}=message
       settle(re,body)
     }
