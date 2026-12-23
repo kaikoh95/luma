@@ -3,6 +3,7 @@
 // as entries and changes, and the caller appends them.
 import {limits,asks,kinds,doors,actorKey,fromConnection,requesterOf} from './engine-contract.js'
 import {canonical,sha,patchDigest} from './engine-identity.js'
+import {levels} from './engine-levels.js'
 
 const DAY=86400000
 const DEVICE={local:'hub',paired:'desktop',hosted:'worker'}
@@ -50,6 +51,11 @@ export function createGate(parts){
   const waits=(view,operation,cardOpen)=>{
     const step=stepState(view,operation)
     return step?.state==='waiting' || (cardOpen && step?.state==='blocked' && !!step.reason)
+  }
+  // The owner has pressed: the commit runs, or is unknown, or a pause of its run holds it before the effect.
+  const underway=(view,operation)=>{
+    const step=stepState(view,operation)
+    return ['running','unknown'].includes(step?.state) || (step?.state==='blocked' && !step.reason)
   }
   const cardOpen=(view,operation)=>view.waiting({operation}).some(handoff=>handoff.class==='save')
   const hadCard=(view,operation,classes=['save'])=>{
@@ -299,11 +305,13 @@ export function createGate(parts){
   }
 
   // ---------------------------------------------------------------- the press rule and the card
-  // flagged: text from outside came into the owner's turn before this step was asked for.
+  // flagged: text from outside came into the owner's turn before this step was asked for. 'address' says that the model
+  // composed the address of the page.
   function pressNeeded(view,row,requester,input,review,runId,flagged){
     if(row.effect==='draft') return false
     if(flagged && row.effect!=='read' && !fromConnection(requester)) return true
     if(row.id==='web.read' && view.run(runId)?.addresses.includes(input.address)) return false
+    if(row.id==='web.read' && flagged==='address' && !fromConnection(requester)) return true
     if(fromConnection(requester))
       return row.review.connection==='press' && !(row.id==='luma.ask' && input.local_only===true)
     const rule=row.review.owner
@@ -317,17 +325,20 @@ export function createGate(parts){
     return item?{kind,id,revision:revision??item.revision,sha:shaOf(item)}:null
   }
 
-  function routeFor(view,row,input,rights,budget,pinned){
+  function routeFor(view,row,input,rights,budget,pinned,{runId,chat}){
     const list=catalogue.routes(null)
     if(pinned){
       const still=routes.changed(list,{id:pinned.id,revision:pinned.revision})
       if(still.same) return still.route
     }
     const local=input.local_only===true
-    const chosen=routes.choose({purpose:row.id==='luma.ask'?'reasoning-only':'machine-run',
+    const purpose=row.id==='luma.ask'?'reasoning-only':'machine-run'
+    const run=runId?view.run(runId):null
+    const chosen=routes.choose({purpose,
       explicit:row.id==='tasks.run'?{machine:input.machine,provider:input.provider,model:input.model??null,
         effort:input.effort??null,mode:input.mode??null}:null,
-      saved:null,feature:null,role:null,machineOverride:null,rights,dataClass:local?'local-only':'usual',
+      ...levels(view,{action:row.id,chat:run?.chat??chat??input.chat??null,automation:run?.automation?.id??null,
+        machine:input.machine??null,purpose}),rights,dataClass:local?'local-only':'usual',
       size:{bytes:Buffer.byteLength(canonical(input)),images:0,audio:0},budget,
       catalogue:local?list.filter(route=>route.type==='local'):list})
     if(!chosen.ok) no(chosen.code,'7')
@@ -354,7 +365,7 @@ export function createGate(parts){
       if(row.id==='automations.run'){
         launch={machine:null,provider:null,model:null,effort:null,mode:null,routeRevision:null,budget:{...ceiling,hold:'none'}}
       }else{
-        const chosen=routeFor(view,row,input,rights,budget,route)
+        const chosen=routeFor(view,row,input,rights,budget,route,{runId,chat})
         launch={machine:chosen.host,provider:chosen.provider,model:chosen.model,effort:input.effort??chosen.effort,
           mode:row.id==='luma.ask'?'reasoning-only':input.mode??'default',routeRevision:chosen.revision,
           budget:{...ceiling,hold:HOLD[chosen.cap]??'none'}}
@@ -501,7 +512,7 @@ export function createGate(parts){
       if(staged.closed==='discarded') no('declined','5')
       if(staged.closed==='expired') no('expired','5')
       const held=view.operation(commit.operation)
-      if(held && ['running','unknown'].includes(stepState(view,held)?.state)) return repeated(ctx,held.operation,held.at)
+      if(held && underway(view,held)) return repeated(ctx,held.operation,held.at)
       saveWaits=cardOpen(view,staged.operation)
       const earlier=view.saves(input.draft).find(other=>waits(view,other,saveWaits))
       if(earlier) return repeated(ctx,earlier.operation,earlier.at)
@@ -514,7 +525,7 @@ export function createGate(parts){
 
     const reads=row.effect==='read' && row.retry!=='keyed'
     // RUN.step alone sets the flag, and it holds whatever the run says.
-    const flagged=origin?.[0]==='step' && !!call.review
+    const flagged=origin?.[0]==='step' && call.review
     const needs=candidates?'choice'
       :pressNeeded(view,row,requester,input,admission.review,call.run,flagged)?'press':'none'
     const asker=needs==='choice' && !origin

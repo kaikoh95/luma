@@ -2,6 +2,12 @@
 // the stand-ins of Contract D, set here to the answer that a case needs.
 import {answered,createWorld} from './simulator/world.js'
 import {forEngine} from './simulator/fixture-scripts.js'
+import {fixture} from './simulator/fixture.js'
+import {app,portal,agent as agentSurface} from './simulator/surfaces.js'
+import * as codec from '../hub/connector-mcp.js'
+import * as launcher from '../hub/luma-mcp.js'
+import * as channels from '../hub/connector-channel.js'
+import {createCards} from '../hub/engine-cards.js'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
@@ -1833,4 +1839,101 @@ test('in a machine run a replaced dispatch gives way to the one that replaced it
   const m=await machineRun(OWNER,['A second thing.','A second thing.','A third thing.'])
   await m.end('done')
   assert.deepEqual(await m.next(m.made[0]),[m.made[1]])
+})
+
+// ---------------------------------------------------------------- RUNS-5 and a composed address
+const change=fixture.requests['draft-edit'].input
+const settle=async world=>{ for(let turn=0;turn<20;turn++) await new Promise(resolve=>setImmediate(resolve)) }
+
+// A connection stages a change, the owner saves it from the card, and a pause comes before the effect. The
+// connection then asks for the Save too.
+async function pausedSave(surfaceName){
+  const given=forEngine('draft-edit','agent'), world=await createWorld({fixture:given})
+  const deps={contract:world.contract,stamp:world.stamp,toolCall:world.toolCall,clock:world.clock,faults:given.faults}
+  const owner=(surfaceName==='portal'?portal:app)(deps)
+  const who=agentSurface({...deps,label:given.connections[0].label,ownerPress:owner},
+    {codec,launcher,channel:channels})
+  const reply=sent=>answered(world.clock,sent)
+  await reply(who.command({action:'notes.draft.change',input:change,wait:0}))
+  await settle(world)
+  const [card]=await owner.waiting()
+  const {view}=world.parts.journal
+  const draft=view.handoff(card.handoff).pinned.find(pin=>pin.kind==='draft').id
+  const before=view.row('notes',change.note).revision
+  const append=world.store.append.bind(world.store)
+  let paused=null, commit=null
+  world.store.append=batch=>{
+    const reserved=batch.entries.find(entry=>entry.type==='operation.reserved' && entry.action==='notes.save')
+    if(!paused && reserved){
+      commit=reserved.operation
+      paused=owner.pause({operation:commit})
+    }
+    return append(batch)
+  }
+  await reply(owner.press({handoff:card.handoff,decision:'save'}))
+  assert.ok(paused,'the pause was sent')
+  await reply(paused)
+  await settle(world)
+  assert.equal(view.row('notes',change.note).revision,before,'the pause came before the effect')
+  const again=await reply(who.command({action:'notes.save',input:{draft},wait:0}))
+  await settle(world)
+  return {world,view,owner,commit,again,before,draft}
+}
+
+const open=view=>view.waiting({})
+
+test('Save, pause before the effect, a second notes.save by the connection, continue: one commit, one saved note, no open card, for the app and for the portal. The same with stop in the place of continue leaves no open card for a closed draft',async()=>{
+  for(const surfaceName of ['app','portal']){
+    const kept=await pausedSave(surfaceName)
+    assert.equal(open(kept.view).length,0,surfaceName+': the second Save makes no second card')
+    assert.equal(kept.again.ids.operation,kept.commit,surfaceName+': the second is answered with the first')
+    await answered(kept.world.clock,kept.owner.continue({operation:kept.commit}))
+    await settle(kept.world)
+    const commits=kept.world.store.bytes().toString().split('\n').filter(Boolean)
+      .flatMap(line=>JSON.parse(line).entries).filter(entry=>entry.receipt?.action==='notes.save')
+    assert.equal(commits.length,1,surfaceName)
+    assert.equal(kept.view.row('notes',change.note).revision,kept.before+1,surfaceName)
+    assert.equal(open(kept.view).length,0,surfaceName)
+    await kept.world.close()
+
+    const ended=await pausedSave(surfaceName)
+    await answered(ended.world.clock,ended.owner.stop({operation:ended.commit}))
+    await settle(ended.world)
+    // The only card that may stand is the draft's own, and only while the draft is open.
+    for(const card of open(ended.view))
+      assert.deepEqual([card.class,!!ended.view.draft(ended.draft).closed],['save',false],surfaceName)
+    await ended.world.close()
+  }
+})
+
+test('web.read as a step with review \'address\' raises one card with the whole address, and stands behind that press at the later points too. With review true it goes on as today, and so does every other read with either value',async()=>{
+  const address='https://example.org/notes/page'
+  const cards=createCards({registry,limits})
+  const read=async(review,action='web.read',input={address})=>{
+    const w=world()
+    w.d.set('cards.card',(view,spec)=>cards.card(view,spec))
+    const seeded=await seedRun(w)
+    const c=stepCall(w,seeded,{action,input,review,ask:action==='web.read'?asks.address:asks.command})
+    const r=await check(w,c)
+    assert.equal(r.ok,true,action+' '+JSON.stringify(r))
+    return {w,c,r}
+  }
+  const {w,c,r}=await read('address')
+  assert.equal(r.needs,'press')
+  assert.equal(r.needsApprover,true)
+  assert.equal(r.admission.review,true)
+  assert.equal(r.raise.class,'approval')
+  assert.deepEqual(r.raise.card.addresses,[address])
+  await write(w,[...r.entries.map(e=>({...head(c,r),step:1,...e})),stepOpened(c,r,'web.read',1)],r.changes)
+  const card=await raise(w,c,r,r.raise,{wait:false})
+  for(const point of ['handover','effect']) refused(await check(w,later(w,c,r,point)),'needs_person',point,'press')
+  await answer(w,c,r,card)
+  for(const point of ['handover','effect','send']){
+    const next=await check(w,later(w,c,r,point))
+    assert.equal(next.ok,true,point+' '+JSON.stringify(next))
+    assert.equal(next.needsApprover,true,point)
+  }
+  for(const review of [false,true]) assert.equal((await read(review)).r.needs,'none','web.read '+review)
+  for(const review of [true,'address']) for(const [action,input] of [['notes.search',{text:'x'}],['universe.search',{text:'x'}],
+    ['files.list',{chat:'chat_1'}]]) assert.equal((await read(review,action,input)).r.needs,'none',action+' '+review)
 })
