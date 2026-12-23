@@ -1,0 +1,154 @@
+// The provider machine run on the engine's side (Contract Z): the real parts in the simulator's world, a fake
+// provider that counts its own launches, and today's coordinator beside it in one smoke comparison.
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {compare as sixFacts} from '../hub/engine-contract.js'
+import {cases,side,play} from './simulator/cases/machine.js'
+import {side as todaySide} from './simulator/today-machine.js'
+import {compare} from './simulator/compare.js'
+import {problems} from './simulator/outcome.js'
+import {fixture} from './simulator/fixture.js'
+import {createStore} from './simulator/store.js'
+
+const byName=name=>cases.find(one=>one.name===name)
+const SURFACES=['app','portal','agent']
+
+// One case on one surface, with its world kept open for the test to read.
+async function run(t,name,requester='app',options){
+  const played=await play(byName(name),{requester,...options})
+  t.after(()=>played.world.close())
+  return played
+}
+const outcomeOf=(name,requester='app')=>side(byName(name),{requester,route:'engine',clock:'scripted'})
+const sound=outcome=>assert.deepEqual(problems(outcome,'OUTCOME'),[])
+
+function expected(name,outcome){
+  const {expect}=byName(name)
+  sound(outcome)
+  assert.equal(outcome.completed,true,name)
+  assert.equal(outcome.states.at(-1),expect.state,`${name} ${outcome.requester}: ${outcome.states}`)
+  assert.equal(outcome.launches,expect.launches,`${name} ${outcome.requester}: launches`)
+  assert.equal(outcome.duplicates,0)
+  assert.equal(outcome.wrongTargets,0)
+}
+
+test('provider machine run, approved and denied',async()=>{
+  for(const name of ['machine-run','machine-run-denied','machine-run-prompt-denied','machine-run-prompt-expired',
+    'machine-run-card-expired']) for(const requester of SURFACES) expected(name,await outcomeOf(name,requester))
+})
+
+test('a lost claim, a lost packet and a dropped result give one launch',async t=>{
+  for(const requester of SURFACES){
+    for(const name of ['machine-run-lost-claim','machine-run-dropped-result','machine-run-restart'])
+      expected(name,await outcomeOf(name,requester))
+    const lost=await run(t,'machine-run-lost-packet',requester)
+    assert.equal(lost.before.state,'blocked')
+    assert.equal(lost.before.problem,'machine_offline')
+    assert.equal(lost.before.launches,0,'nothing launches until the owner continues')
+    assert.equal(lost.world.machines.counts().launches,1)
+    assert.equal(lost.result.state,'reported')
+  }
+})
+
+test('a machine that kept no report leaves the run unknown',async t=>{
+  const lost=await run(t,'machine-run-restart','app',{keeps:false})
+  assert.equal(lost.result.state,'unknown')
+  assert.equal(lost.world.machines.counts().launches,1)
+})
+
+test('a store that is handed in takes the writes, counts its flushes and gives the same outcome',async()=>{
+  const store=createStore({clock:{sleep:async()=>{}},flushMs:5})
+  const own=await outcomeOf('machine-run')
+  const given=await side(byName('machine-run'),{requester:'app',route:'engine',clock:'scripted',store})
+  assert.ok(store.counts().flushes>=given.writes.flushes && given.writes.flushes>0)
+  for(const field of ['states','launches','cards','completed','endedBy'])
+    assert.deepEqual(given[field],own[field],field)
+  assert.equal(given.writes.flushes,own.writes.flushes)
+})
+
+test('the saved workflow runs on two machines with two providers',async t=>{
+  for(const requester of SURFACES){
+    const played=await run(t,'machine-run-workflow',requester)
+    expected('machine-run-workflow',await outcomeOf('machine-run-workflow',requester))
+    const launches=played.receipts.filter(receipt=>receipt.executor.kind==='provider')
+    assert.deepEqual(launches.map(receipt=>receipt.executor.machine),[fixture.machines[1].id,fixture.machines[2].id])
+    const routes=played.world.parts.journal.view.run(played.result.ids.run).launches
+      .map(key=>played.world.parts.journal.view.launch(key).launch.provider)
+    assert.deepEqual(routes,['claude','codex'])
+    // a connection waits for a card of its own at each dispatch, the owner for none but what was asked
+    assert.equal(played.cards.filter(card=>card.class==='question').length,1)
+    if(requester==='agent') assert.ok(played.cards.filter(card=>card.class==='start').length>=2,'a card for each dispatch')
+  }
+})
+
+test('no planner call stands before, around or after the run',async t=>{
+  for(const one of cases){
+    const played=await run(t,one.name,'app')
+    assert.equal(played.world.models.seen().length,0,one.name)
+    assert.equal(played.world.report().modelCalls,0,one.name)
+  }
+})
+
+test('the six facts of the case match on three surfaces',async()=>{
+  for(const one of cases){
+    const [first,...others]=await Promise.all(SURFACES.map(requester=>outcomeOf(one.name,requester)))
+    const sorted=outcome=>[...outcome.receipts].sort((a,b)=>a.action<b.action?-1:a.action>b.action?1:0)
+    for(const other of others){
+      assert.equal(other.receipts.length,first.receipts.length,`${one.name} ${other.requester}`)
+      for(const [i,receipt] of sorted(first).entries())
+        assert.deepEqual(sixFacts(receipt,sorted(other)[i]),[],`${one.name} ${other.requester} ${receipt.action}`)
+      assert.equal(other.states.at(-1),first.states.at(-1),one.name)
+    }
+  }
+})
+
+test('the workflow is reached from the Universe entry',async t=>{
+  for(const requester of SURFACES){
+    const played=await run(t,'machine-run-workflow',requester)
+    const entry=played.entry.sources.find(source=>source.kind==='automation')
+    assert.deepEqual(entry,{kind:'automation',id:fixture.rows.automations[0].id,revision:1})
+    assert.deepEqual(played.started,{automation:entry.id,revision:entry.revision,input:[]})
+    assert.equal(played.result.state,'reported')
+  }
+})
+
+test('a change drafted by a provider through the bridge shows one card and is saved in the same run, for an agent in a run of the owner who pressed',async t=>{
+  for(const requester of SURFACES){
+    const played=await run(t,'machine-run-bridge-draft',requester)
+    const {view}=played.world.parts.journal
+    assert.equal(played.cards.filter(card=>card.class==='save').length,1,requester)
+    const commit=played.receipts.find(receipt=>receipt.action==='notes.save')
+    assert.ok(commit,requester+': the change was saved')
+    assert.equal(commit.outcome,'done')
+    const launched=played.result.ids.run
+    if(requester==='agent'){
+      assert.notEqual(commit.run,launched)
+      const run=view.run(commit.run)
+      assert.equal(run.parent,launched)
+      assert.notEqual(commit.requester.kind,'connection','the owner who pressed')
+    }else assert.equal(commit.run,launched,requester)
+    assert.equal(played.world.report().effects,1)
+  }
+})
+
+// Today asks no card before a launch, plans around the run and never ends a lost packet by itself. A machine there
+// does not claim a run, so a lost claim is a lost packet and its provider is never started.
+const TODAY={'machine-run':1,'machine-run-lost-claim':0,'machine-run-lost-packet':0,'machine-run-dropped-result':1,
+  'machine-run-workflow':2}
+test("launches are counted by the fake provider, beside today's",async t=>{
+  const names=['machine-run','machine-run-lost-claim','machine-run-lost-packet','machine-run-dropped-result',
+    'machine-run-workflow']
+  const made=await compare({cases:names.map(byName),sides:{engine:side,today:todaySide},counted:{engine:{},today:{}},
+    build:{commit:'0'.repeat(40),clean:true},
+    machine:{chip:'Apple M1',memoryGB:16,os:'macOS 15.0',power:'mains',lowPower:false},runtime:{node:'26.13.0'},
+    run:{date:'2026-12-23T00:00:00.000Z',passes:0,loadBefore:[0,0,0],loadAfter:[0,0,0]},print:()=>{}})
+  const engineGate=['duplicates','wrongTargets','incomplete','receipts-differ']
+  assert.deepEqual(made.gate.failures.filter(failure=>engineGate.includes(failure.check)),[])
+  assert.ok(made.expected.some(row=>row.name==='planner-calls'))
+  for(const name of names){
+    const of=side=>made.record.outcomes.filter(o=>o.case===name && o.side===side)
+    t.diagnostic(`${name}: engine ${of('engine').map(o=>o.launches)}, today ${of('today').map(o=>o.launches)}`)
+    assert.deepEqual(of('engine').map(o=>o.launches),Array(3).fill(byName(name).expect.launches),name)
+    assert.deepEqual(of('today').map(o=>o.launches),Array(2).fill(TODAY[name]),name)
+  }
+})
