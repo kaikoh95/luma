@@ -393,6 +393,19 @@ test('a new epoch closes the bridge once and ends the signals of the older runs'
   assert.equal(signal.aborted,true)
 })
 
+test('a record with claim takes only what claim may hold',async()=>{
+  let refused=null, allowed=null
+  const w=asking(async RUN=>{
+    refused=await RUN.record(()=>({entries:[{type:'steered',text:'text_x',applied:'held'}]}),{claim:true}).catch(error=>error)
+    allowed=await RUN.record(()=>({entries:[{type:'stop.confirmed',by:'provider'}],value:'taken'}),{claim:true})
+    return answered()
+  })
+  const result=await ask(w)
+  assert.match(refused.message,/claim/)
+  assert.equal(allowed,'taken')
+  assert.ok(!types(w,result.ids.run).includes('steered'))
+})
+
 test('a typed read, a read step and a refusal are not flushed',async()=>{
   const {d,store,appends}=watched()
   const w=world({d,store})
@@ -513,6 +526,18 @@ test("a steer hands its key to the gate", async()=>{
   assert.equal(gateCalls(w).find(call=>call.entry==='steer' && call.point==='admit').key,key)
 })
 
+test('an event that the store did not take is dropped and rejects nothing',async()=>{
+  let outcome=null
+  const w=asking(async RUN=>{
+    w.store.fault({at:1,when:'before'})
+    outcome=await RUN.event('progress',{}).then(()=>'resolved',error=>error.message)
+    return answered()
+  })
+  const result=await ask(w)
+  assert.equal(outcome,'resolved')
+  assert.equal(result.state,'done')
+})
+
 test('a refusal names the field at fault',async()=>{
   const w=world()
   const result=await w.start('app','notes.rename',{note:noteId,content:7})
@@ -531,8 +556,11 @@ test('an effect without a flushed intent cannot happen',async()=>{
   assert.equal(result.state,'blocked')
   assert.equal(result.problem,'busy')
   assert.deepEqual(w.view.running(null),[])
-  const w2=world()
+  const flushed=[], d=doubles({lib}), inner=createStore({clock:d.ports.clock})
+  const store={...inner,append:batch=>{ if(batch.entries.some(e=>e.type==='effect.intended')) flushed.push(batch.flush); return inner.append(batch) }}
+  const w2=world({d,store})
   const done=await w2.start('app','notes.rename',change)
+  assert.deepEqual(flushed,[true])
   const log=types(w2,done.ids.run)
   assert.ok(log.indexOf('effect.intended')<log.indexOf('effect.settled'))
 })

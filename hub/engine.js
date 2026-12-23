@@ -644,6 +644,11 @@ export function createEngine({ports,parts}){
         return append(by,(at,w)=>{
           if(!claim) w.add(halt(at,id,stored,point,by),where)
           const made=fn(at)
+          if(claim){
+            const other=(made.entries??[]).find(entry=>!claimable(entry,made.entries))
+            const row=(made.changes??[]).find(change=>change.table!=='texts')
+            if(other || row) throw new Error('A record with claim may not hold '+(other?other.type:'a row of '+row.table))
+          }
           w.add(made.entries??[],where)
           w.changes.push(...made.changes??[])
           // A driver moves its own step alone: the run's state follows here.
@@ -651,7 +656,8 @@ export function createEngine({ports,parts}){
           return made.value
         },{flush})
       },
-      event:(type,value)=>append(by,(at,w)=>{ w.add([{type:'event',name:type,value}],where) },{flush:false}),
+      // A progress line is never flushed, and the drivers do not wait for it. One that is lost ends nothing.
+      event:(type,value)=>append(by,(at,w)=>{ w.add([{type:'event',name:type,value}],where) },{flush:false}).catch(()=>{}),
       step:use=>runStep(operation,use),
       text:sealed
     })
