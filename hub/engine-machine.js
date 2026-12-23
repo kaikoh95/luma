@@ -149,8 +149,7 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
         prompt.handoff=await raise(run,event)
       }catch(error){
         if(!states.includes(error.state)) throw error
-        if(error.state==='unavailable') run.held={state:error.state,code:error.code}
-        return
+        return error.state==='unavailable'?end(error.state,error.code):undefined
       }
       prompt.hidden=!prompt.handoff
     }
@@ -229,6 +228,19 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
     return unknown(run)
   }
 
+  // close() counts as a new epoch. A signal that ends with no stop and no hold to see is asked about: where the
+  // next record is refused as unavailable, the driver leaves prompts and provider as they are for the next start.
+  async function left(run){
+    if(!run.RUN.signal?.aborted || journalOf(run).stop || run.held) return null
+    try{
+      await run.RUN.record(()=>({entries:[],changes:[]}))
+    }catch(error){
+      if(error.state==='unavailable') return end(error.state,error.code)
+      if(!states.includes(error.state)) throw error
+    }
+    return null
+  }
+
   async function drive(run){
     const {LAUNCH,RUN}=run
     const connection=connectionOf(LAUNCH.requester)
@@ -237,26 +249,35 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
       const hold=connection && access.stateOf(view,connection)
       if(hold && hold.state!=='active') run.held={state:'blocked',code:hold.code}
       const stop=!!journalOf(run).stop
-      // A signal that ends with no stop asked means that the engine is closing: the run stays as it is.
-      if(RUN.signal?.aborted && !stop && !run.held) return unknown(run)
+      let gone=await left(run)
+      if(gone) return gone
       const late=clock.now()>=LAUNCH.deadline
       run.stopping=stop || late || !!run.held || !!run.denied
       if(run.stopping) await tell(run,'stop')
       const polled=await tell(run,'poll',{after:run.after})
+      gone=await left(run)
+      if(gone) return gone
       if(polled?.ok){
         for(const event of polled.events) take(run,event)
         if(polled.state==='ended'){
           if(!run.report && !run.stopped) return lookUp(run)
-          // An answer the owner gave counts also where the provider ended before it was relayed.
-          for(const prompt of run.prompts.values())
-            if(prompt.handoff && RUN.view().handoff(prompt.handoff).decision==='decline') run.denied='declined'
+          // A denial or an expiry counts also where the provider ended before this driver relayed it.
+          for(const prompt of run.prompts.values()){
+            const handoff=prompt.handoff && RUN.view().handoff(prompt.handoff)
+            if(handoff?.decision==='decline') run.denied='declined'
+            if(handoff?.state==='expired') run.denied='expired'
+          }
           const {report,usage}=run
           return settle(run,{text:report?.text??null,outcome:report?.outcome??'stopped',files:report?.files??[],usage})
         }
       }else if(polled?.code==='not_found') return lookUp(run)
       if(late) return unknown(run)
-      for(const prompt of run.prompts.values()) await relay(run,prompt,!!polled?.ok)
-      await clock.sleep(limits.pollMs,RUN.signal)
+      for(const prompt of run.prompts.values()){
+        gone=await relay(run,prompt,!!polled?.ok)
+        if(gone) return gone
+      }
+      // A signal that has ended would end every sleep at once, so a stop would be repeated without a pause.
+      await clock.sleep(limits.pollMs,run.stopping || RUN.signal?.aborted?undefined:RUN.signal)
     }
   }
 

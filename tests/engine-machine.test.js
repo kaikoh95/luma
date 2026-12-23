@@ -38,8 +38,9 @@ const approver={kind:'coordinator',id:home,surface:'app',proofClass:'os-prompt',
 async function world({requester=owner,routes=[route()],machine={},connectionState,answers={}}={}){
   let now=T0, ticks=0
   const hooks=[]
-  const clock={now:()=>now,async sleep(ms){
+  const clock={now:()=>now,async sleep(ms,signal){
     if(++ticks>3000) throw new Error('the driver never ended')
+    if(signal?.aborted) return tick()
     now+=ms
     for(const hook of hooks) await hook(ticks)
     await tick()
@@ -116,9 +117,11 @@ async function world({requester=owner,routes=[route()],machine={},connectionStat
   ],changes:[{table:'texts',id:'text_input',value:{id:'text_input',author:requester.author,
     text:identity.canonical(input),bytes:Buffer.byteLength(identity.canonical(input)),sha:identity.sha(input)}}]}))
 
-  const handle={id:RUN,requester,signal:new AbortController().signal,view:()=>journal.view,
+  let ending=new AbortController(), closed=false
+  const handle={id:RUN,requester,signal:ending.signal,view:()=>journal.view,
     async record(fn,{claim=false,flush=true}={}){
       const run=journal.view.run(RUN)
+      if(!claim && closed) throw Object.assign(new Error('halted'),{state:'unavailable',code:'coordinator_offline'})
       if(!claim && (run.stop || run.paused))
         throw Object.assign(new Error('halted'),{state:run.stop?'stopped':'blocked',code:null})
       let value
@@ -161,6 +164,10 @@ async function world({requester=owner,routes=[route()],machine={},connectionStat
   const report=(over={})=>emit=>emit({type:'report',text:'Synthetic report.',outcome:'reported',files:[],...over})
   return {made,facts,journal,store,machineStore,executor,far,link,clock,hooks,part,build,handle,request,prepare,intend,
     step,handoffs,entries,press,onWaiting,write,events,ask,report,
+    endSignal:()=>ending.abort(),
+    // close() counts as a new epoch: the signal ends and every record without claim is refused.
+    close:()=>{ closed=true; ending.abort() },
+    reopen:()=>{ closed=false; ending=new AbortController(); handle.signal=ending.signal },
     now:()=>now,advance:ms=>{ now+=ms },
     ops:()=>far.sent.map(message=>message.op)}
 }
@@ -533,4 +540,64 @@ test('an approval is not relayed once the connection is paused',async()=>{
   const end=await w.part.dispatch(w.handle,launch)
   assert.deepEqual([end.state,end.code],['blocked','paused'])
   assert.deepEqual(w.far.answers,[])
+})
+
+test('a stop whose signal has ended is still repeated no faster than the poll',async()=>{
+  const w=await world()
+  w.far.confirms=false
+  const launch=await w.intend()
+  w.far.script[6]=emit=>emit({type:'stopped'})
+  w.hooks.push(async()=>{
+    if(w.far.polls!==1 || w.journal.view.run(RUN).stop) return
+    await w.write(()=>({entries:[{type:'stop.asked',step:null,by:{kind:'coordinator',id:home,account,machine:home,
+      grant:'none',origin:'none'}}]}))
+    w.endSignal()
+  })
+  const end=await w.part.dispatch(w.handle,launch)
+  assert.equal(end.state,'stopped')
+  const stops=w.far.sent.filter(message=>message.op==='stop').map(message=>message.at)
+  assert.equal(stops.length,6)
+  assert.ok(stops.every((at,n)=>!n || at-stops[n-1]>=limits.pollMs),String(stops))
+})
+
+test('a prompt that expired before a restart still blocks a run that has ended since',async()=>{
+  const w=await world()
+  const launch=await w.intend()
+  w.far.script=[w.ask({expires:T0+3000})]
+  // The first driver dies right after it sent the decline.
+  w.hooks.push(()=>{ if(w.far.answers.length) throw new Error('crash') })
+  await assert.rejects(w.part.dispatch(w.handle,launch),/crash/)
+  assert.equal(w.handoffs()[0].state,'expired')
+  w.hooks.length=0
+  await w.report()(w.far.emit)
+  const end=await w.build().follow(w.handle,w.journal.view.launch(launch.operation).launch,0)
+  assert.deepEqual([end.state,end.code],['blocked','expired'])
+  assert.equal(w.entries('launch.settled')[0].receipt.outcome,'stopped')
+})
+
+test('a prompt that was open at close() can still be answered after the restart',async()=>{
+  const w=await world()
+  const launch=await w.intend()
+  w.far.script=[w.ask()]
+  w.hooks.push(()=>{ if(w.far.polls===2) w.close() })
+  const closing=await w.part.dispatch(w.handle,launch)
+  assert.deepEqual([closing.state,closing.code],['unavailable','coordinator_offline'])
+  assert.equal(w.handoffs()[0].state,'open')
+  assert.deepEqual([w.ops().includes('stop'),w.ops().includes('answer')],[false,false])
+  w.hooks.length=0
+  w.reopen()
+  await w.press('approve')
+  w.far.script[w.far.polls+2]=w.report()
+  const end=await w.build().follow(w.handle,w.journal.view.launch(launch.operation).launch,0)
+  assert.equal(end.state,'reported')
+  assert.deepEqual(w.far.answers.map(given=>given.decision),['approve'])
+})
+
+test('a prompt that comes while the engine closes is neither raised nor declined',async()=>{
+  const w=await world()
+  const launch=await w.intend()
+  w.far.script=[emit=>{ w.close(); return w.ask()(emit) }]
+  const end=await w.part.dispatch(w.handle,launch)
+  assert.equal(end.state,'unavailable')
+  assert.deepEqual([w.handoffs().length,w.ops().includes('stop'),w.ops().includes('answer')],[0,false,false])
 })
