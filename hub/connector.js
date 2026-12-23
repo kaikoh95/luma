@@ -54,8 +54,8 @@ function cutEvent(made){
 
 // EVENTS. One ordered stream for each run, made from its journal entries. No other entry shows.
 const TYPES=new Set(['accepted','queued','progress','delta','handoff','result','usage','state','author-text',
-  'excerpt-dropped','learn','class-ignored'])
-const OWNERS_ONLY=new Set(['excerpt-dropped','learn','class-ignored'])
+  'excerpt-dropped','learn'])
+const OWNERS_ONLY=new Set(['excerpt-dropped','learn'])
 const OF_EXECUTOR={prompt:'handoff',report:'result',stopped:'state'}
 const OF_PROVIDER=new Set(['delta','progress','result'])
 
