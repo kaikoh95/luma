@@ -92,9 +92,8 @@ export function createEngine({ports,parts}){
     const counted=id=>{
       const steps=stepsOf(id)
       if(at.run(id)?.kind==='workflow') return steps
-      const noEffect=step=>step.state==='denied'
-        || ['stopped','failed','unavailable','blocked'].includes(step.state) && (step.state!=='blocked' || !!step.reason)
-          && !at.intents(step.operation).length
+      const noEffect=step=>step.state==='denied' || !['running','waiting'].includes(step.state)
+        && !(step.state==='blocked' && !step.reason) && !at.intents(step.operation).length
       return steps.filter(step=>!(noEffect(step) && steps.some(later=>later.index>step.index && sameAsk(later,step))))
     }
     // as: the owner of an operation that is reserved again. The newest reservation counts, not the one the view holds.
@@ -1266,7 +1265,8 @@ export function createEngine({ports,parts}){
   const message=(op,body)=>({id:newId('msg_'),op,body})
 
   // An append that the store did not take before anything was sent ends the step as blocked with busy, as line 6
-  // does for a change, so that the owner can continue it.
+  // does for a change. The owner can continue a page, a dispatch or a person's step from there. For a turn a continue
+  // answers blocked with busy and does nothing, and the owner asks anew (Contract O, 6).
   const unstored=error=>{ if(error.message!=='not_stored') throw error }
   const beforeSending=(operation,write)=>write().catch(async error=>{
     unstored(error)
@@ -1897,13 +1897,12 @@ export function createEngine({ports,parts}){
     // Paused or not: the continued of this append ends the pause. While a step stands at unknown nothing is opened.
     // Contract W, the same step as the gate: a workflow takes the one at which its run ended, a turn that has ended its
     // newest, a turn that has not ended none, and every other run the step of the operation that is named.
-    const stalls=s=>['blocked','unavailable'].includes(s.state)
-      && registry.action(s.action)?.executors[0]==='provider' && (!running.paused || deadDispatch(s))
     const counted=w.counted(run)
     const failed=ownerSurface(by) && !w.stepsOf(run).some(s=>s.state==='unknown')
-      && (running.kind==='workflow' ? counted.findLast(stalls)
-        : running.kind==='turn' ? turnEnded(w.stepsOf(run)) && counted.findLast(stalls)
-        : [named(run,counted,stored.step,w)].find(s=>s && stalls(s)))
+      && (running.kind==='workflow' ? counted.findLast(deadDispatch)
+        : running.kind==='turn' ? turnEnded(w.stepsOf(run)) && counted.findLast(deadDispatch)
+        // A continue may name the operation of a step beside the dispatch: the run's own step is the dispatch then.
+        : [named(run,counted,stored.action==='tasks.run'?stored.step:0,w)].find(s=>s && deadDispatch(s)))
     // Look at the stop first: what was stopped while it could not be sent ends as stopped and raises nothing.
     if(failed && running.stop){
       w.move(run,failed.index,'stopped')

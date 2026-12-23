@@ -196,8 +196,8 @@ for(const kind of Object.keys(rows))
 
 // Task point 5 of the second fix round: a blocked page beside a blocked dispatch. The provider asks for a page, whose
 // last append is lost, and then for a prompt that nobody answers.
-for(const who of ['app','agent'])
-  test('a blocked dispatch goes before a blocked page beside it, when '+who+' continues',async()=>{
+for(const [who,names] of [['app','the run'],['agent','the run'],['app','the page']])
+  test('a blocked dispatch goes before a blocked page beside it, when '+who+' continues '+names,async()=>{
     const built=forEngine('machine-run','app'), {address}=built.pages[0]
     built.provider=[{...built.provider[0],events:[{type:'tool',afterMs:100,tool:'web_read',input:{address,key:'4e700000-0000-4000-8000-000000000002'}},
       {type:'prompt',afterMs:500,prompt:'p1',text:'May the checks go on?',choices:[],expires:built.at+10000},
@@ -237,7 +237,7 @@ for(const who of ['app','agent'])
     assert.deepEqual(steps(),[['tasks.run','blocked','expired'],['web.read','blocked','busy']])
     assert.deepEqual([view().run(run()).state,view().run(run()).reason],['blocked','expired'])
     const before=[world.machines.counts().launches,fetches]
-    await call('continue',{operation:ids.operation})
+    await call('continue',{operation:names==='the page'?view().steps(run())[1].operation:ids.operation})
     await settle()
     // The owner's starts the next attempt, a connection's starts nothing. Neither reads the page.
     assert.equal(fetches,before[1])
