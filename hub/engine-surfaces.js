@@ -40,10 +40,10 @@ export function createSurfaces({portal, hosts = []}) {
 
   function app(value) {
     const {application, bundle = null} = value ?? {}
-    const name = typeof application === 'string' ? application.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') : ''
+    const name = typeof application === 'string' ? application.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') : ''
     const id = typeof bundle === 'string' ? bundle.toLowerCase() : ''
     if (name.includes('luma') || id === 'local.luma' || id.startsWith('local.luma.')) return refused('own-surface')
-    if (typeof application !== 'string' || !application.trim() || name === 'arc' || browsers.some(word => name.includes(word))) return refused('application')
+    if (!name || name === 'arc' || browsers.some(word => name.includes(word))) return refused('application')
     return {ok: true}
   }
 
