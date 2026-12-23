@@ -267,3 +267,20 @@ test('compare prints the maintenance rows with how their lists were made, and th
   assert.ok(lines.includes('greeting | today | app | direct-chat | 1'))
   assert.ok(!result.record.worse.some(row=>/opening/.test(row.figure)))
 })
+
+test('luma-added-ms is judged only where both sides give a number, and every other case is named',async()=>{
+  const names=['greeting','machine-run-restart','diagram-read']
+  const slow=(side,name,value)=>series('luma-added-ms',side,values(40,value),name)
+  const given=[...timed([]),slow('engine','greeting',5),slow('today','greeting',5),
+    series('luma-added-ms','today',[],'machine-run-restart'),slow('engine','diagram-read',500)]
+  const printed=[]
+  const result=await run({cases:names.map(synthetic),series:given,print:text=>printed.push(text)})
+  assert.deepEqual(result.untimed,[{case:'machine-run-restart',without:['engine','today']},
+    {case:'diagram-read',without:['today']}])
+  assert.deepEqual(result.record.worse,[])
+  // a case that restarts is never timed; any other one that lacks a side still fails the gate
+  assert.deepEqual(result.gate.failures.map(f=>[f.check,f.case,f.side].join(' ')),['absent diagram-read today'])
+  assert.ok(printed[0].includes('luma-added-ms not judged | machine-run-restart | no number from engine, today'))
+  assert.ok(printed[0].includes('luma-added-ms not judged | diagram-read | no number from today'))
+  assert.deepEqual((await run()).untimed,[])
+})
