@@ -2378,6 +2378,27 @@ test('a stop of a workflow goes to the operation of the step whose launch is ope
   assert.equal(w.d.calls('machine.stop')[0][1],step.operation)
 })
 
+test('a turn under review stages two drafts, each saved from its own card, and ends once both are answered',async()=>{
+  const w=asking(async RUN=>{
+    await RUN.step({action:'notes.draft.change',input:change,callId:'use-1',place:0})
+    await RUN.step({action:'notes.draft.change',input:{...change,content:'Another line.'},callId:'use-1',place:1})
+    return answered('waiting')
+  })
+  const started=await ask(w,'app',{review:true,wait:0})
+  await idle()
+  const cards=saveCards(w)
+  assert.equal(cards.length,2)
+  await w.press(cards[0].id,'discard')
+  await idle()
+  assert.equal(w.view.run(started.ids.run).state,'waiting')
+  await w.press(cards[1].id,'save')
+  await idle()
+  assert.equal(w.view.run(started.ids.run).state,'denied')
+  assert.equal(w.note().revision,2)
+  assert.equal(w.d.calls('turns.run').length,1)
+  assert.deepEqual(w.view.running(null),[])
+})
+
 test('a required step of a workflow that did not finish ends the run and gives back what it held',async()=>{
   for(const state of ['blocked','failed','unavailable']){
     const w=flowing(async()=>ended(state,state==='failed'?null:'machine_offline'))

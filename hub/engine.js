@@ -1167,10 +1167,10 @@ export function createEngine({ports,parts}){
     const work=()=>closed?Promise.resolve():stored.action==='luma.ask'?turn(operation):stored.action==='web.read'?page(operation)
       :stored.action==='automations.run'?workflow(operation):row.effect==='read'?chosen(operation)
       :row.executors[0]==='provider'?dispatch(operation):row.executors[0]==='machine'?sendCommand(operation):change(operation)
-    // let_ says that a press or a continue asks. The driver's own step, from RUN.step, never waits for the driver.
-    // Only a turn's own tool step waits so: a bridge call is waited for by the driver that runs on.
+    // let_ says that a press or a continue asks. Only a turn's own tool step waits for the turn's driver then: the
+    // step that driver runs itself must not wait for it, and a bridge call is waited for by the driver that runs on.
     const ofTurn=let_ && view.run(stored.run).kind==='turn' && stored.origin!=='bridge'
-    const going=(before && (ofTurn || view.run(stored.run).state==='waiting')?before.then(work,work):work())
+    const going=(before && ofTurn?before.then(work,work):work())
       .finally(()=>inFlight.delete(operation))
     going.catch(()=>{})
     inFlight.set(operation,going)
