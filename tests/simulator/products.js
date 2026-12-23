@@ -198,9 +198,38 @@ export function products({clock}){
     return made
   }
 
+  const wordsOf=wanted=>[...new Set(wanted.toLowerCase().match(/[\p{L}\p{N}]+/gu))].filter(word=>[...word].length>=3)
+
+  // What a hit shows of a text: at most 160 characters around its first match, from that one line alone, cut at word
+  // ends where the match allows. Null where no line matches, as when the title alone did.
+  function excerpt(text,wanted,size=160){
+    const words=wordsOf(wanted)
+    if(!words.length) return null
+    // a word of a query is letters and digits alone, so it needs no escaping
+    const pattern=new RegExp(words.join('|'),'iu')
+    for(const line of text.split(/\r\n|[\n\r\u2028\u2029]/)){
+      const match=pattern.exec(line)
+      if(!match) continue
+      const after=match.index+match[0].length
+      let from=Math.max(0,Math.min(match.index-Math.max(0,Math.floor((size-match[0].length)/2)),line.length-size))
+      let to=Math.min(line.length,from+size)
+      if(from>0 && /\S/.test(line[from-1])){
+        const space=line.slice(from,match.index).search(/\s/)
+        if(space>=0) from+=space+1
+      }
+      if(to<line.length && /\S/.test(line[to])){
+        const last=/\s\S*$/.exec(line.slice(after,to))
+        if(last) to=after+last.index
+      }
+      // a cut inside a word can fall between the two halves of one character
+      return line.slice(from,to).replace(/^[\udc00-\udfff]|[\ud800-\udbff]$/g,'').trim()
+    }
+    return null
+  }
+
   // An item fits with at least one word of three letters or more, also inside a longer word.
   function search(rows,wanted,textOf){
-    const words=[...new Set(wanted.toLowerCase().match(/[\p{L}\p{N}]+/gu))].filter(word=>[...word].length>=3)
+    const words=wordsOf(wanted)
     return rows.map(row=>{
       const held=(row.title+'\n'+textOf(row)).toLowerCase()
       return {row,score:words.filter(word=>held.includes(word)).length}
@@ -218,9 +247,9 @@ export function products({clock}){
     return row.restrictedTo==='none'?outer:row.restrictedTo.filter(machine=>outer.includes(machine))
   }
   const sourcesOf=(view,allowed,row)=>(row.body.sources??[]).filter(source=>open(view,allowed,source))
-  const hit=(view,allowed,row)=>{
+  const hit=(view,allowed,row,wanted)=>{
     const sources=sourcesOf(view,allowed,row)
-    const made=given(row,{title:row.title,line:(row.body.text??'').split('\n')[0].slice(0,160),sources},{sources})
+    const made=given(row,{title:row.title,line:excerpt(row.body.text??'',wanted),sources},{sources})
     return {...made,restrictedTo:restricted(view,row)}
   }
 
@@ -264,13 +293,13 @@ export function products({clock}){
     },
     'notes.search'(view,{input,allowed}){
       const found=search(view.rows('notes').filter(allowed),input.text,row=>row.body.text)
-      return answer(page(found.map(row=>hit(view,allowed,row)),input.cursor))
+      return answer(page(found.map(row=>hit(view,allowed,row,input.text)),input.cursor))
     },
     'universe.search'(view,{input,allowed}){
       const rows=view.rows('universes').filter(row=>allowed(row) &&
         (input.universe===undefined || row.id===input.universe || row.universe===input.universe))
       const found=search(rows,input.text,row=>row.body.text??'')
-      return answer(page(found.map(row=>hit(view,allowed,row)),input.cursor,input.limit))
+      return answer(page(found.map(row=>hit(view,allowed,row,input.text)),input.cursor,input.limit))
     },
     'notes.read'(view,{input,allowed}){
       const row=one(view,allowed,'note',input.note,input.revision)
