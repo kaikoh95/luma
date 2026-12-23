@@ -21,12 +21,16 @@ async function submit(message){
   sent.push(message)
   return {ok:true,outcome:'applied',revision:1,n:1,held:null,line:'first'}
 }
-async function feed(){
+// One row, at n 1: a cursor that stands there gets nothing more.
+async function feed({cursor}){
   if(!online) return {ok:false,code:'coordinator_offline'}
+  const answer={ok:true,rows:[],next:1,snapshot:cursor===0,keyVersion:1,envelope,line:'first',
+    ...cursor===0 && {ancestry:[]}}
+  if(cursor>=1) return answer
   const row={kind:'note',id:'note-1',revision:1,title:'',status:'known',body:{text:sent[0].change.fields.text}}
   const box=await vault.seal(key,[account,workspace,'notes','note-1',1,1],new TextEncoder().encode(JSON.stringify(row)))
-  return {ok:true,rows:[{table:'notes',id:'note-1',revision:1,n:1,box:Buffer.from(box).toString('base64url')}],
-    next:1,snapshot:true,keyVersion:1,envelope,line:'first'}
+  return {...answer,rows:[{table:'notes',id:'note-1',revision:1,n:1,line:'first',
+    box:Buffer.from(box).toString('base64url')}]}
 }
 
 // Every file of the profile that holds the word, in either of the two spellings a browser writes.

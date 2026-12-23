@@ -8,6 +8,7 @@ const fromText=text=>Uint8Array.from(atob(text.replaceAll('-','+').replaceAll('_
 const empty=()=>({rows:[],outbox:[],cursor:0,key:null,line:null})
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 const isItem=row=>row.table==='notes' || row.table==='media'
+const refusedForGood=['invalid_input','not_found','key_reused']
 
 // One at a time, in the order of the calls.
 function queue(){
@@ -89,7 +90,8 @@ function madeOn(row,{op,fields={}}){
 }
 
 function changed(row,{op,fields={}}){
-  if(op==='delete') return {...row,status:'deleted',body:{text:'',diagrams:[],published:null,files:[]}}
+  // The body stays with the copy until the feed brings the row, so that an undone deletion can name it.
+  if(op==='delete') return {...row,status:'deleted'}
   const {title=row.title,...body}=fields
   return {...row,...title!==undefined && {title},status:op==='restore'?'known':row.status,body:{...row.body,...body}}
 }
@@ -113,7 +115,8 @@ export function createReplica({store,link,device,account,workspace,newId}){
       {name:'HKDF',hash:'SHA-256',salt:new Uint8Array(0),info},input,256))
   })()
 
-  // A record never changes once made, so its box is kept and it is sealed and opened once.
+  // A record never changes once made, so its box is kept and it is sealed and opened once. The plain form is let
+  // go with the last row of the copy or entry of the outbox that is that record.
   const boxes=new WeakMap(),opened=new Map()
   const nonce=box=>box.subarray(0,12).join()
   const place=list=>[account,workspace,list,device.id,0,0]
@@ -142,6 +145,8 @@ export function createReplica({store,link,device,account,workspace,newId}){
         outbox:await Promise.all(state.outbox.map(record=>sealed('outbox',record)))})
     }
     view=state
+    const held=new Set([...state.rows,...state.outbox])
+    for(const [mark,record] of opened) if(!held.has(record)) opened.delete(mark)
     return result
   })
 
@@ -157,14 +162,26 @@ export function createReplica({store,link,device,account,workspace,newId}){
       // without its text waits for the feed: neither takes a change yet.
       if(change.op==='resolve'){
         if(state.rows.some(held=>held.table==='held' && held.id===change.held && held.early)) throw Error('not_found')
+        // An entry that waits can end the question or change it. The page syncs first.
+        if(state.outbox.some(entry=>entry.id===id && entry.change.op!=='resolve')) throw Error('busy')
       }else if(old?.bare) throw Error('not_found')
+      const deleted=old?.row.status==='deleted'
+      // The text of a deleted row is held where this device deleted it, not where a tombstone came by the feed.
+      const holds=deleted && !!old.kept
+      // R1: an undone deletion names what the copy still holds, unless this coordinator has held the row.
+      if(change.op==='restore' && deleted && !(state.line!==null && old.seen?.line===state.line)){
+        const {title,text,pinned,draft}=fieldsOf(old.row)
+        const found={title,...holds && {text,pinned,draft}}
+        change={...change,fields:Object.fromEntries(Object.entries(found).filter(([,value])=>value!=null))}
+      }
       const before=on===undefined?madeOn(old?.row,change):on
       if(change.op!=='resolve'){
         let row=old?.row
         if(change.op==='create') row={kind,id,revision:0,account,workspace,status:'known',body:{}}
         else if(!row) throw Error('not_found')
-        const record={table,id,revision:old?.revision??0,row:changed(row,change)}
-        if(change.op==='restore' && row.status==='deleted' && change.fields?.text===undefined){
+        const record={table,id,revision:old?.revision??0,row:changed(row,change),seen:old?.seen??null}
+        if(change.op==='delete') record.kept=!deleted || holds
+        if(change.op==='restore' && deleted && !holds && change.fields?.text===undefined){
           delete record.row.body.text
           record.bare=true
         }
@@ -180,12 +197,11 @@ export function createReplica({store,link,device,account,workspace,newId}){
   const heldRow=(id,item,{base,change,on})=>({table:'held',id,revision:0,early:true,
     row:{id,workspace,account,item,base,change,on,device:device.id,at:null,closed:null}})
 
-  // Three tries of one call. null where the coordinator was not reached.
+  // Three tries of one call. null where no answer came.
   async function reach(call){
     for(let tries=1;;tries++){
       try{
-        const answer=await call()
-        if(answer.code!=='coordinator_offline') return answer
+        return await call()
       }catch{ /* The request or the reply was lost. The same call again finds the receipt. */ }
       if(tries===3) return null
       await wait(100*tries)
@@ -197,6 +213,7 @@ export function createReplica({store,link,device,account,workspace,newId}){
     const entry=state.outbox.find(other=>other.operation===operation)
     if(!entry) return false
     state.outbox=state.outbox.filter(other=>other!==entry)
+    state.rows=state.rows.map(row=>isItem(row) && row.id===entry.id && row.seen?{...row,seen:null}:row)
     if(answer.line===state.line && state.cursor>=answer.n) state.cursor=answer.n-1
     // So that a restore before the first feed of a new device is seen as another line.
     state.line??=answer.line
@@ -205,7 +222,13 @@ export function createReplica({store,link,device,account,workspace,newId}){
     }
   })
 
-  // Sends the outbox in its order. false where this device is not connected.
+  // A refusal for good stays with its entry until the owner drops it.
+  const refuse=(operation,code)=>transact(state=>{
+    state.outbox=state.outbox.map(entry=>entry.operation===operation?{...entry,refused:code}:entry)
+  })
+
+  // Sends the outbox in its order. false where this device is not connected or the coordinator is not reached: the
+  // sync ends there.
   async function send(tally){
     const blocked=new Set()
     for(;;){
@@ -213,30 +236,49 @@ export function createReplica({store,link,device,account,workspace,newId}){
       const entry=view.outbox.find(other=>!blocked.has(other.id))
       if(!entry) return true
       const {operation,id}=entry
+      if(entry.refused){blocked.add(id); continue}
       const answer=await reach(()=>link.submit(structuredClone(entry)))
-      if(answer?.code==='not_connected') return false
-      // An entry that is refused or not answered stays, and what follows it for the same item waits.
-      if(!answer?.ok){blocked.add(id); continue}
+      if(!answer || answer.code==='not_connected' || answer.code==='coordinator_offline') return false
+      // What follows an entry that is refused waits, for the same item alone.
+      if(!answer.ok){
+        blocked.add(id)
+        if(refusedForGood.includes(answer.code)) await refuse(operation,answer.code)
+        continue
+      }
       tally.sent++
       if(answer.outcome==='held') tally.held++
       await answered(operation,answer)
     }
   }
 
+  // The owner's way out of a refused entry. The next feed is a snapshot and brings the row.
+  async function drop(operation){
+    const done=await transact(state=>{
+      const entry=state.outbox.find(other=>other.operation===operation && other.refused)
+      if(!entry) return false
+      state.outbox=state.outbox.filter(other=>other!==entry)
+      state.cursor=0
+    })
+    return done===false?{ok:false,code:'not_found'}:{ok:true}
+  }
+
   async function records(answer){
     const key=await vault.unwrap({envelope:answer.envelope,workspace,
       publicKey:device.publicKey,privateKey:device.privateKey})
-    return Promise.all(answer.rows.map(async({table,id,revision,box})=>{
+    return Promise.all(answer.rows.map(async({table,id,revision,n,line,box})=>{
       // The coordinator has no row of this item at all.
       if(box===null) return {table,id,gone:true}
       const bytes=await vault.open(key,[account,workspace,table,id,revision,answer.keyVersion],
         typeof box==='string'?fromText(box):box)
-      return {table,id,revision,row:JSON.parse(decoder.decode(bytes))}
+      const row=JSON.parse(decoder.decode(bytes))
+      return table==='held'?{table,id,revision,row}:{table,id,revision,row,seen:{line,n}}
     }))
   }
 
   // Another line: what may stand on this device alone goes into the outbox again, with the old line.
-  function goAgain(state,snapshot){
+  function goAgain(state,snapshot,ancestry){
+    // This coordinator has held what such a row shows: the device is only behind.
+    const known=({seen})=>seen && ancestry.some(past=>past.line===seen.line && past.until>=seen.n)
     const openHeld=snapshot.filter(({table,row})=>table==='held' && !row.closed)
     const add=(kind,id,base,change,on)=>{
       state.outbox=[...state.outbox,{operation:newId(),kind,id,base,change,on,line:state.line}]
@@ -256,9 +298,10 @@ export function createReplica({store,link,device,account,workspace,newId}){
         [...state.rows,...snapshot].some(({table,id,row})=>table==='held' && id!==old.id && row.item===item &&
           !row.closed && carries(row.on))) continue
       const kind=state.rows.some(row=>row.table==='media' && row.id===item)?'media':'note'
-      add(kind,item,base,change,followed?namedBy(followed.row.change):on)
+      // A held delete goes without on, so that it takes no later text into it.
+      add(kind,item,base,change,change.op==='delete'?null:followed?namedBy(followed.row.change):on)
     }
-    for(const old of state.rows.filter(isItem)){
+    for(const old of state.rows.filter(row=>isItem(row) && !known(row))){
       const now=snapshot.find(row=>row.table===old.table && row.id===old.id)?.row
       // A change that waits, or that the coordinator holds open, with this same value.
       const kept=test=>state.outbox.some(entry=>entry.id===old.id && test(entry.change)) ||
@@ -274,7 +317,8 @@ export function createReplica({store,link,device,account,workspace,newId}){
       const fields=Object.fromEntries(Object.entries(fieldsOf(old.row)).filter(([name,value])=>
         !(theirs && same(theirs[name],value)) &&
         !kept(change=>{const named=namedBy(change); return name in named && same(named[name],value)})))
-      if(Object.keys(fields).length) add(kind,old.id,old.revision,{op:'edit',fields},null)
+      const undone=now?.status==='deleted' && !kept(change=>change.op==='restore')
+      if(undone || Object.keys(fields).length) add(kind,old.id,old.revision,{op:undone?'restore':'edit',fields},null)
     }
   }
 
@@ -282,7 +326,7 @@ export function createReplica({store,link,device,account,workspace,newId}){
   function take(state,answer,incoming){
     const moved=answer.snapshot && state.line!==null && answer.line!==state.line
     const found=incoming.filter(row=>!row.gone)
-    if(moved) goAgain(state,found)
+    if(moved) goAgain(state,found,answer.ancestry??[])
     const pending=new Set(state.outbox.map(entry=>entry.id))
     const rows=new Map(state.rows.map(row=>[row.table+'/'+row.id,row]))
     const waits=row=>isItem(row) && pending.has(row.id) && rows.has(row.table+'/'+row.id)
@@ -314,7 +358,7 @@ export function createReplica({store,link,device,account,workspace,newId}){
         moved||=took.moved
       })
       try{ await link.acknowledge(view.cursor) }catch{ /* The next sync says it again. */ }
-      if(answer.snapshot || !answer.rows.length || view.cursor===cursor) return moved
+      if(answer.next===cursor) return moved
     }
   }
 
@@ -326,6 +370,7 @@ export function createReplica({store,link,device,account,workspace,newId}){
   }
 
   const state=id=>{
+    if(view.outbox.some(entry=>entry.id===id && entry.refused)) return 'refused'
     const answering=new Set(view.outbox.map(entry=>entry.change.held))
     if(view.rows.some(row=>row.table==='held' && row.row.item===id && !row.row.closed && !answering.has(row.id))){
       return 'needs a choice'
@@ -334,5 +379,5 @@ export function createReplica({store,link,device,account,workspace,newId}){
     if(view.rows.some(row=>row.id===id)) return 'on your coordinator'
   }
 
-  return {open,edit,sync,state,rows:()=>structuredClone(view.rows),outbox:()=>structuredClone(view.outbox)}
+  return {open,edit,sync,drop,state,rows:()=>structuredClone(view.rows),outbox:()=>structuredClone(view.outbox)}
 }

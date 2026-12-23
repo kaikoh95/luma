@@ -158,7 +158,7 @@ case "$( { ./node --version; } 2>&1 )" in *libatomic.so.1*)
     echo "Luma needs the libatomic library. Install libatomic1 on Debian and Ubuntu or libatomic on Fedora and Red Hat, then start Luma again." >&2
     exit 1 ;;
 esac
-exec ./node hub/server.js --open
+exec ./node --disable-sigusr1 hub/server.js --open
 """
 
 WINDOWS_GUIDE = r"""Luma for Windows x64

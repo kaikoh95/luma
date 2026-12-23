@@ -10,6 +10,7 @@ import http from 'node:http'
 import https from 'node:https'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import {setTimeout as delay} from 'node:timers/promises'
 import test from 'node:test'
 import {certificate,defaultHome,openDashboard,launchCoordinator} from '../hub/portable.js'
 
@@ -95,7 +96,8 @@ test('missing or mismatched identity files are never silently replaced',t=>{
 })
 
 const token='example-token-'.repeat(3)
-const dashboard='http://127.0.0.1:9043/#token='+token
+const code='example-code_'.repeat(3)
+const dashboard='http://127.0.0.1:9043/#code='+code
 const fakeChild=()=>Object.assign(new EventEmitter(),{unref(){}})
 function visit(url,headers={},method='GET'){
   assert.equal(new URL(url).hostname,'127.0.0.1')
@@ -115,19 +117,24 @@ test('browser open accepts only a canonical private loopback dashboard link',asy
   for(const url of [null,{},dashboard.replace('127.0.0.1','localhost'),dashboard.replace('127.0.0.1','127.1'),
     dashboard.replace('127.0.0.1','127.0.0.1@other.invalid'),dashboard.replace('http:','https:'),
     dashboard.replace('9043','0'),dashboard.replace('9043','65536'),dashboard.replace('/#','/other#'),
-    dashboard+'?extra',dashboard+'\n',dashboard+'&other',dashboard.replace(token,'short')]){
-    assert.equal(await openDashboard(url,{launch}),false)
+    dashboard+'?extra',dashboard+'\n',dashboard+'&other',dashboard.replace(code,'short'),
+    dashboard.replace(code,'a'.repeat(31)),dashboard.replace(code,'a'.repeat(129)),
+    dashboard.replace('#code=','#token=')]){
+    assert.equal(await openDashboard(url,{platform:'linux',launch}),false,String(url))
   }
   assert.equal(await openDashboard(dashboard,{platform:'unsupported',launch}),false)
   assert.equal(calls,0)
+  for(const length of [32,128])
+    assert.equal(await openDashboard(dashboard.replace(code,'a'.repeat(length)),{platform:'linux',launch}),false)
+  assert.equal(calls,2)
 })
 
-test('all platform openers receive a unique one-use local handoff without the dashboard token',async()=>{
+test('all platform openers receive a unique short-lived local handoff without the dashboard code',async()=>{
   const seen=new Set()
   for(const [platform,executable] of [['win32','D:\\Windows\\System32\\cmd.exe'],['linux','xdg-open'],
     ['darwin','/usr/bin/open'],['win32','D:\\Windows\\System32\\cmd.exe']]){
     const call=Promise.withResolvers()
-    const opened=openDashboard(dashboard,{platform,env:{SystemRoot:'D:\\Windows',LUMA_MAC_TOKEN:token},
+    const opened=openDashboard(dashboard,{platform,timeout:1000,env:{SystemRoot:'D:\\Windows',LUMA_MAC_TOKEN:token},
       launch:(file,args,options)=>{call.resolve({file,args,options});return fakeChild()}})
     const {file,args,options}=await call.promise
     assert.equal(file,executable)
@@ -135,6 +142,7 @@ test('all platform openers receive a unique one-use local handoff without the da
     assert.equal(options.stdio,'ignore')
     assert.deepEqual(args.slice(0,-1),platform==='win32'?['/d','/c','start']:[])
     assert.ok(!JSON.stringify([file,args,options]).includes(token))
+    assert.ok(!JSON.stringify([file,args,options]).includes(code))
     const link=args.at(-1)
     assert.match(link,/^http:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{48}$/)
     assert.ok(!seen.has(link))
@@ -152,6 +160,16 @@ test('all platform openers receive a unique one-use local handoff without the da
     assert.equal(result.headers.location,dashboard)
     assert.equal(result.headers['cache-control'],'no-store')
     assert.equal(result.headers['referrer-policy'],'no-referrer')
+    // The first use has resolved the opening, and the address still answers alike until its time ends,
+    // so the browser makes the second use of a code that another reader of the arguments used first.
+    for(let again=0;again<2;again++){
+      const repeat=await visit(link,{'Sec-Fetch-Site':'none'})
+      assert.equal(repeat.status,302)
+      assert.equal(repeat.headers.location,dashboard)
+    }
+    assert.equal((await visit(link,{Host:'other.invalid'})).status,404)
+    assert.equal((await visit(link,{},'POST')).status,404)
+    await delay(1200)
     await assert.rejects(visit(link))
   }
 })
@@ -173,19 +191,20 @@ test('missing opener or abandoned handoff returns false without exposing a reusa
 
 async function launchFixture(t,{dir=temporary(t),open=()=>true}={}){
   const server=http.createServer((req,res)=>res.end('unrelated content'))
-  const calls=[]
+  const calls=[],codes=[]
+  const mint=()=>{codes.push('example-code-'+String(codes.length).padStart(24,'0'));return codes.at(-1)}
   let connections=0
   server.on('connection',()=>connections++)
   const result=await launchCoordinator({dir,port:0,start:async()=>{
     server.listen(0,'127.0.0.1')
     await once(server,'listening')
-    return {port:server.address().port,token,close:()=>server.close()}
+    return {port:server.address().port,token,code:mint,close:()=>server.close()}
   },open:url=>{calls.push(url);return open()}})
   t.after(()=>{result.close?.();if(server.listening)server.close()})
   const reopen=()=>launchCoordinator({dir,port:server.address().port,
     start:()=>assert.fail('the existing profile should not be loaded'),
     open:()=>assert.fail('only the original coordinator can open a browser')})
-  return {result,reopen,calls,server,dir,get connections(){return connections}}
+  return {result,reopen,calls,codes,server,dir,get connections(){return connections}}
 }
 
 test('desktop relaunch wakes the original owner without sending credentials to disk or the occupied port',async t=>{
@@ -196,13 +215,16 @@ test('desktop relaunch wakes the original owner without sending credentials to d
   const state=join(ipc,'status')
   const previous=readFileSync(state,'utf8')
   assert.equal(previous.includes(token),false)
+  assert.equal(previous.includes(fixture.codes[0]),false)
   if(process.platform!=='win32'){
     assert.equal(statSync(ipc).mode&0o777,0o700)
     assert.equal(statSync(state).mode&0o777,0o600)
   }
   assert.deepEqual(await fixture.reopen(),{status:'reopened'})
   assert.equal(fixture.connections,0)
-  assert.deepEqual(fixture.calls,Array(2).fill('http://127.0.0.1:'+fixture.server.address().port+'/#token='+token))
+  // Each opening mints its own code. The app's token is in no address.
+  assert.equal(new Set(fixture.codes).size,2)
+  assert.deepEqual(fixture.calls,fixture.codes.map(minted=>'http://127.0.0.1:'+fixture.server.address().port+'/#code='+minted))
   assert.notEqual(previous,readFileSync(state,'utf8'))
   assert.deepEqual(readdirSync(ipc),['status'])
   // Replaying a stale trigger after rotation must not launch another window.

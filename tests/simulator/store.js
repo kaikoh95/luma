@@ -1,7 +1,7 @@
 // The simulated store of Contract J: the store port over an in-memory log, with its faults.
 import assert from 'node:assert/strict'
 
-const names = ['notes','drafts','media','universes','automations','chats','files','schedules','goals','texts']
+const names = ['notes','drafts','media','universes','automations','chats','files','schedules','goals','texts','edits','replicas','uploads','held']
 
 export function createStore ({clock, latencyMs=0, flushMs=0}={}) {
   return build({clock, latencyMs, flushMs}, [])
