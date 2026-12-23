@@ -3,6 +3,9 @@
 import {readFileSync,realpathSync,unlinkSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
 import {connect as connectHub} from './connector-channel.js'
+import {createCodec} from './connector-mcp.js'
+import {limits,refusal,result} from './engine-contract.js'
+import {sha} from './engine-identity.js'
 import * as shipped from './connector-tools.js'
 
 const LABEL=/^[a-z0-9][a-z0-9-]{0,31}$/
@@ -23,18 +26,136 @@ function capabilityFrom({env,readDescriptor,readFile,unlink}){
   return kept
 }
 
+// What an unknown label gets for luma_status: an answer that holds nothing of Luma.
+const noState=()=>result({state:'done',proof:null,ids:{operation:null,run:null,chat:null,receipt:null,cursor:null,omitted:0},
+  steps:[],waiting:null,problem:null,next:null,repeated:null,error:false,data:[]})
+
+// The launcher's side of the hub: the one session, what the hub said of it, and the list the client was served.
+function session({identity,inRun,connect,clock,tools}){
+  const all=tools.tools.map(tool=>tool.name)
+  const shipped=tools.saved?all.filter(name=>tools.saved.includes(name)):all
+  let hub=null, opening=null, greeted=false, unknown=false, live=null, served=null, closed=false
+
+  // A hub that does not take the connection in time counts as closed. One that comes later is closed at once.
+  async function reach(){
+    const waited=new AbortController()
+    const stream=Promise.resolve(connect())
+    // sleep also returns when it is called off
+    const late=clock.sleep(limits.helloMs,waited.signal).then(()=>{
+      if(waited.signal.aborted) return
+      stream.then(found=>found.close(),()=>{})
+      throw new Error('luma_not_running')
+    })
+    try{ return await Promise.race([stream,late]) }finally{ waited.abort() }
+  }
+
+  async function greet(){
+    try{
+      if(!hub || hub.lost()){
+        greeted=false
+        live=null
+        hub=connectHub({stream:await reach(),clock})
+        if(closed) hub.close()
+      }
+      const answer=await hub.hello({...identity,served})
+      if(answer.ok){
+        greeted=true
+        unknown=false
+        return null
+      }
+      if(answer.code==='not_connected') unknown=true
+      else hub.close()
+      return answer.code
+    }catch{ return 'luma_not_running' }
+  }
+  // null once the hub knows this connection, else the code that says why not.
+  const open=()=>{
+    if(greeted && !hub.lost()) return Promise.resolve(null)
+    opening??=greet().finally(()=>{ opening=null })
+    return opening
+  }
+
+  // The hub learns the digest of what was served, and answers with the names that the client gets next time.
+  async function report(){
+    if(await open()) return
+    const answer=await hub.list(served)
+    if(answer.tools) live=answer.tools
+  }
+
+  async function names(){
+    // A label is answered before the hub is, but a run is only ever shown what its grants cover.
+    if(inRun || unknown) await open()
+    if(inRun && greeted && !live) await report()
+    if(inRun) return greeted?live??[]:[]
+    return unknown?['luma_status']:live??shipped
+  }
+
+  return {
+    open,
+    async list(){
+      if(!identity) return []
+      const listed=await names()
+      served=sha({revision:tools.revision,tools:listed})
+      // An unknown label is reported with its next hello: the hub keeps nothing for it now.
+      if(!unknown) report().catch(()=>{})
+      return listed
+    },
+    async call(tool,input,signal){
+      if(!identity) return refusal('not_connected')
+      const code=await open()
+      if(code==='not_connected' && !inRun && tool==='luma_status') return noState()
+      if(code) return refusal(code)
+      const answer=await hub.call(tool,input,signal)
+      return answer.code?refusal(answer.code):answer
+    },
+    close(){
+      closed=true
+      hub?.close()
+    }
+  }
+}
+
+// The lines of stdin as they were read. A line over the channel's size comes as null and is not kept.
+async function* linesOf(stdin){
+  const decoder=new TextDecoder()
+  let held='', over=false
+  for await (const chunk of stdin){
+    const parts=(typeof chunk==='string'?chunk:decoder.decode(chunk,{stream:true})).split('\n')
+    for(const [n,part] of parts.entries()){
+      if(!over) held+=part
+      if(Buffer.byteLength(held)>limits.line){
+        over=true
+        held=''
+      }
+      if(n===parts.length-1) break
+      if(over) yield null
+      else if(held.trim()) yield held
+      held=''
+      over=false
+    }
+  }
+}
+
 export async function run({argv,env,stdin,stdout,readFile,readDescriptor,unlink,connect,clock,tools}){
   const mode=asked(argv)
   if(!mode) return 2
-  const identity=mode.run?{capability:capabilityFrom({env,readDescriptor,readFile,unlink})}:{label:mode.label}
+  const capability=mode.run?capabilityFrom({env,readDescriptor,readFile,unlink}):null
   // A run with no capability has nobody to speak for, so it never reaches for the hub.
-  const greeted=identity.capability===null?null:(async()=>{
-    const hub=connectHub({stream:await connect(),clock})
-    await hub.hello({...identity,served:null})
-    return hub
-  })().catch(()=>null)
-  for await (const chunk of stdin);
-  ;(await greeted)?.close()
+  const identity=mode.run?capability && {capability}:{label:mode.label}
+  const hub=session({identity,inRun:!!mode.run,connect,clock,tools})
+  const codec=createCodec({tools:tools.tools,instructions:tools.instructions,call:hub.call,list:hub.list})
+  const greeting=identity?hub.open():null
+  const answering=new Set()
+  // Not awaited in the loop, so that a held call never keeps the next message waiting.
+  for await (const line of linesOf(stdin)){
+    const reply=codec.receive(line??'').then(message=>{ if(message) stdout.write(JSON.stringify(message)+'\n') })
+    answering.add(reply)
+    reply.finally(()=>answering.delete(reply))
+  }
+  // The client has gone. Its waits end with the stream.
+  await greeting
+  hub.close()
+  await Promise.all(answering)
   return 0
 }
 

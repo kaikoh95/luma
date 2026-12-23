@@ -153,26 +153,155 @@ test('the real part has the shape of its stand-in (sameShape)',()=>{
   assert.deepEqual(sameShape({run},'launcher'),[])
 })
 
-// The launcher over made-up ports, with a hub behind connect(). stdin ends at once.
-function start({argv=['--run'],env={},files={},descriptors={},closed=false}={}){
+// The launcher over made-up ports, with a hub behind connect(). Lines are sent to it as an agent's app sends them.
+// The hub knows nobody until world says so.
+function start({argv=['--run'],env={},files={},descriptors={},luma='open',known=false,saved=null,open=false}={}){
   const stand=world()
-  const seen={read:[],removed:[],greeted:[],connected:0}
-  stand.set('stamp',channel=>{ seen.greeted.push(channel.capability??channel.label); return {ok:false,code:'not_connected'} })
+  const seen={read:[],removed:[],greeted:[],connected:0,digests:[]}
+  const state={known}
+  const requester=stand.parts.stamp({}).requester
+  stand.set('stamp',channel=>{
+    seen.greeted.push(channel.capability??channel.label)
+    return state.known?{ok:true,requester}:{ok:false,code:'not_connected'}
+  })
+  stand.set('contract.describe',async()=>contract.result({...contract.refusal('busy'),state:'done',problem:null,next:null,error:false,
+    data:[{kind:'tools',author:{kind:'luma',id:'none',label:'none'},at:0,value:[{name:'luma_status'},{name:'notes_read'}],source:null,
+      restrictedTo:'none',partial:false,omitted:0,sources:[]}]}))
+  let hub=null
   const held={...files}
-  const ports={argv,env,stdin:(async function*(){})(),stdout:{write(){}},clock:stand.ports.clock,tools:shipped,
+  const queue=[], waiting=new Map(), wake=[]
+  let ended=false
+  const stir=()=>{ for(const resolve of wake.splice(0)) resolve() }
+  async function* stdin(){
+    for(;;){
+      if(queue.length) yield queue.shift()
+      else if(ended) return
+      else await new Promise(resolve=>wake.push(resolve))
+    }
+  }
+  const ports={argv,env,stdin:stdin(),clock:stand.ports.clock,tools:{...shipped,saved},
+    stdout:{write(line){ const message=JSON.parse(line); waiting.get(message.id)?.(message) }},
     readFile(path){ seen.read.push(path); if(!(path in held)) throw new Error('no file'); return held[path] },
     readDescriptor(fd){ seen.read.push(fd); if(!(fd in descriptors)) throw new Error('no descriptor'); return descriptors[fd] },
     unlink(path){ seen.removed.push(path); delete held[path] },
-    async connect(){
+    connect(){
       seen.connected++
-      if(closed) throw new Error('closed')
+      if(luma==='closed') return Promise.reject(new Error('closed'))
+      if(luma==='silent') return new Promise(()=>{})
       const [near,far]=pair({peerA:{pid:101,path:'/synthetic/agent'},peerB:{pid:202,path:'/synthetic/hub'}})
-      serve({contract:stand.parts.contract,stamp:stand.parts.stamp,toolCall:stand.parts.toolCall},
-        {channel:channelOf({via:'bridge'}),stream:far,clock:stand.ports.clock})
-      return near
+      hub=serve({contract:stand.parts.contract,stamp:stand.parts.stamp,toolCall:stand.parts.toolCall},
+        {channel:channelOf({via:argv[0]==='--run'?'bridge':'local'}),stream:far,clock:stand.ports.clock})
+      return Promise.resolve(near)
     }}
-  return {seen,held,code:run(ports)}
+  const code=run(ports)
+  let sent=0
+  const send=line=>{ queue.push(line+'\n'); stir() }
+  const ask=(method,params={})=>{
+    const id=++sent
+    const reply=new Promise(resolve=>waiting.set(id,resolve))
+    send(JSON.stringify({jsonrpc:'2.0',id,method,params:{...params,_meta:{
+      'io.modelcontextprotocol/protocolVersion':'2026-07-28','io.modelcontextprotocol/clientCapabilities':{}}}}))
+    return reply
+  }
+  const names=async()=>(await ask('tools/list')).result.tools.map(tool=>tool.name)
+  const call=async(name,input={})=>(await ask('tools/call',{name,arguments:input})).result.structuredContent
+  const end=()=>{ ended=true; stir(); return code }
+  if(!open) end()
+  return {stand,seen,state,held,code,ask,send,names,call,end,served:()=>hub?.served()??null}
 }
+
+const every=shipped.tools.map(tool=>tool.name)
+
+test('with a label it lists the tools before Luma answers',async()=>{
+  const agent=start({argv:['--as','claude'],luma:'silent',open:true})
+  const found=await agent.ask('server/discover')
+  assert.equal(found.result.instructions,shipped.instructions)
+  assert.deepEqual(await agent.names(),every)
+  const code=agent.end()
+  await tick()
+  await agent.stand.ports.clock.advance(limits.helloMs)
+  assert.equal(await code,0)
+})
+
+test('a saved list cuts the tools, and an unknown name in it is dropped',async()=>{
+  const agent=start({argv:['--as','claude'],luma:'closed',saved:['notes_read','gone_tool','luma_status'],open:true})
+  assert.deepEqual(await agent.names(),['luma_status','notes_read'])
+  await agent.end()
+})
+
+test('an unknown label shows luma_status alone, without state',async()=>{
+  const agent=start({argv:['--as','claude'],open:true})
+  await until(()=>agent.seen.greeted.length)
+  await tick()
+  assert.deepEqual(await agent.names(),['luma_status'])
+  const status=await agent.call('luma_status')
+  assert.deepEqual([status.state,status.problem,status.error,status.data,status.steps],['done',null,false,[],[]])
+  assert.equal(Object.values(status.ids).some(Boolean),false)
+  assert.equal((await agent.call('notes_read',{note:'n1'})).problem,'not_connected')
+  assert.equal(agent.stand.calls('toolCall').length,0)
+  await agent.end()
+})
+
+test('a closed Luma answers luma_not_running',async()=>{
+  for(const luma of ['closed','silent']){
+    const agent=start({argv:['--as','claude'],luma,open:true})
+    const status=agent.call('luma_status')
+    await tick()
+    await agent.stand.ports.clock.advance(limits.helloMs)
+    assert.equal((await status).problem,'luma_not_running',luma)
+    assert.deepEqual(await agent.names(),every)
+    const code=agent.end()
+    await tick()
+    await agent.stand.ports.clock.advance(limits.helloMs)
+    assert.equal(await code,0)
+  }
+})
+
+test('a known label gets the live list when it asks again, and its calls reach the hub as sent',async()=>{
+  const agent=start({argv:['--as','claude'],known:true,open:true})
+  assert.deepEqual(await agent.names(),every)
+  await until(()=>agent.stand.calls('contract.describe').length)
+  await tick()
+  assert.deepEqual(await agent.names(),['luma_status','notes_read'])
+  assert.equal((await agent.call('notes_read',{note:'n1'})).state,'done')
+  const [[sent]]=agent.stand.calls('toolCall')
+  assert.deepEqual([sent.tool,sent.input],['notes_read',{note:'n1'}])
+  await agent.end()
+})
+
+test('run mode without a variable, and a bridge call after its run ended, give one answer',async()=>{
+  const bare=start({open:true})
+  assert.deepEqual(await bare.names(),[])
+  const without=await bare.call('notes_read',{note:'n1'})
+  assert.equal(without.problem,'not_connected')
+  assert.equal((await bare.call('luma_status')).problem,'not_connected')
+  assert.equal(bare.seen.connected,0)
+  await bare.end()
+
+  const bridged=start({env:{LUMA_RUN_FD:'3'},descriptors:{3:'from-fd'},known:true,open:true})
+  assert.deepEqual(await bridged.names(),['luma_status','notes_read'])
+  assert.equal((await bridged.call('notes_read',{note:'n1'})).state,'done')
+  bridged.state.known=false
+  assert.deepEqual(await bridged.call('notes_read',{note:'n1'}),without)
+  await bridged.end()
+})
+
+test('the launcher sends the digest of the list it served, again after an unknown label became known',async()=>{
+  const digest=names=>identity.sha({revision:shipped.revision,tools:names})
+  const agent=start({argv:['--as','claude'],open:true})
+  await until(()=>agent.seen.greeted.length)
+  await tick()
+  assert.deepEqual(await agent.names(),['luma_status'])
+  assert.equal(agent.served(),null)
+  agent.state.known=true
+  // the hello carries the digest of the last list, and the list that follows carries the new one
+  await agent.call('luma_status')
+  assert.equal(agent.served(),digest(['luma_status']))
+  assert.deepEqual(await agent.names(),every)
+  await until(()=>agent.served()===digest(every))
+  assert.equal(agent.served(),digest(every))
+  await agent.end()
+})
 
 test("a run's capability comes from the descriptor first, then the file, and the file is removed",async()=>{
   const both=start({env:{LUMA_RUN_FD:'3',LUMA_RUN_FILE:'/run/capability'},descriptors:{3:'from-fd\n'},files:{'/run/capability':'from-file'}})
@@ -194,7 +323,7 @@ test('with a descriptor no file is written, and a file goes when it was read or 
   const fd=start({env:{LUMA_RUN_FD:'3'},descriptors:{3:'from-fd'}})
   await fd.code
   assert.deepEqual(fd.seen.removed,[])
-  const file=start({env:{LUMA_RUN_FILE:'/run/capability'},files:{'/run/capability':'from-file'},closed:true})
+  const file=start({env:{LUMA_RUN_FILE:'/run/capability'},files:{'/run/capability':'from-file'},luma:'closed'})
   assert.equal(await file.code,0)
   assert.equal('/run/capability' in file.held,false)
 })
@@ -226,35 +355,43 @@ test('its imports never reach Beam',()=>{
 test('it holds no key, writes nothing and starts nothing',()=>{
   const found=graph('luma-mcp.js')
   const node=[...new Set([...found.values()].flat().filter(name=>!name.startsWith('./')))].sort()
-  assert.deepEqual(node,['node:fs','node:url'])
+  assert.deepEqual(node,['node:crypto','node:fs','node:url'])
   const source=readFileSync(join(hubFolder,'luma-mcp.js'),'utf8')
   assert.deepEqual(source.match(/import \{([^}]*)\} from 'node:fs'/)[1].split(',').sort(),['readFileSync','realpathSync','unlinkSync'])
 })
 
 // The real file as an agent's app starts it. The child is stopped by its own handle.
-function real(args,{env={},capability=null}={}){
+function real(args,{env={},capability=null,send=[]}={}){
   return new Promise((resolve,reject)=>{
     const child=spawn(process.execPath,[join(hubFolder,'luma-mcp.js'),...args],
       {env,stdio:['pipe','pipe','pipe',...(capability===null?[]:['pipe'])]})
     const timer=setTimeout(()=>{ child.kill('SIGKILL'); reject(new Error('the launcher did not end')) },10000)
-    let errors=''
+    let out='', errors=''
+    const replies=()=>out.split('\n').slice(0,-1).map(line=>JSON.parse(line))
     child.stderr.on('data',chunk=>errors+=chunk)
-    child.stdout.resume()
-    child.on('exit',code=>{ clearTimeout(timer); resolve({code,errors}) })
+    child.stdout.on('data',chunk=>{ out+=chunk; if(replies().length===send.length) child.stdin.end() })
+    child.on('close',code=>{ clearTimeout(timer); resolve({code,errors,replies:replies()}) })
     if(capability!==null) child.stdio[3].end(capability)
-    child.stdin.end()
+    for(const [n,[method,params]] of send.entries()) child.stdin.write(JSON.stringify({jsonrpc:'2.0',id:n,method,params:{...params,_meta:{
+      'io.modelcontextprotocol/protocolVersion':'2026-07-28','io.modelcontextprotocol/clientCapabilities':{}}}})+'\n')
+    if(!send.length) child.stdin.end()
   })
 }
 
 test('the real file starts with a real descriptor, with a timeout',async()=>{
-  assert.deepEqual(await real(['--run'],{env:{LUMA_RUN_FD:'3'},capability:'synthetic-capability'}),{code:0,errors:''})
+  const ended={code:0,errors:'',replies:[]}
+  assert.deepEqual(await real(['--run'],{env:{LUMA_RUN_FD:'3'},capability:'synthetic-capability'}),ended)
   const folder=mkdtempSync(join(tmpdir(),'luma-mcp-'))
   const file=join(folder,'capability')
   try{
     writeFileSync(file,'synthetic-capability',{mode:0o600})
-    assert.deepEqual(await real(['--run'],{env:{LUMA_RUN_FILE:file}}),{code:0,errors:''})
+    assert.deepEqual(await real(['--run'],{env:{LUMA_RUN_FILE:file}}),ended)
     assert.equal(existsSync(file),false)
-    assert.deepEqual(await real(['--as','claude']),{code:0,errors:''})
+    const spoke=await real(['--as','claude'],{send:[['tools/list',{}],['tools/call',{name:'luma_status',arguments:{}}]]})
+    assert.equal(spoke.code,0)
+    const byId=new Map(spoke.replies.map(reply=>[reply.id,reply.result]))
+    assert.equal(byId.get(0).tools.length,every.length)
+    assert.equal(byId.get(1).structuredContent.problem,'luma_not_running')
     assert.equal((await real(['--other'])).code,2)
   }finally{
     if(existsSync(file)) unlinkSync(file)
