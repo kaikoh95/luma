@@ -145,7 +145,9 @@ test('counts, IDs and raw of each row and file after the store was closed and op
 test('the row that cannot be read stands in unresolved with its place and its bytes are in the bundle', async t => {
   const {data, store, scratch, transport, args}=await setup(t)
   const {unresolved}=await importWorkspace(args)
-  assert.deepEqual(unresolved, [{table:'notes', id:ids.unreadable, place:'luma.json/notes/5', code:'invalid_input'}])
+  // jobs and clips are keys of the profile that no class names yet.
+  assert.deepEqual(unresolved, [{table:'notes', id:ids.unreadable, place:'luma.json/notes/5', code:'invalid_input'},
+    {table:'luma', id:null, place:'jobs', code:'no_class'}, {table:'luma', id:null, place:'clips', code:'no_class'}])
   assert.equal(reopened(store).row('notes', ids.unreadable), undefined)
   const bundle=await readBundle({dir:join(scratch, 'bundle'), ...transport})
   assert.deepEqual(bundle.inventory.unresolved, unresolved)
