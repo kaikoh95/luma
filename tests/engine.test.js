@@ -568,7 +568,8 @@ test('a card past its time blocks its run',async()=>{
 test('a pause of a connection closes its cards and blocks the runs that waited on them',async()=>{
   let hold=false
   const paused={v:1,id:'conn-1',account,confirmedBy:account,constellation,door:'local',device:'none',label:'synthetic',
-    reportedName:'synthetic',scopes:[],registryRevision:book.revision,grantRevision:1,limits:{},switches:{},
+    reportedName:'synthetic',scopes:[],registryRevision:book.revision,grantRevision:1,limits:{},switches:{version:1,
+      reasoning_start:'press',task_and_workflow_start:'press',device_action:'press',own_note_save:'press',web_address:'press'},
     approved:{by:account,at:1,surface:'app'},lastUse:1,base:'active',holds:[{kind:'pause',by:'owner',at:1}]}
   const w=world({extra:()=>hold?[{type:'connection',record:paused}]:[]})
   w.d.set('handoffs.closeOf',(view,id)=>{
@@ -792,7 +793,8 @@ test('a kept reply that asks for a tool ends nothing, runs nothing and waits for
   next.d.set('reconcile.settle',(view,found)=>{
     const [intent]=view.intents(found.operation)
     return {state:'blocked',code:null,reply:null,changes:[],entries:[{type:'call.settled',run:started.ids.run,step:0,
-      operation:found.operation,call:intent.body.call,outcome:'answered',kept:true,usage:null,reply:null,partial:false}]}
+      operation:found.operation,call:intent.body.call,outcome:'answered',kept:true,reply:null,partial:false,
+      usage:{input:0,cacheRead:0,cacheWrite:0,output:0,reasoning:0,source:'provider'}}]}
   })
   next.d.set('turns.run',async()=>answered())
   await next.engine.recover()
@@ -1018,7 +1020,8 @@ test('a workflow that waits for no card asks its scheduler again at the next ent
 test('a connection that is paused ends the signal of its turn, and the run takes the state of the cause',async()=>{
   let hold=false, aborted=false
   const paused={v:1,id:'conn-1',account,confirmedBy:account,constellation,door:'local',device:'none',label:'synthetic',
-    reportedName:'synthetic',scopes:[],registryRevision:book.revision,grantRevision:1,limits:{},switches:{},
+    reportedName:'synthetic',scopes:[],registryRevision:book.revision,grantRevision:1,limits:{},switches:{version:1,
+      reasoning_start:'press',task_and_workflow_start:'press',device_action:'press',own_note_save:'press',web_address:'press'},
     approved:{by:account,at:1,surface:'app'},lastUse:1,base:'active',holds:[{kind:'pause',by:'owner',at:1}]}
   const w=asking(async RUN=>{
     await new Promise(done=>RUN.signal.addEventListener('abort',done,{once:true}))
@@ -1182,11 +1185,12 @@ test('a restart before the intent of a workflow step carries the step on and the
   assert.equal(next.view.run(started.ids.run).state,'reported')
 })
 
-test("an address keeps its last two labels without a trailing dot, and an IP literal whole",async()=>{
-  for(const [address,domain] of [['https://a.docs.example.test./x','example.test'],['https://a.my_host.test/x','my_host.test'],
-    ['http://192.0.2.7/x','192.0.2.7'],['http://[2001:db8::1]:8080/x','[2001:db8::1]']]){
+// An IP literal never gets this far: the registry refuses it.
+test("an address keeps its last two labels without a trailing dot",async()=>{
+  for(const [address,domain] of [['https://a.docs.example.test./x','example.test'],['https://a.my_host.test/x','my_host.test']]){
     const w=world()
     const waiting=await w.start('agent','web.read',{address})
+    assert.ok(waiting.waiting,address+' '+waiting.problem+' '+JSON.stringify(waiting.data))
     await approve(w,waiting)
     await idle()
     const [row]=w.journal.after(waiting.ids.run,0).filter(e=>e.type==='activity')
