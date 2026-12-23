@@ -57,7 +57,7 @@ const expected={
   scheduler:{next:2,compile:1,child:2},
   control:{steer:2,pause:2,continue:2,withdraw:2,recover:1,open:1},
   reconcile:{gather:2,settle:2},
-  engine:{start:1,steer:1,pause:1,continue:1,stop:1,withdraw:1,answer:1,reconcile:1,may:1,recover:0,close:0},
+  engine:{start:1,steer:1,pause:1,continue:1,stop:1,withdraw:1,answer:1,reconcile:1,may:1,applying:1,recover:0,close:0},
   contract:{describe:1,start:1,inspect:1,steer:1,pause:1,continue:1,stop:1,withdraw:1,answer:1,reconcile:1},
   channel:{serve:2,connect:1,pair:1},
   launcher:{run:1},

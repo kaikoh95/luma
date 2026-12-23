@@ -2177,9 +2177,16 @@ export function createEngine({ports,parts}){
       return refusalOf({code:'invalid_input',at:shape.at})
     },{flush:false})
   }
+  // Only the host calls this, and it judges nothing. A revocation or a tombstone that nothing has asked about yet is
+  // written here, so that holds() ends its cards and runs in the same append. first may add the tombstone.
+  const applying=({requester:by,first=null})=>append(by,(at,w)=>{
+    const given=first?.(at)??null
+    w.add(access.applying(at).entries)
+    return given
+  })
   return Object.freeze({
     start,steer:given('steer',steer),pause:given('pause',pause),continue:given('continue',carryOn),stop:given('stop',stop),
-    withdraw:given('withdraw',withdraw),answer:given('answer',answer),reconcile,may,recover,
+    withdraw:given('withdraw',withdraw),answer:given('answer',answer),reconcile,may,applying,recover,
     close(){
       closed=true
       timer?.abort()
