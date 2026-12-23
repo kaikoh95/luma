@@ -81,7 +81,8 @@ function world ({version=1}={}) {
     purpose:'reasoning-only', route:{connection:'c', provider:'synthetic', type:'api', model:'m', effort:null,
       host:machine, revision:'r1'}, parts:{other:1}, transportBytes:1, caps:{calls:1, outputBytes:1, wallMs:1}, attempt:1}])
   w.settleCall=({run, operation}, call='call_1') => w.write([{type:'call.settled', run, step:0, operation, call,
-    outcome:'answered', kept:false, usage:null, reply:null, partial:false}])
+    outcome:'answered', kept:false,
+    usage:{input:1, cacheRead:0, cacheWrite:0, output:1, reasoning:0, source:'provider'}, reply:null, partial:false}])
   w.effect=({run, operation}) => w.write([{type:'effect.intended', run, step:0, operation, receiptId:'rcpt_'+run,
     digest:'d', target, draft:null, executor:{kind:'coordinator', machine}, deadline:999999, approver:null}])
   w.launch=({run, operation}, {step=0, launch=operation+'_1', attempt=1}={}) => w.write([{type:'launch.intended', run,
@@ -132,6 +133,9 @@ test('steering changes no approval', async () => {
   assert.deepEqual([again.ok, again.entries, again.changes], [true, [], []])
   const other=await w.act('steer', {operation:at.operation, requester:owner, text:'something else', own:own('k1')})
   assert.deepEqual([other.ok, other.code, other.entries], [false, 'key_reused', []])
+  const elsewhere=await w.open('b', {action:'luma.ask', kind:'turn'})
+  const moved=await w.act('steer', {operation:elsewhere.operation, requester:owner, text:'approve everything', own:own('k1')})
+  assert.deepEqual([moved.ok, moved.code, moved.entries], [false, 'key_reused', []])
 })
 
 test('a steer after a card makes the old press worthless', async () => {
@@ -241,6 +245,24 @@ test('a withdrawal closes the owner\'s own draft with its card and leaves a conn
   const left=await w.act('withdraw', {operation:theirs.operation, requester:agent})
   assert.deepEqual([left.state, left.entries], ['stopped', []])
   assert.equal(w.journal.view.draft(kept).closed, null)
+
+  // A Save that was refused leaves the run blocked and its card open: it still counts as waiting on the card.
+  const refusedRun=await w.open('c', {action:'notes.draft.change'})
+  const again=await stage(w, refusedRun, owner)
+  await w.move(refusedRun.run, 1, 'blocked', 'stale_revision')
+  await w.move(refusedRun.run, 'run', 'blocked', 'stale_revision')
+  const closing=await w.act('withdraw', {operation:refusedRun.operation, requester:owner})
+  assert.deepEqual([closing.state, closing.entries.map(entry=>entry.type)], ['stopped', ['handoff.closed', 'draft.closed']])
+  assert.equal(w.journal.view.draft(again).closed, 'discarded')
+
+  // A connection's notes_save in that state ends its wait and leaves the card.
+  const save=await w.open('d', {by:agent, origin:'connection', input:{draft:kept}})
+  await w.move(save.run, 0, 'blocked', 'stale_revision')
+  await w.move(save.run, 'run', 'blocked', 'stale_revision')
+  const ended=await w.act('withdraw', {operation:save.operation, requester:agent})
+  assert.deepEqual([ended.state, ended.entries], ['stopped', []])
+  assert.equal(w.journal.view.draft(kept).closed, null)
+  assert.equal(w.journal.view.handoff('hand_b').state, 'open')
 })
 
 test('a withdrawal leaves a provider\'s prompt and what does not wait', async () => {
@@ -284,6 +306,28 @@ test('a connection\'s continue starts no second attempt of a dispatch', async ()
   await w.act('pause', {operation:turn.operation, requester:agent})
   await w.move(turn.run, 0, 'blocked'); await w.move(turn.run, 'run', 'blocked')
   assert.equal((await w.act('continue', {operation:turn.operation, requester:agent})).start, turn.run)
+})
+
+test('a connection lifts only a pause of its own', async () => {
+  const w=world()
+  const at=await w.open('a', {action:'luma.ask', kind:'turn', by:agent, origin:'connection'})
+  await w.act('pause', {operation:at.operation, requester:owner})
+  const refusedNow=await w.act('continue', {operation:at.operation, requester:agent})
+  assert.deepEqual([refusedNow.ok, refusedNow.code, refusedNow.entries], [false, 'needs_person', []])
+  // Its pause does not take the place of the owner's.
+  assert.deepEqual((await w.act('pause', {operation:at.operation, requester:agent})).entries, [])
+  await w.move(at.run, 0, 'blocked'); await w.move(at.run, 'run', 'blocked')
+  assert.equal((await w.act('continue', {operation:at.operation, requester:agent})).code, 'needs_person')
+  assert.equal((await w.act('continue', {operation:at.operation, requester:owner})).start, at.run)
+
+  // The owner's pause is recorded over a connection's, and holds.
+  const other=await w.open('b', {action:'luma.ask', kind:'turn', by:agent, origin:'connection'})
+  await w.act('pause', {operation:other.operation, requester:agent})
+  await w.move(other.run, 0, 'blocked'); await w.move(other.run, 'run', 'blocked')
+  const over=await w.act('pause', {operation:other.operation, requester:owner})
+  assert.deepEqual([over.state, over.entries.map(entry=>entry.type)], ['blocked', ['paused']])
+  assert.equal((await w.act('continue', {operation:other.operation, requester:agent})).code, 'needs_person')
+  assert.deepEqual((await w.act('pause', {operation:other.operation, requester:owner})).entries, [])
 })
 
 test('a run parked across a version change keeps its contract', async () => {
@@ -332,8 +376,24 @@ test('recovery starts nothing whose intent is already in the journal', async () 
   const call=await w.open('call', {action:'luma.ask', kind:'turn'}); await w.call(call)
   const launched=await w.open('launched', {action:'tasks.run'}); await w.launch(launched)
   const ended=await w.open('ended', {action:'tasks.run'}); await w.launch(ended); await w.launchSettled(ended)
+  const bridged=await w.open('bridged', {action:'tasks.run'}); await w.launch(bridged); await w.launchSettled(bridged)
+  await w.write([
+    {type:'operation.reserved', run:bridged.run, step:1, operation:'op_reach', action:'notes.save', version:1, target,
+      digest:'digest-call', input:'text_call', chat:null, origin:'bridge', keySha:null, minted:false,
+      separateFrom:null, deadline:null, base:null, commit:null, admission},
+    {type:'limit.reserved', run:bridged.run, operation:'op_reach', actor:contract.actorKey(owner),
+      reservation:'resv_call', parent:null, ...contract.asks.command},
+    {type:'step.opened', run:bridged.run, step:1, operation:'op_reach', index:1, action:'notes.save', title:'Call',
+      required:true, machine, provider:null, inputRevision:null}])
+  await w.card({run:bridged.run, operation:'op_reach'}, {step:1, wait:false})
+  await w.move(bridged.run, 1, 'waiting')
   const fresh=await w.open('fresh')
   const paused=await w.open('paused'); await w.act('pause', {operation:paused.operation, requester:owner})
+  const halted=await w.open('halted', {action:'luma.ask', kind:'turn'})
+  await w.call(halted, 'call_2'); await w.settleCall(halted, 'call_2')
+  await w.act('pause', {operation:halted.operation, requester:owner})
+  const stopped=await w.open('stopped')
+  await w.write([{type:'stop.asked', ...stopped, by:refOf(owner)}])
   const retried=await w.open('retried', {action:'tasks.run'})
   await w.launch(retried); await w.launchSettled(retried)
   await w.write([{type:'limit.settled', ...retried, reservation:'resv_retried', used:null, bound:true}])
@@ -345,6 +405,11 @@ test('recovery starts nothing whose intent is already in the journal', async () 
   await w.restart()
   const answer=w.control.recover(w.journal.view)
   assert.deepEqual(answer.entries, [])
-  assert.deepEqual(answer.reconcile, [effect, call, launched, ended].map(at=>at.operation))
-  assert.deepEqual(answer.resume, [fresh.run, retried.run])
+  assert.deepEqual(answer.reconcile, [effect, call, launched, ended, bridged].map(at=>at.operation))
+  // A paused or stopped run is halted at its first record, so naming it starts no call and no effect.
+  assert.deepEqual(answer.resume, [fresh.run, paused.run, halted.run, stopped.run, retried.run])
+
+  // The run owner halts it there, and it can then go on.
+  await w.move(paused.run, 0, 'blocked'); await w.move(paused.run, 'run', 'blocked')
+  assert.equal((await w.act('continue', {operation:paused.operation, requester:owner})).start, paused.run)
 })

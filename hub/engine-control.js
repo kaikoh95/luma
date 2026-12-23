@@ -16,8 +16,10 @@ const ownerSurface=r=>(r.kind==='coordinator' || r.kind==='web') && r.origin==='
 const draftIdOf=operation=>'draft_'+operation.slice(3)
 const stepOf=(view, op)=>view.steps(op.run).find(step=>step.index===op.step) ?? null
 const lastDelivery=(view, operation)=>view.intents(operation).filter(intent=>intent.type!=='call.intended').at(-1) ?? null
-// A later attempt has a reservation of its own, newer than what was delivered for the one before it.
-const reservedSince=(view, run, at)=>run.operations.some(id=>view.reservations(id).some(row=>row.at>at))
+// A later attempt has a reservation of its own, newer than what was delivered for the one before it. It stands under
+// the dispatch's operation, or for a workflow under the run's. Another step's reservation says nothing about it.
+const reservedSince=(view, run, operation, at)=>(run.kind==='workflow' ? [operation, run.operation] : [operation])
+  .some(id=>view.reservations(id).some(row=>row.at>at))
 
 export function createControl({handoffs, limits}){
   const found=(view, operation)=>{
@@ -41,7 +43,10 @@ export function createControl({handoffs, limits}){
     const at=found(view, operation)
     if(!at) return refused('not_found')
     const id='text_'+own.slice(3), stored=view.text(id)
-    if(stored) return stored.text===text ? answered(at.run.state) : refused('key_reused')
+    if(stored){
+      const same=stored.text===text && at.run.steers.some(row=>row.text===id)
+      return same ? answered(at.run.state) : refused('key_reused')
+    }
     const bytes=Buffer.from(text)
     return answered(at.run.state,
       [{type:'steered', run:at.run.id, operation, text:id, applied:applied(view, at.run, requester)}],
@@ -52,11 +57,17 @@ export function createControl({handoffs, limits}){
     const at=found(view, operation)
     if(!at) return refused('not_found')
     const {run}=at
-    if(run.paused || run.stop || !goingOn.includes(run.state)) return answered(run.state)
+    if(run.stop) return answered(run.state)
+    const paused=()=>[{type:'paused', run:run.id, operation, by:refOf(requester)}]
+    if(run.paused){
+      // The owner's pause takes the place of a connection's, so that the connection cannot lift it.
+      const over=ownerSurface(requester) && fromConnection(run.pausedBy)
+      return answered(run.state, over ? paused() : [])
+    }
+    if(!goingOn.includes(run.state)) return answered(run.state)
     // With no open step no driver is halted later, so the run moves alone and now.
     const open=view.steps(run.id).some(step=>goingOn.includes(step.state))
-    return answered(run.state==='running' && !open ? 'blocked' : run.state,
-      [{type:'paused', run:run.id, operation, by:refOf(requester)}])
+    return answered(run.state==='running' && !open ? 'blocked' : run.state, paused())
   }
 
   function resume(view, {operation, requester}){
@@ -66,6 +77,7 @@ export function createControl({handoffs, limits}){
     if(run.stop || over.includes(run.state)) return answered(run.state)
     const continued=[{type:'continued', run:run.id, operation, by:refOf(requester)}]
     if(run.paused){
+      if(fromConnection(requester) && actorKey(run.pausedBy)!==actorKey(requester)) return refused('needs_person')
       return run.state==='blocked' && run.reason===null
         ? answered('running', continued, [], run.id)
         : answered(run.state, continued)
@@ -79,17 +91,30 @@ export function createControl({handoffs, limits}){
     return dispatch && ownerSurface(requester) ? answered('running', continued, [], run.id) : answered(run.state)
   }
 
+  // Contract H: a Save that a refusal left blocked still counts as waiting, while the card of its draft is open.
+  function refusedSave(view, {op, run}){
+    const own=singleStep.includes(op.origin)
+    const blocked=view.steps(run.id).some(step=>(!own || step.index===op.step)
+      && step.action==='notes.save' && step.state==='blocked' && step.reason!==null)
+    if(!blocked) return false
+    if(view.waiting({run:run.id}).some(card=>card.class==='save')) return true
+    if(op.action!=='notes.save') return false
+    const draft=view.draft(JSON.parse(view.text(op.input).text).draft)
+    return !!draft && view.waiting({operation:draft.operation}).some(card=>card.class==='save')
+  }
+
   function withdraw(view, {operation}){
     const at=found(view, operation)
     if(!at) return refused('not_found')
     const {op, run}=at
     const single=singleStep.includes(op.origin)
     const standing=single ? stepOf(view, op)?.state : run.state
-    if(standing!=='waiting') return answered(standing)
+    if(standing!=='waiting' && !(standing==='blocked' && refusedSave(view, at))) return answered(standing)
     const cards=view.waiting({run:run.id}).filter(card=>!single || card.step===op.step)
     // A run that waits on a provider's prompt is stopped, not withdrawn: the provider has begun.
     if(cards.some(card=>card.class==='provider-prompt')) return answered(standing)
-    const waitsForSave=!single && view.steps(run.id).some(step=>step.state==='waiting' && step.action==='notes.save')
+    const waitsForSave=!single && view.steps(run.id)
+      .some(step=>step.action==='notes.save' && ['waiting','blocked'].includes(step.state))
     const entries=[], changes=[]
     for(const card of cards){
       if(card.class!=='save'){
@@ -119,18 +144,20 @@ export function createControl({handoffs, limits}){
         && (step?.state!=='unknown' || view.reservations(op.operation).length>0)
       // A launch or a command that is settled or withdrawn while its step is not final.
       const delivery=lastDelivery(view, op.operation)
-      const unended=goingOn.includes(step?.state) && delivery?.settled && !reservedSince(view, run, delivery.at)
+      const unended=goingOn.includes(step?.state) && delivery?.settled
+        && !reservedSince(view, run, op.operation, delivery.at)
       if(open || unended) reconcile.push(op.operation)
     }
     const resume=[...runs.values()].filter(run=>{
-      if(run.state!=='running' || run.paused || run.stop) return false
-      if(run.operations.some(id=>reconcile.includes(id))) return false
+      if(run.state!=='running' || run.operations.some(id=>reconcile.includes(id))) return false
+      // Its driver is gone before it was halted. The next one is halted at its first record, before any call or effect.
+      if(run.paused || run.stop) return true
       const steps=view.steps(run.id).filter(step=>goingOn.includes(step.state))
       return !steps.length || steps.some(step=>{
         if(step.state!=='running') return false
         if(!view.intents(step.operation).length) return true
         const delivery=lastDelivery(view, step.operation)
-        return !!delivery?.settled && reservedSince(view, run, delivery.at)
+        return !!delivery?.settled && reservedSince(view, run, step.operation, delivery.at)
       })
     }).map(run=>run.id)
     return {entries:[], reconcile, resume}
