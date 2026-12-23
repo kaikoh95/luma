@@ -866,9 +866,11 @@ test('a forked coordinator takes the large store and a loopback relay',async t=>
   assert.ok(Math.abs(stateBytes-5000000)<=250000,'the large store holds '+stateBytes+' bytes')
   const link=await c.invite(randomBytes(32).toString('base64url'))
   assert.ok(link.startsWith('luma://pair?'),'invite gave no pairing link')
-  assert.deepEqual(stand.seen.map(request=>request.op),['register','create'])
+  // Once linked the product polls the relay by itself (hub/cloud.js:390-391), so more sends may follow these two.
+  assert.deepEqual(stand.seen.slice(0,2).map(request=>request.op),['register','create'])
   const counts=await c.counts()
-  assert.deepEqual([counts.relayRequests,counts.relayRefused],[2,0])
+  assert.ok(counts.relayRequests>=2,'the two sends of the link were not counted')
+  assert.equal(counts.relayRefused,0)
   await c.close()
   assert.ok(gone(pid),'the child is still there')
 })
