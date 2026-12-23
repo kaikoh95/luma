@@ -54,10 +54,13 @@ export function formatResults(results){
 async function write(file,system,answers,today){
   const {results}=await import(`${pathToFileURL(file)}?${Date.now()}-${Math.random()}`);
   const os=process.platform==='darwin'?execFileSync('/usr/bin/sw_vers',['-productVersion'],{encoding:'utf8',timeout:10000}).trim():release();
-  // The programs sign their copy of Node with no identity, as mac/build.sh does by itself.
-  const build=system==='macos'?'ad-hoc':null;
   const entries={...results[system]};
-  for(const [gate,{result,note}] of answers)entries[gate]={result,at:today,build,os,node:process.versions.node,note};
+  // On macOS a program that answered has signed its copy of Node with no identity, as
+  // mac/build.sh does by itself. No other entry names a signature.
+  for(const [gate,{result,note,broken}] of answers){
+    const build=system==='macos'&&!broken?'ad-hoc':null;
+    entries[gate]={result,at:today,build,os,node:process.versions.node,note};
+  }
   writeFileSync(`${file}.tmp`,formatResults({...results,[system]:entries}));
   renameSync(`${file}.tmp`,file);
 }
