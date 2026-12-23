@@ -4239,3 +4239,58 @@ test('a turn that is stopped while its Save is held by a pause ends with its own
   assert.equal(w.view.run(started.ids.run).state,'stopped')
   assert.equal(w.view.steps(started.ids.run)[0].state,'stopped')
 })
+
+// ------------------------------------------------------------------ a stop wins over a pause after a reconcile
+// Paused, at unknown because the restart's lookup is not answered, stopped, and then reconciled with a receipt.
+const HANDS_OVER={
+  command:w=>w.start('app','tasks.run',task,{wait:0}),
+  workflow:w=>w.run({wait:0}),
+  'workflow at its last step':w=>w.run({wait:0}),
+  turn:w=>{
+    w.d.set('turns.run',async RUN=>{
+      const said=await RUN.step({action:'tasks.run',input:task,callId:'use-1',place:0})
+      return ended(said.state,said.problem)
+    })
+    return ask(w,'app',{wait:0})
+  }
+}
+async function stoppedAtUnknown(kind,outcome){
+  let w=proving()
+  if(kind==='workflow') w=flowing(hanging,w)
+  else if(kind==='workflow at its last step')
+    w=flowing((world_,RUN,LAUNCH,nth)=>nth===1?reporting(world_,RUN,LAUNCH):hanging(),w)
+  else w.d.set('machine.dispatch',hanging)
+  const started=await HANDS_OVER[kind](w)
+  await idle()
+  const run=started.ids.run, input={operation:started.ids.operation}
+  await w.engine.pause({channel:channels.app,requester:app,input})
+  await idle()
+  w.d.set('link.send',async()=>{ throw new Error('no_reply') })
+  const next=await restarted(w)
+  assert.ok(next.view.steps(run).some(step=>step.state==='unknown'),'a step at unknown before the stop')
+  await next.engine.stop({channel:channels.app,requester:app,input})
+  await idle()
+  machineSays(next,'report',kept(outcome))
+  await next.engine.reconcile({channel:channels.app,requester:app,input})
+  await idle()
+  const shown=()=>[next.view.run(run).state,next.view.steps(run).map(step=>step.state),
+    next.view.run(run).operations.flatMap(o=>next.view.reservations(o)).length]
+  const after=shown()
+  await next.engine.continue({channel:channels.app,requester:app,input}).catch(()=>{})
+  await idle()
+  assert.deepEqual(shown(),after,'a continue changes nothing')
+  return after
+}
+// A step keeps what its receipt says. The run is stopped, or follows its steps where nothing was left to open.
+const STOPPED_AT_UNKNOWN={
+  command:{stopped:['stopped',['stopped'],0],reported:['reported',['reported'],0]},
+  workflow:{stopped:['stopped',['stopped'],0],reported:['stopped',['reported'],0]},
+  'workflow at its last step':{stopped:['stopped',['reported','stopped'],0],reported:['reported',['reported','reported'],0]},
+  turn:{stopped:['stopped',['stopped','stopped'],0],reported:['reported',['done','reported'],0]}
+}
+for(const [kind,outcomes] of Object.entries(STOPPED_AT_UNKNOWN))
+  test('a stop wins over a pause once a reconcile settles the last open step, in a '+kind,async()=>{
+    const got={}
+    for(const outcome of Object.keys(outcomes)) got[outcome]=await stoppedAtUnknown(kind,outcome)
+    assert.deepEqual(got,outcomes)
+  })
