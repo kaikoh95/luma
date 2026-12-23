@@ -1,7 +1,16 @@
 // The one registry (Contract R). Every tool a model or a connected agent sees is made from a row here.
-// The rows are data and import nothing. Words of Contract N are written as they stand there, because a
-// wave 1 part imports no other Luma file.
+// The rows are data in hub/action-rows-*.js, which import only hub/action-row-forms.js. Words of Contract N
+// are written as they stand there, because a wave 1 part imports no Luma file outside its own piece.
 import {createHash} from 'node:crypto'
+import {BYTES,object} from './action-row-forms.js'
+import {rows as control} from './action-rows-control.js'
+import {rows as chats} from './action-rows-chats.js'
+import {rows as files} from './action-rows-files.js'
+import {rows as machines} from './action-rows-machines.js'
+import {PATCH,rows as notes} from './action-rows-notes.js'
+import {rows as web} from './action-rows-web.js'
+import {rows as automations} from './action-rows-automations.js'
+import {rows as knowledge} from './action-rows-knowledge.js'
 
 const FIELDS=['id','version','title','line','input','result','effect','scope','second','target','executors','review',
   'timeoutMs','cancel','retry','proof','size','limit','exposure','door','family','freeText']
@@ -12,180 +21,14 @@ const ORDER=['luma_status','luma_check','luma_stop','luma_ask','luma_steer','lum
   'notes_draft','notes_save','media_read','web_read','automations_list','automations_read','automations_draft',
   'automations_check','automations_run','universe_search','universe_read']
 
-const BYTES='bytes in UTF-8.'
-const MAX=Number.MAX_SAFE_INTEGER
-const object=(properties={},required=[])=>({type:'object',properties,required,additionalProperties:false})
-const chars=maxLength=>({type:'string',maxLength})
-const bytes=maxLength=>({type:'string',maxLength,description:'At most '+maxLength+' '+BYTES})
-const oneWord=values=>({type:'string',enum:values,maxLength:Math.max(...values.map(value=>value.length))})
-const int=(minimum,maximum)=>({type:'integer',minimum,maximum})
-const list=(items,maxItems)=>({type:'array',items,maxItems})
-const bool={type:'boolean'}
-const id=chars(64), cursor=chars(512), revision=int(1,MAX), position=int(0,MAX), wait=int(0,25)
-const value={type:['string','number','boolean'],maxLength:2000,minimum:-MAX,maximum:MAX}
-const references=list(object({kind:oneWord(['note','draft','media','universe-entry','automation','chat','file']),id,revision},['kind','id']),16)
-const node=object({id,label:chars(200),shape:chars(32)},['id','label','shape'])
-// One flat object for the three patch ops. validate holds which fields each op takes.
-const PATCH={'split-edge':['edge','node','keep'],'set-label':['node','label'],'replace-text':['from','to','text']}
-const change=object({op:oneWord(Object.keys(PATCH)),edge:id,
-  node:{...node,type:['string','object'],maxLength:64},keep:oneWord(['first','second']),
-  label:chars(200),from:bytes(12288),to:bytes(12288),text:bytes(12288)},['op'])
+// Each product's rows stand in its own file. A row says nothing of its file, so the join keeps the order of today.
+const products=[control,chats,files,machines,notes,web,automations,knowledge].flat()
+const last=row=>row.id==='notes.undo'
+export const toolRows=deepFreeze([...products.filter(row=>!last(row)),...products.filter(last)])
 
-// Stands for the whole RESULT of Contract S, whose own validator checks it. So it closes nothing, and it is not published.
-const result={type:'object',properties:{state:chars(16)},required:['state']}
-
-const NONE={connection:'none',owner:'none'}
-const PRESS={connection:'press',owner:'none'}
-const ASKED={connection:'press',owner:'when-asked'}
-const LOCAL={local:'yes',paired:'yes',hosted:'no'}
-const ALL={local:'yes',paired:'yes',hosted:'yes'}
-const typed={agent:'typed-tool',models:'all',reason:'A typed tool in plan 12, Inventory.'}
-
-function row(name,title,line,properties,required,over={}){
-  return {id:name,version:1,title,line,input:object(properties,required),result,effect:'read',scope:'ask',second:'none',
-    target:'none',executors:['coordinator'],review:NONE,timeoutMs:10000,cancel:'none',retry:'safe',proof:['read_back'],
-    size:'usual',limit:'live',exposure:typed,door:ALL,family:'none',freeText:[],...over}
-}
-// A keyed row publishes key and separate_from. validate leaves both out again.
-function keyed(name,title,line,properties,required,over={}){
-  return row(name,title,line,{...properties,key:chars(64),separate_from:id},[...required,'key'],
-    {retry:'keyed',cancel:'before-effect',...over})
-}
-
-// The seven luma.* rows are entry points and no steps, so no model is given one. They stay tools.
-const CONTROL={...typed,models:'none'}
-const STATUS={scope:'status',exposure:CONTROL}
-const control=(name,title,line,over)=>row(name,title,line,{operation:id},['operation'],
-  {effect:'execute',target:'run',retry:'natural',exposure:CONTROL,...over})
-const chats=(name,title,line,properties,required,over)=>['own','owner'].map(whose=>row(name+'.'+whose,
-  title+(whose==='own'?'':' (owner)'),line,properties,required,{family:name.replaceAll('.','_'),...over,
-    ...(whose==='own'?{}:{scope:'owner_chats:read',door:LOCAL})}))
-const machines={scope:'machines:read',limit:'cached'}
-// One row for each action type (hub/planner.js:5-19, and the empty tmux session of plan 12).
-function device(type,title,properties,required,over={}){
-  return keyed('devices.run.'+type,title,'Ask for one action on a named machine or phone.',
-    {machine:id,action:oneWord([type]),...properties},['machine','action',...required],
-    {effect:'execute',scope:'devices:propose',target:'machine',executors:['machine'],
-      review:{connection:'press',owner:'today'},timeoutMs:60000,proof:['confirmed_by_device','accepted_by_os','dispatched'],
-      family:'devices_run',freeText:Object.keys(properties).filter(field=>['text','address','app','name'].includes(field)),...over})
-}
-const text={text:bytes(12288)}, address={address:chars(2000)}, app={app:chars(120)}
-const onPhone={executors:['machine','phone']}
-const notes={scope:'notes:read',door:LOCAL}
-const draft=(name,title,properties,required,over)=>keyed(name,title,'Draft a note or a change to one. Nothing is saved until the owner saves it.',
-  properties,required,{effect:'draft',scope:'notes:draft',target:'note',review:{connection:'none',owner:'when-asked'},
-    size:'large',family:'notes_draft',...over})
-const automation=scope=>({scope,door:LOCAL})
-
-export const toolRows=deepFreeze([
-  row('luma.status','Status','See what waits, runs or finished, and what this connection may do.',
-    {since:position,include_text:bool},[],STATUS),
-  row('luma.check','Check','Read the progress and result of one of your own operations.',
-    {operation:id,key:chars(64),cursor,wait,include_text:bool},[],STATUS),
-  control('luma.stop','Stop','Stop one of your own runs, or withdraw a request that still waits.',STATUS),
-
-  keyed('luma.ask','Ask Luma','Ask Luma in words, or follow up in a chat.',
-    {text:bytes(61440),chat:id,machine:id,references,answer_only:bool,local_only:bool,wait},['text'],
-    {effect:'execute',review:PRESS,timeoutMs:600000,cancel:'relay-stop',proof:[],size:'large',limit:'model',
-      door:{...ALL,hosted:'no-private-retrieval'},freeText:['text'],exposure:CONTROL}),
-  keyed('luma.steer','Steer',
-    'Add guidance to your own run, or choose one listed item. Guidance on a run the owner had to approve is kept and shown, not used.',
-    {operation:id,text:bytes(12288),question:id,choice:id},['operation'],
-    {effect:'execute',target:'run',limit:'model',freeText:['text'],exposure:CONTROL}),
-  control('luma.pause','Pause','Pause one of your own runs.'),
-  control('luma.continue','Continue','Lift a pause that this connection set.'),
-  ...chats('chats.list','List chats','List chats that this connection may read.',{cursor,limit:int(1,50)},[]),
-  ...chats('chats.read','Read a chat','Read one chat that this connection may read.',{chat:id,cursor,limit:int(1,50)},['chat'],{target:'chat'}),
-  row('files.list','List files','List the files of one of your chats.',{chat:id,cursor},['chat'],{target:'chat'}),
-  row('files.read','Read a file','Read a range of a file in one of your chats.',
-    {chat:id,file:id,from:position,to:position},['chat','file'],{target:'file'}),
-  row('files.search','Search files','Search the files of one of your chats.',
-    {chat:id,text:chars(200),cursor},['chat','text'],{target:'chat'}),
-  keyed('files.write','Save a file','Save a text file in one of your chats.',
-    {chat:id,name:chars(120),content:bytes(61440)},['chat','name','content'],
-    {effect:'commit',target:'chat',size:'large',freeText:['name','content']}),
-  keyed('files.edit','Edit a file','Replace one passage of a file in your chat.',
-    {chat:id,file:id,revision,find:bytes(4096),replace:bytes(12288)},['chat','file','revision','find','replace'],
-    {effect:'commit',target:'file',size:'large',freeText:['find','replace']}),
-  row('files.verify','Verify a file','Compare a file of your chat with a SHA-256 digest.',
-    {chat:id,file:id,sha256:{type:'string',minLength:64,maxLength:64,pattern:'^[0-9a-f]{64}$'}},['chat','file','sha256'],{target:'file'}),
-  row('math.calculate','Calculate','Calculate one arithmetic expression.',{expression:chars(1000)},['expression']),
-  row('data.query','Query a table','Filter and sort a CSV or JSON table in one of your chats.',
-    {chat:id,file:id,columns:list(chars(120),32),
-      filters:list(object({column:chars(120),op:oneWord(['eq','ne','lt','lte','gt','gte','contains']),value},['column','op','value']),16),
-      sort:object({column:chars(120),descending:bool},['column']),limit:int(1,500)},['chat','file'],{target:'file'}),
-
-  ...[['machines.inspect','Machines',{}],
-    ['machines.inspect.providers','Providers on machines',{second:'tasks:run',door:LOCAL}]].map(([name,title,over])=>
-    row(name,title,'See granted machines: name, online state and action types.',
-      {machine:id,cursor},[],{...machines,target:'machine',family:'machines_inspect',door:{...ALL,hosted:'name-state-actions'},...over})),
-  row('apps.search','Find apps','Find apps on a granted machine.',
-    {machine:id,text:chars(80),cursor},['machine'],{...machines,target:'machine',door:LOCAL}),
-  row('shortcuts.list','List Shortcuts','List the Shortcuts of a granted Mac.',
-    {machine:id,cursor},['machine'],{...machines,target:'machine',door:LOCAL}),
-
-  device('timer','Start a timer',{seconds:int(1,86400)},['seconds'],onPhone),
-  device('launch','Open an app',app,['app']),
-  device('volume','Set the volume',{level:int(0,100)},['level']),
-  device('window','Position a window',{position:oneWord(['left','right','maximize','center'])},['position']),
-  device('open_url','Open a link',address,['address'],onPhone),
-  device('browse','Open a link in a browser',{...app,...address},['app','address']),
-  device('maps','Search Maps',text,['text'],onPhone),
-  device('clipboard','Copy to the clipboard',text,['text'],onPhone),
-  device('reminder','Add a reminder',text,['text'],{executors:['phone']}),
-  device('shortcut','Run a Shortcut',{name:chars(120)},['name'],{door:LOCAL}),
-  device('ask_ai',"Ask the phone's own AI",text,['text'],{executors:['phone'],door:LOCAL,limit:'model'}),
-  device('session','Create an empty tmux session',{name:chars(120)},[],{door:LOCAL}),
-  device('note','Save a device note',text,['text'],{...onPhone,review:{connection:'person',owner:'today'},
-    exposure:{agent:'person',models:'owner-turns',reason:'Not for an agent: it uses notes_draft (plan 12, Inventory).'}}),
-
-  keyed('tasks.run','Run a machine task','Give a whole task to a provider on one machine. It is a shell as that user.',
-    {machine:id,provider:id,goal:bytes(61440),references,model:chars(120),effort:chars(32),mode:chars(32),wait},['machine','provider','goal'],
-    {effect:'execute',scope:'tasks:run',target:'machine',executors:['provider'],review:ASKED,timeoutMs:600000,cancel:'relay-stop',
-      proof:['reported_by_provider','dispatched'],size:'large',limit:'model',door:LOCAL,freeText:['goal']}),
-
-  row('notes.search','Search notes',"Search the owner's notes.",{text:chars(200),cursor},['text'],notes),
-  row('notes.read','Read a note',"Read one of the owner's notes.",
-    {note:id,revision,from:position,to:position},['note'],{...notes,target:'note'}),
-  row('diagrams.query','Query a diagram','Follow the nodes and edges of a diagram in a note.',
-    {note:id,diagram:id,revision,query:oneWord(['find','after','before','branches','path','reachable']),
-      node:id,to:id,label:chars(200),cursor},['note','query'],{...notes,target:'note'}),
-  draft('notes.draft.new','Draft a new note',{title:chars(200),content:bytes(61440)},['title'],
-    {door:{...ALL,hosted:'yes'},freeText:['title','content']}),
-  draft('notes.draft.change','Draft a change',{note:id,base_revision:revision,content:bytes(61440),changes:list(change,64)},
-    ['note','base_revision'],{door:LOCAL,freeText:['content','changes']}),
-  keyed('notes.save','Save a draft','Save a draft that the owner approves on its Review changes card.',
-    {draft:id},['draft'],{effect:'commit',scope:'notes:write',target:'draft',review:PRESS,door:LOCAL}),
-  row('media.read','Read media','Read the transcript of a recording by range.',
-    {media:id,from:position,to:position},['media'],{scope:'media:read',target:'media',door:LOCAL}),
-  keyed('web.read','Read a web page','Read one public https page. No query is allowed. A host in other letters is given in its xn-- form.',
-    {address:chars(495)},['address'],{version:4,scope:'web:read',target:'address',review:PRESS,timeoutMs:30000,freeText:['address']}),
-
-  row('automations.list','List workflows','List workflows, goals and schedules.',{cursor},[],automation('automation:read')),
-  row('automations.read','Read a workflow','Read one workflow, goal or schedule.',
-    {automation:id,revision},['automation'],{...automation('automation:read'),target:'automation'}),
-  keyed('automations.draft','Draft a workflow','Draft a workflow. It starts nothing and saves nothing.',
-    {name:chars(120),steps:list(object({title:chars(200),instructions:bytes(12288),machine:id,provider:id},
-      ['title','instructions','machine','provider']),32),automation:id,base_revision:revision},['name','steps'],
-    {...automation('automation:draft'),effect:'draft',target:'automation',size:'large',freeText:['name','steps']}),
-  row('automations.check','Check a workflow','Dry run a workflow or a draft. It uses no network, machine or paid model.',
-    {automation:id,draft:id},[],{...automation('automation:draft'),target:'automation'}),
-  keyed('automations.run','Run a workflow','Start a named workflow or goal at the revision that was granted.',
-    {automation:id,revision,input:list(object({name:chars(120),value},['name','value']),16)},['automation','revision'],
-    {...automation('automation:run'),effect:'execute',target:'automation',review:ASKED,timeoutMs:600000,cancel:'relay-stop',
-      freeText:['input']}),
-  row('universe.search','Search Universes','Search the named Universes. Restricted entries are never returned.',
-    {universe:id,text:chars(200),kind:chars(64),limit:int(1,20),cursor},['text'],{scope:'universe:read',door:LOCAL}),
-  row('universe.read','Read a Universe entry','Read one entry of a named Universe.',
-    {universe:id,entry:id,revision},['universe','entry'],{scope:'universe:read',target:'universe-entry',door:LOCAL}),
-
-  // No tool: the owner takes a commit back from the app or the portal.
-  row('notes.undo','Undo a saved change','Put the earlier body of a note back as a new revision.',
-    {note:id,revision,operation:id},['note','revision','operation'],
-    {effect:'commit',scope:'notes:write',target:'note',retry:'keyed',cancel:'before-effect',door:LOCAL,
-      review:{connection:'person',owner:'none'},
-      exposure:{agent:'person',models:'none',reason:'Only the owner takes a commit back.'}})
-])
+// Rows without input fields (Contract 5.4). Every action that a model is offered takes an input.
+export const openRows=rows=>rows.filter(row=>row.exposure.models!=='none' && !Object.keys(row.input.properties).length)
+  .map(row=>row.id)
 
 // Contract R: "a field rule that a flat schema cannot say". The fields of an action have no place for
 // the name, so it stands beside them. Each answers the field at fault, or null.
