@@ -52,7 +52,7 @@ const expected={
   context:{build:2,lookUp:2,trace:2},
   routes:{choose:1,changed:2},
   turns:{first:2,run:2},
-  machine:{prepare:2,dispatch:2,follow:3,stop:2},
+  machine:{inspect:2,prepare:2,dispatch:2,follow:3,stop:2},
   bridge:{open:1,find:2,close:2},
   scheduler:{next:2,compile:1,child:2},
   control:{steer:2,pause:2,continue:2,withdraw:2,recover:1,open:1},
@@ -303,7 +303,8 @@ async function walk(world){
   assert.equal(ports.presence.check({via:'app'}).ok,true)
   assert.equal(typeof ports.authority.epoch(),'number')
   assert.deepEqual(ports.authority.revocations(),[])
-  has(ports.catalogue.machine(ports.machineId),'hosts shared class account online')
+  has(ports.catalogue.machine(ports.machineId),'hosts shared class account online name platform load actions sessions seenAt')
+  assert.deepEqual(ports.catalogue.list(),[ports.machineId])
   await ports.catalogue.refresh(ports.machineId)
   has(await ports.web.fetch('https://example.invalid/'),'ok text bytes sha at')
 

@@ -1361,10 +1361,17 @@ export function createEngine({ports,parts}){
   }
 
   // ------------------------------------------------------------------ a typed read
+  // Contract M, MACHINES: the machines a grant names are read from the machine part, every other row from the products.
+  function readItems(at,checked,row,input,by){
+    if(row.family==='machines_inspect')
+      return parts.machine.inspect(at,{action:row.id,input,requester:by,rights:checked.rights,via:checked.admission.via})
+    return products.read(at,{action:row.id,input,target:checked.target,requester:by,choice:null,
+      allowed:item=>isolation.mayRead(at,by,item,[])===true})
+  }
+
   function readNow(at,w,checked,row,input,by){
     const operation=checked.operation
-    const read=products.read(at,{action:row.id,input,target:checked.target,requester:by,choice:null,
-      allowed:item=>isolation.mayRead(at,by,item,[])===true})
+    const read=readItems(at,checked,row,input,by)
     if(!read.ok) return refusalOf(read)
     const source=read.data[0]?.source
     const receipt={v:contractVersion,id:newId('rcpt_'),operation,action:row.id,version:row.version,target:checked.target,
@@ -1383,8 +1390,7 @@ export function createEngine({ports,parts}){
 
   // A read step: one unflushed append with its receipt. It is not required and takes no reservation.
   function readStep(at,w,checked,row,input,by,run,index){
-    const read=products.read(at,{action:row.id,input,target:checked.target,requester:by,choice:null,
-      allowed:item=>isolation.mayRead(at,by,item,[])===true})
+    const read=readItems(at,checked,row,input,by)
     if(!read.ok) return refusal(read.code)
     const source=read.data[0]?.source
     const receipt={v:contractVersion,id:newId('rcpt_'),operation:checked.operation,action:row.id,version:row.version,
