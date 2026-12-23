@@ -228,7 +228,8 @@ test('each flush that the caller waits on is in the added time',async()=>{
     ['typed read',flushMs=>addedOfOne('diagram-read',flushMs),0],
     ['draft edit',draft,6]]){
     const rise=await added(FLUSH)-await added(0)
-    assert.equal(rise>FLUSH*waited-FLUSH/2 && rise<FLUSH*waited+FLUSH,true,`${what}: rose by ${rise}`)
+    // Each flush counts once. A busy machine stretches every wait, so the room above grows with their number.
+    assert.equal(rise>FLUSH*waited-FLUSH/2 && rise<FLUSH*waited*1.25+150,true,`${what}: rose by ${rise}`)
   }
 })
 

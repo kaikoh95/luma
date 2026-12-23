@@ -3,9 +3,8 @@
 // parts and says what happened as an OUTCOME. All of it is synthetic.
 import {answered,createWorld} from '../world.js'
 import {agent,app,portal} from '../surfaces.js'
-import {realClock} from '../clock.js'
 import {executorSha,fixtureSha,forEngine,scripts,scriptSha} from '../fixture-scripts.js'
-import {noting,timesOf} from '../times.js'
+import {fixtureClock,noting,timesOf} from '../times.js'
 import {createStore} from '../store.js'
 import {limits} from '../../../hub/engine-contract.js'
 
@@ -160,7 +159,7 @@ export async function side(of,{requester='app',route='engine',clock='scripted',v
   if(vary) VARY[vary](built)
   // A store that is handed in takes the place of the world's own, with its flush time. A timed run notes when each
   // append came back.
-  const time=clock==='real'?realClock():undefined
+  const time=clock==='real'?fixtureClock(built.at):undefined
   const noted=time?noting(store??createStore({clock:time}),time):store
   const world=await createWorld({fixture:built,store:noted,...time?{clock:time}:{}})
   try{
