@@ -26,8 +26,8 @@ A pass is taken from a clean checkout, on mains power, with Low Power Mode off a
 The three passes are of one commit. They are copied into `results/step-1/` as `<commit>-1.json` to `<commit>-3.json`
 after the last one, because a new file in the checkout would change the next pass.
 
-A later change to `tests/baseline/*.js`, or to a product file in `hub/`, `web/` or `site/`, voids all three passes. The
-step's branch is merged with merge commits only, without squash or rebase, so the named commit stays reachable.
+Until step 1 is merged, a later change to `tests/baseline/*.js`, or to a product file in `hub/`, `web/` or `site/`, voids
+all three passes. The step's branch is merged with merge commits only, without squash or rebase, so the named commit stays reachable.
 
 The passes stand side by side. None is averaged, pooled or picked. Each record holds the load before and after its pass.
 
@@ -159,8 +159,9 @@ A key that met a save is in the series with overlap `save`, also when it met a s
 state read is in `poll`, the rest in `none`, and `any` holds them all. In `typing-in-save` the unslowed pages send one
 key right after the save shortcut, at most 40 times, and the slowed portal types while the label reads Saving.
 
-**Saving.** Each case saves 50 times after two warm-up saves, by autosave or by the shortcut, with the small and, on the
-unslowed pages, the large store. Saves on the portal start at least 1.5 s apart.
+**Saving.** Each case saves 50 times after two warm-up saves. Autosave and the shortcut are both measured with the small
+store on the unslowed pages. The large store and the two slowed profiles are measured with the shortcut only. Saves on
+the portal start at least 1.5 s apart.
 
 - `save-wait-ms` (autosave only) runs from the key to the Saving label, `save-round-trip-ms` from that label to the next
   one, and `save-total-ms` from the key or the shortcut to that next label.
