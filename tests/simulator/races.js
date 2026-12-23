@@ -63,7 +63,7 @@ export async function scene(kind,{faults,store,clock}={}){
     faults:faults??[]}
   const owner=surfaces.app(deps)
   const client=requester==='agent'
-    ?surfaces.agent({...deps,label:'atlas',ownerPress:owner,channel:{deviceClass:'hub'}},
+    ?surfaces.agent({...deps,label:'atlas',ownerPress:owner},
       {codec:world.parts.codec&&(await import('../../hub/connector-mcp.js')),
         launcher:await import('../../hub/luma-mcp.js'),channel:await import('../../hub/connector-channel.js')})
     :owner
