@@ -2,7 +2,8 @@ import AppKit
 import Foundation
 
 enum LocalServer {
-    static let origin = URL(string: "http://127.0.0.1:9043/")!
+    // A variable only so that a test can use a free port. Nothing else sets it.
+    static var origin = URL(string: "http://127.0.0.1:9043/")!
     static func linked(_ url: URL?) -> Bool {
         guard owns(url), let path = url?.path else { return false }
         return path == "/linked" || path.hasPrefix("/linked/")
@@ -19,8 +20,27 @@ struct StartupError: Error, LocalizedError {
     init(_ message: String) { errorDescription = message }
 }
 
+/// The card of one press, as the hub gives it.
+struct PressCard: Decodable, Equatable {
+    struct Line: Decodable, Equatable {
+        let label: String
+        let text: String
+    }
+    let handoff, digest, title: String
+    let label: String?
+    let lines: [Line]
+    let files: [String]
+}
+
 @MainActor
-final class Hub {
+protocol PressHub: AnyObject {
+    var ready: Bool { get }
+    func pressCard(_ handoff: String) async throws -> PressCard
+    func press(_ card: PressCard, approve: Bool) throws
+}
+
+@MainActor
+final class Hub: PressHub {
     /// Only the aggregate setup hints from the existing approval poll reach
     /// the permission guide. It has no account identifiers or control API.
     struct SetupStatus: Equatable {
@@ -93,8 +113,12 @@ final class Hub {
             throw StartupError("Can’t locate the hub. Keep the development app in mac/bin, or build with --bundle.")
         }
         process.currentDirectoryURL = root
-        process.arguments = [script.path]
+        // Without the flag another program of the same user can open the hub's
+        // debugger with a signal, and then a press proves nothing.
+        process.arguments = ["--disable-sigusr1", script.path]
         process.standardInput = parentPipe
+        // A press into a hub that has gone must fail, not end the app.
+        _ = fcntl(parentPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         process.environment = [
@@ -180,6 +204,24 @@ final class Hub {
     }
     func acknowledgeIndicator(_ id: String) async throws {
         _ = try await hostData("indicator", body: JSONEncoder().encode(["id": id]))
+    }
+
+    func pressCard(_ handoff: String) async throws -> PressCard {
+        try JSONDecoder().decode(PressCard.self, from: await hostData("card/" + handoff))
+    }
+
+    /// The pipe to the hub that the app started is the proof of the owner.
+    /// The caller has asked macOS first. Nothing here is logged.
+    func press(_ card: PressCard, approve: Bool) throws {
+        struct Press: Encodable {
+            let type, handoff, digest, decision: String
+            let shown: [String]
+        }
+        guard ready, process.isRunning else { throw StartupError("Hub unavailable.") }
+        var line = try JSONEncoder().encode(Press(type: "press", handoff: card.handoff, digest: card.digest,
+                                                  decision: approve ? "approve" : "decline", shown: card.files))
+        line.append(0x0A)
+        try parentPipe.fileHandleForWriting.write(contentsOf: line)
     }
 
     // Local app tasks require the native-only proof, never the dashboard bearer alone.
