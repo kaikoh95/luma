@@ -29,16 +29,13 @@ async function scratchRoot (t) {
   return root
 }
 
-// The whole profile of s5a-imports. Its clip is made new, so that no retention of today takes it on a later day,
-// and one made-up value is put into today's form.
+// The whole profile of s5a-imports. Its clip is made new, so that no retention of today takes it on a later day.
 async function profile (t) {
   const root=await scratchRoot(t), from=join(root, 'today')
   await mkdir(from)
   await makeProfile(from, {whole:true})
   const path=join(from, 'luma.json'), data=JSON.parse(await readFile(path, 'utf8'))
   data.clips[0].createdAt=new Date().toISOString()
-  // The profile has an object here. Today keeps pairs, and its start does not load anything else.
-  data.linkAttempts=Object.entries(data.linkAttempts)
   await writeFile(path, JSON.stringify(data))
   return {root, from, data}
 }

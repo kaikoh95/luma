@@ -55,7 +55,7 @@ async function whole (dir, data) {
     featureRoutes:{'made-up':{model:'made-up'}}, chatRoute:{model:'made-up'}, noteWriter:'made-up',
     noteWriterPreference:{model:'made-up'}, beams:[{id:'made-up-beam', name:'A made-up beam'}], beamDefault:'made-up-beam',
     screenLink:{'made-up':true}, screenLinkTrust:{'made-up':true}, terminalLink:{'made-up':true},
-    linkAttempts:{'made-up':1}
+    linkAttempts:[['made-up',1]]
   })
   Object.assign(data.cloud, {machineId:'made-up-machine', origin:'https://luma.invalid', signedOut:true})
 }
