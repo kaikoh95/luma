@@ -578,6 +578,16 @@ checks['owner-in-connection-chat']=async tools=>{
   const reply=await o.on(o.app.ask({text:'yes',chat}))
   results.push(reply)
   assert.equal(reply.problem,'unsupported','the owner is told to continue in their own chat')
+  const fromPortal=await o.on(o.portal.ask({text:'yes',chat}))
+  assert.equal(fromPortal.problem,'unsupported','the portal hears the same')
+  const phone={via:'device',account:fixture.accounts[0],constellation:fixture.constellation,
+    workspace:fixture.workspaces[0].id,machine:fixture.machines.find(machine=>machine.class==='phone').id,
+    deviceClass:'phone',shares:0,label:null,handle:null,capability:null,peer:null,insideRun:false,proof:null}
+  const fromPhone=await o.on(o.world.contract.start({channel:phone,requester:o.world.stamp(phone).requester,
+    signal:new AbortController().signal,input:{action:'luma.ask',input:{text:'yes',chat},key:randomUUID(),
+      separateFrom:null,wait:20000,base:null,deadline:null,minted:false,review:false,tell:'client'}}))
+  assert.equal(fromPhone.problem,'not_found','a phone is told nothing of the chat')
+  results.push(fromPortal,fromPhone)
   await o.world.clock.advance(20000)
   console.log('owner-in-connection-chat',JSON.stringify({before,at,after:counts(o),reply:[reply.state,reply.problem],
     runs:[runs,o.view().chat(chat).runs.length],machines:o.world.machines.counts()}))
