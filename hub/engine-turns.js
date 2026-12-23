@@ -278,6 +278,11 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
             input:handOver?{machine:input.machine,provider:input.provider,goal:input.goal}:input,
             callId:spec.call,place,...review})
           tainted||=foreign(result.data)
+          // Nobody knows whether it happened, so no call may build on it. A reconcile takes the turn from here. A use can
+          // answer done and leave another step unknown, as a draft does whose commit is lost. The run itself reads
+          // running while the turn's own step does.
+          if(result.state==='unknown' || view().steps(RUN.id).some(step=>step.state==='unknown'))
+            return end('unknown',result.problem??'unknown_outcome')
           if(result.state==='waiting') return end('waiting',null)
           // A machine run is the turn's answer: nothing is called about it.
           if(handOver) return ['done','reported'].includes(result.state)?end('done',null):end(result.state,result.problem)
