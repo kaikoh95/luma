@@ -80,7 +80,7 @@ test('a loaded part with a wrong name or argument fails',async()=>{
 
 const channelOf=(built,requester)=>({
   via:requester==='agent'?'local':requester,account:built.accounts[0],constellation:built.constellation,
-  workspace:built.workspaces[0].id,machine:built.coordinator,deviceClass:requester==='portal'?'web':'desktop',shares:0,
+  workspace:built.workspaces[0].id,machine:built.coordinator,deviceClass:{app:'desktop',portal:'web',agent:'hub'}[requester],shares:0,
   label:requester==='agent'?'atlas':null,handle:requester==='portal'?'pairing-synthetic':null,capability:null,
   peer:{pid:4242,path:'/synthetic'},insideRun:false,
   proof:requester==='app'?'os-prompt':requester==='portal'?'passport-session':null})
@@ -260,6 +260,19 @@ test('after a restart the old engine writes and counts nothing',async()=>{
   await joined.close()
 })
 
+test('a frozen port is guarded and counted like any other',async()=>{
+  const counting=countingEngine()
+  const port=Object.freeze({read:()=>'read',item:()=>null})
+  const joined=await world({modules:{'hub/engine.js':counting.module,'tests/simulator/products.js':{products:()=>port}}})
+  const [{ports}]=counting.made
+  assert.equal(ports.products.read(),'read')
+  assert.equal(joined.report().reads,1)
+  await joined.restart({crash:true})
+  assert.equal(ports.products.read(),undefined)
+  assert.equal(joined.report().reads,1)
+  await joined.close()
+})
+
 test('a surface sends its kept message to the new engine',async()=>{
   const counting=countingEngine()
   const joined=await world({modules:{'hub/engine.js':counting.module,'hub/connector.js':passing}})
@@ -283,17 +296,24 @@ test('a surface sends its kept message to the new engine',async()=>{
 test('a copy is a restore, an upgrade or a backup',async()=>{
   // Access in its place, to see what a restore asks of it.
   const asked=[]
-  const access={createAccess:()=>({change(view,change){
-    asked.push([change.op,change.by,change.id])
-    return {ok:true,entries:[{type:'connection',record:view.connection(change.id)}]}
-  }})}
+  const access={createAccess:()=>({
+    set(view,{name,value}){
+      asked.push(['set',name,value])
+      return {ok:true,entries:[{type:'setting',name,value}]}
+    },
+    change(view,change){
+      asked.push([change.op,change.by,change.id])
+      return {ok:true,entries:[{type:'connection',record:view.connection(change.id)}]}
+    }
+  })}
   const built=greeting()
   const ended={...built.connections[1],id:'conn_'+'e'.repeat(32),base:'ended'}
   const joined=await createWorld({fixture:{...built,connections:[...built.connections,ended]},
     modules:{'hub/connections.js':access}})
   const holds=built.connections.map(record=>['restore','backup',record.id])
-  // what each leaves behind: the Connections setting, and what it asked of access (plan 12, 267 and 354)
-  for(const [as,setting,changes] of [['restore',false,holds],['upgrade',false,[]],['backup',true,[]]]){
+  // what each leaves behind: the Connections setting, and what it asked of access (Contract V)
+  const off=['set','connections',false]
+  for(const [as,setting,changes] of [['restore',false,[off,...holds]],['upgrade',false,[off]],['backup',true,[]]]){
     asked.length=0
     const copy=await joined.copy(as)
     assert.notEqual(copy.store,joined.store,as)
@@ -308,6 +328,39 @@ test('a copy is a restore, an upgrade or a backup',async()=>{
   }
   await assert.rejects(joined.copy('clone'),/restore, upgrade or backup/)
   await joined.close()
+})
+
+test('machines and models share one fault player, and each machine gets the scripts of the fixture',async()=>{
+  const made=[], given={}
+  const player=rows=>{ made.push(rows); return {play:()=>null,used:()=>[]} }
+  const modules={
+    'tests/simulator/evidence.js':{player},
+    'tests/simulator/machines.js':{machines:(list,options)=>{
+      given.list=list
+      given.machines=options
+      return {link:{send:async()=>({ok:true})},catalogue:{},counts:()=>({effects:0,launches:0,byOperation:{}})}
+    }},
+    'tests/simulator/models.js':{models:(script,options)=>{ given.models=options; return {kept:()=>null} }},
+    'tests/simulator/web.js':{web:(pages,options)=>{ given.web=options; return {} },presence:()=>({}),
+      authority:()=>({epoch:()=>7,revocations:()=>[]})}
+  }
+  const built=forEngine('machine-run','app')
+  const joined=await createWorld({fixture:built,modules})
+  assert.deepEqual(made,[built.faults])
+  assert.equal(given.machines.schedule,given.models.schedule)
+  assert.equal(given.models.clock,joined.clock)
+  assert.equal(given.web.clock,joined.clock)
+  for(const [at,machine] of given.list.entries())
+    assert.deepEqual(machine.script,{...built.machines[at].script,provider:built.provider,effects:built.effects})
+  await joined.close()
+  // a player that is handed in is the one that both get
+  const handed={play:()=>null,used:()=>[]}
+  made.length=0
+  const other=await createWorld({fixture:built,faults:handed,modules})
+  assert.deepEqual(made,[])
+  assert.equal(given.machines.schedule,handed)
+  assert.equal(given.models.schedule,handed)
+  await other.close()
 })
 
 test("the fixture's own canonical form equals the engine's",()=>{

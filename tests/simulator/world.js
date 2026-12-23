@@ -66,15 +66,25 @@ async function load(modules){
     else if(await read('tests/simulator/'+own+'.js')) throw new Error('tests/simulator/'+own+'.js has no '+name)
     else open.push(port)
   }
+  // What plays a fault schedule. It is no port, so open() does not name it.
+  const evidence=await read('tests/simulator/evidence.js')
+  if(evidence && typeof evidence.player!=='function') throw new Error('tests/simulator/evidence.js has no player')
   const today=await read('hub/action-rows-today.js')
   const tools=await read('hub/connector-tools.js')
-  return {open,parts,ports,rows:[...registryModule.toolRows,...today?.todayRows??[]],tools}
+  return {open,parts,ports,player:evidence?.player,rows:[...registryModule.toolRows,...today?.todayRows??[]],tools}
 }
 
 const never=()=>new Promise(()=>{})
 // What a port of an engine that was shut answers, where the call expects something to wait for.
 const DEAD={'clock.sleep':never,'clock.every':()=>()=>{},'link.send':never,'web.fetch':never,
   'catalogue.refresh':never,'models.call':()=>({[Symbol.asyncIterator]:()=>({next:never})})}
+
+// An object seen through wrap, function by function. The proxy stands over an empty object and not over the port:
+// a port may be frozen, and a proxy may not answer anything else for a frozen property of its own target.
+const view=(object,wrap)=>new Proxy({},{get(empty,key){
+  const value=object[key]
+  return typeof value==='function'?wrap(value,key):value
+}})
 
 // A port as one engine sees it. Once the engine's door is shut it answers nothing and counts nothing, and so does a
 // call that was still on its way.
@@ -88,15 +98,11 @@ function guard(name,port,door,count){
       return {next:()=>door.shut?never():held(from.next()),return:async given=>await from.return?.(given)??{done:true}}
     }}
   }
-  return new Proxy(port,{get(target,key){
-    const fn=Reflect.get(target,key)
-    if(typeof fn!=='function') return fn
-    return (...args)=>{
-      if(door.shut) return DEAD[name+'.'+key]?.()
-      count(name+'.'+key,args)
-      return held(fn.apply(target,args))
-    }
-  }})
+  return view(port,(fn,key)=>(...args)=>{
+    if(door.shut) return DEAD[name+'.'+key]?.()
+    count(name+'.'+key,args)
+    return held(fn.apply(port,args))
+  })
 }
 
 export async function createWorld({fixture,faults=fixture.faults,epoch=fixture.epoch,connections=true,store,clock,
@@ -112,9 +118,11 @@ async function build(options,loaded,kit){
   if(!kit){
     const stand=doubles({lib:{contract:contractWords,identity,operations:operationsModule,registry:registryModule}})
     for(let at=1;at<epoch;at++) stand.ports.authority.raise()
-    kit={stand,random:makers.random?.(1)??stand.ports.random}
+    // One player for the machines and the models, or the one that was handed in as faults.
+    const schedule=Array.isArray(faults)?loaded.player?.(faults)??faults:faults
+    kit={stand,random:makers.random?.(1)??stand.ports.random,schedule}
   }
-  const {stand,random}=kit
+  const {stand,random,schedule}=kit
   const clock=options.clock??makers.clock?.({at:fixture.at})??stand.ports.clock.skew(fixture.at-stand.ports.clock.now())
   const newId=prefix=>identity.newId(prefix,random)
   const secret=Buffer.from(fixture.secret,'utf8')
@@ -126,11 +134,13 @@ async function build(options,loaded,kit){
     return stamped.ok?toolCall({channel,requester:stamped.requester,tool,input,signal:new AbortController().signal})
       :refusal(stamped.code)
   }
-  const machines=makers.link?makers.link(fixture.machines,
-    {clock,schedule:faults,executor:createExecutor,limits,epoch,bridgeCall}):null
-  const models=makers.models?.(fixture.model)??stand.ports.models
+  const script={provider:fixture.provider,effects:fixture.effects}
+  const machines=makers.link?makers.link(
+    fixture.machines.map(machine=>({...machine,script:{...machine.script,...script}})),
+    {clock,schedule,executor:createExecutor,limits,epoch,bridgeCall}):null
+  const models=makers.models?.(fixture.model,{clock,schedule})??stand.ports.models
   const products=makers.products?.({clock,flushes:false})??stand.ports.products
-  const web=makers.web?.(fixture.pages)??stand.ports.web
+  const web=makers.web?.(fixture.pages,{clock})??stand.ports.web
   const presence=makers.presence?.()??stand.ports.presence
   const authority=makers.authority?.({epoch,revocations:[]})??stand.ports.authority
   const link=machines?.link??stand.ports.link
@@ -138,7 +148,9 @@ async function build(options,loaded,kit){
 
   await seed(store,clock,fixture,connections)
   const since={...store.counts(),length:store.bytes().length}
-  if(!options.store) for(const row of faults.filter(row=>row.hop==='hub-store'))
+  // The store plays its own rows. A player that was handed in names none, so they are the fixture's then.
+  const rows=Array.isArray(faults)?faults:fixture.faults
+  if(!options.store) for(const row of rows.filter(row=>row.hop==='hub-store'))
     store.fault({at:row.nth,holds:row.holds,when:HOW[row.what]})
 
   const counted={modelCalls:0,reads:0,probes:0}
@@ -164,15 +176,11 @@ async function build(options,loaded,kit){
       catalogue:see('catalogue',catalogue),presence:see('presence',presence),authority:see('authority',authority)}
     const {clock:time}=ports
     // What context takes from products is a read, but for a Universe row, which holds the standing guidance.
-    const forContext=new Proxy(ports.products,{get(target,key){
-      const fn=target[key]
-      if(key!=='item') return fn
-      return (view,wanted)=>{
-        const row=fn(view,wanted)
-        if(!door.shut && row && row.kind!=='universe') counted.reads++
-        return row
-      }
-    }})
+    const forContext=view(ports.products,(fn,key)=>key!=='item'?fn:(held,wanted)=>{
+      const row=fn(held,wanted)
+      if(!door.shut && row && row.kind!=='universe') counted.reads++
+      return row
+    })
 
     const parts={}
     const part=(key,make)=>{
@@ -299,19 +307,21 @@ async function build(options,loaded,kit){
   }
 }
 
-// The world is the simulated restore and upgrade, so it writes what they leave behind (plan 12, 267 and 354): the
-// Connections setting is off after both, and each connection that had not ended stands restored. A backup is as taken.
+// The world is the simulated restore and upgrade, so it writes what they leave behind (Contract V): the Connections
+// setting is off after both, and each connection that had not ended is held by the backup. A backup is as taken.
 async function leftBehind({journal,access},as,fixture){
   if(as==='backup') return
   const head=headOf(fixture)
   await journal.transact(view=>{
     const restored=as==='restore'?view.connections().filter(record=>record.base!=='ended'):[]
-    const entries=restored.flatMap(({id})=>{
-      const changed=access.change(view,{op:'restore',id,record:null,by:'backup',reason:null,confirmed:null})
-      if(!changed.ok) throw new Error('a restore was refused: '+changed.code)
-      return changed.entries.map(entry=>({...head,...entry}))
-    })
-    return {entries:[...entries,{...head,type:'setting',name:'connections',value:false}]}
+    const answers=[
+      access.set(view,{name:'connections',value:false,confirmed:null}),
+      ...restored.map(({id})=>access.change(view,
+        {op:'restore',id,record:null,by:'backup',reason:null,confirmed:null}))
+    ]
+    const refused=answers.find(answer=>!answer.ok)
+    if(refused) throw new Error('a '+as+' was refused: '+refused.code)
+    return {entries:answers.flatMap(answer=>answer.entries).map(entry=>({...head,...entry}))}
   },{flush:true,lane:'owner'})
 }
 
