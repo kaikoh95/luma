@@ -44,10 +44,10 @@ export function createLimits({clock,limits,newId}){
     return times
   }
 
-  // Every connection on the machine of this one: the records that share its door and device.
+  // Every connection on the machine of this one: the records that share its door and device. A hosted one has none.
   const machineOf=(view,actor)=>{
     const mine=view.connection(actor.slice('connection:'.length))
-    if(!mine) return [actor]
+    if(!mine || mine.door==='hosted') return [actor]
     return view.connections().filter(other=>other.door===mine.door && other.device===mine.device)
       .map(other=>'connection:'+other.id)
   }

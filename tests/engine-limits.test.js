@@ -17,7 +17,8 @@ const account='acct-1', machine='m-1'
 const ref=(id,at=machine)=>({kind:'connection',id,account,machine:at,grant:1,origin:{connection:id,grant:1}})
 const ownerRef={kind:'coordinator',id:'m-0',account,machine:'m-0',grant:'none',origin:'none'}
 const record=(id,device='none',door='local')=>({v:1,id,account,confirmedBy:account,constellation:'c-1',door,device,
-  label:'synthetic',reportedName:'synthetic',scopes:[],registryRevision:1,grantRevision:1,limits:{},switches:{},
+  label:'synthetic',reportedName:'synthetic',scopes:[],registryRevision:1,grantRevision:1,limits:{},switches:{version:1,reasoning_start:'press',task_and_workflow_start:'press',device_action:'press',
+    own_note_save:'press',web_address:'press'},
   approved:{by:account,at:1,surface:'app'},lastUse:1,base:'active',holds:[]})
 
 function world(){
@@ -231,6 +232,14 @@ test('drafts are counted while they are open', async()=>{
   assert.equal(w.fits(a,{drafts:1}).ok,true)
   assert.equal(w.fits(a,{draftBytes:caps.drafts.bytes-190}).ok,true)
   assert.deepEqual(w.fits(a,{draftBytes:caps.drafts.bytes-189}),refused('budget_reached'))
+})
+
+test('a hosted connection has no machine, so only it and all connections are counted', async()=>{
+  const w=world(), a=ref('conn_a','none'), b=ref('conn_b','none')
+  await w.put(record('conn_a','none','hosted')); await w.put(record('conn_b','none','hosted'))
+  for(let n=0;n<caps.drafts.open;n++) await draftIn(w,a,n,10)
+  assert.equal(w.fits(a,{drafts:1}).ok,false)
+  assert.equal(w.fits(b,{drafts:1}).ok,true)
 })
 
 const card=(w,from,n,body={})=>{
