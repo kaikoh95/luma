@@ -1972,6 +1972,10 @@ test('the figures of a second attempt count that attempt\'s launch alone',async(
   assert.equal(settledRows(w,w.started.ids.run).find(e=>e.reservation==='resv_again').used.dispatches,1)
 })
 
+// A schedule of the owner, as the door of the scheduler makes it.
+const scheduled=contract.requester({kind:'schedule',id:'schedule_1',account:{id:account,standing:'owner'},constellation,
+  workspace,machine,grant:'none',origin:'none',author:app.author})
+
 // The engine over the real gate, handoffs and cards: what a card pinned is judged by them.
 function guarded(){
   const d=doubles({lib})
@@ -1990,7 +1994,7 @@ function guarded(){
   d.set('access.rights',()=>({scopes:new Set(contract.scopes),actions:new Set(rows.actions.map(a=>a.id)),targets:new Map(),
     providers:'all',universes:'all',automations:'all',revision:book.revision}))
   d.set('access.settings',()=>({connections:true,hosted:true}))
-  d.set('access.stamp',(view,channel)=>({ok:true,requester:channel.via==='local'?agent:app}))
+  d.set('access.stamp',(view,channel)=>({ok:true,requester:channel.via==='local'?agent:channel.via==='schedule'?scheduled:app}))
   d.set('isolation.mayRead',true)
   const far=(via,extra={})=>({via,account:{id:account,standing:'owner'},constellation,workspace,machine,
     deviceClass:via==='local'?'hub':'desktop',shares:0,label:null,handle:null,capability:null,peer:null,insideRun:false,
@@ -2014,6 +2018,31 @@ async function addRow(w,chat){
     ownerOfChat:'none',universe:'none',status:'known',operation:null,digest:null,body:{rows:[{author,text:'more',at:1}]}}}],
     value:null}))
 }
+
+test('a scheduled occurrence sent twice, and again after a restart, gives one launch',async()=>{
+  const w=guarded()
+  const launches=[]
+  const drive=async(RUN,LAUNCH)=>{ launches.push(LAUNCH); return reporting(w,RUN,LAUNCH) }
+  w.d.set('machine.dispatch',drive)
+  const channel={via:'schedule',account:{id:account,standing:'owner'},constellation,workspace,machine,deviceClass:'hub',
+    shares:0,label:null,handle:'schedule_1',capability:null,peer:null,insideRun:false,proof:null}
+  const occurrence='occurrence-000000000000000001'
+  const start=engine=>engine.start({channel,requester:scheduled,
+    input:{action:'tasks.run',input:task,key:occurrence,wait:0}})
+  const [first,second]=await Promise.all([start(w.engine),start(w.engine)])
+  await idle()
+  assert.equal(second.ids.operation,first.ids.operation)
+  assert.equal(launches.length,1)
+  const next=w.restart()
+  await next.engine.recover()
+  const again=await start(next.engine)
+  await idle()
+  assert.equal(again.ids.operation,first.ids.operation)
+  assert.equal(again.state,'reported')
+  assert.ok(again.repeated)
+  assert.equal(launches.length,1)
+  assert.equal(types(next,first.ids.run).filter(type=>type==='launch.intended').length,1)
+})
 
 test('an approval whose context moved is worth nothing: the card is replaced and nothing runs',async()=>{
   const moved={
@@ -3363,7 +3392,6 @@ async function asksTwice(uses){
     const w=twice(uses)
     const started=await askTurn(w,as)
     await idle()
-    // A connection's task waits for the owner, and the turn waits with it.
     // A connection's request waits for the owner to start it, and then its task does.
     if(as==='agent') for(const _ of ['start','task']){ await w.decide(open(w)[0]); await idle() }
     else onceOnly(w,started)

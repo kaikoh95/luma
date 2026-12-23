@@ -31,7 +31,7 @@ native-relaunch | handoff record | agent-portal: native task keeps its owner tur
 host-returned-action | gate | paired-native: a selected paired provider sends Luma product work back to the owner coordinator | engine-bridge: two bridge calls meant apart stay two, and a repeat returns the receipt
 receipt-waiters | reconciler | agent-runtime: targeted device request waits for the actual receipt before finishing, no duplicate execution | engine-reconcile: an executor that kept the receipt settles the operation
 workflow-loop | scheduler | luma-agent: Luma draws a real editable workflow, runs exactly its arrows, and waits for human input before handing off | engine-workflow: a resume goes on after the last done or reported step
-schedule-start | scheduler | agent-schedules: a pending job prevents overlap and interruption on restart never replays a due request | engine-identity: each origin gives one operation ID, and a new key gives a new one
+schedule-start | scheduler | agent-schedules: a pending job prevents overlap and interruption on restart never replays a due request | engine: a scheduled occurrence sent twice, and again after a restart, gives one launch
 tool-catalogue | registry | agent-tools: catalog is explicit and closed, and unsupported operations or identities never create workspaces | action-rows-today: the closed list and the registry match both ways
 product-save-receipt | journal | luma-agent: owner voice text creates exactly one inert note, workflow and bounded page receipt across repeated turns | engine: a lost commit reply is read back by its operation
 direct-chat | scheduler | cli-preferences: saved CLI model and effort reach Chat and Agent after restart and reset cleanly | engine-turns: a clean greeting makes one call, no read and no probe
@@ -46,7 +46,7 @@ const KEEPS=['organizer-equal-text','run-feed','relay-rendezvous','connector-rec
 // group | id | today | engine
 const KEPT=`
 cancellation | stop-waiting-turn | cloud-dispatch: Stop reaches a waiting foreground turn immediately, independent of its ordered lane | engine: a stop goes ahead of every waiting transaction
-cancellation | stop-no-late-answer | native-tasks: CLI cancellation kills the task, preserves reported counts and never yields a late answer | engine-machine: a stop stays unknown until it is confirmed
+cancellation | stop-no-late-answer | native-tasks: CLI cancellation kills the task, preserves reported counts and never yields a late answer | engine-machine: a report that arrives after a stop the machine did not hear changes nothing that is shown
 cancellation | stop-closes-review | agent-handoffs: Stop, steering, caller abort and shutdown release the pending promise without resubmission | engine-handoffs: a stop closes the open card
 cancellation | stopped-output-never-acts | sessions: status, turn retries and stopped model output never duplicate or dispatch an action | engine-turns: a cancelled stream has no effect and a partial tool call never runs
 cancellation | disable-ends-run | agent-portal: disabling from a second owner session aborts a running native worker and discards its late file decision | engine-faults: a revoked grant
@@ -55,13 +55,13 @@ offline | offline-target-refused | outbound-approval: lost capability, offline d
 offline | cut-before-delivery | coordination-recovery: receiver disconnect before the HTTP write preserves the batch, disconnect after write never duplicates it | engine-races: a disconnect before acceptance is sent again under its ID
 offline | lost-ask-reply | engine-today-chat: a lost turn reply is settled by reading its status | engine-cases-change: lost turn acceptance, lost Save acknowledgement and lost commit reply
 privacy | only-owner-runs-provider | agent-portal: native failure never replays and only eligible owner requests get this tool | connections: a member and a guest reach no provider
-privacy | search-shows-no-neighbours | agent-auto: Agent follows nextOffset for every note match and never sees private surrounding paragraphs | engine-products: a typed query returns handles, title, revision and what was left out
-privacy | references-are-chosen | references: references require explicit selection, include one snapshot and never look up markers inside a copy | engine-context: retrieved text is always a quoted part with its author
+privacy | search-shows-no-neighbours | agent-auto: Agent follows nextOffset for every note match and never sees private surrounding paragraphs | engine-products: a search shows the match and not the text around it
+privacy | references-are-chosen | references: references require explicit selection, include one snapshot and never look up markers inside a copy | engine-context: a chosen note reaches the model and a note that was not chosen does not, whatever its title
 privacy | request-needs-live-grant | cloud: encrypted application messages require a unique request, pairing, live grant and device receipt | engine-gate: checks 1 to 6 run again at each later point
 recovery | restart-no-replay | sessions: restart terminates interrupted planning and keeps existing receipts without replay | engine: a restart starts nothing and reconciles each open operation once
 recovery | late-retry | coordination-recovery: an ordinary retry recovers its result, late retries of forgotten, cleared or evicted chats do not repeat work | engine-operations: the same key returns the stored result, also after a restart
 recovery | continue-without-repeat | agent-pause: a paused file task survives restart and continues without repeating the write | engine-control: continue runs the blocked step once
-recovery | occurrence-once | agent-schedules: a pending job prevents overlap and interruption on restart never replays a due request | engine-identity: each origin gives one operation ID, and a new key gives a new one
+recovery | occurrence-once | agent-schedules: a pending job prevents overlap and interruption on restart never replays a due request | engine: a scheduled occurrence sent twice, and again after a restart, gives one launch
 recovery | expired-work-ends | core: expired and interrupted work gets a terminal status and cannot be re-run | engine-handoffs: an expired and a stale card each say so
 `.trim().split('\n').map(line=>line.split(' | '));
 
