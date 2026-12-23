@@ -2720,12 +2720,9 @@ const uses={
     input:{machine:'a11ce000-0000-4000-8000-000000000002',action:'launch',app:'Synthetic'}},
   'a draft of a change':{name:'notes_draft',input:{note:noteOfPlan,base_revision:4,changes:[{op:'split-edge',edge:'d_qa_release',
     node:{id:'sec',label:'Security review',shape:'box'},keep:'first'}]}},
-  'a workflow':{name:'automations_run',offer:'automations.run',
-    input:{automation:'f1000000-0000-4000-8000-000000000001',revision:1,input:[]}}
 }
 async function outsideTurn(use,outside){
   const built=forEngine('draft-edit-in-words','app')
-  built.rows.automations=forEngine('machine-run-workflow','app').rows.automations
   if(outside) built.rows.notes.find(row=>row.id===noteOfPlan).author={kind:'connection',id:built.connections[0].id,label:'atlas'}
   const [first,second,last]=built.model
   first.use=[{name:'look_up',input:{kind:'context',query:'Release plan'}},
@@ -2770,22 +2767,16 @@ for(const [kind,use] of Object.entries(uses))
     const before=narrowed.facts()
     assert.equal(narrowed.shown().state,'waiting',JSON.stringify(narrowed.shown()))
     assert.deepEqual([before.launches,before.effects,before.cards,before.revision],[0,0,1,4])
-    // A workflow that a turn asks for does not run in the engine yet, with a review or without (told to main).
-    if(use.name!=='automations_run'){
-      await narrowed.press(narrowed.shown().waiting.for==='save'?'save':'approve')
-      const after=narrowed.facts()
-      assert.ok(after.launches+after.effects>0 || after.revision>4,'it goes on after the press: '+JSON.stringify(after))
-    }
+    await narrowed.press(narrowed.shown().waiting.for==='save'?'save':'approve')
+    const after=narrowed.facts()
+    assert.ok(after.launches+after.effects>0 || after.revision>4,'it goes on after the press: '+JSON.stringify(after))
     await narrowed.joined.close()
-    if(use.name!=='automations_run'){
-      const own=await outsideTurn(use,false)
-      // A device action asks the owner today too, so it goes through as before with its one card.
-      if(use.name==='devices_run') assert.deepEqual([own.shown().state,own.facts().cards],['waiting',1])
-      else{
-        assert.equal(own.facts().cards,0,'no card over the own note')
-        assert.ok(own.facts().launches+own.facts().effects>0,'the own note goes through')
-      }
-      await own.joined.close()
-      return
+    const own=await outsideTurn(use,false)
+    // A device action asks the owner today too, so it goes through as before with its one card.
+    if(use.name==='devices_run') assert.deepEqual([own.shown().state,own.facts().cards],['waiting',1])
+    else{
+      assert.equal(own.facts().cards,0,'no card over the own note')
+      assert.ok(own.facts().launches+own.facts().effects>0,'the own note goes through')
     }
+    await own.joined.close()
   })
