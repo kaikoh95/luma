@@ -1,6 +1,7 @@
 // Contract 5.1: the host of the engine beside today's hub, behind one start option, and the one door for a page. Only
 // node's own modules are imported here: the files of the engine are loaded inside openEngine, so that a hub without
 // the option loads none of them.
+import {createHash} from 'node:crypto'
 import {chmod,mkdir} from 'node:fs/promises'
 import {join} from 'node:path'
 import {PassThrough} from 'node:stream'
@@ -41,10 +42,13 @@ export async function openEngine({dir,engine,log=()=>{}}){
   const {startHost}=await import('./engine-host.js')
   const {createPresence,createPressDoor}=await import('./engine-press.js')
   const {hostSecrets}=await import('./host-secrets.js')
+  const {canonical}=await import('./engine-identity.js')
 
   const {account,workspace,program}=engine
-  // Contract Q asks for two distinct IDs, and ENGINE names the workspace alone.
-  const constellation='constellation.'+workspace
+  // Contract Q asks for two distinct IDs. A hub that has no Constellation of its own gets one in the form of an ID,
+  // the same after every restart.
+  const constellation=engine.constellation??
+    createHash('sha256').update(canonical(['luma.constellation.v1',workspace])).digest('hex').slice(0,32)
   const channelOf=(host,surface,peer)=>{
     const app=surface==='app'
     if(!app && (surface!=='portal' || !peer?.id)) throw refused('invalid_input',400)
@@ -118,7 +122,7 @@ export async function openEngine({dir,engine,log=()=>{}}){
 
   let closing=null
   return {
-    fault,host,door,
+    fault,host,door,constellation,
     card:async handoff=>press?press.card(handoff):null,
     close(){
       closing??=(async()=>{

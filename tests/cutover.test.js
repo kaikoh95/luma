@@ -2,7 +2,7 @@
 // scripted model. All of it is synthetic.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -155,6 +155,8 @@ test('a card with a connection behind it: approve through the door is needs_pers
   for (let turn = 0; turn < 500 && host.host.view.run(waiting.run).state !== 'done'; turn++)
     await new Promise(resolve => setTimeout(resolve, 10))
   assert.equal(host.host.view.run(waiting.run).state, 'done')
+  // The press door's answer replies a moment later. A close before that ends it as a fault of the test's own making.
+  await new Promise(resolve => setTimeout(resolve, 100))
   const answered = host.host.view.handoff(card.handoff)
   assert.equal(answered.decision, 'approve')
   assert.equal(answered.proofClass, 'os-prompt')
@@ -250,6 +252,44 @@ test('a door entry of its own: its traits, its value and its refusal', async t =
   assert.equal(given.requester.kind, 'web')
   assert.equal(given.host, host.host)
   await assert.rejects(call(host, 'notes.thing', { fail: true }), { code: 'not_found', status: 404 })
+})
+
+test('the door stamps a channel with the constellation of ENGINE, and with the derived one where ENGINE has none, which is never the workspace\'s ID and the same after a restart', async t => {
+  const seen = []
+  const doors = { 'notes.channel': { read: true, long: false, through: null, lane: () => null,
+    run: async ({ channel, requester }) => { seen.push([channel.constellation, requester.constellation]) } } }
+  const both = async host => {
+    seen.length = 0
+    for (const surface of ['app', 'portal']) await call(host, 'notes.channel', {}, surface)
+    return seen.flat()
+  }
+  const given = await opened(t, { doors, constellation: 'given-constellation' })
+  assert.equal(given.constellation, 'given-constellation')
+  assert.deepEqual(await both(given), Array(4).fill('given-constellation'))
+
+  const derived = createHash('sha256').update(identity.canonical(['luma.constellation.v1', workspace])).digest('hex')
+    .slice(0, 32)
+  const dir = await folder(t)
+  for (const start of ['first', 'restart']) {
+    const host = await opened(t, { doors }, dir)
+    assert.equal(host.fault, null, start)
+    assert.equal(host.constellation, derived, start)
+    assert.notEqual(host.constellation, workspace)
+    assert.deepEqual(await both(host), Array(4).fill(derived), start)
+    await host.close()
+  }
+})
+
+test('traits gives each lane without the peer, and null for a body that is not queued', async t => {
+  const entry = { read: false, long: false, through: 'contract', lane: input => input.lane, run: async () => null }
+  const host = await opened(t, { doors: { 'notes.thing': entry } })
+  const lane = (name, input) => host.door.traits({ entry: name, input }).lane
+  assert.equal(lane('start', { action: 'luma.ask', input: { text: 'hi', chat: 'c1' } }), 'chat:c1')
+  assert.equal(lane('steer', { operation: 'op_1' }), 'run:op_1')
+  assert.equal(lane('start', { action: 'notes.draft.new', input: {} }), 'engine')
+  assert.equal(lane('notes.thing', { lane: 'note:1' }), 'note:1')
+  for (const [name, input] of [['inspect', {}], ['stop', { operation: 'op_1' }], ['answer', {}],
+    ['notes.thing', {}], ['references.search', { query: '' }]]) assert.equal(lane(name, input), null, name)
 })
 
 test('no installed app sets the engine option', () => {
