@@ -298,3 +298,19 @@ test('a restart while the command runs makes it unknown and recover does not rej
   assert.deepEqual(t.machine.sent.map(one=>one.op),['do','lookup','lookup'])
   await t.w.close()
 })
+
+test('a stopped receipt that a reconcile brings to a step at unknown after a new epoch ends it blocked with coordinator_offline',async()=>{
+  const t=await world()
+  const c=await t.start()
+  await t.w.restart()
+  assert.equal(t.view().steps(c.run)[0].state,'unknown')
+  t.w.authority.raise()
+  t.machine.go.resolve()
+  await t.machine.done.promise
+  assert.equal(t.machine.inputs.length,2)
+  await t.entry('reconcile',c.operation)
+  const [step]=t.view().steps(c.run), run=t.view().run(c.run)
+  assert.deepEqual([step.state,step.reason,run.state,run.reason],
+    ['blocked','coordinator_offline','blocked','coordinator_offline'])
+  await t.w.close()
+})
