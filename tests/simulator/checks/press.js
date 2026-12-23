@@ -46,7 +46,7 @@ const widen=given=>{
     automations:'none',actions})
   add('devices:propose',WAIT.filter(row=>row.scope==='devices:propose').map(row=>row.id),[s1,s2,phone])
   add('web:read',['web.read'])
-  add('interactive:propose',WAIT.filter(row=>row.scope==='interactive:propose').map(row=>row.id))
+  add('interactive:propose',WAIT.filter(row=>row.scope==='interactive:propose').map(row=>row.id),[s1])
   held.scopes.find(one=>one.scope==='ask').actions.push('agents.delegate')
 }
 const reply=(nth,text,use=[])=>({for:{purpose:'reasoning-only',nth},answer:'reply',text,use,deltas:text?[text]:[],
@@ -63,13 +63,15 @@ const deviceInput={timer:{seconds:5},launch:{app:'Sketch'},volume:{level:20},win
   open_url:{address:page},browse:{app:'Safari',address:page},maps:{text:'the harbour'},clipboard:{text:'copy this'},
   reminder:{text:'water the plants'},shortcut:{name:'Tidy'},ask_ai:{text:'what is next'},session:{name:'work'}}
 const onPhone=new Set(['reminder','ask_ai'])
+const tabTask={machine:s1,tab:'tab_1',revision:1,address:page,goal:'Send the form.',
+  steps:[{op:'type',role:'textbox',name:'Name',text:'Ada'},{op:'click',role:'button',name:'Send'}]}
 const typedInput=(id,draft)=>{
   if(id.startsWith('devices.run.')){
     const action=id.slice(12)
     return {machine:onPhone.has(action)?phone:s1,action,...deviceInput[action]}
   }
   return {'luma.ask':{text:'Summarise my plan.'},'tasks.run':{machine:s1,provider:'claude',goal},
-    'notes.save':{draft},'web.read':{address:page},'automations.run':{automation:flow.id,revision:1,input:[]}}[id]
+    'notes.save':{draft},'web.read':{address:page},'automations.run':{automation:flow.id,revision:1,input:[]},'browser.act':tabTask}[id]
     ??(THROUGH.includes(id)?{}:undefined)
 }
 // What two cards may differ in: when it was made, how far its chat stood, and the IDs of its own run.
@@ -146,6 +148,13 @@ checks['one-press-one-thing']=async({world,surfaces,assert,collect})=>{
       if(typed && values(typed)!==values(open_[0]))
         faults.push(id+' cards differ\n typed '+values(typed)+'\n asked '+values(open_[0]))
       if(id!=='notes.save') assert.equal(open_[0].card.action,id)
+      if(id==='browser.act'){
+        const {card}=open_[0]
+        const field=name=>card.fields.find(one=>one.name===name)?.value
+        assert.deepEqual({machine:card.machine??field('machine'),address:card.addresses,goal:card.text,
+          steps:JSON.parse(field('steps'))},
+          {machine:tabTask.machine,address:[tabTask.address],goal:tabTask.goal,steps:tabTask.steps})
+      }
     }
     await done(h)
   }

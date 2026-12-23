@@ -106,8 +106,8 @@ function guard(name,port,door,count){
 }
 
 export async function createWorld({fixture,faults=fixture.faults,epoch=fixture.epoch,connections=true,store,clock,
-  modules={}}){
-  return build({fixture,faults,epoch,connections,store,clock,modules},await load(modules),null)
+  effects={},presence=null,may=null,modules={}}){
+  return build({fixture,faults,epoch,connections,store,clock,effects,presence,may,modules},await load(modules),null)
 }
 
 // Contract C: answer is held like a start, until the run it lets go on is final or waits again, or the usual wait has
@@ -156,13 +156,16 @@ async function build(options,loaded,kit){
       :refusal(stamped.code)
   }
   const script={provider:fixture.provider,effects:fixture.effects}
+  // What a machine asks before each input: the newest engine, where it can be asked.
+  const may=operation=>options.may?options.may(operation)
+    :current.engine.may?.(operation)??{ok:false,state:'blocked',code:'not_found'}
   const machines=makers.link?makers.link(
     fixture.machines.map(machine=>({...machine,script:{...machine.script,...script}})),
-    {clock,schedule,executor:createExecutor,limits,epoch,bridgeCall}):null
+    {clock,schedule,executor:createExecutor,limits,epoch,bridgeCall,may,effects:options.effects}):null
   const models=makers.models?.(fixture.model,{clock,schedule})??stand.ports.models
   const products=makers.products?.({clock,flushes:false})??stand.ports.products
   const web=makers.web?.(fixture.pages,{clock})??stand.ports.web
-  const presence=makers.presence?.()??stand.ports.presence
+  const presence=options.presence??makers.presence?.()??stand.ports.presence
   const authority=makers.authority?.({epoch,revocations:[]})??stand.ports.authority
   const link=machines?.link??stand.ports.link
   const catalogue=machines?.catalogue??stand.ports.catalogue
