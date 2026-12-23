@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { openJournal } from '../hub/engine-journal.js'
 import { conformance, createStore } from './simulator/store.js'
@@ -55,7 +56,7 @@ const answered = (x={}, body={}) => head({ type:'handoff.answered', handoff:'han
 const item = (id, x={}) => ({ kind:'note', id, revision:1, title:'Synthetic', account:'acct-1', workspace:'ws-1', author,
   draftedBy:null, withheld:false, restrictedTo:'none', draftOf:'none', ownerOfChat:'none', universe:'none', status:'known',
   operation:null, digest:null, body:{text:'synthetic', diagrams:[], published:null}, ...x })
-const textRow = (id, text) => ({ table:'texts', id, value:{ id, author, text, bytes:Buffer.byteLength(text), sha:'sha-'+id } })
+const textRow = (id, text) => ({ table:'texts', id, value:{ id, author, text, bytes:Buffer.byteLength(text), sha:'sha256:'+createHash('sha256').update(Buffer.from(text)).digest('hex') } })
 const noteRow = (id, x) => ({ table:'notes', id, value:item(id,x) })
 
 const open = (store, clock=clockAt(0)) => openJournal({ store, clock, moves, versions })
@@ -270,7 +271,7 @@ function connection () {
     approved:{by:'acct-1', at:1, surface:'app'}, lastUse:null, base:'active', holds:[{kind:'pause', by:'owner', at:2}] }
 }
 function launch () {
-  return { operation:'op_launch', run:'run_1', step:0, machine:'m-1', provider:'synthetic', connection:'p-1', action:'tasks.run',
+  return { v:1, operation:'op_launch', run:'run_1', step:0, machine:'m-1', provider:'synthetic', connection:'p-1', action:'tasks.run',
     version:1, target:{kind:'machine', id:'m-1', revision:null}, digest:'d', requester:actorRef, actor:actorRef,
     workspace:'ws-1', goal:'text_goal', continuity:null, inputs:[{id:'note-1', revision:1, sha:'s', name:'n', text:'text_i'}],
     model:'m', effort:null, mode:'default', permission:'ask', routeRevision:1,
@@ -475,6 +476,75 @@ test('a second writer on the store closes the old journal', async () => {
   await assert.rejects(journal.transact(()=>{ ran=true; return {} }, {flush:true}), /writer_held/)
   assert.equal(ran, false)
   assert.equal(store.counts().appends, 0)
+})
+
+// The caps of Contract N, whole.
+const caps = {connections:10, callsPerMinute:{local:60,paired:20,hosted:20,allLocal:120}, runs:{each:2,all:2}, held:{each:2,all:4},
+  openCards:{each:3,all:10}, raisesPerDay:30, asksPerDay:50, drafts:{open:20,bytes:2097152,days:7},
+  web:{fetches:200,bytes:52428800,addresses:30}, localOnly:{dayMs:600000,askMs:60000},
+  dispatch:{calls:8,wallMs:600000,outputBytes:262144}, waitMs:{usual:20000,most:25000}, call:{bytes:16384,large:65536},
+  line:262144, channels:{all:16,label:4}, helloMs:5000, cardMs:86400000, deviceCardMs:900000, declineMs:86400000,
+  declinesToPause:3, keyDays:30, activityDays:90, page:20000, inline:2000, reportBytes:24000, turnCalls:6, childDepth:2,
+  childFanOut:4, clockSkewMs:60000, lostContactMs:35000, pollMs:1000}
+
+test('a connection is recorded with the caps of Contract N', async () => {
+  const {journal}=fresh()
+  await write(journal, [head({type:'connection', record:{...connection(), limits:caps}})])
+  assert.deepEqual(journal.view.connection('conn_a').limits, caps)
+  for(const limits of [{...caps, note:'x'}, {...caps, channels:{all:16, label:'mine'}}, {...caps, runs:{each:2, more:1}}])
+    await assert.rejects(write(journal, [head({type:'connection', record:{...connection(), limits}})]), /invalid_entry/)
+  await journal.close()
+})
+
+test('a decline is counted while it lasts, whatever its digest', async () => {
+  const {journal}=fresh()
+  const declined = (decline, machine, until) => head({type:'declined', decline, machine, until})
+  await write(journal, [declined('a','m-1',50), declined('b','m-1',500), declined('c','m-1',600), declined('d','m-2',600)])
+  assert.deepEqual(journal.view.decline('m-1','b',100), {until:500, recent:2})
+  assert.deepEqual(journal.view.decline('m-1','a',100), {until:null, recent:2})
+  await journal.close()
+})
+
+test('only the card of an address that was approved names a pressed address', async () => {
+  const {journal}=fresh()
+  const card = address => JSON.stringify({addresses:[address]})
+  await write(journal, [runOpened(), reserved(), stepOpened(),
+    raised({}, {target:{kind:'machine', id:'m-1', revision:null}})], [textRow('text_card', card('https://example.test/device'))])
+  await write(journal, [answered()])
+  assert.deepEqual(journal.view.run('run_1').addresses, [])
+  await journal.close()
+})
+
+test('an append in flight at a crash does not land under the next writer', async () => {
+  for(const slow of ['latencyMs','flushMs']){
+    const waiting=[]
+    const clock={ now:()=>1, sleep:()=>new Promise(resolve=>waiting.push(resolve)) }
+    const store=createStore({clock, [slow]:5})
+    store.open()
+    const late=store.append({entries:[{seq:1}], changes:[], flush:true})
+    store.crash()
+    store.open()
+    for(const release of waiting) release()
+    await assert.rejects(late, /closed/, slow)
+    store.close()
+    assert.deepEqual(store.open().entries, [], slow)
+    assert.equal(store.counts().flushes, 0, slow)
+  }
+})
+
+test('a rows-only append that lost its answer is found by the last change of each row', async () => {
+  const {store, journal}=fresh()
+  store.fault({at:1, when:'after-flush'})
+  assert.equal(await write(journal, [], [noteRow('note-1'), noteRow('note-1',{revision:2})]), 'ok')
+  assert.equal(journal.view.row('notes','note-1').revision, 2)
+  await journal.close()
+})
+
+test('a row revision is a whole number from 1', async () => {
+  const {journal}=fresh()
+  for(const revision of [0, 1.5, '1', null])
+    await assert.rejects(write(journal, [], [noteRow('note-1',{revision})]), /invalid_change/, String(revision))
+  await journal.close()
 })
 
 test('the simulated store passes the conformance tests of a container', async () => {

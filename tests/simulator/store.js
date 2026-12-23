@@ -9,7 +9,7 @@ export function createStore ({clock, latencyMs=0, flushMs=0}={}) {
 
 function build (options, records) {
   const {clock, latencyMs, flushMs}=options
-  let held=false, fault=null
+  let held=false, fault=null, writer=0
   const counts={appends:0, flushes:0, bytes:0}
   const flushAll = () => { for(const record of records) record.flushed=true }
   const wait = async ms => { if(ms>0) await clock.sleep(ms) }
@@ -46,10 +46,13 @@ function build (options, records) {
   }
 
   async function append ({entries=[], changes=[], flush=false}) {
-    if(!held) throw new Error('closed')
+    // The number of the writer that asked. What it left in flight does nothing under the next one.
+    const mine=writer
+    const still = () => { if(!held || writer!==mine) throw new Error('closed') }
+    still()
     const when=due(changes)
     await wait(latencyMs)
-    if(!held) throw new Error('closed')
+    still()
     const failed = () => new Error('fault: '+when)
     if(when==='before') throw failed()
     if(when==='after-changes'){
@@ -62,7 +65,7 @@ function build (options, records) {
     if(when==='after-entries') throw failed()
     if(flush){
       await wait(flushMs)
-      if(!held) throw new Error('closed')
+      still()
       flushAll()
       counts.flushes++
     }
@@ -74,6 +77,7 @@ function build (options, records) {
     open () {
       if(held) throw new Error('writer_held')
       held=true
+      writer++
       return read()
     },
     append,

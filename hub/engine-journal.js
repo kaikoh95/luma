@@ -4,7 +4,6 @@
 export const tableNames = Object.freeze(['notes','drafts','media','universes','automations','chats','files','schedules','goals','texts'])
 const itemKinds = ['note','draft','media','universe','universe-entry','automation','chat','file','schedule','goal']
 const lanes = ['owner','usual','background']
-const DAY = 86400000
 
 // ---------------------------------------------------------------- closed field lists
 // A schema answers null, or the path of the first thing it refuses. Every listed field must be present.
@@ -65,14 +64,25 @@ const usageFields = words('input cacheRead cacheWrite output reasoning source')
 const used = 'runs dispatches calls wallMs outputBytes money raises asks drafts draftBytes addresses fetches webBytes localMs'
 const askFields = used.split(' ')
 const pinned = list(shape(words('kind id revision sha')))
-const launch = shape({...words('operation run step machine provider connection action version digest workspace model effort mode permission routeRevision epoch deadline lostContactMs needsApprover bridge'),
+const launch = shape({...words('v operation run step machine provider connection action version digest workspace model effort mode permission routeRevision epoch deadline lostContactMs needsApprover bridge'),
   target, requester:ref, actor:ref, goal:id, continuity:nullable(id),
   inputs:list(shape({...words('id revision sha name'), text:id})),
   budget:shape(words('calls wallMs outputBytes hold')), approver, resultTo:shape(words('chat turn'))})
+// The caps of Contract N, by name. A connection may hold any part of them. channels.label is a number of channels.
+const count = (value, at) => Number.isFinite(value) ? null : at
+const counts = names => some(Object.fromEntries(names.split(' ').map(name=>[name, count])))
+const caps = some({
+  ...Object.fromEntries('connections raisesPerDay asksPerDay line helloMs cardMs deviceCardMs declineMs declinesToPause keyDays activityDays page inline reportBytes turnCalls childDepth childFanOut clockSkewMs lostContactMs pollMs'
+    .split(' ').map(name=>[name, count])),
+  callsPerMinute:counts('local paired hosted allLocal'), runs:counts('each all'), held:counts('each all'),
+  openCards:counts('each all'), drafts:counts('open bytes days'), web:counts('fetches bytes addresses'),
+  localOnly:counts('dayMs askMs'), dispatch:counts('calls wallMs outputBytes'), waitMs:counts('usual most'),
+  call:counts('bytes large'), channels:counts('all label')
+})
 const connection = shape({...words('v id account confirmedBy constellation door device label reportedName registryRevision grantRevision lastUse base'),
   scopes:list(shape({scope:sc, targets:free, providers:(value,at)=>value==='none' ? null : list(shape(words('machine provider')))(value,at),
     universes:free, automations:free, actions:free})),
-  limits:free, switches:free, approved:nullable(shape({by:free, at:sc, surface:sc})),
+  limits:caps, switches:free, approved:nullable(shape({by:free, at:sc, surface:sc})),
   holds:list(shape(words('kind by at')))})
 const activityRow = (value, at) => isObject(value) && Object.hasOwn(value,'kind')
   ? within({...words('run call kind input cacheRead output reasoning source'), requester:ref, price:free}, value, at)
@@ -125,7 +135,8 @@ const stamped = ['v','seq','at']
 
 // A row keeps the AUTHOR of what was brought, so it is not held to the label rule of an entry.
 const rowAuthor = shape(words('kind id label'))
-const itemRow = shape({...words('id revision title account workspace withheld draftOf universe status operation digest'),
+const revision = (value, at) => Number.isInteger(value) && value>=1 ? null : at
+const itemRow = shape({revision, ...words('id title account workspace withheld draftOf universe status operation digest'),
   kind:oneOf(...itemKinds), author:rowAuthor, draftedBy:nullable(rowAuthor), restrictedTo:free,
   ownerOfChat:(value,at)=>value==='none' ? null : ref(value,at), body:(value,at)=>isObject(value) ? null : at})
 const textRow = shape({id, author:rowAuthor, text:nullable(id), bytes:sc, sha:sc})
@@ -221,7 +232,7 @@ function applyEntry (state, entry, group) {
       break
     }
     case 'call.intended': {
-      state.calls.set(entry.call, {...bodyOf(entry), run:runId, step, operation:op, at, settled:null})
+      state.calls.set(entry.call, {...bodyOf(entry), run:runId, step, operation:op, at, seq:entry.seq, settled:null})
       run?.calls.push(entry.call)
       const row=stepRow()
       if(row) row.attempt=entry.attempt
@@ -395,7 +406,8 @@ function viewOf (now) {
     const addresses=[]
     for(const key of handoffs){
       const handoff=state().handoffs.get(key)
-      if(handoff.decision!=='approve') continue
+      // A device action or a request shows addresses on its card too, and its press allows no web_read.
+      if(handoff.target.kind!=='address' || handoff.decision!=='approve') continue
       const text=state().tables.texts.get(handoff.card)?.text
       if(!text) continue
       let card=null
@@ -439,13 +451,17 @@ function viewOf (now) {
       && (['waiting','running'].includes(standing(row))
         || (since!==null && state().entries.some(entry=>entry.run===row.run && entry.at>=since)))),
     intents:op=>copy(state().effects.concat([...state().calls.values()].map(call=>({
-      type:'call.intended', at:call.at, operation:call.operation, settled:call.settled!==null,
-      seq:state().entries.find(e=>e.type==='call.intended' && e.call===call.call).seq,
+      type:'call.intended', at:call.at, operation:call.operation, settled:call.settled!==null, seq:call.seq,
       body:{call:call.call, purpose:call.purpose, route:call.route, parts:call.parts, transportBytes:call.transportBytes,
         caps:call.caps, attempt:call.attempt}})))
       .filter(intent=>intent.operation===op).sort((a,b)=>a.seq-b.seq)
       .map(({type, at, body, settled})=>({type, at, body, settled}))),
-    call:key=>copy(state().calls.get(key)),
+    call:key=>{
+      const row=state().calls.get(key)
+      if(!row) return null
+      const {seq, ...fields}=row
+      return copy(fields)
+    },
     launch:key=>copy(state().launches.get(key)),
     draft:key=>copy(state().drafts.get(key)),
     drafts:actor=>[...state().drafts.values()].filter(row=>!row.closed && actorKey(row.requester)===actor).map(copy),
@@ -486,7 +502,7 @@ function viewOf (now) {
     decline:(machine, digest, at)=>{
       const mine=state().declines.filter(d=>d.machine===machine)
       const until=Math.max(0, ...mine.filter(d=>d.decline===digest && d.until>at).map(d=>d.until))
-      return {until:until||null, recent:mine.filter(d=>d.at>at-DAY).length}
+      return {until:until||null, recent:mine.filter(d=>d.until>at).length}
     },
     connection:key=>copy(state().connections.get(key)),
     connections:()=>copy([...state().connections.values()]),
@@ -524,7 +540,8 @@ export function openJournal ({store, clock, moves, versions}) {
     const stored=new Map(state.entries.map(entry=>[entry.seq, JSON.stringify(entry)]))
     const stands=entries.length
       ? entries.every(entry=>stored.get(entry.seq)===JSON.stringify(entry))
-      : changes.every(({table,id:key,value})=>JSON.stringify(state.tables[table].get(key)??null)===JSON.stringify(value))
+      : [...new Map(changes.map(change=>[change.table+'/'+change.id, change])).values()]
+        .every(({table,id:key,value})=>JSON.stringify(state.tables[table].get(key)??null)===JSON.stringify(value))
     if(!stands) throw new Error('not_stored')
   }
 
