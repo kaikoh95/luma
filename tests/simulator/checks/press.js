@@ -660,7 +660,9 @@ const file='f11e0000-0000-4000-8000-000000000009'
 // A chat of the connection atlas with one file in it.
 const ownChat=given=>{
   const author={kind:'connection',id:atlas,label:'atlas'}
-  given.rows.chats.push({...given.rows.chats[0],id:chat,title:'Atlas work',author,body:{rows:[]}})
+  // The chat rule: a chat is a connection's by its first run or by ownerOfChat, and this one has no run yet.
+  const ownerOfChat={kind:'connection',id:atlas,account:given.accounts[0].id,machine:coordinator,grant:'none',origin:'none'}
+  given.rows.chats.push({...given.rows.chats[0],id:chat,title:'Atlas work',author,ownerOfChat,body:{rows:[]}})
   given.rows.files.push({...given.rows.files[0],id:file,title:'Log',author,body:{chat,name:'log.txt',text:'A line.'}})
 }
 
