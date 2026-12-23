@@ -13,6 +13,12 @@
 // An entry's `at` is stamped before its append is written. What a person or a model can see is stored once the append
 // came back, so a stretch ends and a call begins there, and every flush that is waited for is in the figures.
 
+import {realClock} from './clock.js'
+
+// The real clock that starts at the fixture's time: what a script gives as a fixed moment, such as the time at which a
+// provider's prompt expires, lies ahead on it as it does on the scripted clock.
+export const fixtureClock=at=>realClock().skew(at-Date.now())
+
 const PURPOSES=['reasoning-only','machine-run']
 
 export function noting(store,clock){
@@ -58,12 +64,15 @@ function length(spans){
   return sum
 }
 
-// The turn's own calls. A call that a stop ended counts up to the stop.
+// The turn's own calls. The model has answered once the run made something of the answer: a step it opened or a card
+// it raised, and else the call is settled. A call that a stop ended counts up to the stop.
+const ANSWERED=['step.opened','handoff.raised']
 function calls(entries,when){
-  const settled=new Map(entries.filter(entry=>entry.type==='call.settled').map(entry=>[entry.call,entry.at]))
   return entries.filter(entry=>entry.type==='call.intended' && PURPOSES.includes(entry.purpose)).reduce((sum,call)=>{
     const stop=entries.find(entry=>entry.type==='stop.asked' && entry.run===call.run && entry.at>=call.at)?.at
-    const end=Math.min(settled.get(call.call)??Infinity,stop??Infinity)
+    const answered=entries.find(entry=>entry.run===call.run && entry.seq>call.seq &&
+      (ANSWERED.includes(entry.type) || entry.type==='call.settled' && entry.call===call.call))?.at
+    const end=Math.min(answered??Infinity,stop??Infinity)
     return end===Infinity?sum:sum+Math.max(0,end-when(call))
   },0)
 }
