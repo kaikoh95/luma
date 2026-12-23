@@ -396,6 +396,38 @@ test('an entry with long \'file\' and one of the way notes pass the start, trait
   assert.equal(reads.door.traits({ entry: 'notes.begin' }).lane, null)
 })
 
+test('an engine file that cannot be loaded leaves today\'s hub running, with a fault and a door that is offline', async t => {
+  for (const file of ['engine-contract.js', 'engine-identity.js', 'references.js', 'engine-host.js']) {
+    const dir = await folder(t)
+    const script = `
+      import {registerHooks} from 'node:module'
+      registerHooks({load(url,context,next){
+        if(url.endsWith(${JSON.stringify('/hub/' + file)})) throw Error('a file that cannot be loaded')
+        return next(url,context)
+      }})
+      const {openEngine}=await import(${JSON.stringify(new URL('../hub/cutover.js', import.meta.url).href)})
+      const engine={classes:{chat:'v1'},account:${JSON.stringify(account)},workspace:${JSON.stringify(workspace)},
+        program:'1.0.0',ports:{},today:{chat:({host})=>({host})}}
+      const logged=[]
+      const host=await openEngine({dir:${JSON.stringify(dir)},engine,log:code=>logged.push(code)})
+      const answers=[]
+      for(const [entry,input] of [['describe',{}],['references.search',{query:''}]])
+        answers.push(await host.door.handle({surface:'app',peer:null,body:{entry,input}}))
+      const rejected=[]
+      for(const wrong of [{classes:{chat:'v2'}},{doors:{'notes.thing':{read:false,through:null}}}])
+        await openEngine({dir:${JSON.stringify(dir)},engine:{...engine,...wrong}}).catch(error=>rejected.push(error.message))
+      const card=await host.card('hand_nothing00')
+      await host.close()
+      console.log(JSON.stringify({fault:host.fault,host:host.host,today:host.today,logged,answers,rejected,card}))`
+    const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 30000 })
+    assert.equal(child.status, 0, file + ' ' + child.stderr)
+    const offline = { result: contractWords.refusal('coordinator_offline') }
+    assert.deepEqual(JSON.parse(child.stdout), { fault: 'a file that cannot be loaded', host: null,
+      today: { chat: { host: null } }, logged: ['host_failed'], answers: [offline, offline],
+      rejected: ['invalid_switch', 'invalid_input'], card: null }, file)
+  }
+})
+
 test('no installed app sets the engine option', () => {
   const server = readFileSync(join(root, 'hub/server.js'), 'utf8')
   const main = server.slice(server.indexOf('if (process.argv[1]'))
