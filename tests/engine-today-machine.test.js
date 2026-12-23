@@ -45,9 +45,9 @@ const asks=[{for:{case:'machine-run-prompt-denied',nth:1},keeps:true,outcome:'re
   {type:'report',afterMs:0,text:'Made-up report.',outcome:'reported',files:[]}]}]
 
 test('a declined prompt ends the turn as failed and the tool after it is not counted',async()=>{
-  const side=(answer)=>run('machine-run-prompt-denied',{provider:asks,answer})
-  assert.deepEqual(ended(await side('decline')),[true,'itself',null,'failed',1,0])
-  assert.deepEqual(ended(await side('allow')),[true,'itself',null,'done',1,1])
+  const answered=answer=>run('machine-run-prompt-denied',{provider:asks,answer})
+  assert.deepEqual(ended(await answered('decline')),[true,'itself',null,'failed',1,0])
+  assert.deepEqual(ended(await answered('allow')),[true,'itself',null,'done',1,1])
 })
 
 test('a dropped result leaves one launch',async()=>{
