@@ -78,7 +78,7 @@ chmod 600 "$base/google-client-id"
 
 ## Test and deploy
 
-Run these checks in the configured checkout on the Mac. The browser test uses installed Chrome or Playwright Chromium, synthetic accounts and a loopback server. The sandbox test uses temporary files.
+Run these checks in the configured checkout on the Mac. The browser test uses installed Chrome or Playwright Chromium, synthetic accounts and a loopback server. The sandbox check installs the portal into a temporary home folder with the installer, starts the web process with its launch command and asks it for an answer over the private socket. It leaves the real portal, its LaunchAgents and the tunnel alone.
 
 ```sh
 npm ci --ignore-scripts
@@ -111,7 +111,7 @@ Run the [Mac installer](../scripts/portal-macos.sh) as the logged-in host user f
 ./scripts/portal-macos.sh
 ```
 
-It stages Node, the portal assets and dependencies, builds the sign-in client if needed, generates `$base/cloudflared.yml` and installs separate web and tunnel LaunchAgents. The web process uses `$base/state` as `LUMA_PORTAL_DATA`. The installer checks the private socket before starting the tunnel. Rerun it after updates.
+It first checks that the chosen Node.js can run the web process's launch command. On an older Node.js it stops before it changes anything and names the version it needs. Set `LUMA_NODE` to select another Node.js program. It stages Node, the portal assets and dependencies, builds the sign-in client if needed, generates `$base/cloudflared.yml` and installs separate web and tunnel LaunchAgents. The web process uses `$base/state` as `LUMA_PORTAL_DATA`. The installer checks the private socket before starting the tunnel. Rerun it after updates.
 
 For example, the generated ingress for a Mac user named `operator` routes only your selected hostname. The installer generates the actual paths. No manual config edit is needed.
 
@@ -136,9 +136,9 @@ In the same Cloudflare account, add a [proxied CNAME](https://developers.cloudfl
 
 ### Run the portal manually on Linux
 
-The Mac installer and monitor use macOS APIs. On Linux, prepare the same configured release with Node.js 26, npm and `cloudflared`. On Windows, use a Linux VM or a Linux environment such as WSL with all three programs running inside it. Use a private Linux filesystem and arrange for that environment to stay running. The Windows desktop app can host a coordinator. This repository provides no native Windows portal service.
+The Mac installer and monitor use macOS APIs. On Linux, prepare the same configured release with Node.js 26, npm and `cloudflared`. The official Node.js 26 builds for Linux need the `libatomic` runtime library. The library’s package is `libatomic1` on Debian and Ubuntu and `libatomic` on Fedora and RHEL. On Windows, use a Linux VM or a Linux environment such as WSL with all three programs running inside it. Use a private Linux filesystem and arrange for that environment to stay running. The Windows desktop app can host a coordinator. This repository provides no native Windows portal service.
 
-1. Follow the origin and build steps above, skipping the Mac sandbox checks. Use a dedicated, unprivileged Linux user. Keep a private runtime copy of `site/` and the adjacent `web/` tree from the configured source. Install the matching dependencies on Linux and build the sign-in client there.
+1. Follow the origin and build steps above, skipping the Mac sandbox checks. Use a dedicated, unprivileged Linux user. Keep a private runtime copy of `site/`, the adjacent `web/` tree and `hub/universe-store.js` from the configured source, in the same layout. Install the matching dependencies on Linux and build the sign-in client there.
 2. Choose a short private directory for `LUMA_PORTAL_DATA`. For an existing portal, [restore its state first](#move-hosts). Direct Google sign-in reads `$LUMA_PORTAL_DATA/google-client-id`. For Supabase, place the private configuration at `site/supabase.json` beside the running `server.js` in the runtime copy, outside Git. Keep both configuration and state out of `site/public/`.
 3. Start one web process from the runtime copy. For example, with the state directory shown below, the socket is `$HOME/.local/share/luma-portal/state/portal.sock`.
 
