@@ -1,0 +1,291 @@
+// The engine's side of the draft edit and of the three lost acknowledgements (Contracts V and Z). Today's side is
+// tests/simulator/today-chat.js. Each case is played by one requester through its surface, and every press is the
+// owner's: the app and the portal press themselves, and for the agent the app presses.
+import {limits} from '../../../hub/engine-contract.js'
+import {sha} from '../../../hub/engine-identity.js'
+import * as codec from '../../../hub/connector-mcp.js'
+import * as launcher from '../../../hub/luma-mcp.js'
+import * as channel from '../../../hub/connector-channel.js'
+import {fixture} from '../fixture.js'
+import {forEngine,fixtureSha,scriptSha,executorSha} from '../fixture-scripts.js'
+import {createWorld,answered} from '../world.js'
+import {app,portal,agent,used} from '../surfaces.js'
+import {realClock} from '../clock.js'
+
+const change=fixture.requests['draft-edit'].input
+const WAIT=limits.waitMs.usual
+
+// ---- what a script does with a surface
+
+const call=(world,reply)=>answered(world.clock,reply)
+const itemOf=(result,kind)=>result.data.find(item=>item.kind===kind)
+const cardsOf=async(owner,kind)=>(await owner.waiting()).filter(card=>card.class===kind)
+const noteRow=world=>world.parts.journal.view.row('notes',change.note)
+const read=(world,who,at)=>call(world,who.read({...at,wait:0}))
+const press=(world,owner,card,decision='save')=>call(world,owner.press({handoff:card.handoff,decision}))
+
+// A message that was answered counts as lost when the schedule took its reply.
+function lossCounter(seen){
+  return reply=>{
+    if(reply.lost) seen.lost++
+    return reply
+  }
+}
+
+// The change, staged: the draft and, for a connection or an asked review, its open card.
+async function stage({world,who,owner,requester,input=change,review=requester!=='agent'}){
+  const first=await call(world,who.command({action:'notes.draft.change',input,review,wait:WAIT}))
+  const result=await read(world,who,{operation:first.ids.operation})
+  const draft=itemOf(result,'draft')
+  return {result,operation:first.ids.operation,draftId:draft.source.id,patchDigest:draft.source.sha,
+    cards:await cardsOf(owner,'save')}
+}
+
+// The agent asks for the Save, which waits on the draft's own card. The app and the portal have nothing to send.
+const askSave=(world,who,requester,draftId)=>requester==='agent'
+  ?call(world,who.command({action:'notes.save',input:{draft:draftId},wait:0})):null
+
+// A second covered change by the app, without a review: it commits at once.
+async function moveNote(world,owner){
+  const [node]=noteRow(world).body.diagrams[0].nodes
+  const moved=await call(world,owner.command({action:'notes.draft.change',review:false,wait:WAIT,
+    input:{note:change.note,base_revision:noteRow(world).revision,
+      changes:[{op:'set-label',node:node.id,label:node.label+' and test'}]}}))
+  await read(world,owner,{operation:moved.ids.operation})
+  return noteRow(world)
+}
+
+// ---- the scripts. Each fills `seen`, and `seen.result` is the last state of the request that the case is about
+
+async function draftEdit({world,who,owner,requester,seen}){
+  seen.before=noteRow(world)
+  const staged=await stage({world,who,owner,requester})
+  Object.assign(seen,staged)
+  const asked=await askSave(world,who,requester,staged.draftId)
+  seen.before=noteRow(world)
+  seen.saved=await press(world,owner,staged.cards[0])
+  if(asked) seen.saved=await read(world,who,{operation:asked.ids.operation})
+  seen.result=seen.saved
+  seen.after=noteRow(world)
+  seen.notes=world.parts.journal.view.rows('notes').length
+}
+
+// After draft-edit: the note moves and the Save is sent once more. It is no step of the case, whose counts are those
+// of one Save.
+async function secondSave(context){
+  const {world,who,owner,requester,seen}=context
+  seen.moved=await moveNote(world,owner)
+  seen.again=requester==='agent'
+    ?await call(world,who.command({action:'notes.save',input:{draft:seen.draftId},wait:WAIT}))
+    :await press(world,owner,seen.cards[0])
+  seen.afterAgain=noteRow(world)
+}
+
+async function noReview({world,who,owner,requester,seen}){
+  const staged=await stage({world,who,owner,requester,review:false})
+  Object.assign(seen,staged)
+  seen.after=noteRow(world)
+}
+
+async function stale({world,who,owner,requester,seen}){
+  const staged=await stage({world,who,owner,requester})
+  Object.assign(seen,staged)
+  seen.moved=await moveNote(world,owner)
+  seen.refused=await press(world,owner,staged.cards[0])
+  seen.stillOpen=await cardsOf(owner,'save')
+  seen.draft=world.parts.journal.view.draft(staged.draftId)
+  seen.result=seen.refused
+  seen.after=noteRow(world)
+}
+
+// The request in words. A connection's turn waits for the owner to let it start, and then for the Save.
+async function inWords({world,who,owner,requester,seen}){
+  seen.before=noteRow(world)
+  const first=await call(world,who.ask({text:fixture.requests['draft-edit-in-words'].input.text,
+    review:requester!=='agent',wait:WAIT}))
+  for(const card of await cardsOf(owner,'start')) await press(world,owner,card,'approve')
+  const [card]=await cardsOf(owner,'save')
+  const staged=await read(world,who,{operation:first.ids.operation})
+  seen.patchDigest=itemOf(staged,'draft').source.sha
+  seen.before=noteRow(world)
+  await press(world,owner,card)
+  seen.result=await read(world,who,{operation:first.ids.operation})
+  seen.after=noteRow(world)
+}
+
+// A lost acceptance: the same message goes again under its ID, before and after a restart.
+async function lostTurn({world,who,owner,requester,seen,kept}){
+  const lost=lossCounter(seen)
+  const hello=fixture.requests['lost-turn-reply'].input
+  const sent=call(world,who.ask({...hello,wait:kept?0:WAIT}))
+  const first=lost(await sent)
+  // The model has the call and its reply is kept: the coordinator dies before it reads it.
+  const die=async()=>{
+    await untilCalled(world)
+    seen.openAtRestart=openCalls(world)
+    await world.restart({crash:true})
+  }
+  if(kept && requester!=='agent') await die()
+  let again=await call(world,who.resend())
+  if(requester==='agent'){
+    const [card]=await cardsOf(owner,'start')
+    const going=owner.press({handoff:card.handoff,decision:'approve'})
+    if(kept) await die()
+    await call(world,going)
+  }
+  const operation=first.lost?again.ids.operation:first.ids.operation
+  seen.result=await read(world,who,{operation})
+  if(!kept) await world.restart({crash:true})
+  again=await call(world,who.resend())
+  seen.resent.push(again)
+}
+
+// The calls that the store holds as sent to the model and not yet as settled.
+const openCalls=world=>{
+  const entries=entriesOf(world)
+  const settled=new Set(entries.filter(entry=>entry.type==='call.settled').map(entry=>entry.call))
+  return entries.filter(entry=>entry.type==='call.intended' && !settled.has(entry.call)).length
+}
+
+async function untilCalled(world){
+  for(let i=0;i<200 && !world.report().modelCalls;i++) await new Promise(resolve=>setImmediate(resolve))
+}
+
+// The acknowledgement of the Save is lost, the owner's press. It is sent again after a restart.
+async function lostSave({world,who,owner,requester,seen}){
+  const lost=lossCounter(seen)
+  const staged=await stage({world,who,owner,requester})
+  Object.assign(seen,staged)
+  const asked=await askSave(world,who,requester,staged.draftId)
+  lost(await press(world,owner,staged.cards[0]))
+  const operation=asked?.ids.operation??staged.operation
+  await read(world,who,{operation})
+  await world.restart({crash:true})
+  seen.resent.push(await call(world,owner.resend()))
+  seen.result=await read(world,who,{operation})
+  seen.after=noteRow(world)
+}
+
+// The reply to the append with the changed note row is lost, and for the agent the reply to notes_save too.
+async function lostCommit({world,who,owner,requester,seen}){
+  const lost=lossCounter(seen)
+  const staged=await stage({world,who,owner,requester})
+  Object.assign(seen,staged)
+  let operation=staged.operation
+  if(requester==='agent'){
+    lost(await askSave(world,who,requester,staged.draftId))
+    operation=(await read(world,who,{key:who.lastKey()})).ids.operation
+  }
+  // The journal reads the store back after a lost answer, so the press itself may still be answered.
+  lost(await press(world,owner,staged.cards[0]))
+  // And then the coordinator starts again.
+  await world.restart({crash:true})
+  if(requester==='agent') seen.resent.push(await call(world,who.resend()))
+  seen.resent.push(await call(world,owner.resend()))
+  seen.result=await read(world,who,{operation})
+  seen.after=noteRow(world)
+}
+
+// ---- the cases
+
+const scripted={
+  'draft-edit':draftEdit,'draft-edit-stale':stale,'draft-edit-no-review':noReview,'draft-edit-in-words':inWords,
+  'lost-turn-reply':lostTurn,'lost-turn-restart':context=>lostTurn({...context,kept:true}),
+  'lost-save-reply':lostSave,'lost-commit-reply':lostCommit
+}
+const NOT_COMPARED=['draft-edit-in-words']
+const owned='The model proposes and the client of a person writes.'
+const today=name=>name==='draft-edit-no-review'
+  ?{possible:[],notPossible:['a change without a review']}
+  :name==='draft-edit-in-words'?{possible:[],notPossible:['a second wording beside the typed change']}
+  :{possible:[name.startsWith('draft-edit')?'the preview, then the write of the person’s client. '+owned
+    :'the same loss on the nearest channel'],notPossible:[]}
+
+export const cases=Object.entries(scripted).map(([name,steps])=>Object.freeze({
+  name,fixtureSha,steps,today:today(name),expect:{compared:!NOT_COMPARED.includes(name)}}))
+
+// ---- one run of one case
+
+const SURFACES={app,portal}
+
+async function open(name,requester,clock){
+  const given=forEngine(name,requester)
+  const world=await createWorld({fixture:given,...clock==='real'?{clock:realClock()}:{}})
+  const deps={contract:world.contract,stamp:world.stamp,toolCall:world.toolCall,clock:world.clock,faults:given.faults}
+  const owner=(SURFACES[requester]??app)(deps)
+  const who=requester!=='agent'?owner:agent({...deps,label:given.connections[0].label,ownerPress:owner,
+    // a local channel is a hub (Contract W, line 1)
+    channel:{deviceClass:'hub'}},{codec,launcher,channel})
+  return {world,given,who,owner}
+}
+
+const linesOf=world=>world.store.bytes().toString().split('\n').filter(Boolean).map(line=>JSON.parse(line))
+const entriesOf=world=>linesOf(world).flatMap(append=>append.entries)
+
+// The states of the run that the request ended in: the run of the commit, else the first run.
+function statesOf(entries){
+  const saved=entries.find(entry=>entry.receipt?.action==='notes.save')
+  const run=saved?.run??entries.find(entry=>entry.type==='run.opened')?.run
+  return entries.filter(entry=>entry.run===run && (entry.type==='run.opened' || entry.type==='state' && entry.of==='run'))
+    .map(entry=>entry.to??'running')
+}
+
+function inputOf(world,entries){
+  const {view}=world.parts.journal
+  const traces=entries.filter(entry=>entry.type==='run.opened').flatMap(entry=>world.parts.context.trace(view,entry.run))
+  const parts=Object.fromEntries(['guidance','owner-instructions','tool-schemas','history','references','knowledge',
+    'output-schema','media','wrapper','other'].map(part=>[part,traces.reduce((sum,trace)=>sum+trace.parts[part],0)]))
+  const sum=field=>traces.reduce((total,trace)=>total+trace[field],0)
+  return {input:{parts,assembledBytes:sum('assembledBytes'),transportBytes:sum('transportBytes'),
+    estimatedInput:sum('estimatedInput')},model:sum('ms')}
+}
+
+// From the stored card to the press, the run waits for a person and no time counts.
+function waitedMs(entries){
+  const raised=new Map(entries.filter(entry=>entry.type==='handoff.raised').map(entry=>[entry.handoff,entry.at]))
+  return entries.filter(entry=>entry.type==='handoff.answered')
+    .reduce((sum,entry)=>sum+entry.at-raised.get(entry.handoff),0)
+}
+
+export async function play(made,{requester='app',route='engine',clock='scripted',saveAgain=false}={}){
+  const name=made.name
+  if(route!=='engine') throw new RangeError('This side has the route engine alone.')
+  const {world,given,who,owner}=await open(name,requester,clock)
+  try{
+    const seen={lost:0,lostAppends:0,resent:[]}
+    // The store plays its own row of the schedule, and used() does not name it: the lost append is counted here.
+    const {append}=world.store
+    world.store.append=async appended=>{
+      try{ return await append(appended) }catch(error){
+        if(error.message.startsWith('fault: ')) seen.lostAppends++
+        throw error
+      }
+    }
+    const from=performance.now()
+    await made.steps({world,who,owner,requester,seen})
+    const total=performance.now()-from
+    const report=world.report(), entries=entriesOf(world)
+    const receipts=entries.filter(entry=>entry.receipt).map(entry=>entry.receipt)
+    const commit=receipts.find(receipt=>receipt.action==='notes.save')
+    const {input,model}=inputOf(world,entries)
+    const restarted=name.startsWith('lost-')
+    const spent=total-waitedMs(entries)
+    seen.unused=used(given.faults).map(row=>row.hop+' '+row.message)
+    const outcome={side:'engine',case:name,requester,route,fixtureSha,scriptSha:scriptSha(name),
+      executorSha:executorSha(name),completed:true,endedBy:'itself',limitMs:null,states:statesOf(entries),receipts,
+      effects:report.effects,wrongTargets:report.wrongTargets,duplicates:report.duplicates,
+      modelCalls:{luma:report.modelCalls,provider:0,retry:0,background:0},reads:report.reads,probes:report.probes,
+      launches:report.launches,cards:report.cards,input,writes:report.writes,runBytes:report.runBytes,
+      ms:clock==='real' && !restarted?{total:spent,model,added:spent-model}:'not-timed',
+      evidence:name.startsWith('draft-edit') || name==='lost-commit-reply'
+        ?{revision:noteRow(world).revision,sha:commit?.evidence?.sha??sha(noteRow(world).body)}:null,
+      not:restarted?[{what:'ms',why:'A case that restarts is timed by resume-ms.'}]:[]}
+    // The second Save comes after the outcome was taken.
+    if(saveAgain) await secondSave({world,who,owner,requester,seen})
+    return {outcome,seen}
+  }finally{await world.close()}
+}
+
+export async function side(made,options){
+  return (await play(made,options)).outcome
+}
