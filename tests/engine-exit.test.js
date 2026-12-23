@@ -252,7 +252,7 @@ async function measure(mode,modules,out){
   await together(jobs.map(({job})=>lane(job)))
   const figures=jobs.flatMap(({result})=>JSON.parse(readFileSync(result,'utf8')))
   return {figures:[...times.figures,...figures],ownerUnderLoad:times.ownerUnderLoad,load:times.load,
-    lanes:LANES}
+    largeStore:times.largeStore??null,lanes:LANES}
 }
 
 function hardware(){
@@ -280,10 +280,8 @@ const refusals=(lines,gate)=>[
     .map(one=>`${line}: ${one.title}: ${one.result}`)),
   ...gate.failures.map(failure=>'the gate: '+JSON.stringify(failure))]
 
-// The commit that measured stands beside the one that composed, where the two differ. It is added after the record
-// was checked: the forms of outcome.js, which the record's own title uses, list no such field.
-const withMeasured=(record,measured)=>measured===record.build.commit?record
-  :{...record,build:{...record.build,measured}}
+// exit.json names the commit that composed, and beside it the one that measured where the two differ.
+const commits=(commit,measured)=>measured===commit?{commit}:{commit,measured}
 
 async function record(mode){
   const smoke=mode==='smoke'
@@ -319,9 +317,9 @@ async function record(mode){
   writeFileSync(join(out,'draft-proof.json'),JSON.stringify(made.record,null,1)+'\n')
   const proof=join(out,'proof.json')
   await writeRecord(proof,made.record)
-  writeFileSync(proof,JSON.stringify(withMeasured(made.record,measured.commit),null,1)+'\n')
-  const exit={version:1,commit,passes:made.record.run.passes,lanes:measured.lanes,limits:LIMITS,
-    lines:exitLines(proof,listed),gate:made.gate,expected:made.expected,untimed:made.untimed,load:measured.load}
+  const exit={version:1,...commits(commit,measured.commit),passes:made.record.run.passes,lanes:measured.lanes,limits:LIMITS,
+    lines:exitLines(proof,listed),gate:made.gate,expected:made.expected,untimed:made.untimed,load:measured.load,
+    largeStore:measured.largeStore??null}
   writeFileSync(join(out,'exit.json'),JSON.stringify(exit,null,1)+'\n')
   console.log('the run is composed in',out)
   // into the results folder only what passes whole
@@ -490,9 +488,8 @@ test('a kept series is composed again only where this file alone has changed sin
 })
 
 test('a record composed again names the commit that measured too',()=>{
-  const record={build:{commit:'b',clean:true}}
-  assert.deepEqual(withMeasured(record,'b').build,{commit:'b',clean:true})
-  assert.deepEqual(withMeasured(record,'a').build,{commit:'b',clean:true,measured:'a'})
+  assert.deepEqual(commits('b','b'),{commit:'b'})
+  assert.deepEqual(commits('b','a'),{commit:'b',measured:'a'})
 })
 
 test('a line that does not pass or a failure of the gate stops the record',()=>{
@@ -508,6 +505,11 @@ test('the committed exit.json passes every line and has no failure of the gate',
   assert.equal(exit.lines.length,EXIT.length)
   assert.deepEqual(refusals(exit.lines,exit.gate),[])
   assert.deepEqual(exit.limits,LIMITS)
+  if(exit.measured===undefined) return
+  assert.match(exit.measured,/^[0-9a-f]{40}$/)
+  // a clone without history cannot say whose ancestor it is
+  if(spawnSync('git',['cat-file','-e',exit.measured],{cwd:ROOT,timeout:30000}).status===0)
+    git('merge-base','--is-ancestor',exit.measured,exit.commit)
 })
 
 test('a list that cannot be computed is refused',()=>{
@@ -539,9 +541,7 @@ test('the coordinator starts without loading a step 2 file',()=>{
 
 test('the record names commit, hardware, fixture and what is missing',()=>{
   const record=proof()
-  const {measured,...build}=record.build
-  assert.deepEqual(problems({...record,build},'RECORD'),[])
-  if(measured!==undefined) assert.match(measured,/^[0-9a-f]{40}$/)
+  assert.deepEqual(problems(record,'RECORD'),[])
   assert.match(record.build.commit,/^[0-9a-f]{40}$/)
   assert.equal(record.build.clean,true)
   assert.ok(record.machine.chip && record.machine.memoryGB && record.machine.os)
