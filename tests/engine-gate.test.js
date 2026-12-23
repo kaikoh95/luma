@@ -1639,3 +1639,18 @@ test('a read, another run and a workflow are not compared',async()=>{
   await write(w,[...r.entries.map(e=>({...head(c,r),step:1,...e})),stepOpened(c,r,c.action,1)],r.changes)
   assert.equal((await check(w,use(2))).repeat,undefined)
 })
+
+test('nobody of another account reaches the owner\'s run, by any entry',async()=>{
+  const w=world(), c=call(w,task()), r=await admit(w,c)
+  const elsewhere={id:'99999999-9999-4999-8999-999999999999'}
+  const others=[['member',elsewhere],['owner',elsewhere],['guest',elsewhere]].flatMap(([standing,account])=>
+    ['coordinator','web','device'].map(kind=>({...(kind==='web'?PORTAL:OWNER),kind,account:{...account,standing}})))
+  others.push({...AGENT,account:{...elsewhere,standing:'owner'}})
+  for(const requester of others) for(const entry of ['inspect','pause','continue','stop','steer']){
+    const where=[requester.kind,requester.account.standing,entry].join(' ')
+    const answer=await check(w,call(w,{requester,entry,action:null,input:entry==='steer'?{text:'x'}:null,key:null,ask:null,
+      run:null,operation:r.operation}))
+    assert.equal(answer.ok,false,where+' '+JSON.stringify(answer))
+    assert.equal(answer.code,'not_found',where)
+  }
+})

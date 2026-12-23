@@ -164,7 +164,7 @@ export function createContract({engine,parts,ports}){
     const {view}=journal
     const actor=parts.access.may(requester,'configure')?null:actorKey(requester)
     const lengths=[]
-    const data=view.recent(actor,since).map(op=>{
+    const data=view.recent(actor,since).filter(op=>op.account===requester.account.id).map(op=>{
       const text=includeText?view.text(op.input)?.text:null
       lengths.push(text?.length??0)
       return item('operation',LUMA,op.at,{action:op.action,state:standing(view,op),input:text?JSON.parse(text):null},

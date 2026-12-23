@@ -592,8 +592,10 @@ export function createGate(parts){
   }
 
   function reaches(view,requester,stored){
+    // Nobody reaches an operation of another account: the app of one machine is one actor for every account on it.
+    if(stored.account!==requester.account.id) return false
     if(requester.kind==='run') return stored.run===requester.id
-    if(ownerSurface(requester)) return stored.account===requester.account.id
+    if(ownerSurface(requester)) return true
     const actor=actorKey(requester)
     if(actorKey(stored.requester)===actor) return true
     if(stored.origin!=='commit' || !fromConnection(requester)) return false
