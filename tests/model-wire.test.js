@@ -24,7 +24,7 @@ async function served(t,options){
   return server
 }
 const ask=(server,more={})=>post({url:forms[0].url,headers:{},body:{stream:true},
-  signal:new AbortController().signal,fetcher:server.fetcher,...more})
+  signal:new AbortController().signal,fetcher:server?.fetcher,...more})
 // A fetcher that answers with a made-up body and notes whether it was cancelled.
 function made(chunks,init){
   const seen={cancelled:false}
@@ -208,4 +208,31 @@ test('a count that the script leaves out is left out of the totals too',async t=
   const answer=await ask(server,{url:forms[1].url,body:{stream:true,stream_options:{include_usage:true}}})
   const usages=(await all(events(answer.lines))).filter(({data})=>data.includes('"usage"'))
   assert.deepEqual(usages.map(({data})=>JSON.parse(data).usage),[{prompt_tokens:3,prompt_tokens_details:{},completion_tokens_details:{}}])
+})
+
+test('with no connectMs given, headers that come after 29 s are read, and with none after 30 s the call ends unavailable',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const headersAfter=ms=>async(url,{signal})=>new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>resolve(new Response('data: 1\n\n')),ms)
+    signal.addEventListener('abort',()=>{ clearTimeout(timer); reject(signal.reason) })
+  })
+  const asked=ask(null,{fetcher:headersAfter(29_000)})
+  t.mock.timers.tick(29_000)
+  const answer=await asked
+  assert.equal(answer.ok,true)
+  assert.deepEqual(await all(events(answer.lines)),[{event:'message',data:'1'}])
+
+  const late=ask(null,{fetcher:headersAfter(30_001)})
+  t.mock.timers.tick(30_000)
+  t.mock.timers.tick(1)
+  assert.deepEqual(await late,{ok:false,code:'unavailable',retryAfter:null})
+})
+
+test('a 404 is unavailable, 400, 402, 408 and every other 4xx without a code of its own are invalid_answer, and a 3xx is unavailable',async()=>{
+  const codeOf=async status=>(await ask(null,{fetcher:async()=>new Response(null,{status})})).code
+  assert.equal(await codeOf(404),'unavailable')
+  const own=new Set([401,403,404,413,429])
+  for(let status=400;status<500;status++)
+    if(!own.has(status)) assert.equal(await codeOf(status),'invalid_answer',String(status))
+  for(const status of [300,301,302,303,304,307,308]) assert.equal(await codeOf(status),'unavailable',String(status))
 })
