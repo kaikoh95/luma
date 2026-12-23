@@ -1190,3 +1190,52 @@ test('over the real gate a connection that only its own pause holds is let conti
   assert.equal(answers('pause'),'ok')
   await w.journal.close()
 })
+
+test('same-name-two-machines: equal labels on two devices and on two doors are two connections, each found by its own channel. The same label twice on one machine is refused, folded forms too', async () => {
+  const w=world()
+  await w.make('conn_local','mars')
+  await w.make('conn_s1','mars',{door:'paired',device:s1})
+  await w.make('conn_s2','mars',{door:'paired',device:s2})
+  await w.make('conn_hosted','mars',{door:'hosted'})
+  const found=extra=>w.access.find(w.view,channel(extra))?.id
+  assert.equal(found({label:'mars'}),'conn_local')
+  assert.equal(found({via:'paired',machine:s1,label:'mars'}),'conn_s1')
+  assert.equal(found({via:'paired',machine:s2,label:'mars'}),'conn_s2')
+  assert.equal(found({via:'hosted',handle:'conn_hosted'}),'conn_hosted')
+  for(const extra of [{},{device:coordinator},{door:'paired',device:s1},{door:'paired',device:s2},{door:'hosted'}])
+    for(const label of ['mars','rnars','mar5','m-ars']){
+      const answer=await w.change({op:'make',id:'conn_x',record:record('conn_x',label,extra),confirmed})
+      assert.deepEqual([answer.ok,answer.code,answer.at],[false,'invalid_input','label'],label+' '+JSON.stringify(extra))
+    }
+  await w.journal.close()
+})
+
+test('wider for each kind of target, and narrow refuses what it calls wider', async () => {
+  const w=world()
+  const automation='sha256:'+'a'.repeat(64)
+  const notes=extra=>[...basic,grant('notes:read',['notes.read'],extra)]
+  const held=notes({targets:['note-1'],universes:['u-1'],automations:[automation],providers:[{machine:s1,provider:'claude'}]})
+  await w.make('conn_a','atlas',{scopes:held})
+  const same={targets:['note-1'],universes:['u-1'],automations:[automation],providers:[{machine:s1,provider:'claude'}]}
+  const wider={
+    scope:[...held,grant('machines:read',[])],
+    action:[...basic,grant('notes:read',['notes.read','notes.search'],same)],
+    target:notes({...same,targets:['note-1','note-2']}),
+    'every target':notes({...same,targets:'none'}),
+    universe:notes({...same,universes:['u-1','u-2']}),
+    automation:notes({...same,automations:[automation,'sha256:'+'b'.repeat(64)]}),
+    provider:notes({...same,providers:[{machine:s1,provider:'claude'},{machine:s2,provider:'claude'}]})
+  }
+  const asks=scopes=>w.access.wider(w.view,{id:'conn_a',record:record('conn_a','atlas',{scopes})})
+  assert.equal(asks(held),false)
+  assert.equal(asks(basic),false)
+  for(const [kind,scopes] of Object.entries(wider)){
+    assert.equal(asks(scopes),true,kind)
+    const answer=await w.change({op:'narrow',id:'conn_a',record:record('conn_a','atlas',{scopes})})
+    assert.deepEqual([answer.ok,answer.code],[false,'needs_person'],kind)
+  }
+  assert.equal((await w.change({op:'narrow',id:'conn_a',record:record('conn_a','atlas',{scopes:basic})})).ok,true)
+  // a grant that was narrowed is what counts from then on
+  assert.equal(asks(held),true)
+  await w.journal.close()
+})

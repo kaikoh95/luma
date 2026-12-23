@@ -187,7 +187,7 @@ export function createEngine({ports,parts}){
     const asked=by.kind==='run'?view.run(by.id)?.requester:null
     return ownerSurface(by) || (asked && (asked.kind==='coordinator' || asked.kind==='web') && asked.origin==='none')?'owner':'usual'
   }
-  async function append(by,fn,{flush=true}={}){
+  async function append(by,fn,{flush=true,lane=laneOf(by)}={}){
     if(closed) throw new Halted('unavailable','coordinator_offline')
     seeEpoch()
     let ended=[], held=new Map(), goOn=new Set()
@@ -203,7 +203,7 @@ export function createEngine({ports,parts}){
       goOn=w.goOn
       raised=w.entries.some(entry=>entry.type==='handoff.raised')
       return {entries:w.entries,changes:w.changes,value:answer}
-    },{flush,lane:laneOf(by)})
+    },{flush,lane})
     // The bridge of a held connection closes after the append that says so, that of a run after its last.
     for(const [connection,state] of held){
       for(const [run,controller] of signals) if(connectionOf(view.run(run).requester)===connection) controller.abort()
@@ -2214,7 +2214,21 @@ export function createEngine({ports,parts}){
     w.add(access.applying(at).entries)
     return given
   })
+  // Contract O: the owner's change of a connection, with a setting beside it where one is given. holds() ends the
+  // cards, runs and bridges of a hold in this same append. It judges no proof, and a refusal writes nothing.
+  // 'host' is a change that Luma makes by itself.
+  const changeConnection=({requester:by,change:given=null,setting=null})=>append(by==='host'?luma:by,(at,w)=>{
+    const answer=given?access.change(at,given):{ok:true,entries:[]}
+    if(!answer.ok) return {ok:false,code:answer.code,at:answer.at}
+    w.add(answer.entries)
+    if(setting!==null){
+      const {name,value}=typeof setting==='boolean'?{name:'connections',value:setting}:setting
+      w.add([{type:'setting',name,value}])
+    }
+    return {ok:true,connection:answer.entries.find(entry=>entry.type==='connection')?.record??null}
+  },{lane:'owner'})
   return Object.freeze({
+    change:changeConnection,
     start,steer:given('steer',steer),pause:given('pause',pause),continue:given('continue',carryOn),stop:given('stop',stop),
     withdraw:given('withdraw',withdraw),answer:given('answer',answer),reconcile,may,applying,recover,
     close(){

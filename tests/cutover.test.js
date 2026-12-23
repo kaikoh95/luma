@@ -292,13 +292,120 @@ test('traits gives each lane without the peer, and null for a body that is not q
     ['notes.thing', {}], ['references.search', { query: '' }]]) assert.equal(lane(name, input), null, name)
 })
 
+const appChannel = machine => ({ via: 'app', account: { id: account, standing: 'owner' }, constellation: 'constellation-1',
+  workspace, machine, deviceClass: 'hub', shares: 0, label: null, handle: null, capability: null, peer: null,
+  insideRun: null, proof: null })
+
+test('attach is called once, after the host and before openEngine answers, with made as it was given. Its close runs before that of the host, and a rejection is told as fault', async t => {
+  const made = { dir: 'a', hub: {}, metrics: {}, think: {}, keychain: {}, fetcher: {} }
+  const seen = [], order = []
+  const open = given => given.host.stamp(appChannel(given.host.machine)).ok
+  const attach = async given => {
+    await new Promise(setImmediate)
+    seen.push(given)
+    order.push(['attach', open(given)])
+    return { close: async () => { order.push(['close', open(given)]) } }
+  }
+  const host = await openEngine({ dir: await folder(t), engine: engineFor({ attach }), made })
+  t.after(() => host.close())
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0].host, host.host)
+  assert.equal(seen[0].made, made)
+  await host.close()
+  await host.close()
+  assert.deepEqual(order, [['attach', true], ['close', true]])
+  assert.equal(open(seen[0]), false)
+
+  const dir = await folder(t)
+  const failed = await opened(t, { attach: async () => { throw Error('port_failed') } }, dir)
+  assert.equal(failed.fault, 'port_failed')
+  assert.equal(failed.host, null)
+  assert.deepEqual(failed.logged, ['port_failed'])
+  assert.equal((await call(failed, 'describe', {})).result.problem, 'coordinator_offline')
+  // The host of the failed start was closed: the folder is free.
+  assert.equal((await opened(t, {}, dir)).fault, null)
+})
+
+test('an entry of the way setting appends its settings and texts in one flushed append in lane owner, for the app and the portal\'s owner alone. Another type of entry or another table is invalid_input and nothing is written', async t => {
+  const textOf = (id, text, author) => ({ table: 'texts', id,
+    value: { id, author, text, bytes: Buffer.byteLength(text), sha: identity.sha(Buffer.from(text)) } })
+  const entry = { read: false, long: false, through: 'setting', lane: () => 'choices',
+    async run ({ input, requester, host }) {
+      if (input.drain) await host.drain()
+      return { write: () => input.refuse ? { ok: false, code: input.refuse } : {
+        ok: true, value: { saved: input.name },
+        entries: [{ type: input.type ?? 'setting', name: input.name, value: 'chosen' }],
+        changes: [textOf('text_' + input.name, 'A synthetic choice.', requester.author),
+          ...input.table ? [{ table: input.table, id: 'x', value: null }] : []] } }
+    } }
+  const host = await opened(t, { doors: { 'providers.choose': entry } })
+  const { parts, view } = host.host
+  const journal = parts.journal, appends = []
+  parts.journal = { ...journal, view, transact: (fn, options) => { appends.push(options); return journal.transact(fn, options) } }
+  t.after(() => { parts.journal = journal })
+
+  for (const surface of ['app', 'portal']) {
+    assert.deepEqual(await call(host, 'providers.choose', { name: surface }, surface), { value: { saved: surface } })
+    assert.equal(view.setting(surface), 'chosen')
+    assert.equal(view.text('text_' + surface).text, 'A synthetic choice.')
+  }
+  assert.deepEqual(appends, [{ flush: true, lane: 'owner' }, { flush: true, lane: 'owner' }])
+
+  const nothing = name => {
+    assert.equal(view.setting(name) ?? null, null, name)
+    assert.equal(view.text('text_' + name) ?? null, null, name)
+  }
+  await assert.rejects(call(host, 'providers.choose', { name: 'device' }, 'device'), { code: 'invalid_input' })
+  await assert.rejects(call(host, 'providers.choose', { name: 'type', type: 'event' }),
+    { code: 'invalid_input', status: 400 })
+  await assert.rejects(call(host, 'providers.choose', { name: 'table', table: 'notes' }),
+    { code: 'invalid_input', status: 400 })
+  await assert.rejects(call(host, 'providers.choose', { name: 'refused', refuse: 'not_found' }), { code: 'not_found' })
+  // Only while the doors stand open: they shut here between run and the append.
+  await assert.rejects(call(host, 'providers.choose', { name: 'shut', drain: true }), { code: 'coordinator_offline' })
+  for (const name of ['device', 'type', 'table', 'refused', 'shut']) nothing(name)
+})
+
+test('today of ENGINEHOST is frozen, has only classes at v1, and each function is called once with {host}, with host null at a fault', async t => {
+  const calls = []
+  const way = name => given => { calls.push([name, given]); return { name } }
+  const today = { notes: way('notes'), chat: way('chat') }
+  const dir = await folder(t)
+  const host = await opened(t, { classes: { notes: 'v1' }, today }, dir)
+  assert.ok(Object.isFrozen(host.today))
+  assert.deepEqual(host.today, { notes: { name: 'notes' } })
+  assert.deepEqual(calls, [['notes', { host: host.host }]])
+  calls.length = 0
+  const second = await opened(t, { classes: { notes: 'v1' }, today }, dir)
+  assert.equal(second.fault, 'writer_held')
+  assert.deepEqual(second.today, { notes: { name: 'notes' } })
+  assert.deepEqual(calls, [['notes', { host: null }]])
+  const without = await opened(t)
+  assert.ok(Object.isFrozen(without.today))
+  assert.deepEqual(without.today, {})
+})
+
+test('an entry with long \'file\' and one of the way notes pass the start, traits answers \'file\' for the first, and a made-up way is refused with invalid_input', async t => {
+  const entry = more => ({ read: false, long: false, through: 'notes', lane: () => 'notes', run: async () => null, ...more })
+  const host = await opened(t, { doors: { 'notes.piece': entry({ long: 'file' }), 'notes.submit': entry() } })
+  assert.equal(host.door.traits({ entry: 'notes.piece', input: {} }).long, 'file')
+  await assert.rejects(openEngine({ dir: await folder(t), engine: engineFor({ doors: { 'notes.thing': entry({ through: 'made-up' }) } }) }),
+    { code: 'invalid_input' })
+  // A body without input answers, also where the entry's lane reads it.
+  const reads = await opened(t, { doors: { 'notes.begin': entry({ lane: input => 'note:' + input.id }) } })
+  assert.equal(reads.door.traits({ entry: 'notes.begin' }).lane, null)
+})
+
 test('no installed app sets the engine option', () => {
-  const files = dir => readdirSync(join(root, dir), { recursive: true, withFileTypes: true })
-    .filter(found => found.isFile()).map(found => join(found.parentPath, found.name))
   const server = readFileSync(join(root, 'hub/server.js'), 'utf8')
   const main = server.slice(server.indexOf('if (process.argv[1]'))
   assert.ok(main.length > 100 && main.length < server.length)
   assert.equal(/\bengine\s*[:,}]|openEngine/.test(main), false, 'the main block of hub/server.js')
-  for (const file of ['mac', 'windows', 'scripts'].flatMap(files))
-    assert.equal(/openEngine|cutover\.js|\bengine\s*:\s*\{/.test(readFileSync(file, 'utf8')), false, file)
+  // The files that git tracks: build output lies beside them and is large.
+  const tracked = spawnSync('git', ['ls-files', '-z', 'mac', 'windows', 'scripts'], { cwd: root, encoding: 'utf8', timeout: 30000 })
+  assert.equal(tracked.status, 0, tracked.stderr)
+  const files = tracked.stdout.split('\0').filter(Boolean)
+  assert.ok(files.length > 10)
+  for (const file of files)
+    assert.equal(/openEngine|cutover\.js|\bengine\s*:\s*\{/.test(readFileSync(join(root, file), 'utf8')), false, file)
 })

@@ -128,7 +128,10 @@ export async function startHost({dir,secrets,portal=null,fence,program,account,w
       models:ports.models,products,web:ports.web,catalogue:ports.catalogue,presence:ports.presence,authority}
 
     const made=engineParts, parts={journal:gated}
-    const registry=parts.registry=made.registry(ports.registryRows??[...made.toolRows,...made.todayRows])
+    const full=made.registry(ports.registryRows??[...made.toolRows,...made.todayRows])
+    // A row of a product that has not moved says so. The registry's revision, lists and shipped names stay.
+    const unmoved=row=>row && !ports.moved(row)?Object.freeze({...row,migrated:false}):row
+    const registry=parts.registry=ports.moved?Object.freeze({...full,action:id=>unmoved(full.action(id))}):full
     parts.bridge=made.bridge({random,clock})
     const access=parts.access=made.access({clock,random,registry,authority,bridge:parts.bridge,machineId:record.machine})
     const isolation=parts.isolation=made.isolation({access})
@@ -289,8 +292,13 @@ export async function startHost({dir,secrets,portal=null,fence,program,account,w
         holding()
         return beat()
       },
+      async change(request){
+        return shut()?offline():engine.change(request)
+      },
       async end(connection){
-        return shut()?offline():endConnection({...ending(),id:connection})
+        if(shut()) return offline()
+        const answer=await endConnection({...ending(),id:connection})
+        return answer.ok?{ok:true,connection:journal.view.connection(connection)}:answer
       },
       async remove(machine){
         if(shut()) return offline()
