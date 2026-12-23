@@ -65,7 +65,7 @@ function world(){
 }
 
 // What today's meter would hold, made by today's own Metrics.
-function today(rows,{id=account}={}){
+function today(rows,{id='owner'}={}){
   const data={}
   const metrics=new Metrics({data,identity:()=>({id}),devices:()=>[],save(){}})
   for(const {chat,at=NOW-2*day,model='Ollama · small',provider='ollama',local=true,input=10,output=4,cost=0} of rows){
@@ -96,7 +96,7 @@ function pages(views,view,filter){
   const items=[]
   let cursor=null
   do{
-    const page=views.sessions(view,{account,cursor,...filter})
+    const page=views.sessions(view,{account,standing:'owner',cursor,...filter})
     items.push(...page.items)
     cursor=page.next
   }while(cursor)
@@ -114,7 +114,7 @@ test('1,000 sessions: the pages of 5 and 25 hold each once and in order, also wh
   }
   const order=items=>[...items].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)||a.id.localeCompare(b.id)).map(x=>x.id)
   for(const limit of [5,25]){
-    const first=views.sessions(w.view,{account,limit})
+    const first=views.sessions(w.view,{account,standing:'owner',limit})
     assert.equal(first.items.length,limit)
     assert.equal(first.total,1000+(limit===25?3:0))
     const items=[...first.items]
@@ -124,7 +124,7 @@ test('1,000 sessions: the pages of 5 and 25 hold each once and in order, also wh
         w.time.now=NOW-1000
         for(let i=0;i<3;i++) await w.add({chat:'new-'+i})
       }
-      const page=views.sessions(w.view,{account,limit,cursor})
+      const page=views.sessions(w.view,{account,standing:'owner',limit,cursor})
       items.push(...page.items)
       cursor=page.next
       pagesRead++
@@ -134,12 +134,12 @@ test('1,000 sessions: the pages of 5 and 25 hold each once and in order, also wh
     assert.deepEqual(ids,order(items))
     assert.equal(ids.length,limit===5?1000:1003)
   }
-  assert.equal(views.sessions(w.view,{account}).items.length,5)
-  assert.equal(views.sessions(w.view,{account,limit:900}).items.length,25)
-  const {next}=views.sessions(w.view,{account})
+  assert.equal(views.sessions(w.view,{account,standing:'owner'}).items.length,5)
+  assert.equal(views.sessions(w.view,{account,standing:'owner',limit:900}).items.length,25)
+  const {next}=views.sessions(w.view,{account,standing:'owner'})
   for(const other of [{query:'chat'},{machine:'m-0'},{provider:'openai'},{cursor:'nonsense'}])
-    assert.throws(()=>views.sessions(w.view,{account,cursor:next,...other}),{code:'invalid_input'})
-  assert.throws(()=>views.sessions(w.view,{account:'acct-2',cursor:next}),{code:'invalid_input'})
+    assert.throws(()=>views.sessions(w.view,{account,standing:'owner',cursor:next,...other}),{code:'invalid_input'})
+  assert.throws(()=>views.sessions(w.view,{account:'acct-2',standing:'member',cursor:next}),{code:'invalid_input'})
 })
 
 test('a search finds an old session outside the first page, one of the imported part, and one by machine, provider and model',async()=>{
@@ -152,7 +152,7 @@ test('a search finds an old session outside the first page, one of the imported 
   titles[uuid(1)]='Ledger of the lighthouse'
   await w.imported(today([{chat:uuid(1),at:NOW-9*day,model:'LM Studio · granite',provider:'lmstudio'}]).accounts)
   const found=(query,filter={})=>pages(views,w.view,{query,...filter}).map(x=>x.id)
-  assert.ok(!views.sessions(w.view,{account}).items.some(x=>x.chat==='chat-old'))
+  assert.ok(!views.sessions(w.view,{account,standing:'owner'}).items.some(x=>x.chat==='chat-old'))
   assert.deepEqual(found('harbour SURVEY'),['chat-old:m-0:openai'])
   assert.deepEqual(found('lighthouse'),[uuid(1)+':mac:lmstudio:earlier'])
   assert.deepEqual(found('granite'),[uuid(1)+':mac:lmstudio:earlier'])
@@ -161,7 +161,7 @@ test('a search finds an old session outside the first page, one of the imported 
   assert.deepEqual(found('sonnet-test laptop'),['chat-lap:m-2:anthropic'])
   assert.deepEqual(found('',{machine:'m-2'}),['chat-lap:m-2:anthropic'])
   assert.equal(found('',{provider:'lmstudio'}).length,1)
-  const [old]=views.sessions(w.view,{account,query:'lighthouse'}).items
+  const [old]=views.sessions(w.view,{account,standing:'owner',query:'lighthouse'}).items
   assert.equal(old.earlier,true)
   assert.equal(old.title,'Ledger of the lighthouse')
   assert.equal(old.model,'granite')
@@ -180,7 +180,7 @@ test('the sum of the machines, of the days less their earlier and of the session
   const again=w.entries({chat:'c3'})
   await w.write([...again,again.at(-1)])
   const check=()=>{
-    const all=views.overview(w.view,{account})
+    const all=views.overview(w.view,{account,standing:'owner'})
     const engine=all.earlier?minus(all.total,all.earlier):all.total
     assert.equal(all.days.length,30)
     assert.deepEqual(sum(all.machines.flatMap(m=>m.providers.map(p=>p.total))),engine)
@@ -215,7 +215,7 @@ test('unknown stays unknown and unpriced is counted, never 0 cost',async t=>{
   const unknown={input:'unknown',cacheRead:'unknown',cacheWrite:'unknown',output:'unknown',reasoning:'unknown',source:'unknown'}
   await w.add({chat:'c1',use:unknown,cost:'unpriced'})
   await w.add({chat:'c1'})
-  const {total}=views.overview(w.view,{account})
+  const {total}=views.overview(w.view,{account,standing:'owner'})
   assert.equal(total.calls,2)
   assert.equal(total.input,100)
   assert.equal(total.unknown,1)
@@ -223,7 +223,7 @@ test('unknown stays unknown and unpriced is counted, never 0 cost',async t=>{
   assert.deepEqual(total.cost,{USD:1000})
   const lone=world()
   await lone.add({chat:'c1',use:unknown,cost:'unpriced'})
-  const drill=createUsageView({names}).session(lone.view,{account,id:'c1:m-0:openai'})
+  const drill=createUsageView({names}).session(lone.view,{account,standing:'owner',id:'c1:m-0:openai'})
   assert.match(runReceipt({usage:drill}),/Tokens unknown · Cost unknown/)
   const shown=createUsageView({names}).today(lone.view,today([]).view())
   assert.equal(shown.total.unpriced,1)
@@ -239,7 +239,7 @@ test('session(...) drawn by sessionWork of web/usage-report.js gives the same nu
   w.time.now+=1000
   await w.add({chat:'c1',run:'run_b',model:'other-model'})
   await w.add({chat:'c1',host:'m-2',provider:'codex',kind:'provider'})
-  const row=views.session(w.view,{account,id:'c1:m-0:openai'})
+  const row=views.session(w.view,{account,standing:'owner',id:'c1:m-0:openai'})
   assert.equal(row.id,'c1')
   const node=()=>({children:[],textContent:'',append(...list){this.children.push(...list)}})
   globalThis.document={createElement:node}
@@ -258,9 +258,9 @@ test('session(...) drawn by sessionWork of web/usage-report.js gives the same nu
   assert.equal(row.input,300)
   assert.equal(row.requests,2)
   assert.ok(Math.abs(row.cost-0.003)<1e-12)
-  assert.throws(()=>views.session(w.view,{account,id:'c9:m-0:openai'}),{code:'not_found'})
+  assert.throws(()=>views.session(w.view,{account,standing:'owner',id:'c9:m-0:openai'}),{code:'not_found'})
   await w.imported(today([{chat:uuid(1),model:'Ollama · small'}]).accounts)
-  const earlier=views.session(w.view,{account,id:uuid(1)+':mac:ollama:earlier'})
+  const earlier=views.session(w.view,{account,standing:'owner',id:uuid(1)+':mac:ollama:earlier'})
   assert.equal(earlier.input,10)
   assert.equal(earlier.sender,undefined)
   assert.equal(earlier.work[0].input,10)
@@ -311,12 +311,12 @@ test('a member gets own rows alone, and a connection\'s rows stand under its act
   await w.add({chat:'mine'})
   await w.add({chat:'theirs',requester:member,standing:'member'})
   await w.add({chat:'agent',requester:connected})
-  const theirs=views.sessions(w.view,{account:'acct-2'})
+  const theirs=views.sessions(w.view,{account:'acct-2',standing:'member'})
   assert.deepEqual(theirs.items.map(x=>x.chat),['theirs'])
-  assert.equal(views.overview(w.view,{account:'acct-2'}).total.calls,1)
-  assert.throws(()=>views.session(w.view,{account:'acct-2',id:'mine:m-0:openai'}),{code:'not_found'})
-  assert.equal(views.overview(w.view,{account}).total.calls,2)
-  assert.equal(views.session(w.view,{account,id:'agent:m-0:openai'}).work[0].actor,'desk-agent')
+  assert.equal(views.overview(w.view,{account:'acct-2',standing:'member'}).total.calls,1)
+  assert.throws(()=>views.session(w.view,{account:'acct-2',standing:'member',id:'mine:m-0:openai'}),{code:'not_found'})
+  assert.equal(views.overview(w.view,{account,standing:'owner'}).total.calls,2)
+  assert.equal(views.session(w.view,{account,standing:'owner',id:'agent:m-0:openai'}).work[0].actor,'desk-agent')
 })
 
 test('two reads with no new row read the journal once',async()=>{
@@ -325,17 +325,17 @@ test('two reads with no new row read the journal once',async()=>{
   let lookups=0
   const counting=name=>(...args)=>{ lookups++; return w.view[name](...args) }
   const view={...w.view,...Object.fromEntries(['run','call','launch','operation','connection'].map(name=>[name,counting(name)]))}
-  views.sessions(view,{account})
+  views.sessions(view,{account,standing:'owner'})
   const once=lookups
   assert.ok(once>0)
-  views.overview(view,{account})
-  views.sessions(view,{account})
+  views.overview(view,{account,standing:'owner'})
+  views.sessions(view,{account,standing:'owner'})
   assert.equal(lookups,once)
   await w.add({chat:'c2'})
-  assert.equal(views.sessions(view,{account}).total,2)
+  assert.equal(views.sessions(view,{account,standing:'owner'}).total,2)
   assert.ok(lookups>once)
   await w.imported(today([{chat:uuid(1)}]).accounts)
-  assert.equal(views.sessions(view,{account}).total,3)
+  assert.equal(views.sessions(view,{account,standing:'owner'}).total,3)
 })
 
 test('rows with a reported and with an estimated cost: cost is the sum of both, reported counts the first kind apart, and today(...) and session(...) give reportedCosts and reportedUSD',async t=>{
@@ -343,13 +343,51 @@ test('rows with a reported and with an estimated cost: cost is the sum of both, 
   const w=world(), views=createUsageView({names})
   await w.add({chat:'c1',cost:estimate(1000)})
   await w.add({chat:'c1',provider:'openai',cost:reported(2500)})
-  const {total}=views.overview(w.view,{account})
+  const {total}=views.overview(w.view,{account,standing:'owner'})
   assert.deepEqual(total.cost,{USD:3500})
   assert.deepEqual(total.reported,{calls:1,USD:2500})
-  for(const usage of [views.session(w.view,{account,id:'c1:m-0:openai'}),views.today(w.view,today([]).view()).total]){
+  for(const usage of [views.session(w.view,{account,standing:'owner',id:'c1:m-0:openai'}),views.today(w.view,today([]).view()).total]){
     assert.equal(usage.reportedCosts,1)
     assert.ok(Math.abs(usage.reportedUSD-0.0025)<1e-12)
     assert.ok(Math.abs(usage.cost-0.0035)<1e-12)
     assert.equal(usage.external,2)
   }
+})
+
+test('the owner\'s imported usage shows in overview, sessions and session whatever account ID the engine has, and a member sees accounts of the own ID alone, also one whose ID is owner',async t=>{
+  clockIs(t)
+  const w=world(), views=createUsageView({names})
+  const old=rows=>Object.values(today(rows).accounts)[0]
+  await w.imported({owner:old([{chat:uuid(1)},{chat:uuid(2)}]),'acct-2':old([{chat:uuid(3)}])})
+  const seen=who=>({calls:views.overview(w.view,who).total.calls,chats:views.sessions(w.view,who).items.map(x=>x.chat).sort()})
+  // The engine's ID for the owner is acct-1, which the block does not know.
+  const owner={account,standing:'owner'}
+  assert.deepEqual(seen(owner),{calls:2,chats:[uuid(1),uuid(2)]})
+  assert.equal(views.session(w.view,{...owner,id:uuid(1)+':mac:ollama:earlier'}).input,10)
+  assert.deepEqual(seen({account:'acct-2',standing:'member'}),{calls:1,chats:[uuid(3)]})
+  const other={account:'owner',standing:'member'}
+  assert.deepEqual(seen(other),{calls:0,chats:[]})
+  assert.throws(()=>views.session(w.view,{...other,id:uuid(1)+':mac:ollama:earlier'}),{code:'not_found'})
+})
+
+test('an imported session of the machine mac is found by the machine ID of the host and shows it, and keeps its ID. Before attach it shows as mac',async()=>{
+  const w=world()
+  let host=null
+  const views=createUsageView({names,own:()=>host})
+  const who={account,standing:'owner'}
+  const [stored]=Object.values(today([{chat:uuid(1)}]).accounts)
+  stored.sessions[0].work[0].target='mac'
+  await w.imported({owner:stored})
+  const id=uuid(1)+':mac:ollama:earlier'
+  const found=filter=>views.sessions(w.view,{...who,...filter}).items.map(x=>[x.id,x.machine])
+  assert.deepEqual(found(),[[id,'mac']])
+  assert.equal(views.session(w.view,{...who,id}).work[0].host,'mac')
+  host='m-0'
+  assert.deepEqual(found(),[[id,'m-0']])
+  assert.deepEqual(found({machine:'m-0'}),[[id,'m-0']])
+  assert.deepEqual(found({machine:'mac'}),[])
+  assert.deepEqual(found({query:'desk'}),[[id,'m-0']])
+  const [work]=views.session(w.view,{...who,id}).work
+  assert.equal(work.host,'Desk')
+  assert.equal(work.target,'Desk')
 })
