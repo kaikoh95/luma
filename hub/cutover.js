@@ -54,7 +54,7 @@ export async function openEngine({dir,engine,made,log=()=>{}}){
       return {}
     }
   }
-  const {actor,contractVersion=null,entries=[]}=await load('./engine-contract.js')
+  const {actor,contractVersion=null,entries=[],refusal}=await load('./engine-contract.js')
   const {canonical}=await load('./engine-identity.js')
   const {doorEntries}=await load('./references.js')
   const {startHost}=await load('./engine-host.js')
@@ -76,6 +76,9 @@ export async function openEngine({dir,engine,made,log=()=>{}}){
       capability:null,peer:null,insideRun:null,proof:null}
   }
 
+  const ways=Object.entries(engine.today??{}).filter(([name])=>on[name]==='v1')
+  let adapters=[]
+
   // A start that fails does not stop today's hub.
   let host=null, press=null, attached=null, fault=null
   try{
@@ -90,17 +93,16 @@ export async function openEngine({dir,engine,made,log=()=>{}}){
       input:engine.press??new PassThrough()})
     // For ports that need the host and what today's hub has made.
     attached=await engine.attach?.({host,made})
+    adapters=ways.map(([name,make])=>[name,make({host})])
   }catch(error){
     press?.close()
+    // The error of the start is the one that is told.
+    try{ await attached?.close() }catch{}
     await host?.close()
-    host=press=null
+    host=press=attached=null
     fault=error?.message||'host_failed'
     log(/^[a-z][a-z0-9_]{0,39}$/.test(fault)?fault:error?.code??'host_failed')
   }
-
-  // The way of today's clients for each class at v1. With a fault it is made too, with no host.
-  const today=Object.freeze(Object.fromEntries(Object.entries(engine.today??{}).filter(([name])=>on[name]==='v1')
-    .map(([name,make])=>[name,make({host})])))
 
   // The way 'setting': the entry writes nothing itself, and its write is pure. What it gives is appended here, and only
   // while the doors of the host stand open.
@@ -119,6 +121,13 @@ export async function openEngine({dir,engine,made,log=()=>{}}){
     if(!done.ok) throw refused(done.code,done.code==='invalid_input'?400:done.code==='coordinator_offline'?503:409)
     return done.value
   }
+
+  // With a fault the way of each class is made too, with no host. One that throws again gives none.
+  if(fault!==null) adapters=ways.flatMap(([name,make])=>{
+    try{ return [[name,make({host:null})]] }
+    catch{ return [] }
+  })
+  const today=Object.freeze(Object.fromEntries(adapters))
 
   // Ends every held read at close.
   const stop=new AbortController()

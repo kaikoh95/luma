@@ -428,6 +428,39 @@ test('an engine file that cannot be loaded leaves today\'s hub running, with a f
   }
 })
 
+test('one of the ten on a drained or closed host answers coordinator_offline and does not throw', async t => {
+  const host = await opened(t)
+  const offline = { result: contractWords.refusal('coordinator_offline') }
+  const both = async state => {
+    for (const [entry, input] of [['describe', {}], ['start', ask('hi')]])
+      assert.deepEqual(await call(host, entry, input), offline, state + ' ' + entry)
+  }
+  assert.deepEqual(await host.host.drain(), { ready: true })
+  await both('drained')
+  host.host.resume()
+  await host.close()
+  await both('closed')
+})
+
+test('a function of today that throws leaves a fault and a closed host, and the next start over the same folder opens', async t => {
+  const calls = [], order = []
+  const today = {
+    notes: ({ host }) => { calls.push(['notes', !!host]); return { host } },
+    chat: ({ host }) => { calls.push(['chat', !!host]); throw Error('adapter_failed') } }
+  const attach = async () => ({ close: async () => { order.push('closed') } })
+  const dir = await folder(t)
+  const failed = await opened(t, { classes: { notes: 'v1', chat: 'v1' }, today, attach }, dir)
+  assert.equal(failed.fault, 'adapter_failed')
+  assert.equal(failed.host, null)
+  assert.deepEqual(failed.logged, ['adapter_failed'])
+  assert.deepEqual(order, ['closed'])
+  // With a fault the way of each class is made with no host.
+  assert.deepEqual(failed.today, { notes: { host: null } })
+  assert.deepEqual(calls, [['notes', true], ['chat', true], ['notes', false], ['chat', false]])
+  assert.equal((await call(failed, 'describe', {})).result.problem, 'coordinator_offline')
+  assert.equal((await opened(t, {}, dir)).fault, null)
+})
+
 test('no installed app sets the engine option', () => {
   const server = readFileSync(join(root, 'hub/server.js'), 'utf8')
   const main = server.slice(server.indexOf('if (process.argv[1]'))
