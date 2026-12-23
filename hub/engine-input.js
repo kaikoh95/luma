@@ -3,11 +3,10 @@
 //
 // The driver's click and fill are never used: they wait inside, where nobody asks may.
 import {createHash} from 'node:crypto';
+import {isDeepStrictEqual} from 'node:util';
 
 const lookMs = 250, pauseMs = 100;
 const typed = ['textbox', 'searchbox'];
-// Both sides are copies of one actor, so their keys stand in one order.
-const same = (one, other) => JSON.stringify(one) === JSON.stringify(other);
 
 // Where the control takes the input now, or null. It reads alone: nothing is scrolled or focused.
 function point(element, op) {
@@ -54,7 +53,7 @@ export function createInput({tabs, surfaces, clock, stepMs = 5000, sentMs = 5000
     const held = tabs.held(target.id);
     if (!held?.live() || held.workspace !== workspace || held.actor.account !== requester.account) return 'not_found';
     const {generation, control} = held.lease.target();
-    if (target.revision !== generation || !same(control, held.actor) || held.address() !== address.href) return 'stale_revision';
+    if (target.revision !== generation || !isDeepStrictEqual(control, held.actor) || held.address() !== address.href) return 'stale_revision';
     return null;
   }
 
@@ -88,6 +87,8 @@ export function createInput({tabs, surfaces, clock, stepMs = 5000, sentMs = 5000
         await clock.sleep(pauseMs);
         continue;
       }
+      // A look takes time of its own, and nothing is sent after stepMs.
+      if (clock.now() >= until) break;
       // THE STRETCH: no await from here to the last send.
       const late = ended(held, target, may);
       if (late) return late;
@@ -123,7 +124,7 @@ export function createInput({tabs, surfaces, clock, stepMs = 5000, sentMs = 5000
       }
     } finally {
       // The owner has the tab again, unless somebody else has taken it since.
-      if (held.live() && same(held.lease.target().control, target.control)) held.lease.takeover(held.actor);
+      if (held.live() && isDeepStrictEqual(held.lease.target().control, target.control)) held.lease.takeover(held.actor);
     }
     return answer(outcome ?? 'done');
   }
