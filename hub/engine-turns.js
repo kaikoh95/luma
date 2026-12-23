@@ -168,9 +168,12 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
   // What an item that was read brings to the addresses that the model did not compose.
   const note=(view,id,into,{kind,author,value,source})=>{
     if(!source || !Object.hasOwn(TABLES,source.kind) || writtenHere(view,id,source)) return
-    // A chat's own title and line may repeat what a model answered. Only its rows, each with an author, count.
-    if(kind==='chat' && MODEL_OR_CONNECTION.includes(author?.kind)) return
-    harvest(value,kind==='chat'?{kind:'provider'}:author,into)
+    if(kind!=='chat') return harvest(value,author,into)
+    // A chat's own title and line may repeat what a model answered. What counts is its rows, each with an author, or
+    // the text of one entry, under the author of the item, which does not show who drafted the chat.
+    if(MODEL_OR_CONNECTION.includes(author?.kind)) return
+    if(value?.rows) harvest(value,{kind:'provider'},into)
+    else if(!view.row('chats',source.id)?.draftedBy) harvest(value?.text,author,into)
   }
   // The words that the owner typed: in this run, and in each earlier request of its chat. Read from the journal, so
   // that no budget of the context leaves one out.

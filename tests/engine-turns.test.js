@@ -720,3 +720,23 @@ test('after a press the call has the effort and the mode that its card showed, a
   assert.equal(call.route.effort,'high')
   await world.close()
 })
+
+const chatRow=(id,draftedBy=null)=>({table:'chats',id,value:{...noteRow(id,null).value,kind:'chat',draftedBy,body:{rows:[]}}})
+const chatSource=id=>({kind:'chat',id,revision:1,sha:'sha256:0'})
+
+test('an entry that chats.read brings counts by its own author, but not where its chat was drafted',async()=>{
+  const at=name=>`https://${name}.example/y`
+  const names=['mine','model','agent','drafted','titled']
+  const agent={kind:'connection',id:'connection-1',label:'none'}, model={kind:'provider',id:'synthetic',label:'none'}
+  const {h}=await reading([[at('start')],names.map(at)],{
+    before:h=>h.append([],[chatRow('chat_read'),chatRow('chat_drafted',agent)]),
+    // One ITEM for each entry, with the author of that entry and value {text}, and a title as chats.list gives it.
+    answers:()=>[
+      page('Nothing to follow here.'),
+      dataItem('chat',OWNER,{text:`Mine: ${at('mine')}`},chatSource('chat_read')),
+      dataItem('chat',model,{text:at('model')},chatSource('chat_read')),
+      dataItem('chat',agent,{text:at('agent')},chatSource('chat_read')),
+      dataItem('chat',OWNER,{text:at('drafted')},chatSource('chat_drafted')),
+      dataItem('chat',OWNER,{title:at('titled')},chatSource('chat_read'))]})
+  assert.deepEqual(reviews(h).slice(1),[true,'address','address','address','address'])
+})
