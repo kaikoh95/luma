@@ -1208,7 +1208,7 @@ export function createEngine({ports,parts}){
     const person=handoff.control==='answer' && !prompt
     if(!no && !prompt && !person && handoff.class!=='save'){
       const route=list=>canonical((list??[]).filter(p=>p.kind==='route'))
-      if(handoffs.stale(at,handoff) || (checked.raise && route(checked.raise.pinned)!==route(handoff.pinned))){
+      if(handoffs.stale(at,handoff.id) || (checked.raise && route(checked.raise.pinned)!==route(handoff.pinned))){
         const {card,digest:next,pinned,candidates,decline:remembered,expires}=checked.raise
         const made=handoffs.replace(at,id,{card,digest:next,pinned,candidates,decline:remembered,expires})
         w.add(made.entries,where)
