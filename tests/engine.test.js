@@ -1094,8 +1094,7 @@ test('a pause of a run with no step open blocks the run alone, and continue goes
 })
 
 // A workflow of two machine steps: the scheduler of the test offers the next one only after done or reported.
-function flowing(dispatch,options){
-  const w=world(options)
+function flowing(dispatch,w=world()){
   const automation='66666666-6666-4666-8666-666666666666'
   w.d.set('products.item',(view,{kind})=>kind==='automation'?{kind,id:automation,revision:1,body:{}}:null)
   w.d.set('scheduler.compile',()=>({steps:[{index:0,action:'tasks.run'},{index:1,action:'tasks.run'}],digest:'sha256:flow',revision:1}))
@@ -1145,5 +1144,52 @@ test('a required step of a workflow that did not finish ends the run and gives b
     assert.deepEqual(w.view.running(null),[],state)
     assert.equal(types(w,started.ids.run).filter(t=>t==='limit.settled').length,
       types(w,started.ids.run).filter(t=>t==='limit.reserved').length,state)
+  }
+})
+
+test('a withdraw or a stop that names the commit of a refused Save is one of that run',async()=>{
+  for(const entry of ['withdraw','stop']){
+    const w=world({refuseAt:(call,view)=>call.point==='effect' && view.operation(call.operation)?.action==='notes.save'?'scope_needed':null})
+    const first=await w.start('app','notes.draft.change',change,{review:true})
+    await w.press(first.waiting.handoff,'save')
+    await idle()
+    const commit=w.view.steps(first.ids.run).find(s=>s.action==='notes.save').operation
+    assert.notEqual(commit,first.ids.operation,entry)
+    await w.engine[entry]({channel:channels.app,requester:app,input:{operation:commit}})
+    await idle()
+    assert.equal(w.view.run(first.ids.run).state,'stopped',entry)
+    assert.deepEqual(open(w),[],entry)
+    assert.ok(types(w,first.ids.run).includes('draft.closed'),entry)
+  }
+})
+
+test('a restart before the intent of a workflow step carries the step on and then asks what comes next',async()=>{
+  const w=flowing(reporting)
+  let held=true
+  const prepare=doubles({lib}).parts.machine.prepare
+  w.d.set('machine.prepare',(view,request)=>held?{ok:false,code:'stale_revision'}:prepare(view,request))
+  w.d.set('catalogue.refresh',()=>new Promise(()=>{}))
+  const started=await w.run({wait:0})
+  await idle()
+  held=false
+  // A restarted world has stand-ins of its own: the workflow's are set again.
+  const next=flowing(reporting,w.restart())
+  next.d.set('control.recover',()=>({entries:[],reconcile:[],resume:[started.ids.run]}))
+  await next.engine.recover()
+  await idle()
+  assert.equal(w.launches.length,0)
+  assert.equal(next.launches.length,2)
+  assert.equal(next.view.run(started.ids.run).state,'reported')
+})
+
+test("an address keeps its last two labels without a trailing dot, and an IP literal whole",async()=>{
+  for(const [address,domain] of [['https://a.docs.example.test./x','example.test'],['https://a.my_host.test/x','my_host.test'],
+    ['http://192.0.2.7/x','192.0.2.7'],['http://[2001:db8::1]:8080/x','[2001:db8::1]']]){
+    const w=world()
+    const waiting=await w.start('agent','web.read',{address})
+    await approve(w,waiting)
+    await idle()
+    const [row]=w.journal.after(waiting.ids.run,0).filter(e=>e.type==='activity')
+    assert.equal(row.row.address.domain,domain,address)
   }
 })

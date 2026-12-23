@@ -159,7 +159,9 @@ export function createEngine({ports,parts}){
     if(typeof address!=='string') return null
     let host=''
     try{ host=new URL(address).hostname }catch{}
-    return {domain:host.split('.').slice(-2).join('.'),digest:keyed(ports.secret,'address',address),length:address.length}
+    // Contract L: an IP literal stands whole, one of version 6 in its brackets.
+    const literal=host.startsWith('[') || /^\d+(\.\d+){3}$/.test(host)
+    return {domain:literal?host:host.replace(/\.$/,'').split('.').slice(-2).join('.'),digest:keyed(ports.secret,'address',address),length:address.length}
   }
   function activityRow(at,operation,state,receipt,address=operation.input?inputOf(operation).address:undefined){
     return {connection:connectionOf(operation.requester),action:operation.action,target:operation.target.id,state,
@@ -1153,6 +1155,13 @@ export function createEngine({ports,parts}){
 
   // ------------------------------------------------------------------ the other entries
   // Each is one flushed transaction: the gate, then what the entry does, then the states it asks for.
+  // Contract H: a withdraw or a stop that names the commit of a Save in the owner's own run is one of that run.
+  const ENDS=['withdraw','stop']
+  function ofRun(at,stored){
+    if(stored.origin!=='commit' || fromConnection(stored.requester)) return stored
+    const own=at.operation(at.run(stored.run).operation)
+    return fromConnection(own.requester)?stored:own
+  }
   async function other(entry,{channel=null,requester:by,input},act,lane=laneOf(by,channel)){
     const {operation}=input
     const made=await append(by,(at,w)=>{
@@ -1161,7 +1170,7 @@ export function createEngine({ports,parts}){
       w.add(checked.entries)
       if(!checked.ok) return {answer:refusalOf(checked)}
       if(!stored) return {answer:refusal('not_found')}
-      return act(at,w,stored,checked)??{}
+      return act(at,w,ENDS.includes(entry)?ofRun(at,stored):stored,checked)??{}
     },{lane})
     if(made.answer) return made.answer
     // Not named then: a transaction answers through a promise.
