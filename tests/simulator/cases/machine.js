@@ -146,8 +146,7 @@ export async function play(one,{requester='app',keeps=true,store}={}){
       faults:given.faults}
     const presser=requester==='portal'?portal(deps):app(deps)
     const surface=requester==='agent'
-      // until the mended surface is merged, the local door is stamped only for a hub
-      ?agent({...deps,ownerPress:presser,label:fixture.connections[0].label,channel:{deviceClass:'hub'}},{codec:createCodec,launcher,channel})
+            ?agent({...deps,ownerPress:presser,label:fixture.connections[0].label},{codec:createCodec,launcher,channel})
       :presser
     const cards=[]
     const context={world,surface,presser,requester,cards,request:given.request}
