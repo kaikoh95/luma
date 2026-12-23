@@ -15,6 +15,15 @@ const foreign=items=>items.some(item=>['connection','external'].includes(item.au
 // Which machines may read what two things hold together.
 const narrowed=(held,{restrictedTo})=>restrictedTo==='none'?held:held==='none'?restrictedTo:
   held.filter(machine=>restrictedTo.includes(machine))
+// Whether a connection or an outside source wrote something the first call holds. History does not count: its
+// entries are texts of earlier runs, or a chat that no reference of the request names.
+const fromOutside=({manifest,parts})=>{
+  const named=parts.filter(part=>part.name==='references').map(part=>JSON.parse(part.text))
+  const rows=named.flatMap(item=>item.kind==='chat'?item.value.rows??[]:[])
+  const entries=manifest.filter(entry=>entry.kind!=='text' &&
+    (entry.kind!=='chat' || named.some(item=>item.source.id===entry.id)))
+  return foreign([...entries,...rows])
+}
 const learnNot=run=>({type:'event',run,name:'learn',value:false})
 // The journal takes all six. What the model did not say is 'unknown'.
 const usageOf=usage=>Object.fromEntries(FIGURES.map(name=>[name,usage?.[name]??'unknown']))
@@ -110,6 +119,7 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
     let tainted=false, late=false
     const loaded=new Map()
     let reach=opened.restrictedTo
+    const owners=!fromConnection(RUN.requester), outside=fromOutside(CALLSPEC)
 
     const settled=(outcome,{usage,...fields}={})=>({type:'call.settled',run:RUN.id,call:spec.call,outcome,kept:false,
       usage:usageOf(usage),reply:null,partial:false,...fields})
@@ -231,6 +241,8 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
         const data=(text,fields)=>parts.push({name:'knowledge',text,trusted:false,...fields})
         // A use was written against what its own call offered, not against what a look-up beside it brings.
         const offered=new Map(loaded)
+        // Text from outside is not the owner's wish: what is asked after it came in waits for a look.
+        const review=owners && (outside || tainted)?{review:true}:{}
         for(const [place,use] of answer.use.entries()){
           if(stop.signal.aborted) return cut()
           if(use.name==='look_up'){
@@ -262,7 +274,7 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
           const action=handOver?'tasks.run':offered.get(use.name)
           const result=await RUN.step({action,
             input:handOver?{machine:input.machine,provider:input.provider,goal:input.goal}:input,
-            callId:spec.call,place})
+            callId:spec.call,place,...review})
           tainted||=foreign(result.data)
           if(result.state==='waiting') return end('waiting',null)
           // A machine run is the turn's answer: nothing is called about it.
