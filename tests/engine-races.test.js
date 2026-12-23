@@ -254,10 +254,14 @@ test('a stop that races a commit shows both times',async()=>{
     }
     return answer
   })
-  const saved=await answered(time,at.owner.press({handoff:card.handoff,decision:'save'}))
-  assert.ok(stopping,'the commit was reached')
-  await answered(time,stopping)
+  const pressed=at.owner.press({handoff:card.handoff,decision:'save'})
+  // The journal takes a turn of the event loop for each job. Until the stop stands, the hook's advance is the only one
+  // that moves the clock: answered() would move it at the same time.
   const {view}=at.world.parts.journal
+  for(let turn=0;turn<100 && !view.run(shown.ids.run).stop;turn++) await tick()
+  assert.ok(stopping,'the commit was reached')
+  const saved=await answered(time,pressed)
+  await answered(time,stopping)
   const run=view.run(shown.ids.run)
   const receipt=view.receipts(run.id).find(one=>one.action==='notes.save')
   assert.equal(saved.state,'done')
