@@ -210,7 +210,7 @@ async function build(options,loaded,kit){
     parts.journal=openJournal({store:ownStore,clock:time,moves,versions:[contractVersion,contractVersion-1]})
     const registry=parts.registry=registryModule.createRegistry(loaded.rows)
     part('bridge',m=>m.createBridge({random,clock:time}))
-    part('access',m=>m.createAccess({clock:time,random,registry,authority:ports.authority,bridge:parts.bridge}))
+    part('access',m=>m.createAccess({clock:time,random,registry,authority:ports.authority,bridge:parts.bridge,machineId:ports.machineId}))
     const {access}=parts
     part('isolation',m=>m.createIsolation({access}))
     const {isolation}=parts
