@@ -84,6 +84,7 @@ export const todayRows=deepFreeze([
   person('screens.control','Control a screen','Control or share a screen or a Remotes session.','execute',onMachine),
   person('phone.preview','Preview a phone','See the screen of a paired phone.','read',{executors:['phone']}),
   person('notes.publish','Publish a note','Publish a note or make a public link.','publish',{target:'note'}),
+  person('items.edit','Add or change a kept item','Write, pin or tick a note or a list item directly.','commit'),
   person('items.delete','Delete','Delete a note, a recording or another item.','commit'),
   person('media.capture','Record or dictate','Record or import audio, use voice or dictate.','commit'),
   person('tools.manage','Set up tools','Manage skills, connections and MCP servers.','commit'),
