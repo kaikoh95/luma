@@ -14,6 +14,8 @@ const ITEM_KINDS=['note','draft','media','universe','universe-entry','automation
 const WORDS=['luma.ask','tasks.run','automations.run']
 const STEPS=['step','bridge']
 const DEAD=['blocked','unavailable']
+// The states of a step that has not ended.
+const OPEN=['running','waiting',...DEAD]
 // The classes of card that ask for a press on an action.
 const ASKS=['start','approval']
 const HOLD={enforced:'hard',bounded:'soft',metered:'none'}
@@ -558,7 +560,12 @@ export function createGate(parts){
       if(!identified.ok) no(identified.code,'5')
       answer.operation=identified.operation
     }
-    if(entry==='continue' && stored && ownerSurface(requester)) return yes(ctx,{...answer,...attempt(view,stored)})
+    if(entry==='continue' && stored){
+      // A page may be read again by whoever may continue it. A dispatch is the owner's to try again.
+      const page=pageAgain(view,stored)
+      if(page) return yes(ctx,{...answer,...page})
+      if(ownerSurface(requester)) return yes(ctx,{...answer,...attempt(view,stored)})
+    }
     return yes(ctx,answer)
   }
 
@@ -572,11 +579,30 @@ export function createGate(parts){
     return !!draft && actorKey(draft.requester)===actor
   }
 
+  // Whether the run holds a run place.
+  const holds=(view,run)=>!!view.run(run)?.operations.some(id=>view.reservations(id).some(held=>held.runs>0))
+
+  // The reservation for a page that a continue reads again, or null where the continue is of something else. It is
+  // nothing where the run cannot go on: a step may still be running, or the run's own step is another one and is over.
+  function pageAgain(view,stored){
+    const steps=view.steps(stored.run)
+    const page=steps.find(step=>step.action==='web.read' && DEAD.includes(step.state))
+    if(!page) return null
+    const own=steps.find(step=>step.index===0)
+    if(steps.some(step=>step.state==='unknown') || (own!==page && !OPEN.includes(own?.state))) return {}
+    const read=view.operation(page.operation??stored.operation)
+    return place(view,requesterOf(read,read.admission),{...asks.address,addresses:0,runs:holds(view,stored.run)?0:1},
+      read.operation,stored.run)
+  }
+
   // The owner's continue of a blocked dispatch: the reservation of the next attempt and, where one is owed, its card.
   function attempt(view,stored){
     const run=view.run(stored.run), steps=view.steps(stored.run)
     // A workflow that a reconcile settled in the middle: it gave its place back and nothing is dispatched.
-    if(run.kind==='workflow' && run.state==='blocked' && run.reason===null && !run.paused){
+    // So does one that goes on from a person's step, the last that it opened.
+    const settled=run.reason===null && !run.paused
+    const asked=steps.at(-1)?.action==='person.step' && ['blocked','running','done'].includes(steps.at(-1).state)
+    if(run.kind==='workflow' && run.state==='blocked' && (settled || (asked && !holds(view,stored.run)))){
       const flow=view.operation(run.operation)
       return place(view,requesterOf(flow,flow.admission),{...NONE,runs:1},run.operation,stored.run)
     }
@@ -765,12 +791,11 @@ export function createGate(parts){
 
     const commit=draft && input.decision==='save'?commitFor(view,draft):null
     const paying=save?.operation??raised.operation
-    const holds=run=>!!view.run(run)?.operations.some(id=>view.reservations(id).some(held=>held.runs>0))
-    const runId=draft?save?.run??(holds(raised.run)?raised.run:call.run):handoff.run
+    const runId=draft?save?.run??(holds(view,raised.run)?raised.run:call.run):handoff.run
     const actor=actorKey(judged)
     const lets=['approve','save','choose'].includes(input.decision) && handoff.control!=='answer' &&
       handoff.class!=='provider-prompt' && row.effect!=='read'
-    const placed=lets && !holds(runId)
+    const placed=lets && !holds(view,runId)
     if(lets){
       const ask={...sumOf(view.reservations(paying)),runs:placed?1:0}
       const fits=counts.fits(view,actor,ask,paying)

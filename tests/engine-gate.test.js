@@ -1122,7 +1122,8 @@ const launched=(c,r,index,outcome,w)=>{
       operation:r.operation,action:'tasks.run',version:1,digest:r.digest,epoch:1,attempt:1,outcome,at,run:c.run,step:index,proof:null,revision:null,target:r.target,
       executor:{kind:'machine',machine:MACHINE},evidence:null,approver:null,requester:actor}}]
 }
-const resumed=(w,operation)=>call(w,{entry:'continue',action:null,input:null,key:null,ask:null,run:null,operation})
+const resumed=(w,operation,requester=OWNER)=>call(w,{requester,entry:'continue',action:null,input:null,key:null,ask:null,
+  run:null,operation})
 const reserved=r=>r.entries.filter(e=>e.type==='limit.reserved')
 const stalled=(c,r,index)=>[{type:'state',...head(c,r),of:index,from:'running',to:'blocked',reason:'machine_offline'},
   {type:'state',...head(c,r),of:'run',from:'running',to:'blocked',reason:'machine_offline'}]
@@ -1455,4 +1456,57 @@ test('a connection that names a chat that is not its own gets not_found',async()
   for(const chat of ['chat_owner','chat_nowhere'])
     refused(await check(w,call(w,{requester:AGENT,action:'luma.ask',input:{text:'go on',chat},ask:asks.words})),
       'not_found',chat,'5')
+})
+
+const page=(over={})=>({action:'web.read',input:{address:'https://example.org/'},ask:asks.address,...over})
+const cut=(c,r,index,{run=true,settle=true}={})=>[
+  {type:'state',...head(c,r),of:index,from:'running',to:'blocked',reason:'busy'},
+  ...run?[{type:'state',...head(c,r),of:'run',from:'running',to:'blocked',reason:'busy'}]:[],
+  ...settle && r.reservation?[{type:'limit.settled',...head(c,r),reservation:r.reservation,used:null,bound:true}]:[]]
+const places=r=>reserved(r).map(e=>[e.runs,e.fetches,e.addresses])
+
+test('a continue that reads a page again reserves one fetch, and a run place where the run holds none',async()=>{
+  for(const requester of [OWNER,AGENT]) for(const settle of [true,false]){
+    const w=world(), c=call(w,{requester,...page()}), r=await admit(w,c)
+    await write(w,cut(c,r,0,{settle}))
+    // Nothing of check 4 or 5 is judged: what would stop a first read does not stop this.
+    w.d.set('products.precheck',stale)
+    const next=await check(w,resumed(w,r.operation,requester))
+    const where=requester.kind+' settled '+settle
+    assert.equal(next.ok,true,where+JSON.stringify(next))
+    assert.equal(next.needs,'none',where)
+    assert.equal(next.raise,null,where)
+    // A connection's first read waits for its press and holds no place, settled or not.
+    assert.deepEqual(places(next),[[settle || requester===AGENT?1:0,1,0]],where)
+    assert.equal(reserved(next)[0].operation,r.operation,where)
+    w.d.set('limits.fits',{ok:false,code:'limit_reached'})
+    refused(await check(w,resumed(w,r.operation,requester)),'limit_reached',where,'6')
+  }
+})
+
+test('a page of a turn that has ended is not read again, and takes nothing',async()=>{
+  const w=world(), seeded=await seedRun(w)
+  const stage=stepCall(w,seeded,page()), step=await check(w,stage)
+  assert.equal(step.ok,true,JSON.stringify(step))
+  await write(w,[...step.entries.map(e=>({...head(stage,step),step:1,...e})),stepOpened(stage,step,'web.read',1),
+    ...cut(stage,step,1,{run:false}),
+    {type:'state',...head(stage,step),of:0,from:'running',to:'done',reason:null},
+    {type:'state',...head(stage,step),of:'run',from:'running',to:'done',reason:null}],step.changes)
+  const next=await check(w,resumed(w,seeded.operation))
+  assert.equal(next.ok,true,JSON.stringify(next))
+  assert.deepEqual(reserved(next),[])
+})
+
+test('a workflow that goes on from a person\'s step takes a run place where it holds none',async()=>{
+  for(const settle of [true,false]){
+    const w=world()
+    const flow=call(w,{action:'automations.run',input:{automation:'auto_1',revision:1},ask:asks.dispatch})
+    const whole=await admit(w,flow,{kind:'workflow'})
+    await write(w,[{type:'state',...head(flow,whole),of:0,from:'running',to:'done',reason:null},
+      stepOpened(flow,whole,'person.step',1),...cut(flow,whole,1,{settle})])
+    const next=await check(w,resumed(w,whole.operation))
+    assert.equal(next.ok,true,JSON.stringify(next))
+    assert.equal(next.needs,'none')
+    assert.deepEqual(reserved(next).map(e=>[e.runs,e.operation]),settle?[[1,whole.operation]]:[],'settled '+settle)
+  }
 })
