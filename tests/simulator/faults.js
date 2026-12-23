@@ -92,8 +92,7 @@ async function replay(name){
   try{
     const deps={contract:world.contract,stamp:world.stamp,toolCall:world.toolCall,clock:world.clock,faults}
     const owner=app(deps)
-    // The channel's device class is set here while surfaces.js is being mended (main's note 1 of the third wave).
-    const connected=agent({...deps,label:'atlas',channel:{deviceClass:'hub'}})
+    const connected=agent({...deps,label:'atlas'})
     const started=await play({world,owner,connected,request:built.request})
     const {run,operation}=started.ids, refused=started.refused??null
     await ended(world,run)
