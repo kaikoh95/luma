@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { asks, limits as caps, moves } from '../hub/engine-contract.js'
+import { createActivity } from '../hub/engine-activity.js'
 import { openJournal } from '../hub/engine-journal.js'
 import { createLimits } from '../hub/engine-limits.js'
 import { sameShape } from './simulator/doubles.js'
@@ -281,4 +282,51 @@ test('a child reserves out of its parent, and only its cards count beside it', a
   assert.equal(w.journal.view.used('connection:conn_a',0).open.raises,1)
   // A recheck of the parent's operation takes the parent's amounts out and leaves the child's card counted.
   assert.equal(w.fits(a,{asks:caps.asksPerDay},parent.operation).ok,true)
+})
+
+const activityRow={connection:'conn_a',action:'notes.save',target:'note-1',state:'done',receipt:'rcpt_1',route:'direct',
+  count:1,address:null}
+const usageRow={requester:ref('conn_a'),run:'run_1',call:'call_1',kind:'turn',input:5,cacheRead:0,output:3,reasoning:0,
+  source:'provider',price:'unpriced'}
+
+test('a row with any other field is refused', async()=>{
+  const w=world(), activity=createActivity({clock:w.clock,secret:Buffer.alloc(32,7)})
+  const wrong=(fn,row,at)=>assert.deepEqual(activity[fn](row),{ok:false,code:'invalid_input',at,entries:[]})
+  for(const fn of ['effect','read']){
+    wrong(fn,{...activityRow,note:'x'},'row.note')
+    wrong(fn,{...activityRow,seq:1},'row.seq')
+    wrong(fn,{...activityRow,address:{domain:'example.com',digest:'d',length:9,path:'/a'}},'row.address.path')
+    // Nor content in a field that there is: no sentence, no whole address, no state or route of another kind.
+    wrong(fn,{...activityRow,target:'a sentence somebody chose'},'row.target')
+    wrong(fn,{...activityRow,address:{domain:'example.com/a',digest:'d',length:9}},'row.address.domain')
+    wrong(fn,{...activityRow,state:'fine'},'row.state')
+    wrong(fn,{...activityRow,route:'local'},'row.route')
+    const {receipt,...short}=activityRow
+    wrong(fn,short,'row.receipt')
+    await w.write(activity[fn](activityRow).entries.map(e=>({epoch:1,workspace:'ws-1',account,requester:ownerRef,
+      run:null,step:null,operation:null,...e})))
+  }
+  wrong('usage',{...usageRow,text:'x'},'row.text')
+  wrong('usage',{...usageRow,kind:'other'},'row.kind')
+  assert.deepEqual(activity.usage(usageRow).entries,[{type:'activity',row:usageRow}])
+})
+
+test('a refusal writes one row with its route, and the server log takes a code and opaque IDs', ()=>{
+  const {clock,journal}=world(), lines=[]
+  const activity=createActivity({clock,secret:Buffer.alloc(32,7)})
+  const route={local:'direct',app:'direct',portal:'relay',device:'relay',paired:'relay',hosted:'hosted',bridge:'bridge',
+    schedule:'none'}
+  for(const [door,expected] of Object.entries(route))
+    assert.equal(activity.refused(journal.view,{code:'paused',connection:'none',door}).entries[0].row.route,expected)
+  assert.deepEqual(activity.refused(journal.view,{code:'budget_reached',connection:'conn_a',door:'local'}).entries,
+    [{type:'activity',row:{connection:'conn_a',action:'none',target:'none',state:'blocked',receipt:'none',route:'direct',
+      count:1,address:null}}])
+  const error=console.error
+  console.error=line=>lines.push(line)
+  try {
+    activity.log('busy',['run_1','op_2'])
+    activity.log('a sentence',['run_1'])
+    activity.log('busy',['text that came from outside'])
+  } finally { console.error=error }
+  assert.deepEqual(lines,['luma busy run_1 op_2','luma unknown run_1','luma busy'])
 })
