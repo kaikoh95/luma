@@ -39,7 +39,7 @@ const refused=(code,extra={})=>({ok:false,code,check:'4',at:null,operation:null,
 
 // What the real gate decides and these tests need: the shape, the key lookup, whether a press is needed, the
 // reservation and the press. It keeps no rule of any grant.
-function testGate({d,operations,refuseAt}){
+function testGate({d,operations,refuseAt,extra,choices}){
   let count=0
   const reserved=(actor,ask,operation)=>{
     const reservation='resv_test'+(++count)
@@ -54,18 +54,26 @@ function testGate({d,operations,refuseAt}){
     expires:expires??d.ports.clock.now()+limits.cardMs,control:cls==='save'?'save-discard':'press',private:false,
     answerers:'owner',candidates:[]})
 
+  const commitFor=(view,draft)=>operations.commitOf({draft:draft.draft,patchDigest:draft.patchDigest,note:draft.target.id,
+    base:draft.base,version:book.action('notes.save').version})
+  const draftOf=(view,operation)=>view.draft('draft_'+operation.slice(3))
+
   return function check(view,call){
     const from=call.requester
-    const forced=refuseAt?.(call)
+    const forced=refuseAt?.(call,view)
     if(forced) return refused(forced)
     const ok={ok:true,admission:null,rights:{},operation:call.operation,digest:null,keySha:null,target:null,
-      needs:'none',needsApprover:false,raise:null,reservation:null,entries:[],changes:[]}
+      needs:'none',needsApprover:false,raise:null,reservation:null,entries:extra?.(call,view)??[],changes:[]}
     if(call.point==='press') return press(view,call,ok)
     if(call.point!=='admit'){
       const known=view.operation(call.operation)
       if(!known) return ok
-      const answered=view.answered(call.operation,['start','approval','save'])
-      return {...ok,admission:known.admission,digest:known.digest,target:known.target,needsApprover:!!answered}
+      const row=book.action(known.action)
+      const drafted=known.action==='notes.save'?view.draft(JSON.parse(view.text(known.input).text).draft).operation:call.operation
+      const staged=call.point==='effect' && row.effect==='draft' && (fromConnection(call.requester) || known.admission.review)
+      return {...ok,admission:known.admission,digest:known.digest,target:known.target,
+        needsApprover:!!view.answered(drafted,['start','approval','save']),
+        raise:staged?cardRaise('save',known.target,call.operation):null}
     }
     if(call.entry!=='start') return ok
     const row=book.action(call.action)
@@ -78,14 +86,13 @@ function testGate({d,operations,refuseAt}){
     if(row.id==='notes.save'){
       const draft=view.draft(call.input.draft)
       if(!draft) return refused('not_found')
-      const held=operations.commitOf({draft:draft.draft,patchDigest:draft.patchDigest,note:draft.target.id,
-        base:draft.base,version:row.version})
+      const held=commitFor(view,draft)
       if(call.origin?.[0]==='commit'){
-        const entries=operations.reserve(view,{...held,action:row,input:call.input,chat:null,origin:call.origin,
+        const made=operations.reserve(view,{...held,action:row,input:call.input,chat:null,origin:call.origin,
           keySha:null,minted:false,separateFrom:null,deadline:null,base:draft.base,admission,requester:from,run:call.run,
           commit:null})
-        if(call.ask) entries.entries.push(reserved(contract.actorKey(from),call.ask,held.operation))
-        return {...ok,admission,operation:held.operation,digest:held.digest,target:held.target,...entries}
+        if(call.ask) made.entries.push(reserved(contract.actorKey(from),call.ask,held.operation))
+        return {...ok,admission,operation:held.operation,digest:held.digest,target:held.target,...made}
       }
       commit=held.operation
       target={kind:'draft',id:draft.draft,revision:null}
@@ -94,20 +101,21 @@ function testGate({d,operations,refuseAt}){
     const known=operations.identify({requester:from,action:row,input:call.input,target,key:call.key,fresh:call.fresh,origin,minted:call.minted})
     if(!known.ok) return refused(known.code)
     const {operation,digest,keySha}=known
-    if(row.effect==='read' && row.retry!=='keyed') return {...ok,admission,operation,digest,target}
+    const choice=choices?.(call)
+    if(row.effect==='read' && row.retry!=='keyed' && !choice) return {...ok,admission,operation,digest,target}
     const again=operations.repeatOf(view,{operation,digest,action:row,version:row.version,chat:call.chat})
     if(!again.ok) return refused(again.code)
     if(again.repeat) return {ok:true,repeat:again.repeat,at:again.at,entries:[]}
     const saves=commit!==null && fromConnection(from)
-    const needs=!saves && row.effect!=='draft' && fromConnection(from) && row.review.connection==='press'?'press':'none'
+    const needs=choice?'choice':!saves && row.effect!=='draft' && fromConnection(from) && row.review.connection==='press'?'press':'none'
     const made=operations.reserve(view,{operation,action:row,version:row.version,target,digest,input:call.input,
       chat:call.chat,origin,keySha,minted:call.minted,separateFrom:call.separateFrom,deadline:call.deadline,
       base:call.base,admission,requester:from,run:call.run,commit})
     let raise=null
     if(needs==='press') raise=cardRaise(row.id==='luma.ask' || row.id==='tasks.run'?'start':'approval',target,operation)
-    if(call.ask) made.entries.push(reserved(contract.actorKey(from),needs==='press'||saves?{...call.ask,runs:0}:call.ask,operation))
-    if(row.effect==='draft' && (fromConnection(from) || call.review)) raise=null
-    return {...ok,admission,operation,digest,keySha,target,needs,raise,entries:made.entries,changes:made.changes}
+    if(choice) raise={...cardRaise('ambiguity',target,operation),reason:'ambiguous',control:'choose',answerers:'asker',candidates:choice}
+    if(call.ask ?? choice) made.entries.push(reserved(contract.actorKey(from),needs!=='none' || saves?{...call.ask,runs:0}:call.ask,operation))
+    return {...ok,admission,operation,digest,keySha,target,needs,raise,entries:[...ok.entries,...made.entries],changes:made.changes}
   }
 
   function press(view,call,ok){
@@ -115,52 +123,42 @@ function testGate({d,operations,refuseAt}){
     if(!handoff) return refused('not_found',{check:'press'})
     const {decision,digest}=call.input
     if(handoff.state==='answered' && handoff.digest===digest){
-      const saved=handoff.class==='save'?view.operation(handoff.operation):null
-      const commit=saved && view.commit? null:null
-      return {ok:true,repeat:repeatOfPress(view,handoff)??commit??handoff.operation,at:handoff.answeredAt,entries:[]}
+      const commit=handoff.class==='save'?commitFor(view,draftOf(view,handoff.operation)).operation:null
+      return {ok:true,repeat:commit && view.operation(commit)?commit:handoff.operation,at:handoff.answeredAt,entries:[]}
     }
-    if(fromConnection(call.requester)) return refused('needs_person',{check:'press'})
+    if(fromConnection(call.requester) && !(decision==='choose' && handoff.class==='ambiguity'))
+      return refused('needs_person',{check:'press'})
     if(handoff.digest!==digest) return refused('card_changed',{check:'press'})
     if(handoff.expires<=d.ports.clock.now()) return refused('expired',{check:'press'})
     const op=view.operation(handoff.operation)
     const base={...ok,admission:op.admission,operation:handoff.operation,digest:op.digest,target:op.target,needsApprover:true}
     if(decision==='decline' || decision==='discard') return base
-    const run=view.run(handoff.run)
     const holds=view.running(null).some(held=>held.run===handoff.run)
     if(!holds && view.running(null).length>=limits.runs.all) return refused('limit_reached',{check:'press'})
-    const entries=holds?[]:[reserved(contract.actorKey(op.requester),{runs:1},handoff.operation)]
-    if(handoff.class==='save'){
-      const draft=view.draft('draft_'+handoff.operation.slice(3))
-      const row=book.action('notes.save')
-      const note=view.row('notes',noteId)
-      if(note && note.revision!==draft.base+0 && note.revision!==1) return refused('stale_revision',{check:'press'})
-      const held=operations.commitOf({draft:draft.draft,patchDigest:draft.patchDigest,note:draft.target.id,base:draft.base,version:row.version})
-      const saver=view.saves(draft.draft)[0]
-      const by=saver?{kind:'connection'}:call.requester
-      const made=operations.reserve(view,{...held,action:row,input:{draft:draft.draft},chat:null,origin:['commit'],
-        keySha:null,minted:false,separateFrom:null,deadline:null,base:draft.base,
-        admission:saver?saver.admission:admissionOf(view,call),requester:saver?agent:call.requester,run:handoff.run,commit:null})
-      return {...base,operation:held.operation,digest:held.digest,target:held.target,
-        entries:[...made.entries,...entries],changes:made.changes,by}
-    }
-    return {...base,entries,raise:cardRaise(handoff.class,handoff.target,run.operation,handoff.expires)}
-  }
-  function repeatOfPress(view,handoff){
-    if(handoff.class!=='save') return null
-    const draft=view.draft('draft_'+handoff.operation.slice(3))
-    const held=operations.commitOf({draft:draft.draft,patchDigest:draft.patchDigest,note:draft.target.id,base:draft.base,version:1})
-    return view.operation(held.operation)?held.operation:null
+    const place=holds?[]:[reserved(contract.actorKey(op.requester),{runs:1},handoff.operation)]
+    if(handoff.class!=='save')
+      return {...base,entries:[...base.entries,...place],raise:cardRaise(handoff.class,handoff.target,handoff.operation,handoff.expires)}
+    const draft=draftOf(view,handoff.operation)
+    const note=view.row('notes',noteId)
+    if(note && note.revision!==draft.base) return refused('stale_revision',{check:'press'})
+    const held=commitFor(view,draft)
+    const saver=view.saves(draft.draft)[0]
+    const made=operations.reserve(view,{...held,action:book.action('notes.save'),input:{draft:draft.draft},chat:null,
+      origin:['commit'],keySha:null,minted:false,separateFrom:null,deadline:null,base:draft.base,
+      admission:saver?saver.admission:admissionOf(view,call),requester:saver?agent:call.requester,run:handoff.run,commit:null})
+    return {...base,operation:held.operation,digest:held.digest,target:held.target,entries:[...base.entries,...made.entries,...place],
+      changes:made.changes}
   }
 }
 
 // One engine over a store. A second call with the same store and doubles is the engine after a restart.
-function world({d=doubles({lib}),store,refuseAt,parts={}}={}){
+function world({d=doubles({lib}),store,refuseAt,extra,choices,parts={}}={}){
   const clock=d.ports.clock
   store??=createStore({clock})
   const ports={...d.ports,store}
   const journal=openJournal({store,clock,moves:contract.moves,versions:[contract.contractVersion,contract.contractVersion-1]})
   const operations=createOperations({clock,secret:ports.secret,limits})
-  d.set('gate.check',testGate({d,operations,refuseAt}))
+  d.set('gate.check',testGate({d,operations,refuseAt,extra,choices}))
   const all={...d.parts,journal,operations,registry:book,...parts}
   const engine=createEngine({ports,parts:all})
   const view=journal.view
@@ -181,7 +179,7 @@ function world({d=doubles({lib}),store,refuseAt,parts={}}={}){
     restart({crash=true}={}){
       if(crash) store.crash()
       else store.close()
-      return world({d,store,refuseAt,parts})
+      return world({d,store,refuseAt,extra,choices,parts})
     }
   }
 }
@@ -391,4 +389,257 @@ test('a lost commit reply is read back by its operation',async()=>{
   assert.equal(result.state,'done')
   assert.equal(result.proof,'read_back')
   assert.equal(w.note().revision,2)
+})
+
+// ------------------------------------------------------------------ the press
+const open=w=>w.view.waiting({})
+const taken=()=>['a','b'].map(n=>({type:'limit.reserved',epoch:1,workspace,account,
+  requester:{kind:'connection',id:'conn-2',account,machine,grant:1,origin:{connection:'conn-2',grant:1}},run:null,step:null,
+  operation:null,actor:'connection:conn-2',reservation:'resv_taken'+n,parent:null,...contract.asks.command}))
+const card=(w,result)=>result.waiting.handoff
+const approve=(w,result,as='app')=>w.press(card(w,result),'approve',as)
+
+test('one commit from three requesters gives one effect and equal receipts when each reply drops',async t=>{
+  const receipts=[]
+  for(const as of ['app','portal','agent']){
+    const w=world()
+    const input={action:'notes.draft.change',input:change,key:w.key()}
+    const [by,channel]=as==='agent'?[agent,channels.agent]:as==='app'?[app,channels.app]:[portal,channels.portal]
+    const send=()=>w.engine.start({channel,requester:by,input})
+    await send()
+    const again=await send()
+    assert.ok(again.repeated,as)
+    let commit
+    if(as==='agent'){
+      const saveInput={action:'notes.save',input:{draft:again.data[0].source.id},key:w.key()}
+      const save=()=>w.engine.start({channel,requester:by,input:saveInput})
+      const waiting=await save()
+      assert.equal(waiting.state,'waiting')
+      assert.ok((await save()).repeated)
+      const handoff=card(w,waiting)
+      await w.press(handoff,'save')
+      const resent=await w.press(handoff,'save')
+      assert.ok(resent.repeated)
+      commit=commitReceipt(w,await save())
+    }else commit=commitReceipt(w,again)
+    assert.equal(w.note().revision,2,as+' has one effect')
+    assert.equal(w.view.rows('drafts').length,0)
+    assert.deepEqual(w.view.running(null),[])
+    receipts.push(commit)
+  }
+  for(const receipt of receipts.slice(1)) assert.deepEqual(contract.compare(receipts[0],receipt),[])
+})
+
+test('a draft is staged before its card is raised, and a Save finds it',async()=>{
+  const w=world()
+  const result=await w.start('agent','notes.draft.change',change)
+  assert.equal(result.state,'done')
+  assert.equal(result.next.say,contract.nextSentences.draft)
+  const log=types(w,result.ids.run)
+  assert.ok(log.indexOf('draft.staged')>=0 && log.indexOf('draft.staged')<log.indexOf('handoff.raised'))
+  assert.equal(w.note(),null)
+  const [handoff]=open(w)
+  assert.equal(handoff.class,'save')
+  const saved=await w.press(handoff.id,'save')
+  assert.equal(saved.state,'done')
+  assert.equal(w.note().revision,2)
+  assert.equal(w.view.receipt(saved.ids.receipt).approver.proofClass,'os-prompt')
+})
+
+test('an owner who asks to review first presses Save in the same run',async()=>{
+  const w=world()
+  const waiting=await w.start('app','notes.draft.change',change,{review:true})
+  assert.equal(waiting.state,'waiting')
+  assert.equal(w.note(),null)
+  const saved=await w.press(card(w,waiting),'save')
+  assert.equal(saved.state,'done')
+  assert.equal(saved.ids.run,waiting.ids.run)
+  assert.equal(w.note().revision,2)
+  assert.deepEqual(w.view.running(null),[])
+})
+
+test('a discard closes the draft and denies the save that waited',async()=>{
+  const w=world()
+  const waiting=await w.start('app','notes.draft.change',change,{review:true})
+  const dropped=await w.press(card(w,waiting),'discard')
+  assert.equal(dropped.state,'denied')
+  assert.equal(w.view.rows('drafts').length,0)
+  assert.equal(w.note(),null)
+  assert.deepEqual(w.view.running(null),[])
+})
+
+test('a resent Save returns the first receipt also when the note has moved and the places are full',async()=>{
+  const w=world()
+  await w.start('agent','notes.draft.change',change)
+  const [handoff]=open(w)
+  const first=await w.press(handoff.id,'save')
+  await w.start('app','notes.rename',change)
+  await w.journal.transact(()=>({entries:taken()}))
+  const second=await w.press(handoff.id,'save')
+  assert.ok(second.repeated)
+  assert.equal(second.ids.receipt,first.ids.receipt)
+  assert.equal(w.note().revision,3)
+})
+
+test('a commit refused at its effect gives the draft its card back',async()=>{
+  let refusing=true
+  const w=world({refuseAt:(call,view)=>refusing && call.point==='effect' &&
+    view.operation(call.operation)?.action==='notes.save'?'scope_needed':null})
+  await w.start('agent','notes.draft.change',change)
+  const [handoff]=open(w)
+  const blocked=await w.press(handoff.id,'save')
+  assert.equal(blocked.state,'blocked')
+  assert.equal(blocked.problem,'scope_needed')
+  assert.equal(w.note(),null)
+  const [again]=open(w)
+  assert.notEqual(again.id,handoff.id)
+  assert.equal(again.digest,handoff.digest)
+  assert.deepEqual(w.view.running(null),[])
+  refusing=false
+  const saved=await w.press(again.id,'save')
+  assert.equal(saved.state,'done')
+  assert.equal(w.note().revision,2)
+})
+
+test('a press that finds both run places taken is not recorded and can be given again',async()=>{
+  const w=world()
+  const waiting=[]
+  for(let n=0;n<3;n++) waiting.push(await w.start('agent','notes.rename',{...change,content:'line '+n}))
+  assert.deepEqual(waiting.map(r=>r.state),['waiting','waiting','waiting'])
+  assert.deepEqual(w.view.running(null),[])
+  const hold=taken()
+  await w.journal.transact(()=>({entries:hold}))
+  const full=await approve(w,waiting[0])
+  assert.equal(full.problem,'limit_reached')
+  assert.equal(w.view.handoff(card(w,waiting[0])).state,'open')
+  await w.journal.transact(()=>({entries:hold.map(({reservation})=>({type:'limit.settled',epoch:1,workspace,account,
+    requester:hold[0].requester,run:null,step:null,operation:null,reservation,used:null,bound:true}))}))
+  assert.equal((await approve(w,waiting[0])).state,'done')
+})
+
+test('a refusal after the press ends the run and gives its place back',async()=>{
+  const w=world({refuseAt:call=>call.point==='effect'?'scope_needed':null})
+  const waiting=await w.start('agent','notes.rename',change)
+  const result=await approve(w,waiting)
+  assert.equal(result.state,'blocked')
+  assert.equal(result.problem,'scope_needed')
+  assert.equal(w.note(),null)
+  assert.deepEqual(w.view.running(null),[])
+})
+
+test('a declined card denies the run',async()=>{
+  const w=world()
+  const waiting=await w.start('agent','notes.rename',change)
+  const result=await w.press(card(w,waiting),'decline')
+  assert.equal(result.state,'denied')
+  assert.deepEqual(w.view.running(null),[])
+})
+
+test('a card past its time blocks its run',async()=>{
+  const w=world()
+  w.d.set('handoffs.expire',view=>{
+    const late=view.waiting({}).filter(h=>h.expires<=w.clock.now())
+    return {entries:late.map(h=>({type:'handoff.closed',run:h.run,step:h.step,operation:h.operation,handoff:h.id,how:'expired'})),
+      runs:late.map(h=>h.run)}
+  })
+  const waiting=await w.start('agent','notes.rename',change)
+  await w.clock.advance(limits.cardMs+1)
+  await idle()
+  const run=w.view.run(waiting.ids.run)
+  assert.equal(run.state,'blocked')
+  assert.equal(run.reason,'expired')
+  assert.deepEqual(w.view.reservations(waiting.ids.operation),[])
+})
+
+test('a pause of a connection closes its cards and blocks the runs that waited on them',async()=>{
+  let hold=false
+  const paused={v:1,id:'conn-1',account,confirmedBy:account,constellation,door:'local',device:'none',label:'synthetic',
+    reportedName:'synthetic',scopes:[],registryRevision:book.revision,grantRevision:1,limits:{},switches:{},
+    approved:{by:account,at:1,surface:'app'},lastUse:1,base:'active',holds:[{kind:'pause',by:'owner',at:1}]}
+  const w=world({extra:()=>hold?[{type:'connection',record:paused}]:[]})
+  w.d.set('handoffs.closeOf',(view,id)=>{
+    const mine=view.waiting({connection:id}).filter(h=>h.class!=='save')
+    return {entries:mine.map(h=>({type:'handoff.closed',run:h.run,step:h.step,operation:h.operation,handoff:h.id,how:'withdrawn'})),
+      runs:mine.map(h=>h.run)}
+  })
+  const waiting=await w.start('agent','notes.rename',change)
+  hold=true
+  await w.start('app','notes.read',{note:noteId},{key:null})
+  const run=w.view.run(waiting.ids.run)
+  assert.equal(run.state,'blocked')
+  assert.equal(run.reason,'paused')
+  assert.deepEqual(open(w),[])
+  assert.deepEqual(w.view.reservations(waiting.ids.operation),[])
+})
+
+test('a withdrawn run gives its reservation back',async()=>{
+  const w=world()
+  const waiting=await w.start('agent','notes.rename',change)
+  const result=await w.engine.withdraw({channel:channels.agent,requester:agent,input:{operation:waiting.ids.operation}})
+  assert.equal(result.state,'stopped')
+  assert.deepEqual(open(w),[])
+  assert.deepEqual(w.view.reservations(waiting.ids.operation),[])
+})
+
+test('a stop that races a finished effect shows both times',async()=>{
+  const w=world()
+  const done=await w.start('app','notes.rename',change)
+  await w.clock.advance(5000)
+  const after=await w.engine.stop({channel:channels.app,requester:app,input:{operation:done.ids.operation}})
+  assert.equal(after.state,'done')
+  const run=w.view.run(done.ids.run)
+  const [receipt]=w.view.receipts(done.ids.run)
+  assert.equal(run.stop.at-receipt.at,5000)
+  assert.equal(w.note().revision,2)
+})
+
+test('a stop goes ahead of every waiting transaction',async()=>{
+  const w=world()
+  const waiting=await w.start('agent','notes.rename',change)
+  const queued=[w.start('agent','notes.rename',{...change,content:'one'}),w.start('agent','notes.rename',{...change,content:'two'})]
+  const stopped=w.engine.stop({channel:channels.agent,requester:agent,input:{operation:waiting.ids.operation}})
+  await Promise.all([...queued,stopped])
+  const log=w.view.recent(null,0).map(o=>w.journal.after(o.run,0)).flat().sort((a,b)=>a.seq-b.seq)
+  const asked=log.find(e=>e.type==='stop.asked').seq
+  const later=log.filter(e=>e.type==='run.opened' && e.run!==waiting.ids.run).map(e=>e.seq)
+  assert.equal(later.length,2)
+  assert.ok(later.every(seq=>seq>asked))
+  assert.equal((await stopped).state,'stopped')
+})
+
+test('a paused run keeps its place and goes on after continue',async()=>{
+  const w=world()
+  const waiting=await w.start('agent','notes.rename',change)
+  const input={operation:waiting.ids.operation}
+  await w.engine.pause({channel:channels.agent,requester:agent,input})
+  const paused=await approve(w,waiting)
+  assert.equal(paused.state,'blocked')
+  assert.equal(paused.problem,null)
+  assert.equal(w.note(),null)
+  assert.equal(w.view.running(null).length,1)
+  await w.engine.continue({channel:channels.app,requester:app,input})
+  await idle()
+  assert.equal(w.view.run(waiting.ids.run).state,'done')
+  assert.equal(w.note().revision,2)
+  assert.deepEqual(w.view.running(null),[])
+})
+
+test('a read that two items fit waits for a choice and ends with what was chosen',async()=>{
+  const items=[1,2].map(n=>({kind:'edge',author:{kind:'luma',id:'none',label:'none'},at:1,value:{label:'way '+n},
+    source:{kind:'edge',id:'edge-'+n,revision:1,sha:'sha256:'+n},restrictedTo:'none',partial:false,omitted:0,sources:[]}))
+  const w=world({choices:call=>call.action==='notes.read'?items:null})
+  let chosen=null
+  w.d.set('products.read',(view,request)=>{
+    chosen=request.choice
+    return {ok:true,data:[items.find(i=>i.source.id===request.choice)],evidence:{kind:'revision',ref:noteId,sha:'sha256:n'},omitted:0,cursor:null}
+  })
+  const waiting=await w.start('agent','notes.read',{note:noteId})
+  assert.equal(waiting.state,'waiting')
+  assert.equal(waiting.data.length,2)
+  const done=await w.press(card(w,waiting),'choose','agent',{choice:'edge-2'})
+  assert.equal(chosen,'edge-2')
+  assert.equal(done.state,'done')
+  assert.equal(done.data[0].source.id,'edge-2')
+  assert.equal(w.d.calls('models.call').length,0)
+  assert.deepEqual(w.view.running(null),[])
 })
