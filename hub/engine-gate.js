@@ -235,17 +235,25 @@ export function createGate(parts){
     return run.calls.length?[view.call(run.calls.at(-1)).route.host]:[]
   }
 
-  function read5(view,requester,input,target,to,pinned=[]){
-    const refs=[...input.references??[],...pinned.filter(pin=>pin.kind!=='route')]
+  function read5(view,requester,row,input,target,to,pinned=[]){
+    // The target is judged under the scope of the row, also where a card pinned it, and so is the note that a draft's
+    // card pins for its draft. A reference has its reading scope.
+    const isTarget=({kind,id})=>kind===target.kind && id===target.id
+    const note=target.kind==='draft'?view.draft(target.id)?.target:null
+    const pins=pinned.filter(pin=>pin.kind!=='route' && !isTarget(pin))
+    const scoped=new Set(pins.filter(pin=>pin.kind===note?.kind && pin.id===note.id))
+    const refs=[...input.references??[],...pins]
     if(ITEM_KINDS.includes(target.kind) && target.id!=='new') refs.push(target)
-    for(const {kind,id} of refs){
+    for(const ref of refs){
+      const {kind,id}=ref
       // A closed draft has no row: its own connection and the owner do not hear not_found.
       const draft=kind==='draft'?view.draft(id):null
       if(draft?.closed){
         if(fromConnection(requester) && actorKey(requester)!==actorKey(draft.requester)) no('not_found','5')
         continue
       }
-      if(isolation.mayRead(view,requester,products.item(view,{kind,id}),to)!==true) no('not_found','5')
+      if(isolation.mayRead(view,requester,products.item(view,{kind,id}),to,ref===target || scoped.has(ref)?row.scope:null)!==true)
+        no('not_found','5')
     }
   }
 
@@ -407,7 +415,7 @@ export function createGate(parts){
     const staged=row.id==='notes.save'?view.draft(input.draft):null
     const commit=staged?commitFor(view,staged):null
     if(commitStep) target=commit.target
-    read5(view,requester,input,commitStep?{kind:'draft',id:input.draft}:target,
+    read5(view,requester,row,input,commitStep?{kind:'draft',id:input.draft}:target,
       readers(view,row,input,call.run,asStep?origin[0]:null))
     if(!commitStep && staged && fromConnection(staged.requester) &&
       !(fromConnection(requester) && actorKey(requester)===actorKey(staged.requester))) no('needs_person','5')
@@ -534,7 +542,7 @@ export function createGate(parts){
       scope4(row,rights)
       target4(view,row,rights,requester,input,stored.target)
       ceiling4(view,row,input,doorOf(view,admission,requester),stored.run,false)
-      read5(view,requester,input,stored.target,[])
+      read5(view,requester,row,input,stored.target,[])
     }
     if(entry==='steer'){
       const row=registry.action('luma.steer')
@@ -579,7 +587,7 @@ export function createGate(parts){
     scope4(row,rights)
     target4(view,row,rights,requester,input,dispatch.target)
     ceiling4(view,row,input,doorOf(view,dispatch.admission,requester),stored.run,false)
-    read5(view,requester,input,dispatch.target,readers(view,row,input,stored.run,null))
+    read5(view,requester,row,input,dispatch.target,readers(view,row,input,stored.run,null))
     fresh5(view,input)
     precheck5(view,row,input,dispatch.target,requester,dispatch.operation)
     const press=fromConnection(requester) ||
@@ -645,7 +653,7 @@ export function createGate(parts){
 
     const approvalOf=commitStep?staged?.operation:stored?.operation
     const approved=approvalOf?view.answered(approvalOf,['start','approval','save']):null
-    read5(view,requester,input,target,readers(view,row,input,runId,asStep?origin:null),approved?.pinned)
+    read5(view,requester,row,input,target,readers(view,row,input,runId,asStep?origin:null),approved?.pinned)
     if(point==='effect' && stored){
       // What an approved card pins is judged below, as card_changed.
       if(!approved?.pinned) fresh5(view,input)
@@ -739,7 +747,7 @@ export function createGate(parts){
     scope4(row,rights)
     target4(view,row,rights,judged,args,target)
     ceiling4(view,row,args,doorOf(view,admission,judged),handoff.run,asStep)
-    read5(view,judged,args,target,readers(view,row,args,handoff.run,asStep?raised.origin:null),handoff.pinned)
+    read5(view,judged,row,args,target,readers(view,row,args,handoff.run,asStep?raised.origin:null),handoff.pinned)
     if(draft && input.decision==='save') precheck5(view,row,args,target,judged,raised.operation)
     // A card that the gate would make again with a moved reference could only be refused later. A provider's
     // prompt and a person's step ask about something else, and their work has begun.
