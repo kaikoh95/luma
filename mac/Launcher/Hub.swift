@@ -86,13 +86,28 @@ final class Hub: PressHub {
         return request
     }
 
-    var dashboard: URL {
+    /// The plain address. The page asks for its key, and no address holds one.
+    var dashboard: URL { LocalServer.origin }
+
+    private let linkKey: (() -> Data?)?
+    init(linkKey: (() -> Data?)? = nil) { self.linkKey = linkKey }
+
+    /// The page's key, for the main frame of a dashboard page of the hub and for nothing else.
+    func dashboardKey(mainFrame: Bool, url: URL?, dashboard: (URL?) -> Bool) -> [String: String]? {
+        mainFrame && LocalServer.owns(url) && dashboard(url) ? ["key": token] : nil
+    }
+
+    /// An address for a browser. Its code works once.
+    func dashboardCode() async throws -> URL {
+        struct Reply: Decodable { let code: String }
+        let data = try await hostData("dashboard-code", body: Data("{}".utf8))
         var components = URLComponents(url: LocalServer.origin, resolvingAgainstBaseURL: false)!
-        components.fragment = "token=" + token
+        components.fragment = "code=" + (try JSONDecoder().decode(Reply.self, from: data)).code
         return components.url!
     }
 
     func start(bundle: Bundle = .main) async throws {
+        let key = linkKey?()
         guard let resources = bundle.resourceURL else {
             throw StartupError("Luma’s application resources are missing. Rebuild the app.")
         }
@@ -124,8 +139,7 @@ final class Hub: PressHub {
         process.environment = [
             "HOME": NSHomeDirectory(), "TMPDIR": NSTemporaryDirectory(),
             "PATH": "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin",
-            "LUMA_MAC_TOKEN": token, "LUMA_MAC_INSTANCE": instance,
-            "LUMA_MAC_PERMISSIONS_PROOF": permissionsProof
+            "LUMA_MAC": "1"
         ]
         if let home = ProcessInfo.processInfo.environment["LUMA_HOME"], home.hasPrefix("/") {
             process.environment?["LUMA_HOME"] = home
@@ -138,6 +152,13 @@ final class Hub: PressHub {
             }
         }
         try process.run()
+        // The one place the hub gets its secrets: the pipe that only the app holds. linkKey is written
+        // as null where there is none. A hub that has already gone is found by the health check.
+        let line: [String: Any] = ["type": "start", "token": token, "proof": permissionsProof,
+                                   "instance": instance, "linkKey": key?.base64EncodedString() ?? NSNull()]
+        var start = try JSONSerialization.data(withJSONObject: line)
+        start.append(0x0A)
+        try? parentPipe.fileHandleForWriting.write(contentsOf: start)
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 0.75
         config.connectionProxyDictionary = [:]
