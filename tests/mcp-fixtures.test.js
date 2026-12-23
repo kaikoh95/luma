@@ -7,7 +7,7 @@ const read = path => readFileSync(new URL(`../${path}`, import.meta.url));
 
 // The three files under fixtures/mcp/ are the published schemas, byte for byte, from
 // github.com/modelcontextprotocol/modelcontextprotocol (Apache-2.0, with older
-// contributions under MIT; see that repository's LICENSE). The commit is the last one
+// contributions under MIT; its LICENSE, taken at the 2026-07-28 commit, is fixtures/mcp/LICENSE). The commit is the last one
 // that changed the file when it was taken. A new copy needs a new commit and hash here.
 const schemas = [
   { version: '2026-07-28', commit: '2bbace557bbf2cb5d03d6f9b48905415cd7607b0', sha256: '2e3a8972df2154523045cd33e388f8856b3505cbcd7d38d048f3cd3cf6c5d937' },
