@@ -547,6 +547,48 @@ test('a row revision is a whole number from 1', async () => {
   await journal.close()
 })
 
+const switches = () => connection().switches
+
+test('switches are recorded whole, on a connection and in an admission', async () => {
+  const {journal}=fresh()
+  const record = value => head({type:'connection', record:{...connection(), switches:value}})
+  const admitted = value => reserved({admission:{...admission, switches:value}})
+  await write(journal, [record(switches()), runOpened(), admitted(switches())])
+  assert.deepEqual(journal.view.operation('op_1').admission.switches, switches())
+  const {web_address, ...short}=switches()
+  for(const value of [short, {...switches(), standing:'press'}, {}])
+    for(const entry of [record(value), admitted(value)])
+      await assert.rejects(write(journal, [entry]), /invalid_entry/, JSON.stringify(value))
+  await journal.close()
+})
+
+test('the forms of an approver, an activity row, a usage row and a pinned route are recorded whole', async () => {
+  const {journal}=fresh()
+  const approver={kind:'coordinator', id:'m-0', surface:'app', proofClass:'os-prompt', card:'hand_1', digest:'card-d', at:3}
+  const row={connection:'conn_a', action:'web.read', target:'addr_a', state:'done', receipt:'rcpt_1', route:'direct', count:1,
+    address:{domain:'example.test', digest:'d', length:20}}
+  const usageRow={requester:actorRef, run:'run_1', call:'call_1', kind:'turn', input:1, cacheRead:0, output:1, reasoning:0,
+    source:'provider', price:'unpriced'}
+  await write(journal, [runOpened(), intended({approver}), head({type:'activity', row}), head({type:'activity', row:usageRow}),
+    raised({}, {pinned:[{kind:'route', id:'route_1', revision:1, sha:null}]})])
+  assert.equal(journal.after('run_1', 0).length, 5)
+  await journal.close()
+})
+
+test('a reservation counts for its actor, whoever stands in the head', async () => {
+  const {journal}=fresh()
+  await write(journal, [runOpened(), limitReserved({requester:ownerRef}),
+    limitReserved({reservation:'resv_2', actor:'coordinator:m-0'})])
+  const {view}=journal
+  for(const key of ['connection:conn_a', 'machine:m-1', null]){
+    assert.deepEqual(view.running(key).map(r=>r.actor), ['connection:conn_a'], String(key))
+    assert.equal(view.used(key, 0).open.calls, 2, String(key))
+  }
+  assert.equal(view.used('coordinator:m-0', 0).open.calls, 2)
+  assert.deepEqual(view.running('machine:m-0'), [])
+  await journal.close()
+})
+
 test('the simulated store passes the conformance tests of a container', async () => {
   await conformance(()=>createStore({clock:clockAt(0)}))
 })

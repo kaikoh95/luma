@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
+import {createHash} from 'node:crypto'
 import {createRegistry,rowProblems,serverInstructions,toolRows,registry} from '../hub/action-registry.js'
 import {render} from '../scripts/action-tools.js'
 
@@ -159,7 +160,7 @@ test('the summary holds no schema',()=>{
   const summary=registry.summaryFor(everything,owner)
   assert.ok(summary.length>30)
   for(const item of summary) assert.deepEqual(Object.keys(item),['id','title','line'])
-  assert.deepEqual(registry.summaryFor(rightsOf(['status']),connection).map(item=>item.id),['luma.status','luma.check','luma.stop'])
+  assert.deepEqual(registry.summaryFor(rightsOf(['ask']),connection).map(item=>item.id).slice(0,2),['chats.list.own','chats.read.own'])
 })
 
 // The smallest input that each row takes, and one bad input for each rule with the field it names.
@@ -308,7 +309,6 @@ test('targetOf names what each row acts on',()=>{
   assert.deepEqual(target('files.write',good['files.write']),{kind:'chat',id:'chat_1',revision:null})
   assert.deepEqual(target('files.edit',{chat:'c',file:'f',revision:2,find:'a',replace:'b'}),{kind:'file',id:'f',revision:2})
   assert.deepEqual(target('universe.read',{universe:'u',entry:'e'}),{kind:'universe-entry',id:'e',revision:null})
-  assert.deepEqual(target('web.read',{address:'https://example.com/'}),{kind:'address',id:'https://example.com/',revision:null})
   assert.deepEqual(target('luma.stop',{operation:'op_1'}),{kind:'run',id:'op_1',revision:null})
 })
 
@@ -328,7 +328,8 @@ test('the rows that the five cases use have the review and target of Contract R'
   const device=registry.toolsFor(everything,'local').find(tool=>tool.name==='devices_run')
   assert.deepEqual(device.inputSchema.properties.action.enum,['timer','launch','volume','window','open_url','browse','maps','clipboard','reminder','shortcut','ask_ai','session'])
   assert.deepEqual(device.inputSchema.required,['machine','action','key'])
-  for(const id of ['luma.ask','files.write','notes.draft.new','notes.draft.change','tasks.run']) assert.equal(registry.action(id).size,'large')
+  assert.deepEqual(registry.actions.filter(item=>item.size==='large').map(item=>item.id),
+    ['luma.ask','files.write','files.edit','tasks.run','notes.draft.new','notes.draft.change','automations.draft'])
   for(const id of ['luma.stop','luma.pause','luma.continue']) assert.equal(registry.action(id).retry,'natural')
 })
 
@@ -377,4 +378,58 @@ test('person-only rows stand after the tools',()=>{
 test('the line of machines_inspect promises what every door shows',()=>{
   for(const id of ['machines.inspect','machines.inspect.providers'])
     assert.equal(registry.action(id).line,'See granted machines: name, online state and action types.')
+})
+
+test('the target of a web address is its digest and never the address',()=>{
+  const address='https://example.com/a/page'
+  const digest=createHash('sha256').update(address,'utf8').digest('base64url').slice(0,32)
+  assert.deepEqual(registry.targetOf(registry.action('web.read'),{address}),{kind:'address',id:'addr_'+digest,revision:null})
+})
+
+test('a steer has no press and says what becomes of its guidance',()=>{
+  const steer=registry.action('luma.steer')
+  assert.deepEqual(steer.review,{connection:'none',owner:'none'})
+  assert.equal(steer.line,'Add guidance to your own run, or choose one listed item. Guidance on a run the owner had to approve is kept and shown, not used.')
+  const tool=registry.toolsFor(everything,'local').find(item=>item.name==='luma_steer')
+  assert.ok(tool.description.startsWith(steer.line+' Give text alone, or question with choice.'),tool.description)
+  assert.doesNotMatch(tool.description,/Waits for the owner/)
+})
+
+test('the control rows are offered to no model and stay tools',()=>{
+  const control=['luma.status','luma.check','luma.stop','luma.ask','luma.steer','luma.pause','luma.continue']
+  assert.deepEqual(toolRows.filter(item=>item.id.startsWith('luma.')).map(item=>item.id),control)
+  for(const requester of [owner,connection]){
+    assert.ok(!registry.summaryFor(everything,requester).some(item=>control.includes(item.id)))
+    for(const id of control) assert.equal(registry.schemaFor(id,everything,requester),null,id)
+  }
+  for(const id of control) assert.equal(registry.action(id).exposure.models,'none',id)
+  assert.deepEqual(names(everything).slice(0,7),control.map(id=>id.replace('.','_')))
+})
+
+test('an address with a query, a fragment, a port or a name in it is refused',()=>{
+  for(const address of ['https://example.com/a?b=1','https://example.com/a?','https://example.com/#part','https://example.com:8080/',
+    'https://example.com:443/','https://name@example.com/','https://name:secret@example.com/','https://[::1]:80/',
+    'https:\\\\name@example.com/','example.com/a'])
+    refuses('web.read',{address},'address')
+  // What a URL parser finds counts, and not only what the text seems to say (verdict 0044, note 1).
+  for(const address of ['https:///name:secret@example.com/','https:///example.com:8080/','https:///example.com/',
+    'https://\\name:pw@example.com/','https://\\example.com/','https://\t/u:p@example.com:81/','https://','https:////',
+    'https://example.com/a@b','https://example.com\\a','https://exa\tmple.com/','https://example.com/a b','https://example.com/\n',
+    'https://example.com/\u0000',' https://example.com/','https:/example.com/','http://example.com/','ftp://example.com/',
+    'file:///etc/hosts','https://%65xample.com/','https://127.1/','https://exa\u00admple.com/'])
+    refuses('web.read',{address},'address')
+  for(const address of ['https://example.com','HTTPS://EXAMPLE.com/A','https://example.com/a/b:c','https://[::1]/','https://example.com/%3F%23'])
+    assert.equal(check('web.read',{address}).ok,true,address)
+  refuses('web.read',{},'address')
+  // A changed rule raises the version of its row, and the description says the rule.
+  assert.equal(registry.action('web.read').version,3)
+  assert.match(registry.toolsFor(everything,'local').find(item=>item.name==='web_read').description,
+    /no query, fragment, port, user name or password/)
+})
+
+test('rowProblems() reports a row or a schema that is not there',()=>{
+  const found=rows=>rowProblems(rows,words).map(({id,field,problem})=>[id,field,problem])
+  assert.deepEqual(found([null,row(),undefined]),[['none','row','missing'],['none','row','missing']])
+  assert.deepEqual(found([row({input:object({a:null})})]),[['probe.read','input','missing']])
+  assert.deepEqual(found([row({input:object({a:{type:'array',maxItems:1,items:null}})})]),[['probe.read','input','missing']])
 })

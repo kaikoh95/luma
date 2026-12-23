@@ -54,8 +54,10 @@ const ref = shape({...words('kind id account machine grant'), origin})
 const author = shape({kind:sc, id:sc, label:oneOf('none', null)})
 const target = shape(words('kind id revision'))
 const executor = shape(words('kind machine'))
+// All of the switches of a connection, by name. What a value may be is judged where the record is read.
+const switches = shape(words('version reasoning_start task_and_workflow_start device_action own_note_save web_address'))
 const admission = shape({...words('via connection grant epoch registry standing constellation review at'),
-  switches:nullable(some(words('version reasoning_start task_and_workflow_start device_action own_note_save web_address')))})
+  switches:nullable(switches)})
 const approver = nullable(shape(words('kind id surface proofClass card digest at')))
 const evidence = nullable(shape(words('kind ref sha')))
 const receipt = shape({...words('v id operation action version digest run step epoch attempt outcome proof revision at'),
@@ -82,7 +84,7 @@ const caps = some({
 const connection = shape({...words('v id account confirmedBy constellation door device label reportedName registryRevision grantRevision lastUse base'),
   scopes:list(shape({scope:sc, targets:free, providers:(value,at)=>value==='none' ? null : list(shape(words('machine provider')))(value,at),
     universes:free, automations:free, actions:free})),
-  limits:caps, switches:free, approved:nullable(shape({by:free, at:sc, surface:sc})),
+  limits:caps, switches, approved:nullable(shape({by:free, at:sc, surface:sc})),
   holds:list(shape(words('kind by at')))})
 const activityRow = (value, at) => isObject(value) && Object.hasOwn(value,'kind')
   ? within({...words('run call kind input cacheRead output reasoning source'), requester:ref, price:free}, value, at)
@@ -323,7 +325,7 @@ function applyEntry (state, entry, group) {
       break
     }
     case 'limit.reserved':
-      state.reservations.set(entry.reservation, {...bodyOf(entry), run:runId, step, operation:op, at, requester, settled:null})
+      state.reservations.set(entry.reservation, {...bodyOf(entry), run:runId, step, operation:op, at, settled:null})
       break
     case 'limit.settled': {
       const reservation=state.reservations.get(entry.reservation)
@@ -423,10 +425,11 @@ function viewOf (now) {
     return copy(fields)
   }
   const openReservations = () => [...state().reservations.entries()].filter(([,r])=>!r.settled)
-  const keyed = (requester, key) => {
-    const actor=actorKey(requester)
+  // By the actor that the reservation names: the head of a press's entries says nothing about who is counted.
+  const keyed = ({actor, run}, key) => {
     if(key===null) return actor.startsWith('connection:')
-    if(key.startsWith('machine:')) return actor.startsWith('connection:') && requester.machine===key.slice(8)
+    if(key.startsWith('machine:'))
+      return actor.startsWith('connection:') && state().runs.get(run)?.requester.machine===key.slice(8)
     return actor===key
   }
   const askOf = row => Object.fromEntries(askFields.map(name=>[name, row[name]]))
@@ -484,14 +487,14 @@ function viewOf (now) {
     },
     reservations:op=>copy(openReservations().filter(([,r])=>r.operation===op).map(([reservation,r])=>(
       {reservation, actor:r.actor, parent:r.parent, run:r.run, at:r.at, ...askOf(r)}))),
-    running:key=>copy(openReservations().filter(([,r])=>r.runs>0 && keyed(r.requester, key)).map(([,r])=>{
+    running:key=>copy(openReservations().filter(([,r])=>r.runs>0 && keyed(r, key)).map(([,r])=>{
       const run=state().runs.get(r.run)
       return {run:r.run, operation:run?.operation??r.operation, step:r.step, actor:r.actor, chat:run?.chat??null, at:r.at}
     })),
     used:(key, since)=>{
       const settled=zero(), open=zero()
       for(const r of state().reservations.values()){
-        if(!keyed(r.requester, key)) continue
+        if(!keyed(r, key)) continue
         // A child counts inside its parent, but for the cards it raised.
         const only=r.parent===null ? null : ['raises']
         if(!r.settled) add(open, r, only)

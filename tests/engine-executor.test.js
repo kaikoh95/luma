@@ -15,6 +15,7 @@ function memoryStore() {
   let writer = false;
   let appends = 0;
   let fault = null;
+  let held = false;
   const apply = added => {
     entries.push(...copy(added.entries));
     for (const { table, id, value } of added.changes) {
@@ -25,7 +26,7 @@ function memoryStore() {
   };
   return {
     open() {
-      if (writer) throw new Error('writer_held');
+      if (writer || held) throw new Error('writer_held');
       writer = true;
       return { entries: copy(entries), tables: Object.fromEntries([...tables].map(([name, rows]) => [name, copy(rows)])) };
     },
@@ -39,6 +40,8 @@ function memoryStore() {
       return { seq: entries.length };
     },
     close() { writer = false; },
+    // Another writer has the store: it cannot be opened until that one lets go.
+    hold(next) { held = next; },
     fault(next) { fault = next && { ...next, at: appends + next.at }; },
     appends: () => appends,
     text: () => JSON.stringify([entries, [...tables].map(([name, rows]) => [name, [...rows]])])
@@ -579,4 +582,57 @@ test('a launch with an input or a target that misses a value is refused', async 
   for (const [name, over] of without) assert.deepEqual(await send(w, launch(over)), { ok: false, code: 'invalid_input' }, name);
   assert.equal(w.starts.length, 0);
   assert.deepEqual(await send(w, launch({ inputs: [input] })), { ok: true, state: 'started' });
+});
+
+test('an operation whose state cannot be read gets no reply, and never none', async () => {
+  for (const when of ['before', 'after']) {
+    const w = world();
+    await send(w);
+    w.store.fault({ at: 1, when });
+    w.store.hold(true);
+    await assert.rejects(w.executor.do(command()));
+    const reads = {
+      lookup: () => w.executor.lookup({ operation: 'op-1' }),
+      poll: () => w.executor.poll({ operation: 'launch-1', after: 0 }),
+      stop: () => w.executor.stop({ operation: 'launch-1' }),
+      answer: () => w.executor.answer({ operation: 'launch-1', prompt: 'p1', decision: 'approve', choice: null, expired: false }),
+      acknowledge: () => w.executor.acknowledge({ operation: 'launch-1' }),
+      withdraw: () => w.executor.withdraw({ operation: 'op-1' })
+    };
+    for (const [name, read] of Object.entries(reads)) await assert.rejects(read(), /writer_held/, `${name}, ${when}`);
+    w.store.hold(false);
+    assert.equal((await reads.lookup()).found, when === 'after' ? 'reserved' : 'none', when);
+    assert.equal((await reads.poll()).state, 'running', when);
+    assert.equal(w.effects.length, 0);
+  }
+});
+
+test('a report that meets a store that cannot be reopened is kept', async () => {
+  const w = world();
+  await send(w);
+  w.store.fault({ at: 1, when: 'before' });
+  w.store.hold(true);
+  await w.emit(report);
+  await assert.rejects(w.executor.lookup({ operation: 'launch-1' }), /writer_held/);
+  w.store.hold(false);
+  assert.equal((await w.executor.lookup({ operation: 'launch-1' })).found, 'report');
+});
+
+test('an event that cannot be copied, or is no event, does not throw into the provider', async () => {
+  const w = world();
+  await send(w);
+  for (const event of [null, undefined, { type: 'progress', text: () => 1 }]) await w.emit(event);
+  assert.deepEqual((await w.executor.poll({ operation: 'launch-1', after: 0 })).events, []);
+});
+
+test('an event that arrives while the store cannot be reopened is kept too', async () => {
+  const w = world();
+  await send(w);
+  w.store.fault({ at: 1, when: 'before' });
+  w.store.hold(true);
+  await w.emit({ type: 'progress', text: 'one' });
+  await w.emit(report);
+  w.store.hold(false);
+  const { events } = await w.executor.poll({ operation: 'launch-1', after: 0 });
+  assert.deepEqual(events.map(one => [one.seq, one.type]), [[1, 'progress'], [2, 'report']]);
 });
