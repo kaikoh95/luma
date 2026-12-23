@@ -12,6 +12,9 @@ import {createEngine} from '../hub/engine.js'
 import {createHandoffs} from '../hub/engine-handoffs.js'
 import {createReconcile} from '../hub/engine-reconcile.js'
 import {createControl} from '../hub/engine-control.js'
+import {createGate} from '../hub/engine-gate.js'
+import {createHandoffs} from '../hub/engine-handoffs.js'
+import {createCards} from '../hub/engine-cards.js'
 import {createStore} from './simulator/store.js'
 import {doubles, rows} from './simulator/doubles.js'
 
@@ -1827,6 +1830,71 @@ test('the figures of a second attempt count that attempt\'s launch alone',async(
   await w.engine.continue({channel:channels.app,requester:app,input:{operation:w.started.ids.operation}})
   await idle()
   assert.equal(settledRows(w,w.started.ids.run).find(e=>e.reservation==='resv_again').used.dispatches,1)
+})
+
+// The engine over the real gate, handoffs and cards: what a card pinned is judged by them.
+function guarded(){
+  const d=doubles({lib})
+  // A request in words may name its chat and what it refers to, as the real row lets it.
+  const reference={type:'object',properties:{kind:text,id:text},required:['kind','id'],additionalProperties:false}
+  const rows=registry.createRegistry(testRows.map(r=>r.id!=='luma.ask'?r
+    :{...r,input:{...r.input,properties:{...r.input.properties,chat:text,
+      references:{type:'array',maxItems:4,items:reference}}}}))
+  const operations=createOperations({clock:d.ports.clock,secret:d.ports.secret,limits})
+  const handoffs=createHandoffs({clock:d.ports.clock,access:d.parts.access,presence:d.ports.presence,newId:d.ports.newId})
+  const cards=createCards({registry:rows,limits})
+  const gate=createGate({...d.parts,registry:rows,machineId:machine,operations,cards,catalogue:d.ports.catalogue,
+    products:d.ports.products,authority:d.ports.authority,clock:d.ports.clock})
+  const w=world({d,parts:{gate,handoffs,cards,registry:rows}})
+  d.set('access.rights',()=>({scopes:new Set(contract.scopes),actions:new Set(book.actions.map(a=>a.id)),targets:new Map(),
+    providers:'all',universes:'all',automations:'all',revision:book.revision}))
+  d.set('access.settings',()=>({connections:true,hosted:true}))
+  d.set('access.stamp',(view,channel)=>({ok:true,requester:channel.via==='local'?agent:app}))
+  d.set('isolation.mayRead',true)
+  const far=(via,extra={})=>({via,account:{id:account,standing:'owner'},constellation,workspace,machine,
+    deviceClass:via==='local'?'hub':'desktop',shares:0,label:null,handle:null,capability:null,peer:null,insideRun:false,
+    proof:null,...extra})
+  const by={app:[app,far('app',{proof:'os-prompt'})],agent:[agent,far('local')]}
+  return Object.assign(w,{
+    ask:(as,action,input)=>w.engine.start({channel:by[as][1],requester:by[as][0],input:{action,input,key:w.key(),wait:0}}),
+    decide:(handoff)=>w.engine.answer({channel:by.app[1],requester:app,input:{handoff:handoff.id,digest:handoff.digest,
+      decision:'approve',choice:null,text:null,shown:[]}})
+  })
+}
+
+test('an approval whose context moved is worth nothing: the card is replaced and nothing runs',async()=>{
+  const moved={
+    'a new row in the chat':{action:'luma.ask',input:{text:'Please add a line.',chat:'chat_1'},
+      move:w=>w.ask('app','luma.ask',{text:'Another line.',chat:'chat_1'})},
+    'a changed pinned note':{action:'luma.ask',input:{text:'Please read it.',references:[{kind:'note',id:noteId}]},
+      move:w=>w.ask('app','notes.rename',{note:noteId,content:'The owner wrote this meanwhile.'})},
+    'a changed route':{action:'luma.ask',input:{text:'Please add a line.'},move:w=>{
+      const [route]=w.d.ports.catalogue.routes(null)
+      w.d.set('catalogue.routes',()=>[{...route,revision:'r2'}])
+    }}
+  }
+  for(const [what,{action,input,move}] of Object.entries(moved)){
+    const w=guarded()
+    const started=await w.ask('agent',action,input)
+    await idle()
+    const [card]=open(w)
+    await move(w)
+    await idle()
+    const ran=()=>[w.d.calls('turns.run').length,w.view.receipts(started.ids.run).length]
+    const before=ran()
+    const refused=await w.decide(card)
+    await idle()
+    assert.equal(refused.problem,'card_changed',what)
+    assert.equal(w.view.handoff(card.id).state,'replaced',what)
+    assert.equal(w.view.answered(started.ids.operation,['start','approval']),null,what)
+    assert.deepEqual(ran(),before,what)
+    const next=open(w)
+    assert.equal(next.length,1,what)
+    assert.notEqual(next[0].digest,card.digest,what)
+    await w.decide(next[0])
+    await idle()
+    assert.equal(w.view.run(started.ids.run).state,'done',what)
+  }
 })
 
 test('an unknown run holds no place',async()=>{
