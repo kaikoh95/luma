@@ -1172,18 +1172,37 @@ export function createEngine({ports,parts}){
   }
 
   // ------------------------------------------------------------------ the end of a turn
-  function usageRows(at,run,operation,entries){
-    const settled=new Map(entries.filter(e=>e.type==='call.settled').map(e=>[e.call,e.usage]))
-    const row=(call,kind,{input,cacheRead,output,reasoning,source})=>
-      ({requester:at.operation(operation).requester,run,call,kind,input,cacheRead,output,reasoning,source,price:'unpriced'})
+  // Contract L: what one row cost at its price, an estimate and never a bill. input holds what was read from and
+  // written to a cache, so only the rest of it costs the input price. reasoning is part of output.
+  function costOf(price,{input,cacheRead,cacheWrite,output,source}){
+    if(price==='unpriced' || source==='unknown') return 'unpriced'
+    // An unknown cache count is not known apart from input, so those tokens cost the input price.
+    const read=cacheRead==='unknown'?0:cacheRead, made=cacheWrite==='unknown'?0:cacheWrite
+    if(![input,read,made,output].every(n=>Number.isSafeInteger(n) && n>=0) || read+made>input) return 'unpriced'
+    const parts=[[input-read-made,price.input],[read,price.cacheRead],[made,price.cacheWrite],
+      [output,price.output]].filter(([count])=>count)
+    if(parts.some(([,each])=>each===null)) return 'unpriced'
+    const million=parts.reduce((sum,[count,each])=>sum+BigInt(count)*BigInt(each),0n)
+    return {currency:price.currency,amount:Number((million+999999n)/1000000n),source:price.source,at:price.at}
+  }
+  // One row for each call and launch of the run that has none. An earlier step may have written it, in this append too,
+  // and this append may hold the settling of a call.
+  function usageRows(at,w,run,operation,entries){
+    const settled=new Map(w.entries.filter(e=>e.type==='call.settled').map(e=>[e.call,e.usage]))
+    const written=new Set([...journal.after(run,0),...w.entries]
+      .filter(e=>e.type==='activity' && e.kind==='usage').map(e=>e.row.call))
+    const row=(call,kind,price,usage)=>{
+      const {input,cacheRead,cacheWrite,output,reasoning,source}=usage
+      return {requester:at.operation(operation).requester,run,call,kind,input,cacheRead,cacheWrite,output,reasoning,source,
+        price:costOf(price,usage)}
+    }
     const turns=at.run(run).calls.flatMap(call=>{
       const usage=settled.get(call)??at.call(call).settled?.usage
-      return usage?[row(call,'turn',usage)]:[]
+      return usage && !written.has(call)?[row(call,'turn',at.call(call).price,usage)]:[]
     })
     const launch=at.run(run).launches.findLast(id=>at.launch(id).operation===operation)
     const usage=launch && (entries.find(e=>e.type==='launch.settled')?.usage??at.launch(launch).settled?.usage)
-    const written=usage && journal.after(run,0).some(e=>e.type==='activity' && e.kind==='usage' && e.row.call===launch)
-    return usage && !written?[...turns,row(launch,'provider',usage)]:turns
+    return usage && !written.has(launch)?[...turns,row(launch,'provider',at.launch(launch).price,usage)]:turns
   }
   // The receipt of the turn's own step: the answer is no effect, so it has no proof.
   function answerReceipt(at,operation,end){
@@ -1213,7 +1232,7 @@ export function createEngine({ports,parts}){
     if(end.state==='done' && stored.action==='luma.ask') w.add([{type:'effect.settled',receipt:answerReceipt(at,operation,end)}],where)
     w.move(run,step,end.state,end.code)
     w.add(activity.effect(activityRow(at,stored,end.state,w.stepsOf(run).find(s=>s.index===step).receipt?.id)).entries,where)
-    for(const row of usageRows(at,run,operation,end.entries)) w.add(activity.usage(row).entries,where)
+    for(const row of usageRows(at,w,run,operation,end.entries)) w.add(activity.usage(row).entries,where)
     // A read of the run has no operation of its own, and its row is what its receipt says. A page wrote its row already.
     for(const {receipt} of w.stepsOf(run).filter(s=>!s.required && s.receipt))
       if(!at.operation(receipt.operation))

@@ -397,8 +397,8 @@ test('each function of the view answers the fields of the contract and no other'
   fields(run.steers[0], 'text applied at seq')
   assert.deepEqual(view.runByOperation('op_save'), run)
   fields(view.steps('run_1')[0], 'index action title required machine provider inputRevision operation state reason approval attempt receipt data at seq')
-  fields(view.call('call_1'), 'call run step operation at seq purpose route parts transportBytes caps attempt settled')
-  fields(view.launch('op_launch'), 'launch run step operation at seq attempt label settled withdrawn')
+  fields(view.call('call_1'), 'call run step operation at seq purpose route parts transportBytes caps attempt price settled')
+  fields(view.launch('op_launch'), 'launch run step operation at seq attempt label price settled withdrawn')
   fields(view.running(null)[0], 'run operation step actor chat at')
   assert.equal(view.running('machine:m-1').length, 1)
   assert.equal(view.running('connection:conn_b').length, 0)
@@ -568,7 +568,7 @@ test('the forms of an approver, an activity row, a usage row and a pinned route 
   const approver={kind:'coordinator', id:'m-0', surface:'app', proofClass:'os-prompt', card:'hand_1', digest:'card-d', at:3}
   const row={connection:'conn_a', action:'web.read', target:'addr_a', state:'done', receipt:'rcpt_1', route:'direct', count:1,
     address:{domain:'example.test', digest:'d', length:20}}
-  const usageRow={requester:actorRef, run:'run_1', call:'call_1', kind:'turn', input:1, cacheRead:0, output:1, reasoning:0,
+  const usageRow={requester:actorRef, run:'run_1', call:'call_1', kind:'turn', input:1, cacheRead:0, cacheWrite:0, output:1, reasoning:0,
     source:'provider', price:'unpriced'}
   await write(journal, [runOpened(), intended({approver}), head({type:'activity', kind:'effect', row}), head({type:'activity', kind:'usage', row:usageRow}),
     raised({}, {pinned:[{kind:'route', id:'route_1', revision:1, sha:null}]})])
@@ -595,7 +595,7 @@ test('a reservation counts for its actor, whoever stands in the head', async () 
 function samples () {
   const full = receipt({approver:{kind:'coordinator', id:'m-0', surface:'app', proofClass:'os-prompt', card:'hand_1', digest:'c', at:3}})
   const inReceipt = ['receipt.run','receipt.step','receipt.proof','receipt.revision','receipt.evidence','receipt.approver','receipt.target.revision']
-  const usageRow = {requester:actorRef, run:'run_1', call:'call_1', kind:'turn', input:1, cacheRead:0, output:1, reasoning:0,
+  const usageRow = {requester:actorRef, run:'run_1', call:'call_1', kind:'turn', input:1, cacheRead:0, cacheWrite:0, output:1, reasoning:0,
     source:'provider', price:'unpriced'}
   const activityRow = {connection:'conn_a', action:'web.read', target:'addr_a', state:'done', receipt:'rcpt_1', route:'direct',
     count:1, address:{domain:'example.test', digest:'d', length:20}}
@@ -696,7 +696,7 @@ test('activity lists every activity entry, oldest first, with its row as journal
   const {journal}=fresh()
   assert.deepEqual(journal.view.activity(), [])
   const row={connection:'none', action:'luma.status', target:'none', state:'denied', receipt:'none', route:'direct', count:1, address:null}
-  const usageRow={requester:actorRef, run:'run_1', call:'call_1', kind:'turn', input:1, cacheRead:0, output:1, reasoning:0,
+  const usageRow={requester:actorRef, run:'run_1', call:'call_1', kind:'turn', input:1, cacheRead:0, cacheWrite:0, output:1, reasoning:0,
     source:'provider', price:'unpriced'}
   const activity = (kind, value, x) => head({type:'activity', kind, row:value}, x)
   await write(journal, [runOpened()])

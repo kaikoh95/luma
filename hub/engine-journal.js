@@ -73,6 +73,13 @@ const evidence = nullable(shape(words('kind ref sha')))
 const receipt = shape({...words('v id operation action version digest epoch attempt outcome at'), ...maybe('run step proof revision'),
   target, executor, evidence, approver, requester:ref})
 const usageFields = words('input cacheRead cacheWrite output reasoning source')
+// PRICE and COST of Contract L: whole micro-units of the currency, for a million tokens and for one row.
+const micro = (value, at) => Number.isSafeInteger(value) && value>=0 ? null : at
+const priceForm = {currency:oneOf('USD'), source:id, at:micro}
+const orUnpriced = fields => (value, at) => value==='unpriced' ? null : within(fields, value, at)
+const price = orUnpriced({...priceForm, input:nullable(micro), cacheRead:nullable(micro), cacheWrite:nullable(micro),
+  output:nullable(micro)})
+const cost = orUnpriced({...priceForm, amount:micro})
 const askFields = 'runs dispatches calls wallMs outputBytes money raises asks drafts draftBytes addresses fetches webBytes localMs'.split(' ')
 const askForm = {...words(askFields.filter(name=>name!=='money').join(' ')), ...maybe('money')}
 // Only a route is pinned without a sha.
@@ -101,7 +108,7 @@ const connection = shape({...words('v id account confirmedBy constellation door 
   holds:list(shape(words('kind by at')))})
 const activityRow = shape({...words('connection action target state receipt route count'),
   address:nullable(shape(words('domain digest length')))})
-const usageRow = shape({...words('run call kind input cacheRead output reasoning source'), requester:ref, price:present})
+const usageRow = shape({...words('run call kind input cacheRead cacheWrite output reasoning source'), requester:ref, price:cost})
 // The row of an activity entry has the form that its kind says.
 const rowOfKind = (value, at) => value===null ? at : null
 const bodies = {
@@ -112,7 +119,7 @@ const bodies = {
   'step.opened':{...words('index action title required'), ...maybe('machine provider inputRevision')},
   'call.intended':{...words('call purpose transportBytes attempt'), caps:shape(words('calls outputBytes wallMs')),
     restrictedTo:(value,at)=>value==='none' ? null : list(id)(value,at),
-    route:shape({...words('connection provider type model host revision'), ...maybe('effort')}), parts:mapOf(val)},
+    route:shape({...words('connection provider type model host revision'), ...maybe('effort')}), parts:mapOf(val), price},
   'call.settled':{...words('call outcome kept partial'), usage:shape(usageFields), reply:nullable(id)},
   'draft.staged':{...words('draft patchDigest expires'), ...maybe('base'), target, patch:id, author},
   'draft.closed':words('draft how'),
@@ -122,7 +129,7 @@ const bodies = {
   'handoff.closed':words('handoff how'),
   'effect.intended':{...words('receiptId digest deadline'), ...maybe('draft'), target, executor, approver},
   'effect.settled':{receipt},
-  'launch.intended':{launch, ...words('attempt'), ...maybe('label')},
+  'launch.intended':{launch, ...words('attempt'), ...maybe('label'), price},
   'launch.settled':{receipt, report:nullable(id), files:list(shape(words('name bytes sha'))), usage:nullable(shape(usageFields))},
   withdrawn:{...maybe('launch'), ...words('reason')},
   'stop.asked':{by:ref},
@@ -177,7 +184,10 @@ const refuse = (code, at) => Object.assign(new Error(code+': '+at), {code, at})
 function checkEntry (entry, at) {
   if(!isObject(entry) || !Object.hasOwn(bodies, entry.type)) throw refuse('invalid_entry', at+'.type')
   for(const key of stamped) if(Object.hasOwn(entry, key)) throw refuse('invalid_entry', at+'.'+key)
-  const bad=within({...headFields, ...bodies[entry.type]}, entry, at)
+  // A price may be left out, as in an entry from before step 5: it then reads as unpriced.
+  const {price:priced, ...unpriced}=bodies[entry.type]
+  const body=Object.hasOwn(entry, 'price') ? bodies[entry.type] : unpriced
+  const bad=within({...headFields, ...body}, entry, at)
     ?? (entry.type==='activity' ? (entry.kind==='usage' ? usageRow : activityRow)(entry.row, at+'.row') : null)
   if(bad) throw refuse('invalid_entry', bad)
 }
@@ -280,7 +290,7 @@ function applyEntry (state, entry, group) {
       break
     }
     case 'call.intended': {
-      state.calls.set(entry.call, {...bodyOf(entry), run:runId, step, operation:op, at, seq:entry.seq, settled:null})
+      state.calls.set(entry.call, {price:'unpriced', ...bodyOf(entry), run:runId, step, operation:op, at, seq:entry.seq, settled:null})
       under(state.callsOf, op, ()=>new Set()).add(entry.call)
       if(run){
         run.calls.push(entry.call)
@@ -343,7 +353,7 @@ function applyEntry (state, entry, group) {
     case 'launch.intended': {
       const key=entry.launch.operation
       state.launches.set(key, {launch:entry.launch, run:runId, step, operation:op, at, seq:entry.seq, attempt:entry.attempt,
-        label:entry.label, settled:null, withdrawn:null})
+        label:entry.label, price:entry.price??'unpriced', settled:null, withdrawn:null})
       const intent={type, at, seq:entry.seq, operation:op, body:bodyOf(entry), settled:false}
       under(state.effectsOf, op, ()=>[]).push(intent)
       run?.launches.push(key)
@@ -377,7 +387,12 @@ function applyEntry (state, entry, group) {
       run?.steers.push({text:entry.text, applied:entry.applied, at, seq:entry.seq})
       if(run) state.chats.set(run.chat, entry.seq)
       break
-    case 'activity': state.activity.push({seq:entry.seq, at, kind:entry.kind, run:runId, row:entry.row}); break
+    case 'activity': {
+      // A usage row from before step 5 has no cacheWrite.
+      const row=entry.kind==='usage' && !Object.hasOwn(entry.row, 'cacheWrite') ? {...entry.row, cacheWrite:null} : entry.row
+      state.activity.push({seq:entry.seq, at, kind:entry.kind, run:runId, row})
+      break
+    }
     case 'paused': if(run) Object.assign(run, {paused:true, pausedBy:entry.by}); break
     case 'continued': if(run) Object.assign(run, {paused:false, pausedBy:null}); break
     case 'state': {

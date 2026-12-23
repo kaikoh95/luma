@@ -155,7 +155,7 @@ async function walk(world){
   const kindOf=answer=>{ has(keep(answer),'entries'); return answer.entries[0].kind }
   for(const name of ['effect','read']) assert.equal(kindOf(parts.activity[name](activityRow)),name)
   const usageRow={requester:{kind:requester.kind,id:requester.id,account:requester.account.id,machine:requester.machine,
-    grant:requester.grant,origin:requester.origin},run,call:'call_x',kind:'turn',input:0,cacheRead:0,output:0,reasoning:0,
+    grant:requester.grant,origin:requester.origin},run,call:'call_x',kind:'turn',input:0,cacheRead:0,cacheWrite:0,output:0,reasoning:0,
     source:'provider',price:'unpriced'}
   assert.equal(kindOf(parts.activity.usage(usageRow)),'usage')
   assert.equal(kindOf(parts.activity.refused(view,{code:'paused',connection:'none',door:'local'})),'refused')
