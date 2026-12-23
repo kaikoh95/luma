@@ -99,3 +99,15 @@ test('a portal that is no https origin stops the start', () => {
   assert.equal(Object.isFrozen(surfaces), true)
   assert.deepEqual(surfaces.address(portal), own)
 })
+
+test('a name in full-width letters is judged by the letters they stand for', () => {
+  const {app} = make()
+  assert.deepEqual(app({application: 'Ｌｕｍａ'}), {ok: false, code: 'unsupported', at: 'own-surface'})
+  assert.deepEqual(app({application: 'Ｓａｆａｒｉ'}), {ok: false, code: 'unsupported', at: 'application'})
+})
+
+test('a name that holds no letter or digit is refused', () => {
+  const {app} = make()
+  for (const application of ['---', '\u200b'])
+    assert.deepEqual(app({application}), {ok: false, code: 'unsupported', at: 'application'}, JSON.stringify(application))
+})
