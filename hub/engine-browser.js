@@ -30,6 +30,8 @@ function openGate(surfaces,connect){
   // A request without CONNECT is plain HTTP or a mistake, and gets no answer.
   const server=http.createServer(request=>request.socket.destroy());
   server.on('connection',keep);
+  // Bytes that are no HTTP: Node would answer 400 by itself.
+  server.on('clientError',(error,socket)=>socket.destroy());
   server.on('connect',(request,client,head)=>{
     const refuse=()=>client.end('HTTP/1.1 403 Forbidden\r\n\r\n');
     let upstream;
@@ -43,7 +45,8 @@ function openGate(surfaces,connect){
     upstream.once('error',refuse);
     upstream.once('connect',()=>{
       upstream.off('error',refuse);
-      upstream.on('close',()=>client.destroy());
+      // After a clean end the pipe ends the client once its bytes are written. A destroy would throw them away.
+      upstream.on('close',failed=>{if(failed)client.destroy()});
       client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
       upstream.write(head);
       upstream.pipe(client).pipe(upstream);
