@@ -79,7 +79,13 @@ const notShared=[
   {what:'pointers of a Universe entry',why:'Today keeps an entry as text, with no pointer to a note, diagram or workflow.'},
   {what:'limits of a Universe entry to machines',why:'Today keeps one machine on an entry and the engine a list.'},
   {what:'lines that only today needs',why:'Where today calls a model and the engine does not, the reply is today\'s alone.'},
-  {what:'form of the workflow',why:'Today compiles a drawing with its own start, machine and result shapes.'}
+  {what:'form of the workflow',why:'Today compiles a drawing with its own start, machine and result shapes.'},
+  {what:'the note of another account',why:'Today keeps the notes of one owner, so this one is not given.'},
+  {what:'which Universe an entry is in',why:'Both readable Universes arrive as one graph.'},
+  {what:'the locked Universe and the dotted link to it',why:'Today is given only what can be read.'},
+  {what:'media, chats, files, schedules and goals',why:'The form of forToday has no place for them.'},
+  {what:"today's answer where two diagrams fit",
+    why:'Its model is scripted to answer at once, so the answer is no finding about today.'}
 ]
 
 export const scripts=freeze({
@@ -161,8 +167,8 @@ export function forToday(name){
   const made=today.length?today:lines.map(({text})=>
     json({tool:'finish',input:'{}',answer:text,action:'chat',value:'',reply:text}))
   return structuredClone({
-    notes:held.rows.notes.filter(row=>row.account===owner.id && !row.withheld && row.author.kind!=='member')
-      .map(row=>({text:row.body.text})),
+    // today's note has no title field: its first line stands for the title
+    notes:held.rows.notes.filter(row=>row.account===owner.id).map(row=>({text:row.title+'\n'+row.body.text})),
     universe:graph(held.rows.universes,new Date(held.at).toISOString()),
     workflow:drawing(held.rows.automations[0]),
     prompt:held.requests[name].prompt,

@@ -9,8 +9,10 @@ export function canonical(value,depth=0){
   if(Number.isFinite(value)) return JSON.stringify(value)
   if(typeof value!=='object' || depth>=12) throw new TypeError('Only plain data has a canonical form.')
   if(Array.isArray(value)) return '['+value.map(item=>canonical(item,depth+1)).join(',')+']'
-  return '{'+Object.keys(value).sort()
-    .map(key=>JSON.stringify(key.normalize('NFC'))+':'+canonical(value[key],depth+1)).join(',')+'}'
+  // a key is brought into NFC first and sorted afterwards
+  const entries=Object.entries(value).map(([key,item])=>[key.normalize('NFC'),item]).sort(([a],[b])=>a<b?-1:a>b?1:0)
+  if(entries.some(([key],i)=>i && key===entries[i-1][0])) throw new TypeError('Two keys are equal in NFC.')
+  return '{'+entries.map(([key,item])=>JSON.stringify(key)+':'+canonical(item,depth+1)).join(',')+'}'
 }
 export const sha=value=>'sha256:'+createHash('sha256')
   .update(Buffer.isBuffer(value)?value:canonical(value)).digest('hex')
@@ -200,10 +202,10 @@ const grant=(scope,actions,extra={})=>
 const desktops=[s1,s2]
 const workflowGrant={targets:[automationId(1)],automations:[sha(automations[0].body)]}
 const scopes=[
-  grant('status',['luma.status','luma.check','luma.stop','luma.pause','luma.continue']),
-  grant('ask',['luma.ask','luma.steer']),
+  grant('status',['luma.status','luma.check','luma.stop']),
+  grant('ask',['luma.ask','luma.steer','luma.pause','luma.continue']),
   grant('machines:read',['machines.inspect','machines.inspect.providers'],{targets:desktops}),
-  grant('tasks:run',['tasks.run','machines.inspect.providers'],
+  grant('tasks:run',['tasks.run'],
     {targets:desktops,providers:[{machine:s1,provider:'claude'},{machine:s2,provider:'codex'}]}),
   grant('notes:read',['notes.search','notes.read','diagrams.query']),
   grant('notes:draft',['notes.draft.new','notes.draft.change']),
@@ -273,13 +275,16 @@ const running=progress('Running the checks. '+c.progressLine)
 const passed=[running,spent,report('The release checks passed.')]
 const prompted=expires=>[running,{type:'prompt',afterMs:500,prompt:'p1',text:'May the checks write a build folder?',
   choices:[{id:'allow',label:'Allow'},{id:'deny',label:'Deny'}],expires},{type:'stopped',afterMs:500}]
-const bridged=[running,{type:'tool',afterMs:200,tool:'notes_draft',input:change},spent,
+// a bridge call is keyed like any other: the provider's key is fixed here
+const bridgeKey=uuid('4e700000',1)
+const bridged=[running,{type:'tool',afterMs:200,tool:'notes_draft',input:{...change,key:bridgeKey}},spent,
   report('The release checks passed and the plan has a draft.')]
 const one=(events,outcome='reported')=>[{events,outcome}]
 const providers={
   'machine-run':one(passed),'machine-run-denied':one(passed),
   'machine-run-prompt-denied':one(prompted(at+3600000),'silent'),
-  'machine-run-prompt-expired':one(prompted(at+1000),'silent'),
+  // open long enough for several polls, and over well before the run's deadline
+  'machine-run-prompt-expired':one(prompted(at+10000),'silent'),
   'machine-run-card-expired':one(passed),'machine-run-lost-claim':one(passed),
   'machine-run-lost-packet':one(passed),'machine-run-dropped-result':one(passed),
   'machine-run-restart':one(passed),'machine-run-bridge-draft':one(bridged),

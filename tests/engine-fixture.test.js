@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import test from 'node:test'
+import {registry} from '../hub/action-registry.js'
+import {tools} from '../hub/connector-tools.js'
 import {workflowPlan} from '../web/workflow-plan.js'
 import {fixture,canonical,sha,executorSha as fromFixture} from './simulator/fixture.js'
 import {scripts,forToday,forEngine,fixtureSha,scriptSha,executorSha} from './simulator/fixture-scripts.js'
@@ -533,5 +535,62 @@ test("today's compiler accepts the workflow that today's side is given",()=>{
   assert.deepEqual(plan.machines,[fixture.machines[1].id,fixture.machines[2].id])
   assert.equal(universe.schema,1)
   assert.ok(universe.entries.length>0)
-  assert.equal(notes[0].text,note().body.text)
+  assert.ok(notes[0].text.endsWith(note().body.text))
+})
+
+test("today's note begins with its title and holds the text, for every note of the owner",()=>{
+  const owned=fixture.rows.notes.filter(row=>row.account===fixture.accounts[0].id)
+  assert.ok(owned.some(row=>row.withheld) && owned.some(row=>row.author.kind==='member'))
+  for(const name of names)
+    assert.deepEqual(forToday(name).notes,owned.map(row=>({text:row.title+'\n'+row.body.text})),name)
+  const given=forToday('diagram-read').notes.filter(held=>held.text.split('\n')[0]==='Release plan')
+  assert.equal(given.length,2)
+  assert.equal(fixture.rows.notes.length-owned.length,1)
+})
+
+test('notShared names what today is not given',()=>{
+  const held=scripts.notShared.map(row=>row.what)
+  for(const what of ['the note of another account','which Universe an entry is in',
+    'the locked Universe and the dotted link to it','media, chats, files, schedules and goals',
+    "today's answer where two diagrams fit"])
+    assert.ok(held.includes(what),what)
+})
+
+test('every tool call of a provider whose schema needs a key has one',()=>{
+  let keyed=0
+  for(const name of names) for(const run of scripts[name].provider) for(const event of run.events){
+    if(event.type!=='tool') continue
+    const tool=tools.find(held=>held.name===event.tool)
+    assert.ok(tool,event.tool)
+    if(!tool.inputSchema.required.includes('key')) continue
+    keyed++
+    assert.match(event.input.key??'',/^(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[\w-]{22,64})$/,name)
+  }
+  assert.ok(keyed>0)
+})
+
+test('each action of a grant stands under the scope of its row',()=>{
+  for(const connection of fixture.connections){
+    const held=connection.scopes.map(entry=>entry.scope)
+    for(const {scope,actions} of connection.scopes) for(const id of actions){
+      const action=registry.action(id)
+      assert.equal(action?.scope,scope,id)
+      assert.ok(action.second==='none' || held.includes(action.second),id)
+    }
+  }
+})
+
+test('the prompt that runs out is open for two polls and ends before the run does',()=>{
+  const {events}=scripts['machine-run-prompt-expired'].provider[0]
+  const at=events.findIndex(event=>event.type==='prompt')
+  const due=events.slice(0,at+1).reduce((sum,event)=>sum+event.afterMs,0)
+  const open=events[at].expires-fixture.at
+  const {pollMs,dispatch}=fixture.connections[0].limits
+  assert.ok(open>=due+2*pollMs,'open for '+(open-due)+' ms')
+  assert.ok(open<dispatch.wallMs)
+})
+
+test('a key is brought into NFC before the keys are sorted',()=>{
+  assert.equal(canonical({'e\u0301':1,f:2}),'{"f":2,"\u00e9":1}')
+  assert.throws(()=>canonical({'e\u0301':1,'\u00e9':2}))
 })
