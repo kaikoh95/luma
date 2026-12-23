@@ -537,6 +537,15 @@ test('drain, resume and close shut and open the doors', async t => {
   assert.equal(host.stamp(channel(host, 'app')).code, 'coordinator_offline')
 })
 
+test('a regrant of a local connection through the host names the host\'s machine', async t => {
+  const world = setup(t, { portal: false })
+  const host = await world.start()
+  await grant(host, atlas)
+  assert.equal(host.view.connection(atlas.id).device, 'none')
+  assert.deepEqual(await host.regrant({ id: atlas.id, record: null, confirmed: press }), { ok: true })
+  assert.equal(host.view.connection(atlas.id).device, host.machine)
+})
+
 test('with the fence, prove gives what checkProof takes, and the real clock sleeps and beats', async t => {
   const world = setup(t)
   const host = await world.start()

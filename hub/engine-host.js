@@ -125,7 +125,7 @@ export async function startHost({dir,secrets,portal=null,fence,program,account,w
     const made=engineParts, parts={journal:gated}
     const registry=parts.registry=made.registry(ports.registryRows??[...made.toolRows,...made.todayRows])
     parts.bridge=made.bridge({random,clock})
-    const access=parts.access=made.access({clock,random,registry,authority,bridge:parts.bridge})
+    const access=parts.access=made.access({clock,random,registry,authority,bridge:parts.bridge,machineId:record.machine})
     const isolation=parts.isolation=made.isolation({access})
     const work=parts.operations=made.operations({clock,secret:own.secret,limits})
     parts.limits=made.limits({clock,limits,newId})
