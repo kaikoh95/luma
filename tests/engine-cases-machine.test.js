@@ -66,6 +66,18 @@ test('a store that is handed in takes the writes, counts its flushes and gives t
   assert.equal(given.writes.flushes,own.writes.flushes)
 })
 
+test('on the real clock a run gives its times, and one that restarts says it is not timed',async()=>{
+  const timed=await side(byName('machine-run'),{requester:'app',route:'engine',clock:'real'})
+  sound(timed)
+  assert.equal(timed.completed,true)
+  // the provider's scripted 1.1 s are model time, and what is left is Luma's
+  assert.equal(timed.ms.model,1100)
+  assert.ok(timed.ms.total>=timed.ms.model && timed.ms.added===timed.ms.total-timed.ms.model)
+  const restarted=await side(byName('machine-run-restart'),{requester:'app',route:'engine',clock:'real'})
+  assert.equal(restarted.ms,'not-timed')
+  assert.ok(restarted.not.some(row=>row.what==='ms'))
+})
+
 test('the saved workflow runs on two machines with two providers',async t=>{
   for(const requester of SURFACES){
     const played=await run(t,'machine-run-workflow',requester)

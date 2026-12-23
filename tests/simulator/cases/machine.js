@@ -2,7 +2,9 @@
 // surface of Contract V, and the outcome that the journal and the fake provider's own counts give.
 import {answered,createWorld} from '../world.js'
 import {app,portal,agent} from '../surfaces.js'
-import {executorSha,fixtureSha,forEngine,scriptSha} from '../fixture-scripts.js'
+import {executorSha,fixtureSha,forEngine,scripts,scriptSha} from '../fixture-scripts.js'
+import {realClock} from '../clock.js'
+import {timesOf} from '../times.js'
 import {fixture} from '../fixture.js'
 import {createCodec} from '../../../hub/connector-mcp.js'
 import * as launcher from '../../../hub/luma-mcp.js'
@@ -22,6 +24,12 @@ const yes=card=>card.class==='save'?{decision:'save'}
   :{decision:'approve'}
 
 const settle=()=>new Promise(resolve=>setImmediate(resolve))
+// The scripted clock is moved. The real one moves by itself: a sleep lets it, long enough that the questions of a
+// connection stay under its calls for a minute.
+async function pass(clock,ms){
+  await settle()
+  await (clock.advance?clock.advance(ms):clock.sleep(250))
+}
 
 // Answers each card that opens and moves the clock, until the operation is over and no card of it is open.
 // An answer of null leaves the card to expire.
@@ -40,8 +48,7 @@ async function drive({world,surface,presser,operation,cards},{say=yes,beat=500}=
     }
     now=await surface.read({operation,wait:0})
     if(!OPEN.includes(now.state) && !open.length) return now
-    await settle()
-    await world.clock.advance(beat)
+    await pass(world.clock,beat)
   }
   return now
 }
@@ -93,8 +100,7 @@ const STEPS={
     cards.push(card)
     const pressed=presser.press({handoff:card.handoff,decision:'approve'})
     for(let i=0;i<ROUNDS && !world.machines.counts().launches;i++){
-      await settle()
-      await world.clock.advance(100)
+      await pass(world.clock,100)
     }
     await world.restart({crash:true})
     await pressed
@@ -135,12 +141,40 @@ const EXPECT={
 export const cases=Object.keys(EXPECT).map(name=>Object.freeze({name,fixtureSha,steps:STEPS[name],expect:EXPECT[name],
   today:{possible:['app','portal'],notPossible:['agent']}}))
 
+const entriesOf=world=>world.store.bytes().toString().split('\n').filter(Boolean)
+  .flatMap(line=>JSON.parse(line).entries)
+
+// The real clock, with an end. An engine that a restart left behind still holds its timers, the longest one for
+// the days that a card or a draft lasts, and nothing closes it: the file would never end.
+function endingClock(){
+  const real=realClock(), over=new AbortController()
+  const clock={
+    now:real.now, skew:real.skew,
+    sleep:(ms,signal)=>new Promise(resolve=>{
+      if(over.signal.aborted) return
+      real.sleep(ms,AbortSignal.any([over.signal,...signal?[signal]:[]]))
+        .then(()=>{ if(!over.signal.aborted) resolve() })
+    }),
+    every(ms,fn){
+      const stop=real.every(ms,fn)
+      over.signal.addEventListener('abort',stop,{once:true})
+      return stop
+    }
+  }
+  return {clock,end:()=>over.abort()}
+}
+
 // The world and the surface of one case. keeps:false makes the machine forget the report it had. store is a ready
 // simulated store in place of the world's own.
-export async function play(one,{requester='app',keeps=true,store}={}){
+export async function play(one,{requester='app',keeps=true,clock='scripted',store}={}){
   const given=forEngine(one.name,requester)
   if(!keeps) for(const line of given.provider) line.keeps=false
-  const world=await createWorld({fixture:given,store})
+  const timers=clock==='real'?endingClock():null
+  const world=await createWorld({fixture:given,store,...timers?{clock:timers.clock}:{}})
+  const close=world.close
+  world.close=async()=>{
+    try{ await close() }finally{ timers?.end() }
+  }
   try{
     const deps={contract:world.contract,stamp:world.stamp,toolCall:world.toolCall,clock:world.clock,
       faults:given.faults}
@@ -150,11 +184,10 @@ export async function play(one,{requester='app',keeps=true,store}={}){
       :presser
     const cards=[]
     const context={world,surface,presser,requester,cards,request:given.request}
+    const began=world.clock.now()
     const made=await one.steps(surface,world,context)
-    const receipts=[]
-    for(const line of world.store.bytes().toString().split('\n').filter(Boolean))
-      for(const entry of JSON.parse(line).entries) if(entry.receipt) receipts.push(entry.receipt)
-    return {world,cards,receipts,...made}
+    const receipts=entriesOf(world).filter(entry=>entry.receipt).map(entry=>entry.receipt)
+    return {world,cards,receipts,began,...made}
   }catch(error){
     await world.close()
     throw error
@@ -163,11 +196,8 @@ export async function play(one,{requester='app',keeps=true,store}={}){
 
 // The states of the run that was asked for, in their order. A run is running when it is opened.
 function statesOf(world,run){
-  const states=['running']
-  for(const line of world.store.bytes().toString().split('\n').filter(Boolean))
-    for(const entry of JSON.parse(line).entries)
-      if(entry.type==='state' && entry.of==='run' && entry.run===run) states.push(entry.to)
-  return states
+  return ['running',...entriesOf(world)
+    .filter(entry=>entry.type==='state' && entry.of==='run' && entry.run===run).map(entry=>entry.to)]
 }
 
 function inputOf(world,run){
@@ -182,22 +212,30 @@ function inputOf(world,run){
 }
 
 export async function side(value,{requester='app',route='engine',clock='scripted',store}={}){
-  if(route!=='engine' || clock!=='scripted') throw new RangeError('This side takes the engine on the scripted clock.')
-  const played=await play(value,{requester,store})
-  const {world,result,receipts}=played
+  if(route!=='engine') throw new RangeError('This side has the route engine alone.')
+  // A card lasts a day, so the case that waits for one to expire runs on the scripted clock and gives no time.
+  const untimed=value.name==='machine-run-restart'?'A case that restarts is timed by resume-ms.'
+    :value.name==='machine-run-card-expired'?'A card lasts a day, so the clock is scripted here.':null
+  const played=await play(value,{requester,store,
+    clock:value.name==='machine-run-card-expired'?'scripted':clock})
+  const {world,result,receipts,began}=played
   try{
     const run=result.ids.run
     const states=statesOf(world,run)
     const {reads,probes,launches,cards,effects,duplicates,wrongTargets,writes,runBytes}=world.report()
+    // A connection's commit goes on in a run of the owner's.
+    const ms=clock!=='real' || untimed?'not-timed':timesOf({entries:entriesOf(world),
+      run:[run,...receipts.map(receipt=>receipt.run).filter(Boolean)],began,script:scripts[value.name]})
     const last=receipts.findLast(receipt=>receipt.evidence)
     // A blocked run can be taken up again, so it has ended by itself only where the case ends there.
     const completed=!OPEN.includes(result.state) && (result.state!=='blocked' || value.expect.state==='blocked')
     return {side:'engine',case:value.name,requester,route,fixtureSha,scriptSha:scriptSha(value.name),
       executorSha:executorSha(value.name),completed,endedBy:completed?'itself':'simulator',limitMs:null,states,receipts,effects,wrongTargets,
       duplicates,modelCalls:{luma:world.report().modelCalls,provider:'unknown',retry:0,background:0},reads,probes,
-      launches,cards,input:inputOf(world,run),writes,runBytes,ms:'not-timed',
+      launches,cards,input:inputOf(world,run),writes,runBytes,ms,
       evidence:last?{revision:last.revision,sha:last.evidence.sha}:null,
-      not:[{what:'provider model calls',why:'The scripted provider makes none that can be counted.'}]}
+      not:[{what:'provider model calls',why:'The scripted provider makes none that can be counted.'},
+        ...clock==='real' && untimed?[{what:'ms',why:untimed}]:[]]}
   }finally{
     await world.close()
   }
