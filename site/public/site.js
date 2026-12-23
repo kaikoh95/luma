@@ -99,7 +99,7 @@ const workspacePanels = new Map([
   ['install','install'],['chats','chats'],['browsers','remotes/browsers'],['desktops','remotes/desktops'],['beams','remotes/beams'],
   ['goals','goals'],['schedules','schedules'],
   ['workflows','workflows'],['clips','clipboard'],['organizer','notes'],['machines','constellation'],
-  ['accounts','constellation'],['activity','history'],['usage','usage'],['universes','universes'],['advanced','advanced'],['settings','settings'],['account','account']
+  ['accounts','constellation'],['activity','history'],['usage','usage'],['universes','universes'],['advanced','advanced'],['settings','settings'],['account','account'],['approve','approve']
 ])
 const panel = value => workspacePanels.has(value) ? value : ''
 const authHash = location.hash.startsWith('#signup-workspace') ? '#signup-workspace' : '#signin-workspace'
@@ -108,6 +108,14 @@ const requestedPanel = home && !location.search && location.hash.startsWith(auth
 let workspaceLogin = !!home && !location.search && (location.hash === authHash || !!requestedPanel)
 let workspacePanel = requestedPanel || ''
 let openingWorkspace = false
+// The panel approve leads to /approve, a page of its own, and wants a sign-in that has just happened.
+const approving = () => workspaceLogin && workspacePanel === 'approve'
+// That page keeps its link here while the owner signs in, five minutes at most.
+try {
+  const left = JSON.parse(sessionStorage.getItem('luma-approve'))?.until - Date.now()
+  if (left > 0 && left <= 300000) setTimeout(() => sessionStorage.removeItem('luma-approve'), left)
+  else sessionStorage.removeItem('luma-approve')
+} catch {}
 let challengeTime = 0
 
 // A tab only announces that something changed. Never send identity, return
@@ -211,9 +219,9 @@ async function session(method = 'GET', payload, methods = false) {
 
 function showMember(user, provider) {
   if (typeof user?.email !== 'string' || !user.email) throw new Error('Missing profile')
-  if (workspaceLogin) {
+  if (workspaceLogin && (fresh || !approving())) {
     const slug=workspacePanels.get(workspacePanel)
-    const target = '/workspace'+(slug?'/'+slug:'')
+    const target = approving() ? '/approve' : '/workspace'+(slug?'/'+slug:'')
     byId('signin-loading').querySelector('a').href = target
     location.replace(target)
     openingWorkspace = true
@@ -291,6 +299,7 @@ async function signIn(response) {
   try {
     if (typeof response?.credential !== 'string' || !response.credential) throw new Error('Missing credential')
     const { user } = await session('POST', {credential:response.credential})
+    fresh = true
     showMember(user)
   } catch {
     showError('Google sign-in could not be verified. Refresh to try again.')
@@ -489,7 +498,7 @@ async function finishLogin(accessToken, passportRefresh) {
         return changeView('switch')
       }
     }
-    if (!challenge && (mode === 'switch' || mode === 'recovery')) {
+    if (!challenge && (mode === 'switch' || mode === 'recovery' || approving())) {
       // A callback may arrive in an already signed-in tab. Only replace that
       // session after an explicit confirmation or password form submission.
       const cleared = await (await import('/passport-session.js')).sequence(() => session('DELETE'))
@@ -670,7 +679,10 @@ async function configureAccount({user, provider, nonce, supabase}) {
     }
     return
   }
-  if (user) return
+  if (user) {
+    if (approving()) changeView('login')
+    return
+  }
   signin.hidden = false
   if (workspaceLogin) changeView(authHash === '#signup-workspace' ? 'signup' : 'login')
   else if (location.hash === '#signup') changeView('signup')
