@@ -150,7 +150,8 @@ export function createEngine({ports,parts}){
       const clean=to==='done' || to==='reported' || to==='running' || to==='waiting'
       // moves has no way from waiting to unknown: the run is written to running first, in the same append.
       if(to==='unknown' && runOf(run).state==='waiting') moveRun(run,'running')
-      moveRun(run,to,clean?null:reason??steps.find(s=>s.required && s.state===to)?.reason??null)
+      // The reason is that of whole(steps), not of the step that happened to end last.
+      moveRun(run,to,clean?null:to==='unknown'?'unknown_outcome':steps.find(s=>s.required && s.state===to)?.reason??reason)
       return to
     }
     const writing={entries,changes,add,move,moveRun,roll,stepsOf,runOf,ended:[],held:new Map(),goOn:new Set()}

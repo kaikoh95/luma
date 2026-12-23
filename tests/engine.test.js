@@ -3137,7 +3137,7 @@ async function cell({kind,as,card,over,end,lost=false,prompt=false}){
   }}}
   let hold=false
   const gates=await import('../hub/engine-gate.js')
-  if(end==='hold') modules['hub/engine-gate.js']={createGate:deps=>{
+  if(end==='hold' || end==='hold-discard') modules['hub/engine-gate.js']={createGate:deps=>{
     const made=gates.createGate(deps)
     return {...made,check:(view,call)=>{
       const got=made.check(view,call)
@@ -3205,12 +3205,13 @@ async function cell({kind,as,card,over,end,lost=false,prompt=false}){
       between={run:view.run(run).state,settled:!!view.launch(launched).settled}
     }
     const runOp=view.run(run).operation
-    if(end==='hold'){
+    if(end==='hold' || end==='hold-discard'){
       hold=true
       await send('steer',{given:{bad:1},operation:runOp})
       await later(120000)
       between={run:view.run(run).state,steps:steps().map(x=>x[1])}
-      send('stop',{operation:runOp})
+      if(end==='hold') send('stop',{operation:runOp})
+      else press(handoff,'discard')
     }
     if(end==='beside') press(handoff,'approve')
     else if(end==='approve') press(handoff,card==='press'?'approve':'save')
@@ -3243,6 +3244,11 @@ async function cell({kind,as,card,over,end,lost=false,prompt=false}){
       await later(30000)
       saves=revision()===before+1 && view.run(run).state===after
     }
+    // The run's reason, and what the one who asked is told of it.
+    const told=()=>{
+      const shown=contract.resultOf(view,runOp)
+      return {reason:view.run(run).reason??null,problem:shown.problem,retry:shown.next?.retry??null}
+    }
     let armed=null
     if(other){
       await w.clock.advance(limits.cardMs)
@@ -3250,11 +3256,11 @@ async function cell({kind,as,card,over,end,lost=false,prompt=false}){
       armed=view.handoff(other).state==='expired'
     }
     const stored=view.run(run)
-    if(prompt) return {run:after,steps:steps().map(x=>x[1]),between:end==='hold'?between:null}
+    if(prompt) return {run:after,steps:steps().map(x=>x[1]),between,...told()}
     const step=view.steps(run).find(s=>s.index>0 && s.action===({press:'devices.run.timer',draft:'notes.save',page:'web.read'})[card])
     return {run:after,step:step?[step.state,step.reason]:null,places:places(),
       open:stored.operations.flatMap(o=>view.reservations(o)).length,cards:kept.length,
-      between:between && between.run,saves,...other?{armed}:{}}
+      between:between && between.run,saves,...other?{armed}:{},...lost?told():{}}
   }finally{ globalThis.structuredClone=clone }
 }
 const TABLE=['command','turn','workflow'].flatMap(kind=>[['agent','press'],['agent','draft'],['app','draft']]
@@ -4110,6 +4116,9 @@ for(const kind of ['command','turn','workflow']){
       // The launch stays at unknown, unless a stop or a withdraw of the owner takes the run.
       assert.ok(got.run==='unknown' || (got.run==='stopped' && (end==='stop' || end==='withdraw')),name+': '+got.run)
       assert.equal(got.cards,as==='agent' && (end==='stop' || end==='withdraw')?1:0,name)
+      // Contract S: whatever card ended, a run at unknown takes the row of unknown_outcome.
+      assert.deepEqual([got.reason,got.problem,got.retry],got.run==='unknown'?['unknown_outcome','unknown_outcome','same-key']
+        :[null,null,got.retry],name)
       // The one timer for cards that run out goes on to the next card.
       if(end==='expiry') assert.equal(got.armed,true,name)
     }
@@ -4120,8 +4129,16 @@ for(const kind of ['command','turn','workflow']){
   })
   test('a hold closes a provider prompt and leaves a Save waiting, which a stop then ends, in a '+kind,async()=>{
     const got=await cell({kind,as:'agent',card:'draft',over:false,end:'hold',prompt:true})
+    assert.deepEqual([got.reason,got.problem],[null,null])
     const held=['blocked','done','waiting'], ended=['blocked','done','stopped']
     assert.deepEqual(got.between,{run:'waiting',steps:kind==='turn'?['waiting',...held]:held})
     assert.deepEqual([got.run,got.steps],['stopped',kind==='turn'?['stopped',...ended]:ended])
+  })
+}
+
+for(const kind of ['command','turn','workflow']){
+  test('a Save discarded after a hold leaves the run blocked for the reason of its blocked step, in a '+kind,async()=>{
+    const got=await cell({kind,as:'agent',card:'draft',over:false,end:'hold-discard',prompt:true})
+    assert.deepEqual([got.run,got.reason,got.problem],['blocked','paused','paused'])
   })
 }
