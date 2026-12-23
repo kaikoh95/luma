@@ -631,7 +631,9 @@ export function openJournal ({store, clock, moves, versions}) {
     const lane=lanes.find(name=>queues[name].length)
     if(!lane) return
     const job=queues[lane].shift()
-    busy=run(job).then(job.resolve, job.reject).then(()=>{ busy=null; pump() })
+    // One turn of the event loop between two jobs. An unflushed append comes back in a microtask, so a queue of
+    // reads would otherwise run back to back, and what arrives meanwhile could not reach its lane.
+    busy=run(job).then(job.resolve, job.reject).then(()=>new Promise(setImmediate)).then(()=>{ busy=null; pump() })
   }
 
   return Object.freeze({

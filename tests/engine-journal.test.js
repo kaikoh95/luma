@@ -817,3 +817,16 @@ test('a recover over many past runs gives the same view as before', async () => 
   assert.deepEqual([read(again.view), again.after('run_1', 0)], [before, log])
   await again.close()
 })
+
+test("with reads queued in a connection's lane, the owner's append that arrives next is served before the queue is empty", async () => {
+  const {journal}=fresh()
+  const order=[]
+  const job=(name, lane)=>journal.transact(()=>{ order.push(name); return {entries:[head({type:'event', name:'progress', value:name})]} }, {lane})
+  let owner
+  const reads=Array.from({length:20}, (_,i)=>job('read'+i, 'usual'))
+  // It comes over a wire: a later turn of the event loop, not a microtask of the job in hand.
+  await new Promise(done=>setImmediate(()=>{ owner=job('owner', 'owner'); done() }))
+  await Promise.all([...reads, owner])
+  assert.ok(order.indexOf('owner')<=2, 'served at place '+order.indexOf('owner'))
+  await journal.close()
+})
