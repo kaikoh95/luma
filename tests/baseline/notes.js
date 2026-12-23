@@ -343,9 +343,10 @@ async function saveCell(open,cell,count){
       const wait=started+pace.saveMs-now()
       if(wait>0) await delay(wait)
     }
+    // Listed before the bytes are reset, so a request that ends meanwhile is in both or in neither.
+    inWindow=[...underWay]
     await traffic()
     await stage.marks()
-    inWindow=[...underWay]
     const before=await read(page),[letter]=letters(i,1)
     started=now()
     await page.keyboard.press(letter)
