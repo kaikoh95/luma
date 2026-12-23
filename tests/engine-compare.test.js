@@ -295,3 +295,40 @@ test('the ending of a case name says nothing about its time',async()=>{
   const result=await run({cases:[synthetic('machine-run-restart')],series:timed([])})
   assert.deepEqual(failed(result,'absent').map(f=>f.side),['engine','today'])
 })
+
+// Every real case of both sides, asked once as compare asks them. The series are made up: one for each case and side,
+// but for those that have no time by nature.
+const RESTARTS={engine:['lost-turn-reply','lost-turn-restart','lost-save-reply','lost-commit-reply','machine-run-restart'],
+  today:['lost-turn-restart','machine-run-restart']}
+const NO_TIME={
+  engine:[...RESTARTS.engine,'machine-run-card-expired'],
+  today:[...RESTARTS.today,'machine-run-prompt-expired','machine-run-lost-claim','machine-run-lost-packet']}
+let walked
+const walk=()=>walked??=(async()=>{
+  const [reading,change,machine,chat,todayMachine]=await Promise.all(['cases/read','cases/change','cases/machine',
+    'today-chat','today-machine'].map(name=>import(`./simulator/${name}.js`)))
+  const cases=[],engine=new Map(),today=new Map()
+  for(const [module,other] of [[reading,chat],[change,chat],[machine,todayMachine]]) for(const made of module.cases){
+    cases.push(made)
+    engine.set(made.name,module.side)
+    today.set(made.name,other.side)
+  }
+  const series_=['engine','today'].flatMap(side=>cases.filter(c=>!NO_TIME[side].includes(c.name)
+    && (side==='engine' || c.today.possible.length))
+    .map(c=>series('luma-added-ms',side,values(40,5),c.name)))
+  return compare({cases,series:[...timed([]),...series_],counted,print:()=>{},...facts({faults:[]}),
+    sides:{engine:(made,options)=>engine.get(made.name)(made,options),
+      today:(made,options)=>today.get(made.name)(made,options)}})
+})()
+
+test('a restarting case of today\'s real sides is not absent and is named with its reason',{timeout:600000},async()=>{
+  const result=await walk()
+  for(const name of RESTARTS.today){
+    assert.deepEqual(failed(result,'absent').filter(f=>f.case===name && f.side==='today'),[],name)
+    assert.match(result.untimed.find(row=>row.case===name).why.today,/restart/i,name)
+  }
+})
+
+test('no case of either side is absent when each is asked once as compare asks',{timeout:600000},async()=>{
+  assert.deepEqual(failed(await walk(),'absent'),[])
+})
