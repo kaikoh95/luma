@@ -9,25 +9,22 @@ const keyedOrigins=['connection','bridge','client']
 const ownStep=['step','bridge','commit']
 const compared=['connection','bridge']
 
-const idOf=action=>typeof action==='string'?action:action.id
 const refuse=code=>({ok:false,code})
 const fromConnection=r=>r.kind==='connection' || r.origin!=='none'
 const connectionOf=r=>r.origin!=='none'?r.origin.connection:r.kind==='connection'?r.id:null
 const actorKey=r=>fromConnection(r)?'connection:'+connectionOf(r):r.kind+':'+r.id
 
 export function createOperations({clock,secret,limits}){
-  const held=()=>typeof secret==='function'?secret():secret
-
   function identify({action,input,target,key,fresh,origin}){
     const words=Object.fromEntries(Object.entries(input).filter(([name])=>!outside.includes(name)))
-    const digest=operationDigest(held(),{action:action.id,version:action.version,target,input:words})
+    const digest=operationDigest(secret,{action:action.id,version:action.version,target,input:words})
     const found=(operation,keySha=null)=>({ok:true,operation,digest,keySha})
     const [kind]=origin
-    if(kind==='step') return found(operationId(held(),[...origin,digest]))
+    if(kind==='step') return found(operationId(secret,[...origin,digest]))
     if(action.retry!=='keyed') return found(fresh)
-    if(!keyedOrigins.includes(kind)) return found(operationId(held(),origin))
+    if(!keyedOrigins.includes(kind)) return found(operationId(secret,origin))
     if(!checkKey(key).ok) return refuse('key_required')
-    return found(operationId(held(),origin),keyed(held(),'key',key))
+    return found(operationId(secret,origin),keyed(secret,'key',key))
   }
 
   // FINAL of Contract S: nothing goes on by itself. A blocked state with no reason is a paused run
@@ -42,7 +39,7 @@ export function createOperations({clock,secret,limits}){
     const stored=view.operation(operation)
     if(!stored) return {ok:true,repeat:null}
     if(clock.now()-stored.at>limits.keyDays*day) return refuse('key_expired')
-    if(stored.digest!==digest || stored.action!==idOf(action) || stored.version!==version || stored.chat!==(chat??null))
+    if(stored.digest!==digest || stored.action!==action.id || stored.version!==version || stored.chat!==(chat??null))
       return refuse('key_reused')
     return {ok:true,repeat:operation,at:stored.at,settled:settled(view,stored)}
   }
@@ -63,7 +60,7 @@ export function createOperations({clock,secret,limits}){
     if(stored && !(stored.origin==='commit' && !view.intents(operation).length)) throw new Error('This operation is already reserved.')
     const id='text_'+operation.slice(3),text=canonical(input),bytes=Buffer.from(text)
     return {
-      entries:[{type:'operation.reserved',run,operation,action:idOf(action),version,target,digest,input:id,chat:chat??null,
+      entries:[{type:'operation.reserved',run,operation,action:action.id,version,target,digest,input:id,chat:chat??null,
         // The first word only: a list of Contract I ends in the key
         origin:(Array.isArray(origin)?origin[0]:origin)??'none',keySha:keySha??null,minted:!!minted,
         separateFrom:separateFrom??null,deadline:deadline??null,base:base??null,commit:commit??null,admission:admission??null}],
@@ -71,7 +68,7 @@ export function createOperations({clock,secret,limits}){
     }
   }
 
-  const declineDigest=({action,target,shown})=>keyed(held(),'decline',{action:action.id,target,shown})
+  const declineDigest=({action,target,shown})=>keyed(secret,'decline',{action:action.id,target,shown})
 
   function declined(view,handoff){
     const {decline,operation}=view.handoff(handoff)
@@ -79,10 +76,9 @@ export function createOperations({clock,secret,limits}){
     const {requester}=view.operation(operation)
     const now=clock.now()
     const {recent}=view.decline(requester.machine,decline,now)
-    const count=(Array.isArray(recent)?recent.length:recent)+1
     return {
       entries:[{type:'declined',decline,machine:requester.machine,until:now+limits.declineMs}],
-      pause:count>=limits.declinesToPause?connectionOf(requester):null
+      pause:recent+1>=limits.declinesToPause?connectionOf(requester):null
     }
   }
 
@@ -92,8 +88,8 @@ export function createOperations({clock,secret,limits}){
     const target={kind:'note',id:note,revision:note==='new'?null:base}
     const action='notes.save'
     return {
-      operation:operationId(held(),['commit',draft,patchDigest]),
-      digest:operationDigest(held(),{action,version,target,input:{patch:patchDigest}}),
+      operation:operationId(secret,['commit',draft,patchDigest]),
+      digest:operationDigest(secret,{action,version,target,input:{patch:patchDigest}}),
       action,version,target
     }
   }

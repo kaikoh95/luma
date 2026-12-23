@@ -29,7 +29,7 @@ function store(clock){
     decline:(at,digest,now)=>{
       const mine=rows.declines.filter(d=>d.machine===at)
       const held=mine.find(d=>d.decline===digest && d.until>now)
-      return {until:held?.until??null,recent:mine.filter(d=>d.at>now-DAY).length}
+      return {until:held?.until??null,recent:mine.filter(d=>d.until>now).length}
     },
     handoff:id=>rows.handoffs.get(id)??null,
     run:id=>rows.runs.get(id)??null,
@@ -48,7 +48,7 @@ function store(clock){
 
 function setup(){
   const clock={time:1_000_000,now(){return this.time}}
-  const operations=createOperations({clock,secret:()=>secret,limits})
+  const operations=createOperations({clock,secret,limits})
   const s=store(clock)
   // One keyed call as the gate makes it: identify, repeatOf, conflictOf, reserve
   function call({requester=agent(),action=change,target=note,input={title:'T'},key:k=key,chat=null,origin,separateFrom=null,decline=null,run='run_'+s.rows.operations.size}={}){
@@ -93,7 +93,7 @@ test('the same key returns the stored result, also after a restart',()=>{
   const at=clock.time
   clock.time+=DAY
   // A restart keeps the journal and loses everything held by the operations object
-  const again=createOperations({clock,secret:()=>secret,limits})
+  const again=createOperations({clock,secret,limits})
   const id=again.identify({requester:agent(),action:change,input:{title:'T'},target:note,key,fresh:null,origin:['connection','conn_1',key],minted:false})
   assert.equal(id.operation,first.operation)
   assert.deepEqual(again.repeatOf(view,{...id,action:change,version:1,chat:null}),{ok:true,repeat:first.operation,at,settled:false})
@@ -235,7 +235,7 @@ test('a commit has one digest whatever its draft ID is',()=>{
 })
 
 const reserveCommit=(s,commit,requester=owner(),run='run_save')=>{
-  const made=s.operations.reserve(s.view,{...commit,input:{draft:'draft_a'},chat:null,origin:'commit',keySha:null,minted:false,separateFrom:null,deadline:null,base:'r1',admission:{epoch:7},requester,run,commit:null})
+  const made=s.operations.reserve(s.view,{...commit,action:save,input:{draft:'draft_a'},chat:null,origin:'commit',keySha:null,minted:false,separateFrom:null,deadline:null,base:'r1',admission:{epoch:7},requester,run,commit:null})
   s.apply(made,requester)
   return made
 }
@@ -271,6 +271,15 @@ test('the stored input of a commit names its draft and its digest does not',()=>
   assert.equal(made.entries[0].input,id)
   assert.deepEqual(made.changes,[{table:'texts',id,value:{id,author:owner().author,text,bytes:Buffer.byteLength(text),sha:sha(Buffer.from(text))}}])
   assert.equal(s.operations.commitOf({draft:'draft_b',patchDigest:patch,note:'note_1',base:'r1',version:1}).digest,commit.digest)
+})
+
+test('the secret is the bytes and the action is the registry row',()=>{
+  const {clock,operations}=setup()
+  const commit={draft:'draft_a',patchDigest:patch,note:'note_1',base:'r1',version:1}
+  assert.throws(()=>createOperations({clock,secret:()=>secret,limits}).commitOf(commit))
+  const made=operations.reserve(setup().view,{operation:'op_1',action:save,version:1,target:note,digest:'d',input:{},origin:'commit',requester:owner(),run:'run_1'})
+  assert.equal(made.entries[0].action,'notes.save')
+  assert.throws(()=>operations.declineDigest({action:undefined,target:note,shown:{}}))
 })
 
 test('no key is stored',()=>{
