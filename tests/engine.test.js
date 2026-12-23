@@ -1032,6 +1032,37 @@ test('a stop between the Save and its effect leaves no open draft without a card
   assert.deepEqual([draftsOf(own),open(own).length],[0,0])
 })
 
+test('a commit of a connection\'s draft that was paused and then stopped gives the draft its card back under a new handoff ID',async()=>{
+  // With the connection's notes.save waiting the commit stands in its run, and without it in a run of the owner.
+  for(const asked of [true,false]){
+    const store=createStore({clock:doubles({lib}).ports.clock})
+    let commit=null, pausing=null, w=null
+    w=world({store:{...store,open:()=>store.open(),close:()=>store.close(),append(given){
+      // The pause is sent while the press is being written, so it comes before the effect.
+      const reserved=given.entries.find(entry=>entry.type==='operation.reserved' && entry.action==='notes.save'
+        && entry.origin==='commit')
+      if(reserved && !pausing){ commit=reserved.operation; pausing=byApp(w,'pause',commit) }
+      return store.append(given)
+    }}})
+    if(asked) await saveByAgent(w)
+    else await w.start('agent','notes.draft.change',change)
+    const [first]=saveCards(w)
+    await w.press(first.id,'save')
+    await pausing
+    await idle()
+    const {run}=w.view.operation(commit)
+    assert.deepEqual([w.view.run(run).state,w.note(),saveCards(w).length],['blocked',null,0],'paused before the effect')
+    await byApp(w,'stop',commit)
+    await idle()
+    assert.equal(w.view.run(run).state,'stopped')
+    assert.equal(w.note(),null)
+    assert.equal(draftsOf(w),1)
+    assert.equal(saveCards(w).length,1)
+    assert.notEqual(saveCards(w)[0].id,first.id)
+    assert.equal(w.view.draft(w.view.rows('drafts')[0].id).closed,null)
+  }
+})
+
 for(const review of [false,true]) test(`a stop behind every append of an owner's change${review?' under review':''} leaves no draft over`,async()=>{
   for(let n=1;n<=8;n++){
     const at=`review ${review}, append ${n}`

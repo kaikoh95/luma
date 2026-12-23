@@ -2087,6 +2087,12 @@ export function createEngine({ports,parts}){
     const mine={run,step:stored.step,operation:stored.operation}
     for(const id of [run,...running.children])
       if(id===run || ['running','waiting'].includes(at.run(id).state)) w.add([{type:'stop.asked',by:refOf(args.requester)}],{run:id})
+    // A commit that a pause holds before its effect never reaches it: a connection's draft gets its card back here.
+    for(const step of w.stepsOf(run).filter(s=>s.action==='notes.save' && s.state==='blocked' && !s.reason)){
+      const draft=at.draft(inputOf(at.operation(step.operation)).draft)
+      if(draft && !draft.closed && fromConnection(draft.requester)
+        && !at.waiting({operation:draft.operation}).some(h=>h.class==='save')) cardBack(at,w,step.operation)
+    }
     // The card of a bridge call closes with its step. The run ends when its launch is settled, and not before.
     for(const handoff of at.waiting({run}).filter(h=>ofBridge(at,h))){
       w.add([{type:'handoff.closed',handoff:handoff.id,how:'stopped'}],{...mine,step:handoff.step})
