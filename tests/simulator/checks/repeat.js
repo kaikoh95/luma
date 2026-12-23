@@ -18,8 +18,224 @@ import {asks,limits} from '../../../hub/engine-contract.js'
 import {randomUUID} from 'node:crypto'
 import {clock as scripted} from '../clock.js'
 import {createStore} from '../store.js'
+import {fixture} from '../fixture.js'
 
 export const checks={}
+
+// same key, key rules, possible repeat
+{
+  const DAY=86400000
+  const A1=fixture.connections[0].id
+  const EDIT=fixture.requests['draft-edit'].input
+  const RUN=fixture.requests['machine-run'].input
+  const titled=title=>({title,content:'Made by the check.'})
+
+  // A world of the draft edit as the agent sees it, with the agent over MCP through the real codec, launcher and channel.
+  async function setup({world,surfaces,assert},name='draft-edit'){
+    const w=await world({fixture:forEngine(name,'agent')})
+    assert.deepEqual(w.open(),[])
+    // the channel override is for the known fault of surfaces.js (deviceClass), until its mend is merged
+    const bot=surfaces.agent({contract:w.contract,stamp:w.stamp,toolCall:w.toolCall,clock:w.clock,label:'atlas',
+      channel:{deviceClass:'hub'}},{codec:w.parts.codec,launcher:w.parts.launcher,channel:w.parts.channel})
+    return {w,bot,view:()=>w.parts.journal.view}
+  }
+
+  const draftNew=(bot,title)=>bot.command({action:'notes.draft.new',input:titled(title)})
+
+  // What one operation left: its receipts, and the drafts and operations of the whole store.
+  const left=(view,result)=>({receipts:view.receipts(result.ids.run),drafts:view.drafts('connection:'+A1).length})
+
+  // Entries that the coordinator writes itself, as world.js writes them.
+  async function write(w,make){
+    const account=fixture.accounts[0].id, coordinator=fixture.machines[0].id
+    const head={epoch:w.authority.epoch(),workspace:fixture.workspaces[0].id,account,
+      requester:{kind:'coordinator',id:coordinator,account,machine:coordinator,grant:'none',origin:'none'},
+      run:null,step:null,operation:null}
+    await w.parts.journal.transact(view=>({entries:make(view).map(entry=>({...head,...entry}))}),{flush:true,lane:'owner'})
+  }
+
+  const access=(w,change)=>write(w,view=>{
+    const made=w.parts.access.change(view,{id:A1,record:null,by:null,reason:null,confirmed:{passport:true,owner:true},...change})
+    if(!made.ok) throw new Error('access change refused: '+made.code)
+    return made.entries
+  })
+
+  Object.assign(checks,{
+    'same-key-same-receipt':async deps=>{
+      const {assert}=deps
+
+      // twice, then after a restart, then at the daily limit
+      {
+        const {w,bot,view}=await setup(deps)
+        try{
+          const first=await bot.command({action:'notes.draft.change',input:EDIT})
+          assert.equal(first.problem,null)
+          assert.equal(first.state,'done')
+          assert.equal(first.repeated,null)
+          const firstAt=view().operation(first.ids.operation).at
+          const stored=left(view(),first)
+          assert.equal(stored.receipts.length,1)
+          assert.equal(stored.drafts,1)
+          assert.equal(first.ids.receipt,stored.receipts[0].id)
+
+          const same=async(label)=>{
+            const again=await bot.resend()
+            assert.deepEqual(again.repeated,{at:firstAt},label)
+            assert.equal(again.problem,null,label)
+            assert.equal(again.ids.operation,first.ids.operation,label)
+            assert.equal(again.ids.receipt,first.ids.receipt,label)
+            assert.deepEqual(left(view(),again),stored,label)
+          }
+          await w.clock.advance(5000)
+          await same('twice')
+          await w.restart()
+          await w.clock.advance(5000)
+          await same('after a restart')
+        }finally{ await w.close() }
+      }
+
+      // at the daily limit: the asks of the day, which is the limit that a request in words meets
+      {
+        const {w,bot,view}=await setup(deps,'greeting')
+        try{
+          const owner=deps.surfaces.app({contract:w.contract,stamp:w.stamp,clock:w.clock})
+          const waits=await bot.ask({text:'hello',wait:0})
+          assert.equal(waits.state,'waiting')
+          await answered(w.clock,owner.press({handoff:waits.waiting.handoff,decision:'approve'}))
+          await w.clock.advance(5000)
+          const first=await bot.read({operation:waits.ids.operation,wait:0})
+          assert.equal(first.state,'done')
+          assert.ok(first.ids.receipt)
+          // the 50 asks of the day are used up
+          await write(w,()=>[{type:'limit.reserved',actor:'connection:'+A1,reservation:'resv_'+'d'.repeat(32),parent:null,
+            runs:0,dispatches:0,calls:0,wallMs:0,outputBytes:0,money:null,raises:0,asks:50,drafts:0,draftBytes:0,addresses:0,
+            fetches:0,webBytes:0,localMs:0}])
+          const again=await bot.resend()
+          assert.equal(again.problem,null)
+          assert.equal(again.ids.receipt,first.ids.receipt)
+          assert.deepEqual(again.repeated,{at:view().operation(first.ids.operation).at})
+          assert.equal(view().receipts(first.ids.run).length,1)
+          assert.equal(w.report().modelCalls,1)
+          const other=await bot.ask({text:'hello again',wait:0})
+          assert.equal(other.problem,'limit_reached','a new key meets the daily limit')
+        }finally{ await w.close() }
+      }
+
+      // at the same moment
+      {
+        const {w,bot,view}=await setup(deps)
+        try{
+          const one=draftNew(bot,'At one moment'), two=bot.resend()
+          const [a,b]=await Promise.all([one,two])
+          assert.equal(a.problem,null)
+          assert.equal(b.problem,null)
+          assert.equal(a.ids.operation,b.ids.operation)
+          assert.equal(a.ids.receipt,b.ids.receipt)
+          assert.equal(view().receipts(a.ids.run).length,1)
+          assert.equal(view().drafts('connection:'+A1).length,1)
+          assert.equal([a,b].filter(r=>r.repeated===null).length,1,'one is the first and one the repeat')
+          assert.deepEqual([a,b].find(r=>r.repeated).repeated,{at:view().operation(a.ids.operation).at})
+        }finally{ await w.close() }
+      }
+
+      // an ended, paused or narrowed connection gets its code and no receipt
+      const narrowed={...fixture.connections[0],scopes:fixture.connections[0].scopes.filter(s=>s.scope!=='notes:draft')}
+      for(const [change,code] of [
+        [{op:'end'},'ended'],
+        [{op:'pause',by:'owner'},'paused'],
+        [{op:'narrow',record:narrowed},'scope_needed']
+      ]){
+        const {w,bot}=await setup(deps)
+        try{
+          const first=await draftNew(bot,'Before the '+change.op)
+          assert.equal(first.problem,null)
+          assert.ok(first.ids.receipt)
+          await access(w,change)
+          const again=await bot.resend()
+          assert.equal(again.problem,code,change.op)
+          assert.equal(again.ids.receipt,null,change.op)
+          assert.equal(again.repeated,null,change.op)
+          assert.deepEqual(again.data,[],change.op)
+        }finally{ await w.close() }
+      }
+    },
+
+    'key-rules':async deps=>{
+      const {assert}=deps
+      const {w,view}=await setup(deps)
+      try{
+        // The surfaces make their own keys, so the key under test goes to toolCall of Contract C.
+        const account=fixture.accounts[0]
+        const channel={via:'local',account,constellation:fixture.constellation,workspace:fixture.workspaces[0].id,
+          machine:fixture.machines[0].id,deviceClass:'hub',shares:0,label:'atlas',handle:null,capability:null,peer:null,
+          insideRun:false,proof:null}
+        const call=(input)=>{
+          const who=w.stamp(channel)
+          assert.equal(who.ok,true)
+          return w.toolCall({channel,requester:who.requester,tool:'notes_draft',input,signal:new AbortController().signal})
+        }
+        const operations=()=>view().drafts('connection:'+A1).length
+
+        const short=await call({...titled('Short'),key:'k'.repeat(21)})
+        assert.equal(short.problem,'key_required','a key of 21 characters')
+        assert.equal(short.ids.operation,null)
+        const missing=await call(titled('Missing'))
+        assert.equal(missing.problem,'key_required','no key')
+        assert.equal(missing.ids.operation,null)
+        assert.equal(operations(),0)
+
+        const key='k'.repeat(22)
+        const first=await call({...titled('Kept'),key})
+        assert.equal(first.problem,null,'22 characters are enough')
+        assert.equal(operations(),1)
+
+        const reused=await call({...titled('Other input'),key})
+        assert.equal(reused.problem,'key_reused')
+        assert.equal(reused.ids.receipt,null)
+        assert.equal(operations(),1)
+
+        // 29 days on the key still names its receipt, and 31 days on it is too old
+        await w.clock.advance(29*DAY)
+        const young=await call({...titled('Kept'),key})
+        assert.equal(young.ids.receipt,first.ids.receipt)
+        assert.ok(young.repeated)
+        await w.clock.advance(2*DAY)
+        const old=await call({...titled('Kept'),key})
+        assert.equal(old.problem,'key_expired')
+        assert.equal(old.ids.receipt,null)
+        assert.equal(view().receipts(first.ids.run).length,1)
+      }finally{ await w.close() }
+    },
+
+    'possible-repeat':async deps=>{
+      const {assert}=deps
+      const {w,bot,view}=await setup(deps,'machine-run')
+      try{
+        const run=extra=>bot.command({action:'tasks.run',input:{...RUN,...extra},wait:0})
+        const cards=()=>view().waiting({}).length
+
+        const first=await run()
+        assert.equal(first.problem,null)
+        assert.equal(first.state,'waiting')
+
+        const again=await run()
+        assert.equal(again.problem,'possible_repeat')
+        assert.equal(again.ids.operation,first.ids.operation,'it names the open operation')
+        assert.equal(again.ids.run,null)
+        assert.equal(cards(),1)
+
+        const second=await run({separate_from:first.ids.operation})
+        assert.equal(second.problem,null)
+        assert.equal(second.state,'waiting')
+        assert.notEqual(second.ids.operation,first.ids.operation)
+        assert.notEqual(second.ids.run,first.ids.run)
+        assert.equal(second.repeated,null)
+        assert.equal(cards(),2)
+        assert.equal(w.report().launches,0)
+      }finally{ await w.close() }
+    }
+  })
+}
 
 // losses and dropped messages
 {
