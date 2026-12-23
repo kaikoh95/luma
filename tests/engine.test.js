@@ -4294,3 +4294,98 @@ for(const [kind,outcomes] of Object.entries(STOPPED_AT_UNKNOWN))
     for(const outcome of Object.keys(outcomes)) got[outcome]=await stoppedAtUnknown(kind,outcome)
     assert.deepEqual(got,outcomes)
   })
+
+// ------------------------------------------------------------------ the last review of step 2 (RUNS-7, RUNS-9)
+// Every part is the real one (tests/simulator/world.js).
+async function reviewWorld(fx){
+  const w=await createWorld({fixture:fx})
+  const app={via:'app',account:fx.accounts[0],constellation:fx.constellation,workspace:fx.workspaces[0].id,machine:fx.coordinator,
+    deviceClass:'desktop',shares:0,label:null,handle:null,capability:null,peer:null,insideRun:false,proof:'os-prompt'}
+  const byAgent={...app,via:'local',machine:fx.machines[0].id,deviceClass:'hub',label:'atlas',peer:null,proof:null}
+  const view=()=>w.parts.journal.view
+  const send=(entry,input,from=app)=>replied(w.clock,w.contract[entry]({channel:from,requester:w.stamp(from).requester,input,
+    signal:new AbortController().signal}))
+  const start=(request,from,extra={})=>send('start',{action:request.action,input:request.input,key:randomUUID(),separateFrom:null,
+    wait:0,base:null,deadline:null,minted:false,review:false,tell:'client',...extra},from)
+  const press=(handoff,decision)=>send('answer',{handoff:handoff.id,digest:handoff.digest,decision,choice:null,text:null,
+    shown:(JSON.parse(view().text(handoff.card).text).files??[]).map(file=>file.sha)})
+  const later=async ms=>{ for(let passed=0;passed<ms;passed+=250){ await idle(); await w.clock.advance(250) } }
+  const held=run=>({places:view().running(null).length,
+    reservations:view().run(run).operations.reduce((sum,operation)=>sum+view().reservations(operation).length,0)})
+  return {...w,world:w,app,byAgent,view,send,start,press,later,held}
+}
+
+test("a connection's command to a machine that is away holds no place, and its next question runs",async()=>{
+  const away='a11ce000-0000-4000-8000-000000000002'
+  const fx=structuredClone(forEngine('machine-run','agent'))
+  for(const connection of fx.connections) connection.scopes.push({scope:'devices:propose',targets:fx.machines.map(m=>m.id),
+    providers:'none',universes:'none',automations:'none',actions:['devices.run.volume']})
+  fx.model=structuredClone(forEngine('greeting','agent').model)
+  const w=await reviewWorld(fx)
+  for(const machine of w.machines.list()) machine.state='offline'
+  const volume={action:'devices.run.volume',input:{machine:away,action:'volume',level:20}}
+  const approved=async(request,extra)=>{
+    const started=await w.start(request,w.byAgent,extra)
+    await w.later(500)
+    const [card]=w.view().waiting({run:started.ids.run})
+    assert.ok(card,'a card waits for '+request.action+': '+started.state+' '+started.problem)
+    await w.press(card,'approve')
+    await w.later(3000)
+    return started.ids
+  }
+  const nothing={places:0,reservations:0}
+  const first=await approved(volume)
+  assert.equal(w.view().run(first.run).state,'unknown')
+  assert.deepEqual(w.held(first.run),nothing)
+  await w.send('reconcile',{operation:first.operation})
+  assert.deepEqual(w.held(first.run),nothing,'after a Recheck')
+  await w.world.restart()
+  await w.later(1000)
+  assert.equal(w.view().run(first.run).state,'unknown')
+  assert.deepEqual(w.held(first.run),nothing,'after a restart')
+  const second=await approved(volume,{separateFrom:first.operation})
+  assert.equal(w.view().run(second.run).state,'unknown')
+  const asked=await approved({action:'luma.ask',input:{text:'What is new?'}})
+  assert.equal(w.view().run(asked.run).state,'done')
+})
+
+test("a commit of a connection whose reply and read-back are both lost holds no place, and a Recheck settles it",async()=>{
+  const w=world()
+  recovery(w)
+  const started=await w.start('agent','notes.rename',change)
+  // The effect's last append and the one of the read-back are not taken.
+  let lost=2
+  const append=w.store.append
+  w.store.append=batch=>{
+    if(lost && batch.entries.some(entry=>entry.type==='effect.settled')){ lost--; w.store.fault({at:1,when:'before'}) }
+    return append(batch)
+  }
+  await approve(w,started).catch(()=>{})
+  await idle()
+  const run=started.ids.run
+  assert.equal(w.view.run(run).state,'unknown')
+  assert.deepEqual(w.view.running(null),[])
+  assert.equal(w.view.reservations(started.ids.operation).length,0)
+  await byApp(w,'reconcile',started.ids.operation)
+  await idle()
+  assert.equal(w.view.run(run).state,'done')
+  assert.equal(w.view.receipts(run).filter(r=>r.action==='notes.rename').length,1)
+})
+
+test('a command of a turn that stands at unknown leaves the turn its reservation while the turn goes on',async()=>{
+  let during=null, at=null
+  const w=asking(async RUN=>{
+    await RUN.step({action:'devices.run.lock',input:{machine},callId:'use-1',place:0})
+    const [turn]=w.view.recent(null,null)
+    during=w.view.reservations(turn.operation).length
+    at=w.view.steps(turn.run).find(s=>s.action==='devices.run.lock').state
+    return answered()
+  })
+  w.d.set('link.send',async()=>{ throw new Error('no_reply') })
+  w.d.set('reconcile.gather',async(view,operation)=>({operation,by:'nothing',state:'unknown',receipt:null,report:null,reply:null,at:w.clock.now()}))
+  w.d.set('reconcile.settle',()=>({state:'unknown',code:null,reply:null,entries:[],changes:[]}))
+  await ask(w)
+  await idle()
+  assert.equal(at,'unknown')
+  assert.equal(during,1)
+})

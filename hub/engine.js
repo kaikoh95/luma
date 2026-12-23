@@ -264,6 +264,11 @@ export function createEngine({ports,parts}){
       }
     }
   }
+  // Contract O, 6: an unknown run holds no place, so the append that makes it unknown settles what it holds. A run
+  // that goes on beside its unknown step keeps it. A later reconcile still settles the step.
+  function unheld(at,w,run){
+    if(w.runOf(run).state==='unknown') settle(at,w,run,at.run(run).operations,true)
+  }
   // Contract L: the bytes of the replies and reports of an operation, those of this append with them, and whether a
   // call of it was cancelled or lost, so that no figure of it is known.
   function came(at,w,run,operation,from){
@@ -808,7 +813,7 @@ export function createEngine({ports,parts}){
       // A draft's last append is in hand and is written once more. A commit's reply is lost: read it back.
       if(registry.action(stored.action).effect==='draft') next=await last()
       else{
-        await append(by,(at,w)=>{ w.move(stored.run,stored.step,'unknown','unknown_outcome'); w.roll(stored.run,'unknown_outcome') })
+        await append(by,(at,w)=>{ w.move(stored.run,stored.step,'unknown','unknown_outcome'); w.roll(stored.run,'unknown_outcome'); unheld(at,w,stored.run) })
         next=await settleOpen(operation)
       }
     }
@@ -1354,7 +1359,7 @@ export function createEngine({ports,parts}){
       conclude(at,w,operation,answer.receipt.outcome)
     }) }catch(error){ unstored(error) }
     // It is not known whether it took effect. Ask once. What the store does not take now, a reconcile finds later.
-    await append(by,(at,w)=>{ w.move(run,step,'unknown','unknown_outcome'); w.roll(run,'unknown_outcome') }).catch(unstored)
+    await append(by,(at,w)=>{ w.move(run,step,'unknown','unknown_outcome'); w.roll(run,'unknown_outcome'); unheld(at,w,run) }).catch(unstored)
     await settleOpen(operation).catch(unstored)
   }
 
