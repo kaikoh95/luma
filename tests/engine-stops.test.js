@@ -286,7 +286,7 @@ async function handOver(who,when,restart){
   const look=()=>({run:[view().run(run()).state,view().run(run()).reason],steps:view().steps(run()).map(s=>[s.action,s.state,s.reason]),
     cards:cards().map(c=>c.class),held:held().length,launches:world.machines.counts().launches})
   // when 'expired': nobody presses the first card of the hand-over, so it never launched.
-  if(when==='expired' || when==='replaced'){
+  if(when==='expired' || when.startsWith('replaced')){
     for(let turn=0;turn<100 && !cards().some(c=>c.action==='tasks.run' || view().steps(run()).length>1);turn++){
       await settle(); await world.clock.advance(100); if(view().steps(run()).length<2) await press()
     }
@@ -298,7 +298,7 @@ async function handOver(who,when,restart){
     assert.deepEqual(look().run,['blocked','machine_offline'])
   }
   // when 'replaced': the expired hand-over never launched, and a later step of the run asks for the same again.
-  if(when==='replaced'){
+  if(when.startsWith('replaced')){
     const log=world.parts.journal.after(run(),0)
     const first=type=>log.find(e=>e.type===type && e.step===1)
     const again=type=>{
@@ -321,8 +321,9 @@ async function handOver(who,when,restart){
   }
   fail=false
   const carry=()=>call('continue',{operation})
+  if(when==='replaced, then stopped') await call('stop',{operation})
   await carry()
-  if(when==='replaced'){
+  if(when.startsWith('replaced')){
     await pass()
     const end=look()
     await world.close()
@@ -395,6 +396,13 @@ test('a continue takes the step that replaced another, and the other no longer c
   const end=await handOver('agent','replaced',false)
   assert.deepEqual(end.steps.map(s=>s[1]),['done','blocked','reported'],JSON.stringify(end))
   assert.deepEqual([end.run[0],end.launches,end.held],['reported',1,0],JSON.stringify(end))
+})
+
+// Contract change 33: a replaced step keeps its own state, but not where a stop ends the run at the owner's continue.
+test('a stopped run takes its replaced dispatch to stopped with the others at the continue',async()=>{
+  const end=await handOver('agent','replaced, then stopped',false)
+  assert.deepEqual(end.steps.map(s=>s[1]),['stopped','stopped','stopped'],JSON.stringify(end))
+  assert.deepEqual([end.run[0],end.launches,end.held],['stopped',0,0],JSON.stringify(end))
 })
 
 // Contract W: a machine run takes the step of the operation that the continue names, and no other. Its own dispatch is
