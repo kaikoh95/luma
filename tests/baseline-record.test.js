@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import * as record from './baseline/record.js'
 import {after as afterAll} from 'node:test'
 import {execFileSync,spawnSync} from 'node:child_process'
-import {existsSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,realpathSync,renameSync,rmSync,writeFileSync} from 'node:fs'
+import {chmodSync,existsSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,realpathSync,
+  renameSync,rmSync,symlinkSync,writeFileSync} from 'node:fs'
 import {hostname,tmpdir,userInfo} from 'node:os'
 import {basename,dirname,join} from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
@@ -2037,7 +2038,7 @@ const roots={
     'notes.js':moduleSource('notes.js',{body:'readFileSync(new URL(\'../../site/public/auth-client.js\',import.meta.url))'}),
     'turn.js':moduleSource('turn.js',{body:'throw new Error(\'browserType.launch: Executable doesn\\\'t exist at '
       +'/made-up-cache/ms-playwright/chromium-1140/chrome\\nLooks like Playwright was just installed\')'})}})),
-  changing:once(()=>madeRoot({held:['pass'],sources:{'first-output.js':moduleSource('first-output.js',
+  changing:once(()=>madeRoot({held:['smoke','pass'],sources:{'first-output.js':moduleSource('first-output.js',
     {first:'writeFileSync(new URL(\'../../private-plan-during.txt\',import.meta.url),\'new\')'})}})),
   wrongProfiles:once(()=>madeRoot({modules:['turn.js'],files:{'tests/baseline/profiles.js':profilesSource
     .replace('"rttMs":0','"rttMs":'+JSON.stringify(emailText))}}))}
@@ -2081,6 +2082,7 @@ const checkRecords=once(()=>({pass:passRecord,smoke:smokeRecord,small,
   short:without(passRecord,s=>fills(coldDesktop,s)),
   long:without(passRecord,s=>s.call===undefined&&s.measure==='assembled-bytes'&&s.case==='greeting-native'),
   standIn:edited(passRecord,r=>{r.stages[standInAt].standIn='hosted-identity'}),
+  noInput:edited(passRecord,r=>{Object.assign(r.findings[0],{largest:null,reached:[],sized:[],paths:[]})}),
   refused:{...passRecord,machine:{...passRecord.machine,chip:serialText}}}))
 const checkFiles=once(()=>{
   const folder=tempFolder(),text=record.serialise(passRecord),{refused,...sound}=checkRecords()
@@ -2129,9 +2131,26 @@ const estimated=(series,took,pace)=>{
 const nearBoth=([least,most],[wantedLeast,wantedMost])=>near(least,wantedLeast)&&near(most,wantedMost)
 
 const runUrl=new URL('./baseline/run.js',import.meta.url)
+// script listens on the process, so its tests start one of their own. The driver lies outside the made-up checkout and gives
+// script a world that answers as the one above does, on any system.
+function startScript(root,args){
+  const driver=join(tempFolder(),'driver.mjs')
+  const tools={'machdep.cpu.brand_string':macAnswers.chip,'hw.memsize':macAnswers.memory,'-productVersion':macAnswers.os,
+    batt:macAnswers.power}
+  writeFileSync(driver,`import {execFileSync} from 'node:child_process'
+import {script} from ${JSON.stringify(runUrl.href)}
+const root=${JSON.stringify(root)},tools=${JSON.stringify(tools)},loads=${JSON.stringify(loadsGiven)}
+const exec=(file,args)=>file==='git'?execFileSync(file,args,{cwd:root,encoding:'utf8',stdio:['ignore','pipe','pipe']})
+  :tools[args.at(-1)]??${JSON.stringify(macAnswers.lowPower)}
+await script(process.argv.slice(2),{root,exec,loads:()=>loads.length>1?loads.shift():loads[0],
+  now:()=>new Date(${JSON.stringify(startDate)})})
+`)
+  return spawnSync(process.execPath,[driver,...args],{encoding:'utf8',timeout:30000,env:gitEnv})
+}
+const settlesLater='await new Promise(done=>setTimeout(done,50))'
 const leftOpenScript=open=>`import {createServer} from 'node:net'
 const run=await import(process.argv[1])
-${open?'const server=createServer().listen(0,\'127.0.0.1\')\nsetTimeout(()=>server.close(),600)':''}
+${open?'const server=createServer().listen(0,\'127.0.0.1\')\nsetTimeout(()=>server.close(()=>console.log(\'the server closed\')),600)':''}
 run.leftOpen(line=>console.log(line),50)
 `
 const leftOpenRun=open=>spawnSync(process.execPath,['--input-type=module','-e',leftOpenScript(open),runUrl.href],
@@ -2198,7 +2217,9 @@ describe('the made-up checkout',()=>{
 
 describe('main',()=>{
   for(const [what,args] of [['no command',[]],['a command it does not know',['made-up-command']],
-    ['check and no file',['check']],['compare and no pass',['compare']]]){
+    ['check and no file',['check']],['compare and no pass',['compare']],['check and two files',['check','a.json','b.json']],
+    ['an option for check',['check','--help']],['an option for compare',['compare','a.json','--all']],
+    ['an option for smoke',['smoke','--help']]]){
     test('prints the usage and returns 1 with '+what,async()=>{
       const {code,trimmed}=await runIn(fresh(roots.plain()),args)
       assert.equal(code,1)
@@ -2212,20 +2233,52 @@ describe('main',()=>{
     assert.ok(started.stdout.includes(usageLines[0]))
   })
 
+  test('takes --help for record as a question: it prints the usage, runs no module and makes no folder',async()=>{
+    const root=fresh(roots.full()),{code,lines}=await runIn(root,['record','--help'])
+    assert.equal(code,1)
+    assert.ok(lines.includes(usageLines[0]))
+    assert.deepEqual([ranNames(root),existsSync('--help')],[[],false])
+  })
+
   // The product ends a process that loads it while the process has two or more arguments, and prints nothing
-  // (hub/beam-host.js:33-35). The made-up module here refuses to load while the process has any.
-  test('takes the arguments out of the process before it loads a measuring module',async()=>{
-    const refusing=moduleSource('turn.js',{imports:'if(process.argv.length>2) throw new Error(\'loaded with arguments\')'})
-    const root=madeRoot({modules:['turn.js'],withProfiles:false,sources:{'turn.js':refusing}})
-    const kept=[...process.argv]
-    process.argv.push('record','made-up-folder')
-    try{
-      const {code}=await runIn(root,['smoke'])
-      assert.deepEqual(ranNames(root),['turn.js'])
-      assert.equal(code,0)
-    }finally{
-      process.argv.splice(0,process.argv.length,...kept)
-    }
+  // (hub/beam-host.js:33-35). The made-up files here refuse to load while the process has any.
+  for(const command of ['record','smoke']){
+    test('takes the arguments out of the process before '+command+' loads any file of the checkout',async()=>{
+      const refuse='if(process.argv.length>2) throw new Error(\'loaded with arguments\')\n'
+      const root=madeRoot({held:['smoke','pass'],
+        sources:Object.fromEntries(moduleNames.map(name=>[name,moduleSource(name,{imports:refuse})])),
+        files:{'site/server.js':refuse+serverSource(madeAssets),'tests/baseline/profiles.js':refuse+profilesSource}})
+      const kept=[...process.argv]
+      process.argv.push(command,'made-up-folder')
+      try{
+        const {code}=await runIn(root,[command])
+        assert.deepEqual(ranNames(root),moduleNames)
+        assert.equal(code,0)
+        assert.equal(passFiles(root).length,1)
+      }finally{
+        process.argv.splice(0,process.argv.length,...kept)
+      }
+    })
+  }
+
+  test('loads no measuring module, no profiles.js and no site/server.js for check and compare',async()=>{
+    const mark=(name,folder)=>`{
+  const {mkdirSync,writeFileSync}=process.getBuiltinModule('node:fs'),marks=new URL('${folder}',import.meta.url)
+  mkdirSync(marks,{recursive:true})
+  writeFileSync(new URL('${name}.loaded',marks),'')
+}
+`
+    const root=madeRoot({sources:Object.fromEntries(moduleNames.map(name=>
+      [name,moduleSource(name,{imports:mark(name,'../../tmp/made-up/')})])),
+    files:{'site/server.js':mark('server.js','../tmp/made-up/')+serverSource(madeAssets),
+      'tests/baseline/profiles.js':mark('profiles.js','../../tmp/made-up/')+profilesSource}})
+    const marks=()=>existsSync(join(root,'tmp','made-up'))
+      ?readdirSync(join(root,'tmp','made-up')).filter(name=>name.endsWith('.loaded')).sort():[]
+    const folder=tempFolder(),file=passFile(folder,passRecord)
+    assert.deepEqual([(await runIn(root,['check',file])).code,(await runIn(root,['compare',folder])).code],[0,0])
+    assert.deepEqual(marks(),[])
+    await runIn(root,['smoke'])
+    assert.deepEqual(marks(),['first-output.js','notes.js','profiles.js','server.js','turn.js'].map(name=>name+'.loaded'))
   })
 
   test('returns 1 and repeats nothing when a tool gives more than its value',async()=>{
@@ -2298,6 +2351,8 @@ describe('stamp',()=>{
 
   test('refuses a power source that is not on its list, by field and tool',async()=>{
     const rows=[['another source','Now drawing from \'Wall Power\'\n'],['no output',''],['no such line','No adapter attached\n'],
+      ['text before it on the line','On 24 December '+mainsText],
+      ['mains and then battery',mainsText+batteryText],['battery and then mains',batteryText+mainsText],
       ...Object.entries(planted).map(([what,text])=>[what+' as the source','Now drawing from \''+text+'\'\n'])]
     const problems=[]
     for(const [what,output] of rows){
@@ -2483,6 +2538,75 @@ describe('the record command',()=>{
     assert.deepEqual(passFiles(root),[])
   })
 
+  test('refuses before any module runs when the state of the folder in git cannot be read',async()=>{
+    const fails=()=>{throw Object.assign(new Error('fatal: '+homePath),{status:128})}
+    const root=fresh(roots.full()),{code,lines}=await runIn(root,['record'],{git:fails})
+    assert.equal(code,1)
+    assert.deepEqual([ranNames(root),passFiles(root)],[[],[]])
+    assert.deepEqual(shown(lines,[['the advice','Write passes to tmp/baseline'],['the planted text',homePath]]),[])
+  })
+
+  test('refuses a folder that a link leads to inside the checkout, where git does not ignore it',async()=>{
+    const root=madeRoot({held:['pass']}),link=join(tempFolder(),'link')
+    symlinkSync(root,link)
+    for(const [checkout,folder] of [[root,join(link,'results')],[link,join(root,'results')]]){
+      const {code,lines}=await runIn(checkout,['record',folder])
+      assert.equal(code,1)
+      assert.ok(lines.some(line=>line.startsWith('Write passes to tmp/baseline')),'the advice is not printed')
+      assert.deepEqual([ranNames(root),existsSync(join(root,'results'))],[[],false])
+    }
+  })
+
+  const cannotBeWritten='The folder for the pass cannot be written.'
+  test('refuses a folder that cannot be made, beside the other reasons and before any module runs',async()=>{
+    const root=fresh(roots.full()),file=join(tempFolder(),'a-file')
+    writeFileSync(file,'words\n')
+    const {code,lines}=await runIn(root,['record',join(file,'passes')],{power:batteryText})
+    assert.equal(code,1)
+    assert.ok(lines.includes(cannotBeWritten))
+    assert.ok(lines.some(line=>/battery/i.test(line)),'no line names battery power')
+    assert.deepEqual(ranNames(root),[])
+  })
+
+  test('makes no folder when it refuses',async()=>{
+    const root=fresh(roots.full()),folder=join(tempFolder(),'passes')
+    const {code}=await runIn(root,['record',folder],{power:batteryText})
+    assert.deepEqual([code,existsSync(folder),ranNames(root)],[1,false,[]])
+  })
+
+  const noModes={skip:process.getuid?.()===0&&'file modes do not bind a user with every right'}
+  test('refuses a folder that is there and cannot be written, before any module runs',noModes,async()=>{
+    const root=fresh(roots.full()),folder=tempFolder()
+    chmodSync(folder,0o555)
+    const {code,lines}=await runIn(root,['record',folder])
+    assert.equal(code,1)
+    assert.ok(lines.includes(cannotBeWritten))
+    assert.deepEqual(ranNames(root),[])
+  })
+
+  test('leaves nothing but the pass in its folder, and makes the folder again when a module removed it',async()=>{
+    const folder=tempFolder(),source=moduleSource('turn.js',{imports:'import {rmSync} from \'node:fs\'',
+      first:'rmSync('+JSON.stringify(folder)+',{recursive:true})'})
+    const root=madeRoot({held:['pass'],sources:{'turn.js':source}}),{code}=await runIn(root,['record',folder])
+    assert.equal(code,0)
+    assert.deepEqual(readdirSync(folder),[headOf(root)+'-1.json'])
+    readWritten(join(folder,headOf(root)+'-1.json'),passWant(root,moduleNames,1))
+  })
+
+  test('writes the pass to tmp/baseline and returns 1 when its folder can no longer be written',noModes,async()=>{
+    const folder=tempFolder(),source=moduleSource('turn.js',{imports:'import {chmodSync} from \'node:fs\'',
+      first:'chmodSync('+JSON.stringify(folder)+',0o555)'})
+    const root=madeRoot({held:['pass'],sources:{'turn.js':source}}),commit=headOf(root)
+    writeTree(root,{['tmp/baseline/'+commit+'-1.json']:'the first pass\n'})
+    const {code,lines,trimmed}=await runIn(root,['record',folder])
+    assert.equal(code,1)
+    assert.ok(lines.includes('The pass could not be written to '+basename(folder)+'. It is in tmp/baseline/'+commit+'-2.json.'))
+    assert.ok(trimmed.includes('This record covers step 1.'))
+    assert.deepEqual(readdirSync(folder),[])
+    readWritten(join(root,'tmp','baseline',commit+'-2.json'),passWant(root,moduleNames,2))
+    assert.ok(readFileSync(lastError(root),'utf8').includes('EACCES'),'last-error.txt does not hold the error')
+  })
+
   test('refuses before measuring when modules cannot be loaded, and names every one in plain words',async()=>{
     const root=fresh(roots.unloadable()),{code,lines,trimmed}=await runIn(root,['record'])
     assert.equal(code,1)
@@ -2562,6 +2686,120 @@ describe('the record command',()=>{
   })
 })
 
+describe('the stamp after a module',()=>{
+  // The stamp is read before the first module and after each of the three, so the fourth reading follows the last module.
+  const failingAt=fails=>{
+    let asked=0
+    return {lowPower:()=>{
+      if(fails(++asked)) throw Object.assign(new Error('Command failed'),{status:1})
+      return macAnswers.lowPower
+    }}
+  }
+  test('is read once more when it cannot be read, and the pass is written',async()=>{
+    const root=fresh(roots.full()),{code}=await runIn(root,['record'],failingAt(asked=>asked===4))
+    assert.equal(code,0)
+    readWritten(join(root,'tmp','baseline',headOf(root)+'-1.json'),passWant(root,moduleNames,1))
+  })
+
+  test('ends the pass when it cannot be read twice, and names the field and the tool',async()=>{
+    const root=fresh(roots.full()),{code,lines}=await runIn(root,['record'],failingAt(asked=>asked>=4))
+    assert.equal(code,1)
+    assert.deepEqual([ranNames(root),passFiles(root)],[moduleNames,[]])
+    assert.ok(lines.some(line=>line.includes('machine.lowPower')&&line.includes('osascript')),'no line names both')
+  })
+})
+
+describe('script',()=>{
+  // What a module of this kind leaves of a run: the exit code, what is written, the modules that ran and what was printed.
+  const ending=(root,command)=>{
+    const {status,stdout,stderr}=startScript(fresh(root),[command]),printed=(stdout+stderr).split('\n')
+    assert.deepEqual(shown(printed,[['the root',root],['a file URL','file://'],['the planted text',homePath]]),[])
+    return {status,printed,files:passFiles(root),ranList:ranNames(root)}
+  }
+  const endings=[['calls process.exit(0) while it measures',{first:'process.exit(0)'},['first-output.js']],
+    ['calls process.exit(0) while it is imported',{imports:'process.exit(0)'},[]],
+    ['never settles',{first:'await new Promise(()=>{})'},['first-output.js']]]
+  for(const [what,source,ranBefore] of endings){
+    test('returns 1 and names the module when the process ends because it '+what,()=>{
+      const root=madeRoot({held:['smoke','pass'],sources:{'first-output.js':moduleSource('first-output.js',source)}})
+      for(const command of ['record','smoke']){
+        const {status,printed,files,ranList}=ending(root,command)
+        assert.ok(printed.includes('The process ended while first-output.js ran. Nothing was written.'),'no line names it')
+        assert.deepEqual([status,files,ranList],[1,[],ranBefore])
+      }
+    })
+  }
+
+  test('says that the run was not over when the process ends and no module is at work',()=>{
+    const root=madeRoot({files:{'site/server.js':'process.exit(0)\n'}}),{status,printed}=ending(root,'smoke')
+    assert.ok(printed.includes('The process ended before the run was over. Nothing was written.'))
+    assert.equal(status,1)
+  })
+
+  const rejects='Promise.reject(new Error('+JSON.stringify(homePath)+'))\n'
+  const strays=[['leaves a rejected promise that nobody awaits',{first:rejects+settlesLater}],
+    ['throws in a timer',{first:'setTimeout(()=>{throw new Error('+JSON.stringify(homePath)+')},0)\n'+settlesLater}],
+    ['leaves a rejected promise and settles at once',{first:rejects}],
+    ['leaves a rejected promise while it is imported',{imports:rejects}]]
+  for(const [what,source] of strays){
+    test('fails a module that '+what+', and keeps the error out of what is printed',()=>{
+      const root=madeRoot({held:['smoke','pass'],sources:{'first-output.js':moduleSource('first-output.js',source)}})
+      for(const command of ['record','smoke']){
+        const {status,printed,files,ranList}=ending(root,command),kept=readFileSync(lastError(root),'utf8')
+        assert.equal(status,1)
+        assert.ok(kept.startsWith('first-output.js\n')&&kept.includes(homePath),'last-error.txt does not hold the error')
+        assert.ok(printed.some(line=>line.startsWith('first-output.js failed: Error at tests/baseline/first-output.js:')))
+        assert.ok(printed.includes('first-output.js: an error that nothing caught was thrown while it ran.'))
+        const measured=source.imports?[]:['first-output.js']
+        assert.deepEqual(ranList,command==='record'?measured:[...measured,'notes.js','turn.js'])
+        if(command==='record') assert.deepEqual(files,[])
+        else readWritten(smokeFile(root),smokeWant(root,['notes.js','turn.js']))
+      }
+    })
+  }
+
+  // What a module left behind acts once the file of the run is there: after the last module, when main has returned.
+  const reads='import {readdirSync} from \'node:fs\''
+  const whenWritten=act=>`const folder=new URL('../../tmp/baseline/',import.meta.url)
+  const waiting=setInterval(()=>{
+    if(!readdirSync(folder).some(name=>name.endsWith('.json'))) return
+    clearInterval(waiting)
+    ${act}
+  },5)`
+  test('returns 1 when an error that nothing caught arrives after the last module, and keeps it out of what is printed',()=>{
+    const first=whenWritten('throw new Error('+JSON.stringify(homePath)+')')
+    const root=madeRoot({held:['smoke','pass'],sources:{'turn.js':moduleSource('turn.js',{imports:reads,first})}})
+    for(const command of ['record','smoke']){
+      const {status,printed,ranList}=ending(root,command),kept=readFileSync(lastError(root),'utf8')
+      assert.deepEqual([status,ranList],[1,moduleNames])
+      assert.ok(kept.startsWith(command+'\n')&&kept.includes(homePath),'last-error.txt does not hold the error')
+      assert.ok(printed.some(line=>line.startsWith(command+' failed: Error at tests/baseline/turn.js:')),'no line says it')
+      assert.ok(printed.some(line=>line.startsWith('Written: ')),'the run was not written')
+    }
+  })
+
+  test('returns what main returned when something a module left ends the process with code 0 afterwards',()=>{
+    const first=whenWritten('process.exit(0)')+'\n  throw new Error(\'made up\')'
+    const root=madeRoot({held:['smoke'],sources:{'first-output.js':moduleSource('first-output.js',{imports:reads,first})}})
+    const {status,printed}=ending(root,'smoke')
+    assert.equal(status,1)
+    assert.deepEqual(printed.filter(line=>line.startsWith('The process ended')),[])
+    readWritten(smokeFile(root),smokeWant(root,['notes.js','turn.js']))
+  })
+
+  // The real file, because the made-up ones cannot show that it lets the run go on. It ends a process that imports it
+  // with two or more arguments (hub/beam-host.js:33-35).
+  test('started with two arguments records a pass with a module that imports hub/beam-host.js',()=>{
+    const product=new URL('../hub/beam-host.js',import.meta.url).href,folder=tempFolder()
+    const root=madeRoot({held:['pass'],
+      sources:{'turn.js':moduleSource('turn.js',{imports:'import '+JSON.stringify(product)})}})
+    const {status}=startScript(root,['record',folder])
+    assert.equal(status,0)
+    assert.deepEqual(passFiles(root,folder),[headOf(root)+'-1.json'])
+    assert.ok(ranNames(root).includes('turn.js'))
+  })
+})
+
 describe('the smoke command',()=>{
   const firstSmoke=once(async()=>{
     const root=fresh(roots.full())
@@ -2602,6 +2840,36 @@ describe('the smoke command',()=>{
     readWritten(smokeFile(root),smokeWant(root,['notes.js','turn.js']))
     assert.ok(lines.some(line=>line.includes('first-output.js')&&line.includes('AssertionError')),
       'no line names the module and the error')
+  })
+
+  test('ends at a module during which the checkout changed, writes nothing and returns 1',async()=>{
+    const root=fresh(roots.changing())
+    rmSync(join(root,'private-plan-during.txt'),{force:true})
+    const {code}=await runIn(root,['smoke'])
+    assert.equal(code,1)
+    assert.deepEqual([ranNames(root),passFiles(root)],[['first-output.js'],[]])
+  })
+
+  test('says that profiles.js could not be loaded: record runs nothing, smoke runs turn.js, and both return 1',async()=>{
+    const root=madeRoot({files:{'tests/baseline/profiles.js':'throw new Error(\'made-up\')\n'}})
+    const line='profiles.js could not be loaded, so first-output.js and notes.js are left out.'
+    for(const [command,names] of [['record',[]],['smoke',['turn.js']]]){
+      const {code,lines}=await runIn(fresh(root),[command])
+      assert.equal(code,1)
+      assert.ok(lines.includes(line),'no line says it for '+command)
+      assert.deepEqual(ranNames(root),names)
+    }
+  })
+
+  // A module that gives no series is estimated at the time it took: one minute here, by a clock that a minute passes on
+  // each time it is read.
+  test('estimates three passes as three times the total',async()=>{
+    const root=fresh(roots.full()),{lines,world}=worldOf(root)
+    for(const name of moduleNames) plant(root,name,emptyOutput)
+    let minutes=0
+    await run.main(['smoke'],{...world,now:()=>new Date(Date.parse(startDate)+60000*minutes++)})
+    assert.deepEqual(lines.filter(line=>/^ {2}(In total|Three passes)/.test(line)),
+      ['  In total: about 3 minutes, at most 3','  Three passes: about 9 minutes, at most 9'])
   })
 
   test('leaves out a module whose output the format refuses, prints the place and never the value, and returns 1',async()=>{
@@ -2742,6 +3010,30 @@ describe('the smoke command',()=>{
     assert.deepEqual(shown(lines,[['the root',root],['the path Playwright named','/made-up-cache']]),[])
   })
 
+  test('names a package that is installed by half, and never the path Node looked for',async()=>{
+    const importing=specifier=>({imports:'import '+JSON.stringify(specifier)})
+    const root=madeRoot({held:[],sources:{
+      'first-output.js':moduleSource('first-output.js',importing('made-up-half')),
+      'notes.js':moduleSource('notes.js',importing('@made-up/half')),
+      'turn.js':moduleSource('turn.js',importing('Studio.example'))},
+    files:Object.fromEntries(['made-up-half','@made-up/half'].map(name=>
+      ['node_modules/'+name+'/package.json',JSON.stringify({name})]))})
+    const {code,lines,trimmed}=await runIn(root,['smoke'])
+    assert.equal(code,1)
+    assert.deepEqual(shown(lines,[['the root',root],['a name that is no package name','Studio.example']]),[])
+    assert.ok(trimmed.includes('first-output.js needs the package made-up-half, which is not installed. Run npm ci.'))
+    assert.ok(trimmed.includes('notes.js needs the package @made-up/half, which is not installed. Run npm ci.'))
+    assert.ok(trimmed.includes('turn.js needs a package that is not installed. Run npm ci.'))
+  })
+
+  test('prints Error for an error whose name is not that of an error',async()=>{
+    const source=moduleSource('turn.js',
+      {body:'throw Object.assign(new Error(\'made-up\'),{name:'+JSON.stringify(serialText)+'})'})
+    const root=madeRoot({sources:{'turn.js':source}}),{lines}=await runIn(root,['smoke'])
+    assert.deepEqual(shown(lines,[['the planted name',serialText]]),[])
+    assert.ok(lines.some(line=>line.startsWith('turn.js failed: Error at ')),'no line says that turn.js failed')
+  })
+
   const throwingSmoke=once(async()=>{
     const root=fresh(roots.throwing()),result=await runIn(root,['smoke'])
     return {...result,root,kept:existsSync(lastError(root))?readFileSync(lastError(root),'utf8'):''}
@@ -2853,6 +3145,31 @@ describe('the check command',()=>{
     assert.equal(code,1)
     assert.ok(trimmed.includes('Left out: 1 dropped, 1 refused, 1 over-limit, in 1 of 8 series. 38 warm-up attempts'))
     assert.ok(trimmed.includes('greeting-13k: named, 3 cases'))
+  })
+
+  // Under a finding: its largest input, then the cases that reached 12,500, the sized cases and the cases in which a usage
+  // report reached the input, each only when it holds a case.
+  const findingAt=(lines,first)=>lines.slice(lines.indexOf(first),lines.indexOf(first)+5)
+  test('prints what the 13k finding of a pass holds: the largest input, the sized cases and the paths',async()=>{
+    const {lines}=await checkedPass()
+    assert.deepEqual(findingAt(lines,'greeting-13k: not-reproduced, 20 cases').slice(0,4),
+      ['greeting-13k: not-reproduced, 20 cases','  largest meter-fallback-input: greeting-all-tools 11,240',
+        '  sized, never counted: greeting-universe-always 14,310, greeting-tool-rounds 13,480',
+        '  usage report reached the run\'s input: greeting-agent-report'])
+  })
+
+  test('prints the cases of a finding that reached 12,500',async()=>{
+    const {lines}=await checking('small')
+    assert.deepEqual(findingAt(lines,'greeting-13k: named, 3 cases'),['greeting-13k: named, 3 cases',
+      '  largest meter-fallback-input: greeting-all-tools 12,900','  reached 12,500: greeting-all-tools 12,900',
+      '  sized, never counted: greeting-universe-always 14,310','  usage report reached the run\'s input: greeting-native'])
+  })
+
+  test('prints none for a finding with no largest case, and no line for a list that holds no case',async()=>{
+    const {code,lines}=await checking('noInput'),[,largest,next]=findingAt(lines,'greeting-13k: not-reproduced, 20 cases')
+    assert.equal(code,1)
+    assert.equal(largest,'  largest meter-fallback-input: none')
+    assert.ok(!next.startsWith('  '),'a line for an empty list: '+next)
   })
 
   test('reads a smoke record as a smoke run, which is short',async()=>{
@@ -2988,6 +3305,12 @@ describe('the compare command',()=>{
     assert.ok(lines.some(line=>line.includes(plainCell)),'no line names the cell')
   })
 
+  test('refuses a side with no pass',async()=>{
+    const {folder}=await oneFolder(),{code,trimmed}=await runIn(roots.plain(),['compare',folder,'--'])
+    assert.equal(code,1)
+    assert.ok(trimmed.includes('There is no pass to compare on one side.'))
+  })
+
   test('prints the lines of a refusal and returns 1',async()=>{
     const {code,lines}=await comparing(scenarios.unlike())
     assert.equal(code,1)
@@ -3076,6 +3399,7 @@ describe('leftOpen',()=>{
     const {status,stdout}=leftOpenRun(true),line=stdout.split('\n').find(entry=>entry.startsWith(leftOpenLine))??''
     assert.equal(status,0)
     assert.ok(line.includes('TCPServerWrap'),'the line does not name the open server')
+    assert.ok(stdout.indexOf('the server closed')>stdout.indexOf(leftOpenLine),'the process ended before the server closed')
   })
 
   test('prints nothing and does not keep the process alive when nothing is open',()=>{

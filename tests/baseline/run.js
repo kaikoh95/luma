@@ -4,9 +4,10 @@
 
 import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
-import {appendFileSync,existsSync,mkdirSync,readdirSync,readFileSync,rmSync,statSync,writeFileSync} from 'node:fs'
+import {accessSync,appendFileSync,constants,existsSync,mkdirSync,readdirSync,readFileSync,realpathSync,rmSync,statSync,
+  writeFileSync} from 'node:fs'
 import {loadavg} from 'node:os'
-import {basename,isAbsolute,join,relative,resolve,sep} from 'node:path'
+import {basename,dirname,isAbsolute,join,relative,resolve,sep} from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {inspect} from 'node:util'
 import {attempts,check,compare,fixedMissing,FormatError,kindOf,modules,rank,serialise,validate,validateOutput}
@@ -32,13 +33,26 @@ function insideOf(root,path){
   return from==='..'||from.startsWith('..'+sep)||isAbsolute(from)?null:from
 }
 
+// The path with every link followed. The part of it that is not there yet is added as it was given.
+function realOf(path){
+  try{return realpathSync(path)}catch{return join(realOf(dirname(path)),basename(path))}
+}
+
+// Node names a package, or the path it looked for when the package is installed by half. Null when neither gives a
+// name.
+function packageName(text){
+  const inside=text.split('node_modules/').at(-1),name=inside.split('/').slice(0,inside.startsWith('@')?2:1).join('/')
+  return /^(@[a-z\d][\w.-]*\/)?[a-z\d][\w.-]*$/.test(name)?name:null
+}
+
 // What a missing package, file or browser asks of the reader, or null when the error is none of these.
 function plainWords(root,name,error){
   const notFound=error?.code==='ERR_MODULE_NOT_FOUND',message=String(error?.message)
-  const [,needed,importer]=notFound&&/^Cannot find package '([@\w./-]+)' imported from (.+)$/m.exec(message)||[]
+  const [,needed,importer]=notFound&&/^Cannot find package '(.+)' imported from (.+)$/m.exec(message)||[]
   if(needed){
-    const forSite=insideOf(root,importer)?.startsWith('site/')
-    return name+' needs the package '+needed+', which is not installed. Run npm ci'+(forSite?' --prefix site.':'.')
+    const forSite=insideOf(root,importer)?.startsWith('site/'),called=packageName(needed)
+    return name+' needs '+(called?'the package '+called+', which':'a package that')+' is not installed. Run npm ci'
+      +(forSite?' --prefix site.':'.')
   }
   const path=notFound&&String(error.url).startsWith('file:')?fileURLToPath(error.url)
     :error?.code==='ENOENT'?error.path:null
@@ -73,6 +87,23 @@ function keepError(root,name,error){
   }
 }
 
+// The module that is being imported or measured, and whether an error that nothing caught arrived meanwhile. script
+// tells of both, because main cannot see such an error, nor the end of the process.
+const atWork={name:null,uncaught:false}
+const uncaughtEarlier=new Error('An error that nothing caught was thrown while the module ran')
+async function during(name,act){
+  Object.assign(atWork,{name,uncaught:false})
+  try{
+    const result=await act()
+    // Node reports a rejected promise that nobody awaits only after the promises that are ready have run.
+    await new Promise(setImmediate)
+    if(atWork.uncaught) throw uncaughtEarlier
+    return result
+  }finally{
+    atWork.name=null
+  }
+}
+
 const wordOr=(value,shape,other)=>typeof value==='string'&&shape.test(value)?value:other
 function explain({root,print},name,error){
   if(error instanceof FormatError){
@@ -81,8 +112,10 @@ function explain({root,print},name,error){
     for(const line of error.message.split('\n')) print('  '+line)
     return
   }
+  if(error===uncaughtEarlier) return print(name+': an error that nothing caught was thrown while it ran.')
   const kept=keepError(root,name,error),frames=framesOf(root,error)
-  const what=[wordOr(error?.name,/^\w+$/,'Error'),wordOr(error?.code,/^[A-Z_]+$/,'')].filter(word=>word).join(' ')
+  const what=[wordOr(error?.name,/^[A-Z][A-Za-z]*Error$/,'Error'),wordOr(error?.code,/^[A-Z_]+$/,'')]
+    .filter(word=>word).join(' ')
   print(plainWords(root,name,error)??name+' failed: '+what+(frames.length?' at '+frames.join(', '):'')+'. '+kept)
 }
 
@@ -106,7 +139,8 @@ export async function stamp(world){
   const whole=shape=>text=>typeof text==='string'&&shape.test(text)?text:null
   const memory=text=>/^[1-9]\d*$/.test(text)&&Number.isInteger(text/2**30)?text/2**30:null
   const power=text=>{
-    const source=/^Now drawing from '(AC|Battery|UPS) Power'$/m.exec(text)?.[1]
+    const [line,...others]=text.split('\n').filter(entry=>entry.includes('Now drawing from'))
+    const source=others.length?null:/^Now drawing from '(AC|Battery|UPS) Power'$/.exec(line)?.[1]
     return source?source==='AC'?'mains':'battery':null
   }
   const flag=text=>text==='true'?true:text==='false'?false:null
@@ -177,7 +211,7 @@ async function loadModules(world){
   const has=name=>existsSync(join(folder,name))
   let failed=false
   const load=async name=>{
-    try{return await import(pathToFileURL(join(folder,name)).href)}catch(error){
+    try{return await during(name,()=>import(pathToFileURL(join(folder,name)).href))}catch(error){
       explain(world,name,error)
       failed=true
       return null
@@ -242,7 +276,7 @@ async function measureAll(world,run,goesOn){
   for(const {name,measure} of run.ready){
     print(name+' starts')
     try{
-      const start=now(),given=await measure({attempts:{...run.plan}}),took=now()-start
+      const start=now(),given=await during(name,()=>measure({attempts:{...run.plan}})),took=now()-start
       const entry={name,took,output:acceptedOutput(name,given)}
       validate(recordOf(world,run,[...outputs,entry]))
       outputs.push(entry)
@@ -252,7 +286,8 @@ async function measureAll(world,run,goesOn){
       if(!goesOn) return null
       failed=true
     }
-    const changed=differing(run.stamp,await stamp(world))
+    // Read once more when it cannot be read: one failed reading is no sign that the build or the machine changed.
+    const changed=differing(run.stamp,await stamp(world).catch(()=>stamp(world)))
     if(changed.length){
       print('The build or the machine changed while '+name+' ran, so nothing is written: '+changed.join(', '))
       return null
@@ -270,14 +305,24 @@ function whyNotRecorded({root,exec,print},run,folder){
   if(machine.power==='battery') reasons.push('This Mac runs on battery power. Connect it to mains power.')
   if(machine.lowPower) reasons.push('Low Power Mode is on. Turn it off.')
   if(!run.ready.length&&!run.failed) reasons.push('No measuring module can run in this checkout.')
-  const inside=insideOf(root,folder)
+  const inside=insideOf(realOf(root),realOf(folder))
   // A file is asked about and not the folder: a rule such as tmp/ does not match a folder that is not there yet.
   if(inside!==null&&!isIgnored(exec,join(inside,build.commit+'-1.json'))){
     reasons.push('Write passes to tmp/baseline and copy them in after the last one, because a new file there would make '
       +'the next pass a changed checkout.')
-  }
+  }else if(!canBeWritten(folder)) reasons.push('The folder for the pass cannot be written.')
   for(const reason of reasons) print(reason)
   return run.failed||reasons.length>0
+}
+// Asked of the folder, or of the nearest one above it that is there, and nothing is made: a record that refuses leaves
+// nothing behind. What this cannot see, such as a full disk, is met after the pass, which then goes to tmp/baseline.
+function canBeWritten(folder){
+  try{
+    accessSync(folder,constants.W_OK|constants.X_OK)
+    return statSync(folder).isDirectory()
+  }catch(error){
+    return error.code==='ENOENT'&&dirname(folder)!==folder&&canBeWritten(dirname(folder))
+  }
 }
 function isIgnored(exec,path){
   try{
@@ -289,23 +334,38 @@ function isIgnored(exec,path){
   }
 }
 
-async function recordCommand(world,[given]){
-  const {root,print}=world,folder=given===undefined?join(root,passFolder):resolve(given)
-  const run=await begin(world,attempts.pass)
-  if(whyNotRecorded(world,run,folder)) return 1
-  // Made before measuring, so that a folder that cannot be written stops the pass before it takes its time.
-  mkdirSync(folder,{recursive:true})
-  const measured=await measureAll(world,run,false)
-  if(!measured) return 1
+// Writes the pass under its first free number. A module may have removed the folder, so it is made again.
+function writePass(world,run,outputs,folder){
   const fileOf=pass=>join(folder,run.stamp.build.commit+'-'+pass+'.json')
+  mkdirSync(folder,{recursive:true})
   let pass=1
   while(existsSync(fileOf(pass))) pass++
-  const record=recordOf(world,run,measured.outputs,pass)
-  writeFileSync(fileOf(pass),serialise(record),{flag:'wx'})
-  print('Written: '+shownPath(root,fileOf(pass)))
-  print('To take this pass again, delete this file first. Its number is then used again.')
-  printCoverage(print,record)
-  return 0
+  const file=fileOf(pass),record=recordOf(world,run,outputs,pass)
+  writeFileSync(file,serialise(record),{flag:'wx'})
+  return {file,record}
+}
+
+async function recordCommand(world,[given]){
+  const {root,print}=world,usual=join(root,passFolder),folder=given===undefined?usual:resolve(given)
+  const run=await begin(world,attempts.pass)
+  if(whyNotRecorded(world,run,folder)) return 1
+  const measured=await measureAll(world,run,false)
+  if(!measured) return 1
+  let written,moved=false
+  try{written=writePass(world,run,measured.outputs,folder)}catch(error){
+    if(folder===usual) throw error
+    written=writePass(world,run,measured.outputs,usual)
+    moved=true
+    keepError(root,'record',error)
+  }
+  const file=shownPath(root,written.file)
+  if(moved) print('The pass could not be written to '+shownPath(root,folder)+'. It is in '+file+'.')
+  else{
+    print('Written: '+file)
+    print('To take this pass again, delete this file first. Its number is then used again.')
+  }
+  printCoverage(print,written.record)
+  return moved?1:0
 }
 
 async function smokeCommand(world){
@@ -382,11 +442,19 @@ function phraseLines({phrase,needed,found,short}){
 const cutLine=row=>'  '+[row.need+':',row.part,row.case,row.surface,row.profile,row.store].filter(word=>word).join(' ')
 
 // Prints the summary of a record and what check says of it, and gives back what check returned.
+// A finding and, under it, the inputs it names. A list that holds no case has no line.
+function findingLines({key,result,cases,largest,reached,sized,paths}){
+  const inputs=entries=>entries.map(entry=>entry.case+' '+figure(entry.input)).join(', ')
+  const under=[['largest meter-fallback-input',largest?inputs([largest]):'none'],['reached 12,500',inputs(reached)],
+    ['sized, never counted',inputs(sized)],['usage report reached the run\'s input',paths.join(', ')]]
+  return [key+': '+result+', '+count(cases.length,'case'),
+    ...under.filter(([,held])=>held).map(([what,held])=>'  '+what+': '+held)]
+}
 function printCoverage(print,record){
   const result=check(record),{phrases,cuts,fixed,whole,standIns}=result,{findings,stages}=record
   const short=phrases.filter(entry=>entry.short.length).length
   const lines=[...summary(record),
-    ...findings.map(({key,result:found,cases})=>key+': '+found+', '+count(cases.length,'case')),
+    ...findings.flatMap(findingLines),
     ...[...Map.groupBy(stages,note=>note.surface+' '+note.profile).values()].map(openingLine),
     ...standIns.map(({note,surface,profile,standIn})=>
       'Stage note '+note+' of '+stages.length+': '+surface+' '+profile+' was served by '+standIn),
@@ -465,11 +533,14 @@ function rowLine(row){
 }
 
 const commands={record:recordCommand,smoke:smokeCommand,check:checkCommand,compare:compareCommand}
-const needArgument=['check','compare']
+function misused(name,rest){
+  if(!Object.hasOwn(commands,name)||rest.some(arg=>arg.startsWith('-')&&!(name==='compare'&&arg==='--'))) return true
+  return name==='check'?rest.length!==1:name==='compare'&&!rest.length
+}
 
 export async function main(args,world={}){
   const full=withDefaults(world),{root,print}=full,[name,...rest]=args
-  if(!Object.hasOwn(commands,name)||needArgument.includes(name)&&!rest.length){
+  if(misused(name,rest)){
     print(usage)
     return 1
   }
@@ -491,7 +562,26 @@ export function leftOpen(print,wait=10000){
   },wait).unref()
 }
 
-if(import.meta.main){
-  process.exitCode=await main(process.argv.slice(2))
-  leftOpen(console.log)
+// main as a process of its own, with what only the process can tell: an error that nothing caught, and an end before
+// main returned. Without these listeners Node would print such an error's message and absolute paths.
+export async function script(args,world={}){
+  const full=withDefaults(world),{print}=full
+  let result,uncaught=false
+  process.on('exit',()=>{
+    const when=atWork.name?'while '+atWork.name+' ran':'before the run was over'
+    if(result===undefined) print('The process ended '+when+'. Nothing was written.')
+    // Decided here and not where main returns, because what a module left behind may end the process with code 0, and
+    // an error that nothing caught may arrive after main returned. Such an error always ends the command with 1.
+    process.exitCode=uncaught?1:result??1
+  })
+  for(const event of ['uncaughtException','unhandledRejection']) process.on(event,error=>{
+    uncaught=atWork.uncaught=true
+    explain(full,atWork.name??args[0],error)
+  })
+  // Set before main, because Node warns with an absolute path when a run never settles and no code is set.
+  process.exitCode=1
+  result=await main(args,full)
+  leftOpen(print)
 }
+
+if(import.meta.main) await script(process.argv.slice(2))
