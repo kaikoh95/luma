@@ -130,8 +130,8 @@ async function clockError(page,coordinator){
 
 // The first argument is Contract B. seam is for this piece's own tests:
 // coordinator: false opens the portal page signed in and not linked, netLog: <file> makes the
-// browser write its net log there, track(kind, value) hears of every process ('pid'),
-// folder ('dir') and fact ('fact', {name, value}) of the stage.
+// browser write its net log there, wrap(coordinator) stands in for the coordinator,
+// track(kind, value) hears of every process ('pid'), folder ('dir') and fact ('fact', {name, value}).
 export async function openStage({surface,profile='none',notes=[],store='small',model={times:[0]}}={},seam={}){
   if(surface!=='desktop-web' && surface!=='portal-web') throw Error('surface is desktop-web or portal-web')
   if(!Object.hasOwn(profiles,profile)) throw Error('no profile is called '+profile)
@@ -162,13 +162,16 @@ export async function openStage({surface,profile='none',notes=[],store='small',m
     return {requests:all.relayRequests,refused:all.relayRefused,transcriptWrites:all.transcriptWrites,stateWrites:all.stateWrites}
   }
   const report=async()=>track('fact',{name:'connections',value:(await counts()).connections})
-  // Everything the stage started ends here, also after a failure half-way.
+  // Everything the stage started ends here, also after a failure half-way. Each is closed
+  // in turn whatever the one before did, and the first error comes out at the end.
   const close=()=>closing??=(async()=>{
+    const failed=[]
     if(portal && link) await report().catch(()=>{})
     await browser?.close().catch(()=>{})
-    await coordinator?.close()
-    await Promise.all([link?.close(),portal?.close()])
-    if(dir) rmSync(dir,{recursive:true,force:true})
+    for(const step of [()=>coordinator?.close(),()=>link?.close(),()=>portal?.close(),
+      ()=>dir && rmSync(dir,{recursive:true,force:true})])
+      try{await step()}catch(error){failed.push(error)}
+    if(failed.length) throw failed[0]
   })()
   try{
     dir=mkdtempSync(join(tmpdir(),'luma-baseline-stage-'))
@@ -188,6 +191,7 @@ export async function openStage({surface,profile='none',notes=[],store='small',m
       // The coordinator connects straight to the portal, never through the link.
       coordinator=await forkCoordinator({dir:join(dir,'coordinator'),store,notes,model,
         relay:desktop?null:{host:'::1',port:portal.ready.relayPort}})
+      if(seam.wrap) coordinator=seam.wrap(coordinator)
     }
     // The full build, headless.
     browser=await chromium.launch({channel:'chromium',headless:true,
@@ -444,13 +448,12 @@ export async function openStage({surface,profile='none',notes=[],store='small',m
         const reads=await page.evaluate(()=>window.baselineReads.splice(0))
         await pull()
         const found=reads.filter(read=>!read.relay || stateReads.some(at=>at>=read.start && at<=read.response))
-        const oldest=Math.min(...reads.map(read=>read.response))
-        while(stateReads.length && stateReads[0]<oldest) stateReads.shift()
         return found.map(({start,end})=>({start,end}))
       }
     }
   }catch(error){
-    await close()
+    // The error that ended the opening is the one that comes out.
+    await close().catch(()=>{})
     throw error
   }
 }

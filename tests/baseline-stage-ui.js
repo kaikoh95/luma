@@ -281,6 +281,39 @@ const cases={
     }
   },
 
+  // A state read that is still in flight when polls() is called is recognised by a later call.
+  async polls(){
+    let stage
+    try{
+      stage=await stageOf({surface:'portal-web'},{})
+      const {page}=stage
+      // Two finished state reads, left in the page until the test hands them to polls().
+      const starts=[]
+      let reads=[]
+      for(const end=Date.now()+60000;reads.length<2;){
+        assert.ok(Date.now()<end,'the page made no two state reads')
+        await delay(500)
+        const seen=await page.evaluate(()=>window.baselineReads.slice())
+        starts.push(...(await stage.marks()).filter(mark=>mark.kind==='state-start').map(mark=>mark.at))
+        reads=seen.filter(read=>starts.some(at=>at>=read.start && at<=read.response)).toSorted((a,b)=>a.response-b.response)
+      }
+      const [older,newer]=reads
+      // As the page holds them while the others are still in flight: only these have finished.
+      const finished=list=>page.evaluate(list=>window.baselineReads.splice(0,Infinity,...list),list)
+      const found=async read=>(await stage.polls()).some(poll=>poll.start===read.start && poll.end===read.end)
+      await finished([])
+      await stage.polls()
+      await finished([older])
+      assert.equal(await found(older),true,'a read in flight during a call that found nothing was lost')
+      await finished([newer])
+      assert.equal(await found(newer),true)
+      await finished([older])
+      assert.equal(await found(older),true,'a read in flight during a call that found a later one was lost')
+    }finally{
+      if(stage) await shut(stage)
+    }
+  },
+
   // Measured controls are in range for each profile, and openStage throws when one is not.
   async controls(){
     const record={}
@@ -410,7 +443,7 @@ const cases={
     }
   },
 
-  // No other name resolves and nothing leaves loopback. On the portal surface for now.
+  // No other name resolves and nothing leaves loopback, on the portal surface.
   async 'loopback-only'(){
     const {seen,track}=tracker()
     // The net log is complete only after the browser has closed, so it lies outside the stage's folder.
@@ -507,6 +540,37 @@ const cases={
     }
   },
 
+  // A slowed profile leaves the coordinator's own round trip unchanged.
+  async 'coordinator-route'(){
+    for(const profile of ['constrained','slow-mobile']){
+      const {seen,track}=tracker()
+      let stage
+      try{
+        stage=await stageOf({surface:'portal-web',profile},{track})
+        const {portal,link}=seen.facts.findLast(fact=>fact.name==='connections').value
+        // The coordinator reaches the portal on ::1, and the link forwards to the page's side only.
+        assert.deepEqual(portal.peers.relay,['::1'])
+        assert.deepEqual(link.targets,['127.0.0.1:'+portal.listening.page.port])
+        // A request the way the coordinator goes, while the link is slowed.
+        const times=[]
+        for(let i=0;i<5;i++){
+          const start=performance.now()
+          await soon(new Promise((resolve,reject)=>http.get({host:'::1',port:portal.listening.relay.port,path:'/robots.txt',
+            headers:{host:'luma.kaikoh.io'},agent:false},response=>{
+              assert.equal(response.statusCode,200)
+              response.resume().on('end',resolve)
+            }).on('error',reject)),5000,'a request on the coordinator\'s way')
+          times.push(performance.now()-start)
+        }
+        const quickest=Math.min(...times),slowed=stage.control.rttMs.before
+        console.log('  '+profile+': the coordinator\'s way '+quickest.toFixed(1)+' ms, the page\'s link '+slowed.toFixed(1)+' ms')
+        assert.ok(quickest<profiles[profile].rttMs/4,'the coordinator\'s way took '+quickest+' ms')
+      }finally{
+        if(stage) await shut(stage)
+      }
+    }
+  },
+
   // close ends its child processes by their own IDs and removes the folders, also after a failure.
   async close(){
     const options={surface:'portal-web'}
@@ -545,6 +609,17 @@ const cases={
       const {seen,track}=tracker()
       await assert.rejects(stageOf({...options,profile:'constrained'},{track,link:{rttMs:300,downKbps:400,upKbps:400}}),
         /control rttMs is out of range/)
+      await left(seen)
+    }
+    {
+      // An error from the coordinator's close leaves nothing else open, and comes out.
+      const {seen,track}=tracker()
+      const stage=await stageOf(options,{track,wrap:real=>({...real,async close(){
+        await real.close()
+        throw Error('planted close failure')
+      }})})
+      open.delete(stage)
+      await assert.rejects(stage.close(),/planted close failure/)
       await left(seen)
     }
     {
