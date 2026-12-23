@@ -9,6 +9,8 @@ import {openJournal} from '../hub/engine-journal.js'
 import {createOperations} from '../hub/engine-operations.js'
 import * as registry from '../hub/action-registry.js'
 import {createEngine} from '../hub/engine.js'
+import {createReconcile} from '../hub/engine-reconcile.js'
+import {createControl} from '../hub/engine-control.js'
 import {createStore} from './simulator/store.js'
 import {doubles, rows} from './simulator/doubles.js'
 
@@ -895,6 +897,265 @@ test('a restart ends a step whose launch was settled, and leaves unknown what no
     assert.equal(w.launches.length,1,'never launched again')
     assert.deepEqual(next.view.running(null),[])
   }
+})
+
+// recovery, reconcile, launches and what was used
+
+// A world over the real reconcile and control parts. The far end is what the test sets on the link and the models.
+function proving(){
+  const d=doubles({lib})
+  return world({d,parts:{reconcile:createReconcile(d.ports),control:createControl({handoffs:d.parts.handoffs,limits})}})
+}
+const restarted=async w=>{
+  const next=w.restart()
+  await next.engine.recover()
+  await idle()
+  return next
+}
+// What the machine answers to a lookup. Every message is kept.
+function machineSays(w,found,value=null){
+  const sent=[]
+  w.d.set('link.send',async(to,message)=>{
+    sent.push(message.op)
+    return message.op==='lookup'?{ok:true,found,value}:{ok:true}
+  })
+  return sent
+}
+const usage={input:1,cached:0,output:2,source:'provider'}
+const kept=(outcome,text='All counted.')=>({outcome,text,files:[],usage:null})
+const hanging=()=>new Promise(()=>{})
+async function launched(drive=hanging,as='app'){
+  const w=proving()
+  const launches=[]
+  w.d.set('machine.dispatch',async(RUN,LAUNCH)=>{ launches.push(LAUNCH); return drive(w,RUN,LAUNCH) })
+  const started=await w.start(as,'tasks.run',task,{wait:0})
+  if(as==='agent') await approve(w,started)
+  await idle()
+  return Object.assign(w,{launches,started,run:()=>w.view.run(started.ids.run)})
+}
+// A provider's prompt, raised as the machine driver raises it: the card and its step to waiting.
+async function prompt(w,RUN,LAUNCH){
+  const {operation}=w.view.run(RUN.id)
+  let id=null
+  await RUN.record(view=>{
+    const made=w.d.parts.handoffs.raise(view,{run:RUN.id,step:LAUNCH.step,operation,class:'provider-prompt',reason:null,
+      target:LAUNCH.target,card:{title:'A prompt'},digest:'sha256:prompt',pinned:[],decline:null,prompt:'prompt-1',
+      expires:w.clock.now()+limits.cardMs,control:'press',private:false,answerers:'owner',candidates:[]})
+    id=made.handoff
+    return {entries:[...made.entries,{type:'state',of:LAUNCH.step,from:'running',to:'waiting',reason:null}],changes:made.changes}
+  })
+  return id
+}
+const noUsage={input:0,cacheRead:0,cacheWrite:0,output:0,reasoning:0,source:'provider'}
+const settledRows=(w,run)=>w.journal.after(run,0).filter(e=>e.type==='limit.settled')
+const activityRows=(w,run,kind)=>w.journal.after(run,0).filter(e=>e.type==='activity' && e.kind===kind).map(e=>e.row)
+
+test('a kept report or a receipt that says failed or reported ends the step as that',async()=>{
+  for(const outcome of ['failed','reported']){
+    const w=await launched()
+    const next=w.restart()
+    machineSays(next,'report',kept(outcome))
+    await next.engine.recover()
+    await idle()
+    assert.equal(next.view.run(w.started.ids.run).state,outcome)
+    assert.equal(contract.resultOf(next.view,w.started.ids.operation).state,outcome)
+  }
+  const w=world()
+  w.d.set('link.send',async(to,message)=>{
+    const command=message.body
+    return {ok:true,receipt:{v:1,id:command.receiptId,operation:command.operation,action:command.action,version:command.version,
+      target:command.target,digest:command.digest,run:command.run,step:command.step,epoch:1,executor:{kind:'machine',machine},
+      attempt:1,outcome:'failed',proof:'accepted_by_os',revision:null,evidence:null,approver:null,requester:command.requester,at:1}}
+  })
+  assert.equal((await w.start('app','devices.run.lock',{machine})).state,'failed')
+})
+
+test('recover closes an open prompt before its step ends, and one fault does not stop the rest',async()=>{
+  for(const found of ['nothing','report']){
+    const w=await launched(async(w,RUN,LAUNCH)=>{ await prompt(w,RUN,LAUNCH); return hanging() })
+    const next=w.restart()
+    machineSays(next,found,found==='report'?kept('reported'):null)
+    await next.engine.recover()
+    await idle()
+    assert.equal(next.view.run(w.started.ids.run).state,found==='report'?'reported':'unknown')
+    assert.deepEqual(open(next),[])
+  }
+  const w=await launched()
+  const second=await w.start('app','tasks.run',{...task,goal:'Count them again.'},{wait:0})
+  await idle()
+  const next=w.restart()
+  let asked=0
+  next.d.set('link.send',async(to,message)=>{
+    if(message.op==='lookup' && ++asked===1) throw new Error('a fault of the link')
+    return {ok:true,found:'report',value:kept('reported')}
+  })
+  await assert.rejects(next.engine.recover(),/a fault of the link/)
+  await idle()
+  const states=[w.started,second].map(r=>next.view.run(r.ids.run).state).sort()
+  assert.deepEqual(states,['reported','running'])
+})
+
+test('a restart leaves a turn that waits on a card to its press',async()=>{
+  const w=proving()
+  w.d.set('turns.run',async RUN=>{
+    await RUN.step({action:'notes.rename',input:change,callId:'use-1',place:0})
+    return hanging()
+  })
+  const started=await ask(w,'agent')
+  await approve(w,started)
+  await idle()
+  assert.equal(w.view.run(started.ids.run).state,'waiting')
+  const next=await restarted(w)
+  assert.equal(next.view.run(started.ids.run).state,'waiting')
+  assert.equal(open(next).length,1)
+})
+
+test('a restart after a draft was staged in a turn whose call is lost recovers both',async()=>{
+  const w=proving()
+  w.d.set('turns.run',async RUN=>{ await RUN.step({action:'notes.draft.change',input:change,callId:'use-1',place:0}); return hanging() })
+  const append=w.store.append
+  let dead=false
+  w.store.append=async batch=>{
+    dead||=JSON.stringify(batch).includes('effect.settled')
+    if(dead) throw new Error('stopped')
+    return append(batch)
+  }
+  const started=await ask(w,'app',{wait:0,review:true})
+  await idle()
+  w.store.append=append
+  const next=await restarted(w)
+  assert.equal(next.view.run(started.ids.run).state,'waiting')
+  assert.equal(open(next).length,1,'the draft keeps its card')
+})
+
+test('a restart after the press of a Save in a turn ends the turn',async()=>{
+  const w=proving()
+  w.d.set('turns.run',async(RUN,spec)=>{
+    await RUN.step({action:'notes.draft.change',input:change,callId:'use-1',place:0})
+    return {...ended('waiting'),entries:[{type:'call.settled',run:RUN.id,call:spec.call,outcome:'answered',kept:false,
+      usage:noUsage,reply:null,partial:false}]}
+  })
+  const started=await ask(w,'app',{wait:0,review:true})
+  await idle()
+  const append=w.store.append
+  let dead=false
+  w.store.append=async batch=>{
+    dead||=JSON.stringify(batch).includes('effect.settled') && JSON.stringify(batch).includes('notes.save')
+    if(dead) throw new Error('stopped')
+    return append(batch)
+  }
+  w.press(open(w)[0].id,'save').catch(()=>{})
+  await idle()
+  w.store.append=append
+  const next=await restarted(w)
+  assert.equal(next.view.run(started.ids.run).state,'done')
+  assert.deepEqual(next.view.running(null),[])
+})
+
+test('after a restart a workflow goes on once its open step was ended or followed',async()=>{
+  for(const followed of [false,true]){
+    const w=flowing(followed?hanging:async(w,RUN,LAUNCH)=>{ await report(w,RUN,LAUNCH); return hanging() },proving())
+    const started=await w.run({wait:0})
+    await idle()
+    const next=flowing(reporting,w.restart())
+    if(followed){
+      machineSays(next,'running')
+      next.d.set('machine.follow',(RUN)=>reporting(next,RUN,w.launches[0]))
+    }
+    await next.engine.recover()
+    await idle()
+    assert.equal(next.launches.length,1,'the second step is launched')
+    assert.equal(next.view.run(started.ids.run).state,'reported',String(followed))
+    assert.deepEqual(next.view.running(null),[])
+  }
+})
+
+test('the owner\'s reconcile leaves a run with a live driver alone',async()=>{
+  const turn=proving()
+  turn.d.set('turns.run',hanging)
+  const asked=await ask(turn,'app',{wait:0})
+  await idle()
+  const answer=await turn.engine.reconcile({channel:channels.app,requester:app,input:{operation:asked.ids.operation}})
+  assert.equal(answer.state,'running')
+  assert.equal(turn.view.run(asked.ids.run).state,'running')
+  assert.deepEqual(settledRows(turn,asked.ids.run),[],'what it holds is kept')
+
+  const w=await launched()
+  machineSays(w,'running')
+  await w.engine.reconcile({channel:channels.app,requester:app,input:{operation:w.started.ids.operation}})
+  await idle()
+  assert.equal(w.d.calls('machine.follow').length,0,'no second driver')
+})
+
+test('two reconciles of a followed launch start one follower',async()=>{
+  const w=await launched()
+  const next=w.restart()
+  machineSays(next,'running')
+  next.d.set('machine.follow',hanging)
+  const input={operation:w.started.ids.operation}
+  for(let n=0;n<2;n++){
+    await next.engine.reconcile({channel:channels.app,requester:app,input})
+    await idle()
+  }
+  assert.equal(next.d.calls('machine.follow').length,1)
+})
+
+test('a reconcile that was overtaken writes nothing and does not throw',async()=>{
+  const w=world({parts:{}})
+  w.d.set('link.send',hanging)
+  const started=await w.start('app','devices.run.lock',{machine},{wait:0})
+  await idle()
+  const next=w.restart()
+  const reconcile=createReconcile(next.d.ports)
+  Object.assign(next.parts.reconcile,{gather:reconcile.gather,settle:reconcile.settle})
+  let asked=0
+  next.d.set('link.send',async(to,message)=>{
+    if(message.op!=='lookup') return {ok:true}
+    if(++asked>1) return {ok:true,found:'nothing'}
+    const intent=next.view.intents(started.ids.operation)[0].body
+    return {ok:true,found:'receipt',value:{v:1,id:intent.receiptId,operation:started.ids.operation,action:'devices.run.lock',
+      version:1,target:intent.target,digest:intent.digest,run:started.ids.run,step:0,epoch:1,executor:intent.executor,
+      attempt:1,outcome:'done',proof:'accepted_by_os',revision:null,evidence:null,approver:null,
+      requester:next.view.operation(started.ids.operation).requester,at:1}}
+  })
+  const input={operation:started.ids.operation}
+  const send=()=>next.engine.reconcile({channel:channels.app,requester:app,input})
+  await Promise.all([send(),send()])
+  assert.equal(next.view.run(started.ids.run).state,'done')
+})
+
+test('a restart blocks a launch whose prompt was declined or expired, whatever its receipt says',async()=>{
+  for(const how of ['declined','expired']){
+    let go=null
+    const w=await launched(async(w,RUN,LAUNCH)=>{
+      const handoff=await prompt(w,RUN,LAUNCH)
+      if(how==='declined') await new Promise(done=>go=done)
+      else await RUN.record(()=>({entries:[{type:'handoff.closed',handoff,how:'expired'},
+        {type:'state',of:LAUNCH.step,from:'waiting',to:'running',reason:null}]}))
+      const text=RUN.text('Stopped.',RUN.requester.author)
+      await RUN.record(()=>({entries:[{...settled(w,LAUNCH,'stopped',text.id)}],changes:[text.change]}),{claim:true})
+      return hanging()
+    })
+    if(how==='declined'){
+      // The press waits for the run, which the crash ends.
+      w.press(open(w)[0].id,'decline').catch(()=>{})
+      await idle()
+      go()
+      await idle()
+    }
+    const next=await restarted(w)
+    assert.equal(next.view.run(w.started.ids.run).state,'blocked',how)
+    assert.equal(next.view.run(w.started.ids.run).reason,how)
+  }
+})
+
+test('the report that a reconcile finds is acknowledged',async()=>{
+  const w=await launched()
+  const next=w.restart()
+  const sent=machineSays(next,'report',kept('reported'))
+  await next.engine.recover()
+  await idle()
+  assert.deepEqual(sent,['lookup','acknowledge'])
 })
 
 test('an unknown run holds no place',async()=>{

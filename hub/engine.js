@@ -377,19 +377,19 @@ export function createEngine({ports,parts}){
   }
   // The last append of an effect: the step is done, and for a draft what follows it stands in the same append.
   // Answers the operation of the commit that goes on at once, or null.
-  function conclude(at,w,operation){
+  function conclude(at,w,operation,state='done'){
     const stored=at.operation(operation), {run,step}=stored
     const row=registry.action(stored.action), by=requesterFor(stored)
-    w.move(run,step,'done')
-    w.add(activity.effect(activityRow(at,stored,'done',w.stepsOf(run).find(s=>s.index===step).receipt?.id)).entries,{run,step,operation})
+    w.move(run,step,state,state==='unknown'?'unknown_outcome':null)
+    w.add(activity.effect(activityRow(at,stored,state,w.stepsOf(run).find(s=>s.index===step).receipt?.id)).entries,{run,step,operation})
     let next=null
-    if(row.effect==='draft' && !fromConnection(by)){
+    if(state==='done' && row.effect==='draft' && !fromConnection(by)){
       if(!stored.admission.review) next=commitAfter(at,w,stored,by)
       else{
         const index=freeStep(at,w,run)
         w.add([stepOpened(index,registry.action('notes.save'),stored.target,{})],{run,step:index,operation})
         w.move(run,index,'waiting')
-        if(at.run(run).kind==='turn') w.move(run,0,'waiting')
+        if(at.run(run).kind==='turn' && w.stepsOf(run).find(s=>s.index===0).state==='running') w.move(run,0,'waiting')
         w.roll(run)
       }
     }
@@ -435,6 +435,7 @@ export function createEngine({ports,parts}){
     }
     if(!going) return
     const last=()=>append(by,(at,w)=>{
+      if(!at.intents(operation).some(intent=>!intent.settled)) return null
       const receipt=receiptOf(at,operation)
       if(!receipt) throw new Error('not_stored')
       w.add([{type:'effect.settled',receipt}],{run:stored.run,step:stored.step,operation})
@@ -463,22 +464,29 @@ export function createEngine({ports,parts}){
     const open=view.intents(operation).findLast(intent=>!intent.settled)
     const called=open?.type==='call.intended'
     if(found.by==='running'){
-      const launch=launchOf(view,open.body.launch)
-      driveLaunch(operation,RUN=>parts.machine.follow(RUN,launch,0)).catch(()=>{})
+      followed(operation,launchOf(view,open.body.launch))
       return null
     }
+    // Another may have ended it while the evidence was gathered: then nothing is written.
+    const still=at=>at.intents(operation).findLast(intent=>!intent.settled)
+      && ['running','waiting','unknown'].includes(at.steps(run).find(s=>s.index===step)?.state)
     // A machine that never heard of it is told not to take it any more. Only that proves that nothing ran.
-    if(found.by==='none'){
+    if(found.by==='none' && open){
       const launch=open.type==='launch.intended'?open.body.launch.operation:null
       const to=launch?open.body.launch.machine:stored.target.id
       const told=await ports.link.send(to,message('withdraw',{operation:launch??operation})).catch(()=>null)
       if(told?.state==='withdrawn') return append(requesterFor(stored),(at,w)=>{
+        if(!still(at)) return null
+        closePrompts(at,w,operation)
         w.add([{type:'withdrawn',launch,reason:'machine_offline'}],{run,step,operation})
         end(at,w,operation,'blocked','machine_offline')
         return null
       })
     }
-    return append(requesterFor(stored),(at,w)=>{
+    let launched=null
+    const next=await append(requesterFor(stored),(at,w)=>{
+      if(!still(at)) return null
+      const intent=at.intents(operation).findLast(i=>!i.settled)
       const answer=parts.reconcile.settle(at,found)
       if(called && answer.state!=='unknown'){
         // A kept reply that asks for a tool is no answer: nothing of it runs and nothing is called again by itself.
@@ -496,15 +504,58 @@ export function createEngine({ports,parts}){
       }
       if(answer.state==='unknown'){
         if(w.runOf(run).state==='unknown' && !at.reservations(operation).length) return null
+        // A step that waits for a card of its own goes on with the press, as without a restart.
+        if(w.stepsOf(run).find(s=>s.index===step).state==='waiting' && !promptsOf(at,operation).length) return null
+        closePrompts(at,w,operation)
         w.move(run,step,'unknown','unknown_outcome')
         w.roll(run,'unknown_outcome')
         settle(at,w,run,at.run(run).operations,true)
         return null
       }
+      if(intent.type==='launch.intended'){
+        const launch=at.launch(intent.body.launch.operation)
+        launched=launch.launch
+        closePrompts(at,w,operation)
+        ending(at,w,operation,{...answer,...launchEnd(at,launch,answer.state)})
+        return null
+      }
       w.add(answer.entries,{run,step,operation})
       w.changes.push(...answer.changes)
-      return conclude(at,w,operation)
+      return conclude(at,w,operation,answer.state)
     })
+    if(launched) await acknowledge(launched)
+    return next
+  }
+  // The one follower of a run that a machine still has. It stands with the drivers, so that no second one starts.
+  function followed(operation,launch){
+    if(inFlight.has(operation)) return
+    const {run}=view.operation(operation)
+    const going=driveLaunch(operation,RUN=>parts.machine.follow(RUN,launch,0)).finally(()=>inFlight.delete(operation))
+    inFlight.set(operation,going)
+    going.then(()=>answeredByStep(run)).catch(()=>{})
+  }
+  const acknowledge=launch=>ports.link.send(launch.machine,message('acknowledge',{operation:launch.operation})).catch(()=>{})
+
+  const promptsOf=(at,operation)=>at.waiting({operation}).filter(h=>h.class==='provider-prompt')
+  // Contract O, RECOVER: an open prompt is closed first, and its step runs again before it goes anywhere else.
+  function closePrompts(at,w,operation){
+    const prompts=promptsOf(at,operation)
+    if(!prompts.length) return
+    const {run,step}=at.operation(operation)
+    for(const prompt of prompts)
+      w.add(handoffs.withdraw(at,prompt.id,'withdrawn').entries,{run,step:prompt.step,operation})
+    if(w.stepsOf(run).find(s=>s.index===step).state!=='waiting') return
+    w.move(run,step,'running')
+    w.moveRun(run,'running')
+  }
+  // How a launch ends from what the journal holds: withdrawn, then a prompt that was refused, then its receipt.
+  function launchEnd(at,launch,outcome){
+    if(launch.withdrawn) return {state:'blocked',code:'machine_offline'}
+    const prompts=at.run(launch.run).handoffs.map(id=>at.handoff(id))
+      .filter(h=>h.class==='provider-prompt' && h.step===launch.step && h.seq>launch.seq)
+    if(prompts.some(h=>h.decision==='decline')) return {state:'blocked',code:'declined'}
+    if(prompts.some(h=>h.state==='expired')) return {state:'blocked',code:'expired'}
+    return {state:outcome,code:null}
   }
 
   // The step of a run that nothing has begun yet goes on. One that has an intent is left to the reconciler.
@@ -530,13 +581,27 @@ export function createEngine({ports,parts}){
     // A launch that is settled or withdrawn and whose step is still open is ended from the journal.
     const launched=[...plan.reconcile,...plan.resume.flatMap(run=>view.steps(run).filter(s=>s.state==='running').map(s=>s.operation))]
       .filter(proven)
-    for(const operation of new Set(launched)) await endLaunched(operation)
+    // One operation's fault does not keep the others from being recovered. The first one is told at the end.
+    let fault=null
+    const each=async work=>{ try{ await work() }catch(error){ fault??=error } }
+    const touched=new Set(), driven=new Set()
+    for(const operation of new Set(launched)) await each(async()=>{
+      await endLaunched(operation)
+      touched.add(view.operation(operation).run)
+    })
     for(const operation of plan.reconcile){
       if(launched.includes(operation)) continue
-      const next=await settleOpen(operation)
-      if(next) drive(next)
+      await each(async()=>{
+        const {run}=view.operation(operation)
+        const next=await settleOpen(operation)
+        if(!next) return void touched.add(run)
+        driven.add(run)
+        drive(next).then(()=>answeredByStep(run)).catch(()=>{})
+      })
     }
+    for(const run of touched) if(!driven.has(run)) await each(()=>answeredByStep(run))
     for(const run of plan.resume) goOn(run)
+    if(fault) throw fault
   }
 
   // ------------------------------------------------------------------ what goes on by itself
@@ -688,7 +753,7 @@ export function createEngine({ports,parts}){
     else after(at,w,operation,end.code)
   }
   // It is written once more when the store did not take it: what it says is in hand. After that, recover settles it.
-  async function finish(operation,end){
+  async function finish(operation,end,first){
     // After close the journal stands as it is, and recover() of the next start goes on from there.
     if(closed) return
     const by=requesterFor(view.operation(operation))
@@ -701,7 +766,7 @@ export function createEngine({ports,parts}){
       }
       return end
     }
-    const write=()=>append(by,(at,w)=>ending(at,w,operation,caused(at)))
+    const write=()=>append(by,(at,w)=>{ first?.(at,w); ending(at,w,operation,caused(at)) })
     try{ await write() }catch(error){
       if(error.message!=='not_stored') throw error
       await write().catch(again=>{ if(again.message!=='not_stored') throw again })
@@ -800,9 +865,9 @@ export function createEngine({ports,parts}){
   // A launch that the journal has settled or withdrawn ends its step. Nothing is asked and nothing is sent again.
   async function endLaunched(operation){
     const launch=lastLaunch(view,operation)
-    const state=launch.withdrawn?'blocked':launch.settled.receipt.outcome
-    await finish(operation,{state,code:launch.withdrawn?'machine_offline':null,reply:null,entries:[],changes:[]})
-    await ports.link.send(launch.launch.machine,message('acknowledge',{operation:launch.launch.operation})).catch(()=>{})
+    await finish(operation,{...launchEnd(view,launch,launch.settled?.receipt.outcome),reply:null,entries:[],changes:[]},
+      (at,w)=>closePrompts(at,w,operation))
+    await acknowledge(launch.launch)
   }
 
   // ------------------------------------------------------------------ a command on another machine
@@ -824,7 +889,7 @@ export function createEngine({ports,parts}){
     const answer=await ports.link.send(command.target.id,message('do',command)).catch(()=>null)
     if(answer?.receipt) return append(by,(at,w)=>{
       w.add([{type:'effect.settled',receipt:answer.receipt}],{run,step,operation})
-      conclude(at,w,operation)
+      conclude(at,w,operation,answer.receipt.outcome)
     })
     // No receipt: it is not known whether it took effect. Ask once.
     await append(by,(at,w)=>{ w.move(run,step,'unknown','unknown_outcome'); w.roll(run,'unknown_outcome') })
@@ -1247,9 +1312,12 @@ export function createEngine({ports,parts}){
     return {}
   },'owner')
   const reconcile=args=>other('reconcile',args,(at,w,stored)=>({after:async()=>{
-    if(['running','unknown'].includes(at.run(stored.run).state)){
+    const {run}=stored
+    if([...inFlight.keys()].some(id=>view.operation(id).run===run)) return
+    if(['running','unknown'].includes(at.run(run).state)){
       const next=await settleOpen(stored.operation)
-      if(next) drive(next)
+      if(next) drive(next).then(()=>answeredByStep(run)).catch(()=>{})
+      else await answeredByStep(run)
     }
   }}))
 
