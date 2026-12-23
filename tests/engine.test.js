@@ -10,6 +10,7 @@ import {createOperations} from '../hub/engine-operations.js'
 import * as registry from '../hub/action-registry.js'
 import {createEngine} from '../hub/engine.js'
 import {createHandoffs} from '../hub/engine-handoffs.js'
+import {createControl} from '../hub/engine-control.js'
 import {createStore} from './simulator/store.js'
 import {doubles, rows} from './simulator/doubles.js'
 
@@ -602,6 +603,29 @@ test('what an owner surface asks goes in the owner lane, and a connection goes i
   lanes.length=0
   await w.press(second.waiting.handoff,'approve')
   assert.equal(lanes[0],'owner',"the press is the owner's")
+})
+
+test('a steer that is taken writes one activity row, and a repeat writes none',async()=>{
+  const d=doubles({lib}), inner=createStore({clock:d.ports.clock}), appended=[]
+  const store={...inner,append:batch=>{ appended.push(batch.entries); return inner.append(batch) }}
+  const control=createControl({clock:d.ports.clock,
+    operations:createOperations({clock:d.ports.clock,secret:d.ports.secret,limits}),handoffs:d.parts.handoffs,limits})
+  const w=world({d,store,parts:{control}})
+  d.set('turns.run',()=>new Promise(()=>{}))
+  d.set('gate.check',(view,call)=>{
+    const plain=testGate({d,operations:w.operations})(view,call)
+    return call.entry==='steer' && call.point==='admit'?{...plain,operation:'op_'+'s'.repeat(32)}:plain
+  })
+  const started=await ask(w,'app',{wait:0})
+  await idle()
+  const send=()=>w.engine.steer({channel:channels.app,requester:app,input:{operation:started.ids.operation,text:'Be brief.',key:'k'.repeat(30)}})
+  const all=()=>appended.flat().filter(e=>e.type==='activity' && e.row.action==='luma.steer')
+  await send()
+  assert.equal(all().length,1)
+  assert.ok(appended.find(entries=>entries.some(e=>e.type==='steered')).some(e=>e.type==='activity'),'in its own append')
+  assert.equal(all()[0].requester.id,app.id)
+  await send()
+  assert.equal(all().length,1)
 })
 
 test('a refusal names the field at fault',async()=>{

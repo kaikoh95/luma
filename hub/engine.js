@@ -1296,7 +1296,12 @@ export function createEngine({ports,parts}){
     return apply?.(at,w,stored,answer)
   })
 
-  const steer=args=>controlled('steer','steer',args)
+  // A steer that is taken is one row of the owner's activity, under the one who steered. A repeat takes nothing.
+  const steer=args=>controlled('steer','steer',args,(at,w,stored,answer)=>{
+    if(!answer.entries.length) return
+    w.add(activity.effect({connection:connectionOf(args.requester),action:'luma.steer',target:stored.run,state:'done',
+      receipt:'none',route:routeOf(args.channel?.via),count:1,address:null}).entries)
+  })
   const pause=args=>controlled('pause','pause',args,(at,w,stored)=>{
     if(at.run(stored.run).state==='running' && !w.stepsOf(stored.run).some(s=>['running','waiting'].includes(s.state)))
       w.moveRun(stored.run,'blocked')
