@@ -57,7 +57,7 @@ const writers={
     // Grok counts reasoning beside the completion tokens.
     if(usage && body?.stream_options?.include_usage) out.push(event({choices:[],usage:{prompt_tokens:usage.input,
       completion_tokens:provider==='xai'?less(usage.output,usage.reasoning):usage.output,
-      total_tokens:usage.input+usage.output,prompt_tokens_details:{cached_tokens:usage.cacheRead},
+      total_tokens:usage.output===undefined?undefined:less(usage.input,-usage.output),prompt_tokens_details:{cached_tokens:usage.cacheRead},
       completion_tokens_details:{reasoning_tokens:usage.reasoning}}}))
     out.push('data: [DONE]\n\n')
     return out
@@ -164,7 +164,9 @@ export async function startProviderServer({script=[],cut}={}){
 
   const server=createServer((request,response)=>answer(request,response).catch(()=>response.destroy()))
   await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve))
-  const base='http://127.0.0.1:'+server.address().port
+  // Written from what the server says it is bound to.
+  const {address,port}=server.address()
+  const base='http://'+address+':'+port
 
   return {
     base,

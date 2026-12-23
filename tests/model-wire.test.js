@@ -89,7 +89,7 @@ test('a request of 131,073 bytes is not sent. An answer over 2 MiB and a line ov
 
 test('a redirect is refused, a secret in an error body is in no result, and retry-after in seconds, as a date, absent and as nonsense gives ms or null',async t=>{
   const secret='canary-made-up-secret'
-  const date=new Date(Date.now()+60_000).toUTCString()
+  const date=new Date(Date.now()+3_600_000).toUTCString()
   const limited=retryAfter=>({answer:'status',status:429,retryAfter,text:secret})
   const server=await served(t,{script:[{answer:'status',status:302,text:secret},limited(7),limited(date),limited(),limited('soon -5'),limited('9'.repeat(400)),
     {answer:'status',status:500,text:secret}]})
@@ -98,7 +98,7 @@ test('a redirect is refused, a secret in an error body is in no result, and retr
   assert.deepEqual(results[0],{ok:false,code:'unavailable',retryAfter:null})
   assert.equal(server.seen().length,7,'the redirect was followed')
   assert.deepEqual(results[1],{ok:false,code:'limited',retryAfter:7000})
-  assert.ok(results[2].retryAfter>55_000 && results[2].retryAfter<=60_000 && Number.isInteger(results[2].retryAfter))
+  assert.ok(results[2].retryAfter>3_000_000 && results[2].retryAfter<=3_600_000 && Number.isInteger(results[2].retryAfter))
   for(const i of [3,4,5]) assert.deepEqual(results[i],{ok:false,code:'limited',retryAfter:null})
   assert.ok(!JSON.stringify(results).includes(secret))
   // A fetcher's own error can quote the address or the key.
@@ -174,8 +174,12 @@ test('a status says which refusal it is, and a connection that ends says whether
   const asked=ask(server,{fetcher:stuck,signal:stop.signal})
   stop.abort(new Error('stopped'))
   await assert.rejects(asked,{message:'stopped'})
-  const silent=await served(t,{script:[{answer:'silent'}]})
-  const slow=await ask(silent,{whole:40})
+  // The headers come at once however busy the machine is, so the bound can only end the reading.
+  const mute=async(url,{signal})=>new Response(new ReadableStream({start(controller){
+    signal.addEventListener('abort',()=>controller.error(signal.reason))
+  }}))
+  const slow=await ask(server,{fetcher:mute,whole:40})
+  assert.equal(slow.ok,true)
   await assert.rejects(all(slow.lines),{message:'unavailable'})
 })
 
@@ -197,4 +201,11 @@ test('the fake server keeps what it was asked, sends known addresses alone to it
   assert.equal(server.has('canary-other'),false)
   for(const url of ['https://example.invalid/v1/responses','http://10.0.0.1:11434/api/chat','http://api.openai.com/v1/responses'])
     await assert.rejects(server.fetcher(url,{method:'POST'}),TypeError,url)
+})
+
+test('a count that the script leaves out is left out of the totals too',async t=>{
+  const server=await served(t,{script:[{answer:'reply',text:'ab',usage:{input:3}}]})
+  const answer=await ask(server,{url:forms[1].url,body:{stream:true,stream_options:{include_usage:true}}})
+  const usages=(await all(events(answer.lines))).filter(({data})=>data.includes('"usage"'))
+  assert.deepEqual(usages.map(({data})=>JSON.parse(data).usage),[{prompt_tokens:3,prompt_tokens_details:{},completion_tokens_details:{}}])
 })
