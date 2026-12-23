@@ -57,7 +57,8 @@ export function createControl({handoffs, limits}){
     const at=found(view, operation)
     if(!at) return refused('not_found')
     const {run}=at
-    if(run.stop) return answered(run.state)
+    // A run that has ended takes no pause.
+    if(run.stop || !['running','waiting','blocked','unavailable'].includes(run.state)) return answered(run.state)
     const paused=()=>[{type:'paused', run:run.id, operation, by:refOf(requester)}]
     if(run.paused){
       // The owner's pause takes the place of a connection's, so that the connection cannot lift it.
@@ -91,15 +92,16 @@ export function createControl({handoffs, limits}){
     return dispatch && ownerSurface(requester) ? answered('running', continued, [], run.id) : answered(run.state)
   }
 
+  const namedDraft=(view, op)=>view.draft(JSON.parse(view.text(op.input).text).draft)
+
   // Contract H: a Save that a refusal left blocked still counts as waiting, while the card of its draft is open.
-  function refusedSave(view, {op, run}){
-    const own=singleStep.includes(op.origin)
+  function refusedSave(view, {op, run}, own){
     const blocked=view.steps(run.id).some(step=>(!own || step.index===op.step)
       && step.action==='notes.save' && step.state==='blocked' && step.reason!==null)
     if(!blocked) return false
     if(view.waiting({run:run.id}).some(card=>card.class==='save')) return true
     if(op.action!=='notes.save') return false
-    const draft=view.draft(JSON.parse(view.text(op.input).text).draft)
+    const draft=namedDraft(view, op)
     return !!draft && view.waiting({operation:draft.operation}).some(card=>card.class==='save')
   }
 
@@ -107,9 +109,16 @@ export function createControl({handoffs, limits}){
     const at=found(view, operation)
     if(!at) return refused('not_found')
     const {op, run}=at
-    const single=singleStep.includes(op.origin)
+    let single=singleStep.includes(op.origin)
+    if(op.origin==='commit'){
+      // Contract O answers a Save with its commit, so naming that of the owner's own draft names the run it was made in.
+      const draft=namedDraft(view, op)
+      if(draft && !fromConnection(draft.requester) && view.operation(draft.operation).run===run.id) single=false
+      // A run made for the commit alone stays while the card is open: a later Save takes it up again.
+      else if(run.operation===operation) return answered(stepOf(view, op)?.state)
+    }
     const standing=single ? stepOf(view, op)?.state : run.state
-    if(standing!=='waiting' && !(standing==='blocked' && refusedSave(view, at))) return answered(standing)
+    if(standing!=='waiting' && !(standing==='blocked' && refusedSave(view, at, single))) return answered(standing)
     const cards=view.waiting({run:run.id}).filter(card=>!single || card.step===op.step)
     // A run that waits on a provider's prompt is stopped, not withdrawn: the provider has begun.
     if(cards.some(card=>card.class==='provider-prompt')) return answered(standing)

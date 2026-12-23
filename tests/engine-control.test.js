@@ -263,6 +263,33 @@ test('a withdrawal closes the owner\'s own draft with its card and leaves a conn
   assert.deepEqual([ended.state, ended.entries], ['stopped', []])
   assert.equal(w.journal.view.draft(kept).closed, null)
   assert.equal(w.journal.view.handoff('hand_b').state, 'open')
+
+  // The commit of a refused Save, reserved in a step of a run for a draft.
+  const commit=async (run, operation, step, draft) => {
+    await w.write([{type:'operation.reserved', run, step, operation, action:'notes.save', version:1, target, digest:operation,
+      input:'text_'+operation, chat:null, origin:'commit', keySha:null, minted:false, separateFrom:null, deadline:null,
+      base:null, commit:null, admission}], [{table:'texts', id:'text_'+operation, value:{id:'text_'+operation,
+      author:owner.author, text:JSON.stringify({draft}), bytes:1, sha:'s'}}])
+  }
+  // The owner's surface was handed the commit's ID: naming it withdraws the run.
+  const saved=await w.open('e', {action:'notes.draft.change'})
+  const third=await stage(w, saved, owner)
+  await commit(saved.run, 'op_commit', 1, third)
+  await w.move(saved.run, 1, 'blocked', 'stale_revision')
+  await w.move(saved.run, 'run', 'blocked', 'stale_revision')
+  const byCommit=await w.act('withdraw', {operation:'op_commit', requester:owner})
+  assert.deepEqual([byCommit.state, byCommit.entries.map(entry=>entry.type)], ['stopped', ['handoff.closed', 'draft.closed']])
+  assert.equal(w.journal.view.draft(third).closed, 'discarded')
+  assert.equal(w.journal.view.handoff('hand_e').state, 'withdrawn')
+
+  // A commit in a new run for a connection's draft keeps the draft, its card and the run that a later Save takes up.
+  const fresh=await w.open('f', {origin:'commit', input:{draft:kept}})
+  await w.move(fresh.run, 0, 'blocked', 'stale_revision')
+  await w.move(fresh.run, 'run', 'blocked', 'stale_revision')
+  const stays=await w.act('withdraw', {operation:fresh.operation, requester:owner})
+  assert.deepEqual([stays.state, stays.entries], ['blocked', []])
+  assert.equal(w.journal.view.draft(kept).closed, null)
+  assert.equal(w.journal.view.handoff('hand_b').state, 'open')
 })
 
 test('a withdrawal leaves a provider\'s prompt and what does not wait', async () => {
@@ -328,6 +355,13 @@ test('a connection lifts only a pause of its own', async () => {
   assert.deepEqual([over.state, over.entries.map(entry=>entry.type)], ['blocked', ['paused']])
   assert.equal((await w.act('continue', {operation:other.operation, requester:agent})).code, 'needs_person')
   assert.deepEqual((await w.act('pause', {operation:other.operation, requester:owner})).entries, [])
+
+  // A run that has ended takes no pause, also not the owner's over a connection's.
+  const ended=await w.open('c', {action:'luma.ask', kind:'turn', by:agent, origin:'connection'})
+  await w.act('pause', {operation:ended.operation, requester:agent})
+  await w.move(ended.run, 0, 'done'); await w.move(ended.run, 'run', 'done')
+  const late=await w.act('pause', {operation:ended.operation, requester:owner})
+  assert.deepEqual([late.state, late.entries], ['done', []])
 })
 
 test('a run parked across a version change keeps its contract', async () => {
