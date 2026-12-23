@@ -238,9 +238,9 @@ async function walk(world){
     has(keep(driven),'state code reply entries changes')
   has(await parts.machine.stop({id:run},launchId),'state')
 
-  const opened=parts.bridge.open({run,epoch:7,connection:null})
+  const opened=parts.bridge.open({run,launch:launchId,epoch:7,connection:null})
   has(opened,'capability')
-  assert.deepEqual(parts.bridge.find(opened.capability,{pid:1,path:'x'}),{ok:true,run})
+  assert.deepEqual(parts.bridge.find(opened.capability,{pid:1,path:'x'}),{ok:true,run,launch:launchId})
   assert.deepEqual(parts.bridge.close({run},'ended'),[run])
 
   has(parts.scheduler.next(view,run),'end')
