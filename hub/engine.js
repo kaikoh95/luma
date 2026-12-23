@@ -743,10 +743,11 @@ export function createEngine({ports,parts}){
     const stored=view.operation(operation), {run,step}=stored
     const by=requesterFor(stored), row=registry.action(stored.action)
     await beforeSending(operation,()=>append(by,(at,w)=>{
-      if(!handover(at,w,operation,'effect')) return
+      const checked=handover(at,w,operation,'effect')
+      if(!checked) return
       const choice=at.answered(operation,['ambiguity','question'])?.choice??null
       const read=products.read(at,{action:row.id,input:inputOf(stored),target:stored.target,requester:by,choice,
-        allowed:item=>isolation.mayRead(at,by,item,[])===true})
+        allowed:item=>isolation.mayRead(at,by,item,checked.readers)===true})
       if(!read.ok) return refuse(at,w,operation,read.code)
       const source=read.data[0]?.source
       const textId=newId('text_'), body=canonical(read.data), bytes=Buffer.from(body)
@@ -1197,7 +1198,7 @@ export function createEngine({ports,parts}){
     if(row.family==='machines_inspect')
       return parts.machine.inspect(at,{action:row.id,input,requester:by,rights:checked.rights,via:checked.admission.via})
     return products.read(at,{action:row.id,input,target:checked.target,requester:by,choice:null,
-      allowed:item=>isolation.mayRead(at,by,item,[])===true})
+      allowed:item=>isolation.mayRead(at,by,item,checked.readers)===true})
   }
 
   function readNow(at,w,checked,row,input,by){

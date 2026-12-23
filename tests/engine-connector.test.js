@@ -455,6 +455,11 @@ test('a status lists the operations that moved since a time',async()=>{
   assert.equal(later.data[0].kind,'operation')
   assert.equal((await api.inspect(local({since,includeText:false},mine))).data[0].value.input,null)
   assert.deepEqual(ids(await api.inspect(app({since:null}))),[open.operation,theirs.operation])
+  // Another account on the same app reads none of them.
+  for(const standing of ['member','owner','guest']){
+    const other={...person(),account:{id:'99999999-9999-4999-8999-999999999999',standing}}
+    assert.deepEqual(ids(await api.inspect({...app({since:0}),requester:other})),[],standing)
+  }
 
   const big=await seed({requester:mine,input:{content:'y'.repeat(limits.page)}})
   const full=await api.inspect(local({since:null,includeText:true},mine))
