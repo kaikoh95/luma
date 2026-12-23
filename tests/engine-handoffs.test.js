@@ -35,14 +35,14 @@ const noteRow = (id, revision) => ({table: 'notes', id, value: {kind: 'note', id
   draftOf: 'none', ownerOfChat: 'none', universe: 'none', status: 'known', operation: null, digest: null,
   body: {text: 'A synthetic line.', diagrams: [], published: null}}})
 
-async function world() {
+async function world({presence} = {}) {
   const made = doubles({lib: {contract, identity, registry}})
   const {ports, parts} = made
   const clock = ports.clock
   const store = createStore({clock})
   const journal = openJournal({store, clock, moves, versions: [contract.contractVersion, contract.contractVersion - 1]})
   const operations = createOperations({clock, secret: ports.secret, limits})
-  const handoffs = createHandoffs({clock, access: parts.access, operations, cards: parts.cards, presence: ports.presence,
+  const handoffs = createHandoffs({clock, access: parts.access, operations, cards: parts.cards, presence: presence ?? ports.presence,
     newId: ports.newId, limits})
 
   const head = r => ({epoch: 1, workspace, account, requester: ref(r), run: null, step: null, operation: null})
@@ -548,4 +548,38 @@ test("a run that another open card holds is not named, also when it has a save o
   await w.clock.advance(7 * 86400000 + 1)
   const gone = w.handoffs.expire(w.view)
   assert.deepEqual([gone.entries.length, gone.runs], [1, []])
+})
+
+test('presence hears the handoff, the digest and the decision that are answered', async () => {
+  const w = await world()
+  for (const decision of ['approve', 'decline']) {
+    const raised = await w.raise(await w.open({requester: agent()}))
+    const before = w.made.calls('presence.check').length
+    assert.equal((await w.answer(raised, {decision})).ok, true)
+    const asked = w.made.calls('presence.check').slice(before)
+    assert.equal(asked.length, 1)
+    assert.deepEqual(asked[0], [app, {handoff: raised.handoff, digest: raised.given.digest, decision}])
+  }
+})
+
+test('a port that says no for another card refuses the answer with needs_person and the card stays open', async () => {
+  let proven = null
+  const w = await world({presence: {check: (channel, asked) =>
+    asked?.handoff === proven ? {ok: true, proofClass: 'os-prompt'} : {ok: false, proofClass: 'none'}}})
+  const mine = await w.raise(await w.open({requester: agent()}))
+  const other = await w.raise(await w.open({requester: agent()}))
+  proven = other.handoff
+  const result = await w.answer(mine)
+  assert.deepEqual([result.ok, result.code, result.entries], [false, 'needs_person', []])
+  assert.equal(w.view.handoff(mine.handoff).state, 'open')
+  assert.equal((await w.answer(other)).ok, true)
+})
+
+test('a repeat of an answered card does not ask presence', async () => {
+  const w = await world()
+  const raised = await w.raise(await w.open({requester: agent()}))
+  await w.answer(raised)
+  const before = w.made.calls('presence.check').length
+  assert.equal((await w.answer(raised)).first, false)
+  assert.equal(w.made.calls('presence.check').length, before)
 })
