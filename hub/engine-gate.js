@@ -228,13 +228,14 @@ export function createGate(parts){
 
   // ---------------------------------------------------------------- check 5
   // A chat that a connection opened, or that its row gives to one, is gone on in by that connection alone:
-  // no owner turn runs there.
+  // no owner turn runs there. And a connection goes on in no other chat, one that does not exist included.
   function chat5(view,requester,chat){
     const first=view.chat(chat)?.runs[0]
     const named=view.row('chats',chat)?.ownerOfChat
     const held=[first && view.run(first).requester,named && named!=='none' && named]
       .flatMap(who=>!who?[]:who.kind==='connection'?[who.id]:who.origin!=='none'?[who.origin.connection]:[])
-    if(!held.length || held.every(connection=>connection===connectionOf(requester))) return
+    const own=connectionOf(requester)
+    if(held.every(connection=>connection===own) && (held.length || !own)) return
     no(ownerSurface(requester)?'unsupported':'not_found','5')
   }
 

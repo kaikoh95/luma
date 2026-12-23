@@ -1445,3 +1445,14 @@ test('the continue of a workflow that was settled in the middle takes a run plac
   assert.deepEqual(held.map(e=>e.operation),[whole.operation])
   for(const [field,value] of Object.entries(asks.command)) assert.equal(held[0][field],value,field)
 })
+
+test('a connection that names a chat that is not its own gets not_found',async()=>{
+  const w=world()
+  await write(w,[],[{table:'chats',id:'chat_owner',value:{kind:'chat',id:'chat_owner',revision:1,title:'Mine',account:ACCOUNT,
+    workspace:WORKSPACE,author:OWNER.author,draftedBy:null,withheld:false,restrictedTo:'none',draftOf:'none',ownerOfChat:'none',
+    universe:'none',status:'known',operation:null,digest:null,body:{rows:[]}}}])
+  // One that exists and one that does not answer alike, so no ID can be probed.
+  for(const chat of ['chat_owner','chat_nowhere'])
+    refused(await check(w,call(w,{requester:AGENT,action:'luma.ask',input:{text:'go on',chat},ask:asks.words})),
+      'not_found',chat,'5')
+})
