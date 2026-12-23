@@ -329,6 +329,33 @@ test('a bridge call to a run that was paused or stopped, or with no open launch,
   assert.equal(w.view.steps(done.ids.run).length,1)
 })
 
+test('a continue from a surface that is not the owner starts no second attempt',async()=>{
+  const w=launching(()=>ended('blocked','machine_offline'))
+  const first=await w.start('app','tasks.run',task)
+  await w.engine.continue({channel:{via:'device',proof:null},requester:requester('device','dev-1'),
+    input:{operation:first.ids.operation}})
+  await idle()
+  assert.equal(w.launches.length,1)
+  assert.equal(w.view.run(first.ids.run).state,'blocked')
+})
+
+test("the reservation of a continued dispatch is written once",async()=>{
+  const w=launching((w,RUN,LAUNCH,nth)=>nth===1?ended('blocked','machine_offline'):reporting(w,RUN,LAUNCH))
+  w.d.set('gate.check',(view,call)=>{
+    const plain=testGate({d:w.d,operations:w.operations})(view,call)
+    if(call.entry!=='continue' || call.point!=='admit') return plain
+    const place={type:'limit.reserved',operation:call.operation,actor:contract.actorKey(app),reservation:'resv_again',parent:null,
+      ...contract.asks.dispatch}
+    return {...plain,entries:[place]}
+  })
+  const first=await w.start('app','tasks.run',task)
+  await w.engine.continue({channel:channels.app,requester:app,input:{operation:first.ids.operation}})
+  await idle()
+  const written=w.journal.after(first.ids.run,0).filter(e=>e.type==='limit.reserved' && e.reservation==='resv_again')
+  assert.equal(written.length,1)
+  assert.equal(w.launches.length,2)
+})
+
 // A connection's record as Contract Q has it, paused by the owner.
 const heldRecord={v:1,id:'conn-1',account,confirmedBy:account,constellation,door:'local',device:'none',label:'synthetic',
   reportedName:'synthetic',scopes:[],registryRevision:book.revision,grantRevision:1,limits:contract.limits,

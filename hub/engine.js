@@ -22,6 +22,12 @@ const routeOf=via=>via==='app' || via==='local'?'direct':via==='hosted' || via==
 const draftIdOf=operation=>'draft_'+operation.slice(3)
 const isTypedRead=row=>row?.effect==='read' && row.retry!=='keyed'
 // A result that nothing goes on from by itself. A blocked run with no problem is a paused one.
+const ownerSurface=r=>(r.kind==='coordinator' || r.kind==='web') && r.account.standing==='owner' && r.origin==='none'
+// What a driver may still write once a stop or a hold stands (Contract O, THE RUN HANDLE).
+const CLAIMED=['stop.confirmed','withdrawn','launch.settled','call.settled','handoff.closed']
+const claimable=(entry,entries)=>CLAIMED.includes(entry.type) || (entry.type==='state' &&
+  (['unknown','reported','failed','stopped'].includes(entry.to) ||
+   (entry.from==='waiting' && entry.to==='running' && entries.some(e=>e.type==='handoff.closed'))))
 const isFinal=shown=>!['running','waiting'].includes(shown.state) && !(shown.state==='blocked' && !shown.problem)
 
 const stepOpened=(index,row,target,input,required=true)=>({type:'step.opened',index,action:row.id,title:row.title,required,
@@ -1212,8 +1218,9 @@ export function createEngine({ports,parts}){
     const {operation}=input
     const made=await append(by,(at,w)=>{
       const stored=at.operation(operation)
-      const checked=gate.check(at,callOf({channel,requester:by,entry,operation:stored?operation:null}))
-      w.add(checked.entries)
+      const checked=gate.check(at,callOf({channel,requester:by,entry,operation:stored?operation:null,key:input.key??null}))
+      // carryOn writes the reservation of a continue, with the step it is for.
+      w.add(entry==='continue'?checked.entries.filter(e=>e.type!=='limit.reserved'):checked.entries)
       if(!checked.ok) return {answer:refusalOf(checked)}
       if(!stored) return {answer:refusal('not_found')}
       return act(at,w,ENDS.includes(entry)?ofRun(at,stored):stored,checked)??{}
@@ -1240,13 +1247,14 @@ export function createEngine({ports,parts}){
   })
   const carryOn=args=>other('continue',args,(at,w,stored,checked)=>{
     const {run}=stored, running=at.run(run), by=args.requester
+    const place=checked.entries.filter(e=>e.type==='limit.reserved')
     // AFTER A BLOCKED DISPATCH: a new attempt starts only by the owner, with a new reservation.
-    const failed=!running.paused && !fromConnection(by) && w.stepsOf(run).find(s=>['blocked','unavailable'].includes(s.state)
+    const failed=!running.paused && ownerSurface(by) && w.stepsOf(run).find(s=>['blocked','unavailable'].includes(s.state)
       && registry.action(s.action)?.executors[0]==='provider')
     if(failed){
       const where={run,step:failed.index,operation:failed.operation}
       w.add([{type:'continued',by:refOf(by)}],where)
-      w.add(checked.entries.filter(e=>e.type!=='connection'),where)
+      w.add(place,where)
       w.move(run,failed.index,'running')
       w.moveRun(run,'running')
       if(checked.needs!=='press') return {after:()=>{ drive(failed.operation).then(()=>answeredByStep(run)).catch(()=>{}) }}
@@ -1257,7 +1265,7 @@ export function createEngine({ports,parts}){
     }
     const answer=parts.control.continue(at,{operation:stored.operation,requester:by,text:null,own:null})
     if(!answer.ok) return {answer:refusal(answer.code,{ids:{operation:stored.operation}})}
-    w.add(answer.entries,{run,step:stored.step,operation:stored.operation})
+    w.add([...place,...answer.entries],{run,step:stored.step,operation:stored.operation})
     w.changes.push(...answer.changes)
     if(running.state!=='blocked' || running.reason) return {}
     resume(w,run,'blocked')
