@@ -72,12 +72,13 @@ export function createEngine({ports,parts}){
       if(!stepsBy.has(id)) stepsBy.set(id,at.steps(id))
       return stepsBy.get(id)
     }
-    function add(list,where={}){
+    // as: the owner of an operation that is reserved again. The newest reservation counts, not the one the view holds.
+    function add(list,where={},as=null){
       for(const given of list){
         const operation=given.operation??where.operation??null
         const run=given.run??where.run??null
         const step=given.step??where.step??null
-        const owner=(operation && (owners.get(operation)??at.operation(operation))) || (run && runOf(run))
+        const owner=as || (operation && (owners.get(operation)??at.operation(operation))) || (run && runOf(run))
         const entry={...given,epoch:ports.authority.epoch(),workspace:owner?owner.workspace:by.workspace,
           account:owner?owner.account:by.account.id,requester:owner?owner.requester:refOf(by),run,step,operation}
         entries.push(entry)
@@ -99,7 +100,7 @@ export function createEngine({ports,parts}){
         stepsOf(run).push({index:entry.index,action:entry.action,required:entry.required,operation,state:'running',receipt:null})
       else if(type==='state'){
         const row=entry.of==='run'?runOf(run):stepsOf(run).find(s=>s.index===entry.of)
-        if(row) row.state=entry.to
+        if(row){ row.state=entry.to; row.reason=entry.reason }
       }
       else if(type==='effect.settled' || type==='launch.settled' || type==='read'){
         const step=run && stepsOf(run).find(s=>s.index===entry.step)
@@ -237,6 +238,14 @@ export function createEngine({ports,parts}){
     const commit=at.operation(operation).action==='notes.save'
     end(at,w,operation,!commit && UNAVAILABLE.includes(code)?'unavailable':'blocked',code)
     cardBack(at,w,operation,card)
+    if(commit) stillWaits(at,w,at.operation(operation).run)
+  }
+  // A turn whose step 0 waits for cards: its run waits while another step does, and goes on once none is open.
+  function stillWaits(at,w,run){
+    const steps=w.stepsOf(run)
+    if(at.run(run).kind!=='turn' || steps.find(s=>s.index===0)?.state!=='waiting') return
+    if(steps.some(s=>s.index && s.state==='waiting')) w.moveRun(run,'waiting')
+    else if(!steps.some(s=>s.index && s.state==='running')) resume(w,run)
   }
   // A stop before the commit took effect: a connection's draft gets its card back, the owner's own goes with the run.
   function stopCommit(at,w,operation){
@@ -259,7 +268,9 @@ export function createEngine({ports,parts}){
   }
   // A run that ends without its effect: the steps that wait and the run go to one state, and it gives back what it holds.
   function endWaiting(at,w,run,state,reason){
-    for(const step of w.stepsOf(run)) if(step.state==='waiting' || step.state==='blocked') w.move(run,step.index,state,reason)
+    // A step that is blocked for a cause of its own keeps it. A blocked Save still waits on its card.
+    for(const step of w.stepsOf(run)) if(step.state==='waiting' || (step.state==='blocked' && (!step.reason || step.action==='notes.save')))
+      w.move(run,step.index,state,reason)
     w.moveRun(run,state,reason)
     settle(at,w,run,at.run(run).operations)
     w.ended.push(run)
@@ -428,6 +439,7 @@ export function createEngine({ports,parts}){
     }
     else if(!next) after(at,w,operation)
     else if(operation!==at.run(run).operation) settle(at,w,run,[operation])
+    if(stored.action==='notes.save') stillWaits(at,w,run)
     return next
   }
   // The next step number of a run. The numbers of a workflow's own steps are kept for them.
@@ -1078,46 +1090,74 @@ export function createEngine({ports,parts}){
   }
   // Where the commit of a Save stands: with the notes_save that waits on the card while its connection is active,
   // else in step 1 of the owner's own run, else in a run of the owner who pressed.
-  function commitPlace(at,w,handoff,draft){
+  const commitOfDraft=draft=>operations.commitOf({draft:draft.draft,patchDigest:draft.patchDigest,note:draft.target.id,
+    base:draft.base,version:registry.action('notes.save').version}).operation
+  // The run of this commit where an earlier Save of it was refused and left its step blocked.
+  function refusedBefore(at,w,commit){
+    const before=at.operation(commit)
+    // A connection's run takes no commit of the owner's.
+    return before && !fromConnection(at.run(before.run).requester) && holdingStep(at,w,commit)?.state==='blocked'
+      ?{run:before.run,step:before.step}:null
+  }
+  function commitPlace(at,w,handoff,draft,commit){
     const saver=at.saves(draft.draft).find(op=>['waiting','blocked'].includes(holdingStep(at,w,op.operation).state))
     if(saver){
       const connection=connectionOf(saver.requester)
       const standing=access.stateOf(at,connection)
-      if(standing.state==='active') return {run:saver.run,step:saver.step}
+      if(standing.state==='active') return {run:saver.run,step:saver.step,as:at.operation(saver.operation)}
       if(w.runOf(saver.run).state==='waiting') endWaiting(at,w,saver.run,'blocked',standing.code)
     }
     if(!fromConnection(at.operation(handoff.operation).requester)){
-      const own=w.stepsOf(handoff.run).find(s=>s.action==='notes.save' && ['waiting','blocked'].includes(s.state))
+      // The step of this card's draft, under its own operation or under the commit of an earlier Save.
+      const own=w.stepsOf(handoff.run).find(s=>s.action==='notes.save' && ['waiting','blocked'].includes(s.state)
+        && [handoff.operation,commit].includes(s.operation))
       return {run:handoff.run,step:own?.index??1}
     }
+    const refused=refusedBefore(at,w,commit)
+    if(refused) return refused
     const run=newId('run_'), origin=at.run(handoff.run)
     return {run,step:0,opened:{chat:origin.chat,turn:null,kind:'command',parent:handoff.run,contract:contractVersion,
       registry:registry.revision,asked:[0],deadline:null,automation:null,draftedBy:null}}
   }
 
-  function save(at,w,handoff,checked){
+  function save(at,w,handoff,checked,by){
     const draft=at.draft(draftIdOf(handoff.operation))
     const commit=checked.operation
     const reserved=checked.entries.find(e=>e.type==='operation.reserved')
-    const place=commitPlace(at,w,handoff,draft)
+    const place=commitPlace(at,w,handoff,draft,commit)
+    // The commit belongs to who asks for it now: the requester of the notes_save that waits, else the owner who pressed.
+    const as=place.as??{workspace:by.workspace,account:by.account.id,requester:refOf(by)}
     if(place.opened){
-      w.add([{type:'run.opened',...place.opened}],{run:place.run,operation:commit})
-      w.add([stepOpened(0,registry.action('notes.save'),reserved.target,{})],{run:place.run,step:0,operation:commit})
+      w.add([{type:'run.opened',...place.opened}],{run:place.run,operation:commit},as)
+      w.add([stepOpened(0,registry.action('notes.save'),reserved.target,{})],{run:place.run,step:0,operation:commit},as)
     }
     w.add(checked.entries.map(entry=>entry.type==='operation.reserved' || entry.type==='limit.reserved'
-      ?{...entry,run:place.run,step:place.step,operation:commit}:entry),{run:place.run,step:place.step,operation:commit})
+      ?{...entry,run:place.run,step:place.step,operation:commit}:entry),{run:place.run,step:place.step,operation:commit},as)
     w.changes.push(...checked.changes)
     w.move(place.run,place.step,'running')
-    resume(w,place.run)
+    // The steps that wait on another card go on waiting.
+    if(w.stepsOf(place.run).some(s=>s.index && s.index!==place.step && s.state==='waiting')) w.moveRun(place.run,'running')
+    else resume(w,place.run)
     return commit
   }
 
+  // A Discard reaches the steps that wait on its card, and no other.
   function discard(at,w,handoff){
     decline(at,w,handoff)
-    const draft=draftIdOf(handoff.operation)
-    const waiting=[...at.saves(draft).map(op=>op.run),handoff.run]
+    const draft=at.draft(draftIdOf(handoff.operation)), commit=commitOfDraft(draft)
+    const savers=at.saves(draft.draft)
+    const mine=[handoff.operation,commit,...savers.map(op=>op.operation)]
+    const waiting=[...savers.map(op=>op.run),handoff.run,...(at.operation(commit)?[at.operation(commit).run]:[])]
     closeDraft(w,handoff,'discarded')
-    for(const run of new Set(waiting)) if(['waiting','blocked'].includes(w.runOf(run).state)) endWaiting(at,w,run,'denied','declined')
+    for(const run of new Set(waiting)){
+      if(!['waiting','blocked','running'].includes(w.runOf(run).state)) continue
+      const open=w.stepsOf(run).filter(s=>s.index && ['waiting','blocked'].includes(s.state))
+      const others=open.some(s=>s.action==='notes.save' && !mine.includes(s.operation))
+      if(others || w.runOf(run).state==='running'){
+        for(const step of open) if(mine.includes(step.operation)) w.move(run,step.index,'denied','declined')
+      }
+      else endWaiting(at,w,run,'denied','declined')
+    }
   }
   function decline(at,w,handoff){
     const {entries,pause}=operations.declined(at,handoff.id)
@@ -1155,7 +1195,7 @@ export function createEngine({ports,parts}){
     w.changes.push(...answered.changes)
     if(handoff.class==='save'){
       if(no){ discard(at,w,handoff); return {shows:handoff.operation} }
-      const commit=save(at,w,handoff,checked)
+      const commit=save(at,w,handoff,checked,by)
       return {goes:commit,shows:commit}
     }
     if(no && !prompt){
@@ -1180,7 +1220,8 @@ export function createEngine({ports,parts}){
   async function answer({channel=null,requester:by,input,signal}){
     const made=await append(by,(at,w)=>press(at,w,{channel,by,input}),{lane:laneOf(by,channel)})
     if(made.answer) return made.answer
-    if(made.repeat) return reply(made.repeat,by,{repeatedAt:made.at,point:'held',channel})
+    // A repeat of a press is held like the first.
+    if(made.repeat) return held(made.repeat,by,undefined,signal,{repeatedAt:made.at,point:'held',channel})
     if(made.goes){
       const run=view.operation(made.goes).run
       drive(made.goes).then(()=>answeredByStep(run)).catch(()=>{})
