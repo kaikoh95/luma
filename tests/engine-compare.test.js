@@ -5,7 +5,7 @@ import {mkdtemp,readFile,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {compare,maintenance,maintenanceTable,writeRecord} from './simulator/compare.js'
+import {compare,maintenance,writeRecord} from './simulator/compare.js'
 import {FAULTS,MEASURES,problems} from './simulator/outcome.js'
 import {limits} from '../hub/engine-contract.js'
 
@@ -52,7 +52,7 @@ const counted={engine:{'product-lines':10,'product-files':1,'tool-places':1,pack
 
 const run=({cases=[synthetic()],change,series:given=timed(),...rest}={})=>{
   const {sides,asked}=sidesOf(change)
-  return compare({cases,sides,series:given,counted,...facts(),...rest}).then(result=>({...result,asked}))
+  return compare({cases,sides,series:given,counted,print:()=>{},...facts(),...rest}).then(result=>({...result,asked}))
 }
 const failed=(result,check)=>result.gate.failures.filter(failure=>failure.check===check)
 
@@ -78,7 +78,8 @@ test('every measure of the proof is present or listed as missing',async()=>{
   for(const measure of MEASURES)
     assert.ok(have.has(measure) || ['assembled-bytes','estimated-input','run-bytes','write-bytes'].includes(measure),measure)
   assert.deepEqual(full.record.missing.map(row=>row.what+' '+row.need),
-    ['agent no-path-today','answer-quality paid-call','provider-tokens paid-call','windows-flush windows-machine'])
+    ['agent no-path-today','answer-quality paid-call','provider-tokens paid-call','windows-flush windows-machine',
+      'the cost of opening a saved key real-provider'])
   const short=await run({series:timed().filter(s=>!(s.measure==='resume-ms' && s.side==='engine')),
     change:side=>side==='engine'?{runBytes:'unknown'}:{}})
   assert.deepEqual(failed(short,'absent').map(f=>f.measure+' '+f.side).sort(),['resume-ms engine','run-bytes engine'])
@@ -250,9 +251,19 @@ test('a case and side with fewer attempts than Contract Z asks fails the gate',a
   assert.deepEqual(failed(await run(),'few-attempts'),[])
 })
 
-test('the maintenance rows say how their lists were made',async()=>{
-  const lines=maintenanceTable((await run()).record).split('\n')
+test('compare prints the maintenance rows with how their lists were made, and the derived key openings',async()=>{
+  const printed=[]
+  const result=await run({print:text=>printed.push(text),change:(side,{requester})=>side==='engine' && requester==='app'
+    ?{modelCalls:{luma:2,provider:9,retry:1,background:3}}:requester==='portal'
+    ?{modelCalls:{luma:1,provider:0,retry:'unknown',background:0}}:{}})
+  assert.equal(printed.length,1)
+  const lines=printed[0].split('\n')
   assert.deepEqual(lines.slice(0,3),['maintenance | today | engine','product-lines | 20 | 10','product-files | 2 | 1'])
-  assert.equal(lines.length,7)
-  assert.match(lines.at(-1),/modules that the five cases load, named by hand/)
+  assert.match(lines[6],/modules that the five cases load, named by hand/)
+  assert.equal(lines[7],'openings of a saved key, derived: one for each call of luma, retry and background')
+  assert.equal(lines.length,8+result.record.outcomes.length)
+  assert.ok(lines.includes('greeting | engine | app | engine | 6'))
+  assert.ok(lines.includes('greeting | engine | portal | engine | unknown'))
+  assert.ok(lines.includes('greeting | today | app | direct-chat | 1'))
+  assert.ok(!result.record.worse.some(row=>/opening/.test(row.figure)))
 })

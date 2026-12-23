@@ -224,12 +224,27 @@ function presence(cases,outcomes,figures,missing,failures){
 
 const NEVER_MISSING=[...MEASURES,'completion','wrong-targets','duplicates']
 const ALWAYS_MISSING=[{what:'answer-quality',need:'paid-call'},{what:'provider-tokens',need:'paid-call'},
-  {what:'windows-flush',need:'windows-machine'}]
+  {what:'windows-flush',need:'windows-machine'},{what:'the cost of opening a saved key',need:'real-provider'}]
+
+// What a person reads beside the record: the maintenance counts with how their lists were made, and the openings of a
+// saved key. Those are no field (decision 22): a key is opened once for each call to a provider, so they are derived,
+// and nothing is marked worse by them.
+function table(record){
+  const of=(measure,side)=>record.figures.find(s=>s.measure===measure && s.side===side)?.samples[0]??'absent'
+  const openings=({modelCalls:{luma,retry,background}})=>
+    [luma,retry,background].includes('unknown')?'unknown':luma+retry+background
+  return ['maintenance | today | engine',
+    ...['product-lines','product-files','tool-places','packages','unpacked-bytes']
+      .map(measure=>`${measure} | ${of(measure,'today')} | ${of(measure,'engine')}`),
+    'Both lists of paths are the modules that the five cases load, named by hand.',
+    'openings of a saved key, derived: one for each call of luma, retry and background',
+    ...record.outcomes.map(o=>`${o.case} | ${o.side} | ${o.requester} | ${o.route} | ${openings(o)}`)].join('\n')
+}
 
 // cases: [CASE]. sides: {engine, today}, each side(case, options) of Contract Z. series: [SERIES] of the timed runner.
 // counted: the maintenance counts, taken from the tree where not given. causes: {figure or 'case:field': text}.
-// Answers {record, gate:{passed, failures}, expected, summaries}. Unequal hashes and a malformed value throw.
-export async function compare({cases,sides,series=[],counted,causes={},build,machine,runtime,run,faults=[],
+// print takes the table that a person reads. Answers {record, gate:{passed, failures}, expected, summaries}. Unequal hashes and a malformed value throw.
+export async function compare({cases,sides,series=[],counted,causes={},print=console.log,build,machine,runtime,run,faults=[],
   ownerUnderLoad=null,missing=[]}){
   for(const row of missing)
     if(NEVER_MISSING.includes(row.what)) throw new Error(row.what+' can be taken on this Mac and is never missing')
@@ -286,16 +301,8 @@ export async function compare({cases,sides,series=[],counted,causes={},build,mac
   }
   const record=sound({version:1,build,machine,runtime,run,fixtureSha,outcomes,faults,figures,ownerUnderLoad,
     missing:listed,worse},'RECORD','record')
+  print(table(record))
   return {record,gate:{passed:!failures.length,failures},expected,summaries}
-}
-
-// The maintenance counts of a record as a person reads them, with how their lists were made under them.
-export function maintenanceTable(record){
-  const of=(measure,side)=>record.figures.find(s=>s.measure===measure && s.side===side)?.samples[0]??'absent'
-  return ['maintenance | today | engine',
-    ...['product-lines','product-files','tool-places','packages','unpacked-bytes']
-      .map(measure=>`${measure} | ${of(measure,'today')} | ${of(measure,'engine')}`),
-    'Both lists of paths are the modules that the five cases load, named by hand.'].join('\n')
 }
 
 // Writes the record where the caller says. A worse figure without its cause is not reported, so it is not written.
