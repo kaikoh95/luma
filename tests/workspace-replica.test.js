@@ -13,7 +13,7 @@ async function coordinator(publicKey){
   const key=await vault.newKey()
   const envelope=await vault.wrap({key,keyVersion:1,workspace,recipient:publicKey})
   const notes=new Map(),held=new Map(),receipts=new Map(),log=[]
-  const world={line:'first',n:0,edits:[],messages:[],notes,held,drop:[],next:[],refused:new Map()}
+  const world={line:'first',ancestry:[],n:0,edits:[],messages:[],notes,held,drop:[],next:[],refused:new Map()}
   const note=(id,revision,status,fields)=>{
     const {title='',...body}=fields
     return {kind:'note',id,revision,title,account,workspace,status,body:{text:'',pinned:false,draft:false,...body}}
@@ -22,7 +22,9 @@ async function coordinator(publicKey){
     const present=notes.get(id)
     const revision=(present?.revision??0)+1
     const old=present?{title:present.title,...present.body}:{}
-    notes.set(id,note(id,revision,status,{...old,...(typeof fields==='string'?{text:fields}:fields)}))
+    const row=note(id,revision,status,{...old,...(typeof fields==='string'?{text:fields}:fields)})
+    if(status==='deleted') row.body={text:'',diagrams:[],published:null,files:[]}
+    notes.set(id,row)
     log.push({n:++world.n,item:id})
     return revision
   }
@@ -30,6 +32,11 @@ async function coordinator(publicKey){
     held.set(heldId,{id:heldId,workspace,account,item:id,base,change,on,device:'device-1',at:0,closed})
     log.push({n:++world.n,item:id})
     return heldId
+  }
+  // A backup that holds what was answered up to 'until' is restored under a new line.
+  world.restore=(line,until)=>{
+    world.ancestry=[...world.ancestry,{line:world.line,until}]
+    world.line=line
   }
   world.touch=id=>{log.push({n:++world.n,item:id})}
   const receipt=message=>{
@@ -66,10 +73,13 @@ async function coordinator(publicKey){
     for(const [table,row] of found){
       const revision=row.revision??0
       const box=await vault.seal(key,[account,workspace,table,row.id,revision,1],utf8(JSON.stringify(row)))
-      rows.push({table,id:row.id,revision,n:world.n,box:Buffer.from(box).toString('base64url')})
+      const n=log.findLast(entry=>entry.item===(table==='held'?row.item:row.id))?.n??0
+      const of=world.ancestry.find(past=>past.until>=n)?.line??world.line
+      rows.push({table,id:row.id,revision,n,line:of,box:Buffer.from(box).toString('base64url')})
     }
     for(const id of items) if(!snapshot && !notes.has(id)) rows.push({table:'notes',id,revision:0,n:world.n,box:null})
-    return {ok:true,rows,next:world.n,snapshot,keyVersion:1,envelope,line:world.line}
+    return {ok:true,rows,next:world.n,snapshot,keyVersion:1,envelope,line:world.line,
+      ...snapshot && {ancestry:world.ancestry}}
   }
   world.acknowledge=async()=>({ok:true})
   return world
@@ -280,8 +290,8 @@ test('the feed passes over a row with a waiting edit, the copy keeps the text of
   const {replica,store,world}=await synced('a')
   world.write('a','theirs')
   world.write('b','behind')
-  await replica.edit(change('a','mine'))
-  world.drop=lose('request')
+  const waiting=await replica.edit(change('a','mine'))
+  world.refused.set(waiting.operation,'busy')
   await replica.sync()
   assert.equal(textOf(replica,'a'),'mine')
   assert.equal(textOf(replica,'b'),'behind')
@@ -290,10 +300,20 @@ test('the feed passes over a row with a waiting edit, the copy keeps the text of
 
 test('the reply is lost, the feed goes past the edit, the repeat finds the receipt: the next feed brings the present row',async()=>{
   const {replica,store,world}=await synced('a')
+  const feed=world.feed
+  let release,asked
+  const inFlight=new Promise(resolve=>asked=resolve),gate=new Promise(resolve=>release=resolve)
+  world.feed=async request=>{world.feed=feed; asked(); await gate; return feed(request)}
+  const first=replica.sync()
+  await inFlight
   await replica.edit(change('a','mine'))
   world.drop=lose('reply')
   await replica.sync()
   world.write('a','theirs later')
+  release()
+  await first
+  assert.equal(replica.outbox().length,1)
+  assert.equal(textOf(replica,'a'),'mine')
   await replica.sync()
   assert.equal(replica.outbox().length,0)
   assert.equal(textOf(replica,'a'),'theirs later')
@@ -305,11 +325,14 @@ test('another line in the feed, a text that the lost host had acknowledged and a
   const {replica,world}=await synced('a')
   await replica.edit(change('a','two'))
   await replica.sync()
-  await replica.edit({kind:'note',id:'a',change:{op:'edit',fields:{pinned:true}}})
+  const pin=await replica.edit({kind:'note',id:'a',change:{op:'edit',fields:{pinned:true}}})
   world.line='restore_1'
   world.write('a','one')
   world.messages.length=0
-  world.drop=lose('request')
+  world.refused.set(pin.operation,'busy')
+  await replica.sync()
+  world.refused.clear()
+  world.messages.length=0
   await replica.sync()
   assert.deepEqual(world.messages.map(({line,change,on})=>[line,change,on]),[
     ['first',{op:'edit',fields:{pinned:true}},{pinned:false}],
@@ -328,7 +351,7 @@ test('another line in the feed: an open held row that the snapshot lacks goes ou
   world.held.get(c.id).closed='followed'
   world.hold('joined',{id:'c',base:1,change:{op:'edit',fields:{text:'joined c'}},on:{text:'one'}})
   await replica.sync()
-  await replica.edit({kind:'note',id:'b',change:{op:'resolve',held:b.id,choice:'discard'}})
+  const choice=await replica.edit({kind:'note',id:'b',change:{op:'resolve',held:b.id,choice:'discard'}})
   // The backup has c's first held row, still open, and none of the others.
   world.line='restore_1'
   world.held.delete(a.id)
@@ -336,9 +359,10 @@ test('another line in the feed: an open held row that the snapshot lacks goes ou
   world.held.delete('joined')
   world.held.get(c.id).closed=null
   world.messages.length=0
-  world.drop=lose('request')
+  world.refused.set(choice.operation,'busy')
   world.next=[{outcome:'held'},{outcome:'held'},{outcome:'held'}]
   await replica.sync()
+  assert.equal(world.messages.shift().operation,choice.operation)
   assert.deepEqual(sentOf(world),[['a','held a','one'],['b','held b','one'],['c','joined c','held c']])
   assert.equal(replica.outbox().length,0)
 })
@@ -415,8 +439,8 @@ test('a held row that the copy made from a receipt takes no choice before the fe
 test('a row with box null drops the item from the copy, unless the outbox has an entry for it',async()=>{
   const {replica,world}=await synced('a','b')
   for(const id of ['a','b']){world.notes.delete(id); world.touch(id)}
-  await replica.edit(change('b','mine'))
-  world.drop=lose('request')
+  const waiting=await replica.edit(change('b','mine'))
+  world.refused.set(waiting.operation,'busy')
   await replica.sync()
   assert.deepEqual(replica.rows().map(row=>row.id),['b'])
   assert.equal(textOf(replica,'b'),'mine')
@@ -427,11 +451,14 @@ test('another line: a held row whose text an entry in the outbox was made on doe
   await replica.edit(change('a','held a'))
   world.next=[{outcome:'held'}]
   await replica.sync()
-  await replica.edit({...change('a','held a, more'),on:{text:'held a'}})
+  const more=await replica.edit({...change('a','held a, more'),on:{text:'held a'}})
   world.line='restore_1'
   world.held.clear()
   world.messages.length=0
-  world.drop=lose('request')
+  world.refused.set(more.operation,'busy')
+  await replica.sync()
+  world.refused.clear()
+  world.messages.length=0
   await replica.sync()
   assert.deepEqual(sentOf(world),[['a','held a, more','held a']])
   assert.equal(replica.outbox().length,0)
@@ -463,4 +490,132 @@ test('a restore of a note whose text the copy does not hold shows no text as its
   await replica.sync()
   assert.equal(textOf(replica,'a'),'the text before')
   await replica.edit(change('a','typed'))
+})
+
+test('a device that is only behind sends nothing after a restore and asks nothing: every row whose seen lies inside the ancestry is known',async()=>{
+  const {replica,world}=await synced('a','b')
+  world.write('a','newer')
+  world.write('b','','deleted')
+  world.restore('restore_1',world.n)
+  await replica.sync()
+  assert.deepEqual(world.messages,[])
+  assert.equal(textOf(replica,'a'),'newer')
+  assert.equal(textOf(replica,'b'),'')
+  assert.equal(replica.state('a'),'on your coordinator')
+})
+
+test('a row that the lost host acknowledged after the backup goes out, from the device that typed it and from one that only got it by the feed',async()=>{
+  const {replica,world,device}=await synced('a')
+  let ids=0
+  const other=createReplica({store:memoryStore({}),link:world,device,account,workspace,newId:()=>'other-'+(++ids)})
+  await other.open()
+  await other.sync()
+  const backup=world.n
+  await replica.edit(change('a','two'))
+  await replica.sync()
+  await other.sync()
+  assert.equal(textOf(other,'a'),'two')
+  world.restore('restore_1',backup)
+  for(const one of [replica,other]){
+    world.write('a','one')
+    world.messages.length=0
+    await one.sync()
+    assert.deepEqual(world.messages.map(({change,on})=>[change.fields,on]),[[{text:'two'},null]])
+  }
+})
+
+test('a receipt sets seen of its item to null, so a title that was lost with the host goes out again',async()=>{
+  const {replica,world}=await synced('a')
+  const backup=world.n
+  await replica.edit({kind:'note',id:'a',change:{op:'edit',fields:{title:'Plan A'}}})
+  const feed=world.feed
+  world.feed=async()=>{throw Error('lost')}
+  await replica.sync()
+  world.feed=feed
+  world.restore('restore_1',backup)
+  world.write('a',{title:''})
+  world.messages.length=0
+  await replica.sync()
+  assert.deepEqual(world.messages.map(message=>message.change.fields),[{title:'Plan A'}])
+})
+
+test('ten notes wait while the coordinator is offline: sync ends at the first entry that gets no answer',async()=>{
+  const {world,make}=await setup()
+  const replica=make()
+  await replica.open()
+  for(let i=0;i<10;i++) await replica.edit(create('n'+i,'text'))
+  let feeds=0
+  const submit=world.submit,feed=world.feed
+  world.feed=async request=>{feeds++; return feed(request)}
+  let calls=0
+  world.submit=async()=>{calls++; throw Error('lost')}
+  await replica.sync()
+  assert.equal(calls,3)
+  world.submit=async message=>{calls++; return submit(message)}
+  world.refused.set('all','coordinator_offline')
+  await replica.sync()
+  assert.equal(calls,4)
+  assert.equal(feeds,0)
+  assert.equal(replica.outbox().length,10)
+})
+
+test('a page of the feed without rows whose next moved on is followed by the next page',async()=>{
+  const {replica,world}=await synced('a')
+  world.touch('a')
+  world.write('b','behind')
+  const feed=world.feed
+  world.feed=async request=>{
+    world.feed=feed
+    return {...await feed(request),rows:[],next:request.cursor+1}
+  }
+  await replica.sync()
+  assert.equal(textOf(replica,'b'),'behind')
+})
+
+test('an entry that is refused for good is shown as refused, is not sent again, and drop takes it out and brings the coordinator\'s row',async()=>{
+  const {replica,store,world}=await synced('a')
+  const two=await replica.edit(change('a','two'))
+  world.refused.set(two.operation,'invalid_input')
+  await replica.sync()
+  assert.equal(replica.state('a'),'refused')
+  assert.equal(replica.outbox()[0].refused,'invalid_input')
+  const three=await replica.edit(change('a','three'))
+  await replica.sync()
+  assert.equal(world.messages.length,1)
+  for(const operation of [three.operation,'unknown']){
+    assert.deepEqual(await replica.drop(operation),{ok:false,code:'not_found'})
+  }
+  assert.deepEqual(await replica.drop(two.operation),{ok:true})
+  assert.equal((await store.load()).cursor,0)
+  world.refused.set(three.operation,'not_found')
+  await replica.sync()
+  assert.deepEqual(world.messages[1].on,{text:'two'})
+  assert.deepEqual(await replica.drop(three.operation),{ok:true})
+  await replica.sync()
+  assert.equal(textOf(replica,'a'),'one')
+  assert.equal(replica.state('a'),'on your coordinator')
+})
+
+test('another line: a held delete goes out with on null',async()=>{
+  const {replica,world}=await synced('a')
+  await replica.edit({kind:'note',id:'a',change:{op:'delete',fields:{}}})
+  world.next=[{outcome:'held'}]
+  await replica.sync()
+  world.line='restore_1'
+  world.held.clear()
+  world.messages.length=0
+  await replica.sync()
+  assert.deepEqual(world.messages.map(({change,on})=>[change.op,on]),[['delete',null]])
+})
+
+test('the plain form of a version is let go when the copy holds it no longer',async t=>{
+  const {replica,store}=await synced('a')
+  const old=await store.load()
+  await replica.edit(change('a','two'))
+  await replica.sync()
+  await store.commit(old)
+  const decrypt=t.mock.method(crypto.subtle,'decrypt')
+  await replica.open()
+  assert.equal(textOf(replica,'a'),'one')
+  assert.ok(decrypt.mock.callCount()>0)
 })
