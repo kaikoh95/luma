@@ -519,3 +519,33 @@ test("a draft's card that expires leaves its run to another open card", async ()
   await w.clock.advance(7 * day + 1)
   assert.deepEqual(w.handoffs.expire(w.view).runs, [together.run])
 })
+
+test("a pin of another chat does not stand for the run's own chat", async () => {
+  const w = await world()
+  const own = w.ports.newId('chat_'), other = w.ports.newId('chat_')
+  const chatRow = id => ({table: 'chats', id, value: {...noteRow(id, 1).value, kind: 'chat', body: {rows: []}}})
+  await w.write(appOwner, {changes: [chatRow(other)]})
+  const raised = await w.raise(await w.open({chat: own}),
+    {pinned: [{kind: 'chat', id: other, revision: 1, sha: identity.sha({rows: []})}]})
+  assert.equal(w.handoffs.stale(w.view, raised.handoff), false)
+  await w.write(appOwner, {changes: [chatRow(own)]})
+  assert.equal(w.handoffs.stale(w.view, raised.handoff), true)
+})
+
+test("a run that another open card holds is not named, also when it has a save on the expiring draft", async () => {
+  const w = await world()
+  const held = await w.open({action: 'notes.draft.change'})
+  const pin = await w.draftPin(held)
+  await w.raise(held, w.draftCard(held, pin))
+  // The same run holds its own save on that draft, and a second card that outlasts the draft's.
+  const operation = w.ports.newId('op_'), input = w.ports.newId('text_')
+  await w.write(appOwner, {entries: [{type: 'operation.reserved', run: held.run, step: 1, operation, action: 'notes.save',
+    version: 1, target: {kind: 'draft', id: pin.draft, revision: null}, digest: identity.sha({operation}), input, chat: null,
+    origin: 'none', keySha: null, minted: false, separateFrom: null, deadline: null, base: null, commit: null,
+    admission: w.view.operation(held.operation).admission}], changes: [textRow(input, '{}')]})
+  assert.deepEqual(w.view.saves(pin.draft).map(save => save.run), [held.run])
+  await w.raise(held, {expires: w.clock.now() + 8 * 86400000})
+  await w.clock.advance(7 * 86400000 + 1)
+  const gone = w.handoffs.expire(w.view)
+  assert.deepEqual([gone.entries.length, gone.runs], [1, []])
+})

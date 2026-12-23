@@ -107,14 +107,14 @@ export function createHandoffs({clock,access,presence,newId}){
   }
 
   // The runs that stand at waiting on this card. A finished run is never one of them, and neither is that of a save
-  // that a refusal left blocked, although it still waits on the card. A draft's own run is left to another card that
-  // holds it, one that does not close with this one.
+  // that a refusal left blocked, although it still waits on the card. For a draft's card, a run that another card
+  // holds, one that does not close with this one, is left to that card.
   function waitingRuns(view,record,closing){
     const waits=run=>view.run(run)?.state==='waiting'
     if(record.class!=='save') return waits(record.run)?[record.run]:[]
-    const held=view.waiting({run:record.run}).some(other=>other.id!==record.id && !closing.includes(other.id))
+    const held=run=>view.waiting({run}).some(other=>other.id!==record.id && !closing.includes(other.id))
     const saves=view.saves(draftOf(record)).map(save=>save.run)
-    return [...(held?[]:[record.run]),...saves].filter(waits)
+    return [record.run,...saves].filter(run=>waits(run) && !held(run))
   }
 
   function expire(view){
@@ -157,7 +157,7 @@ export function createHandoffs({clock,access,presence,newId}){
     const run=view.run(record.run)
     if(run.chat===null) return run.steers.some(steer=>steer.seq>record.seq)
     return view.chat(run.chat).revision>record.seq ||
-      (!record.pinned.some(pin=>pin.kind==='chat') && view.row('chats',run.chat)!==null)
+      (!record.pinned.some(pin=>pin.kind==='chat' && pin.id===run.chat) && view.row('chats',run.chat)!==null)
   }
 
   function stale(view,handoff){
