@@ -80,6 +80,7 @@ export function createCards({registry,limits}){
     const address=input?.address??null
     if(address!==null && hidden(address)) refused=true
     const machine=launch?.machine??(row?.family==='devices_run'?target.id:target.kind==='tab'?input?.machine??null:null)
+    if(machine!==null && hidden(machine)) refused=true
     const route={provider:launch?.provider??null,model:launch?.model??null,effort:launch?.effort??null,mode:launch?.mode??null}
     const text=prompt?quote(prompt.text,'text'):body?quote(input[body],'text'):null
     const patch=draft?{digest:patchDigest(input),title:input.title===undefined?null:quote(input.title,'patch.title'),
