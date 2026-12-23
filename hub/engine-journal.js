@@ -309,7 +309,7 @@ function applyEntry (state, entry, group) {
     }
     case 'launch.intended': {
       const key=entry.launch.operation
-      state.launches.set(key, {launch:entry.launch, run:runId, step, operation:op, at, attempt:entry.attempt,
+      state.launches.set(key, {launch:entry.launch, run:runId, step, operation:op, at, seq:entry.seq, attempt:entry.attempt,
         label:entry.label, settled:null, withdrawn:null})
       state.effects.push({type, at, seq:entry.seq, operation:op, body:bodyOf(entry), settled:false})
       run?.launches.push(key)
