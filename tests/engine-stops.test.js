@@ -399,8 +399,9 @@ test('a continue takes the step that replaced another, and the other no longer c
 
 // Contract W: a machine run takes the step of the operation that the continue names, and no other. Its own dispatch is
 // blocked beside one that its agent sent over the bridge.
-for(const named of ['its own','the one over the bridge'])
-  test('a continue of a machine run launches '+named+' blocked dispatch and no other',async()=>{
+for(const [named,stop] of [['its own',false],['the one over the bridge',false],['its own',true],['the one over the bridge',true]])
+  test(stop?'one continue that names '+named+' ends both blocked dispatches of a stopped machine run'
+    :'a continue of a machine run launches '+named+' blocked dispatch and no other',async()=>{
     const built=forEngine('machine-run','app')
     built.provider=[{...built.provider[0],events:[
       {type:'tool',afterMs:100,tool:'tasks_run',input:{machine:S2,provider:'claude',goal:'Check the notes.',key:'4e700000-0000-4000-8000-000000000003'}},
@@ -434,8 +435,15 @@ for(const named of ['its own','the one over the bridge'])
     assert.deepEqual(steps.map(s=>[s.action,s.state]),[['tasks.run','blocked'],['tasks.run','blocked']],JSON.stringify(steps))
     const launches=index=>view().run(run()).launches.filter(id=>view().launch(id).step===index).length
     const before=[launches(0),launches(1)]
+    if(stop){ await call('stop',{operation}); await settle() }
     await call('continue',{operation:named==='its own'?operation:steps[1].operation})
     await pass(5)
+    if(stop){
+      const held=view().recent(null,0).filter(o=>o.run===run()).flatMap(o=>view().reservations(o.operation)).length
+      assert.deepEqual([view().run(run()).state,view().steps(run()).map(s=>s.state),held,launches(0),launches(1)],
+        ['stopped',['stopped','stopped'],0,...before])
+      return world.close()
+    }
     assert.deepEqual([launches(0),launches(1)],named==='its own'?[before[0]+1,before[1]]:[before[0],before[1]+1])
     await world.close()
   })
