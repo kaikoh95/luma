@@ -51,12 +51,17 @@ const savedName=value=>typeof value==='string' && value!=='undisclosed' &&
 // A model that a provider or a program lists: hub/intelligence.js, listedModels.
 const listedName=value=>savedName(value) && !value.includes('@') &&
   !/^(?:https?:|localhost:|\d+\.\d+\.\d+\.\d+)|^[\w.-]+\.[a-z]{2,}(?::\d+|\/)|(?:sk-|xai-|AIza)[a-z0-9_-]{18,}/i.test(value)
+// A name with one of these words is no model to reason with, or no local one.
+const NOT_LOCAL=/(?:^|[-_.:/])(?:cloud|remote|embeddings?|embed|rerank(?:er)?|whisper|tts|transcribe|audio|image|video|moderation)(?:$|[-_.:/])/i
 // A model of a local server: hub/agent-discovery.js, textName.
 const localName=value=>typeof value==='string' && value!=='undisclosed' && value.length<=120 &&
   /^[a-z0-9][a-z0-9_.-]*(?:\/[a-z0-9][a-z0-9_.-]*)?(?::[a-z0-9][a-z0-9_.-]*)?(?:@q[a-z0-9_.-]+)?$/i.test(value) &&
   !value.includes('..') &&
   !/^(?:sk-|xai-|AIza|gh[pousr]_|github_pat_|hf_|https?:|localhost:|\d+\.\d+\.\d+\.\d+|[a-z0-9.-]+\.[a-z]{2,}(?::\d+|\/))/i.test(value) &&
-  !/(?:^|[-_.:/])(?:cloud|remote|embeddings?|embed|rerank(?:er)?|whisper|tts|transcribe|audio|image|video|moderation)(?:$|[-_.:/])/i.test(value)
+  !NOT_LOCAL.test(value)
+// Today's choice of an Ollama model offers and runs more than discovery lists, hf.co/user/model:Q4 for one. So the
+// owner's own are held to the rule of a saved model.
+const ownOllamaName=value=>savedName(value) && !NOT_LOCAL.test(value)
 // What a paired machine's row may name, by the type of its route.
 const NAMES={api:savedName, local:localName, cli:listedName}
 const effortName=value=>typeof value==='string' && /^[a-z]{1,16}$/.test(value)
@@ -120,11 +125,12 @@ function localRecords(machine,found,before,now){
       return provider==='apple' ? [] : old.map(each=>
         ({...each, route:{...each.route, available:'no', reason:STOPPED}}))
     const prefix=(provider==='ollama' ? 'local' : provider)+':'
+    const named=provider==='ollama' ? ownOllamaName : localName
     const models=new Map()
     for(const row of rows){
       const model=provider==='apple' ? 'undisclosed'
         : typeof row.id==='string' && row.id.startsWith(prefix) ? row.id.slice(prefix.length) : null
-      if(model!==null && (model==='undisclosed' || localName(model)) && !models.has(model)) models.set(model,row)
+      if(model!==null && (model==='undisclosed' || named(model)) && !models.has(model)) models.set(model,row)
     }
     if(!models.size) return [detected(machine,provider,NO_MODEL,to)]
     return [...models].slice(0,MODELS).map(([model,row])=>record(machine,provider,{model, holds:['reasoning-only'],
