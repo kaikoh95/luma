@@ -320,6 +320,8 @@ export function createUsageView({names,own=()=>null}){
       increment(bucket,todayCounts(row))
     }
     for(const item of touched) foldWork(item)
+    // As today's meter, only a session that is here names a parent. A later row can make one here, so this comes last.
+    for(const item of out.sessions) if(!item.here) for(const work of item.work??[]) delete work.parentChatId
     out.timeline?.days.sort((a,b)=>a.date.localeCompare(b.date))
     out.sessions=out.sessions.sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0,250)
     out.estimated=(out.total.measured||0)<out.total.calls
