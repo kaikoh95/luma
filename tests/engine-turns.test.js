@@ -535,3 +535,23 @@ test('a use that was already asked for says so before its result',async()=>{
     assert.equal(sent.includes(inJson(repeatSentence)),repeated!==null)
   }
 })
+
+const unknownResult=extra=>({...resultOfStep('unknown'),problem:'unknown_outcome',...extra})
+
+test('a first use that answers unknown ends the turn with no further model call',async()=>{
+  const h=harness({script:[loadRead(),useRead()],onStep:()=>unknownResult()})
+  const end=await h.go()
+  assert.equal(h.seen.length,2)
+  assert.equal(h.steps.length,1)
+  assert.deepEqual([end.state,end.code,end.reply],['unknown','unknown_outcome',null])
+  assert.deepEqual(h.settled().map(call=>call.outcome),['answered','answered'])
+})
+
+test('a repeated use that answers unknown ends the turn with no further model call',async()=>{
+  let uses=0
+  const h=harness({script:[loadRead(),useRead(),useRead()],onStep:()=>uses++?unknownResult({repeated:{at:1}}):resultOfStep('done')})
+  const end=await h.go()
+  assert.equal(h.seen.length,3)
+  assert.equal(h.steps.length,2)
+  assert.deepEqual([end.state,end.code,end.reply],['unknown','unknown_outcome',null])
+})

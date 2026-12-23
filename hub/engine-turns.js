@@ -279,6 +279,8 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
             callId:spec.call,place,...review})
           tainted||=foreign(result.data)
           if(result.state==='waiting') return end('waiting',null)
+          // Nobody knows whether it happened, so no call may build on it. A reconcile takes the turn from here.
+          if(result.state==='unknown') return end('unknown',result.problem)
           // A machine run is the turn's answer: nothing is called about it.
           if(handOver) return ['done','reported'].includes(result.state)?end('done',null):end(result.state,result.problem)
           reach=result.data.reduce(narrowed,reach)
