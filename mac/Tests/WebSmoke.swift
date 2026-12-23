@@ -61,7 +61,7 @@ enum WebSmoke {
                         window.dispatchEvent(new Event("lumaSchedules"))
                         const schedules = document.querySelector("main").dataset.page === "schedules"
                         window.dispatchEvent(new Event("lumaHistory"))
-                        const clips = document.querySelector("main").dataset.page === "clipboard"
+                        const clips = !document.getElementById("la-clipboard").hidden
                         document.querySelector('button[data-do="clip-settings"]').click()
                         const optIn = document.getElementById("automatic-media")
                         return schedules && clips && !!optIn && !optIn.checked && optIn.disabled
