@@ -67,9 +67,9 @@ export function createLimits({clock,limits,newId}){
         const {settled,open}=view.used(key,since)
         return settled[name]+open[name]
       }))
-      // A child's reservation counts only its cards, so only that much of it is taken out again.
-      return total-sum(mine.filter(r=>(keys?keys.includes(r.actor):bound(r.actor)) && (r.parent===null || name==='raises'))
-        .map(r=>r[name]))
+      // A card that own raised stays raised. A child's reservation counts nothing else, so only others are taken out.
+      if(name==='raises') return total
+      return total-sum(mine.filter(r=>(keys?keys.includes(r.actor):bound(r.actor)) && r.parent===null).map(r=>r[name]))
     }
     const over=(name,figure,scopes)=>ask[name]>0 && scopes.some(keys=>used(keys,name)+ask[name]>figure)
 
@@ -91,8 +91,16 @@ export function createLimits({clock,limits,newId}){
       || over('localMs',limits.localOnly.dayMs,both)) return 'limit_reached'
 
     const drafts=keys=>keys.flatMap(key=>view.drafts(key))
-    if(ask.drafts>0 && both.some(keys=>drafts(keys).length+ask.drafts>limits.drafts.open)) return 'limit_reached'
-    const bytes=keys=>sum(drafts(keys).map(draft=>view.text(draft.patch)?.bytes??0))
+    // What open reservations hold for drafts that are not staged yet. Those of own and of a staged draft are left out.
+    const coming=(keys,name)=>{
+      const counted=[...mine,...drafts(keys).filter(draft=>draft.operation!==own)
+        .flatMap(draft=>view.reservations(draft.operation))]
+      return sum(keys.map(key=>view.used(key,since).open[name]))
+        -sum(counted.filter(r=>keys.includes(r.actor) && r.parent===null).map(r=>r[name]))
+    }
+    const count=keys=>drafts(keys).length+coming(keys,'drafts')
+    if(ask.drafts>0 && both.some(keys=>count(keys)+ask.drafts>limits.drafts.open)) return 'limit_reached'
+    const bytes=keys=>sum(drafts(keys).map(draft=>view.text(draft.patch)?.bytes??0))+coming(keys,'draftBytes')
     if(ask.draftBytes>0 && both.some(keys=>bytes(keys)+ask.draftBytes>limits.drafts.bytes)) return 'budget_reached'
     if(over('webBytes',limits.web.bytes,both)) return 'budget_reached'
     return null

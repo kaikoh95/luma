@@ -11,8 +11,13 @@ const usageKinds=['turn','retry','child','learning','provider']
 const routeOf={app:'direct',local:'direct',portal:'relay',device:'relay',paired:'relay',hosted:'hosted',bridge:'bridge',
   schedule:'none'}
 const opaque=value=>typeof value==='string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(value)
-// The last two labels of a host at most, which is never more than the registrable domain.
-const domain=value=>typeof value==='string' && /^[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})?$/.test(value)
+// The last two labels of a host at most, which is never more than the registrable domain, or an IP literal whole.
+const domain=value=>typeof value==='string' && (/^[A-Za-z0-9_-]{1,63}(\.[A-Za-z0-9_-]{1,63})?$/.test(value)
+  || /^((25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(25[0-5]|2[0-4]\d|1?\d?\d)$/.test(value)
+  || /^\[[0-9A-Fa-f.]*:[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*\]$/.test(value) && value.length<=47)
+// A host may end with the dot of the root, which a row does not keep.
+const rootless=row=>typeof row?.address?.domain==='string' && row.address.domain.endsWith('.')
+  ? {...row,address:{...row.address,domain:row.address.domain.slice(0,-1)}} : row
 const isObject=value=>value!==null && typeof value==='object' && !Array.isArray(value)
 
 // The path of the first field that is unknown or missing, else null.
@@ -59,8 +64,8 @@ const rowOf=({seq,at,kind,row})=>{
 
 export function createActivity({clock,secret}){
   return Object.freeze({
-    effect(row){ return checked('effect',row,wrongRow) },
-    read(row){ return checked('read',row,wrongRow) },
+    effect(row){ return checked('effect',rootless(row),wrongRow) },
+    read(row){ return checked('read',rootless(row),wrongRow) },
     usage(row){ return checked('usage',row,wrongUsage) },
     refused(view,{code,connection,door}){
       return written('refused',{connection,action:'none',target:'none',state:refusal(code).state,receipt:'none',route:routeOf[door],
