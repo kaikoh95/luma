@@ -549,8 +549,9 @@ export function createGate(parts){
     const dispatch=view.operation(step.operation??stored.operation)
     if(reported(view,run,step)){
       // Nothing to dispatch: the engine takes the stored report. A workflow goes on behind it and needs its place.
-      if(stored.action!=='automations.run') return {}
-      return place(view,requesterOf(dispatch,dispatch.admission),asks.dispatch,run.operation,stored.run)
+      if(run.kind!=='workflow') return {}
+      // One run place, as at a press.
+      return place(view,requesterOf(dispatch,dispatch.admission),{...NONE,runs:1},run.operation,stored.run)
     }
     const row=registry.action(dispatch.action), input=inputOf(view,dispatch)
     const requester=requesterOf(dispatch,dispatch.admission)
@@ -684,7 +685,7 @@ export function createGate(parts){
       return repeated(ctx,repeat,handoff.answeredAt)
     }
     if(['withdrawn','replaced'].includes(handoff.state) || input.digest!==handoff.digest) no('card_changed','press')
-    if(handoff.state==='expired' || handoff.expires<=clock.now()) no('expired','press')
+    if(handoff.state==='expired' || clock.now()>handoff.expires) no('expired','press')
 
     const known={operation:raised.operation,digest:raised.digest,keySha:raised.keySha,target:raised.target}
     if(['decline','discard'].includes(input.decision))
@@ -792,7 +793,7 @@ export function createGate(parts){
     if(!commit) return null
     const draftId=stored?inputOf(view,stored).draft:call.input?.draft
     const draft=view.draft(draftId)
-    if(!draft || draft.closed || draft.expires<=clock.now() || hadCard(view,draft.operation)) return null
+    if(!draft || draft.closed || clock.now()>draft.expires || hadCard(view,draft.operation)) return null
     // A card that cannot be made does not take the place of the refusal.
     try{ return draftRaise(view,draftId,access.rights(view,call.requester)) }
     catch(error){
