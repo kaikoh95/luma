@@ -3,7 +3,7 @@ import test from 'node:test'
 import {validateOutput,modules} from './baseline/record.js'
 import {noteFixtureNames,noteFixture} from './baseline/note-fixtures.js'
 import {fitsNoteDocument,longNoteSource,noteWireBytes} from '../web/note-lines.js'
-import {attemptsOfCells,cases,expectedText,judgeSave,plan,savesFrom,typingRows,typingSeries} from './baseline/notes.js'
+import {attemptsOfCells,cases,expectedText,isSaveRequest,onlyTheSave,judgeSave,plan,savesFrom,typingRows,typingSeries} from './baseline/notes.js'
 
 const saving='Saving…'
 const labels=[{at:0,text:'Saved'},{at:100,text:'Unsaved'},{at:200,text:saving},{at:500,text:'Saved'},
@@ -54,6 +54,24 @@ test('a save counts only when noteText equals the typed text, and a refused one 
   assert.equal(judgeSave({...sound,timedOut:true}),'overLimit')
   assert.equal(judgeSave({...sound,failed:true,noteText:'a'}),'refused')
   assert.equal(judgeSave({...sound,refused:1}),'refused')
+})
+
+test('the desktop save is its own request, not the list read that follows a state read',()=>{
+  const post=data=>({method:'POST',path:'/v1/organizer',body:JSON.stringify(data)})
+  assert.equal(isSaveRequest(post({op:'edit',kind:'notes',text:'a'})),true)
+  assert.equal(isSaveRequest(post({op:'create',kind:'notes',text:'a'})),true)
+  assert.equal(isSaveRequest(post({op:'list',notePage:0})),false)
+  assert.equal(isSaveRequest(post({op:'draft',id:'x'})),false)
+  assert.equal(isSaveRequest({method:'GET',path:'/v1/state',body:null}),false)
+})
+
+test('a portal window holds only the save when it is one sign-in read and one relay request',()=>{
+  const session={method:'GET',path:'/api/session'},relay={method:'POST',path:'/api/tasks'}
+  assert.equal(onlyTheSave([session,relay]),true)
+  assert.equal(onlyTheSave([session,relay,session,relay]),false)
+  assert.equal(onlyTheSave([session,relay,session]),false)
+  assert.equal(onlyTheSave([session,relay,{method:'GET',path:'/inter.woff2'}]),false)
+  assert.equal(onlyTheSave([]),false)
 })
 
 test('the expected text follows the keys at the caret',()=>{

@@ -105,6 +105,20 @@ export function judgeSave({failed,timedOut,refused,noteText,expected}){
   return 'sample'
 }
 
+// On the desktop page a save is its own POST. The library's list read that follows a state read is not.
+export function isSaveRequest({method,path,body}){
+  if(method!=='POST' || path!=='/v1/organizer') return false
+  const {op,kind}=JSON.parse(body)
+  return kind==='notes' && (op==='create' || op==='edit')
+}
+
+// A portal save is one sign-in read and one relay request. Its bodies are sealed, so a window counts only
+// when the page made nothing else in it.
+export function onlyTheSave(requests){
+  const made=requests.map(({method,path})=>method+' '+path).sort()
+  return made.join()==='GET /api/session,POST /api/tasks'
+}
+
 export function expectedText(text,at,keys){
   let before=text.slice(0,at)
   for(const key of keys){
@@ -116,17 +130,24 @@ export function expectedText(text,at,keys){
 
 // ---- In the page ----
 
-// Every key press with the browser's own time for it, the first frame painted after it and the time until the
-// page was free again. The labels of the save notice, and the browser's event timing as a check.
+// Every key press with the browser's own time for it. From the page's input event for that key, where the text
+// changes, the first frame painted after it and the time since the press until the page was free again: the
+// browser delivers a key's text apart from its keydown, and a frame can fall between them. The labels of the save notice, and the browser's event timing as a check.
 function instrument(){
   if(window.baselineNotes) return
   const log=window.baselineNotes={keys:[],labels:[],events:[]}
+  let typed
   addEventListener('keydown',event=>{
     if(['Meta','Control','Shift','Alt'].includes(event.key)) return
     const key={key:event.key,meta:event.metaKey||event.ctrlKey,down:performance.timeOrigin+event.timeStamp,
       painted:null,handler:null}
     log.keys.push(key)
-    const start=performance.now(),channel=new MessageChannel()
+    typed={key,start:performance.now()}
+  },true)
+  addEventListener('input',()=>{
+    if(!typed) return
+    const {key,start}=typed,channel=new MessageChannel()
+    typed=undefined
     channel.port1.onmessage=()=>{key.handler=performance.now()-start}
     channel.port2.postMessage(0)
     window.baselinePainted().then(at=>{key.painted=at})
@@ -306,9 +327,16 @@ async function saveCell(open,cell,count){
   const auto=cell.case==='save-auto'
   const values={},counted={overLimit:0,refused:0}
   const add=(measure,value)=>(values[measure]??=[]).push(value)
-  const posts=[]
-  const onRequest=request=>{if(request.method()==='POST') posts.push(request.postDataBuffer()?.length??0)}
+  const desktop=cell.surface==='desktop-web'
+  // Every request of the page that was under way at any time in the attempt's window.
+  const underWay=new Set
+  let inWindow=[],leftOut=0
+  const onRequest=request=>{underWay.add(request);inWindow.push(request)}
+  const onDone=request=>underWay.delete(request)
   page.on('request',onRequest)
+  page.on('requestfinished',onDone)
+  page.on('requestfailed',onDone)
+  const told=request=>({method:request.method(),path:new URL(request.url()).pathname,body:request.postData()})
   let text=open.text,at=open.at,started=-Infinity,discarded=0,outcome='complete'
   for(let i=0;i<count+WARMUP_SAVES;i++){
     if(cell.surface==='portal-web'){
@@ -317,7 +345,7 @@ async function saveCell(open,cell,count){
     }
     await traffic()
     await stage.marks()
-    posts.length=0
+    inWindow=[...underWay]
     const before=await read(page),[letter]=letters(i,1)
     started=now()
     await page.keyboard.press(letter)
@@ -359,17 +387,32 @@ async function saveCell(open,cell,count){
     add('save-round-trip-ms',save.end-save.start)
     add('save-total-ms',save.end-pressed)
     add('state-write-ms',writes)
-    add('save-payload-bytes',Math.max(0,...posts))
-    add('save-up-bytes',seen.page.bytesUp)
-    add('save-down-bytes',seen.page.bytesDown)
+    add('save-payload-bytes',Math.max(0,...inWindow.map(request=>request.postDataBuffer()?.length??0)))
+    // The desktop page's own requests are counted, the portal's wire bytes only of a window with nothing else in it.
+    if(desktop){
+      const own=inWindow.filter(request=>isSaveRequest(told(request)))
+      if(!own.length) leftOut++
+      else{
+        const sizes=await Promise.all(own.map(request=>request.sizes()))
+        add('save-up-bytes',sizes.reduce((sum,size)=>sum+size.requestHeadersSize+size.requestBodySize,0))
+        add('save-down-bytes',sizes.reduce((sum,size)=>sum+size.responseHeadersSize+size.responseBodySize,0))
+      }
+    }else if(onlyTheSave(inWindow.map(told))){
+      add('save-up-bytes',seen.page.bytesUp)
+      add('save-down-bytes',seen.page.bytesDown)
+    }else leftOut++
     add('state-bytes',stateBytes??(await stage.sizes()).stateBytes)
     add('state-writes',seen.coordinator.stateWrites)
     add('sign-in-reads',seen.page.signInReads)
   }
   page.off('request',onRequest)
+  page.off('requestfinished',onDone)
+  page.off('requestfailed',onDone)
   const measures=['save-round-trip-ms','save-total-ms','state-write-ms','save-payload-bytes','save-up-bytes',
     'save-down-bytes','state-bytes','state-writes','sign-in-reads',...(auto?['save-wait-ms']:[])]
-  return measures.map(measure=>oneSeries({...open.base,outcome},measure,values[measure]??[],{discarded,...counted}))
+  // A byte series says how many samples were left out as its harnessDrops.
+  return measures.map(measure=>oneSeries({...open.base,outcome},measure,values[measure]??[],
+    {discarded,...counted,harnessDrops:['save-up-bytes','save-down-bytes'].includes(measure)?leftOut:0}))
 }
 
 // One cell on one opening of the stage. attempts is Contract A's.

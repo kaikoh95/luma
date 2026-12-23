@@ -79,6 +79,62 @@ const cases={
     assert.ok(Math.abs(middle-100)<20,'keys went out '+middle+' ms apart')
   },
 
+  // The same block in the page's input event, where the text changes. And a key whose text comes well after its
+  // keydown: a frame painted in between is not the key's.
+  async 'block-input'(){
+    let split
+    const openBlocked=stageWith((wrapped,stage)=>{
+      wrapped.openNote=async i=>{
+        await stage.openNote(i)
+        await stage.page.locator('.ne-draft').evaluate(draft=>draft.addEventListener('input',()=>{
+          const end=performance.now()+60
+          while(performance.now()<end);
+        }))
+      }
+      wrapped.close=async()=>{
+        const {page}=stage,session=await page.context().newCDPSession(page)
+        const send=event=>session.send('Input.dispatchKeyEvent',{key:'q',code:'KeyQ',windowsVirtualKeyCode:81,...event})
+        await page.locator('.ne-rich').filter({visible:true}).focus()
+        await send({type:'rawKeyDown'})
+        await delay(300)
+        await send({type:'char',text:'q'})
+        await send({type:'keyUp'})
+        await page.evaluate(()=>window.baselinePainted())
+        split=await page.evaluate(()=>window.baselineNotes.keys.at(-1))
+        await stage.close()
+      }
+    })
+    const result=await measureCell(cell('typing-middle','desktop-web','none','note-1k'),{attempts:few,openStage:openBlocked})
+    for(const measure of ['key-to-paint-ms','key-handler-ms']){
+      const {samples}=of(result.series,measure)
+      assert.ok(Math.min(...samples)>=55,measure+' misses the block: '+Math.min(...samples))
+    }
+    assert.ok(split.painted-split.down>=300,'a frame before the text change counted: '+(split.painted-split.down))
+    assert.ok(split.handler>=300,'the handler ended before the text change: '+split.handler)
+  },
+
+  // Autosave differs from Cmd+S only by its pause: on the desktop page their bytes agree both ways.
+  async bytes(){
+    for(const fixture of ['note-1k','note-266k']){
+      const seen={}
+      for(const name of ['save-auto','save-shortcut']){
+        const result=await measureCell(cell(name,'desktop-web','none',fixture),{attempts:{...few,saves:8},openStage:stageWith()})
+        valid(result)
+        for(const measure of ['save-up-bytes','save-down-bytes']){
+          const series=of(result.series,measure)
+          assert.equal(series.samples.length,8,name+' '+fixture+' '+measure)
+          ;(seen[measure]??=[]).push(...series.samples)
+        }
+      }
+      for(const [measure,values] of Object.entries(seen)){
+        const spread=Math.max(...values)-Math.min(...values)
+        // The dates and versions in a save differ by a few bytes.
+        assert.ok(spread<200,fixture+' '+measure+' differs by '+spread)
+        console.log('  '+fixture+' '+measure+': '+Math.min(...values)+' to '+Math.max(...values))
+      }
+    }
+  },
+
   // A key during a save and a key during a state read get their labels. The desktop page reads its state
   // every few seconds. The portal page's longer pause starts again at each save, so typing there meets none.
   async overlap(){
