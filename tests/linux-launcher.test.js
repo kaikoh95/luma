@@ -66,7 +66,7 @@ for(const shell of ['/bin/sh','/bin/dash'].filter(shell=>shell==='/bin/sh' || ex
     const [args,folder,mask,options,path,pid,...more]=calls
     // The same process ID shows that the launcher replaced itself and did not start a child.
     assert.deepEqual({args,folder,mask:parseInt(mask,8),options,path,pid:+pid,more},
-      {args:'2 hub/server.js --open',folder:join(root,'coordinator'),mask:0o077,options:'',path:'',pid:out.pid,more:[]})
+      {args:'3 --disable-sigusr1 hub/server.js --open',folder:join(root,'coordinator'),mask:0o077,options:'',path:'',pid:out.pid,more:[]})
   })
 
   test(shell+' launcher leaves any other failure of the bundled Node as it is',{skip},t=>{
@@ -74,7 +74,7 @@ for(const shell of ['/bin/sh','/bin/dash'].filter(shell=>shell==='/bin/sh' || ex
     assert.equal(out.status,1,out.stderr)
     assert.equal(out.stderr,glibc+'\n')
     assert.equal(out.stdout,'')
-    assert.equal(calls.at(-1),'hub/server.js --open')
+    assert.equal(calls.at(-1),'--disable-sigusr1 hub/server.js --open')
   })
 
   test(shell+' launcher adds nothing when a signal ends the bundled Node',{skip},t=>{
