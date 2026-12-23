@@ -56,8 +56,17 @@ const json=value=>({kind:'json',value})
 const decision=(tool,answer='',input={})=>json({tool,input:JSON.stringify(input),answer})
 // one chat turn on the agent route
 const readLines=[decision('finish','QA leads to Release when it passed.')]
-// the preview of the change. The person's client writes it
-const preview=[json({text:'Security review now stands between QA and Release.'})]
+// The preview: the whole note as it stands after the change. The new node goes between the two ends, the first half
+// keeps the edge's ID and label, and the other half is <node id>-edge with no label (Contract R). The person's client
+// writes it
+function changed([op]){
+  const [delivery,...others]=note.body.diagrams,split=delivery.edges.find(edge=>edge.id===op.edge)
+  const after={...delivery,nodes:[...delivery.nodes,op.node],
+    edges:[...delivery.edges.map(edge=>edge===split?{...edge,to:op.node.id}:edge),
+      {id:op.node.id+'-edge',from:op.node.id,to:split.to,label:''}]}
+  return {kind:'note',note:note.id,title:note.title,text:note.body.text,diagrams:[after,...others]}
+}
+const preview=[changed(change.changes)]
 // the planner calls around the run
 const planner=[decision('native.run'),decision('finish','The release checks passed.')]
 // the one review that today's agent route raises for the owner
