@@ -162,9 +162,12 @@ export function createContract({engine,parts,ports}){
     if(refused) return refused
     if(since!==null && !Number.isFinite(since)) return refuse(call,'invalid_input','since')
     const {view}=journal
-    const actor=parts.access.may(requester,'configure')?null:actorKey(requester)
+    // Over a bridge only the run whose bridge it is, which are the operations that inspect answers for there.
+    const ofRun=requester.kind==='run'
+    const actor=ofRun || parts.access.may(requester,'configure')?null:actorKey(requester)
     const lengths=[]
-    const data=view.recent(actor,since).filter(op=>op.account===requester.account.id).map(op=>{
+    const mine=op=>op.account===requester.account.id && (!ofRun || op.run===requester.id)
+    const data=view.recent(actor,since).filter(mine).map(op=>{
       const text=includeText?view.text(op.input)?.text:null
       lengths.push(text?.length??0)
       return item('operation',LUMA,op.at,{action:op.action,state:standing(view,op),input:text?JSON.parse(text):null},
@@ -269,6 +272,8 @@ export function createContract({engine,parts,ports}){
     fault??=isWait(wait) && wait<=MOST?null:'wait'
     if(fault) return invalid(call,fault)
     if(since!==undefined) return status(call)
+    // A handoff stands alone: beside another name its card would be that of something else than what was judged.
+    if(input.handoff!=null && [input.operation,input.key,input.run].some(named=>named!=null)) return invalid(call,'handoff')
 
     const {view}=journal
     const named=operationOf(view,call,input)
