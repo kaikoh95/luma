@@ -74,6 +74,8 @@ const CAUSES={
   ...Object.fromEntries(NAMES.flatMap(name=>Object.entries(FIELDS).map(([field,why])=>[`${name}:${field}`,why]))),
   ...WORDS,
   'product-files:p50':'The engine is one module for each part, so that each has one owner.',
+  'product-lines:p50':'The engine brings its own journal, gate, cards, limits, connections and doors, which today\'s '+
+    'paths do not have. Both lists of files are named by hand (compare.js).',
   // Split by a probe of 40 attempts on 24 December 2026: the time is not the reading of the journal.
   'resume-ms:none:small:p95':'Recovery makes one flushed write, the end of the run that was open: 5.0 of 6.7 ms at '+
     'p50, with the flush of flush.json. Opening the store takes 0.1 ms, building the view 0.1 ms and the rest 1.6 ms. '+
