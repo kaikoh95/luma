@@ -674,7 +674,8 @@ export function createGate(parts){
   }
 
   // The run place for a workflow or a turn that a reconcile left blocked, and for a workflow that goes on from a
-  // person's step, the last that it opened. Each gave its place back and nothing is dispatched. Else null.
+  // person's step, the last that it opened, blocked with busy. Each gave its place back and nothing is dispatched.
+  // Else null: a place that nothing goes on with would never come back.
   function placeBack(view,stored){
     const run=view.run(stored.run), steps=view.steps(stored.run)
     if(run.state!=='blocked' || holds(view,stored.run)) return null
@@ -682,7 +683,7 @@ export function createGate(parts){
       (run.kind==='turn'?!turnEnded(steps):run.kind==='workflow' && !steps.some(stalled))
     const last=steps.at(-1)
     const asked=run.kind==='workflow' && last?.action==='person.step' &&
-      (['running','done'].includes(last.state) || (last.state==='blocked' && last.reason==='busy'))
+      last.state==='blocked' && last.reason==='busy'
     if(!settled && !asked) return null
     const own=view.operation(run.operation)
     return place(view,requesterOf(own,own.admission),{...NONE,runs:1},run.operation,stored.run)
