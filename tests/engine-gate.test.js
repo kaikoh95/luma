@@ -1106,3 +1106,67 @@ test('a moved reference stops the press of a start card, and never that of a pro
   const approved=await check(w,press(w,prompt))
   assert.equal(approved.ok,true,JSON.stringify(approved))
 })
+
+// A launch of one step as the journal keeps it, settled with an outcome.
+const launched=(c,r,index,outcome,w)=>{
+  const at=w.ports.clock.now(), actor=ref(c.requester)
+  const headed={...head(c,r),step:index}
+  return [{type:'launch.intended',...headed,attempt:1,label:null,launch:{v:1,operation:r.operation,run:c.run,step:index,
+    machine:MACHINE,provider:'synthetic',connection:'p-1',action:'tasks.run',version:1,digest:r.digest,target:r.target,
+    workspace:WORKSPACE,requester:actor,actor,goal:'text_goal',model:'m',effort:null,mode:'default',permission:'default',routeRevision:'r1',
+    epoch:1,deadline:at+DAY,lostContactMs:1000,inputs:[],continuity:null,budget:{calls:1,wallMs:1,outputBytes:1,hold:'none'},
+    needsApprover:false,approver:null,bridge:'none',resultTo:{chat:'chat_1',turn:null}}},
+    {type:'launch.settled',...headed,report:null,files:[],usage:null,receipt:{v:1,id:'rcpt_'+r.operation.slice(3),
+      operation:r.operation,action:'tasks.run',version:1,digest:r.digest,epoch:1,attempt:1,outcome,at,run:c.run,step:index,proof:null,revision:null,target:r.target,
+      executor:{kind:'machine',machine:MACHINE},evidence:null,approver:null,requester:actor}}]
+}
+const resumed=(w,operation)=>call(w,{entry:'continue',action:null,input:null,key:null,ask:null,run:null,operation})
+const reserved=r=>r.entries.filter(e=>e.type==='limit.reserved')
+const stalled=(c,r,index)=>[{type:'state',...head(c,r),of:index,from:'running',to:'blocked',reason:'machine_offline'},
+  {type:'state',...head(c,r),of:'run',from:'running',to:'blocked',reason:'machine_offline'}]
+
+test('a continue takes the report of a launch that has one, and dispatches nothing',async()=>{
+  for(const [requester,outcome] of [[OWNER,'reported'],[AGENT,'reported'],[AGENT,'failed']]){
+    const w=world(), c=call(w,{requester,...referred()}), r=await admit(w,c)
+    const where=requester.kind+' '+outcome
+    await write(w,[...launched(c,r,0,outcome,w),...stalled(c,r,0)])
+    // What would stop a new attempt does not stop this.
+    w.d.set('products.item',(view,{kind,id})=>({kind,id,revision:2,body:{text:'x'}}))
+    const next=await check(w,resumed(w,r.operation))
+    assert.equal(next.ok,true,where+JSON.stringify(next))
+    assert.equal(next.needs,'none',where)
+    assert.equal(next.raise,null,where)
+    assert.deepEqual(reserved(next),[],where)
+  }
+  const w=world(), c=call(w,task()), r=await admit(w,c)
+  await write(w,[...launched(c,r,0,'stopped',w),...stalled(c,r,0)])
+  assert.equal(reserved(await check(w,resumed(w,r.operation))).length,1,'a stopped launch allows a new attempt')
+})
+
+test('a workflow whose step has reported holds one run place for what comes next',async()=>{
+  const w=world()
+  const flow=call(w,{action:'automations.run',input:{automation:'auto_1',revision:1},ask:asks.dispatch})
+  const whole=await admit(w,flow,{kind:'workflow'})
+  const stage=stepCall(w,{requester:OWNER,run:flow.run},task())
+  const step=await check(w,stage)
+  assert.equal(step.ok,true,JSON.stringify(step))
+  await write(w,[...step.entries.map(e=>({...head(stage,step),step:1,...e})),stepOpened(stage,step,'tasks.run',1)],step.changes)
+  await write(w,[...launched(stage,step,1,'reported',w),...stalled(stage,step,1),
+    ...[whole,step].filter(held=>held.reservation).map(held=>({type:'limit.settled',...head(flow,whole),
+      reservation:held.reservation,used:null,bound:true}))])
+  const next=await check(w,resumed(w,whole.operation))
+  assert.equal(next.ok,true,JSON.stringify(next))
+  assert.equal(next.needs,'none')
+  assert.equal(next.raise,null)
+  assert.deepEqual(reserved(next).map(e=>[e.runs,e.operation]),[[1,whole.operation]])
+})
+
+test('a moved reference stops the press of every card that the gate makes again',async()=>{
+  const w=world()
+  w.d.set('products.precheck',{ok:false,code:'ambiguous',place:'query',candidates:[{kind:'note',value:'one'}]})
+  const c=call(w,{requester:AGENT,...referred()}), r=await admit(w,c)
+  assert.equal(r.raise.control,'choose')
+  const choose=await raise(w,c,r)
+  w.d.set('products.item',(view,{kind,id})=>({kind,id,revision:2,body:{text:'x'}}))
+  refused(await check(w,press(w,choose,{decision:'choose',choice:'one'})),'stale_revision','choice card','5')
+})
