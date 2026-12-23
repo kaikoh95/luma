@@ -385,6 +385,20 @@ export function createGate(parts){
     return made
   })
 
+  // No replay within a turn: the newest operation of this turn that asked for the same and may have had its effect.
+  // One that was denied, or that is over with no intent in the journal, is known to have had none.
+  function askedInTurn(view,runId,action,digest){
+    const run=view.run(runId)
+    if(!run || view.operation(run.operation)?.action!=='luma.ask') return null
+    return run.operations.map(id=>view.operation(id)).findLast(earlier=>{
+      if(earlier.action!==action || earlier.digest!==digest) return false
+      const step=stepState(view,earlier)
+      if(step?.state==='denied') return false
+      const goesOn=['running','waiting'].includes(step?.state) || (step?.state==='blocked' && !step.reason)
+      return goesOn || view.intents(earlier.operation).length>0
+    })??null
+  }
+
   // ---------------------------------------------------------------- 'admit', and a bridge call at 'arrive'
   function admit(ctx){
     const {view,call}=ctx
@@ -447,6 +461,8 @@ export function createGate(parts){
       const seen=operations.repeatOf(view,{operation,digest,action:row,version:row.version,chat:call.chat})
       if(!seen.ok) no(seen.code,'5')
       if(seen.repeat) return repeated(ctx,seen.repeat,seen.at)
+      const first=origin?.[0]==='step' && row.effect!=='read' && askedInTurn(view,call.run,row.id,digest)
+      if(first) return repeated(ctx,first.operation,first.at)
     }
 
     let saveWaits=false
