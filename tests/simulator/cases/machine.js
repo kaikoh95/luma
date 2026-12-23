@@ -147,10 +147,11 @@ export const cases=Object.keys(EXPECT).map(name=>Object.freeze({name,fixtureSha,
 const entriesOf=world=>world.store.bytes().toString().split('\n').filter(Boolean)
   .flatMap(line=>JSON.parse(line).entries)
 
-// The real clock, with an end. An engine that a restart left behind still holds its timers, the longest one for
+// The real clock, started at the fixture's time, because a provider's prompt expires at a fixed moment. It has an
+// end: an engine that a restart left behind still holds its timers, the longest one for
 // the days that a card or a draft lasts, and nothing closes it: the file would never end.
 function endingClock(){
-  const real=realClock(), over=new AbortController()
+  const real=realClock().skew(fixture.at-Date.now()), over=new AbortController()
   const clock={
     now:real.now, skew:real.skew,
     sleep:(ms,signal)=>new Promise(resolve=>{

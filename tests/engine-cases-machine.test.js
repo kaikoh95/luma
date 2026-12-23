@@ -99,6 +99,14 @@ test('with a flush of 200 ms the added time rises by about 200 for each flush th
   assert.ok(rise>900 && rise<1300,`added rose by ${rise} ms`)
 })
 
+test("on the real clock the provider's prompt is still open when it arrives",async t=>{
+  for(const [name,problem] of [['machine-run-prompt-denied','declined'],['machine-run-prompt-expired','expired']]){
+    const played=await run(t,name,'app',{clock:'real'})
+    assert.deepEqual(played.cards.map(card=>card.class),['start','provider-prompt'],name)
+    assert.equal(played.result.problem,problem,name)
+  }
+})
+
 test('the saved workflow runs on two machines with two providers',async t=>{
   for(const requester of SURFACES){
     const played=await run(t,'machine-run-workflow',requester)
