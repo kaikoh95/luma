@@ -8,6 +8,9 @@ import { openJournal } from '../hub/engine-journal.js'
 import { linearScheduler } from '../hub/engine-workflow.js'
 import { createStore } from './simulator/store.js'
 import { doubles, sameShape } from './simulator/doubles.js'
+import * as surfaces from './simulator/surfaces.js'
+import { forEngine } from './simulator/fixture-scripts.js'
+import { answered, createWorld } from './simulator/world.js'
 
 const { limits, moves, asks } = contract
 const scheduler = linearScheduler()
@@ -428,4 +431,56 @@ test('a run goes on with the steps it was opened with', async () => {
 
 test('the real part has the shape of its stand-in (sameShape)', () => {
   assert.deepEqual(sameShape(linearScheduler(), 'scheduler'), [])
+})
+
+// Over the real parts. A report that names a password blocks the run at the step behind the person's, with no fault:
+// there is nothing to go on with, so the owner's continue may take no run place for it.
+test('a continue of a workflow blocked for its input behind a person\'s step reserves nothing', async () => {
+  const fixture = structuredClone(forEngine('machine-run-workflow', 'agent'))
+  fixture.faults = []
+  fixture.provider = [1, 2].map(nth => ({ ...structuredClone(fixture.provider[0]),
+    for: { ...fixture.provider[0].for, nth } }))
+  for (const line of fixture.provider) {
+    for (const event of line.events) if (event.type === 'report') event.text = 'Built. The password form works.'
+  }
+  fixture.model = [{ for: { purpose: 'reasoning-only', case: 'x', nth: 1 }, answer: 'reply', text: 'Nothing new.', use: [],
+    deltas: ['Nothing new.'], kept: false, retryAfter: null, ms: 400,
+    usage: { input: 900, cacheRead: 0, cacheWrite: 0, output: 40, reasoning: 0, source: 'provider' } }]
+  const world = await createWorld({ fixture })
+  const { contract, stamp, toolCall, clock } = world, deps = { contract, stamp, toolCall, clock }
+  const app = surfaces.app({ channel: {}, ...deps }), atlas = surfaces.agent({ ...deps, label: 'atlas' })
+  // A restart makes a new journal, so the view is asked for each time.
+  const view = () => world.parts.journal.view
+  const runOf = operation => view().run(view().operation(operation).run)
+  const held = run => run.operations.flatMap(operation => view().reservations(operation))
+  // The owner approves each card and answers the person's step, until nothing moves.
+  const follow = async operation => {
+    for (let turn = 0; turn < 300 && ['running', 'waiting'].includes(runOf(operation).state); turn++) {
+      const [card] = await app.waiting()
+      if (card) {
+        const run = view().operation(view().handoff(card.handoff).operation).run
+        const person = view().steps(run).at(-1)?.action === 'person.step'
+        await answered(clock, app.press({ handoff: card.handoff,
+          ...(person ? { decision: 'answer', text: 'Yes.' } : { decision: 'approve' }) }))
+      }
+      await new Promise(resolve => setImmediate(resolve))
+      await clock.advance(200)
+    }
+    return runOf(operation)
+  }
+  const blocked = []
+  const { action, input } = fixture.request
+  for (const nth of [1, 2]) {
+    const operation = (await answered(clock, atlas.command({ action, input }))).ids.operation
+    const run = await follow(operation)
+    assert.deepEqual([run.state, run.reason], ['blocked', 'invalid_input'], 'workflow ' + nth)
+    await answered(clock, app.continue({ operation }))
+    assert.deepEqual(held(runOf(operation)), [], 'continue ' + nth)
+    blocked.push(operation)
+  }
+  await answered(clock, world.restart({ crash: true }))
+  for (const operation of blocked) assert.deepEqual(held(runOf(operation)), [], 'after a restart')
+  const asked = (await answered(clock, atlas.ask({ text: 'What is new?' }))).ids.operation
+  assert.equal((await follow(asked)).state, 'done')
+  await world.close()
 })
