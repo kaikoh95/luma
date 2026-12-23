@@ -3,7 +3,7 @@
 // is judged by a reader that this checkout has changed.
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { cp, lstat, mkdir, open, readFile, readdir, rm, writeFile } from 'node:fs/promises'
-import { isAbsolute, join, relative } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { openStore } from './engine-store.js'
 import { item } from './note-item.js'
 import { readBundle, writeBundle } from './workspace-bundle.js'
@@ -176,24 +176,28 @@ function removedAtStart (source, control, importers) {
   })
 }
 
-// Each thing of the source is a row, is named in unresolved, or has come back.
-function unnamed ({source, back, importers, got, unresolved}) {
+// Each thing of the source is a row, is named in unresolved, or has come back, which only what write gave can do.
+// A key in asis was left in today's folder, which says nothing of the new store.
+function unnamed ({source, back, importers, got, gave, unresolved}) {
   const places=[]
   for(const importer of importers){
     const rows=new Set(got.get(importer.name).rows.map(row=>row.id))
+    const {data=new Set(), asis=new Set()}=gave.get(importer.name)??{}
     for(const key of new Set([...importer.keys, ...Object.keys(importer.parts??{})])){
       const value=source.data[key]
       if(value===undefined) continue
+      const named = place => unresolved.some(entry=>entry.place===place || entry.place.startsWith(place+'/'))
+      const miss = id => places.push({class:importer.name, table:key, id, what:'not_named'})
       const lists=Array.isArray(value) ? [['', value]] :
         isObject(value) && Object.values(value).every(Array.isArray) ? Object.entries(value) : null
-      // A class with no way back has its keys untouched in the copy, so nothing there counts as come back.
-      const returned=importer.write ? back.data[key] : undefined
+      const returned=data.has(key) || Object.hasOwn(importer.parts??{}, key) && !asis.has(key) ? back.data[key] : undefined
       if(!lists){
         const same=importer.parts?.[key] ?
-          importer.parts[key].every(field=>canonical(value?.[field]??null)===canonical(returned?.[field]??null)) :
+          returned!==undefined &&
+            importer.parts[key].every(field=>canonical(value?.[field]??null)===canonical(returned?.[field]??null)) :
           returned!==undefined && canonical(value)===canonical(returned)
-        if(!same && !rows.size && !unresolved.some(entry=>entry.place.startsWith('luma.json/'+key)))
-          places.push({class:importer.name, table:key, id:null, what:'not_named'})
+        // A class with no way back gives nothing: its rows are all there is to go by.
+        if(!same && !named('luma.json/'+key) && !(!importer.write && rows.size)) miss(null)
         continue
       }
       const there=itemsOf(returned)
@@ -202,7 +206,7 @@ function unnamed ({source, back, importers, got, unresolved}) {
         const id=row?.id??row?.turnId??null
         if(rows.has(id) || there?.has(id) || unresolved.some(entry=>entry.place===place || id!==null && entry.id===id))
           continue
-        places.push({class:importer.name, table:key, id, what:'not_named'})
+        miss(id)
       }
     }
   }
@@ -294,18 +298,29 @@ export async function proveMigration ({importers, from, scratch, today}) {
     const noWayBack = missing => importers.filter(missing)
       .map(importer=>({class:importer.name, table:null, id:null, what:'no_way_back'}))
     // What the way back of each class could not write is that class's.
-    const lost=[]
+    const lost=[], gave=new Map()
     const writers=importers.map(importer=>importer.write && {...importer, write:async args=>{
       const out=await importer.write(args)
       lost.push(...out.unresolved.map(entry=>({class:importer.name, ...entry})))
+      const asis=new Set(out.asis??[])
+      gave.set(importer.name, {asis, data:new Set(Object.keys(out.data).filter(key=>!asis.has(key)))})
       return out
     }}||importer)
 
     const control=await started('control', [], [])
     const back=await started('back', (await store.snapshot()).items, writers)
     const readUnresolved=read.unresolved.map(entry=>({class:classOf.get(entry)??null, ...entry}))
+    // Only what read could not take in may be missing: it never left today's form. That is what it made no row of,
+    // a second row under one ID, and a file that the source lacks or holds damaged. What write names besides is lost.
+    const taken=new Set(read.rows.map(row=>row.id))
+    const holds=new Set([...source.files.keys()].map(path=>path.split('/').at(-1)))
+    const excused=readUnresolved.filter(({id, code})=>!taken.has(id) || code==='key_reused' ||
+      code==='invalid_input' && holds.has(id) || code==='not_found' && !holds.has(id))
     const second=[...noWayBack(importer=>!importer.write),
-      ...differences({control, back, source, importers, unresolved:[...readUnresolved, ...back.unresolved]})]
+      ...differences({control, back, source, importers, unresolved:excused})]
+    const told=new Set([...excused, ...second].map(entry=>entry.id))
+    second.push(...lost.filter(entry=>!told.has(entry.id))
+      .map(({class:of, table, id})=>({class:of, table, id, what:'not_written'})))
     const unresolved=[...new Map([...readUnresolved, ...lost].map(entry=>[JSON.stringify(entry), entry])).values()]
 
     const changed=[]
@@ -326,17 +341,22 @@ export async function proveMigration ({importers, from, scratch, today}) {
       return null
     }
     let removedText=''
+    const holdsItems = (folder, list) => list.some(key=>itemsOf(folder.data[key])?.size)
     for(const {importer, edited, added, removed} of changed){
       const own=[...importer.keys, ...Object.keys(importer.parts??{})]
       const moved=own.filter(key=>canonical(control.data[key]??null)!==canonical(after.data[key]??null))
       const miss = (id, what) => third.push({class:importer.name, table:null, id, what})
+      // Only a class with no item of today's form may show a change by its keys alone.
+      const byKeys=moved.length && !holdsItems(control, own) && !holdsItems(after, own)
       for(const [id, what] of [[edited, 'edit_lost'], [added, 'added_lost']]){
         if(id===null) continue
         const was=find(control, id), is=find(after, id)
         items.add(id)
-        if(was || is){
+        // A new item has to be there. An edited one may be no item of today's form, and then its keys show it.
+        if(what==='added_lost'){ if(!is) miss(id, what) }
+        else if(was || is){
           if(!is || was && version(was.key, was.entry)===version(is.key, is.entry)) miss(id, what)
-        } else if(moved.length) moved.forEach(key=>keys.add(key))
+        } else if(byKeys) moved.forEach(key=>keys.add(key))
         else miss(id, what)
       }
       if(removed!==null){
@@ -344,7 +364,7 @@ export async function proveMigration ({importers, from, scratch, today}) {
         const was=find(control, removed)
         if(find(after, removed)) miss(removed, 'deleted_came_back')
         else if(was) removedText+=canonical(was.entry.row)
-        else if(moved.length) moved.forEach(key=>keys.add(key))
+        else if(byKeys) moved.forEach(key=>keys.add(key))
         else miss(removed, 'delete_lost')
       }
     }
@@ -352,11 +372,11 @@ export async function proveMigration ({importers, from, scratch, today}) {
     const remaining=canonical(after.data)
     third.push(...noWayBack(importer=>!importer.write || !importer.change),
       ...differences({control, back:after, source, importers, items, keys,
-        unresolved:[...readUnresolved, ...after.unresolved],
+        unresolved:excused,
         gone:id=>removedText.includes(id) && !remaining.includes(id)}))
 
     const removed=removedAtStart(source, control, importers)
-    const fourth=unnamed({source, back, importers, got, unresolved:read.unresolved})
+    const fourth=unnamed({source, back, importers, got, gave, unresolved:read.unresolved})
     const proofs=[
       {name:'read-back', ok:!first.length, places:first},
       {name:'way-back', ok:!second.length, places:[...second, ...removed]},

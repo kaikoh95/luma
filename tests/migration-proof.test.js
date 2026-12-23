@@ -242,3 +242,102 @@ test('a class whose change gives changes [] and three nulls passes proof 3 by wh
   assert.equal(bad.ok, false)
   assert.deepEqual(losses(bad, 'after-writes'), [{class:'usage', table:'usage', id:null, what:'key_differs'}])
 })
+
+test('a new item that is in neither folder fails proof 3, also when another key of its class differs', async t => {
+  const {root, from, data}=await profile(t)
+  const old=new Set([...data.notes, ...Object.values(data.memberNotes).flat()].map(note=>note.id))
+  // A way back that leaves out every note the source did not have.
+  const deaf=broken({write:written(out=>({...out,
+    data:{...out.data, notes:out.data.notes.filter(note=>old.has(note.id))}}))})
+  // A change that names a new item and never writes it.
+  const never='0badc0de-0000-4000-8000-000000000001'
+  const silent=broken({change:args=>({...notes.change(args), added:never})})
+  // And one that names a deletion of what never stood there.
+  const hollow=broken({change:args=>({...notes.change(args), removed:never})})
+  for(const [name, importer, what] of [['deaf', deaf, 'added_lost'], ['silent', silent, 'added_lost'],
+    ['hollow', hollow, 'delete_lost']]){
+    const result=await prove(root, from, [importer], name)
+    assert.equal(result.ok, false, name)
+    assert.ok(losses(result, 'after-writes').some(place=>place.class==='notes' && place.what===what), name)
+  }
+})
+
+test('an item that read took in and write cannot give back fails proof 2, whatever unresolved names', async t => {
+  const {root, from}=await profile(t)
+  const names = (table, id) => ({table, id, place:'notes/'+id, code:'unsupported'})
+  const note=broken({write:written(out=>({...out, data:{...out.data, memberNotes:undefined},
+    unresolved:[...out.unresolved, names('notes', ids.members)]}))})
+  // The copy keeps the file of a name that stands in unresolved, so only the name tells of this loss.
+  const file=broken({write:written(out=>({...out, files:out.files.filter(entry=>!entry.path.endsWith(ids.attached)),
+    unresolved:[...out.unresolved, names('media', ids.attached)]}))})
+  for(const [name, importer, id] of [['note', note, ids.members], ['file', file, ids.attached]]){
+    const result=await prove(root, from, [importer], name)
+    assert.equal(result.ok, false, name)
+    assert.ok(losses(result, 'way-back').some(place=>place.class==='notes' && place.id===id), name)
+    assert.ok(result.unresolved.some(entry=>entry.id===id), name)
+  }
+})
+
+test('a note that read made a row of is not excused by a name that read gave it, and a recording whose bytes never reached the store fails proof 2', async t => {
+  const {root, from}=await profile(t)
+  const named=(table, id, code)=>({table, id, place:'luma.json/notes/0', code})
+  const half=broken({
+    read:async args=>{
+      const got=await notes.read(args)
+      return {...got, unresolved:[...got.unresolved, named('notes', ids.diagram, 'unsupported')]}
+    },
+    write:written(out=>({...out, data:{...out.data, notes:out.data.notes.filter(note=>note.id!==ids.diagram)}}))})
+  const mute=broken({read:async args=>{
+    const got=await notes.read(args)
+    return {...got, files:got.files.filter(file=>file.file!==ids.recording),
+      rows:got.rows.map(row=>row.id!==ids.recording?row:
+        {...row, text:JSON.stringify({...JSON.parse(row.text), body:{...JSON.parse(row.text).body, pieces:0}})}),
+      unresolved:[...got.unresolved, named('media', ids.recording, 'not_found')]}
+  }})
+  for(const [name, importer, id] of [['half', half, ids.diagram], ['mute', mute, ids.recording]]){
+    const result=await prove(root, from, [importer], name)
+    assert.equal(proof(result, 'way-back').ok, false, name)
+    assert.ok(losses(result, 'way-back').some(place=>place.id===id), name)
+  }
+})
+
+test('a file that was already missing or damaged in the source stays excused', async t => {
+  const {root, from}=await profile(t)
+  const path=id=>join(from, 'attachments', 'notes', id)
+  await rm(path(ids.attached))
+  await rm(path(ids.oldTranscript))
+  await writeFile(path(ids.dropped), 'Other bytes than the note names.')
+  const result=await prove(root, from, [notes])
+  assert.equal(result.ok, true, JSON.stringify(result.proofs))
+})
+
+test('a claimed key that is neither read, written nor named fails proof 4', async t => {
+  const {root, from}=await small(t, {usage:{a:1}, madeLimits:{a:2}, madeList:[{id:'made-up'}], devices:[], jobs:[], notes:[],
+    timers:[], profile:{name:'Sample Owner', intelligence:true}, network:null})
+  const forgetful={name:'usage', keys:['usage','madeLimits','madeList'], folders:[], read:async({data})=>({
+    rows:[{table:'texts', id:'text_usage', revision:0, text:JSON.stringify({id:'text_usage', accounts:data.usage})}],
+    files:[], unresolved:[]}),
+    write:()=>({data:{usage:{a:1}}, files:[], unresolved:[]}),
+    change:()=>({changes:[], edited:null, added:null, removed:null})}
+  const result=await prove(root, from, [forgetful])
+  assert.deepEqual(losses(result, 'unresolved').map(place=>place.table), ['madeLimits', 'madeList'])
+})
+
+test('a key in asis that read made no row of fails proof 4 as not_named, and passes once read names a place at or below it', async t => {
+  const {root, from}=await small(t, {usage:{a:1}, madeLimits:{a:2}, devices:[], jobs:[], notes:[], timers:[],
+    profile:{name:'Sample Owner', intelligence:true}, network:null})
+  const leaves={name:'usage', keys:['usage','madeLimits'], folders:[], read:async({data})=>({
+    rows:[{table:'texts', id:'text_usage', revision:0, text:JSON.stringify({id:'text_usage', accounts:data.usage})}],
+    files:[], unresolved:[]}),
+    write:()=>({data:{usage:{a:1}}, files:[], unresolved:[], asis:['madeLimits']}),
+    change:()=>({changes:[], edited:null, added:null, removed:null})}
+  const silent=await prove(root, from, [leaves], 'silent')
+  assert.deepEqual(losses(silent, 'unresolved'), [{class:'usage', table:'madeLimits', id:null, what:'not_named'}])
+
+  for(const [name, place] of [['at', 'luma.json/madeLimits'], ['below', 'luma.json/madeLimits/a']]){
+    const tells={...leaves, read:async args=>({...await leaves.read(args),
+      unresolved:[{table:'luma', id:null, place, code:'not_carried'}]})}
+    const result=await prove(root, from, [tells], name)
+    assert.equal(result.ok, true, name+' '+JSON.stringify(result.proofs))
+  }
+})
