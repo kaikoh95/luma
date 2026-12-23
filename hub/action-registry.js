@@ -159,7 +159,7 @@ export const toolRows=deepFreeze([
   row('media.read','Read media','Read the transcript of a recording by range.',
     {media:id,from:position,to:position},['media'],{scope:'media:read',target:'media',door:LOCAL}),
   keyed('web.read','Read a web page','Read one public page. An address with a query is refused.',
-    {address:chars(495)},['address'],{version:2,scope:'web:read',target:'address',review:PRESS,timeoutMs:30000,freeText:['address']}),
+    {address:chars(495)},['address'],{version:3,scope:'web:read',target:'address',review:PRESS,timeoutMs:30000,freeText:['address']}),
 
   row('automations.list','List workflows','List workflows, goals and schedules.',{cursor},[],automation('automation:read')),
   row('automations.read','Read a workflow','Read one workflow, goal or schedule.',
@@ -204,12 +204,16 @@ const patchOps=input=>{
   }
   return null
 }
-// Read from the text, because a URL parser drops an empty query and a default port. An address with no
-// scheme://host cannot be judged and is refused too.
+// A person approves the address that the card shows, so the text and what a URL parser finds must agree. A
+// parser drops an empty query, a default port, tabs and extra slashes, so both are judged.
 const plainAddress=({address})=>{
   if(address===undefined) return null
-  const host=/^[a-z][a-z0-9+.-]*:\/\/([^/\\]*)/i.exec(address)?.[1].replace(/^\[[^\]]*\]/,'')
-  return host===undefined || /[?#]/.test(address) || /[@:]/.test(host)?'address':null
+  let url
+  try{url=new URL(address)}catch{return 'address'}
+  if(url.protocol!=='https:' || url.username || url.password || url.port || url.search || url.hash ||
+    /[?#@\\\s\p{Cc}]/u.test(address)) return 'address'
+  const start='https://'+url.hostname, rest=address.slice(start.length)
+  return address.slice(0,start.length).toLowerCase()===start && (rest==='' || rest.startsWith('/'))?null:'address'
 }
 const RULES={
   'web.read':{name:'plain-address',check:plainAddress,sentence:'The address has no query, fragment, port, user name or password.'},
