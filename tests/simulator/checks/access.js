@@ -1,5 +1,6 @@
 // The twelve checks of step 2 (plan 12, acceptance) on the registry, grants, isolation and refusals.
 // Each part keeps its own names inside a function of its own. Everything here is synthetic.
+import {format} from 'node:util';
 import {codes,limits,asks,refusal,entries as contractEntries} from '../../../hub/engine-contract.js';
 import * as contractWords from '../../../hub/engine-contract.js';
 import {rowProblems,toolRows,registry} from '../../../hub/action-registry.js';
@@ -855,7 +856,8 @@ async function build(world,assert,fixture){
   made.assert=assert
   return made
 }
-const hand=(collect,check,world,results)=>collect({check,results,requests:world.models.seen()})
+const hand=(collect,check,world,results)=>collect({check,results,requests:world.models.seen(),
+  activity:world.parts.journal.view.activity()})
 
 // The owner writes one change of access into the journal, as the world's own restore does.
 async function asOwner(world,make){
@@ -1591,8 +1593,6 @@ const E_SAMPLES=[
 return{
   'every-refusal-names-next-step':async({world,surfaces,assert,collect})=>{
     const context={world,surfaces,assert,worlds:[],results:[]}
-    const logs=[], kept=console.error
-    console.error=(...line)=>logs.push(line.join(' '))
     const wrong=[], activity=[]
     try{
       assert.deepEqual(Object.keys(codes).sort(),Object.keys(E_EXPECTED).sort())
@@ -1613,12 +1613,11 @@ return{
       assert.deepEqual(differ,[],'the two credential rules')
       assert.deepEqual(wrong,[])
     }finally{
-      console.error=kept
       for(const made of context.worlds){
         activity.push(...made.parts.journal.view.activity())
         await made.close()
       }
-      collect({check:'every-refusal-names-next-step',logs,activity,results:context.results,requests:[]})
+      collect({check:'every-refusal-names-next-step',activity,results:context.results,requests:[]})
     }
   }
 }
@@ -1897,11 +1896,17 @@ const closing=check=>async given=>{
   };
   // The server log is what the run writes to the console. A check hands it in with the rest of what it left.
   const lines=[], streams=['log','error','warn','info'], kept=streams.map(name=>console[name]);
-  for(const name of streams) console[name]=(...line)=>lines.push(line.join(' '));
+  for(const name of streams) console[name]=(...line)=>lines.push(format(...line));
   const collect=left=>given.collect({...left,logs:[...left.logs??[],...lines]});
+  const restore=()=>streams.forEach((name,at)=>{ console[name]=kept[at]; });
   try { await check({...given,collect,world:async options=>held(await given.world(options))}); }
+  catch(error) {
+    restore();
+    for(const line of lines) console.log(line);   // what a failed check wrote helps to read its failure
+    throw error;
+  }
   finally {
-    streams.forEach((name,at)=>{ console[name]=kept[at]; });
+    restore();
     for(const world of opened) await world.close().catch(()=>{});   // the check may have closed it itself
   }
 };
