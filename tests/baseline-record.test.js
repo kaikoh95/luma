@@ -532,6 +532,18 @@ describe('FormatError',()=>{
     assert.match(lines[20],/^and [1-9]\d* more$/)
     assert.ok(Number(lines[20].split(' ')[1])>=10)
   })
+
+  test('counts exactly the lines it left out, and adds no count to 20 lines',()=>{
+    const linesFor=n=>{
+      const list=Array.from({length:n},()=>({...structuredClone(smallSeries[plainAt]),case:'nowhere'}))
+      assert.equal(notRefused(()=>record.validateSeries(list),'series[0]',['nowhere']),null)
+      try{record.validateSeries(list)}catch(error){return error.message.split('\n')}
+    }
+    assert.equal(linesFor(23).length,21)
+    assert.equal(linesFor(23)[20],'and 3 more')
+    assert.equal(linesFor(20).length,20)
+    assert.deepEqual(linesFor(20).filter(line=>/^and \d+ more$/.test(line)),[])
+  })
 })
 
 const oneSeries=(index,edit)=>()=>record.validateSeries([edited(smallSeries[index],edit)])
@@ -547,14 +559,20 @@ const seriesRefusals={
     ['unknown with a sample',oneSeries(unknownAt,s=>Object.assign(s,{samples:[1],attempts:1})),'series[0]'],
     ['unknown with delays',oneSeries(unknownAt,s=>{s.delays=[]}),'series[0]'],
     ['unknown with warm-up attempts',oneSeries(unknownAt,s=>{s.discarded=3}),'series[0]'],
-    ['unknown beside samples',oneSeries(plainAt,s=>{s.unknown=true}),'series[0]']],
+    ['unknown beside samples',oneSeries(plainAt,s=>{s.unknown=true}),'series[0]'],
+    ['unknown false on a series that is not provider-context',oneSeries(plainAt,s=>{s.unknown=false}),'series[0].unknown'],
+    ['unknown with attempts',oneSeries(unknownAt,s=>{s.attempts=5}),'series[0]'],
+    ['unknown with a timeout',oneSeries(unknownAt,s=>{s.overLimit=1}),'series[0]'],
+    ['unknown with a dropped attempt',oneSeries(unknownAt,s=>{s.harnessDrops=1}),'series[0]'],
+    ['unknown with a refused attempt',oneSeries(unknownAt,s=>{s.refused=1}),'series[0]']],
   'a series that does not add up (rule 4)':[
     ['one attempt too many',oneSeries(plainAt,s=>{s.attempts=6}),'series[0]'],
     ['a dropped attempt that is not counted',oneSeries(delaysAt,s=>{s.harnessDrops=2}),'series[0]'],
     ['a timeout that is not counted',oneSeries(delaysAt,s=>{s.overLimit=2}),'series[0]'],
     ['a refused attempt that is not counted',oneSeries(delaysAt,s=>{s.refused=2}),'series[0]']],
   'delays that are not one for each sample (rule 5)':[
-    ['four delays for five samples',oneSeries(delaysAt,s=>{s.delays=s.delays.slice(1)}),'series[0]']],
+    ['four delays for five samples',oneSeries(delaysAt,s=>{s.delays=s.delays.slice(1)}),'series[0]'],
+    ['six delays for five samples',oneSeries(delaysAt,s=>{s.delays.push(1)}),'series[0].delays']],
   'a profile other than none away from portal-web (rule 6)':[
     ['constrained on desktop-web',oneSeries(noteAt,s=>{s.profile='constrained'}),'series[0]'],
     ['slow-mobile on the coordinator',oneSeries(plainAt,s=>{s.profile='slow-mobile'}),'series[0]']],
@@ -567,7 +585,11 @@ const seriesRefusals={
     ['call 0',oneSeries(callAt,s=>{s.call=0}),'series[0].call'],
     ['call 1.5',oneSeries(callAt,s=>{s.call=1.5}),'series[0].call'],
     ['warm-up attempts that are not whole',oneSeries(plainAt,s=>{s.discarded=1.5}),'series[0].discarded'],
-    ['a delay below 0',oneSeries(delaysAt,s=>{s.delays[0]=-1}),'series[0].delays']]}
+    ['a delay below 0',oneSeries(delaysAt,s=>{s.delays[0]=-1}),'series[0].delays'],
+    ['warm-up attempts above 1e9',oneSeries(plainAt,s=>{s.discarded=2e9}),'series[0].discarded'],
+    ['refused attempts that are not whole',oneSeries(delaysAt,s=>{s.refused=1.5}),'series[0].refused'],
+    ['a number of characters that is not whole',oneSeries(noteAt,s=>{s.fixture.sizes.characters=6200.5}),
+      'series[0].fixture.sizes.characters']]}
 
 describe('validateSeries',()=>{
   test('accepts one series of each shape',()=>{
@@ -589,6 +611,10 @@ describe('validateSeries',()=>{
     ['a profile on portal-web',oneSeries(delaysAt,s=>{s.profile='constrained'})],
     ['an ms sample that is not whole',oneSeries(delaysAt,s=>{s.samples[0]=12.5})],
     ['an unknown part other than provider-context',oneSeries(unknownAt,s=>{s.part='media'})]]))
+
+  test('accepts a sample of exactly 1e9',()=>assertAllAccepted([
+    ['in ms',oneSeries(delaysAt,s=>{s.samples[0]=1e9})],
+    ['in bytes',oneSeries(partAt,s=>{s.samples[0]=1e9})]]))
 })
 
 // Changes that both a module's output and a record are refused for. Each takes {series, missing, findings, stages}.
@@ -606,6 +632,14 @@ const sharedRefusals={
     ['a size in one series only',o=>again(o,noteAt,s=>{
       s.overlap='none'
       delete s.fixture.sizes.lines
+    }),'series['],
+    ['two values of turns',o=>again(o,plainAt,s=>{
+      s.state='cold'
+      s.fixture.sizes.turns=41
+    }),'series['],
+    ['two values of mediaBytes',o=>again(o,noteAt,s=>{
+      s.overlap='none'
+      s.fixture.sizes.mediaBytes=64000
     }),'series[']],
   'a missing row that is neither a fixed row nor a cut, or that is there twice (rule 10)':[
     ['a row twice',o=>o.missing.push({...narrowCut}),'missing['],
@@ -613,7 +647,10 @@ const sharedRefusals={
     ['a measure with the need of a fixed row',o=>o.missing.push({phrase:'tool-calls',part:'tool-steps',need:'paid-call'}),
       'missing['],
     ['a cut with a surface off the list',o=>o.missing.push({phrase:'tool-calls',part:'calls',need:'not-run',surface:'tablet'}),
-      'missing[',['tablet']]],
+      'missing[',['tablet']],
+    ['a measure with the need no-path',o=>o.missing.push({phrase:'tool-calls',part:'tool-steps',need:'no-path'}),'missing['],
+    ['a cut with a field of a series that a row does not take',
+      o=>o.missing.push({phrase:'tool-calls',part:'calls',need:'not-run',route:'portal-web'}),'missing[']],
   'a second finding for one key, or cases that are not turn cases once each (rule 11)':[
     ['two findings',o=>o.findings.push(structuredClone(o.findings[0])),'findings'],
     ['no cases',o=>{o.findings[0].cases=[]},'findings[0].cases'],
@@ -627,7 +664,9 @@ const sharedRefusals={
     ['a portal note with no stand-in',o=>{o.stages[plainPortalNote].standIn=null},'stages[1]'],
     ['a portal note with a stand-in off the list',o=>{o.stages[plainPortalNote].standIn='proxy'},'stages[1]',['proxy']],
     ['a portal note with no control',o=>{o.stages[plainPortalNote].control=null},'stages[1]'],
-    ['two browsers',o=>{o.stages[limitedPortalNote].browser.version='131.0.6778.34'},'stages[']],
+    ['two browsers',o=>{o.stages[limitedPortalNote].browser.version='131.0.6778.34'},'stages['],
+    ['two browsers that differ in headless only',o=>{o.stages[limitedPortalNote].browser.headless=false},'stages['],
+    ['a note for the coordinator',o=>{o.stages[plainPortalNote].surface='coordinator'},'stages[1].surface']],
   'a control whose figures do not fit what was expected (rule 12)':[
     ['asked on rttMs',o=>{o.stages[plainPortalNote].control.rttMs.asked=null},'stages[1].control.rttMs'],
     ['a cpu above 1 with no asked rate',o=>{o.stages[limitedPortalNote].control.cpu.asked=null},'stages[2].control.cpu'],
@@ -636,13 +675,18 @@ const sharedRefusals={
     ['a round trip of 150 with no measurement',o=>{o.stages[limitedPortalNote].control.rttMs.before=null},
       'stages[2].control.rttMs'],
     ['a cpu of 4 with no measurement',o=>{o.stages[limitedPortalNote].control.cpu.after=null},'stages[2].control.cpu'],
-    ['a cpu expected below 1',o=>{o.stages[plainPortalNote].control.cpu.expected=0.5},'stages[1].control.cpu']]}
+    ['a cpu expected below 1',o=>{o.stages[plainPortalNote].control.cpu.expected=0.5},'stages[1].control.cpu'],
+    ['a cpu expected below 1 beside its measurements',
+      o=>Object.assign(o.stages[plainPortalNote].control.cpu,{expected:0.5,before:0.5,after:0.5}),'stages[1].control.cpu']]}
 const sharedAccepted=[
   ['warm-up attempts outside the sum',o=>{o.series[plainAt].discarded=9}],
   ['a cut whose part is a fixture',o=>o.missing.push({phrase:'named-conditions',part:'recording',need:'not-run'})],
   ['a cut whose part is a part of assembled-bytes',
     o=>o.missing.push({phrase:'first-turn-cost',part:'media',need:'harness-limit'})],
   ['a cpu of 1 with an asked rate of exactly 1',o=>{o.stages[plainPortalNote].control.cpu.asked=1}],
+  ['a cpu above 1 with an asked rate of exactly 1',o=>{o.stages[limitedPortalNote].control.cpu.asked=1}],
+  ...Object.entries({phrase:'editor-input-latency',need:'not-run',surface:'desktop-web',profile:'slow-mobile',store:'small'})
+    .map(([field,value])=>['a cut beside one that differs in its '+field+' only',o=>o.missing.push({...narrowCut,[field]:value})]),
   ['a measurement where nothing was expected',o=>{
     o.stages[plainPortalNote].control.rttMs.before=0.4
     o.stages[plainPortalNote].control.cpu.before=1.02
@@ -676,6 +720,11 @@ describe('validateOutput',()=>{
 
   test('refuses a fixed row, which only run.js writes',()=>{
     assert.equal(notRefused(onOutput(o=>o.missing.push({...fixedRow})),'missing[2]'),null)
+  })
+
+  test('refuses a cut whose part is a case, at its part',()=>{
+    const row={phrase:'first-turn-cost',part:'greeting-desktop',need:'not-run'}
+    assert.equal(notRefused(onOutput(o=>o.missing.push(row)),'missing[2].part'),null)
   })
 
   test('refuses a series that already holds ranked figures',()=>{
@@ -756,6 +805,19 @@ describe('validate',()=>{
     assertNone(problems)
   })
 
+  test('refuses a required field that the object only inherits',()=>{
+    assert.equal(notRefused(()=>record.validate({...small,build:Object.create(small.build)}),'build'),null)
+  })
+
+  test('refuses a list that carries the fields of an object',()=>{
+    assert.equal(notRefused(()=>record.validate({...small,build:Object.assign([],small.build)}),'build'),null)
+  })
+
+  // A hole in the samples ranks last, so rank gives undefined for max.
+  test('counts a ranked figure whose value is undefined as absent',()=>{
+    assert.equal(notRefused(()=>record.validate(smallReranked(r=>{delete r.series[plainAt].samples[4]})),'series[0]'),null)
+  })
+
   test('counts an optional field whose value is undefined as absent',()=>{
     record.validate(smallWith(r=>{
       r.series[plainAt].delays=undefined
@@ -804,7 +866,11 @@ describe('validate',()=>{
       r.stages[limitedPortalNote].control=structuredClone(r.stages[plainPortalNote].control)
     }),'stages[2]'],
     ['a profile whose round trip is not the note\'s',asIs(r=>{r.profiles['slow-mobile'].rttMs=200}),'stages[2]'],
-    ['a profile whose cpu is not the note\'s',asIs(r=>{r.profiles['slow-mobile'].cpuSlowdown=6}),'stages[2]']]))
+    ['a profile whose cpu is not the note\'s',asIs(r=>{r.profiles['slow-mobile'].cpuSlowdown=6}),'stages[2]'],
+    ['a profile none whose round trip is not the note\'s',asIs(r=>{r.profiles.none.rttMs=5}),'stages[1].control.rttMs'],
+    ['a profile whose rate down is not the note\'s',asIs(r=>{r.profiles['slow-mobile'].downKbps=1700}),
+      'stages[2].control.downKbps'],
+    ['a profile whose rate up is not the note\'s',asIs(r=>{r.profiles['slow-mobile'].upKbps=800}),'stages[2].control.upKbps']]))
 
   test('accepts a record with no stage notes, with profiles or without',()=>assertAllAccepted([
     ['browser and profiles null',asIs(r=>Object.assign(r,{stages:[],profiles:null,runtime:{...r.runtime,browser:null}}))],
@@ -836,7 +902,28 @@ describe('validate',()=>{
     ['a date with an offset',asIs(r=>{r.run.date='2026-12-24T03:10:22.000+00:00'}),'run.date'],
     ['another version of the format',asIs(r=>{r.version=2}),'version'],
     ['a clock reading as a clock error',asIs(r=>{r.stages[desktopNote].clockErrorMs=1766545822000}),'stages[0].clockErrorMs'],
-    ['a request count that is not whole',asIs(r=>{r.stages[desktopNote].page.requests=1.5}),'stages[0].page.requests']]))
+    ['a request count that is not whole',asIs(r=>{r.stages[desktopNote].page.requests=1.5}),'stages[0].page.requests'],
+    ['a commit of 41 digits',asIs(r=>{r.build.commit='1a'.repeat(20)+'1'}),'build.commit'],
+    ['assets of 17 digits',asIs(r=>{r.build.assets='2b'.repeat(8)+'2'}),'build.assets'],
+    ['a harness hash of 65 digits',asIs(r=>{r.build.harness='3c'.repeat(32)+'3'}),'build.harness'],
+    ['an app version whose last group has four digits',asIs(r=>{r.build.app='0.9.1234'}),'build.app'],
+    ['an app version with a leading zero in a later group',asIs(r=>{r.build.app='0.09.2'}),'build.app'],
+    ['an os with no space',asIs(r=>{r.machine.os='macOS26.2'}),'machine.os'],
+    ['a chip number of 0',asIs(r=>{r.machine.chip='Apple M0'}),'machine.chip'],
+    ['a chip in a list',asIs(r=>{r.machine.chip=['Apple M4']}),'machine.chip'],
+    ['a browser version whose first group has one digit',asIs(r=>setBrowser(r,{version:'1.0.6778.33'})),
+      'runtime.browser.version'],
+    ['a browser version whose third group has three digits',asIs(r=>setBrowser(r,{version:'131.0.677.33'})),
+      'runtime.browser.version'],
+    ['a browser version whose third group has six digits',asIs(r=>setBrowser(r,{version:'131.0.677800.33'})),
+      'runtime.browser.version'],
+    ['a browser version whose last group has four digits',asIs(r=>setBrowser(r,{version:'131.0.6778.3333'})),
+      'runtime.browser.version'],
+    ['0 for a flag',asIs(r=>{r.machine.lowPower=0}),'machine.lowPower'],
+    ['1 for a flag',asIs(r=>{r.build.clean=1}),'build.clean'],
+    ['a load of four figures',asIs(r=>{r.run.loadBefore=[1.42,1.6,1.71,1.8]}),'run.loadBefore'],
+    ['a year of six digits',asIs(r=>{r.run.date='+012026-12-24T03:10:22.000Z'}),'run.date'],
+    ['a viewport that is not whole',asIs(r=>{r.profiles.none.viewport=[1220.5,870]}),'profiles.none.viewport']]))
 
   test('accepts every form a pattern allows',()=>assertAllAccepted([
     ['a chip with no ending',asIs(r=>{r.machine.chip='Apple M2'})],
@@ -846,7 +933,8 @@ describe('validate',()=>{
     ['an app version with three digits in a later group',asIs(r=>{r.build.app='10.0.999'})],
     ['battery power',asIs(r=>{r.machine.power='battery'})],
     ['the browser chromium',asIs(r=>setBrowser(r,{name:'chromium',headless:false}))],
-    ['pass 0',asIs(r=>{r.run.pass=0})]]))
+    ['pass 0',asIs(r=>{r.run.pass=0})],
+    ['a clock error that is not whole',asIs(r=>{r.stages[desktopNote].clockErrorMs=2.5})]]))
 })
 
 // A changed copy of a record that shares every series it does not change, so the full record is not copied each time.
@@ -866,6 +954,8 @@ function replacing(base,pick,edit){
   return {...base,series}
 }
 const withRow=(base,row)=>({...base,missing:[...base.missing,row]})
+// The record with one more series: a changed copy of one it holds.
+const withSeries=(base,s,edit)=>({...base,series:[...base.series,rerank(edited(s,edit))]})
 const entryOf=(result,phrase)=>result.phrases.find(entry=>entry.phrase===phrase)
 const shortOf=(result,phrase)=>entryOf(result,phrase).short
 const emptied=s=>{
@@ -881,6 +971,12 @@ const leftOut=(samples,harnessDrops,refused)=>s=>{
   Object.assign(s,{samples:s.samples.slice(0,samples),harnessDrops,refused})
   if(s.delays) s.delays=s.delays.slice(0,samples)
 }
+const allOverLimit=s=>Object.assign(s,{samples:[],delays:[],overLimit:s.attempts})
+// At most 39 samples stay, so the series has no p95. A series of fewer than 40 attempts is left as it is.
+const fewRanked=s=>{
+  if(s.attempts>=40) leftOut(39,s.attempts-39,0)(s)
+}
+const noDelays=s=>{delete s.delays}
 // The first n samples stay and the series has n attempts.
 const cutTo=n=>s=>{
   leftOut(n,0,0)(s)
@@ -981,17 +1077,41 @@ describe('check',()=>{
     assert.ok(shortOf(noTurn,'tool-calls').includes('turn.js gave no series, so 15 cells are not there'))
   })
 
-  // Each row: the required cell, the change to its one series, the line the plan fixes for it.
   // Each row: the reason the plan fixes, what the one series of the cell is like, the cell, the change and the phrase.
   const warmAdded='luma-added-ms first-message portal-web none warm first small scripted-0 complete'
+  const warmFirst='first-output-ms first-message desktop-web none warm first small scripted-0 complete'
+  const typedKeys='key-to-paint-ms typing-middle desktop-web none first none note-1k small complete'
   const reasons=[
     ['an empty series','has no ranked value','tool-steps machine-task first small complete',emptied,'tool-calls'],
+    ['no finished sample','ran over the limit in every attempt',warmFirst,allOverLimit,'time-to-first-output'],
+    ['no finished sample','is a part that is not marked unknown and ran over the limit in every attempt',
+      'assembled-bytes/guidance greeting-native warm first small complete',allOverLimit,'first-turn-cost'],
     ['12 attempts of 50','has 12 attempts of the 50 planned',warmAdded,cutTo(12),'time-to-first-output'],
     ['no p95','has 50 attempts, 11 of them dropped',warmAdded,leftOut(39,11,0),'time-to-first-output'],
     ['no model times','has no delays','first-output-ms first-message desktop-web none cold first small complete',
       s=>{delete s.delays},'time-to-first-output'],
     ['an empty series','is marked unknown and is not a part','calls greeting-native warm first small complete',madeUnknown,
-      'first-turn-cost']]
+      'first-turn-cost'],
+    ['199 attempts of 200','has 199 keys of the 200 planned',typedKeys,cutTo(199),'editor-input-latency'],
+    ['49 attempts of 50','is of greeting-in-text and has 49 attempts of the 50 planned',
+      'calls greeting-in-text warm first small complete',cutTo(49),'first-turn-cost'],
+    ['49 attempts of 50','has 49 saves of the 50 planned','save-total-ms save-auto desktop-web none first note-1k small complete',
+      cutTo(49),'save-latency'],
+    ['9 attempts of 10','is cold and has 9 attempts of the 10 planned',
+      'first-output-ms first-message desktop-web none cold first small complete',cutTo(9),'time-to-first-output'],
+    ['4 attempts of 5','has 4 attempts of the 5 planned','tool-steps machine-task first small complete',cutTo(4),'tool-calls'],
+    ['no p95','of keys has 39 ranked values',typedKeys,fewRanked,'editor-input-latency'],
+    ['no p95','of keys on slow-mobile has 39 ranked values',
+      'key-to-paint-ms typing-middle portal-web slow-mobile first note-1k small complete',fewRanked,'slow-networks'],
+    ['no p95','of keys inside a save has 39 ranked values',
+      'key-to-paint-ms typing-in-save portal-web constrained first note-266k small complete',fewRanked,'slow-networks'],
+    ['no p95','on a constrained portal has 39 ranked values',
+      'luma-added-ms first-message portal-web constrained warm first small scripted-spread complete',fewRanked,'slow-networks'],
+    ['no model times','is warm and has no delays',warmFirst,noDelays,'time-to-first-output'],
+    ['no model times','is warm on a constrained portal and has no delays',
+      'first-output-ms first-message portal-web constrained warm first small scripted-spread complete',noDelays,'slow-networks'],
+    ['no model times','is cold on slow-mobile and has no delays',
+      'first-output-ms first-message portal-web slow-mobile cold first small complete',noDelays,'slow-networks']]
   for(const [reason,how,name,change,phrase] of reasons){
     test('gives the reason "'+reason+'" for a required cell whose series '+how,()=>{
       const cell=cellNamed(name)
@@ -1001,6 +1121,61 @@ describe('check',()=>{
       assert.equal(result.passed,false)
     })
   }
+
+  test('takes a p95 that reads over-limit beside finished samples for its required cell',()=>{
+    const result=record.check(replacing(passRecord,s=>fills(cellNamed(warmFirst),s),s=>{
+      leftOut(47,0,0)(s)
+      s.overLimit=3
+    }))
+    assert.equal(entryOf(result,'time-to-first-output').found,14)
+    assert.equal(result.passed,true)
+  })
+
+  test('takes a case of the few kind in the cold state with the attempts planned for few',()=>{
+    const cell=cellNamed('tool-steps machine-task first small complete')
+    const result=record.check(replacing(passRecord,s=>fills(cell,s),s=>{s.state='cold'}))
+    assert.equal(entryOf(result,'tool-calls').found,15)
+    assert.equal(result.passed,true)
+  })
+
+  test('asks for a p95 where the plan of the kind is exactly 40',()=>{
+    const planned={...passRecord,run:{...passRecord.run,attempts:{...plans.pass,turns:40}}}
+    const result=record.check(replacing(planned,s=>fills(cellNamed(warmAdded),s),s=>{
+      cutTo(40)(s)
+      leftOut(38,2,0)(s)
+    }))
+    assert.ok(shortOf(result,'time-to-first-output').includes('no p95: '+warmAdded),shortOf(result,'time-to-first-output').join('\n'))
+  })
+
+  test('asks no p95 of a required cell that names none',()=>{
+    const cell=cellNamed('sign-in-reads first-message portal-web none warm first small scripted-0 complete')
+    const held=passRecord.series.find(s=>fills(cell,s))
+    const result=record.check(replacing(passRecord,s=>s===held,leftOut(39,11,0)))
+    assert.deepEqual(shortOf(result,'time-to-first-output'),['11 of 50 attempts left out: '+seriesName(held)])
+    assert.equal(entryOf(result,'time-to-first-output').found,14)
+  })
+
+  test('gives a required cell the reason of its series with the most attempts',()=>{
+    const held=passRecord.series.find(s=>fills(cellNamed(warmAdded),s))
+    const result=record.check(withSeries(replacing(passRecord,s=>s===held,cutTo(12)),held,s=>{
+      s.route='portal-direct'
+      cutTo(30)(s)
+    }))
+    const lines=shortOf(result,'time-to-first-output').filter(line=>line.endsWith(': '+warmAdded))
+    assert.deepEqual(lines,['30 attempts of 50: '+warmAdded])
+  })
+
+  test('keeps a required cell that one series fills beside a series with more attempts that does not',()=>{
+    const held=passRecord.series.find(s=>fills(cellNamed(warmAdded),s))
+    const result=record.check(withSeries(passRecord,held,s=>{
+      s.route='portal-direct'
+      s.samples.push(...s.samples.slice(0,10))
+      s.attempts=60
+      delete s.delays
+    }))
+    assert.equal(entryOf(result,'time-to-first-output').found,14)
+    assert.equal(result.passed,true)
+  })
 
   test('takes an unknown part of assembled-bytes for its required cell',()=>{
     const cell=cellNamed('assembled-bytes/media greeting-native warm first small complete')
@@ -1040,6 +1215,36 @@ describe('check',()=>{
     assert.equal(record.check(replacing(passRecord,desktopCalls,s=>{s.samples=s.samples.map(()=>2)})).passed,true)
   })
 
+  const callsDiffer='first-message on the portal and greeting-native differ in calls'
+  const nativeCalls=s=>s.case==='greeting-native'&&s.measure==='calls'&&s.state==='warm'
+  test('refuses a record in which greeting-native holds a number of calls that first-message on the portal lacks',()=>{
+    const result=record.check(replacing(passRecord,nativeCalls,s=>{s.samples[0]=2}))
+    assert.ok(shortOf(result,'time-to-first-output').includes(callsDiffer))
+    assert.equal(result.passed,false)
+  })
+
+  test('refuses a record in which the two hold as many numbers of calls and not the same ones',()=>{
+    const everyPortal=s=>s.case==='first-message'&&s.measure==='calls'&&s.surface==='portal-web'
+    const result=record.check(replacing(passRecord,everyPortal,s=>{s.samples=s.samples.map(()=>2)}))
+    assert.ok(shortOf(result,'time-to-first-output').includes(callsDiffer))
+    assert.equal(result.passed,false)
+  })
+
+  const besideFirst=[['a retry',{attempt:'retry'}],['a failed attempt',{route:'portal-direct',outcome:'failed'}]]
+  for(const [what,change] of besideFirst) test('does not hold the calls of '+what+' of greeting-native to first-message',()=>{
+    const more=s=>Object.assign(s,change,{samples:s.samples.map(()=>2)})
+    const result=record.check(withSeries(passRecord,passRecord.series.find(nativeCalls),more))
+    assert.deepEqual(shortOf(result,'time-to-first-output'),[])
+    assert.equal(result.passed,true)
+  })
+
+  test('does not compare the calls when only one of turn.js and first-output.js gave series',()=>{
+    const noPages=record.check(without(passRecord,inModule('first-output.js',()=>true)))
+    assert.deepEqual(shortOf(noPages,'time-to-first-output'),['first-output.js gave no series, so 14 cells are not there'])
+    const noTurn=record.check(without(passRecord,inModule('turn.js',()=>true)))
+    assert.deepEqual(shortOf(noTurn,'time-to-first-output'),[])
+  })
+
   test('refuses a record with no greeting-13k finding',()=>{
     const result=record.check({...passRecord,findings:[]})
     assert.ok(shortOf(result,'first-turn-cost').includes('no greeting-13k finding'))
@@ -1059,6 +1264,8 @@ describe('check',()=>{
     ['a case of turn.js',s=>s.case==='greeting-desktop','first-turn-cost','nothing names the case greeting-desktop'],
     ['a measure of turn.js',inModule('turn.js',s=>s.measure==='estimated-output'),'first-turn-cost',
       'nothing names the measure estimated-output of turn.js'],
+    ['a tool measure of turn.js',s=>s.measure==='provider-processes','tool-calls',
+      'nothing names the measure provider-processes of turn.js'],
     ['a save measure of notes.js',s=>s.measure==='save-payload-bytes','save-latency',
       'nothing names the measure save-payload-bytes of notes.js'],
     ['another measure of notes.js',s=>s.measure==='key-handler-ms','editor-input-latency',
@@ -1087,6 +1294,29 @@ describe('check',()=>{
     assert.ok(shortOf(result,'editor-input-latency').includes('nothing names the measure mounted-rows of notes.js'))
     assert.ok(rowKeys(result.cuts).includes(rowKey(row)))
     assert.equal(result.passed,false)
+  })
+
+  for(const [field,value] of [['profile','none'],['store','small']]){
+    test('does not let a cut row limited to a '+field+' stand for a whole measure',()=>{
+      const row={phrase:'editor-input-latency',part:'mounted-rows',need:'not-run',[field]:value}
+      const result=record.check(withRow(without(passRecord,mountedRows),row))
+      assert.ok(shortOf(result,'editor-input-latency').includes('nothing names the measure mounted-rows of notes.js'))
+      assert.deepEqual(wholeKeys(result.whole).filter(key=>key.includes('mounted-rows')),[])
+      assert.equal(result.passed,false)
+    })
+  }
+
+  test('lets a cut row with a case stand for its measure in the module of that case only',()=>{
+    const row={phrase:'first-turn-cost',part:'state-writes',need:'not-run',case:'greeting-desktop'}
+    const result=record.check(withRow(without(passRecord,inModule('notes.js',s=>s.measure==='state-writes')),row))
+    assert.ok(shortOf(result,'editor-input-latency').includes('nothing names the measure state-writes of notes.js'))
+    assert.equal(result.passed,false)
+  })
+
+  test('lets a series marked unknown name its measure',()=>{
+    const result=record.check(replacing(passRecord,inModule('turn.js',s=>s.measure==='estimated-output'),madeUnknown))
+    assert.deepEqual(shortOf(result,'first-turn-cost'),[])
+    assert.equal(result.passed,true)
   })
 
   test('passes a measure with no series that a cut row names, and lists the row and the measure',()=>{
@@ -1126,6 +1356,8 @@ describe('check',()=>{
     ['Low Power Mode',r=>({...r,machine:{...r.machine,lowPower:true}}),'Low Power Mode was on'],
     ['pass 0',r=>({...r,run:{...r.run,pass:0}}),'a smoke run is never a full record'],
     ['the attempts of a smoke run',r=>({...r,run:{...r.run,attempts:{...plans.smoke}}}),
+      'the attempts are not those of a full pass'],
+    ['more attempts than a full pass plans',r=>({...r,run:{...r.run,attempts:{...plans.pass,few:6}}}),
       'the attempts are not those of a full pass']]
   for(const [what,change,line] of conditions) test('refuses a record with '+what+', under named-conditions',()=>{
     const result=record.check(change(passRecord))
@@ -1146,6 +1378,13 @@ describe('check',()=>{
     const stages=passRecord.stages.filter(note=>note.profile!=='slow-mobile')
     const result=record.check({...passRecord,stages})
     assert.ok(shortOf(result,'slow-networks').includes('no stage note for portal-web slow-mobile'))
+    assert.equal(result.passed,false)
+  })
+
+  test('refuses a record with no series and no stage note for portal-web constrained',()=>{
+    const base=without(passRecord,s=>s.profile==='constrained')
+    const result=record.check({...base,stages:base.stages.filter(note=>note.profile!=='constrained')})
+    assert.ok(shortOf(result,'slow-networks').includes('no stage note for portal-web constrained'))
     assert.equal(result.passed,false)
   })
 
@@ -1204,6 +1443,16 @@ describe('compare',()=>{
     assert.equal(notRefused(()=>record.compare([pass(1),pass(2,nextBuild())]),''),null)
   })
 
+  test('gives each commit of one side with its own number of passes',()=>{
+    const [first,second]=['1a'.repeat(20),'4d'.repeat(20)],side=[pass(1),pass(2),pass(3,nextBuild())]
+    assert.equal(notRefused(()=>record.compare(side),first),null)
+    let lines=[]
+    try{record.compare(side)}catch(error){lines=error.message.split('\n')}
+    const numbersBeside=commit=>lines.filter(line=>line.includes(commit)).map(line=>line.replace(commit,'').match(/\d+/g))
+    assert.deepEqual(numbersBeside(first),[['2']])
+    assert.deepEqual(numbersBeside(second),[['1']])
+  })
+
   test('refuses the same pass twice on one side',()=>{
     assert.equal(notRefused(()=>record.compare([pass(1),pass(1,r=>{r.run.pass=2})]),''),null)
   })
@@ -1225,6 +1474,23 @@ describe('compare',()=>{
   test('refuses records in which the model of one cell changed',()=>{
     const otherModel=nextBuild(r=>{r.series[delaysAt].model='scripted-0'})
     assert.equal(notRefused(()=>record.compare([pass(1)],[pass(2,otherModel)]),''),null)
+  })
+
+  // The series of the second build differs in its model and in one more field, so it is no variant of the first.
+  const reshaped={case:'greeting-desktop',surface:'desktop-web',route:'portal-direct',state:'cold',attempt:'retry',overlap:'any'}
+  test('compares records whose series differ in the model and in one more field of the cell',()=>{
+    assertAllAccepted(Object.entries(reshaped).map(([field,value])=>['the model and the '+field,()=>record.compare([pass(1)],
+      [pass(2,nextBuild(r=>Object.assign(r.series[plainAt],{[field]:value,model:'scripted-spread'})))])]))
+  })
+
+  test('compares records that hold the same attempts and profiles with their fields in another order',()=>{
+    const reversed=value=>Object.fromEntries(Object.entries(value).reverse())
+    const result=record.compare([pass(1)],[pass(2,nextBuild(r=>{
+      r.run.attempts=reversed(r.run.attempts)
+      r.profiles=reversed(r.profiles)
+      r.profiles.none=reversed(r.profiles.none)
+    }))])
+    assert.ok(result.rows.length>0)
   })
 
   test('accepts a pass that lacks a cell and shows null for it',()=>{
@@ -1252,6 +1518,12 @@ describe('compare',()=>{
     const result=record.compare([pass(1,setFigure(100)),pass(2,setFigure(130)),pass(3,setFigure(110))],
       [pass(4,nextBuild(setFigure(115)))])
     assert.deepEqual(valuesOf(rowOf(result,figureCell,'p50')),{before:[100,130,110],after:[115],spread:30,change:5,within:true})
+  })
+
+  test('orders the passes as numbers to find the middle',()=>{
+    const result=record.compare([pass(1,setFigure(10))],
+      [pass(2,nextBuild(setFigure(9))),pass(3,nextBuild(setFigure(100))),pass(4,nextBuild(setFigure(10)))])
+    assert.deepEqual(valuesOf(rowOf(result,figureCell,'p50')),{before:[10],after:[9,100,10],spread:91,change:0,within:true})
   })
 
   test('shows one side alone beside its spread, with no change and nothing one-sided',()=>{
@@ -1284,6 +1556,19 @@ describe('compare',()=>{
     assert.deepEqual(figuresOf(result,cell),[])
     assert.ok(result.oneSided.length>0)
     assert.ok(JSON.stringify(result.oneSided).includes(cell))
+  })
+
+  test('says which side holds a cell that the other whole side lacks',()=>{
+    const cell=rowName(small.series[noteAt]),lacking=r=>r.series.splice(noteAt,1)
+    assert.deepEqual(record.compare([pass(1)],[pass(2,nextBuild(lacking))]).oneSided,[{cell,only:'before'}])
+    assert.deepEqual(record.compare([pass(1,lacking)],[pass(2,nextBuild())]).oneSided,[{cell,only:'after'}])
+  })
+
+  test('gives a row, and counts nothing in empty, for a cell with no value in one pass and a value in another',()=>{
+    const cell=rowName(small.series[noteAt])
+    const result=record.compare([pass(1),pass(2,r=>emptied(r.series[noteAt]))])
+    assert.deepEqual(rowOf(result,cell,'p50').before,[small.series[noteAt].p50,null])
+    assert.equal(result.empty,1)
   })
 
   test('shows the outcomes of a row only when its passes do not all hold the same one',()=>{
@@ -1322,5 +1607,19 @@ describe('serialise',()=>{
     assert.equal(count('result'),small.findings.length)
     assert.equal(count('standIn'),small.stages.length)
     assert.equal(lines.filter(line=>line.includes('"samples":')&&line.includes('"fixture":')).length,small.series.length)
+  })
+
+  test('refuses what is not a record the way validate does',()=>{
+    assert.equal(notRefused(()=>record.serialise({version:1}),'the top level'),null)
+  })
+
+  test('refuses to write a samples list whose own toJSON gives other text',()=>{
+    const text=planted['a home path'],changed=smallWith(r=>{r.series[plainAt].samples.toJSON=()=>text})
+    assert.equal(notRefused(()=>record.serialise(changed),'series['+plainAt+'].samples',[text]),null)
+  })
+
+  test('refuses to write a samples list with a hole',()=>{
+    const changed=smallReranked(r=>{delete r.series[delaysAt].samples[1]})
+    assert.equal(notRefused(()=>record.serialise(changed),'series['+delaysAt+'].samples'),null)
   })
 })

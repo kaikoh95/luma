@@ -137,6 +137,7 @@ const holds=length=>(entries,out,place)=>{
   if(entries.length!==length) out.push(place+' does not hold '+length+' sound entries')
 }
 // An absent field and a field the format does not list are reported at the place of the object that owns them.
+// A required field counts only when it is the object's own: JSON.stringify leaves out a field that is inherited.
 function closed(required,optional={}){
   const needed=Object.entries(required),allowed=Object.entries(optional)
   return (value,place,out)=>{
@@ -149,7 +150,7 @@ function closed(required,optional={}){
     if(unlisted) out.push(owner+' has '+unlisted+(unlisted===1?' field':' fields')+' the format does not list')
     const check=(key,checker)=>checker(value[key],place?place+'.'+key:key,out)
     for(const [key,checker] of needed){
-      if(value[key]===undefined) out.push(owner+' has no field '+key)
+      if(!Object.hasOwn(value,key)||value[key]===undefined) out.push(owner+' has no field '+key)
       else check(key,checker)
     }
     for(const [key,checker] of allowed) if(value[key]!==undefined) check(key,checker)
@@ -447,6 +448,7 @@ const cellCount=(phrase,module)=>requiredCells.filter(cell=>cell.phrase===phrase
 function shortfall(cell,s,plan){
   if(s.unknown) return cell.mayBeUnknown?null:'an empty series'
   if(!s.n) return 'an empty series'
+  if(!s.samples.length) return 'no finished sample'
   const planned=plan[kindOf(s)]
   if(s.attempts<planned) return s.attempts+' attempts of '+planned
   if(cell.p95&&planned>=40&&s.p95===null) return 'no p95'
@@ -645,10 +647,15 @@ export function compare(before,after=[]){
 }
 
 // One line for each series, missing row, finding and stage note, so that a committed record diffs by cell.
+// JSON.stringify can write something else than the object validate saw: a toJSON function, or a hole in a list. So
+// the text is read back and validated, and nothing is written that validate did not see.
 export function serialise(record){
+  validate(record)
   const lists=['series','missing','findings','stages']
   const head=Object.entries(record).filter(([key])=>!lists.includes(key))
     .map(([key,value])=>JSON.stringify(key)+':'+JSON.stringify(value))
   const lines=lists.map(key=>JSON.stringify(key)+':[\n'+record[key].map(entry=>JSON.stringify(entry)).join(',\n')+'\n]')
-  return '{\n'+[...head,...lines].join(',\n')+'\n}\n'
+  const text='{\n'+[...head,...lines].join(',\n')+'\n}\n'
+  validate(JSON.parse(text))
+  return text
 }
