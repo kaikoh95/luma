@@ -31,6 +31,7 @@ async function coordinator(publicKey){
     log.push({n:++world.n,item:id})
     return heldId
   }
+  world.touch=id=>{log.push({n:++world.n,item:id})}
   const receipt=message=>{
     const {operation,id,change}=message
     let {outcome='applied',held:named=null,text}=world.next.shift()??{}
@@ -53,7 +54,7 @@ async function coordinator(publicKey){
     if(code) return {ok:false,code}
     if(!receipts.has(message.operation)) receipts.set(message.operation,receipt(message))
     if(lost==='reply') throw Error('lost')
-    return receipts.get(message.operation)
+    return {...receipts.get(message.operation),line:world.line}
   }
   world.feed=async({cursor,line})=>{
     const snapshot=cursor===0 || line!==world.line
@@ -67,6 +68,7 @@ async function coordinator(publicKey){
       const box=await vault.seal(key,[account,workspace,table,row.id,revision,1],utf8(JSON.stringify(row)))
       rows.push({table,id:row.id,revision,n:world.n,box:Buffer.from(box).toString('base64url')})
     }
+    for(const id of items) if(!snapshot && !notes.has(id)) rows.push({table:'notes',id,revision:0,n:world.n,box:null})
     return {ok:true,rows,next:world.n,snapshot,keyVersion:1,envelope,line:world.line}
   }
   world.acknowledge=async()=>({ok:true})
@@ -391,4 +393,74 @@ test('a new device creates a note, the receipt arrives and the feed is lost, the
   await replica.sync()
   assert.deepEqual(world.messages.map(({id,line,change})=>[id,line,change.fields.text]),
     [['a','first','only on this device']])
+})
+
+test('a held row that the copy made from a receipt takes no choice before the feed has brought the coordinator\'s',async()=>{
+  const {replica,world}=await synced('a')
+  await replica.edit(change('a','two'))
+  world.next=[{outcome:'held'}]
+  const feed=world.feed
+  world.feed=async()=>{throw Error('lost')}
+  await replica.sync()
+  const [{id}]=replica.rows().filter(row=>row.table==='held')
+  const choice={kind:'note',id:'a',change:{op:'resolve',held:id,choice:'discard'}}
+  await assert.rejects(replica.edit(choice),/not_found/)
+  assert.equal(replica.outbox().length,0)
+  world.feed=feed
+  await replica.sync()
+  await replica.edit(choice)
+  assert.equal(replica.outbox().length,1)
+})
+
+test('a row with box null drops the item from the copy, unless the outbox has an entry for it',async()=>{
+  const {replica,world}=await synced('a','b')
+  for(const id of ['a','b']){world.notes.delete(id); world.touch(id)}
+  await replica.edit(change('b','mine'))
+  world.drop=lose('request')
+  await replica.sync()
+  assert.deepEqual(replica.rows().map(row=>row.id),['b'])
+  assert.equal(textOf(replica,'b'),'mine')
+})
+
+test('another line: a held row whose text an entry in the outbox was made on does not go out a second time',async()=>{
+  const {replica,world}=await synced('a')
+  await replica.edit(change('a','held a'))
+  world.next=[{outcome:'held'}]
+  await replica.sync()
+  await replica.edit({...change('a','held a, more'),on:{text:'held a'}})
+  world.line='restore_1'
+  world.held.clear()
+  world.messages.length=0
+  world.drop=lose('request')
+  await replica.sync()
+  assert.deepEqual(sentOf(world),[['a','held a, more','held a']])
+  assert.equal(replica.outbox().length,0)
+})
+
+test('a second save in the same typing has the values of the first save as its on',async()=>{
+  const {replica,world}=await synced('a')
+  const read={text:'one'}
+  world.write('a','theirs')
+  await replica.sync()
+  await replica.edit({...change('a','one more'),on:read})
+  world.drop=lose('request')
+  await replica.sync()
+  await replica.edit({...change('a','one more still'),on:{text:'one more'}})
+  await replica.edit(change('a','one more still, again'))
+  assert.deepEqual(replica.outbox().map(entry=>entry.on),[{text:'one'},{text:'one more'},{text:'one more still'}])
+})
+
+test('a restore of a note whose text the copy does not hold shows no text as its own and takes no edit until the feed has brought the row',async()=>{
+  const {replica,world}=await synced('a')
+  world.write('a','','deleted')
+  await replica.sync()
+  await replica.edit({kind:'note',id:'a',change:{op:'restore',fields:{}}})
+  assert.equal(textOf(replica,'a'),undefined)
+  await assert.rejects(replica.edit(change('a','typed into nothing')),/not_found/)
+  await assert.rejects(replica.edit({kind:'note',id:'a',change:{op:'delete',fields:{}}}),/not_found/)
+  assert.equal(replica.outbox().length,1)
+  world.next=[{outcome:'applied',text:'the text before'}]
+  await replica.sync()
+  assert.equal(textOf(replica,'a'),'the text before')
+  await replica.edit(change('a','typed'))
 })

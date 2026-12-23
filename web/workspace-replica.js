@@ -153,12 +153,21 @@ export function createReplica({store,link,device,account,workspace,newId}){
       const table=kind==='media'?'media':'notes'
       const at=state.rows.findIndex(row=>row.table===table && row.id===id)
       const old=state.rows[at]
+      // The copy of a held row made from a receipt may hold less than the coordinator's, and a restored note
+      // without its text waits for the feed: neither takes a change yet.
+      if(change.op==='resolve'){
+        if(state.rows.some(held=>held.table==='held' && held.id===change.held && held.early)) throw Error('not_found')
+      }else if(old?.bare) throw Error('not_found')
       const before=on===undefined?madeOn(old?.row,change):on
       if(change.op!=='resolve'){
         let row=old?.row
         if(change.op==='create') row={kind,id,revision:0,account,workspace,status:'known',body:{}}
         else if(!row) throw Error('not_found')
         const record={table,id,revision:old?.revision??0,row:changed(row,change)}
+        if(change.op==='restore' && row.status==='deleted' && change.fields?.text===undefined){
+          delete record.row.body.text
+          record.bare=true
+        }
         state.rows=old?state.rows.with(at,record):[...state.rows,record]
       }
       const base=change.op==='create'?null:old?.revision??null
@@ -167,7 +176,8 @@ export function createReplica({store,link,device,account,workspace,newId}){
     return {operation}
   }
 
-  const heldRow=(id,item,{base,change,on})=>({table:'held',id,revision:0,
+  // early: made from a receipt. The coordinator's row, which the feed brings, takes its place.
+  const heldRow=(id,item,{base,change,on})=>({table:'held',id,revision:0,early:true,
     row:{id,workspace,account,item,base,change,on,device:device.id,at:null,closed:null}})
 
   // Three tries of one call. null where the coordinator was not reached.
@@ -217,6 +227,8 @@ export function createReplica({store,link,device,account,workspace,newId}){
     const key=await vault.unwrap({envelope:answer.envelope,workspace,
       publicKey:device.publicKey,privateKey:device.privateKey})
     return Promise.all(answer.rows.map(async({table,id,revision,box})=>{
+      // The coordinator has no row of this item at all.
+      if(box===null) return {table,id,gone:true}
       const bytes=await vault.open(key,[account,workspace,table,id,revision,answer.keyVersion],
         typeof box==='string'?fromText(box):box)
       return {table,id,revision,row:JSON.parse(decoder.decode(bytes))}
@@ -237,6 +249,12 @@ export function createReplica({store,link,device,account,workspace,newId}){
       const followed=openHeld.find(({id,row})=>row.item===item &&
         state.rows.some(other=>other.table==='held' && other.id===id && other.row.closed==='followed'))
       state.outbox=state.outbox.filter(entry=>entry!==resolving)
+      // A change that was made on this one already carries it.
+      const named=Object.entries(namedBy(change))
+      const carries=made=>made && named.every(([name,value])=>name in made && same(made[name],value))
+      if(state.outbox.some(entry=>entry.id===item && entry.change.op!=='resolve' && carries(entry.on)) ||
+        [...state.rows,...snapshot].some(({table,id,row})=>table==='held' && id!==old.id && row.item===item &&
+          !row.closed && carries(row.on))) continue
       const kind=state.rows.some(row=>row.table==='media' && row.id===item)?'media':'note'
       add(kind,item,base,change,followed?namedBy(followed.row.change):on)
     }
@@ -263,13 +281,15 @@ export function createReplica({store,link,device,account,workspace,newId}){
   // The row of an item with a waiting entry stays as this device has it. The cursor goes on all the same.
   function take(state,answer,incoming){
     const moved=answer.snapshot && state.line!==null && answer.line!==state.line
-    if(moved) goAgain(state,incoming)
+    const found=incoming.filter(row=>!row.gone)
+    if(moved) goAgain(state,found)
     const pending=new Set(state.outbox.map(entry=>entry.id))
     const rows=new Map(state.rows.map(row=>[row.table+'/'+row.id,row]))
     const waits=row=>isItem(row) && pending.has(row.id) && rows.has(row.table+'/'+row.id)
-    const taken=incoming.filter(row=>!waits(row))
+    const taken=found.filter(row=>!waits(row))
     const next=new Map(answer.snapshot?state.rows.filter(waits).map(row=>[row.table+'/'+row.id,row]):rows)
     for(const row of taken) next.set(row.table+'/'+row.id,row)
+    for(const {table,id,gone} of incoming) if(gone && !pending.has(id)) next.delete(table+'/'+id)
     state.rows=[...next.values()]
     state.cursor=answer.next
     state.line=answer.line
