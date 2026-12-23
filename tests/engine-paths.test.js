@@ -34,6 +34,7 @@ workflow-loop | scheduler | luma-agent: Luma draws a real editable workflow, run
 schedule-start | scheduler | agent-schedules: a pending job prevents overlap and interruption on restart never replays a due request | engine-identity: each origin gives one operation ID, and a new key gives a new one
 tool-catalogue | registry | agent-tools: catalog is explicit and closed, and unsupported operations or identities never create workspaces | action-rows-today: the closed list and the registry match both ways
 product-save-receipt | journal | luma-agent: owner voice text creates exactly one inert note, workflow and bounded page receipt across repeated turns | engine: a lost commit reply is read back by its operation
+direct-chat | scheduler | sessions: each Chat turn has a separate receipt and retries do not add to the conversation or account twice | engine-turns: a clean greeting makes one call, no read and no probe
 `.trim().split('\n').map(line=>line.split(' | '));
 const LATER={
   5:['plan-outline','assist-plan','note-insights','note-previews','paired-note-job','provider-check','planner-without-turn','universe-learning','universe-classify','desktop-task','beam-replay','beam-turn','note-transcription','classic-goals','planner-wrapper'],
@@ -145,7 +146,7 @@ test("step 2's own files are not counted, and only the turns part calls the mode
 
 test('the rows are the frozen list, with no path added, dropped or changed in its decision',()=>{
   const frozen=[...RETIRES.map(([id])=>[id,'retires',6]),...Object.entries(LATER).flatMap(([step,ids])=>ids.map(id=>[id,'later',Number(step)])),...KEEPS.map(id=>[id,'keeps',6])];
-  assert.equal(RETIRES.length,27);
+  assert.equal(RETIRES.length,28);
   assert.deepEqual(paths.map(row=>[row.id,row.decision,row.step]).sort(),frozen.sort());
   assert.equal(byId.size,paths.length,'an ID stands twice');
   const fields=['id','what','entry','kind','today','owner','decision','step','pinnedBy','replacedBy','note'];
@@ -154,7 +155,7 @@ test('the rows are the frozen list, with no path added, dropped or changed in it
     assert.ok(row.what,row.id);
     assert.ok(['model-call','effect','state','delivery'].includes(row.kind),row.id);
     assert.ok(['inside-ask','outside-ask'].includes(row.today),row.id);
-    assert.ok(['journal','gate','handoff record','reconciler','launch reservation','scheduler','registry','stays'].includes(row.owner),row.id);
+    assert.ok(['journal','gate','handoff record','reconciler','launch reservation','scheduler','registry','adapter','stays'].includes(row.owner),row.id);
     const [,file,name]=row.entry.match(/^(hub\/[a-z0-9-]+\.js)#([A-Za-z_$][\w$]*)$/)||[];
     assert.ok(file&&todayHub.includes(file),`${row.id}: ${row.entry}`);
     // assert.ok and not assert.match, which would print the whole source file on a failure.
@@ -162,6 +163,10 @@ test('the rows are the frozen list, with no path added, dropped or changed in it
   }
   for(const [id,owner] of RETIRES) assert.equal(byId.get(id).owner,owner,id);
   for(const id of KEEPS) assert.equal(byId.get(id).owner,'stays',id);
+  assert.equal(byId.get('planner-wrapper').owner,'adapter');
+  const chat=byId.get('direct-chat');
+  assert.deepEqual([chat.entry,chat.kind,chat.today],['hub/core.js#conversation','model-call','inside-ask']);
+  for(const name of ['withModel(','think(']) assert.ok(siteRows['hub/core.js'][name].includes('direct-chat'),name);
 });
 
 test('a retiring row names two real tests that npm test runs, each checked once its file exists',()=>{
