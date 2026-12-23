@@ -175,7 +175,7 @@ return{
       // A new machine joins no grant: a grant without machines has no scope, one with machines does not name it.
       const holds=record.scopes.some(grant=>grant.scope==='machines:read')
       const inspected=await side.call('machines_inspect',{machine:newcomer.id})
-      assert.equal(inspected.problem,holds?'not_found':'scope_needed',record.label)
+      assert.equal(inspected.problem,holds?'target_not_granted':'scope_needed',record.label)
       if(record.scopes.some(grant=>grant.scope==='tasks:run')){
         const run=await side.call('tasks_run',{machine:newcomer.id,provider:'claude',goal:'Count the seeds.',
           key:'4e700000-0000-4000-8000-000000000099'})
@@ -689,8 +689,8 @@ const grantsMatrix=(()=>{
         [sharedIn,'not_found'],[madeUp,'not_found']]
       for(const connection of [local,paired,hosted]){
         await targets(connection,'machines.inspect',{machine:s1},'granted')
-        for(const machine of [...outside.map(([machine])=>machine),phone])
-          await targets(connection,'machines.inspect',{machine},'not_found')
+        for(const [machine,code] of [...outside,[phone,'target_not_granted']])
+          await targets(connection,'machines.inspect',{machine},code)
         await targets(connection,'devices.run.timer',{...INPUT['devices.run.timer'],machine:s1},'granted')
         await targets(connection,'devices.run.timer',{...INPUT['devices.run.timer'],machine:phone},'granted')
         // the grant names the shared-in device too, and it still is not there
@@ -763,12 +763,12 @@ const grantsMatrix=(()=>{
       assert.deepEqual(offered(hosted),['machines.inspect'])
       assert.deepEqual(offered(local),['machines.inspect','machines.inspect.providers'])
 
-      // machines_inspect answers for a machine that the grant names, and for no other
+      // machines_inspect answers for a machine that the grant names, and refuses one that it does not name
       for(const connection of all){
         const at=channelOf(connection)
         const named=await tool(w,at,results,'machines_inspect',{machine:s1})
         assert.deepEqual([named.state,named.problem],['done',null],at.via+' machines_inspect of a named machine')
-        assert.equal((await tool(w,at,results,'machines_inspect',{machine:s2})).problem,'not_found',at.via)
+        assert.equal((await tool(w,at,results,'machines_inspect',{machine:s2})).problem,'target_not_granted',at.via)
       }
 
       // 6. A shared-in device of another account.
