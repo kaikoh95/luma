@@ -588,3 +588,62 @@ test('continues that name a read over the bridge start the own dispatch once and
   assert.deepEqual([held(),world.machines.counts().launches],[0,before+1])
   await world.close()
 })
+
+// ------------------------------------------------------------------ the last review of step 2 (RUNS-10, RUNS-11)
+// The append that begins a step is not taken, and neither is the one that would block the step with busy.
+async function refusedTwice(built,begins,{review=false}={}){
+  const world=await createWorld({fixture:built}), owner=channelOf(built), signal=new AbortController().signal
+  const view=()=>world.parts.journal.view
+  const call=(name,input)=>answered(world.clock,world.contract[name]({channel:owner,requester:world.stamp(owner).requester,signal,input}))
+  const append=world.store.append.bind(world.store)
+  let lost=0
+  world.store.append=batch=>{
+    if(lost===1 || !lost && batch.entries.some(begins)){ lost++; world.store.fault({at:1,when:'before'}) }
+    return append(batch)
+  }
+  const later=async()=>{ for(let turn=0;turn<40;turn++){ await settle(); await world.clock.advance(250) } }
+  const {action,input}=built.request
+  const {ids}=await call('start',{action,input,key:'6b8f0d3c-1111-4222-8333-000000000001',separateFrom:null,wait:0,base:null,
+    deadline:null,minted:false,review,tell:'client'})
+  await later()
+  assert.equal(lost,2,'two appends were not taken')
+  const run=ids.run
+  const look=()=>({run:view().run(run).state,running:view().steps(run).filter(s=>s.state==='running').map(s=>s.action),
+    places:view().running(null).length,
+    reservations:view().run(run).operations.reduce((sum,operation)=>sum+view().reservations(operation).length,0)})
+  return {world,call,later,look,operation:ids.operation}
+}
+function handingOver(){
+  const built=structuredClone(forEngine('greeting','app'))
+  const [line]=built.model
+  built.model=[{...line,use:[{name:'hand_over',input:{machine:S2,provider:'claude',goal:'Run the release checks.'}}]},
+    {...line,for:{...line.for,nth:2}}]
+  built.provider=forEngine('machine-run','app').provider
+  return built
+}
+
+for(const [name,build,type,review] of [
+  ['draft',()=>forEngine('draft-edit-in-words','app'),'effect.intended',true],
+  ['hand-over',handingOver,'launch.intended',false],
+]) test(`two refused appends at a turn's ${name} end the run at unknown, and it holds nothing`,async()=>{
+  const {world,call,later,look,operation}=await refusedTwice(build(),entry=>entry.type===type,{review})
+  const left={run:'unknown',running:[],places:0,reservations:0}
+  assert.deepEqual(look(),left)
+  for(const entry of ['stop','reconcile','continue']){
+    await call(entry,{operation,wait:0})
+    await later()
+    assert.deepEqual(look(),left,entry)
+  }
+  await world.restart()
+  await later()
+  assert.deepEqual(look(),left,'restart')
+})
+
+test("two refused appends at a workflow's first step leave no step at running",async()=>{
+  const {world,later,look}=await refusedTwice(forEngine('machine-run-workflow','app'),entry=>entry.type==='launch.intended')
+  const left={run:'blocked',running:[],places:0,reservations:0}
+  assert.deepEqual(look(),left)
+  await world.restart()
+  await later()
+  assert.deepEqual(look(),left,'restart')
+})

@@ -1150,6 +1150,14 @@ export function createEngine({ports,parts}){
       executor:{kind:'coordinator',machine:ports.machineId},attempt:1,outcome:'done',proof:null,revision:null,
       evidence:text?{kind:'digest',ref:end.reply,sha:text.sha}:null,approver:null,requester:stored.requester,at:clock.now()}
   }
+  // Contract O, the run handle: a driver never leaves its run at running. A step beside this one that stands at running
+  // with no intent has nobody left to drive it, and nothing of it ran: it fails with busy.
+  function strays(at,w,run,step){
+    for(const s of w.stepsOf(run).filter(s=>s.index!==step && s.state==='running' && at.operation(s.operation) && !at.intents(s.operation).length)){
+      w.move(run,s.index,'failed','busy')
+      w.add(activity.effect(activityRow(at,at.operation(s.operation),'failed')).entries,{run,step:s.index,operation:s.operation})
+    }
+  }
   function ending(at,w,operation,end){
     const stored=at.operation(operation), {run,step}=stored
     const where={run,step,operation}
@@ -1167,6 +1175,7 @@ export function createEngine({ports,parts}){
       return
     }
     if(end.state==='done' && stored.action==='luma.ask') w.add([{type:'effect.settled',receipt:answerReceipt(at,operation,end)}],where)
+    if(operation===at.run(run).operation && ['unknown','failed'].includes(end.state)) strays(at,w,run,step)
     w.move(run,step,end.state,end.code)
     w.add(activity.effect(activityRow(at,stored,end.state,w.stepsOf(run).find(s=>s.index===step).receipt?.id)).entries,where)
     for(const row of usageRows(at,run,operation,end.entries)) w.add(activity.usage(row).entries,where)
@@ -1396,7 +1405,7 @@ export function createEngine({ports,parts}){
       if(!['running','waiting'].includes(at.run(run).state)) return
       // A step at unknown may still be running: the run stays there until a reconcile settles it.
       if(state==='stopped' && w.stepsOf(run).some(s=>s.state==='unknown')) w.moveRun(run,'unknown','unknown_outcome')
-      else w.moveRun(run,state,code)
+      else{ strays(at,w,run,null); w.moveRun(run,state,code) }
       settle(at,w,run,at.run(run).operations)
       w.ended.push(run)
     })
