@@ -255,17 +255,21 @@ test('a retired host that confirms sends nothing and drops nothing',async t=>{
 
 test('a host that is told epoch_moved at confirm retires and keeps its rows',async t=>{
   const h=await host(t), w=world(h.authority)
+  const portal=h.owners()
+  const promote=async(transfer,from)=>{
+    const destination={machine:uuid(9),key:'synthetic-key'}
+    await portal.open({workspace,transfer,kind:'move',from,destination})
+    assert.equal((await portal.promote({workspace,transfer,from,to:from+1,destination})).ok,true)
+  }
+  await promote('move_1',0)
   h.record.update({epoch:1})
-  h.owners().disconnect('conn_gone',{to:'paused'})
-  const sent=[]
-  const authority=createAuthority({record:h.record,tombstones:h.tombstones,workspace,portal:{...h.portal,
-    applied:async call=>{sent.push(call.epoch); return {ok:false,code:'epoch_moved'}}}})
-  await authority.refresh()
-  await authority.confirm(w.view)
-  assert.deepEqual(sent,[1])
+  portal.disconnect('conn_gone',{to:'paused'})
+  await h.authority.refresh()
+  // Another host is promoted after this one read the record.
+  await promote('move_2',1)
+  await h.authority.confirm(w.view)
   assert.equal(h.saved().phase,'retired')
   assert.equal(h.saved().pending.length,1)
-  await authority.confirm(w.view)
-  assert.deepEqual(sent,[1])
+  assert.equal(portal.state('conn_gone'),'not yet reached')
   await w.journal.close()
 })
