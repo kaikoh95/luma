@@ -108,7 +108,8 @@ export function products({clock}){
   function query(note,{diagram:named,query:what,node,to,label},choice){
     const diagrams=note.body.diagrams.filter(diagram=>named===undefined || diagram.id===named)
     if(!diagrams.length) refuse('not_found')
-    if((what!=='find' && node===undefined) || (what==='path' && to===undefined)) refuse('invalid_input')
+    if(what!=='find' && node===undefined) refuse('invalid_input','node')
+    if(what==='path' && to===undefined) refuse('invalid_input','to')
     const starts=diagrams.map(diagram=>({diagram,nodes:node===undefined?[]:nodesFor(diagram,node)}))
     if(node!==undefined && !starts.some(start=>start.nodes.length)) refuse('not_found')
     const here=starts.filter(start=>start.nodes.length)
@@ -209,10 +210,17 @@ export function products({clock}){
     const row=item(view,ref)
     return row!==null && allowed(row)
   }
+  // An entry is bound by its own row and by that of its Universe: both must allow a machine.
+  const restricted=(view,row)=>{
+    const outer=row.kind==='universe-entry'?item(view,{kind:'universe',id:row.universe})?.restrictedTo??'none':'none'
+    if(outer==='none') return row.restrictedTo
+    return row.restrictedTo==='none'?outer:row.restrictedTo.filter(machine=>outer.includes(machine))
+  }
   const sourcesOf=(view,allowed,row)=>(row.body.sources??[]).filter(source=>open(view,allowed,source))
   const hit=(view,allowed,row)=>{
     const sources=sourcesOf(view,allowed,row)
-    return given(row,{title:row.title,line:(row.body.text??'').split('\n')[0].slice(0,160),sources},{sources})
+    const made=given(row,{title:row.title,line:(row.body.text??'').split('\n')[0].slice(0,160),sources},{sources})
+    return {...made,restrictedTo:restricted(view,row)}
   }
 
   const one=(view,allowed,kind,id,revision)=>{
@@ -274,7 +282,8 @@ export function products({clock}){
       if(row.universe!==input.universe || !open(view,allowed,{kind:'universe',id:input.universe})) refuse('not_found')
       const sources=sourcesOf(view,allowed,row)
       const next=row.body.next.filter(id=>open(view,allowed,{kind:'universe-entry',id}))
-      return single(given(row,{title:row.title,text:row.body.text,sources,next},{sources}),row)
+      const made=given(row,{title:row.title,text:row.body.text,sources,next},{sources})
+      return single({...made,restrictedTo:restricted(view,row)},row)
     },
     'diagrams.query'(view,{input,choice,allowed}){
       const note=one(view,allowed,'note',input.note,input.revision)
@@ -295,7 +304,7 @@ export function products({clock}){
 
   // ---- precheck
   function precheck(view,{row,input,target,choice}){
-    const fail=(code,place=null,candidates=[])=>no(code,{place,candidates})
+    const fail=(code,place=null,candidates=[],at=null)=>no(code,{place,candidates,at})
     if(target.id==='new' || !(Object.hasOwn(tables,target.kind) || target.kind==='diagram')) return {ok:true}
     const held=item(view,target)
     if(held===null) return fail('not_found')
@@ -310,7 +319,9 @@ export function products({clock}){
         const result=query(held,input,choice)
         if(result.candidates) return fail('ambiguous','query',result.candidates.map(candidate(held,result.cut)))
       }catch(error){
-        if(error instanceof Refused) return fail(error.code)
+        // a cut search that found no two ways: the read says that it was cut
+        if(error instanceof Refused)
+          return error.code==='limit_reached'?{ok:true}:fail(error.code,null,[],error.at??null)
         throw error
       }
     }

@@ -450,7 +450,8 @@ test('a path search costs a dead end nothing and says when it was cut',async()=>
   assert.deepEqual([cut.data[0].partial,cut.data[0].value.edges.length],[true,2])
   await putMaze(w,[['start','b'],...trap,['b','end']])
   assert.deepEqual(maze(w).read(),{ok:false,code:'limit_reached'})
-  assert.equal(maze(w).precheck().code,'limit_reached')
+  // precheck lets the read say it
+  assert.deepEqual(maze(w).precheck(),{ok:true})
 
   // a hundred ways are kept: candidates of a cut search say so, and a choice past the cut is not called stale
   await putMaze(w,[['start','l0'],...ladder('l',8),['l8','end'],['start','end']])
@@ -459,6 +460,7 @@ test('a path search costs a dead end nothing and says when it was cut',async()=>
   assert.ok(two.candidates.every(item=>item.partial))
   const last=drawn([['start','l0'],...ladder('l',8),['l8','end'],['start','end']]).edges.at(-1).id
   assert.deepEqual(maze(w,last).read(),{ok:false,code:'limit_reached'})
+  assert.deepEqual(maze(w,last).precheck(),{ok:true})
   const chosen=maze(w,two.candidates[0].source.id).read()
   assert.equal(chosen.data[0].partial,true)
 })
@@ -470,4 +472,40 @@ test('a new ID is compared with the IDs of the diagrams too',async()=>{
       item:held(w.view),author:person})
     assert.deepEqual(answer,{ok:false,code:'invalid_input'},id)
   }
+})
+
+test('precheck names the field that a query lacks',async()=>{
+  const w=await world()
+  const precheck=query=>w.port.precheck(w.view,{row:{id:'diagrams.query'},input:{note:note.id,...query},
+    target:noteTarget(note),requester:null,choice:null})
+  const lacks=at=>({ok:false,code:'invalid_input',place:null,candidates:[],at})
+  for(const query of ['after','before','branches','reachable','path'])
+    assert.deepEqual(precheck({query,to:'Release'}),lacks('node'),query)
+  assert.deepEqual(precheck({query:'path'}),lacks('node'))
+  assert.deepEqual(precheck({query:'path',node:'QA'}),lacks('to'))
+  assert.deepEqual(precheck({query:'find'}),{ok:true})
+  assert.equal(precheck({query:'after',node:'Nothing'}).at,null)
+})
+
+test('an entry is restricted by its own row and by that of its Universe',async()=>{
+  const w=await world()
+  const [first,second,third]=[2,3,4].map(n=>fixture.machines[n-1].id)
+  const universe=fixture.rows.universes[0]
+  const restrict=(row,restrictedTo)=>w.write([{table:'universes',id:row.id,value:{...structuredClone(row),restrictedTo}}])
+  const both=async()=>[
+    read(w,'universe.read',{universe:u1,entry:entry.id}).data[0].restrictedTo,
+    read(w,'universe.search',{text:'next release'}).data.find(item=>item.source.id===entry.id).restrictedTo]
+
+  assert.deepEqual(await both(),['none','none'])
+  await restrict(universe,[first,second])
+  assert.deepEqual(await both(),[[first,second],[first,second]])
+  await restrict(entry,[second,third])
+  assert.deepEqual(await both(),[[second],[second]])
+  await restrict(universe,'none')
+  assert.deepEqual(await both(),[[second,third],[second,third]])
+  // no machine is in both: nobody may read it
+  await restrict(universe,[first])
+  assert.deepEqual(await both(),[[],[]])
+  // the Universe's own hit keeps its row's
+  assert.deepEqual(read(w,'universe.search',{text:'projects'}).data.find(item=>item.source.id===u1).restrictedTo,[first])
 })
