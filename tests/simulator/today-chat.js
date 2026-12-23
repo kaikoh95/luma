@@ -133,7 +133,7 @@ export function transcriptBytes(workspace,dir){
 // What today added: from the caller's first message to the moment the final state was stored, less the waits of the
 // script and of a person and the learning calls. model is the time the turn's own calls were with the model, and a
 // call that a stop ended counts up to that stop.
-function timing(calls,marks,{from,end,waits}){
+export function timing(calls,marks,{from,end,waits}){
   const starts=marks.filter(mark=>mark.kind==='model-start'),ends=marks.filter(mark=>mark.kind==='model-end')
   const within=([a,b])=>Math.max(0,Math.min(b,end)-Math.max(a,from))
   const span=i=>[starts[i].at,ends[i]?.at??end]
@@ -154,6 +154,8 @@ const withUniverse=name=>!restarts(name) && (greeting(name) || name.startsWith('
 // A real limit under the test's own. What the outcome names is the limit of the contract.
 const waitMs=20000
 class Unended extends Error{}
+// The longest wait a timer takes. A reply scripted so late does not come before the coordinator is cut.
+const heldMs=2**31-1
 async function until(done){
   const end=performance.now()+waitMs
   for(;;){
@@ -175,7 +177,7 @@ async function open(name,requester,route){
   }
   const dir=mkdtempSync(join(tmpdir(),'luma-today-chat-'))
   const c=await bootCoordinator({dir,notes:todayNotes(),
-    relay:relay?.send??null,model:{times:given.model.times,script:given.model.script.map(modelLine),observe}})
+    relay:relay?.send??null,model:{times:restarts(name)?[heldMs]:given.model.times,script:given.model.script.map(modelLine),observe}})
   holder.c=c
   try{
     // Today opens the Universe only once the owner's linked portal page holds the workspace, for the app's runs too.

@@ -4,14 +4,15 @@
 import {answered,createWorld} from '../world.js'
 import {agent,app,portal} from '../surfaces.js'
 import {realClock} from '../clock.js'
-import {executorSha,fixtureSha,forEngine,scriptSha} from '../fixture-scripts.js'
+import {executorSha,fixtureSha,forEngine,scripts,scriptSha} from '../fixture-scripts.js'
+import {noting,timesOf} from '../times.js'
+import {createStore} from '../store.js'
 import {limits} from '../../../hub/engine-contract.js'
 
 const PARTS=['guidance','owner-instructions','tool-schemas','history','references','knowledge','output-schema','media',
   'wrapper','other']
 // The branch that the person who is asked picks: the one in the Delivery diagram.
 const CHOICE='d_qa_release'
-const FINAL=state=>state!=='running' && state!=='waiting'
 const settle=()=>new Promise(resolve=>setImmediate(resolve))
 
 // ---- the factors of the greeting and of the drawing, each changed by itself. They are options and no case names.
@@ -26,13 +27,24 @@ const VARY={
     delivery.layout=Object.fromEntries(delivery.nodes.map((node,i)=>[node.id,{x:900-i*300,y:i*70}]))
     delivery.lines=[{from:'d_build',to:'d_release',line:'dotted'}]
   },
+  // The provider asks for a wait of more than two minutes, so the turn ends blocked.
+  'rate-limited':built=>{ built.model=built.model.map(line=>({...line,answer:'refused',usage:null,retryAfter:200000})) },
   // These two run turns before the measured one, and the model answers each of those as it answers the measured one.
   warm:built=>earlier(built,'warm'),'history-long':built=>earlier(built,'history-long')
 }
 const EARLIER={warm:1,'history-long':6}
+// The factors that are meant to end blocked. A case of this file says so with ends in its row, and none does.
+const ENDS={'rate-limited':'blocked'}
 function earlier(built,vary){
   const [line]=built.model
   for(let turn=1;turn<=EARLIER[vary];turn++) built.model.push({...line,for:{...line.for,nth:turn+1}})
+}
+
+// How a run ended. A blocked one can be taken up again, so it counts as an end only where the row says that it is
+// meant to end there and the run settled with its problem.
+export function endOf(state,problem,ends){
+  const completed=state==='blocked'?ends==='blocked' && problem!==null:state!=='running' && state!=='waiting'
+  return {completed,endedBy:completed?'itself':'simulator',limitMs:completed?null:limits.dispatch.wallMs}
 }
 
 // ---- the steps of the cases
@@ -69,7 +81,8 @@ async function cancel(surface,world,{seen}){
   for(let moved=0;!world.report().modelCalls;moved++){
     if(moved>100) throw new Error('the model was not called')
     await settle()
-    await world.clock.advance?.(10)
+    // the scripted clock is moved, and on the real one the same time passes
+    await (world.clock.advance?world.clock.advance(10):world.clock.sleep(10))
   }
   await answered(world.clock,surface.stop({operation:asked.ids.operation}))
   if(press) await answered(world.clock,press)
@@ -135,30 +148,21 @@ function inputOf(world,run){
     estimatedInput:sum(trace=>trace.estimatedInput)}
 }
 
-// From the first message to the last record of the run, without the time in which it waited for a person.
-function timesOf(entries,run,from,to){
-  const mine=entries.filter(entry=>entry.run===run && run!==null)
-  const raised=new Map(mine.filter(entry=>entry.type==='handoff.raised').map(entry=>[entry.handoff,entry.at]))
-  const person=mine.filter(entry=>entry.type==='handoff.answered')
-    .reduce((sum,entry)=>sum+entry.at-raised.get(entry.handoff),0)
-  const intended=new Map(mine.filter(entry=>entry.type==='call.intended').map(entry=>[entry.call,entry.at]))
-  const model=mine.filter(entry=>entry.type==='call.settled')
-    .reduce((sum,entry)=>sum+entry.at-intended.get(entry.call),0)
-  const total=(mine.length?mine.at(-1).at:to)-from-person
-  return {total,model,added:total-model}
-}
-
 const less=(after,before)=>Object.fromEntries(Object.entries(after).map(([name,value])=>
   [name,typeof value==='object'?less(value,before[name]):value-before[name]]))
 
-export async function side(of,{requester='app',route='engine',clock='scripted',vary=null,seen=[]}={}){
+export async function side(of,{requester='app',route='engine',clock='scripted',vary=null,store,seen=[]}={}){
   const name=typeof of==='string'?of:of.name, held=cases.find(one=>one.name===name)
   if(!held) throw new RangeError('The reading cases have no case '+name+'.')
   if(route!=='engine') throw new RangeError("The engine's side has the route engine alone.")
   if(vary!==null && !Object.hasOwn(VARY,vary)) throw new RangeError('No factor is called '+vary+'.')
   const built=structuredClone(forEngine(name,requester))
   if(vary) VARY[vary](built)
-  const world=await createWorld({fixture:built,...clock==='real'?{clock:realClock()}:{}})
+  // A store that is handed in takes the place of the world's own, with its flush time. A timed run notes when each
+  // append came back.
+  const time=clock==='real'?realClock():undefined
+  const noted=time?noting(store??createStore({clock:time}),time):store
+  const world=await createWorld({fixture:built,store:noted,...time?{clock:time}:{}})
   try{
     const surface=surfaces(requester,world)
     let chat
@@ -174,16 +178,15 @@ export async function side(of,{requester='app',route='engine',clock='scripted',v
     const run=result.ids.run, counted=less(world.report(),before)
     const receipts=run===null?[view.receipt(result.ids.receipt)].filter(Boolean):view.receipts(run)
     const [read]=receipts.filter(receipt=>receipt.action==='diagrams.query')
-    const completed=FINAL(result.state)
     seen.push({...context.seen,result,modelHas:word=>world.models.has(word)})
     return {side:'engine',case:name,requester,route,fixtureSha,scriptSha:scriptSha(name),executorSha:executorSha(name),
-      completed,endedBy:completed?'itself':'simulator',limitMs:completed?null:limits.dispatch.wallMs,
+      ...endOf(result.state,result.problem,ENDS[vary]??held.ends),
       states:statesOf(entries,run,result),receipts,
       effects:counted.effects,wrongTargets:counted.wrongTargets,duplicates:counted.duplicates,
       modelCalls:{luma:counted.modelCalls,provider:0,retry:0,background:0},
       reads:counted.reads,probes:counted.probes,launches:counted.launches,cards:counted.cards,
       input:inputOf(world,run),writes:counted.writes,runBytes:counted.runBytes,
-      ms:clock==='real'?timesOf(entries,run,from,world.clock.now()):'not-timed',
+      ms:time?timesOf({entries,run,began:from,script:scripts[name],stored:noted.stored}):'not-timed',
       evidence:read?.evidence?{revision:read.revision,sha:read.evidence.sha}:null,
       not:[]}
   }finally{ await world.close() }
