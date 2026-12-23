@@ -62,7 +62,8 @@ export function createReferences({products,isolation,readers,more={}}){
   const idOf=thing=>thing.diagram?.id??thing.row.id
   // A note without a title of its own is named as today's marker names it.
   const rowTitle=(view,row)=>row.title??(row.kind!=='note'?null
-    :noteName(row.body.text,view.row('media',row.body.files?.[0])?.body.name))
+    :noteName(row.body.text,(row.body.files??[]).map(id=>view.row('media',id))
+      .find(file=>file && file.status!=='deleted')?.body.name))
   const titleOf=(view,{row,diagram})=>diagram?diagram.title:rowTitle(view,row)
 
   function byId(view,kind,id){
@@ -150,9 +151,11 @@ export function createReferences({products,isolation,readers,more={}}){
     }
     // A name that today's marker made is cut already, and can end in the space of that cut.
     const cut=(title,made)=>made?title:cutTitle(title)
-    const named=list.filter(thing=>cut(titleOf(view,thing),!thing.diagram && thing.row.title===null)===label ||
+    // The cut can leave white space at the end of a name, which toToday trims and today's picker keeps.
+    const same=name=>name.trimEnd()===label?.trimEnd()
+    const named=list.filter(thing=>same(cut(titleOf(view,thing),!thing.diagram && thing.row.title===null)) ||
       // Today's picker names a diagram by its note and its place in it.
-      thing.diagram && cut(rowTitle(view,thing.row),thing.row.title===null)+' · Diagram '+(thing.index+1)===label)
+      thing.diagram && same(cut(rowTitle(view,thing.row),thing.row.title===null)+' · Diagram '+(thing.index+1)))
     return named.length?ambiguous(view,named):missing()
   }
 

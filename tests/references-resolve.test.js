@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createReferences,doorEntries} from '../hub/references.js'
-import {parse,format} from '../web/references.js'
+import {parse,format,toToday} from '../web/references.js'
 import {createIsolation} from '../hub/engine-isolation.js'
 import {canonical} from '../hub/engine-identity.js'
 import {item as todayItem} from '../hub/note-item.js'
@@ -270,4 +270,21 @@ test('a reference with workspace null resolves like one that names the workspace
   assert.deepEqual(w.resolve(ref('note','n-2',{workspace:null})),none)
   assert.deepEqual(w.resolve(ref('note','n-1',{workspace:'ws-2'})),none)
   assert.deepEqual(w.resolve(old('@Note[Plan]')).candidates.map(c=>c.reference.id),['n-1'])
+})
+
+test('an untitled note whose cut name ends in a space is found by the marker that toToday writes from its HIT and by the marker of today\'s picker',()=>{
+  const w=world([note('n-1',null,'x'.repeat(45)+' and more words',{},{files:[]})])
+  const {item}=w.resolve(ref('note','n-1'))
+  assert.equal(item.title,'x'.repeat(45)+' ')
+  // A HIT pins the revision it found, which the old form cannot say. A write-back writes the newest.
+  for(const marker of [toToday({...item.reference,revision:null},item),'@Note['+item.title+']'])
+    assert.deepEqual(w.resolve(old(marker)).candidates,[item],marker)
+})
+
+test('the name of an untitled note without text is that of its first file that is not deleted',()=>{
+  const file=(id,name,more={})=>row('media',id,name,{type:'application/pdf',name,transcript:null,note:'n-1'},more)
+  const w=world([note('n-1',null,'',{},{files:['m-1','m-2']}),file('m-1','Deleted.pdf',{status:'deleted'}),file('m-2','Live.pdf')])
+  assert.equal(w.resolve(ref('note','n-1')).item.title,'Live.pdf')
+  assert.equal(w.resolve(old('@Note[Live.pdf]')).candidates[0].reference.id,'n-1')
+  assert.equal(w.resolve(old('@Note[Deleted.pdf]')).state,'not_found')
 })
