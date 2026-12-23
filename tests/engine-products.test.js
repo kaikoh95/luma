@@ -527,3 +527,16 @@ test('a reader is told who drafted a row, and else who wrote it',async()=>{
   assert.deepEqual(readBy(byTitle('Travel list').id),byTitle('Travel list').author)
   assert.deepEqual(readBy(note.id),note.author)
 })
+
+test('a note that a connection changed keeps saying so after the owner saves it again',async()=>{
+  const w=await world()
+  const change=async(label,by,author)=>{
+    const draft=await stage(w,draftChange([{op:'set-label',node:'d_qa',label}],{revision:held(w.view).revision,by}),author)
+    await save(w,draft)
+  }
+  await change('By the agent','connection',agent)
+  assert.deepEqual([held(w.view).author,held(w.view).draftedBy],[agent,agent])
+  await change('By the owner','coordinator',person)
+  assert.deepEqual([held(w.view).author,held(w.view).draftedBy],[person,agent])
+  assert.deepEqual(read(w,'notes.read',{note:note.id}).data[0].author,agent)
+})
