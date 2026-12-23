@@ -1514,7 +1514,12 @@ export function createEngine({ports,parts}){
     // A turn's last card may have been a bridge call's, declined or expired.
     if(steps.find(s=>s.index===0).state==='running'
       && steps.some(s=>s.index && (s.approval || view.operation(s.operation)?.origin==='bridge')))
-      await finish(running.operation,{state:'done',code:null,reply:null,entries:[],changes:[]})
+      return void await finish(running.operation,{state:'done',code:null,reply:null,entries:[],changes:[]})
+    // A stop that stands ends the run: a turn that nobody drives, with its own step still at running, ends as stopped.
+    if(running.stop && steps.find(s=>s.index===0).state==='running') await append(luma,(at,w)=>{
+      if(!at.run(run).stop || inFlight.has(running.operation) || w.stepsOf(run).find(s=>s.index===0).state!=='running') return
+      endWaiting(at,w,run,'stopped',null)
+    })
   }
 
   function drive(operation,let_=false){

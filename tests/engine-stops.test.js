@@ -647,3 +647,33 @@ test("two refused appends at a workflow's first step leave no step at running",a
   await later()
   assert.deepEqual(look(),left,'restart')
 })
+
+test('three refused appends at the end of a stopped hand-over, then a restart: the turn and its step are stopped, no place and no reservation is held, and no second Stop is needed',async()=>{
+  const built=handingOver()
+  const world=await createWorld({fixture:built}), owner=channelOf(built), signal=new AbortController().signal
+  const view=()=>world.parts.journal.view
+  const call=(name,input)=>answered(world.clock,world.contract[name]({channel:owner,requester:world.stamp(owner).requester,signal,input}))
+  // The append that would end the stopped step is not taken, nor the two that are tried after it.
+  const append=world.store.append.bind(world.store)
+  let lost=0
+  world.store.append=batch=>{
+    const ends=batch.entries.some(entry=>entry.type==='state' && entry.of===1 && entry.to==='stopped')
+    if(lost<3 && (lost || ends)){ lost++; world.store.fault({at:1,when:'before'}) }
+    return append(batch)
+  }
+  const later=async(turns=40)=>{ for(let turn=0;turn<turns;turn++){ await settle(); await world.clock.advance(250) } }
+  const {action,input}=built.request
+  const {ids}=await call('start',{action,input,key:'6b8f0d3c-1111-4222-8333-000000000001',separateFrom:null,wait:0,base:null,
+    deadline:null,minted:false,review:false,tell:'client'})
+  for(let turn=0;turn<100 && !world.machines.counts().launches;turn++) await later(1)
+  assert.equal(world.machines.counts().launches,1)
+  await call('stop',{operation:ids.operation,wait:0})
+  await later()
+  assert.equal(lost,3,'three appends were not taken')
+  await world.restart()
+  await later()
+  const run=ids.run
+  assert.deepEqual({run:view().run(run).state,steps:view().steps(run).map(s=>[s.action,s.state]),places:view().running(null).length,
+    reservations:view().run(run).operations.reduce((sum,operation)=>sum+view().reservations(operation).length,0)},
+    {run:'stopped',steps:[['luma.ask','stopped'],['tasks.run','stopped']],places:0,reservations:0})
+})
