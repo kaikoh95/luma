@@ -3,6 +3,9 @@
 const SILENCE=90000, DELTA_BYTES=512*1024, KEPT=64, KEPT_MS=600000
 // The refusals that say something about the route itself, and which of its values they put in doubt.
 const MARKS={signed_out:'ready',unavailable:'available'}
+// The programs answer whole, with no delta before it, so their own 120 s bound them and the silence does not. ADAPTER
+// has no field that says so. It goes by the route's provider, which holds for a program on another machine too.
+const WHOLE=new Set(['codex','claude','gemini-cli'])
 // What ends the wait for an adapter's next event in its place.
 const CUT=Symbol('cut')
 
@@ -48,7 +51,8 @@ export function createModels({adapters,own,clock,failed}){
       iterator=adapter.ask(spec,{signal:ended.signal})[Symbol.asyncIterator]()
       for(;;){
         const quiet=new AbortController()
-        clock.sleep(SILENCE,quiet.signal).then(()=>{ if(!quiet.signal.aborted) end() })
+        if(!WHOLE.has(spec.route.provider))
+          clock.sleep(SILENCE,quiet.signal).then(()=>{ if(!quiet.signal.aborted) end() })
         let next
         try{ next=await Promise.race([cut,iterator.next()]) }
         finally{ quiet.abort() }

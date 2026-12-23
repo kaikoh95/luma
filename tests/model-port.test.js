@@ -79,6 +79,35 @@ test('the 90 s are counted from the last event, not from the start of the call',
   assert.deepEqual(await done,[delta('a'),delta('b'),reply('ab')])
 })
 
+// A program answers whole and keeps its own time, which this stand-in does as Contract 5.9 says of one: 120 s.
+const program=(clock,answersAfter)=>adapter(async function*(SPEC,signal){
+  const answered=clock.sleep(answersAfter,signal).then(()=>[delta('a'),reply('a')])
+  yield* await Promise.race([answered,clock.sleep(120000,signal).then(()=>[LOST])])
+})
+
+test('a program that answers whole after 100 s is not lost by the port\'s 90 s, and one that has not answered after 120 s is lost',async()=>{
+  for(const provider of ['codex','claude','gemini-cli']) for(const [after,at,end] of
+    [[100000,100000,[delta('a'),reply('a')]],[500000,120000,[LOST]]]){
+    const clock=scripted({at:0})
+    const {models}=port({[provider]:program(clock,after)},{clock})
+    const events=[]
+    const done=(async()=>{ for await(const event of models.call(spec({route:{...ROUTE,provider}}))) events.push(event) })()
+    await clock.advance(at-1)
+    assert.deepEqual(events,[],provider)
+    await clock.advance(1)
+    await done
+    assert.deepEqual(events,end,provider)
+  }
+})
+
+test('a program on another machine is not lost by the port\'s 90 s either',async()=>{
+  const clock=scripted({at:0})
+  const {models}=port({paired:program(clock,100000)},{clock})
+  const done=all(models.call(spec({route:{...ROUTE,host:'machine-2',provider:'claude'}})))
+  await clock.advance(100000)
+  assert.deepEqual(await done,[delta('a'),reply('a')])
+})
+
 test('usage comes once, before the end, also when the adapter gave it first or twice',async()=>{
   assert.deepEqual(await run(says(usage(),delta('a'),reply('a'))),[delta('a'),usage(),reply('a')])
   assert.deepEqual(await run(says(usage(1),delta('a'),usage(3),reply('a'))),[delta('a'),usage(3),reply('a')])
