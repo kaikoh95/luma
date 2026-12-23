@@ -6,12 +6,15 @@ import {canonical,patchDigest,sha} from './engine-identity.js'
 // bidirectional character. The tag block is named because part of it is unassigned or format.
 const HIDDEN=/(?![\n\t])[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\u2028\u2029\u{e0000}-\u{e007f}]/u
 // A markdown link or image: its label, then its address with one level of brackets, then an optional title.
-const LINK=/!?\[((?:[^[\]]|\[[^[\]]*\])*)\]\(\s*<?((?:[^\s()<>]|\([^\s()]*\))+)>?(?:\s+"[^"]*")?\s*\)/g
+const LINK=/!?\[((?:[^[\]]|\[[^[\]]*\])*)\]\(\s*<?((?:[^\s()<>]|\([^\s()]*\))+)>?(?:\s+"([^"]*)")?\s*\)/g
 
 // A link with no host, such as a script address, stays as it is written, so that the owner reads it whole.
-const inert=text=>text.replace(LINK,(written,label,address)=>{
+// hides hears each whole address that the shown form leaves out.
+const inert=(text,hides)=>text.replace(LINK,(written,label,address,title)=>{
   const host=URL.canParse(address)?new URL(address).host:''
-  return host?`${label} (${host})`:written
+  if(!host) return written
+  hides?.(address)
+  return `${label}${title===undefined?'':` "${title}"`} (${host})`
 })
 
 // The table that holds the row of a target. A machine, a provider and an address have none.
@@ -23,10 +26,16 @@ const TARGET_FIELD={'universe-entry':'entry',run:'operation'}
 const refusal={ok:false,code:'text_not_displayable',at:null,entries:[]}
 const hidden=text=>HIDDEN.test(text.normalize('NFC'))
 
+// A stored title is never refused: each hidden character stands as its visible escape.
+const escaped=text=>text.normalize('NFC').replace(new RegExp(HIDDEN,'gu'),character=>{
+  const hex=character.codePointAt(0).toString(16).toUpperCase()
+  return hex.length>4?`\\u{${hex}}`:`\\u${hex.padStart(4,'0')}`
+})
+
 const nameOf=(view,{kind,id})=>{
   const held=TABLES[kind]?view.row(TABLES[kind],id):null
   if(!held) return null
-  return {kind,author:held.author,at:0,value:held.title,
+  return {kind,author:held.author,at:0,value:escaped(held.title),
     source:{kind,id,revision:held.revision,sha:kind==='draft'?held.body.patchDigest:sha(held.body)},
     restrictedTo:held.restrictedTo,partial:false,omitted:0,sources:[]}
 }
@@ -36,14 +45,16 @@ const choiceLabel=({kind,value})=>kind==='edge'?
   [value.diagram.title,value.from.label,value.label,value.to.label].filter(Boolean).join(' · '):value.title
 
 export function createCards({registry,limits}){
+  const displayed=(text,hides)=>hidden(text)?{...refusal}:{ok:true,quote:inert(text.normalize('NFC'),hides)}
   function show(text){
-    return hidden(text)?{...refusal}:{ok:true,quote:inert(text.normalize('NFC'))}
+    return displayed(text)
   }
 
   function card(view,spec){
     const {action,target,input,requester,launch,prompt,candidates,references,chat,expires}=spec
     let refused=false
     const files=[]
+    const hiddenAddresses=new Set()
     // Every string that the card quotes passes here, so that each long one is a file the press waits for.
     const named=(string,name)=>{
       if([...string].length>limits.inline){
@@ -53,7 +64,7 @@ export function createCards({registry,limits}){
       return string
     }
     const quote=(text,name)=>{
-      const answer=show(text)
+      const answer=displayed(text,address=>hiddenAddresses.add(address))
       if(answer.ok) return named(answer.quote,name)
       refused=true
       return null
@@ -92,19 +103,26 @@ export function createCards({registry,limits}){
         return {name,value:named(json,`fields.${name}`)}
       })
 
+    // A provider's choice ID goes back to it as it is, so it is checked and never rewritten.
+    if(prompt?.choices.some(({id})=>hidden(id))) refused=true
     const offered=prompt?.choices.length?prompt.choices.map(({id,label})=>({id,label})):
-      candidates.map(item=>({id:item.source.id,label:choiceLabel(item)}))
+      // Stored titles and labels are never refused (Contract H), unlike what a provider offers.
+      candidates.map(item=>({id:item.source.id,label:escaped(choiceLabel(item))}))
     const choices=offered.map(({id,label})=>({id,label:quote(label,`choices.${id}`)}))
 
     const connection=requester.origin==='none'?null:view.connection(requester.origin.connection)
-    const reported=connection?show(connection.reportedName):null
+    // The agent's name is not part of the content, so it stands as written and hides no address.
+    const reported=connection && !hidden(connection.reportedName)?connection.reportedName.normalize('NFC'):null
+
+    const addresses=[...new Set([...(address===null?[]:[address]),...hiddenAddresses])]
+    addresses.forEach((held,index)=>named(held,`addresses.${index}`))
 
     const shown={
       patch,
       text,
       fields,
       files,
-      addresses:address===null?[]:[address],
+      addresses,
       references,
       machine,
       ...route,
@@ -116,7 +134,7 @@ export function createCards({registry,limits}){
       v:contractVersion,
       title:row?row.title:'Your answer is needed',
       label:connection?.label??null,
-      agent:reported?.quote??null,
+      agent:reported,
       action,
       target:{kind:target.kind,id:target.id,name:nameOf(view,target)},
       reads:requester.origin==='none'?'You':'You and the connected agent',

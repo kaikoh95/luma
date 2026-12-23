@@ -83,3 +83,40 @@ test('every row has every field and no other, over both files',()=>{
     assert.deepEqual(row.result,toolRows[0].result,row.id)
   }
 })
+
+// Verdict 0061, note 2. The operations that hub/'s dispatchers name, held here by their place.
+const DISPATCHED={
+  // hub/beam.js:357
+  beam:['handback'],
+  // hub/assist.js:486-716 and hub/desktop-task.js:261-538
+  screen:['goal','stopGoal','moveGoal','takeover','resumeGoal','plan','run','discard','stop','request','approve','access',
+    'upstream','terminalAccess','terminalAttach','terminalDetach','terminalFrame','terminalInput'],
+  // hub/goals.js:35-131
+  goals:['saveWorkflow','removeWorkflow','createAgent','fromJob','create','start','retarget','revise','retry','accept','cancel','remove'],
+  // hub/schedules.js:54-125
+  schedules:['create','createAgent','edit','remove','skip','pause','resume','run'],
+  // hub/sessions.js:558-700
+  chatSessions:['status','watch','history','stop','pause','respond','takeover','archive','forget','openSite','browserPreview',
+    'browserSurface','phonePreview','requestPhoneScreen','phoneScreen','phoneFrame'],
+  // hub/organizer.js:108-290 and hub/note-files.js:199
+  organizer:['list','create','edit','remove','pin','toggle','publish','published','draft','publicNoteStatus','sharePublicNote',
+    'revokePublicNote','selectWriter','insights','previewStart','previewHistory','previewRead','previewDelete'],
+  attachment:['write','cancel','uploadStatus','read','transcript','saveTranscript','transcribe','speechStatus','cancelSpeech'],
+  // hub/agent.js:614-720 and hub/feature-routes.js:72
+  agent:['goalProviders','chatProviders','machinePoll','machineWatch','import','read','files','describe','check','scan','routes',
+    'setChat','set','add','remove'],
+  // hub/cloud.js:579-640, hub/remote-clips.js:26-89 and hub/server.js:479-545
+  relay:['devicePairing','catalog','approve','resolve','destinations','shares','outline','placement','resources','unpair',
+    'universeClassify','universeEnrollment'],
+  clips:['list','read','share','delete','set','begin','write','cancel'],
+  host:['accounts','invite','inviteCancel','browserAccess','browserInvite','trust','permissions','edit','pool','intelligence',
+    'cloudSignIn','cloudSignOut','cloudWorkspace','localWork','move','appTask'],
+  localUniverse:['status','key','delete','read','begin','cancel','chunk','commit'],
+  // hub/workspace-terminal.js:15-53
+  terminal:['inventory','create','kill']
+}
+
+test('the operations that the dispatchers name are in the closed list',()=>{
+  const wanted=Object.entries(DISPATCHED).flatMap(([area,ops])=>ops.map(op=>area+'.'+op))
+  assert.deepEqual(wanted.filter(id=>!entry(id)),[])
+})

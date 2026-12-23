@@ -58,3 +58,15 @@ test('a key is a UUID or 22 to 64 characters of the key alphabet',()=>{
   for(const key of ['2b6f0cc9-04d1-4ea7-9f5e-0a8b0f3c2d11','a'.repeat(22),'A_-9'.repeat(16)]) assert.deepEqual(checkKey(key),{ok:true})
   for(const key of [undefined,null,'','a'.repeat(21),'a'.repeat(65),'a'.repeat(21)+' ',5]) assert.deepEqual(checkKey(key),{ok:false,code:'key_required',at:'key'})
 })
+
+test('a patch digest covers the change of a note, an automation or a file, and not where it goes',()=>{
+  const note={note:'n1',chat:'c',base_revision:3,title:'T',content:'Body',changes:[{op:'x'}]}
+  assert.equal(patchDigest(note),'sha256:0fb7817626f8b9c8553f2a101c8bf5cbde90ccb45da64b7fada735827b4c011a')
+  const automation={name:'Daily',steps:[{id:'a',title:'One'}]}
+  assert.equal(patchDigest(automation),sha(automation))
+  assert.notEqual(patchDigest(automation),patchDigest({name:'Daily',steps:[{id:'a',title:'Two'}]}))
+  assert.equal(patchDigest({find:'a',replace:'b'}),sha({find:'a',replace:'b'}))
+  assert.notEqual(patchDigest({find:'a',replace:'b'}),patchDigest({find:'z',replace:'b'}))
+  const left={chat:'c',automation:'au1',base_revision:2,file:'f1',revision:4}
+  for(const input of [automation,{name:'a.txt',content:'x'},{find:'a',replace:'b'}]) assert.equal(patchDigest({...input,...left}),patchDigest(input))
+})
