@@ -65,6 +65,13 @@ const lay=(row,values)=>{
   }
   return next
 }
+// What a delete of another line was made on is gone with that line, so the held row carries its title and its text,
+// each only where the note does not say the same.
+function carried({change,on},row){
+  const fields={title:on?.title, text:on?.text, ...change.fields}
+  return {op:'delete', fields:Object.fromEntries(Object.entries(fields)
+    .filter(([name,value])=>value!==undefined && value!==null && !(row && same(value,get(row,name)))))}
+}
 const tombstone=row=>({...row, status:'deleted', body:emptyBody()})
 // The row is as the on of a delete says it: in every field of it, and it holds nothing that the on does not name. An
 // empty list that the on does not name is nothing: a copy that made the note itself has no such field yet.
@@ -241,7 +248,8 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
 
   // One submit inside its transaction: what it answers and what it writes.
   function apply(view,device,replica,request){
-    const {operation,id,base,change,on,line}=request
+    const {operation,id,base,on,line}=request
+    // Over what was sent, also where the held row carries more.
     const digest=digestOf(request)
     const current=lineOf(view)
     const known=view.row('edits',operation)
@@ -259,9 +267,10 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
       return {changes:[...changes,edit], value:{ok:true, outcome, revision, n:edit.value.n, held, line:current}}
     }
 
-    if(change.op==='resolve') return resolve(view,replica,request,digest,row,answer)
+    if(request.change.op==='resolve') return resolve(view,replica,request,digest,row,answer)
 
     const otherLine=line!==null && line!==current
+    const change=otherLine && request.change.op==='delete' ? carried(request,row) : request.change
     const context={otherLine, id, make:newNote, before:row ? beforeDeletion(view,row) : ()=>({})}
     const edit={change,on}
     const open=view.rows('held').filter(held=>mine(held) && held.item===id && !held.closed)
@@ -275,19 +284,39 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
     }
 
     const written=[]
+    let restoredRow=null
     const commit=verdict=>{
       if(!verdict.row) return row?.revision??0
       const {next,changes}=noteChanges(view,row,verdict.row,{operation,digest})
       written.push(...changes)
+      if(row?.status==='deleted' && next.status!=='deleted') restoredRow=next
       return next.revision
     }
-    // The held row that holds this change: one that is open already, or a new one.
+    // The held row that holds this change: one that is open already or that this submit opens, or a new one.
     const hold=(wanted,closing)=>{
-      const there=open.find(held=>held!==closing && holds(held,wanted,device))
+      const opened=written.filter(made=>made.table==='held' && !made.value.closed).map(made=>made.value)
+      const there=[...open,...opened].find(held=>held!==closing && holds(held,wanted,device))
       if(there) return there.id
-      written.push({table:'held', id:operation, value:{id:operation, workspace, account, item:id, base,
+      const key=opened.length ? newId() : operation
+      written.push({table:'held', id:key, value:{id:key, workspace, account, item:id, base,
         change:wanted.change, on:wanted.on, device, at:clock.now(), closed:null}})
-      return operation
+      return key
+    }
+    // What the held deletes carried that the choice restore has closed since the note was last there comes back with
+    // it. It answers the newest row that holds some of it.
+    const carriedBack=closing=>{
+      if(!restoredRow) return null
+      const all=edits(view).filter(edit=>edit.item===id).sort((a,b)=>a.n-b.n)
+      const from=all.find(edit=>edit.id===row.operation)?.n ?? Infinity
+      let newest=null
+      for(const edit of all){
+        const gone=edit.n>=from && edit.held!==null ? view.row('held',edit.held) : null
+        if(gone?.change.op!=='delete' || gone.closed!=='restore') continue
+        const fields=Object.fromEntries(Object.entries(gone.change.fields??{})
+          .filter(([name,value])=>!same(value,get(restoredRow,name))))
+        if(Object.keys(fields).length) newest=hold({change:{op:'edit', fields}, on:null},closing)
+      }
+      return newest
     }
     const close=held=>written.push(heldClosed(held,'followed'))
 
@@ -298,14 +327,18 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
         const revision=commit(verdict)
         // A delete closes no held edit: a restore can come behind it and would bring the note back without that text.
         if(joined.change.op!=='delete' || followed.change.op==='delete') close(followed)
-        const held=verdict.rest ? hold({change:verdict.rest, on:null},followed) : null
+        const rest=verdict.rest ? hold({change:verdict.rest, on:null},followed) : null
+        const back=carriedBack(followed)
+        const held=rest??back
         return answer(verdict.outcome,{revision, held, changes:written})
       }
     }
     const alone=judge(change,on,row,context)
     if(clean(alone)){
       const revision=commit(alone)
-      let held=alone.rest ? hold({change:alone.rest, on:null}) : null
+      const rest=alone.rest ? hold({change:alone.rest, on:null}) : null
+      const back=carriedBack()
+      let held=rest??back
       if(followed && !disjoint(change,followed.change) && change.op!=='delete'){
         close(followed)
         held=hold(joinedWith(followed),followed)
