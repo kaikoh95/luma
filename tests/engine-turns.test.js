@@ -44,7 +44,7 @@ class Halted extends Error{ constructor(state,code){ super(state); this.name='Ha
 const resultOfStep=(state,data=[])=>({v:1,state,proof:null,ids:{operation:null,run:null,chat:null,receipt:null,cursor:null,omitted:0},
   steps:[],waiting:null,problem:null,next:null,repeated:null,error:false,data})
 
-function harness({script=[],learn=false,restrictedTo='none',manifest=[],quoted=[],input={text:'hello'},onStep=()=>resultOfStep('done'),lookups}={}){
+function harness({script=[],learn=false,restrictedTo='none',manifest=[],quoted=[],input={text:'hello'},onStep=()=>resultOfStep('done'),lookups,spent}={}){
   const d=doubles({lib})
   const {clock,newId}=d.ports
   const seen=[], log=[], steps=[], events=[], atCall=[]
@@ -76,7 +76,7 @@ function harness({script=[],learn=false,restrictedTo='none',manifest=[],quoted=[
   const fill=entry=>({run,step:0,operation,...head,...entry})
   const append=(entries,changes=[])=>journal.transact(()=>({entries:entries.map(fill),changes}),{flush:true})
 
-  const turns=createTurns({context:d.parts.context,routes:d.parts.routes,limits:d.parts.limits,models:d.ports.models,
+  const turns=createTurns({context:d.parts.context,routes:d.parts.routes,limits:d.parts.limits,models:spent?{...d.ports.models,spent}:d.ports.models,
     catalogue:d.ports.catalogue,registry:registry.registry,newId,clock})
 
   const stop=new AbortController()
@@ -739,4 +739,33 @@ test('an entry that chats.read brings counts by its own author, but not where it
       dataItem('chat',OWNER,{text:at('drafted')},chatSource('chat_drafted')),
       dataItem('chat',OWNER,{title:at('titled')},chatSource('chat_read'))]})
   assert.deepEqual(reviews(h).slice(1),[true,'address','address','address','address'])
+})
+
+test('a stopped call is journalled cancelled with the usage that the model port had been told before the stop, and with unknown counts where it was told none or has no spent',async()=>{
+  const unknown={input:'unknown',cacheRead:'unknown',cacheWrite:'unknown',output:'unknown',reasoning:'unknown',source:'unknown'}
+  const {type,...told}={...usage,cost:{currency:'USD',amount:7}}
+  // The stop comes while the model is silent: the port gives no event after it.
+  const stopped=async({spent,first=[]}={})=>{
+    const h=harness({spent,script:[async function*(){
+      yield* first
+      yield {type:'delta',text:'I'}
+      h.stop()
+      await new Promise(()=>{})
+    }]})
+    const end=await h.go()
+    assert.equal(end.state,'stopped')
+    const [settled]=h.settled()
+    assert.deepEqual([settled.outcome,settled.partial],['cancelled',true])
+    return {used:settled.usage,h}
+  }
+  const asked=[]
+  const known=await stopped({spent:call=>{ asked.push(call); return told }})
+  assert.deepEqual(known.used,told)
+  assert.deepEqual(asked,[known.h.seen[0].call])
+  assert.deepEqual((await stopped({spent:()=>null})).used,unknown)
+  assert.deepEqual((await stopped()).used,unknown)
+  assert.deepEqual((await stopped({spent:()=>{ throw new Error('gone') }})).used,unknown)
+  // What the turn had read itself stands, and the port is not asked.
+  const read=await stopped({first:[usage],spent:()=>assert.fail('asked')})
+  assert.equal(read.used.input,usage.input)
 })

@@ -112,6 +112,12 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
     return {ok:true,call,entries:[...(built.learn?[]:[learnNot(run)]),intended(call,built.restrictedTo,1)]}
   }
 
+  // What the port was told for a call, asked once and not waited for. A port that cannot say gives nothing.
+  const spentBy=call=>{
+    try{ return models.spent?.(call)??null }
+    catch{ return null }
+  }
+
   // One model call, to its reply, its refusal, its loss or the signal.
   async function ask(RUN,spec,signal){
     let usage=null, partial=false, iterator
@@ -298,7 +304,8 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
           partial=false
         }
         if(answer.type==='cancelled'){
-          unwritten=settled('cancelled',{usage,partial})
+          // The port gives no event after a stop. What the provider had reported by then was spent all the same.
+          unwritten=settled('cancelled',{usage:usage??spentBy(spec.call),partial})
           return cut()
         }
 
