@@ -115,3 +115,28 @@ test('the index equals the walk after 5,000 made-up entries, after a restart and
   assert.deepEqual([...new Set(journal.view.chats().map(chat => chat.state))].sort(), ['idle','running','waiting'])
   await journal.close()
 })
+
+test('activitySeq(kind) equals the seq of the last entry of that kind in activity(), 0 for none, also after a restart', async () => {
+  let now = 0
+  const clock = { now:() => ++now, sleep:async () => {} }
+  const store = createStore({ clock })
+  const open = () => openJournal({ store, clock, moves, versions })
+  const row = { connection:'none', action:'luma.status', target:'none', state:'denied', receipt:'none', route:'direct', count:1,
+    address:null }
+  const kinds = ['effect','read','refused','usage']
+  const equals = journal => {
+    for (const kind of kinds)
+      assert.equal(journal.view.activitySeq(kind), journal.view.activity().findLast(entry => entry.kind === kind)?.seq ?? 0, kind)
+  }
+  let journal = open()
+  equals(journal)
+  await journal.transact(() => ({ entries:['read','effect','read','refused','effect']
+    .map(kind => head(null, { type:'activity', kind, row })), changes:[] }), { flush:true })
+  assert.deepEqual(kinds.map(kind => journal.view.activitySeq(kind)), [5, 3, 4, 0])
+  equals(journal)
+  await journal.close()
+  journal = open()
+  assert.deepEqual(kinds.map(kind => journal.view.activitySeq(kind)), [5, 3, 4, 0])
+  equals(journal)
+  await journal.close()
+})
