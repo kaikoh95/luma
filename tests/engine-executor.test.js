@@ -104,7 +104,8 @@ function world({ skew = 0, epoch = 4 } = {}) {
     w.store.close();
     w.executor = createExecutor({
       machine: MACHINE, store: w.store, clock: w.clock, limits,
-      perform: command => w.perform(command), provider: w.provider, authority: { epoch: () => w.epoch }
+      perform: (command, port) => w.perform(command, port), provider: w.provider, ready: w.ready,
+      authority: { epoch: () => w.epoch, may: w.may }
     });
     return w.executor;
   };
@@ -635,4 +636,136 @@ test('an event that arrives while the store cannot be reopened is kept too', asy
   w.store.hold(false);
   const { events } = await w.executor.poll({ operation: 'launch-1', after: 0 });
   assert.deepEqual(events.map(one => [one.seq, one.type]), [[1, 'progress'], [2, 'report']]);
+});
+
+// The question before each input, as an effect of this test asks it. asked holds every answer it got.
+const asking = (w, times = 1, between = () => {}) => {
+  w.asked = [];
+  w.perform = async (command, { may }) => {
+    w.effects.push(command.operation);
+    for (let at = 0; at < times; at += 1) {
+      if (at) await between();
+      w.asked.push(may());
+    }
+    return copy(w.seen);
+  };
+};
+const no = (state, code) => ({ ok: false, state, code });
+
+test('a refusal by ready reserves nothing, and a later withdraw answers withdrawn', async () => {
+  const w = world();
+  const looked = [];
+  w.ready = command => { looked.push(command.operation); return 'stale_revision'; };
+  w.boot();
+  assert.deepEqual(await w.executor.do(command()), { ok: false, code: 'stale_revision' });
+  assert.equal(w.store.appends(), 0);
+  assert.deepEqual(await w.executor.lookup({ operation: 'op-1' }), { ok: true, found: 'none', value: null });
+  assert.deepEqual(await w.executor.withdraw({ operation: 'op-1' }), { ok: true, state: 'withdrawn' });
+  assert.deepEqual(looked, ['op-1']);
+  assert.equal(w.effects.length, 0);
+  // a throw, and an answer that is neither null nor a code, refuse as unsupported
+  for (const ready of [() => { throw new Error('gone'); }, () => undefined]) {
+    w.ready = ready;
+    w.boot();
+    assert.deepEqual(await w.executor.do(command({ operation: 'op-2' })), { ok: false, code: 'unsupported' });
+  }
+  w.ready = () => null;
+  w.boot();
+  assert.equal((await w.executor.do(command({ operation: 'op-2' }))).ok, true);
+});
+
+test('ready is not asked for a known operation', async () => {
+  const w = world();
+  let asked = 0;
+  w.ready = () => { asked += 1; return null; };
+  w.boot();
+  const first = await w.executor.do(command());
+  assert.equal(asked, 1);
+  w.ready = () => { asked += 1; return 'not_found'; };
+  w.boot();
+  assert.deepEqual(await w.executor.do(command()), first);
+  assert.deepEqual(await w.executor.do(command({ digest: 'digest-2' })), { ok: false, code: 'key_reused' });
+  await w.executor.withdraw({ operation: 'op-2' });
+  assert.deepEqual(await w.executor.do(command({ operation: 'op-2' })), { ok: false, code: 'expired' });
+  assert.equal(asked, 1);
+});
+
+test('may asks the deadline, then the epoch, then the authority, and a throw or a missing answer is a no', async () => {
+  // What perform is told where the clock, the epoch and the authority say this after the effect has begun.
+  const told = async ({ late = false, newer = false, authority }) => {
+    const w = world();
+    let heard = 0;
+    w.may = authority && (asked => { heard += 1; return authority(asked); });
+    w.boot();
+    w.perform = async (order, { may }) => {
+      if (late) await w.clock.advance(61001);
+      if (newer) w.epoch += 1;
+      w.asked = may();
+      return copy(w.seen);
+    };
+    await w.executor.do(command());
+    return [w.asked, heard];
+  };
+  const yes = () => ({ ok: true });
+  assert.deepEqual(await told({ late: true, newer: true, authority: yes }), [no('blocked', 'expired'), 0]);
+  assert.deepEqual(await told({ newer: true, authority: yes }), [no('unavailable', 'coordinator_offline'), 0]);
+  assert.deepEqual(await told({ authority: yes }), [{ ok: true }, 1]);
+  assert.deepEqual(await told({ authority: () => no('stopped', null) }), [no('stopped', null), 1]);
+  for (const authority of [() => { throw new Error('lost'); }, () => undefined, () => null, async () => ({ ok: true })]) {
+    assert.deepEqual(await told({ authority }), [no('blocked', 'not_found'), 1]);
+  }
+  assert.deepEqual(await told({}), [no('blocked', 'not_found'), 0]);
+  // the authority is asked about this command
+  let about;
+  await told({ authority: asked => { about = asked; return { ok: true }; } });
+  assert.deepEqual(about, command());
+});
+
+test('a no stays a no for that operation, also when the authority changes its mind', async () => {
+  const w = world();
+  let answer = { ok: true }, heard = 0;
+  w.may = () => { heard += 1; return answer; };
+  w.boot();
+  const changes = [no('blocked', 'connection_paused'), { ok: true }];
+  asking(w, 3, () => { answer = changes.shift(); });
+  await w.executor.do(command());
+  assert.deepEqual(w.asked, [{ ok: true }, no('blocked', 'connection_paused'), no('blocked', 'connection_paused')]);
+  assert.equal(heard, 2);
+  // another operation is asked afresh
+  asking(w);
+  await w.executor.do(command({ operation: 'op-2' }));
+  assert.deepEqual(w.asked, [{ ok: true }]);
+});
+
+test('a tab command that names another machine is refused with not_found, and one that names none with invalid_input', async () => {
+  const w = world();
+  const tab = { kind: 'tab', id: 'handle-1', revision: 1 };
+  const on = (input, over = {}) => command({ target: tab, input, ...over });
+  assert.deepEqual(await w.executor.do(on({ machine: 'machine-2' })), { ok: false, code: 'not_found' });
+  assert.deepEqual(await w.executor.do(on({})), { ok: false, code: 'invalid_input' });
+  const byTextId = on({}, { textId: 'text-1' });
+  delete byTextId.input;
+  assert.deepEqual(await w.executor.do(byTextId), { ok: false, code: 'invalid_input' });
+  assert.equal(w.store.appends(), 0);
+  assert.equal(w.effects.length, 0);
+  assert.equal((await w.executor.do(on({ machine: MACHINE }))).receipt.target.kind, 'tab');
+  // another kind names its machine the same way, and passes without one
+  const note = input => command({ operation: 'op-2', target: { kind: 'note', id: 'note-1', revision: 1 }, input });
+  assert.deepEqual(await w.executor.do(note({ machine: 'machine-2' })), { ok: false, code: 'not_found' });
+  assert.equal((await w.executor.do(note({}))).ok, true);
+});
+
+test('a stopped effect that sent nothing has a receipt with proof null', async () => {
+  const w = world();
+  for (const [operation, outcome] of [['op-1', 'stopped'], ['op-2', 'failed']]) {
+    w.seen = { outcome, proof: null, revision: null, evidence: null, data: [] };
+    const { receipt } = await w.executor.do(command({ operation }));
+    assert.deepEqual([receipt.outcome, receipt.proof], [outcome, null]);
+    assert.deepEqual((await w.executor.lookup({ operation })).value, receipt);
+  }
+  // what is done was handed over, and no proof at all is no answer
+  for (const [operation, seen] of [['op-3', { outcome: 'done', proof: null }], ['op-4', { outcome: 'stopped' }]]) {
+    w.seen = seen;
+    assert.deepEqual(await w.executor.do(command({ operation })), { ok: false, code: 'unknown_outcome' });
+  }
 });

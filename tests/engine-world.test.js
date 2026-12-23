@@ -8,6 +8,8 @@ import {models} from './simulator/models.js'
 import {web,presence,authority} from './simulator/web.js'
 import {savedList,exchange,lessons,oldApp,closedHub} from './simulator/stubs.js'
 import {createStore} from './simulator/store.js'
+import {createWorld} from './simulator/world.js'
+import {forEngine} from './simulator/fixture-scripts.js'
 import {createExecutor} from '../hub/engine-executor.js'
 import {openJournal} from '../hub/engine-journal.js'
 import {createBridge} from '../hub/engine-bridge.js'
@@ -392,4 +394,93 @@ test('the bridge serves the peer that came first and refuses another one',async(
   await send(id(1),'launch',{launch:launchOf('op_a',id(1),{bridge:'fd'}),capability})
   await time.advance(1000)
   assert.deepEqual(served,[true,true,false,false])
+})
+
+// ---- the options of step 3: effects, may and presence
+const no={ok:false,state:'blocked',code:'not_found'}
+const tabCommand=(operation,host)=>commandOf(operation,host,{target:{kind:'tab',id:'handle-1',revision:1},
+  input:{machine:host}})
+
+test('a machine with an effect of its own runs it, and the others keep their script',async()=>{
+  const ran=[], asked=[]
+  let there=null
+  const own={
+    ready:()=>there,
+    async perform(command,{may}){
+      ran.push([command.operation,may()])
+      return {outcome:'done',proof:'dispatched',revision:null,evidence:null,data:[]}
+    }
+  }
+  const script={effects:[{for:{action:'devices.run',nth:1},outcome:'failed',proof:'accepted_by_os',afterMs:0}]}
+  const time=clock({at:start})
+  const fleet=machines([machine(1,script),machine(2,script)],{clock:time,schedule:[],executor:createExecutor,limits,
+    epoch:7,bridgeCall:async()=>({}),effects:{[id(1)]:own},may:operation=>{ asked.push(operation); return {ok:true} }})
+  const send=(to,body)=>fleet.link.send(to,{id:'msg_do',op:'do',body})
+  assert.equal((await send(id(1),tabCommand('op_a',id(1)))).receipt.proof,'dispatched')
+  assert.deepEqual(ran,[['op_a',{ok:true}]])
+  assert.deepEqual(asked,['op_a'])
+  // the other machine plays its script, whose first line is still unused, and asks nothing
+  assert.equal((await send(id(2),commandOf('op_b',id(2)))).receipt.outcome,'failed')
+  assert.deepEqual(asked,['op_a'])
+  assert.equal(fleet.counts().effects,2)
+  assert.equal(fleet.counts().byOperation.op_a.effects,1)
+  fleet.restart(id(1))
+  there='not_found'
+  assert.deepEqual(await send(id(1),tabCommand('op_c',id(1))),{ok:false,code:'not_found'})
+  there=null
+  assert.equal((await send(id(1),tabCommand('op_c',id(1)))).ok,true)
+  assert.equal(ran.length,2)
+})
+
+// An engine in the place of the file, so that what the world asks of it can be seen.
+const engineWith=extra=>{
+  const made=[]
+  return {made,module:{createEngine({ports}){
+    const engine={ports,recover:async()=>{},close(){},...extra(made.length)}
+    made.push(engine)
+    return engine
+  }}}
+}
+const mayOf=(world,operation='op_unknown')=>world.machines.list()[0].authority.may({operation})
+
+test('the world hands its machines the newest engine\'s may, or the one that was handed in',async()=>{
+  const fixture=forEngine('machine-run','app')
+  const engine=engineWith(at=>({may:operation=>({ok:false,state:'blocked',code:'engine '+at+' '+operation})}))
+  const world=await createWorld({fixture,modules:{'hub/engine.js':engine.module}})
+  assert.equal(mayOf(world).code,'engine 0 op_unknown')
+  await world.restart({crash:false})
+  assert.equal(mayOf(world).code,'engine 1 op_unknown')
+  await world.close()
+  const given=await createWorld({fixture,modules:{'hub/engine.js':engine.module},may:()=>({ok:true})})
+  assert.deepEqual(mayOf(given),{ok:true})
+  await given.close()
+  const without=await createWorld({fixture,modules:{'hub/engine.js':engineWith(()=>({})).module}})
+  assert.deepEqual(mayOf(without),no)
+  await without.close()
+})
+
+test('the presence port that is handed in is the one the handoffs ask',async()=>{
+  const asked=[]
+  const port={check:channel=>{ asked.push(channel.via); return {ok:false,proofClass:'none'} }}
+  let handed=null
+  const world=await createWorld({fixture:forEngine('machine-run','app'),presence:port,
+    modules:{'hub/engine-handoffs.js':{createHandoffs:options=>{ handed=options.presence; return {} }},
+      'hub/engine.js':engineWith(()=>({})).module}})
+  assert.equal(world.presence,port)
+  assert.deepEqual(handed.check({via:'app',proof:'os-prompt'}),{ok:false,proofClass:'none'})
+  assert.deepEqual(asked,['app'])
+  await world.close()
+})
+
+test('a world without these options behaves as before',async()=>{
+  const world=await createWorld({fixture:forEngine('machine-run','app')})
+  assert.deepEqual(world.presence.check({via:'app',proof:'os-prompt'}),{ok:true,proofClass:'os-prompt'})
+  const [{id:host}]=world.machines.list()
+  const reply=await world.machines.link.send(host,{id:'msg_do',op:'do',
+    body:commandOf('op_a',host,{epoch:world.authority.epoch(),deadline:world.clock.now()+60000})})
+  assert.deepEqual([reply.receipt.outcome,reply.receipt.proof],['done','accepted_by_os'])
+  assert.equal(world.machines.counts().effects,1)
+  // no operation of the engine's: the engine says no, and so does a world whose engine cannot be asked
+  assert.deepEqual(mayOf(world),no)
+  await world.close()
 })
