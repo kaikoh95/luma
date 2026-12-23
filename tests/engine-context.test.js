@@ -199,6 +199,16 @@ test('retrieved text is always a quoted part with its author',async()=>{
   assert.deepEqual(stale.left,[{kind:'note',reason:'stale_revision'}])
 })
 
+test('a chosen note reaches the model and a note that was not chosen does not, whatever its title',async()=>{
+  const w=await world({rows:[item('note','n1',{title:'Errands'}),
+    item('note','n2',{title:'What is in my plan?',body:{text:'canary-n2 the plan',diagrams:[],published:null}})]})
+  const built=w.ask({references:[{kind:'note',id:'n1'}]})
+  assert.deepEqual(part(built,'references').map(p=>JSON.parse(p.text).source.id),['n1'])
+  assert.match(all(built),/canary-n1/)
+  assert.doesNotMatch(all(built),/canary-n2|n2/)
+  assert.deepEqual(built.manifest.map(m=>m.id),['n1'])
+})
+
 test('an item is checked again when it is reused',async()=>{
   const w=await world({rows:[item('note','n1')]})
   const references=[{kind:'note',id:'n1'}]
