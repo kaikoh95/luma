@@ -782,7 +782,9 @@ export function createGate(parts){
     const handoff=view.handoff(call.handoff??input.handoff)
     const raised=handoff?view.operation(handoff.operation):null
     const connected=fromConnection(presser)
-    if(!raised || (connected && actorKey(raised.requester)!==actorKey(presser))) no('not_found','press')
+    // access.may judges the standing and not the account, so another account is kept out here.
+    if(!raised || raised.account!==presser.account.id || (connected && actorKey(raised.requester)!==actorKey(presser)))
+      no('not_found','press')
     const chooses=connected && input.decision==='choose' && handoff.class==='ambiguity'
     if(access.may(presser,'answer')!==true && !chooses) no('needs_person','press')
 

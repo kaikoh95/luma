@@ -1701,3 +1701,15 @@ test('the readers of a bridge call are the machine of the launch that it names, 
   await write(w,[...read.entries.map(e=>({...head(made,read),step:1,...e})),stepOpened(made,read,'web.read',1)],read.changes)
   assert.deepEqual((await check(w,later(w,made,read,'effect'))).readers,[MACHINE,second])
 })
+
+test('a card of another account is not there to be answered',async()=>{
+  for(const standing of ['owner','member']){
+    const w=world(), c=call(w,{requester:AGENT,...task()}), r=await admit(w,c)
+    const card=await raise(w,c,r,r.raise)
+    const other={...OWNER,account:{id:'99999999-9999-4999-8999-999999999999',standing}}
+    for(const decision of ['approve','decline']){
+      w.who=other
+      refused(await check(w,press(w,card,{requester:other,decision})),'not_found',standing+' '+decision,'press')
+    }
+  }
+})
