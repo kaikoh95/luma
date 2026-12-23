@@ -30,10 +30,10 @@ const rightsOf=(scopes,x={})=>({scopes:new Set(scopes),actions:new Set(registry.
   targets:new Map(scopes.map(scope=>[scope,'all'])),providers:'all',universes:'all',automations:'all',revision:'x',...x})
 
 // The neighbours are the stand-ins, with the few rules these tests need set on them.
-async function world({rows=[],scopes=['ask','notes:read','universe:read'],rights}={}){
+async function world({rows=[],scopes=['ask','notes:read','universe:read'],rights,still=false}={}){
   const made=doubles({lib:{contract,identity,operations,registry}})
   let now=1000
-  const clock={now:()=>++now,sleep:async()=>{}}
+  const clock={now:()=>still?now:++now,sleep:async()=>{}}
   const journal=openJournal({store:createStore({clock}),clock,moves:contract.moves,versions:[1,0]})
   const put=list=>journal.transact(()=>({entries:[],changes:list.map(row=>({table:row.table??tables[row.kind],id:row.id,
     value:row.value??row})),value:null}),{flush:true})
@@ -70,12 +70,18 @@ const opened=(from,run,operation,chat)=>[
 const stepOpened=(from,run,operation,index,action,required)=>head(from,run,operation,{type:'step.opened',index,action,
   title:'Step',required,machine,provider:null,inputRevision:null,step:index})
 
+const intended=(from,run,operation,call,parts,restrictedTo='none')=>head(from,run,operation,{type:'call.intended',step:0,
+  call,purpose:'reasoning-only',route:{connection:'p-1',provider:'synthetic',type:'cli',model:'m',effort:null,
+    host:machine,revision:'r1'},parts,transportBytes:Object.values(parts).reduce((a,b)=>a+b,0)+40,restrictedTo,
+  caps:{calls:6,outputBytes:10,wallMs:10},attempt:1})
+
 // One finished turn in a chat: its request and its answer, as the engine leaves them.
-async function turn({journal},run,chat,from,request,answer){
+async function turn({journal},run,chat,from,request,answer,{input={},learn=true,restrictedTo}={}){
   const operation='op_'+run
   const author=contract.fromConnection(from)?agentAuthor:ownerAuthor
-  await journal.transact(()=>({entries:[...opened(from,run,operation,chat),stepOpened(from,run,operation,0,'luma.ask',true)],
-    changes:[textRow('text_in_'+run,JSON.stringify({text:request}),author)],value:null}),{flush:true})
+  const unlearnt=learn?[]:[head(from,run,operation,{type:'event',name:'learn',value:false})]
+  await journal.transact(()=>({entries:[...opened(from,run,operation,chat),stepOpened(from,run,operation,0,'luma.ask',true),
+    ...unlearnt,...(restrictedTo?[intended(from,run,operation,'call_'+run,{other:1},restrictedTo)]:[])],changes:[textRow('text_in_'+run,JSON.stringify({text:request,...input}),author)],value:null}),{flush:true})
   await journal.transact(()=>({entries:[head(from,run,operation,{type:'effect.settled',step:0,receipt:{v:1,id:'rcpt_'+run,
     operation,action:'luma.ask',version:1,target:{kind:'none',id:'none',revision:null},digest:'d',run,step:0,epoch:1,
     executor:{kind:'coordinator',machine},attempt:1,outcome:'done',proof:null,revision:null,
@@ -308,9 +314,7 @@ const sum=bytes=>Object.values(bytes).reduce((a,b)=>a+b,0)
 
 test('each part of a request is counted in bytes under one trace ID, for the greeting and the diagram read',async t=>{
   const w=await world({rows:[universe('u1',null)]})
-  const call=(run,id,bytes,extra=[])=>w.journal.transact(()=>({entries:[...extra,head(owner,run,'op_'+run,{type:'call.intended',
-    step:0,call:id,purpose:'reasoning-only',route:{connection:'p-1',provider:'synthetic',type:'cli',model:'m',effort:null,
-      host:machine,revision:'r1'},parts:bytes,transportBytes:sum(bytes)+40,caps:{calls:6,outputBytes:10,wallMs:10},attempt:1})],
+  const call=(run,id,bytes,extra=[])=>w.journal.transact(()=>({entries:[...extra,intended(owner,run,'op_'+run,id,bytes)],
     changes:[],value:null}),{flush:true})
   const start=(run)=>w.journal.transact(()=>({entries:[...opened(owner,run,'op_'+run,'chat_'+run),
     stepOpened(owner,run,'op_'+run,0,'luma.ask',true)],changes:[textRow('text_in_'+run,'{}',ownerAuthor)],value:null}),{flush:true})
@@ -378,4 +382,66 @@ test('a Universe itself is no reference, so its guidance is not quoted to a conn
   const built=w.ask({requester:agent(),references:[{kind:'universe',id:'u1'}]})
   assert.doesNotMatch(all(built),/canary/)
   assert.deepEqual(built.left,[{kind:'universe',reason:'not_found'}])
+})
+
+const said=built=>part(built,'history').map(p=>JSON.parse(p.text).value)
+
+test('tool steps are counted by their order in the journal, on a clock that stands still',async()=>{
+  const w=await world({still:true})
+  const write=entries=>w.journal.transact(()=>({entries,changes:[],value:null}),{flush:true})
+  const call=id=>intended(owner,'run_s','op_s',id,{other:1})
+  await w.journal.transact(()=>({entries:[...opened(owner,'run_s','op_s','chat_s'),
+    stepOpened(owner,'run_s','op_s',0,'luma.ask',true),call('call_1')],
+    changes:[textRow('text_in_run_s','{}',ownerAuthor)],value:null}),{flush:true})
+  await write([stepOpened(owner,'run_s','op_s',1,'notes.read',false)])
+  await write([call('call_2')])
+  await write([stepOpened(owner,'run_s','op_s',2,'notes.read',false)])
+  await write([call('call_3')])
+  assert.deepEqual(w.context.trace(w.view,'run_s').map(x=>x.tools),[1,1,0])
+})
+
+test('what a local_only run asked and answered enters history of a local_only run alone',async()=>{
+  const w=await world()
+  await turn(w,'run_local','chat_1',owner,'canary-local-request','canary-local-answer',{input:{local_only:true}})
+  await turn(w,'run_usual','chat_1',owner,'usual request','usual answer')
+  const usual=w.ask({continues:'chat_1'})
+  assert.deepEqual(said(usual),['usual request','usual answer'])
+  assert.deepEqual(usual.left,[{kind:'history',reason:'local_only'}])
+  assert.equal(said(w.ask({continues:'chat_1',localOnly:true})).length,4)
+})
+
+test('the answer names where the context may go, and history leaves out what this route may not read',async()=>{
+  const w=await world({rows:[item('note','here',{restrictedTo:[machine,other]}),
+    universe('u1',null,{restrictedTo:[machine]}),item('universe-entry','e1',{universe:'u1',body:{text:'t',sources:[],next:[]}}),
+    item('note','away',{restrictedTo:[other]})]})
+  assert.equal(w.ask().restrictedTo,'none')
+  assert.deepEqual(w.ask({references:[{kind:'note',id:'here'}]}).restrictedTo,[machine,other])
+  assert.deepEqual(w.ask({references:[{kind:'note',id:'here'},{kind:'universe-entry',id:'e1'}]}).restrictedTo,[machine])
+
+  await turn(w,'run_kept','chat_1',owner,'kept request','kept answer')
+  await turn(w,'run_call','chat_1',owner,'narrow request','narrow answer',{restrictedTo:[machine]})
+  await turn(w,'run_ref','chat_2',owner,'canary-ref-request','canary-ref-answer',
+    {input:{references:[{kind:'note',id:'away'}]}})
+  const here=w.ask({continues:'chat_1'})
+  assert.equal(said(here).length,4)
+  assert.deepEqual(here.restrictedTo,[machine])
+  const elsewhere=w.ask({continues:'chat_1',route:{...route,host:other}})
+  assert.deepEqual(said(elsewhere),['kept request','kept answer'])
+  assert.equal(elsewhere.restrictedTo,'none')
+  assert.deepEqual(elsewhere.left,[{kind:'history',reason:'restricted'}])
+  const byRows=w.ask({continues:'chat_2'})
+  assert.deepEqual(said(byRows),[])
+  assert.deepEqual(byRows.left,[{kind:'history',reason:'restricted'}])
+
+  await turn(w,'run_agent','chat_3',agent(),'agent request','agent answer',{restrictedTo:[machine]})
+  assert.deepEqual(said(w.ask({requester:agent(),continues:'chat_3'})),[])
+})
+
+test('history with a run that is not for learning marks this run too, but for a greeting',async()=>{
+  const w=await world()
+  await turn(w,'run_hello','chat_1',owner,'Hello!','hi there',{learn:false})
+  await turn(w,'run_plain','chat_1',owner,'a request','an answer')
+  assert.equal(w.ask({continues:'chat_1'}).learn,true)
+  await turn(w,'run_marked','chat_1',owner,'another request','another answer',{learn:false})
+  assert.equal(w.ask({continues:'chat_1'}).learn,false)
 })
