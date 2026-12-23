@@ -265,3 +265,43 @@ test('the secrets of a host are sealed in files of mode 0600, and a key store th
   writeFileSync(saved,'{')
   await assert.rejects(hostSecrets({dir}).get('store'),{message:'secrets_locked'})
 })
+
+test('two calls of next() at once give two versions and lose no key',async t=>{
+  const dir=folder(t), secrets=memory()
+  const record=await start(dir,secrets)
+  // writes that take unequal time: the first is the slow one
+  let wait=20
+  const set=secrets.set
+  secrets.set=async(name,value)=>{
+    const mine=wait
+    wait=1
+    await new Promise(done=>setTimeout(done,mine))
+    return set(name,value)
+  }
+  const [two,three]=await Promise.all([record.keys.next(),record.keys.next()])
+  assert.deepEqual([two.version,three.version],[2,3])
+  assert.deepEqual(record.keys.at(2),two.key)
+  assert.deepEqual(record.keys.current(),three)
+  const again=await start(dir,secrets)
+  assert.deepEqual(again.keys.at(2),two.key)
+  assert.deepEqual(again.keys.current(),three)
+  // a call that fails does not hold up the next one
+  secrets.set=async()=>{
+    secrets.set=set
+    throw new Error('secrets_locked')
+  }
+  const failed=record.keys.next(), after=record.keys.next()
+  await assert.rejects(failed,{message:'secrets_locked'})
+  assert.equal((await after).version,4)
+})
+
+test('a second handle on the tombstones file cannot write over a line',t=>{
+  const path=file(folder(t),'tombstones')
+  const one=openTombstones({file:path}), other=openTombstones({file:path})
+  one.add(['c-1'])
+  other.add(['c-2'])
+  one.add(['c-3'])
+  one.close()
+  other.close()
+  assert.equal(readFileSync(path,'utf8'),'{"connection":"c-1"}\n{"connection":"c-2"}\n{"connection":"c-3"}\n')
+})

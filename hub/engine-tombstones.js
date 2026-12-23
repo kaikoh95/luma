@@ -1,7 +1,7 @@
 // Contract 4B: every ended connection, outside the store, its copies and its backups. One JSON line each. A
 // tombstone is written before the journal says ended. An absent file is made here: only openRecord knows whether a
 // host has had one, and it raises tombstones_missing.
-import { closeSync, fsyncSync, ftruncateSync, openSync, readFileSync, writeSync } from 'node:fs'
+import { closeSync, fstatSync, fsyncSync, openSync, readFileSync, truncateSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 
 // A new or renamed file lasts through a power cut only once its folder is flushed. A system that cannot do that is
@@ -28,14 +28,15 @@ export function openTombstones({file}){
   let bytes
   try{bytes=readFileSync(file)}catch(error){if(error.code!=='ENOENT') throw error}
   // what follows the last newline is a line that was cut, and add never returned for it
-  let size=bytes ? bytes.lastIndexOf(10)+1 : 0
+  const size=bytes ? bytes.lastIndexOf(10)+1 : 0
   const known=new Set(size ? bytes.toString('utf8',0,size-1).split('\n').map(read) : [])
-  let fd=openSync(file,bytes ? 'r+' : 'wx+',0o600)
+  // every write is an append, so a second handle on the file cannot write over a line
+  let fd=openSync(file,'a+',0o600)
   if(!bytes){
     fsyncSync(fd)
     flushFolder(dirname(file))
   }else if(size<bytes.length){
-    ftruncateSync(fd,size)
+    truncateSync(file,size)
     fsyncSync(fd)
   }
   return {
@@ -46,15 +47,15 @@ export function openTombstones({file}){
       const fresh=[...new Set(connections)].filter(connection=>!known.has(connection))
       if(!fresh.length) return
       const data=Buffer.from(fresh.map(connection=>JSON.stringify({connection})+'\n').join(''))
+      const before=fstatSync(fd).size
       try{
-        for(let done=0;done<data.length;) done+=writeSync(fd,data,done,data.length-done,size+done)
+        writeFileSync(fd,data)
         fsyncSync(fd)
       }catch(error){
         // half a line would become a damaged middle line at the next add
-        try{ftruncateSync(fd,size)}catch{}
+        try{truncateSync(file,before)}catch{}
         throw error
       }
-      size+=data.length
       for(const connection of fresh) known.add(connection)
     },
     close(){

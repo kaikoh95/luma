@@ -84,14 +84,21 @@ export async function openRecord({dir,secrets,program,incoming=false}){
   if(state.made && !existsSync(join(dir,'tombstones'))) throw new Error('tombstones_missing')
 
   const at=version=>secret('workspace.'+version)
+  async function raise(){
+    const version=state.keyVersion+1
+    await keep('workspace.'+version,randomBytes(32))
+    update({keyVersion:version})
+    return keys.current()
+  }
+  // calls of next() stand in a row: two at once would take one version, and one key would be lost
+  let row=Promise.resolve()
   const keys={
     current:()=>({version:state.keyVersion,key:at(state.keyVersion)}),
     at,
-    async next(){
-      const version=state.keyVersion+1
-      await keep('workspace.'+version,randomBytes(32))
-      update({keyVersion:version})
-      return keys.current()
+    next(){
+      const mine=row.then(raise)
+      row=mine.catch(()=>{})
+      return mine
     }
   }
   function update(change){
