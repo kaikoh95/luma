@@ -72,7 +72,7 @@ export function createEngine({ports,parts}){
   // The entries of a part carry their type and body. The head is filled here (Contract J, WHO FILLS AN ENTRY),
   // and the states that this append moves are followed, so that the run's state comes out of whole(steps).
   function writer(at,by){
-    const entries=[], changes=[], runs=new Map(), stepsBy=new Map(), owners=new Map()
+    const entries=[], changes=[], runs=new Map(), stepsBy=new Map(), owners=new Map(), digests=new Map()
     const runOf=id=>{
       if(!runs.has(id)){
         const stored=at.run(id)
@@ -83,6 +83,18 @@ export function createEngine({ports,parts}){
     const stepsOf=id=>{
       if(!stepsBy.has(id)) stepsBy.set(id,at.steps(id))
       return stepsBy.get(id)
+    }
+    // Contract O, A STEP THAT A LATER ONE REPLACED: one that is known to have had no effect gives way to a later step
+    // with the same action and digest. A workflow's own steps replace none of each other.
+    // A step with no stored operation, as a read has none, is the same as no other.
+    const digest=step=>digests.get(step.operation)??at.operation(step.operation)?.digest
+    const sameAsk=(a,b)=>a.action===b.action && digest(a)!==undefined && digest(a)===digest(b)
+    const counted=id=>{
+      const steps=stepsOf(id)
+      if(at.run(id)?.kind==='workflow') return steps
+      const noEffect=step=>step.state==='denied' || !['running','waiting'].includes(step.state)
+        && !(step.state==='blocked' && !step.reason) && !at.intents(step.operation).length
+      return steps.filter(step=>!(noEffect(step) && steps.some(later=>later.index>step.index && sameAsk(later,step))))
     }
     // as: the owner of an operation that is reserved again. The newest reservation counts, not the one the view holds.
     function add(list,where={},as=null){
@@ -108,6 +120,7 @@ export function createEngine({ports,parts}){
       }
       else if(type==='operation.reserved'){
         owners.set(operation,{requester:entry.requester,workspace:entry.workspace,account:entry.account})
+        digests.set(operation,entry.digest)
         const step=run && stepsOf(run).find(s=>s.index===entry.step)
         if(step) step.operation=operation
       }
@@ -144,7 +157,7 @@ export function createEngine({ports,parts}){
     }
     // The run's state follows its steps. An asked step that is not opened yet keeps the run from ending.
     function roll(run,reason=null){
-      const steps=stepsOf(run)
+      const steps=counted(run)
       let to=whole(steps)
       if((to==='done' || to==='reported') && runOf(run).asked.some(index=>!steps.some(s=>s.index===index))) to='running'
       const clean=to==='done' || to==='reported' || to==='running' || to==='waiting'
@@ -154,7 +167,7 @@ export function createEngine({ports,parts}){
       moveRun(run,to,clean?null:to==='unknown'?'unknown_outcome':steps.find(s=>s.required && s.state===to)?.reason??reason)
       return to
     }
-    const writing={entries,changes,add,move,moveRun,roll,stepsOf,runOf,ended:[],held:new Map(),goOn:new Set()}
+    const writing={entries,changes,add,move,moveRun,roll,stepsOf,counted,sameAsk,runOf,ended:[],held:new Map(),goOn:new Set()}
     return writing
   }
 
@@ -284,8 +297,8 @@ export function createEngine({ports,parts}){
     const {run}=at.operation(operation), running=at.run(run)
     // A stop wins over a pause: what follows ends the run as its steps and the stop say.
     if(running.stop || !running.paused || !(running.state==='unknown' || overUnknown(at,operation))) return false
-    if(w.stepsOf(run).some(s=>['running','waiting','unknown'].includes(s.state)
-      || holdsReason(s))) return false
+    if(w.stepsOf(run).some(s=>['running','waiting','unknown'].includes(s.state))
+      || w.counted(run).some(holdsReason)) return false
     settle(at,w,run,[operation])
     if(running.state!=='blocked') w.moveRun(run,'blocked')
     return true
@@ -323,9 +336,13 @@ export function createEngine({ports,parts}){
     }
     if(!running.paused) w.add([{type:'paused',by:refOf(luma)}],{run})
     w.move(run,0,'blocked')
-    if(steps.some(s=>s.index && holdsReason(s))) w.roll(run,null)
-    else w.moveRun(run,'blocked')
+    w.moveRun(run,'blocked')
     return true
+  }
+  // Contract O, WHEN A TURN HAS ENDED: its own step is done, or blocked for a reason, or unavailable.
+  const turnEnded=steps=>{
+    const own=steps.find(s=>s.index===0)
+    return ['done','unavailable'].includes(own.state) || own.state==='blocked' && !!own.reason
   }
   // A required step that ended blocked for a reason, or unavailable: its run shows that, whatever pause stands.
   const holdsReason=step=>step.required && (step.state==='unavailable' || step.state==='blocked' && !!step.reason)
@@ -356,7 +373,7 @@ export function createEngine({ports,parts}){
     // until the owner continues: no next provider starts by itself. Else it ends as its steps say.
     // A stop that stands wins.
     if(running.kind==='workflow' && (running.state==='unknown' || behind)){
-      const steps=w.stepsOf(stored.run), state=whole(steps)
+      const steps=w.counted(stored.run), state=whole(steps)
       const left=running.asked.some(index=>!steps.some(s=>s.index===index))
       if(left && (state==='done' || state==='reported')){
         if(!running.stop) w.moveRun(stored.run,'blocked')
@@ -948,7 +965,7 @@ export function createEngine({ports,parts}){
     const running=view.run(run)
     const steps=view.steps(run), open=steps.filter(s=>s.state==='running')
     const follow=()=>answeredByStep(run)
-    const next=open.find(s=>s.action!=='luma.ask' && !view.intents(s.operation).length)
+    const next=open.find(s=>s.action!=='luma.ask' && (!view.intents(s.operation).length || unsent(run,s)))
     if(next) return void drive(next.operation,true).then(follow).catch(()=>{})
     if(running.kind==='workflow') return void (open.length || drive(running.operation))
     if(running.state!=='running') return
@@ -1296,7 +1313,8 @@ export function createEngine({ports,parts}){
   const message=(op,body)=>({id:newId('msg_'),op,body})
 
   // An append that the store did not take before anything was sent ends the step as blocked with busy, as line 6
-  // does for a change, so that the owner can continue it.
+  // does for a change. The owner can continue a page, a dispatch or a person's step from there. For a turn a continue
+  // answers blocked with busy and does nothing, and the owner asks anew (Contract O, 6).
   const unstored=error=>{ if(error.message!=='not_stored') throw error }
   const beforeSending=(operation,write)=>write().catch(async error=>{
     unstored(error)
@@ -1438,7 +1456,7 @@ export function createEngine({ports,parts}){
     // One whose dispatch ended blocked for a reason shows it and gives back what it holds, its own place too.
     const hold=()=>append(by,(at,w)=>{
       if(!at.run(run).paused || at.run(run).state!=='running') return
-      if(w.stepsOf(run).some(holdsReason)) close(at,w,run)
+      if(w.counted(run).some(holdsReason)) close(at,w,run)
       else w.moveRun(run,'blocked')
     })
     const steps=async()=>{ for(;;){
@@ -1933,8 +1951,23 @@ export function createEngine({ports,parts}){
     }
     // AFTER A BLOCKED DISPATCH: a new attempt starts only by the owner, with a new reservation.
     // Paused or not: the continued of this append ends the pause. While a step stands at unknown nothing is opened.
-    const failed=ownerSurface(by) && !w.stepsOf(run).some(s=>s.state==='unknown') && w.stepsOf(run).find(s=>['blocked','unavailable'].includes(s.state)
-      && registry.action(s.action)?.executors[0]==='provider' && (!running.paused || deadDispatch(s)))
+    // Contract W, the same step as the gate: a workflow takes the one at which its run ended, a turn that has ended its
+    // newest, a turn that has not ended none, and every other run the step of the operation that is named.
+    const counted=w.counted(run)
+    const failed=ownerSurface(by) && !w.stepsOf(run).some(s=>s.state==='unknown')
+      && (running.kind==='workflow' ? counted.findLast(deadDispatch)
+        : running.kind==='turn' ? turnEnded(w.stepsOf(run)) && counted.findLast(deadDispatch)
+        // A continue may name the operation of a step beside the dispatch: the run's own step is the dispatch then.
+        : [named(run,counted,stored.action==='tasks.run' ? stored.step ?? 0 : 0,w)].find(s=>s && deadDispatch(s)))
+    // Look at the stop first: what was stopped while it could not be sent ends as stopped and raises nothing.
+    if(failed && running.stop){
+      // A turn's own step goes along where it took the state and the reason of this dispatch. Done or reported, it stays.
+      const mine=running.kind==='turn' && w.stepsOf(run).find(s=>s.index===0)
+      if(mine && mine.state===failed.state && mine.reason===failed.reason) w.move(run,0,'stopped')
+      w.move(run,failed.index,'stopped')
+      close(at,w,run)
+      return {}
+    }
     if(failed){
       const where={run,step:failed.index,operation:failed.operation}
       w.add([{type:'continued',by:refOf(by)}],where)
@@ -1994,8 +2027,20 @@ export function createEngine({ports,parts}){
     w.changes.push(...answer.changes)
     if(still || running.state!=='blocked' || running.reason) return {}
     resume(w,run,'blocked')
-    return {after:answer.start || idle?()=>goOn(answer.start??run):null}
+    return {after:()=>goOn(answer.start??run)}
   })
+  // The step of the operation that is named, or the one that replaced it.
+  function named(run,counted,index,w){
+    const step=w.stepsOf(run).find(s=>s.index===index)
+    return counted.includes(step)?step:counted.findLast(later=>step && later.index>index && w.sameAsk(later,step))
+  }
+  // A dispatch that was taken up again and has no launch since.
+  function unsent(run,step){
+    if(registry.action(step.action)?.executors[0]!=='provider') return false
+    const log=journal.after(run,0).filter(e=>e.step===step.index)
+    const again=log.findLast(e=>e.type==='state' && e.of===step.index && e.to==='running')
+    return !!again && !log.some(e=>e.seq>again.seq && e.type==='launch.intended')
+  }
   // A run that waits and is taken back: its card is closed, nothing starts, and a draft of its own goes with it.
   // closed: the drafts that the control part's own entries have closed already.
   function takeBack(at,w,stored,closed=[]){
