@@ -116,6 +116,13 @@ const connection = shape({...words('v id account confirmedBy constellation door 
 const activityRow = shape({...words('connection action target state receipt route count'),
   address:nullable(shape(words('domain digest length')))})
 const usageRow = shape({...words('run call kind input cacheRead cacheWrite output reasoning source'), requester:ref, price:cost})
+// A refused row may also keep the code of the limit that refused it.
+const limitCode = oneOf('limit_reached','budget_reached','unpriced_route')
+const refusedRow = (value, at) => {
+  if(!isObject(value) || !Object.hasOwn(value, 'code')) return activityRow(value, at)
+  const {code, ...rest}=value
+  return activityRow(rest, at) ?? limitCode(code, at+'.code')
+}
 // The row of an activity entry has the form that its kind says.
 const rowOfKind = (value, at) => value===null ? at : null
 const bodies = {
@@ -213,7 +220,7 @@ function checkEntry (entry, at) {
   const {price:priced, ...unpriced}=bodies[entry.type]
   const body=Object.hasOwn(entry, 'price') ? bodies[entry.type] : unpriced
   const bad=within({...headFields, ...body}, entry, at)
-    ?? (entry.type==='activity' ? (entry.kind==='usage' ? usageRow : activityRow)(entry.row, at+'.row') : null)
+    ?? (entry.type==='activity' ? (entry.kind==='usage' ? usageRow : entry.kind==='refused' ? refusedRow : activityRow)(entry.row, at+'.row') : null)
   if(bad) throw refuse('invalid_entry', bad)
 }
 

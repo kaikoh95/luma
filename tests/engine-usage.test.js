@@ -5,6 +5,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {contractVersion,limits,moves} from '../hub/engine-contract.js'
 import {openJournal} from '../hub/engine-journal.js'
+import {createActivity} from '../hub/engine-activity.js'
+import * as realLimits from '../hub/engine-limits.js'
 import * as realMachine from '../hub/engine-machine.js'
 import {createStore} from './simulator/store.js'
 import {createWorld,answered} from './simulator/world.js'
@@ -378,4 +380,82 @@ test('every case of the simulator keeps its outcome',{timeout:240000},async()=>{
     }
   }
   assert.deepEqual(ended,ENDED)
+})
+
+const LIMITS=['limit_reached','budget_reached','unpriced_route']
+const OWNER={kind:'coordinator',id:s1,account:{id:'acct-1',standing:'owner'},origin:'none'}
+
+// The app's own connection asks for a machine run, the owner presses, and the run's provider calls a tool over the
+// bridge, where the admission bucket is full.
+async function refusedOverBridge(){
+  const built=structuredClone(forEngine('machine-run-bridge-draft','app'))
+  built.faults=[]
+  const limitsModule={createLimits(deps){
+    const real=realLimits.createLimits(deps)
+    return {...real,admit:(key,door)=>door==='bridge'?{ok:false,code:'limit_reached',retryAfter:1000}:real.admit(key,door)}
+  }}
+  const world=await createWorld({fixture:built,modules:{'hub/engine-limits.js':limitsModule}})
+  const owner={via:'app',account:built.accounts[0],constellation:built.constellation,workspace:built.workspaces[0].id,
+    machine:built.coordinator,deviceClass:'desktop',shares:0,label:null,handle:null,capability:null,
+    peer:{pid:4242,path:'/synthetic'},insideRun:false,proof:'os-prompt'}
+  const agent={...owner,via:'local',deviceClass:'hub',label:'atlas',proof:null}
+  const call=(name,input,as)=>answered(world.clock,
+    world.contract[name]({channel:as,requester:world.stamp(as).requester,signal:new AbortController().signal,input}))
+  try{
+    const started=await call('start',{action:built.request.action,input:built.request.input,
+      key:'6b8f0d3c-1111-4222-8333-00000000000b',separateFrom:null,wait:0,base:null,deadline:null,minted:false,
+      review:false,tell:'client'},agent)
+    const {view}=world.parts.journal
+    const found=()=>view.activity().filter(entry=>entry.kind==='refused' && entry.row.route==='bridge')
+    for(let turn=0;turn<600 && !found().length;turn++){
+      await new Promise(resolve=>setImmediate(resolve))
+      await world.clock.advance(200)
+      const card=view.waiting({run:started.ids.run})[0]
+      if(card) await call('answer',{handoff:card.id,digest:card.digest,decision:'approve',choice:null,text:null,shown:[]},owner)
+    }
+    return found().map(entry=>entry.row)
+  }finally{ await world.close() }
+}
+
+test('a refusal of a connection by limit_reached, budget_reached or unpriced_route keeps its code in the refused row, over the bridge too. One by any other code, and one with no connection, has no field code',async()=>{
+  const activity=createActivity({clock:{now:()=>5000},secret:Buffer.alloc(32,7)})
+  const rowOf=(code,connection,door='local')=>activity.refused(null,{code,connection,door}).entries[0].row
+  for(const code of LIMITS){
+    const row=rowOf(code,'conn_a')
+    assert.equal(row.code,code)
+    const [listed]=activity.list({activity:()=>[{seq:1,at:5000,kind:'refused',row}]},OWNER)
+    assert.equal(listed.code,code)
+    assert.ok(!('code' in rowOf(code,'none')),code+' with no connection')
+  }
+  for(const code of ['paused','not_connected','invalid_input','busy'])
+    assert.ok(!('code' in rowOf(code,'conn_a')),code)
+
+  const rows=await refusedOverBridge()
+  assert.ok(rows.length>0,'a call over the bridge was refused')
+  assert.notEqual(rows[0].connection,'none')
+  assert.equal(rows[0].code,'limit_reached')
+})
+
+test('the journal opens a refused row without code as before, and refuses a code that is none of the three, or one on a row of another kind, with its place',async()=>{
+  const clock={now:()=>5000,sleep:async()=>{}}
+  const store=createStore({clock})
+  const requester={kind:'coordinator',id:s1,account:'acct-1',machine:s1,grant:'none',origin:'none'}
+  const row={connection:'conn_a',action:'none',target:'none',state:'blocked',receipt:'none',route:'direct',count:1,
+    address:null}
+  const entry=(kind,given)=>({epoch:1,workspace:'ws-1',account:'acct-1',requester,run:null,step:0,operation:null,
+    type:'activity',kind,row:given})
+  const open=()=>openJournal({store,clock,moves,versions:[contractVersion,contractVersion-1]})
+  const journal=open()
+  const write=given=>journal.transact(()=>({entries:[given],changes:[]}),{flush:true})
+  for(const code of ['paused','not_connected','',null,7])
+    await assert.rejects(write(entry('refused',{...row,code})),{code:'invalid_entry',at:'entries.0.row.code'},String(code))
+  for(const kind of ['effect','read'])
+    await assert.rejects(write(entry(kind,{...row,code:'limit_reached'})),{code:'invalid_entry',at:'entries.0.row.code'},kind)
+  await write(entry('refused',row))
+  for(const code of LIMITS) await write(entry('refused',{...row,code}))
+  await journal.close()
+  const again=open()
+  const rows=again.view.activity().map(one=>one.row)
+  assert.deepEqual(rows,[row,...LIMITS.map(code=>({...row,code}))])
+  await again.close()
 })
