@@ -1030,3 +1030,30 @@ test('an action listed under a scope that its row does not name is refused', asy
   await w.make('conn_c','cedar',{scopes:[grant('tasks:run',['machines.inspect.providers'])]})
   await w.journal.close()
 })
+
+test('a connection that only its own pause holds keeps luma.continue and nothing else', async () => {
+  const w=world()
+  const scopes=[grant('ask',['luma.ask','luma.continue']),
+    grant('tasks:run',['tasks.run'],{targets:[s1],providers:[{machine:s1,provider:'claude'}]})]
+  const held=id=>{
+    const rights=w.access.rights(w.view,agent(id))
+    assert.deepEqual([rights.targets.size,rights.providers.size,rights.universes.size,rights.automations.size],[0,0,0,0])
+    return {scopes:[...rights.scopes],actions:[...rights.actions]}
+  }
+  const onlyContinue={scopes:['ask'],actions:['luma.continue']}, none={scopes:[],actions:[]}
+  await w.make('conn_a','atlas',{scopes})
+  await w.change({op:'pause',id:'conn_a',by:'connection'})
+  assert.deepEqual(held('conn_a'),onlyContinue)
+  // It adds nothing to the machine's union, which is that of the active connections.
+  assert.equal(w.access.union(w.view,'conn_a').actions.size,0)
+  await w.change({op:'pause',id:'conn_a',by:'owner'})
+  assert.deepEqual(held('conn_a'),none)
+  await w.make('conn_b','basil',{scopes})
+  await w.change({op:'pause',id:'conn_b',by:'connection'})
+  w.authority.revoke({id:'rev_1',connection:'conn_b',to:'suspended',reason:'machine'})
+  assert.deepEqual(held('conn_b'),none)
+  await w.make('conn_c','cedar',{scopes:[grant('ask',['luma.ask'])]})
+  await w.change({op:'pause',id:'conn_c',by:'connection'})
+  assert.deepEqual(held('conn_c'),none)
+  await w.journal.close()
+})
