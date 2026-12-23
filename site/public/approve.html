@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <meta http-equiv="x-dns-prefetch-control" content="off">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbfcfa">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111c1a">
+  <title>Approve access</title>
+  <link rel="icon" type="image/png" href="/icon-96.png" sizes="96x96">
+  <link rel="stylesheet" href="/approve.css">
+  <script src="/approve.js" defer></script>
+</head>
+<body>
+  <main id="approve" aria-busy="true">
+    <h1 id="title">Approve access</h1>
+    <p id="compare" hidden>Check that Luma shows the same code: <strong id="code"></strong></p>
+    <section id="request" aria-labelledby="label" hidden>
+      <h2 id="label"></h2>
+      <dl id="lines"></dl>
+      <div id="end"></div>
+    </section>
+    <p id="status" role="status">Checking this request…</p>
+    <button id="action" type="button" hidden></button>
+    <noscript><p>Turn on JavaScript to read this request.</p></noscript>
+  </main>
+</body>
+</html>

@@ -1,0 +1,464 @@
+// Contract 4F, BACKUP, RESTORE, MOVE: a workspace goes to another host or comes back on an empty one. Nothing is
+// promoted before the destination holds all of it, and the portal's one conditional update lets one host through.
+// A run that was cut off uses the values that stand in the record, so the same calls give the same answers.
+import { randomUUID } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+import { mkdir, open, readFile, rename, rm } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { canonical, open as openBox, raw, recoveryKey, seal } from '../web/workspace-crypto.js'
+import { realClock } from './engine-clock.js'
+import { contractVersion, moves } from './engine-contract.js'
+import { engineParts } from './engine-parts.js'
+import { openRecord } from './engine-record.js'
+import { openStore } from './engine-store.js'
+import { flushFolder, openTombstones } from './engine-tombstones.js'
+import { readBundle, writeBundle } from './workspace-bundle.js'
+import { createUploads } from './workspace-uploads.js'
+
+const tries = 3
+const no = code => ({ ok: false, code })
+const listed = row => row.body?.files ?? []
+
+// ---------------------------------------------------------------- what a bundle of a host holds
+
+const rowsOf = ({ log, items }, secret, tombstones) => [
+  ...log.map(({ seq, text }) => ({ table: 'log', id: String(seq), revision: 0, text })),
+  ...items.map(({ table, id, text }) => ({ table, id, revision: JSON.parse(text).revision ?? 0, text })),
+  { table: 'host', id: 'operation', revision: 0, text: JSON.stringify(secret.toString('base64')) },
+  ...tombstones ? [{ table: 'host', id: 'tombstones', revision: 0, text: JSON.stringify(tombstones) }] : []
+]
+
+// Each file that has pieces to carry, with its uploads row where the upload may still go on.
+function filesOf ({ items }) {
+  const rows = table => items.filter(item => item.table === table).map(item => JSON.parse(item.text))
+  const files = new Map()
+  for(const row of rows('media')) if(row.body?.pieces) files.set(row.id, null)
+  for(const row of rows('universes')) for(const file of listed(row)) files.set(file.id, null)
+  for(const row of rows('uploads')) if(row.state === 'open' || row.state === 'paused') files.set(row.file, row)
+  return files
+}
+
+// What was read of an upload can be gone meanwhile, because it was discarded: then the snapshot is old.
+const stale = cause => Object.assign(new Error('snapshot_stale'), { cause })
+
+async function * piecesOf (files, uploads) {
+  for(const [file, upload] of files){
+    const held = await uploads.pieces(file)
+    if(!held) throw upload ? stale(new Error('not_found')) : new Error('not_found')
+    if(!upload){
+      yield held
+      continue
+    }
+    // got is that of the snapshot, because more pieces can have come since. One whose stored bytes no longer have
+    // their raw is not there.
+    const got = upload.got.map((digest, index) => digest === null || held.got[index] === null ? null : digest)
+    const read = index => held.read(index).catch(error => { throw stale(error) })
+    yield { file, size: upload.size, raw: upload.raw, pieces: upload.pieces, got, read }
+  }
+}
+
+// One snapshot and the pieces that it names, sealed under the key that the record holds now.
+function write ({ out, bundle, purpose, record, snapshot, uploads, recipients, tombstones }) {
+  const { version, key } = record.keys.current()
+  const last = snapshot.log.at(-1)
+  return writeBundle({
+    dir: out, head: { bundle, workspace: record.workspace, account: record.account, keyVersion: version, purpose },
+    rows: rowsOf(snapshot, record.secret('operation'), tombstones), files: piecesOf(filesOf(snapshot), uploads),
+    unresolved: [], key, recipients,
+    inventory: { epoch: record.epoch, machine: record.machine, seq: last ? JSON.parse(last.text).at(-1).seq : 0 }
+  })
+}
+
+export async function backup ({ host, out, recipients }) {
+  const { record, store } = host.inside
+  if(existsSync(out)) throw new Error('bundle_exists')
+  for(let count = 1; ; count++){
+    try{
+      const made = await write({ out, purpose: 'backup', record, snapshot: store.snapshot(), uploads: host.uploads,
+        recipients })
+      const at = made.inventory.madeAt
+      record.update({ backups: [...record.backups, { bundle: made.bundle, at, checked: null }] })
+      return { bundle: made.bundle, at }
+    }catch(error){
+      if(error.message === 'snapshot_stale' && count < tries) continue
+      await rm(resolve(out) + '.part', { recursive: true, force: true })
+      throw error.cause ?? error
+    }
+  }
+}
+
+// Reading a bundle needs a recipient, so this is apart from backup().
+export async function checkBackup ({ dir, publicKey, secret, record = null }) {
+  let bundle
+  try{
+    bundle = await readBundle({ dir, publicKey, privateKey: await recoveryKey({ publicKey, secret }) })
+  }catch(error){
+    if(error.message === 'bundle_damaged') return { ok: false, at: null }
+    throw error
+  }
+  record?.update({ backups: record.backups.map(each =>
+    each.bundle === bundle.head.bundle ? { ...each, checked: Date.now() } : each) })
+  return { ok: true, at: bundle.inventory.madeAt }
+}
+
+// ---------------------------------------------------------------- what a destination does with a bundle
+
+async function keepKeys (record, bundle) {
+  const version = bundle.head.keyVersion
+  await record.keep('workspace.' + version, Buffer.from(bundle.key))
+  const operation = bundle.rows().find(row => row.table === 'host' && row.id === 'operation')
+  await record.keep('operation', Buffer.from(JSON.parse(operation.text), 'base64'))
+  record.update({ keyVersion: version })
+}
+
+// The pieces in the form of a host's folder, then the store's rows and the pieces are read back and compared. A
+// store that a cut run has filled is only compared.
+async function fill ({ dir, record, program, bundle }) {
+  const { workspace, account, keyVersion } = bundle.head
+  const key = bundle.key
+  const place = (file, index) => [account, workspace, 'chunk', file, index, keyVersion]
+  const version = Buffer.alloc(4)
+  version.writeUInt32BE(keyVersion)
+  const chunks = join(dir, 'chunks')
+  for(const [file, , , pieces, got] of bundle.inventory.files){
+    const folder = join(chunks, file)
+    await mkdir(folder, { recursive: true, mode: 0o700 })
+    for(let index = 0; index < pieces; index++){
+      if(got[index] === null) continue
+      const path = join(folder, String(index))
+      const handle = await open(path + '.part', 'w', 0o600)
+      try{
+        await handle.writeFile(Buffer.concat([version, await seal(key, place(file, index), bundle.piece(file, index))]))
+        await handle.sync()
+      }finally{ await handle.close() }
+      await rename(path + '.part', path)
+    }
+    flushFolder(folder)
+  }
+  if(bundle.inventory.files.length){
+    flushFolder(chunks)
+    flushFolder(dir)
+  }
+
+  const rows = bundle.rows().filter(row => row.table !== 'host')
+  const log = rows.filter(row => row.table === 'log').map(({ id, text }) => ({ seq: Number(id), text }))
+    .sort((a, b) => a.seq - b.seq)
+  const items = rows.filter(row => row.table !== 'log').map(({ table, id, text }) => ({ table, id, text }))
+  const store = openStore({ file: join(dir, 'engine.db'), key: record.secret('store'), id: record.storeId,
+    machine: record.machine, program })
+  const misses = []
+  await store.open()
+  try{
+    let found = store.snapshot()
+    if(!found.log.length && !found.items.length){
+      store.fill({ log, items })
+      found = store.snapshot()
+    }
+    const named = row => canonical(row.seq === undefined ? [row.table, row.id] : ['log', String(row.seq)])
+    const wanted = new Map([...log, ...items].map(row => [named(row), row.text]))
+    for(const row of [...found.log, ...found.items]){
+      if(wanted.get(named(row)) !== row.text) misses.push(JSON.parse(named(row)))
+      wanted.delete(named(row))
+    }
+    for(const name of wanted.keys()) misses.push(JSON.parse(name))
+  }finally{ store.close() }
+
+  for(const [file, , , pieces, got] of bundle.inventory.files){
+    for(let index = 0; index < pieces; index++){
+      if(got[index] === null) continue
+      let bytes = null
+      try{
+        const stored = await readFile(join(chunks, file, String(index)))
+        bytes = await openBox(key, place(file, index), stored.subarray(4))
+      }catch(error){
+        if(error.message !== 'box_refused' && error.code !== 'ENOENT') throw error
+      }
+      if(!bytes || await raw(bytes) !== got[index]) misses.push([file, index])
+    }
+  }
+  if(misses.length) throw Object.assign(new Error('import_differs'), { places: misses })
+}
+
+const lockedOf = bundle => bundle.rows().filter(row => row.table === 'universes').map(row => row.id)
+
+function lostBy (backupAt, locked) {
+  return [
+    'work after the backup of ' + new Date(backupAt).toISOString(),
+    'device pairings: each device is enrolled again',
+    'provider sign-ins',
+    'system permissions',
+    ...locked.length ? ['the local Universe cannot be opened here: its key did not come'] : []
+  ]
+}
+
+// ---------------------------------------------------------------- restore
+
+// A folder is blank, or holds what a restore of this same bundle left when it was cut off.
+function judgeBlank (dir, bundle) {
+  const path = join(dir, 'host.json'), store = existsSync(join(dir, 'engine.db'))
+  if(!existsSync(path)){
+    if(store) throw new Error('not_blank')
+    return
+  }
+  const { phase, transfer } = JSON.parse(readFileSync(path, 'utf8'))
+  const mine = transfer?.kind === 'restore' && transfer.bundle === bundle
+  // Cut off before anything of a bundle was recorded: keys alone were made.
+  const early = phase === 'incoming' && !transfer && !store
+  if(!early && !(mine && (phase === 'incoming' || phase === 'active'))) throw new Error('not_blank')
+}
+
+export async function restore ({ dir, from, recovery, secrets, portal = null, fence, program, onStep }) {
+  const step = number => onStep?.('restore.' + number)
+  if(fence && !portal) throw new Error('fence_needs_portal')
+  const stands = existsSync(join(dir, 'host.json')) || existsSync(join(dir, 'engine.db'))
+  const read = async () => readBundle({ dir: from, publicKey: recovery.publicKey,
+    privateKey: await recoveryKey(recovery) })
+
+  // 1. A folder that is not blank is judged by the bundle's name, which only a bundle that reads whole gives.
+  let bundle = stands ? await read() : null
+  if(stands) judgeBlank(dir, bundle.head.bundle)
+  await step(1)
+  // 2
+  bundle ??= await read()
+  await step(2)
+  const locked = lockedOf(bundle)
+  const backupAt = bundle.inventory.madeAt
+  const answer = epoch => ({ epoch, backupAt, lost: lostBy(backupAt, locked), locked })
+
+  // 3
+  await mkdir(dir, { recursive: true, mode: 0o700 })
+  const record = await openRecord({ dir, secrets, program, incoming: true })
+  if(record.phase === 'active') return answer(record.epoch)
+  await keepKeys(record, bundle)
+  await step(3)
+
+  const { workspace, account } = bundle.head
+  const bundled = bundle.inventory.epoch ?? 0
+  const destination = { machine: record.machine, key: record.hostKey }
+  const prefix = 'restore_' + bundle.head.bundle + '_' + record.machine + '_'
+  let transfer = record.transfer, epoch, statement
+  const standing = transfer
+  for(let count = transfer ? Number(transfer.id.slice(prefix.length)) : 1, attempt = 1; ; count++, attempt++){
+    // 4: what was ended since the backup stays ended. The tombstones first.
+    let there = null
+    if(portal){
+      there = await portal.read({ workspace })
+      // A call that began with a transfer standing ends here once a later promotion has overtaken that transfer, also
+      // one made while this call runs: the folder stays incoming. A cut-off promotion of this machine names this
+      // machine, and goes on.
+      if(standing && (there.epoch > standing.to ||
+        (there.epoch === standing.to && there.host.machine !== record.machine))) throw new Error('host_retired')
+      const tombstones = openTombstones({ file: join(dir, 'tombstones') })
+      tombstones.add([...there.tombstones, ...there.pending.filter(row => row.to === 'ended').map(row => row.connection)])
+      tombstones.close()
+      record.update({ pending: there.pending, portalRead: Date.now() })
+    }
+    await step(4)
+
+    // 5: the transfer is written before the portal is asked.
+    if(!transfer){
+      const from = portal ? there.epoch : bundled
+      transfer = { id: prefix + count, kind: 'restore', side: 'destination', from,
+        to: Math.max(from, bundled) + 1, machine: bundle.inventory.machine,
+        destination: { ...destination, transport: record.transportKey }, bundle: bundle.head.bundle, backupAt, locked }
+      record.update({ transfer })
+    }
+    if(!portal){
+      epoch = transfer.to
+      statement = null
+      break
+    }
+    const asked = { workspace, transfer: transfer.id, from: transfer.from, destination }
+    let said = await portal.open({ ...asked, kind: 'restore' })
+    if(said.ok) said = await portal.promote({ ...asked, to: transfer.to })
+    if(said.ok){
+      ;({ epoch, statement } = said)
+      break
+    }
+    // Another host was promoted in between: a new transfer with the next count.
+    if(said.code !== 'epoch_moved' || attempt >= tries) throw new Error(said.code)
+    transfer = null
+  }
+  await step(5)
+
+  // 6
+  await fill({ dir, record, program, bundle })
+  await step(6)
+
+  // 7: the next start leaves behind what a restore leaves behind, before any door opens.
+  record.update({ epoch, statement, workspace, account, made: true, phase: 'active', transfer })
+  await step(7)
+  return answer(epoch)
+}
+
+// ---------------------------------------------------------------- move
+
+export async function offer ({ dir, secrets, program }) {
+  await mkdir(dir, { recursive: true, mode: 0o700 })
+  // A folder that an earlier move has filled takes no second one, and says so before a source is locked.
+  if(existsSync(join(dir, 'engine.db'))) throw new Error('not_blank')
+  const record = await openRecord({ dir, secrets, program, incoming: true })
+  if(record.phase !== 'incoming' || record.transfer) throw new Error('not_blank')
+  return { machine: record.machine, key: record.hostKey, transport: record.transportKey }
+}
+
+async function sourceRecord (dir, secrets) {
+  if(!existsSync(join(dir, 'host.json'))) throw new Error('not_found')
+  return openRecord({ dir, secrets })
+}
+const moving = record => record.phase === 'moving' && record.transfer?.side === 'source'
+
+// The bundle bears the ID of its transfer, so that one which stands already is known to be of this move.
+async function moveBundle ({ dir, record, out }) {
+  const { transfer } = record
+  const head = join(out, 'head.json')
+  if(existsSync(head) && JSON.parse(readFileSync(head, 'utf8')).bundle === transfer.id) return
+  const store = openStore({ file: join(dir, 'engine.db'), key: record.secret('store'), id: record.storeId,
+    machine: record.machine, program: record.program })
+  const journal = engineParts.journal({ store, clock: realClock(), moves,
+    versions: [contractVersion, contractVersion - 1] })
+  try{
+    const uploads = createUploads({ journal, clock: realClock(), workspace: record.workspace,
+      account: record.account, folder: dir, keys: record.keys })
+    const tombstones = openTombstones({ file: join(dir, 'tombstones') })
+    const ended = tombstones.list()
+    tombstones.close()
+    await write({ out, bundle: transfer.id, purpose: 'move', record, snapshot: store.snapshot(), uploads,
+      recipients: [transfer.destination.transport], tombstones: ended })
+  }finally{ await journal.close() }
+}
+
+// Asks the portal to open the transfer of the record. Where it is refused or cannot be reached, the answer is its
+// code, and the source is unlocked where nothing can have been promoted: no call has answered with this transfer
+// yet, or it was aborted. The host's beat goes on while the portal is asked, so the record is looked at again: one
+// that was retired meanwhile stays so.
+async function openMove ({ record, portal }) {
+  const { id, from, destination } = record.transfer
+  let said
+  try{
+    said = await portal.open({ workspace: record.workspace, transfer: id, kind: 'move', from,
+      destination: { machine: destination.machine, key: destination.key } })
+  }catch(error){
+    if(error.message !== 'portal_offline') throw error
+    said = no('portal_offline')
+  }
+  if(record.phase === 'retired') return no('host_retired')
+  if(said.ok) return null
+  if(moving(record) && record.transfer.id === id && (record.transfer.bundle === null || said.code === 'transfer_aborted'))
+    record.update({ phase: 'active', transfer: null })
+  return no(said.code)
+}
+
+async function finishBundle ({ dir, record, out, step }) {
+  // A beat may have retired the source until its host was closed: then it makes no bundle.
+  if(record.phase === 'retired') return no('host_retired')
+  await moveBundle({ dir, record, out })
+  const transfer = { ...record.transfer, bundle: record.transfer.id }
+  record.update({ transfer })
+  await step('bundle')
+  return { transfer }
+}
+
+export async function prepareMove ({ host, destination, dir, secrets, portal, out, onStep }) {
+  const step = name => onStep?.('move.' + name)
+  // A crash after moving: every value is that of the record.
+  if(!host){
+    if(!portal) return no('move_needs_portal')
+    const record = await sourceRecord(dir, secrets)
+    if(!moving(record)) return no(record.phase === 'retired' ? 'host_retired' : 'not_moving')
+    const refused = await openMove({ record, portal })
+    if(refused) return refused
+    await step('open')
+    return finishBundle({ dir, record, out, step })
+  }
+
+  const { inside } = host
+  const { record } = inside
+  if(!inside.portal) return no('move_needs_portal')
+  if(existsSync(out)) throw new Error('bundle_exists')
+  const drained = await host.drain()
+  if(!drained.ready) return { blocks: drained.blocks }
+  await step('drain')
+  if(record.phase !== 'active'){
+    host.resume()
+    return no('host_' + record.phase)
+  }
+  record.update({ phase: 'moving', transfer: { id: randomUUID(), kind: 'move', side: 'source', from: record.epoch,
+    to: record.epoch + 1, machine: record.machine,
+    destination: { machine: destination.machine, key: destination.key, transport: destination.transport },
+    bundle: null, backupAt: null, locked: host.view.rows('universes').map(row => row.id) } })
+  await step('moving')
+  const refused = await openMove({ record, portal: inside.portal })
+  if(refused){
+    if(record.phase === 'active') host.resume()
+    return refused
+  }
+  await step('open')
+  await host.close()
+  return finishBundle({ dir: inside.dir, record, out, step })
+}
+
+export async function accept ({ dir, secrets, from, transfer, portal, onStep }) {
+  const step = name => onStep?.('accept.' + name)
+  if(!existsSync(join(dir, 'host.json'))) throw new Error('not_found')
+  const record = await openRecord({ dir, secrets, incoming: true })
+  if(record.phase === 'active' && record.transfer?.id === transfer.id) return { epoch: record.epoch }
+  if(record.phase !== 'incoming') throw new Error('not_blank')
+  const mine = { ...transfer, side: 'destination' }
+  // It goes into the own record first.
+  record.update({ transfer: mine })
+
+  const bundle = await readBundle({ dir: from, publicKey: record.transportKey, privateKey: record.secret('transport') })
+  // A bundle of another move, such as one that was aborted, holds an older state.
+  if(bundle.head.bundle !== transfer.bundle || bundle.inventory.epoch !== transfer.from)
+    throw Object.assign(new Error('bundle_damaged'), { place: ['head', null] })
+  await keepKeys(record, bundle)
+  await step('read')
+
+  const { program } = record
+  await fill({ dir, record, program, bundle })
+  const ended = bundle.rows().find(row => row.table === 'host' && row.id === 'tombstones')
+  const tombstones = openTombstones({ file: join(dir, 'tombstones') })
+  tombstones.add(ended ? JSON.parse(ended.text) : [])
+  tombstones.close()
+  await step('fill')
+
+  // Only now, with all of it here. A later promotion that has passed this transfer has overtaken the move. The
+  // destination that is named is this host's own, so that a second one that was handed the same transfer is refused
+  // by the portal.
+  const { workspace, account } = bundle.head
+  if((await portal.read({ workspace })).epoch > transfer.to) throw new Error('host_retired')
+  const said = await portal.promote({ workspace, transfer: transfer.id, from: transfer.from, to: transfer.to,
+    destination: { machine: record.machine, key: record.hostKey } })
+  if(!said.ok) throw new Error(said.code)
+  await step('promote')
+
+  record.update({ epoch: said.epoch, statement: said.statement, workspace, account, made: true, phase: 'active',
+    transfer: mine })
+  await step('record')
+  return { epoch: said.epoch }
+}
+
+export async function abortMove ({ dir, secrets, portal }) {
+  const record = await sourceRecord(dir, secrets)
+  if(record.phase === 'retired') return no('transfer_promoted')
+  if(!moving(record)) return { ok: true }
+  // The abort is recorded before the source unlocks.
+  const said = await portal.abort({ workspace: record.workspace, transfer: record.transfer.id })
+  if(!said.ok) return no(said.code)
+  record.update({ phase: 'active', transfer: null })
+  return { ok: true }
+}
+
+export async function finishMove ({ dir, secrets, portal, accepted }) {
+  const record = await sourceRecord(dir, secrets)
+  if(record.phase === 'retired') return { ok: true }
+  const locked = record.transfer?.locked ?? []
+  const refused = { ok: false, code: 'not_confirmed', locked }
+  // Data that was readable here is not readable at the new host until the owner has accepted that.
+  if(!moving(record) || locked.some(id => !accepted.includes(id))) return refused
+  const there = await portal.read({ workspace: record.workspace })
+  if(there.host?.machine === record.machine || there.epoch <= record.epoch) return refused
+  record.update({ phase: 'retired', transfer: null })
+  return { ok: true }
+}
