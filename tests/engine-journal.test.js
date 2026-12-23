@@ -397,7 +397,7 @@ test('each function of the view answers the fields of the contract and no other'
   assert.deepEqual(view.runByOperation('op_save'), run)
   fields(view.steps('run_1')[0], 'index action title required machine provider inputRevision operation state reason approval attempt receipt data at seq')
   fields(view.call('call_1'), 'call run step operation at seq purpose route parts transportBytes caps attempt settled')
-  fields(view.launch('op_launch'), 'launch run step operation at attempt label settled withdrawn')
+  fields(view.launch('op_launch'), 'launch run step operation at seq attempt label settled withdrawn')
   fields(view.running(null)[0], 'run operation step actor chat at')
   assert.equal(view.running('machine:m-1').length, 1)
   assert.equal(view.running('connection:conn_b').length, 0)
@@ -714,8 +714,10 @@ test('a run, its steers, steps, calls and handoffs say where they stand in the j
   await write(journal, [runOpened(), reserved()])
   await write(journal, [stepOpened(), callIntended(), raised(), head({type:'steered', text:'text_s', applied:'next'})])
   await write(journal, [answered()])
+  await write(journal, [launchIntended()])
   const {view}=journal
-  assert.deepEqual([view.run('run_1').openedSeq, view.run('run_1').seq], [1, 7])
+  assert.equal(view.launch('op_launch').seq, 8)
+  assert.deepEqual([view.run('run_1').openedSeq, view.run('run_1').seq], [1, 8])
   assert.deepEqual([view.steps('run_1')[0].seq, view.call('call_1').seq, view.handoff('hand_1').seq,
     view.run('run_1').steers[0].seq], [3, 4, 5, 6])
   assert.equal(view.answered('op_1', ['approval']).seq, 5)
