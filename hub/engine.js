@@ -1172,9 +1172,11 @@ export function createEngine({ports,parts}){
   }
 
   // ------------------------------------------------------------------ the end of a turn
-  // Contract L: what one row cost at its price, an estimate and never a bill. input holds what was read from and
-  // written to a cache, so only the rest of it costs the input price. reasoning is part of output.
-  function costOf(price,{input,cacheRead,cacheWrite,output,source}){
+  // Contract L: what one row cost, never a bill. A cost that the provider reported goes before every estimate. An
+  // estimate is at the row's price: input holds what was read from and written to a cache, so only the rest of it costs
+  // the input price, and reasoning is part of output.
+  function costOf(price,{input,cacheRead,cacheWrite,output,source,cost},settledAt){
+    if(cost) return {currency:cost.currency,amount:cost.amount,source:'provider',at:settledAt,basis:'reported'}
     if(price==='unpriced' || source==='unknown') return 'unpriced'
     // An unknown cache count is not known apart from input, so those tokens cost the input price.
     const read=cacheRead==='unknown'?0:cacheRead, made=cacheWrite==='unknown'?0:cacheWrite
@@ -1183,7 +1185,8 @@ export function createEngine({ports,parts}){
       [output,price.output]].filter(([count])=>count)
     if(parts.some(([,each])=>each===null)) return 'unpriced'
     const million=parts.reduce((sum,[count,each])=>sum+BigInt(count)*BigInt(each),0n)
-    return {currency:price.currency,amount:Number((million+999999n)/1000000n),source:price.source,at:price.at}
+    return {currency:price.currency,amount:Number((million+999999n)/1000000n),source:price.source,at:price.at,
+      basis:'estimate'}
   }
   // One row for each call and launch of the run that has none. An earlier step may have written it, in this append too,
   // and this append may hold the settling of a call.
@@ -1191,18 +1194,20 @@ export function createEngine({ports,parts}){
     const settled=new Map(w.entries.filter(e=>e.type==='call.settled').map(e=>[e.call,e.usage]))
     const written=new Set([...journal.after(run,0),...w.entries]
       .filter(e=>e.type==='activity' && e.kind==='usage').map(e=>e.row.call))
-    const row=(call,kind,price,usage)=>{
+    // An entry of this append has no time yet: it gets that of now.
+    const row=(call,kind,price,usage,settledAt=clock.now())=>{
       const {input,cacheRead,cacheWrite,output,reasoning,source}=usage
       return {requester:at.operation(operation).requester,run,call,kind,input,cacheRead,cacheWrite,output,reasoning,source,
-        price:costOf(price,usage)}
+        price:costOf(price,usage,settledAt)}
     }
     const turns=at.run(run).calls.flatMap(call=>{
       const usage=settled.get(call)??at.call(call).settled?.usage
-      return usage && !written.has(call)?[row(call,'turn',at.call(call).price,usage)]:[]
+      return usage && !written.has(call)?[row(call,'turn',at.call(call).price,usage,at.call(call).settled?.at)]:[]
     })
     const launch=at.run(run).launches.findLast(id=>at.launch(id).operation===operation)
     const usage=launch && (entries.find(e=>e.type==='launch.settled')?.usage??at.launch(launch).settled?.usage)
-    return usage && !written.has(launch)?[...turns,row(launch,'provider',at.launch(launch).price,usage)]:turns
+    return usage && !written.has(launch)
+      ?[...turns,row(launch,'provider',at.launch(launch).price,usage,at.launch(launch).settled?.at)]:turns
   }
   // The receipt of the turn's own step: the answer is no effect, so it has no proof.
   function answerReceipt(at,operation,end){

@@ -211,3 +211,15 @@ test('close ends every read and refuses later calls with code closed',async()=>{
   await assert.rejects(client.ask({action:'luma.ask',input:{}}).result,{code:'closed'})
   await assert.rejects(client.follow('op_1',{}),{code:'closed'})
 })
+
+test("call hands long 'file' to send as it is, on every try, and it never stands in the body",async()=>{
+  const {createClient}=await load()
+  const {calls,send}=recorder(n=>n<3?failure(503):{value:'kept'})
+  const client=createClient({send,surface:'portal',clock:runningClock()})
+  assert.equal(await client.call('notes.file',{part:1},{long:'file'}),'kept')
+  assert.equal(calls.length,3)
+  for(const call of calls){
+    assert.equal(call.long,'file')
+    assert.deepEqual(call.input,{part:1})
+  }
+})

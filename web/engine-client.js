@@ -97,7 +97,8 @@ export function createClient({send,surface,clock=pageClock,uuid=()=>crypto.rando
   async function call(entry,input,{signal,long}={}){
     open()
     const link=joined(closing.signal,signal)
-    const isLong=ENTRIES.has(entry)?entry==='start' && input?.action==='luma.ask':long===true
+    // An entry of doors may also be long as 'file', which goes on to send as it is.
+    const isLong=ENTRIES.has(entry)?entry==='start' && input?.action==='luma.ask':long==='file'?long:long===true
     const tries=patience()
     try{
       for(;;){

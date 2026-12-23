@@ -79,7 +79,14 @@ const priceForm = {currency:oneOf('USD'), source:id, at:micro}
 const orUnpriced = fields => (value, at) => value==='unpriced' ? null : within(fields, value, at)
 const price = orUnpriced({...priceForm, input:nullable(micro), cacheRead:nullable(micro), cacheWrite:nullable(micro),
   output:nullable(micro)})
-const cost = orUnpriced({...priceForm, amount:micro})
+const cost = orUnpriced({...priceForm, amount:micro, basis:oneOf('estimate','reported')})
+// The usage of a call or a launch. It has a cost only where the provider reported one.
+const reportedCost = shape({currency:oneOf('USD'), amount:micro})
+const settledUsage = (value, at) => {
+  if(!isObject(value)) return at
+  const {cost:given, ...counts}=value
+  return within(usageFields, counts, at) ?? (Object.hasOwn(value, 'cost') ? reportedCost(given, at+'.cost') : null)
+}
 const askFields = 'runs dispatches calls wallMs outputBytes money raises asks drafts draftBytes addresses fetches webBytes localMs'.split(' ')
 const askForm = {...words(askFields.filter(name=>name!=='money').join(' ')), ...maybe('money')}
 // Only a route is pinned without a sha.
@@ -120,7 +127,7 @@ const bodies = {
   'call.intended':{...words('call purpose transportBytes attempt'), caps:shape(words('calls outputBytes wallMs')),
     restrictedTo:(value,at)=>value==='none' ? null : list(id)(value,at),
     route:shape({...words('connection provider type model host revision'), ...maybe('effort')}), parts:mapOf(val), price},
-  'call.settled':{...words('call outcome kept partial'), usage:shape(usageFields), reply:nullable(id)},
+  'call.settled':{...words('call outcome kept partial'), usage:settledUsage, reply:nullable(id)},
   'draft.staged':{...words('draft patchDigest expires'), ...maybe('base'), target, patch:id, author},
   'draft.closed':words('draft how'),
   'handoff.raised':{...words('handoff class digest expires control private answerers'), ...maybe('reason prompt'),
@@ -130,7 +137,7 @@ const bodies = {
   'effect.intended':{...words('receiptId digest deadline'), ...maybe('draft'), target, executor, approver},
   'effect.settled':{receipt},
   'launch.intended':{launch, ...words('attempt'), ...maybe('label'), price},
-  'launch.settled':{receipt, report:nullable(id), files:list(shape(words('name bytes sha'))), usage:nullable(shape(usageFields))},
+  'launch.settled':{receipt, report:nullable(id), files:list(shape(words('name bytes sha'))), usage:nullable(settledUsage)},
   withdrawn:{...maybe('launch'), ...words('reason')},
   'stop.asked':{by:ref},
   'stop.confirmed':words('by'),
@@ -163,7 +170,26 @@ const revision = (value, at) => Number.isInteger(value) && value>=1 ? null : at
 const itemRow = shape({revision, ...maybe('id title account workspace withheld draftOf universe status operation digest'),
   kind:oneOf(...itemKinds), author:rowAuthor, draftedBy:nullable(rowAuthor), restrictedTo:free,
   ownerOfChat:(value,at)=>value==='none' ? null : ref(value,at), body:(value,at)=>isObject(value) ? null : at})
-const textRow = shape({id, author:rowAuthor, text:nullable(id), bytes:sc, sha:sc})
+// A field that an earlier step did not have may be missing, and then reads as null. It is never filled in.
+const later = (fields, added) => (value, at) => within({...fields,
+  ...Object.fromEntries(Object.entries(added).filter(([key])=>isObject(value) && Object.hasOwn(value, key)))}, value, at)
+// A span stands for the text, so a row never holds both.
+const textForm = later({id, author:rowAuthor, text:nullable(id), bytes:sc, sha:sc}, {span:nullable(shape(words('start end text')))})
+const textRow = (value, at) => textForm(value, at) ?? (value.span && value.text!==null ? at+'.text' : null)
+
+// size, raw and pieces are null together: always in a reserved upload, in a discarded one only if it was reserved
+// (which one row cannot tell), and in no other.
+const uploadForm = later({...words('id workspace account device note file name mime'), ...maybe('size raw pieces'),
+  got:list(nullable(id)), state:oneOf('reserved','open','paused','done','discarded'), ...maybe('reason anchor')},
+  maybe('sound duration block'))
+const uploadRow = (value, at) => {
+  const bad=uploadForm(value, at)
+  if(bad) return bad
+  const three=['size','raw','pieces']
+  const none = value.state==='reserved' || value.state==='discarded' && three.every(key=>value[key]===null)
+  const wrong=three.find(key=>(value[key]===null)!==none)
+  return wrong ? at+'.'+wrong : null
+}
 
 // The rows of the other four tables (Contract 4G). Every field is there, and null only where the contract says so.
 const fourRows = {
@@ -171,8 +197,7 @@ const fourRows = {
     kind:oneOf('note','media'), outcome:oneOf('applied','already','merged','held')}),
   replicas:shape({...words('id workspace account publicKey cursor keyVersion'), via:oneOf('relay','direct'),
     envelope:shape(words('recipient keyVersion ephemeral box')), state:oneOf('active','removed')}),
-  uploads:shape({...words('id workspace account device note file name mime size raw pieces'), got:list(nullable(id)),
-    state:oneOf('open','paused','done','discarded'), ...maybe('reason anchor')}),
+  uploads:uploadRow,
   held:shape({...words('id workspace account item device at'), ...maybe('base'),
     change:(value,at)=>isObject(value) ? null : at, on:(value,at)=>value===null || isObject(value) ? null : at,
     closed:nullable(oneOf('restore','new','discard','followed'))})

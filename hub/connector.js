@@ -134,7 +134,7 @@ export function createContract({engine,parts,ports}){
   const cardItem=(view,handoff,includeText=true)=>{
     const {id,operation,run,state,control,digest,expires,card,at}=handoff
     const text=view.text(card)?.text
-    return item('card',LUMA,at,includeText?{handoff:id,operation,run,class:handoff.class,state,control,digest,expires,
+    return item('card',LUMA,at,includeText?{handoff:id,operation,run,class:handoff.class,state,decision:handoff.decision,control,digest,expires,
       card:text?JSON.parse(text):null}:null)
   }
 
