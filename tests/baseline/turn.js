@@ -200,7 +200,7 @@ async function session(name,attempts){
   const dir=mkdtempSync(join(tmpdir(),'luma-turn-')),home=mkdtempSync(join(tmpdir(),'luma-turn-home-'))
   const holder={},turns=warmups+attempts
   const state={observed:[],begun:undefined,saves:[],reviews:[],children:[],prepares:0,waits:[],processes:0,events:0,
-    tag:undefined,offered:undefined,actions:undefined}
+    offered:undefined,actions:undefined}
 
   const script=[]
   const each=entries=>{for(let i=0;i<turns;i++) script.push(...entries)}
