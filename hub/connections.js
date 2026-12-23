@@ -61,7 +61,7 @@ function merge(rights,other){
   return rights
 }
 
-export function createAccess({clock,registry,authority,bridge}){
+export function createAccess({clock,registry,authority,bridge,machineId=null}){
   // The record with the pending revocations of the authority counted, and the rows that it met.
   // A row counts as applied as soon as its setting is not null.
   function revoked(view,record){
@@ -279,6 +279,8 @@ export function createAccess({clock,registry,authority,bridge}){
       if(op==='regrant'){
         next.base='active'
         next.holds=next.holds.filter(hold=>!GRANT_STEPS.includes(hold.by))
+        // A local connection runs on the machine of this access, which a move may have changed.
+        if(next.door==='local' && machineId!==null) next.device=machineId
       }
       return write(next)
     }
