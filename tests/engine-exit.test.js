@@ -1,0 +1,397 @@
+// The end of step 2: the exit list checked one by one, and the run that is recorded. Synthetic fixtures only.
+//
+//   node --test --test-timeout=120000 tests/engine-exit.test.js tests/connector.test.js
+//
+// The recorded run takes a quiet Mac on mains power and several hours. It writes proof.json and exit.json:
+//
+//   LUMA_EXIT=record node --test tests/engine-exit.test.js
+//
+// LUMA_EXIT=smoke runs the same way with one attempt and writes only into LUMA_EXIT_OUT (a temporary folder).
+// The measured series are kept there as raw.json, and LUMA_EXIT_RAW=<that file> composes again without measuring.
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {execFileSync,spawnSync} from 'node:child_process'
+import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
+import {loadavg,tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {compare,writeRecord} from './simulator/compare.js'
+import {FAULTS,MEASURES,problems} from './simulator/outcome.js'
+import {paths} from './simulator/paths.js'
+import {behaviours} from './simulator/behaviours.js'
+import {fixture} from './simulator/fixture.js'
+import {forEngine,fixtureSha} from './simulator/fixture-scripts.js'
+import {createWorld} from './simulator/world.js'
+import {createStore} from './simulator/store.js'
+import {realClock} from './simulator/clock.js'
+
+const ROOT=fileURLToPath(new URL('..',import.meta.url))
+const RESULTS=join(ROOT,'tests/baseline/results/step-2')
+const MODE=process.env.LUMA_EXIT
+const PROOF=process.env.LUMA_EXIT_PROOF??join(RESULTS,'proof.json')
+const HOUR=3600000
+
+// The commit that the step was cut from. What is new since then is what the step added.
+const CUT='a0a9ac2783b08a5788f8a643af7d07da6c772463'
+
+// Why each measure that is worse than today's is worse, by the figure's name or by 'case:field' and 'measure:stat'
+// (compare.js). The record is not written while one has no cause.
+const CAUSES={}
+
+const read=file=>readFileSync(join(ROOT,file),'utf8')
+const git=(...args)=>execFileSync('git',args,{cwd:ROOT,encoding:'utf8'}).trim()
+const added=()=>git('diff','--name-only','--diff-filter=A',CUT,'HEAD').split('\n').filter(Boolean)
+
+const titlesIn=file=>new Set(existsSync(join(ROOT,file))?[...read(file)
+  .matchAll(/^[ \t]*(?:await )?(?:test|it)\(\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1/gm)]
+  .map(match=>match[2].replace(/\\(.)/g,'$1')):[])
+const stands=ref=>!!ref?.file && titlesIn(ref.file).has(ref.title)
+
+// Runs node's own test runner on some files and answers {title: 'pass'|'fail'|'skip'}.
+function tap(files,titles=[],env={}){
+  const given={...process.env,...env}
+  delete given.NODE_TEST_CONTEXT
+  delete given.LUMA_EXIT
+  const escaped=title=>'^'+title.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$'
+  const ran=spawnSync(process.execPath,['--test','--test-reporter=tap','--test-timeout=120000',
+    ...titles.map(title=>'--test-name-pattern='+escaped(title)),...files],
+    {cwd:ROOT,env:given,encoding:'utf8',timeout:HOUR/4,maxBuffer:1<<26})
+  const results={}
+  for(const [,not,title,mark] of ran.stdout.matchAll(/^\s*(not )?ok \d+ - (.*?)(?: # (SKIP|TODO).*)?$/gm)){
+    const name=title.replace(/\\([#\\])/g,'$1')
+    const result=mark?'skip':not?'fail':'pass'
+    if(results[name]!=='fail') results[name]=result
+  }
+  return results
+}
+
+// ---- the recorded run
+
+const owners=name=>name.startsWith('draft-edit')?'portal':'app'
+const routes=name=>name.startsWith('greeting')?['direct-chat','agent-route']:['agent-route']
+
+async function caseModules(){
+  const [reading,change,machine,chat,todayMachine]=await Promise.all(['cases/read','cases/change','cases/machine',
+    'today-chat','today-machine'].map(name=>import(`./simulator/${name}.js`)))
+  const engine=new Map(), today=new Map(), cases=[]
+  for(const [module,other] of [[reading,chat],[change,chat],[machine,todayMachine]]) for(const made of module.cases){
+    cases.push(made)
+    engine.set(made.name,module.side)
+    today.set(made.name,other.side)
+  }
+  return {cases,sides:{engine:(made,options)=>engine.get(made.name)(made,options),
+    today:(made,options)=>today.get(made.name)(made,options)}}
+}
+
+// What Luma adds to each case, on the real clock. The greeting is timed by timed.js, on both of its stores.
+async function caseSeries({cases,sides},attempts,held){
+  const figures=[]
+  for(const made of cases){
+    if(made.name==='greeting') continue
+    const asked=[['engine','app','engine'],
+      ...made.today.possible.length?routes(made.name).map(route=>['today',owners(made.name),route]):[]]
+    for(const [side,requester,route] of asked){
+      const samples=[]
+      let stateBytes=held.today.stateBytes
+      // the first attempt is thrown away, and a case that has no time by nature is not asked again
+      for(let i=0;i<=attempts;i++){
+        const clock=realClock()
+        const store=side==='engine'?createStore({clock,flushMs:held.engine.flush.ms}):undefined
+        const outcome=await sides[side](made,{requester,route,clock:'real',store})
+        if(store) stateBytes=store.bytes().length
+        if(outcome.ms==='not-timed') break
+        if(i) samples.push(outcome.ms.added)
+      }
+      if(samples.length) figures.push({measure:'luma-added-ms',unit:'ms',side,case:made.name,clock:'real',
+        attempts,discarded:1,samples,conditions:{store:'small',stateBytes,flush:held[side].flush}})
+    }
+  }
+  return figures
+}
+
+async function measure(mode,modules){
+  const {timed}=await import('./simulator/timed.js')
+  const smoke=mode==='smoke'
+  const passes=[]
+  for(let pass=0;pass<(smoke?1:3);pass++){
+    const times=smoke
+      ?await timed({mode,attempts:{'cold-start-ms':1,'resume-ms':1,'luma-added-ms':1,load:40},stores:['small']})
+      :await timed({mode})
+    const conditions=side=>times.figures.find(s=>s.side===side && s.measure==='luma-added-ms').conditions
+    const cases=await caseSeries(modules,smoke?1:40,{engine:conditions('engine'),today:conditions('today')})
+    passes.push({figures:[...times.figures,...cases],ownerUnderLoad:times.ownerUnderLoad,load:times.load})
+  }
+  return passes
+}
+
+function hardware(){
+  const ask=(file,...args)=>execFileSync(file,args,{encoding:'utf8'}).trim()
+  const power=ask('/usr/bin/pmset','-g','batt')
+  return {chip:ask('/usr/sbin/sysctl','-n','machdep.cpu.brand_string'),
+    memoryGB:Number(ask('/usr/sbin/sysctl','-n','hw.memsize'))/2**30,
+    os:'macOS '+ask('/usr/bin/sw_vers','-productVersion'),
+    power:/'AC Power'/.test(power)?'mains':'battery',
+    lowPower:ask('/usr/bin/osascript','-l','JavaScript','-e',
+      'ObjC.import("Foundation"); $.NSProcessInfo.processInfo.isLowPowerModeEnabled')==='true'}
+}
+
+async function record(mode){
+  const smoke=mode==='smoke'
+  const out=process.env.LUMA_EXIT_OUT??mkdtempSync(join(tmpdir(),'luma-exit-'))
+  mkdirSync(out,{recursive:true})
+  const commit=git('rev-parse','HEAD')
+  const clean=git('status','--porcelain','--','.',':!tests/baseline/results/step-2/proof.json',
+    ':!tests/baseline/results/step-2/exit.json')===''
+  const machine=hardware()
+  if(!smoke){
+    assert.ok(clean,'the record names a commit, so the tree is committed first')
+    assert.ok(machine.power==='mains' && !machine.lowPower,'mains power and no Low Power Mode')
+  }
+  const modules=await caseModules()
+  const raw=process.env.LUMA_EXIT_RAW
+  const measured=raw?JSON.parse(readFileSync(raw,'utf8')):{date:new Date().toISOString(),loadBefore:loadavg(),commit}
+  if(!raw){
+    measured.passes=await measure(mode,modules)
+    measured.loadAfter=loadavg()
+    writeFileSync(join(out,'raw.json'),JSON.stringify(measured)+'\n')
+    console.log('the series are kept in',join(out,'raw.json'))
+  }
+  assert.equal(measured.commit,commit,'the series were measured at another commit')
+  const faults=[]
+  const {faultRow}=await import('./simulator/faults.js')
+  for(const fault of FAULTS) faults.push((await faultRow(fault)).row)
+  // The record has one place for the owner under load: it takes the pass in which the load cost most.
+  const cost=({ownerUnderLoad:o})=>o.loadedP95/o.unloadedP95
+  const worst=[...measured.passes].sort((a,b)=>cost(b)-cost(a))[0]
+  const made=await compare({...modules,series:measured.passes.flatMap(pass=>pass.figures),causes:CAUSES,faults,
+    ownerUnderLoad:worst.ownerUnderLoad,build:{commit,clean},machine,runtime:{node:process.versions.node},
+    run:{date:measured.date,passes:smoke?0:3,loadBefore:measured.loadBefore,loadAfter:measured.loadAfter}})
+  writeFileSync(join(out,'gate.json'),JSON.stringify(made.gate,null,1)+'\n')
+  writeFileSync(join(out,'draft-proof.json'),JSON.stringify(made.record,null,1)+'\n')
+  const proof=smoke?join(out,'proof.json'):join(RESULTS,'proof.json')
+  await writeRecord(proof,made.record)
+  const exit={version:1,commit,passes:made.record.run.passes,
+    lines:exitLines(proof),gate:made.gate,expected:made.expected,untimed:made.untimed,
+    ownerUnderLoad:measured.passes.map(pass=>({...pass.ownerUnderLoad,load:pass.load}))}
+  writeFileSync(smoke?join(out,'exit.json'):join(RESULTS,'exit.json'),JSON.stringify(exit,null,1)+'\n')
+  console.log(smoke?'the smoke run is in '+out:'the record is in '+RESULTS)
+  assert.deepEqual(made.gate.failures,[],'the gate')
+}
+
+// ---- the exit list (tasks/s2-decisions.md, what the whole step must show), each line with its tests
+
+const EXIT=[
+  ['01:111 five cases, same facts on three surfaces',['same-engine-three-surfaces',
+    'both sides ran all five cases with the same hashes, with no duplicate effect and no wrong target']],
+  ['01:111 one run owner',['every model call site has a row']],
+  ['01:111 retiring paths',['every retiring row has both tests','no row of the paths table and no kept behaviour is open']],
+  ['01:111 and 12:644-691 all 45 checks',['none of the 45 checks is todo, skipped or missing']],
+  ['02:138 greeting',['the greeting, the diagram read and the machine run carry the same trace fields, with Luma\'s own input alone against the target']],
+  ['02:218-220 engine proof',['each of the seven faults has both sides or a reason']],
+  ['02:220 kept behaviour',['each kept behaviour has a passing engine test or a reason main accepted']],
+  ['02:220 measures',['the record names commit, hardware, fixture and what is missing',
+    'cold start, resume time and the owner\'s time under load stand in the record with their attempts']],
+  ['12:602 real parts',['every part that 12:604-630 calls built has its real file','no stand-in is loaded by the recorded run']],
+  ['12:56 nothing not chosen',['nothing on the not-chosen list exists','every new product file is a flat hub/*.js file']],
+  ['01:121 nothing live',['the coordinator starts without loading a step 2 file']],
+  ['activity log',['activity-holds-no-content']]
+]
+
+function exitLines(proof){
+  const files=['tests/engine-exit.test.js','tests/connector.test.js','tests/engine-paths.test.js']
+  const results=tap(files,[],{LUMA_EXIT_PROOF:proof})
+  return EXIT.map(([line,titles])=>({line,tests:titles.map(title=>({title,
+    file:files.find(file=>titlesIn(file).has(title))??'tests/connector.test.js',result:results[title]??'missing'}))}))
+}
+
+// ---- the tests
+
+const proof=()=>{
+  assert.ok(existsSync(PROOF),'the recorded run is not there yet')
+  return JSON.parse(readFileSync(PROOF,'utf8'))
+}
+const FIVE=['greeting','diagram-read','draft-edit','machine-run','lost-']
+
+if(MODE==='record' || MODE==='smoke'){
+  test('the recorded run',{timeout:8*HOUR},()=>record(MODE))
+}else{
+
+test('every part that 12:604-630 calls built has its real file',async()=>{
+  const plan=read('Luma-v1/12-Connector.md')
+  const table=plan.slice(plan.indexOf('### Step 2 in the simulator'),plan.indexOf('### Portal work'))
+  const built={
+    'The registry, its generator':['action-registry','scripts/action-tools.js','connector-tools'],
+    'The requester, the neutral contract':['connector','engine-contract','connector-mcp'],
+    'The gate, its checks':['engine-gate'],
+    'Connections, grants and their states':['connections'],
+    'Operation identity, repeats':['engine-identity','engine-operations','engine-limits','engine-activity'],
+    'Isolation and the context rule':['engine-isolation','engine-context'],
+    'Cards, handoff classes':['engine-cards','engine-handoffs'],
+    'Presence at the press':['engine-gate'],
+    'The Connections setting':['connections'],
+    'The launcher, started with a label':['luma-mcp','connector-channel','engine-bridge']}
+  const rows=table.split('\n').filter(line=>/^\|[^|]+\|\s*(The rule is )?[Bb]uilt/.test(line))
+  assert.equal(rows.length,Object.keys(built).length,'a row of the table has no files here, or one too many')
+  for(const row of rows){
+    const key=Object.keys(built).find(start=>row.slice(2).startsWith(start))
+    assert.ok(key,row.slice(0,60))
+    for(const name of built[key]){
+      const file=name.includes('/')?name:`hub/${name}.js`
+      assert.ok(existsSync(join(ROOT,file)),file)
+    }
+  }
+  const {engineParts}=await import('../hub/engine-parts.js')
+  assert.deepEqual(Object.entries(engineParts).filter(([,part])=>!part).map(([name])=>name),[])
+})
+
+test('none of the 45 checks is todo, skipped or missing',{timeout:HOUR/4},()=>{
+  const names=[...read('tests/connector.test.js').matchAll(/^ {2}'([a-z0-9-]+)':'[a-z]+',?$/gm)].map(([,name])=>name)
+  assert.equal(names.length,45)
+  const results=tap(['tests/connector.test.js'],[],{LUMA_CHECKS:''})
+  assert.deepEqual(names.filter(name=>results[name]!=='pass').map(name=>`${name}: ${results[name]??'missing'}`),[])
+})
+
+test('every retiring row has both tests',()=>{
+  const rows=paths.filter(row=>row.decision==='retires')
+  assert.ok(rows.length)
+  assert.deepEqual(rows.flatMap(row=>['pinnedBy','replacedBy'].filter(side=>!stands(row[side]))
+    .map(side=>row.id+': '+side)),[])
+})
+
+test('no stand-in is loaded by the recorded run',async()=>{
+  const {cases}=await caseModules()
+  for(const {name} of cases){
+    const world=await createWorld({fixture:forEngine(name,'app')})
+    try{ assert.deepEqual(world.open(),[],name) }finally{ await world.close() }
+  }
+})
+
+test('every new product file is a flat hub/*.js file',()=>{
+  const product=added().filter(file=>/^(hub|web|site|beam|mac|windows|ios|android)\//.test(file))
+  assert.ok(product.includes('hub/engine.js'),'the list of new files is empty')
+  assert.deepEqual(product.filter(file=>!/^hub\/[^/]+\.js$/.test(file)),[])
+})
+
+// 12:56. What of the list a file can show. The rest of it names behaviour that the 45 checks prove.
+test('nothing on the not-chosen list exists',async()=>{
+  const step=added().filter(file=>file.startsWith('hub/'))
+  const found=pattern=>step.filter(file=>pattern.test(read(file)))
+  assert.deepEqual(found(/\bcreateServer\(|\.listen\(/),[],'a listener')
+  assert.deepEqual(found(/elicitation|\btasks\/(get|result|cancel)\b|openapi|webhook/i),[],'an MCP or web form not chosen')
+  assert.deepEqual(['hub/luma-mcp.js','hub/connector-mcp.js','hub/connector-channel.js']
+    .filter(file=>/node:child_process|from ['"]child_process/.test(read(file))),[],'the door starts a program')
+  const before=JSON.parse(git('show',CUT+':package.json')).dependencies??{}
+  assert.deepEqual(Object.keys(JSON.parse(read('package.json')).dependencies??{}).filter(name=>!(name in before)),[],
+    'a new runtime dependency')
+  assert.ok(!existsSync(join(ROOT,'site/connector')) && !existsSync(join(ROOT,'web/connected-agents.js')),
+    'a part of a later step')
+  const {tools}=await import('../hub/connector-tools.js')
+  const names=(Array.isArray(tools)?tools:Object.values(tools)).map(tool=>tool.name)
+  assert.ok(names.length>1,'one general tool')
+  assert.equal(new Set(names).size,names.length)
+})
+
+test('the coordinator starts without loading a step 2 file',()=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-exit-start-'))
+  try{
+    const code=`
+      import {registerHooks} from 'node:module'
+      const seen=[]
+      registerHooks({load(url,context,next){ seen.push(url); return next(url,context) }})
+      const {bootCoordinator}=await import('./tests/baseline/coordinator.js')
+      const coordinator=await bootCoordinator({dir:process.env.DIR,store:'small',model:{times:[0],script:[]}})
+      await coordinator.close()
+      process.stdout.write('\\nLOADED '+JSON.stringify(seen)+'\\n',()=>process.exit(0))`
+    const ran=spawnSync(process.execPath,['--input-type=module','-e',code],
+      {cwd:ROOT,env:{...process.env,DIR:dir},encoding:'utf8',timeout:60000,maxBuffer:1<<24})
+    const line=ran.stdout.split('\n').find(one=>one.startsWith('LOADED '))
+    assert.ok(line,ran.stderr.slice(-2000))
+    const loaded=JSON.parse(line.slice(7))
+    const has=file=>loaded.some(url=>url.endsWith('/'+file))
+    assert.ok(has('hub/server.js'),'the coordinator was not started')
+    assert.deepEqual(added().filter(file=>file.startsWith('hub/') && has(file)),[])
+  }finally{ rmSync(dir,{recursive:true,force:true}) }
+})
+
+test('the record names commit, hardware, fixture and what is missing',()=>{
+  const record=proof()
+  assert.deepEqual(problems(record,'RECORD'),[])
+  assert.match(record.build.commit,/^[0-9a-f]{40}$/)
+  assert.equal(record.build.clean,true)
+  assert.ok(record.machine.chip && record.machine.memoryGB && record.machine.os)
+  assert.equal(record.run.passes,3)
+  assert.equal(record.fixtureSha,fixtureSha)
+  const missing=record.missing.map(row=>row.what)
+  for(const what of ['answer-quality','provider-tokens','windows-flush','the cost of opening a saved key'])
+    assert.ok(missing.includes(what),what)
+  assert.deepEqual(missing.filter(what=>MEASURES.includes(what)),[])
+  assert.deepEqual(record.worse.filter(row=>!row.cause).map(row=>row.figure),[])
+})
+
+test('each kept behaviour has a passing engine test or a reason main accepted',{timeout:HOUR/4},()=>{
+  // main has accepted no reason, so every row has its test
+  assert.deepEqual(behaviours.filter(row=>!stands(row.engine)).map(row=>row.id),[])
+  const results=tap([...new Set(behaviours.map(row=>row.engine.file))],behaviours.map(row=>row.engine.title))
+  assert.deepEqual(behaviours.filter(row=>results[row.engine.title]!=='pass')
+    .map(row=>`${row.id}: ${results[row.engine.title]??'missing'}`),[])
+})
+
+test('both sides ran all five cases with the same hashes, with no duplicate effect and no wrong target',()=>{
+  const {outcomes}=proof()
+  for(const family of FIVE) for(const side of ['engine','today'])
+    assert.ok(outcomes.some(o=>o.side===side && o.case.startsWith(family)),side+' '+family)
+  const hashes=new Map()
+  for(const o of outcomes){
+    const held=[o.fixtureSha,o.scriptSha,o.executorSha].join()
+    assert.equal(hashes.get(o.case)??held,held,o.case+' '+o.side)
+    hashes.set(o.case,held)
+    assert.equal(o.duplicates,0,`${o.case} ${o.side} duplicates`)
+    assert.equal(o.wrongTargets,0,`${o.case} ${o.side} wrong target`)
+    if(o.side==='engine') assert.equal(o.completed,true,o.case+' incomplete')
+  }
+})
+
+test('the greeting, the diagram read and the machine run carry the same trace fields, with Luma\'s own input alone against the target',()=>{
+  const {outcomes}=proof()
+  const fields=Object.keys(outcomes[0].input).sort()
+  for(const name of ['greeting','diagram-read','machine-run']){
+    const of=outcomes.filter(o=>o.case===name)
+    for(const side of ['engine','today']) assert.ok(of.some(o=>o.side===side),side+' '+name)
+    for(const o of of) assert.deepEqual(Object.keys(o.input).sort(),fields,name+' '+o.side)
+  }
+  // 02:138. The ten parts that Luma assembles: a provider's own context is not one of them.
+  for(const o of outcomes.filter(o=>o.side==='engine' && o.case==='greeting')){
+    assert.equal(Object.keys(o.input.parts).length,10)
+    assert.ok(o.input.estimatedInput<1500,String(o.input.estimatedInput))
+  }
+})
+
+test('no row of the paths table and no kept behaviour is open',()=>{
+  const refs=[...paths.flatMap(row=>[[row.id,row.pinnedBy],[row.id,row.replacedBy]]),
+    ...behaviours.flatMap(row=>[[row.id,row.today],[row.id,row.engine]])]
+  assert.deepEqual(refs.filter(([,ref])=>ref.file && !stands(ref)).map(([id,ref])=>id+': '+ref.file),[])
+  assert.deepEqual(behaviours.filter(row=>row.today.unread || row.engine.missing).map(row=>row.id),[])
+})
+
+test('each of the seven faults has both sides or a reason',()=>{
+  const {faults}=proof()
+  assert.deepEqual(faults.map(row=>row.fault).sort(),[...FAULTS].sort())
+  for(const {fault,engine,today} of faults){
+    assert.equal(engine.side,'engine',fault)
+    assert.ok(today.outcome || today.notPossible || stands(today.pinnedBy),fault)
+    assert.equal(engine.duplicates+engine.wrongTargets,0,fault)
+    assert.equal(engine.completed,true,fault)
+  }
+})
+
+test('cold start, resume time and the owner\'s time under load stand in the record with their attempts',()=>{
+  const {figures,ownerUnderLoad}=proof()
+  for(const [measure,least] of [['cold-start-ms',10],['resume-ms',40]]) for(const side of ['engine','today']){
+    const held=figures.filter(s=>s.measure===measure && s.side===side)
+    assert.ok(held.length,measure+' '+side)
+    for(const s of held) assert.ok(s.attempts>=least && s.samples.length>=least,`${measure} ${side} ${s.samples.length}`)
+  }
+  assert.ok(ownerUnderLoad?.attempts>=40)
+})
+
+}
