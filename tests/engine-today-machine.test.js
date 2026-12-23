@@ -109,3 +109,39 @@ test('an approval that comes too late',async()=>{
   assert.deepEqual(ended(out),[false,'simulator',limits.dispatch.wallMs,'running',1,0])
   assert.ok(missing(out,'an expiry'))
 })
+
+// Contract Z, THE TIMES. The provider's afterMs of the passed script: 500, 100 and 500.
+const passed=1100
+const timed=(name,options)=>run(name,{clock:'real',...options})
+
+test('a timed run splits its time into the model\'s and what is added',async()=>{
+  const {ms}=await timed('machine-run')
+  assert.equal(typeof ms,'object',ms)
+  assert.ok(ms.model>=passed && ms.model<passed+100,JSON.stringify(ms))
+  assert.equal(ms.added,ms.total-ms.model)
+  assert.ok(ms.added>=0 && ms.added<1000,JSON.stringify(ms))
+  // A second machine run adds its provider's time.
+  const two=(await timed('machine-run-workflow')).ms
+  assert.ok(two.model>=2*passed && two.model<2*passed+100,JSON.stringify(two))
+})
+
+test('the time a run waits for a person is not in its times',async()=>{
+  const out=await timed('machine-run-prompt-denied',{think:3000})
+  assert.equal(out.states.at(-1),'failed')
+  // Played up to the stop: the progress line and the prompt.
+  assert.ok(out.ms.model>=1000 && out.ms.model<1100,JSON.stringify(out.ms))
+  assert.ok(out.ms.total<3000,JSON.stringify(out.ms))
+})
+
+test('a run that restarts or never ends has no time and says why',async()=>{
+  for(const name of ['machine-run-restart','machine-run-lost-packet']){
+    const out=await timed(name)
+    assert.equal(out.ms,'not-timed',name)
+    assert.ok(missing(out,'ms'),name)
+  }
+})
+
+test('probes are counted from before the set-up\'s describe',async()=>{
+  const out=await run('machine-run')
+  assert.ok(out.probes>0,String(out.probes))
+})

@@ -547,6 +547,12 @@ export function createGate(parts){
       : steps.find(found=>found.index===(stored.step??0))
     if(!step || step.action!=='tasks.run' || !DEAD.includes(step.state) || run.paused) return {}
     const dispatch=view.operation(step.operation??stored.operation)
+    if(reported(view,run,step)){
+      // Nothing to dispatch: the engine takes the stored report. A workflow goes on behind it and needs its place.
+      if(run.kind!=='workflow') return {}
+      // One run place, as at a press.
+      return place(view,requesterOf(dispatch,dispatch.admission),{...NONE,runs:1},run.operation,stored.run)
+    }
     const row=registry.action(dispatch.action), input=inputOf(view,dispatch)
     const requester=requesterOf(dispatch,dispatch.admission)
     const rights=access.rights(view,requester)
@@ -559,14 +565,25 @@ export function createGate(parts){
     const press=fromConnection(requester) ||
       (dispatch.admission.review && !view.answered(dispatch.operation,['start']))
     const ask=press?{...asks.dispatch,runs:0,raises:1}:asks.dispatch
+    const held=place(view,requester,ask,dispatch.operation,stored.run)
+    const raise=press?raiseFor(view,{row,input,target:dispatch.target,requester,rights,operation:dispatch.operation,
+      runId:stored.run,chat:dispatch.chat}):null
+    return {...held,needs:press?'press':'none',needsApprover:press,raise}
+  }
+
+  // A launch that has reported is never launched again.
+  function reported(view,run,step){
+    const newest=run.launches.map(id=>view.launch(id)).findLast(launch=>(launch.step??0)===step.index)
+    return ['reported','failed'].includes(newest?.settled?.receipt.outcome)
+  }
+
+  // A reservation that fits, under the operation that it is for.
+  function place(view,requester,ask,operation,run){
     const actor=actorKey(requester)
     const fits=counts.fits(view,actor,ask,null)
     if(!fits.ok) no(fits.code,'6')
     const held=counts.reserve(view,actor,ask,null)
-    const raise=press?raiseFor(view,{row,input,target:dispatch.target,requester,rights,operation:dispatch.operation,
-      runId:stored.run,chat:dispatch.chat}):null
-    return {needs:press?'press':'none',needsApprover:press,raise,reservation:held.reservation,
-      entries:headed(held.entries,{run:stored.run,operation:dispatch.operation})}
+    return {reservation:held.reservation,entries:headed(held.entries,{run,operation})}
   }
 
   // ---------------------------------------------------------------- the later points
@@ -668,7 +685,7 @@ export function createGate(parts){
       return repeated(ctx,repeat,handoff.answeredAt)
     }
     if(['withdrawn','replaced'].includes(handoff.state) || input.digest!==handoff.digest) no('card_changed','press')
-    if(handoff.state==='expired' || handoff.expires<=clock.now()) no('expired','press')
+    if(handoff.state==='expired' || clock.now()>handoff.expires) no('expired','press')
 
     const known={operation:raised.operation,digest:raised.digest,keySha:raised.keySha,target:raised.target}
     if(['decline','discard'].includes(input.decision))
@@ -703,10 +720,9 @@ export function createGate(parts){
     ceiling4(view,row,args,doorOf(view,admission,judged),handoff.run,asStep)
     read5(view,judged,args,target,readers(view,row,args,handoff.run,asStep?raised.origin:null),handoff.pinned)
     if(draft && input.decision==='save') precheck5(view,row,args,target,judged,raised.operation)
-    // Only a start card that the gate made can be refused for a moved reference. A provider's prompt asks
-    // about something else, and its task runs already.
-    else if(handoff.class==='start' && handoff.control==='press' && ['tasks.run','luma.ask'].includes(raised.action))
-      fresh5(view,args)
+    // A card that the gate would make again with a moved reference could only be refused later. A provider's
+    // prompt and a person's step ask about something else, and their work has begun.
+    else if(handoff.class!=='provider-prompt' && handoff.control!=='answer') fresh5(view,args)
 
     const commit=draft && input.decision==='save'?commitFor(view,draft):null
     const paying=save?.operation??raised.operation
@@ -777,7 +793,7 @@ export function createGate(parts){
     if(!commit) return null
     const draftId=stored?inputOf(view,stored).draft:call.input?.draft
     const draft=view.draft(draftId)
-    if(!draft || draft.closed || draft.expires<=clock.now() || hadCard(view,draft.operation)) return null
+    if(!draft || draft.closed || clock.now()>draft.expires || hadCard(view,draft.operation)) return null
     // A card that cannot be made does not take the place of the refusal.
     try{ return draftRaise(view,draftId,access.rights(view,call.requester)) }
     catch(error){
