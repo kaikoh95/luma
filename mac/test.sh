@@ -56,6 +56,7 @@ if [[ -f VirtualMonitor.m ]]; then
         Tests/VirtualMonitorTests.swift "$tmp/VirtualMonitor.o" -o "$tmp/virtual-monitor-tests"
     "$tmp/virtual-monitor-tests"
 fi
+"${compiler[@]}" Launcher/LinkKey.swift Tests/LinkKeyTests.swift -o "$tmp/link-key-tests"; "$tmp/link-key-tests"
 if [[ ${1:-} != --desktop ]]; then
 "${compiler[@]}" Action/Catalog.swift Action/Request.swift Action/Window.swift Launcher/Hub.swift Launcher/ShareDisplay.swift Launcher/ClipboardBridge.swift Launcher/MediaBridge.swift Tests/AdapterTests.swift -o "$tmp/adapter-tests"
 "$tmp/adapter-tests"
@@ -79,6 +80,8 @@ fi
 (cd "$tmp" && ./meeting-tests)
 "${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/TimerBridge.swift Launcher/Permissions.swift Launcher/ShareDisplay.swift Tests/PermissionsTests.swift -o "$tmp/permission-tests"
 "$tmp/permission-tests"
+"${compiler[@]}" Launcher/Hub.swift Launcher/ShareDisplay.swift Launcher/PressPrompt.swift Tests/PressPromptTests.swift -o "$tmp/press-prompt-tests"
+"$tmp/press-prompt-tests"
 codesign --verify --deep --strict bin/Luma.app
 if [[ ${1:-} == --hub || ${1:-} == --web ]]; then
     "${compiler[@]}" Launcher/Hub.swift Launcher/ShareDisplay.swift Launcher/ClipboardBridge.swift Launcher/MediaBridge.swift Launcher/Dashboard.swift Launcher/TimerBridge.swift Tests/HubTests.swift Tests/WebSmoke.swift -o "$tmp/hub-tests"

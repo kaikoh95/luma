@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
-import { openJournal } from '../hub/engine-journal.js'
+import { openJournal, tableNames } from '../hub/engine-journal.js'
+import { createIsolation } from '../hub/engine-isolation.js'
 import { conformance, createStore } from './simulator/store.js'
 
 // Plain data copied from Contracts N, S and J: this piece imports no other file of the step.
@@ -376,7 +377,7 @@ test('each function of the view answers the fields of the contract and no other'
     operation:['x'], runByOperation:['x'], chat:['x'], connection:['x'], setting:['x'], text:['x'], row:['notes','x'],
     answered:['x',['save']], epoch:[]})) assert.equal(view[name](...args), null, name)
   for(const [name,args] of Object.entries({rows:['notes'], steps:['x'], receipts:['x'], openByDigest:['a','d'], drafts:['a'],
-    waiting:[{}], reservations:['x'], commit:['x'], saves:['x'], intents:['x'], running:[null], connections:[],
+    waiting:[{}], unsettled:[], reservations:['x'], commit:['x'], saves:['x'], intents:['x'], running:[null], connections:[],
     recent:[null,null]})) assert.deepEqual(view[name](...args), [], name)
   assert.deepEqual(view.decline('m-1','dd',10), {until:null, recent:0})
   assert.deepEqual(view.used(null, 0), {settled:zero(), open:zero()})
@@ -748,4 +749,160 @@ test('a run is restricted to the machines that every one of its calls may reach'
 
 test('the simulated store passes the conformance tests of a container', async () => {
   await conformance(()=>createStore({clock:clockAt(0)}))
+})
+
+// The rows of the four tables of Contract 4G, as plain data.
+const four = () => ({
+  edits:{ id:'op_edit', n:1, workspace:'ws-1', account:'acct-1', device:'none', kind:'note', item:'note-1', base:null,
+    digest:'d', outcome:'applied', revision:1, held:null, at:5 },
+  replicas:{ id:'device-1', workspace:'ws-1', account:'acct-1', publicKey:'public-1', via:'relay', cursor:0, keyVersion:1,
+    envelope:{ recipient:'public-1', keyVersion:1, ephemeral:'ephemeral-1', box:'box-1' }, state:'active' },
+  uploads:{ id:'upload-1', workspace:'ws-1', account:'acct-1', device:'device-1', note:'note-1', file:'media-1',
+    name:'synthetic.webm', mime:'audio/webm', size:10, raw:'r', pieces:2, got:['r0', null], state:'open', reason:null,
+    anchor:null },
+  held:{ id:'op_held', workspace:'ws-1', account:'acct-1', item:'note-1', base:1,
+    change:{ op:'edit', fields:{ text:'synthetic' } }, on:{ text:'before' }, device:'device-1', at:6, closed:null }
+})
+const nullable = { edits:['base','held'], replicas:[], uploads:['reason','anchor'], held:['base','on','closed'] }
+
+test('a row of edits, replicas, uploads and held is taken, and one with a missing or a wrong field is refused with its place', async () => {
+  const {journal}=fresh()
+  assert.deepEqual(tableNames.slice(-4), ['edits','replicas','uploads','held'])
+  const rows=four()
+  await write(journal, [], Object.entries(rows).map(([table,value])=>({table, id:value.id, value})))
+  for(const [table,value] of Object.entries(rows)) assert.deepEqual(journal.view.row(table, value.id), value, table)
+
+  const refusedAt = async (table, value, at, id=rows[table].id) => assert.rejects(
+    write(journal, [], [{table, id, value}]), error => error.code==='invalid_change' && error.at===at, table+' '+at)
+  for(const [table,value] of Object.entries(rows)){
+    for(const key of Object.keys(value)){
+      const {[key]:gone, ...rest}=value
+      await refusedAt(table, rest, 'changes.0.value.'+key)
+      // An object is no plain value, and no field with a form of its own takes a number.
+      const wrong=['envelope','change','on','got'].includes(key) ? 7 : {}
+      await refusedAt(table, {...value, [key]:wrong}, 'changes.0.value.'+key)
+      if(nullable[table].includes(key)) await write(journal, [], [{table, id:value.id, value:{...value, [key]:null}}])
+      else await refusedAt(table, {...value, [key]:null}, 'changes.0.value.'+key)
+    }
+    await refusedAt(table, {...value, extra:1}, 'changes.0.value.extra')
+    await refusedAt(table, value, 'changes.0.value.id', 'another')
+    await write(journal, [], [{table, id:value.id, value:null}])
+    assert.equal(journal.view.row(table, value.id), null, table)
+  }
+  await refusedAt('edits', {...rows.edits, outcome:'lost'}, 'changes.0.value.outcome')
+  await refusedAt('edits', {...rows.edits, kind:'chat'}, 'changes.0.value.kind')
+  await refusedAt('replicas', {...rows.replicas, via:'air'}, 'changes.0.value.via')
+  await refusedAt('replicas', {...rows.replicas, state:'open'}, 'changes.0.value.state')
+  await refusedAt('replicas', {...rows.replicas, envelope:{recipient:'p', keyVersion:1, ephemeral:'e'}}, 'changes.0.value.envelope.box')
+  await refusedAt('uploads', {...rows.uploads, state:'active'}, 'changes.0.value.state')
+  await refusedAt('uploads', {...rows.uploads, got:['r0', 4]}, 'changes.0.value.got.1')
+  await journal.close()
+})
+
+test('a held row with on is taken, with on null too, and one without the field or with another word in closed is refused with its place', async () => {
+  const {journal}=fresh(), held=four().held
+  const put = value => write(journal, [], [{table:'held', id:held.id, value}])
+  for(const value of [held, {...held, on:null}, ...['restore','new','discard','followed'].map(closed=>({...held, closed}))]){
+    await put(value)
+    assert.deepEqual(journal.view.row('held', held.id), value)
+  }
+  const {on, ...without}=held
+  await assert.rejects(put(without), {code:'invalid_change', at:'changes.0.value.on'})
+  await assert.rejects(put({...held, closed:'kept'}), {code:'invalid_change', at:'changes.0.value.closed'})
+  await journal.close()
+})
+
+test('a deleted row is taken and engine-isolation answers not_found for the owner and for a connection', async () => {
+  const {journal}=fresh()
+  const gone=item('note-1', { status:'deleted', revision:2, body:{ text:'', diagrams:[], published:null, files:[] } })
+  await write(journal, [], [{ table:'notes', id:'note-1', value:gone }])
+  assert.deepEqual(journal.view.row('notes','note-1'), gone)
+  // No right is asked for: the status of the row alone refuses it.
+  const isolation=createIsolation({ access:{ rights:()=>assert.fail('rights were asked for') } })
+  const asRequester = ref => ({ ...ref, account:{ id:'acct-1', standing:'owner' } })
+  for(const requester of [asRequester(ownerRef), asRequester(actorRef)])
+    assert.equal(isolation.mayRead(journal.view, requester, journal.view.row('notes','note-1'), []), 'not_found', requester.kind)
+  assert.equal(isolation.mayRead(journal.view, asRequester(ownerRef), { ...gone, status:'known' }, []), true)
+  await journal.close()
+})
+
+// Runs of the past, each with its operation, step, call, effect and reservation. Every second one has ended.
+const past = async (journal, count) => {
+  for(let i=0; i<count; i++){
+    const own={run:'run_'+i, operation:'op_'+i}
+    await write(journal, [runOpened({...own, chat:'chat_'+i}), reserved(own), limitReserved({...own, reservation:'resv_'+i}),
+      stepOpened(own), callIntended({...own, call:'call_'+i}), intended({...own, receiptId:'rcpt_'+i})])
+    if(i%2===0) await write(journal, [stateEntry(0,'running','done',own), stateEntry('run','running','done',own),
+      limitSettled({...own, reservation:'resv_'+i})])
+  }
+}
+
+test('a recent with a time answers the rows that a walk of every entry would', async () => {
+  const {journal}=fresh(), {view}=journal
+  await past(journal, 20)
+  // A late entry of an old run puts it back among the recent ones, and one of no run belongs to none.
+  await write(journal, [head({type:'delivered'}, {run:'run_2', operation:'op_2'}), head({type:'setting', name:'x', value:true}, {run:null})])
+  const newest=run=>Math.max(...journal.after(run, 0).map(entry=>entry.at))
+  for(const since of [0, newest('run_10'), newest('run_2'), newest(null)+1]){
+    const wanted=Array.from({length:20}, (_,i)=>i).filter(i=>i%2===1 || newest('run_'+i)>=since).map(i=>'op_'+i)
+    assert.deepEqual(view.recent(null, since).map(row=>row.operation), wanted, 'since '+since)
+  }
+  assert.deepEqual(journal.after(null, 0).map(entry=>entry.type), ['setting'])
+  await journal.close()
+})
+
+test('the work of a recent with a time does not grow with the entries of other runs', async () => {
+  const touched=async count=>{
+    const {store, clock, journal}=fresh()
+    await past(journal, count)
+    await journal.close()
+    let reads=0
+    const counted=entry=>new Proxy(entry, {get:(of, key)=>{ reads++; return of[key] }})
+    const again=open({...store, open:()=>{ const held=store.open(); return {...held, entries:held.entries.map(counted)} }}, clock)
+    reads=0
+    assert.equal(again.view.recent('connection:conn_a', clock.now()).length, Math.floor(count/2))
+    await again.close()
+    return reads
+  }
+  assert.equal(await touched(40), await touched(4))
+})
+
+test('a recover over many past runs gives the same view as before', async () => {
+  const {store, clock, journal}=fresh()
+  await past(journal, 12)
+  const child={run:'run_c', operation:'op_c'}
+  await write(journal, [runOpened({...child, kind:'child', parent:'run_1'})])
+  // A step that is opened again and a call that is intended again stand once, as their newest.
+  await write(journal, [stepOpened({run:'run_1', operation:'op_1', title:'Again'}),
+    callIntended({run:'run_1', operation:'op_1', call:'call_1', attempt:2})])
+  const read=view=>Array.from({length:12}, (_,i)=>['run_'+i, 'op_'+i]).map(([run, op])=>({
+    steps:view.steps(run), intents:view.intents(op), reservations:view.reservations(op), children:view.run(run).children,
+    running:view.running(null).filter(row=>row.run===run) }))
+  const before=read(journal.view), log=journal.after('run_1', 0)
+  assert.deepEqual(before[1].steps.map(step=>[step.index, step.title]), [[0,'Again']])
+  assert.deepEqual(before[1].intents.map(intent=>[intent.type, intent.body.attempt??null]),
+    [['effect.intended',null], ['call.intended',2]])
+  assert.deepEqual(before.map(row=>[row.reservations.length, row.running.length]), Array.from({length:12}, (_,i)=>[i%2, i%2]))
+  assert.deepEqual(before.map(row=>row.children), Array.from({length:12}, (_,i)=>i===1 ? ['run_c'] : []))
+  // A lost answer makes the journal read the store again. A restart does the same from nothing.
+  store.fault({at:1, when:'after-flush'})
+  await write(journal, [head({type:'setting', name:'x', value:true}, {run:null})])
+  assert.deepEqual([read(journal.view), journal.after('run_1', 0)], [before, log])
+  store.crash()
+  const again=open(store, clock)
+  assert.deepEqual([read(again.view), again.after('run_1', 0)], [before, log])
+  await again.close()
+})
+
+test("with reads queued in a connection's lane, the owner's append that arrives next is served before the queue is empty", async () => {
+  const {journal}=fresh()
+  const order=[]
+  const job=(name, lane)=>journal.transact(()=>{ order.push(name); return {entries:[head({type:'event', name:'progress', value:name})]} }, {lane})
+  let owner
+  const reads=Array.from({length:20}, (_,i)=>job('read'+i, 'usual'))
+  // It comes over a wire: a later turn of the event loop, not a microtask of the job in hand.
+  await new Promise(done=>setImmediate(()=>{ owner=job('owner', 'owner'); done() }))
+  await Promise.all([...reads, owner])
+  assert.ok(order.indexOf('owner')<=2, 'served at place '+order.indexOf('owner'))
+  await journal.close()
 })

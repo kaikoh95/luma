@@ -1,11 +1,12 @@
 import {chatRequestBytes} from './reference-payload.js'
 // An installed desktop joins another hub as a peer. Credentials stay in this process.
-import {createHash, randomUUID} from 'node:crypto'
-import {chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
+import {createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID} from 'node:crypto'
+import {chmodSync, closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import https from 'node:https'
 import {isIPv4} from 'node:net'
-import {join} from 'node:path'
+import {dirname, join} from 'node:path'
 import tls from 'node:tls'
+import {isDeepStrictEqual} from 'node:util'
 import {site,cloudExchange} from './cloud.js'
 import {pairingSecrets,privatePairing} from './pairing-code.js'
 import {Problem, requireThat} from './core.js'
@@ -103,25 +104,86 @@ function json(data,limit=16384) {
   return bytes
 }
 
+// A sealed record holds sealed in place of token: nonce, ciphertext and tag.
+const bound=({id,host,port,pin})=>Buffer.from(JSON.stringify(['luma.link.v1',id,host,port,pin]))
+function sealRecord({token,...fields},key){
+  const nonce=randomBytes(12)
+  const cipher=createCipheriv('aes-256-gcm',key,nonce)
+  cipher.setAAD(bound(fields))
+  const body=Buffer.concat([cipher.update(token,'utf8'),cipher.final()])
+  return {...fields,sealed:Buffer.concat([nonce,body,cipher.getAuthTag()]).toString('base64')}
+}
+function openRecord({sealed,...fields},key){
+  try {
+    const bytes=Buffer.from(sealed,'base64')
+    const decipher=createDecipheriv('aes-256-gcm',key,bytes.subarray(0,12),{authTagLength:16})
+    decipher.setAAD(bound(fields))
+    decipher.setAuthTag(bytes.subarray(-16))
+    const token=Buffer.concat([decipher.update(bytes.subarray(12,-16)),decipher.final()]).toString('utf8')
+    return credential.test(token)?{...fields,token}:null
+  } catch {return null}
+}
+// Windows cannot open a folder to flush it, and never has a key to seal with.
+function flushFolder(path){
+  if(process.platform==='win32') return
+  const folder=openSync(path,'r')
+  try {fsyncSync(folder)} finally {closeSync(folder)}
+}
+
 export class MacLink {
   #file
   #peer=null
+  #key=null
+  #locked=null // The sealed record that no key has opened.
+  #sealed=false // Whether the present file is sealed.
+  #marker // Stands once seal() has run for this profile. forget() leaves it.
   #pairing=false
   #capture
   #changing=false
   constructor(dir){
     mkdirSync(dir,{recursive:true,mode:0o700})
     this.#file=join(dir,'mac-link.json')
+    this.#marker=join(dir,'mac-link.sealed')
     if(!existsSync(this.#file)) return
     try {
       const info=lstatSync(this.#file)
       if(!info.isFile() || info.size>4096) return
       chmodSync(this.#file,0o600)
       const p=JSON.parse(readFileSync(this.#file,'utf8'))
-      if(endpoint(p) && uuid.test(p.id) && credential.test(p.token) &&
-        typeof p.name==='string' && typeof p.accountName==='string') this.#peer=p
+      if(!endpoint(p) || !uuid.test(p.id) || typeof p.name!=='string' || typeof p.accountName!=='string') return
+      if(credential.test(p.token)) this.#peer=p
+      else if(p.token===undefined && typeof p.sealed==='string') {
+        this.#locked=p
+        this.#sealed=true
+      }
     } catch { /* An unreadable link must not initiate requests. */ }
   }
+  async load({key}){
+    this.#key=key?.length===32?Buffer.from(key):null
+    if(!this.#locked || !this.#key) return
+    const peer=openRecord(this.#locked,this.#key)
+    if(!peer) return
+    this.#peer=peer
+    this.#locked=null
+  }
+  async seal(){
+    if(!this.#key || this.#locked) return {ok:false,code:'no_key'}
+    // The marker comes first, so no stop can leave a sealed file without it.
+    writeFileSync(this.#marker,'',{mode:0o600,flush:true})
+    flushFolder(dirname(this.#marker))
+    if(!this.#peer || this.#sealed) return {ok:true}
+    const temp=this.#file+'.'+randomUUID()
+    try {
+      writeFileSync(temp,JSON.stringify(sealRecord(this.#peer,this.#key)),{mode:0o600,flag:'wx',flush:true})
+      const back=openRecord(JSON.parse(readFileSync(temp,'utf8')),this.#key)
+      requireThat(isDeepStrictEqual(back,this.#peer),500,'The link could not be sealed.')
+      renameSync(temp,this.#file)
+      this.#sealed=true
+      flushFolder(dirname(this.#file))
+    } finally {rmSync(temp,{force:true})}
+    return {ok:true}
+  }
+  get locked(){return !!this.#locked}
   get connected(){return !!this.#peer}
   get info(){
     if(!this.#peer) return null
@@ -135,15 +197,21 @@ export class MacLink {
   }
   #save(peer){
     const temp=this.#file+'.'+randomUUID()
+    const sealed=!!this.#key && (this.#sealed || existsSync(this.#marker))
     try {
-      writeFileSync(temp,JSON.stringify(peer),{mode:0o600,flag:'wx',flush:true})
+      writeFileSync(temp,JSON.stringify(sealed?sealRecord(peer,this.#key):peer),{mode:0o600,flag:'wx',flush:true})
       renameSync(temp,this.#file)
       this.#peer=peer
+      this.#locked=null
+      this.#sealed=sealed
     } finally {rmSync(temp,{force:true})}
   }
   async pair(link,name,catalog,capabilities,platform='macos',profile={}){
     const {peer,code}=invitation(link)
     requireThat(!this.connected && !this.#pairing,409,'Disconnect the coordinator before pairing again.')
+    // Refused before anything is sent: once seal() has run, a token is never stored in clear.
+    if(!this.#key && existsSync(this.#marker))
+      throw Object.assign(new Problem(409,'The key for this link is unavailable, so it cannot pair.'),{code:'no_key'})
     requireThat(typeof name==='string' && name.trim() && name.length<=60 && !/\p{C}/u.test(name),400,'Choose a device name of up to 60 characters.')
     requireThat(Array.isArray(capabilities),400,'Select supported actions.')
     const list=items=>Array.isArray(items)?items.filter(item=>typeof item==='string' && item.length<=100):[]
@@ -280,6 +348,8 @@ export class MacLink {
   forget(){
     this.stopCapture()
     this.#peer=null
+    this.#locked=null
+    this.#sealed=false
     rmSync(this.#file,{force:true})
     return {ok:true}
   }

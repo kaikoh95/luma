@@ -73,6 +73,8 @@ Choosing an external service requires confirmation. This includes a custom Ollam
 
 Luma encrypts saved API keys on the coordinator. The Mac package keeps the wrapping key in Keychain. Portable installations store it in the private coordinator profile. Protect that profile and its backups. A person who can read the entire portable profile could recover the keys. **Forget provider** removes the saved connection. Revoke the key with its provider to invalidate it elsewhere.
 
+On Windows, Linux and an unsigned Mac build, a paired machine keeps the credential for its link in a file that other programs running as you can read.
+
 **Usage** separates Luma, machine agents and delegated tasks. Search recent sessions by chat title, machine or model. Expand a session to see which provider ran the work and which machine received it. **Open parent chat** returns to the original conversation when it’s available here. A chat lists delegated usage separately. Each call counts once toward your total.
 
 Luma keeps details for up to 250 recent sessions. Older activity can appear as **Earlier usage**. A disconnected machine may be unable to report its final calls. Reported token counts take precedence. A tilde marks an estimate. To estimate external costs, enter input and output prices in USD per million tokens under **Optional pricing**. Cached input and cache writes default to the input price. Prices apply to future calls. Unpriced calls are marked separately. Luma cannot determine your final provider invoice. Local inference has no API fee.

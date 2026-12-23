@@ -853,7 +853,7 @@ export const checks={}
       const control=await at.inspect(waiting.ids.operation,{cursor:'start'})
       assert.match(JSON.stringify(control.data),/sealed-report-5520/,'the sealed result would be sent')
       let checks=0
-      beforeCheck(at,call=>call.point==='send' && ++checks)
+      beforeCheck(at,call=>call.point==='held' && ++checks)
       const again=await at.start('tasks.run',task(at),{id,wait:20})
       assert.equal(checks,1)
       return {out:[again],operation:waiting.ids.operation}

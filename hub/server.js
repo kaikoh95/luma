@@ -25,6 +25,8 @@ import { Assistance } from './assist.js'
 import { localAppTask } from './local-app-task.js'
 import {windowsScreen} from './windows-screen.js'
 import {macFrames} from './mac-frames.js'
+import {parentPipe} from './parent-pipe.js'
+import {dashboardCodes} from './dashboard-codes.js'
 import {releasePage} from '../web/release.js'
 import { parsePage } from '../web/routes.js'
 import https from 'node:https'
@@ -137,7 +139,7 @@ const security={
 
 export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatform=platformFor(),sample=systemSampler(dir),cloudSend,discoverOnLaunch=false,
   providerKey=helper('credentials'),providerFetch=fetch,agentOptions,
-  port=9043,lanPort=9044,browserOrigin,releaseDir,token=process.env.LUMA_MAC_TOKEN||secret(),instance=process.env.LUMA_MAC_INSTANCE,permissionsProof,
+  port=9043,lanPort=9044,browserOrigin,releaseDir,token=secret(),instance=null,permissionsProof,linkKey=null,open=openDashboard,
   hosts=interfaces,execute,assistAdapter,think=helper('intelligence'),catalog}={}) {
   const useInstalledAction=execute===undefined
   if(useInstalledAction) execute=helper('action')
@@ -197,6 +199,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   const assistance=hub.assistance=new Assistance(hub,assistAdapter)
   const packages=downloads(releaseDir|| (existsSync(join(root,'releases'))?join(root,'releases'):join(dir,'Installers')))
   const linked=new LinkedMac(dir,hub)
+  await linked.link.load({key:linkKey})
   assistance.attach(linked.link)
   assistance.link.isOwnerLink=id=>linked.ownerLink===id
   retireOwnerPlans(hub)
@@ -266,6 +269,11 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     }
   }
   let releaseQR
+  // The app's bearer, or a key that a dashboard code gave. Neither one opens a native route.
+  const codes=dashboardCodes()
+  const isOwner=header=>header==='Bearer '+token || !!header?.startsWith('Bearer ') && codes.owns(header.slice(7))
+  const dashboard=code=>'http://127.0.0.1:'+port+'/#code='+code
+  let pressed=0,pressing=false
   async function route(req,res,local,hostAddress) {
     const path=req.url
     const get=req.method==='GET'
@@ -296,7 +304,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
         return res.end(png)
       }
       const filePath=local && page?.page==='install' && !page.guide?'/install-public.html':page?'/'+page.page+'.html':path
-      const assets=['account-methods.js','constellation.js','constellation.css','diagram.js','diagram-export.js','routes.js','pool.js','pool.css','release.js','destinations.js','assist.js','chat-progress.js','agent-files.js','run-stream.js','metrics.js','usage-report.js','tailscale-setup.js','builds.js','peer.html','peer.js','peer.css','favicon.png','install.html','install.css','install.js','app.css','panels.css','appearance.js','appearance.css','sidebar.js','theme.js','theme.css','icons.js','orb.png','inter.woff2','media.js']
+      const assets=['account-methods.js','constellation.js','constellation.css','diagram.js','diagram-export.js','routes.js','pool.js','pool.css','release.js','destinations.js','assist.js','chat-progress.js','agent-files.js','run-stream.js','metrics.js','usage-report.js','tailscale-setup.js','builds.js','local-key.js','peer.html','peer.js','peer.css','favicon.png','install.html','install.css','install.js','app.css','panels.css','appearance.js','appearance.css','sidebar.js','theme.js','theme.css','icons.js','orb.png','inter.woff2','media.js']
       if (get && (path==='/' || /^\/[\w.-]+\.(?:html|css|js|svg|woff2|png|webp)$/.test(filePath))) {
         const name=filePath==='/'?'index.html':filePath.slice(1)
         requireThat(!browser || assets.includes(name),404,'File not found.')
@@ -316,9 +324,31 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       limits.set(key,counter)
       requireThat(++counter.n<=180,429,'Please wait a minute.')
     }
+    if(local && path==='/v1/dashboard-key' && req.method==='POST'){
+      const key=codes.redeem((await body(req)).code)
+      requireThat(key,401,'Open the dashboard again.')
+      return {key}
+    }
+    if(local && path==='/v1/dashboard-code' && req.method==='POST'){
+      const header=req.headers.authorization
+      requireThat(isOwner(header),401,'Open the dashboard again.')
+      await body(req)
+      // A key passes its family on, so ending that family ends this code too.
+      return {code:codes.mint({key:header.slice(7)})}
+    }
+    if(local && path==='/v1/dashboard-open' && req.method==='POST'){
+      requireThat(hostPlatform!=='macos',404,'Unknown endpoint.')
+      requireThat(req.headers.origin==='http://127.0.0.1:'+port,403,'Open the dashboard from its own page.')
+      await body(req)
+      requireThat(!pressing && Date.now()-pressed>=10000,429,'Please wait a moment.')
+      pressing=true
+      pressed=Date.now()
+      try{return {ok:Boolean(await open(dashboard(codes.mint())))}}
+      finally{pressing=false}
+    }
     const universe=/^\/v1\/(local-universe|universe)(?:\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}))?$/.exec(path)
     if(local && path==='/v1/universe-spaces' && req.method==='POST'){
-      requireThat(req.headers.authorization==='Bearer '+token,401,'Reopen the dashboard from Luma on this computer.')
+      requireThat(isOwner(req.headers.authorization),401,'Reopen the dashboard from Luma on this computer.')
       const {id,store,dataKey}=await hub.universe.local.connection()
       const linked=cloud.status.paired && hub.data.cloud?.universeAccount
       const linkedId=linked?linked.slice(0,8):undefined
@@ -334,13 +364,13 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       return {id,linkedId,ready,entryLocal,...(recording?{recordingKey:recordingKey(dir)}:{})}
     }
     if(local && ['/v1/universe-unlock','/v1/local-universe-unlock'].includes(path) && req.method==='POST'){
-      requireThat(req.headers.authorization==='Bearer '+token,401,'Reopen the dashboard from Luma on this computer.')
+      requireThat(isOwner(req.headers.authorization),401,'Reopen the dashboard from Luma on this computer.')
       const {dataKey}=await (path.includes('local-universe')?hub.universe.local.connection():hub.universe.connection(baseId))
       res.setHeader('Cache-Control','no-store')
       return {dataKey}
     }
     if(local && universe){
-      requireThat(req.headers.authorization==='Bearer '+token,401,'Reopen the dashboard from Luma on this computer.')
+      requireThat(isOwner(req.headers.authorization),401,'Reopen the dashboard from Luma on this computer.')
       const {method}=req,id=universe[2]
       requireThat(method==='GET' || method==='PUT' || id && method==='DELETE',405,'Unknown method.')
       const {store,verify}=await (universe[1]==='local-universe'?hub.universe.local.connection():hub.universe.connection(baseId))
@@ -387,9 +417,10 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     const auth=req.headers.authorization
     // The local dashboard bearer and the public health instance alone are
     // insufficient. Never put raw native permission results in shared state.
-    if(local && ['/v1/host/permissions','/v1/host/trust','/v1/host/indicator','/v1/host/display-ready','/v1/host/app-task'].includes(path)){
+    if(local && ['/v1/host/permissions','/v1/host/trust','/v1/host/indicator','/v1/host/display-ready','/v1/host/app-task','/v1/host/dashboard-code'].includes(path)){
       requireThat(nativeMac && req.headers.origin===undefined && auth==='Bearer '+token+'.'+permissionsProof,
         403,'Check permissions from the Mac app.')
+      if(path==='/v1/host/dashboard-code' && !get) return {code:codes.mint()}
       if(path==='/v1/host/permissions' && get) return screenPermissions(execute)
       if(path==='/v1/host/display-ready' && !get){
         const data=await body(req,{})
@@ -410,7 +441,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       if(path==='/v1/host/indicator' && !get) return assistance.confirmIndicator((await body(req,{})).id)
       throw new Problem(405,'Unknown method.')
     }
-    if (local) requireThat(auth==='Bearer '+token,401,'Reopen the dashboard from Luma on this computer.')
+    if (local) requireThat(isOwner(auth),401,'Reopen the dashboard from Luma on this computer.')
     const self=local?baseId:pair?null:browser?browsers.authenticate(req):hub.authenticate(/^Bearer (.+)$/.exec(auth)?.[1]||'')
     if(local && get && path==='/v1/host/move') return readiness(hub.data,{
       sharing:!!assistance.session,terminal:!!hub.terminal?.current,invite:hub.invite?.expires>Date.now()})
@@ -624,14 +655,12 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   if(discoverOnLaunch) void hub.agent.scan().catch(()=>{})
   const cleanup=setInterval(reconcile,10000)
   cleanup.unref()
-  return {hub,port,token,cloud,get browserURL(){return browsers.origin},close(){hub.beams.close();hub.noteFiles.close();hub.terminal?.close();assistance.close();sessions.close();cloud.close();browsers.close();clearInterval(sampling);clearInterval(watchPeer);clearInterval(worker);clearInterval(cleanup);closed=true;for(const host of networks.keys())closeLan(host);local.close();local.closeIdleConnections()}}
+  return {hub,port,token,cloud,code:({ttl}={})=>codes.mint({ttl}),get browserURL(){return browsers.origin},close(){codes.close();hub.beams.close();hub.noteFiles.close();hub.terminal?.close();assistance.close();sessions.close();cloud.close();browsers.close();clearInterval(sampling);clearInterval(watchPeer);clearInterval(worker);clearInterval(cleanup);closed=true;for(const host of networks.keys())closeLan(host);local.close();local.closeIdleConnections()}}
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
   process.umask(0o077)
-  const mac=Boolean(process.env.LUMA_MAC_INSTANCE)
-  const permissionsProof=mac ? process.env.LUMA_MAC_PERMISSIONS_PROOF : undefined
-  delete process.env.LUMA_MAC_PERMISSIONS_PROOF
+  const mac=process.env.LUMA_MAC==='1'
   const desktop=!mac && process.argv.includes('--open')
   const busy='Local port 9043 is busy. Return to your existing Luma window or close the app using this port before retrying.'
   const failed='Luma could not open the dashboard. Check the default browser and try again.'
@@ -650,22 +679,29 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
         console.error(result.status==='busy'?busy:failed)
         process.exitCode=1
       }
-    }else{
-      const app=await start({discoverOnLaunch:true,permissionsProof})
+    }else if(mac){
+      // The bearer and the proof come over the pipe that the app holds: no other program can read them there.
+      const pipe=parentPipe(process.stdin)
+      const {token,proof,instance,linkKey}=await pipe.start()
+      const app=await start({discoverOnLaunch:true,token,instance,permissionsProof:proof,
+        linkKey:linkKey && Buffer.from(linkKey,'base64')})
       stop=()=>app.close()
-      if(mac){
-        process.stdin.resume()
-        process.stdin.on('end',()=>{app.close();process.exit(0)})
-      }else{
-        const url='http://127.0.0.1:'+app.port+'/#token='+app.token
-        if(!desktop) console.log('Open your private Luma link on this computer only.\n'+url)
-        else if(await openDashboard(url)) console.log(running)
-        else {app.close();console.error(failed);process.exitCode=1}
-      }
+      pipe.ended(()=>{app.close();process.exit(0)})
+    }else{
+      const app=await start({discoverOnLaunch:true})
+      stop=()=>app.close()
+      const address=options=>'http://127.0.0.1:'+app.port+'/#code='+app.code(options)
+      // A log or a redirected output keeps what it is given, so only a terminal is shown a code.
+      if(!desktop) console.log(process.stdout.isTTY?'Open Luma once within 10 minutes: '+address({ttl:600000})
+        :'Luma is running. Start it with --open to open the dashboard.')
+      else if(await openDashboard(address())) console.log(running)
+      else {app.close();console.error(failed);process.exitCode=1}
     }
     if(stop) for (const event of ['SIGTERM','SIGINT']) process.once(event,()=>{stop();process.exit(0)})
   } catch(e) {
     console.error(e.code==='EADDRINUSE'?busy:desktop?failed:e.message)
     process.exitCode=1
+    // A pipe that is being read would keep a hub that never started alive.
+    if(mac) process.exit(1)
   }
 }

@@ -254,12 +254,12 @@ test('every option start() takes is set by name',()=>{
   const source=readFileSync(new URL('../hub/server.js',import.meta.url),'utf8')
   const given={dir:'dir',releaseDir:'releases',token:'token',cloudSend(){},providerKey(){},providerFetch(){},agentOptions:{}}
   const keys=Object.keys(startOptions(given)),names=optionNames(source)
-  assert.equal(names.length,20)
+  assert.equal(names.length,22)
   assert.deepEqual(keys,names)
   const more=source.replace(',catalog}={}) {',',catalog,extraOption=fetch}={}) {')
   assert.notEqual(more,source,'the option list in the source has another ending')
   const wider=optionNames(more)
-  assert.equal(wider.length,21)
+  assert.equal(wider.length,23)
   assert.deepEqual(wider.filter(name=>!keys.includes(name)),['extraOption'])
   assert.deepEqual(keys.filter(key=>!wider.includes(key)),[])
   for(const name of Object.keys(given)) for(const value of [undefined,null])
@@ -267,6 +267,8 @@ test('every option start() takes is set by name',()=>{
   assert.throws(()=>startOptions(),TypeError)
   // The values too: undefined in one of these would fall back to a native helper, a real port or the machine itself.
   const options=startOptions(given)
+  assert.equal(options.linkKey,null)
+  assert.equal(typeof options.open,'function')
   for(const name of ['execute','assistAdapter','think','instance']) assert.equal(options[name],null,name)
   assert.deepEqual([options.port,options.lanPort,options.discoverOnLaunch],[0,0,false])
   assert.deepEqual(options.hosts(),[])

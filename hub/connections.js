@@ -62,13 +62,14 @@ function merge(rights,other){
 }
 
 export function createAccess({clock,registry,authority,bridge}){
-  // The record with the pending revocations of the authority counted, and the ids of those it met.
+  // The record with the pending revocations of the authority counted, and the rows that it met.
+  // A row counts as applied as soon as its setting is not null.
   function revoked(view,record){
     const met=[]
     let next=record
-    for(const {id,connection,to,reason} of authority.revocations()){
-      if(connection!==record.id || view.setting(marker(id))) continue
-      met.push(id)
+    for(const {id,connection,to,reason,at} of authority.revocations()){
+      if(connection!==record.id || view.setting(marker(id))!=null) continue
+      met.push({id,at})
       if(next.base==='ended') continue
       if(to==='ended') next={...next,base:'ended'}
       else{
@@ -77,6 +78,15 @@ export function createAccess({clock,registry,authority,bridge}){
       }
     }
     return {record:next,met}
+  }
+  // The settings that mark the rows met: the time of the row, and the newest activity row when it was applied.
+  // activity() copies the whole list, so one call of applying or change asks it once at most.
+  const marking=view=>{
+    let seq
+    return met=>met.map(({id,at})=>{
+      seq??=view.activity().at(-1)?.seq??0
+      return {type:'setting',name:marker(id),value:{at:at??null,seq}}
+    })
   }
   const current=(view,id)=>{
     const record=view.connection(id)
@@ -204,11 +214,11 @@ export function createAccess({clock,registry,authority,bridge}){
   }
 
   function applying(view){
-    const entries=[], changed=[]
+    const entries=[], changed=[], marks=marking(view)
     for(const record of view.connections()){
       const {record:next,met}=revoked(view,record)
       if(next!==record){ entries.push(entry(next)); changed.push(record.id) }
-      entries.push(...met.map(id=>({type:'setting',name:marker(id),value:true})))
+      entries.push(...marks(met))
     }
     return {entries,changed}
   }
@@ -254,7 +264,7 @@ export function createAccess({clock,registry,authority,bridge}){
     // A pending revocation goes into the same append, so that this record does not write over it.
     const {record:now,met}=revoked(view,stored)
     if(now.base==='ended') return no('ended')
-    const write=next=>yes([entry(next),...met.map(rev=>({type:'setting',name:marker(rev),value:true}))])
+    const write=next=>yes([entry(next),...marking(view)(met)])
 
     if(op==='narrow' || op==='widen' || op==='regrant'){
       // The new grant keeps who the connection is and what holds it.
@@ -279,6 +289,8 @@ export function createAccess({clock,registry,authority,bridge}){
     }
     if(op==='resume'){
       if(!Object.hasOwn(LIFTS,by)) return no('needs_person')
+      // No press resumes a restored connection: only the hold of a sign-out is lifted before the grant steps.
+      if(by!=='sign-out' && now.holds.some(hold=>hold.kind==='restore')) return no('restored')
       // The owner's press needs presence. Signing in again is itself a fresh Passport step.
       if(by==='sign-out'?confirmed?.passport!==true:by!=='connection' && confirmed?.owner!==true)
         return no('needs_person')
