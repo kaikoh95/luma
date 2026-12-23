@@ -15,8 +15,9 @@ const fieldNames=['text','title','pinned','draft']
 const mediaNames=['transcript','name']
 const ops=['create','edit','delete','restore','resolve','publish','unpublish']
 const choices=['restore','new','discard']
-// What the on of a delete leaves out of a body. blocks and diagrams are made here from the text.
-const untracked=['createdAt','updatedAt','was','blocks','diagrams']
+// What the on of a delete leaves out of a body. blocks, diagrams and the published copy are made here from what the
+// device had.
+const untracked=['createdAt','updatedAt','was','blocks','diagrams','published']
 const speechStates=['queued','running','ready','none','unsupported','failed','cancelled']
 const asidePrefixes=['previews_','shared_','timing_']
 // Kept sealed boxes of rows that a feed gave in part.
@@ -200,8 +201,11 @@ const disjoint=(a,b)=>!namesOf(a).some(name=>namesOf(b).includes(name))
 // The held change with the fields of the edit over it, and the on of the edit with that of the held row over it. The
 // on of the edit shows the held text and not what that was made on, so what the held on lacks stays missing.
 function join({change,on},held){
-  const joined={change:{op:change.op==='edit' ? held.change.op : change.op,
-    fields:{...held.change.fields, ...change.fields}}, on:null}
+  const fields={...held.change.fields, ...change.fields}
+  let op=change.op==='edit' ? held.change.op : change.op
+  // A publish whose note is a draft again publishes nothing, and an unpublish that ends the draft is an edit too.
+  if(op==='publish' && fields.draft!==false || op==='unpublish' && fields.draft!==true) op='edit'
+  const joined={change:{op, fields}, on:null}
   if(held.on===null) return joined
   joined.on={...on, ...held.on}
   for(const name of namesOf(held.change)) if(!has(held.on,name)) delete joined.on[name]
@@ -221,7 +225,8 @@ const holds=(row,{change},device)=>{
 // ----------------------------------------------------------------
 // head and limits of the contract's call are not needed: no entry is written, and what is too large is what
 // fitsNoteDocument refuses.
-export function createWorkspace({journal, clock, newId, workspace, account, keys}){
+// member: the notebook of a member, whose rows are those that the member is the author of.
+export function createWorkspace({journal, clock, newId, workspace, account, keys, member=false}){
   const lane={lane:'owner'}
   const offline=['not_stored','writer_held','closed']
   async function transact(fn,options={flush:true}){
@@ -237,7 +242,8 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
   const restored=view=>view.setting('restored')
   const lineOf=view=>restored(view)?.line??'first'
   const mine=row=>row.account===account && row.workspace===workspace
-  const readable=(row,replica)=>mine(row) && row.author?.kind!=='member' &&
+  const authored=row=>member ? row.author?.kind==='member' && row.author.id===account : row.author?.kind!=='member'
+  const readable=(row,replica)=>mine(row) && authored(row) &&
     (replica.via!=='relay' || row.withheld===false)
   const edits=view=>view.rows('edits').filter(mine)
   const topOf=view=>edits(view).reduce((top,row)=>Math.max(top,row.n),0)
@@ -268,11 +274,17 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
     const at=new Date(clock.now()).toISOString()
     // A pin and a draft mark stand only where they were given, as in the copy of the device that made the note.
     const {text='', title=null, ...marks}=fields
-    return {kind:'note', id, revision:0, title, account, workspace, author:{kind:'owner', id:'none', label:'none'},
+    const author=member ? {kind:'member', id:account, label:'none'} : {kind:'owner', id:'none', label:'none'}
+    return {kind:'note', id, revision:0, title, account, workspace, author,
       draftedBy:from?.draftedBy??null, withheld:from?.withheld??false, restrictedTo:from?.restrictedTo??'none',
       draftOf:'none', ownerOfChat:'none', universe:'none', status:'known', operation:null, digest:null,
       body:{text, diagrams:[], published:null, files:[], ...marks, createdAt:at, updatedAt:at}}
   }
+
+  // A published copy and a proposal can outlive every row that names them, so their author names the account.
+  const authorOf=row=>({kind:row.author?.kind??'owner', id:row.account, label:'none'})
+  const textRow=(id,author,text)=>({table:'texts', id,
+    value:{id, author, text, bytes:Buffer.byteLength(text), sha:textSha(text), span:null}})
 
   // The anchor of each reserved upload of a note moves with its text.
   const reservedOf=(view,note)=>view.rows('uploads').filter(upload=>upload.note===note && mine(upload) &&
@@ -295,12 +307,15 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
     const changed=!deleted && (!prior || prior.body.text!==text)
     if(changed) Object.assign(next.body,indexed(next.id,operation,
       typeof prior?.body.text==='string' ? prior : null,text,revision))
-    if(!deleted && !unpublishing && before && before.status!=='deleted' && !before.body.draft && next.body.draft===true){
+    // For a note that comes back, the body before the edit is the one from before the deletion, one revision earlier.
+    if(!deleted && !unpublishing && typeof prior?.body.text==='string' && !prior.body.draft && next.body.draft===true &&
+      (before.status!=='deleted' || prior.body.createdAt!==undefined)){
       const held='text_'+newId()
-      const copy=publishedCopy(before,(before.body.files??[]).map(id=>view.row('media',id)).filter(Boolean),[])
-      changes.push({table:'texts', id:held, value:{id:held, author:before.author, text:copy,
-        bytes:Buffer.byteLength(copy), sha:textSha(copy), span:null}})
-      next.body.published={revision:before.revision, sha:textSha(before.body.text), held}
+      const copy=publishedCopy({...prior, status:'known'},
+        (prior.body.files??[]).map(id=>view.row('media',id)).filter(Boolean),[])
+      changes.push(textRow(held,authorOf(before),copy))
+      next.body.published={revision:before.status==='deleted' ? before.revision-1 : before.revision,
+        sha:textSha(prior.body.text), held}
     }
     changes.unshift({table:'notes', id:next.id, value:next})
     if(before) changes.push({table:'texts', id:'prev_'+operation,
@@ -333,7 +348,9 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
   }
 
   const beforeDeletion=(view,row)=>()=>{
-    const kept=row.operation===null ? null : view.text('prev_'+row.operation)
+    // The engine names its kept text without 'op_'.
+    const kept=row.operation===null ? null : view.text('prev_'+row.operation) ??
+      view.text('prev_'+row.operation.replace(/^op_/,''))
     return kept ? JSON.parse(kept.text) : {}
   }
   // The fields of a note as it stands, or as they stood before its deletion.
@@ -360,6 +377,7 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
       return {value:{ok:true, outcome, revision, n, held, line:current}}
     }
     const row=view.row(table,id)
+    if(view.row(media ? 'notes' : 'media',id)) return {value:no('not_found')}
     if(row && !(media ? visible(view,replica,'media',row) : readable(row,replica))) return {value:no('not_found')}
     if(exact && base!==(row?.revision??null)) return {value:no('stale_revision')}
 
@@ -470,8 +488,7 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
   // 8. It closes a held row once.
   function resolve(view,replica,{operation,id,change,on},digest,row,answer){
     const held=view.row('held',change.held)
-    if(!held || held.item!==id || !view.row('notes',id) && view.row('media',id) || !heldShown(view,replica,held))
-      return {value:no('not_found')}
+    if(!held || held.item!==id || !heldShown(view,replica,held)) return {value:no('not_found')}
     const target=held.id
     if(held.closed) return answer('already',{held:target})
     const written=[heldClosed(held,change.choice)]
@@ -613,6 +630,7 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
       for(const media of rows.media) if(media.body.speech?.proposal) texts.add(media.body.speech.proposal.text)
       for(const upload of rows.uploads) texts.add('upload_'+upload.id)
       const changes=Object.entries(rows).flatMap(([table,found])=>found.map(row=>({table, id:row.id, value:null})))
+      for(const row of view.rows('texts')) if(row.id.startsWith('text_') && row.author?.id===member) texts.add(row.id)
       for(const id of texts) if(view.text(id)) changes.push({table:'texts', id, value:null})
       return {changes, value:{ok:true}}
     })
@@ -637,8 +655,7 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
         Object.assign(speech,{source:'engine', sha:textSha(text), proposal:null})
       } else if(text!==null && text!==row.body.transcript){
         const held=before.proposal && view.text(before.proposal.text)?.text===text ? before.proposal.text : 'text_'+newId()
-        if(!view.text(held)) changes.push({table:'texts', id:held, value:{id:held, author:row.author, text,
-          bytes:Buffer.byteLength(text), sha:textSha(text), span:null}})
+        if(!view.text(held)) changes.push(textRow(held,authorOf(row),text))
         speech.proposal={text:held, key}
       } else if(text!==null) speech.proposal=null
       if(same(body,row.body)) return {value:{ok:true, revision:row.revision}}
@@ -918,8 +935,10 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
         const prev=command.operation.replace(/^op_/,'')
         if(before && !changes.some(change=>change.table==='texts' && change.id==='prev_'+prev))
           changes.push(keep(prev,before.author,JSON.stringify(before.body)))
-        if(before && value.status!=='deleted') for(const upload of reservedOf(view,value.id)){
-          const anchor=movedAnchor(upload,before.body.text,value.body.text)
+        // A note that comes back is compared with its text from before the deletion.
+        const earlier=before?.status==='deleted' ? beforeDeletion(view,before)().text : before?.body.text
+        if(typeof earlier==='string' && value.status!=='deleted') for(const upload of reservedOf(view,value.id)){
+          const anchor=movedAnchor(upload,earlier,value.body.text)
           if(anchor!==upload.anchor) changes.push({table:'uploads', id:upload.id, value:{...upload, anchor}})
         }
         changes.push(editRow(view,{operation:command.operation, device:'none', id:value.id,

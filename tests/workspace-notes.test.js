@@ -532,3 +532,130 @@ test('a later page of a cut feed leaves out no row when its edits now bring more
   const got=new Set(rows.filter(row=>row.table==='notes').map(row=>row.id))
   for(let i=0;i<150;i++) assert.ok(got.has('n'+i), 'n'+i)
 })
+
+// A save as the engine commits it: its products give the changed row, and recorded() adds the rest to the same append.
+function engineSave(w, operation, value){
+  const products={change:()=>({ok:true, changes:[{table:'notes', id:value.id, value}]})}
+  return w.journal.transact(view=>{
+    const made=w.ws.recorded(products).change(view, {command:{operation, digest:'d'}})
+    return {changes:made.changes}
+  })
+}
+async function reserved(w, a){
+  const uploads=createUploads({journal:w.journal, clock:w.clock, workspace, account,
+    folder:pathJoin(tmpdir(), 'luma-never-written'), keys:w.keys})
+  await uploads.begin(a.channel, {upload:'u1', file:'f1', note:'n1', name:'take.webm', mime:'audio/webm',
+    size:null, raw:null, pieces:null, anchor:8, sound:true, block:'blk'})
+}
+
+test('a save by the engine moves the anchor of a reserved upload of that note in the same append', async()=>{
+  const {w, a}=await pair()
+  await reserved(w, a)
+  const before=w.store.counts().appends, note=w.note()
+  await engineSave(w, 'op_save', {...note, revision:2, operation:'op_save', body:{...note.body, text:'zero\n'+T0}})
+  assert.equal(w.store.counts().appends, before+1)
+  assert.equal(w.view.row('uploads','u1').anchor, 13)
+})
+
+test('a save by the engine that brings a deleted note back moves the anchor from the text before the deletion', async()=>{
+  for(const byEngine of [false, true]){
+    const {w, a}=await pair()
+    await reserved(w, a)
+    const note=w.note()
+    const gone={...note, revision:2, status:'deleted', body:{text:'', diagrams:[], published:null, files:[]}}
+    if(byEngine) await engineSave(w, 'op_gone', {...gone, operation:'op_gone'})
+    else await a.send({op:'delete'}, {on:whole(note)})
+    const now=w.note()
+    await engineSave(w, 'op_back', {...note, revision:now.revision+1, operation:'op_back'})
+    assert.equal(w.view.row('uploads','u1').anchor, 8, 'deleted by '+(byEngine ? 'the engine' : 'a device'))
+  }
+})
+
+const memberWorkspace=w=>{
+  let made=0
+  return createWorkspace({journal:w.journal, clock:w.clock, newId:()=>'member-'+(++made), workspace, account:member,
+    keys:w.keys, head:null, limits:{}, member:true})
+}
+const local=(ws, of, operation, id, change, on)=>
+  ws.submitLocal({account:of, device:'m', operation, kind:'note', id, base:null, change, on})
+
+test('a member changes, through the own workspace, a note that the import gave the member as author', async()=>{
+  const w=await world()
+  await w.seed('theirs', T0, {account:member, author:{kind:'member', id:member, label:'none'}})
+  const answer=await local(memberWorkspace(w), member, 'm1', 'theirs', {op:'edit', fields:{text:'member\n'}}, {text:T0})
+  assert.equal(outcome(answer), 'applied')
+})
+
+test('typing on after a held publish keeps the published copy', async()=>{
+  const {w, a, b}=await pair()
+  await a.edit({text:'draft\n', draft:true}, {text:T0, draft:false})
+  const published=w.note().body.published
+  await b.type('draft\n', 'from B\n')
+  const held=await a.send({op:'publish', fields:{text:'mine\n', draft:false}}, {on:{text:'draft\n', draft:true}})
+  assert.equal(outcome(held), 'held')
+  const more=await a.edit({text:'mine and more\n', draft:true}, {text:'mine\n', draft:false})
+  assert.equal(outcome(more), 'held')
+  const [open]=w.open()
+  assert.equal(open.change.op, 'edit')
+  await a.send({op:'resolve', held:open.id, choice:'restore'}, {on:whole(w.note())})
+  assert.deepEqual([w.text(), w.note().body.draft, w.note().body.published], ['mine and more\n', true, published])
+})
+
+test('a note that comes back from a deletion as a draft keeps the body before the deletion as published', async()=>{
+  const {w, a, b}=await pair()
+  await b.send({op:'delete'}, {on:whole(w.note())})
+  const held=await a.edit({text:'my draft\n', draft:true}, {text:T0, draft:false})
+  assert.equal(outcome(held), 'held')
+  await a.send({op:'resolve', held:held.held, choice:'restore'}, {on:whole(w.note())})
+  const {published, text}=w.note().body
+  assert.equal(text, 'my draft\n')
+  assert.equal(published.sha, 'sha256:'+hex(T0))
+  assert.equal(published.revision, 1)
+  assert.equal(JSON.parse(w.view.text(published.held).text).text, T0)
+})
+
+test('forget leaves no text of a member behind, also one that no row names any longer', async()=>{
+  const w=await world()
+  const theirs=memberWorkspace(w)
+  const step=(operation, change, on)=>local(theirs, member, operation, 't1', change, on)
+  await step('m1', {op:'create', fields:{text:'private words'}}, null)
+  await step('m2', {op:'edit', fields:{draft:true}}, {draft:null})
+  await step('m3', {op:'publish', fields:{text:'private words', draft:false}}, {text:'private words', draft:true})
+  await w.write([{table:'media', id:'m1', value:{...mediaRow('m1', 't1', {speech:{source:'person', engine:null,
+    language:null, key:null, state:'ready', segments:[], sha:null, proposal:null}}), account:member}}])
+  const heard={file:'m1', engine:'mac', language:'en', state:'ready', segments:[]}
+  await theirs.transcribed({...heard, key:'k1', text:'private proposal'})
+  await theirs.transcribed({...heard, key:'k2', text:'private proposal two'})
+  await w.ws.forget(member)
+  assert.deepEqual(w.view.rows('texts').filter(row=>row.text?.includes('private')), [])
+})
+
+test("a member's workspace reads and changes the rows of that member alone, and its new note has the author that the import gives", async()=>{
+  const {w}=await pair()
+  const theirs=memberWorkspace(w)
+  await w.seed('mine', T0, {account:member})
+  assert.deepEqual(await local(theirs, member, 'm1', 'mine', {op:'edit', fields:{text:'x'}}, {text:T0}),
+    {ok:false, code:'not_found'})
+  assert.equal(outcome(await local(theirs, member, 'm2', 'new', {op:'create', fields:{text:'member words'}}, null)), 'applied')
+  assert.deepEqual(w.note('new').author, {kind:'member', id:member, label:'none'})
+  await w.seed('own', T0, {author:{kind:'member', id:account, label:'none'}})
+  assert.deepEqual(await local(w.ws, account, 'o1', 'own', {op:'edit', fields:{text:'x'}}, {text:T0}),
+    {ok:false, code:'not_found'})
+})
+
+test('a first draft edit of a published note and then a delete in one queue deletes and holds nothing', async()=>{
+  const {w, a}=await pair()
+  const copied=whole(w.note())
+  await a.edit({text:'draft\n', draft:true}, {text:T0, draft:false})
+  assert.equal(outcome(await a.send({op:'delete'}, {on:{...copied, text:'draft\n', draft:true}})), 'applied')
+  assert.deepEqual(w.open(), [])
+})
+
+test('a submit whose ID names a row of the other kind is not_found and opens no held row', async()=>{
+  const {w, a}=await pair()
+  await w.write([{table:'media', id:'m1', value:mediaRow('m1', 'n1')}])
+  const gone={ok:false, code:'not_found'}
+  assert.deepEqual(await a.edit({name:'x.webm'}, {name:'take.webm'}, {id:'n1', kind:'media'}), gone)
+  assert.deepEqual(await a.edit({text:'x'}, {text:''}, {id:'m1'}), gone)
+  assert.deepEqual(w.view.rows('held'), [])
+})
