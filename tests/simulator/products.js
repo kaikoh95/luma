@@ -21,8 +21,9 @@ export function products({clock}){
     return row?.kind===kind?row:null
   }
 
-  const given=(row,value,{sources=[],partial=false,omitted=0,kind=row.kind,id=row.id}={})=>({kind,author:row.author,
-    at:clock.now(),value,source:{kind,id,revision:row.revision,sha:sha(row.body)},restrictedTo:row.restrictedTo,
+  // A reader is told who drafted a row, so that a connection's text is not taken for the owner's after a Save.
+  const given=(row,value,{sources=[],partial=false,omitted=0,kind=row.kind,id=row.id}={})=>({kind,
+    author:row.draftedBy??row.author,at:clock.now(),value,source:{kind,id,revision:row.revision,sha:sha(row.body)},restrictedTo:row.restrictedTo,
     partial,omitted,sources})
 
   // ---- diagrams
