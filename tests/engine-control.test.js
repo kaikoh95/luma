@@ -79,7 +79,7 @@ function world ({version=1}={}) {
   }
   w.call=({run, operation}, call='call_1') => w.write([{type:'call.intended', run, step:0, operation, call,
     purpose:'reasoning-only', route:{connection:'c', provider:'synthetic', type:'api', model:'m', effort:null,
-      host:machine, revision:'r1'}, parts:{other:1}, transportBytes:1, caps:{calls:1, outputBytes:1, wallMs:1}, attempt:1}])
+      host:machine, revision:'r1'}, restrictedTo:'none', parts:{other:1}, transportBytes:1, caps:{calls:1, outputBytes:1, wallMs:1}, attempt:1}])
   w.settleCall=({run, operation}, call='call_1') => w.write([{type:'call.settled', run, step:0, operation, call,
     outcome:'answered', kept:false,
     usage:{input:1, cacheRead:0, cacheWrite:0, output:1, reasoning:0, source:'provider'}, reply:null, partial:false}])
@@ -333,6 +333,16 @@ test('a connection\'s continue starts no second attempt of a dispatch', async ()
   await w.act('pause', {operation:turn.operation, requester:agent})
   await w.move(turn.run, 0, 'blocked'); await w.move(turn.run, 'run', 'blocked')
   assert.equal((await w.act('continue', {operation:turn.operation, requester:agent})).start, turn.run)
+})
+
+test('a withdraw by the commit of a finished run reads no stored text', async () => {
+  const w=world()
+  const at=await w.open('a', {origin:'commit'})
+  await w.move(at.run, 0, 'done'); await w.move(at.run, 'run', 'done')
+  const row=w.journal.view.text('text_a')
+  await w.write([], [{table:'texts', id:'text_a', value:{...row, text:null}}])
+  const answer=await w.act('withdraw', {operation:at.operation, requester:owner})
+  assert.deepEqual([answer.ok, answer.state, answer.entries], [true, 'done', []])
 })
 
 test('a connection lifts only a pause of its own', async () => {

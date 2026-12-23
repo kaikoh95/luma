@@ -111,6 +111,8 @@ export function createControl({handoffs, limits}){
     const {op, run}=at
     let single=singleStep.includes(op.origin)
     if(op.origin==='commit'){
+      // A run in a final state has nothing to withdraw, and its stored text may be gone.
+      if(!['running','waiting','blocked'].includes(run.state)) return answered(run.state)
       // Contract O answers a Save with its commit, so naming that of the owner's own draft names the run it was made in.
       const draft=namedDraft(view, op)
       if(draft && !fromConnection(draft.requester) && view.operation(draft.operation).run===run.id) single=false
