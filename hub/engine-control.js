@@ -142,7 +142,7 @@ export function createControl({handoffs, limits}){
     return answered('stopped', entries, changes)
   }
 
-  // The operations with something to settle, and the runs whose next step has no intent yet. Waits are in memory only
+  // The operations with something to settle, and the other runs that stand at running. Waits are in memory only
   // and are gone with the old process: nothing is written for them, and their handoffs stand.
   function recover(view){
     const reconcile=[], runs=new Map()
@@ -159,18 +159,11 @@ export function createControl({handoffs, limits}){
         && !reservedSince(view, run, op.operation, delivery.at)
       if(open || unended) reconcile.push(op.operation)
     }
-    const resume=[...runs.values()].filter(run=>{
-      if(run.state!=='running' || run.operations.some(id=>reconcile.includes(id))) return false
-      // Its driver is gone before it was halted. The next one is halted at its first record, before any call or effect.
-      if(run.paused || run.stop) return true
-      const steps=view.steps(run.id).filter(step=>goingOn.includes(step.state))
-      return !steps.length || steps.some(step=>{
-        if(step.state!=='running') return false
-        if(!view.intents(step.operation).length) return true
-        const delivery=lastDelivery(view, step.operation)
-        return !!delivery?.settled && reservedSince(view, run, step.operation, delivery.at)
-      })
-    }).map(run=>run.id)
+    // Every run at running is named once, here where nothing of it is to be settled. The run owner starts no intent a
+    // second time, halts a paused or stopped one at its first record and ends one whose steps are all final.
+    const resume=[...runs.values()]
+      .filter(run=>run.state==='running' && !run.operations.some(id=>reconcile.includes(id)))
+      .map(run=>run.id)
     return {entries:[], reconcile, resume}
   }
 
