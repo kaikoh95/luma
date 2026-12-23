@@ -10,7 +10,7 @@ const WORDS = {press: [['approve', 'Approve'], ['decline', 'Decline']], 'save-di
 const REFUSALS = new Set(['decline', 'discard']);
 // Answers after which nothing is recorded, so the buttons come back.
 const AGAIN = {needs_person: 'Open Luma on the coordinator to approve', busy: 'Luma is busy. Try again.'};
-// On the surface that pressed, the card says what it sent, whatever state the run is in.
+// On the surface that pressed, the card says what it sent, whatever state the run is in. 'Saved' alone needs more.
 const SENT = {approve: 'Approved', decline: 'Declined', save: 'Saved', discard: 'Discarded', choose: 'Chosen', answer: 'Sent'};
 // The decision another surface gave. A save is not named: the card cannot know whether it went through.
 const DECIDED = {approve: 'Approved', decline: 'Declined', choose: 'Chosen', answer: 'Sent', discard: 'Discarded'};
@@ -106,7 +106,7 @@ function jump(host, target) {
 function drawn({document, node, content, status, options, held}, first) {
   const make = (tag, className, text) => element(document, tag, className, text);
   let value = first, seen = new Set(), ended = false, out = false, over = false, disposed = false, turn = 0;
-  let buttons = [], watchers = [], answerText = null, lost = null;
+  let buttons = [], watchers = [], answerText = null, drawn = null;
 
   // Calls back once, when the end of a quote has been in view.
   const watch = (sentinel, done) => {
@@ -130,6 +130,7 @@ function drawn({document, node, content, status, options, held}, first) {
 
   function draw() {
     const card = value.card;
+    drawn = value.digest;
     for (const watcher of watchers) watcher.disconnect();
     watchers = [];
     buttons = [];
@@ -263,10 +264,11 @@ function drawn({document, node, content, status, options, held}, first) {
     row(null, `Expires ${new Date(card.expires).toLocaleString()}`);
 
     if (!over) controls(card, quote);
-    // The end of the last inline quote in reading order, or of the card's content where it has none.
-    let last = [...content.querySelectorAll('.luma-card-end')].at(-1);
-    if (!last) content.append(last = make('span', 'luma-card-end'));
-    watch(last, () => { ended = true; });
+    // The end of every inline quote, or of the card's content where it has none: the whole text is shown first.
+    const ends = [...content.querySelectorAll('.luma-card-end')];
+    if (!ends.length) ends.push(content.appendChild(make('span', 'luma-card-end')));
+    let left = ends.length;
+    for (const sentinel of ends) watch(sentinel, () => { if (--left === 0) ended = true; });
     enable();
   }
 
@@ -326,33 +328,47 @@ function drawn({document, node, content, status, options, held}, first) {
       const result = await press(value, decision, {client: options.client, open: options.open, choice,
         text: decision === 'answer' ? answerText.value : null, shown: shownList(value.card, seen)});
       if (disposed || decision === 'open') return;
-      // An answer that stood already is this surface's own only where it repeats one whose reply was lost.
-      let word = SENT[decision];
-      if (result.repeated && lost !== decision) {
-        const stood = await inspect();
-        if (disposed) return;
-        word = stood ? standing(stood) : 'Answered';
-      }
       if (result.problem === 'card_changed') await redraw(await inspect());
       else if (AGAIN[result.problem]) say(AGAIN[result.problem]);
       else if (result.problem === 'expired') finish('Expired');
-      else if (!result.problem) finish(word);
-      else {
-        // A refusal records nothing and leaves the card open. The card itself says which of the two it was.
-        const next = await inspect();
+      else if (result.repeated) {
+        // The answer that stood may be another surface's, also after a press of this one whose reply was lost.
+        const stood = await inspect().catch(() => undefined);
         if (disposed) return;
-        if (next?.state !== 'open') finish(next && next.state !== 'answered' ? standing(next) : word);
-        else if (next.digest !== value.digest) await redraw(next);
-        else say(`Luma reports ${result.problem}.`);
+        const word = stood ? standing(stood) : 'Answered';
+        finish(decision === 'save' && result.problem && (word === 'Answered') ? reported(result.problem) : word);
+      } else if (!result.problem) {
+        // A Save is through only where its commit is done.
+        finish(decision === 'save' && result.state !== 'done' ? 'Answered' : SENT[decision]);
+      } else {
+        // A refusal records nothing and leaves the card open. The card itself says which of the two it was.
+        let next;
+        try { next = await inspect(); } catch {
+          if (!disposed) say(`Luma reports ${result.problem}.`);
+          return;
+        }
+        if (disposed) return;
+        if (next?.state === 'open') {
+          if (next.digest !== value.digest) await redraw(next);
+          else say(`Luma reports ${result.problem}.`);
+        } else if (next && next.state !== 'answered') finish(standing(next));
+        else finish(decision === 'save' ? reported(result.problem) : SENT[decision]);
       }
     } catch (error) {
-      if (error.code === 'unreachable') lost = decision;
       if (!disposed) say(error.code === 'unreachable' ? 'No answer from Luma. Try again.' : 'Luma could not answer. Try again.');
     } finally {
       out = false;
-      if (!disposed) enable();
+      if (!disposed) {
+        // A value that came in while the press was out is drawn now, where the press ended without an outcome.
+        if (!over && value.state !== 'open') stands();
+        else {
+          if (!over && value.digest !== drawn) draw();
+          enable();
+        }
+      }
     }
   }
+  const reported = problem => `Answered. Luma reports ${problem}.`;
 
   // A state that is no longer open came from elsewhere: an expiry, or the other surface.
   function stands() {

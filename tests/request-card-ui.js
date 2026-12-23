@@ -515,6 +515,10 @@ try {
     assert.equal(await page.locator('.luma-card-quote').filter({hasText: /^Change \d+ /}).count(), 40, title);
     await has(page, 'None', title);
     await page.locator('.luma-card-quote').filter({hasText: /^Change 39 /}).scrollIntoViewIfNeeded();
+    for (const end of await page.locator('.luma-card-end').all()) {
+      await end.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(50);
+    }
     await button(page, 'Save').scrollIntoViewIfNeeded();
     await enabled(page, 'Save', true, title);
   }, {viewport: {width: 900, height: 700}});
@@ -646,6 +650,97 @@ try {
       assert.equal(await page.locator('#host [role=status]').innerText(), 'Answered', title);
     }
   });
+
+  await run("Saved stands only where the reply shows that the commit went through", async (page, title) => {
+    for (const [reply, word] of [
+      [{state: 'blocked', problem: 'stale_revision'}, 'Answered. Luma reports stale_revision.'],
+      [{state: 'failed', problem: 'verification_failed'}, 'Answered. Luma reports verification_failed.'],
+      [{state: 'running', problem: null}, 'Answered'],
+      [{state: 'unknown', problem: null}, 'Answered'],
+      [{state: 'done', problem: null}, 'Saved']
+    ]) {
+      await page.locator('#host').evaluate(host => host.replaceChildren());
+      const open = value({references: [], patch: null, addresses: [], control: 'save-discard'}, {class: 'save'});
+      await page.evaluate(([v, r]) => {
+        world.replies.push(r);
+        world.inspect = {state: r.state, problem: r.problem, data: [{kind: 'card', value: {...v, state: 'answered', decision: 'save'}}]};
+        world.mount(v);
+      }, [open, reply]);
+      await enabled(page, 'Save', true, title);
+      await button(page, 'Save').click();
+      await has(page, word, title);
+      assert.equal(await page.locator('#host [role=status]').innerText(), word, title);
+    }
+  });
+
+  await run('a repeat says the decision that stands, also after a lost reply, and Answered where there is none to read', async (page, title) => {
+    for (const [decision, word] of [['decline', 'Declined'], [undefined, 'Answered']]) {
+      await page.locator('#host').evaluate(host => host.replaceChildren());
+      const open = value({references: [], patch: null});
+      await page.evaluate(([v, d]) => {
+        world.replies.push({throw: 'unreachable'}, {state: 'denied', problem: 'declined', repeated: {at: 1}});
+        world.inspect = {state: 'denied', problem: 'declined', data: [{kind: 'card', value: {...v, state: 'answered', decision: d}}]};
+        world.mount(v);
+      }, [open, decision]);
+      await enabled(page, 'Approve', true, title);
+      await button(page, 'Approve').click();
+      await has(page, 'No answer from Luma', title);
+      await enabled(page, 'Approve', true, title);
+      await button(page, 'Approve').click();
+      await has(page, word, title);
+      assert.equal(await page.locator('#host [role=status]').innerText(), word, title);
+    }
+  });
+
+  await run('an update that arrives during a press that then ends unreachable is drawn', async (page, title) => {
+    const open = value({references: [], patch: null});
+    await page.evaluate(v => {
+      let fail;
+      world.client.answer = () => new Promise((_, reject) => { fail = () => reject(Object.assign(new Error('unreachable'), {code: 'unreachable'})); });
+      world.handle = world.mount(v);
+      world.fail = () => fail();
+    }, open);
+    await enabled(page, 'Approve', true, title);
+    await button(page, 'Approve').click();
+    await page.evaluate(v => { world.handle.update({...v, state: 'answered', decision: 'decline'}); world.fail(); }, open);
+    await has(page, 'Declined', title);
+    assert.equal(await page.locator('#host [role=status]').innerText(), 'Declined', title);
+    assert.equal(await button(page, 'Approve').count(), 0, title);
+  });
+
+  await run('a refused press whose inspect cannot be reached says what Luma answered', async (page, title) => {
+    await page.evaluate(() => {
+      const call = world.client.call;
+      world.client.call = async (entry, input) => {
+        if (entry === 'inspect') throw Object.assign(new Error('unreachable'), {code: 'unreachable'});
+        return call(entry, input);
+      };
+      world.replies.push({state: 'blocked', problem: 'limit_reached'});
+    });
+    await mount(page, value({references: [], patch: null}));
+    await enabled(page, 'Approve', true, title);
+    await button(page, 'Approve').click();
+    await has(page, 'Luma reports limit_reached.', title);
+    assert.ok(!(await text(page)).includes('No answer'), title);
+    await enabled(page, 'Approve', true, title);
+  });
+
+  await run('a card that comes into view at its lower end keeps Approve off until its earlier texts were in view', async (page, title) => {
+    await mount(page, value({references: [], patch: null, addresses: [], text: 'First words',
+      fields: [{name: 'long', value: Array.from({length: 60}, (_, line) => `line ${line}`).join('\n')}, {name: 'last', value: 'Last words'}]}));
+    await page.waitForFunction(() => document.querySelector('link[href="/request-card.css"]')?.sheet);
+    await page.evaluate(() => {
+      // Set before the first look of the observers, as a chat that stands at its bottom would.
+      document.querySelector('.luma-card-controls').scrollIntoView({block: 'end'});
+    });
+    await page.waitForTimeout(200);
+    assert.equal(await button(page, 'Approve').isDisabled(), true, title);
+    for (const end of await page.locator('.luma-card-end').all()) {
+      await end.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(100);
+    }
+    await enabled(page, 'Approve', true, title);
+  }, {viewport: {width: 900, height: 400}});
 
   await run('the card fits a narrow window and keeps its controls reachable by keyboard', async (page, title) => {
     await mount(page, value({references: [], text: `https://example.test/${'a'.repeat(400)}`, addresses: [`https://example.test/${'a'.repeat(400)}`]}));
