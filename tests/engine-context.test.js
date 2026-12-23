@@ -482,3 +482,30 @@ test('a note that the owner wrote is read with the owner as its author',async()=
   assert.deepEqual(JSON.parse(part(built,'references')[0].text).author,ownerAuthor)
   assert.deepEqual(built.manifest[0].author,ownerAuthor)
 })
+
+test('three texts of guidance with three restrictions: a cloud route gets what it may, the rest is named in left, and the run is narrowed by those that came in. The single form of step 2 gives the bytes of step 2',async()=>{
+  const listed=[{text:'Guidance open.',revision:1,restrictedTo:'none'},{text:'Guidance here.',revision:2,restrictedTo:[machine]},
+    {text:'canary-there.',revision:3,restrictedTo:[other]}]
+  const held=guidance=>item('universe','u1',{restrictedTo:[other],body:{entries:[],links:[],guidance}})
+  const w=await world({rows:[held(listed)]})
+  const built=w.ask()
+  assert.equal(part(built,'owner-instructions')[0].text,'Guidance open.\n\nGuidance here.')
+  assert.doesNotMatch(all(built),/canary/)
+  assert.deepEqual(built.left,[{kind:'guidance',reason:'not_found'}])
+  assert.deepEqual(built.restrictedTo,[machine])
+  assert.deepEqual(built.manifest.map(entry=>[entry.revision,entry.restrictedTo,entry.sha]),
+    [[1,'none',identity.sha(listed[0])],[2,[machine],identity.sha(listed[1])]])
+
+  // Scope words: the entry comes in only where one of them stands whole in the request, and else without a mark.
+  const scoped=await world({rows:[held([{text:'Plans only.',revision:1,restrictedTo:'none',scope:['plan']}])]})
+  assert.equal(part(scoped.ask({text:'What is in my Plan?'}),'owner-instructions').length,1)
+  const missed=scoped.ask({text:'What about planets?'})
+  assert.deepEqual([part(missed,'owner-instructions').length,missed.left,missed.manifest],[0,[],[]])
+
+  const single={text:'Always answer briefly.',revision:1}
+  const one=await world({rows:[item('universe','u1',{body:{entries:[],links:[],guidance:single}})]})
+  const step2=one.ask({text:'hello'})
+  assert.deepEqual(part(step2,'owner-instructions'),[{name:'owner-instructions',text:single.text,trusted:true}])
+  assert.equal(step2.bytes['owner-instructions'],Buffer.byteLength(single.text))
+  assert.deepEqual(step2.manifest,[{kind:'universe',id:'u1',revision:1,sha:identity.sha(single),author:ownerAuthor,restrictedTo:'none'}])
+})

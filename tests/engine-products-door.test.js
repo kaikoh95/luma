@@ -4,14 +4,20 @@ import {test} from 'node:test'
 import {spawnSync} from 'node:child_process'
 import {readFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
+import {toolRows} from '../hub/action-registry.js'
+import {todayRows} from '../hub/action-rows-today.js'
 import {contractVersion,moves} from '../hub/engine-contract.js'
+import {patchDigest} from '../hub/engine-identity.js'
 import {openJournal} from '../hub/engine-journal.js'
-import {createProducts,draftDigest} from '../hub/engine-products.js'
+import {createProducts} from '../hub/engine-products.js'
 import {createWorkspace} from '../hub/workspace.js'
 import {deviceKeys} from '../web/workspace-crypto.js'
 import {clock as scripted} from './simulator/clock.js'
 import {sampleKind} from './simulator/sample-product.js'
 import {createStore} from './simulator/store.js'
+import {forEngine} from './simulator/fixture-scripts.js'
+import {app} from './simulator/surfaces.js'
+import {answered,createWorld} from './simulator/world.js'
 
 const account='acct-1', workspace='ws-1', noteId='n1'
 const person={kind:'owner',id:account,label:'none'}
@@ -76,26 +82,45 @@ registerHooks({resolve(specifier,context,next){
   assert.match(run.stdout,new RegExp('^# pass '+cases+'$','m'))
 })
 
-test('patchDigest changes with each field of a draft\'s input but key, separate_from and chat',async()=>{
-  const w=await world()
-  const input={note:noteId,base_revision:1,title:'A title',content:'New text.',changes:[]}
-  const pinned=given=>{
-    const answer=w.port.change(w.view,{command:command('notes.draft.change',given),item:w.view.row('notes',noteId),
-      author:person})
-    const {value}=answer.changes[0]
-    assert.equal(answer.evidence.sha,value.body.patchDigest)
-    return value.body.patchDigest
+test('patchDigest changes with each field of a draft\'s input, for every row of the registry with effect draft and for a made-up field, but for key, separate_from, chat, note, automation, base_revision, file and revision',()=>{
+  const left=['key','separate_from','chat','note','automation','base_revision','file','revision']
+  const rows=[...toolRows,...todayRows].filter(row=>row.effect==='draft')
+  assert.ok(rows.length)
+  for(const row of rows){
+    const fields=Object.keys(row.input.properties)
+    const input=Object.fromEntries(fields.map(field=>[field,'one']))
+    const base=patchDigest(input)
+    for(const field of [...fields,'added_later',...left]){
+      const changed=patchDigest({...input,[field]:'two'})
+      if(left.includes(field)) assert.equal(changed,base,row.id+' '+field)
+      else assert.notEqual(changed,base,row.id+' '+field)
+    }
   }
-  const base=pinned(input)
-  assert.equal(base,draftDigest(input))
-  const other={note:'n2',base_revision:2,title:'B title',content:'Other text.',
-    changes:[{op:'set-label',node:'a',label:'b'}],added_later:true}
-  for(const [field,value] of Object.entries(other))
-    assert.notEqual(pinned({...input,[field]:value}),base,field)
-  for(const field of ['key','separate_from','chat'])
-    assert.equal(pinned({...input,[field]:'anything'}),base,field)
-  // canonical form: the order of the fields is no field
-  assert.equal(pinned(Object.fromEntries(Object.entries(input).reverse())),base)
+})
+
+test('a change drafted through sample-product.js: the sha that the real gate pins, patch.digest of the real card and patchDigest of the row are one, and the press on that card is taken',async()=>{
+  const fixture=forEngine('greeting','app')
+  const world=await createWorld({fixture,modules:{'tests/simulator/products.js':
+    {products:({clock})=>createProducts({clock,kinds:[sampleKind({clock})]})}}})
+  try{
+    const owner=app({contract:world.contract,stamp:world.stamp,clock:world.clock})
+    const view=()=>world.parts.journal.view
+    const note=view().rows('notes')[0]
+    const input={note:note.id,base_revision:note.revision,content:'Drafted through the sample product.'}
+    const asked=await answered(world.clock,owner.command({action:'notes.draft.change',input,review:true}))
+    assert.equal(asked.waiting?.for,'save',JSON.stringify(asked))
+    const [shown]=await owner.waiting()
+    const [draft]=view().rows('drafts')
+    const pinned=view().handoff(shown.handoff).pinned.find(pin=>pin.kind==='draft')
+    assert.equal(draft.body.patchDigest,patchDigest(input))
+    assert.equal(pinned.sha,draft.body.patchDigest)
+    assert.equal(shown.card.patch.digest,draft.body.patchDigest)
+
+    const pressed=await answered(world.clock,owner.press({handoff:shown.handoff,decision:'save'}))
+    assert.notEqual(pressed.code,'card_changed')
+    assert.equal(view().row('notes',note.id).body.text,input.content,JSON.stringify(pressed))
+    assert.equal(view().rows('drafts').length,0)
+  }finally{ await world.close() }
 })
 
 test('two files that name one kind or one action fail at the start. A kind and an action that nobody names answer as the contract says',()=>{
