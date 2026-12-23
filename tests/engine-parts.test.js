@@ -52,10 +52,16 @@ const STEP3={
   appTask:['engine-app','createAppTask']
 }
 
+// The durable host of step 4, which hub/engine-host.js puts together. Nothing of today loads it.
+const DURABLE=['store','record','tombstones','fence','authority','continuity','transfer','host','clock']
+  .map(name=>'hub/engine-'+name+'.js')
+// Reserved for step 5: nothing reaches it before.
+const CARRIED=['hub/connector-carried.js']
+
 // The files that are owed and not reached. Once one of the six is reached, all six are owed.
 function missing(files,reached){
   const owed=SIX.some(file=>reached.has(file))?[...new Set([...files,...SIX])]:files.filter(file=>!SIX.includes(file))
-  return owed.filter(file=>!reached.has(file))
+  return owed.filter(file=>!reached.has(file) && !DURABLE.includes(file) && !CARRIED.includes(file))
 }
 
 test('no stand-in is loaded, and the world\'s parts are the parts of hub/engine-parts.js',async()=>{
@@ -107,4 +113,20 @@ test('the rule of the six files, tried on made-up lists: none reached passes, fi
   assert.deepEqual(rule(SIX),[])
   // a file that has gone from the folder is still owed once another of the six is reached
   assert.deepEqual(missing(['hub/engine.js'],new Set(['hub/engine.js',...SIX.slice(1)])),[SIX[0]])
+})
+
+test('tests/engine-parts.test.js passes with the nine files of the durable host there or not, and still names any other new hub/engine*.js that hub/engine-parts.js does not reach',()=>{
+  const reached=new Set(['hub/engine.js'])
+  assert.equal(DURABLE.length,9)
+  assert.deepEqual(missing(['hub/engine.js'],reached),[])
+  assert.deepEqual(missing(['hub/engine.js',...DURABLE],reached),[])
+  assert.deepEqual(missing(['hub/engine.js',...DURABLE,'hub/engine-stray.js','hub/engine-hosts.js'],reached),
+    ['hub/engine-stray.js','hub/engine-hosts.js'])
+})
+
+test('hub/connector-carried.js is excused in an entry apart from the nine, because nothing reaches it before step 5',()=>{
+  assert.deepEqual(CARRIED,['hub/connector-carried.js'])
+  assert.ok(!DURABLE.includes(CARRIED[0]))
+  assert.deepEqual(missing(['hub/engine.js',...CARRIED],new Set(['hub/engine.js'])),[])
+  assert.ok(!loadedBy('hub/engine-parts.js').has(CARRIED[0]) && !loadedBy('hub/server.js').has(CARRIED[0]))
 })
