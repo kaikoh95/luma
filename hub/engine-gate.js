@@ -14,8 +14,6 @@ const ITEM_KINDS=['note','draft','media','universe','universe-entry','automation
 const WORDS=['luma.ask','tasks.run','automations.run']
 const STEPS=['step','bridge']
 const DEAD=['blocked','unavailable']
-// The states of a step that has not ended.
-const OPEN=['running','waiting',...DEAD]
 // The classes of card that ask for a press on an action.
 const ASKS=['start','approval']
 const HOLD={enforced:'hard',bounded:'soft',metered:'none'}
@@ -590,14 +588,18 @@ export function createGate(parts){
   // Whether the run holds a run place.
   const holds=(view,run)=>!!view.run(run)?.operations.some(id=>view.reservations(id).some(held=>held.runs>0))
 
-  // The reservation for a page that a continue reads again, or null where the continue is of something else. It is
-  // nothing where the run cannot go on: a step may still be running, or the run's own step is another one and is over.
+  // The reservation for a page that a continue reads again, or null where the continue is of something else. A blocked
+  // dispatch goes before a page. A page is read again only where it was cut, and only for a run that waits for it: a run
+  // of the page alone, one whose own step is running or waiting, or a workflow. It is nothing where a step may still be
+  // running or the run's own step is over.
   function pageAgain(view,stored){
     const steps=view.steps(stored.run)
-    const page=steps.find(step=>step.action==='web.read' && DEAD.includes(step.state))
-    if(!page) return null
+    const page=steps.find(step=>step.action==='web.read' && DEAD.includes(step.state) && step.reason==='busy')
+    if(!page || steps.some(step=>step.action==='tasks.run' && DEAD.includes(step.state))) return null
+    if(steps.some(step=>step.state==='unknown')) return {}
     const own=steps.find(step=>step.index===0)
-    if(steps.some(step=>step.state==='unknown') || (own!==page && !OPEN.includes(own?.state))) return {}
+    if(view.run(stored.run).kind!=='workflow' && own!==page && !['running','waiting'].includes(own?.state))
+      return DEAD.includes(own?.state)?null:{}
     const read=view.operation(page.operation??stored.operation)
     return place(view,requesterOf(read,read.admission),{...asks.address,addresses:0,runs:holds(view,stored.run)?0:1},
       read.operation,stored.run)
@@ -609,14 +611,17 @@ export function createGate(parts){
     // A workflow that a reconcile settled in the middle: it gave its place back and nothing is dispatched.
     // So does one that goes on from a person's step, the last that it opened.
     const settled=run.reason===null && !run.paused
-    const asked=steps.at(-1)?.action==='person.step' && ['blocked','running','done'].includes(steps.at(-1).state)
+    const last=steps.at(-1)
+    const asked=last?.action==='person.step' &&
+      (['running','done'].includes(last.state) || (last.state==='blocked' && last.reason==='busy'))
     if(run.kind==='workflow' && run.state==='blocked' && (settled || (asked && !holds(view,stored.run)))){
       const flow=view.operation(run.operation)
       return place(view,requesterOf(flow,flow.admission),{...NONE,runs:1},run.operation,stored.run)
     }
     const step=stored.action==='automations.run'
       ? steps.findLast(found=>DEAD.includes(found.state) && found.action==='tasks.run')
-      : steps.find(found=>found.index===(stored.step??0))
+      // A continue may name the operation of a step beside the dispatch: the run's own step is the dispatch then.
+      : steps.find(found=>found.index===(stored.action==='tasks.run'?stored.step??0:0))
     if(!step || step.action!=='tasks.run' || !DEAD.includes(step.state) || run.paused) return {}
     const dispatch=view.operation(step.operation??stored.operation)
     if(reported(view,run,step)){

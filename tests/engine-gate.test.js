@@ -1510,3 +1510,56 @@ test('a workflow that goes on from a person\'s step takes a run place where it h
     assert.deepEqual(reserved(next).map(e=>[e.runs,e.operation]),settle?[[1,whole.operation]]:[],'settled '+settle)
   }
 })
+
+// A run of one dispatch whose bridge page and whose own step are both blocked.
+async function blockedBoth(requester){
+  const w=world(), c=call(w,{requester,...task()}), r=await admit(w,c)
+  const run={run:c.run,requester}
+  const read=bridge(w,run,{...page(),origin:['bridge',c.run,'op_launch',KEY2],key:KEY3})
+  const made=await check(w,read)
+  assert.equal(made.ok,true,JSON.stringify(made))
+  await write(w,[...made.entries.map(e=>({...head(read,made),step:1,...e})),stepOpened(read,made,'web.read',1),
+    ...cut(read,made,1,{run:false,settle:false}),...cut(c,r,0,{settle:false}),
+    ...[r,made].filter(held=>held.reservation).map(held=>({type:'limit.settled',...head(c,r),reservation:held.reservation,
+      used:null,bound:true}))],made.changes)
+  return {w,r}
+}
+
+test('a blocked dispatch goes before a page of the same run',async()=>{
+  for(const requester of [OWNER,AGENT]){
+    const {w,r}=await blockedBoth(requester), where=requester.kind
+    const next=await check(w,resumed(w,r.operation))
+    assert.equal(next.ok,true,where+JSON.stringify(next))
+    assert.equal(next.needs,requester===AGENT?'press':'none',where)
+    assert.equal(next.raise?.class??null,requester===AGENT?'start':null,where)
+    assert.deepEqual(reserved(next).map(e=>[e.operation,e.dispatches,e.fetches]),[[r.operation,1,0]],where)
+  }
+})
+
+test('a page whose card expired is not read again, however often it is continued',async()=>{
+  for(const requester of [OWNER,AGENT]){
+    const w=world(), c=call(w,{requester,...page()}), r=await admit(w,c)
+    await write(w,[{type:'state',...head(c,r),of:0,from:'running',to:'blocked',reason:'expired'},
+      {type:'state',...head(c,r),of:'run',from:'running',to:'blocked',reason:'expired'},
+      ...r.reservation?[{type:'limit.settled',...head(c,r),reservation:r.reservation,used:null,bound:true}]:[]])
+    for(let time=0;time<2;time++){
+      const next=await check(w,resumed(w,r.operation,requester))
+      assert.equal(next.ok,true,JSON.stringify(next))
+      assert.deepEqual(reserved(next),[],requester.kind+' '+time)
+    }
+  }
+})
+
+test('a workflow whose person\'s step expired takes no place',async()=>{
+  const w=world()
+  const flow=call(w,{action:'automations.run',input:{automation:'auto_1',revision:1},ask:asks.dispatch})
+  const whole=await admit(w,flow,{kind:'workflow'})
+  await write(w,[{type:'state',...head(flow,whole),of:0,from:'running',to:'done',reason:null},
+    stepOpened(flow,whole,'person.step',1),
+    {type:'state',...head(flow,whole),of:1,from:'running',to:'blocked',reason:'expired'},
+    {type:'state',...head(flow,whole),of:'run',from:'running',to:'blocked',reason:'expired'},
+    ...whole.reservation?[{type:'limit.settled',...head(flow,whole),reservation:whole.reservation,used:null,bound:true}]:[]])
+  const next=await check(w,resumed(w,whole.operation))
+  assert.equal(next.ok,true,JSON.stringify(next))
+  assert.deepEqual(reserved(next),[])
+})
