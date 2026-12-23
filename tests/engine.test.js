@@ -1408,6 +1408,48 @@ test('a driver that throws leaves no run at running',async()=>{
   assert.deepEqual(launched.view.running(null),[])
 })
 
+test('an append that the store did not take before anything was sent blocks the step with busy, and continue goes on',async()=>{
+  const w=launching(reporting)
+  w.store.fault({at:2,when:'before'})
+  const result=await w.start('app','tasks.run',task)
+  await idle()
+  const run=w.view.run(result.ids.run)
+  assert.equal(run.state,'blocked')
+  assert.equal(run.reason,'busy')
+  assert.equal(w.launches.length,0)
+  assert.deepEqual(w.view.running(null),[])
+  await w.engine.continue(onRun(result))
+  await idle()
+  assert.equal(w.view.run(result.ids.run).state,'reported')
+})
+
+test('no append that the store did not take leaves a workflow running',async()=>{
+  const whole=flowing(reporting)
+  await whole.run()
+  await idle()
+  const appends=whole.store.counts().appends
+  for(let at=2;at<=appends;at++){
+    const w=flowing(reporting)
+    w.store.fault({at,when:'before'})
+    const started=await w.run({wait:0}).catch(()=>null)
+    await idle()
+    const [operation]=w.view.recent(null,null).slice(-1)
+    const run=w.view.run(started?.ids.run??operation.run)
+    assert.notEqual(run.state,'running','append '+at)
+  }
+})
+
+test('a stop of a workflow goes to the operation of the step whose launch is open',async()=>{
+  const w=flowing(()=>new Promise(()=>{}))
+  w.d.set('machine.stop',async()=>({}))
+  const started=await w.run({wait:0})
+  await idle()
+  await w.engine.stop(onRun(started))
+  const [step]=w.view.steps(started.ids.run)
+  assert.notEqual(step.operation,started.ids.operation)
+  assert.equal(w.d.calls('machine.stop')[0][1],step.operation)
+})
+
 test('a required step of a workflow that did not finish ends the run and gives back what it held',async()=>{
   for(const state of ['blocked','failed','unavailable']){
     const w=flowing(async()=>ended(state,state==='failed'?null:'machine_offline'))

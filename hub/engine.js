@@ -554,7 +554,7 @@ export function createEngine({ports,parts}){
   async function chosen(operation){
     const stored=view.operation(operation), {run,step}=stored
     const by=requesterFor(stored), row=registry.action(stored.action)
-    await append(by,(at,w)=>{
+    await beforeSending(operation,()=>append(by,(at,w)=>{
       if(!handover(at,w,operation,'effect')) return
       const choice=at.answered(operation,['ambiguity','question'])?.choice??null
       const read=products.read(at,{action:row.id,input:inputOf(stored),target:stored.target,requester:by,choice,
@@ -571,7 +571,7 @@ export function createEngine({ports,parts}){
       w.move(run,step,'done')
       w.add(activity.read(activityRow(at,stored,'done',receipt.id)).entries,{run,step,operation})
       close(at,w,run)
-    })
+    }))
   }
 
   // ------------------------------------------------------------------ the run handle of a driver
@@ -772,10 +772,19 @@ export function createEngine({ports,parts}){
   }
   const message=(op,body)=>({id:newId('msg_'),op,body})
 
+  // An append that the store did not take before anything was sent ends the step as blocked with busy, as line 6
+  // does for a change, so that the owner can continue it.
+  const unstored=error=>{ if(error.message!=='not_stored') throw error }
+  const beforeSending=(operation,write)=>write().catch(async error=>{
+    unstored(error)
+    await append(requesterFor(view.operation(operation)),(at,w)=>refuse(at,w,operation,'busy'))
+    return null
+  })
+
   // ------------------------------------------------------------------ a machine run
   async function dispatch(operation){
     const stored=view.operation(operation), {run,step}=stored, by=requesterFor(stored), input=inputOf(stored)
-    const prepare=last=>append(by,(at,w)=>{
+    const prepare=last=>beforeSending(operation,()=>append(by,(at,w)=>{
       const checked=handover(at,w,operation)
       if(!checked) return null
       const attempt=1+at.run(run).launches.filter(id=>at.launch(id).step===step).length
@@ -792,7 +801,7 @@ export function createEngine({ports,parts}){
       w.add(made.entries,{run,step,operation})
       w.changes.push(...made.changes)
       return {launch:made.launch}
-    })
+    }))
     let prepared=await prepare(false)
     if(prepared?.stale){
       await ports.catalogue.refresh(prepared.stale)
@@ -827,7 +836,7 @@ export function createEngine({ports,parts}){
   // ------------------------------------------------------------------ a command on another machine
   async function sendCommand(operation){
     const stored=view.operation(operation), {run,step}=stored, by=requesterFor(stored), row=registry.action(stored.action)
-    const command=await append(by,(at,w)=>{
+    const command=await beforeSending(operation,()=>append(by,(at,w)=>{
       const checked=handover(at,w,operation)
       if(!checked) return null
       const approver=checked.needsApprover?approverOf(at,stored):null
@@ -838,7 +847,7 @@ export function createEngine({ports,parts}){
       return {v:contractVersion,operation,run,step,action:row.id,version:row.version,target:stored.target,digest:stored.digest,
         input:inputOf(stored),requester:stored.requester,actor:stored.requester,workspace:stored.workspace,base:stored.base,
         policy:stored.admission,epoch:ports.authority.epoch(),deadline,receiptId,attempt:1,needsApprover:!!approver,approver}
-    })
+    }))
     if(!command) return
     const answer=await ports.link.send(command.target.id,message('do',command)).catch(()=>null)
     if(answer?.receipt) return append(by,(at,w)=>{
@@ -853,7 +862,7 @@ export function createEngine({ports,parts}){
   // ------------------------------------------------------------------ one page
   async function page(operation){
     const stored=view.operation(operation), {run,step}=stored, by=requesterFor(stored), row=registry.action(stored.action)
-    if(!await append(by,(at,w)=>handover(at,w,operation))) return
+    if(!await beforeSending(operation,()=>append(by,(at,w)=>handover(at,w,operation)))) return
     const got=await ports.web.fetch(inputOf(stored).address)
     await append(by,(at,w)=>{
       if(!got.ok) return refuse(at,w,operation,got.code)
@@ -885,7 +894,7 @@ export function createEngine({ports,parts}){
     })
     // A paused run moves alone and keeps what it holds.
     const hold=()=>append(by,(at,w)=>{ if(at.run(run).paused && at.run(run).state==='running') w.moveRun(run,'blocked') })
-    for(;;){
+    const steps=async()=>{ for(;;){
       const running=view.run(run)
       if(running.state!=='running') return
       if(running.stop) return over('stopped',null)
@@ -910,6 +919,10 @@ export function createEngine({ports,parts}){
       // Refused at admission: no step was opened, and the scheduler would give it again.
       if(!view.steps(run).some(s=>s.index===index)) return over('blocked',made.problem)
       if(['running','waiting'].includes(made.state)) return
+    } }
+    try{ await steps() }catch(error){
+      unstored(error)
+      await over('blocked','busy')
     }
   }
   // A person's step is no action: it is opened and asked in one append and passes no gate.
@@ -1279,7 +1292,12 @@ export function createEngine({ports,parts}){
       takeBack(at,w,stored)
     }
     else if(running.state==='blocked' && !running.reason) endWaiting(at,w,run,'stopped',null)
-    else if(running.state==='running' && running.launches.length) return {after:()=>parts.machine.stop(handle(stored.operation),stored.operation)}
+    else if(running.state==='running' && running.launches.length){
+      // A workflow's own operation has no launch: the open one is that of its running step.
+      const open=running.launches.map(id=>at.launch(id)).findLast(launch=>!launch.settled && !launch.withdrawn)
+      const operation=open?.operation??stored.operation
+      return {after:()=>parts.machine.stop(handle(operation),operation)}
+    }
     return {}
   },'owner')
   const reconcile=args=>other('reconcile',args,(at,w,stored)=>({after:async()=>{
