@@ -41,14 +41,18 @@ function rowsFor(side,faults,hop,entry){
   return rows
 }
 
-// What the schedule and lose() say for one message of one surface.
+// What the schedule and lose() say for one message of one surface, in the order of the hops. A request dropped at one
+// hop never reaches the next one, so that hop is not asked and its rows stay for a later send.
 function lossesOf(side,faults,asked){
   return function losses(entry){
-    const what=new Map()
-    for(const hop of HOPS[side]) for(const row of rowsFor(side,faults,hop,entry)) what.set(row.what,row)
+    const rows=[]
+    for(const hop of HOPS[side]){
+      rows.push(...rowsFor(side,faults,hop,entry))
+      if(rows.some(row=>row.what==='drop-request')) break
+    }
     const at=asked.findIndex(one=>one.entry===entry)
-    if(at>=0) what.set('drop-'+asked.splice(at,1)[0].what,null)
-    return what
+    if(at>=0) rows.push({what:'drop-'+asked.splice(at,1)[0].what})
+    return rows
   }
 }
 
@@ -67,10 +71,11 @@ function sender({side,clock,faults,deliver}){
   const asked=[], kept=new Map(), losses=lossesOf(side,faults,asked)
   let last=null
   async function play(message){
-    const what=losses(message.entry)
-    for(const [name,row] of what){
-      if(name==='delay') await clock.sleep(row.ms)
-      else if(!['drop-request','drop-reply','repeat','cut'].includes(name)) throw new Error('fault not played: '+name)
+    const what=new Set()
+    for(const row of losses(message.entry)){
+      what.add(row.what)
+      if(row.what==='delay') await clock.sleep(row.ms)
+      else if(!['drop-request','drop-reply','repeat','cut'].includes(row.what)) throw new Error('fault not played: '+row.what)
     }
     if(what.has('drop-request')) return LOST
     try{
@@ -146,7 +151,7 @@ function ownerSurface(channel,{contract,stamp,clock,faults=[]}){
     let card=open.find(value=>value.handoff===handoff)
     if(!card){
       // A card that was answered is no longer open, and the read of its handoff still shows it.
-      const result=await post.send('inspect',{handoff})
+      const result=await post.send('inspect',{handoff,wait:0})
       if(result.lost) return result
       card=itemsOf(result,'card')[0]
       if(!card) return result
@@ -165,7 +170,7 @@ function ownerSurface(channel,{contract,stamp,clock,faults=[]}){
     // What still waits is withdrawn. A run that waits on a provider's prompt has a launch and is stopped.
     async stop(operation){
       let now
-      try{ now=await call('inspect',{operation,includeText:false}) }catch(error){
+      try{ now=await call('inspect',{operation,includeText:false,wait:0}) }catch(error){
         if(error.message==='restarted') return LOST
         throw error
       }

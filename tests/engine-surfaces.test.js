@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
-import {appendFileSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
+import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -137,7 +137,7 @@ test('a card that was answered can be pressed again and gives the decision that 
   w.set('contract.inspect',stands)
   w.set('contract.answer',done)
   assert.deepEqual(await owner.press({handoff:'hand_1',decision:'discard'}),done)
-  assert.equal(w.sent('contract.inspect')[0].input.handoff,'hand_1')
+  assert.deepEqual(w.sent('contract.inspect')[0].input,{handoff:'hand_1',wait:0})
   assert.equal(w.sent('contract.answer')[0].input.digest,'sha256:'+'3'.repeat(64))
 })
 
@@ -237,6 +237,8 @@ test('stop withdraws what still waits and stops what runs',async()=>{
     w.set('contract.inspect',state)
     await owner.stop({operation})
   }
+  // inspect is a held read, so a stop that did not say wait 0 would be held before it was sent.
+  assert.deepEqual(w.sent('contract.inspect').map(call=>call.input.wait),[0,0,0])
   assert.equal(w.sent('contract.withdraw').length,1)
   assert.equal(w.sent('contract.stop').length,2)
 })
@@ -261,6 +263,47 @@ test('a shared fault player is asked at each hop and keeps the count',async()=>{
   assert.equal(w.sent('contract.start').length,1)
   assert.equal(w.sent('toolCall').length,0)
   assert.deepEqual(used(player).map(row=>row.hop),['hub-model'])
+})
+
+// The same rows as a plain schedule and as a shared player of them.
+const bothForms=rows=>{
+  const counts=new Map(), left=[...rows]
+  const player={
+    play(hop,message){
+      const nth=(counts.get(hop+' '+message)??0)+1
+      counts.set(hop+' '+message,nth)
+      const at=left.findIndex(row=>row.hop===hop && row.message===message && row.nth===nth)
+      return at<0?null:left.splice(at,1)[0]
+    },
+    used:()=>[...left]
+  }
+  return [rows.map(row=>({...row})),player]
+}
+const atBothHops=(what,ms)=>['client-launcher','launcher-hub'].map((hop,n)=>
+  ({hop,message:'start',nth:1,what,ms:ms[n],for:'agent',holds:null}))
+
+test('a request dropped at the first hop leaves the row of the second for the next send',async()=>{
+  for(const faults of bothForms(atBothHops('drop-request',[0,0]))){
+    const w=world({faults}), other=robot(w.deps)
+    w.set('toolCall',done)
+    assert.deepEqual(await other.ask({text:'hello'}),{lost:true})
+    assert.deepEqual(used(faults).map(row=>row.hop),['launcher-hub'])
+    assert.deepEqual(await other.resend(),{lost:true})
+    assert.deepEqual(used(faults),[])
+    assert.deepEqual(await other.resend(),done)
+    assert.equal(w.sent('toolCall').length,1)
+  }
+})
+
+test('a delay at each hop of an agent is slept, one after the other',async()=>{
+  for(const faults of bothForms(atBothHops('delay',[300,50]))){
+    const w=world({faults}), slept=[]
+    w.set('toolCall',done)
+    const clock={...w.deps.clock,sleep:async ms=>{ slept.push(ms) }}
+    assert.deepEqual(await robot({...w.deps,clock}).ask({text:'hello'}),done)
+    assert.deepEqual(slept,[300,50])
+    assert.deepEqual(used(faults),[])
+  }
 })
 
 // ---- tests/connector.test.js, the check runner
