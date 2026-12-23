@@ -56,6 +56,18 @@ struct AssistButtonTests {
         }
         precondition(AssistButton.scopedApp(bundle: "com.apple.TextEdit", application: "TextEdit", window: "Editor"))
         precondition(!AssistButton.scopedApp(bundle: "example.fixture", application: "Test", window: "Payment details"))
+        // on the Mac: local.luma.mac, the name Luma under any bundle, and Luma as a web app of Safari and of Chrome are refused by permits or scopedApp
+        let safariApp = "com.apple.Safari.WebApp.00000000-0000-0000-0000-000000000000"
+        let chromeApp = "com.google.Chrome.app.abcdefghijklmnopabcdefghijklmnop"
+        precondition(!AssistButton.permits(bundle: "local.luma.mac", application: "Fixture", window: "Editor", button: "Save"))
+        for bundle in ["com.apple.TextEdit", "example.fixture", safariApp, chromeApp] {
+            precondition(!AssistButton.permits(bundle: bundle, application: "Luma", window: "Editor", button: "Save"))
+            precondition(!AssistButton.scopedApp(bundle: bundle, application: "Luma", window: "Editor"))
+        }
+        // A web app that carries another name is still a page of its browser.
+        for bundle in [safariApp, chromeApp] {
+            precondition(!AssistButton.scopedApp(bundle: bundle, application: "Fixture", window: "Editor"))
+        }
         let tree = [
             Node(role: kAXWindowRole, children: [1, 2, 3, 4, 5, 6, 7, 8, 9]),
             Node(role: kAXTextFieldRole, title: "SAMPLE_PRIVATE", focused: true),
