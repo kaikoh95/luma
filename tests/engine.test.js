@@ -1956,10 +1956,27 @@ function guarded(){
   })
 }
 
+// No part of step 2 writes a row of a chat: the test does, and lets the stand-in of products know it.
+async function addRow(w,chat){
+  const {author,account:holder,workspace:held}=app
+  const plain=doubles({lib}).ports.products.item
+  w.d.set('products.item',(view,ref)=>ref.kind==='chat'?view.row('chats',ref.id):plain(view,ref))
+  await w.journal.transact(()=>({entries:[],changes:[{table:'chats',id:chat,value:{kind:'chat',id:chat,revision:1,
+    title:'Chat',account:holder.id,workspace:held,author,draftedBy:null,withheld:false,restrictedTo:'none',draftOf:'none',
+    ownerOfChat:'none',universe:'none',status:'known',operation:null,digest:null,body:{rows:[{author,text:'more',at:1}]}}}],
+    value:null}))
+}
+
 test('an approval whose context moved is worth nothing: the card is replaced and nothing runs',async()=>{
   const moved={
-    'a new row in the chat':{action:'luma.ask',input:{text:'Please add a line.',chat:'chat_1'},
-      move:w=>w.ask('app','luma.ask',{text:'Another line.',chat:'chat_1'})},
+    // The chat is the connection's own: it takes it from its first answer and asks in it again.
+    'a new row in the chat':{action:'luma.ask',input:async w=>{
+      const first=await w.ask('agent','luma.ask',{text:'Please start a chat.'})
+      await idle()
+      await w.decide(open(w)[0])
+      await idle()
+      return {text:'Please add a line.',chat:w.view.run(first.ids.run).chat}
+    },move:(w,{chat})=>addRow(w,chat)},
     'a changed pinned note':{action:'luma.ask',input:{text:'Please read it.',references:[{kind:'note',id:noteId}]},
       move:w=>w.ask('app','notes.rename',{note:noteId,content:'The owner wrote this meanwhile.'})},
     'a changed route':{action:'luma.ask',input:{text:'Please add a line.'},move:w=>{
@@ -1969,10 +1986,11 @@ test('an approval whose context moved is worth nothing: the card is replaced and
   }
   for(const [what,{action,input,move}] of Object.entries(moved)){
     const w=guarded()
-    const started=await w.ask('agent',action,input)
+    const asked=typeof input==='function'?await input(w):input
+    const started=await w.ask('agent',action,asked)
     await idle()
     const [card]=open(w)
-    await move(w)
+    await move(w,asked)
     await idle()
     const ran=()=>[w.d.calls('turns.run').length,w.view.receipts(started.ids.run).length]
     const before=ran()
