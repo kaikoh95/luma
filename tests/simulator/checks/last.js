@@ -1,6 +1,7 @@
 // The two checks of step 2 (plan 12, acceptance) that look back over everything before them. All of it is synthetic.
 import {readFileSync} from 'node:fs'
 import {randomUUID} from 'node:crypto'
+import {format} from 'node:util'
 import {compare as sixFacts,limits} from '../../../hub/engine-contract.js'
 import {fixture} from '../fixture.js'
 import {forEngine} from '../fixture-scripts.js'
@@ -18,7 +19,7 @@ const activityOf=store=>entriesOf(store).filter(entry=>entry.type==='activity')
 // The server log is what console.error writes while run() runs.
 async function logged(logs,run){
   const kept=console.error
-  console.error=(...line)=>logs.push(line.join(' '))
+  console.error=(...line)=>logs.push(format(...line))
   try{ return await run() }finally{ console.error=kept }
 }
 
@@ -113,12 +114,22 @@ function held({logs=[],activity=[]}){
 const earlier=()=>[...readFileSync(new URL('../../connector.test.js',import.meta.url),'utf8')
   .matchAll(/^ {2}'([a-z0-9-]+)':'[a-z]+',?$/gm)].map(([,name])=>name).filter(name=>name!==SELF)
 
+// The checks that rightly leave no activity row, each with its reason. The list is closed: any other check that hands
+// in none has lost its rows on the way, and the search over nothing would pass it.
+const NO_ROW=Object.freeze({
+  'mcp-ends-at-the-door':'it follows the imports of two files and builds no world',
+  'registry-complete':'it reads the registry of a built world and makes no call',
+  'tools-come-from-the-registry':'its one call is to a made-up action that no part runs, so nothing happens or is refused'
+})
+
 function lookBack(assert){
   const handed=all(), names=earlier()
   assert.equal(names.length,44,'the table of the runner was not read')
   const wrong=names.filter(name=>!handed.some(one=>one.check===name)).map(name=>name+': left nothing')
   for(const name of names){
     const mine=handed.filter(one=>one.check===name)
+    if(mine.length && !Object.hasOwn(NO_ROW,name) && !mine.some(one=>one.activity?.length))
+      wrong.push(name+': no activity row')
     const found=new Set(mine.flatMap(held))
     wrong.push(...[...found].map(word=>name+': '+word))
   }

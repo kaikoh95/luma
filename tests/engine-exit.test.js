@@ -4,7 +4,9 @@
 //
 // The recorded run takes a quiet Mac on mains power and several hours. It writes proof.json and exit.json:
 //
-//   LUMA_EXIT=record node --test tests/engine-exit.test.js
+//   LUMA_EXIT=record node --test --test-force-exit tests/engine-exit.test.js
+//
+// (A replayed coordinator leaves handles open, so the runner is told to end.)
 //
 // LUMA_EXIT=smoke runs the same way with one attempt and writes only into LUMA_EXIT_OUT (a temporary folder).
 // The measured series are kept there as raw.json, and LUMA_EXIT_RAW=<that file> composes again without measuring.
@@ -16,7 +18,7 @@ import {loadavg,tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {compare,writeRecord} from './simulator/compare.js'
-import {FAULTS,MEASURES,problems} from './simulator/outcome.js'
+import {FAULTS,MEASURES,NAMES,problems} from './simulator/outcome.js'
 import {paths} from './simulator/paths.js'
 import {behaviours} from './simulator/behaviours.js'
 import {fixture} from './simulator/fixture.js'
@@ -34,9 +36,34 @@ const HOUR=3600000
 // The commit that the step was cut from. What is new since then is what the step added.
 const CUT='a0a9ac2783b08a5788f8a643af7d07da6c772463'
 
-// Why each measure that is worse than today's is worse, by the figure's name or by 'case:field' and 'measure:stat'
-// (compare.js). The record is not written while one has no cause.
-const CAUSES={}
+// Why a measure that is worse than today's is worse, under 'case:field' or 'measure:stat' (compare.js). A figure
+// with no line here stops the record from being written, so that each new one is looked at.
+const JOURNAL='The journal keeps every entry of a run: the intent, the reservation, the call, the receipt, each state '+
+  'and the activity row. Today keeps a short turn or job record.'
+const FIELDS={
+  'writes.flushes':'The engine flushes its journal before it acts or answers. Today writes its files with no flush.',
+  'writes.appends':'The engine appends each change of a run to its journal as it happens, and today writes less often.',
+  'write-bytes':JOURNAL,
+  'run-bytes':JOURNAL,
+  cards:'The engine asks on a card before it saves or starts, and between two branches that fit. Today acts or asks '+
+    'in words on the same path.'}
+// The requests in words: the engine finds what it needs by tool, where today has the note in the prompt (Contract Y).
+const IN_WORDS='The engine\'s script looks up the entry and the tool, reads and queries, and then answers, one call '+
+  'each. Today answers in one call with the note in its prompt.'
+const WORDS=Object.fromEntries(['diagram-read-in-words','diagram-read-two-fit-in-words'].flatMap(name=>
+  ['modelCalls.luma','reads','input.transportBytes'].map(field=>[`${name}:${field}`,IN_WORDS])))
+const TIMED='The engine waits for each flush of its journal, given the time of flush.json, and today writes with '+
+  'none. Times end at the stored entry.'
+const POLLED=TIMED+' A machine run also waits for the engine\'s poll, once a second, while today\'s scripted host '+
+  'polls every 10 ms, which favours today.'
+const CAUSES={
+  ...Object.fromEntries(NAMES.flatMap(name=>Object.entries(FIELDS).map(([field,why])=>[`${name}:${field}`,why]))),
+  ...WORDS,
+  'product-files:p50':'The engine is one module for each part, so that each has one owner.'
+}
+// compare.js looks a series up by its whole name, 'luma-added-ms:<case>:<store>:<stat>'.
+for(const name of NAMES) for(const store of ['small','large']) for(const stat of ['p50','p95'])
+  CAUSES[`luma-added-ms:${name}:${store}:${stat}`]=name.startsWith('machine-')?POLLED:TIMED
 
 const read=file=>readFileSync(join(ROOT,file),'utf8')
 const git=(...args)=>execFileSync('git',args,{cwd:ROOT,encoding:'utf8'}).trim()
