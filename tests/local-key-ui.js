@@ -16,6 +16,8 @@ const dir=mkdtempSync(join(tmpdir(),'luma-local-key-')),token=randomBytes(32).to
 const none=async()=>[],secret=()=>randomBytes(32).toString('base64url')
 const codes=new Set(),keys=new Set(),calls=[],opened=[]
 let app,stub,browser,revoked=false
+// Statuses the stub answers next on a path, before it goes on as usual.
+const script=new Map(),traded=[]
 const mint=()=>{const code=secret();codes.add(code);return code}
 const issue=()=>{const key=secret();keys.add(key);return key}
 
@@ -43,10 +45,14 @@ function forward(req,res,path=req.url){
 async function route(req,res){
   const bearer=req.headers.authorization?.replace(/^Bearer /,'')
   if(req.url.startsWith('/v1/')) calls.push({path:req.url,bearer})
+  const next=script.get(req.url)?.shift()
   if(req.url==='/v1/dashboard-key'){
     const {code}=await read(req)
+    traded.push(code)
+    if(next) return answer(res,next,{error:'Scripted.'})
     return codes.delete(code)?answer(res,200,{key:issue()}):answer(res,401,{error:'Unauthorised.'})
   }
+  if(next) return answer(res,next,{error:'Scripted.'})
   if(req.url==='/v1/dashboard-open'){
     opened.push(req.headers.origin)
     return answer(res,200,{ok:true})
@@ -256,6 +262,89 @@ try{
     assert(await page.evaluate(()=>!sessionStorage.getItem('asks')) &&
       !calls.slice(before).some(c=>c.path==='/v1/dashboard-key' || c.bearer),
     'peer.js on a page that is not linked asks local-key.js for no key and sends no request for one')
+    await context.close()
+  }
+  // The other machine refuses the link, and the hub passes its 401 on.
+  const linked='/v1/linked/state'
+  const asked=from=>calls.slice(from).filter(c=>c.path===linked).map(c=>c.bearer)
+  const onLinked=async()=>{
+    // A case that stopped early must not leave answers for the next one.
+    script.clear()
+    const {context,page}=await open()
+    await page.goto(origin+'/#code='+mint())
+    await ready(page)
+    await move(page,'/linked')
+    await page.waitForURL(origin+'/linked')
+    await linkedReady(page)
+    return {context,page}
+  }
+
+  {
+    const {context,page}=await onLinked(),from=calls.length,key=[...keys].at(-1)
+    script.set(linked,[401,409])
+    const home=await page.waitForURL(origin+'/').then(()=>true,()=>false)
+    assert(home,'a 401 of /v1/linked/state that is followed by a 409 leads back to /, and the key stays good')
+    await ready(page)
+    assert(!await again(page).count() && asked(from).length===2 && asked(from).every(bearer=>bearer===key) &&
+      calls.slice(from).some(c=>c.path==='/v1/dashboard-code' && c.bearer===key),
+    'a 401 of /v1/linked/state that is followed by a 409 leads back to /, and the key stays good')
+    await context.close()
+  }
+
+  {
+    const {context,page}=await onLinked(),from=calls.length
+    script.set(linked,[401,401])
+    await again(page).waitFor()
+    assert(asked(from).length===2 && await quiet(page) && page.url()===origin+'/linked',
+      'a 401 of /v1/linked/state that is followed by a second 401 shows the state')
+    await context.close()
+  }
+
+  {
+    const {context,page}=await onLinked()
+    script.set(linked,[409])
+    await page.waitForURL(origin+'/')
+    await ready(page)
+    await page.goBack()
+    await page.waitForTimeout(500)
+    assert(!new URL(page.url()).pathname.startsWith('/linked'),'after a disconnect Back does not return to /linked')
+    await context.close()
+  }
+
+  {
+    const {context,page}=await open()
+    await page.goto(origin+'/')
+    await again(page).waitFor()
+    const code=mint(),from=traded.length
+    script.set('/v1/dashboard-key',[500,500])
+    const began=Date.now()
+    await page.goto(origin+'/overview#code='+code)
+    const loaded=await ready(page).then(()=>true,()=>false)
+    const retried=loaded && Date.now()-began>=2600 && traded.slice(from).join()===[code,code,code].join()
+    const after=traded.length
+    await page.goto(origin+'/activity#code=used-before')
+    await again(page).waitFor()
+    await page.waitForTimeout(3000)
+    assert(retried && traded.length===after+1,'a 500 of dashboard-key is asked again with the same code, and a 401 is final')
+    await context.close()
+  }
+
+  {
+    const {context,page}=await open()
+    await page.goto(origin+'/#code='+mint())
+    await ready(page)
+    const from=calls.length
+    script.set('/v1/linked/forget',[401,409])
+    await page.evaluate(()=>{
+      const button=document.createElement('button')
+      button.dataset.do='link-drop'
+      document.querySelector('main').prepend(button)
+      button.textContent='Forget'
+      button.click()
+    })
+    await page.waitForTimeout(1000)
+    assert(calls.slice(from).filter(c=>c.path==='/v1/linked/forget').length===2 && !await again(page).count(),
+      'the dashboard asks a path under /v1/linked once more before it gives up its key')
     await context.close()
   }
   assert.deepEqual(errors,[])

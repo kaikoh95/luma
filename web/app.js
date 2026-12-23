@@ -325,14 +325,18 @@ function toast(message) {
   toastTimer=setTimeout(()=>$('#toast').hidden=true,3500)
 }
 const readDashboardSnapshot=localReader()
-async function api(path,data,signal,headers) {
+async function api(path,data,signal,headers,again) {
   token=await key()
   if(!token) throw Object.assign(new Error('Open the dashboard again.'),{status:401})
   const res=await fetch('/v1/'+path,{
     signal,method:data?'POST':'GET',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,...headers},
     body:data?JSON.stringify(data):undefined
   })
-  if(res.status===401) lost()
+  if(res.status===401){
+    // A linked path can pass on the other machine's refusal. Ask once more.
+    if(!again && path.startsWith('linked/')) return api(path,data,signal,headers,true)
+    lost()
+  }
   const result=await res.json()
   if(!res.ok) throw Object.assign(new Error(result.error||'Unable to reach Luma.'),{status:res.status})
   return result

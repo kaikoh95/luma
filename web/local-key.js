@@ -22,25 +22,32 @@ const post=(path,body,headers)=>fetch('/v1/'+path,{method:'POST',cache:'no-store
 async function ask(){
   if(app) return (await app.postMessage({}))?.key||null
   if(!code) return null
-  const response=await post('dashboard-key',{code})
-  return response.ok?(await response.json()).key||null:null
+  // Only a 401 says the code is no good. Anything else may have left it unused.
+  for(const wait of [600,2000,0]){
+    const response=await post('dashboard-key',{code}).catch(()=>null)
+    if(response?.ok) return (await response.json()).key||null
+    if(response?.status===401 || !wait) return null
+    await new Promise(done=>setTimeout(done,wait))
+  }
 }
 export async function key(){
   if(dead) return null
-  // A request that never got an answer is asked again. An answer is final.
+  // A request to the app that failed is made again next time.
   found??=ask().catch(error=>{found=undefined;throw error})
   const value=await found
   if(!value) lost()
   return dead?null:value
 }
-export async function go(path){
-  if(app) return location.assign(path)
+// replace keeps the page that is left out of the history.
+export async function go(path,{replace}={}){
+  const load=to=>replace?location.replace(to):location.assign(to)
+  if(app) return load(path)
   const bearer=await key()
   if(!bearer) return
   const response=await post('dashboard-code',{},{Authorization:'Bearer '+bearer})
   if(response.status===401) return lost()
   if(!response.ok) throw new Error('Unable to reach Luma.')
-  location.assign(path+'#code='+(await response.json()).code)
+  load(path+'#code='+(await response.json()).code)
 }
 export function onLost(fn){
   if(dead) fn()

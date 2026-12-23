@@ -237,12 +237,12 @@ function reset() {
   for(const s of ['#modal','#content','#devices','#greeting','#target','#privacy']) $(s).replaceChildren()
   media.prune()
   $('#app').hidden=true
-  if(linked) {void go('/').catch(e=>toast(e.message));return}
+  if(linked) {void go('/',{replace:true}).catch(e=>toast(e.message));return}
   $('#connect').hidden=false
   $('#pair').disabled=false
   $('#app').className=''
 }
-async function api(path,body,signal) {
+async function api(path,body,signal,again) {
   const headers=body?{'Content-Type':'application/json'}:{}
   if(linked){
     const bearer=await key()
@@ -253,6 +253,9 @@ async function api(path,body,signal) {
     signal,headers,body:body?JSON.stringify(body):undefined})
   if(signal?.aborted) throw signal.reason
   if(linked && response.status===401){
+    // It may be the other machine that refused. The link is gone by the next
+    // request, so a good key then gets 409 and a dead one 401 again.
+    if(!again) return api(path,body,signal,true)
     lost()
     throw new Error('Open the dashboard again.')
   }
