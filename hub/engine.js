@@ -168,26 +168,44 @@ export function createEngine({ports,parts}){
       receipt:receipt??'none',route:routeOf(operation.admission?.via),count:1,address:addressOf(address)}
   }
   // Reservations that were settled at their bound, when an unknown run gets its figure after all.
-  const settledBefore=(run,operation)=>journal.after(run,0).filter(e=>e.type==='limit.reserved' && e.operation===operation)
+  const settledBefore=(run,operation,log)=>log.filter(e=>e.type==='limit.reserved' && e.operation===operation
+    && log.findLast(s=>s.type==='limit.settled' && s.reservation===e.reservation)?.bound===true)
     .map(({reservation,actor,parent,runs,dispatches,calls,wallMs,outputBytes,money,raises,asks:asked,drafts,draftBytes,addresses,fetches,webBytes,localMs})=>
       ({reservation,actor,parent,runs,dispatches,calls,wallMs,outputBytes,money,raises,asks:asked,drafts,draftBytes,addresses,fetches,webBytes,localMs}))
   // What was used of each open reservation of the run (Contract L). One that holds only a place used nothing.
   function settle(at,w,run,operationIds,lost=false,extra={}){
+    const log=journal.after(run,0)
     for(const operation of operationIds){
-      const intents=at.intents(operation)
       const open=at.reservations(operation)
-      for(const held of open.length || at.run(run)?.state!=='unknown'?open:settledBefore(run,operation)){
+      for(const held of open.length || at.run(run)?.state!=='unknown'?open:settledBefore(run,operation,log)){
         const {reservation,actor,parent,run:_run,at:since,...bound}=held
         const placeOnly=Object.entries(bound).every(([name,value])=>name==='runs'?value===1:!value)
+        // The reservation of a later attempt counts that attempt's launch alone.
+        const from=log.find(e=>e.type==='limit.reserved' && e.reservation===reservation)?.seq??0
+        const intents=at.intents(operation).filter(i=>i.type!=='launch.intended' || at.launch(i.body.launch.operation).seq>from)
         const count=type=>intents.filter(intent=>intent.type===type).length
         const wallMs=intents.length?clock.now()-intents[0].at:0
-        const used=lost?null:{runs:0,dispatches:placeOnly?0:count('launch.intended'),calls:placeOnly?0:count('call.intended'),
-          wallMs:placeOnly?0:wallMs,outputBytes:0,money:null,raises:bound.raises,asks:bound.asks,drafts:bound.drafts,
+        const {outputBytes,cut}=came(at,w,run,operation,from)
+        const used=(lost || cut) && !placeOnly?null:{runs:0,dispatches:placeOnly?0:count('launch.intended'),
+          calls:placeOnly?0:count('call.intended'),wallMs:placeOnly?0:wallMs,outputBytes:placeOnly?0:outputBytes,money:null,raises:bound.raises,asks:bound.asks,drafts:bound.drafts,
           draftBytes:bound.draftBytes,addresses:bound.addresses,fetches:0,webBytes:0,localMs:bound.localMs && !placeOnly?wallMs:0,
           ...placeOnly?{}:extra}
         w.add(parts.limits.settle(at,reservation,used).entries,{run,operation})
       }
     }
+  }
+  // Contract L: the bytes of the replies and reports of an operation, those of this append with them, and whether a
+  // call of it was cancelled or lost, so that no figure of it is known.
+  function came(at,w,run,operation,from){
+    const calls=(at.run(run)?.calls??[]).map(id=>at.call(id)).filter(call=>call.operation===operation)
+    const launches=(at.run(run)?.launches??[]).map(id=>at.launch(id)).filter(l=>l.operation===operation && l.seq>from)
+    const now=w.entries.filter(e=>e.operation===operation && (e.type==='call.settled' || e.type==='launch.settled'))
+    const texts=new Set([...calls.map(c=>c.settled?.reply),...launches.map(l=>l.settled?.report),
+      ...now.map(e=>e.reply??e.report)].filter(Boolean))
+    const outputBytes=[...texts].reduce((sum,id)=>sum
+      +((w.changes.find(c=>c.table==='texts' && c.id===id)?.value??at.text(id))?.bytes??0),0)
+    const cut=[...calls.map(c=>c.settled?.outcome),...now.map(e=>e.outcome)].some(o=>o==='cancelled' || o==='lost')
+    return {outputBytes,cut}
   }
   // After a step moved: the run's state follows, and a run that is over gives back what it still holds.
   function close(at,w,runId,{reason=null,lost=false,extra}={}){
@@ -717,12 +735,16 @@ export function createEngine({ports,parts}){
   // ------------------------------------------------------------------ the end of a turn
   function usageRows(at,run,operation,entries){
     const settled=new Map(entries.filter(e=>e.type==='call.settled').map(e=>[e.call,e.usage]))
-    return at.run(run).calls.flatMap(call=>{
+    const row=(call,kind,{input,cacheRead,output,reasoning,source})=>
+      ({requester:at.operation(operation).requester,run,call,kind,input,cacheRead,output,reasoning,source,price:'unpriced'})
+    const turns=at.run(run).calls.flatMap(call=>{
       const usage=settled.get(call)??at.call(call).settled?.usage
-      if(!usage) return []
-      const {input,cacheRead,output,reasoning,source}=usage
-      return [{requester:at.operation(operation).requester,run,call,kind:'turn',input,cacheRead,output,reasoning,source,price:'unpriced'}]
+      return usage?[row(call,'turn',usage)]:[]
     })
+    const launch=at.run(run).launches.findLast(id=>at.launch(id).operation===operation)
+    const usage=launch && (entries.find(e=>e.type==='launch.settled')?.usage??at.launch(launch).settled?.usage)
+    const written=usage && journal.after(run,0).some(e=>e.type==='activity' && e.kind==='usage' && e.row.call===launch)
+    return usage && !written?[...turns,row(launch,'provider',usage)]:turns
   }
   // The receipt of the turn's own step: the answer is no effect, so it has no proof.
   function answerReceipt(at,operation,end){
@@ -747,8 +769,11 @@ export function createEngine({ports,parts}){
     w.move(run,step,end.state,end.code)
     w.add(activity.effect(activityRow(at,stored,end.state,w.stepsOf(run).find(s=>s.index===step).receipt?.id)).entries,where)
     for(const row of usageRows(at,run,operation,end.entries)) w.add(activity.usage(row).entries,where)
-    for(const read of w.stepsOf(run).filter(s=>!s.required && s.receipt))
-      w.add(activity.read(activityRow(at,stored,'done',read.receipt.id)).entries,where)
+    // A read of the run has no operation of its own, and its row is what its receipt says. A page wrote its row already.
+    for(const {receipt} of w.stepsOf(run).filter(s=>!s.required && s.receipt))
+      if(!at.operation(receipt.operation))
+        w.add(activity.read(activityRow(at,{requester:stored.requester,action:receipt.action,target:receipt.target,
+          admission:stored.admission},'done',receipt.id)).entries,where)
     if(operation===at.run(run).operation) close(at,w,run,{reason:end.code,lost:end.state==='unknown'})
     else after(at,w,operation,end.code)
   }
@@ -824,8 +849,11 @@ export function createEngine({ports,parts}){
       const attempt=1+at.run(run).launches.filter(id=>at.launch(id).step===step).length
       const approver=checked.needsApprover?approverOf(at,stored):null
       const {machine,provider,model=null,effort=null,mode=null}=input
+      // After a press the launch is held to the route that the card showed.
+      const card=at.answered(operation,['start'])?.pinned.find(p=>p.kind==='route')
       const made=parts.machine.prepare(at,{run,step,operation,launchId:operationId(ports.secret,['launch',run,step,attempt]),attempt,
-        requester:by,rights:checked.rights,choice:{machine,provider,model,effort,mode},goal:input.goal,continuity:null,
+        requester:by,rights:checked.rights,choice:card?{route:card.id,revision:card.revision,effort,mode}
+          :{machine,provider,model,effort,mode},goal:input.goal,continuity:null,
         references:input.references??[],needsApprover:checked.needsApprover,approver})
       if(!made.ok){
         if(made.code==='stale_revision' && !last) return {stale:machine}
@@ -1265,6 +1293,16 @@ export function createEngine({ports,parts}){
     if(failed){
       const where={run,step:failed.index,operation:failed.operation}
       w.add([{type:'continued',by:refOf(by)}],where)
+      // A launch that has reported is never launched again: its step ends from the receipt that is stored.
+      const last=running.launches.map(id=>at.launch(id)).filter(l=>l.step===failed.index).at(-1)
+      const outcome=last?.settled?.receipt.outcome
+      if(outcome==='reported' || outcome==='failed'){
+        w.add(checked.entries.filter(e=>e.type!=='connection'),{run,operation:running.operation})
+        w.move(run,failed.index,'running')
+        w.moveRun(run,'running')
+        ending(at,w,failed.operation,{state:outcome,code:null,reply:null,entries:[],changes:[]})
+        return {after:async()=>{ await acknowledge(last.launch); await answeredByStep(run) }}
+      }
       w.add(checked.entries.filter(e=>e.type!=='connection'),where)
       w.move(run,failed.index,'running')
       w.moveRun(run,'running')

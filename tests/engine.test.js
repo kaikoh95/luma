@@ -1158,6 +1158,109 @@ test('the report that a reconcile finds is acknowledged',async()=>{
   assert.deepEqual(sent,['lookup','acknowledge'])
 })
 
+test('after a press the launch is held to the route that the card showed',async()=>{
+  const w=world()
+  const plain=testGate({d:w.d,operations:w.operations})
+  w.d.set('gate.check',(view,call)=>{
+    const made=plain(view,call)
+    return made.raise?{...made,raise:{...made.raise,pinned:[{kind:'route',id:'route-synthetic',revision:'r1',sha:'sha256:r1'}]}}:made
+  })
+  const prepare=doubles({lib}).parts.machine.prepare
+  let choice=null
+  w.d.set('machine.prepare',(view,request)=>{ choice=request.choice; return prepare(view,request) })
+  await approve(w,await w.start('agent','tasks.run',task))
+  await idle()
+  assert.deepEqual(choice,{route:'route-synthetic',revision:'r1',effort:null,mode:null})
+})
+
+test('a reconcile of a turn settles again only what was settled at its bound',async()=>{
+  const w=proving()
+  w.d.set('turns.run',async RUN=>{
+    await RUN.step({action:'web.read',input:{address:'https://docs.example.test/a'},callId:'use-1',place:0})
+    return hanging()
+  })
+  const started=await ask(w,'app',{wait:0})
+  await idle()
+  const next=await restarted(w)
+  next.d.set('models.kept',()=>({text:'A kept reply.',use:[]}))
+  await next.engine.reconcile({channel:channels.app,requester:app,input:{operation:started.ids.operation}})
+  await idle()
+  const fetched=settledRows(next,started.ids.run).filter(e=>e.used?.fetches===1)
+  assert.equal(fetched.length,1)
+  const again=settledRows(next,started.ids.run).filter(e=>e.reservation===fetched[0].reservation)
+  assert.equal(again.length,1,'the page keeps its figure')
+})
+
+test('a reservation that holds only a place is settled with 0 for an unknown run',async()=>{
+  const w=await launched(async()=>ended('unknown'),'agent')
+  const log=w.journal.after(w.started.ids.run,0)
+  const place=log.find(e=>e.type==='limit.reserved' && e.runs===1)
+  const row=settledRows(w,w.started.ids.run).find(e=>e.reservation===place.reservation)
+  assert.equal(row.bound,false)
+  assert.equal(row.used.dispatches,0)
+})
+
+test('what was used is written: the bytes of a report, a cancelled call at its bound, a row for the launch',async()=>{
+  const w=await launched(async(w,RUN,LAUNCH)=>{
+    const text=RUN.text('x'.repeat(500),RUN.requester.author)
+    await RUN.record(()=>({entries:[{...settled(w,LAUNCH,'reported',text.id),report:text.id,
+      usage:{input:1,cacheRead:0,cacheWrite:0,output:2,reasoning:0,source:'provider'}}],changes:[text.change]}),{claim:true})
+    return ended('reported')
+  })
+  assert.equal(settledRows(w,w.started.ids.run)[0].used.outputBytes,500)
+  const rows=activityRows(w,w.started.ids.run,'usage')
+  assert.deepEqual(rows.map(row=>[row.kind,row.call,row.output]),[['provider',w.launches[0].operation,2]])
+
+  const cut=world()
+  cut.d.set('turns.run',async(RUN,spec)=>({...ended('stopped'),entries:[{type:'call.settled',run:RUN.id,call:spec.call,
+    outcome:'cancelled',kept:false,usage:noUsage,reply:null,partial:true}]}))
+  const result=await ask(cut)
+  await idle()
+  assert.equal(settledRows(cut,result.ids.run)[0].used,null)
+})
+
+test('a turn\'s read stands in the activity under its own action and target',async()=>{
+  const w=asking(async RUN=>{
+    await RUN.step({action:'notes.read',input:{note:noteId},callId:'use-1',place:0})
+    return answered()
+  })
+  const result=await ask(w)
+  await idle()
+  assert.deepEqual(activityRows(w,result.ids.run,'read').map(row=>[row.action,row.target]),[['notes.read',noteId]])
+})
+
+test('a launch that has reported is not launched again by a continue',async()=>{
+  for(const outcome of ['reported','failed']){
+    const w=await launched(async(w,RUN,LAUNCH)=>{
+      const text=RUN.text('All counted.',RUN.requester.author)
+      await RUN.record(()=>({entries:[settled(w,LAUNCH,outcome,text.id)],changes:[text.change]}),{claim:true})
+      return ended('unavailable','coordinator_offline')
+    })
+    const sent=machineSays(w,'none')
+    await w.engine.continue({channel:channels.app,requester:app,input:{operation:w.started.ids.operation}})
+    await idle()
+    assert.equal(w.launches.length,1,outcome)
+    assert.equal(w.run().state,outcome)
+    assert.deepEqual(sent,['acknowledge'])
+    assert.deepEqual(w.view.running(null),[])
+  }
+})
+
+test('the figures of a second attempt count that attempt\'s launch alone',async()=>{
+  let n=0
+  const w=await launched(async()=>++n===1?ended('blocked','machine_offline'):ended('reported'))
+  const plain=testGate({d:w.d,operations:w.operations})
+  w.d.set('gate.check',(view,call)=>{
+    if(call.entry!=='continue' || call.point!=='admit') return plain(view,call)
+    const stored=view.operation(call.operation)
+    return {...plain(view,call),entries:[{type:'limit.reserved',actor:contract.actorKey(stored.requester),reservation:'resv_again',
+      parent:null,...contract.asks.dispatch,runs:1}]}
+  })
+  await w.engine.continue({channel:channels.app,requester:app,input:{operation:w.started.ids.operation}})
+  await idle()
+  assert.equal(settledRows(w,w.started.ids.run).find(e=>e.reservation==='resv_again').used.dispatches,1)
+})
+
 test('an unknown run holds no place',async()=>{
   const w=launching(async()=>ended('unknown'))
   const result=await w.start('agent','tasks.run',task)
