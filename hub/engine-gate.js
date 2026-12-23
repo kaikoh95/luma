@@ -405,18 +405,19 @@ export function createGate(parts){
   }
 
   // Such a step gives way to a later step of its run that asks for the same. A workflow's own steps replace none.
-  function replaced(view,runId,step,steps){
-    if(view.run(runId).kind==='workflow' || !step.operation) return false
+  function replacement(view,runId,step,steps){
+    if(view.run(runId).kind==='workflow' || !step.operation) return null
     // A read step has an ID and no stored operation.
     const own=view.operation(step.operation)
-    return !!own && hadNone(view,own) && steps.some(later=>{
+    if(!own || !hadNone(view,own)) return null
+    return steps.findLast(later=>{
       const asked=later.index>step.index && later.operation && view.operation(later.operation)
       return asked && asked.action===own.action && asked.digest===own.digest
-    })
+    })??null
   }
   const liveSteps=(view,runId)=>{
     const steps=view.steps(runId)
-    return steps.filter(step=>!replaced(view,runId,step,steps))
+    return steps.filter(step=>!replacement(view,runId,step,steps))
   }
 
   // No replay within a turn: the newest operation of this turn that asked for the same and may have had its effect.
@@ -682,15 +683,17 @@ export function createGate(parts){
 
   // The owner's continue of a blocked dispatch: the reservation of the next attempt and, where one is owed, its card.
   function attempt(view,stored){
-    const run=view.run(stored.run), steps=view.steps(stored.run), live=liveSteps(view,stored.run)
+    const run=view.run(stored.run), steps=view.steps(stored.run)
     if(run.kind==='turn' && !turnEnded(steps)) return {}
-    // A workflow or a turn names no dispatch of its own: it is the newest one that is stalled. One that is named and
-    // was replaced gives way to the later one.
-    const named=steps.find(found=>found.index===(stored.action==='tasks.run'?stored.step??0:0))
-    const step=stored.action==='automations.run' || stored.action==='luma.ask' || (named && !live.includes(named))
-      ? live.findLast(stalled)
+    // A workflow takes the step at which its run ended, and a turn its newest blocked dispatch, whichever operation is
+    // named. A machine run takes the step of the named operation and no other, or the one that replaced it.
+    let step
+    if(run.kind==='workflow' || run.kind==='turn') step=liveSteps(view,stored.run).findLast(stalled)
+    else{
       // A continue may name the operation of a step beside the dispatch: the run's own step is the dispatch then.
-      : named
+      const named=steps.find(found=>found.index===(stored.action==='tasks.run'?stored.step??0:0))
+      step=named && (replacement(view,stored.run,named,steps)??named)
+    }
     if(!step || !stalled(step)) return {}
     const dispatch=view.operation(step.operation??stored.operation)
     if(reported(view,run,step)){

@@ -1796,3 +1796,41 @@ test('a step whose operation the journal does not hold is replaced by none',asyn
   const next=await check(w,resumed(w,seeded.operation))
   assert.equal(next.ok,true,JSON.stringify(next))
 })
+
+// A machine run and the tasks that its agent dispatched over the bridge, each ending blocked.
+async function machineRun(requester,goals){
+  const w=world(), c=call(w,{requester,...task()}), r=await admit(w,c)
+  const run={run:c.run,requester}, made=[]
+  for(const [at,goal] of goals.entries()){
+    const index=at+1, key=KEY2.slice(0,-1)+index
+    const b=bridge(w,run,{...task({input:{...task().input,goal}}),origin:['bridge',c.run,'op_launch',key],key})
+    const got=await check(w,b)
+    assert.equal(got.ok,true,JSON.stringify(got))
+    await write(w,[...got.entries.map(e=>({...head(b,got),step:index,...e})),stepOpened(b,got,'tasks.run',index),
+      {type:'state',...head(b,got),of:index,from:'running',to:'blocked',reason:'machine_offline'}],got.changes)
+    made.push(got.operation)
+  }
+  const own=to=>write(w,[{type:'state',...head(c,r),of:0,from:'running',to,reason:to==='done'?null:'machine_offline'},
+    {type:'state',...head(c,r),of:'run',from:'running',to:'blocked',reason:'machine_offline'}])
+  const next=async named=>{
+    const got=await check(w,resumed(w,named))
+    assert.equal(got.ok,true,JSON.stringify(got))
+    return reserved(got).filter(e=>e.dispatches).map(e=>e.operation)
+  }
+  return {own:r.operation,made,end:own,next}
+}
+
+test('a machine run\'s continue takes the dispatch that it names, and no other',async()=>{
+  for(const requester of [OWNER,AGENT]) for(const [state,takes] of [['blocked',true],['done',false]]){
+    const m=await machineRun(requester,['A second thing.'])
+    await m.end(state)
+    assert.deepEqual(await m.next(m.own),takes?[m.own]:[],requester.kind+' '+state)
+    assert.deepEqual(await m.next(m.made[0]),[m.made[0]],requester.kind+' '+state+' named over the bridge')
+  }
+})
+
+test('in a machine run a replaced dispatch gives way to the one that replaced it, not to the newest',async()=>{
+  const m=await machineRun(OWNER,['A second thing.','A second thing.','A third thing.'])
+  await m.end('done')
+  assert.deepEqual(await m.next(m.made[0]),[m.made[1]])
+})
