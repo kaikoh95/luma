@@ -2,7 +2,7 @@
 // isolation's to say, and everything it may not read, or that is not there, gets one and the same answer.
 import {canonical} from './engine-identity.js'
 import {item as todayItem} from './note-item.js'
-import {isReference,referenceKinds,cutTitle} from '../web/references.js'
+import {isReference,referenceKinds,cutTitle,noteName} from '../web/references.js'
 
 const tables={note:'notes',draft:'drafts',media:'media',universe:'universes','universe-entry':'universes',
   automation:'automations',chat:'chats',file:'files',schedule:'schedules',goal:'goals'}
@@ -46,6 +46,11 @@ const textOf=({row,diagram})=>{
   return body.text??body.content??''
 }
 
+const timeOf=body=>{
+  const at=body.updatedAt??body.createdAt
+  return (typeof at==='number'?at:Date.parse(at))||0
+}
+
 export function createReferences({products,isolation,readers,more={}}){
   const readable=(view,requester,row)=>!!row && isolation.mayRead(view,requester,row,readers)===true
   // A found thing is a row, and for a diagram also the diagram that the row holds.
@@ -55,6 +60,11 @@ export function createReferences({products,isolation,readers,more={}}){
     return view.rows(tables[kind]).filter(row=>row.kind===kind).map(row=>({kind,row}))
   }
   const idOf=thing=>thing.diagram?.id??thing.row.id
+  // A note without a title of its own is named as today's marker names it.
+  const rowTitle=(view,row)=>row.title??(row.kind!=='note'?null
+    :noteName(row.body.text,(row.body.files??[]).map(id=>view.row('media',id))
+      .find(file=>file && file.status!=='deleted')?.body.name))
+  const titleOf=(view,{row,diagram})=>diagram?diagram.title:rowTitle(view,row)
 
   function byId(view,kind,id){
     // An entry of one ID can stand in more than one Universe, so both are looked up in the rows.
@@ -68,7 +78,7 @@ export function createReferences({products,isolation,readers,more={}}){
   // body is that of the revision that was found. Title and authors are those of the present row.
   function hit(view,thing,{body=thing.row.body,revision=thing.row.revision,sub=null,line=null}={}){
     const {kind,row,diagram}=thing
-    const title=diagram?diagram.title:row.title
+    const title=titleOf(view,thing)
     const universe=row.universe==='none'?null:row.universe
     return {reference:{v:1,kind,workspace:row.workspace,id:idOf(thing),universe,revision,sub,
       label:title==null?null:Array.from(title).slice(0,200).join('')},
@@ -139,9 +149,13 @@ export function createReferences({products,isolation,readers,more={}}){
       }
       return missing()
     }
-    const named=list.filter(thing=>cutTitle(thing.diagram?.title??thing.row.title)===label ||
+    // A name that today's marker made is cut already, and can end in the space of that cut.
+    const cut=(title,made)=>made?title:cutTitle(title)
+    // The cut can leave white space at the end of a name, which toToday trims and today's picker keeps.
+    const same=name=>name.trimEnd()===label?.trimEnd()
+    const named=list.filter(thing=>same(cut(titleOf(view,thing),!thing.diagram && thing.row.title===null)) ||
       // Today's picker names a diagram by its note and its place in it.
-      thing.diagram && cutTitle(thing.row.title)+' · Diagram '+(thing.index+1)===label)
+      thing.diagram && same(cut(rowTitle(view,thing.row),thing.row.title===null)+' · Diagram '+(thing.index+1)))
     return named.length?ambiguous(view,named):missing()
   }
 
@@ -149,18 +163,20 @@ export function createReferences({products,isolation,readers,more={}}){
     const from=cursor===null?0:Number(/^r1\.(\d{1,9})$/.exec(cursor)?.[1]??NaN)
     if(Number.isNaN(from)) throw refused()
     const words=wordsOf(query)
-    if(!words.length) return {items:[],cursor:null}
     // A Universe row is its own Universe.
     const within=({kind,row})=>!universes || kind!=='universe' && kind!=='universe-entry' ||
       universes.includes(kind==='universe'?row.id:row.universe)
-    const fits=rowKinds.filter(kind=>kinds.includes(kind)).flatMap(kind=>things(view,kind))
+    const byIdentity=(a,b)=>idOf(a.thing)<idOf(b.thing)?-1:idOf(a.thing)>idOf(b.thing)?1:0
+    const readableThings=rowKinds.filter(kind=>kinds.includes(kind)).flatMap(kind=>things(view,kind))
       .filter(thing=>within(thing) && readable(view,requester,thing.row))
-      .map(thing=>{
-        const text=textOf(thing),held=((thing.diagram?.title??thing.row.title??'')+'\n'+text).toLowerCase()
+    // A query without a word narrows by title alone and lists the newest first, so that a picker shows something at once.
+    const fits=words.length
+      ?readableThings.map(thing=>{
+        const text=textOf(thing),held=((titleOf(view,thing)??'')+'\n'+text).toLowerCase()
         return {thing,text,score:words.filter(word=>held.includes(word)).length}
-      })
-      .filter(one=>one.score)
-      .sort((a,b)=>b.score-a.score || (idOf(a.thing)<idOf(b.thing)?-1:idOf(a.thing)>idOf(b.thing)?1:0))
+      }).filter(one=>one.score).sort((a,b)=>b.score-a.score || byIdentity(a,b))
+      :readableThings.filter(thing=>(titleOf(view,thing)??'').toLowerCase().includes(query.toLowerCase()))
+        .map(thing=>({thing,time:timeOf(thing.row.body)})).sort((a,b)=>b.time-a.time || byIdentity(a,b))
     const added=rowless.filter(kind=>kinds.includes(kind) && more[kind]).flatMap(kind=>{
       const all=[]
       let next=null
@@ -172,7 +188,7 @@ export function createReferences({products,isolation,readers,more={}}){
       return all
     })
     const size=Math.min(limit,pageSize),end=from+size
-    const items=fits.slice(from,end).map(({thing,text})=>hit(view,thing,{line:excerpt(text,words)}))
+    const items=fits.slice(from,end).map(({thing,text})=>hit(view,thing,{line:words.length?excerpt(text,words):null}))
     items.push(...added.slice(Math.max(0,from-fits.length),Math.max(0,end-fits.length)))
     return {items,cursor:end<fits.length+added.length?'r1.'+(from+items.length):null}
   }

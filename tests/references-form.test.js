@@ -195,3 +195,20 @@ test('a name that begins with @ keeps it through its old marker',()=>{
   for(const marker of ['@Note[@Sam plan]','@Note[@Sam plan;v='+version+']','@Chat[@Sam plan]'])
     assert.equal(parse(marker)[0].reference.label,'@Sam plan',marker)
 })
+
+test('format cuts the label where the text would pass 1,200 characters, and never an ID',()=>{
+  const long='i'.repeat(128)
+  for(const label of ['['.repeat(200),'😀'.repeat(200),'a'.repeat(200)]){
+    const whole=ref({workspace:long,id:long,universe:long,sub:'s'.repeat(128),label})
+    const written=format(whole)
+    assert(written.length<=1200)
+    const [{reference}]=parse(written)
+    assert.deepEqual({...reference,label:null},{...whole,label:null})
+    assert(label.startsWith(reference.label))
+    // Nothing is cut that would have fitted.
+    if(reference.label!==label){
+      const one=Array.from(label)[0]
+      assert(written.length+(one==='['?2:one.length)>1200)
+    }
+  }
+})

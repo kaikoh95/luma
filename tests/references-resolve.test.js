@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createReferences,doorEntries} from '../hub/references.js'
-import {parse,format} from '../web/references.js'
+import {parse,format,toToday} from '../web/references.js'
 import {createIsolation} from '../hub/engine-isolation.js'
 import {canonical} from '../hub/engine-identity.js'
 import {item as todayItem} from '../hub/note-item.js'
@@ -159,7 +159,7 @@ test('search gives pages of at most 25 with marks for version, archive state and
   assert.equal(w.search({query:'harbour',limit:2}).items.length,2)
   assert.deepEqual(w.search({query:'harbour',kinds:['universe-entry']}).items.map(h=>h.reference.id),[uuid(1)])
   assert.deepEqual(w.search({query:'harbour',kinds:['universe-entry'],universes:['u-2']}).items,[])
-  assert.deepEqual(w.search({query:'of'}),{items:[],cursor:null})
+  assert.deepEqual(w.search({query:'of'}),{items:[],cursor:null},'no title holds it')
   assert.throws(()=>w.search({query:'harbour',cursor:'p1.3'}),{code:'invalid_input'})
   assert.equal(w.search({query:'Harbour 7'}).items.find(h=>h.reference.id==='n-07').line,'the harbour report 7')
 })
@@ -198,19 +198,51 @@ test('machine, tool and beam answer through more, with the host as one more argu
   assert.equal(seen[1][3],given.host)
 })
 
-test('a note whose name begins with @ is found by its own marker and no other note is',()=>{
-  const w=world([note('n-1','@Sam plan','a'),note('n-2','Sam plan','b')])
+test('the old marker of a note whose name begins with @ finds that note, and the marker of the name without the @ does not',()=>{
+  const w=world([note('n-1','@Sam plan','a'),note('n-2','Sam notes','b')])
   assert.deepEqual(w.resolve(old('@Note[@Sam plan]')).candidates.map(c=>c.reference.id),['n-1'])
+  assert.equal(w.resolve(old('@Note[Sam plan]')).state,'not_found')
 })
 
-test('a note without a title, as the import brings it, resolves by ID and by version and is found by its text',()=>{
+test('a note whose title is null resolves by ID and by version, is found by its text and never by the word null, and has today\'s name as its title and its label',()=>{
   const was='w'.repeat(43)
-  const w=world([note('n-1',null,'Atlas\nharbour',{},{files:[],was})])
+  // A row in the form of the import: no title, its files by ID.
+  const imported=(id,text,more={})=>note(id,null,text,{},{files:[],was,...more})
+  const file=row('media','m-1','Scan [1].pdf',{type:'application/pdf',name:'Scan [1].pdf',transcript:null,note:'n-2',anchor:null,
+    was:{id:'m-1',name:'Scan [1].pdf'}})
+  const w=world([imported('n-1','  Atlas @Note[Harbour] for @Universe['+uuid(1)+';Release%20plan;Projects] \nbody text'),
+    imported('n-2','',{files:['m-1'],was:'v'.repeat(43)}),imported('n-3','',{was:'u'.repeat(43)}),
+    imported('n-4','x'.repeat(45)+' tail',{was:'t'.repeat(43)}),file,
+    note('n-5',null,'```luma-diagram\n```',{},{diagrams:[{id:'d-1',title:'Flow'}]})])
+  const name='Atlas @Harbour for @Release plan · Projects'
   const found=w.resolve(ref('note','n-1'))
-  assert.deepEqual([found.state,found.item.title,found.item.reference.label],['ok',null,null])
+  assert.deepEqual([found.state,found.item.title,found.item.reference.label],['ok',name,name])
   assert.deepEqual(w.resolve(old('@Note[Atlas;v='+was+']')).item,found.item)
-  assert.deepEqual(w.search({query:'harbour'}).items.map(h=>h.reference.id),['n-1'])
+  assert.deepEqual(w.resolve(old('@Note['+name+']')).candidates,[found.item])
+  assert.equal(w.resolve(ref('note','n-2')).item.title,'Scan (1).pdf')
+  assert.equal(w.resolve(ref('note','n-3')).item.title,'Untitled note')
+  assert.equal(w.resolve(old('@Note[Untitled note]')).candidates[0].reference.id,'n-3')
+  // Today's marker keeps the space that its cut can leave at the end.
+  assert.equal(w.resolve(old('@Note['+'x'.repeat(45)+' ]')).candidates[0].reference.id,'n-4')
+  assert.equal(w.resolve(old('@Diagram[Diagram · Diagram 1]')).candidates[0].reference.id,'d-1')
+  assert.deepEqual(w.search({query:'body'}).items.map(h=>[h.reference.id,h.title]),[['n-1',name]])
+  assert.deepEqual(w.search({query:'untitled'}).items.map(h=>h.reference.id),['n-3'])
   assert.deepEqual(w.search({query:'null'}).items,[])
+})
+
+test('an empty query lists the newest readable items, and a query of two letters those whose title holds it',()=>{
+  const at=day=>({updatedAt:'2026-01-'+String(day).padStart(2,'0')})
+  const rows=Array.from({length:27},(_,i)=>note('n-'+String(i).padStart(2,'0'),'Plan '+i,'ab text',{},at(i+1)))
+  rows.push(note('q-1','Zephyr Qx','nothing',{},at(30)),note('q-2','Other','qx only in the text',{},at(31)),
+    note('gone','Qx gone','a',{status:'deleted'},at(31)))
+  const w=world(rows)
+  const first=w.search({query:''})
+  assert.deepEqual([first.items.length,first.cursor],[25,'r1.25'])
+  assert.deepEqual(first.items.slice(0,3).map(h=>h.reference.id),['q-2','q-1','n-26'])
+  const rest=w.search({query:'',cursor:first.cursor})
+  assert.deepEqual([rest.items.length,rest.cursor,rest.items.at(-1).reference.id],[4,null,'n-00'])
+  for(const query of ['qx','QX']) assert.deepEqual(w.search({query}).items.map(h=>[h.reference.id,h.line]),[['q-1',null]],query)
+  assert.deepEqual(w.search({query:'',kinds:['chat']}),{items:[],cursor:null})
 })
 
 test('the door entry references.resolve gives the body only where body is true, and for ok and older alone',async()=>{
@@ -238,4 +270,21 @@ test('a reference with workspace null resolves like one that names the workspace
   assert.deepEqual(w.resolve(ref('note','n-2',{workspace:null})),none)
   assert.deepEqual(w.resolve(ref('note','n-1',{workspace:'ws-2'})),none)
   assert.deepEqual(w.resolve(old('@Note[Plan]')).candidates.map(c=>c.reference.id),['n-1'])
+})
+
+test('an untitled note whose cut name ends in a space is found by the marker that toToday writes from its HIT and by the marker of today\'s picker',()=>{
+  const w=world([note('n-1',null,'x'.repeat(45)+' and more words',{},{files:[]})])
+  const {item}=w.resolve(ref('note','n-1'))
+  assert.equal(item.title,'x'.repeat(45)+' ')
+  // A HIT pins the revision it found, which the old form cannot say. A write-back writes the newest.
+  for(const marker of [toToday({...item.reference,revision:null},item),'@Note['+item.title+']'])
+    assert.deepEqual(w.resolve(old(marker)).candidates,[item],marker)
+})
+
+test('the name of an untitled note without text is that of its first file that is not deleted',()=>{
+  const file=(id,name,more={})=>row('media',id,name,{type:'application/pdf',name,transcript:null,note:'n-1'},more)
+  const w=world([note('n-1',null,'',{},{files:['m-1','m-2']}),file('m-1','Deleted.pdf',{status:'deleted'}),file('m-2','Live.pdf')])
+  assert.equal(w.resolve(ref('note','n-1')).item.title,'Live.pdf')
+  assert.equal(w.resolve(old('@Note[Live.pdf]')).candidates[0].reference.id,'n-1')
+  assert.equal(w.resolve(old('@Note[Deleted.pdf]')).state,'not_found')
 })
