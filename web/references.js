@@ -289,6 +289,8 @@ export async function inspectReference(match,references=workspaceReferences){
 export const referenceKinds=Object.freeze(['note','draft','media','universe','universe-entry','automation','chat','file',
   'schedule','goal','diagram','machine','tool','beam'])
 export const cutTitle=headline
+// What the rest of web/workflows.js still uses of the moved code.
+export {byRevision,token,diagramDevices,activeTokens,referenceDestination}
 const fields=['v','kind','workspace','id','universe','revision','sub','label']
 const opaque=/^[A-Za-z0-9._:-]{1,128}$/
 const hashed=/^version:[A-Za-z0-9_-]{43}$/
@@ -340,7 +342,9 @@ const wordKinds={Workflow:'automation',Goal:'goal',Schedule:'schedule',Note:'not
 const blank={v:1,workspace:null,id:null,universe:null,revision:null,sub:null}
 
 function readMarker(match){
-  const reference={...blank,kind:wordKinds[match[1]],label:referenceLabel(match).slice(1)}
+  // The name as the marker holds it. referenceLabel drops an @ that a note's name begins with, for show.
+  const name=match[1]==='Note'?match[2].replace(revisionSuffix,''):match[2]
+  const reference={...blank,kind:wordKinds[match[1]],label:name}
   const revision=match[1]==='Note' && revisionSuffix.exec(match[2])?.[1]
   if(revision) reference.revision='version:'+revision
   return reference

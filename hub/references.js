@@ -71,7 +71,7 @@ export function createReferences({products,isolation,readers,more={}}){
     const title=diagram?diagram.title:row.title
     const universe=row.universe==='none'?null:row.universe
     return {reference:{v:1,kind,workspace:row.workspace,id:idOf(thing),universe,revision,sub,
-      label:Array.from(title).slice(0,200).join('')},
+      label:title==null?null:Array.from(title).slice(0,200).join('')},
       title,line,bytes:Buffer.byteLength(canonical(body)),newest:row.revision,author:row.author,draftedBy:row.draftedBy,
       at:body.updatedAt??body.createdAt??null,archived:body.archived===true,
       published:kind==='note' && (!!body.published || body.was!==undefined && !body.draft),
@@ -124,7 +124,7 @@ export function createReferences({products,isolation,readers,more={}}){
     if(!isReference(reference)) return missing()
     const {kind,id,workspace,universe,label}=reference
     if(rowless.includes(kind)) return more[kind]?more[kind].resolve(view,requester,reference):missing()
-    const mine=thing=>readable(view,requester,thing.row) && (workspace===null || thing.row.workspace===workspace)
+    const mine=thing=>readable(view,requester,thing.row) && thing.row.workspace===(workspace??requester.workspace)
     if(id!==null){
       const list=byId(view,kind,id).filter(thing=>mine(thing) && (universe===null || thing.row.universe===universe))
       if(list.length>1) return ambiguous(view,list)
@@ -156,7 +156,7 @@ export function createReferences({products,isolation,readers,more={}}){
     const fits=rowKinds.filter(kind=>kinds.includes(kind)).flatMap(kind=>things(view,kind))
       .filter(thing=>within(thing) && readable(view,requester,thing.row))
       .map(thing=>{
-        const text=textOf(thing),held=((thing.diagram?.title??thing.row.title)+'\n'+text).toLowerCase()
+        const text=textOf(thing),held=((thing.diagram?.title??thing.row.title??'')+'\n'+text).toLowerCase()
         return {thing,text,score:words.filter(word=>held.includes(word)).length}
       })
       .filter(one=>one.score)
@@ -194,8 +194,11 @@ export function doorEntries({more={}}={}){
   return {
     'references.resolve':entry(given=>{
       const {input,view,requester}=given
-      if(!only(input,['reference']) || !isReference(input.reference)) throw refused()
-      return over(given).resolve(view,requester,input.reference)
+      if(!only(input,['reference','body']) || !isReference(input.reference) ||
+        !(input.body===undefined || typeof input.body==='boolean')) throw refused()
+      // A chip or a card wants a title, not a whole note.
+      const {body,...answer}=over(given).resolve(view,requester,input.reference)
+      return input.body && body!==undefined?{...answer,body}:answer
     }),
     'references.search':entry(given=>{
       const {input,view,requester}=given

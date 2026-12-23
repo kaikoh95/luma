@@ -197,3 +197,45 @@ test('machine, tool and beam answer through more, with the host as one more argu
   assert.equal(found.items.length,1)
   assert.equal(seen[1][3],given.host)
 })
+
+test('a note whose name begins with @ is found by its own marker and no other note is',()=>{
+  const w=world([note('n-1','@Sam plan','a'),note('n-2','Sam plan','b')])
+  assert.deepEqual(w.resolve(old('@Note[@Sam plan]')).candidates.map(c=>c.reference.id),['n-1'])
+})
+
+test('a note without a title, as the import brings it, resolves by ID and by version and is found by its text',()=>{
+  const was='w'.repeat(43)
+  const w=world([note('n-1',null,'Atlas\nharbour',{},{files:[],was})])
+  const found=w.resolve(ref('note','n-1'))
+  assert.deepEqual([found.state,found.item.title,found.item.reference.label],['ok',null,null])
+  assert.deepEqual(w.resolve(old('@Note[Atlas;v='+was+']')).item,found.item)
+  assert.deepEqual(w.search({query:'harbour'}).items.map(h=>h.reference.id),['n-1'])
+  assert.deepEqual(w.search({query:'null'}).items,[])
+})
+
+test('the door entry references.resolve gives the body only where body is true, and for ok and older alone',async()=>{
+  const w=world([note('n-1','Plan','two',{revision:2})],{'n-1':{1:{text:'one',diagrams:[],published:null}}})
+  const given={view:w.view,products:w.products,requester:owner,
+    host:{machine:'machine-1',parts:{isolation:createIsolation({access:w.access})}}}
+  const run=input=>doorEntries()['references.resolve'].run({...given,input})
+  for(const revision of [null,1]){
+    const reference=ref('note','n-1',{revision})
+    assert.equal((await run({reference,body:true})).body.text,revision?'one':'two')
+    for(const input of [{reference},{reference,body:false}]) assert.equal(Object.hasOwn(await run(input),'body'),false)
+  }
+  for(const reference of [ref('note','none'),old('@Note[Plan]')])
+    assert.equal(Object.hasOwn(await run({reference,body:true}),'body'),false)
+  for(const body of [1,'true',null])
+    await assert.rejects(async()=>run({reference:ref('note','n-1'),body}),{code:'invalid_input',status:400})
+})
+
+test('a reference with workspace null resolves like one that names the workspace of the requester, and one that names another is not_found',()=>{
+  const w=world([note('n-1','Plan','a'),note('n-2','Plan','b',{workspace:'ws-2'})])
+  const card=ref('note','n-1',{workspace:null,label:null})
+  assert.deepEqual(w.resolve(card),w.resolve(ref('note','n-1')))
+  assert.equal(w.resolve(card).state,'ok')
+  const none={state:'not_found',item:null,candidates:[]}
+  assert.deepEqual(w.resolve(ref('note','n-2',{workspace:null})),none)
+  assert.deepEqual(w.resolve(ref('note','n-1',{workspace:'ws-2'})),none)
+  assert.deepEqual(w.resolve(old('@Note[Plan]')).candidates.map(c=>c.reference.id),['n-1'])
+})

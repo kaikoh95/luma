@@ -183,3 +183,15 @@ if(a.expandReferences!==b.expandReferences || a.referenceSource!==b.referenceSou
   const result=run(['--test','--test-timeout=40000','tests/references.test.js','tests/workflows.test.js'])
   assert.equal(result.status,0,result.stdout+result.stderr)
 })
+
+test('web/references.js exports what the rest of web/workflows.js needs of it: markerTools, byRevision, token, diagramDevices, activeTokens and referenceDestination',async()=>{
+  const moved=await import('../web/references.js')
+  for(const name of ['markerTools','byRevision','token','diagramDevices','activeTokens','referenceDestination'])
+    assert.equal(typeof moved[name],'function',name)
+})
+
+test('a name that begins with @ keeps it through its old marker',()=>{
+  assert.equal(toToday(ref(),{title:'@Sam plan'}),'@Note[@Sam plan]')
+  for(const marker of ['@Note[@Sam plan]','@Note[@Sam plan;v='+version+']','@Chat[@Sam plan]'])
+    assert.equal(parse(marker)[0].reference.label,'@Sam plan',marker)
+})
