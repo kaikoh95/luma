@@ -152,7 +152,7 @@ export function createReferences({products,isolation,readers,more={}}){
     // A name that today's marker made is cut already, and can end in the space of that cut.
     const cut=(title,made)=>made?title:cutTitle(title)
     // The cut can leave white space at the end of a name, which toToday trims and today's picker keeps.
-    const same=name=>name.trimEnd()===label?.trimEnd()
+    const same=name=>name!==null && name.trimEnd()===label?.trimEnd()
     const named=list.filter(thing=>same(cut(titleOf(view,thing),!thing.diagram && thing.row.title===null)) ||
       // Today's picker names a diagram by its note and its place in it.
       thing.diagram && same(cut(rowTitle(view,thing.row),thing.row.title===null)+' · Diagram '+(thing.index+1)))
