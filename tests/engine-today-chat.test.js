@@ -156,6 +156,11 @@ test('the real clock leaves out what the script waited and what learning took',a
     assert.ok(added<1500,name+' '+route+' says '+Math.round(added)+' ms added')
     if(name==='greeting') assert.ok(model>=390 && model<700,route+' says '+Math.round(model)+' ms with the model')
   }
+  // A person's wait starts where the card was stored, not where the client's poll first saw it.
+  const asked=await run('lost-save-reply',{clock:'real'})
+  const [card]=asked.step('card')
+  assert.ok(card.stored<=card.seen && card.seen<=card.pressed,'the wait does not start at the stored card')
+  assert.ok(asked.outcome.ms.added>=0 && asked.outcome.ms.added<1500)
   const restart=await run('lost-turn-restart',{clock:'real'})
   assert.equal(restart.outcome.ms,'not-timed')
   assert.ok(restart.outcome.not.some(row=>row.what==='ms' && /resume-ms/.test(row.why)))

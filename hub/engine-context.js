@@ -66,6 +66,9 @@ const narrow=(held,only)=>only==='none'?held:held==='none'?[...only]:held.filter
 const restrictionOf=(view,item)=>item.universe==='none'?item.restrictedTo
   :narrow(item.restrictedTo,view.row('universes',item.universe)?.restrictedTo??'none')
 
+// Who a reader is told wrote a row. What a connection drafted stays its text after the owner saved it.
+const authorOf=row=>row.draftedBy??row.author
+
 const learnsNothingFrom=author=>author?.kind==='connection' || author?.kind==='external'
 const quote=(kind,author,source,value)=>JSON.stringify({kind,author,source,value})
 const words=value=>value.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)??[]
@@ -78,7 +81,7 @@ export function createContext({isolation,access,registry,products,clock}){
     const key=cacheKey(requester,route,item)
     let held=quoted.get(key)
     if(held===undefined){
-      held=quote(item.kind,item.author,{kind:item.kind,id:item.id,revision:item.revision,sha:sha(item.body)},quotedBody(item))
+      held=quote(item.kind,authorOf(item),{kind:item.kind,id:item.id,revision:item.revision,sha:sha(item.body)},quotedBody(item))
       if(quoted.size>=cacheSize) quoted.clear()
       quoted.set(key,held)
     }
@@ -93,12 +96,12 @@ export function createContext({isolation,access,registry,products,clock}){
     const universes=(view.rows('universes')??[]).filter(row=>row.kind==='universe' && row.body.guidance)
       .sort((a,b)=>a.id<b.id?-1:1)
     for(const row of universes){
-      const reason=!mayRead(view,requester,route,row)?'not_found':row.author.kind!=='owner'?'author':null
+      const reason=!mayRead(view,requester,route,row)?'not_found':authorOf(row).kind!=='owner'?'author':null
       if(reason){ left.push({kind:'guidance',reason}); continue }
       texts.add(row.body.guidance.text)
       restrict(row.restrictedTo)
       manifest.push({kind:'universe',id:row.id,revision:row.body.guidance.revision,sha:sha(row.body.guidance),
-        author:row.author,restrictedTo:row.restrictedTo})
+        author:authorOf(row),restrictedTo:row.restrictedTo})
     }
     return texts.size?{name:'owner-instructions',text:[...texts].join('\n\n'),trusted:true}:null
   }
@@ -124,9 +127,11 @@ export function createContext({isolation,access,registry,products,clock}){
     const turns=[], dropped=[]
     if(row){
       const source={kind:'chat',id:row.id,revision:row.revision,sha:sha(row.body)}
-      const entry={kind:'chat',id:row.id,revision:row.revision,sha:source.sha,author:row.author,restrictedTo:row.restrictedTo}
-      for(const said of row.body.rows)
-        turns.push({text:quote('history',said.author,source,said.text),author:said.author,entry,restrictedTo:row.restrictedTo})
+      const entry={kind:'chat',id:row.id,revision:row.revision,sha:source.sha,author:authorOf(row),restrictedTo:row.restrictedTo}
+      for(const said of row.body.rows){
+        const author=row.draftedBy??said.author
+        turns.push({text:quote('history',author,source,said.text),author,entry,restrictedTo:row.restrictedTo})
+      }
     }
     for(const run of runs){
       const asked=view.operation(run.operation)
@@ -188,7 +193,7 @@ export function createContext({isolation,access,registry,products,clock}){
         if(reason){ left.push({kind,reason}); continue }
         parts.push({name:'references',text:given,trusted:false})
         restrict(restrictionOf(view,item))
-        manifest.push({kind,id,revision:item.revision,sha:sha(item.body),author:item.author,restrictedTo:item.restrictedTo})
+        manifest.push({kind,id,revision:item.revision,sha:sha(item.body),author:authorOf(item),restrictedTo:item.restrictedTo})
         // The rows of a chat each have an author of their own, and all of them are quoted.
         const authors=[item.author,item.draftedBy,...(kind==='chat'?item.body.rows.map(row=>row.author):[])]
         if(authors.some(learnsNothingFrom)) learn=false
@@ -242,7 +247,13 @@ export function createContext({isolation,access,registry,products,clock}){
       const schema=registry.schemaFor(id,rights,requester)
       return schema?{ok:true,schema}:{ok:false,code:'not_found'}
     }
-    const allowed=item=>covered(rights,requester,item) && mayRead(view,requester,route,item)
+    // A search judges each row here, so the hit of a row that was drafted gets its drafter without another read.
+    const drafted=new Map()
+    const allowed=item=>{
+      const may=covered(rights,requester,item) && mayRead(view,requester,route,item)
+      if(may && item.draftedBy) drafted.set(item.kind+':'+item.id,item.draftedBy)
+      return may
+    }
     const summaries=[]
     for(const [scope,action] of [['universe:read','universe.search'],['notes:read','notes.search']]){
       if(!rights.scopes.has(scope)) continue
@@ -250,7 +261,10 @@ export function createContext({isolation,access,registry,products,clock}){
         choice:null,allowed})
       if(found.ok) summaries.push(...found.data)
     }
-    return {ok:true,summaries:summaries.slice(0,5)}
+    return {ok:true,summaries:summaries.slice(0,5).map(hit=>{
+      const author=drafted.get(hit.source.kind+':'+hit.source.id)
+      return author?{...hit,author}:hit
+    })}
   }
 
   // Made from what the journal already holds. It names no text, argument, address or user.

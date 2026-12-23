@@ -160,7 +160,7 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
   async function relay(run,prompt,contact){
     if(prompt.sent) return
     const {event}=prompt
-    const late=clock.now()>=event.expires
+    const late=clock.now()>event.expires
     if(!prompt.handoff && !prompt.hidden && !late){
       // A paused or stopping run starts nothing new. The prompt is raised once it goes on.
       if(run.stopping || journalOf(run).paused) return
