@@ -236,6 +236,19 @@ export function createEngine({ports,parts}){
     end(at,w,operation,UNAVAILABLE.includes(code)?'unavailable':'blocked',code)
     cardBack(at,w,operation,card)
   }
+  // A stop before the commit took effect: a connection's draft gets its card back, the owner's own goes with the run.
+  function stopCommit(at,w,operation){
+    const stored=at.operation(operation), {run,step}=stored
+    if(stored.action!=='notes.save') return
+    const draft=at.draft(inputOf(stored).draft)
+    if(!draft || draft.closed) return
+    if(fromConnection(draft.requester)) return cardBack(at,w,operation)
+    dropDraft(w,draft.draft,{run,step,operation:draft.operation})
+  }
+  function dropDraft(w,draft,where){
+    w.add([{type:'draft.closed',draft,how:'discarded'}],where)
+    w.changes.push({table:'drafts',id:draft,value:null})
+  }
 
   // Every waiting step of a run goes back to running, and the run with them.
   function resume(w,run,from='waiting'){
@@ -330,7 +343,7 @@ export function createEngine({ports,parts}){
     const stored=at.operation(operation), {run,step}=stored
     const row=registry.action(stored.action), by=requesterFor(stored)
     const running=at.run(run)
-    if(running.stop){ end(at,w,operation,'stopped',null); return false }
+    if(running.stop){ end(at,w,operation,'stopped',null); stopCommit(at,w,operation); return false }
     if(running.paused){ w.move(run,step,'blocked'); w.moveRun(run,'blocked'); return false }
     const checked=gate.check(at,callOf({point:'effect',requester:by,operation,run}))
     w.add(checked.entries,{run,step,operation})
@@ -383,7 +396,14 @@ export function createEngine({ports,parts}){
     w.move(run,step,'done')
     w.add(activity.effect(activityRow(at,stored,'done',w.stepsOf(run).find(s=>s.index===step).receipt?.id)).entries,{run,step,operation})
     let next=null
-    if(row.effect==='draft' && !fromConnection(by)){
+    const stopped=row.effect==='draft' && !fromConnection(by) && !!at.run(run).stop
+    if(stopped){
+      // A stop that was asked before the draft was staged: nothing waits for a Save and nothing is committed.
+      for(const card of at.waiting({run})) if(card.class==='save' && card.operation===operation)
+        w.add([{type:'handoff.closed',handoff:card.id,how:'stopped'}],{run,step:card.step,operation})
+      dropDraft(w,draftIdOf(operation),{run,step,operation})
+    }
+    else if(row.effect==='draft' && !fromConnection(by)){
       if(!stored.admission.review) next=commitAfter(at,w,stored,by)
       else{
         const index=freeStep(at,w,run)
@@ -1218,13 +1238,16 @@ export function createEngine({ports,parts}){
     return {after:answer.start?()=>goOn(answer.start):null}
   })
   // A run that waits and is taken back: its card is closed, nothing starts, and a draft of its own goes with it.
-  function takeBack(at,w,stored){
-    for(const handoff of at.waiting({run:stored.run})) if(handoff.class==='save' && !fromConnection(stored.requester)) closeDraft(w,handoff,'discarded')
+  // closed: the drafts that the control part's own entries have closed already.
+  function takeBack(at,w,stored,closed=[]){
+    for(const handoff of at.waiting({run:stored.run}))
+      if(handoff.class==='save' && !fromConnection(stored.requester) && !closed.includes(draftIdOf(handoff.operation)))
+        closeDraft(w,handoff,'discarded')
     endWaiting(at,w,stored.run,'stopped',null)
   }
   const onItsDraft=(at,stored)=>!fromConnection(stored.requester) && at.waiting({run:stored.run}).some(h=>h.class==='save')
   const withdraw=args=>controlled('withdraw','withdraw',args,(at,w,stored,answer)=>{
-    if(answer.state==='stopped') takeBack(at,w,stored)
+    if(answer.state==='stopped') takeBack(at,w,stored,answer.entries.filter(e=>e.type==='draft.closed').map(e=>e.draft))
   })
   const stop=args=>other('stop',args,(at,w,stored)=>{
     const {run}=stored, running=at.run(run)
@@ -1239,7 +1262,11 @@ export function createEngine({ports,parts}){
       resume(w,run)
     }
     else if(running.state==='waiting' || (running.state==='blocked' && onItsDraft(at,stored))){
-      for(const handoff of cards) w.add([{type:'handoff.closed',handoff:handoff.id,how:'stopped'}],{...mine,step:handoff.step})
+      for(const handoff of cards){
+        // The card of a connection's draft stays with the draft.
+        if(handoff.class==='save' && fromConnection(at.draft(draftIdOf(handoff.operation)).requester)) continue
+        w.add([{type:'handoff.closed',handoff:handoff.id,how:'stopped'}],{...mine,step:handoff.step})
+      }
       takeBack(at,w,stored)
     }
     else if(running.state==='blocked' && !running.reason) endWaiting(at,w,run,'stopped',null)

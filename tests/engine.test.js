@@ -515,6 +515,101 @@ test('a commit refused at its effect gives the draft its card back',async()=>{
   assert.equal(w.note().revision,2)
 })
 
+// drafts, Save, Discard and stop
+// The gate of these tests with one thing changed: answer(inner, view, call) stands in front of testGate.
+function gated(answer,options){
+  const w=world(options)
+  const inner=testGate({d:w.d,operations:w.operations})
+  w.d.set('gate.check',(view,call)=>answer(inner,view,call))
+  return w
+}
+const commitOfView=(view,call)=>call.operation && view.operation(call.operation)?.action==='notes.save'
+const atEffect=(view,call)=>call.point==='effect' && commitOfView(view,call)
+const draftsOf=w=>w.view.rows('drafts').length
+const saveCards=w=>open(w).filter(h=>h.class==='save')
+const byApp=(w,entry,operation)=>w.engine[entry]({channel:channels.app,requester:app,input:{operation}})
+const saveByAgent=async w=>{
+  const draft=await w.start('agent','notes.draft.change',change)
+  return w.start('agent','notes.save',{draft:draft.data[0].source.id})
+}
+const aRaise=(w,view,operation)=>({class:'save',reason:null,target:view.operation(operation).target,card:{title:'A card'},
+  digest:identity.sha({operation}),pinned:[],decline:null,prompt:null,expires:w.clock.now()+limits.cardMs,
+  control:'save-discard',private:false,answerers:'owner',candidates:[]})
+
+test("stopping a connection's request leaves the card of its draft",async()=>{
+  const w=asking(async RUN=>{
+    await RUN.step({action:'notes.draft.change',input:change,callId:'use-1',place:0})
+    await RUN.step({action:'notes.rename',input:{...change,content:'The title.'},callId:'use-1',place:1})
+    return answered('waiting')
+  })
+  const first=await ask(w,'agent')
+  await approve(w,first)
+  await idle()
+  assert.deepEqual(open(w).map(h=>h.class).sort(),['approval','save'])
+  await byApp(w,'stop',first.ids.operation)
+  assert.deepEqual(open(w).map(h=>h.class),['save'])
+  assert.equal(draftsOf(w),1)
+})
+
+test('a stop between the Save and its effect leaves no open draft without a card',async()=>{
+  const connection=world()
+  const waiting=await saveByAgent(connection)
+  await Promise.all([connection.press(saveCards(connection)[0].id,'save'),byApp(connection,'stop',waiting.ids.operation)])
+  await idle()
+  assert.equal(connection.view.run(waiting.ids.run).state,'stopped')
+  assert.equal(connection.note(),null)
+  assert.deepEqual([draftsOf(connection),saveCards(connection).length],[1,1])
+  const own=world()
+  const first=await own.start('app','notes.draft.change',change,{review:true})
+  await Promise.all([own.press(first.waiting.handoff,'save'),byApp(own,'stop',first.ids.operation)])
+  await idle()
+  assert.equal(own.view.run(first.ids.run).state,'stopped')
+  assert.equal(own.note(),null)
+  assert.deepEqual([draftsOf(own),open(own).length],[0,0])
+})
+
+for(const review of [false,true]) test(`a stop behind every append of an owner's change${review?' under review':''} leaves no draft over`,async()=>{
+  for(let n=1;n<=8;n++){
+    const at=`review ${review}, append ${n}`
+    const store=createStore({clock:doubles({lib}).ports.clock})
+    let count=0, operation=null, stopping=null, w=null
+    const counted={...store,open:()=>store.open(),close:()=>store.close(),async append(given){
+      const made=await store.append(given)
+      operation??=given.entries.find(e=>e.type==='operation.reserved')?.operation
+      if(++count===n) stopping=byApp(w,'stop',operation)
+      return made
+    }}
+    w=world({store:counted})
+    const first=await w.start('app','notes.draft.change',change,{review})
+    await idle()
+    const handoff=saveCards(w)[0]
+    if(handoff) await w.press(handoff.id,'save')
+    await idle()
+    await stopping
+    await idle()
+    const run=w.view.run(first.ids.run)
+    assert.ok(['stopped','done'].includes(run.state),at+': '+run.state)
+    assert.deepEqual([draftsOf(w),open(w).length,w.view.reservations(first.ids.operation).length],[0,0,0],at)
+    if(run.state==='stopped' && !w.view.receipts(run.id).some(r=>r.revision)) assert.equal(w.note(),null,at)
+  }
+})
+
+test('a withdraw does not close a draft again that the control part closed',async()=>{
+  const w=world()
+  w.d.set('control.withdraw',(view,{operation})=>{
+    const {run}=view.operation(operation)
+    const card=view.waiting({run}).find(h=>h.class==='save')
+    const draft='draft_'+operation.slice(3)
+    const where={run,step:card.step,operation}
+    return {ok:true,state:'stopped',start:null,changes:[{table:'drafts',id:draft,value:null}],
+      entries:[{type:'handoff.closed',...where,handoff:card.id,how:'withdrawn'},{type:'draft.closed',...where,draft,how:'discarded'}]}
+  })
+  const first=await w.start('app','notes.draft.change',change,{review:true})
+  await byApp(w,'withdraw',first.ids.operation)
+  assert.equal(types(w,first.ids.run).filter(type=>type==='draft.closed').length,1)
+  assert.equal(w.view.run(first.ids.run).state,'stopped')
+})
+
 test('a press that finds both run places taken is not recorded and can be given again',async()=>{
   const w=world()
   const waiting=[]
@@ -995,7 +1090,7 @@ test('a withdraw or a stop of an owner run whose Save was refused closes its car
     assert.deepEqual(open(w),[],entry)
     const log=types(w,first.ids.run)
     assert.ok(log.includes('draft.closed'),entry)
-    assert.ok(!log.includes('decline'),entry)
+    assert.ok(!log.includes('declined'),entry)
   }
 })
 
