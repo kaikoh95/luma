@@ -396,18 +396,36 @@ export function createGate(parts){
     return made
   })
 
+  // An operation that was denied, or that is over with no intent in the journal, is known to have had no effect.
+  function hadNone(view,operation){
+    const step=stepState(view,operation)
+    if(step?.state==='denied') return true
+    const goesOn=['running','waiting'].includes(step?.state) || (step?.state==='blocked' && !step.reason)
+    return !goesOn && !view.intents(operation.operation).length
+  }
+
+  // Such a step gives way to a later step of its run that asks for the same. A workflow's own steps replace none.
+  function replacement(view,runId,step,steps){
+    if(view.run(runId).kind==='workflow' || !step.operation) return null
+    // A read step has an ID and no stored operation.
+    const own=view.operation(step.operation)
+    if(!own || !hadNone(view,own)) return null
+    return steps.findLast(later=>{
+      const asked=later.index>step.index && later.operation && view.operation(later.operation)
+      return asked && asked.action===own.action && asked.digest===own.digest
+    })??null
+  }
+  const liveSteps=(view,runId)=>{
+    const steps=view.steps(runId)
+    return steps.filter(step=>!replacement(view,runId,step,steps))
+  }
+
   // No replay within a turn: the newest operation of this turn that asked for the same and may have had its effect.
-  // One that was denied, or that is over with no intent in the journal, is known to have had none.
   function askedInTurn(view,runId,action,digest){
     const run=view.run(runId)
     if(!run || view.operation(run.operation)?.action!=='luma.ask') return null
-    return run.operations.map(id=>view.operation(id)).findLast(earlier=>{
-      if(earlier.action!==action || earlier.digest!==digest) return false
-      const step=stepState(view,earlier)
-      if(step?.state==='denied') return false
-      const goesOn=['running','waiting'].includes(step?.state) || (step?.state==='blocked' && !step.reason)
-      return goesOn || view.intents(earlier.operation).length>0
-    })??null
+    return run.operations.map(id=>view.operation(id))
+      .findLast(earlier=>earlier.action===action && earlier.digest===digest && !hadNone(view,earlier))??null
   }
 
   // ---------------------------------------------------------------- 'admit', and a bridge call at 'arrive'
@@ -629,7 +647,7 @@ export function createGate(parts){
   // of the page alone, one whose own step is running or waiting, or a workflow. It is nothing where a step may still be
   // running or the run's own step is over.
   function pageAgain(view,stored){
-    const steps=view.steps(stored.run)
+    const steps=liveSteps(view,stored.run)
     const page=steps.find(step=>step.action==='web.read' && DEAD.includes(step.state) && step.reason==='busy')
     if(!page || steps.some(stalled)) return null
     if(steps.some(step=>step.state==='unknown')) return {}
@@ -641,12 +659,20 @@ export function createGate(parts){
       read.operation,stored.run)
   }
 
+  // A turn has ended where its own step is done, or did not get there for a reason. One that is paused in the middle
+  // has more to say, so no dispatch of it is started.
+  function turnEnded(steps){
+    const own=steps.find(step=>step.index===0)
+    return own?.state==='done' || own?.state==='unavailable' || (own?.state==='blocked' && !!own.reason)
+  }
+
   // The run place for a workflow or a turn that a reconcile left blocked, and for a workflow that goes on from a
   // person's step, the last that it opened. Each gave its place back and nothing is dispatched. Else null.
   function placeBack(view,stored){
     const run=view.run(stored.run), steps=view.steps(stored.run)
     if(run.state!=='blocked' || holds(view,stored.run)) return null
-    const settled=['workflow','turn'].includes(run.kind) && run.reason===null && !steps.some(stalled)
+    const settled=run.reason===null &&
+      (run.kind==='turn'?!turnEnded(steps):run.kind==='workflow' && !steps.some(stalled))
     const last=steps.at(-1)
     const asked=run.kind==='workflow' && last?.action==='person.step' &&
       (['running','done'].includes(last.state) || (last.state==='blocked' && last.reason==='busy'))
@@ -658,11 +684,16 @@ export function createGate(parts){
   // The owner's continue of a blocked dispatch: the reservation of the next attempt and, where one is owed, its card.
   function attempt(view,stored){
     const run=view.run(stored.run), steps=view.steps(stored.run)
-    // A workflow or a turn names no dispatch of its own: it is the step at which its run ended.
-    const step=stored.action==='automations.run' || (stored.action==='luma.ask' && DEAD.includes(run.state))
-      ? steps.findLast(stalled)
+    if(run.kind==='turn' && !turnEnded(steps)) return {}
+    // A workflow takes the step at which its run ended, and a turn its newest blocked dispatch, whichever operation is
+    // named. A machine run takes the step of the named operation and no other, or the one that replaced it.
+    let step
+    if(run.kind==='workflow' || run.kind==='turn') step=liveSteps(view,stored.run).findLast(stalled)
+    else{
       // A continue may name the operation of a step beside the dispatch: the run's own step is the dispatch then.
-      : steps.find(found=>found.index===(stored.action==='tasks.run'?stored.step??0:0))
+      const named=steps.find(found=>found.index===(stored.action==='tasks.run'?stored.step??0:0))
+      step=named && (replacement(view,stored.run,named,steps)??named)
+    }
     if(!step || !stalled(step)) return {}
     const dispatch=view.operation(step.operation??stored.operation)
     if(reported(view,run,step)){
