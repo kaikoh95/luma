@@ -120,10 +120,8 @@ test('each line of the rule refuses alone',()=>{
     ['line 4: a chat of an asked run',row({kind:'chat',ownerOfChat:ref('run','run-9',{origin:origin(a2)})}),
       [...owners,'other']],
     ['line 4: a note that a connection wrote and the owner saved',row({author:by('connection',a2)}),all],
-    ...['media','universe-entry','automation','chat','file','schedule','goal'].map(kind=>
+    ...['draft','media','universe-entry','automation','chat','file','schedule','goal'].map(kind=>
       ['line 4: a '+kind+' that a connection wrote',row({kind,author:by('connection',a2)}),[...owners,'other']]),
-    // a draft that is not a connection's draftOf is held by no reading scope
-    ['line 4b: a draft that is no connection\'s',row({kind:'draft',author:by('connection',a2)}),owners],
     ...['schedule','automation','goal'].flatMap(kind=>[
       ['line 4: a '+kind+' that a connection asked for',
         row({kind,body:{requester:ref('connection',a1,{grant:1,origin:origin(a1)}),automation:null}}),
@@ -164,6 +162,18 @@ test('a connection reads only what its grant covers, and the owner reads as befo
   assert.equal(reads(ask,own),true)
   assert.equal(reads(ask,own,'ask'),true)
   assert.equal(reads(ask,row({kind:'draft',draftOf:a1})),true)
+  // so are a file that it wrote and a schedule that it asked for, and those of another connection are not
+  const wrote=connection=>row({kind:'file',author:by('connection',connection)})
+  const askedFor=connection=>row({kind:'schedule',
+    body:{requester:ref('connection',connection,{grant:1,origin:origin(connection)}),automation:null}})
+  for(const scope of [undefined,'ask']){
+    assert.equal(reads(ask,wrote(a1),scope),true)
+    assert.equal(reads(ask,askedFor(a1),scope),true)
+    assert.equal(reads(ask,wrote(a2),scope),false)
+    assert.equal(reads(ask,askedFor(a2),scope),false)
+  }
+  // a note that it wrote is the owner's once saved, so the grant judges it
+  assert.equal(reads(ask,row({author:by('connection',a1)})),false)
   // the owner's surfaces and runs are not asked for a scope
   for(const who of owners) assert.equal(reads(ask,note,undefined,who),true,who)
   // a scope that names single items holds those and no other

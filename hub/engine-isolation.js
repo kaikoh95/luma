@@ -13,10 +13,8 @@ const connectionOf=ref=>ref.origin!=='none'?ref.origin.connection:ref.kind==='co
 function anothers(item,connection){
   if(item.author.kind==='member') return true
   if(item.kind!=='note' && item.author.kind==='connection' && item.author.id!==connection) return true
-  if(['schedule','automation','goal'].includes(item.kind) && item.body.requester){
-    const asked=connectionOf(item.body.requester)
-    if(asked!==null && asked!==connection) return true
-  }
+  const asked=askedBy(item)
+  if(asked!==null && asked!==connection) return true
   const chat=item.ownerOfChat
   if(chat==='none') return false
   if(chat.account!==item.account || chat.kind==='device' || chat.kind==='web') return true
@@ -30,8 +28,15 @@ const READING={note:'notes:read',media:'media:read',universe:'universe:read','un
   automation:'automation:read',schedule:'automation:read',goal:'automation:read',chat:'owner_chats:read',
   file:'owner_chats:read'}
 
+// Who asked for a schedule, an automation or a goal, as a connection, or null.
+const askedBy=item=>['schedule','automation','goal'].includes(item.kind) && item.body.requester
+  ?connectionOf(item.body.requester):null
+
+// Its own chat and draft, what it wrote, but for a saved note, and what it asked for.
 const isOwn=(item,connection)=>item.draftOf===connection ||
-  item.ownerOfChat!=='none' && connectionOf(item.ownerOfChat)===connection
+  item.ownerOfChat!=='none' && connectionOf(item.ownerOfChat)===connection ||
+  item.kind!=='note' && item.author.kind==='connection' && item.author.id===connection ||
+  askedBy(item)===connection
 
 // Whether the rights hold this item under this scope. 'ask' holds none. Universes and automations have lists of their
 // own, and the Universe list is judged with the rows above.
