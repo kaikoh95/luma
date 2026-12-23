@@ -5,10 +5,17 @@ const SHOW_AFTER_MS=120
 const pageClock={now:()=>Date.now(),sleep:ms=>new Promise(resolve=>setTimeout(resolve,ms))}
 // The loading state that stands on a host. A second call for the host takes it over and draws no second one.
 const standing=new WeakMap()
+// The lines that fail and empty drew: they are no content, and the next loading state takes them away.
+const lines=new WeakSet()
 
 export function loadingShell(host,{label,rows=3,clock=pageClock,document=globalThis.document}){
+  for(const node of [...host.childNodes]) if(lines.has(node)) node.remove()
   let skeleton=standing.get(host)
-  if(skeleton && skeleton.element && ![...host.childNodes].includes(skeleton.element)) skeleton=undefined
+  // What it stood for was taken out of the host: whoever still holds it may change nothing any more.
+  if(skeleton && !(skeleton.element?[...host.childNodes].includes(skeleton.element):host.childNodes.length)){
+    skeleton.owner=null
+    skeleton=undefined
+  }
   if(!skeleton){
     let element=null
     // Content that stands is kept: a refresh draws nothing over it.
@@ -43,6 +50,7 @@ export function loadingShell(host,{label,rows=3,clock=pageClock,document=globalT
     const node=document.createElement('p')
     node.setAttribute('role',role)
     node.textContent=text
+    lines.add(node)
     return node
   }
   return {
@@ -54,6 +62,7 @@ export function loadingShell(host,{label,rows=3,clock=pageClock,document=globalT
       button.type='button'
       button.textContent='Try again'
       button.addEventListener('click',()=>retry())
+      lines.add(button)
       host.replaceChildren(line(text,'alert'),button)
     },
     cancel(){ if(end()) skeleton.element?.remove() }
