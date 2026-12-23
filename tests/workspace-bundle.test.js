@@ -181,7 +181,7 @@ test('a file with a missing middle piece goes in and comes back with the same go
   assert.deepEqual(read.piece('file-b',0),new Uint8Array(parts()[0]))
   assert.equal(read.piece('file-b',1),null)
   assert.deepEqual(read.piece('file-b',2),new Uint8Array(parts()[2]))
-  await assert.rejects(read.file('file-b'),{message:'bundle_damaged'})
+  await assert.rejects(read.file('file-b'),{message:'file_incomplete',place:['file-b',1]})
   await rm(join(f.dir,'chunks','file-b','2'))
   await assert.rejects(f.open(),error=>error.message==='bundle_damaged' && error.place[1]===2)
 
