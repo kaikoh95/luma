@@ -341,3 +341,32 @@ test('a key in asis that read made no row of fails proof 4 as not_named, and pas
     assert.equal(result.ok, true, name+' '+JSON.stringify(result.proofs))
   }
 })
+
+// The whole profile with a second note under the ID of one that the owner and one that a member has.
+async function doubled (t) {
+  const made=await profile(t)
+  const path=join(made.from, 'luma.json'), data=made.data
+  data.notes.push({id:ids.diagram, text:'A second note under one ID.', createdAt:'2026-11-20T10:00:00.000Z'})
+  data.memberNotes[ids.member].push({id:ids.members, text:'Another under one ID.', createdAt:'2026-11-20T10:00:00.000Z'})
+  await writeFile(path, JSON.stringify(data))
+  return made
+}
+
+test('where the source holds one ID twice, the second row is excused and the note that read took in is not', async t => {
+  const {root, from}=await doubled(t)
+  const honest=await prove(root, from, [notes], 'honest')
+  assert.equal(honest.ok, true, JSON.stringify(honest.proofs))
+
+  const give = change => broken({write:written(out=>({...out, data:change(out.data)}))})
+  const cases=[
+    ['dropped', give(data=>({...data, notes:data.notes.filter(note=>note.id!==ids.diagram)})), ids.diagram, 'item_lost'],
+    ['altered', give(data=>({...data, notes:data.notes.map(note=>note.id===ids.diagram?{...note, text:'Other.'}:note)})),
+      ids.diagram, 'item_differs'],
+    ['member', give(data=>({...data, memberNotes:undefined})), ids.members, 'item_lost']
+  ]
+  for(const [name, importer, id, what] of cases){
+    const result=await prove(root, from, [importer], name)
+    assert.equal(result.ok, false, name)
+    assert.ok(losses(result, 'way-back').some(place=>place.id===id && place.what===what), name)
+  }
+})

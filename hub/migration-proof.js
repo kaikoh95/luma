@@ -112,7 +112,8 @@ function itemsOf (value) {
   const lists=Array.isArray(value) ? [['', value]] : isObject(value) ? Object.entries(value) : null
   if(!lists?.every(([, list])=>Array.isArray(list) && list.every(row=>isObject(row) && typeof row.id==='string')))
     return null
-  return new Map(lists.flatMap(([owner, list])=>list.map((row, i)=>[row.id, {row, owner, i}])))
+  // Of two rows under one ID the first stands, which is the one that read takes: a later entry of a Map wins.
+  return new Map(lists.flatMap(([owner, list])=>list.map((row, i)=>[row.id, {row, owner, i}])).reverse())
 }
 
 // What makes an item of today's form the same: for a note the version that today gives it.
@@ -312,10 +313,12 @@ export async function proveMigration ({importers, from, scratch, today}) {
     const readUnresolved=read.unresolved.map(entry=>({class:classOf.get(entry)??null, ...entry}))
     // Only what read could not take in may be missing: it never left today's form. That is what it made no row of,
     // a second row under one ID, and a file that the source lacks or holds damaged. What write names besides is lost.
+    // A second row is excused by its place alone, so it goes without its ID: the first one was taken in.
     const taken=new Set(read.rows.map(row=>row.id))
     const holds=new Set([...source.files.keys()].map(path=>path.split('/').at(-1)))
     const excused=readUnresolved.filter(({id, code})=>!taken.has(id) || code==='key_reused' ||
       code==='invalid_input' && holds.has(id) || code==='not_found' && !holds.has(id))
+      .map(entry=>entry.code==='key_reused' && taken.has(entry.id) ? {...entry, id:null} : entry)
     const second=[...noWayBack(importer=>!importer.write),
       ...differences({control, back, source, importers, unresolved:excused})]
     const told=new Set([...excused, ...second].map(entry=>entry.id))
