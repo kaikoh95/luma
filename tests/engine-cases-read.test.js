@@ -190,3 +190,13 @@ test('a store that is handed in counts its flushes and the outcome is the same',
     assert.deepEqual(handed.receipts.flatMap((receipt,i)=>sixFacts(receipt,own.receipts[i])),[],name)
   }
 })
+
+test('the times on the real clock add up and are never negative',async()=>{
+  for(const [name,requester] of [['greeting','agent'],['diagram-read','app'],['diagram-read-two-fit','agent'],
+    ['diagram-read-in-words','agent']]){
+    const {ms}=(await run(name,requester,{clock:'real'})).outcome, what=name+' '+requester
+    assert.equal(ms.total,ms.model+ms.added,what)
+    assert.ok(ms.added>=0 && ms.model>=0,what)
+    assert.equal(ms.model>0,!name.startsWith('diagram-read') || name.endsWith('in-words'),what)
+  }
+})

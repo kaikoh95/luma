@@ -4,7 +4,8 @@
 import {answered,createWorld} from '../world.js'
 import {agent,app,portal} from '../surfaces.js'
 import {realClock} from '../clock.js'
-import {executorSha,fixtureSha,forEngine,scriptSha} from '../fixture-scripts.js'
+import {executorSha,fixtureSha,forEngine,scripts,scriptSha} from '../fixture-scripts.js'
+import {timesOf} from '../times.js'
 import {limits} from '../../../hub/engine-contract.js'
 
 const PARTS=['guidance','owner-instructions','tool-schemas','history','references','knowledge','output-schema','media',
@@ -139,17 +140,12 @@ function inputOf(world,run){
     estimatedInput:sum(trace=>trace.estimatedInput)}
 }
 
-// From the first message to the last record of the run, without the time in which it waited for a person.
-function timesOf(entries,run,from,to){
-  const mine=entries.filter(entry=>entry.run===run && run!==null)
-  const raised=new Map(mine.filter(entry=>entry.type==='handoff.raised').map(entry=>[entry.handoff,entry.at]))
-  const person=mine.filter(entry=>entry.type==='handoff.answered')
-    .reduce((sum,entry)=>sum+entry.at-raised.get(entry.handoff),0)
-  const intended=new Map(mine.filter(entry=>entry.type==='call.intended').map(entry=>[entry.call,entry.at]))
-  const model=mine.filter(entry=>entry.type==='call.settled')
-    .reduce((sum,entry)=>sum+entry.at-intended.get(entry.call),0)
-  const total=(mine.length?mine.at(-1).at:to)-from-person
-  return {total,model,added:total-model}
+// The times of a run come from the shared sum. A typed read that went straight through has no run, so it is timed up
+// to its receipt.
+function times(entries,run,began,name,receipt){
+  if(run!==null) return timesOf({entries,run,began,script:scripts[name]})
+  const total=receipt.at-began
+  return {total,model:0,added:total}
 }
 
 const less=(after,before)=>Object.fromEntries(Object.entries(after).map(([name,value])=>
@@ -188,7 +184,7 @@ export async function side(of,{requester='app',route='engine',clock='scripted',v
       modelCalls:{luma:counted.modelCalls,provider:0,retry:0,background:0},
       reads:counted.reads,probes:counted.probes,launches:counted.launches,cards:counted.cards,
       input:inputOf(world,run),writes:counted.writes,runBytes:counted.runBytes,
-      ms:clock==='real'?timesOf(entries,run,from,world.clock.now()):'not-timed',
+      ms:clock==='real'?times(entries,run,from,name,receipts[0]):'not-timed',
       evidence:read?.evidence?{revision:read.revision,sha:read.evidence.sha}:null,
       not:[]}
   }finally{ await world.close() }
