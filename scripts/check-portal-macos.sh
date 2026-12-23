@@ -5,6 +5,19 @@ cd "$(dirname "$0")/.."
 umask 077
 # Inherited log files can live in protected directories. Use pipes for child output.
 exec > >(cat) 2> >(cat >&2)
+guard="$PWD/scripts"
+# The installer runs below behind stand-ins for launchctl, npm and
+# cloudflared. A stand-in protects nothing once the installer names such a
+# program by its path or searches another directory first, so an installer
+# that does either is refused here, before anything runs.
+if grep -En '/(launchctl|npm|cloudflared)([^A-Za-z0-9_.-]|$)' "$guard/portal-macos.sh" >&2; then
+    echo "The installer names a service program by its path. This check cannot run it safely." >&2
+    exit 1
+fi
+if grep -E '(^|[^A-Za-z0-9_])PATH=' "$guard/portal-macos.sh" | grep -Fvx 'export PATH="$(dirname "$node"):$PATH"' >&2; then
+    echo "The installer changes PATH in a way this check does not know. This check cannot run it safely." >&2
+    exit 1
+fi
 fixture="$(mktemp -d /tmp/lumaguard.XXXXXXXX)"
 fixture="$(cd "$fixture" && pwd -P)"
 home="$fixture/home"
@@ -45,7 +58,6 @@ console.log(service+" file policy OK")'
 node="${LUMA_NODE:-$(command -v node)}"
 cp -X "$node" "$base/app/node"
 # These local restrictions also apply to node itself, so run in the application directory.
-guard="$PWD/scripts"
 (cd "$base/app" && /usr/bin/sandbox-exec -D "HOME_DIR=$home" -D "APP_DIR=$base/app" -D "STATE_DIR=$base/state" \
   -f "$guard/portal-web.sb" ./node --input-type=module -e "$verify" "$home" "$base" web)
 # Install into a second temporary home with the installer itself, so the
@@ -54,10 +66,6 @@ guard="$PWD/scripts"
 # place of launchctl, npm and cloudflared, and nothing may reach past them.
 host="$fixture/host"
 install="$host/Library/Application Support/LumaPortal"
-if grep -En '/(launchctl|npm|cloudflared)([^A-Za-z0-9_.-]|$)' "$guard/portal-macos.sh" >&2; then
-    echo "The installer names a service program by its path. This check cannot run it safely." >&2
-    exit 1
-fi
 if [[ ! -f site/node_modules/jose/package.json || ! -x site/node_modules/.bin/esbuild ]]; then
     echo "Install the site packages first: run npm ci --prefix site --include=dev" >&2
     exit 1
