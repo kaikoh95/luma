@@ -1,0 +1,283 @@
+// Contract E, the reasoning turn: first() makes the one call of a plain request, run() drives the turn.
+import {asks,asText,codes,fromConnection,limits as numbers} from './engine-contract.js'
+import {canonical} from './engine-identity.js'
+
+const PURPOSE='reasoning-only'
+const RETRIES=2, LONGEST_WAIT=120000
+const LUMA={kind:'luma',id:'none',label:'none'}
+const CUT=Symbol('cut')
+const FIGURES=['input','cacheRead','cacheWrite','output','reasoning','source']
+
+const bytesOf=value=>Buffer.byteLength(typeof value==='string'?value:canonical(value))
+const isText=value=>typeof value==='string' && value.length>0
+const isObject=value=>value!==null && typeof value==='object' && !Array.isArray(value)
+const foreign=items=>items.some(item=>['connection','external'].includes(item.author.kind))
+const learnNot=run=>({type:'event',run,name:'learn',value:false})
+// The journal takes all six. What the model did not say is 'unknown'.
+const usageOf=usage=>Object.fromEntries(FIGURES.map(name=>[name,usage?.[name]??'unknown']))
+
+// The first argument of model.call, and nothing else of the CALLSPEC.
+const requestOf=({call,purpose,route,instructions,parts,tools,schema})=>({call,purpose,route,instructions,parts,tools,schema})
+const intended=(spec,attempt)=>{
+  const {connection,provider,type,model,effort,host,revision}=spec.route
+  return {type:'call.intended',run:spec.run,call:spec.call,purpose:spec.purpose,
+    route:{connection,provider,type,model,effort,host,revision},parts:spec.bytes,
+    transportBytes:bytesOf(requestOf(spec)),caps:spec.caps,attempt}
+}
+const withParts=(spec,parts)=>{
+  const bytes={...spec.bytes}
+  for(const part of parts) bytes[part.name]=(bytes[part.name]??0)+bytesOf(part.text)
+  return {...spec,parts:[...spec.parts,...parts],bytes}
+}
+const steersFor=(view,run,given)=>(view.run(run)?.steers??[]).filter(steer=>steer.applied==='next' && !given.has(steer.text))
+const steerPart=(view,steer)=>{
+  const {text,author}=view.text(steer.text)
+  return {name:'other',text,trusted:false,author}
+}
+
+// A tool use is taken only as a whole and only in a form that was offered. No answer is repaired.
+const validUse=(use,loaded)=>{
+  const input=use?.input
+  if(!isObject(input)) return false
+  if(use.name==='look_up') return ['tool','context'].includes(input.kind) && isText(input.query)!==isText(input.id)
+  if(use.name==='hand_over') return isText(input.machine) && isText(input.provider) && isText(input.goal)
+  return loaded.has(use.name)
+}
+const validReply=(reply,loaded)=>typeof reply.text==='string' && Array.isArray(reply.use) &&
+  (reply.use.length?reply.use.every(use=>validUse(use,loaded)):reply.text.length>0)
+
+export function createTurns({context,routes,limits,models,catalogue,newId,clock}){
+  function first(view,request){
+    const {run,requester,rights,input,chat,pinned}=request
+    const local=input.local_only===true
+    const budget=local?{...asks.words,localMs:numbers.localOnly.askMs}:asks.words
+    const known=catalogue.routes(null)
+    // The route that a pressed card showed must still be that one. No other is chosen in its place.
+    if(pinned && !routes.changed(known,{id:pinned.route,revision:pinned.revision}).same)
+      return {ok:false,code:'stale_revision',reason:null}
+    const chosen=routes.choose({purpose:PURPOSE,
+      explicit:pinned?{route:pinned.route,revision:pinned.revision,effort:null,mode:null}:null,
+      saved:null,feature:null,role:null,machineOverride:null,rights,dataClass:local?'local-only':'usual',
+      size:{bytes:bytesOf(input),images:0,audio:0},budget,
+      catalogue:local?known.filter(route=>route.type==='local'):known})
+    if(!chosen.ok) return {ok:false,code:chosen.code,reason:chosen.reason}
+    const built=context.build(view,{run,requester,route:chosen.route,purpose:PURPOSE,text:input.text,
+      references:input.references??[],continues:input.chat??null})
+    const steers=steersFor(view,run,new Set()).map(steer=>steerPart(view,steer))
+    const call=withParts({call:newId('call_'),run,purpose:PURPOSE,route:chosen.route,instructions:built.instructions,
+      parts:built.parts,tools:built.tools,schema:null,
+      caps:{calls:budget.calls,outputBytes:budget.outputBytes,wallMs:local?numbers.localOnly.askMs:budget.wallMs},
+      manifest:built.manifest,bytes:built.bytes,learn:built.learn},steers)
+    return {ok:true,call,entries:[...(built.learn?[]:[learnNot(run)]),intended(call,1)]}
+  }
+
+  // One model call, to its reply, its refusal, its loss or the signal.
+  async function ask(RUN,spec,signal){
+    let usage=null, partial=false, iterator
+    const cut=new Promise(resolve=>signal.addEventListener('abort',()=>resolve(CUT),{once:true}))
+    try{
+      iterator=models.call(requestOf(spec),signal)[Symbol.asyncIterator]()
+      for(;;){
+        const next=await Promise.race([iterator.next(),cut])
+        if(next===CUT || signal.aborted) return {type:'cancelled',usage,partial}
+        if(next.done) return {type:'lost',usage,partial}
+        const {type,...event}=next.value
+        if(type==='usage') usage=event
+        else if(type==='delta'){
+          partial=true
+          RUN.event('delta',event.text)
+        }
+        else return {...event,type,usage,partial}
+      }
+    }catch{
+      return {type:signal.aborted?'cancelled':'lost',usage,partial}
+    }finally{
+      // Not awaited: a model that never answers would hold the turn.
+      iterator?.return?.().catch(()=>{})
+    }
+  }
+
+  async function run(RUN,CALLSPEC){
+    const view=()=>RUN.view()
+    const lane=fromConnection(RUN.requester)?'connection':'owner'
+    const opened=view().run(RUN.id)
+
+    // The call in hand, whether it stands in the journal, and what of the one before is not written yet.
+    let spec=CALLSPEC, recorded=true, unwritten=null, attempt=1
+    let tainted=false, late=false
+    const loaded=new Map()
+
+    const settled=(outcome,{usage,...fields}={})=>({type:'call.settled',run:RUN.id,call:spec.call,outcome,kept:false,
+      usage:usageOf(usage),reply:null,partial:false,...fields})
+    const unmarked=()=>tainted && view().run(RUN.id).learn!==false?[learnNot(RUN.id)]:[]
+    const end=(state,code,{reply=null,changes=[]}={})=>
+      ({state,code,reply,entries:[...(unwritten?[unwritten]:[]),...unmarked()],changes})
+
+    // Which steers the first call already carries, one part for each.
+    const given=new Set()
+    const carried=CALLSPEC.parts.filter(part=>part.name==='other' && part.author).map(part=>part.text)
+    for(const steer of steersFor(view(),RUN.id,given)){
+      const at=carried.indexOf(view().text(steer.text).text)
+      if(at<0) continue
+      carried.splice(at,1)
+      given.add(steer.text)
+    }
+
+    const stop=new AbortController(), timer=new AbortController()
+    const abort=()=>stop.abort()
+    if(RUN.signal.aborted) abort()
+    else RUN.signal.addEventListener('abort',abort,{once:true})
+    const since=view().call(opened.calls[0])?.at??clock.now()
+    clock.sleep(Math.max(0,since+CALLSPEC.caps.wallMs-clock.now()),timer.signal).then(()=>{
+      if(timer.signal.aborted) return
+      late=true
+      abort()
+    })
+
+    const cut=()=>{
+      if(recorded && !unwritten) unwritten=settled('cancelled')
+      return late?end('blocked','limit_reached'):end('stopped',null)
+    }
+    // A wait that the signal ends answers null.
+    const waited=async wait=>{
+      try{ return await wait }
+      catch(error){
+        if(stop.signal.aborted) return null
+        throw error
+      }
+    }
+    // The next call is made of this one and what came in. It has an ID of its own and is not yet recorded.
+    const follow=parts=>{
+      spec=withParts({...spec,call:newId('call_')},parts)
+      recorded=false
+    }
+
+    let release=null
+    try{
+      release=await waited(limits.turn(opened.chat,stop.signal))
+      for(;;){
+        if(stop.signal.aborted) return cut()
+        if(!recorded && view().run(RUN.id).calls.length>=CALLSPEC.caps.calls) return end('blocked','limit_reached')
+
+        const give=await waited(limits.enter(spec.route.connection,lane,stop.signal))
+        let answer
+        try{
+          if(stop.signal.aborted) return cut()
+          if(!recorded){
+            spec=await RUN.record(now=>{
+              const steers=steersFor(now,RUN.id,given)
+              const call=withParts(spec,steers.map(steer=>steerPart(now,steer)))
+              for(const steer of steers) given.add(steer.text)
+              return {entries:[unwritten,...unmarked(),intended(call,attempt)],changes:[],value:call}
+            },{flush:true,point:'handover',claim:false})
+            recorded=true
+            unwritten=null
+            if(stop.signal.aborted) return cut()
+          }
+          answer=await ask(RUN,spec,stop.signal)
+        }finally{ give?.() }
+
+        let {usage,partial}=answer
+        let kept=false
+        if(answer.type==='lost'){
+          const reply=models.kept(spec.call)
+          if(!reply){
+            unwritten=settled('lost',{usage,partial})
+            return end('unknown','unknown_outcome')
+          }
+          answer=reply
+          usage??=reply.usage??null
+          kept=true
+          partial=false
+        }
+        if(answer.type==='cancelled'){
+          unwritten=settled('cancelled',{usage,partial})
+          return cut()
+        }
+
+        if(answer.type==='refused'){
+          unwritten=settled('refused',{usage,partial})
+          const wait=answer.retryAfter
+          if(wait>LONGEST_WAIT){
+            RUN.event('progress',{until:clock.now()+wait})
+            return end('blocked','limit_reached')
+          }
+          if(!Number.isFinite(wait) || usage) return end('failed','busy')
+          if(attempt>RETRIES) return end('blocked','limit_reached')
+          await clock.sleep(wait,stop.signal)
+          attempt++
+          follow([])
+          continue
+        }
+
+        if(!validReply(answer,loaded)){
+          unwritten=settled('invalid',{usage,partial,kept})
+          return end('failed','busy')
+        }
+        if(!answer.use.length){
+          const {id,change}=await RUN.text(answer.text,{kind:'provider',id:spec.route.provider,label:'none'})
+          unwritten=settled('answered',{usage,kept,reply:id})
+          return end('done',null,{reply:id,changes:[change]})
+        }
+        unwritten=settled('answered',{usage,kept})
+        attempt=1
+
+        const parts=[], tools=[...spec.tools]
+        let schemaBytes=0
+        const data=(text,fields)=>parts.push({name:'knowledge',text,trusted:false,...fields})
+        // A use was written against what its own call offered, not against what a look-up beside it brings.
+        const offered=new Map(loaded)
+        for(const [place,use] of answer.use.entries()){
+          if(stop.signal.aborted) return cut()
+          if(use.name==='look_up'){
+            const {kind,query=null,id=null}=use.input
+            const found=context.lookUp(view(),{run:RUN.id,requester:RUN.requester,route:spec.route,kind,query,id})
+            if(!found.ok) data(codes[found.code].sentence,{kind,author:LUMA})
+            else if(found.schema){
+              const {name,description,inputSchema,actions}=found.schema
+              // The actions of a family share a name. The newest look-up says what that name stands for.
+              const tool={name,description,schema:inputSchema}
+              const at=tools.findIndex(held=>held.name===name)
+              schemaBytes+=bytesOf(tool)-(at<0?0:bytesOf(tools[at]))
+              tools[at<0?tools.length:at]=tool
+              loaded.set(name,actions[0])
+            }
+            else if(kind==='tool') data(canonical(found.summaries),{kind,author:LUMA})
+            else{
+              tainted||=foreign(found.summaries)
+              for(const item of found.summaries)
+                data(canonical(item.value),{kind:item.kind,author:item.author,source:item.source})
+            }
+            continue
+          }
+          const handOver=use.name==='hand_over'
+          // A step has no key, and validate refuses an input that holds one.
+          const {key,separate_from,wait,...input}=use.input
+          const action=handOver?'tasks.run':offered.get(use.name)
+          const result=await RUN.step({action,
+            input:handOver?{machine:input.machine,provider:input.provider,goal:input.goal}:input,
+            callId:spec.call,place})
+          tainted||=foreign(result.data)
+          if(result.state==='waiting') return end('waiting',null)
+          // A machine run is the turn's answer: nothing is called about it.
+          if(handOver) return ['done','reported'].includes(result.state)?end('done',null):end(result.state,result.problem)
+          data(canonical({tool:use.name,input})+'\n'+asText(result),{kind:'result',author:LUMA})
+        }
+        const next={...spec,tools,bytes:{...spec.bytes}}
+        if(schemaBytes) next.bytes['tool-schemas']=(next.bytes['tool-schemas']??0)+schemaBytes
+        spec=next
+        follow(parts)
+      }
+    }catch(error){
+      // A stop, a pause or a failed check stands: RUN wrote nothing and says what the turn ends as.
+      if(error?.name==='Halted' || error?.constructor?.name==='Halted') return end(error.state,error.code)
+      throw error
+    }finally{
+      timer.abort()
+      RUN.signal.removeEventListener('abort',abort)
+      release?.()
+    }
+  }
+
+  return Object.freeze({first,run})
+}

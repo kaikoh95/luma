@@ -1,0 +1,450 @@
+// Contract E, the turns part. Context, routes, the slot and the model are doubles. The RUN handle is this file's
+// own, over the real journal, so that what the part writes is held to the closed field lists of Contract J.
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import * as contract from '../hub/engine-contract.js'
+import * as identity from '../hub/engine-identity.js'
+import * as operations from '../hub/engine-operations.js'
+import * as registry from '../hub/action-registry.js'
+import {openJournal} from '../hub/engine-journal.js'
+import {createStore} from './simulator/store.js'
+import {doubles,sameShape} from './simulator/doubles.js'
+import {createRoutes} from '../hub/engine-routes.js'
+import {createTurns} from '../hub/engine-turns.js'
+
+const lib={contract,identity,operations,registry}
+const bytesOf=value=>Buffer.byteLength(typeof value==='string'?value:identity.canonical(value))
+
+// Synthetic stand-ins for what hub/engine-context.js gives: instructions at their full 2,000 bytes and two entries.
+const INSTRUCTIONS='s'.repeat(2000)
+const DISCOVERY=[
+  {name:'look_up',description:'Looks up a tool or context.',schema:{type:'object',properties:{kind:{type:'string',enum:['tool','context']},query:{type:'string'},id:{type:'string'}},required:['kind']}},
+  {name:'hand_over',description:'Hands a goal to a machine.',schema:{type:'object',properties:{machine:{type:'string'},provider:{type:'string'},goal:{type:'string'}},required:['machine','provider','goal']}}
+]
+const TOOL={name:'notes_read',title:'Read a note',description:'Reads one note.',inputSchema:{type:'object',properties:{note:{type:'string'}},required:['note']},annotations:{},actions:['notes.read']}
+
+const usage={type:'usage',input:10,cacheRead:0,cacheWrite:0,output:2,reasoning:0,source:'provider'}
+const reply=(text,use=[])=>[usage,{type:'reply',text,use}]
+const lookUp=input=>reply('',[{name:'look_up',input}])
+const loadRead=()=>lookUp({kind:'tool',id:'notes.read'})
+// A model fills in what a tool's schema shows. A step takes none of the last three.
+const useRead=()=>reply('',[{name:'notes_read',input:{note:'note-1',key:'k'.repeat(22),separate_from:'op_1',wait:5}}])
+const rateLimit=retryAfter=>[{type:'refused',code:'rate_limited',retryAfter}]
+
+class Halted extends Error{ constructor(state,code){ super(state); this.name='Halted'; this.state=state; this.code=code } }
+
+const resultOfStep=(state,data=[])=>({v:1,state,proof:null,ids:{operation:null,run:null,chat:null,receipt:null,cursor:null,omitted:0},
+  steps:[],waiting:null,problem:null,next:null,repeated:null,error:false,data})
+
+function harness({script=[],learn=false,input={text:'hello'},onStep=()=>resultOfStep('done'),lookups}={}){
+  const d=doubles({lib})
+  const {clock,newId}=d.ports
+  const seen=[], log=[], steps=[], events=[], atCall=[]
+  const store=createStore({clock})
+  const journal=openJournal({store,clock,moves:contract.moves,versions:[1,0]})
+  d.set('models.call',async function*(request,signal){
+    seen.push(structuredClone(request)); log.push('call')
+    atCall.push({call:journal.view.call(request.call),run:journal.view.run(run),flushes:store.counts().flushes,
+      calls:journal.view.run(run).calls.map(id=>journal.view.call(id))})
+    const next=script.shift()
+    assert.ok(next,'a model call with no script line')
+    if(typeof next==='function'){ yield* next(request,signal); return }
+    yield* next
+  })
+  d.set('context.build',(view,request)=>{
+    const parts=[{name:'wrapper',text:INSTRUCTIONS,trusted:true},{name:'other',text:request.text,trusted:false}]
+    return {parts,instructions:'reasoning-1',tools:DISCOVERY,manifest:[],left:[],learn,
+      bytes:{wrapper:bytesOf(INSTRUCTIONS),'tool-schemas':bytesOf(DISCOVERY),other:bytesOf(request.text)}}
+  })
+  d.set('context.lookUp',(view,request)=>lookups?lookups(request):
+    request.id?{ok:true,schema:TOOL}:{ok:true,summaries:[{id:'notes.read',title:'Read a note',line:'Reads one note.'}]})
+
+  const {requester}=d.parts.access.stamp(null,null)
+  const rights=d.parts.access.rights(null,requester)
+  const run=newId('run_'), chat=newId('chat_')
+  let operation=null
+  const head={epoch:1,workspace:requester.workspace,account:requester.account.id,requester:{kind:requester.kind,
+    id:requester.id,account:requester.account.id,machine:requester.machine,grant:requester.grant,origin:requester.origin}}
+  const fill=entry=>({run,step:0,operation,...head,...entry})
+  const append=(entries,changes=[])=>journal.transact(()=>({entries:entries.map(fill),changes}),{flush:true})
+
+  const turns=createTurns({context:d.parts.context,routes:d.parts.routes,limits:d.parts.limits,models:d.ports.models,
+    catalogue:d.ports.catalogue,registry:registry.registry,newId,clock})
+
+  const stop=new AbortController()
+  let halted=null
+  const RUN={id:run,requester,signal:stop.signal,view:()=>journal.view,
+    async record(fn,options){
+      return journal.transact(view=>{
+        if(halted) throw halted
+        const answer=fn(view)
+        log.push({record:answer.entries.map(entry=>entry.type),options})
+        return {...answer,entries:answer.entries.map(fill)}
+      },{flush:options.flush})
+    },
+    event(type,value){ events.push({type,value}) },
+    async step(request){ steps.push(request); log.push('step'); return onStep(request,api) },
+    async text(value,author){
+      const id=newId('text_')
+      return {id,change:{table:'texts',id,value:{id,author,text:value,bytes:bytesOf(value),sha:identity.sha(Buffer.from(value))}}}
+    }
+  }
+
+  const first=(pinned=null)=>turns.first(journal.view,{run,requester,rights,input,chat,pinned})
+  // The first of the two flushed appends of a reasoning-only turn, as the engine makes it.
+  async function open(){
+    const gate=d.parts.gate.check(journal.view,{point:'admit',entry:'start',requester,action:'luma.ask',input,run,chat,
+      ask:contract.asks.words,channel:{via:'app'}})
+    operation=gate.operation
+    const made=first()
+    assert.equal(made.ok,true)
+    await append([
+      {type:'run.opened',chat,turn:'turn_1',kind:'turn',parent:null,contract:1,registry:'synthetic',asked:[0],deadline:null,automation:null,draftedBy:null},
+      ...gate.entries,
+      {type:'step.opened',index:0,action:'luma.ask',title:'Ask',required:true,machine:null,provider:null,inputRevision:null},
+      ...made.entries
+    ],gate.changes)
+    return made.call
+  }
+  // Every timer that falls due runs, a second at a time, until the turn has ended.
+  async function drive(promise){
+    let done=false
+    const watched=promise.finally(()=>{ done=true })
+    watched.catch(()=>{})
+    for(let ticks=0;!done;ticks++){
+      assert.ok(ticks<2000,'the turn never ended')
+      await new Promise(setImmediate)
+      if(!done) await clock.advance(1000)
+    }
+    return watched
+  }
+  async function go(){
+    const spec=await open()
+    const end=await drive(turns.run(RUN,spec))
+    // The real journal takes what the driver left, or this throws.
+    await append(end.entries,end.changes)
+    return end
+  }
+  const settled=()=>journal.view.run(run).calls.map(id=>journal.view.call(id).settled)
+  const api={d,clock,journal,store,turns,RUN,run,chat,seen,log,steps,events,atCall,first,open,drive,go,append,settled,
+    stop:()=>stop.abort(),halt:value=>{ halted=value }}
+  return api
+}
+
+const tools=request=>request.tools.map(tool=>tool.name)
+const records=log=>log.filter(line=>typeof line==='object')
+
+test('a clean greeting makes one call, no read and no probe',async()=>{
+  const h=harness({script:[reply('Hi.')]})
+  const end=await h.go()
+  assert.equal(end.state,'done')
+  assert.equal(h.seen.length,1)
+  assert.deepEqual(h.seen[0].parts.map(part=>part.name),['wrapper','other'])
+  assert.deepEqual(tools(h.seen[0]),['look_up','hand_over'])
+  assert.equal(h.steps.length,0)
+  assert.equal(records(h.log).length,0)
+  for(const name of ['context.lookUp','products.read','catalogue.refresh','catalogue.consented','catalogue.installed','catalogue.machine','link.send'])
+    assert.equal(h.d.calls(name).length,0,name)
+})
+
+test('a clean greeting stays under 1,500 estimated input tokens',async()=>{
+  const h=harness({script:[reply('Hi.')]})
+  await h.go()
+  const call=h.journal.view.call(h.seen[0].call)
+  assert.deepEqual(Object.keys(call.parts).sort(),['other','tool-schemas','wrapper'])
+  const assembled=Object.values(call.parts).reduce((sum,n)=>sum+n,0)
+  assert.equal(assembled,bytesOf(INSTRUCTIONS)+bytesOf(DISCOVERY)+bytesOf('hello'))
+  assert.ok(Math.ceil(assembled/4)<=1500,String(Math.ceil(assembled/4)))
+  assert.equal(call.transportBytes,bytesOf(h.seen[0]))
+})
+
+test('a named machine task makes no model call',async()=>{
+  const goal={machine:'machine-1',provider:'provider-1',goal:'Run the synthetic task.'}
+  const h=harness({script:[reply('',[{name:'hand_over',input:goal}])],onStep:()=>resultOfStep('reported')})
+  const end=await h.go()
+  // The one call named the task. Nothing is called for it before, around or after its run.
+  assert.equal(h.seen.length,1)
+  assert.equal(h.d.calls('context.lookUp').length,0)
+  assert.deepEqual(h.steps.map(step=>[step.action,step.input]),[['tasks.run',goal]])
+  assert.deepEqual([end.state,end.code,end.reply],['done',null,null])
+  assert.equal(h.settled()[0].outcome,'answered')
+})
+
+test('a tool schema loads only when it is looked up',async()=>{
+  const h=harness({script:[lookUp({kind:'tool',query:'note'}),loadRead(),useRead(),reply('Read.')]})
+  await h.go()
+  assert.deepEqual(h.seen.map(tools),[['look_up','hand_over'],['look_up','hand_over'],['look_up','hand_over','notes_read'],['look_up','hand_over','notes_read']])
+  assert.deepEqual(h.seen[2].tools[2],{name:'notes_read',description:TOOL.description,schema:TOOL.inputSchema})
+  const parts=h.journal.view.run(h.run).calls.map(id=>h.journal.view.call(id).parts['tool-schemas'])
+  assert.equal(parts[0],parts[1])
+  assert.ok(parts[2]>parts[1])
+  assert.deepEqual(h.steps,[{action:'notes.read',input:{note:'note-1'},callId:h.seen[2].call,place:0}])
+  // The result of the step is a quoted data part of the next call.
+  assert.ok(h.seen[3].parts.some(part=>!part.trusted && part.text.includes('state: "done"')))
+})
+
+test('a turn stops at its call bound with what it has',async()=>{
+  const h=harness({script:Array.from({length:6},()=>lookUp({kind:'tool',query:'note'}))})
+  const end=await h.go()
+  assert.equal(h.seen.length,contract.limits.turnCalls)
+  assert.deepEqual([end.state,end.code,end.reply],['blocked','limit_reached',null])
+  assert.deepEqual(h.settled().map(call=>call.outcome),Array(6).fill('answered'))
+  assert.equal(h.d.calls('limits.turn').length,1)
+  assert.equal(h.d.calls('limits.turn')[0][0],h.chat)
+  assert.equal(h.d.calls('limits.enter').length,6)
+})
+
+test('a rate limit is retried twice at most, and an invalid answer is not',async()=>{
+  const limited=harness({script:[rateLimit(1000),rateLimit(1000),rateLimit(1000)]})
+  const started=limited.clock.now()
+  const end=await limited.go()
+  assert.equal(limited.seen.length,3)
+  assert.deepEqual([end.state,end.code],['blocked','limit_reached'])
+  assert.ok(limited.clock.now()-started>=2000)
+  const calls=limited.journal.view.run(limited.run).calls.map(id=>limited.journal.view.call(id))
+  assert.deepEqual(calls.map(call=>call.attempt),[1,2,3])
+  assert.deepEqual(calls.map(call=>call.settled.outcome),['refused','refused','refused'])
+  assert.equal(new Set(limited.seen.map(request=>request.call)).size,3)
+
+  const spent=harness({script:[[usage,...rateLimit(1000)]]})
+  assert.equal((await spent.go()).state,'failed')
+  assert.equal(spent.seen.length,1)
+
+  for(const answer of [reply('',[{name:'notes_read',input:{}}]),reply(''),lookUp({kind:'tool'}),lookUp({kind:'tool',query:'a',id:'b'})]){
+    const invalid=harness({script:[answer]})
+    const bad=await invalid.go()
+    assert.equal(invalid.seen.length,1)
+    assert.deepEqual([bad.state,bad.code,bad.reply],['failed','busy',null])
+    assert.equal(invalid.settled()[0].outcome,'invalid')
+    assert.equal(invalid.settled()[0].usage.output,2)
+    assert.equal(invalid.steps.length,0)
+  }
+})
+
+test('a lost reply is looked up once and never paid for twice',async()=>{
+  const gone=harness({script:[[{type:'lost'}]]})
+  const end=await gone.go()
+  assert.deepEqual([end.state,end.code,end.reply],['unknown','unknown_outcome',null])
+  assert.equal(gone.seen.length,1)
+  assert.deepEqual(gone.d.calls('models.kept'),[[gone.seen[0].call]])
+  assert.equal(gone.settled()[0].outcome,'lost')
+
+  const kept=harness({script:[[{type:'delta',text:'Hi'},{type:'lost'}]]})
+  kept.d.set('models.kept',()=>({type:'reply',text:'Hi.',use:[]}))
+  const found=await kept.go()
+  assert.equal(found.state,'done')
+  assert.equal(kept.seen.length,1)
+  assert.equal(kept.d.calls('models.kept').length,1)
+  assert.deepEqual([kept.settled()[0].outcome,kept.settled()[0].kept],['answered',true])
+  assert.equal(kept.journal.view.text(found.reply).text,'Hi.')
+})
+
+test('a cancelled stream has no effect and a partial tool call never runs',async()=>{
+  const h=harness()
+  const script=async function*(request,signal){
+    yield {type:'delta',text:'I will'}
+    h.stop()
+    // A tool use that comes after the stop is no complete reply.
+    yield {type:'reply',text:'',use:[{name:'hand_over',input:{machine:'m',provider:'p',goal:'g'}}]}
+  }
+  h.d.set('models.call',(request,signal)=>{ h.seen.push(request); return script(request,signal) })
+  const end=await h.go()
+  assert.deepEqual([end.state,end.code,end.reply],['stopped',null,null])
+  assert.equal(h.seen.length,1)
+  assert.equal(h.steps.length,0)
+  assert.deepEqual([h.settled()[0].outcome,h.settled()[0].partial,h.settled()[0].reply],['cancelled',true,null])
+
+  // A model that never answers is left, not waited for.
+  const silent=harness({script:[async function*(){ yield {type:'delta',text:'I'}; silent.stop(); await new Promise(()=>{}) }]})
+  assert.equal((await silent.go()).state,'stopped')
+})
+
+test('the result needs no call to be shown',async()=>{
+  const h=harness({script:[[{type:'delta',text:'Two '},{type:'delta',text:'lines.'},...reply('Two lines.')]]})
+  const end=await h.go()
+  assert.equal(h.seen.length,1)
+  const row=h.journal.view.text(end.reply)
+  assert.equal(row.text,'Two lines.')
+  assert.deepEqual(row.author,{kind:'provider',id:h.seen[0].route.provider,label:'none'})
+  assert.deepEqual(h.events,[{type:'delta',value:'Two '},{type:'delta',value:'lines.'}])
+})
+
+test('the real part has the shape of its stand-in (sameShape)',()=>{
+  assert.deepEqual(sameShape(harness().turns,'turns'),[])
+})
+
+test('a rate limit that asks for more than two minutes blocks the step',async()=>{
+  const h=harness({script:[rateLimit(120001)]})
+  const asked=h.clock.now()
+  const end=await h.go()
+  assert.equal(h.seen.length,1)
+  assert.deepEqual([end.state,end.code],['blocked','limit_reached'])
+  assert.deepEqual(h.events,[{type:'progress',value:{until:asked+120001}}])
+
+  const within=harness({script:[rateLimit(120000),reply('Hi.')]})
+  assert.equal((await within.go()).state,'done')
+  assert.equal(within.seen.length,2)
+})
+
+test('a step that waits for a press ends the turn, and no model is called after it',async()=>{
+  const h=harness({script:[loadRead(),useRead()],onStep:()=>resultOfStep('waiting')})
+  const end=await h.go()
+  assert.equal(h.seen.length,2)
+  assert.deepEqual([end.state,end.code,end.reply],['waiting',null,null])
+  assert.deepEqual(h.settled().map(call=>call.outcome),['answered','answered'])
+})
+
+test('a stop while the turn waits for its place calls no model',async()=>{
+  const h=harness()
+  h.d.set('limits.enter',(connection,lane,signal)=>new Promise((resolve,reject)=>{
+    signal.addEventListener('abort',()=>reject(signal.reason),{once:true})
+    setImmediate(h.stop)
+  }))
+  const end=await h.go()
+  assert.equal(h.seen.length,0)
+  assert.deepEqual([end.state,end.code],['stopped',null])
+  assert.deepEqual([h.settled()[0].outcome,h.settled()[0].partial],['cancelled',false])
+})
+
+test('each later call is recorded and flushed before it is made',async()=>{
+  const h=harness({script:[loadRead(),useRead(),reply('Done.')]})
+  await h.go()
+  assert.equal(h.seen.length,3)
+  assert.deepEqual(records(h.log),Array(2).fill({record:['call.settled','call.intended'],options:{flush:true,point:'handover',claim:false}}))
+  assert.deepEqual(h.log.map(line=>typeof line==='string'?line:'record'),['call','record','call','step','record','call'])
+  for(const [n,at] of h.atCall.entries()){
+    assert.ok(at.call,'the call stands in the journal before it is made')
+    assert.equal(at.flushes,n+1)
+    assert.ok(at.calls.slice(0,-1).every(call=>call.settled))
+  }
+
+  // A stop or a pause that stands halts the record, and then the call is not made.
+  const paused=harness({script:[loadRead(),useRead()],onStep:(request,api)=>{ api.halt(new Halted('blocked',null)); return resultOfStep('done') }})
+  const end=await paused.go()
+  assert.deepEqual([end.state,end.code],['blocked',null])
+  assert.equal(paused.seen.length,2)
+  assert.deepEqual(end.entries.map(entry=>entry.type),['call.settled'])
+})
+
+test('an ask for this machine only gets no other route',async()=>{
+  const h=harness({script:[reply('Hi.')],input:{text:'hello',local_only:true}})
+  const [api]=h.d.ports.catalogue.routes(null)
+  const local={...api,id:'route-local',type:'local'}
+  h.d.set('catalogue.routes',()=>[api,local])
+  await h.go()
+  const asked=h.d.calls('routes.choose')[0][0]
+  assert.deepEqual(asked.catalogue.map(route=>route.id),['route-local'])
+  assert.equal(asked.dataClass,'local-only')
+  assert.equal(asked.budget.localMs,contract.limits.localOnly.askMs)
+  assert.equal(h.seen[0].route.id,'route-local')
+  assert.equal(h.journal.view.call(h.seen[0].call).caps.wallMs,contract.limits.localOnly.askMs)
+
+  const none=harness({input:{text:'hello',local_only:true}})
+  none.d.set('routes.choose',request=>request.catalogue.length?{ok:true,route:request.catalogue[0]}:{ok:false,code:'unsupported',reason:'data-class'})
+  assert.deepEqual(none.first(),{ok:false,code:'unsupported',reason:'data-class'})
+  assert.equal(none.d.calls('routes.choose').length,1)
+  assert.deepEqual(none.d.calls('routes.choose')[0][0].catalogue,[])
+})
+
+test('the mark not for learning stands before the first call',async()=>{
+  const h=harness({script:[reply('Hi.')]})
+  assert.deepEqual(h.first().entries.map(entry=>entry.type),['event','call.intended'])
+  await h.go()
+  assert.equal(h.atCall[0].run.learn,false)
+
+  assert.deepEqual(harness({learn:true}).first().entries.map(entry=>entry.type),['call.intended'])
+
+  // Text by a connection that comes in later is marked in the append of the next call.
+  const item={kind:'note',author:{kind:'connection',id:'connection-1',label:'none'},at:1,value:{title:'t',line:'l',sources:[]},
+    source:{kind:'note',id:'note-1',revision:1,sha:'sha256:0'},restrictedTo:'none',partial:false,omitted:0,sources:[]}
+  const later=harness({learn:true,script:[lookUp({kind:'context',query:'t'}),reply('Done.')],lookups:()=>({ok:true,summaries:[item]})})
+  await later.go()
+  assert.deepEqual(records(later.log)[0].record,['call.settled','event','call.intended'])
+  assert.equal(later.atCall[1].run.learn,false)
+  const part=later.seen[1].parts.find(found=>found.name==='knowledge')
+  assert.deepEqual([part.trusted,part.kind,part.author,part.source],[false,'note',item.author,item.source])
+})
+
+test('an owner\'s steer reaches the next call and a held one none',async()=>{
+  const steer=async(api,text,applied)=>{
+    const row=await api.RUN.text(text,api.RUN.requester.author)
+    await api.append([{type:'steered',text:row.id,applied}],[row.change])
+  }
+  const h=harness({script:[loadRead(),useRead(),reply('Done.')],onStep:async(request,api)=>{
+    await steer(api,'Use the second line.','next')
+    await steer(api,'This one is held.','held')
+    return resultOfStep('done')
+  }})
+  await h.go()
+  const carried=request=>request.parts.filter(part=>part.text==='Use the second line.' || part.text==='This one is held.')
+  assert.deepEqual(h.seen.map(request=>carried(request).length),[0,0,1])
+  assert.deepEqual(carried(h.seen[2])[0],{name:'other',text:'Use the second line.',trusted:false,author:h.RUN.requester.author})
+
+  // One that came before the first call is in it, once, and not in a later one again.
+  const early=harness({script:[loadRead(),reply('Done.')]})
+  early.d.set('context.build',(view,request)=>({parts:[{name:'other',text:request.text,trusted:false}],instructions:'reasoning-1',
+    tools:DISCOVERY,manifest:[],left:[],learn:true,bytes:{other:bytesOf(request.text)}}))
+  await early.open()
+  await steer(early,'Before the first call.','next')
+  const spec=early.first().call
+  assert.equal(spec.parts.filter(part=>part.text==='Before the first call.').length,1)
+  await early.drive(early.turns.run(early.RUN,{...spec,call:early.journal.view.run(early.run).calls[0]}))
+  assert.equal(early.seen[1].parts.filter(part=>part.text==='Before the first call.').length,1)
+})
+
+test('a settled call has all six usage fields, unknown where the model gave no figure',async()=>{
+  const unknown={input:'unknown',cacheRead:'unknown',cacheWrite:'unknown',output:'unknown',reasoning:'unknown',source:'unknown'}
+  const silent=harness({script:[[{type:'reply',text:'Hi.',use:[]}]]})
+  await silent.go()
+  assert.deepEqual(silent.settled()[0].usage,unknown)
+
+  const half=harness({script:[[{type:'usage',input:10,source:'provider'},{type:'reply',text:'Hi.',use:[]}]]})
+  await half.go()
+  assert.deepEqual(half.settled()[0].usage,{...unknown,input:10,source:'provider'})
+
+  const gone=harness({script:[[{type:'lost'}]]})
+  await gone.go()
+  assert.deepEqual(gone.settled()[0].usage,unknown)
+
+  // A refusal with no figure is still retried: the unknown fields are no reported usage.
+  const limited=harness({script:[rateLimit(1000),reply('Hi.')]})
+  assert.equal((await limited.go()).state,'done')
+  assert.deepEqual(limited.settled()[0].usage,unknown)
+})
+
+test('the newest look-up of a tool name decides its schema and its action',async()=>{
+  const families=[
+    ['notes_draft','notes.draft.new','notes.draft.change',{note:'note-1',base_revision:1,content:'x'}],
+    ['chats_list','chats.list.own','chats.list.owner',{}],
+    ['chats_list','chats.list.owner','chats.list.own',{}]
+  ]
+  for(const [name,older,newer,input] of families){
+    const granted={actions:new Set([older,newer]),scopes:new Set(contract.scopes)}
+    let asked=null
+    const lookups=request=>{ asked=request.requester; return {ok:true,schema:registry.registry.schemaFor(request.id,granted,request.requester)} }
+    const h=harness({lookups,script:[lookUp({kind:'tool',id:older}),lookUp({kind:'tool',id:newer}),reply('',[{name,input}]),reply('Done.')]})
+    await h.go()
+    const sent=registry.registry.schemaFor(newer,granted,asked)
+    assert.deepEqual(h.seen[2].tools.slice(2),[{name,description:sent.description,schema:sent.inputSchema}],newer)
+    assert.deepEqual(h.steps.map(step=>step.action),[newer])
+    const call=h.journal.view.call(h.seen[2].call)
+    assert.equal(call.parts['tool-schemas'],bytesOf(DISCOVERY)+bytesOf(h.seen[2].tools[2]),newer)
+  }
+})
+
+test('a pinned route that changed or vanished is stale, and no other route is chosen',async()=>{
+  const real=createRoutes()
+  const h=harness({script:[reply('Hi.')]})
+  h.d.set('routes.changed',(catalogue,route)=>real.changed(catalogue,route))
+  h.d.set('routes.choose',request=>real.choose(request))
+  const [route]=h.d.ports.catalogue.routes(null)
+  const stale={ok:false,code:'stale_revision',reason:null}
+  assert.deepEqual(h.first({route:route.id,revision:'r0'}),stale)
+  assert.deepEqual(h.first({route:'route-gone',revision:route.revision}),stale)
+  assert.equal(h.d.calls('routes.choose').length,0)
+  assert.equal(h.d.calls('context.build').length,0)
+
+  const made=h.first({route:route.id,revision:route.revision})
+  assert.equal(made.call.route.id,route.id)
+  assert.deepEqual(h.d.calls('routes.choose')[0][0].explicit,{route:route.id,revision:route.revision,effort:null,mode:null})
+})
