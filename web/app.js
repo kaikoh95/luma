@@ -1,3 +1,4 @@
+import {key,go,lost,onLost} from './local-key.js'
 import {explicitButton,nativeDesktopStep,macConnection,connectionMessage} from '/desktop-button.js'
 import {chatAgent,chatProviderPicker,phoneTurn} from './agent-routing.js'
 import {chatBeams,chatRemotes} from '/chat-remotes.js'
@@ -41,8 +42,8 @@ const input=$('#input'), dialog=$('#dialog'), content=$('#content'), main=$('mai
 const machinePicker=composerMenu($('#target'),$('#target-menu'),()=>$$('#target-menu button:enabled'),
   {anchor:'trigger',returnToDraft:focusComposer})
 const handlers=window.webkit?.messageHandlers
-const token = new URLSearchParams(location.hash.slice(1)).get('token') || sessionStorage.getItem('luma')
-if(token) sessionStorage.setItem('luma',token)
+// The last key a request used, for the few callers that cannot wait for one.
+let token=null
 function linkedNote(){
   const legacy=location.pathname==='/notes' && location.hash.startsWith('#note/')
   return notePathId(legacy?'/notes/'+location.hash.slice(6):location.pathname)
@@ -325,20 +326,24 @@ function toast(message) {
 }
 const readDashboardSnapshot=localReader()
 async function api(path,data,signal,headers) {
+  token=await key()
+  if(!token) throw Object.assign(new Error('Open the dashboard again.'),{status:401})
   const res=await fetch('/v1/'+path,{
     signal,method:data?'POST':'GET',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,...headers},
     body:data?JSON.stringify(data):undefined
   })
+  if(res.status===401) lost()
   const result=await res.json()
   if(!res.ok) throw Object.assign(new Error(result.error||'Unable to reach Luma.'),{status:res.status})
   return result
 }
 // One state read per window. If a mutation finishes mid-read, wait for a
 // fresh snapshot before acknowledging it. Ordinary focus events share the read.
-let polling,pollTimer,reread=false,lastAuto
+let polling,pollTimer,reread=false,lastAuto,stopped=false
+onLost(()=>{stopped=true;clearTimeout(pollTimer)})
 function schedulePoll(elapsed=0){
   clearTimeout(pollTimer)
-  if(polling) return
+  if(polling || stopped) return
   const idle=document.hidden && !handlers && !invite && !state.assistance?.session && !state.assistance?.upstream?.enabled &&
     !state.timers.length && !state.goals.some(g=>g.state==='active') &&
     !historyList.some(activeTurn) && !state.jobs.some(j=>j.status==='running'||j.status==='pending')
@@ -459,7 +464,7 @@ async function readState() {
       (view==='chat' && $('#content .agent-continue, #content .chat-outputs, #session-pause:not([hidden]), #content [data-do=review-schedule], #schedule-agent[data-chat]')) ||
       (view==='activity' && $('#ready-heading'))) render()
     else validateResume?.()
-    if(!routed){
+    if(!routed && !stopped){
       main.dataset.view='list'
       content.innerHTML=empty('LockKeyhole','Open your private Luma link','Launch Luma.app or use the link printed by npm start.')
     }
@@ -3044,7 +3049,7 @@ function renderAlerts(waiting,attention){
     entries.push({key:JSON.stringify([scopeOf(state),'linked',id]),kind:'linked',count,
       title:count+(count===1?' request':' requests')+' on linked coordinator',open:()=>{
         if(!linkedPending() || state.linkedMac.id!==id) return toast('This request has changed.')
-        location.assign(screenPath('activity',true))
+        void go(screenPath('activity',true)).catch(e=>toast(e.message))
       }})
   }
   const work=state.cloud?.signedIn && state.cloud.localWork
@@ -4581,7 +4586,7 @@ document.addEventListener('pointermove',e=>{
   const weight=Math.max(175,Math.hypot(dx,dy))
   $('.art .face').style.transform=`translate(${7*dx/weight}px,${6*dy/weight}px)`
 })
-const ui={state:()=>state,button,small,esc,icon,modal,confirmModal,close,post,toast,$,actions,listTitle,deviceIcon,pairForm,deviceName,navigate,when,empty,withAI,handlers,token,refresh,dialog}
+const ui={state:()=>state,button,small,esc,icon,modal,confirmModal,close,post,toast,$,actions,listTitle,deviceIcon,pairForm,deviceName,navigate,when,empty,withAI,handlers,refresh,dialog}
 const pool=poolPanel({...ui,owner:true,api,loadSessionView,
   inventoryTarget:()=>view==='advanced'?advancedMachine:'mac',
   inventoryScope:()=>online && (view==='chat' && current?scopeOf(state)+':'+current.id:
@@ -4696,7 +4701,7 @@ const destinationCommand=destinations({...ui,api})
 const connections=connectionControls({...ui,api,copy,createInvite,
   canJoin:()=>online && ownerRow({}) && pairingSession===pairingIdentity()})
 const people=accountsPanel({...ui,connections}),schedules=schedulesPanel({...ui,api,references,openScheduled,ownerRow,
-  scope:()=>scopeOf(state),online:()=>online}),media=mediaPanel({...ui,api})
+  scope:()=>scopeOf(state),online:()=>online}),media=mediaPanel({...ui,api,token:key})
 window.addEventListener('focus',()=>refresh())
 document.addEventListener('visibilitychange',()=>document.hidden?schedulePoll():refresh())
 await refresh(true)
