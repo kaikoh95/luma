@@ -75,20 +75,27 @@ test('one start for one launch. The goal and each input arrive once on the input
 })
 
 test('the environment holds no name that begins with LUMA_ and no canary of the parent. The folder is the home that was handed in',async t=>{
-  process.env.LUMA_RUN_CANARY='luma-canary'
-  process.env.PARENT_RUN_CANARY='parent-canary'
-  t.after(()=>{ delete process.env.LUMA_RUN_CANARY; delete process.env.PARENT_RUN_CANARY })
   const {world,programs}=await setup(t,'tell')
+  // The closed list: what is made, and what is copied from the parent where the parent has it.
+  const copied={USER:'made-user',LOGNAME:'made-logname',TMPDIR:'/made/tmp',SHELL:'/made/shell',LANG:'made_LANG',LC_ALL:'C',TZ:'Etc/GMT-3'}
+  const parent={...copied,LUMA_RUN_CANARY:'luma-canary',PARENT_RUN_CANARY:'parent-canary'}
+  const held=Object.fromEntries(Object.keys(parent).map(name=>[name,process.env[name]]))
+  t.after(()=>{
+    for(const [name,value] of Object.entries(held))
+      if(value===undefined) delete process.env[name]
+      else process.env[name]=value
+  })
+  Object.assign(process.env,parent)
   const before=await world.homeFiles()
   const run=begin(programs)
   await run.has('report')
   const told=JSON.parse(run.of('report')[0].text)
-  assert.deepEqual(Object.keys(told.env).filter(name=>name.startsWith('LUMA_')),[])
-  assert.equal(JSON.stringify(told.env).includes('canary'),false)
-  assert.equal(told.env.HOME,world.home)
+  // macOS adds this one inside the program itself.
+  delete told.env.__CF_USER_TEXT_ENCODING
+  const {PATH,...env}=told.env
+  assert.deepEqual(env,{HOME:world.home,NO_COLOR:'1',...copied})
+  assert.equal(PATH.split(':')[1],world.home+'/.local/bin')
   assert.equal(told.cwd,world.home)
-  assert.equal(told.env.NO_COLOR,'1')
-  assert.equal(told.env.USER,process.env.USER)
   assert.deepEqual(told.argv,['tell',world.marker])
   assert.deepEqual(await world.homeFiles(),before)
 })
