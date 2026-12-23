@@ -38,12 +38,12 @@ const everything=()=>({scopes:new Set(contract.scopes),actions:new Set(registry.
   providers:'all',universes:'all',automations:'all',revision:registry.revision})
 
 // One world: a journal, the gate and the settable neighbours.
-function world(rows=null){
+function world(rows=null,given=null){
   const d=doubles({lib:{contract,identity,operations:operationsModule,registry:registryModule}})
   const {ports,parts}=d
   const journal=openJournal({store:createStore({clock:ports.clock}),clock:ports.clock,moves:contract.moves,versions:[1,0]})
   const operations=operationsModule.createOperations({clock:ports.clock,secret:ports.secret,limits})
-  const gate=createGate({...parts,registry:rows?registryModule.createRegistry(rows):registry,machineId:ports.machineId,operations,catalogue:ports.catalogue,products:ports.products,
+  const gate=createGate({...parts,registry:given??(rows?registryModule.createRegistry(rows):registry),machineId:ports.machineId,operations,catalogue:ports.catalogue,products:ports.products,
     authority:ports.authority,clock:ports.clock})
   const w={d,ports,parts,journal,gate,operations,view:journal.view,rights:everything(),who:OWNER,count:0}
   d.set('access.stamp',(view,ch)=>({ok:true,requester:w.who}))
@@ -1211,4 +1211,147 @@ test('a person\'s step is pressed after a reference of its run has moved',async(
   const answered=await check(w,press(w,step,{decision:'answer'}))
   assert.equal(answered.ok,true,JSON.stringify(answered))
   assert.equal(answered.raise,null)
+})
+
+test('a read that needs a press reserves its operation and puts its card on it',async()=>{
+  const w=world(registryModule.toolRows.map(row=>row.id==='notes.read'?{...row,review:{connection:'press',owner:'none'}}:row))
+  const c=call(w,{requester:AGENT,action:'notes.read',input:{note:NOTE},key:null,ask:null})
+  const r=await admit(w,c)
+  assert.equal(r.needs,'press')
+  assert.equal(r.entries.find(e=>e.type==='operation.reserved').type,'operation.reserved')
+  assert.equal(r.entries.find(e=>e.type==='limit.reserved'),undefined,'a direct read brings no ask to reserve')
+  const card=await raise(w,c,r)
+  assert.equal(card.operation,r.operation)
+  refused(await check(w,later(w,c,r,'effect')),'needs_person','before the press','press')
+  await answer(w,c,r,card)
+  assert.equal((await check(w,later(w,c,r,'effect'))).ok,true)
+  // A step of a connection's run counts the card it puts to the owner.
+  const seeded=await seedRun(w,{requester:AGENT})
+  const step=await check(w,stepCall(w,seeded,{action:'notes.read',input:{note:NOTE},ask:null}))
+  assert.equal(step.needs,'press',JSON.stringify(step))
+  assert.deepEqual(reserved(step).map(e=>[e.runs,e.raises]),[[0,1]])
+})
+
+// One owner's turn, and one step of it, with or without the flag of text from outside.
+async function turnStep(flag,over){
+  const w=world(), seeded=await seedRun(w)
+  const c=stepCall(w,seeded,{...over,point:'arrive',review:flag}), r=await check(w,c)
+  assert.equal(r.ok,true,JSON.stringify(r))
+  await write(w,[...r.entries.map(e=>({...head(c,r),step:1,...e})),stepOpened(c,r,c.action,1)],r.changes)
+  return {w,c,r,seeded}
+}
+const unflagged=(w,c,r,point)=>({...later(w,c,r,point),review:false})
+
+test('text from outside makes every later step of the owner\'s turn that is no read need a press',async()=>{
+  const rows=[
+    ['a device action',{action:'devices.run.timer',input:{machine:MACHINE,action:'timer',seconds:5},ask:asks.command},'press','press'],
+    ['a hand-over',task(),'none','press'],
+    ['a workflow',{action:'automations.run',input:{automation:'auto_1',revision:1},ask:asks.dispatch},'none','press'],
+    ['a write',{action:'files.write',input:{chat:'chat_1',name:'a',content:'b'},ask:asks.command},'none','press'],
+    ['a read',{action:'notes.read',input:{note:NOTE},ask:null},'none','none']]
+  for(const [name,over,without,held] of rows) for(const flag of [false,true]){
+    const needs=flag?held:without, where=name+(flag?' flagged':'')
+    const {w,c,r}=await turnStep(flag,over)
+    assert.equal(r.needs,needs,where)
+    assert.equal(r.admission.review,flag,where)
+    assert.equal(!!r.raise,needs==='press',where)
+    if(!w.view.operation(r.operation)) continue
+    const card=needs==='press'?await raise(w,c,r,{step:1,...r.raise},{wait:false}):null
+    for(const point of ['handover','effect']){
+      const before=await check(w,unflagged(w,c,r,point))
+      if(card) refused(before,'needs_person',where+' '+point,'press')
+      else assert.equal(before.ok,true,where+' '+JSON.stringify(before))
+    }
+    if(!card) continue
+    await answer(w,c,r,card)
+    for(const point of ['handover','effect']){
+      const after=await check(w,unflagged(w,c,r,point))
+      assert.equal(after.ok,true,where+' '+JSON.stringify(after))
+      assert.equal(after.needsApprover,true,where)
+    }
+  }
+})
+
+test('a flagged step stages its draft behind a card, and an unflagged one does not',async()=>{
+  for(const flag of [false,true]){
+    const {w,c,r}=await turnStep(flag,draftChange())
+    assert.equal(r.needs,'none')
+    assert.equal(r.raise?.class??null,flag?'save':null)
+    for(const point of ['handover','effect']){
+      const made=await check(w,unflagged(w,c,r,point))
+      assert.equal(made.ok,true,JSON.stringify(made))
+      if(point==='effect') assert.equal(made.raise?.class??null,flag?'save':null)
+    }
+  }
+})
+
+test('a flagged notes_save that the model asks for waits for a press',async()=>{
+  for(const flag of [false,true]){
+    // The draft was staged before the text from outside came in, so it has no card.
+    const {w,c,r,seeded}=await turnStep(false,draftChange())
+    const draft='draft_'+r.operation.slice(3), patch=identity.patchDigest(c.input)
+    await write(w,[{type:'draft.staged',...head(c,r),draft,target:{kind:'note',id:NOTE,revision:1},base:1,
+      patch:'text_'+r.operation.slice(3),patchDigest:patch,author:OWNER.author,expires:w.ports.clock.now()+DAY}])
+    const ask=stepCall(w,seeded,{point:'arrive',review:flag,action:'notes.save',input:{draft},ask:asks.command,
+      origin:['step',seeded.run,2,'none',0]})
+    const made=await check(w,ask)
+    assert.equal(made.ok,true,JSON.stringify(made))
+    assert.equal(made.needs,flag?'press':'none')
+    assert.equal(!!made.raise,flag)
+    await write(w,[...made.entries.map(e=>({...head(ask,made),step:2,...e})),stepOpened(ask,made,'notes.save',2)],made.changes)
+    const card=flag?await raise(w,ask,made,{step:2,...made.raise},{wait:false}):null
+    for(const point of ['handover','effect']){
+      const before=await check(w,unflagged(w,ask,made,point))
+      if(card) refused(before,'needs_person',point,'press')
+      else assert.equal(before.ok,true,JSON.stringify(before))
+    }
+    if(!card) continue
+    await answer(w,ask,made,card)
+    for(const point of ['handover','effect']){
+      const after=await check(w,unflagged(w,ask,made,point))
+      assert.equal(after.ok,true,JSON.stringify(after))
+    }
+  }
+})
+
+test('nothing changes in a run whose owner asked to look first',async()=>{
+  const w=world(), seeded=await seedRun(w,{review:true})
+  for(const review of [false,true]){
+    const r=await check(w,stepCall(w,seeded,{action:'files.write',review,
+      input:{chat:'chat_1',name:'a'+review,content:'b'},ask:asks.command}))
+    assert.equal(r.needs,'none',JSON.stringify(r))
+  }
+})
+
+test('a bridge call takes review from the operation of its launch',async()=>{
+  for(const flag of [false,true]){
+    const {w,c,r,seeded}=await turnStep(flag,task())
+    await write(w,[launched(c,r,1,'reported',w)[0]])
+    const made=await check(w,bridge(w,seeded,{...draftChange(),origin:['bridge',seeded.run,r.operation,KEY2]}))
+    assert.equal(made.ok,true,JSON.stringify(made))
+    assert.equal(made.admission.review,flag)
+    assert.equal(made.raise?.class??null,flag?'save':null)
+  }
+})
+
+test('a needs_person of check 4a says where to go where the registry names it, and nothing else does',async()=>{
+  const rows=registryModule.toolRows.map(row=>row.id==='files.write'?{...row,review:{connection:'person',owner:'person'}}:row)
+  const named={...registryModule.createRegistry(rows),pointer:id=>id==='files.write'?'noteDraft':null}
+  const w=world(null,named)
+  const r=await check(w,call(w,{requester:AGENT}))
+  refused(r,'needs_person','a row with a pointer','4')
+  assert.equal(r.say,'noteDraft')
+  w.rights={...everything(),actions:new Set(),scopes:new Set()}
+  assert.ok(!('say' in await check(w,call(w,{requester:AGENT,action:'notes.read',input:{note:NOTE}}))))
+})
+
+test('a held bridge read gives no result once a new epoch has come while it waited',async()=>{
+  const w=world(), seeded=await seedRun(w,{requester:AGENT})
+  const asked=bridge(w,seeded,{entry:'inspect',action:null,input:null,key:null,ask:null,operation:seeded.operation})
+  const first=await check(w,asked)
+  assert.equal(first.ok,true,JSON.stringify(first))
+  const held={...asked,point:'held',channel:null}
+  assert.equal((await check(w,held)).ok,true,'nothing moved')
+  w.ports.authority.raise()
+  refused(await check(w,held),'coordinator_offline','after the new epoch','3')
 })
