@@ -1062,3 +1062,16 @@ export const checks={}
 
   Object.assign(checks,{'owner-goes-first':ownerGoesFirst})
 }
+
+// A world that nobody closed keeps its test process alive (a card's timer runs for days), so each check closes every
+// world it made, also after a failure. The close is not awaited: a failed check may have left the store held.
+for(const [name,check] of Object.entries(checks)) checks[name]=async context=>{
+  const made=[]
+  const world=async options=>{
+    const built=await context.world(options)
+    made.push(built)
+    return built
+  }
+  try { await check({...context,world}) }
+  finally { for(const built of made) built.close().catch(()=>{}) }
+}
