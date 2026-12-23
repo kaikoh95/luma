@@ -876,7 +876,7 @@ function idsFixture(){
   for(const [n,of,machine] of [[11,A,coordinator],[12,B,s1]]){
     rows.chats.push(chatRow(n,'Chat of a connection','Said by a connection.',
       {author:byConnection(of),ownerOfChat:refOf(of,machine)}))
-    rows.files.push(fileRow(n,chatId(n),'A file of a connection.',{author:byConnection(of),ownerOfChat:refOf(of,machine)}))
+    rows.files.push(fileRow(n,chatId(n),'A file of a connection.',{author:byConnection(of)}))
   }
   rows.notes.push({...structuredClone(base.rows.notes[0]),id:noteId(12),title:'Second plan'})
   rows.chats.push(chatRow(13,'Second chat','Said by another account.',second))
