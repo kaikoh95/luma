@@ -9,7 +9,7 @@ import {createIsolation} from '../hub/engine-isolation.js'
 import {doubles,sameShape} from './simulator/doubles.js'
 
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')
-const [owner,member,constellation,workspace,hub,s1,s2,phone,u1,u2,sealed]=[1,2,3,4,5,6,7,8,9,10,11].map(id)
+const [owner,member,constellation,workspace,hub,s1,s2,phone,u1,u2,sealed,wide,narrow,shut,held]=Array.from({length:15},(_,n)=>id(n+1))
 const a1='conn_'+'a'.repeat(32), a2='conn_'+'b'.repeat(32)
 
 const origin=connection=>({connection,grant:1})
@@ -32,8 +32,10 @@ const ref=(kind,refId,extra={})=>({kind,id:refId,account:owner,machine:hub,grant
 const row=(extra={})=>({kind:'note',id:id(100),revision:1,title:'Synthetic',account:owner,workspace,
   author:by('owner',owner),draftedBy:null,withheld:false,restrictedTo:'none',draftOf:'none',ownerOfChat:'none',
   universe:'none',status:'known',operation:null,digest:null,body:{},...extra})
-const universeRow=(universeId,status='known')=>row({kind:'universe',id:universeId,status})
-const stored=new Map([universeRow(u1),universeRow(u2),universeRow(sealed,'locked')].map(found=>[found.id,found]))
+const universeRow=(universeId,extra={})=>row({kind:'universe',id:universeId,...extra})
+const stored=new Map([universeRow(u1),universeRow(u2),universeRow(sealed,{status:'locked'}),
+  universeRow(wide,{restrictedTo:[s1,s2]}),universeRow(narrow,{restrictedTo:[s2]}),universeRow(shut,{restrictedTo:[]}),
+  universeRow(held,{withheld:true})].map(found=>[found.id,found]))
 const view={row:(table,rowId)=>table==='universes'?stored.get(rowId)??null:null}
 
 // The stand-in of access, with the Universes of the grant for every requester that came from a connection.
@@ -41,7 +43,7 @@ const made=()=>{
   const world=doubles({lib:{contract,identity,operations,registry}})
   const rights=world.parts.access.rights(view,requesters.app)
   world.set('access.rights',(seen,requester)=>
-    contract.fromConnection(requester)?{...rights,universes:new Set([u1,sealed])}:rights)
+    contract.fromConnection(requester)?{...rights,universes:new Set([u1,sealed,wide,narrow,shut,held])}:rights)
   return createIsolation({access:world.parts.access})
 }
 const {mayRead}=made()
@@ -69,6 +71,17 @@ test('restrictions intersect, and an empty set allows nobody',()=>{
   assert.deepEqual(allowed(one,[s1,s2]),[])
   assert.deepEqual(allowed(none,[]),[])
   assert.deepEqual(allowed(none,[s1]),[])
+  // the Universe allows S1 and the entry does not
+  const entry=(universe,restrictedTo)=>row({kind:'universe-entry',universe,restrictedTo})
+  assert.equal(may('run',entry(wide,[s2]),[s1]),'not_found')
+  assert.equal(may('run',entry(wide,[s2]),[s2]),true)
+  // the entry allows S1 and the Universe does not
+  assert.equal(may('run',entry(narrow,[s1,s2]),[s1]),'not_found')
+  assert.equal(may('run',entry(narrow,[s1,s2]),[s2]),true)
+  // an entry with no list of its own is held to the Universe's, and an empty one there allows nobody
+  assert.equal(may('run',entry(narrow,'none'),[s1]),'not_found')
+  assert.deepEqual(allowed(entry(narrow,'none'),[s2]),owners)
+  assert.deepEqual(allowed(entry(shut,[s1]),[]),[])
 })
 
 test('a restricted item is read only when every machine it goes to is in its list',()=>{
@@ -103,6 +116,18 @@ test('each line of the rule refuses alone',()=>{
     ['line 4: a chat of an asked run',row({kind:'chat',ownerOfChat:ref('run','run-9',{origin:origin(a2)})}),
       [...owners,'other']],
     ['line 4: a note that a connection wrote and the owner saved',row({author:by('connection',a2)}),all],
+    ...['draft','media','universe-entry','automation','chat','file','schedule','goal'].map(kind=>
+      ['line 4: a '+kind+' that a connection wrote',row({kind,author:by('connection',a2)}),[...owners,'other']]),
+    ...['schedule','automation','goal'].flatMap(kind=>[
+      ['line 4: a '+kind+' that a connection asked for',
+        row({kind,body:{requester:ref('connection',a1,{grant:1,origin:origin(a1)}),automation:null}}),
+        [...owners,'connection','asked']],
+      ['line 4: a '+kind+' that an asked run asked for',
+        row({kind,body:{requester:ref('run','run-9',{origin:origin(a2)}),automation:null}}),[...owners,'other']],
+      ['line 4: a '+kind+' that the owner asked for',
+        row({kind,body:{requester:ref('coordinator',hub),automation:null}}),all]]),
+    ['line 2: an entry of a withheld Universe',row({kind:'universe-entry',universe:held}),owners],
+    ['line 5: an entry of a restricted Universe',row({kind:'universe-entry',universe:narrow}),owners],
     ['line 5: restricted, to no machine',row({restrictedTo:[s2]}),owners],
     ['line 6: a Universe in the rights',row({kind:'universe-entry',universe:u1}),all],
     ['line 6: a Universe outside the rights',row({kind:'universe-entry',universe:u2}),owners],
