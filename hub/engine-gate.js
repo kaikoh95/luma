@@ -9,7 +9,7 @@ const DEVICE={local:'hub',paired:'desktop',hosted:'worker'}
 const SIGNED=['app','portal','device','schedule']
 // The entries that start nothing, and the tool row that a connection needs for each.
 const NOTHING={describe:null,inspect:'luma.check',steer:'luma.steer',pause:'luma.pause',continue:'luma.continue',
-  stop:'luma.stop',withdraw:'luma.stop',reconcile:null}
+  stop:'luma.stop',withdraw:'luma.stop',reconcile:null,answer:'luma.steer'}
 const ITEM_KINDS=['note','draft','media','universe','universe-entry','automation','chat','file','schedule','goal','diagram']
 const WORDS=['luma.ask','tasks.run','automations.run']
 const STEPS=['step','bridge']
@@ -590,13 +590,17 @@ export function createGate(parts){
     let stored=null
     if(call.operation!==null){
       stored=view.operation(call.operation)
-      if(!stored || !reaches(view,requester,stored)) no('not_found','5')
+      // A repeat that admit gave to the owner keeps that reach: a paired device hears the card of the owner's own
+      // draft. Only the engine says repeated, of the operation that admit answered with.
+      const given=call.point==='held' && call.repeated===true && !connected && requester.account.standing==='owner'
+      if(!stored || !(given?stored.account===requester.account.id:reaches(view,requester,stored))) no('not_found','5')
     }
     if(entry==='reconcile' && !ownerSurface(requester)) no('needs_person','4')
     const answer={admission,rights,operation:call.operation,digest:stored?.digest??null,keySha:stored?.keySha??null,
       target:stored?.target??null}
 
-    if(entry==='inspect' && connected && stored){
+    // What a press returns is read like an inspect, so that the one who pressed hears it after an epoch change.
+    if((entry==='inspect' || entry==='answer') && connected && stored){
       const row=registry.action(stored.action), input=inputOf(view,stored)
       scope4(row,rights)
       target4(view,row,rights,requester,input,stored.target)

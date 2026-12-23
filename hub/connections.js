@@ -62,13 +62,14 @@ function merge(rights,other){
 }
 
 export function createAccess({clock,registry,authority,bridge}){
-  // The record with the pending revocations of the authority counted, and the ids of those it met.
+  // The record with the pending revocations of the authority counted, and the settings that mark those it met.
+  // A setting stands as soon as it is not null: the time of a row may be 0.
   function revoked(view,record){
     const met=[]
     let next=record
-    for(const {id,connection,to,reason} of authority.revocations()){
-      if(connection!==record.id || view.setting(marker(id))) continue
-      met.push(id)
+    for(const {id,connection,to,reason,at} of authority.revocations()){
+      if(connection!==record.id || view.setting(marker(id))!=null) continue
+      met.push({type:'setting',name:marker(id),value:at??true})
       if(next.base==='ended') continue
       if(to==='ended') next={...next,base:'ended'}
       else{
@@ -208,7 +209,7 @@ export function createAccess({clock,registry,authority,bridge}){
     for(const record of view.connections()){
       const {record:next,met}=revoked(view,record)
       if(next!==record){ entries.push(entry(next)); changed.push(record.id) }
-      entries.push(...met.map(id=>({type:'setting',name:marker(id),value:true})))
+      entries.push(...met)
     }
     return {entries,changed}
   }
@@ -254,7 +255,7 @@ export function createAccess({clock,registry,authority,bridge}){
     // A pending revocation goes into the same append, so that this record does not write over it.
     const {record:now,met}=revoked(view,stored)
     if(now.base==='ended') return no('ended')
-    const write=next=>yes([entry(next),...met.map(rev=>({type:'setting',name:marker(rev),value:true}))])
+    const write=next=>yes([entry(next),...met])
 
     if(op==='narrow' || op==='widen' || op==='regrant'){
       // The new grant keeps who the connection is and what holds it.
