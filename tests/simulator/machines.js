@@ -4,7 +4,7 @@ import {createStore} from './store.js'
 
 const noReply=()=>new Error('no_reply')
 
-export function machines(list,{clock,schedule,executor:createExecutor,limits,epoch,bridgeCall,may,effects={}}){
+export function machines(list,{clock,schedule,executor:createExecutor,limits,epoch,bridgeCall,may,effects={},guard}){
   const player=playerOf(schedule), fleet=new Map()
   // nth of a script line counts over all machines: effects by action, provider starts together.
   const effectNth=new Map()
@@ -134,10 +134,13 @@ export function machines(list,{clock,schedule,executor:createExecutor,limits,epo
     const record=structuredClone(machine)
     let top=epoch
     record.store=createStore({clock})
-    record.authority={epoch:()=>top,
+    record.authority={epoch:()=>one.guard?one.guard.epoch():top,
       may:command=>may?may(command.operation):{ok:false,state:'blocked',code:'not_found'}}
     const one={record,store:record.store,seen:structuredClone(record.providers),cut:false,held:new Set(),
       raise:brought=>{ if(brought>top) top=brought }}
+    // The fence's guard (Contract 4C) is made once, so what it holds is kept over restart. It passes to whichever
+    // executor the machine has by then.
+    one.guard=guard?.(record.id,{receive:message=>one.life.executor.receive(message)})
     boot(one)
     fleet.set(record.id,one)
     return record
@@ -154,7 +157,9 @@ export function machines(list,{clock,schedule,executor:createExecutor,limits,epo
     const {op,body}=message
     one.raise(op==='do'?body?.epoch:op==='launch'?body?.launch?.epoch:undefined)
     const waiting=[...one.held]
-    const reply=life.executor.receive(structuredClone(message))
+    // The simulated link is the coordinator's own, so it is authenticated.
+    const reply=one.guard?one.guard.receive(structuredClone(message),{authenticated:true})
+      :life.executor.receive(structuredClone(message))
     for(const release of waiting) release()
     let abort
     const aborted=new Promise((resolve,reject)=>{
