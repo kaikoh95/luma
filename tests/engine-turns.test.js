@@ -36,7 +36,7 @@ class Halted extends Error{ constructor(state,code){ super(state); this.name='Ha
 const resultOfStep=(state,data=[])=>({v:1,state,proof:null,ids:{operation:null,run:null,chat:null,receipt:null,cursor:null,omitted:0},
   steps:[],waiting:null,problem:null,next:null,repeated:null,error:false,data})
 
-function harness({script=[],learn=false,restrictedTo='none',input={text:'hello'},onStep=()=>resultOfStep('done'),lookups}={}){
+function harness({script=[],learn=false,restrictedTo='none',manifest=[],quoted=[],input={text:'hello'},onStep=()=>resultOfStep('done'),lookups}={}){
   const d=doubles({lib})
   const {clock,newId}=d.ports
   const seen=[], log=[], steps=[], events=[], atCall=[]
@@ -52,8 +52,8 @@ function harness({script=[],learn=false,restrictedTo='none',input={text:'hello'}
     yield* next
   })
   d.set('context.build',(view,request)=>{
-    const parts=[{name:'wrapper',text:INSTRUCTIONS,trusted:true},{name:'other',text:request.text,trusted:false}]
-    return {parts,instructions:'reasoning-1',tools:DISCOVERY,manifest:[],left:[],learn,restrictedTo,
+    const parts=[{name:'wrapper',text:INSTRUCTIONS,trusted:true},...quoted,{name:'other',text:request.text,trusted:false}]
+    return {parts,instructions:'reasoning-1',tools:DISCOVERY,manifest,left:[],learn,restrictedTo,
       bytes:{wrapper:bytesOf(INSTRUCTIONS),'tool-schemas':bytesOf(DISCOVERY),other:bytesOf(request.text)}}
   })
   d.set('context.lookUp',(view,request)=>lookups?lookups(request):
@@ -476,4 +476,51 @@ test('each call says which machines may read what it holds',async()=>{
     lookups:()=>({ok:true,summaries:[item('n1',['m1'])]})})
   await none.go()
   assert.deepEqual(reachOf(none),[[],[]])
+})
+
+test('text from outside puts every later step of an owner\'s turn up for review',async()=>{
+  const agent={kind:'connection',id:'connection-1',label:'none'}, owner={kind:'owner',id:'owner-1',label:'none'}
+  const web={kind:'external',id:'none',label:'none'}
+  const item=author=>({kind:'note',author,at:1,value:{title:'t'},source:{kind:'note',id:'n',revision:1,sha:'sha256:0'},
+    restrictedTo:'none',partial:false,omitted:0,sources:[]})
+  const handOver=reply('',[{name:'hand_over',input:{machine:'m',provider:'p',goal:'g'}}])
+  const find=lookUp({kind:'context',query:'t'})
+  const flags=h=>h.steps.map(step=>step.review??false)
+  const turn=async options=>{
+    const h=harness(options)
+    await h.go()
+    return h
+  }
+  const found=author=>()=>({ok:true,summaries:[item(author)]})
+  const lookups=author=>request=>request.id?{ok:true,schema:TOOL}:found(author)()
+
+  // A look_up brought it in: the step after it and the machine run carry the flag.
+  const looked=await turn({lookups:lookups(agent),script:[find,loadRead(),useRead(),handOver]})
+  assert.deepEqual(flags(looked),[true,true])
+  // The RESULT of a step did: that step was asked before it, the ones after were not.
+  const read=await turn({onStep:()=>resultOfStep('done',[item(web)]),script:[loadRead(),useRead(),useRead(),handOver]})
+  assert.deepEqual(flags(read),[false,true,true])
+  // A tool in the same reply as the first read was asked before the text came in.
+  const both=reply('',[...useRead().at(-1).use,...useRead().at(-1).use])
+  const same=await turn({onStep:()=>resultOfStep('done',[item(agent)]),script:[loadRead(),both,useRead(),reply('Done.')]})
+  assert.deepEqual(flags(same),[false,false,true])
+  const beside=await turn({lookups:lookups(agent),script:[loadRead(),reply('',[...find.at(-1).use,...useRead().at(-1).use]),reply('Done.')]})
+  assert.deepEqual(flags(beside),[false])
+
+  // A reference of the request has it from the first call on.
+  const quote=(kind,author,value)=>({name:'references',text:JSON.stringify({kind,author,source:{kind,id:'r'},value}),trusted:false})
+  const entry=(kind,author,id='r')=>({kind,id,revision:1,sha:'sha256:0',author,restrictedTo:'none'})
+  const referred=await turn({manifest:[entry('note',agent)],quoted:[quote('note',agent,{})],script:[handOver]})
+  assert.deepEqual(flags(referred),[true])
+  // A referenced chat of the owner holds rows with authors of their own.
+  const chatRows=await turn({manifest:[entry('chat',owner)],quoted:[quote('chat',owner,{rows:[{author:web,text:'x'}]})],script:[handOver]})
+  assert.deepEqual(flags(chatRows),[true])
+
+  // The owner's own notes, and what stands only in the chat's history, give no flag.
+  const own=await turn({lookups:lookups(owner),onStep:()=>resultOfStep('done',[item(owner)]),script:[find,loadRead(),useRead(),handOver]})
+  assert.deepEqual(flags(own),[false,false])
+  const history=await turn({manifest:[entry('text',agent,'text-1'),entry('chat',agent,'chat-1')],
+    quoted:[{name:'history',text:'x',trusted:false}],script:[handOver]})
+  assert.deepEqual(flags(history),[false])
+  assert.ok(!('review' in history.steps[0]))
 })

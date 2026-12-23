@@ -499,6 +499,92 @@ test('a wait over the limit is refused for a held read and shortened for every o
   assert.equal(calls('engine.start').length,3)
 })
 
+test('an owner\'s transactions take the owner lane and a connection\'s the usual one',async()=>{
+  const {all,parts,ports,seed}=world()
+  let lanes=[]
+  const journal={...all.journal,transact:(fn,options)=>{ lanes.push(options?.lane); return all.journal.transact(fn,options) }}
+  const api=createContract({engine:parts.engine,parts:{...all,journal},ports})
+  const used=async call=>{
+    lanes=[]
+    await call()
+    return [...new Set(lanes)]
+  }
+  // A run of its own for the owner, and one that a connection stands behind.
+  const runOf=requester=>contract.bridgeOf(requester,'run_of','synthetic')
+  for(const [requester,lane] of [[person(),'owner'],[person('web','web_1'),'owner'],[runOf(person()),'owner'],
+    [agent(),'usual'],[runOf(agent()),'usual']]){
+    const call=input=>({channel:channel(requester.kind==='run'?'bridge':'local'),requester,input})
+    const name=requester.kind+' '+requester.origin.connection
+    assert.deepEqual(await used(()=>api.describe(call({}))),[lane],name)
+    assert.deepEqual(await used(()=>api.inspect(call({operation:'op_none'}))),[lane],name)
+  }
+  // The mark of a delivered result and the event of a dropped excerpt are appends too.
+  const made=await seed()
+  await made.finish()
+  assert.deepEqual(await used(()=>api.inspect(app({operation:made.operation}))),['owner'])
+})
+
+test('a door\'s call with no connection is counted by the stamp and answers not_connected',async()=>{
+  const {all,set,calls,ofType,journal}=world()
+  const stamp=createStamp({parts:all})
+  const lanes=[]
+  const watched=createStamp({parts:{...all,journal:{...journal,view:journal.view,
+    transact:(fn,options)=>{ lanes.push(options); return journal.transact(fn,options) }}}})
+  const door=via=>({via,account:{id:account,standing:'owner'},workspace,machine})
+  set('access.stamp',{ok:false,code:'not_connected'})
+  const answer=watched(door('paired'))
+  assert.deepEqual([answer.ok,answer.code],[false,'not_connected'])
+  assert.deepEqual(calls('limits.admit'),[['no-connection','paired']])
+  assert.deepEqual(lanes,[{lane:'background'}])
+  await tick()
+  assert.deepEqual(calls('activity.refused').map(([,refusal])=>refusal),
+    [{code:'not_connected',connection:'none',door:'paired'}])
+  assert.deepEqual(ofType('activity').map(entry=>[entry.account,entry.workspace,entry.requester.id,entry.operation]),
+    [[account,workspace,'none',null]])
+
+  // The owner's own surfaces have no bucket and no such row, and a found connection is not counted.
+  stamp(door('app'))
+  set('access.stamp',{ok:true,requester:agent()})
+  stamp(door('local'))
+  await tick()
+  assert.equal(calls('limits.admit').length,1)
+  assert.equal(calls('activity.refused').length,1)
+})
+
+test('a call with no connection adds no row once its bucket is full',async()=>{
+  const {all,set,calls,ofType}=world()
+  const stamp=createStamp({parts:all})
+  const door={via:'hosted',account:{id:account,standing:'owner'},workspace}
+  set('access.stamp',{ok:false,code:'not_connected'})
+  stamp(door)
+  set('limits.admit',{ok:false,code:'limit_reached'})
+  for(let n=0;n<3;n++) assert.equal(stamp(door).code,'not_connected')
+  await tick()
+  assert.equal(calls('limits.admit').length,4)
+  assert.equal(ofType('activity').length,1)
+})
+
+test('the row of a call with no connection takes the epoch that stands when it is appended',async()=>{
+  const {all,set,ofType,journal,seed}=world()
+  const made=await seed()
+  set('access.stamp',{ok:false,code:'not_connected'})
+  createStamp({parts:all})({via:'local',account:{id:account,standing:'owner'},workspace})
+  // Queued after the stamp's row and stored before it, because its lane goes first.
+  await journal.transact(()=>({entries:[{...made.at,epoch:2,type:'event',name:'progress',value:null}]}))
+  await tick()
+  assert.deepEqual(ofType('activity').map(entry=>entry.epoch),[2])
+  assert.equal(journal.view.epoch(),2)
+})
+
+test('over the bridge the gate is handed the run of the channel',async()=>{
+  const {api,calls}=world()
+  const run=contract.bridgeOf(agent(),'run_of','synthetic')
+  await api.describe({channel:channel('bridge'),requester:run,input:{}})
+  await api.inspect({channel:channel('bridge'),requester:run,input:{since:null}})
+  await api.describe(local({}))
+  assert.deepEqual(calls('gate.check').map(([,call])=>call.run),['run_of','run_of',null])
+})
+
 test('the real part has the shape of its stand-in (sameShape)',()=>{
   const {api,all,set,calls}=world()
   assert.deepEqual(sameShape(api,'contract'),[])
