@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdtemp,readFile,writeFile,readdir,rm,stat} from 'node:fs/promises'
+import {mkdtemp,open,readFile,writeFile,readdir,rm,stat} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import * as vault from '../web/workspace-crypto.js'
@@ -204,6 +204,51 @@ test('a bundle that was cut off while it was written does not bear its name',asy
   assert.deepEqual(await readFile(join(f.dir,'chunks','file-a','0')),kept)
   assert.deepEqual(await (await f.open()).file('file-a'),new Uint8Array(Buffer.concat(parts())))
   await assert.rejects(stat(f.dir+'.part'),{code:'ENOENT'})
+})
+
+test('a piece kept from an earlier try is flushed again before the bundle takes its name',async t=>{
+  const file=await source('file-a',parts())
+  const cut={...file,read:async index=>{ if(index===2) throw Error('cut'); return parts()[index] }}
+  const f=await fixture(t,{files:[cut]})
+  await assert.rejects(writeBundle(f.input),{message:'cut'})
+  const {ino}=await stat(join(f.dir+'.part','chunks','file-a','0'))
+  const probe=await open(join(f.root,'probe'),'w')
+  const handles=Object.getPrototypeOf(probe)
+  await probe.close()
+  const real=handles.sync,flushed=[]
+  t.mock.method(handles,'sync',async function(){
+    flushed.push({ino:(await this.stat()).ino,named:await stat(f.dir).then(()=>true,()=>false)})
+    return real.call(this)
+  })
+  await writeBundle({...f.input,files:[file]})
+  assert.ok(flushed.some(item=>item.ino===ino && !item.named))
+})
+
+test('a dir that stands already is bundle_exists, and nothing is written or left behind',async t=>{
+  const f=await fixture(t)
+  await writeBundle(f.input)
+  const before=await snapshot(f.root)
+  await assert.rejects(writeBundle({...f.input,rows:rows.slice(1)}),{message:'bundle_exists'})
+  assert.deepEqual(await snapshot(f.root),before)
+})
+
+test('two rows with the same table and ID are invalid_input before anything is written',async t=>{
+  const f=await fixture(t,{list:[...rows,{...rows[0],revision:3}]})
+  await assert.rejects(writeBundle(f.input),{message:'invalid_input'})
+  assert.deepEqual(await readdir(f.root),[])
+})
+
+test('the purpose and the time of a head are bound by the inventory',async t=>{
+  for(const change of [{purpose:'move'},{madeAt:1},{epoch:9}]){
+    const f=await fixture(t)
+    await writeBundle(f.input)
+    const read=await f.open()
+    assert.equal(read.inventory.purpose,'backup')
+    assert.equal(read.inventory.madeAt,read.head.madeAt)
+    const path=join(f.dir,'head.json')
+    await writeFile(path,JSON.stringify({...read.head,...change}))
+    await assert.rejects(f.open(),{message:'bundle_damaged',place:['head',null]})
+  }
 })
 
 test('a source that does not match its got is not written',async t=>{
