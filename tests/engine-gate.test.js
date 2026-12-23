@@ -1159,6 +1159,12 @@ test('a workflow whose step has reported holds one run place for what comes next
   assert.equal(next.needs,'none')
   assert.equal(next.raise,null)
   assert.deepEqual(reserved(next).map(e=>[e.runs,e.operation]),[[1,whole.operation]])
+  // By the kind of the run: a continue that names the step's operation takes the same place, and nothing else with it.
+  for(const named of [whole.operation,step.operation]){
+    const held=reserved(await check(w,resumed(w,named)))
+    assert.deepEqual(held.map(e=>e.operation),[whole.operation],named)
+    for(const [field,value] of Object.entries(asks.command)) assert.equal(held[0][field],value,field)
+  }
 })
 
 test('a moved reference stops the press of every card that the gate makes again',async()=>{
@@ -1169,4 +1175,40 @@ test('a moved reference stops the press of every card that the gate makes again'
   const choose=await raise(w,c,r)
   w.d.set('products.item',(view,{kind,id})=>({kind,id,revision:2,body:{text:'x'}}))
   refused(await check(w,press(w,choose,{decision:'choose',choice:'one'})),'stale_revision','choice card','5')
+})
+
+test('a card and a draft are past their time after their expires, and not at that moment',async()=>{
+  const w=world()
+  const c=call(w,{requester:AGENT,...task()}), r=await admit(w,c)
+  const card=await raise(w,c,r)
+  await w.ports.clock.advance(card.expires-w.ports.clock.now())
+  const at=await check(w,press(w,card))
+  assert.equal(at.ok,true,JSON.stringify(at))
+  await w.ports.clock.advance(1)
+  refused(await check(w,press(w,card)),'expired','1 ms after','press')
+
+  const d=world()
+  const change=call(d,draftChange()), made=await admit(d,change)
+  const draft='draft_'+made.operation.slice(3), patch=identity.patchDigest(change.input)
+  const expires=d.ports.clock.now()+DAY
+  await write(d,[{type:'draft.staged',...head(change,made),draft,target:{kind:'note',id:NOTE,revision:1},base:1,
+    patch:'text_'+made.operation.slice(3),patchDigest:patch,author:OWNER.author,expires}])
+  const commit=()=>call(d,{action:'notes.save',input:{draft},channel:null,run:change.run,origin:['commit',draft,patch],key:null})
+  d.d.set('products.precheck',stale)
+  await d.ports.clock.advance(DAY)
+  assert.equal((await check(d,commit())).raise.expires,expires)
+  await d.ports.clock.advance(1)
+  assert.equal((await check(d,commit())).raise,null)
+})
+
+test('a person\'s step is pressed after a reference of its run has moved',async()=>{
+  const w=world()
+  const c=call(w,referred()), r=await admit(w,c)
+  const step=await raise(w,c,r,{class:'question',reason:null,target:r.target,card:{title:'Your answer is needed'},
+    digest:identity.sha({step:1}),pinned:[],candidates:[],decline:null,prompt:null,expires:w.ports.clock.now()+DAY,
+    control:'answer',private:false,answerers:'owner'},{wait:false})
+  w.d.set('products.item',(view,{kind,id})=>({kind,id,revision:2,body:{text:'x'}}))
+  const answered=await check(w,press(w,step,{decision:'answer'}))
+  assert.equal(answered.ok,true,JSON.stringify(answered))
+  assert.equal(answered.raise,null)
 })
