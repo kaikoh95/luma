@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { raw, seal } from '../web/workspace-crypto.js'
+import { deviceKeys, raw, seal } from '../web/workspace-crypto.js'
+import { createWorkspace } from '../hub/workspace.js'
 import * as own from '../hub/workspace-uploads.js'
 import { CHUNK, account, channel, host, keys, noteRow, pieceOf, recording, replicaRow, request, reservation,
   seedChanges, take, webmHead, workspace } from './simulator/upload-child.js'
@@ -587,4 +588,34 @@ test('a file with sound true whose type is not one of the known sound or video t
   await whole(uploads, 'webm', ...heads.webm)
   const {body}=view.row('media','file-webm')
   assert.deepEqual([body.sound, body.duration, body.speech.state], [true, 1, 'queued'])
+})
+
+test('an upload finished in a member\'s notebook is read and edited by that member\'s workspace, and not by the owner\'s', async t=>{
+  const {dir, journal, put, view}=await setup(t)
+  const member='acct-2', clock={now:()=>5000}
+  await put({table:'notes', id:'note-m', value:noteRow('note-m', {account:member, author:{kind:'member', id:member, label:'none'}})})
+  const uploads=own.createUploads({journal, clock, workspace, account:member, folder:dir, keys, member:true})
+  const local={device:'phone-m', account:member, workspace, local:true}
+  const [bytes, mime]=heads.webm
+  await uploads.begin(local, {upload:'upload-m', file:'file-m', note:'note-m', name:'m', mime, size:bytes.length,
+    raw:await raw(bytes), pieces:1, anchor:null, sound:true, duration:1, block:null})
+  await uploads.piece(local, {upload:'upload-m', index:0, bytes})
+  assert.equal((await uploads.finish(local, {upload:'upload-m'})).ok, true)
+  assert.deepEqual(view.row('media','file-m').author, {kind:'member', id:member, label:'none'})
+
+  let ids=0
+  const shared={journal, clock, newId:()=>'new-'+(++ids), workspace, keys}
+  const theirs=createWorkspace({...shared, account:member, member:true})
+  const owners=createWorkspace({...shared, account})
+  const read=async (notebook, of, name)=>{
+    await notebook.enrol({device:name, publicKey:(await deviceKeys()).publicKey, via:'direct'})
+    const answer=await notebook.feed({device:name, account:of, workspace}, {cursor:0, line:null})
+    return answer.rows.filter(row=>row.table==='media').map(row=>row.id)
+  }
+  assert.deepEqual(await read(theirs, member, 'device-m'), ['file-m'])
+  assert.deepEqual(await read(owners, account, 'device-o'), [])
+  const rename=(notebook, of)=>notebook.submitLocal({account:of, device:'phone', operation:'rename-'+of, kind:'media', id:'file-m',
+    base:1, change:{op:'edit', fields:{name:'renamed'}}, on:{name:'m'}})
+  assert.deepEqual(await rename(owners, account), {ok:false, code:'not_found'})
+  assert.equal((await rename(theirs, member)).outcome, 'applied')
 })
