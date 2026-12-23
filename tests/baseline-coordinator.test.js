@@ -875,6 +875,41 @@ test('a forked coordinator takes the large store and a loopback relay',async t=>
   assert.ok(gone(pid),'the child is still there')
 })
 
+test('a child whose parent goes away before the Beam message closes itself',async t=>{
+  // A short folder of its own for the temporary files of both, so that what Beam leaves behind is seen.
+  const folder=mkdtempSync(join(tmpdir(),'lb-')),parent=join(folder,'parent.mjs'),dir=join(folder,'d')
+  t.after(()=>rmSync(folder,{recursive:true,force:true}))
+  mkdirSync(dir)
+  // It leaves as soon as the boot has put something in the folder, which is before start() has returned.
+  writeFileSync(parent,`import cp from 'node:child_process'
+import {readdirSync,writeSync} from 'node:fs'
+import {syncBuiltinESMExports} from 'node:module'
+const [,,module,dir]=process.argv
+const fork=cp.fork
+let child,told=false
+cp.fork=(...args)=>{
+  child=fork(...args)
+  child.on('message',()=>{told=true})
+  return child
+}
+syncBuiltinESMExports()
+const {forkCoordinator}=await import(module)
+forkCoordinator({dir,store:'large'}).catch(()=>{})
+setInterval(()=>{
+  if(!readdirSync(dir).length) return
+  writeSync(1,JSON.stringify({pid:child.pid,told}))
+  process.exit(0)
+},1)
+`)
+  const {stdout}=await run(process.execPath,[parent,processURL,dir],{timeout:20000,env:{...process.env,TMPDIR:folder}})
+  const {pid,told}=JSON.parse(stdout)
+  t.after(()=>{if(!gone(pid)) process.kill(pid,'SIGKILL')})
+  assert.equal(told,false,'the parent left after the child had told something')
+  assert.ok(await until(()=>gone(pid),10000),'the child outlived its parent')
+  assert.ok(!existsSync(dir),'the data folder stayed behind')
+  assert.deepEqual(readdirSync(folder).filter(name=>name.startsWith('luma-beam-')),[])
+})
+
 test('a child whose parent goes away closes itself',async t=>{
   const folder=temp(t),parent=join(folder,'parent.mjs')
   // A parent of its own: it forks a coordinator, says which child it got and exits without closing. It leaves
@@ -1146,12 +1181,14 @@ function guard(config){
 const childScript=`import {existsSync,mkdirSync,readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {userInfo} from 'node:os'
+import {createHash,randomBytes,randomUUID} from 'node:crypto'
 import net from 'node:net'
 import dns from 'node:dns'
 import {spawn} from 'node:child_process'
 const log=globalThis[Symbol.for('luma.baseline.guard')]
 if(!log) throw new Error('The guard is not loaded.')
-const {coordinator,realHome,folder,planted}=given
+const {coordinator,cloud,realHome,folder,planted}=given
+const {cloudExchange}=await import(cloud)
 const {bootCoordinator}=await import(coordinator)
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 // An elapsed time in milliseconds is written with one digit or more. Its digits are taken off a byte count.
@@ -1186,6 +1223,66 @@ for(const connection of ['openai','anthropic','gemini']){
       readBytes:Buffer.byteLength(read)-timeDigits(JSON.parse(read)),agentBytes:Buffer.byteLength(agent),
       beamBytes:Buffer.byteLength(JSON.stringify(beams)),usage:Object.values(await c.usage()).join(','),invite,inventory:inventory.status,
       nameInState:Boolean(planted) && [stored,read,agent].some(text=>text.toLowerCase().includes(planted.toLowerCase()))}
+  }finally{await c.close()}
+}
+// Product code that goes past every option of start(): a tool that runs a program, the linked pair route and the
+// enrolment of a hosted Universe. The relay is a function, so each of them gets as far as it can.
+{
+  const dir=join(folder,'past')
+  mkdirSync(dir)
+  const key=randomBytes(32).toString('base64url'),deliveries=new Map()
+  let c,publicKey
+  const relay=async r=>{
+    if(r.op==='register') return {key,expires:Date.now()+86400000}
+    if(r.op==='send'){
+      const id=randomUUID()
+      await c.app.cloud.process({id,pinHash:createHash('sha256').update(r.pin).digest('hex'),box:r.box},key)
+      return deliveries.get(id)
+    }
+    if(r.op==='result') deliveries.set(r.id,{box:r.box})
+    if(r.op==='provisionUniverse') publicKey=r.publicKey
+    return r.op==='receive'?{tasks:[]}:{ok:true}
+  }
+  const decision={tool:'shortcuts.list',input:'{"query":""}',answer:''}
+  c=await bootCoordinator({dir,relay,model:{times:[0],script:[{kind:'json',value:decision}]}})
+  try{
+    const {hub}=c.app
+    await hub.sessions.ask('mac',{chatId:ids[0],turnId:ids[1],text:'hi',target:'mac',agent:true,luma:true,modelFirst:true,background:true})
+    for(let i=0;i<4000 && ['queued','running'].includes(hub.data.chatRuns[0].state);i++) await wait(5)
+    const tool={state:hub.data.chatRuns[0].state,modelCalls:(await c.counts()).modelCalls}
+
+    const link=await c.invite('x'.repeat(43))
+    const headers={authorization:'Bearer '+c.token,'content-type':'application/json'}
+    const elsewhere='luma://pair?url=https://10.0.0.1:1&code='+'c'.repeat(43)+'&pin='+'a'.repeat(64)
+    const pair=[]
+    for(const address of [link,elsewhere]){
+      const response=await fetch(c.url+'/v1/linked/pair',{method:'POST',headers,body:JSON.stringify({link:address,name:'Made-up Mac'})})
+      await response.arrayBuffer()
+      pair.push(response.status)
+    }
+
+    const invited=new URL(link).searchParams
+    const page=await cloudExchange({pin:invited.get('pin')},'pair',Buffer.from(JSON.stringify({code:invited.get('code'),
+      name:'Portal page',platform:'web',capabilities:['note','timer']})),relay)
+    // Only a paired page that holds the owner workspace of a signed-in coordinator may enrol.
+    await c.app.cloud.process({id:randomBytes(16).toString('hex'),pinHash:createHash('sha256').update(invited.get('pin')).digest('hex'),
+      storage:{op:'bind',pool:randomBytes(16).toString('hex'),access:randomBytes(48).toString('base64url')}},key)
+    hub.data.cloud.machineId='33333333-3333-4333-8333-333333333333'
+    const {challenge}=await hub.universe.enrollment(page.deviceId,{op:'start'})
+    const project={url:'https://madeupbaseline.supabase.co',publishableKey:'sb_publishable_madeupbaseline'}
+    const subject='44444444-4444-4444-8444-444444444444',exp=Math.floor(Date.now()/1000)+600
+    const part=value=>Buffer.from(JSON.stringify(value)).toString('base64url')
+    const jwt=[part({alg:'none'}),part({sub:subject,iss:project.url+'/auth/v1',role:'authenticated',exp}),'s'.repeat(43)].join('.')
+    const wrapper=await crypto.subtle.importKey('spki',Buffer.from(publicKey,'base64url'),{name:'RSA-OAEP',hash:'SHA-256'},false,['wrapKey'])
+    const envelope=await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['encrypt'])
+    const iv=randomBytes(12)
+    const sealed=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:Buffer.from('luma.universe.enroll.v1:'+challenge)},envelope,
+      Buffer.from(JSON.stringify({jwt,scope:project.url+'/auth/v1/'+subject,project,expires:exp*1000})))
+    const enrolled=await hub.universe.enrollment(page.deviceId,{op:'finish',challenge,
+      key:Buffer.from(await crypto.subtle.wrapKey('raw',envelope,wrapper,{name:'RSA-OAEP'})).toString('base64url'),
+      box:Buffer.concat([iv,Buffer.from(sealed)]).toString('base64url'),dataKey:randomBytes(32).toString('base64url')
+    }).then(()=>'enrolled',error=>error.status)
+    result.past={tool,pair,enrolled}
   }finally{await c.close()}
 }
 result.before={attempts:log.events.length,kinds:[...new Set(log.events.map(e=>e.kind+':'+e.api+(e.where?':'+e.where:'')))],loopback:log.loopback}
@@ -1228,7 +1325,7 @@ async function surroundings(t,{planted}={}){
   writeFileSync(preload,'('+guard+')('+JSON.stringify(config)+')\n')
   // What the child is given stands in its own text: with arguments after the script's name, hub/beam-host.js
   // would take the process for Beam's launcher and end it (hub/beam-host.js:33-35).
-  writeFileSync(child,'const given='+JSON.stringify({coordinator:coordinatorURL,realHome:userInfo().homedir,folder:work,planted:planted||''})+'\n'+childScript)
+  writeFileSync(child,'const given='+JSON.stringify({coordinator:coordinatorURL,cloud:new URL('../hub/cloud.js',import.meta.url).href,realHome:userInfo().homedir,folder:work,planted:planted||''})+'\n'+childScript)
   // The child's own error text is not shown: it could quote what the product was handling.
   const {stdout}=await run(process.execPath,['--import',preload,child],{env,timeout:40000}).catch(error=>{
     throw new Error('The guarded child failed: code '+error.code+', signal '+error.signal+', '+String(error.stderr).length+' characters of error text.')
@@ -1248,6 +1345,10 @@ test('nothing reaches outside loopback, a name lookup, a process or the home fol
     assert.equal(seen.invite,503,name)
     assert.equal(seen.inventory,503,name)
   }
+  // The tool is offered on a Mac only. There it answers and the model is asked again.
+  if(process.platform==='darwin') assert.deepEqual(a.past.tool,{state:'complete',modelCalls:2})
+  assert.deepEqual(a.past.pair,[503,503])
+  assert.equal(a.past.enrolled,403)
   assert.deepEqual([readdirSync(a.home),readdirSync(a.bin)],[[],[]])
 })
 
