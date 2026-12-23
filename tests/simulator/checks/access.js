@@ -175,7 +175,7 @@ return{
       // A new machine joins no grant: a grant without machines has no scope, one with machines does not name it.
       const holds=record.scopes.some(grant=>grant.scope==='machines:read')
       const inspected=await side.call('machines_inspect',{machine:newcomer.id})
-      assert.equal(inspected.problem,holds?'target_not_granted':'scope_needed',record.label)
+      assert.equal(inspected.problem,holds?'not_found':'scope_needed',record.label)
       if(record.scopes.some(grant=>grant.scope==='tasks:run')){
         const run=await side.call('tasks_run',{machine:newcomer.id,provider:'claude',goal:'Count the seeds.',
           key:'4e700000-0000-4000-8000-000000000099'})
@@ -689,8 +689,8 @@ const grantsMatrix=(()=>{
         [sharedIn,'not_found'],[madeUp,'not_found']]
       for(const connection of [local,paired,hosted]){
         await targets(connection,'machines.inspect',{machine:s1},'granted')
-        for(const [machine,code] of [...outside,[phone,'target_not_granted']])
-          await targets(connection,'machines.inspect',{machine},code)
+        for(const machine of [...outside.map(([machine])=>machine),phone])
+          await targets(connection,'machines.inspect',{machine},'not_found')
         await targets(connection,'devices.run.timer',{...INPUT['devices.run.timer'],machine:s1},'granted')
         await targets(connection,'devices.run.timer',{...INPUT['devices.run.timer'],machine:phone},'granted')
         // the grant names the shared-in device too, and it still is not there
@@ -762,6 +762,14 @@ const grantsMatrix=(()=>{
         w.stamp(channelOf(connection)).requester),connection.door).find(made=>made.name==='machines_inspect').actions
       assert.deepEqual(offered(hosted),['machines.inspect'])
       assert.deepEqual(offered(local),['machines.inspect','machines.inspect.providers'])
+
+      // machines_inspect answers for a machine that the grant names, and for no other
+      for(const connection of all){
+        const at=channelOf(connection)
+        const named=await tool(w,at,results,'machines_inspect',{machine:s1})
+        assert.deepEqual([named.state,named.problem],['done',null],at.via+' machines_inspect of a named machine')
+        assert.equal((await tool(w,at,results,'machines_inspect',{machine:s2})).problem,'not_found',at.via)
+      }
 
       // 6. A shared-in device of another account.
       for(const connection of all){
@@ -1116,8 +1124,7 @@ async function isolationRows({world,surfaces,assert,collect}){
     }else assert.deepEqual([asNote.problem,found.problem],['scope_needed','scope_needed'])
 
     // an asked run, with the owner's press
-    const asked=await go('luma_ask',{text:'What do the notes say?',wait:0,key:key(),
-      ...(notes?{}:{references:[{kind:'note',id:noteId(9)},{kind:'chat',id:chatId(1)}]})})
+    const asked=await go('luma_ask',{text:'What do the notes say?',wait:0,key:key()})
     assert.equal(asked.waiting?.for,'start')
     const app=surfaces.app({contract:made.contract,stamp:made.stamp,clock:made.clock})
     const pressed=await answered(made.clock,app.press({handoff:asked.waiting.handoff,decision:'approve'}))
@@ -1141,6 +1148,50 @@ async function isolationRows({world,surfaces,assert,collect}){
     await made.close()
   }
   assert.deepEqual(seen,[])
+  await outsideTheGrant({world,assert,collect,automations})
+}
+
+// What the grant's scope does not hold answers byte for byte as an ID that does not exist.
+async function outsideTheGrant({world,assert,collect,automations}){
+  const named=base.rows.notes[0].id, outside=noteId(9), made=id('deadbeef',1)
+  const one=connection(A,'atlas',[grant('status'),grant('ask'),grant('notes:read',{targets:[named]})])
+  const asks=connection(B,'basil',[grant('status'),grant('ask'),
+    grant('tasks:run',{targets:[s2],providers:[{machine:s2,provider:'codex'}]})])
+  const lone=connection(C,'cedar',[grant('status'),grant('ask')],{door:'paired',device:s1})
+  const w=await build(world,assert,{...base,connections:[one,asks,lone]})
+  const results=[], wrong=[]
+  const go=async(channel,tool,input)=>{
+    const result=await call(w,channel,tool,input)
+    results.push(result)
+    return result
+  }
+  const same=async(label,channel,tool,real,fake)=>{
+    const a=await go(channel,tool,real()), b=await go(channel,tool,fake())
+    if(JSON.stringify(bare(a))!==JSON.stringify(bare(b))) wrong.push(label+': '+a.state+'/'+a.problem+
+      ' and for what does not exist '+b.state+'/'+b.problem)
+  }
+
+  assert.equal((await go(atlas,'notes_read',{note:named})).problem,null,'the named note is read')
+  await same('notes_read outside the named note',atlas,'notes_read',()=>({note:outside}),()=>({note:made}))
+  await same('notes_search outside the named note',atlas,'notes_search',
+    ()=>({text:QUOTED}),()=>({text:'nosuchword0000'}))
+
+  const basil={...atlas,label:'basil'}
+  const ref=of=>[{kind:'note',id:of}]
+  await same('luma_ask with a note reference without notes:read',basil,'luma_ask',
+    ()=>({text:'Read it.',references:ref(outside),wait:0,key:key()}),
+    ()=>({text:'Read it.',references:ref(made),wait:0,key:key()}))
+  await same('tasks_run with a note reference without notes:read',basil,'tasks_run',
+    ()=>({machine:s2,provider:'codex',goal:'Read it.',references:ref(outside),wait:0,key:key()}),
+    ()=>({machine:s2,provider:'codex',goal:'Read it.',references:ref(made),wait:0,key:key()}))
+
+  const listed=JSON.stringify(await go(cedar,'chats_list',{}))
+  for(const chat of base.rows.chats.filter(row=>row.ownerOfChat==='none'))
+    if(listed.includes(chat.id)) wrong.push('chats_list with ask alone lists the owner chat '+chat.id)
+
+  hand(collect,'isolation-rows',w,results)
+  await w.close()
+  assert.deepEqual(wrong,[])
 }
 
 return{'isolation-ids':isolationIds,'isolation-rows':isolationRows}
