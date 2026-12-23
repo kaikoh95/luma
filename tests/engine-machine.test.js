@@ -336,6 +336,27 @@ test('an expired prompt is a denial and only the owner\'s continue starts a new 
   assert.equal(w.entries('launch.intended').length,1)
 })
 
+test('a report that arrives after a stop the machine did not hear changes nothing that is shown',async()=>{
+  const w=await world()
+  w.far.drop=message=>message.op==='stop' && 'request'
+  w.hooks.push(async()=>{
+    if(w.far.polls===1 && !w.journal.view.run(RUN).stop)
+      await w.write(()=>({entries:[{type:'stop.asked',step:null,by:{kind:'coordinator',id:home,account,machine:home,
+        grant:'none',origin:'none'}}]}))
+  })
+  w.far.script[3]=w.report()
+  const launch=await w.intend()
+  const end=await w.part.dispatch(w.handle,launch)
+  assert.equal(w.far.stops,0,'the machine never heard the stop')
+  assert.equal(end.state,'stopped')
+  const [{receipt,report}]=w.entries('launch.settled')
+  assert.deepEqual([receipt.outcome,receipt.proof,receipt.evidence],['stopped','dispatched',null])
+  assert.ok(report,'the report is kept as the claim of the provider')
+  const shown=JSON.stringify(contract.resultOf(w.journal.view,OP))
+  assert.doesNotMatch(shown,/Synthetic report/)
+  assert.ok(!shown.includes(report))
+})
+
 test('a stop stays unknown until it is confirmed',async()=>{
   const stopping=w=>{ w.hooks.push(async()=>{
     if(w.far.polls===1 && !w.journal.view.run(RUN).stop)

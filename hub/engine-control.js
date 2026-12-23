@@ -13,6 +13,12 @@ const refused=code=>({ok:false, code, at:null, entries:[]})
 const refOf=r=>({kind:r.kind, id:r.id, account:r.account.id, machine:r.machine, grant:r.grant, origin:r.origin})
 // Only the owner starts another attempt of a dispatch, from the app or the portal.
 const ownerSurface=r=>(r.kind==='coordinator' || r.kind==='web') && r.origin==='none' && r.account.standing==='owner'
+// Where the owner acts by hand: the app, the portal and a paired device. A call over the bridge is out of a run, also
+// out of the owner's own, and a connection and a schedule are no hand either.
+const handKinds=['coordinator','web','device']
+const byHand=r=>handKinds.includes(r.kind) && r.origin==='none' && r.account.standing==='owner'
+// The same of the REF that a pause carries, which holds the account's ID and no standing.
+const handOf=(ref, account)=>handKinds.includes(ref.kind) && ref.origin==='none' && ref.account===account
 const draftIdOf=operation=>'draft_'+operation.slice(3)
 const stepOf=(view, op)=>view.steps(op.run).find(step=>step.index===op.step) ?? null
 const lastDelivery=(view, operation)=>view.intents(operation).filter(intent=>intent.type!=='call.intended').at(-1) ?? null
@@ -61,8 +67,8 @@ export function createControl({handoffs, limits}){
     if(run.stop || !['running','waiting','blocked','unavailable'].includes(run.state)) return answered(run.state)
     const paused=()=>[{type:'paused', run:run.id, operation, by:refOf(requester)}]
     if(run.paused){
-      // The owner's pause takes the place of a connection's, so that the connection cannot lift it.
-      const over=ownerSurface(requester) && fromConnection(run.pausedBy)
+      // The owner's pause by hand takes the place of anyone else's, so that they cannot lift it.
+      const over=byHand(requester) && !handOf(run.pausedBy, requester.account.id)
       return answered(run.state, over ? paused() : [])
     }
     if(!goingOn.includes(run.state)) return answered(run.state)
@@ -78,7 +84,8 @@ export function createControl({handoffs, limits}){
     if(run.stop || over.includes(run.state)) return answered(run.state)
     const continued=[{type:'continued', run:run.id, operation, by:refOf(requester)}]
     if(run.paused){
-      if(fromConnection(requester) && actorKey(run.pausedBy)!==actorKey(requester)) return refused('needs_person')
+      // By hand the owner lifts every pause that is reached. Everyone else lifts only a pause of their own actor key.
+      if(!byHand(requester) && actorKey(run.pausedBy)!==actorKey(requester)) return refused('needs_person')
       return run.state==='blocked' && run.reason===null
         ? answered('running', continued, [], run.id)
         : answered(run.state, continued)

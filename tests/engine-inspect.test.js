@@ -27,8 +27,8 @@ const agent=requester('connection','conn-1',{grant:1,origin:{connection:'conn-1'
   author:{kind:'connection',id:'conn-1',label:'none'}})
 const DEVICE={app:'desktop',local:'hub',hosted:'worker'}
 
-// A grant that names one machine, with tasks:run or without it.
-function world({tasks=true}={}){
+// A grant that names one machine, with tasks:run or without it. With many, that many machines and a grant of all.
+function world({tasks=true,many=0}={}){
   const d=doubles({lib:{contract,identity,registry}})
   const {ports}=d, {clock}=ports
   const journal=openJournal({store:createStore({clock}),clock,moves:contract.moves,versions:[1,0]})
@@ -41,10 +41,16 @@ function world({tasks=true}={}){
     load:0.5,actions:['timer'],sessions:2,seenAt:clock.now()-5000,...extra})
   const fleet=new Map([[granted,facts('Workshop')],[unnamed,facts('Attic')],
     [sharedIn,facts('Elsewhere',{account:'00000000-0000-4000-8000-000000000000'})]])
+  if(many){
+    for(let n=0;n<many;n++) fleet.set('aaaaaaaa-aaaa-4aaa-8aaa-'+String(n).padStart(12,'0'),facts('Machine '+n))
+    for(const id of [granted,unnamed,sharedIn]) fleet.delete(id)
+    rights.targets.set('machines:read','all')
+    rights.providers='all'
+  }
   const [route]=ports.catalogue.routes(null)
   d.set('catalogue.list',()=>[...fleet.keys()])
   d.set('catalogue.machine',id=>fleet.get(id)??null)
-  d.set('catalogue.routes',id=>id===granted?['synthetic','other'].map(provider=>
+  d.set('catalogue.routes',id=>many || id===granted?['synthetic','other'].map(provider=>
     ({...route,id:'route-'+provider,provider,host:granted,holds:['machine-run']})):[])
   d.set('access.rights',()=>rights)
   d.set('access.settings',()=>({connections:true,hosted:true}))
@@ -120,4 +126,29 @@ test('a turn reads the granted machines as a step of its run',async()=>{
   assert.equal(result.ids.run===null,false)
   assert.equal(read.state,'done')
   assert.deepEqual(shown(read),[['machine',granted]])
+})
+
+test('a cursor of another form is refused with the field it stands in',async()=>{
+  const w=world()
+  const result=await w.start('machines.inspect',{cursor:'x9'})
+  assert.equal(result.problem,'invalid_input')
+  assert.deepEqual(result.data.map(item=>[item.kind,item.value]),[['field','cursor']])
+})
+
+test('150 machines are read page by page with none missing or doubled',async()=>{
+  const w=world({many:150})
+  const seen=[]
+  let cursor, pages=0
+  do{
+    const result=await w.start('machines.inspect.providers',cursor?{cursor}:{})
+    assert.equal(result.state,'done')
+    assert.ok(JSON.stringify(result.data).length<=limits.page)
+    assert.deepEqual(result.data.filter(item=>item.partial),[])
+    seen.push(...result.data.map(item=>item.source.id))
+    cursor=result.ids.cursor
+    pages++
+  }while(cursor && pages<50)
+  assert.ok(pages>1)
+  assert.equal(seen.length,450)
+  assert.equal(new Set(seen).size,450)
 })

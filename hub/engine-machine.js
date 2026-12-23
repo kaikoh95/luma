@@ -62,7 +62,7 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
     let start=0
     if(input.cursor!==undefined){
       const form=/^p1\.(\d{1,9})$/.exec(input.cursor)
-      if(!form) return no('invalid_input')
+      if(!form) return {...no('invalid_input'),at:'cursor'}
       start=Number(form[1])
     }
     const data=[]
