@@ -41,7 +41,7 @@ async function asking({presence, serve}) {
 `
 
 const approving = asking + `
-export default async ({presence, serve, asked}) => {
+export default async ({presence, serve, asked, token, proof}) => {
   const {world, door, card, built} = await asking({presence, serve})
   const {contract, stamp} = world, {view} = world.parts.journal
   const {handoff, digest} = card, {run} = view.handoff(handoff)
@@ -52,8 +52,8 @@ export default async ({presence, serve, asked}) => {
     request({host: '127.0.0.1', port, path: '/v1/host/card/' + id, headers, agent: false},
       response => { response.resume(); resolve(response.statusCode) }).on('error', reject).end()
   })
-  const bearer = 'Bearer ' + process.env.LUMA_MAC_TOKEN
-  const native = bearer + '.' + process.env.LUMA_MAC_PERMISSIONS_PROOF
+  const bearer = 'Bearer ' + token
+  const native = bearer + '.' + proof
   const route = {
     native: await status(handoff, {authorization: native}),
     bearer: await status(handoff, {authorization: bearer}),
