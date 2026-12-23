@@ -20,8 +20,8 @@ const words={
 
 test('registry.revision and the bytes that scripts/action-tools.js makes are those of the commit before, written into the test as two hashes',()=>{
   // Taken at 06d4185. A part that changes a row writes both anew.
-  assert.equal(registry.revision,'2b6a69e0dda4')
-  assert.equal(createHash('sha256').update(render()).digest('hex'),'e83c043ce4491068df57e56cc79efe1b16528ea38e35fc3404034cc442072f4a')
+  assert.equal(registry.revision,'235bcb20ca74')
+  assert.equal(createHash('sha256').update(render()).digest('hex'),'b5aa7ff562de837305c0775ccca722a4ced0af0cf948ce2b24fa5cb4a64e4f2d')
 })
 
 test('each row stands in one file, no file imports another row file, and an ID in two files fails',async()=>{

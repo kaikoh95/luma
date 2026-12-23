@@ -111,19 +111,23 @@ export function notesKind({clock,diagram=null}){
   }
 
   // ---- reads of one item
-  // A range in UTF-16 units, moved to whole characters, then cut until the page holds the ITEM. omitted counts every
-  // character of the text that is not given.
+  // A range in UTF-16 units, moved to whole characters, of which the ITEM gives the longest start that the page holds.
+  // omitted counts every character of the text that is not given.
   function ranged(row,valueOf,text,{from=0,to=text.length}){
     const start=units(text,from,'utf16','utf16'), end=Math.max(start,units(text,to,'utf16','utf16'))
-    let part=text.slice(start,end), made, over
-    for(;;){
-      const omitted=text.length-part.length
-      made=given(row,valueOf(part),{partial:omitted>0,omitted})
-      over=JSON.stringify([made]).length-limits.page
-      if(over<=0 || !part) break
-      part=part.slice(0,units(part,Math.max(0,part.length-over),'utf16','utf16'))
+    const whole=text.slice(start,end), base=given(row,null)
+    const cut=length=>{
+      const part=whole.slice(0,units(whole,length,'utf16','utf16'))
+      return {...base,value:valueOf(part),partial:part.length<text.length,omitted:text.length-part.length}
     }
-    return {ok:true,data:[made],omitted:0,cursor:null,evidence:{kind:'revision',ref:row.id,sha:sha(row.body)}}
+    // A character takes at least one of the page in JSON, so no longer start can fit.
+    let low=0, high=Math.min(whole.length,limits.page)
+    while(low<high){
+      const middle=Math.ceil((low+high)/2)
+      if(JSON.stringify([cut(middle)]).length<=limits.page) low=middle
+      else high=middle-1
+    }
+    return {ok:true,data:[cut(low)],omitted:0,cursor:null,evidence:{kind:'revision',ref:row.id,sha:base.source.sha}}
   }
 
   const reads={
@@ -274,8 +278,10 @@ export function notesKind({clock,diagram=null}){
   function undo(view,command,author){
     const note=targeted(view,command)
     const {operation}=inputOf(view,command)
-    // only the commit that made this revision of this note can be taken back
-    if(note.operation!==operation) refuse('stale_revision')
+    // Only the commit that made this revision of this note can be taken back. A file that joins makes a revision and
+    // leaves the operation of the row, so the edit of that operation says which revision it made.
+    const edit=view.row('edits',operation)
+    if(note.operation!==operation || edit?.item!==note.id || edit.revision!==note.revision) refuse('stale_revision')
     const before=view.text('prev_'+operation.slice(3))?.text??refuse('not_found')
     return saved({...note,revision:note.revision+1,...stamped(command,author),body:JSON.parse(before)},[])
   }
@@ -290,16 +296,18 @@ export function notesKind({clock,diagram=null}){
   // ---- what stands
   const carrying=(view,operation)=>['drafts','notes'].flatMap(table=>view.rows(table))
     .find(row=>row.operation===operation)??null
-  // The row that carries the operation, or else the revision that it made, by the edit of recorded.
+  // A draft by its row. A save by the edit of recorded, or without one by the note that carries the operation.
   function standing(view,operation){
     const row=carrying(view,operation)
     if(row?.kind==='draft')
       return {kind:'draft',id:row.id,revision:null,sha:row.body.patchDigest,digest:row.digest}
-    if(row) return {kind:'note',id:row.id,revision:row.revision,sha:sha(row.body),digest:row.digest}
     const edit=view.row('edits',operation)
-    if(edit?.kind!=='note' || !['applied','merged'].includes(edit.outcome)) return null
-    const then=at(view,{kind:'note',id:edit.item,revision:edit.revision})
-    return then && {kind:'note',id:edit.item,revision:edit.revision,sha:sha(then.body),digest:edit.digest}
+    if(edit?.kind!=='note' || !['applied','merged'].includes(edit.outcome))
+      return row?{kind:'note',id:row.id,revision:row.revision,sha:sha(row.body),digest:row.digest}:null
+    // The edit of recorded says which revision the operation made, also where the row has moved on. The finish of an
+    // upload keeps no earlier text: for the revision before it the sha is that of the present body.
+    const body=at(view,{kind:'note',id:edit.item,revision:edit.revision})?.body??row?.body
+    return body?{kind:'note',id:edit.item,revision:edit.revision,sha:sha(body),digest:edit.digest}:null
   }
   function readBack(view,{operation}){
     const found=standing(view,operation)

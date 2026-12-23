@@ -362,6 +362,54 @@ test('undo puts back the body before, and readBack gives the revision of the ope
   assert.equal(w.port.readBack(w.view,{operation:commit.operation,target:commit.target}).revision,2)
 })
 
+// The rows that the finish of an upload writes (hub/workspace-uploads.js): the note gains the file and a revision,
+// keeps its operation and no earlier text, and the edit is that of the recording.
+async function joinFile(w,id='n1'){
+  const note=noteAt(w,id)
+  await w.write([{table:'media',id:'m9',value:mediaRow('m9',null,{note:id})},
+    {table:'notes',id,value:{...note,revision:note.revision+1,body:{...note.body,files:[...note.body.files,'m9']}}},
+    {table:'edits',id:'upload-9',value:{id:'upload-9',n:99,workspace,account,device:'phone',kind:'media',item:'m9',
+      base:null,digest:'d',outcome:'applied',revision:1,held:null,at:1}}])
+}
+const savedThenFile=async()=>{
+  const w=await world([noteRow('n1','T','one')])
+  const {request:commit}=await save(w,(await draft(w,{changes:[append('two')]})).row)
+  await joinFile(w)
+  return {w,commit}
+}
+
+test('undo after a file joined the note is stale_revision and the file stays',async()=>{
+  const {w,commit}=await savedThenFile()
+  const now=noteAt(w)
+  assert.equal(now.revision,3)
+  const undo=command('notes.undo',{note:'n1',revision:3,operation:commit.operation},target(now))
+  assert.deepEqual(w.engine.change(w.view,{command:undo,item:now,author:person}),{ok:false,code:'stale_revision'})
+  assert.deepEqual(noteAt(w).body.files,['m9'])
+})
+
+test('after a file joined the note readBack and find give the revision of the save',async()=>{
+  const {w,commit}=await savedThenFile()
+  assert.equal(w.port.readBack(w.view,{operation:commit.operation,target:commit.target}).revision,2)
+  const found=w.port.find(w.view,commit.operation)
+  assert.deepEqual([found.revision,found.target],[2,{kind:'note',id:'n1',revision:2}])
+  // The finish of an upload keeps no earlier text, so the sha is that of the present body until it does.
+  assert.equal(found.sha,sha(noteAt(w).body))
+})
+
+test('a read without a range gives as much of the text as fits the page',async()=>{
+  for(const [name,line] of [['quotes and line ends','"a"\n'],['json','  "name": "value",\n'],
+    ['task list','- [ ] call Ana\n'],['one-word lines','item\n']]){
+    const text=line.repeat(Math.ceil(120000/line.length))
+    const w=await world([noteRow('n1','T',text),mediaRow('m1',text)])
+    for(const item of [read(w,'notes.read',{note:'n1'}).data[0],read(w,'media.read',{media:'m1'}).data[0]]){
+      const size=JSON.stringify([item]).length
+      assert.ok(size<=limits.page && size>limits.page-10,name+': '+size)
+      assert.ok(text.startsWith(item.value.text),name)
+      assert.deepEqual([item.partial,item.value.text.length+item.omitted],[true,text.length],name)
+    }
+  }
+})
+
 test('media.read: text by range and what was consumed, and no byte of sound',async()=>{
   const w=await world([mediaRow('m1','ab\u{1F600}cd'),mediaRow('m2',null,{speech:null}),
     mediaRow('m3','Old words.',{speech:undefined})])
