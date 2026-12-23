@@ -1,6 +1,6 @@
 // The run owner (Contract O): the one place that calls the parts. It imports no part, only the words of the engine
 // and its identities. Everything it must remember goes through the journal, so a restart reads it back.
-import {asks, actorKey, contractVersion, fromConnection, limits, nextSentences, refusal, requesterOf, result, resultOf, whole} from './engine-contract.js'
+import {asks, actorKey, contractVersion, fromConnection, limits, nextSentences, personTitle, refusal, requesterOf, result, resultOf, whole} from './engine-contract.js'
 import {canonical, keyed, operationId, sha} from './engine-identity.js'
 
 // Why a driver may write no more: a stop, a pause, a hold on its connection, a new epoch or a refusal of the gate.
@@ -895,13 +895,14 @@ export function createEngine({ports,parts}){
   }
 
   // Steps 2 to 6 for a step of a run: admit, then do it, unless it has to wait for a person.
-  async function runStep(owner,{action,input,callId=null,place=0,index:given}){
+  async function runStep(owner,{action,input,callId=null,place=0,review:outside=false,index:given}){
     const stored=view.operation(owner), run=stored.run, by=requesterFor(stored)
     const row=registry.action(action)
     const made=await append(by,(at,w)=>{
       halt(at,run,stored,null,by)
       const index=given??freeStep(at,w,run), bound=sizeOf(at,row,action,input)
-      const checked=gate.check(at,callOf({requester:by,action,input,fresh:newId('op_'),run,
+      // review: the turn read text from outside, so this step waits for the owner whatever the run does.
+      const checked=gate.check(at,callOf({requester:by,action,input,fresh:newId('op_'),run,review:outside,
         origin:['step',run,index,callId??'none',place],ask:bound && {...bound,runs:0}}))
       if(!checked.ok){ w.add(checked.entries,{run}); return {answer:refusalOf(checked)} }
       if(checked.repeat) return {operation:checked.repeat,waits:true}
@@ -1219,7 +1220,7 @@ export function createEngine({ports,parts}){
     }
   }
   const without=index=>({...view,steps:id=>view.steps(id).filter(s=>s.index!==index)})
-  const personStep=(index,title)=>({type:'step.opened',index,action:'person.step',title,required:true,machine:null,
+  const personStep=index=>({type:'step.opened',index,action:'person.step',title:personTitle,required:true,machine:null,
     provider:null,inputRevision:null})
   // The append that would have opened a step was not stored, and nothing was sent: this one opens it and blocks it
   // with busy (Contract O, 6). It reserves nothing, as the owner's continue does. Answers the gate's code if it
@@ -1229,7 +1230,7 @@ export function createEngine({ports,parts}){
     return append(by,(at,w)=>{
       halt(at,run,stored,null,by)
       if(action==='person.step'){
-        w.add([personStep(index,input.title)],{run,step:index,operation})
+        w.add([personStep(index)],{run,step:index,operation})
         w.move(run,index,'blocked','busy')
       }else{
         const row=registry.action(action), bound=sizeOf(at,row,action,input)
@@ -1253,7 +1254,7 @@ export function createEngine({ports,parts}){
     return append(by,(at,w)=>{
       halt(at,run,stored,null,by)
       const where={run,step:index,operation}
-      if(!w.stepsOf(run).some(s=>s.index===index)) w.add([personStep(index,title)],where)
+      if(!w.stepsOf(run).some(s=>s.index===index)) w.add([personStep(index)],where)
       const expires=clock.now()+limits.cardMs
       const made=parts.cards.card(at,{class:'question',action:null,target:stored.target,input:null,requester:by,launch:null,
         prompt:{id:'step-'+index,text:title+'\n'+text,choices:[]},candidates:[],references:[],chat:at.run(run).chat,expires})
@@ -1340,7 +1341,7 @@ export function createEngine({ports,parts}){
     const data=checked.candidates?.length?checked.candidates
       :checked.at?[{kind:'field',author:{kind:'luma',id:'none',label:'none'},at:clock.now(),value:checked.at,source:null,
         restrictedTo:'none',partial:false,omitted:0,sources:[]}]:[]
-    return refusal(checked.code,{ids:{operation:checked.operation??null},data})
+    return refusal(checked.code,{ids:{operation:checked.operation??null},data,...checked.say && {say:checked.say}})
   }
 
   function compiled(at,input){
@@ -1687,22 +1688,26 @@ export function createEngine({ports,parts}){
       w.moveRun(run,'running')
       return {after:()=>{ drive(operation,true).then(()=>answeredByStep(run)).catch(()=>{}) }}
     }
-    // A page behind a run that cannot go on: nothing is written, and the answer is the state that stands.
-    if(!running.paused && w.stepsOf(run).some(s=>s.state==='blocked' && s.reason==='busy' && s.action==='web.read' && !goesOn(s)))
-      return {}
+    // A page behind a run that cannot go on: nothing of the run is written, and the answer is the state that stands.
+    const stuck=!running.paused && w.stepsOf(run).some(s=>s.state==='blocked' && s.reason==='busy' && s.action==='web.read' && !goesOn(s))
     const answer=parts.control.continue(at,{operation:stored.operation,requester:by,text:null,own:null})
     if(!answer.ok) return {answer:refusal(answer.code,{ids:{operation:stored.operation}})}
     // A workflow that a reconcile left at blocked: nothing drives it, and only the owner's continue opens its next
     // step. It says who went on and takes a place again, since the unknown run had given its own back.
     const idle=running.kind==='workflow' && !running.paused && running.state==='blocked' && !running.reason
-    if(idle){
-      if(!ownerSurface(by)) return {}
+    const still=stuck || idle && !ownerSurface(by)
+    if(idle && !still){
       w.add([{type:'continued',by:refOf(by)}],{run,step:stored.step,operation:stored.operation})
       w.add(place,{run,operation:running.operation})
-    }else w.add(place,{run,step:stored.step,operation:stored.operation})
+    }else if(!still) w.add(place,{run,step:stored.step,operation:stored.operation})
     w.add(answer.entries,{run,step:stored.step,operation:stored.operation})
     w.changes.push(...answer.changes)
-    if(running.state!=='blocked' || running.reason) return {}
+    const own=fromConnection(by) && connectionOf(by)
+    if(own && at.connection(own)?.holds.some(h=>h.kind==='pause' && h.by==='connection')){
+      const change=access.change(at,{op:'resume',id:own,record:null,by:'connection',reason:null,confirmed:null})
+      if(change.ok) w.add(change.entries)
+    }
+    if(still || running.state!=='blocked' || running.reason) return {}
     resume(w,run,'blocked')
     return {after:answer.start || idle?()=>goOn(answer.start??run):null}
   })

@@ -12,6 +12,8 @@ import {createEngine} from '../hub/engine.js'
 import {createHandoffs} from '../hub/engine-handoffs.js'
 import {createReconcile} from '../hub/engine-reconcile.js'
 import {createControl} from '../hub/engine-control.js'
+import {answered as replied,createWorld} from './simulator/world.js'
+import {forEngine} from './simulator/fixture-scripts.js'
 import {createGate} from '../hub/engine-gate.js'
 import {createCards} from '../hub/engine-cards.js'
 import {createStore} from './simulator/store.js'
@@ -100,9 +102,9 @@ function testGate({d,operations,refuseAt,extra,choices}){
     if(!row) return refused('invalid_input',{at:'action'})
     const shape=book.validate(row,call.input)
     if(!shape.ok) return refused('invalid_input',{at:shape.at})
-    // A step takes review from the admission of its run.
+    // A step takes review from the admission of its run, and from its own call.
     const own=call.origin?.[0]==='step'?view.operation(view.run(call.run).operation).admission:null
-    const admission={...admissionOf(view,call),...(own?{review:own.review}:{})}
+    const admission={...admissionOf(view,call),...(own?{review:own.review || !!call.review}:{})}
     let target=book.targetOf(row,call.input), commit=null
     if(call.base!==null) target={...target,revision:call.base}
     if(row.id==='notes.save'){
@@ -130,7 +132,9 @@ function testGate({d,operations,refuseAt,extra,choices}){
     if(!again.ok) return refused(again.code)
     if(again.repeat) return {ok:true,repeat:again.repeat,at:again.at,entries:[]}
     const saves=commit!==null && fromConnection(from)
-    const needs=choice?'choice':!saves && row.effect!=='draft' && fromConnection(from) && row.review.connection==='press'?'press':'none'
+    // A step asked with a review waits for every row that does more than read (Contract W).
+    const asked=call.origin?.[0]==='step' && !!call.review && row.effect!=='read'
+    const needs=choice?'choice':!saves && row.effect!=='draft' && (asked || fromConnection(from) && row.review.connection==='press')?'press':'none'
     const made=operations.reserve(view,{operation,action:row,version:row.version,target,digest,input:call.input,
       chat:call.chat,origin,keySha,minted:call.minted,separateFrom:call.separateFrom,deadline:call.deadline,
       base:call.base,admission,requester:from,run:call.run,commit})
@@ -631,6 +635,52 @@ test('a steer that is taken writes one activity row, and a repeat writes none',a
   assert.equal(all()[0].requester.id,app.id)
   await send()
   assert.equal(all().length,1)
+})
+
+test('a step asked with a review hands it to the gate, and its draft waits for Save',async()=>{
+  let shown=null
+  const w=asking(async RUN=>{
+    shown=await RUN.step({action:'notes.draft.change',input:change,callId:'use-1',place:0,review:true})
+    return ended('waiting')
+  })
+  const result=await ask(w)
+  assert.equal(gateCalls(w).find(call=>call.action==='notes.draft.change').review,true)
+  assert.equal(shown.waiting?.for,'save')
+  assert.equal(w.note(),null,'nothing is committed')
+  await w.press(shown.waiting.handoff,'save')
+  await idle()
+  assert.equal(w.note().revision,2)
+  assert.equal(shownBy(w,result).state,'done')
+
+  const plain=asking(async RUN=>{ await RUN.step({action:'notes.draft.change',input:change,callId:'use-1',place:0}); return answered() })
+  await ask(plain)
+  await idle()
+  assert.equal(gateCalls(plain).find(call=>call.action==='notes.draft.change').review,false)
+  assert.equal(plain.note().revision,2)
+})
+
+test("a connection's continue lifts a hold of its own, and no other",async()=>{
+  for(const [by,lifted] of [['connection',1],['owner',0]]){
+    const record={...heldRecord,id:agent.id,holds:[{kind:'pause',by,at:1}]}
+    let store=false
+    const w=world({extra:()=>store?[{type:'connection',record}]:[]})
+    const waiting=await w.start('agent','notes.rename',change)
+    store=true
+    await w.start('app','notes.read',{note:noteId},{key:null})
+    store=false
+    w.d.set('access.change',()=>({ok:true,entries:[],changes:[]}))
+    await w.engine.continue({channel:channels.agent,requester:agent,input:{operation:waiting.ids.operation}})
+    const asked=w.d.calls('access.change')
+    assert.equal(asked.length,lifted,by)
+    if(lifted) assert.deepEqual([asked[0][1].op,asked[0][1].id,asked[0][1].by],['resume',agent.id,'connection'])
+  }
+})
+
+test("a refusal says what the gate's say names",async()=>{
+  const w=world()
+  w.d.set('gate.check',()=>({...refused('needs_person'),say:'noteDraft'}))
+  const result=await w.start('agent','notes.rename',change)
+  assert.equal(result.next.say,contract.nextSentences.noteDraft)
 })
 
 test('a refusal names the field at fault',async()=>{
@@ -2047,6 +2097,8 @@ test("a person's step of a workflow waits for an answer and passes no gate as an
   const shown=shownBy(w,waiting)
   assert.equal(shown.state,'waiting')
   assert.equal(shown.waiting.for,'question')
+  const opened=w.journal.after(waiting.ids.run,0).find(e=>e.type==='step.opened')
+  assert.equal(opened.title,contract.personTitle,"never the workflow's words")
   const actions=w.d.calls('gate.check').map(call=>call[1].action)
   assert.ok(!actions.includes('person.step'))
   await w.press(shown.waiting.handoff,'answer','app',{text:'It is.'})
@@ -3126,3 +3178,72 @@ test('every lost append of a workflow, a command and a page read can be taken to
     }
   }
 })
+
+// Plan 12, lines 501, 539 and 683, over the real gate, turns and engine.
+const noteOfPlan='0e000000-0000-4000-8000-000000000001'
+const uses={
+  'a hand-over':{name:'hand_over',input:{machine:'a11ce000-0000-4000-8000-000000000002',provider:'claude',goal:'Run the release checks.'}},
+  'a device action':{name:'devices_run',offer:'devices.run.launch',
+    input:{machine:'a11ce000-0000-4000-8000-000000000002',action:'launch',app:'Synthetic'}},
+  'a draft of a change':{name:'notes_draft',input:{note:noteOfPlan,base_revision:4,changes:[{op:'split-edge',edge:'d_qa_release',
+    node:{id:'sec',label:'Security review',shape:'box'},keep:'first'}]}},
+}
+async function outsideTurn(use,outside){
+  const built=forEngine('draft-edit-in-words','app')
+  if(outside) built.rows.notes.find(row=>row.id===noteOfPlan).author={kind:'connection',id:built.connections[0].id,label:'atlas'}
+  const [first,second,last]=built.model
+  first.use=[{name:'look_up',input:{kind:'context',query:'Release plan'}},
+    {name:'look_up',input:{kind:'tool',id:use.offer??(use.name==='notes_draft'?'notes.draft.change':'tasks.run')}}]
+  second.use=[{name:use.name,input:use.input}]
+  built.model=[first,second,last]
+  const joined=await createWorld({fixture:built})
+  const channel={via:'app',account:built.accounts[0],constellation:built.constellation,workspace:built.workspaces[0].id,
+    machine:built.coordinator,deviceClass:'desktop',shares:0,label:'none',handle:null,capability:null,
+    peer:{pid:4242,path:'/synthetic'},insideRun:false,proof:'os-prompt'}
+  const stamped=joined.stamp(channel), signal=new AbortController().signal
+  let shown=await joined.contract.start({channel,requester:stamped.requester,signal,input:{action:'luma.ask',
+    input:{text:'Do what the release plan says.'},key:'6b8f0d3c-1111-4222-8333-000000000002',separateFrom:null,wait:0,
+    base:null,deadline:null,minted:false,review:false,tell:'client'}})
+  const operation=shown.ids.operation, {view}=joined.parts.journal
+  const pass=async()=>{
+    for(let turn=0;turn<300;turn++){
+      await new Promise(resolve=>setImmediate(resolve))
+      await joined.clock.advance(100)
+      shown=await joined.contract.inspect({channel,requester:stamped.requester,signal,input:{operation,wait:0}})
+      if(shown.state!=='running') return shown
+    }
+    return shown
+  }
+  await pass()
+  const facts=()=>{
+    const {launches,effects,cards}=joined.report()
+    return {launches,effects,cards,revision:view.rows('notes').find(row=>row.id===noteOfPlan).revision}
+  }
+  const press=async decision=>{
+    const {handoff}=shown.waiting
+    await replied(joined.clock,joined.contract.answer({channel,requester:stamped.requester,signal,
+      input:{handoff,digest:view.handoff(handoff).digest,decision,choice:null,text:null,shown:[]}}))
+    await pass()
+  }
+  return {joined,facts,press,shown:()=>shown}
+}
+
+for(const [kind,use] of Object.entries(uses))
+  test(`an owner's turn that read a connection's note asks before ${kind}`,async()=>{
+    const narrowed=await outsideTurn(use,true)
+    const before=narrowed.facts()
+    assert.equal(narrowed.shown().state,'waiting',JSON.stringify(narrowed.shown()))
+    assert.deepEqual([before.launches,before.effects,before.cards,before.revision],[0,0,1,4])
+    await narrowed.press(narrowed.shown().waiting.for==='save'?'save':'approve')
+    const after=narrowed.facts()
+    assert.ok(after.launches+after.effects>0 || after.revision>4,'it goes on after the press: '+JSON.stringify(after))
+    await narrowed.joined.close()
+    const own=await outsideTurn(use,false)
+    // A device action asks the owner today too, so it goes through as before with its one card.
+    if(use.name==='devices_run') assert.deepEqual([own.shown().state,own.facts().cards],['waiting',1])
+    else{
+      assert.equal(own.facts().cards,0,'no card over the own note')
+      assert.ok(own.facts().launches+own.facts().effects>0,'the own note goes through')
+    }
+    await own.joined.close()
+  })

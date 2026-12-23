@@ -34,24 +34,8 @@ export const cacheKey=(requester,route,item)=>canonical([actorKey(requester),req
   route.id,route.revision,item.kind,item.id,item.revision])
 const cacheSize=256
 
-const scopeOf={note:'notes:read',draft:'notes:draft',media:'media:read','universe-entry':'universe:read',
-  automation:'automation:read',chat:'owner_chats:read',file:'owner_chats:read',
-  schedule:'automation:read',goal:'automation:read'}
-// The scopes whose grant names single items. Universes and automations have lists of their own.
-const targeted=new Set(['notes:read','media:read','owner_chats:read'])
-
-function covered(rights,requester,item){
-  const foreign=fromConnection(requester)
-  if(item.ownerOfChat!=='none' && actorKey(item.ownerOfChat)===actorKey(requester)) return true
-  const scope=scopeOf[item.kind]
-  if(!rights.scopes.has(scope)) return false
-  if(!foreign) return true
-  if(item.kind==='draft' && 'connection:'+item.draftOf!==actorKey(requester)) return false
-  if(item.kind==='automation' && rights.automations!=='all' && !rights.automations.has(sha(item.body))) return false
-  if(!targeted.has(scope)) return true
-  const named=rights.targets.get(scope)
-  return named==='all' || Boolean(named?.has(item.id))
-}
+// A Universe itself is no reference and no hit: its body holds the standing guidance.
+const quotable=item=>item.kind!=='universe'
 
 // What of a body is quoted. Links to other items are not: their ends were not judged.
 function quotedBody({kind,body}){
@@ -183,10 +167,9 @@ export function createContext({isolation,access,registry,products,clock}){
     if(standing) parts.push(standing)
 
     if(references?.length){
-      const rights=access.rights(view,requester)
       for(const {kind,id,revision} of references){
         const item=products.item(view,{kind,id})
-        let reason=!item || !covered(rights,requester,item) || !mayRead(view,requester,route,item)?'not_found'
+        let reason=!item || !quotable(item) || !mayRead(view,requester,route,item)?'not_found'
           :revision!==undefined && revision!==null && revision!==item.revision?'stale_revision':null
         const given=reason?null:quoteItem(requester,route,item)
         if(!reason && !fits(given)) reason='budget'
@@ -250,7 +233,7 @@ export function createContext({isolation,access,registry,products,clock}){
     // A search judges each row here, so the hit of a row that was drafted gets its drafter without another read.
     const drafted=new Map()
     const allowed=item=>{
-      const may=covered(rights,requester,item) && mayRead(view,requester,route,item)
+      const may=quotable(item) && mayRead(view,requester,route,item)
       if(may && item.draftedBy) drafted.set(item.kind+':'+item.id,item.draftedBy)
       return may
     }
