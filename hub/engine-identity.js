@@ -36,15 +36,12 @@ export const operationDigest=(secret,{action,version,target,input})=>keyed(secre
 
 export const operationId=(secret,origin)=>'op_'+keyed(secret,'operation-id',origin).slice(0,32)
 
-// The change and nothing about who made it. An input with name or find is no note's: all of it counts but the
-// fields that say where the change goes and on what it stands.
+// What the owner is shown: every field but those that say who asks, where the change goes and on what it stands. An
+// input with neither name nor find is a note's, where a missing title, content or changes counts as none.
 export function patchDigest(input){
-  if(input.name!==undefined || input.find!==undefined){
-    const {chat,automation,base_revision,file,revision,...change}=input
-    return sha(change)
-  }
-  const {title,content,changes}=input
-  return sha({title:title??null,content:content??null,changes:changes??[]})
+  const {key,separate_from,chat,note,automation,base_revision,file,revision,...change}=input
+  if(change.name!==undefined || change.find!==undefined) return sha(change)
+  return sha({...change,title:change.title??null,content:change.content??null,changes:change.changes??[]})
 }
 
 export const checkKey=key=>typeof key==='string' && (uuid.test(key) || keyForm.test(key))
