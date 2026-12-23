@@ -381,13 +381,13 @@ test('an entry that is refused holds back the next one for its note and no other
 test('on holds what the change was made on, for each op',async()=>{
   const {replica}=await synced('a')
   const whole={status:'known',title:'',text:'one',pinned:false,draft:false}
-  await replica.edit({kind:'note',id:'a',change:{op:'edit',fields:{title:'T',anchor:'x'}}})
   await replica.edit({kind:'note',id:'a',change:{op:'resolve',held:'h',choice:'discard'}})
+  await replica.edit({kind:'note',id:'a',change:{op:'edit',fields:{title:'T',anchor:'x'}}})
   await replica.edit({kind:'note',id:'a',change:{op:'delete',fields:{}}})
   await replica.edit({kind:'note',id:'a',change:{op:'restore',fields:{}}})
   await replica.edit(create('new','text'))
   assert.deepEqual(replica.outbox().map(entry=>entry.on),[
-    {title:'',anchor:null},{...whole,title:'T',anchor:'x'},{...whole,title:'T',anchor:'x'},{status:'deleted'},null])
+    whole,{title:'',anchor:null},{...whole,title:'T',anchor:'x'},{status:'deleted'},null])
 })
 
 test('a receipt that names a held row puts it into the copy until the feed brings it',async()=>{
@@ -618,4 +618,111 @@ test('the plain form of a version is let go when the copy holds it no longer',as
   await replica.open()
   assert.equal(textOf(replica,'a'),'one')
   assert.ok(decrypt.mock.callCount()>0)
+})
+
+const remove=id=>({kind:'note',id,change:{op:'delete',fields:{}}})
+const undo=id=>({kind:'note',id,change:{op:'restore',fields:{}}})
+
+test('an undone deletion names the text that the copy still holds, and names nothing where this coordinator has held the row (R1)',async()=>{
+  // Another line: the delete waits, so the row keeps what it had of the old line.
+  {
+    const {replica,world}=await synced('a')
+    const backup=world.n
+    await replica.edit(change('a','six'))
+    await replica.sync()
+    world.restore('restore_1',backup)
+    world.write('a','one')
+    const gone=await replica.edit(remove('a'))
+    assert.equal(textOf(replica,'a'),'six')
+    world.refused.set(gone.operation,'busy')
+    await replica.sync()
+    await replica.edit(undo('a'))
+    assert.deepEqual(replica.outbox().at(-1).change,{op:'restore',fields:{title:'',text:'six',pinned:false,draft:false}})
+    assert.equal(textOf(replica,'a'),'six')
+  }
+  // The delete was answered and no feed came since: the receipt has set seen to null.
+  {
+    const {replica,world}=await synced('a')
+    await replica.edit(remove('a'))
+    world.next=[{outcome:'held'}]
+    world.feed=async()=>{throw Error('lost')}
+    await replica.sync()
+    await replica.edit(undo('a'))
+    assert.equal(replica.outbox()[0].change.fields.text,'one')
+  }
+  // A tombstone that the feed brought: the copy holds the title alone.
+  {
+    const {replica,world}=await synced('a')
+    await replica.edit({kind:'note',id:'a',change:{op:'edit',fields:{title:'Plan A'}}})
+    await replica.edit(remove('a'))
+    await replica.sync()
+    await replica.sync()
+    world.line='restore_1'
+    world.write('a','one')
+    world.refused.set('all','busy')
+    await replica.sync()
+    await replica.edit(undo('a'))
+    assert.deepEqual(replica.outbox().at(-1).change,{op:'restore',fields:{title:'Plan A'}})
+    assert.equal(textOf(replica,'a'),undefined)
+  }
+  // This coordinator has held the row.
+  {
+    const {replica}=await synced('a')
+    await replica.edit(remove('a'))
+    await replica.edit(undo('a'))
+    assert.deepEqual(replica.outbox().at(-1).change,{op:'restore',fields:{}})
+    assert.equal(textOf(replica,'a'),'one')
+  }
+})
+
+test('after a restore of the coordinator an undone deletion goes out again as a restore with on null, also where no field differs, and as an edit where a restore of that note already waits (R5)',async()=>{
+  // The undo itself was lost with the host.
+  for(const fields of [{text:'one'},{text:'',pinned:undefined,draft:undefined}]){
+    const {replica,world}=await synced('a')
+    world.write('a',fields)
+    await replica.sync()
+    await replica.edit(remove('a'))
+    await replica.sync()
+    const backup=world.n
+    await replica.edit(undo('a'))
+    await replica.sync()
+    // The stand-in's restore gave the row every field again.
+    world.write('a',fields)
+    await replica.sync()
+    world.restore('restore_1',backup)
+    world.write('a','','deleted')
+    world.messages.length=0
+    await replica.sync()
+    const differing=fields.text?{text:'one',pinned:false,draft:false}:{}
+    assert.deepEqual(world.messages.map(({change,on})=>[change,on]),[[{op:'restore',fields:differing},null]])
+  }
+  // A restore of the note waits: the fields go as an edit.
+  {
+    const {replica,world}=await synced('a')
+    const gone=await replica.edit(remove('a'))
+    await replica.edit(undo('a'))
+    world.restore('restore_1',0)
+    world.write('a','','deleted')
+    world.refused.set(gone.operation,'busy')
+    await replica.sync()
+    const again=replica.outbox().slice(2)
+    assert.deepEqual(again.map(({change,on})=>[change.op,change.fields.text,on]),[['edit','one',null]])
+  }
+})
+
+test('no resolve is taken while an entry of that item that is no resolve waits in the outbox (R7)',async()=>{
+  const {replica,world}=await synced('a','b')
+  await replica.edit(change('a','mine'))
+  world.next=[{outcome:'held'}]
+  await replica.sync()
+  const [{id}]=replica.rows().filter(row=>row.table==='held')
+  const choice={kind:'note',id:'a',change:{op:'resolve',held:id,choice:'restore'}}
+  await replica.edit(change('b','another note'))
+  await replica.edit(change('a','more'))
+  await assert.rejects(replica.edit(choice),/busy/)
+  assert.equal(replica.outbox().length,2)
+  await replica.sync()
+  await replica.edit(choice)
+  await replica.edit(choice)
+  assert.equal(replica.outbox().length,2)
 })
