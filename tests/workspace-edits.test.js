@@ -665,3 +665,64 @@ test('a text or a title in on that is no string is invalid_input', async()=>{
   // A field that the row lacks stands in on as null.
   assert.equal(outcome(await a.edit({title:'Plan'}, {title:null})), 'applied')
 })
+
+test('a restore that names fields over a newer body is judged as an edit: where it is held the body stays and the differing fields stand in an open held row with on null (R2)', async()=>{
+  const {w, a, b}=await pair()
+  await b.type(T0, TB)
+  await b.remove()
+  const back=await a.send({op:'restore', fields:{text:TA, pinned:true}}, {on:{status:'deleted'}})
+  assert.equal(outcome(back), 'applied')
+  assert.deepEqual([w.note().status, text(w), w.note().body.pinned], ['known', TB, false])
+  assert.deepEqual(w.open().map(r=>[r.id, r.change, r.on]), [[back.held, {op:'edit', fields:{text:TA, pinned:true}}, null]])
+  // A restore that names what that body holds asks nothing.
+  await b.remove()
+  const again=await a.send({op:'restore', fields:{text:TB}}, {on:{status:'deleted'}})
+  assert.deepEqual([outcome(again), again.held, text(w)], ['applied', null, TB])
+})
+
+test('a field that a held change names and its on lacks stays missing in the on of the joined row (R3)', async()=>{
+  const {w, a}=await pair()
+  await w.seed('n1', T0, {title:'Plan'})
+  const restore=()=>a.send({op:'restore', fields:{title:'Plan A'}}, {on:{status:'deleted'}})
+  // What the copy of the device shows, with its own title.
+  const shown={...whole(w.note()), title:'Plan A'}
+  assert.equal(outcome(await restore()), 'held')
+  const gone=await a.remove(shown)
+  assert.equal(outcome(gone), 'held')
+  assert.equal(Object.hasOwn(w.held(gone.held).on, 'title'), false)
+  assert.equal(outcome(await restore()), 'held')
+  assert.equal(w.note().title, 'Plan')
+  assert.deepEqual(w.open().map(r=>r.change.fields.title), ['Plan A'])
+})
+
+test('an edit that names a field of a held change without having it in on is not taken as made on the held text (R4)', async()=>{
+  const {w, a, b}=await pair()
+  await b.edit({title:'Plan B', text:TB}, {title:null, text:T0})
+  await a.edit({title:'Plan A'}, {title:null})
+  const both=await a.type(T0, TA)
+  const six=T0+'six from A\n'
+  const answer=await a.edit({title:'Plan A', text:six}, {title:'Plan A'})
+  assert.equal(outcome(answer), 'held')
+  assert.equal(w.held(both.held).closed, null)
+  assert.deepEqual(w.open().map(r=>r.change.fields.text).sort(), [TA, six].sort())
+})
+
+test('new from a held delete that names a field makes a note with it, the other fields from the note or from the body before the deletion, and is invalid_input where it names none (R6)', async()=>{
+  for(const deleted of [false, true]){
+    const {w, a, b}=await pair()
+    await b.edit({title:'Plan B', text:TB, pinned:true}, {title:null, text:T0, pinned:false})
+    await a.type(T0, TA)
+    const gone=await a.remove({...whole(w.note()), text:TA})
+    assert.deepEqual(w.held(gone.held).change, {op:'delete', fields:{text:TA}})
+    if(deleted) await b.remove()
+    assert.equal(outcome(await a.resolve(gone.held, 'new')), 'applied')
+    const made=w.note('new-1')
+    assert.deepEqual([made.title, made.body.text, made.body.pinned, made.status], ['Plan B', TA, true, 'known'])
+    assert.equal(w.held(gone.held).closed, 'new')
+  }
+  const {w, a, b}=await pair()
+  await b.type(T0, TB)
+  const gone=await a.remove({...whole(w.note()), text:T0})
+  assert.equal(outcome(await a.resolve(gone.held, 'new')), 'invalid_input')
+  assert.equal(w.held(gone.held).closed, null)
+})
