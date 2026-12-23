@@ -87,7 +87,7 @@ test('a parent\'s restriction wins',()=>{
 test('a changed default changes no open run',()=>{
   const first=record('first'), second=record('second')
   const open=routes.choose(ask([first,second],{explicit:{...pin(first),effort:'high'}})).route
-  assert.deepEqual(routes.changed([second,first],open),{same:true,route:open})
+  assert.deepEqual(routes.changed([second,first],open),{same:true,route:first})
   assert.equal(routes.choose(ask([second,first],{explicit:pin(open,{effort:open.effort})})).route.id,'first')
   const newer=record('first',{revision:'r2'})
   assert.deepEqual(routes.changed([second,newer],open),{same:false,route:newer})
@@ -125,6 +125,19 @@ test('a route record keeps found, ready, allowed and available apart, and what i
   assert.deepEqual(routes.choose(ask([record('c',{context:'unknown'})])),refused('context'))
   assert.deepEqual(routes.choose(ask([record('m',{takes:{images:'unknown',audio:false}})],
     {size:{bytes:1,images:1,audio:0}})),refused('modality'))
+})
+
+test('changed answers the whole record of the catalogue, whatever form was handed in',()=>{
+  const whole=record('a')
+  assert.equal(routes.changed([whole],{kind:'route',id:'a',revision:'r1',sha:null}).route,whole)
+  assert.deepEqual(routes.changed([],{kind:'route',id:'a',revision:'r1',sha:null}),{same:false,route:null})
+})
+
+test('a level that is left out counts as none',()=>{
+  const route=record('a')
+  const {explicit,saved,feature,role,machineOverride,...request}=ask([route])
+  assert.deepEqual(routes.choose(request),{ok:true,route,why:'first'})
+  assert.deepEqual(routes.choose({...request,role:pin(route)}),{ok:true,route,why:'role'})
 })
 
 test('the real part has the shape of its stand-in (sameShape)',()=>{

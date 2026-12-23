@@ -29,7 +29,7 @@ const refused=(reason,code='unsupported')=>({ok:false,code,reason})
 export function createRoutes(){
   return {
     choose(request){
-      const level=LEVELS.find(name=>request[name]!==null)
+      const level=LEVELS.find(name=>request[name]!=null) // left out counts as null
       const pin=level && request[level]
       let left=pin ? request.catalogue.filter(route=>matches(route,pin)) : request.catalogue
       // A card pins a revision: the same route under another one is not what was shown.
@@ -51,7 +51,7 @@ export function createRoutes(){
     changed(catalogue,route){
       const now=catalogue.find(found=>found.id===route.id) ?? null
       const same=now?.revision===route.revision
-      return {same,route:same ? route : now}
+      return {same,route:now}
     }
   }
 }
