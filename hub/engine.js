@@ -1172,18 +1172,34 @@ export function createEngine({ports,parts}){
   }
 
   // ------------------------------------------------------------------ the end of a turn
+  // Contract L: what one row cost at its price, an estimate and never a bill. input holds what was read from and
+  // written to a cache, so only the rest of it costs the input price. reasoning is part of output.
+  function costOf(price,{input,cacheRead,cacheWrite,output,source}){
+    if(price==='unpriced' || source==='unknown') return 'unpriced'
+    if(![input,cacheRead,cacheWrite,output].every(n=>Number.isSafeInteger(n) && n>=0) || cacheRead+cacheWrite>input)
+      return 'unpriced'
+    const parts=[[input-cacheRead-cacheWrite,price.input],[cacheRead,price.cacheRead],[cacheWrite,price.cacheWrite],
+      [output,price.output]].filter(([count])=>count)
+    if(parts.some(([,each])=>each===null)) return 'unpriced'
+    const million=parts.reduce((sum,[count,each])=>sum+BigInt(count)*BigInt(each),0n)
+    return {currency:price.currency,amount:Number((million+999999n)/1000000n),source:price.source,at:price.at}
+  }
+  // One row for each call and launch of the run that has none: an earlier step of the run may have written it.
   function usageRows(at,run,operation,entries){
     const settled=new Map(entries.filter(e=>e.type==='call.settled').map(e=>[e.call,e.usage]))
-    const row=(call,kind,{input,cacheRead,output,reasoning,source})=>
-      ({requester:at.operation(operation).requester,run,call,kind,input,cacheRead,output,reasoning,source,price:'unpriced'})
+    const written=new Set(journal.after(run,0).filter(e=>e.type==='activity' && e.kind==='usage').map(e=>e.row.call))
+    const row=(call,kind,price,usage)=>{
+      const {input,cacheRead,cacheWrite,output,reasoning,source}=usage
+      return {requester:at.operation(operation).requester,run,call,kind,input,cacheRead,cacheWrite,output,reasoning,source,
+        price:costOf(price,usage)}
+    }
     const turns=at.run(run).calls.flatMap(call=>{
       const usage=settled.get(call)??at.call(call).settled?.usage
-      return usage?[row(call,'turn',usage)]:[]
+      return usage && !written.has(call)?[row(call,'turn',at.call(call).price,usage)]:[]
     })
     const launch=at.run(run).launches.findLast(id=>at.launch(id).operation===operation)
     const usage=launch && (entries.find(e=>e.type==='launch.settled')?.usage??at.launch(launch).settled?.usage)
-    const written=usage && journal.after(run,0).some(e=>e.type==='activity' && e.kind==='usage' && e.row.call===launch)
-    return usage && !written?[...turns,row(launch,'provider',usage)]:turns
+    return usage && !written.has(launch)?[...turns,row(launch,'provider',at.launch(launch).price,usage)]:turns
   }
   // The receipt of the turn's own step: the answer is no effect, so it has no proof.
   function answerReceipt(at,operation,end){

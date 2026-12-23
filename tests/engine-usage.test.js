@@ -1,0 +1,234 @@
+// Contracts L and J from step 5 on: a usage row keeps its cache writes and, where the route has a price, what it cost
+// at that price. The engine runs over the simulator's world. Only turns and machine are stand-ins, which is where a
+// price comes in. All of it is synthetic.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {contractVersion,limits,moves} from '../hub/engine-contract.js'
+import {openJournal} from '../hub/engine-journal.js'
+import * as realMachine from '../hub/engine-machine.js'
+import {createStore} from './simulator/store.js'
+import {createWorld,answered} from './simulator/world.js'
+import {app} from './simulator/surfaces.js'
+import {forEngine} from './simulator/fixture-scripts.js'
+import {fixture} from './simulator/fixture.js'
+
+const PRICE={currency:'USD',source:'synthetic list',at:1000,
+  input:3000000,cacheRead:300000,cacheWrite:3750000,output:15000000}
+const counts=(input,cacheRead,cacheWrite,output,reasoning=0,source='provider')=>
+  ({input,cacheRead,cacheWrite,output,reasoning,source})
+const NONE=counts('unknown','unknown','unknown','unknown','unknown','unknown')
+const cost=amount=>({currency:'USD',amount,source:PRICE.source,at:PRICE.at})
+
+const s1=fixture.machines[1].id
+const ROUTE={connection:'pc-claude-s1',provider:'claude',type:'cli',model:'made-up-model',effort:null,host:s1,revision:'r1'}
+
+// price left out writes an entry as from before step 5.
+const priced=price=>price===undefined?{}:{price}
+
+// A turn that makes the calls of the script, one after another, and may hand over to a machine before it ends.
+const standInTurns=(script,handOver)=>({createTurns({newId}){
+  const intended=(run,call,{price,attempt=1})=>({type:'call.intended',run,call,purpose:'reasoning-only',route:ROUTE,
+    parts:{other:5},transportBytes:5,restrictedTo:'none',
+    caps:{calls:limits.dispatch.calls,outputBytes:limits.dispatch.outputBytes,wallMs:limits.dispatch.wallMs},
+    attempt,...priced(price)})
+  const settled=(run,call,{usage,outcome='answered'})=>({type:'call.settled',run,call,outcome,kept:false,usage,reply:null,
+    partial:false})
+  const calls=[]
+  return {
+    calls,
+    first(view,{run}){
+      calls.push(newId('call_'))
+      return {ok:true,call:{call:calls[0]},entries:[intended(run,calls[0],script[0])]}
+    },
+    async run(RUN){
+      for(let at=1;at<script.length;at++){
+        const call=newId('call_')
+        await RUN.record(()=>({entries:[settled(RUN.id,calls[at-1],script[at-1]),intended(RUN.id,call,script[at])],
+          changes:[],value:null}),{flush:true,point:'handover'})
+        calls.push(call)
+      }
+      if(handOver) await RUN.step({action:'tasks.run',input:{machine:s1,provider:'claude',goal:'Count the files.'},
+        callId:calls.at(-1),place:0})
+      const reply=await RUN.text('A synthetic reply.',RUN.requester.author)
+      return {state:'done',code:null,reply:reply.id,entries:[settled(RUN.id,calls.at(-1),script.at(-1))],
+        changes:[reply.change]}
+    }
+  }
+}})
+
+// The real machine part, with the price on its launch and a provider run that reports at once.
+const standInMachine=(launched,made)=>({createMachine(deps){
+  const real=realMachine.createMachine(deps)
+  return {...real,
+    prepare(view,spec){
+      const prepared=real.prepare(view,spec)
+      if(!prepared.ok) return prepared
+      return {...prepared,entries:prepared.entries.map(entry=>
+        entry.type==='launch.intended'?{...entry,...priced(launched.price)}:entry)}
+    },
+    async dispatch(RUN,LAUNCH){
+      made.push(LAUNCH)
+      const report=await RUN.text('All counted.',RUN.requester.author)
+      await RUN.record(()=>{
+        const view=RUN.view(), {operation}=view.launch(LAUNCH.operation)
+        return {value:null,changes:[report.change],entries:[{type:'launch.settled',report:report.id,files:[],
+          usage:launched.usage,receipt:{v:1,id:'rcpt_launch',operation,action:'tasks.run',version:1,target:LAUNCH.target,
+            digest:LAUNCH.digest,run:LAUNCH.run,step:LAUNCH.step,epoch:1,executor:{kind:'provider',machine:LAUNCH.machine},
+            attempt:1,outcome:'reported',proof:'reported_by_provider',revision:null,
+            evidence:{kind:'report',ref:report.id,sha:'sha256:r'},approver:null,
+            requester:view.operation(operation).requester,at:deps.clock.now()}}]}
+      },{claim:true})
+      return {state:'reported',code:null,reply:null,entries:[],changes:[]}
+    }
+  }
+}})
+
+// One request from the app, and what the journal then holds.
+async function ask(script,launched=null){
+  const launches=[]
+  let turns=null
+  const standIn=standInTurns(script,!!launched)
+  const modules={'hub/engine-turns.js':{createTurns:deps=>turns=standIn.createTurns(deps)}}
+  if(launched) modules['hub/engine-machine.js']=standInMachine(launched,launches)
+  const world=await createWorld({fixture:forEngine('greeting','app'),modules})
+  try{
+    const surface=app({contract:world.contract,stamp:world.stamp,toolCall:world.toolCall,clock:world.clock,faults:[]})
+    const result=await answered(world.clock,
+      surface.command({action:'luma.ask',input:{text:'Count the synthetic files.'},review:false,wait:limits.waitMs.usual}))
+      .catch(error=>({thrown:error}))
+    const {view}=world.parts.journal
+    const rows=view.activity().filter(entry=>entry.kind==='usage').map(entry=>entry.row)
+    return {result,rows,calls:turns.calls.map(id=>view.call(id)),
+      launches:launches.map(launch=>view.launch(launch.operation))}
+  }finally{ await world.close() }
+}
+
+test('a call with all five counts and a PRICE gives the amount worked out by hand, rounded up once, and cacheWrite stands in the row',async()=>{
+  // input holds the cached and the written tokens, so 700,003 of it are priced as input:
+  // 700,003 x 3 + 200,000 x 0.3 + 100,000 x 3.75 + 50,000 x 15 = 3,285,009 micro-units. reasoning is in output.
+  const all=counts(1000003,200000,100000,50000,20000)
+  const whole=await ask([{price:PRICE,usage:all}])
+  assert.equal(whole.result.state,'done')
+  assert.equal(whole.rows.length,1)
+  assert.deepEqual(whole.rows[0].price,cost(3285009))
+  assert.equal(whole.rows[0].cacheWrite,100000)
+  assert.equal(whole.rows[0].reasoning,20000)
+  // Four parts of 0.4 each are 1.6 and round up to 2 once. Rounding each part would give 4.
+  const small={...PRICE,input:400000,cacheRead:400000,cacheWrite:400000,output:400000}
+  const rounded=await ask([{price:small,usage:counts(3,1,1,1)}])
+  assert.deepEqual(rounded.rows[0].price,cost(2))
+})
+
+test('an unknown count with a price, a count with no price, and a usage of source unknown give unpriced and never 0',async()=>{
+  const usage=counts(10,2,3,4)
+  const cases=[
+    ...['input','cacheRead','cacheWrite','output'].map(name=>[PRICE,{...usage,[name]:'unknown'}]),
+    ...['input','cacheRead','cacheWrite','output'].map(name=>[{...PRICE,[name]:null},usage]),
+    [PRICE,{...usage,source:'unknown'}],
+    ['unpriced',usage]
+  ]
+  for(const [price,given] of cases){
+    const {rows}=await ask([{price,usage:given}])
+    assert.equal(rows.length,1)
+    assert.equal(rows[0].price,'unpriced',JSON.stringify([price,given]))
+  }
+})
+
+test('a count of 0 needs no price, and more cached tokens than input are unpriced',async()=>{
+  const free=await ask([{price:{...PRICE,cacheRead:null,cacheWrite:null},usage:counts(10,0,0,0)}])
+  assert.deepEqual(free.rows[0].price,cost(30))
+  const odd=await ask([{price:PRICE,usage:counts(3,2,2,1)}])
+  assert.equal(odd.rows[0].price,'unpriced')
+})
+
+test('a turn of three calls, a retry and a provider run: each call once, and the sum of the rows is the sum of the calls',async()=>{
+  const script=[
+    {price:PRICE,usage:counts(1000,0,500,100)},
+    {price:PRICE,usage:NONE,outcome:'refused'},
+    {price:PRICE,usage:counts(2000,1500,0,200),attempt:2},
+    {price:PRICE,usage:counts(100,0,0,10)}
+  ]
+  const {result,rows,calls,launches}=await ask(script,{price:PRICE,usage:counts(10000,8000,1000,400)})
+  // A turn that handed over ends as its provider run does.
+  assert.equal(result.state,'reported')
+  assert.equal(launches.length,1)
+  const each=[...calls.map(call=>call.call),launches[0].launch.operation]
+  assert.deepEqual(rows.map(row=>row.call).sort(),[...each].sort())
+  assert.equal(rows.find(row=>row.call===launches[0].launch.operation).kind,'provider')
+  // By hand: 4,875 + unpriced + 4,950 + 450 for the calls, and 15,150 for the provider run.
+  assert.deepEqual(each.map(id=>rows.find(row=>row.call===id).price),
+    [cost(4875),'unpriced',cost(4950),cost(450),cost(15150)])
+  assert.equal(rows.reduce((sum,row)=>sum+(row.price==='unpriced'?0:row.price.amount),0),25425)
+  for(const name of ['input','cacheRead','cacheWrite','output']){
+    const known=list=>list.reduce((sum,one)=>sum+(Number.isFinite(one[name])?one[name]:0),0)
+    assert.equal(known(rows),known([...calls,...launches].map(one=>one.settled.usage)),name)
+  }
+})
+
+test('the prices of this test come through stand-ins of turns and machine (Contract D). An entry with no price and one with an unknown field: the first reads as unpriced, the second is refused',async()=>{
+  const usage=counts(10,0,0,1)
+  const without=await ask([{usage}],{usage})
+  assert.equal(without.result.state,'reported')
+  assert.equal(without.calls[0].price,'unpriced')
+  assert.equal(without.launches[0].price,'unpriced')
+  assert.deepEqual(without.rows.map(row=>row.price),['unpriced','unpriced'])
+  const given=await ask([{price:PRICE,usage}],{price:PRICE,usage})
+  assert.deepEqual([given.calls[0].price,given.launches[0].price],[PRICE,PRICE])
+
+  const extra={...PRICE,note:'x'}
+  const call=await ask([{price:extra,usage}])
+  assert.equal(call.calls.length,1)
+  assert.equal(call.calls[0],null,'the call with an unknown field is not in the journal')
+  const launch=await ask([{price:PRICE,usage}],{price:extra,usage})
+  assert.equal(launch.launches.length,0,'nothing was launched')
+  assert.deepEqual(launch.rows.filter(row=>row.kind==='provider'),[])
+})
+
+test('a store written before this change opens, and its rows read with cacheWrite null',async()=>{
+  const clock={now:()=>5000,sleep:async()=>{}}
+  const store=createStore({clock})
+  const requester={kind:'coordinator',id:s1,account:'acct-1',machine:s1,grant:'none',origin:'none'}
+  const head=(seq,entry)=>({v:contractVersion,seq,at:seq,epoch:1,workspace:'ws-1',account:'acct-1',requester,
+    run:'run_1',step:0,operation:'op_1',...entry})
+  const row={requester,run:'run_1',call:'call_1',kind:'turn',input:1,cacheRead:0,output:1,reasoning:0,source:'provider',
+    price:'unpriced'}
+  store.open()
+  await store.append({flush:true,changes:[],entries:[
+    head(1,{type:'call.intended',call:'call_1',purpose:'turn',route:ROUTE,parts:{},transportBytes:1,restrictedTo:'none',
+      caps:{calls:1,outputBytes:1,wallMs:1},attempt:1}),
+    head(2,{type:'launch.intended',launch:{operation:'op_launch'},attempt:1,label:null}),
+    head(3,{type:'activity',kind:'usage',row})
+  ]})
+  store.close()
+  const journal=openJournal({store,clock,moves,versions:[contractVersion,contractVersion-1]})
+  assert.deepEqual(journal.view.activity()[0].row,{...row,cacheWrite:null})
+  assert.equal(journal.view.call('call_1').price,'unpriced')
+  assert.equal(journal.view.launch('op_launch').price,'unpriced')
+  await journal.close()
+})
+
+// How each case ended before this change: completed, endedBy and the outcomes of its receipts, as the app plays it.
+const ENDED={
+  greeting:'done','greeting-guidance':'done','greeting-local-only':'done','greeting-cancelled':'',
+  'diagram-read':'done','diagram-read-two-fit':'done','diagram-read-in-words':'done done done',
+  'diagram-read-two-fit-in-words':'done done done','draft-edit':'done done','draft-edit-stale':'done done done',
+  'draft-edit-no-review':'done done','draft-edit-in-words':'done done done','lost-turn-reply':'done',
+  'lost-turn-restart':'done','lost-save-reply':'done done','lost-commit-reply':'done done','machine-run':'reported',
+  'machine-run-denied':'','machine-run-prompt-denied':'stopped','machine-run-prompt-expired':'stopped',
+  'machine-run-card-expired':'','machine-run-lost-claim':'reported','machine-run-lost-packet':'reported',
+  'machine-run-dropped-result':'reported','machine-run-restart':'reported','machine-run-bridge-draft':'done reported done',
+  'machine-run-workflow':'done reported reported'
+}
+
+test('every case of the simulator keeps its outcome',{timeout:240000},async()=>{
+  const ended={}
+  for(const file of ['read','change','machine']){
+    const {cases,side}=await import('./simulator/cases/'+file+'.js')
+    for(const made of cases){
+      const outcome=await side(made,{requester:'app'})
+      assert.deepEqual([outcome.completed,outcome.endedBy],[true,'itself'],made.name)
+      ended[made.name]=outcome.receipts.map(receipt=>receipt.outcome).join(' ')
+    }
+  }
+  assert.deepEqual(ended,ENDED)
+})
