@@ -967,9 +967,6 @@ export const checks={}
     assert.equal(raw.replies.every(reply=>(reply.code??reply.result.problem)==='not_connected'),true)
     const written=latch.done.slice(quiet).flat()
     assert.equal(written.every(entry=>entry.type==='activity'),true,'raw traffic writes nothing but activity')
-    const rows=world.parts.activity.list(world.parts.journal.view,{kind:'owner'}).filter(row=>row.connection==='none')
-    assert.equal(rows.length,1,'traffic with no connection is one counted row a day')
-    assert.equal(rows[0].count>=50,true,'the row counts the refused traffic')
 
     // ---- the journal: each owner action arrives while one append of the flood is in hand and the rest wait
     const theirs=[]
@@ -1058,6 +1055,9 @@ export const checks={}
     'the owner is next in line at the journal (appends of the flood that went first): unloaded greeting '+unloaded+
     ' appends, under flood '+JSON.stringify({greeting:greeting.ahead,greetingReply:reply.ahead,stop:stop.ahead,press:answer.ahead,
       progressAnsweredAfter:progress.answeredAfter,floodAppends:progress.appends}))
+    const rows=world.parts.activity.list(world.parts.journal.view,{kind:'owner'}).filter(row=>row.connection==='none')
+    assert.equal(rows.length,1,'traffic with no connection is one counted row a day')
+    assert.equal(rows[0].count>=50,true,'the row counts the refused traffic')
   }
 
   Object.assign(checks,{'owner-goes-first':ownerGoesFirst})
