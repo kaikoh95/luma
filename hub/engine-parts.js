@@ -32,6 +32,7 @@ import {createInput} from './engine-input.js'
 import {createPresence, createPressDoor} from './engine-press.js'
 import {createBeamTask} from './engine-beam.js'
 import {createAppTask} from './engine-app.js'
+import {createProducts} from './engine-products.js'
 
 export const engineParts=Object.freeze({
   journal:openJournal, registry:createRegistry, toolRows, todayRows, operations:createOperations,
@@ -42,5 +43,5 @@ export const engineParts=Object.freeze({
   toolCall:createToolCall, executor:createExecutor, tab:createTab,
   channel:Object.freeze({serve, connect, pair}), launcher:run, codec:createCodec,
   surfaces:createSurfaces, tabs:createTabs, input:createInput,
-  press:Object.freeze({createPresence, createPressDoor}), beam:createBeamTask, appTask:createAppTask
+  press:Object.freeze({createPresence, createPressDoor}), beam:createBeamTask, appTask:createAppTask, products:createProducts
 })
