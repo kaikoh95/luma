@@ -98,6 +98,11 @@ test('no stand-in is loaded, and the world\'s parts are the parts of hub/engine-
 test('the coordinator loads none of these files',()=>{
   const coordinator=loadedBy('hub/server.js')
   assert.ok(coordinator.has('hub/core.js'),'the walk reaches the coordinator\'s own files')
+  // hub/cutover.js is the one way to them. It loads each inside openEngine, by import(), and none by a static import.
+  assert.ok(coordinator.has('hub/cutover.js'),'server.js reaches the engine through hub/cutover.js')
+  const cutover=readFileSync(join(root,'hub/cutover.js'),'utf8')
+  assert.deepEqual([...cutover.matchAll(/^import .*?from\s*['"](\.[^'"]+)['"]/gm)],[])
+  assert.match(cutover,/await import\(file\)/)
   assert.deepEqual([...ENGINE,'hub/engine-parts.js'].filter(file=>coordinator.has(file)),[])
 })
 
