@@ -15,6 +15,8 @@ import {providerStore} from '../hub/provider-store.js'
 import {start} from '../hub/server.js'
 import * as actions from '../hub/action-registry.js'
 import { createAccess } from '../hub/connections.js'
+import { createGate } from '../hub/engine-gate.js'
+import { createIsolation } from '../hub/engine-isolation.js'
 import * as contract from '../hub/engine-contract.js'
 import * as identity from '../hub/engine-identity.js'
 import { openJournal } from '../hub/engine-journal.js'
@@ -611,7 +613,7 @@ function world(){
   }
   // A record as a store might hold it, past the checks of change.
   const stored=(...args)=>write([{type:'connection',record:record(...args)}])
-  return {access,journal,view,authority,bridge:stand.parts.bridge,write,call,change,make,stored,clock}
+  return {access,stand,journal,view,authority,bridge:stand.parts.bridge,write,call,change,make,stored,clock}
 }
 const state=(w,id)=>w.access.stateOf(w.view,id)
 const holds=(w,id)=>w.view.connection(id).holds.map(hold=>hold.kind+':'+hold.by).sort()
@@ -1055,5 +1057,48 @@ test('a connection that only its own pause holds keeps luma.continue and nothing
   await w.make('conn_c','cedar',{scopes:[grant('ask',['luma.ask'])]})
   await w.change({op:'pause',id:'conn_c',by:'connection'})
   assert.deepEqual(held('conn_c'),none)
+  await w.make('conn_d','delta',{scopes})
+  await w.change({op:'pause',id:'conn_d',by:'owner'})
+  assert.deepEqual(held('conn_d'),none)
+  await w.journal.close()
+})
+
+test('over the real gate a connection that only its own pause holds is let continue, and is active again', async () => {
+  const w=world(), {ports,parts}=w.stand
+  const gate=createGate({...parts,access:w.access,isolation:createIsolation({access:w.access}),registry,
+    operations:operations.createOperations({clock:w.clock,secret:ports.secret,limits:contract.limits}),
+    catalogue:ports.catalogue,products:ports.products,authority:w.authority,clock:w.clock,machineId:coordinator})
+  await w.call(at=>w.access.set(at,{name:'connections',value:true,confirmed}))
+  await w.make('conn_a','atlas',{scopes:[grant('ask',['luma.ask','luma.pause','luma.continue'])]})
+
+  // A run of the connection, so that pause and continue have something of its own to name.
+  const from={kind:'connection',id:'conn_a',account:owner,machine:coordinator,grant:1,origin:{connection:'conn_a',grant:1}}
+  const head={requester:from,run:'run_1',operation:'op_1'}
+  await w.write([
+    {...head,type:'run.opened',chat:'chat_1',turn:null,kind:'command',parent:null,contract:1,registry:1,asked:[],
+      deadline:null,automation:null,draftedBy:null},
+    {...head,type:'operation.reserved',action:'luma.ask',version:1,target:{kind:'none',id:'none',revision:null},digest:'d',
+      input:'text_in',chat:'chat_1',origin:'connection',keySha:'k',minted:false,separateFrom:null,deadline:null,base:null,
+      commit:null,admission:{via:'local',connection:'conn_a',grant:1,epoch:1,registry:1,switches:press,standing:'owner',
+        constellation,review:false,at:1}}])
+
+  const ask=entry=>gate.check(w.view,{point:'admit',channel:channel({label:'atlas'}),requester:agent('conn_a'),entry,
+    action:null,input:{operation:'op_1'},key:null,fresh:null,separateFrom:null,chat:null,base:null,deadline:null,
+    minted:false,review:false,run:null,origin:null,operation:'op_1',handoff:null,admission:null,ask:null})
+  const answers=entry=>{ const {ok,code}=ask(entry); return ok?'ok':code }
+  assert.equal(answers('pause'),'ok')
+
+  await w.change({op:'pause',id:'conn_a',by:'connection'})
+  assert.equal(answers('pause'),'paused')
+  assert.equal(answers('continue'),'ok')
+
+  // Beside a hold of the owner the same call is refused.
+  await w.change({op:'pause',id:'conn_a',by:'owner'})
+  assert.equal(answers('continue'),'paused')
+  await w.change({op:'resume',id:'conn_a',by:'owner',confirmed})
+
+  await w.change({op:'resume',id:'conn_a',by:'connection'})
+  assert.deepEqual(w.access.stateOf(w.view,'conn_a'),{state:'active',code:null})
+  assert.equal(answers('pause'),'ok')
   await w.journal.close()
 })
