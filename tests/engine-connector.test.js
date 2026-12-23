@@ -459,6 +459,27 @@ test('a status lists the operations that moved since a time',async()=>{
   assert.deepEqual([full.data.at(-1).source.id,full.data.at(-1).value.input,full.data.at(-1).partial],[big.operation,null,true])
 })
 
+test('a status over a page empties the longest inputs first and then leaves out the oldest',async()=>{
+  const {api,seed}=world()
+  const mine=agent(), made=[]
+  for(const length of [7000,9000,8000]) made.push(await seed({requester:mine,input:{content:'y'.repeat(length)}}))
+  const read=()=>api.inspect(local({since:null,includeText:true},mine))
+  const ids=result=>result.data.map(item=>item.source.id)
+
+  const cut=await read()
+  assert.deepEqual(ids(cut),made.map(one=>one.operation))
+  assert.deepEqual(cut.data.map(item=>item.value.input===null),[false,true,false])
+  assert.deepEqual([cut.data[1].partial,cut.data[1].omitted,cut.ids.omitted],
+    [true,identity.canonical({content:'y'.repeat(9000)}).length,0])
+
+  for(let n=0;n<90;n++) made.push(await seed({requester:mine,input:{n}}))
+  const full=await read()
+  assert.ok(JSON.stringify(full.data).length<=limits.page)
+  assert.ok(full.ids.omitted>0)
+  assert.deepEqual(ids(full),made.slice(full.ids.omitted).map(one=>one.operation))
+  assert.ok(full.data.every(item=>item.value.input===null),'every input goes before an operation does')
+})
+
 test('a wait over the limit is refused for a held read and shortened for every other call',async()=>{
   const {api,seed,calls}=world()
   const made=await seed()
