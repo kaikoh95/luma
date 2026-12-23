@@ -1,3 +1,4 @@
+import {go} from './local-key.js'
 import {setupSteps,setupText,onboardingPrompt,privacy,troubleshooting,privateInstaller} from './tailscale-setup.js'
 import {platforms,valid} from './builds.js'
 // Accept typing and pasting. The hub validates and redeems the original input.
@@ -171,7 +172,7 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
       close()
       return toast(mac.hostGoals?'AI sharing stopped':'AI sharing enabled')
     }
-    if(action==='link-open') {location.assign('/linked');return}
+    if(action==='link-open') return go('/linked')
     if(action==='link-unpair'||action==='link-forget') return confirmModal('Disconnect this machine?',action==='link-forget'?
       'This removes the saved link from this machine. The owner should revoke the old device in Constellation.':
       'This removes the device and its linked goals and schedules on the other coordinator. Your local work stays here.',

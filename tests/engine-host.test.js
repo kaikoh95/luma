@@ -599,11 +599,13 @@ test('drain right behind an admitted call waits until that call has written its 
   const waiting = await answered(world.clock, save)
   // a call that waits on a card: the clock does not move, so it cannot end before drain does
   let ended = false
-  const check = tool(host, atlas, 'luma_check', { operation: waiting.ids.operation, wait: 30 })
+  const check = tool(host, atlas, 'luma_check', { operation: waiting.ids.operation, wait: 25 })
     .finally(() => { ended = true })
   await blocked(host.drain(), 2)
   assert.equal(ended, false)
-  await answered(world.clock, check)
+  // it was let in, and it waited to its end
+  const checked = await answered(world.clock, check)
+  assert.equal(checked.state, 'waiting', JSON.stringify(checked))
 })
 
 test('a start of another program is as \'upgrade\': the Connections setting is off, nothing else changes, and the record names the new program', async t => {
@@ -634,7 +636,74 @@ test('a destination start of a move with the fence suspends the local connection
   assert.equal(moved.inside.record.transfer, null)
 })
 
+// A request in words of a connection, which waits on a card of its own. The card of a draft is another matter: a
+// disconnect leaves that one, because it is the owner's one place to save or discard (Contract H).
+async function waitingAsk (world, host, record) {
+  const asked = await answered(world.clock, tool(host, record, 'luma_ask', { text: 'What is next?', key: randomUUID() }))
+  assert.equal(asked.state, 'waiting', JSON.stringify(asked))
+  const [block] = readiness({ view: host.view, control: host.parts.control }).blocks
+    .filter(block => block.run === asked.ids.run)
+  assert.equal(block.what, 'card')
+  return { run: asked.ids.run, handoff: block.handoff }
+}
+async function closed (world, host, { run, handoff }) {
+  const open = (await owner(world, host).waiting()).map(card => card.handoff)
+  assert.ok(!open.includes(handoff), 'the card is closed')
+  assert.equal(host.view.run(run).state, 'blocked')
+  const named = readiness({ view: host.view, control: host.parts.control }).blocks
+  assert.deepEqual(named.filter(block => block.run === run), [])
+}
+
+test('a disconnect at the portal closes the waiting card of the connection within one beat, its run is blocked, and readiness no longer names it', async t => {
+  const world = setup(t)
+  const host = await world.start()
+  await grant(host, atlas)
+  const save = await waitingAsk(world, host, atlas)
+  world.owners().disconnect(atlas.id)
+  await world.clock.advance(5000)
+  await closed(world, host, save)
+  assert.equal(host.fault, null)
+})
+
+test('a disconnect that was made while the host was down closes the card at the next start, before the doors open', async t => {
+  const world = setup(t)
+  const first = await world.start()
+  await grant(first, atlas)
+  const save = await waitingAsk(world, first, atlas)
+  await first.close()
+  world.owners().disconnect(atlas.id)
+  // the clock does not move: no beat has run when the start answers
+  await closed(world, await world.start(), save)
+})
+
+test('end and remove close the waiting cards of the connections that they end', async t => {
+  const world = setup(t)
+  const host = await world.start()
+  await grant(host, atlas, paired)
+  const local = await waitingAsk(world, host, atlas)
+  const carried = await waitingAsk(world, host, paired)
+  assert.deepEqual(await host.end(atlas.id), { ok: true })
+  await closed(world, host, local)
+  assert.deepEqual(await host.remove(paired.device), { ended: [paired.id] })
+  await closed(world, host, carried)
+})
+
 // ---------------------------------------------------------------- beyond the listed titles
+test('a beat that close cuts off is no fault', async t => {
+  const world = setup(t)
+  const host = await world.start()
+  await grant(host, atlas)
+  host.online(false)
+  world.owners().disconnect(atlas.id)
+  let release
+  world.gate.held = new Promise(done => { release = done })
+  const beat = host.online(true)
+  const closing = host.close()
+  release()
+  await Promise.all([beat, closing])
+  assert.equal(host.fault, null)
+})
+
 test('drain, resume and close shut and open the doors', async t => {
   const world = setup(t, { portal: false })
   const host = await world.start()
