@@ -601,3 +601,23 @@ test('a prompt that comes while the engine closes is neither raised nor declined
   assert.equal(end.state,'unavailable')
   assert.deepEqual([w.handoffs().length,w.ops().includes('stop'),w.ops().includes('answer')],[0,false,false])
 })
+
+// A simulated clock stands still, so an earlier handoff can share the launch's millisecond. seq tells them apart.
+test('a handoff raised before the launch is not taken for its prompt, also in the same millisecond',async()=>{
+  const w=await world()
+  await w.write(view=>{
+    const raised=w.made.parts.handoffs.raise(view,{run:RUN,step:0,operation:OP,class:'provider-prompt',reason:null,
+      target:{kind:'machine',id:home,revision:null},card:{},digest:'sha256:earlier',pinned:[],decline:null,prompt:'p1',
+      expires:T0+600000,control:'press',private:false,answerers:'owner',candidates:[]})
+    const withdrawn={type:'handoff.closed',handoff:raised.handoff,how:'withdrawn'}
+    return {entries:[...raised.entries,withdrawn],changes:raised.changes}
+  })
+  const launch=await w.intend()
+  assert.equal(w.journal.view.launch(launch.operation).at,w.handoffs()[0].at)
+  w.far.script=[w.ask()]
+  w.far.script[4]=w.report()
+  w.onWaiting('approve')
+  await w.part.dispatch(w.handle,launch)
+  assert.equal(w.handoffs().length,2)
+  assert.deepEqual(w.far.answers.map(given=>given.decision),['approve'])
+})

@@ -84,7 +84,7 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
   // What one driver knows of one launch.
   function job(RUN,LAUNCH,after){
     const record=RUN.view().launch(LAUNCH.operation)
-    return {RUN,LAUNCH,after,operation:record.operation,launchedAt:record.at,attempt:record.attempt,
+    return {RUN,LAUNCH,after,operation:record.operation,launchedSeq:record.seq,attempt:record.attempt,
       prompts:new Map(),report:null,stopped:false,usage:null,denied:null,held:null,stopping:false}
   }
   const tell=(run,op,body={})=>send(run.LAUNCH.machine,op,{operation:run.LAUNCH.operation,...body})
@@ -134,7 +134,7 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
     // After a restart the prompt may stand in the journal already.
     const view=run.RUN.view()
     const raised=journalOf(run).handoffs.map(id=>view.handoff(id)).find(handoff=>
-      handoff.prompt===event.prompt && handoff.step===run.LAUNCH.step && handoff.at>=run.launchedAt)
+      handoff.prompt===event.prompt && handoff.step===run.LAUNCH.step && handoff.seq>run.launchedSeq)
     run.prompts.set(event.prompt,{event,handoff:raised?.id??null,hidden:false,sent:false})
   }
 
