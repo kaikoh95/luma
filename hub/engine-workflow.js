@@ -4,6 +4,8 @@ import {asks,childOf,limits,requesterOf,whole} from './engine-contract.js'
 import {canonical,sha} from './engine-identity.js'
 
 const kinds=new Set(['step','human','result','shape'])
+// While a required step stands at one of these, no other starts: its effect may still happen or waits for the owner.
+const holds=new Set(['unknown','blocked','denied','waiting','running'])
 const written=text=>typeof text==='string' && text.trim()!==''
 // Lines, coordinates and drawn shapes without instructions are a drawing and never a step.
 const isStep=node=>node.kind==='step' || node.kind==='human' || written(node.instructions)
@@ -100,6 +102,7 @@ function next(view,id){
   const run=view.run(id)
   const steps=JSON.parse(view.text(run.automation.steps).text)
   const rows=new Map(view.steps(id).map(row=>[row.index,row]))
+  if([...rows.values()].some(row=>row.required && holds.has(row.state))) return ending(view,id,rows)
   let previous=null, answer=null
   for(const [index,step] of steps.entries()){
     const row=rows.get(index)
@@ -112,9 +115,8 @@ function next(view,id){
       }
       continue
     }
-    if(row?.state==='waiting') return {wait:view.waiting({run:id}).find(handoff=>handoff.step===index).id}
-    // A step that is open and running has not acted yet or the engine would not ask (Contract O, RECOVER).
-    if(row && row.state!=='running') return ending(view,id,rows)
+    // A step that was opened is never offered a second time.
+    if(row) return ending(view,id,rows)
     if(step.action==='person.step') return {do:{index,action:step.action,input:{title:step.title,text:step.instructions}}}
 
     if(previous && (Buffer.byteLength(previous.text)>limits.reportBytes || looksLikeCredential(previous.text)))

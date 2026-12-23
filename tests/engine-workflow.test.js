@@ -219,6 +219,34 @@ test('the end counts the required steps behind the definition\'s own', async () 
   assert.deepEqual(stopped.next(), { end: { state: 'unknown', code: 'unknown_outcome' } })
 })
 
+test('no step starts while a required step stands open', async () => {
+  // Step 1 is reported. A bridge call of its run left a step behind the definition's own.
+  const after = async (state, code, required = true) => {
+    const flow = await opened()
+    await flow.settle(0, 'reported', 'One.')
+    await flow.openStep(3, 'notes.save', required)
+    let handoff = null
+    if (state === 'waiting') handoff = await flow.raise(3, 'approval')
+    else if (state === 'denied') {
+      await flow.move(3, 'running', 'waiting')
+      await flow.move(3, 'waiting', 'denied', code)
+    } else if (state !== 'running') await flow.move(3, 'running', state, code)
+    return { flow, handoff }
+  }
+  for (const [state, code] of [['unknown', 'unknown_outcome'], ['blocked', 'busy'], ['denied', 'declined']])
+    assert.deepEqual((await after(state, code)).flow.next(), { end: { state, code } }, state)
+  const waiting = await after('waiting', null)
+  assert.deepEqual(waiting.flow.next(), { wait: waiting.handoff })
+  assert.deepEqual((await after('running', null)).flow.next(), { wait: null })
+  for (const state of ['unknown', 'running'])
+    assert.equal((await after(state, null, false)).flow.next().do.index, 1, state)
+
+  // The same holds for one of the definition's own: it is never offered a second time.
+  const own = await opened()
+  await own.openStep(0)
+  assert.deepEqual(own.next(), { wait: null })
+})
+
 test('a resume goes on after the last done or reported step', async () => {
   const flow = await opened()
   assert.equal(flow.next().do.index, 0)
