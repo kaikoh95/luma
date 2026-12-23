@@ -31,7 +31,9 @@ const extraRow=(id,fields)=>({...rows[1],id,version:1,family:'none',freeText:[],
   input:{type:'object',properties:fields.input,required:Object.keys(fields.input),additionalProperties:false}})
 const testRows=[...rows,
   extraRow('notes.rename',{title:'Rename a note',line:'Renames a note.',effect:'commit',scope:'notes:write',target:'note',
-    input:{note:text,content:text},review:{connection:'press',owner:'none'}})]
+    input:{note:text,content:text},review:{connection:'press',owner:'none'}}),
+  extraRow('luma.ask',{title:'Ask Luma',line:'Asks in words.',effect:'execute',scope:'ask',target:'none',
+    input:{text},review:{connection:'press',owner:'none'}})]
 const book=registry.createRegistry(testRows)
 
 const fromConnection=r=>contract.fromConnection(r)
@@ -80,7 +82,9 @@ function testGate({d,operations,refuseAt,extra,choices}){
     if(!row) return refused('invalid_input',{at:'action'})
     const shape=book.validate(row,call.input)
     if(!shape.ok) return refused('invalid_input',{at:shape.at})
-    const admission=admissionOf(view,call)
+    // A step takes review from the admission of its run.
+    const own=call.origin?.[0]==='step'?view.operation(view.run(call.run).operation).admission:null
+    const admission={...admissionOf(view,call),...(own?{review:own.review}:{})}
     let target=book.targetOf(row,call.input), commit=null
     if(call.base!==null) target={...target,revision:call.base}
     if(row.id==='notes.save'){
@@ -642,4 +646,153 @@ test('a read that two items fit waits for a choice and ends with what was chosen
   assert.equal(done.data[0].source.id,'edge-2')
   assert.equal(w.d.calls('models.call').length,0)
   assert.deepEqual(w.view.running(null),[])
+})
+
+// ------------------------------------------------------------------ the turn
+const answered=(state='done')=>({state,code:null,reply:null,entries:[],changes:[]})
+// The driver of a turn, set by the test. Its tool uses are RUN.step, as the real one's are.
+function asking(drive,options){
+  const w=world(options)
+  w.d.set('turns.run',drive)
+  return w
+}
+const ask=(w,as='app',extra)=>w.start(as,'luma.ask',{text:'Please add a line.'},extra)
+const shownBy=(w,result)=>contract.resultOf(w.view,result.ids.operation)
+
+test('the note step completes with no machine present',async()=>{
+  const w=asking(async RUN=>{
+    await RUN.step({action:'notes.draft.change',input:change,callId:'use-1',place:0})
+    return answered()
+  })
+  w.d.set('catalogue.routes',()=>[])
+  w.d.set('catalogue.machine',()=>null)
+  const result=await ask(w)
+  assert.equal(result.state,'done')
+  assert.equal(w.note().revision,2)
+  assert.equal(w.d.calls('machine.prepare').length,0)
+  assert.ok(result.steps.filter(s=>s.required).every(s=>s.receipt))
+})
+
+test('a provider that proposes a manual step raises none and the tool runs',async()=>{
+  let manual=null
+  const w=asking(async RUN=>{
+    manual=await RUN.step({action:'person.step',input:{title:'Do it',text:'By hand.'},callId:'use-1',place:0})
+    await RUN.step({action:'notes.draft.change',input:change,callId:'use-1',place:1})
+    return answered()
+  })
+  const result=await ask(w)
+  assert.equal(manual.problem,'invalid_input')
+  assert.equal(w.d.calls('handoffs.raise').length,0)
+  assert.equal(result.state,'done')
+  assert.equal(w.note().revision,2)
+})
+
+test('a request is complete only with every receipt',async()=>{
+  let seen=null
+  const w=asking(async RUN=>{
+    await RUN.step({action:'notes.draft.change',input:change,callId:'use-1',place:0})
+    seen=await RUN.step({action:'notes.rename',input:{...change,content:'The title.'},callId:'use-1',place:1})
+    return answered('waiting')
+  })
+  const card1=await ask(w,'agent')
+  const waiting=await approve(w,card1)
+  await idle()
+  assert.equal(seen.state,'waiting')
+  const open1=shownBy(w,card1)
+  assert.equal(open1.state,'waiting')
+  await w.press(open1.waiting.handoff,'approve')
+  await idle()
+  const done=shownBy(w,card1)
+  assert.equal(done.state,'done')
+  assert.equal(done.steps.length,3)
+  assert.ok(done.steps.every(s=>s.receipt))
+  assert.equal(w.d.calls('turns.run').length,1,'no model is called after the press')
+  assert.deepEqual(w.view.running(null),[])
+  assert.ok(waiting)
+})
+
+test('a denied step never hides a finished one',async()=>{
+  const w=asking(async RUN=>{
+    await RUN.step({action:'notes.draft.change',input:change,callId:'use-1',place:0})
+    await RUN.step({action:'notes.rename',input:{...change,content:'The title.'},callId:'use-1',place:1})
+    return answered('waiting')
+  })
+  const started=await ask(w,'agent')
+  await approve(w,started)
+  await idle()
+  await w.press(shownBy(w,started).waiting.handoff,'decline')
+  const result=shownBy(w,started)
+  assert.equal(result.state,'denied')
+  assert.equal(result.steps.find(s=>s.action==='notes.draft.change').state,'done')
+  assert.equal(result.steps.find(s=>s.action==='notes.rename').state,'denied')
+  assert.ok(result.steps.find(s=>s.action==='notes.draft.change').receipt)
+})
+
+test("a provider's claim that all is done leaves the note step outstanding",async()=>{
+  const w=asking(async RUN=>{
+    await RUN.step({action:'notes.draft.change',input:change,callId:'use-1',place:0})
+    return answered()
+  })
+  const result=await ask(w,'app',{review:true})
+  assert.equal(result.state,'waiting')
+  assert.equal(w.note(),null)
+  assert.equal(result.steps.find(s=>s.action==='notes.save').state,'waiting')
+  await w.press(result.waiting.handoff,'save')
+  await idle()
+  assert.equal(shownBy(w,result).state,'done')
+  assert.equal(w.note().revision,2)
+})
+
+test('a driver that is halted writes nothing more',async()=>{
+  let after=null, before=null
+  const progress=()=>({entries:[{type:'event',name:'progress',value:{}}]})
+  const w=asking(async RUN=>{
+    await RUN.record(progress)
+    const op=w.view.run(RUN.id).operation
+    await w.engine.stop({channel:channels.app,requester:app,input:{operation:op}})
+    before=w.store.counts().appends
+    await assert.rejects(RUN.record(progress),e=>e.state==='stopped')
+    await assert.rejects(RUN.step({action:'notes.draft.change',input:change,callId:'use-1',place:0}),e=>e.state==='stopped')
+    after=w.store.counts().appends
+    return RUN.record(progress)
+  })
+  const result=await ask(w)
+  await idle()
+  assert.equal(after,before)
+  assert.equal(shownBy(w,result).state,'stopped')
+  assert.equal(w.note(),null)
+  assert.deepEqual(w.view.running(null),[])
+})
+
+test('the last append of a turn is written once more when the store did not take it',async()=>{
+  const w=asking(async()=>answered())
+  w.store.fault({at:2,when:'before'})
+  const result=await ask(w)
+  assert.equal(result.state,'done')
+  assert.equal(w.view.receipts(result.ids.run).filter(r=>r.action==='luma.ask').length,1)
+  assert.deepEqual(w.view.running(null),[])
+})
+
+test('a kept reply that asks for a tool ends nothing, runs nothing and waits for a continue',async()=>{
+  const w=asking(()=>new Promise(()=>{}))
+  const started=await ask(w,'app',{wait:0})
+  await idle()
+  const next=w.restart()
+  recovery(next)
+  next.d.set('reconcile.settle',(view,found)=>{
+    const [intent]=view.intents(found.operation)
+    return {state:'blocked',code:null,reply:null,changes:[],entries:[{type:'call.settled',run:started.ids.run,step:0,
+      operation:found.operation,call:intent.body.call,outcome:'answered',kept:true,usage:null,reply:null,partial:false}]}
+  })
+  next.d.set('turns.run',async()=>answered())
+  await next.engine.recover()
+  await idle()
+  const run=next.view.run(started.ids.run)
+  assert.equal(run.state,'blocked')
+  assert.equal(run.reason,null)
+  assert.equal(run.paused,true)
+  assert.equal(next.d.calls('turns.run').length,1,'nothing was called again by itself')
+  await next.engine.continue({channel:channels.app,requester:app,input:{operation:started.ids.operation}})
+  await idle()
+  assert.equal(next.view.run(started.ids.run).state,'done')
 })
