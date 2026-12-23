@@ -1052,6 +1052,30 @@ test('a restart after the press of a Save in a turn ends the turn',async()=>{
   assert.deepEqual(next.view.running(null),[])
 })
 
+test('a restart during a tool step of a turn leaves no step and no run at running',async()=>{
+  for(const at of ['effect.intended','effect.settled','step.opened']){
+    const w=proving()
+    w.d.set('turns.run',async RUN=>{ await RUN.step({action:'notes.draft.change',input:change,callId:'use-1',place:0}); return hanging() })
+    const append=w.store.append
+    let dead=false
+    w.store.append=async batch=>{
+      const text=JSON.stringify(batch)
+      // The append that holds it is lost, or for the opening of the tool's step is the last that is stored.
+      if(at!=='step.opened') dead||=text.includes(at)
+      if(dead) throw new Error('stopped')
+      const stored=await append(batch)
+      if(at==='step.opened') dead||=text.includes('notes.draft.change') && text.includes(at)
+      return stored
+    }
+    const started=await ask(w,'app',{wait:0})
+    await idle()
+    w.store.append=append
+    const next=await restarted(w)
+    assert.equal(next.view.run(started.ids.run).state,'unknown',at)
+    assert.deepEqual(next.view.steps(started.ids.run).filter(s=>s.state==='running'),[],at)
+  }
+})
+
 test('after a restart a workflow goes on once its open step was ended or followed',async()=>{
   for(const followed of [false,true]){
     const w=flowing(followed?hanging:async(w,RUN,LAUNCH)=>{ await report(w,RUN,LAUNCH); return hanging() },proving())

@@ -222,6 +222,9 @@ export function createEngine({ports,parts}){
     const stored=at.operation(operation), running=at.run(stored.run)
     if(running.kind==='command') return close(at,w,stored.run,{reason})
     if(operation!==running.operation) settle(at,w,stored.run,[operation])
+    const steps=w.stepsOf(stored.run)
+    if(running.kind==='turn' && running.state==='running' && steps.find(s=>s.index===0).state==='unknown'
+      && !steps.some(s=>s.required && ['running','waiting'].includes(s.state))) close(at,w,stored.run,{reason:'unknown_outcome'})
   }
   // A step that ends without its effect: refused, stopped or unreachable.
   function end(at,w,operation,state,reason){
@@ -526,6 +529,12 @@ export function createEngine({ports,parts}){
         if(w.stepsOf(run).find(s=>s.index===step).state==='waiting' && !promptsOf(at,operation).length) return null
         closePrompts(at,w,operation)
         w.move(run,step,'unknown','unknown_outcome')
+        // A step of that turn with no intent has nobody left to drive it, and nothing of it ran.
+        if(called) for(const orphan of w.stepsOf(run).filter(s=>s.index!==step && s.state==='running' && !at.intents(s.operation).length)){
+          w.move(run,orphan.index,'failed','busy')
+          w.add(activity.effect(activityRow(at,at.operation(orphan.operation),'failed')).entries,
+            {run,step:orphan.index,operation:orphan.operation})
+        }
         w.roll(run,'unknown_outcome')
         settle(at,w,run,at.run(run).operations,true)
         return null
