@@ -1,5 +1,5 @@
 // The times of both runtimes on the real clock (Contract Z, SERIES): what Luma adds to a greeting, a cold start,
-// a resume and the owner's time with and without load.
+// a resume and the owner's time with and without load, on both stores.
 //   node tests/simulator/timed.js smoke|record <file>
 // Every series runs in a child process of its own with a time limit, and is ended by its process ID. Today's
 // runtime is booted through Contract G only. Everything is synthetic.
@@ -40,6 +40,8 @@ const WARM={'resume-ms':1,'luma-added-ms':1}
 // how long one series may take, for each attempt and at the least
 const LIMIT={attemptMs:30000,leastMs:60000}
 const now=()=>performance.timeOrigin+performance.now()
+// The owner's greetings of the load series stand 20 to 50 ms apart, so that the connections' reads run beside them.
+const pause=i=>new Promise(done=>setTimeout(done,20+(i*7)%31))
 
 // ---- the child
 
@@ -153,16 +155,20 @@ const engineJobs={
   // The owner's greeting alone, then beside every connection that may read notes, and three more like the first of
   // them, each with eight loops of reads. What comes beyond a limit is refused, and that loop waits for the next
   // second. deviceClass is the class of the local door; a test hands in another, which the gate turns away.
-  async load({attempts,deviceClass='hub'}){
-    const built=fixtureFor('small',2*attempts)
+  async load({store='small',attempts,deviceClass='hub'}){
+    const built=fixtureFor(store,2*attempts)
     const readers=built.connections.filter(record=>record.scopes.some(held=>held.scope==='notes:read'))
     const more=['cedar','dahlia','elder'].map((label,i)=>({...structuredClone(readers[0]),label,
       id:'conn_'+label.padEnd(30,'x')+'0'+i,reportedName:label+' agent'}))
     built.connections.push(...more)
     const world=await engineWorld(built)
+    const stateBytes=world.store.bytes().length
     const owner=async()=>{
       const times=[]
-      for(let i=0;i<attempts;i++) times.push((await greet(world,built)).total)
+      for(let i=0;i<attempts;i++){
+        if(i) await pause(i)
+        times.push((await greet(world,built)).total)
+      }
       return rank(times).p95
     }
     const unloadedP95=await owner()
@@ -190,7 +196,7 @@ const engineJobs={
     await world.close()
     if(!done) throw new Error('no read ended as done, so there was no load')
     return {times:{unloadedP95,loadedP95,attempts},
-      load:{connections:connections.length,loops:loops.length,done,refused,seconds}}
+      load:{connections:connections.length,loops:loops.length,done,refused,seconds,stateBytes}}
   }
 }
 
@@ -324,17 +330,20 @@ export async function timed({mode,attempts=ATTEMPTS[mode],measures=MEASURES,stor
       await series(measure,name,'today',store,route)
     else await series(measure,name,'today',store)
   }
-  const loaded=measures.includes('load')
-    ?(await run({side:'engine',job:'load',attempts:attempts.load},4*attempts.load)).value:null
+  const loads={}
+  if(measures.includes('load')) for(const store of stores)
+    loads[store]=(await run({side:'engine',job:'load',store,attempts:attempts.load},4*attempts.load)).value
 
   for(const figure of paired(figures)){
     const found=problems(figure,'SERIES')
     if(found.length) throw new Error('SERIES: '+found.map(p=>p.at+' '+p.problem).join(', '))
   }
   const smoke=mode==='smoke'
-  // load stands beside ownerUnderLoad: the record of Contract Z has no field for it
+  // load stands beside ownerUnderLoad: the record of Contract Z has no field for it, nor for the large store
+  const {small,large}=loads
   return {version:1,kind:'timed',smoke,run:{date,passes:smoke?0:1,loadBefore,loadAfter:loadavg()},figures,
-    ownerUnderLoad:loaded?.times??null,load:loaded?.load??null}
+    ownerUnderLoad:small?.times??null,load:small?.load??null,
+    largeStore:large?{ownerUnderLoad:large.times,load:large.load}:null}
 }
 
 // ---- the two entries of this file
@@ -364,5 +373,6 @@ if(process.argv[2]===role && process.send){
     console.log(measure,name,side,conditions.store,JSON.stringify(rank(samples)))
   console.log('owner under load',JSON.stringify(result.ownerUnderLoad))
   console.log('the load',JSON.stringify(result.load))
+  console.log('on the large store',JSON.stringify(result.largeStore))
   if(result.smoke) console.log('This is a smoke run. It is not the record.')
 }
