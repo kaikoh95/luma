@@ -11,8 +11,7 @@ import {forEngine,scripts,fixtureSha,scriptSha,executorSha} from '../fixture-scr
 import {createWorld,answered} from '../world.js'
 import {createStore} from '../store.js'
 import {app,portal,agent,used} from '../surfaces.js'
-import {realClock} from '../clock.js'
-import {noting,timesOf} from '../times.js'
+import {fixtureClock,noting,timesOf} from '../times.js'
 
 const change=fixture.requests['draft-edit'].input
 const WAIT=limits.waitMs.usual
@@ -224,7 +223,7 @@ const SURFACES={app,portal}
 // the world has seeded it.
 // On the real clock the store notes when each append came back, which the times are taken from (times.js).
 async function worldOf(given,clock,handed){
-  const real=clock==='real'?realClock():null
+  const real=clock==='real'?fixtureClock(given.at):null
   const options=real?{clock:real}:{}
   const store=real?noting(handed??createStore({clock:real}),real):handed
   if(!store) return createWorld({fixture:given,...options})
