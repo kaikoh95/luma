@@ -2,7 +2,7 @@
 // agent, its variants, and a smoke comparison beside today's two routes.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {cases,side} from './simulator/cases/read.js'
+import {cases,endOf,side} from './simulator/cases/read.js'
 import {problems} from './simulator/outcome.js'
 import {compare} from './simulator/compare.js'
 import {side as today} from './simulator/today-chat.js'
@@ -169,12 +169,20 @@ test('the six facts of both cases match on three surfaces',async t=>{
     .join(' | '))
 })
 
-test('a case that ends blocked is not completed by itself',async()=>{
+test('a case that ends blocked is not completed by itself',()=>{
+  // no case row says that it ends blocked, so a run that got stuck there never counts as an end
+  assert.deepEqual(endOf('blocked','limit_reached'),{completed:false,endedBy:'simulator',limitMs:600000})
+  assert.deepEqual(endOf('blocked',null,'blocked'),{completed:false,endedBy:'simulator',limitMs:600000})
+  for(const state of ['running','waiting'])
+    assert.equal(endOf(state,null,'blocked').completed,false,state)
+  for(const state of ['done','failed','stopped','denied'])
+    assert.equal(endOf(state,null).completed,true,state)
+})
+
+test('a factor that is meant to end blocked has ended by itself there',async()=>{
   const {outcome}=await run('greeting','app',{vary:'rate-limited'})
   assert.equal(outcome.states.at(-1),'blocked')
-  assert.equal(outcome.completed,false)
-  assert.equal(outcome.endedBy,'simulator')
-  assert.equal(outcome.limitMs,600000)
+  assert.deepEqual([outcome.completed,outcome.endedBy,outcome.limitMs],[true,'itself',null])
 })
 
 test('a store that is handed in counts its flushes and the outcome is the same',async()=>{

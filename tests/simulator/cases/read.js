@@ -12,8 +12,6 @@ const PARTS=['guidance','owner-instructions','tool-schemas','history','reference
   'wrapper','other']
 // The branch that the person who is asked picks: the one in the Delivery diagram.
 const CHOICE='d_qa_release'
-// A blocked run can be taken up again, so it has not ended by itself.
-const FINAL=state=>!['running','waiting','blocked'].includes(state)
 const settle=()=>new Promise(resolve=>setImmediate(resolve))
 
 // ---- the factors of the greeting and of the drawing, each changed by itself. They are options and no case names.
@@ -34,9 +32,18 @@ const VARY={
   warm:built=>earlier(built,'warm'),'history-long':built=>earlier(built,'history-long')
 }
 const EARLIER={warm:1,'history-long':6}
+// The factors that are meant to end blocked. A case of this file says so with ends in its row, and none does.
+const ENDS={'rate-limited':'blocked'}
 function earlier(built,vary){
   const [line]=built.model
   for(let turn=1;turn<=EARLIER[vary];turn++) built.model.push({...line,for:{...line.for,nth:turn+1}})
+}
+
+// How a run ended. A blocked one can be taken up again, so it counts as an end only where the row says that it is
+// meant to end there and the run settled with its problem.
+export function endOf(state,problem,ends){
+  const completed=state==='blocked'?ends==='blocked' && problem!==null:state!=='running' && state!=='waiting'
+  return {completed,endedBy:completed?'itself':'simulator',limitMs:completed?null:limits.dispatch.wallMs}
 }
 
 // ---- the steps of the cases
@@ -175,10 +182,9 @@ export async function side(of,{requester='app',route='engine',clock='scripted',v
     const run=result.ids.run, counted=less(world.report(),before)
     const receipts=run===null?[view.receipt(result.ids.receipt)].filter(Boolean):view.receipts(run)
     const [read]=receipts.filter(receipt=>receipt.action==='diagrams.query')
-    const completed=FINAL(result.state)
     seen.push({...context.seen,result,modelHas:word=>world.models.has(word)})
     return {side:'engine',case:name,requester,route,fixtureSha,scriptSha:scriptSha(name),executorSha:executorSha(name),
-      completed,endedBy:completed?'itself':'simulator',limitMs:completed?null:limits.dispatch.wallMs,
+      ...endOf(result.state,result.problem,ENDS[vary]??held.ends),
       states:statesOf(entries,run,result),receipts,
       effects:counted.effects,wrongTargets:counted.wrongTargets,duplicates:counted.duplicates,
       modelCalls:{luma:counted.modelCalls,provider:0,retry:0,background:0},
