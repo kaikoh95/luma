@@ -129,9 +129,9 @@ const expect=(state,launches,extra={})=>({state,launches,...extra})
 const EXPECT={
   'machine-run':expect('reported',1),
   'machine-run-denied':expect('denied',0),
-  'machine-run-prompt-denied':expect('blocked',1,{ends:'blocked'}),
-  'machine-run-prompt-expired':expect('blocked',1,{ends:'blocked'}),
-  'machine-run-card-expired':expect('blocked',0,{ends:'blocked'}),
+  'machine-run-prompt-denied':expect('blocked',1),
+  'machine-run-prompt-expired':expect('blocked',1),
+  'machine-run-card-expired':expect('blocked',0),
   'machine-run-lost-claim':expect('reported',1),
   'machine-run-lost-packet':expect('reported',1),
   'machine-run-dropped-result':expect('reported',1),
@@ -140,8 +140,9 @@ const EXPECT={
   'machine-run-workflow':expect('reported',2)
 }
 
+// Contract Z: a case that is meant to end blocked says so, and every other one leaves the field out.
 export const cases=Object.keys(EXPECT).map(name=>Object.freeze({name,fixtureSha,steps:STEPS[name],expect:EXPECT[name],
-  today:{possible:['app','portal'],notPossible:['agent']}}))
+  ...EXPECT[name].state==='blocked'?{ends:'blocked'}:{},today:{possible:['app','portal'],notPossible:['agent']}}))
 
 const entriesOf=world=>world.store.bytes().toString().split('\n').filter(Boolean)
   .flatMap(line=>JSON.parse(line).entries)
@@ -234,7 +235,7 @@ export async function side(value,{requester='app',route='engine',clock='scripted
     const last=receipts.findLast(receipt=>receipt.evidence)
     // A blocked run can be taken up again. It is an end only where the case is meant to end so, with its problem.
     const completed=!OPEN.includes(result.state) &&
-      (result.state!=='blocked' || value.expect.ends==='blocked' && !!result.problem)
+      (result.state!=='blocked' || value.ends==='blocked' && !!result.problem)
     return {side:'engine',case:value.name,requester,route,fixtureSha,scriptSha:scriptSha(value.name),
       executorSha:executorSha(value.name),completed,endedBy:completed?'itself':'simulator',
       limitMs:completed?null:limits.dispatch.wallMs,states,receipts,effects,wrongTargets,

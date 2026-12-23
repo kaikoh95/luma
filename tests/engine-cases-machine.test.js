@@ -27,7 +27,7 @@ function expected(name,outcome){
   const {expect}=byName(name)
   sound(outcome)
   assert.equal(outcome.completed,true,name)
-  assert.equal(expect.ends,expect.state==='blocked'?'blocked':undefined,name)
+  assert.equal(byName(name).ends,expect.state==='blocked'?'blocked':undefined,name)
   assert.equal(outcome.states.at(-1),expect.state,`${name} ${outcome.requester}: ${outcome.states}`)
   assert.equal(outcome.launches,expect.launches,`${name} ${outcome.requester}: launches`)
   assert.equal(outcome.duplicates,0)
@@ -54,7 +54,7 @@ test('a lost claim, a lost packet and a dropped result give one launch',async t=
 
 test('a blocked run of a case that is not meant to end blocked is not completed',async()=>{
   const meant=byName('machine-run-prompt-denied')
-  const stuck=await side({...meant,expect:{state:'reported',launches:1}},
+  const stuck=await side({...meant,ends:undefined},
     {requester:'app',route:'engine',clock:'scripted'})
   assert.equal(stuck.states.at(-1),'blocked')
   assert.equal(stuck.completed,false)
