@@ -303,11 +303,19 @@ export function createEngine({ports,parts}){
     timer?.abort()
     timerAt=next
     if(next===null) return
+    // A card is past its time when now is greater than expires.
+    wake(Math.max(0,next+1-clock.now()),next)
+  }
+  function wake(ms,due){
     const mine=timer=new AbortController()
-    clock.sleep(Math.max(0,next-clock.now()),mine.signal).then(()=>{
+    clock.sleep(ms,mine.signal).then(async()=>{
       if(mine.signal.aborted) return
       timerAt=null
-      return expire()
+      try{ await expire() }catch(error){
+        if(error.message!=='not_stored' || closed) return
+        timerAt=due
+        wake(1000,due)
+      }
     }).catch(()=>{})
   }
   async function expire(){

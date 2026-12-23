@@ -9,6 +9,7 @@ import {openJournal} from '../hub/engine-journal.js'
 import {createOperations} from '../hub/engine-operations.js'
 import * as registry from '../hub/action-registry.js'
 import {createEngine} from '../hub/engine.js'
+import {createHandoffs} from '../hub/engine-handoffs.js'
 import {createStore} from './simulator/store.js'
 import {doubles, rows} from './simulator/doubles.js'
 
@@ -468,6 +469,40 @@ test('a stop that the store did not take ends no signal',async()=>{
   w.store.fault({at:1,when:'before'})
   await assert.rejects(w.engine.stop({channel:channels.app,requester:app,input:{operation:started.ids.operation}}),/not_stored/)
   assert.equal(signal.aborted,false)
+})
+
+// The real cards: one is past its time when now is greater than expires.
+function carded(){
+  const d=doubles({lib})
+  const handoffs=createHandoffs({clock:d.ports.clock,access:d.parts.access,presence:d.ports.presence,newId:d.ports.newId})
+  let looks=0
+  const counted={...handoffs,expire:view=>{ looks++; return handoffs.expire(view) }}
+  return Object.assign(world({d,parts:{handoffs:counted}}),{looks:()=>looks})
+}
+
+test('a card runs out just after its time and not at it',async()=>{
+  const w=carded()
+  const waiting=await w.start('agent','notes.rename',change)
+  await w.clock.advance(limits.cardMs)
+  await idle()
+  assert.equal(w.view.run(waiting.ids.run).state,'waiting')
+  assert.equal(w.looks(),0,'nothing is due at the time of the card itself')
+  await w.clock.advance(1)
+  await idle()
+  assert.equal(w.view.run(waiting.ids.run).state,'blocked')
+  assert.equal(w.view.run(waiting.ids.run).reason,'expired')
+})
+
+test('an expiry that the store did not take is tried again after a second',async()=>{
+  const w=carded()
+  const waiting=await w.start('agent','notes.rename',change)
+  w.store.fault({at:1,when:'before'})
+  await w.clock.advance(limits.cardMs+1)
+  await idle()
+  assert.equal(w.view.run(waiting.ids.run).state,'waiting')
+  await w.clock.advance(1000)
+  await idle()
+  assert.equal(w.view.run(waiting.ids.run).state,'blocked')
 })
 
 test("a steer hands its key to the gate", async()=>{
