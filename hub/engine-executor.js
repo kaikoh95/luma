@@ -50,11 +50,18 @@ export function createExecutor({ machine, store, clock, limits, perform, provide
     else events.delete(operation);
   }
 
+  // True while the store could not be reopened: what stands is not known, so nothing is answered.
+  let unread = false;
+
   function load() {
+    unread = true;
+    const rows = store.open().tables.texts ?? [];
     records.clear();
     events.clear();
-    for (const [id, value] of store.open().tables.texts ?? []) apply({ id, value });
+    for (const [id, value] of rows) apply({ id, value });
+    unread = false;
   }
+  const readAgain = () => { if (unread) load(); };
 
   const row = (key, value) => {
     const id = JSON.stringify(key);
@@ -77,7 +84,10 @@ export function createExecutor({ machine, store, clock, limits, perform, provide
   // Every read that leads to a write runs alone, so a second delivery sees the first one's reservation.
   let queue = Promise.resolve();
   function alone(fn) {
-    const next = queue.then(fn);
+    const next = queue.then(() => {
+      readAgain();
+      return fn();
+    });
     queue = next.catch(() => {});
     return next;
   }
@@ -184,19 +194,23 @@ export function createExecutor({ machine, store, clock, limits, perform, provide
   // Runs alone, after what the provider reported earlier is stored.
   const caughtUp = (operation, fn) => alone(async () => {
     await catchUp(operation);
+    readAgain();
     return fn();
   });
 
   function emit(operation, event) {
-    const fields = Object.hasOwn(eventFields, event.type) && eventFields[event.type];
-    if (!fields) return Promise.resolve();
-    const item = { type: event.type, fields: pick(event, fields), at: clock.now() };
-    return alone(() => {
-      if (!waiting.has(operation)) waiting.set(operation, []);
-      waiting.get(operation).push(item);
-      return catchUp(operation);
-      // A provider does not wait for its events, so none of this may reject to it.
-    }).catch(() => {});
+    let item;
+    // A provider does not wait for its events, so none of this may throw or reject to it.
+    try {
+      if (!Object.hasOwn(eventFields, event.type)) return Promise.resolve();
+      item = { type: event.type, fields: pick(event, eventFields[event.type]), at: clock.now() };
+    } catch {
+      return Promise.resolve();
+    }
+    // Queued at once, so it is kept also while the store cannot be read.
+    if (!waiting.has(operation)) waiting.set(operation, []);
+    waiting.get(operation).push(item);
+    return alone(() => catchUp(operation)).catch(() => {});
   }
 
   async function launch({ launch: order, capability = null }) {
