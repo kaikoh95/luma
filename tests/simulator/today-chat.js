@@ -407,7 +407,7 @@ const steps=name=>
 // ---- the outcome
 
 const lacks=(what,why)=>({what,why})
-function cannot(name,clock){
+function cannot(name){
   return [
     lacks('receipts','Today makes no receipt for a turn or a write.'),
     ...(name==='greeting-local-only'?[lacks('local-only','Today has no switch that keeps one turn on local models.')]:[]),
@@ -415,7 +415,7 @@ function cannot(name,clock){
       lacks('entry-chain','Today follows no chain from a Universe entry to a note diagram to a workflow.'),
       lacks('revision','Today gives no source revision with an answer.')]:[]),
     ...(name.startsWith('draft-edit')?[lacks('who-writes','Today the model proposes and the client of a person writes.')]:[]),
-    ...(name==='lost-turn-restart' && clock==='real'?[
+    ...(name==='lost-turn-restart'?[
       lacks('ms','A case that restarts the coordinator is not timed: resume-ms measures a restart.')]:[]),
     ...(name==='lost-turn-restart'?[
       lacks('answer-after-restart','After a restart today reads the turn as failed and does not make its answer.')]:[]),
@@ -495,6 +495,6 @@ export async function side(of,{requester='app',route='agent-route',clock='script
       ms:clock==='real' && !restarts(name)?timing(run.calls,marks,{from,end,waits:run.waits}):'not-timed',
       evidence:name.startsWith('draft-edit') || name==='lost-commit-reply'?
         {revision:(await notesList(run)).find(row=>row.id===target).version,sha:sha(note.text)}:null,
-      not:cannot(name,clock)}
+      not:cannot(name)}
   }finally{await run.c.close()}
 }

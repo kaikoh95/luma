@@ -291,14 +291,13 @@ export async function side(value,{requester='app',route='agent-route',clock='scr
       {what:'saves of the new start',why:'Saves are counted once a start has returned, so one made while the new coordinator starts is in neither appends nor bytes.'})
     if(name==='machine-run-bridge-draft') not.push({what:'bridge',why:'Today a provider cannot call a Luma tool inside its run.'})
 
+    // A run that has no time of its own says so on both clocks: compare asks on the scripted one.
     let ms='not-timed'
-    if(clock==='real'){
-      if(restarted) not.push({what:'ms',why:'A restart is measured by resume-ms.'})
-      else if(storedAt===null) not.push({what:'ms',why:'No final state of the run was stored, so it has no total.'})
-      else{
-        const total=storedAt-began-waited,model=seen.planning+played
-        ms={total,model,added:total-model}
-      }
+    if(restarted) not.push({what:'ms',why:'A restart is measured by resume-ms.'})
+    else if(storedAt===null) not.push({what:'ms',why:'No final state of the run was stored, so it has no total.'})
+    else if(clock==='real'){
+      const total=storedAt-began-waited,model=seen.planning+played
+      ms={total,model,added:total-model}
     }
 
     return {side:'today',case:name,requester,route,
