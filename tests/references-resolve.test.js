@@ -288,3 +288,14 @@ test('the name of an untitled note without text is that of its first file that i
   assert.equal(w.resolve(old('@Note[Live.pdf]')).candidates[0].reference.id,'n-1')
   assert.equal(w.resolve(old('@Note[Deleted.pdf]')).state,'not_found')
 })
+
+test('a row without a title, of a kind other than note, is matched by no name and hides no row beside it',()=>{
+  for(const kind of ['note','draft','media','universe','universe-entry','automation','chat','file','schedule','goal']){
+    const body={text:'',diagrams:[],published:null}
+    const w=world([row(kind,'untitled',null,body),row(kind,'titled','Named',body)])
+    const found=w.resolve(ref(kind,null,{label:'Named'}))
+    assert.deepEqual([found.state,found.candidates.map(c=>c.reference.id)],['ambiguous',['titled']],kind)
+    // An untitled note has a name by its own rule.
+    if(kind!=='note') assert.equal(w.resolve(ref(kind,null,{label:'null'})).state,'not_found',kind)
+  }
+})
