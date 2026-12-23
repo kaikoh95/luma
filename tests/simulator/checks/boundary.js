@@ -980,6 +980,11 @@ if(args[0]==='--help'){
       const called=await client.callTool({name:'luma_status',arguments:{}},{timeout:5000})
       assert.equal(called.structuredContent.state,'done',version+' calls the hub')
       assert.equal(called.structuredContent.problem,null)
+      // A status read leaves no activity row. A refused one does, so activity-holds-no-content has a row of this
+      // check to search, and each era carries an error reply too.
+      const refused=await client.callTool({name:'luma_check',
+        arguments:{operation:'op_'+'A'.repeat(32)}},{timeout:5000})
+      assert.deepEqual([refused.isError,refused.structuredContent.problem],[true,'not_found'],version+' refuses')
       await client.close()
       stdin.end()
       await exit
@@ -998,8 +1003,8 @@ if(args[0]==='--help'){
           assert.equal(reply.result.cacheScope,'private',message.method)
         }
       }
-      assert.deepEqual(methods,[version===MODERN?'server/discover':'initialize','tools/list','tools/call'])
-      results.push(called.structuredContent)
+      assert.deepEqual(methods,[version===MODERN?'server/discover':'initialize','tools/list','tools/call','tools/call'])
+      results.push(called.structuredContent,refused.structuredContent)
       await world.close()
     }
     collect({check:'both-eras',results})
