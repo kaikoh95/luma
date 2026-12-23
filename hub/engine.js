@@ -1922,6 +1922,15 @@ export function createEngine({ports,parts}){
   // Each is one flushed transaction: the gate, then what the entry does, then the states it asks for.
   // Contract H: a withdraw or a stop that names the commit of a Save in the owner's own run is one of that run.
   const ENDS=['withdraw','stop']
+  // Contract C: a withdraw that names the commit of a bridge Save which a pause holds is one of the bridge call.
+  function heldCall(at,w,stored){
+    if(stored.origin!=='commit') return null
+    const step=w.stepsOf(stored.run).find(s=>s.index===stored.step)
+    if(step?.state!=='blocked' || step.reason) return null
+    // The held step stands under the commit, so the call that waited on the card is found among those of the run.
+    return at.run(stored.run).operations.map(id=>at.operation(id))
+      .find(op=>op.origin==='bridge' && op.step===stored.step) ?? null
+  }
   function ofRun(at,stored){
     if(stored.origin!=='commit' || fromConnection(stored.requester)) return stored
     const own=at.operation(at.run(stored.run).operation)
@@ -1936,7 +1945,8 @@ export function createEngine({ports,parts}){
       w.add(entry==='continue'?checked.entries.filter(e=>e.type!=='limit.reserved'):checked.entries)
       if(!checked.ok) return {answer:refusalOf(checked)}
       if(!stored) return {answer:refusal('not_found')}
-      return act(at,w,ENDS.includes(entry)?ofRun(at,stored):stored,checked)??{}
+      const call=entry==='withdraw' && heldCall(at,w,stored)
+      return act(at,w,call || (ENDS.includes(entry)?ofRun(at,stored):stored),checked)??{}
     })
     if(made.answer) return made.answer
     // Not named then: a transaction answers through a promise.
@@ -2079,9 +2089,22 @@ export function createEngine({ports,parts}){
     endWaiting(at,w,stored.run,'stopped',null)
   }
   const onItsDraft=(at,stored)=>!fromConnection(stored.requester) && at.waiting({run:stored.run}).some(h=>h.class==='save')
+  // A commit that a pause holds before its effect never reaches it, so a stop or a withdraw settles its draft here, as
+  // a plain stop does. closed: the drafts that the control part's own entries have closed already. only: the index of the
+  // one step that is taken back.
+  function settleHeld(at,w,run,closed=[],only=null){
+    for(const step of w.stepsOf(run).filter(s=>(only===null || s.index===only)
+      && s.action==='notes.save' && s.state==='blocked' && !s.reason)){
+      const draft=at.draft(inputOf(at.operation(step.operation)).draft)
+      // A card that stands already is not raised a second time.
+      if(draft && !closed.includes(draft.draft) && !at.waiting({operation:draft.operation}).some(h=>h.class==='save'))
+        stopCommit(at,w,step.operation)
+    }
+  }
   const withdraw=args=>controlled('withdraw','withdraw',args,(at,w,stored,answer)=>{
     if(answer.state!=='stopped') return
     const closed=answer.entries.filter(e=>e.type==='draft.closed').map(e=>e.draft)
+    settleHeld(at,w,stored.run,closed,stored.origin==='bridge'?stored.step:null)
     // A bridge call is taken back alone: its provider goes on.
     if(stored.origin==='bridge' && !closed.length) end(at,w,stored.operation,'stopped',null)
     else takeBack(at,w,stored,closed)
@@ -2092,12 +2115,7 @@ export function createEngine({ports,parts}){
     const mine={run,step:stored.step,operation:stored.operation}
     for(const id of [run,...running.children])
       if(id===run || ['running','waiting'].includes(at.run(id).state)) w.add([{type:'stop.asked',by:refOf(args.requester)}],{run:id})
-    // A commit that a pause holds before its effect never reaches it, so its draft is settled here as at a plain stop.
-    for(const step of w.stepsOf(run).filter(s=>s.action==='notes.save' && s.state==='blocked' && !s.reason)){
-      const draft=at.draft(inputOf(at.operation(step.operation)).draft)
-      // A card that stands already is not raised a second time.
-      if(draft && !at.waiting({operation:draft.operation}).some(h=>h.class==='save')) stopCommit(at,w,step.operation)
-    }
+    settleHeld(at,w,run)
     // The card of a bridge call closes with its step. The run ends when its launch is settled, and not before.
     for(const handoff of at.waiting({run}).filter(h=>ofBridge(at,h))){
       w.add([{type:'handoff.closed',handoff:handoff.id,how:'stopped'}],{...mine,step:handoff.step})

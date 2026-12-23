@@ -62,15 +62,22 @@ private struct StubHub {
 
     static let server = """
     const fs = require('node:fs')
-    const env = process.env
+    // The first line is the app's start line. What follows it is kept for the test.
+    let start, data = ''
+    process.stdin.on('data', d => {
+      data += d
+      const at = data.indexOf('\\n')
+      if (!start && at >= 0) { start = JSON.parse(data.slice(0, at)); data = data.slice(at + 1) }
+      if (start && data) { fs.appendFileSync('lines', data); data = '' }
+    }).on('end', () => process.exit())
     fs.writeFileSync('args.json', JSON.stringify(process.execArgv))
     require('node:http').createServer((q, r) => {
-      if (q.url === '/health') { r.setHeader('X-Luma-Instance', env.LUMA_MAC_INSTANCE); return r.end('ok') }
-      const native = q.headers.authorization === 'Bearer ' + env.LUMA_MAC_TOKEN + '.' + env.LUMA_MAC_PERMISSIONS_PROOF
+      if (!start) { r.statusCode = 503; return r.end() }
+      if (q.url === '/health') { r.setHeader('X-Luma-Instance', start.instance); return r.end('ok') }
+      const native = q.headers.authorization === 'Bearer ' + start.token + '.' + start.proof
       if (!native || q.headers.origin || q.url !== '/v1/host/card/\(id)') { r.statusCode = 404; return r.end() }
       r.end(fs.readFileSync('card.json'))
     }).listen(Number(fs.readFileSync('port', 'utf8')), '127.0.0.1')
-    process.stdin.on('data', d => fs.appendFileSync('lines', d)).on('end', () => process.exit())
     """
 
     init() throws {

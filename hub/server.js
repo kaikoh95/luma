@@ -2,7 +2,8 @@ import {manageSession} from './session-manage.js'
 import {TerminalSessions,terminalOp} from './terminal.js'
 import {availableTerminal} from './tmux-client.js'
 import {certificate,defaultHome,openDashboard} from './portable.js'
-import {CloudTasks,site} from './cloud.js'
+import {CloudTasks,coded,doorProblem,errorCode,site} from './cloud.js'
+import {openEngine} from './cutover.js'
 import {MachinePool} from './pool.js'
 import {systemSampler} from './resources.js'
 import {baseId,platformFor} from './coordinator.js'
@@ -111,18 +112,26 @@ function listen(server,port,host) {
     server.listen(port,host,()=>{server.off('error',fail);resolve(server.address().port)})
   })
 }
-async function body(req,{allowImport=false,allowNote=false,chat=false,phone=false,referenceOp,approvalOnly=false,screen=false}={}) {
+async function body(req,{allowImport=false,allowNote=false,chat=false,phone=false,referenceOp,approvalOnly=false,screen=false,door}={}) {
   const json=approvalOnly?/^application\/json(?:\s*;|$)/i:/^application\/json\b/i
   requireThat(json.test(req.headers['content-type']||''),415,'Please send JSON.')
   let raw='',size=0
   req.setEncoding('utf8')
   for await (const part of req) {
     size+=Buffer.byteLength(part)
-    requireThat(size<=(screen || allowNote?550000:chat?chatRequestBytes:phone?22000:allowImport?importBodyLimit:referenceOp?referenceBytes:16384),413,'Message too long.')
+    if(door && size>550000) throw coded(413,'too_large')
+    requireThat(size<=(door || screen || allowNote?550000:chat?chatRequestBytes:phone?22000:allowImport?importBodyLimit:referenceOp?referenceBytes:16384),413,'Message too long.')
     raw+=part
   }
   let value
-  try { value=JSON.parse(raw||'{}') } catch { throw new Problem(400,'Invalid JSON.') }
+  try { value=JSON.parse(raw||'{}') } catch { throw door?coded(400,'invalid_input'):new Problem(400,'Invalid JSON.') }
+  if(door){
+    if(!value || typeof value!=='object' || Array.isArray(value)) throw coded(400,'invalid_input')
+    // The body of the door of the engine has the limit that its entry says.
+    const {long}=door.traits(value)
+    if(size>(long==='file'?550000:long?chatRequestBytes:16384)) throw coded(413,'too_large')
+    return value
+  }
   requireThat(value && typeof value==='object' && !Array.isArray(value),400,'Expected an object.')
   if(approvalOnly) requireThat(size>0 && (!Object.keys(value).length || Object.keys(value).length===1 && value.scope==='chat'),400,'Review the original request without changes.')
   requireThat(chat || size<=16384 || (phone && (value.op==='phoneFrame' || value.op==='phoneScreen' && value.action==='frame')) || (screen && value.op==='host' && value.reply?.result?.image) || (allowNote && (noteDocumentWrite(value) || noteUpload(value) || notePreviewRequest(value))) || (referenceOp && size<=referenceBytes && hasReferences(referenceOp,value)) || (allowImport && value.op==='import'),413,'Message too long.')
@@ -140,7 +149,7 @@ const security={
 export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatform=platformFor(),sample=systemSampler(dir),cloudSend,discoverOnLaunch=false,
   providerKey=helper('credentials'),providerFetch=fetch,agentOptions,
   port=9043,lanPort=9044,browserOrigin,releaseDir,token=secret(),instance=null,permissionsProof,linkKey=null,open=openDashboard,
-  hosts=interfaces,execute,assistAdapter,think=helper('intelligence'),catalog}={}) {
+  hosts=interfaces,execute,assistAdapter,think=helper('intelligence'),catalog,engine=null}={}) {
   const useInstalledAction=execute===undefined
   if(useInstalledAction) execute=helper('action')
   mkdirSync(dir,{recursive:true,mode:0o700})
@@ -417,6 +426,17 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     const auth=req.headers.authorization
     // The local dashboard bearer and the public health instance alone are
     // insufficient. Never put raw native permission results in shared state.
+    // Contract 3E: the card of a press, for the app alone. Without a host, any other caller gets today's answer.
+    const card=local && /^\/v1\/host\/card\/([\w-]+)$/.exec(path)
+    if(card){
+      const native=nativeMac && req.headers.origin===undefined && auth==='Bearer '+token+'.'+permissionsProof
+      if(ENGINEHOST || native){
+        requireThat(native,403,'Open the Luma app.')
+        const found=get && await ENGINEHOST?.card(card[1])
+        requireThat(found,404,'Unknown endpoint.')
+        return found
+      }
+    }
     if(local && ['/v1/host/permissions','/v1/host/trust','/v1/host/indicator','/v1/host/display-ready','/v1/host/app-task','/v1/host/dashboard-code'].includes(path)){
       requireThat(nativeMac && req.headers.origin===undefined && auth==='Bearer '+token+'.'+permissionsProof,
         403,'Check permissions from the Mac app.')
@@ -443,6 +463,19 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     }
     if (local) requireThat(isOwner(auth),401,'Reopen the dashboard from Luma on this computer.')
     const self=local?baseId:pair?null:browser?browsers.authenticate(req):hub.authenticate(/^Bearer (.+)$/.exec(auth)?.[1]||'')
+    if(!get && path==='/v1/engine'){
+      if(!ENGINEHOST) throw coded(404,'engine_off')
+      if(!local) throw coded(403,'not_owner')
+      const sent=await body(req,{door:ENGINEHOST.door})
+      // A request that closes ends a wait and nothing else.
+      const gone=new AbortController()
+      const end=()=>gone.abort()
+      res.once('close',end)
+      if(res.destroyed) end()
+      try{return await ENGINEHOST.door.handle({surface:'app',peer:null,body:sent,signal:gone.signal})}
+      catch(error){throw doorProblem(error)}
+      finally{res.off('close',end)}
+    }
     if(local && get && path==='/v1/host/move') return readiness(hub.data,{
       sharing:!!assistance.session,terminal:!!hub.terminal?.current,invite:hub.invite?.expires>Date.now()})
     if(local && get && path==='/v1/host/status'){
@@ -563,6 +596,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if (get && path==='/v1/state'){
       const snapshot={...hub.state(self),...hub.beams.summary(self),intelligence:ai.info(self),pool:pool.state(self),metrics:metrics.view(self),assistance:assistance.status(self),...(local?{cloud:cloud.status,linkedMac:linked.info,webOrigin:browsers.origin,unattended:[...unattended],addresses:hosts(),network:networks.has(lastHost)?lastHost:null,activeNetworks:[...networks.keys()],
       lanProblem:[...selectedHosts()].some(h=>!networks.has(h))?'A paired address is offline. Reconnect to Wi-Fi or Tailscale, or pair again.':''}:{})}
+      const field=local && ENGINEHOST && ENGINEHOST.fault===null?ENGINEHOST.door.info():null
+      if(field) snapshot.engine=field
       return local?localSnapshot(snapshot,req.headers['x-luma-snapshot']):snapshot
     }
     if (!get && path==='/v1/clipboard') return hub.clipboard(self,data)
@@ -622,15 +657,26 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       } catch(e) {
         if (!res.headersSent) {
           res.statusCode=e instanceof Problem?e.status:500
-          res.end(JSON.stringify({error:e instanceof Problem?e.message:'The hub couldn’t complete that request.'}))
+          res.end(JSON.stringify({...errorCode(e),error:e instanceof Problem?e.message:'The hub couldn’t complete that request.'}))
         } else res.end()
       }
     }
   }
+  // Contract 5.1: the engine beside today's hub. No installed app sets the option, and without it nothing is opened.
+  const ENGINEHOST=engine?await openEngine({dir,engine,made:{dir,hub,metrics,think,keychain:providerKey,fetcher:providerFetch},
+    log:code=>console.error('Engine: '+code)}):null
+  hub.adapters=ENGINEHOST?.today??null
+  if(ENGINEHOST) cloud.engine={door:ENGINEHOST.door,state:()=>ENGINEHOST.fault===null?ENGINEHOST.door.info():null}
   const browsers=new BrowserAccess({hub,listener,listen,loopback:browserOrigin==='loopback',hosts,isTailscaleIPv4})
   const local=http.createServer(listener(true))
-  port=await listen(local,port,'127.0.0.1')
-  try{assertNotMoving(dir)}catch(error){local.close();throw error}
+  try{
+    port=await listen(local,port,'127.0.0.1')
+    assertNotMoving(dir)
+  }catch(error){
+    local.close()
+    await ENGINEHOST?.close()
+    throw error
+  }
   hub.beams=new Beams(hub,dir)
   await hub.beams.start().catch(()=>console.error('Unable to start the optional Beam service.'))
   await reconcile()
@@ -655,7 +701,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   if(discoverOnLaunch) void hub.agent.scan().catch(()=>{})
   const cleanup=setInterval(reconcile,10000)
   cleanup.unref()
-  return {hub,port,token,cloud,code:({ttl}={})=>codes.mint({ttl}),get browserURL(){return browsers.origin},close(){codes.close();hub.beams.close();hub.noteFiles.close();hub.terminal?.close();assistance.close();sessions.close();cloud.close();browsers.close();clearInterval(sampling);clearInterval(watchPeer);clearInterval(worker);clearInterval(cleanup);closed=true;for(const host of networks.keys())closeLan(host);local.close();local.closeIdleConnections()}}
+  return {hub,port,token,cloud,code:({ttl}={})=>codes.mint({ttl}),get browserURL(){return browsers.origin},close(){codes.close();hub.beams.close();hub.noteFiles.close();hub.terminal?.close();assistance.close();sessions.close();cloud.close();browsers.close();clearInterval(sampling);clearInterval(watchPeer);clearInterval(worker);clearInterval(cleanup);closed=true;for(const host of networks.keys())closeLan(host);local.close();local.closeIdleConnections();return ENGINEHOST?.close()}}
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {

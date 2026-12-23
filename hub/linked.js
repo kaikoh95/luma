@@ -4,7 +4,7 @@ import {baseId} from './coordinator.js'
 import {randomUUID} from 'node:crypto'
 import {MacLink} from './mac-link.js'
 import {GoalHost} from './paired-agents.js'
-import {requireThat} from './core.js'
+import {Problem,requireThat} from './core.js'
 import {validate} from './planner.js'
 import {eligible} from './requests.js'
 
@@ -28,6 +28,8 @@ export class LinkedMac {
       const peer=this.link.info
       requireThat(peer && state?.self===peer.id && Array.isArray(state.jobs),502,'The linked hub sent an unexpected response.')
     }catch(error){this.link.stopCapture?.();throw error}
+    // The other machine's engine is not this one's: the page goes on with today's paths.
+    delete state.engine
     const mac=this.hub.device(baseId)
     for(const job of state.jobs) if(job.target===state.self && job.status==='pending'){
       const checked=validate(job.action,job.value,mac)
@@ -109,6 +111,7 @@ export class LinkedMac {
     }
   }
   async handle(path,data){
+    if(path==='engine') throw Object.assign(new Problem(409,'not_here'),{code:'not_here'})
     if(path==='pair' && data){
       const mac=this.hub.device(baseId)
       const info=await this.link.pair(data.link,data.name,this.hub.catalog,mac.capabilities,mac.platform,this.hub.data.profile)

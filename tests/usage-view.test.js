@@ -391,3 +391,75 @@ test('an imported session of the machine mac is found by the machine ID of the h
   assert.equal(work.host,'Desk')
   assert.equal(work.target,'Desk')
 })
+
+test('today(...): the numbers of actors add up to total, with a turn, a provider run, a child run and two connections, over an object with actors, with none and with [], and each actor is a word that web/usage-report.js knows',async t=>{
+  clockIs(t)
+  const w=world(), views=createUsageView({names})
+  const connection=(id,label)=>w.write([{epoch:1,workspace:'ws-1',account,requester:ref(),run:null,step:null,operation:null,
+    type:'connection',record:{v:1,id,account,confirmedBy:account,constellation:'c-1',door:'local',device:'none',label,
+      reportedName:'synthetic',scopes:[],registryRevision:1,grantRevision:1,limits:{},switches:{version:1,reasoning_start:'press',
+        task_and_workflow_start:'press',device_action:'press',own_note_save:'press',web_address:'press'},
+      approved:{by:account,at:1,surface:'app'},lastUse:1,base:'active',holds:[]}}])
+  await connection('conn_a','desk-agent')
+  await connection('conn_b','lap-agent')
+  await w.add({chat:'turn',run:'run_parent'})
+  await w.add({chat:'machine',kind:'provider',host:'m-2',provider:'codex'})
+  await w.add({chat:'child',parent:'run_parent'})
+  await w.add({chat:'agent-a',requester:connected})
+  await w.add({chat:'agent-b',requester:ref({kind:'connection',id:'conn_b',grant:1,origin:{connection:'conn_b',grant:1}})})
+  const meter=today([{chat:uuid(1)}])
+  const none=meter.view()
+  delete none.actors
+  for(const before of [meter.view(),none,{...meter.view(),actors:[]}]){
+    const kept=structuredClone(before)
+    const shown=views.today(w.view,before)
+    assert.deepEqual(before,kept)
+    for(const item of shown.actors) assert.ok(['luma','machine','delegated','other','earlier'].includes(item.actor),item.actor)
+    assert.equal(new Set(shown.actors.map(item=>item.actor)).size,shown.actors.length)
+    for(const [key,value] of Object.entries(shown.total))
+      if(typeof value==='number' && key!=='model')
+        assert.ok(Math.abs(shown.actors.reduce((n,item)=>n+(item[key]||0),0)-value)<1e-9,key)
+    const calls=Object.fromEntries(shown.actors.map(item=>[item.actor,item.calls]))
+    // The meter's own old chat may stand under one of these words already.
+    const added=name=>(calls[name]??0)-(before.actors?.find(item=>item.actor===name)?.calls??0)
+    assert.deepEqual(['luma','machine','delegated','other'].map(added),[1,1,1,2])
+    const actorsOfWork=id=>shown.sessions.find(row=>row.id===id).work.map(item=>item.actor)
+    assert.deepEqual(actorsOfWork('child'),['delegated'])
+    assert.deepEqual(actorsOfWork('agent-b'),['lap-agent'])
+  }
+})
+
+test('today(...): a new session is here where here(requester) says so for one of its rows, and is not without that function. One that stands in the object keeps its own',async t=>{
+  clockIs(t)
+  const w=world(), views=createUsageView({names})
+  const phone=ref({kind:'device',id:'phone-1'})
+  await w.add({chat:'both',run:'run_a'})
+  await w.add({chat:'both',requester:phone})
+  await w.add({chat:'elsewhere'})
+  await w.add({chat:uuid(1)})
+  const here=requester=>requester.id==='phone-1'
+  const meter=today([{chat:uuid(1)}])
+  const flags=shown=>Object.fromEntries(shown.sessions.map(row=>[row.id,row.here]))
+  assert.deepEqual(flags(views.today(w.view,meter.view(),{here})),{both:true,elsewhere:false,[uuid(1)]:true})
+  assert.deepEqual(flags(views.today(w.view,meter.view())),{both:false,elsewhere:false,[uuid(1)]:true})
+  const away=meter.view()
+  away.sessions[0].here=false
+  assert.equal(flags(views.today(w.view,away,{here:()=>true}))[uuid(1)],false)
+})
+
+test('over a view that has activitySeq, two reads with no new row copy the activity list once',async()=>{
+  const w=world(), views=createUsageView({names})
+  await w.add({chat:'c1'})
+  let copies=0
+  const view={...w.view,
+    activity:()=>{ copies++; return w.view.activity() },
+    activitySeq:kind=>w.view.activity().filter(entry=>entry.kind===kind).at(-1)?.seq??0}
+  views.sessions(view,{account,standing:'owner'})
+  views.overview(view,{account,standing:'owner'})
+  assert.equal(copies,1)
+  await w.add({chat:'c2'})
+  assert.equal(views.sessions(view,{account,standing:'owner'}).total,2)
+  assert.equal(copies,2)
+  await w.imported({owner:Object.values(today([{chat:uuid(1)}]).accounts)[0]})
+  assert.equal(views.sessions(view,{account,standing:'owner'}).total,3)
+})

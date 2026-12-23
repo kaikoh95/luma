@@ -76,7 +76,12 @@ export async function service(payload,{signal,timeout=50000}={}){
     throw error
   }
 }
-const typed=['state','pair','clipboard','ask','sessions','agent','resources','shares','placement','unpair','destinations','goals','schedules','resolve','assist']
+// Contract 5.1, ERRORS: the code goes with the message where the error has one of this form.
+export const errorCode=e=>typeof e?.code==='string' && /^[a-z][a-z0-9_]{0,39}$/.test(e.code)?{code:e.code}:{}
+export const coded=(status,code)=>Object.assign(new Problem(status,code),{code})
+// The door of the engine refuses with a plain error that has a status.
+export const doorProblem=e=>!(e instanceof Problem) && Number.isInteger(e?.status)?coded(e.status,e.code):e
+const typed=['engine','state','pair','clipboard','ask','sessions','agent','resources','shares','placement','unpair','destinations','goals','schedules','resolve','assist']
 export async function cloudExchange(peer,path,body,send=service){
   const job=/^jobs\/([0-9a-f-]{36})\/resolve$/.exec(path)
   const op=job?'resolve':path
@@ -350,6 +355,10 @@ export class CloudTasks {
     return !!(this.active && d?.accountId==='owner' && d.platform==='web' && this.workspace.bound(d) &&
       this.hub.identity(self).role==='owner')
   }
+  // The door takes the verified web workspace of the owner alone. A link whose workspace was never proved is not one.
+  engineOwner(self){
+    return this.pairingOwner(self) && !this.hub.data.cloud.unverifiedChatLinks?.includes(self)
+  }
   async devicePairing(self,data){
     requireThat(this.pairingOwner(self),403,'Only a linked owner workspace can pair a computer.')
     const pending=this.hub.invite
@@ -394,12 +403,12 @@ export class CloudTasks {
   }
   // Hold a queue slot only during ordered work. Slow result uploads must
   // never serialize subsequent changes or repeats of an already claimed ID.
-  async ordered(self,msg,perform){
+  async ordered(self,msg,perform,traits){
     // An existing turn is a status lookup (or a conflict). The session
     // manager validates its sender, signature and target without replay.
     if(msg.op==='ask' && uuid.test(msg.data.turnId) &&
       this.hub.sessions.liveRows.some(r=>r.self===self && r.turnId===msg.data.turnId)) return perform()
-    const name=lane(msg,self)
+    const name=traits?traits.lane===null?undefined:self+':'+traits.lane:lane(msg,self)
     if(!name) return perform()
     const waiting=this.queued.get(self)||0
     requireThat(waiting<8,429,'Finish a pending task before sending another.')
@@ -491,10 +500,20 @@ export class CloudTasks {
       requireThat(Number.isSafeInteger(msg.at) && Math.abs(Date.now()-msg.at)<60000,409,'Request expired. Check your clock.')
       const screen=msg.op==='assist' && msg.data?.op==='host' && !!msg.data?.reply?.result?.image && peer && peer.platform!=='web'
       const webOwner=peer?.platform==='web' && peer.accountId==='owner'
-      const chat=!!peer && msg.op==='ask' && task.box.length<=chatEnvelopeBytes
+      let traits
+      if(msg.op==='engine' && peer){
+        if(!this.engine) throw coded(404,'engine_off')
+        if(!this.engineOwner(peer.id)) throw coded(403,'not_owner')
+        traits=this.engine.door.traits(msg.data)
+        // A body has the usual limit, that of a chat message where it is long, and that of a note's piece for a file.
+        const most=traits.long==='file'?550000:traits.long?chatRequestBytes:16384
+        if(Buffer.byteLength(JSON.stringify(msg.data)??'')>most) throw coded(413,'too_large')
+      }
+      const chat=!!peer && (msg.op==='ask' || traits?.long===true) && task.box.length<=chatEnvelopeBytes
       requireThat(!task.chatMessage || chat,400,'Choose a chat message.')
       const refs=webOwner && task.box.length<=65536 && hasReferences(msg.op,msg.data)
-      const upload=webOwner && msg.op==='localUniverse' && msg.data?.op==='chunk' ||
+      const upload=traits?.long==='file' ||
+        webOwner && msg.op==='localUniverse' && msg.data?.op==='chunk' ||
         webOwner && msg.op==='organizer' && (noteDocumentWrite(msg.data) || notePreviewRequest(msg.data) || noteUpload(msg.data)) ||
         ['ios','android'].includes(peer?.platform) && msg.op==='clipboard' && msg.data?.op==='write'
       requireThat(task.box.length<=32768 || chat || screen || upload || refs,413,'Shorten your request.')
@@ -526,7 +545,8 @@ export class CloudTasks {
         // Uploads are bound to a live staging file and offset.
         // Reject pre-start packets and duplicates without persisting a new
         // history row for every chunk. Only the final chunk commits an attachment.
-        if(!shortRead(msg) && !upload){
+        // A read of the engine keeps no mutation ID. A write of a file does, as every other write of the engine.
+        if(traits?!traits.read:!shortRead(msg) && !upload){
           peer.history=(peer.history||[]).filter(r=>r.until>Date.now())
           requireThat(peer.history.length<120 && !peer.history.some(r=>r.id===request),409,'Duplicate or too many requests. Check History.')
           peer.history.push({id:request,until:msg.at+61000})
@@ -546,11 +566,11 @@ export class CloudTasks {
             this.leaving.add(pin)
           }
           return result
-        })
+        },traits)
       }
     }catch(e){
       status=e instanceof Problem?e.status:400
-      data={error:e instanceof Problem?e.message:'Unable to process this task.'}
+      data={error:e instanceof Problem?e.message:'Unable to process this task.',...errorCode(e)}
     }
     try{
       if(!live() || (recipient && !leaving && !paired())) return
@@ -595,7 +615,8 @@ export class CloudTasks {
         const native=['windows','macos','linux'].includes(hub.clipOwner(self)?.platform)
         const phone=['ios','android'].includes(hub.clipOwner(self)?.platform)
         const clips=phone?phoneClips(hub,self,state):native?{clipSyncV1:true}:{clipSync:false,clipRevision:undefined,clipRetentionDays:undefined}
-        return workspaceSnapshot({...state,intelligence:hub.ai?.info(self),clips:[],...clips,clipCursor:undefined,jobs,metrics:metrics.view(self),pool:hub.pool.state(self),assistance:assistance.status(self)},data)
+        const engine=this.engine?.state()
+        return workspaceSnapshot({...state,...(engine && this.engineOwner(self)?{engine}:{}),intelligence:hub.ai?.info(self),clips:[],...clips,clipCursor:undefined,jobs,metrics:metrics.view(self),pool:hub.pool.state(self),assistance:assistance.status(self)},data)
       }
       case 'assist': {
         const status=data.op!=='host' && assistance.status(self)
@@ -605,6 +626,8 @@ export class CloudTasks {
           return metrics.track(self,data.chatId,'Chat',()=>assistance.handle(self,data),{desktop:status.session.target})
         return assistance.handle(self,data)
       }
+      case 'engine': return this.engine.door.handle({surface:'portal',peer:{id:self},body:data,signal})
+        .catch(error=>{throw doorProblem(error)})
       case 'ask': return hub.sessions.ask(self,data)
       case 'agent': return hub.agent.handle(self,data,{signal})
       case 'beam': return hub.beams?.handle(self,data)
