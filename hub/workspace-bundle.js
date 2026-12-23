@@ -235,7 +235,8 @@ export async function readBundle({dir,publicKey,privateKey}){
       const entry=files.get(id)
       if(!entry) throw damaged(id,null)
       const [,,,pieces,got]=entry
-      if(got.includes(null)) throw damaged(id,got.indexOf(null))
+      const missing=got.indexOf(null)
+      if(missing>=0) throw Object.assign(Error('file_incomplete'),{place:[id,missing]})
       return new Uint8Array(Buffer.concat(Array.from({length:pieces},(_,index)=>piece(id,index))))
     }
   }
