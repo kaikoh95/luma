@@ -380,3 +380,32 @@ test('a connection of the machine that is made while removeMachine waits in the 
   assert.equal(w.tombstones.has('c_late'),true)
   assert.ok(w.ends.some(of=>of.connection==='c_late'))
 })
+
+test('with applying given, endConnection and removeMachine write no transaction of their own, the tombstones stand before the append, and portal.end follows it',async t=>{
+  const w=await setup(t)
+  const happened=[]
+  // the engine's applying: first, then what access.applying says, in one transaction
+  const applying=async first=>{
+    const ids=await w.journal.transact(view=>{
+      const value=first(view)
+      happened.push(['tombstones',w.tombstones.list().slice().sort()])
+      return {entries:w.access.applying(view).entries.map(entry=>({...head,...entry})),value}
+    },{flush:true,lane:'owner'})
+    happened.push(['appended',ids.map(id=>w.view.connection(id).base)])
+    return ids
+  }
+  const own={get view(){ return w.view },transact:()=>{ throw new Error('a transaction of its own') }}
+  const portal={end:async({connection})=>{ happened.push(['portal',connection]) }}
+  const ports={applying,journal:own,portal}
+
+  assert.deepEqual(await w.end('c_local',ports),{ok:true})
+  assert.deepEqual(happened,[['tombstones',['c_local']],['appended',['ended']],['portal','c_local']])
+
+  happened.length=0
+  const {ended}=await w.remove(PHONE,ports)
+  assert.deepEqual(ended.slice().sort(),['c_paired','c_paused','c_provider','c_target'])
+  assert.deepEqual(happened.slice(0,2),[['tombstones',['c_local',...ended].sort()],['appended',ended.map(()=>'ended')]])
+  assert.deepEqual(happened.slice(2),ended.map(id=>['portal',id]))
+
+  assert.deepEqual(await w.end('c_nobody',ports),{ok:false,code:'not_connected'})
+})

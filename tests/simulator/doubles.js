@@ -28,7 +28,7 @@ export const shapes=deepFreeze({
   scheduler:{next:['view','run'],compile:['definition'],child:['view','request']},
   control:{...each('steer pause continue withdraw',['view','request']),recover:['view'],open:['view']},
   reconcile:{gather:['view','operation'],settle:['view','found']},
-  engine:{...each('start steer pause continue stop withdraw answer reconcile',['request']),may:['operation'],recover:[],close:[]},
+  engine:{...each('start steer pause continue stop withdraw answer reconcile',['request']),may:['operation'],applying:['request'],recover:[],close:[]},
   contract:each('describe start inspect steer pause continue stop withdraw answer reconcile',['request']),
   channel:{serve:['parts','ports'],connect:['ports'],pair:['peers']},
   launcher:{run:['process']},

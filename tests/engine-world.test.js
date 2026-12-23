@@ -11,6 +11,7 @@ import {createStore} from './simulator/store.js'
 import {createWorld} from './simulator/world.js'
 import {forEngine} from './simulator/fixture-scripts.js'
 import {createExecutor} from '../hub/engine-executor.js'
+import {guard} from '../hub/engine-fence.js'
 import {openJournal} from '../hub/engine-journal.js'
 import {createBridge} from '../hub/engine-bridge.js'
 import {limits,moves,contractVersion} from '../hub/engine-contract.js'
@@ -483,4 +484,49 @@ test('a world without these options behaves as before',async()=>{
   // no operation of the engine's: the engine says no, and so does a world whose engine cannot be asked
   assert.deepEqual(mayOf(world),no)
   await world.close()
+})
+
+test('with guard a message of an old epoch is refused for each of the eight ops. Without the option nothing changed',async()=>{
+  const ops=['do','launch','poll','stop','answer','lookup','withdraw','acknowledge']
+  const offline={ok:false,code:'coordinator_offline'}
+  const heard=[]
+  // The shipped guard, without the fence. What it saved lives as long as this one guard does.
+  const guarded=(host,executor)=>{
+    let saved={epoch:7,key:null}
+    return guard({machine:host,workspace:'w',fence:false,root:null,load:()=>saved,save:value=>{ saved=value },
+      executor:{receive:message=>{ heard.push(message.op); return executor.receive(message) }}})
+  }
+  const fleet=machines([machine(1)],{clock:clock({at:start}),schedule:[],executor:createExecutor,limits,epoch:7,
+    bridgeCall:async()=>({}),guard:guarded})
+  const send=(op,epoch,body={operation:'op_1'})=>fleet.link.send(id(1),{id:'msg_'+op,op,body,epoch})
+  const epochOf=()=>fleet.machine(id(1)).authority.epoch()
+
+  for(const op of ops) assert.deepEqual(await send(op,6),offline,op)
+  assert.deepEqual(heard,[])
+  for(const op of ops) await send(op,7).catch(()=>{})
+  assert.deepEqual(heard,ops)
+  // the guard's number is the machine's epoch, and a body says nothing about it
+  await send('do',7,commandOf('op_a',id(1),{epoch:99}))
+  assert.equal(epochOf(),7)
+  await send('poll',8)
+  assert.equal(epochOf(),8)
+
+  fleet.restart(id(1))
+  assert.equal(epochOf(),8)
+  for(const op of ops) assert.deepEqual(await send(op,7),offline,op+' after a restart')
+  assert.equal((await send('do',8,commandOf('op_b',id(1),{epoch:8}))).receipt.outcome,'done')
+
+  // without the option a message needs no number, and the epoch is taken from a do as before
+  const plain=world([machine(1)])
+  assert.equal((await plain.send(id(1),'do',commandOf('op_c',id(1),{epoch:9}))).receipt.outcome,'done')
+  assert.equal(plain.fleet.machine(id(1)).authority.epoch(),9)
+})
+
+test('a restored copy holds what leftBehind of Contract 4D writes',async()=>{
+  const original=await createWorld({fixture:forEngine('greeting','app')})
+  const restored=await original.copy('restore')
+  assert.deepEqual(restored.parts.journal.view.setting('restored'),
+    {backupAt:original.clock.now(),epoch:original.authority.epoch(),line:null,ancestry:[]})
+  await restored.close()
+  await original.close()
 })
