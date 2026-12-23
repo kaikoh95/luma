@@ -67,10 +67,18 @@ test('unpriced and stopped work counts at its bound', async()=>{
   const w=world(), a=ref('conn_a'), full=caps.localOnly.dayMs
   const lost=await w.admit(a,{localMs:full})
   await w.settle(lost,a,null)
-  assert.deepEqual(w.fits(a,{localMs:1}),refused('budget_reached'))
+  assert.deepEqual(w.fits(a,{localMs:1}),refused('limit_reached'))
   const done=await w.admit(ref('conn_b','m-2'),{localMs:full})
   await w.settle(done,ref('conn_b','m-2'),ask({localMs:10}))
   assert.equal(w.fits(ref('conn_b','m-2'),{localMs:full-10}).ok,true)
+})
+
+test('a money figure has no price here and is refused', async()=>{
+  const w=world(), a=ref('conn_a')
+  assert.deepEqual(w.fits(a,{money:1}),refused('unpriced_route'))
+  assert.deepEqual(w.fits(a,{money:0}),refused('unpriced_route'))
+  assert.equal(w.fits(a,{money:null}).ok,true)
+  assert.equal((await w.admit(ownerRef,{money:1})).ok,true)
 })
 
 test('counters survive a restart and roll over 24 hours', async()=>{

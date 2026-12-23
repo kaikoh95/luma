@@ -53,6 +53,8 @@ export function createLimits({clock,limits,newId}){
   }
 
   function overFigure(view,actor,ask,own){
+    // fits is told no route, so no money figure has a price here.
+    if(ask.money!==null) return 'unpriced_route'
     const since=clock.now()-day
     const mine=own===null?[]:view.reservations(own)
     const ownRuns=new Set(mine.map(reservation=>reservation.run))
@@ -85,13 +87,14 @@ export function createLimits({clock,limits,newId}){
 
     const both=[one,machine]
     if(over('raises',limits.raisesPerDay,both) || over('asks',limits.asksPerDay,both)
-      || over('addresses',limits.web.addresses,both) || over('fetches',limits.web.fetches,both)) return 'limit_reached'
+      || over('addresses',limits.web.addresses,both) || over('fetches',limits.web.fetches,both)
+      || over('localMs',limits.localOnly.dayMs,both)) return 'limit_reached'
 
     const drafts=keys=>keys.flatMap(key=>view.drafts(key))
     if(ask.drafts>0 && both.some(keys=>drafts(keys).length+ask.drafts>limits.drafts.open)) return 'limit_reached'
     const bytes=keys=>sum(drafts(keys).map(draft=>view.text(draft.patch)?.bytes??0))
     if(ask.draftBytes>0 && both.some(keys=>bytes(keys)+ask.draftBytes>limits.drafts.bytes)) return 'budget_reached'
-    if(over('webBytes',limits.web.bytes,both) || over('localMs',limits.localOnly.dayMs,both)) return 'budget_reached'
+    if(over('webBytes',limits.web.bytes,both)) return 'budget_reached'
     return null
   }
 
