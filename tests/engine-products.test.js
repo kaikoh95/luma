@@ -509,3 +509,34 @@ test('an entry is restricted by its own row and by that of its Universe',async()
   // the Universe's own hit keeps its row's
   assert.deepEqual(read(w,'universe.search',{text:'projects'}).data.find(item=>item.source.id===u1).restrictedTo,[first])
 })
+
+test('a reader is told who drafted a row, and else who wrote it',async()=>{
+  const w=await world()
+  const request=command('notes.draft.new',{kind:'note',id:'new',revision:null},
+    {title:'Retro',content:'What went well.'},'connection')
+  const draft=await stage(w,request,agent)
+  const answer=w.port.change(w.view,{command:command('notes.save',{kind:'note',id:'new',revision:null},
+    {draft:draft.id}),item:draft,author:person})
+  await w.write(answer.changes)
+  const row=held(w.view,answer.evidence.ref)
+  assert.deepEqual([row.author,row.draftedBy],[person,agent])
+
+  const readBy=id=>read(w,'notes.read',{note:id}).data[0].author
+  assert.deepEqual(readBy(row.id),agent)
+  assert.deepEqual(read(w,'notes.search',{text:'retro'}).data[0].author,agent)
+  assert.deepEqual(readBy(byTitle('Travel list').id),byTitle('Travel list').author)
+  assert.deepEqual(readBy(note.id),note.author)
+})
+
+test('a note that a connection changed keeps saying so after the owner saves it again',async()=>{
+  const w=await world()
+  const change=async(label,by,author)=>{
+    const draft=await stage(w,draftChange([{op:'set-label',node:'d_qa',label}],{revision:held(w.view).revision,by}),author)
+    await save(w,draft)
+  }
+  await change('By the agent','connection',agent)
+  assert.deepEqual([held(w.view).author,held(w.view).draftedBy],[agent,agent])
+  await change('By the owner','coordinator',person)
+  assert.deepEqual([held(w.view).author,held(w.view).draftedBy],[person,agent])
+  assert.deepEqual(read(w,'notes.read',{note:note.id}).data[0].author,agent)
+})

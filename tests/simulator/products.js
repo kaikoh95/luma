@@ -21,8 +21,9 @@ export function products({clock}){
     return row?.kind===kind?row:null
   }
 
-  const given=(row,value,{sources=[],partial=false,omitted=0,kind=row.kind,id=row.id}={})=>({kind,author:row.author,
-    at:clock.now(),value,source:{kind,id,revision:row.revision,sha:sha(row.body)},restrictedTo:row.restrictedTo,
+  // A reader is told who drafted a row, so that a connection's text is not taken for the owner's after a Save.
+  const given=(row,value,{sources=[],partial=false,omitted=0,kind=row.kind,id=row.id}={})=>({kind,
+    author:row.draftedBy??row.author,at:clock.now(),value,source:{kind,id,revision:row.revision,sha:sha(row.body)},restrictedTo:row.restrictedTo,
     partial,omitted,sources})
 
   // ---- diagrams
@@ -412,7 +413,9 @@ export function products({clock}){
     if(base!==note.revision) refuse('stale_revision')
     const before=JSON.stringify(note.body), prev='prev_'+command.operation.slice(3)
     const kept={id:prev,author:note.author,text:before,bytes:Buffer.byteLength(before),sha:sha(Buffer.from(before))}
-    return saved({...note,title:title??note.title,revision:note.revision+1,...stamped(command,author),
+    // A connection's text may stay in the note through later saves, so the row goes on saying who drafted it.
+    const draftedBy=draft.author.kind==='connection'?draft.author:note.draftedBy
+    return saved({...note,draftedBy,title:title??note.title,revision:note.revision+1,...stamped(command,author),
       body:patched(note.body,draft.body)},[dropped,{table:'texts',id:prev,value:kept}])
   }
 

@@ -3,7 +3,6 @@
 // no world. A lost message or reply resolves as {lost:true}, and the kept message stays for resend().
 import {randomUUID} from 'node:crypto'
 import {PassThrough} from 'node:stream'
-import {createInterface} from 'node:readline'
 import {refusal} from '../../hub/engine-contract.js'
 import {registry} from '../../hub/action-registry.js'
 import * as shippedTools from '../../hub/connector-tools.js'
@@ -56,10 +55,13 @@ function lossesOf(side,faults,asked){
   }
 }
 
+// The class that Contract W, line 1, names for each door, and the screen of each owner surface.
+const DEVICE={app:'desktop',portal:'web',local:'hub',paired:'desktop',hosted:'worker'}
+
 const channelOf=(via,over)=>{
   const [coordinator]=fixture.machines
   return {via,account:fixture.accounts[0],constellation:fixture.constellation,workspace:fixture.workspaces[0].id,
-    machine:coordinator.id,deviceClass:'desktop',shares:0,label:null,handle:null,capability:null,peer:null,
+    machine:coordinator.id,deviceClass:DEVICE[via],shares:0,label:null,handle:null,capability:null,peer:null,
     insideRun:false,proof:null,...over}
 }
 
@@ -183,7 +185,7 @@ function ownerSurface(channel,{contract,stamp,clock,faults=[]}){
 
 export const app=({channel,...deps})=>ownerSurface(channelOf('app',{proof:'os-prompt',...channel}),deps)
 export const portal=({channel,...deps})=>
-  ownerSurface(channelOf('portal',{machine:'none',deviceClass:'web',proof:'passport-session',...channel}),deps)
+  ownerSurface(channelOf('portal',{machine:'none',proof:'passport-session',...channel}),deps)
 
 // The agent's side of MCP: JSON-RPC lines into the launcher, which speaks to the hub over the channel. A restart of
 // the world ends the session, and the next call opens a new one.
@@ -211,12 +213,19 @@ function mcpClient({launcher,channel:messages},{contract,stamp,toolCall,clock,ch
       }
     }
     messages.serve({contract,stamp,toolCall:hubCall},{channel,stream:far,clock})
-    createInterface({input:stdout}).on('line',line=>{
+    const receive=line=>{
       const {id,result,error}=JSON.parse(line)
       const waiting=pending.get(id)
       pending.delete(id)
       if(error) waiting?.reject(new Error(error.message))
       else waiting?.resolve(result)
+    }
+    // Only a line feed ends a message. U+2028 and U+2029 are legal inside one, and node:readline splits on them too.
+    let held=''
+    stdout.setEncoding('utf8').on('data',chunk=>{
+      const lines=(held+chunk).split('\n')
+      held=lines.pop()
+      lines.forEach(receive)
     })
     launcher.run({argv:['--as',label],env:{},stdin,stdout,clock,tools:shippedTools,connect:async()=>near,
       readFile:()=>'',readDescriptor:()=>'',unlink(){}})

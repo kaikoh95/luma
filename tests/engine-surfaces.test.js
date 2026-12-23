@@ -12,6 +12,8 @@ import * as registry from '../hub/action-registry.js'
 import {doubles} from './simulator/doubles.js'
 import {fixture} from './simulator/fixture.js'
 import {agent,app,portal,used} from './simulator/surfaces.js'
+import {createWorld} from './simulator/world.js'
+import {forEngine} from './simulator/fixture-scripts.js'
 
 const answer=(over={})=>contract.result({v:contract.contractVersion,state:'done',proof:null,
   ids:{operation:null,run:null,chat:null,receipt:null,cursor:null,omitted:0},steps:[],waiting:null,problem:null,
@@ -304,6 +306,33 @@ test('a delay at each hop of an agent is slept, one after the other',async()=>{
     assert.deepEqual(slept,[300,50])
     assert.deepEqual(used(faults),[])
   }
+})
+
+test('each channel has the device class of its door',async()=>{
+  const w=world()
+  const surfaces=[app(w.deps),portal(w.deps),
+    ...['local','paired','hosted'].map(door=>robot(w.deps,{door})),
+    robot(w.deps,{channel:{deviceClass:'phone'}})]
+  for(const surface of surfaces) await surface.command(change)
+  assert.deepEqual(w.sent('stamp').map(channel=>channel.deviceClass),['desktop','web','hub','desktop','worker','phone'])
+})
+
+// The world holds no hosted connection, so hosted has no call of its own here.
+test('the real gate admits the first call of an agent on the local door',async()=>{
+  const made=await createWorld({fixture:forEngine('greeting','agent')})
+  try{
+    const other=robot(made)
+    // Only a caller who was let in is told that there is no such operation.
+    assert.equal((await other.read({key:'k'.repeat(22)})).problem,'not_found')
+  }finally{ await made.close() }
+})
+
+// Both are legal inside a line of JSON, so only a line feed ends a message.
+test('an answer that holds a line or paragraph separator crosses MCP whole',async()=>{
+  const w=world(), {files}=mcpFakes()
+  const sent=answer({data:[item('answer','one\u2028two\u2029three')]})
+  w.set('toolCall',sent)
+  assert.deepEqual(await robot(w.deps,{},files).ask({text:'hello'}),sent)
 })
 
 // ---- tests/connector.test.js, the check runner
