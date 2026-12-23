@@ -247,6 +247,24 @@ test('no step starts while a required step stands open', async () => {
   assert.deepEqual(own.next(), { wait: null })
 })
 
+test('a later step that failed, stopped or was unavailable ends the run before the next one', async () => {
+  for (const [state, code] of [['failed', 'invalid_input'], ['stopped', null], ['unavailable', 'machine_offline']]) {
+    const flow = await opened()
+    await flow.settle(0, 'reported', 'One.')
+    await flow.openStep(3, 'notes.save')
+    await flow.move(3, 'running', state, code)
+    assert.deepEqual(flow.next(), { end: { state, code } }, state)
+  }
+})
+
+test('a step that waits with no open card is waited for', async () => {
+  const flow = await opened()
+  await flow.settle(0, 'reported', 'One.')
+  await flow.openStep(3, 'notes.save')
+  await flow.move(3, 'running', 'waiting')
+  assert.deepEqual(flow.next(), { wait: null })
+})
+
 test('a resume goes on after the last done or reported step', async () => {
   const flow = await opened()
   assert.equal(flow.next().do.index, 0)

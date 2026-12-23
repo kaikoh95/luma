@@ -4,8 +4,8 @@ import {asks,childOf,limits,requesterOf,whole} from './engine-contract.js'
 import {canonical,sha} from './engine-identity.js'
 
 const kinds=new Set(['step','human','result','shape'])
-// While a required step stands at one of these, no other starts: its effect may still happen or waits for the owner.
-const holds=new Set(['unknown','blocked','denied','waiting','running'])
+// A step starts only when every required one stands at one of these.
+const settled=new Set(['done','reported'])
 const written=text=>typeof text==='string' && text.trim()!==''
 // Lines, coordinates and drawn shapes without instructions are a drawing and never a step.
 const isStep=node=>node.kind==='step' || node.kind==='human' || written(node.instructions)
@@ -102,11 +102,12 @@ function next(view,id){
   const run=view.run(id)
   const steps=JSON.parse(view.text(run.automation.steps).text)
   const rows=new Map(view.steps(id).map(row=>[row.index,row]))
-  if([...rows.values()].some(row=>row.required && holds.has(row.state))) return ending(view,id,rows)
+  // So an opened step is never offered a second time, and the run's state is the one whole(steps) gives.
+  if([...rows.values()].some(row=>row.required && !settled.has(row.state))) return ending(view,id,rows)
   let previous=null, answer=null
   for(const [index,step] of steps.entries()){
     const row=rows.get(index)
-    if(row?.state==='done' || row?.state==='reported'){
+    if(row){
       if(row.receipt?.evidence?.kind==='report') previous=data(view.text(row.receipt.evidence.ref))
       if(step.action==='person.step'){
         const given=run.handoffs.map(key=>view.handoff(key))
@@ -115,8 +116,6 @@ function next(view,id){
       }
       continue
     }
-    // A step that was opened is never offered a second time.
-    if(row) return ending(view,id,rows)
     if(step.action==='person.step') return {do:{index,action:step.action,input:{title:step.title,text:step.instructions}}}
 
     if(previous && (Buffer.byteLength(previous.text)>limits.reportBytes || looksLikeCredential(previous.text)))
