@@ -62,25 +62,27 @@ export function fencedLink({link,epoch,statement,privateKey,fence}){
 }
 
 export function guard({machine,workspace,fence,root,load,save,executor}){
-  // What the MESSAGE raises or confirms, or null where it is refused.
+  // What the MESSAGE raises or confirms, with what has to be saved for it, or null where it is refused.
   function judged(message,authenticated){
     const epoch=message?.epoch, held=load()
     if(!whole(epoch) || (held && epoch<held.epoch)) return null
     // Nothing accepted yet counts as below every number, so that the first one is judged and kept too.
     const higher=!held || epoch>held.epoch
-    if(!fence) return higher && authenticated!==true ? null : {higher,value:{epoch,key:null}}
+    if(!fence) return higher && authenticated!==true ? null : {keep:higher,value:{epoch,key:null}}
     const {statement,proof}=message
     if(!verify(statement,root) || statement.workspace!==workspace || statement.epoch!==epoch) return null
-    if(!higher && statement.key!==held.key) return null
+    // An epoch that was saved without the fence has no key yet, and takes that of the first message that passes.
+    const unkeyed=!higher && held.key===null
+    if(!higher && !unkeyed && statement.key!==held.key) return null
     if(!holds(()=>messageForm(machine,message),proof,statement.key)) return null
-    return {higher,value:{epoch,key:statement.key}}
+    return {keep:higher || unkeyed,value:{epoch,key:statement.key}}
   }
   return {
     // Nothing is awaited between the judgment and the save, so two messages cannot pass each other.
     async receive(message,{authenticated}={}){
       const passed=judged(message,authenticated)
       if(!passed) return refused()
-      if(passed.higher) save(passed.value)
+      if(passed.keep) save(passed.value)
       return executor.receive(message)
     },
     epoch:()=>load()?.epoch??0

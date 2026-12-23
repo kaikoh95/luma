@@ -126,6 +126,19 @@ test('the epoch that is held is refused with another key, at the machine and at 
   assert.deepEqual(await app.call(hostAt(2,second),()=>({ok:true})),offline)
 })
 
+test('an epoch that was saved without the fence takes the key of the first statement that passes, and then holds it',async()=>{
+  const second=hostKeys()
+  const one=machineWith(true,{held:{epoch:3,key:null}})
+  const good=await made({fence:true,op:'do',epoch:3})
+  const unproved={...good,proof:(await made({fence:true,op:'do',epoch:3,keys:second,statement:good.statement})).proof}
+  assert.deepEqual(await one.guard.receive(unproved,{authenticated:true}),offline)
+  assert.deepEqual(one.held(),{epoch:3,key:null})
+  assert.deepEqual(await one.guard.receive(good,{authenticated:false}),{ok:true})
+  assert.deepEqual(one.held(),{epoch:3,key:host.publicKey})
+  assert.deepEqual(await one.guard.receive(await made({fence:true,op:'do',epoch:3,keys:second}),{authenticated:true}),offline)
+  assert.equal(one.heard.length,1)
+})
+
 test('a statement verifies only as it was signed, and a proof only for its nonce and addressee',()=>{
   const statement=statementFor(2)
   assert.equal(verify(statement,root.publicKey),true)
@@ -192,6 +205,26 @@ test('promote is taken once: the second destination, the old from, an aborted tr
     await record.open(move({transfer:'t-4',from:1}))
     assert.deepEqual(await record.promote(promotion({transfer:'t-4',from:1,to:2})),{ok:false,code:'transfer_aborted'})
     assert.equal((await record.read({workspace})).epoch,1)
+  }
+})
+
+test('what a replaced host says it applied changes nothing, and what the newest host says clears the row',async t=>{
+  const folder=folderFor(t)
+  for(const fence of [true,false]){
+    const record=portal({workspace,fence,clock,file:path.join(folder,'portal-'+fence)})
+    await record.open(move())
+    await record.promote(promotion())
+    await record.open(move({transfer:'t-2',from:1,destination:second}))
+    await record.promote(promotion({transfer:'t-2',from:1,to:2,destination:second}))
+    const paused=record.disconnect('conn_a',{to:'paused',reason:'owner'})
+    for(const epoch of [1,0,undefined,null,'2',2.5]){
+      assert.deepEqual(await record.applied({workspace,ids:[paused.id],epoch}),{ok:false,code:'epoch_moved'},String(epoch))
+    }
+    assert.deepEqual((await record.read({workspace})).pending,[paused])
+    assert.equal(record.state('conn_a'),'not yet reached')
+    assert.deepEqual(await record.applied({workspace,ids:[paused.id],epoch:2}),{ok:true})
+    assert.deepEqual((await record.read({workspace})).pending,[])
+    assert.equal(record.state('conn_a'),'applied')
   }
 })
 
@@ -264,7 +297,7 @@ test('cut and join, and a child that is ended by its process ID right after prom
     assert.deepEqual(now.tombstones,['conn_a','conn_c'])
     assert.deepEqual(await after.promote(promotion()),answer)
 
-    assert.deepEqual(await after.applied({workspace,ids:[ended.id,paused.id]}),{ok:true})
+    assert.deepEqual(await after.applied({workspace,ids:[ended.id,paused.id],epoch:1}),{ok:true})
     const later=await record.read({workspace})
     assert.deepEqual(later.pending,[])
     assert.deepEqual(later.tombstones,['conn_a','conn_c'])

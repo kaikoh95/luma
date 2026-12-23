@@ -88,7 +88,9 @@ export function portal({workspace,fence,clock,file}){
       return yes()
     }),
 
-    applied:({workspace,ids})=>call(workspace,state=>{
+    applied:({workspace,ids,epoch})=>call(workspace,state=>{
+      // A host that was replaced must not clear what the newest one has not applied.
+      if(!Number.isSafeInteger(epoch) || epoch<state.epoch) return no('epoch_moved')
       for(const row of state.pending.filter(row=>ids.includes(row.id))){
         if(row.to==='ended') bury(state,row.connection)
         state.applied.push(row.connection)
