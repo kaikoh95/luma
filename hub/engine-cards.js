@@ -1,5 +1,5 @@
 // Contract H: what a card shows. Pure: it reads the view it is given and writes nothing.
-import {contractVersion} from './engine-contract.js'
+import {contractVersion,personTitle} from './engine-contract.js'
 import {canonical,patchDigest,sha} from './engine-identity.js'
 
 // Control characters but line feed and tab, and every format, private-use, unassigned, lone surrogate and
@@ -132,7 +132,7 @@ export function createCards({registry,limits}){
     if(refused) return {...refusal}
     const face={
       v:contractVersion,
-      title:row?row.title:'Your answer is needed',
+      title:row?row.title:personTitle,
       label:connection?.label??null,
       agent:reported,
       action,

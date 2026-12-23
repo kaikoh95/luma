@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { personTitle } from '../hub/engine-contract.js'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createCards } from '../hub/engine-cards.js'
@@ -232,4 +234,10 @@ test("a candidate's stored title or label is escaped and never refuses the card"
 
 test('the real part has the shape of its stand-in (sameShape)', () => {
   assert.deepEqual(sameShape(cards, 'cards'), [])
+})
+
+test('the title of a person\'s step is the constant of the contract file', () => {
+  const source = readFileSync(new URL('../hub/engine-cards.js', import.meta.url), 'utf8')
+  assert.equal(source.includes(personTitle), false)
+  assert.match(source, /personTitle/)
 })
