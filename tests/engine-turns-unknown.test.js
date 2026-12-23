@@ -78,6 +78,34 @@ test('a step other than a dispatch that ends unknown ends its turn as unknown, w
   await turn.world.close()
 })
 
+test('a draft whose commit ends unknown ends its turn, although the use answers done',async()=>{
+  const change=forEngine('draft-edit-in-words','app').model[1].use[0].input
+  const built=scripted('draft-edit-in-words',[[lookUp('notes.draft.change')],[{name:'notes_draft',input:change}]])
+  // The draft is committed at once, and nothing of the commit can be read back.
+  const lost=({clock})=>{
+    const real=products({clock})
+    const commit=(view,operation)=>view.operation(operation)?.action==='notes.save'
+    return {...real,
+      readBack:(view,request)=>commit(view,request.operation)?null:real.readBack(view,request),
+      find:(view,operation)=>commit(view,operation)?null:real.find(view,operation)}
+  }
+  // The real turns part, with what each use answers noted.
+  const said=[]
+  const noted={createTurns:parts=>{
+    const real=createTurns(parts)
+    return {...real,run:(RUN,spec)=>real.run({...RUN,step:async request=>{
+      const result=await RUN.step(request)
+      said.push(result.state)
+      return result
+    }},spec)}
+  }}
+  const turn=await asked(built,{modules:{'tests/simulator/products.js':{products:lost},'hub/engine-turns.js':noted}})
+  assert.deepEqual(said,['done'])
+  assert.deepEqual(turn.states(),['unknown',[[0,'unknown'],[1,'done'],[2,'unknown']]])
+  assert.equal(turn.world.report().modelCalls,2)
+  await turn.world.close()
+})
+
 // The turns part with this in the place of run. A waiting use does not end the script, so the next one is asked.
 const script=(said,uses)=>({'hub/engine-turns.js':{createTurns:parts=>({...createTurns(parts),run:async RUN=>{
   for(const [place,input] of uses.entries())
