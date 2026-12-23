@@ -52,7 +52,7 @@ if(process.env.LUMA_HOST_CHILD){
   const clock = scriptedClock({ at: fixture.at })
   await startHost({ dir: folder, secrets: hostSecrets({ dir: folder }),
     portal: portalFile ? simulatedPortal({ workspace, fence, clock, file: portalFile }) : null,
-    fence, program, account, workspace, ports: portsFor(clock), root: null,
+    fence, program, account, workspace, ports: portsFor(clock),
     onStep: async name => { if(name === at) process.kill(process.pid, 'SIGKILL') } })
   process.exit(3)
 }
@@ -80,7 +80,7 @@ function setup (t, { fence = true, portal = true } = {}) {
   const start = async (more = {}) => {
     await setFolder()
     const host = await startHost({ dir: folder, secrets: hostSecrets({ dir: folder }), portal: seen, fence: portal && fence,
-      program, account, workspace, ports: portsFor(clock), root: null, ...more })
+      program, account, workspace, ports: portsFor(clock), ...more })
     hosts.push(host)
     return host
   }
@@ -277,9 +277,8 @@ test('a second startHost gets writer_held', async t => {
   await ownNote(world, host, 'The first one goes on')
 })
 
-test('a start over a store that importWorkspace filled: epoch 1, a statement with the fence, the notes are there and feed opens with the workspace key', async t => {
-  const world = setup(t)
-  const { folder, dir } = world
+// An importWorkspace into the folder, before its first start, as Contract 4E says it.
+async function imported ({ folder, dir }) {
   const from = join(dir, 'today')
   await makeProfile(from)
   await mkdir(folder, { recursive: true })
@@ -288,6 +287,11 @@ test('a start over a store that importWorkspace filled: epoch 1, a statement wit
     machine: record.machine, program })
   await importWorkspace({ from, machine: record.machine, account, workspace, store, folder, key: record.keys.current(),
     transport: { publicKey: record.transportKey, privateKey: record.secret('transport') }, scratch: join(dir, 'scratch') })
+}
+
+test('a start over a store that importWorkspace filled: epoch 1, a statement with the fence, the notes are there and feed opens with the workspace key', async t => {
+  const world = setup(t)
+  await imported(world)
   const host = await world.start()
   assert.equal(host.epoch(), 1)
   const { statement } = host.inside.record
@@ -428,7 +432,7 @@ test('a transfer with side source, phase active: a start changes no connection',
   assert.deepEqual(again.view.connections(), before)
 })
 
-test('every one of the nine files of the durable host in step 4\'s allowance in tests/engine-parts.test.js that exists is reached from hub/engine-host.js, so none of them is dead. hub/connector-carried.js stands apart there and is not among them', () => {
+test('every one of the nine files of the durable host in step 4\'s allowance in tests/engine-parts.test.js that exists, but hub/engine-transfer.js, is reached from hub/engine-host.js, so none of the eight is dead. hub/engine-transfer.js works on a host from outside, and it and hub/connector-carried.js stand apart and are not reached', () => {
   const nine = ['store', 'record', 'tombstones', 'fence', 'authority', 'continuity', 'transfer', 'host', 'clock']
     .map(name => 'hub/engine-' + name + '.js')
   const seen = new Set()
@@ -440,13 +444,14 @@ test('every one of the nine files of the durable host in step 4\'s allowance in 
   }
   walk(join(root, 'hub/engine-host.js'))
   const reached = new Set([...seen].map(file => relative(root, file)))
-  assert.deepEqual(nine.filter(file => existsSync(join(root, file)) && !reached.has(file)), [])
-  assert.ok(!reached.has('hub/connector-carried.js'))
+  const apart = 'hub/engine-transfer.js'
+  assert.deepEqual(nine.filter(file => file !== apart && existsSync(join(root, file)) && !reached.has(file)), [])
+  assert.deepEqual([apart, 'hub/connector-carried.js'].filter(file => reached.has(file)), [])
 })
 
-// backup() and restore() are piece s4-transfer's. Here they are put together from what a host gives and what the
+// backup() and restore() are piece s4-transfer's. Here the bundle is put together from what a host gives and what the
 // uploads and the bundle answer.
-test('a backup of an open upload with one damaged stored piece is made, with null for that piece, and after the restore the same bytes write it anew', async t => {
+test('uploads.pieces of a host leaves out a damaged stored piece of an open upload, a bundle made from it has null there, and a host started over the restored store takes the same bytes anew', async t => {
   const world = setup(t, { portal: false })
   const host = await world.start()
   const note = await ownNote(world, host, 'With a recording')
@@ -511,6 +516,124 @@ test('a backup of an open upload with one damaged stored piece is made, with nul
   assert.deepEqual(sent.got, [await raw(pieces[0]), await raw(pieces[1])])
 })
 
+const entriesMade = host => logOf(host).filter(entry => entry.type === 'setting' && entry.name === 'host.made')
+
+test('a host that nobody has used starts a second time over the same store, and its store holds the one entry host.made', async t => {
+  const world = setup(t)
+  const first = await world.start()
+  const { storeId } = first.inside.record
+  await first.close()
+  const again = await world.start()
+  assert.equal(again.inside.record.storeId, storeId)
+  const log = logOf(again)
+  assert.equal(log.length, 1)
+  const [entry] = entriesMade(again)
+  assert.deepEqual([entry.value, entry.requester], [true,
+    { kind: 'coordinator', id: again.machine, account, machine: again.machine, grant: 'none', origin: 'none' }])
+})
+
+test('a store that an import filled gets no entry host.made', async t => {
+  const world = setup(t)
+  await imported(world)
+  const host = await world.start()
+  assert.deepEqual(entriesMade(host), [])
+})
+
+// Another machine takes this one's place at the portal.
+async function replace (world) {
+  const destination = { machine: randomUUID(), key: hostKeys().publicKey }
+  await world.owners().open({ workspace, transfer: 'away', kind: 'move', from: 1, destination })
+  assert.equal((await world.owners().promote({ workspace, transfer: 'away', from: 1, to: 2, destination })).ok, true)
+}
+
+test('after one beat a host that another one replaced answers coordinator_offline to a device\'s submit and to a call of its uploads, and writes nothing', async t => {
+  const world = setup(t)
+  const host = await world.start()
+  const note = await ownNote(world, host, 'Before')
+  const device = randomUUID(), keys = await deviceKeys({ extractable: false })
+  const from = { device, account, workspace }
+  await host.workspace.enrol({ device, publicKey: keys.publicKey, via: 'direct' })
+  const bytes = Buffer.alloc(100, 5)
+  const upload = async (id, file) => ({ upload: id, file, note: note.id, name: 'a.txt', mime: 'text/plain',
+    size: bytes.length, raw: await raw(bytes), pieces: 1, anchor: null })
+  assert.equal((await host.uploads.begin(from, await upload('up-1', 'file-1'))).state, 'open')
+  await replace(world)
+  await world.clock.advance(5000)
+  assert.equal(host.fault, 'host_retired')
+  const stored = () => ['engine.db', 'engine.db-wal'].map(file => existsSync(join(world.folder, file))
+    ? createHash('sha256').update(readFileSync(join(world.folder, file))).digest('hex') : null)
+  // the journal is closed, so nothing of this process holds the store that is read here
+  const before = stored()
+  const offline = { ok: false, code: 'coordinator_offline' }
+  assert.deepEqual(await host.workspace.submit(from, { operation: 'op-1', kind: 'note', id: note.id, base: null,
+    change: { op: 'edit', fields: { title: 'After' } }, on: { title: note.title }, line: 'first' }), offline)
+  assert.deepEqual(await host.uploads.begin(from, await upload('up-2', 'file-2')), offline)
+  assert.deepEqual(await host.uploads.piece(from, { upload: 'up-1', index: 0, bytes }), offline)
+  assert.deepEqual(stored(), before)
+  assert.ok(!existsSync(join(world.folder, 'chunks', 'file-1')), 'no piece was written')
+  assert.deepEqual(noteTitles(host), ['Before'])
+})
+
+test('drain right behind an admitted call waits until that call has written its run and answers with its card among the blocks, and a call that waits on a card does not keep drain waiting', async t => {
+  const world = setup(t, { portal: false })
+  const host = await world.start()
+  await grant(host, atlas)
+  const blocked = async (drained, cards) => {
+    const found = await drained
+    assert.equal(found.ready, false, JSON.stringify(found))
+    assert.deepEqual(found.blocks.map(block => block.what), Array(cards).fill('card'))
+  }
+  // A command of the owner's own surface, over contract. Its first write opens the run, and its card is raised by a
+  // later one: it blocks as the one or the other.
+  const command = owner(world, host).command({ action: 'notes.draft.new', input: { title: 'Looked at', content: 'x' },
+    review: true })
+  const found = await host.drain()
+  assert.deepEqual([found.ready, found.blocks.length], [false, 1], JSON.stringify(found))
+  const first = await answered(world.clock, command)
+  assert.equal(first.state, 'waiting', JSON.stringify(first))
+  // a tool call of an agent, over toolCall: its run waits on the card from its first write
+  await answered(world.clock, tool(host, atlas, 'notes_draft', draftInput('A draft')))
+  const draft = host.view.rows('drafts').find(row => row.title === 'A draft').id
+  const save = tool(host, atlas, 'notes_save', { draft, key: randomUUID() })
+  await blocked(host.drain(), 2)
+  const waiting = await answered(world.clock, save)
+  // a call that waits on a card: the clock does not move, so it cannot end before drain does
+  let ended = false
+  const check = tool(host, atlas, 'luma_check', { operation: waiting.ids.operation, wait: 30 })
+    .finally(() => { ended = true })
+  await blocked(host.drain(), 2)
+  assert.equal(ended, false)
+  await answered(world.clock, check)
+})
+
+test('a start of another program is as \'upgrade\': the Connections setting is off, nothing else changes, and the record names the new program', async t => {
+  const world = setup(t)
+  const first = await world.start()
+  await grant(first, atlas, paired)
+  const before = first.view.connections()
+  await first.close()
+  const again = await world.start({ program: '1.1.0' })
+  assert.equal(again.view.setting('connections'), false)
+  assert.deepEqual(again.view.connections(), before)
+  assert.equal(again.inside.record.program, '1.1.0')
+})
+
+test('a destination start of a move with the fence suspends the local connection that names the old machine and the hosted one, and leaves the paired one active', async t => {
+  const world = setup(t)
+  const host = await world.start()
+  const from = randomUUID()
+  await grant(host, { ...atlas, device: from }, paired, hosted)
+  host.inside.record.update({ transfer: { id: randomUUID(), kind: 'move', side: 'destination', from: 1, to: 1,
+    machine: from, destination: { machine: host.machine, key: 'k', transport: 't' }, bundle: null,
+    backupAt: null, locked: [] } })
+  await host.close()
+  const moved = await world.start()
+  assert.deepEqual([atlas, paired, hosted].map(record => moved.parts.access.stateOf(moved.view, record.id).state),
+    ['suspended', 'active', 'suspended'])
+  assert.equal(moved.view.setting('connections'), true)
+  assert.equal(moved.inside.record.transfer, null)
+})
+
 // ---------------------------------------------------------------- beyond the listed titles
 test('drain, resume and close shut and open the doors', async t => {
   const world = setup(t, { portal: false })
@@ -537,7 +660,7 @@ test('drain, resume and close shut and open the doors', async t => {
   assert.equal(host.stamp(channel(host, 'app')).code, 'coordinator_offline')
 })
 
-test('a regrant of a local connection through the host names the host\'s machine', async t => {
+test('the host makes the access with machineId = record.machine, so a regrant of a local connection names this machine', async t => {
   const world = setup(t, { portal: false })
   const host = await world.start()
   await grant(host, atlas)

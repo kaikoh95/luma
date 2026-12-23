@@ -1,5 +1,6 @@
 // Contract 4E: one function starts the whole coordinator over a folder, in the one safe order. The handle of the store
 // is the lock, so a second one over the same folder ends in writer_held. Nothing that the started hub loads imports it.
+import {AsyncLocalStorage} from 'node:async_hooks'
 import {randomBytes} from 'node:crypto'
 import {statSync} from 'node:fs'
 import {join} from 'node:path'
@@ -8,7 +9,7 @@ import {realClock} from './engine-clock.js'
 import {endConnection,leftBehind,regrantAllowed,removeMachine} from './engine-continuity.js'
 import {contractVersion,doors,limits,moves,refusal} from './engine-contract.js'
 import {fencedLink,prove} from './engine-fence.js'
-import {newId as identityId,sha} from './engine-identity.js'
+import {newId as identityId} from './engine-identity.js'
 import {engineParts} from './engine-parts.js'
 import {openRecord} from './engine-record.js'
 import {openStore} from './engine-store.js'
@@ -48,12 +49,6 @@ function watched(store,made,seen){
   }}
 }
 
-// What a host that nobody has used yet writes into its store, so that the next start does not take it for a lost one.
-function firstRow(){
-  const id='text_host'
-  return {table:'texts',id,value:{id,author:{kind:'luma',id:'none',label:'none'},text:'',bytes:0,sha:sha(Buffer.alloc(0))}}
-}
-
 export async function startHost({dir,secrets,portal=null,fence,program,account,workspace,ports,onStep}){
   const clock=ports.clock??realClock(), random=ports.random??randomBytes
   const step=name=>onStep?.('start.'+name)
@@ -81,6 +76,11 @@ export async function startHost({dir,secrets,portal=null,fence,program,account,w
     }
     await step(2)
 
+    // What the host writes by itself stands under its own name.
+    const head=()=>({epoch:record.epoch,workspace,account,run:null,step:null,operation:null,
+      requester:{kind:'coordinator',id:record.machine,account,machine:record.machine,grant:'none',origin:'none'}})
+    const written=entries=>entries.map(entry=>({...head(),...entry}))
+
     // 3: a new store is never put in place of one that is gone or cannot be read.
     const file=join(dir,'engine.db')
     // stat opens nothing: a store that another handle holds keeps its lock.
@@ -90,7 +90,8 @@ export async function startHost({dir,secrets,portal=null,fence,program,account,w
     journal=engineParts.journal({store:watched(store,record.made,seen),clock,moves,
       versions:[contractVersion,contractVersion-1]})
     if(!record.made){
-      if(seen.blank) await journal.transact(()=>({changes:[firstRow()]}),flushed)
+      // So that the next start does not take the store of a host that nobody has used yet for a lost one.
+      if(seen.blank) await journal.transact(()=>({entries:written([{type:'setting',name:'host.made',value:true}])}),flushed)
       record.update({made:true})
     }
     await step(3)
@@ -104,15 +105,18 @@ export async function startHost({dir,secrets,portal=null,fence,program,account,w
     // While the host holds, the lanes of everyone but the owner wait, so that work which was admitted before the
     // portal could be read sees what ended there before it starts anything.
     let hold=null
+    // A call that passed a door carries its mark here, which its first written transaction resolves. drain waits for it.
+    const mark=new AsyncLocalStorage(), unwritten=new Set()
     const through=journal
     const gated={view:through.view,after:through.after,changed:through.changed,close:through.close,
       transact(fn,options={}){
-        if(options.lane==='owner') return through.transact(fn,options)
+        const wrote=mark.getStore()
         const ask=()=>hold?hold.done.then(ask):through.transact(view=>{
           if(hold) throw held
           return fn(view)
         },options).catch(error=>error===held?ask():Promise.reject(error))
-        return ask()
+        const done=options.lane==='owner'?through.transact(fn,options):ask()
+        return wrote?done.then(value=>{ wrote(); return value }):done
       }}
 
     const authority=createAuthority({portal,record,tombstones,workspace})
@@ -156,9 +160,6 @@ export async function startHost({dir,secrets,portal=null,fence,program,account,w
     await step(5)
 
     // 6: what is still to be left behind, before any door opens.
-    const head=()=>({epoch:record.epoch,workspace,account,run:null,step:null,operation:null,
-      requester:{kind:'coordinator',id:record.machine,account,machine:record.machine,grant:'none',origin:'none'}})
-    const written=entries=>entries.map(entry=>({...head(),...entry}))
     const left={journal,access,tombstones,keys:record.keys,fence}
     if(record.program!==program) await leftBehind({...left,head:head(),as:'upgrade',epoch:record.epoch})
     const {transfer}=record
@@ -182,7 +183,7 @@ export async function startHost({dir,secrets,portal=null,fence,program,account,w
 
     // 8, and what goes on while the host runs
     let drained=false, retired=false, closing=null, away=false
-    let running=Promise.resolve(), queued=0
+    let running=Promise.resolve(), queued=0, unwritable=null
     const shut=()=>drained || retired || closing!==null
 
     const release=()=>hold?.release()
@@ -205,6 +206,8 @@ export async function startHost({dir,secrets,portal=null,fence,program,account,w
       fault='host_retired'
       stopBeat?.()
       engine.close()
+      // So that workspace and uploads of this host take no edit and no piece any more.
+      unwritable=journal.close()
       release()
     }
     async function sync(){
@@ -242,7 +245,14 @@ export async function startHost({dir,secrets,portal=null,fence,program,account,w
         await hold.done
         if(shut()) return refusal('coordinator_offline')
       }
-      return parts.contract[name](call)
+      // Nothing is awaited between the last look at the doors and the call. One that only reads writes no run, and
+      // may wait on a card for long.
+      if(name==='inspect' || name==='describe') return parts.contract[name](call)
+      let wrote
+      const written=new Promise(resolve=>{ wrote=resolve })
+      unwritten.add(written)
+      written.then(()=>unwritten.delete(written))
+      return mark.run(wrote,()=>parts.contract[name](call)).finally(wrote)
     }
     const contract=Object.freeze(Object.fromEntries(Object.keys(parts.contract).map(name=>[name,entry(name)])))
     const tools=made.toolCall({contract,parts})
@@ -256,10 +266,13 @@ export async function startHost({dir,secrets,portal=null,fence,program,account,w
     }
     const ending=()=>({journal,access,tombstones,portal,workspace,head:head()})
 
+    // A piece is laid on disk before the journal is asked, so the closed journal alone would still let one be written.
+    const pieces={...uploads,piece:async(...args)=>retired?offline():uploads.piece(...args)}
+
     const host={
       contract, toolCall,
       stamp:channel=>shut()?offline():parts.stamp(channel),
-      parts, view:journal.view, workspace:replicas, uploads,
+      parts, view:journal.view, workspace:replicas, uploads:pieces,
       machine:record.machine,
       epoch:()=>record.epoch,
       get fault(){ return fault },
@@ -293,6 +306,7 @@ export async function startHost({dir,secrets,portal=null,fence,program,account,w
       },
       async drain(){
         drained=true
+        await Promise.all(unwritten)
         const found=readiness({view:journal.view,control:parts.control,uploads})
         if(found.ready) return {ready:true}
         drained=false
@@ -307,7 +321,8 @@ export async function startHost({dir,secrets,portal=null,fence,program,account,w
           // A beat that is under way writes the record: it ends before another host may start over this folder.
           await running
           await new Promise(setImmediate)
-          await journal.close()
+          // A second close of a journal does not wait for the append in hand: the first one does.
+          await (unwritable??journal.close())
           tombstones.close()
         })()
         return closing
