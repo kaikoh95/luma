@@ -69,7 +69,7 @@ try {
     File.WriteAllText(Path.Combine(root,"hub","server.js"),"");
     var launch = Coordinator.Launcher(folder.FullName);
     Check(launch.WorkingDirectory == root && launch.FileName == runtime && !launch.UseShellExecute && launch.CreateNoWindow
-        && launch.ArgumentList.SequenceEqual(new[] { "hub/server.js","--open" })
+        && launch.ArgumentList.SequenceEqual(new[] { "--disable-sigusr1","hub/server.js","--open" })
         && !launch.Environment.ContainsKey("NODE_OPTIONS") && !launch.Environment.ContainsKey("NODE_PATH"),
         "Launcher must use only the bundled coordinator and fixed local arguments.");
 } finally { folder.Delete(true); }
