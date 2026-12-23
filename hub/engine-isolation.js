@@ -58,7 +58,9 @@ export function createIsolation({access}){
     const universe=item.kind==='universe'?item.id:item.universe
     const bound=universe==='none'?[item]:[item,view.row('universes',universe)]
     if(!bound.every(row=>row?.status==='known')) return true
-    if(connected && bound.some(row=>row.withheld!==false)) return true
+    // A chat and its files that are withheld stay off the portal too.
+    const kept=connected || requester.kind==='web' && (item.kind==='chat' || item.kind==='file')
+    if(kept && bound.some(row=>row.withheld!==false)) return true
     if(item.draftOf!=='none' && connection!==item.draftOf){
       const shownTheCard=!connected && (requester.kind==='coordinator' || requester.kind==='web') &&
         requester.account.standing==='owner'

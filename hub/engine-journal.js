@@ -261,6 +261,15 @@ const under = (index, key, make) => {
   return index.get(key)
 }
 const stepKey = (run, index) => run+'/'+index
+// What the index of a chat keeps: its runs in order, and which of them wait or run now. at and seq are those of its
+// newest run.opened.
+const newChat = () => ({runs:[], revision:0, at:0, seq:0, waiting:new Set(), running:new Set()})
+const standsAt = (chat, run, to) => {
+  for(const name of ['waiting','running']){
+    if(name===to) chat[name].add(run)
+    else chat[name].delete(run)
+  }
+}
 const newStep = () => ({operation:null, state:'running', reason:null, approval:null, attempt:1, receipt:null, data:null})
 
 // `group` is the append that the entry came in, which decides how a read step starts.
@@ -286,8 +295,11 @@ function applyEntry (state, entry, group) {
   }
 
   switch(type){
-    case 'run.opened':
-      state.chats.set(entry.chat, entry.seq)
+    case 'run.opened': {
+      const chat=under(state.chats, entry.chat, newChat)
+      chat.runs.push(runId)
+      Object.assign(chat, {revision:entry.seq, at, seq:entry.seq})
+      standsAt(chat, runId, 'running')
       state.runs.set(runId, {id:runId, operation:op, chat:entry.chat, turn:entry.turn, kind:entry.kind, parent:entry.parent,
         contract:entry.contract, registry:entry.registry, asked:entry.asked, deadline:entry.deadline,
         automation:entry.automation, draftedBy:entry.draftedBy, requester, workspace:entry.workspace, account:entry.account,
@@ -295,6 +307,7 @@ function applyEntry (state, entry, group) {
         operations:[], calls:[], launches:[], handoffs:[], steers:[], seq:entry.seq})
       if(entry.kind==='child') under(state.childrenOf, entry.parent, ()=>[]).push(runId)
       break
+    }
     case 'operation.reserved': {
       const earlier=state.operations.get(op)
       state.operations.set(op, {...bodyOf(entry), operation:op, run:runId, step, at, requester, workspace:entry.workspace,
@@ -410,7 +423,7 @@ function applyEntry (state, entry, group) {
     case 'stop.confirmed': if(run) run.confirmed??={by:entry.by, at}; break
     case 'steered':
       run?.steers.push({text:entry.text, applied:entry.applied, at, seq:entry.seq})
-      if(run) state.chats.set(run.chat, entry.seq)
+      if(run) state.chats.get(run.chat).revision=entry.seq
       break
     case 'activity': {
       // A usage row from before step 5 has no cacheWrite.
@@ -423,6 +436,7 @@ function applyEntry (state, entry, group) {
     case 'state': {
       const row=entry.of==='run' ? run : state.steps.get(stepKey(runId, entry.of))
       if(row){ row.state=entry.to; row.reason=entry.reason }
+      if(row && entry.of==='run') standsAt(state.chats.get(run.chat), runId, entry.to)
       break
     }
     case 'limit.reserved': {
@@ -593,10 +607,12 @@ function viewOf (now) {
     receipts:run=>copy([...state().runReceipts.get(run)??[]].map(key=>state().receipts.get(key))),
     receipt:key=>copy(state().receipts.get(key)),
     chat:key=>{
-      const row=state().tables.chats.get(key)
-      const runs=[...state().runs.values()].filter(run=>run.chat===key).map(run=>run.id)
-      return row || runs.length ? copy({rows:row?.body.rows??[], runs, revision:state().chats.get(key)??0}) : null
+      const row=state().tables.chats.get(key), index=state().chats.get(key)
+      return row || index ? copy({rows:row?.body.rows??[], runs:index?.runs??[], revision:index?.revision??0}) : null
     },
+    chats:()=>[...state().chats].map(([id, chat])=>({id, runs:chat.runs.length, at:chat.at, seq:chat.seq,
+      state:chat.waiting.size ? 'waiting' : chat.running.size ? 'running' : 'idle'}))
+      .sort((a,b)=>b.at-a.at || (a.id<b.id ? -1 : 1)),
     reservations:op=>copy(openReservations().filter(([,r])=>r.operation===op).map(([reservation,r])=>(
       {reservation, actor:r.actor, parent:r.parent, run:r.run, at:r.at, ...askOf(r)}))),
     running:key=>copy(openReservations().filter(([,r])=>r.runs>0 && keyed(r, key)).map(([,r])=>{
