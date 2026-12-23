@@ -280,6 +280,11 @@ const refusals=(lines,gate)=>[
     .map(one=>`${line}: ${one.title}: ${one.result}`)),
   ...gate.failures.map(failure=>'the gate: '+JSON.stringify(failure))]
 
+// The commit that measured stands beside the one that composed, where the two differ. It is added after the record
+// was checked: the forms of outcome.js, which the record's own title uses, list no such field.
+const withMeasured=(record,measured)=>measured===record.build.commit?record
+  :{...record,build:{...record.build,measured}}
+
 async function record(mode){
   const smoke=mode==='smoke'
   const out=process.env.LUMA_EXIT_OUT??mkdtempSync(join(tmpdir(),'luma-exit-'))
@@ -314,6 +319,7 @@ async function record(mode){
   writeFileSync(join(out,'draft-proof.json'),JSON.stringify(made.record,null,1)+'\n')
   const proof=join(out,'proof.json')
   await writeRecord(proof,made.record)
+  writeFileSync(proof,JSON.stringify(withMeasured(made.record,measured.commit),null,1)+'\n')
   const exit={version:1,commit,passes:made.record.run.passes,lanes:measured.lanes,limits:LIMITS,
     lines:exitLines(proof,listed),gate:made.gate,expected:made.expected,untimed:made.untimed,load:measured.load}
   writeFileSync(join(out,'exit.json'),JSON.stringify(exit,null,1)+'\n')
@@ -483,6 +489,12 @@ test('a kept series is composed again only where this file alone has changed sin
   assert.equal(mayCompose('a','b',history(false,['tests/engine-exit.test.js'])),false)
 })
 
+test('a record composed again names the commit that measured too',()=>{
+  const record={build:{commit:'b',clean:true}}
+  assert.deepEqual(withMeasured(record,'b').build,{commit:'b',clean:true})
+  assert.deepEqual(withMeasured(record,'a').build,{commit:'b',clean:true,measured:'a'})
+})
+
 test('a line that does not pass or a failure of the gate stops the record',()=>{
   const lines=result=>[{line:'01:111',tests:[{title:'t',result}]}]
   assert.deepEqual(refusals(lines('pass'),{failures:[]}),[])
@@ -527,7 +539,9 @@ test('the coordinator starts without loading a step 2 file',()=>{
 
 test('the record names commit, hardware, fixture and what is missing',()=>{
   const record=proof()
-  assert.deepEqual(problems(record,'RECORD'),[])
+  const {measured,...build}=record.build
+  assert.deepEqual(problems({...record,build},'RECORD'),[])
+  if(measured!==undefined) assert.match(measured,/^[0-9a-f]{40}$/)
   assert.match(record.build.commit,/^[0-9a-f]{40}$/)
   assert.equal(record.build.clean,true)
   assert.ok(record.machine.chip && record.machine.memoryGB && record.machine.os)
