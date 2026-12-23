@@ -313,9 +313,9 @@ export function createEngine({ports,parts}){
 
   // ------------------------------------------------------------------ results
   // Line 7: the gate at 'send', the result, and delivered once the one who asked has a final one.
-  function send(at,w,operation,by,{repeatedAt=null,point='send',channel=null}={}){
+  function send(at,w,operation,by,{repeatedAt=null,point='send',entry='start'}={}){
     const stored=at.operation(operation)
-    const checked=gate.check(at,callOf({point,channel,requester:by,operation,run:stored.run}))
+    const checked=gate.check(at,callOf({point,entry,requester:by,operation,run:stored.run}))
     w.add(checked.entries)
     if(!checked.ok) return refusal(checked.code,{ids:{operation}})
     let shown=resultOf(at,operation)
@@ -1080,12 +1080,12 @@ export function createEngine({ports,parts}){
       }
       if(first) w.add(first.entries,{run,step:0,operation})
       return {operation,call:first?.call}
-    },{lane:laneOf(by,channel)})
+    },{lane:laneOf(by,channel),flush:false})
     if(made.answer) return made.answer
-    if(made.repeat) return held(made.repeat,by,wait,signal,{repeatedAt:made.at},channel?.via)
+    if(made.repeat) return held(made.repeat,by,wait,signal,{repeatedAt:made.at})
     if(made.call) firstCalls.set(made.operation,made.call)
     if(!made.waits) drive(made.operation)
-    return held(made.operation,by,wait,signal,undefined,channel?.via)
+    return held(made.operation,by,wait,signal)
   }
 
   // ------------------------------------------------------------------ the press
@@ -1197,12 +1197,12 @@ export function createEngine({ports,parts}){
   async function answer({channel=null,requester:by,input,signal}){
     const made=await append(by,(at,w)=>press(at,w,{channel,by,input}),{lane:laneOf(by,channel)})
     if(made.answer) return made.answer
-    if(made.repeat) return reply(made.repeat,by,{repeatedAt:made.at,point:'held',channel})
+    if(made.repeat) return reply(made.repeat,by,{repeatedAt:made.at,point:'held',entry:'answer'})
     if(made.goes){
       const run=view.operation(made.goes).run
       drive(made.goes).then(()=>answeredByStep(run)).catch(()=>{})
     }
-    return held(made.shows,by,undefined,signal,{point:'held',channel})
+    return held(made.shows,by,undefined,signal,{point:'held',entry:'answer'})
   }
 
   // ------------------------------------------------------------------ the other entries
@@ -1228,7 +1228,7 @@ export function createEngine({ports,parts}){
     if(made.answer) return made.answer
     // Not named then: a transaction answers through a promise.
     if(made.after) await made.after()
-    return reply(operation,by,{point:'held',channel})
+    return reply(operation,by,{point:'held',entry})
   }
   const controlled=(entry,name,args,apply)=>other(entry,args,(at,w,stored,checked)=>{
     const {requester:by,input}=args
@@ -1309,15 +1309,14 @@ export function createEngine({ports,parts}){
 
 
   // Answers when the run is final or waits, or when wait has passed on the clock port.
-  async function held(operation,by,wait=limits.waitMs.usual/1000,signal,options,via=options?.channel?.via){
+  async function held(operation,by,wait=limits.waitMs.usual/1000,signal,options){
     const run=view.operation(operation).run
     // unknown passes while the work on it is still going: the read-back of a lost reply may yet settle it.
     const going=()=>{
       const state=resultOf(view,operation)?.state
       return state==='running' || (state==='unknown' && inFlight.has(operation))
     }
-    const place=wait>0 && going() && ['local','paired','hosted'].includes(via)?parts.limits.hold(actorKey(by)):null
-    if(wait>0 && going() && (!place || place.ok)){
+    if(wait>0 && going()){
       const timer=new AbortController()
       const late=clock.sleep(wait*1000,signal?AbortSignal.any([signal,timer.signal]):timer.signal).then(()=>true)
       // When the work has ended nothing more will change, and its fault is the caller's.
@@ -1328,7 +1327,7 @@ export function createEngine({ports,parts}){
           const changed=journal.changed(run,timer.signal).then(()=>false)
           if(await Promise.race([late,changed,ended])) break
         }
-      }finally{ timer.abort(); place?.release() }
+      }finally{ timer.abort() }
     }
     return reply(operation,by,options)
   }

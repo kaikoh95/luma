@@ -356,10 +356,45 @@ test("the reservation of a continued dispatch is written once",async()=>{
   assert.equal(w.launches.length,2)
 })
 
+test('the answer of an entry is checked at held with that entry and no channel',async()=>{
+  const w=world()
+  const held=()=>gateCalls(w).filter(call=>call.point==='held').map(call=>[call.entry,call.channel])
+  const first=await w.start('agent','notes.rename',change)
+  await w.engine.stop({channel:channels.agent,requester:agent,input:{operation:first.ids.operation}})
+  assert.deepEqual(held(),[['stop',null]])
+  const second=await w.start('agent','notes.rename',{...change,content:'Another.'})
+  await w.press(second.waiting.handoff,'approve')
+  assert.deepEqual(held().at(-1),['answer',null])
+})
+
 // A connection's record as Contract Q has it, paused by the owner.
 const heldRecord={v:1,id:'conn-1',account,confirmedBy:account,constellation,door:'local',device:'none',label:'synthetic',
   reportedName:'synthetic',scopes:[],registryRevision:book.revision,grantRevision:1,limits:contract.limits,
   switches:{version:1,reasoning_start:'press',task_and_workflow_start:'press',device_action:'press',own_note_save:'press',web_address:'press'},approved:{by:account,at:1,surface:'app'},lastUse:1,base:'active',holds:[{kind:'pause',by:'owner',at:1}]}
+
+test('a typed read, a read step and a refusal are not flushed',async()=>{
+  const {d,store,appends}=watched()
+  const w=world({d,store})
+  d.set('turns.run',async RUN=>{ await RUN.step({action:'notes.read',input:{note:noteId},callId:'use-1',place:0}); return answered() })
+  // The real gate hands a refusal its activity row.
+  d.set('gate.check',(view,call)=>call.input?.content===7
+    ?refused('invalid_input',{entries:d.parts.activity.refused(view,{code:'invalid_input',connection:'none',door:'app'}).entries})
+    :testGate({d,operations:w.operations})(view,call))
+  await w.start('app','notes.read',{note:noteId},{key:null})
+  await w.start('app','notes.rename',{note:noteId,content:7})
+  assert.deepEqual(appends.map(a=>[a.types.join(),a.flush]),[['read,activity',false],['activity',false]])
+  await ask(w)
+  const flushOf=type=>appends.filter(a=>a.types.includes(type) && !a.types.includes('run.opened')).map(a=>a.flush)
+  assert.deepEqual(flushOf('read'),[false,false])
+})
+
+test("a steer hands its key to the gate", async()=>{
+  const w=asking(()=>new Promise(()=>{}))
+  const started=await ask(w,'app',{wait:0})
+  const key=w.key()
+  await w.engine.steer({channel:channels.app,requester:app,input:{operation:started.ids.operation,text:'Be brief.',key}})
+  assert.equal(gateCalls(w).find(call=>call.entry==='steer' && call.point==='admit').key,key)
+})
 
 test('a refusal names the field at fault',async()=>{
   const w=world()
@@ -1169,18 +1204,18 @@ test('a closed engine ends every signal and writes nothing more, with claim or w
   assert.equal(w.view.run(started.ids.run).state,'running')
 })
 
-test('a held wait with no place free answers as with wait 0',async()=>{
+test('the engine takes no place among the held reads',async()=>{
   const w=asking(()=>new Promise(()=>{}))
   const input={action:'luma.ask',input:{text:'Please add a line.'},key:w.key()}
   const send=()=>w.engine.start({channel:channels.agent,requester:agent,input})
   const waiting=await send()
   w.press(waiting.waiting.handoff,'approve').catch(()=>{})
   await idle()
-  const asked=[]
-  w.d.set('limits.hold',key=>{ asked.push(key); return {ok:false,code:'limit_reached'} })
-  const shown=await send()
-  assert.equal(shown.state,'running')
-  assert.deepEqual(asked,[contract.actorKey(agent)])
+  const again=w.engine.start({channel:channels.agent,requester:agent,input:{...input,wait:0}})
+  assert.equal((await again).state,'running')
+  send().catch(()=>{})
+  await idle()
+  assert.equal(w.d.calls('limits.hold').length,0,'the connector takes the place')
 })
 
 test('a pause of a run with no step open blocks the run alone, and continue goes on',async()=>{
