@@ -473,6 +473,32 @@ try {
     assert.equal(await page.locator('dialog b').count(), 0, title);
   });
 
+  await run('a picker that opens with an empty query lists the newest items at once', async (page, title) => {
+    await page.evaluate(newest => {
+      world.searches[''] = newest;
+      const anchor = document.createElement('button'); document.querySelector('#host').append(anchor);
+      world.reference.picker({client: world.client, anchor, onPick: () => {}}).open();
+    }, [hit('new'), hit('older')]);
+    await has(page, 'Title of new', title);
+    await has(page, 'Title of older', title);
+    assert.deepEqual(await page.evaluate(() => world.calls.map(c => [c.entry, c.input.query])), [['references.search', '']], title);
+  });
+
+  await run("a note without a title shows today's name in the chip, the picker and the preview", async (page, title) => {
+    const name = 'Buy oat milk on the way';
+    const untitled = hit('untitled', {title: name});
+    untitled.reference.label = name;
+    await page.evaluate(found => {
+      world.searches[''] = [found];
+      world.found.untitled = {state: 'ok', item: found, candidates: [], body: {text: 'The whole note'}};
+      const anchor = document.createElement('button'); anchor.textContent = 'anchor'; document.querySelector('#host').append(anchor);
+      world.reference.picker({client: world.client, anchor, onPick: picked => world.chip(picked)}).open();
+    }, untitled);
+    await page.locator('dialog [role=listitem]').filter({hasText: name}).getByRole('button').click();
+    await page.locator('.luma-reference-chip').filter({hasText: name}).click();
+    await page.locator('dialog h2').filter({hasText: name}).waitFor();
+  });
+
   await run('the card fits a narrow window and keeps its controls reachable by keyboard', async (page, title) => {
     await mount(page, value({references: [], text: `https://example.test/${'a'.repeat(400)}`, addresses: [`https://example.test/${'a'.repeat(400)}`]}));
     await page.waitForFunction(() => document.querySelector('link[href="/request-card.css"]')?.sheet);
