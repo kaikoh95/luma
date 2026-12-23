@@ -78,7 +78,7 @@ async function world(t, path = '/form', options = {}) {
       return options.send ? options.send(method, params, () => cdp.send(method, params)) : cdp.send(method, params);
     }
   };
-  const held = {handle: 'tab_synthetic', page, cdp: session, lease, workspace: 'ws_synthetic', actor: owner,
+  const held = {handle: 'tab_synthetic', page: options.page?.(page) ?? page, cdp: session, lease, workspace: 'ws_synthetic', actor: options.actor ?? owner,
     address: () => page.url(), live: () => !page.isClosed()};
   const tabs = {held: handle => handle === held.handle ? held : null};
   const input = createInput({tabs, surfaces, clock, ...options.times});
@@ -315,4 +315,25 @@ test('after a click that navigated to an ordinary page, a new command of the sam
   const next = w.command([click('After')], {by: connection});
   assert.equal(next.input.address, site + '/next');
   assert.equal(w.input.ready(next), null);
+});
+
+test('a look that ends after stepMs ends the step and nothing is sent', async t => {
+  // Each of the two calls stays inside the 250 ms of one call, and together they pass stepMs.
+  const late = async answer => { await pause(200); return answer; };
+  const slow = page => ({getByRole: (...args) => {
+    const control = page.getByRole(...args);
+    return {count: () => control.count().then(late), isVisible: () => control.isVisible(),
+      isEnabled: options => control.isEnabled(options), evaluate: (...rest) => control.evaluate(...rest).then(late)};
+  }});
+  const w = await world(t, '/form', {times: {stepMs: 300}, page: slow});
+  const result = await w.input.perform(w.command([click('One')]), {may: yes});
+  await pause(200);
+  assert.deepEqual(w.sent, []);
+  assert.deepEqual(w.record, []);
+  assert.deepEqual([result.outcome, result.proof], ['failed', null]);
+});
+
+test('the same REF with its keys in another order is the same holder for ready', async t => {
+  const w = await world(t, '/form', {actor: {account: owner.account, id: owner.id, kind: owner.kind}});
+  assert.equal(w.input.ready(w.command([click('One')])), null);
 });
