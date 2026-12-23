@@ -33,7 +33,17 @@ const testRows=[...rows,
   extraRow('notes.rename',{title:'Rename a note',line:'Renames a note.',effect:'commit',scope:'notes:write',target:'note',
     input:{note:text,content:text},review:{connection:'press',owner:'none'}}),
   extraRow('luma.ask',{title:'Ask Luma',line:'Asks in words.',effect:'execute',scope:'ask',target:'none',
-    input:{text},review:{connection:'press',owner:'none'}})]
+    input:{text},review:{connection:'press',owner:'none'}}),
+  extraRow('tasks.run',{title:'Run a task',line:'Runs a task on a machine.',effect:'execute',scope:'tasks:run',target:'machine',
+    executors:['provider'],input:{machine:text,provider:text,goal:text},review:{connection:'press',owner:'when-asked'}}),
+  extraRow('devices.run.lock',{title:'Lock a machine',line:'Locks a machine.',effect:'execute',scope:'devices:propose',
+    target:'machine',executors:['machine'],input:{machine:text},review:{connection:'press',owner:'none'}}),
+  extraRow('web.read',{title:'Read a page',line:'Reads one page.',effect:'read',scope:'web:read',target:'address',
+    input:{address:text},review:{connection:'press',owner:'none'}}),
+  extraRow('automations.run',{title:'Run a workflow',line:'Runs a saved workflow.',effect:'execute',scope:'automation:run',
+    target:'automation',input:{automation:text},review:{connection:'press',owner:'none'}}),
+  extraRow('luma.stop',{title:'Stop',line:'Stops a run.',effect:'execute',scope:'status',target:'run',retry:'natural',
+    input:{operation:text},review:{connection:'none',owner:'none'}})]
 const book=registry.createRegistry(testRows)
 
 const fromConnection=r=>contract.fromConnection(r)
@@ -795,4 +805,237 @@ test('a kept reply that asks for a tool ends nothing, runs nothing and waits for
   await next.engine.continue({channel:channels.app,requester:app,input:{operation:started.ids.operation}})
   await idle()
   assert.equal(next.view.run(started.ids.run).state,'done')
+})
+
+// ------------------------------------------------------------------ the dispatch
+const task={machine,provider:'synthetic',goal:'Count the synthetic files.'}
+const ended=(state,code=null)=>({state,code,reply:null,entries:[],changes:[]})
+const settled=(w,LAUNCH,outcome,report)=>({type:'launch.settled',report:null,files:[],usage:null,
+  receipt:{v:1,id:'rcpt_launch',operation:w.view.launch(LAUNCH.operation).operation,action:'tasks.run',version:1,
+    target:LAUNCH.target,digest:LAUNCH.digest,run:LAUNCH.run,step:LAUNCH.step,epoch:1,
+    executor:{kind:'provider',machine},attempt:1,outcome,proof:'reported_by_provider',revision:null,
+    evidence:{kind:'report',ref:report,sha:'sha256:r'},approver:null,
+    requester:w.view.operation(w.view.launch(LAUNCH.operation).operation).requester,at:w.clock.now()}})
+function launching(drive){
+  const w=world()
+  const launches=[]
+  w.d.set('machine.dispatch',async(RUN,LAUNCH)=>{ launches.push(LAUNCH); return drive(w,RUN,LAUNCH,launches.length) })
+  return Object.assign(w,{launches})
+}
+// What a machine driver records when its provider has finished: the report's text and the launch's settling.
+const report=(w,RUN,LAUNCH)=>{
+  const kept=RUN.text('All counted.',RUN.requester.author)
+  return RUN.record(()=>({entries:[settled(w,LAUNCH,'reported',kept.id)],changes:[kept.change]}),{claim:true})
+}
+const reporting=async(w,RUN,LAUNCH)=>{
+  await report(w,RUN,LAUNCH)
+  return ended('reported')
+}
+
+test('a machine task is launched once and ends as reported',async()=>{
+  const w=launching(reporting)
+  const result=await w.start('app','tasks.run',task)
+  assert.equal(result.state,'reported')
+  assert.equal(result.proof,'reported_by_provider')
+  assert.equal(w.launches.length,1)
+  const log=types(w,result.ids.run)
+  assert.ok(log.indexOf('launch.intended')<log.indexOf('launch.settled'))
+  assert.deepEqual(w.view.running(null),[])
+})
+
+test("the owner's continue of a blocked dispatch reserves again, and for a connection's run raises a new start card",async()=>{
+  for(const as of ['app','agent']){
+    const w=launching((w,RUN,LAUNCH,nth)=>nth===1?ended('blocked','machine_offline'):reporting(w,RUN,LAUNCH))
+    w.d.set('gate.check',(view,call)=>{
+      const plain=testGate({d:w.d,operations:w.operations})
+      if(call.entry!=='continue' || call.point!=='admit') return plain(view,call)
+      const stored=view.operation(call.operation)
+      const mine=contract.fromConnection(contract.requesterOf({requester:stored.requester,workspace:stored.workspace},stored.admission))
+      const place={type:'limit.reserved',actor:contract.actorKey(stored.requester),reservation:'resv_again',parent:null,
+        ...contract.asks.dispatch,runs:mine?0:1}
+      return {...plain(view,call),entries:[place],needs:mine?'press':'none',raise:mine?{class:'start',reason:null,
+        target:stored.target,card:{title:'Again'},digest:'sha256:again',pinned:[],decline:null,prompt:null,
+        expires:w.clock.now()+limits.cardMs,control:'press',private:false,answerers:'owner',candidates:[]}:null}
+    })
+    let first=await w.start(as,'tasks.run',task)
+    if(as==='agent') first=await approve(w,first)
+    await idle()
+    const input={operation:first.ids.operation}
+    assert.equal(contract.resultOf(w.view,input.operation).state,'blocked',as)
+    assert.deepEqual(w.view.running(null),[],as)
+    const again=await w.engine.continue({channel:channels.app,requester:app,input})
+    if(as==='agent'){
+      assert.equal(again.state,'waiting')
+      assert.equal(again.waiting.for,'start')
+      assert.equal(w.launches.length,1)
+      await w.press(again.waiting.handoff,'approve')
+    }
+    await idle()
+    assert.equal(w.launches.length,2,as)
+    assert.notEqual(w.launches[0].operation,w.launches[1].operation)
+    assert.equal(w.view.run(first.ids.run).state,'reported',as)
+    assert.deepEqual(w.view.running(null),[],as)
+  }
+})
+
+test('a restart ends a step whose launch was settled, and leaves unknown what nothing proves',async()=>{
+  for(const proven of [true,false]){
+    const w=launching(async(w,RUN,LAUNCH)=>{
+      if(proven) await report(w,RUN,LAUNCH)
+      return new Promise(()=>{})
+    })
+    const started=await w.start('app','tasks.run',task,{wait:0})
+    await idle()
+    const next=w.restart()
+    const calls=recovery(next)
+    await next.engine.recover()
+    await idle()
+    assert.equal(next.view.run(started.ids.run).state,proven?'reported':'unknown')
+    assert.equal(calls.length,proven?0:1,'what the journal proves is not asked about')
+    assert.equal(w.launches.length,1,'never launched again')
+    assert.deepEqual(next.view.running(null),[])
+  }
+})
+
+test('an unknown run holds no place',async()=>{
+  const w=launching(async()=>ended('unknown'))
+  const result=await w.start('agent','tasks.run',task)
+  await approve(w,result)
+  await idle()
+  const run=w.view.run(result.ids.run)
+  assert.equal(run.state,'unknown')
+  assert.deepEqual(w.view.running(null),[])
+})
+
+test('a command on another machine is settled from its receipt',async()=>{
+  const w=world()
+  let sent=null
+  w.d.set('link.send',async(to,message)=>{
+    sent=message
+    const command=message.body
+    return {ok:true,receipt:{v:1,id:command.receiptId,operation:command.operation,action:command.action,version:command.version,
+      target:command.target,digest:command.digest,run:command.run,step:command.step,epoch:1,executor:{kind:'machine',machine},
+      attempt:1,outcome:'done',proof:'accepted_by_os',revision:null,evidence:null,approver:null,requester:command.requester,at:1}}
+  })
+  const result=await w.start('app','devices.run.lock',{machine})
+  assert.equal(sent.op,'do')
+  assert.equal(result.state,'done')
+  assert.equal(result.proof,'accepted_by_os')
+})
+
+// ------------------------------------------------------------------ pages and workflows
+test('a page is read once after its press and shown again to a repeat',async()=>{
+  const w=world()
+  const input={action:'web.read',input:{address:'https://docs.example.test/a'},key:w.key()}
+  const send=()=>w.engine.start({channel:channels.agent,requester:agent,input})
+  const waiting=await send()
+  assert.equal(waiting.state,'waiting')
+  assert.equal(w.d.calls('web.fetch').length,0)
+  const done=await approve(w,waiting)
+  await idle()
+  const shown=await send()
+  assert.ok(shown.repeated)
+  assert.equal(shown.state,'done')
+  assert.equal(shown.data[0].kind,'page')
+  assert.equal(w.d.calls('web.fetch').length,1)
+  assert.equal(done.ids.operation,shown.ids.operation)
+  assert.deepEqual(w.view.running(null),[])
+  const [row]=w.journal.after(shown.ids.run,0).filter(e=>e.type==='activity')
+  assert.deepEqual(Object.keys(row.row.address).sort(),['digest','domain','length'])
+  assert.equal(row.row.address.domain,'example.test')
+})
+
+test("a person's step of a workflow waits for an answer and passes no gate as an action",async()=>{
+  const w=world()
+  const automation='66666666-6666-4666-8666-666666666666'
+  w.d.set('products.item',(view,{kind})=>kind==='automation'?{kind,id:automation,revision:1,body:{id:automation,revision:1}}:null)
+  w.d.set('scheduler.compile',()=>({steps:[{index:0,action:'person.step'}],digest:'sha256:flow',revision:1}))
+  w.d.set('scheduler.next',(view,id)=>view.steps(id).some(s=>s.state==='done')?{end:{state:'done',code:null}}
+    :view.steps(id).length?{wait:'x'}:{do:{index:0,action:'person.step',input:{title:'Look',text:'Is it there?'}}})
+  const waiting=await w.start('app','automations.run',{automation})
+  await idle()
+  const shown=shownBy(w,waiting)
+  assert.equal(shown.state,'waiting')
+  assert.equal(shown.waiting.for,'question')
+  const actions=w.d.calls('gate.check').map(call=>call[1].action)
+  assert.ok(!actions.includes('person.step'))
+  await w.press(shown.waiting.handoff,'answer','app',{text:'It is.'})
+  await idle()
+  assert.equal(w.view.run(waiting.ids.run).state,'done')
+  assert.deepEqual(w.view.running(null),[])
+})
+
+test("a tool's input that does not fit is refused before the entry acts",async()=>{
+  const w=world()
+  const waiting=await w.start('agent','notes.rename',change)
+  const result=await w.engine.stop({channel:channels.agent,requester:agent,input:{operation:waiting.ids.operation,given:{operation:7}}})
+  assert.equal(result.problem,'invalid_input')
+  assert.equal(result.data[0].value,'operation')
+  assert.equal(w.view.run(waiting.ids.run).state,'waiting')
+})
+
+test('a steer is kept as guidance for the next call',async()=>{
+  const w=asking(()=>new Promise(()=>{}))
+  const started=await ask(w,'app',{wait:0})
+  await w.engine.steer({channel:channels.app,requester:app,input:{operation:started.ids.operation,text:'Be brief.',key:w.key()}})
+  assert.equal(w.view.run(started.ids.run).steers.length,1)
+})
+
+test('a withdraw or a stop of an owner run whose Save was refused closes its card and its draft',async()=>{
+  for(const entry of ['withdraw','stop']){
+    const w=world({refuseAt:(call,view)=>call.point==='effect' && view.operation(call.operation)?.action==='notes.save'?'scope_needed':null})
+    const first=await w.start('app','notes.draft.change',change,{review:true})
+    await w.press(first.waiting.handoff,'save')
+    await idle()
+    assert.equal(w.view.run(first.ids.run).state,'blocked',entry)
+    assert.equal(open(w).length,1,entry)
+    await w.engine[entry]({channel:channels.app,requester:app,input:{operation:first.ids.operation}})
+    await idle()
+    assert.equal(w.view.run(first.ids.run).state,'stopped',entry)
+    assert.deepEqual(open(w),[],entry)
+    const log=types(w,first.ids.run)
+    assert.ok(log.includes('draft.closed'),entry)
+    assert.ok(!log.includes('decline'),entry)
+  }
+})
+
+test('a workflow that waits for no card asks its scheduler again at the next entry of the run',async()=>{
+  const w=world()
+  const automation='66666666-6666-4666-8666-666666666666'
+  let asked=0
+  w.d.set('products.item',(view,{kind})=>kind==='automation'?{kind,id:automation,revision:1,body:{}}:null)
+  w.d.set('scheduler.compile',()=>({steps:[{index:0,action:'person.step'}],digest:'sha256:flow',revision:1}))
+  w.d.set('scheduler.next',()=>++asked===1?{wait:null}:{end:{state:'done',code:null}})
+  const started=await w.start('app','automations.run',{automation},{wait:0})
+  await idle()
+  assert.equal(asked,1)
+  await w.engine.steer({channel:channels.app,requester:app,input:{operation:started.ids.operation,text:'Go on.',key:w.key()}})
+  await idle()
+  assert.equal(asked,2)
+  assert.equal(w.view.run(started.ids.run).state,'done')
+})
+
+test('a connection that is paused ends the signal of its turn, and the run takes the state of the cause',async()=>{
+  let hold=false, aborted=false
+  const paused={v:1,id:'conn-1',account,confirmedBy:account,constellation,door:'local',device:'none',label:'synthetic',
+    reportedName:'synthetic',scopes:[],registryRevision:book.revision,grantRevision:1,limits:{},switches:{},
+    approved:{by:account,at:1,surface:'app'},lastUse:1,base:'active',holds:[{kind:'pause',by:'owner',at:1}]}
+  const w=asking(async RUN=>{
+    await new Promise(done=>RUN.signal.addEventListener('abort',done,{once:true}))
+    aborted=true
+    return ended('stopped')
+  },{extra:()=>hold?[{type:'connection',record:paused}]:[]})
+  const started=await ask(w,'agent')
+  // The press answers only when the run is final or its wait has passed.
+  const pressed=w.press(started.waiting.handoff,'approve')
+  await idle()
+  hold=true
+  w.d.set('access.stateOf',()=>({state:'paused',code:'paused'}))
+  await w.start('app','notes.rename',{...change,content:'Another.'})
+  await idle()
+  assert.equal(aborted,true)
+  await pressed
+  const run=w.view.run(started.ids.run)
+  assert.equal(run.state,'blocked')
+  assert.equal(run.reason,'paused')
 })
