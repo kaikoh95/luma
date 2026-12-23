@@ -14,6 +14,10 @@ import {createReconcile} from '../hub/engine-reconcile.js'
 import {createControl} from '../hub/engine-control.js'
 import {createGate} from '../hub/engine-gate.js'
 import {createCards} from '../hub/engine-cards.js'
+import {randomUUID} from 'node:crypto'
+import {createWorld} from './simulator/world.js'
+import {forEngine} from './simulator/fixture-scripts.js'
+import {fixture} from './simulator/fixture.js'
 import {createStore} from './simulator/store.js'
 import {doubles, rows} from './simulator/doubles.js'
 
@@ -2658,4 +2662,209 @@ test('a connection that ended gets no result from a repeat of an entry',async()=
   assert.equal(after.problem,'ended')
   assert.deepEqual(after.data,[])
   assert.equal(after.ids.run,null)
+})
+
+// ------------------------------------------------------------------ a card of a bridge call, over the real parts
+// A connection's machine run whose provider reads a page over the bridge and reports 20 seconds later. The read
+// needs the owner's press. A scripted clock moves while a call is open.
+async function bridgeCard(){
+  const fx=structuredClone(forEngine('machine-run','agent'))
+  const events=forEngine('machine-run','app').provider[0].events
+  const at=events.findIndex(event=>event.type==='report')
+  events[at].afterMs=20000
+  events.splice(at,0,{type:'tool',afterMs:200,tool:'web_read',input:{address:'https://example.com/page',
+    key:'11111111-1111-4111-8111-111111111111'}})
+  fx.provider=[{...forEngine('machine-run','app').provider[0],events}]
+  for(const connection of fx.connections) if(!connection.scopes.some(scope=>scope.scope==='web:read'))
+    connection.scopes.push({scope:'web:read',targets:'any',providers:'none',universes:'none',automations:'none',actions:['web.read']})
+  const w=await createWorld({fixture:fx})
+  const {accounts,constellation,workspaces,machines}=fixture
+  const channel={via:'app',account:accounts[0],constellation,workspace:workspaces[0].id,machine:machines[0].id,deviceClass:'hub',
+    shares:0,label:null,handle:null,capability:null,peer:null,insideRun:false,proof:'os-prompt'}
+  const byAgent={...channel,via:'local',label:'atlas',peer:{pid:1,path:'/made/up'},proof:null}
+  const tick=async promise=>{
+    let done=false, value, failed
+    promise.then(v=>{ done=true; value=v },e=>{ done=true; failed=e })
+    for(let i=0;!done && i<4000;i++) await w.clock.advance(250)
+    if(failed) throw failed
+    assert.ok(done,'answered')
+    return value
+  }
+  const call=(entry,input,from=channel)=>tick(w.contract[entry]({channel:from,requester:w.stamp(from).requester,input,
+    signal:new AbortController().signal}))
+  const view=w.parts.journal.view
+  const later=async ms=>{ for(let i=0;i<ms/250;i++) await w.clock.advance(250) }
+  const {request}=fx
+  const started=await call('start',{action:request.action,input:request.input,key:randomUUID()},byAgent)
+  const press=async(id,decision)=>{
+    const handoff=view.handoff(id), card=JSON.parse(view.text(handoff.card).text)
+    return call('answer',{handoff:id,digest:handoff.digest,decision,choice:null,text:null,shown:(card.files??[]).map(f=>f.sha)})
+  }
+  // This press is answered when the launch ends, so it is not awaited.
+  press(started.waiting.handoff,'approve').catch(()=>{})
+  await later(3000)
+  const run=started.ids.run
+  const state=()=>{
+    const stored=view.run(run), launch=view.launch(stored.launches[0])
+    return {id:run,run:stored.state,steps:view.steps(run).map(step=>[step.action,step.state,step.reason]),places:view.running(null).length,
+      open:stored.operations.flatMap(o=>view.reservations(o)).length,settled:launch.settled?.receipt.outcome??null}
+  }
+  const [card]=view.waiting({})
+  assert.equal(card.step,1,'the card of the page read stands')
+  assert.equal(state().run,'running')
+  assert.equal(state().places,1)
+  return {w,view,card,state,press,later,call,operation:started.ids.operation}
+}
+// The provider goes on: the place is held until its launch is settled, and step 0 ends as it reported.
+async function providerEnds(t,own,read){
+  let now=t.state()
+  assert.deepEqual(now.steps,[['tasks.run','running',null],['web.read',...read]])
+  assert.equal(now.run,'running')
+  assert.equal(now.places,1)
+  assert.equal(now.settled,null)
+  await t.later(30000)
+  now=t.state()
+  assert.equal(now.settled,own)
+  assert.equal(now.steps[0][1],own)
+  assert.equal(now.places,0)
+  assert.equal(now.open,0)
+}
+
+test('a declined card of a bridge call ends its own step alone, and the run goes on to what its provider says',async()=>{
+  const t=await bridgeCard()
+  await t.press(t.card.id,'decline')
+  await t.later(1000)
+  await providerEnds(t,'reported',['denied','declined'])
+  assert.equal(t.state().run,'reported')
+})
+
+test('an expired card of a bridge call ends its own step alone',async()=>{
+  const t=await bridgeCard()
+  // The owner's card outlasts the provider: the clock jumps past it while the provider still has 17 seconds to say.
+  const jump=t.card.expires-t.w.clock.now()+1
+  await t.w.clock.advance(jump)
+  await t.later(1000)
+  const now=t.state()
+  assert.equal(now.steps[1][1],'blocked')
+  assert.equal(now.steps[1][2],'expired')
+  assert.equal(t.view.waiting({}).length,0)
+  await t.later(30000)
+  const end=t.state()
+  assert.equal(end.steps[0][1],end.settled)
+  assert.equal(end.run,end.settled)
+  assert.equal(end.places,0)
+  assert.equal(end.open,0)
+})
+
+test('a stop with a card of a bridge call standing gives the place back only when the launch is settled',async()=>{
+  const t=await bridgeCard()
+  await t.call('stop',{operation:t.operation})
+  assert.equal(t.view.waiting({}).length,0)
+  assert.equal(t.state().steps[1][1],'stopped')
+  await t.later(30000)
+  const end=t.state()
+  assert.ok(end.settled)
+  assert.equal(end.steps[0][1],end.settled)
+  assert.equal(end.places,0)
+  assert.equal(end.open,0)
+  // The simulator's provider confirms a stop inside the call, so the journal says which came first.
+  const entries=t.w.parts.journal.after(end.id,0)
+  const settledAt=entries.findIndex(e=>e.type==='launch.settled')
+  const stoppedAt=entries.findIndex(e=>e.type==='state' && e.of==='run' && e.to==='stopped')
+  assert.ok(settledAt>=0 && stoppedAt>=settledAt,entries.map(e=>e.type+(e.to?':'+e.of+'>'+e.to:'')).join(' '))
+})
+
+test("a card of a bridge call leaves a turn's own step running, however the owner answers it",async()=>{
+  for(const decision of ['approve','decline']){
+    const w=launching(()=>new Promise(()=>{}))
+    w.d.set('turns.run',async RUN=>{
+      await RUN.step({action:'tasks.run',input:task,callId:'use-1',place:0})
+      return answered()
+    })
+    const started=await ask(w,'agent',{wait:0})
+    w.press(started.waiting.handoff,'approve').catch(()=>{})
+    await idle()
+    const run=started.ids.run
+    const step=open(w).find(card=>card.run===run)
+    if(step) w.press(step.id,'approve').catch(()=>{})
+    await idle()
+    assert.equal(w.launches.length,1,decision)
+    const waiting=await w.engine.start({channel:{via:'bridge'},requester:contract.bridgeOf(agent,run,'synthetic'),
+      input:{action:'notes.rename',input:change,key:w.key(),wait:0}})
+    const states=()=>w.view.steps(run).map(s=>s.state)
+    assert.deepEqual(states(),['running','running','waiting'],decision)
+    assert.equal(w.view.run(run).state,'running',decision)
+    w.press(waiting.waiting.handoff,decision).catch(()=>{})
+    await idle()
+    assert.deepEqual(states(),['running','running',decision==='approve'?'done':'denied'],decision)
+    assert.equal(w.view.run(run).state,'running',decision)
+  }
+})
+
+test('a bridge call of a run that an owner surface opened takes the lane of the owner',async()=>{
+  for(const [as,parent,lane] of [['app',app,'owner'],['agent',agent,'usual']]){
+    const lanes=[]
+    const w=world({lanes})
+    w.d.set('machine.dispatch',()=>new Promise(()=>{}))
+    const started=await w.start(as,'tasks.run',task,{wait:0})
+    if(as==='agent') w.press(started.waiting.handoff,'approve').catch(()=>{})
+    await idle()
+    lanes.length=0
+    await w.engine.start({channel:{via:'bridge'},requester:contract.bridgeOf(parent,started.ids.run,'synthetic'),
+      input:{action:'notes.read',input:{note:noteId},key:null,wait:0}})
+    assert.equal(lanes[0],lane,as)
+  }
+})
+
+test('a withdraw of a bridge call that waits takes back its own step alone',async()=>{
+  const w=await providing('agent')
+  const waiting=await w.call('notes.rename',change)
+  await w.engine.withdraw({channel:channels.app,requester:app,input:{operation:waiting.ids.operation}})
+  await idle()
+  assert.deepEqual(w.view.steps(w.run).map(s=>s.state),['running','stopped'])
+  assert.equal(w.view.run(w.run).state,'running')
+  assert.equal(open(w).length,0)
+  assert.equal(closes(w).length,0)
+})
+
+test('a launch that ends while the card of a bridge call is open leaves the run open for it',async()=>{
+  let finish
+  const said=new Promise(resolve=>{ finish=resolve })
+  const w=launching(async(world,RUN,LAUNCH)=>{ await said; return reporting(world,RUN,LAUNCH) })
+  const started=await w.start('agent','tasks.run',task,{wait:0})
+  w.press(started.waiting.handoff,'approve').catch(()=>{})
+  await idle()
+  const run=started.ids.run
+  const waiting=await w.engine.start({channel:{via:'bridge'},requester:contract.bridgeOf(agent,run,'synthetic'),
+    input:{action:'notes.rename',input:change,key:w.key(),wait:0}})
+  finish()
+  await idle()
+  assert.deepEqual(w.view.steps(run).map(s=>s.state),['reported','waiting'])
+  assert.equal(w.view.run(run).state,'waiting')
+  assert.equal(w.view.running(null).length,1)
+  await w.press(waiting.waiting.handoff,'approve')
+  await idle()
+  assert.equal(w.note().revision,2)
+  assert.equal(w.view.run(run).state,'reported')
+  assert.equal(w.view.running(null).length,0)
+})
+
+test('a hold on a connection blocks the step of its bridge call alone',async()=>{
+  let hold=false
+  const w=world({extra:()=>hold?[{type:'connection',record:heldRecord}]:[]})
+  // The stand-in's closeOf closes nothing: the real one says which cards a connection has open.
+  const handoffs=createHandoffs({clock:w.d.ports.clock,access:w.d.parts.access,presence:w.d.ports.presence,newId:w.d.ports.newId})
+  w.d.set('handoffs.closeOf',(view,id)=>handoffs.closeOf(view,id))
+  w.d.set('machine.dispatch',()=>new Promise(()=>{}))
+  const started=await w.start('agent','tasks.run',task,{wait:0})
+  w.press(started.waiting.handoff,'approve').catch(()=>{})
+  await idle()
+  const run=started.ids.run
+  await w.engine.start({channel:{via:'bridge'},requester:contract.bridgeOf(agent,run,'synthetic'),
+    input:{action:'notes.rename',input:change,key:w.key(),wait:0}})
+  hold=true
+  await w.start('app','notes.read',{note:noteId},{key:null})
+  assert.deepEqual(w.view.steps(run).map(s=>[s.state,s.reason]),[['running',null],['blocked','paused']])
+  assert.equal(w.view.run(run).state,'running')
+  assert.equal(open(w).length,0)
 })

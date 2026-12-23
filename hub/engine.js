@@ -135,7 +135,7 @@ export function createEngine({ports,parts}){
       const steps=stepsOf(run)
       let to=whole(steps)
       if((to==='done' || to==='reported') && runOf(run).asked.some(index=>!steps.some(s=>s.index===index))) to='running'
-      const clean=to==='done' || to==='running' || to==='waiting'
+      const clean=to==='done' || to==='reported' || to==='running' || to==='waiting'
       moveRun(run,to,clean?null:reason??steps.find(s=>s.required && s.state===to)?.reason??null)
       return to
     }
@@ -266,6 +266,17 @@ export function createEngine({ports,parts}){
     if(!going(own) && !steps.some(s=>s.required && going(s)))
       close(at,w,stored.run,{reason:own.state==='unknown'?'unknown_outcome':reason})
   }
+  // A BRIDGE CALL's card stands beside a provider that goes on: answered, expired or closed, it ends or resumes
+  // its own step alone, and the run follows whole(steps).
+  const ofBridge=(at,handoff)=>handoff.class!=='save' && handoff.class!=='provider-prompt'
+    && at.operation(handoff.operation)?.origin==='bridge'
+  function resumeCard(w,handoff){
+    w.move(handoff.run,handoff.step,'running')
+    w.roll(handoff.run)
+  }
+  function endCard(at,w,handoff,state,reason){
+    if(w.stepsOf(handoff.run).find(s=>s.index===handoff.step)?.state==='waiting') end(at,w,handoff.operation,state,reason)
+  }
   // A step that ends without its effect: refused, stopped or unreachable.
   function end(at,w,operation,state,reason){
     const stored=at.operation(operation)
@@ -348,7 +359,15 @@ export function createEngine({ports,parts}){
       const prompts=new Set(entries.filter(e=>at.handoff(e.handoff)?.class==='provider-prompt').map(e=>e.run))
       w.add(entries)
       w.held.set(record.id,codeOfHold(record))
+      const alone=new Set()
+      for(const entry of entries){
+        const gone=at.handoff(entry.handoff)
+        if(!gone || !ofBridge(at,gone)) continue
+        alone.add(gone.run)
+        endCard(at,w,gone,'blocked',codeOfHold(record))
+      }
       for(const run of closing.runs){
+        if(alone.has(run)) continue
         if(prompts.has(run)) resume(w,run)
         else if(w.runOf(run).state==='waiting') endWaiting(at,w,run,'blocked',codeOfHold(record))
       }
@@ -387,7 +406,15 @@ export function createEngine({ports,parts}){
         if(gone?.class!=='save') continue
         closeDraft(w,gone,'expired')
       }
-      for(const run of runs) if(w.runOf(run).state==='waiting') endWaiting(at,w,run,'blocked','expired')
+      // A bridge step's card does not take its run with it.
+      const alone=new Set()
+      for(const entry of entries){
+        const gone=at.handoff(entry.handoff)
+        if(!gone || !ofBridge(at,gone)) continue
+        alone.add(gone.run)
+        endCard(at,w,gone,'blocked','expired')
+      }
+      for(const run of runs) if(!alone.has(run) && w.runOf(run).state==='waiting') endWaiting(at,w,run,'blocked','expired')
     })
     arm()
   }
@@ -821,7 +848,7 @@ export function createEngine({ports,parts}){
   }
 
   // An admitted step of a run that is there already, with its press where it needs one.
-  function opened(at,w,checked,row,input,run,index){
+  function opened(at,w,checked,row,input,run,index,{bridge=false}={}){
     const operation=checked.operation
     w.add(checked.entries,{run,step:index,operation})
     w.changes.push(...checked.changes)
@@ -830,8 +857,10 @@ export function createEngine({ports,parts}){
     if(checked.needs==='none') return {operation}
     if(checked.raise) raise(at,w,{run,step:index,operation},checked.raise)
     w.move(run,index,'waiting')
-    if(at.run(run).kind==='turn') w.move(run,0,'waiting')
-    w.moveRun(run,'waiting')
+    // The turn's own step waits for its own steps. A bridge call comes from a provider that goes on.
+    if(at.run(run).kind==='turn' && !bridge) w.move(run,0,'waiting')
+    if(w.stepsOf(run).some(step=>step.index!==index && step.required && step.state==='running')) w.roll(run)
+    else w.moveRun(run,'waiting')
     return {operation,waits:true}
   }
 
@@ -1277,7 +1306,7 @@ export function createEngine({ports,parts}){
         w.add(checked.entries,{run})
         return {answer:readStep(at,w,checked,row,input,by,run,index)}
       }
-      return opened(at,w,checked,row,input,run,index)
+      return opened(at,w,checked,row,input,run,index,{bridge:true})
     },{flush:false})
     if(made.answer) return made.answer
     if(made.repeat) return held(made.repeat,by,wait,signal,{repeatedAt:made.at})
@@ -1436,7 +1465,8 @@ export function createEngine({ports,parts}){
       const made=handoffs.withdraw(at,id,'replaced')
       w.add([...checked.entries,...made.entries],where)
       w.changes.push(...checked.changes,...made.changes??[])
-      resume(w,handoff.run)
+      if(ofBridge(at,handoff)) resumeCard(w,handoff)
+      else resume(w,handoff.run)
       return {goes:handoff.operation,shows:handoff.operation}
     }
     if(!no && !prompt && !person && handoff.class!=='save'){
@@ -1459,7 +1489,8 @@ export function createEngine({ports,parts}){
       return {goes:commit,shows:commit}
     }
     if(no && !prompt){
-      endWaiting(at,w,handoff.run,'denied','declined')
+      if(ofBridge(at,handoff)) endCard(at,w,handoff,'denied','declined')
+      else endWaiting(at,w,handoff.run,'denied','declined')
       decline(at,w,handoff)
       return {shows:handoff.operation}
     }
@@ -1473,7 +1504,9 @@ export function createEngine({ports,parts}){
       const run=at.run(handoff.run)
       return {goes:run.operation,shows:run.operation}
     }
-    resume(w,handoff.run)
+    // A card beside a bridge call, or of one, moves its own step alone.
+    if(prompt || ofBridge(at,handoff)) resumeCard(w,handoff)
+    else resume(w,handoff.run)
     return {goes:prompt?null:handoff.operation,shows:handoff.operation}
   }
 
@@ -1583,7 +1616,11 @@ export function createEngine({ports,parts}){
   }
   const onItsDraft=(at,stored)=>!fromConnection(stored.requester) && at.waiting({run:stored.run}).some(h=>h.class==='save')
   const withdraw=args=>controlled('withdraw','withdraw',args,(at,w,stored,answer)=>{
-    if(answer.state==='stopped') takeBack(at,w,stored,answer.entries.filter(e=>e.type==='draft.closed').map(e=>e.draft))
+    if(answer.state!=='stopped') return
+    const closed=answer.entries.filter(e=>e.type==='draft.closed').map(e=>e.draft)
+    // A bridge call is taken back alone: its provider goes on.
+    if(stored.origin==='bridge' && !closed.length) end(at,w,stored.operation,'stopped',null)
+    else takeBack(at,w,stored,closed)
   })
   const stop=args=>other('stop',args,(at,w,stored)=>{
     const {run}=stored, running=at.run(run)
@@ -1591,13 +1628,19 @@ export function createEngine({ports,parts}){
     const mine={run,step:stored.step,operation:stored.operation}
     for(const id of [run,...running.children])
       if(id===run || ['running','waiting'].includes(at.run(id).state)) w.add([{type:'stop.asked',by:refOf(args.requester)}],{run:id})
-    const cards=at.waiting({run})
+    // The card of a bridge call closes with its step. The run ends when its launch is settled, and not before.
+    for(const handoff of at.waiting({run}).filter(h=>ofBridge(at,h))){
+      w.add([{type:'handoff.closed',handoff:handoff.id,how:'stopped'}],{...mine,step:handoff.step})
+      endCard(at,w,handoff,'stopped',null)
+    }
+    const cards=at.waiting({run}).filter(h=>!ofBridge(at,h))
     const prompt=cards.find(h=>h.class==='provider-prompt')
-    if(running.state==='waiting' && prompt){
+    const state=w.runOf(run).state
+    if(state==='waiting' && prompt){
       w.add([{type:'handoff.closed',handoff:prompt.id,how:'stopped'}],mine)
       resume(w,run)
     }
-    else if(running.state==='waiting' || (running.state==='blocked' && onItsDraft(at,stored))){
+    else if(state==='waiting' || (state==='blocked' && onItsDraft(at,stored))){
       for(const handoff of cards){
         // The card of a connection's draft stays with the draft.
         if(handoff.class==='save' && fromConnection(at.draft(draftIdOf(handoff.operation)).requester)) continue
@@ -1605,8 +1648,8 @@ export function createEngine({ports,parts}){
       }
       takeBack(at,w,stored)
     }
-    else if(running.state==='blocked' && !running.reason) endWaiting(at,w,run,'stopped',null)
-    else if(running.state==='running' && running.launches.length){
+    else if(state==='blocked' && !running.reason) endWaiting(at,w,run,'stopped',null)
+    else if(state==='running' && running.launches.length){
       // A workflow's own operation has no launch: the open one is that of its running step.
       const open=running.launches.map(id=>at.launch(id)).findLast(launch=>!launch.settled && !launch.withdrawn)
       const operation=open?.operation??stored.operation
