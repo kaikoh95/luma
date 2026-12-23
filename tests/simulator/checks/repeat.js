@@ -34,9 +34,7 @@ export const checks={}
   async function setup({world,surfaces,assert},name='draft-edit'){
     const w=await world({fixture:forEngine(name,'agent')})
     assert.deepEqual(w.open(),[])
-    // the channel override is for the known fault of surfaces.js (deviceClass), until its mend is merged
-    const bot=surfaces.agent({contract:w.contract,stamp:w.stamp,toolCall:w.toolCall,clock:w.clock,label:'atlas',
-      channel:{deviceClass:'hub'}},{codec:w.parts.codec,launcher:w.parts.launcher,channel:w.parts.channel})
+    const bot=surfaces.agent({contract:w.contract,stamp:w.stamp,toolCall:w.toolCall,clock:w.clock,label:'atlas'},{codec:w.parts.codec,launcher:w.parts.launcher,channel:w.parts.channel})
     return {w,bot,view:()=>w.parts.journal.view}
   }
 
@@ -416,7 +414,7 @@ export const checks={}
       row('launcher-hub','start',2,'drop-request'),row('launcher-hub','start',3,'drop-reply')]
     let arrived=0
     const toolCall=call=>{ if(call.tool==='tasks_run') arrived++; return w.toolCall(call) }
-    const agent=surfaces.agent({...w,toolCall,faults,label:'atlas',channel:{deviceClass:'hub'}},
+    const agent=surfaces.agent({...w,toolCall,faults,label:'atlas'},
       {codec,launcher,channel:messages})
     const app=surfaces.app(w)
     const firstAt=w.clock.now()
@@ -830,7 +828,7 @@ export const checks={}
   function doorsOf({world,surfaces},built){
     const {contract,stamp,toolCall,clock}=world
     const deps={contract,stamp,toolCall,clock}
-    const agent=label=>surfaces.agent({...deps,label,channel:{deviceClass:'hub'}})
+    const agent=label=>surfaces.agent({...deps,label})
     return {app:surfaces.app(deps),agent,
       tool(label,name,input){
         const channel={via:'local',account:built.accounts[0],constellation:built.constellation,
@@ -1271,7 +1269,7 @@ export const checks={}
     'the owner is next in line at the journal (appends of the flood that went first): unloaded greeting '+unloaded+
     ' appends, under flood '+JSON.stringify({greeting:greeting.ahead,greetingReply:reply.ahead,stop:stop.ahead,press:answer.ahead,
       progressAnsweredAfter:progress.answeredAfter,floodAppends:progress.appends}))
-    const rows=world.parts.activity.list(world.parts.journal.view,{kind:'owner'}).filter(row=>row.connection==='none')
+    const rows=world.parts.activity.list(world.parts.journal.view,world.stamp(channel(built,'app')).requester).filter(row=>row.connection==='none' && row.action==='none')
     assert.equal(rows.length,1,'traffic with no connection is one counted row a day')
     assert.equal(rows[0].count>=50,true,'the row counts the refused traffic')
   }
