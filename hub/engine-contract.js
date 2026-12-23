@@ -78,8 +78,13 @@ export const nextSentences=freeze({
   reported:'The provider reported this. Luma did not check it.',
   paused:'This run is paused. Continue {operation} to go on.',
   draft:'The draft is not saved. Save it with notes_save, or let the owner decide.',
-  undo:'This was saved. The owner can undo it in Luma.'
+  undo:'This was saved. The owner can undo it in Luma.',
+  noteDraft:'Luma does not save device notes for an agent. Write the note with notes_draft.'
 });
+// Who acts on each of them.
+const SAYS={waiting:'owner',save:'owner',question:'owner',running:'luma',reported:'nobody',paused:'owner',draft:'agent',undo:'owner',noteDraft:'agent'};
+// The title of a step that waits for a person's answer, on its card and in a result. A workflow's own word stays in data.
+export const personTitle='Your answer is needed';
 
 export const moves=freeze({
   running:states.filter(state=>state!=='running'),
@@ -236,11 +241,14 @@ export function result(parts){
   return freeze(structuredClone({v:contractVersion,...fields}));
 }
 
-export function refusal(problem,{ids={},data=[]}={}){
+export function refusal(problem,{ids={},data=[],say}={}){
   need(typeof problem==='string' && own(codes,problem),'code');
   const state=problem==='budget_reached'?'blocked':['machine_offline','coordinator_offline'].includes(problem)?'unavailable':'denied';
   const made={operation:null,chat:null,receipt:null,cursor:null,omitted:0,...ids,run:null};
-  const {sentence,who,retry}=codes[problem];
+  need(say===undefined || own(nextSentences,say),'say');
+  const {retry}=codes[problem];
+  const sentence=say===undefined?codes[problem].sentence:nextSentences[say];
+  const who=say===undefined?codes[problem].who:SAYS[say];
   return result({state,proof:null,ids:made,steps:[],waiting:null,problem,next:{who,say:sentence,retry,ids:made.operation?[made.operation]:[]},repeated:null,error:true,data});
 }
 
@@ -293,6 +301,19 @@ function page(data){
   let count=shown.length;
   while(!fits(shown.slice(0,count))) count--;
   return {data:shown.slice(0,count),omitted:data.length-count};
+}
+
+// The titles that a workflow gives its own steps are its author's words, so they stand in data. The steps of the
+// definition keep their positions as step numbers.
+function workflowSteps(view,run,steps){
+  const {id,revision,digest,steps:textId}=run.automation;
+  const definition=parsed(view,textId);
+  if(!definition) return [];
+  const {author}=view.text(textId);
+  return steps.filter(step=>definition[step.index]?.title).map(step=>({
+    ...item('step',author,step.at,{index:step.index,title:definition[step.index].title},{kind:'automation',id,revision,sha:digest}),
+    restrictedTo:run.restrictedTo
+  }));
 }
 
 export function resultOf(view,operation,{includeText=true}={}){
@@ -381,11 +402,12 @@ export function resultOf(view,operation,{includeText=true}={}){
       data.push(item('draft',draft.author,view.operation(id).at,{note:draft.target.id,base:draft.base,patchDigest:draft.patchDigest,expires:draft.expires},
         {kind:'draft',id:draft.draft,revision:null,sha:draft.patchDigest}));
     }
+    if(!single && run.kind==='workflow' && run.automation) data.push(...workflowSteps(view,run,all));
   }
   if(!includeText) data=data.map(entry=>({...entry,value:null}));
   const paged=page(data);
 
-  const shown=steps.map(step=>({index:step.index,action:step.action,title:step.title,state:step.state,proof:step.receipt?.proof??null,receipt:step.receipt?.id??null,problem:problemOf(step.reason),required:step.required}));
+  const shown=steps.map(step=>({index:step.index,action:step.action,title:step.action==='person.step'?personTitle:step.title,state:step.state,proof:step.receipt?.proof??null,receipt:step.receipt?.id??null,problem:problemOf(step.reason),required:step.required}));
   // An error: it failed, or it has a problem and nothing ran.
   const error=state==='failed' || (problem!==null && ['denied','unavailable','stopped'].includes(state) && !steps.some(step=>step.receipt));
   return result({state,proof:receipt?.proof??null,ids:{operation,run:op.run,chat:run.chat??null,receipt:receipt?.id??null,cursor:null,omitted:paged.omitted},steps:shown,waiting,problem,next,repeated:null,error,data:paged.data});
