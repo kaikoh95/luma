@@ -1,6 +1,6 @@
 // The run owner (Contract O): the one place that calls the parts. It imports no part, only the words of the engine
 // and its identities. Everything it must remember goes through the journal, so a restart reads it back.
-import {asks, actorKey, contractVersion, fromConnection, limits, nextSentences, refusal, requesterOf, result, resultOf, whole} from './engine-contract.js'
+import {asks, actorKey, contractVersion, fromConnection, limits, nextSentences, personTitle, refusal, requesterOf, result, resultOf, whole} from './engine-contract.js'
 import {canonical, keyed, operationId, sha} from './engine-identity.js'
 
 // Why a driver may write no more: a stop, a pause, a hold on its connection, a new epoch or a refusal of the gate.
@@ -836,13 +836,14 @@ export function createEngine({ports,parts}){
   }
 
   // Steps 2 to 6 for a step of a run: admit, then do it, unless it has to wait for a person.
-  async function runStep(owner,{action,input,callId=null,place=0,index:given}){
+  async function runStep(owner,{action,input,callId=null,place=0,review:outside=false,index:given}){
     const stored=view.operation(owner), run=stored.run, by=requesterFor(stored)
     const row=registry.action(action)
     const made=await append(by,(at,w)=>{
       halt(at,run,stored,null,by)
       const index=given??freeStep(at,w,run), bound=sizeOf(at,row,action,input)
-      const checked=gate.check(at,callOf({requester:by,action,input,fresh:newId('op_'),run,
+      // review: the turn read text from outside, so this step waits for the owner whatever the run does.
+      const checked=gate.check(at,callOf({requester:by,action,input,fresh:newId('op_'),run,review:outside,
         origin:['step',run,index,callId??'none',place],ask:bound && {...bound,runs:0}}))
       if(!checked.ok){ w.add(checked.entries,{run}); return {answer:refusalOf(checked)} }
       if(checked.repeat) return {operation:checked.repeat,waits:true}
@@ -1147,7 +1148,7 @@ export function createEngine({ports,parts}){
     return append(by,(at,w)=>{
       halt(at,run,stored,null,by)
       const where={run,step:index,operation}
-      w.add([{type:'step.opened',index,action:'person.step',title,required:true,machine:null,provider:null,inputRevision:null}],where)
+      w.add([{type:'step.opened',index,action:'person.step',title:personTitle,required:true,machine:null,provider:null,inputRevision:null}],where)
       const expires=clock.now()+limits.cardMs
       const made=parts.cards.card(at,{class:'question',action:null,target:stored.target,input:null,requester:by,launch:null,
         prompt:{id:'step-'+index,text:title+'\n'+text,choices:[]},candidates:[],references:[],chat:at.run(run).chat,expires})
@@ -1191,10 +1192,17 @@ export function createEngine({ports,parts}){
   }
 
   // ------------------------------------------------------------------ a typed read
+  // Contract M, MACHINES: the machines a grant names are read from the machine part, every other row from the products.
+  function readItems(at,checked,row,input,by){
+    if(row.family==='machines_inspect')
+      return parts.machine.inspect(at,{action:row.id,input,requester:by,rights:checked.rights,via:checked.admission.via})
+    return products.read(at,{action:row.id,input,target:checked.target,requester:by,choice:null,
+      allowed:item=>isolation.mayRead(at,by,item,[])===true})
+  }
+
   function readNow(at,w,checked,row,input,by){
     const operation=checked.operation
-    const read=products.read(at,{action:row.id,input,target:checked.target,requester:by,choice:null,
-      allowed:item=>isolation.mayRead(at,by,item,[])===true})
+    const read=readItems(at,checked,row,input,by)
     if(!read.ok) return refusalOf(read)
     const source=read.data[0]?.source
     const receipt={v:contractVersion,id:newId('rcpt_'),operation,action:row.id,version:row.version,target:checked.target,
@@ -1213,8 +1221,7 @@ export function createEngine({ports,parts}){
 
   // A read step: one unflushed append with its receipt. It is not required and takes no reservation.
   function readStep(at,w,checked,row,input,by,run,index){
-    const read=products.read(at,{action:row.id,input,target:checked.target,requester:by,choice:null,
-      allowed:item=>isolation.mayRead(at,by,item,[])===true})
+    const read=readItems(at,checked,row,input,by)
     if(!read.ok) return refusal(read.code)
     const source=read.data[0]?.source
     const receipt={v:contractVersion,id:newId('rcpt_'),operation:checked.operation,action:row.id,version:row.version,
@@ -1234,7 +1241,7 @@ export function createEngine({ports,parts}){
     const data=checked.candidates?.length?checked.candidates
       :checked.at?[{kind:'field',author:{kind:'luma',id:'none',label:'none'},at:clock.now(),value:checked.at,source:null,
         restrictedTo:'none',partial:false,omitted:0,sources:[]}]:[]
-    return refusal(checked.code,{ids:{operation:checked.operation??null},data})
+    return refusal(checked.code,{ids:{operation:checked.operation??null},data,...checked.say && {say:checked.say}})
   }
 
   function compiled(at,input){
@@ -1569,6 +1576,11 @@ export function createEngine({ports,parts}){
     if(!answer.ok) return {answer:refusal(answer.code,{ids:{operation:stored.operation}})}
     w.add([...place,...answer.entries],{run,step:stored.step,operation:stored.operation})
     w.changes.push(...answer.changes)
+    const own=fromConnection(by) && connectionOf(by)
+    if(own && at.connection(own)?.holds.some(h=>h.kind==='pause' && h.by==='connection')){
+      const change=access.change(at,{op:'resume',id:own,record:null,by:'connection',reason:null,confirmed:null})
+      if(change.ok) w.add(change.entries)
+    }
     if(running.state!=='blocked' || running.reason) return {}
     resume(w,run,'blocked')
     return {after:answer.start?()=>goOn(answer.start):null}
