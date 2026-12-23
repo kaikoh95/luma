@@ -34,7 +34,13 @@ const stepOpened=(index,row,target,input,required=true)=>({type:'step.opened',in
   machine:input.machine??null,provider:input.provider??null,inputRevision:target.revision??null})
 
 // The bound that is handed to the gate, filled as if no press were needed (Contract N).
-function askFor(row,input){
+function askFor(row,input,flow){
+  // A workflow is sized by its machine steps, however it was started.
+  if(flow){
+    const machineSteps=flow.steps?.filter(s=>s.action==='tasks.run' || s.kind==='step').length??0
+    return {...asks.workflow,...Object.fromEntries(['dispatches','calls','wallMs','outputBytes']
+      .map(name=>[name,asks.workflow[name]*machineSteps]))}
+  }
   if(!row) return asks.command
   if(isTypedRead(row)) return null
   if(row.id==='luma.ask') return input.local_only?{...asks.words,localMs:limits.localOnly.askMs}:asks.words
@@ -147,7 +153,12 @@ export function createEngine({ports,parts}){
   }
 
   // One transaction. What fn returns is the answer, and what it put into the writer is appended.
-  async function append(by,fn,{flush=true,lane='usual'}={}){
+  // The owner's surfaces, and runs they asked for, go ahead. A connection and its runs never do, their stop included.
+  function laneOf(by){
+    const asked=by.kind==='run'?view.run(by.id)?.requester:null
+    return ownerSurface(by) || (asked && (asked.kind==='coordinator' || asked.kind==='web') && asked.origin==='none')?'owner':'usual'
+  }
+  async function append(by,fn,{flush=true}={}){
     if(closed) throw new Halted('unavailable','coordinator_offline')
     seeEpoch()
     let ended=[], held=new Map()
@@ -162,7 +173,7 @@ export function createEngine({ports,parts}){
       held=w.held
       raised=w.entries.some(entry=>entry.type==='handoff.raised')
       return {entries:w.entries,changes:w.changes,value:answer}
-    },{flush,lane})
+    },{flush,lane:laneOf(by)})
     // The bridge of a held connection closes after the append that says so, that of a run after its last.
     for(const [connection,state] of held){
       for(const [run,controller] of signals) if(connectionOf(view.run(run).requester)===connection) controller.abort()
@@ -176,7 +187,6 @@ export function createEngine({ports,parts}){
     if(raised) arm()
     return value
   }
-  const laneOf=(by,channel)=>!fromConnection(by) && (channel?.via==='app' || channel?.via==='portal')?'owner':'usual'
   const requesterFor=operation=>requesterOf({requester:operation.requester,workspace:operation.workspace},operation.admission)
   const inputOf=operation=>JSON.parse(view.text(operation.input).text)
 
@@ -828,12 +838,12 @@ export function createEngine({ports,parts}){
     const row=registry.action(action)
     const made=await append(by,(at,w)=>{
       halt(at,run,stored,null,by)
-      const index=given??freeStep(at,w,run), bound=askFor(row,input)
+      const index=given??freeStep(at,w,run), bound=sizeOf(at,row,action,input)
       const checked=gate.check(at,callOf({requester:by,action,input,fresh:newId('op_'),run,
         origin:['step',run,index,callId??'none',place],ask:bound && {...bound,runs:0}}))
       if(!checked.ok){ w.add(checked.entries,{run}); return {answer:refusalOf(checked)} }
       if(checked.repeat) return {operation:checked.repeat,waits:true}
-      if(isTypedRead(row) && checked.needs!=='choice') return {answer:readStep(at,w,checked,row,input,by,run,index)}
+      if(isTypedRead(row) && checked.needs==='none') return {answer:readStep(at,w,checked,row,input,by,run,index)}
       return opened(at,w,checked,row,input,run,index)
     },{flush:false})
     if(made.answer) return made.answer
@@ -1231,6 +1241,10 @@ export function createEngine({ports,parts}){
     return made.refused?{at:made.at}:made
   }
 
+  // A workflow is compiled before the gate, for the number of steps in the ask.
+  const flowOf=(at,action,input)=>action==='automations.run'?compiled(at,input):null
+  const sizeOf=(at,row,action,input)=>askFor(row,input,flowOf(at,action,input))
+
   // A BRIDGE CALL is a step of the run its provider is inside (Contract M). The run is judged by arrival.
   const openLaunch=(at,run)=>at.run(run)?.launches.findLast(id=>{
     const launch=at.launch(id)
@@ -1246,7 +1260,7 @@ export function createEngine({ports,parts}){
       }
       const launch=openLaunch(at,run)
       if(!launch) return closedOff('not_connected')
-      const bound=askFor(row,input)
+      const bound=sizeOf(at,row,action,input)
       const checked=gate.check(at,callOf({point:'arrive',channel,requester:by,action,input,key,fresh:newId('op_'),separateFrom,
         chat:input.chat??null,base,deadline,minted,review,run,origin:['bridge',run,launch,key],ask:bound && {...bound,runs:0}}))
       if(!checked.ok){ w.add(checked.entries,{run}); return {answer:refusalOf(checked)} }
@@ -1256,7 +1270,7 @@ export function createEngine({ports,parts}){
         return closedOff(error.code??(error.state==='stopped'?'not_connected':'paused'))
       }
       const index=freeStep(at,w,run)
-      if(isTypedRead(row) && checked.needs!=='choice'){
+      if(isTypedRead(row) && checked.needs==='none'){
         w.add(checked.entries,{run})
         return {answer:readStep(at,w,checked,row,input,by,run,index)}
       }
@@ -1275,16 +1289,13 @@ export function createEngine({ports,parts}){
     const row=registry.action(action)
     const made=await append(by,(at,w)=>{
       const run=newId('run_'), fresh=newId('op_')
-      // A workflow is compiled before the gate, for the number of steps in the ask.
-      const flow=action==='automations.run'?compiled(at,input):null
-      const machineSteps=flow?.steps?.filter(s=>s.action==='tasks.run' || s.kind==='step').length??0
-      const bound=flow?{...asks.workflow,...Object.fromEntries(['dispatches','calls','wallMs','outputBytes']
-        .map(name=>[name,asks.workflow[name]*machineSteps]))}:askFor(row,input)
+      const flow=flowOf(at,action,input)
+      const bound=askFor(row,input,flow)
       const checked=gate.check(at,callOf({channel,requester:by,action,input,key,fresh,separateFrom,chat:input.chat??null,base,
         deadline,minted,review,run,ask:bound}))
       if(!checked.ok){ w.add(checked.entries); return {answer:refusalOf(checked)} }
       if(checked.repeat){ w.add(checked.entries); return {repeat:checked.repeat,at:checked.at} }
-      if(isTypedRead(row) && checked.needs!=='choice') return {answer:(w.add(checked.entries),readNow(at,w,checked,row,input,by))}
+      if(isTypedRead(row) && checked.needs==='none') return {answer:(w.add(checked.entries),readNow(at,w,checked,row,input,by))}
       const operation=checked.operation
       // A definition that does not compile is judged after the gate.
       if(flow && !flow.steps){ return {answer:refusalOf({code:'invalid_input',at:flow.at?.join(',')??'automation'})} }
@@ -1314,7 +1325,7 @@ export function createEngine({ports,parts}){
       }
       if(first) w.add(first.entries,{run,step:0,operation})
       return {operation,call:first?.call}
-    },{lane:laneOf(by,channel),flush:false})
+    },{flush:false})
     if(made.answer) return made.answer
     if(made.repeat) return held(made.repeat,by,wait,signal,{repeatedAt:made.at})
     if(made.call) firstCalls.set(made.operation,made.call)
@@ -1464,7 +1475,7 @@ export function createEngine({ports,parts}){
   }
 
   async function answer({channel=null,requester:by,input,signal}){
-    const made=await append(by,(at,w)=>press(at,w,{channel,by,input}),{lane:laneOf(by,channel)})
+    const made=await append(by,(at,w)=>press(at,w,{channel,by,input}))
     if(made.answer) return made.answer
     // A repeat of a press is held like the first.
     if(made.repeat) return held(made.repeat,by,undefined,signal,{repeatedAt:made.at,point:'held',entry:'answer'})
@@ -1484,7 +1495,7 @@ export function createEngine({ports,parts}){
     const own=at.operation(at.run(stored.run).operation)
     return fromConnection(own.requester)?stored:own
   }
-  async function other(entry,{channel=null,requester:by,input},act,lane=laneOf(by,channel)){
+  async function other(entry,{channel=null,requester:by,input},act){
     const {operation}=input
     const made=await append(by,(at,w)=>{
       const stored=at.operation(operation)
@@ -1494,7 +1505,7 @@ export function createEngine({ports,parts}){
       if(!checked.ok) return {answer:refusalOf(checked)}
       if(!stored) return {answer:refusal('not_found')}
       return act(at,w,ENDS.includes(entry)?ofRun(at,stored):stored,checked)??{}
-    },{lane})
+    })
     if(made.answer) return made.answer
     // Not named then: a transaction answers through a promise.
     // Only what is stored ends a signal.
@@ -1512,7 +1523,12 @@ export function createEngine({ports,parts}){
     return apply?.(at,w,stored,answer)
   })
 
-  const steer=args=>controlled('steer','steer',args)
+  // A steer that is taken is one row of the owner's activity, under the one who steered. A repeat takes nothing.
+  const steer=args=>controlled('steer','steer',args,(at,w,stored,answer)=>{
+    if(!answer.entries.length) return
+    w.add(activity.effect({connection:connectionOf(args.requester),action:'luma.steer',target:stored.run,state:'done',
+      receipt:'none',route:routeOf(args.channel?.via),count:1,address:null}).entries)
+  })
   const pause=args=>controlled('pause','pause',args,(at,w,stored)=>{
     if(at.run(stored.run).state==='running' && !w.stepsOf(stored.run).some(s=>['running','waiting'].includes(s.state)))
       w.moveRun(stored.run,'blocked')
@@ -1593,7 +1609,7 @@ export function createEngine({ports,parts}){
       return {abort,after:()=>closed?null:parts.machine.stop(handle(operation),operation)}
     }
     return {abort}
-  },'owner')
+  })
   const reconcile=args=>other('reconcile',args,(at,w,stored)=>({after:async()=>{
     // A run with a driver here is left alone. Else each operation that may have run is asked once, the steps of
     // a run that stand at unknown included.

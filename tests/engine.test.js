@@ -13,7 +13,6 @@ import {createHandoffs} from '../hub/engine-handoffs.js'
 import {createReconcile} from '../hub/engine-reconcile.js'
 import {createControl} from '../hub/engine-control.js'
 import {createGate} from '../hub/engine-gate.js'
-import {createHandoffs} from '../hub/engine-handoffs.js'
 import {createCards} from '../hub/engine-cards.js'
 import {createStore} from './simulator/store.js'
 import {doubles, rows} from './simulator/doubles.js'
@@ -49,7 +48,9 @@ const testRows=[...rows,
   extraRow('automations.run',{title:'Run a workflow',line:'Runs a saved workflow.',effect:'execute',scope:'automation:run',
     target:'automation',input:{automation:text},review:{connection:'press',owner:'none'}}),
   extraRow('luma.stop',{title:'Stop',line:'Stops a run.',effect:'execute',scope:'status',target:'run',retry:'natural',
-    input:{operation:text},review:{connection:'none',owner:'none'}})]
+      input:{operation:text},review:{connection:'none',owner:'none'}}),
+  ...['browser.read','beam.read','desktop.inspect'].map(id=>extraRow(id,{title:'Read through',line:'Reads one thing.',effect:'read',
+    scope:'interactive:propose',target:'note',retry:'safe',input:{note:text},review:{connection:'press',owner:'none'}}))]
 const book=registry.createRegistry(testRows)
 
 const fromConnection=r=>contract.fromConnection(r)
@@ -123,7 +124,8 @@ function testGate({d,operations,refuseAt,extra,choices}){
     if(!known.ok) return refused(known.code)
     const {operation,digest,keySha}=known
     const choice=choices?.(call)
-    if(row.effect==='read' && row.retry!=='keyed' && !choice) return {...ok,admission,operation,digest,target}
+    const pressedRead=fromConnection(from) && row.review.connection==='press'
+    if(row.effect==='read' && row.retry!=='keyed' && !choice && !pressedRead) return {...ok,admission,operation,digest,target}
     const again=operations.repeatOf(view,{operation,digest,action:row,version:row.version,chat:call.chat})
     if(!again.ok) return refused(again.code)
     if(again.repeat) return {ok:true,repeat:again.repeat,at:again.at,entries:[]}
@@ -175,11 +177,13 @@ function testGate({d,operations,refuseAt,extra,choices}){
 }
 
 // One engine over a store. A second call with the same store and doubles is the engine after a restart.
-function world({d=doubles({lib}),store,refuseAt,extra,choices,parts={}}={}){
+function world({d=doubles({lib}),store,refuseAt,extra,choices,parts={},lanes}={}){
   const clock=d.ports.clock
   store??=createStore({clock})
   const ports={...d.ports,store}
-  const journal=openJournal({store,clock,moves:contract.moves,versions:[contract.contractVersion,contract.contractVersion-1]})
+  const opened=openJournal({store,clock,moves:contract.moves,versions:[contract.contractVersion,contract.contractVersion-1]})
+  // A test of the lanes reads which one each transaction asked for.
+  const journal=lanes?{...opened,transact:(fn,options)=>{ lanes.push(options.lane); return opened.transact(fn,options) }}:opened
   const operations=createOperations({clock,secret:ports.secret,limits})
   d.set('gate.check',testGate({d,operations,refuseAt,extra,choices}))
   const all={...d.parts,journal,operations,registry:book,...parts}
@@ -326,6 +330,7 @@ test('a bridge call to a run that was paused or stopped, or with no open launch,
     await w.engine[entry]({channel:channels.app,requester:app,input:{operation:w.operation}})
     const result=await w.call('notes.rename',change)
     assert.equal(result.problem,code,entry)
+    if(code==='paused') assert.equal(result.next.retry,'same-key')
     assert.equal(w.view.steps(w.run).length,1,entry)
     assert.equal(w.note(),null,entry)
   }
@@ -543,6 +548,89 @@ test('an event that the store did not take is dropped and rejects nothing',async
   const result=await ask(w)
   assert.equal(outcome,'resolved')
   assert.equal(result.state,'done')
+})
+
+test("a connection's typed read that needs a press waits for it, typed and inside an ask",async()=>{
+  for(const action of ['browser.read','beam.read','desktop.inspect']){
+    const w=world()
+    const waiting=await w.start('agent',action,{note:noteId})
+    assert.equal(waiting.state,'waiting',action)
+    assert.equal(open(w).length,1,action)
+    assert.equal(w.d.calls('products.read').length,0,action)
+    await w.press(waiting.waiting.handoff,'approve')
+    await idle()
+    assert.equal(w.d.calls('products.read').length,1,action)
+    assert.equal(shownBy(w,waiting).state,'done',action)
+
+    let inside=null
+    const x=asking(async RUN=>{ inside=await RUN.step({action,input:{note:noteId},callId:'use-1',place:0}); return ended('waiting') })
+    const asked=await ask(x,'agent')
+    x.press(asked.waiting.handoff,'approve').catch(()=>{})
+    await idle()
+    assert.equal(inside.state,'waiting',action)
+    assert.equal(x.d.calls('products.read').length,0,action)
+    await x.press(inside.waiting.handoff,'approve')
+    await idle()
+    assert.equal(x.d.calls('products.read').length,1,action)
+  }
+})
+
+test('a workflow started inside an ask is sized as the typed one is',async()=>{
+  const automation='66666666-6666-4666-8666-666666666666'
+  const sized=async inside=>{
+    const w=inside?asking(async RUN=>{ await RUN.step({action:'automations.run',input:{automation},callId:'use-1',place:0}); return ended('waiting') }):world()
+    w.d.set('products.item',(view,{kind})=>kind==='automation'?{kind,id:automation,revision:1,body:{}}:null)
+    w.d.set('scheduler.compile',()=>({steps:[{index:0,action:'tasks.run'},{index:1,action:'tasks.run'}],digest:'sha256:flow',revision:1}))
+    if(inside) await ask(w)
+    else await w.start('app','automations.run',{automation},{wait:0})
+    await idle()
+    const {calls,wallMs,outputBytes,dispatches}=gateCalls(w).find(call=>call.action==='automations.run').ask
+    return {calls,wallMs,outputBytes,dispatches}
+  }
+  const inside=await sized(true)
+  assert.deepEqual(inside,await sized(false))
+  assert.equal(inside.dispatches,2)
+})
+
+test('what an owner surface asks goes in the owner lane, and a connection goes in the usual one',async()=>{
+  const lanes=[]
+  const w=asking(async RUN=>{ await RUN.event('progress',{}); return answered() },{lanes})
+  const used=async act=>{ lanes.length=0; await act(); await idle(); return [...new Set(lanes)] }
+  assert.deepEqual(await used(()=>ask(w)),['owner'])
+  assert.deepEqual(await used(()=>w.start('portal','notes.read',{note:noteId},{key:null})),['owner'])
+  let waiting=null
+  assert.deepEqual(await used(async()=>{ waiting=await w.start('agent','notes.rename',change) }),['usual'])
+  const operation=waiting.ids.operation
+  assert.deepEqual(await used(()=>w.engine.stop({channel:channels.agent,requester:agent,input:{operation}})),['usual'])
+  assert.deepEqual(await used(()=>w.engine.stop({channel:channels.app,requester:app,input:{operation}})),['owner'])
+  let second=null
+  await used(async()=>{ second=await w.start('agent','notes.rename',{...change,content:'Another.'}) })
+  lanes.length=0
+  await w.press(second.waiting.handoff,'approve')
+  assert.equal(lanes[0],'owner',"the press is the owner's")
+})
+
+test('a steer that is taken writes one activity row, and a repeat writes none',async()=>{
+  const d=doubles({lib}), inner=createStore({clock:d.ports.clock}), appended=[]
+  const store={...inner,append:batch=>{ appended.push(batch.entries); return inner.append(batch) }}
+  const control=createControl({clock:d.ports.clock,
+    operations:createOperations({clock:d.ports.clock,secret:d.ports.secret,limits}),handoffs:d.parts.handoffs,limits})
+  const w=world({d,store,parts:{control}})
+  d.set('turns.run',()=>new Promise(()=>{}))
+  d.set('gate.check',(view,call)=>{
+    const plain=testGate({d,operations:w.operations})(view,call)
+    return call.entry==='steer' && call.point==='admit'?{...plain,operation:'op_'+'s'.repeat(32)}:plain
+  })
+  const started=await ask(w,'app',{wait:0})
+  await idle()
+  const send=()=>w.engine.steer({channel:channels.app,requester:app,input:{operation:started.ids.operation,text:'Be brief.',key:'k'.repeat(30)}})
+  const all=()=>appended.flat().filter(e=>e.type==='activity' && e.row.action==='luma.steer')
+  await send()
+  assert.equal(all().length,1)
+  assert.ok(appended.find(entries=>entries.some(e=>e.type==='steered')).some(e=>e.type==='activity'),'in its own append')
+  assert.equal(all()[0].requester.id,app.id)
+  await send()
+  assert.equal(all().length,1)
 })
 
 test('a refusal names the field at fault',async()=>{
@@ -1159,7 +1247,7 @@ test('a stop goes ahead of every waiting transaction',async()=>{
   const w=world()
   const waiting=await w.start('agent','notes.rename',change)
   const queued=[w.start('agent','notes.rename',{...change,content:'one'}),w.start('agent','notes.rename',{...change,content:'two'})]
-  const stopped=w.engine.stop({channel:channels.agent,requester:agent,input:{operation:waiting.ids.operation}})
+  const stopped=w.engine.stop({channel:channels.app,requester:app,input:{operation:waiting.ids.operation}})
   await Promise.all([...queued,stopped])
   const log=w.view.recent(null,0).map(o=>w.journal.after(o.run,0)).flat().sort((a,b)=>a.seq-b.seq)
   const asked=log.find(e=>e.type==='stop.asked').seq
