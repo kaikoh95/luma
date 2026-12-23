@@ -2,17 +2,18 @@
 //
 //   node --test --test-timeout=120000 tests/engine-exit.test.js tests/connector.test.js
 //
-// The recorded run takes a quiet Mac on mains power and several hours. It writes proof.json and exit.json:
+// The recorded run takes a quiet Mac on mains power. It writes proof.json and exit.json. timed.js runs first and
+// alone, then the cases run in lanes, each a process of its own that runs this file with LUMA_EXIT_LANE:
 //
 //   LUMA_EXIT=record node --test --test-force-exit tests/engine-exit.test.js
 //
 // (A replayed coordinator leaves handles open, so the runner is told to end.)
 //
-// LUMA_EXIT=smoke runs the same way with one attempt and writes only into LUMA_EXIT_OUT (a temporary folder).
+// LUMA_EXIT=smoke runs the same way, lanes included, with one attempt and writes only into LUMA_EXIT_OUT (a temporary folder).
 // The measured series are kept there as raw.json, and LUMA_EXIT_RAW=<that file> composes again without measuring.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {execFileSync,spawnSync} from 'node:child_process'
+import {execFileSync,spawn,spawnSync} from 'node:child_process'
 import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
 import {loadavg,tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -32,6 +33,12 @@ const RESULTS=join(ROOT,'tests/baseline/results/step-2')
 const MODE=process.env.LUMA_EXIT
 const PROOF=process.env.LUMA_EXIT_PROOF??join(RESULTS,'proof.json')
 const HOUR=3600000
+const SELF=fileURLToPath(import.meta.url)
+const LANES=6
+// One pass of 40 ranked attempts for each case and side.
+const ATTEMPTS=40
+// What the record costs beside the lanes, in seconds: timed.js alone, then the comparison and the exit tests.
+const BESIDE={timed:200,composing:250}
 
 // The commit that the step was cut from. What is new since then is what the step added.
 const CUT='a0a9ac2783b08a5788f8a643af7d07da6c772463'
@@ -110,45 +117,99 @@ async function caseModules(){
     today:(made,options)=>today.get(made.name)(made,options)}}
 }
 
-// What Luma adds to each case, on the real clock. The greeting is timed by timed.js, on both of its stores.
-async function caseSeries({cases,sides},attempts,held){
+// What is asked for one case: the engine, then today's runtime on each of its routes.
+const askedOf=made=>[['engine','app','engine'],
+  ...made.today.possible.length?routes(made.name).map(route=>['today',owners(made.name),route]):[]]
+
+// What Luma adds to some cases, on the real clock. The sides take turns, attempt by attempt, so that a change of the
+// Mac's load falls on both alike. The first round is thrown away, and a side that has no time by nature is not asked
+// again. The greeting is timed by timed.js, on both of its stores.
+async function caseSeries({cases,sides},names,attempts,held){
   const figures=[]
-  for(const made of cases){
-    if(made.name==='greeting') continue
-    const asked=[['engine','app','engine'],
-      ...made.today.possible.length?routes(made.name).map(route=>['today',owners(made.name),route]):[]]
-    for(const [side,requester,route] of asked){
-      const samples=[]
-      let stateBytes=held.today.stateBytes
-      // the first attempt is thrown away, and a case that has no time by nature is not asked again
-      for(let i=0;i<=attempts;i++){
-        const clock=realClock()
-        const store=side==='engine'?createStore({clock,flushMs:held.engine.flush.ms}):undefined
-        const outcome=await sides[side](made,{requester,route,clock:'real',store})
-        if(store) stateBytes=store.bytes().length
-        if(outcome.ms==='not-timed') break
-        if(i) samples.push(outcome.ms.added)
-      }
-      if(samples.length) figures.push({measure:'luma-added-ms',unit:'ms',side,case:made.name,clock:'real',
-        attempts,discarded:1,samples,conditions:{store:'small',stateBytes,flush:held[side].flush}})
+  for(const name of names){
+    const made=cases.find(one=>one.name===name)
+    let asked=askedOf(made).map(([side,requester,route])=>
+      ({side,requester,route,samples:[],stateBytes:held.today?.stateBytes}))
+    for(let i=0;i<=attempts;i++) for(const one of [...asked]){
+      const clock=realClock()
+      const store=one.side==='engine'?createStore({clock,flushMs:held.engine?.flush.ms??0}):undefined
+      const outcome=await sides[one.side](made,{requester:one.requester,route:one.route,clock:'real',store})
+      if(store) one.stateBytes=store.bytes().length
+      if(outcome.ms==='not-timed') asked=asked.filter(other=>other!==one)
+      else if(i) one.samples.push(outcome.ms.added)
     }
+    for(const {side,samples,stateBytes} of asked) if(samples.length) figures.push({measure:'luma-added-ms',unit:'ms',
+      side,case:name,clock:'real',attempts,discarded:1,samples,
+      conditions:{store:'small',stateBytes,flush:{...held[side].flush,lanes:LANES}}})
   }
   return figures
 }
 
-async function measure(mode,modules){
+// One attempt of each case and side, alone: what the lanes are shared out by, and what the estimate rests on.
+async function weigh(modules){
+  const costs=[]
+  for(const {name} of modules.cases){
+    if(name==='greeting') continue
+    const from=performance.now()
+    await caseSeries(modules,[name],0,{})
+    costs.push({name,ms:performance.now()-from})
+  }
+  return costs
+}
+
+// Longest first, each to the lane with the least so far.
+function share(costs){
+  const lanes=Array.from({length:LANES},()=>({ms:0,names:[]}))
+  for(const {name,ms} of [...costs].sort((a,b)=>b.ms-a.ms)){
+    const least=lanes.reduce((a,b)=>b.ms<a.ms?b:a)
+    least.names.push(name)
+    least.ms+=ms
+  }
+  return lanes
+}
+
+function lane(job){
+  const env={...process.env,LUMA_EXIT_LANE:job}
+  delete env.NODE_TEST_CONTEXT
+  delete env.LUMA_EXIT
+  return new Promise((done,fail)=>{
+    const child=spawn(process.execPath,[SELF],{cwd:ROOT,env,stdio:['ignore','ignore','pipe'],timeout:HOUR,
+      killSignal:'SIGKILL'})
+    let said=''
+    child.stderr.setEncoding('utf8')
+    child.stderr.on('data',text=>{ said=(said+text).slice(-2000) })
+    child.on('error',fail)
+    child.on('exit',code=>code===0?done():fail(new Error(`the lane of ${job} ended with ${code}\n${said}`)))
+  })
+}
+
+async function runLane(job){
+  const {names,attempts,held,out}=JSON.parse(readFileSync(job,'utf8'))
+  writeFileSync(out,JSON.stringify(await caseSeries(await caseModules(),names,attempts,held)))
+  // a replayed coordinator leaves handles open
+  process.exit(0)
+}
+
+async function measure(mode,modules,out){
   const {timed}=await import('./simulator/timed.js')
   const smoke=mode==='smoke'
-  const passes=[]
-  for(let pass=0;pass<(smoke?1:3);pass++){
-    const times=smoke
-      ?await timed({mode,attempts:{'cold-start-ms':1,'resume-ms':1,'luma-added-ms':1,load:40},stores:['small']})
-      :await timed({mode})
-    const conditions=side=>times.figures.find(s=>s.side===side && s.measure==='luma-added-ms').conditions
-    const cases=await caseSeries(modules,smoke?1:40,{engine:conditions('engine'),today:conditions('today')})
-    passes.push({figures:[...times.figures,...cases],ownerUnderLoad:times.ownerUnderLoad,load:times.load})
-  }
-  return passes
+  const lanes=share(await weigh(modules))
+  const longest=Math.max(...lanes.map(one=>one.ms))/1000
+  console.log(`estimate of the record: ${Math.round((BESIDE.timed+longest*(ATTEMPTS+1)+BESIDE.composing)/60)} `+
+    `minutes (longest of ${LANES} lanes: ${longest.toFixed(1)} s an attempt)`)
+  const times=smoke
+    ?await timed({mode,attempts:{'cold-start-ms':1,'resume-ms':1,'luma-added-ms':1,load:40},stores:['small']})
+    :await timed({mode})
+  const conditions=side=>times.figures.find(s=>s.side===side && s.measure==='luma-added-ms').conditions
+  const held={engine:conditions('engine'),today:conditions('today')}
+  const figures=await Promise.all(lanes.map(async({names},i)=>{
+    const job=join(out,`lane-${i}.json`), result=join(out,`lane-${i}-series.json`)
+    writeFileSync(job,JSON.stringify({names,attempts:smoke?1:ATTEMPTS,held,out:result}))
+    await lane(job)
+    return JSON.parse(readFileSync(result,'utf8'))
+  }))
+  return {figures:[...times.figures,...figures.flat()],ownerUnderLoad:times.ownerUnderLoad,load:times.load,
+    lanes:LANES}
 }
 
 function hardware(){
@@ -178,7 +239,7 @@ async function record(mode){
   const raw=process.env.LUMA_EXIT_RAW
   const measured=raw?JSON.parse(readFileSync(raw,'utf8')):{date:new Date().toISOString(),loadBefore:loadavg(),commit}
   if(!raw){
-    measured.passes=await measure(mode,modules)
+    Object.assign(measured,await measure(mode,modules,out))
     measured.loadAfter=loadavg()
     writeFileSync(join(out,'raw.json'),JSON.stringify(measured)+'\n')
     console.log('the series are kept in',join(out,'raw.json'))
@@ -187,19 +248,16 @@ async function record(mode){
   const faults=[]
   const {faultRow}=await import('./simulator/faults.js')
   for(const fault of FAULTS) faults.push((await faultRow(fault)).row)
-  // The record has one place for the owner under load: it takes the pass in which the load cost most.
-  const cost=({ownerUnderLoad:o})=>o.loadedP95/o.unloadedP95
-  const worst=[...measured.passes].sort((a,b)=>cost(b)-cost(a))[0]
-  const made=await compare({...modules,series:measured.passes.flatMap(pass=>pass.figures),causes:CAUSES,faults,
-    ownerUnderLoad:worst.ownerUnderLoad,build:{commit,clean},machine,runtime:{node:process.versions.node},
-    run:{date:measured.date,passes:smoke?0:3,loadBefore:measured.loadBefore,loadAfter:measured.loadAfter}})
+  const made=await compare({...modules,series:measured.figures,causes:CAUSES,faults,
+    ownerUnderLoad:measured.ownerUnderLoad,build:{commit,clean},machine,runtime:{node:process.versions.node},
+    run:{date:measured.date,passes:smoke?0:1,loadBefore:measured.loadBefore,loadAfter:measured.loadAfter}})
   writeFileSync(join(out,'gate.json'),JSON.stringify(made.gate,null,1)+'\n')
   writeFileSync(join(out,'draft-proof.json'),JSON.stringify(made.record,null,1)+'\n')
   const proof=smoke?join(out,'proof.json'):join(RESULTS,'proof.json')
   await writeRecord(proof,made.record)
-  const exit={version:1,commit,passes:made.record.run.passes,
+  const exit={version:1,commit,passes:made.record.run.passes,lanes:measured.lanes,
     lines:exitLines(proof),gate:made.gate,expected:made.expected,untimed:made.untimed,
-    ownerUnderLoad:measured.passes.map(pass=>({...pass.ownerUnderLoad,load:pass.load}))}
+    load:measured.load}
   writeFileSync(smoke?join(out,'exit.json'):join(RESULTS,'exit.json'),JSON.stringify(exit,null,1)+'\n')
   console.log(smoke?'the smoke run is in '+out:'the record is in '+RESULTS)
   assert.deepEqual(made.gate.failures,[],'the gate')
@@ -239,7 +297,9 @@ const proof=()=>{
 }
 const FIVE=['greeting','diagram-read','draft-edit','machine-run','lost-']
 
-if(MODE==='record' || MODE==='smoke'){
+if(process.env.LUMA_EXIT_LANE){
+  await runLane(process.env.LUMA_EXIT_LANE)
+}else if(MODE==='record' || MODE==='smoke'){
   test('the recorded run',{timeout:8*HOUR},()=>record(MODE))
 }else{
 
@@ -346,7 +406,7 @@ test('the record names commit, hardware, fixture and what is missing',()=>{
   assert.match(record.build.commit,/^[0-9a-f]{40}$/)
   assert.equal(record.build.clean,true)
   assert.ok(record.machine.chip && record.machine.memoryGB && record.machine.os)
-  assert.equal(record.run.passes,3)
+  assert.equal(record.run.passes,1)
   assert.equal(record.fixtureSha,fixtureSha)
   const missing=record.missing.map(row=>row.what)
   for(const what of ['answer-quality','provider-tokens','windows-flush','the cost of opening a saved key'])
