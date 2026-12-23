@@ -467,3 +467,108 @@ test('a continue of a stopped machine run that was unavailable ends it as stoppe
     view().reservations(operation).length],['stopped',['stopped'],0,0,0])
   await world.close()
 })
+
+// Verdict 0240, finding 1: a stopped run whose dispatch ended blocked is ended as stopped by the owner's continue,
+// whatever its own step says. One world with every launch from the given one on lost until the continue.
+async function stopped(built,request,who,failFrom){
+  const world=await createWorld({fixture:built}), owner=channelOf(built), signal=new AbortController().signal
+  const agent={...owner,via:'local',deviceClass:'hub',label:'atlas',proof:null}
+  const call=(name,input,as=owner)=>answered(world.clock,
+    world.contract[name]({channel:as,requester:world.stamp(as).requester,signal,input}))
+  let sent=0, fail=true
+  const link=world.machines.link, send=link.send.bind(link)
+  link.send=async(id,message,gone)=>{
+    if(message.op==='launch') sent++
+    if(fail && sent>=failFrom){
+      if(message.op==='launch') throw new Error('no_reply')
+      if(message.op==='lookup') return {ok:true,found:'none'}
+      if(message.op==='withdraw') return {ok:true,state:'withdrawn'}
+    }
+    return send(id,message,gone)
+  }
+  const {ids:{operation}}=await call('start',{...request,key:'6b8f0d3c-1111-4222-8333-000000000017',separateFrom:null,
+    wait:0,base:null,deadline:null,minted:false,review:false,tell:'client'},who==='agent'?agent:owner)
+  const view=()=>world.parts.journal.view, run=()=>view().operation(operation).run
+  const pass=async(turns=300)=>{
+    for(let turn=0;turn<turns;turn++){
+      await settle(); await world.clock.advance(100)
+      const card=view().waiting({run:run()}).find(c=>['start','approval'].includes(c.class))
+      if(card) await call('answer',{handoff:card.id,digest:card.digest,decision:'approve',choice:null,text:null,shown:[]})
+    }
+    await settle()
+  }
+  await pass()
+  const dead=view().steps(run()).find(s=>s.action==='tasks.run' && s.state==='blocked')
+  assert.ok(dead,JSON.stringify(view().steps(run())))
+  await call('stop',{operation})
+  await settle()
+  fail=false
+  // The bridge child is named by its own operation, every other run by the operation that started it.
+  await call('continue',{operation:built.named==='child'?dead.operation:operation})
+  await pass(60)
+  const end={run:view().run(run()).state,dead:view().steps(run()).find(s=>s.index===dead.index).state,
+    held:view().recent(null,0).filter(o=>o.run===run()).flatMap(o=>view().reservations(o.operation)).length}
+  await world.close()
+  return end
+}
+const ENDED={run:'stopped',dead:'stopped',held:0}
+
+for(const who of ['app','agent'])
+  test('a continue of a stopped workflow with a blocked dispatch ends it as stopped: '+who,async()=>{
+    const built=forEngine('machine-run-workflow','app')
+    assert.deepEqual(await stopped(built,built.request,who,1),ENDED)
+  })
+
+test('a continue of a stopped turn of a connection, whose own step is done, ends it as stopped',async()=>{
+  const built=forEngine('draft-edit-in-words','app'), [first,two,last]=built.model
+  first.use=[{name:'look_up',input:{kind:'context',query:'Release plan'}},{name:'look_up',input:{kind:'tool',id:'tasks.run'}}]
+  two.use=[{name:'hand_over',input:{machine:S2,provider:'claude',goal:'Run the release checks.'}}]
+  built.model=[first,two,last]; built.provider=forEngine('machine-run','app').provider
+  assert.deepEqual(await stopped(built,{action:'luma.ask',input:{text:'Do what the release plan says.'}},'agent',1),ENDED)
+})
+
+test('a continue of a stopped machine run that reported ends the blocked dispatch of its agent as stopped',async()=>{
+  const built=forEngine('machine-run','app'), events=built.provider[0].events
+  built.provider=[{...built.provider[0],events:[{type:'tool',afterMs:100,tool:'tasks_run',
+    input:{machine:S2,provider:'claude',goal:'Check the notes.',key:'4e700000-0000-4000-8000-000000000003'}},
+  ...events.map((event,i)=>i?event:{...event,afterMs:5000})]}]
+  built.named='child'
+  const request={action:'tasks.run',input:{machine:S2,provider:'claude',goal:'Run the release checks.'}}
+  assert.deepEqual(await stopped(built,request,'app',2),ENDED)
+})
+
+// Finding 2: a continue that names the read of the run's agent means the run's own dispatch, as the gate reads it.
+test('continues that name a read over the bridge start the own dispatch once and hold nothing',async()=>{
+  const built=forEngine('machine-run','app'), {address}=built.pages[0]
+  built.provider=[{...built.provider[0],events:[
+    {type:'tool',afterMs:100,tool:'web_read',input:{address,key:'4e700000-0000-4000-8000-000000000003'}},
+    {type:'prompt',afterMs:2000,prompt:'p1',text:'May the checks go on?',choices:[],expires:built.at+10000},
+    {type:'stopped',afterMs:500}]}]
+  for(const connection of built.connections) connection.scopes.push(
+    {scope:'web:read',targets:'none',providers:'none',universes:'none',automations:'none',actions:['web.read']})
+  const world=await createWorld({fixture:built}), owner=channelOf(built), signal=new AbortController().signal
+  const call=(name,input)=>answered(world.clock,
+    world.contract[name]({channel:owner,requester:world.stamp(owner).requester,signal,input}))
+  const {ids:{operation}}=await call('start',{action:'tasks.run',input:{machine:S2,provider:'claude',goal:'Run the release checks.'},
+    key:'6b8f0d3c-1111-4222-8333-000000000019',separateFrom:null,wait:0,base:null,deadline:null,minted:false,
+    review:false,tell:'client'})
+  const view=()=>world.parts.journal.view, run=()=>view().operation(operation).run
+  const pass=async turns=>{
+    for(let turn=0;turn<turns;turn++){
+      await settle(); await world.clock.advance(100)
+      const card=view().waiting({run:run()}).find(c=>['start','approval'].includes(c.class))
+      if(card) await call('answer',{handoff:card.id,digest:card.digest,decision:'approve',choice:null,text:null,shown:[]})
+    }
+    await settle()
+  }
+  const held=()=>view().recent(null,0).filter(o=>o.run===run()).flatMap(o=>view().reservations(o.operation)).length
+  await pass(250)
+  assert.deepEqual(view().steps(run()).map(s=>[s.action,s.state,s.reason]),[['tasks.run','blocked','expired'],['web.read','done',null]])
+  const read=view().steps(run())[1].operation, before=world.machines.counts().launches
+  for(let turn=0;turn<5;turn++){ await call('continue',{operation:read}); await pass(20) }
+  assert.deepEqual([held(),world.machines.counts().launches],[0,before+1])
+  await world.restart()
+  await pass(50)
+  assert.deepEqual([held(),world.machines.counts().launches],[0,before+1])
+  await world.close()
+})

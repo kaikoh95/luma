@@ -338,12 +338,12 @@ export function createEngine({ports,parts}){
     w.moveRun(run,'blocked')
     return true
   }
-  // A required step that ended blocked for a reason, or unavailable: its run shows that, whatever pause stands.
   // Contract O, WHEN A TURN HAS ENDED: its own step is done, or blocked for a reason, or unavailable.
   const turnEnded=steps=>{
     const own=steps.find(s=>s.index===0)
     return ['done','unavailable'].includes(own.state) || own.state==='blocked' && !!own.reason
   }
+  // A required step that ended blocked for a reason, or unavailable: its run shows that, whatever pause stands.
   const holdsReason=step=>step.required && (step.state==='unavailable' || step.state==='blocked' && !!step.reason)
   // The turn's own step stood still behind a hand-over that was blocked, and the owner's continue took both up again.
   // The append that ends the dispatch settles the own step with it, with no model call (Contract O, 6).
@@ -1902,11 +1902,14 @@ export function createEngine({ports,parts}){
       && (running.kind==='workflow' ? counted.findLast(deadDispatch)
         : running.kind==='turn' ? turnEnded(w.stepsOf(run)) && counted.findLast(deadDispatch)
         // A continue may name the operation of a step beside the dispatch: the run's own step is the dispatch then.
-        : [named(run,counted,stored.action==='tasks.run'?stored.step:0,w)].find(s=>s && deadDispatch(s)))
+        : [named(run,counted,stored.action==='tasks.run' ? stored.step ?? 0 : 0,w)].find(s=>s && deadDispatch(s)))
     // Look at the stop first: what was stopped while it could not be sent ends as stopped and raises nothing.
     if(failed && running.stop){
+      // A turn's own step goes along where it took the state and the reason of this dispatch. Done or reported, it stays.
+      const mine=running.kind==='turn' && w.stepsOf(run).find(s=>s.index===0)
+      if(mine && mine.state===failed.state && mine.reason===failed.reason) w.move(run,0,'stopped')
       w.move(run,failed.index,'stopped')
-      end(at,w,running.operation,'stopped',null)
+      close(at,w,run)
       return {}
     }
     if(failed){
