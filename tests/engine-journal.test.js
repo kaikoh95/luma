@@ -390,7 +390,7 @@ test('each function of the view answers the fields of the contract and no other'
     reserved({operation:'op_save', action:'notes.save', target:{kind:'draft', id:'draft_1', revision:null}, commit:'op_1'})])
 
   const run=view.run('run_1')
-  fields(run, 'id operation chat turn kind parent contract registry asked deadline automation draftedBy requester workspace account epoch at state reason paused stop confirmed learn addresses operations calls launches handoffs children steers seq')
+  fields(run, 'id operation chat turn kind parent contract registry asked deadline automation draftedBy requester workspace account epoch at state reason paused pausedBy stop confirmed learn addresses operations calls launches handoffs children steers seq')
   assert.deepEqual([run.operation, run.calls, run.launches, run.handoffs, run.operations, run.learn, run.paused],
     ['op_1', ['call_1'], ['op_launch'], ['hand_1'], ['op_1','op_save'], true, false])
   fields(run.steers[0], 'text applied at')
@@ -417,8 +417,8 @@ test('each function of the view answers the fields of the contract and no other'
   fields(view.intents('op_1')[0], 'type at body settled')
   fields(view.decline('m-1','dd',10), 'until recent')
   assert.deepEqual(view.decline('m-1','dd',10), {until:500, recent:1})
-  fields(view.chat('chat_1'), 'rows runs')
-  assert.deepEqual(view.chat('chat_1'), {rows:[], runs:['run_1']})
+  fields(view.chat('chat_1'), 'rows runs revision')
+  assert.deepEqual([view.chat('chat_1').rows, view.chat('chat_1').runs], [[], ['run_1']])
   assert.equal(view.setting('connections'), true)
   assert.equal(view.connections().length, 1)
   assert.equal(view.rows('notes').length, 1)
@@ -569,7 +569,7 @@ test('the forms of an approver, an activity row, a usage row and a pinned route 
     address:{domain:'example.test', digest:'d', length:20}}
   const usageRow={requester:actorRef, run:'run_1', call:'call_1', kind:'turn', input:1, cacheRead:0, output:1, reasoning:0,
     source:'provider', price:'unpriced'}
-  await write(journal, [runOpened(), intended({approver}), head({type:'activity', row}), head({type:'activity', row:usageRow}),
+  await write(journal, [runOpened(), intended({approver}), head({type:'activity', kind:'effect', row}), head({type:'activity', kind:'usage', row:usageRow}),
     raised({}, {pinned:[{kind:'route', id:'route_1', revision:1, sha:null}]})])
   assert.equal(journal.after('run_1', 0).length, 5)
   await journal.close()
@@ -632,8 +632,8 @@ function samples () {
     [head({type:'declined', decline:'dd', machine:'m-1', until:5}), []],
     [head({type:'connection', record:{...connection(), limits:{runs:{each:2, all:2}}}}), ['record.approved','record.lastUse']],
     [head({type:'setting', name:'connections', value:true}), ['value']],
-    [head({type:'activity', row:activityRow}), ['row.address']],
-    [head({type:'activity', row:usageRow}), []],
+    [head({type:'activity', kind:'effect', row:activityRow}), ['row.address']],
+    [head({type:'activity', kind:'usage', row:usageRow}), []],
     [head({type:'event', name:'learn', value:false}), ['value']]
   ]
 }
@@ -659,6 +659,54 @@ test('every field of every entry takes null only where its contract has one', as
     }
   }
   assert.deepEqual(wrong, [])
+})
+
+test('a paused run says who paused it, until it is continued', async () => {
+  const {journal}=fresh()
+  const by = who => head({type:'paused', by:who})
+  await write(journal, [runOpened()])
+  assert.equal(journal.view.run('run_1').pausedBy, null)
+  await write(journal, [by(actorRef)])
+  await write(journal, [by(ownerRef)])
+  assert.deepEqual(journal.view.run('run_1').pausedBy, ownerRef)
+  await write(journal, [head({type:'continued', by:ownerRef})])
+  assert.deepEqual([journal.view.run('run_1').paused, journal.view.run('run_1').pausedBy], [false, null])
+  await journal.close()
+})
+
+test('the revision of a chat is that of its newest run or steer', async () => {
+  const {store, clock, journal}=fresh()
+  await write(journal, [], [{table:'chats', id:'chat_2', value:item('chat_2', {kind:'chat', body:{rows:[]}})}])
+  assert.equal(journal.view.chat('chat_2').revision, 0)
+  await write(journal, [runOpened()])
+  await write(journal, [reserved()])
+  assert.equal(journal.view.chat('chat_1').revision, 1)
+  await write(journal, [head({type:'steered', text:'text_s', applied:'held'})])
+  assert.equal(journal.view.chat('chat_1').revision, 3)
+  await write(journal, [runOpened({run:'run_2'})])
+  assert.equal(journal.view.chat('chat_1').revision, 4)
+  await journal.close()
+  const again=open(store, clock)
+  assert.equal(again.view.chat('chat_1').revision, 4)
+  await again.close()
+})
+
+test('activity lists every activity entry, oldest first, with its row as journalled', async () => {
+  const {journal}=fresh()
+  assert.deepEqual(journal.view.activity(), [])
+  const row={connection:'none', action:'luma.status', target:'none', state:'denied', receipt:'none', route:'direct', count:1, address:null}
+  const usageRow={requester:actorRef, run:'run_1', call:'call_1', kind:'turn', input:1, cacheRead:0, output:1, reasoning:0,
+    source:'provider', price:'unpriced'}
+  const activity = (kind, value, x) => head({type:'activity', kind, row:value}, x)
+  await write(journal, [runOpened()])
+  await write(journal, [activity('refused', row, {run:null}), activity('effect', row), activity('read', row), activity('usage', usageRow)])
+  const listed=journal.view.activity()
+  assert.deepEqual(listed.map(a=>[a.seq, a.kind, a.run]), [[2,'refused',null], [3,'effect','run_1'], [4,'read','run_1'], [5,'usage','run_1']])
+  fields(listed[0], 'seq at kind run row')
+  assert.deepEqual([listed[0].row, listed[3].row], [row, usageRow])
+  for(const bad of [activity('other', row), activity('usage', row), activity('effect', usageRow),
+    head({type:'activity', row})]) await assert.rejects(write(journal, [bad]), /invalid_entry/, JSON.stringify(bad))
+  await journal.close()
 })
 
 test('the simulated store passes the conformance tests of a container', async () => {

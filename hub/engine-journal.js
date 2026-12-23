@@ -99,10 +99,11 @@ const connection = shape({...words('v id account confirmedBy constellation door 
     universes:present, automations:present, actions:present})),
   limits:caps, switches, approved:nullable(shape({by:present, at:val, surface:val})),
   holds:list(shape(words('kind by at')))})
-const activityRow = (value, at) => isObject(value) && Object.hasOwn(value,'kind')
-  ? within({...words('run call kind input cacheRead output reasoning source'), requester:ref, price:present}, value, at)
-  : within({...words('connection action target state receipt route count'), address:nullable(shape(words('domain digest length')))}, value, at)
-
+const activityRow = shape({...words('connection action target state receipt route count'),
+  address:nullable(shape(words('domain digest length')))})
+const usageRow = shape({...words('run call kind input cacheRead output reasoning source'), requester:ref, price:present})
+// The row of an activity entry has the form that its kind says.
+const rowOfKind = (value, at) => value===null ? at : null
 const bodies = {
   'run.opened':{...words('chat kind contract registry'), ...maybe('turn parent deadline'), asked:list(val),
     automation:nullable(shape({...words('id revision digest'), steps:id})), draftedBy:nullable(author)},
@@ -136,7 +137,7 @@ const bodies = {
   declined:words('decline machine until'),
   connection:{record:connection},
   setting:{...words('name'), value:free},
-  activity:{row:activityRow},
+  activity:{kind:oneOf('effect','read','refused','usage'), row:rowOfKind},
   event:{...words('name'), value:free}
 }
 // The types that must stand in a flushed append before what follows them.
@@ -162,6 +163,7 @@ function checkEntry (entry, at) {
   if(!isObject(entry) || !Object.hasOwn(bodies, entry.type)) throw refuse('invalid_entry', at+'.type')
   for(const key of stamped) if(Object.hasOwn(entry, key)) throw refuse('invalid_entry', at+'.'+key)
   const bad=within({...headFields, ...bodies[entry.type]}, entry, at)
+    ?? (entry.type==='activity' ? (entry.kind==='usage' ? usageRow : activityRow)(entry.row, at+'.row') : null)
   if(bad) throw refuse('invalid_entry', bad)
 }
 
@@ -190,7 +192,8 @@ function emptyState () {
   return { entries:[], tables:Object.fromEntries(tableNames.map(name=>[name,new Map()])), seq:0, epoch:null,
     runs:new Map(), operations:new Map(), steps:new Map(), calls:new Map(), launches:new Map(), drafts:new Map(),
     handoffs:new Map(), effects:[], reservations:new Map(), receipts:new Map(), runReceipts:new Map(),
-    delivered:new Set(), declines:[], connections:new Map(), settings:new Map(), learned:new Set() }
+    delivered:new Set(), declines:[], connections:new Map(), settings:new Map(), learned:new Set(),
+    chats:new Map(), activity:[] }
 }
 
 function applyChanges (state, changes) {
@@ -224,10 +227,11 @@ function applyEntry (state, entry, group) {
 
   switch(type){
     case 'run.opened':
+      state.chats.set(entry.chat, entry.seq)
       state.runs.set(runId, {id:runId, operation:op, chat:entry.chat, turn:entry.turn, kind:entry.kind, parent:entry.parent,
         contract:entry.contract, registry:entry.registry, asked:entry.asked, deadline:entry.deadline,
         automation:entry.automation, draftedBy:entry.draftedBy, requester, workspace:entry.workspace, account:entry.account,
-        epoch:entry.epoch, at, state:'running', reason:null, paused:false, stop:null, confirmed:null,
+        epoch:entry.epoch, at, state:'running', reason:null, paused:false, pausedBy:null, stop:null, confirmed:null,
         operations:[], calls:[], launches:[], handoffs:[], steers:[], seq:entry.seq})
       break
     case 'operation.reserved': {
@@ -329,9 +333,13 @@ function applyEntry (state, entry, group) {
     }
     case 'stop.asked': if(run) run.stop??={by:entry.by, at}; break
     case 'stop.confirmed': if(run) run.confirmed??={by:entry.by, at}; break
-    case 'steered': run?.steers.push({text:entry.text, applied:entry.applied, at}); break
-    case 'paused': if(run) run.paused=true; break
-    case 'continued': if(run) run.paused=false; break
+    case 'steered':
+      run?.steers.push({text:entry.text, applied:entry.applied, at})
+      if(run) state.chats.set(run.chat, entry.seq)
+      break
+    case 'activity': state.activity.push({seq:entry.seq, at, kind:entry.kind, run:runId, row:entry.row}); break
+    case 'paused': if(run) Object.assign(run, {paused:true, pausedBy:entry.by}); break
+    case 'continued': if(run) Object.assign(run, {paused:false, pausedBy:null}); break
     case 'state': {
       const row=entry.of==='run' ? run : state.steps.get(stepKey(runId, entry.of))
       if(row){ row.state=entry.to; row.reason=entry.reason }
@@ -496,7 +504,7 @@ function viewOf (now) {
     chat:key=>{
       const row=state().tables.chats.get(key)
       const runs=[...state().runs.values()].filter(run=>run.chat===key).map(run=>run.id)
-      return row || runs.length ? copy({rows:row?.body.rows??[], runs}) : null
+      return row || runs.length ? copy({rows:row?.body.rows??[], runs, revision:state().chats.get(key)??0}) : null
     },
     reservations:op=>copy(openReservations().filter(([,r])=>r.operation===op).map(([reservation,r])=>(
       {reservation, actor:r.actor, parent:r.parent, run:r.run, at:r.at, ...askOf(r)}))),
@@ -523,7 +531,8 @@ function viewOf (now) {
     connection:key=>copy(state().connections.get(key)),
     connections:()=>copy([...state().connections.values()]),
     setting:name=>copy(state().settings.get(name)),
-    epoch:()=>state().epoch
+    epoch:()=>state().epoch,
+    activity:()=>copy(state().activity)
   })
 }
 
