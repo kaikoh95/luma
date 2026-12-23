@@ -442,3 +442,26 @@ test('bytes that are no HTTP get no answer and the connection is closed',async()
     assert.equal(answer,'');
   }
 });
+
+test('after a clean end of the far server, bytes the client sends later leave the gate with no socket of that connection',async t=>{
+  const far=net.createServer(socket=>{socket.on('error',()=>{});socket.once('data',()=>socket.end('bye'))});
+  await new Promise(resolve=>far.listen(0,'127.0.0.1',resolve));
+  t.after(()=>far.close());
+  const upstreams=[];
+  const gate=await gateAlone(()=>{upstreams.push(net.connect(far.address().port,'127.0.0.1'));return upstreams.at(-1)});
+  // The gate's side of a connection is a socket of this process whose local port is the gate's.
+  const held=()=>process._getActiveHandles().filter(each=>each instanceof net.Socket&&each.localPort===Number(gate.port)).length;
+  const client=net.connect({port:Number(gate.port),host:gate.hostname,allowHalfOpen:true},
+    ()=>client.write('CONNECT site.example:443 HTTP/1.1\r\n\r\n'));
+  t.after(()=>client.destroy());
+  client.once('data',()=>{
+    assert.equal(held(),1);
+    client.write('x');
+  });
+  await new Promise((resolve,reject)=>{client.once('end',resolve);client.once('error',reject)});
+  await sleep(300);
+  client.end(Buffer.alloc(31));
+  await sleep(1000);
+  assert.equal(held(),0);
+  assert.equal(upstreams[0].destroyed,true);
+});

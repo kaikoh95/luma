@@ -120,16 +120,19 @@ export async function leftBehind({journal,access,tombstones,head,as,fence,from,b
 // make waits in the queue is in the list. applying is the engine's: it writes what access.applying says, where a
 // tombstone counts, and closes the cards, runs and bridges in that append. A portal that does not hear of an end is
 // told by the next refresh.
-async function finish({journal,access,tombstones,portal,workspace,head,applying},pick){
+// mark gives entries that stand before the ends: in the same append, or with applying, which adds nothing of its own,
+// in an append before it.
+async function finish({journal,access,tombstones,portal,workspace,head,applying},pick,mark=null){
   const first=view=>{
     const ids=pick(view)
     tombstones.add(ids)
     return ids
   }
+  if(applying && mark) await journal.transact(view=>({entries:headed(head,mark(view))}),flushed)
   const ids=applying?await applying(first):await journal.transact(view=>{
-    const ids=first(view), over=overlay(view)
+    const marks=mark?.(view)??[], ids=first(view), over=overlay(view)
     for(const id of ids) end(access,over,id)
-    return {entries:headed(head,over.entries),value:ids}
+    return {entries:headed(head,[...marks,...over.entries]),value:ids}
   },flushed)
   for(const connection of ids){
     try{await portal?.end({workspace,connection})}catch{}
@@ -147,9 +150,15 @@ export async function endConnection({id,...ports}){
   return known?{ok:true}:{ok:false,code:'not_connected'}
 }
 
-export async function removeMachine({machine,...ports}){
-  return {ended:await finish(ports,view=>view.connections()
-    .filter(record=>record.device===machine && record.base!=='ended').map(record=>record.id))}
+// Goals and schedules that name a removed machine are held by the setting machine_removed.<machine> (Contract 5.18).
+// A removal sent twice leaves the mark, so that it does not undo a review. One that ends a connection writes it anew.
+export async function removeMachine({machine,clock=Date,...ports}){
+  const connected=view=>view.connections()
+    .filter(record=>record.device===machine && record.base!=='ended').map(record=>record.id)
+  const name='machine_removed.'+machine
+  const mark=view=>view.setting(name)!=null && !connected(view).length?[]
+    :[{type:'setting',name,value:{at:clock.now()}}]
+  return {ended:await finish(ports,connected,mark)}
 }
 
 // A tombstone may not be known yet on a host that was restored and has not read the record.

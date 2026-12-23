@@ -77,20 +77,22 @@ const vendor={
     (literal (string-append (param "HOME") "/.gemini/oauth_creds.json"))
     (literal (string-append (param "HOME") "/.gemini/google_accounts.json")))`
 }
-const codexOptions=['exec','--json','--ephemeral','--ignore-user-config','--skip-git-repo-check',
+export const codexOptions=['exec','--json','--ephemeral','--ignore-user-config','--skip-git-repo-check',
   ...['shell_tool','unified_exec','view_image','apps','hooks','plugins','computer_use','memories','multi_agent',
     'image_generation','browser_use_external'].flatMap(f=>['--disable',f]),'-c','web_search="disabled"']
 const claudeOptions=['--safe-mode','--restricted',
   '--disable-slash-commands','--no-chrome','--tools','TodoWrite','--strict-mcp-config','--mcp-config','{"mcpServers":{}}',
   '--permission-prompts','none','--settings','{"disableAllHooks":true,"autoMemoryEnabled":false}',
   '--no-session-persistence','--system-prompt',instruction]
-const geminiPolicy={tools:{core:['write_todos']},hooksConfig:{enabled:false},telemetry:{enabled:false},
+export const geminiPolicy={tools:{core:['write_todos']},hooksConfig:{enabled:false},telemetry:{enabled:false},
   admin:{extensions:{enabled:false},mcp:{enabled:false}},skills:{enabled:false},
   security:{auth:{selectedType:'oauth-personal'},disableYoloMode:true},general:{enableAutoUpdate:false}}
 const geminiOptions=['--output-format','json','--extensions','none',
   '--allowed-mcp-server-names','luma_no_external_servers','--prompt',instruction]
+// For hub/model-program.js: the same without --prompt and its value.
+export const geminiArguments=geminiOptions.slice(0,-2)
 
-async function installation(id){
+export async function installation(id){
   const {homedir:home,uid}=userInfo()
   if(process.platform!=='darwin') return
   await access(runner,constants.X_OK)

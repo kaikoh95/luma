@@ -271,7 +271,7 @@ export async function startHost({dir,secrets,portal=null,fence,program,account,w
       }
       return tools(call)
     }
-    const ending=()=>({journal,access,tombstones,portal,workspace,head:head(),applying})
+    const ending=()=>({journal,access,tombstones,portal,workspace,head:head(),applying,clock})
 
     // A piece is laid on disk before the journal is asked, so the closed journal alone would still let one be written.
     const pieces={...uploads,piece:async(...args)=>retired?offline():uploads.piece(...args)}

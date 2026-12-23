@@ -127,7 +127,8 @@ const refusedRow = (value, at) => {
 const rowOfKind = (value, at) => value===null ? at : null
 const bodies = {
   'run.opened':{...words('chat kind contract registry'), ...maybe('turn parent deadline'), asked:list(val),
-    automation:nullable(shape({...words('id revision digest'), steps:id})), draftedBy:nullable(author)},
+    automation:nullable(shape({...words('id revision digest'), steps:id})), draftedBy:nullable(author),
+    about:nullable(shape({kind:oneOf('goal','schedule'), id}))},
   'operation.reserved':{...words('action version digest origin minted'), ...maybe('chat keySha deadline base commit'),
     target, input:id, separateFrom:free, admission},
   'step.opened':{...words('index action title required'), ...maybe('machine provider inputRevision')},
@@ -216,9 +217,10 @@ const refuse = (code, at) => Object.assign(new Error(code+': '+at), {code, at})
 function checkEntry (entry, at) {
   if(!isObject(entry) || !Object.hasOwn(bodies, entry.type)) throw refuse('invalid_entry', at+'.type')
   for(const key of stamped) if(Object.hasOwn(entry, key)) throw refuse('invalid_entry', at+'.'+key)
-  // A price may be left out, as in an entry from before step 5: it then reads as unpriced.
-  const {price:priced, ...unpriced}=bodies[entry.type]
-  const body=Object.hasOwn(entry, 'price') ? bodies[entry.type] : unpriced
+  // A field of a later step may be left out, as in an entry from before it: a price then reads as unpriced, and
+  // about as null.
+  const body=Object.fromEntries(Object.entries(bodies[entry.type])
+    .filter(([name])=>!['price','about'].includes(name) || Object.hasOwn(entry, name)))
   const bad=within({...headFields, ...body}, entry, at)
     ?? (entry.type==='activity' ? (entry.kind==='usage' ? usageRow : entry.kind==='refused' ? refusedRow : activityRow)(entry.row, at+'.row') : null)
   if(bad) throw refuse('invalid_entry', bad)
@@ -251,6 +253,8 @@ function emptyState () {
     handoffs:new Map(), reservations:new Map(), receipts:new Map(), runReceipts:new Map(),
     delivered:new Set(), declines:[], connections:new Map(), settings:new Map(), learned:new Set(),
     chats:new Map(), activity:[],
+    // The runs about each goal and schedule, and the last time that each connection was held or ended.
+    aboutRuns:new Map(), heldAt:new Map(),
     // Indexes, so that a read about one run or one operation does not walk the past of all the others.
     entriesOf:new Map(), newestAt:new Map(), stepsOf:new Map(), childrenOf:new Map(), effectsOf:new Map(), callsOf:new Map(),
     openReservations:new Map(), receiptEffects:new Map() }
@@ -268,6 +272,10 @@ const under = (index, key, make) => {
   return index.get(key)
 }
 const stepKey = (run, index) => run+'/'+index
+const aboutKey = (kind, id) => JSON.stringify([kind, id])
+// A connection record is held anew by a hold that the one before it did not have, and by an end.
+const heldAnew = (before, record) => record.base==='ended' && before?.base!=='ended' ||
+  record.holds.some(hold=>!before?.holds.some(old=>old.kind===hold.kind && old.by===hold.by))
 // What the index of a chat keeps: its runs in order, and which of them wait or run now. at and seq are those of its
 // newest run.opened.
 const newChat = () => ({runs:[], revision:0, at:0, seq:0, waiting:new Set(), running:new Set()})
@@ -307,9 +315,11 @@ function applyEntry (state, entry, group) {
       chat.runs.push(runId)
       Object.assign(chat, {revision:entry.seq, at, seq:entry.seq})
       standsAt(chat, runId, 'running')
+      const about=entry.about??null
+      if(about) under(state.aboutRuns, aboutKey(about.kind, about.id), ()=>[]).push(runId)
       state.runs.set(runId, {id:runId, operation:op, chat:entry.chat, turn:entry.turn, kind:entry.kind, parent:entry.parent,
         contract:entry.contract, registry:entry.registry, asked:entry.asked, deadline:entry.deadline,
-        automation:entry.automation, draftedBy:entry.draftedBy, requester, workspace:entry.workspace, account:entry.account,
+        automation:entry.automation, draftedBy:entry.draftedBy, about, requester, workspace:entry.workspace, account:entry.account,
         epoch:entry.epoch, at, openedSeq:entry.seq, state:'running', reason:null, restrictedTo:'none', paused:false, pausedBy:null, stop:null, confirmed:null,
         operations:[], calls:[], launches:[], handoffs:[], steers:[], seq:entry.seq})
       if(entry.kind==='child') under(state.childrenOf, entry.parent, ()=>[]).push(runId)
@@ -466,7 +476,10 @@ function applyEntry (state, entry, group) {
     }
     case 'delivered': state.delivered.add(op); break
     case 'declined': state.declines.push({decline:entry.decline, machine:entry.machine, until:entry.until, at}); break
-    case 'connection': state.connections.set(entry.record.id, entry.record); break
+    case 'connection':
+      if(heldAnew(state.connections.get(entry.record.id), entry.record)) state.heldAt.set(entry.record.id, at)
+      state.connections.set(entry.record.id, entry.record)
+      break
     case 'setting': state.settings.set(entry.name, entry.value); break
     case 'event': if(entry.name==='learn' && entry.value===false) state.learned.add(runId); break
   }
@@ -644,6 +657,8 @@ function viewOf (now) {
     },
     connection:key=>copy(state().connections.get(key)),
     connections:()=>copy([...state().connections.values()]),
+    runsAbout:(kind, key)=>copy(state().aboutRuns.get(aboutKey(kind, key))??[]),
+    lastHeld:key=>state().heldAt.get(key)??null,
     setting:name=>copy(state().settings.get(name)),
     epoch:()=>state().epoch,
     activity:()=>copy(state().activity),
