@@ -46,6 +46,8 @@ const now=()=>performance.timeOrigin+performance.now()
 // Runs one job in a new process of this file. Its one argument is the role (hub/beam-host.js:33-35), so the job
 // goes over the channel. A child that passes its limit is ended by its process ID.
 export function inChild(job,{timeoutMs}){
+  // Every folder of a job is made under this one, which the parent removes: a child that is killed cleans up nothing.
+  const root=mkdtempSync(join(tmpdir(),'luma-timed-'))
   const child=fork(self,[role],{execArgv:[],stdio:['ignore','ignore','pipe','ipc']})
   const {pid}=child
   return new Promise((done,fail)=>{
@@ -56,11 +58,12 @@ export function inChild(job,{timeoutMs}){
     child.on('message',message=>{ answer=message; at=performance.now() })
     child.on('exit',()=>{
       clearTimeout(timer)
+      rmSync(root,{recursive:true,force:true,maxRetries:5})
       if(answer && !answer.error) return done({pid,value:answer.value,at})
       const why=late?'passed its time limit of '+timeoutMs+' ms':answer?.error??'ended without an answer\n'+said
-      fail(Object.assign(new Error('The timed child '+job.job+' '+why),{pid}))
+      fail(Object.assign(new Error('The timed child '+job.job+' '+why),{pid,root}))
     })
-    child.send(job,()=>{})
+    child.send({...job,root},()=>{})
   })
 }
 
@@ -147,9 +150,15 @@ const engineJobs={
     await world.engine.recover()
     return {stateBytes:world.store.bytes().length}
   },
-  // The owner's greeting alone, then beside eight connections' loops of reads that never pause.
-  async load({attempts}){
+  // The owner's greeting alone, then beside every connection that may read notes, and three more like the first of
+  // them, each with eight loops of reads. What comes beyond a limit is refused, and that loop waits for the next
+  // second. deviceClass is the class of the local door; a test hands in another, which the gate turns away.
+  async load({attempts,deviceClass='hub'}){
     const built=fixtureFor('small',2*attempts)
+    const readers=built.connections.filter(record=>record.scopes.some(held=>held.scope==='notes:read'))
+    const more=['cedar','dahlia','elder'].map((label,i)=>({...structuredClone(readers[0]),label,
+      id:'conn_'+label.padEnd(30,'x')+'0'+i,reportedName:label+' agent'}))
+    built.connections.push(...more)
     const world=await engineWorld(built)
     const owner=async()=>{
       const times=[]
@@ -157,22 +166,31 @@ const engineJobs={
       return rank(times).p95
     }
     const unloadedP95=await owner()
-    const channel=channelOf(built,'local',{label:'atlas',proof:null}), {requester}=world.stamp(channel)
     const signal=new AbortController().signal
-    let stop=false, calls=0
-    const loops=Array.from({length:8},async()=>{
-      while(!stop){
-        await world.toolCall({channel,requester,tool:'notes_search',input:{text:'release'},signal})
-        calls++
-        await new Promise(setImmediate)
-      }
+    let stop=false, done=0, refused=0
+    const connections=[...readers,...more]
+    const started=performance.now()
+    const loops=connections.flatMap(({label})=>{
+      const channel=channelOf(built,'local',{label,deviceClass,proof:null})
+      const {requester}=world.stamp(channel)
+      return Array.from({length:8},async()=>{
+        while(!stop){
+          const result=await world.toolCall({channel,requester,tool:'notes_search',input:{text:'release'},signal})
+          if(result.state==='done') done++
+          else refused++
+          // to the next second, and not on and on against a limit
+          await new Promise(next=>setTimeout(next,result.state==='done'?0:1000-Date.now()%1000))
+        }
+      })
     })
     const loadedP95=await owner()
     stop=true
     await Promise.all(loops)
-    if(!calls) throw new Error('no load was made')
+    const seconds=(performance.now()-started)/1000
     await world.close()
-    return {unloadedP95,loadedP95,attempts}
+    if(!done) throw new Error('no read ended as done, so there was no load')
+    return {times:{unloadedP95,loadedP95,attempts},
+      load:{connections:connections.length,loops:loops.length,done,refused,seconds}}
   }
 }
 
@@ -182,22 +200,17 @@ const engineJobs={
 // (hub/beam-host.js:33-35), and the command of this file has two.
 const bootCoordinator=async options=>(await import('../baseline/coordinator.js')).bootCoordinator(options)
 
-async function withRoot(run){
-  const root=mkdtempSync(join(tmpdir(),'luma-timed-'))
-  const made=()=>mkdtempSync(join(root,'c-'))
-  try{ return await run(made) }
-  finally{ rmSync(root,{recursive:true,force:true}) }
-}
+const folderIn=root=>mkdtempSync(join(root,'c-'))
 
 const ask=route=>({chatId:randomUUID(),turnId:randomUUID(),target:'mac',text:'hello',modelFirst:true,background:true,
   ...(route==='agent-route'?{agent:true,luma:true}:{})})
 
 const todayJobs={
-  cold:({store,attempts})=>withRoot(async made=>{
+  async cold({store,attempts,root}){
     const samples=[]
     let stateBytes
     for(let i=0;i<attempts;i++){
-      const dir=made()
+      const dir=folderIn(root)
       const from=performance.now()
       const coordinator=await forkCoordinator({dir,store})
       samples.push(performance.now()-from)
@@ -205,11 +218,11 @@ const todayJobs={
       await coordinator.close()
     }
     return {samples,stateBytes}
-  }),
-  resume:({store,attempts})=>withRoot(async made=>{
+  },
+  async resume({store,attempts,root}){
     const samples=[]
     // the model holds every call, so a restart finds the run open
-    const c=await bootCoordinator({dir:made(),store,model:{times:[600000],script:[]}})
+    const c=await bootCoordinator({dir:folderIn(root),store,model:{times:[600000],script:[]}})
     const {stateBytes}=await c.sizes()
     for(let i=0;i<attempts;i++){
       const fields=ask('agent-route'), calls=(await c.counts()).modelCalls
@@ -223,10 +236,10 @@ const todayJobs={
     }
     await c.close()
     return {samples,stateBytes}
-  }),
-  added:({store,attempts,route})=>withRoot(async made=>{
+  },
+  async added({store,attempts,route,root}){
     const samples=[]
-    const c=await bootCoordinator({dir:made(),store,model:{times:[0],script:[]}})
+    const c=await bootCoordinator({dir:folderIn(root),store,model:{times:[0],script:[]}})
     if(route==='direct-chat'){
       const {revision}=await c.app.hub.agent.handle('mac',{op:'describe'})
       await c.app.hub.agent.handle('mac',{op:'set',revision,enabled:false,provider:'saved:openai'})
@@ -253,7 +266,7 @@ const todayJobs={
     }
     await c.close()
     return {samples,stateBytes}
-  })
+  }
 }
 
 // ---- the series
@@ -303,14 +316,15 @@ export async function timed({mode,attempts=ATTEMPTS[mode],measures=MEASURES,stor
 
   // one series at a time, so that none is timed beside another
   for(const store of stores) for(const measure of measures){
-    if(measure==='load') continue
+    // a start that first fills its store is no cold start, so the large one has none
+    if(measure==='load' || (measure==='cold-start-ms' && store!=='small')) continue
     const name=measure==='luma-added-ms'?'greeting':'none'
     await series(measure,name,'engine',store)
     if(measure==='luma-added-ms') for(const route of ['direct-chat','agent-route'])
       await series(measure,name,'today',store,route)
     else await series(measure,name,'today',store)
   }
-  const ownerUnderLoad=measures.includes('load')
+  const loaded=measures.includes('load')
     ?(await run({side:'engine',job:'load',attempts:attempts.load},4*attempts.load)).value:null
 
   for(const figure of paired(figures)){
@@ -318,8 +332,9 @@ export async function timed({mode,attempts=ATTEMPTS[mode],measures=MEASURES,stor
     if(found.length) throw new Error('SERIES: '+found.map(p=>p.at+' '+p.problem).join(', '))
   }
   const smoke=mode==='smoke'
+  // load stands beside ownerUnderLoad: the record of Contract Z has no field for it
   return {version:1,kind:'timed',smoke,run:{date,passes:smoke?0:1,loadBefore,loadAfter:loadavg()},figures,
-    ownerUnderLoad}
+    ownerUnderLoad:loaded?.times??null,load:loaded?.load??null}
 }
 
 // ---- the two entries of this file
@@ -348,5 +363,6 @@ if(process.argv[2]===role && process.send){
   for(const {measure,side,case:name,conditions,samples} of result.figures)
     console.log(measure,name,side,conditions.store,JSON.stringify(rank(samples)))
   console.log('owner under load',JSON.stringify(result.ownerUnderLoad))
+  console.log('the load',JSON.stringify(result.load))
   if(result.smoke) console.log('This is a smoke run. It is not the record.')
 }

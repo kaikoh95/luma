@@ -2,6 +2,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
+import {existsSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {asRecord,inChild,paired,timed} from './simulator/timed.js'
 import {problems} from './simulator/outcome.js'
@@ -36,6 +37,31 @@ test('a timed run uses the real clock and names the flush it added',async()=>{
   const {unloadedP95,loadedP95,attempts}=result.ownerUnderLoad
   assert.ok(unloadedP95>0 && loadedP95>0)
   assert.equal(attempts,40)
+  // the load gets through the door: atlas and three more like it, with reads that pass and calls that are refused
+  assert.equal(result.load.connections,4)
+  assert.equal(result.load.loops,32)
+  assert.ok(result.load.done>0,'reads that ended as done')
+  assert.ok(result.load.refused>0,'calls beyond a limit')
+  // a refused loop waits for the next second, so it does not spin
+  assert.ok(result.load.refused<=32*(result.load.seconds+2),JSON.stringify(result.load))
+})
+
+test('a load from which no read ends as done fails the job',async()=>{
+  await assert.rejects(inChild({job:'load',side:'engine',attempts:40,deviceClass:'desktop'},{timeoutMs:60000}),
+    /no read ended as done/)
+})
+
+test('the cold start takes the small store only, on both sides',async()=>{
+  const result=await timed({mode:'smoke',attempts:one,measures:['cold-start-ms'],stores:['small','large']})
+  assert.deepEqual(result.figures.map(s=>s.side+' '+s.conditions.store),['engine small','today small'])
+})
+
+test('a child that passes its time limit leaves no folder behind',async()=>{
+  const error=await inChild({job:'cold',side:'today',store:'small',attempts:1000},{timeoutMs:1500})
+    .then(()=>assert.fail('it ran on'),error=>error)
+  assert.match(error.message,/time limit/)
+  assert.ok(error.root,'the parent knows the folder')
+  assert.equal(existsSync(error.root),false)
 })
 
 test('a series with one side only is refused',()=>{
