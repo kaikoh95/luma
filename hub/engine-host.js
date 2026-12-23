@@ -11,6 +11,7 @@ import {contractVersion,doors,limits,moves,refusal} from './engine-contract.js'
 import {fencedLink,prove} from './engine-fence.js'
 import {newId as identityId} from './engine-identity.js'
 import {engineParts} from './engine-parts.js'
+import {Halted} from './engine.js'
 import {openRecord} from './engine-record.js'
 import {openStore} from './engine-store.js'
 import {openTombstones} from './engine-tombstones.js'
@@ -159,18 +160,19 @@ export async function startHost({dir,secrets,portal=null,fence,program,account,w
     let failed=!read.ok
     await step(5)
 
-    // 6: what is still to be left behind, before any door opens.
+    // 6: the portal's rows and the tombstones first, where the journal does not have them yet, then what is still to
+    // be left behind, all before any door opens. The engine writes what ended, so that its cards and runs end with it:
+    // for that it takes the coordinator in the form of a requester.
+    const requester={kind:'coordinator',id:record.machine,account:{id:account,standing:'owner'},workspace,
+      machine:record.machine,grant:'none',origin:'none'}
+    const applying=first=>engine.applying({requester,first})
+    const apply=async()=>{ if(access.applying(journal.view).entries.length) await applying() }
+    await apply()
     const left={journal,access,tombstones,keys:record.keys,fence}
     if(record.program!==program) await leftBehind({...left,head:head(),as:'upgrade',epoch:record.epoch})
     const {transfer}=record
     if(transfer?.side==='destination') await leftBehind({...left,head:head(),as:transfer.kind,from:transfer.machine,
       backupAt:transfer.backupAt,epoch:record.epoch,line:transfer.kind==='restore'?transfer.id:null})
-    // The portal's rows and the tombstones, where the journal does not have them yet.
-    const apply=async()=>{
-      if(access.applying(journal.view).entries.length)
-        await journal.transact(view=>({entries:written(access.applying(view).entries)}),flushed)
-    }
-    await apply()
     record.update({program,transfer:null})
     await authority.confirm(journal.view)
     if(record.phase==='retired') throw new Error('host_retired')
@@ -225,6 +227,8 @@ export async function startHost({dir,secrets,portal=null,fence,program,account,w
         await authority.confirm(journal.view)
         if(record.phase==='retired') retire()
       }catch(error){
+        // The engine that close or a retirement shut while this beat was under way writes no more.
+        if(error instanceof Halted && (closing || retired)) return
         // Tried again at the next beat. Only the code is told.
         failed=true
         fault??=error.message
@@ -264,7 +268,7 @@ export async function startHost({dir,secrets,portal=null,fence,program,account,w
       }
       return tools(call)
     }
-    const ending=()=>({journal,access,tombstones,portal,workspace,head:head()})
+    const ending=()=>({journal,access,tombstones,portal,workspace,head:head(),applying})
 
     // A piece is laid on disk before the journal is asked, so the closed journal alone would still let one be written.
     const pieces={...uploads,piece:async(...args)=>retired?offline():uploads.piece(...args)}
