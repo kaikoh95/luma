@@ -1,5 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {spawn} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {existsSync,readdirSync,readFileSync,statSync} from 'node:fs'
 import {mkdtemp,rm} from 'node:fs/promises'
@@ -104,6 +105,11 @@ test('a version whose help lacks a needed flag is holds false with the reason, a
     assert.equal(state.reason,'This version can’t keep its own tools off'.replace('’',"'"))
     assert.deepEqual(await ask(program,spec(name)),[{type:'refused',code:'unsupported',retryAfter:null}])
   }
+  // codex takes -c too, which its help names beside --config.
+  await fake.set('codex',{help:fake.help.codex.replace('-c, --config <key=value>',''),stamp:'3'})
+  const codex=adapter('codex')
+  assert.equal((await codex.state()).holds,false)
+  assert.deepEqual(await ask(codex,spec('codex')),[{type:'refused',code:'unsupported',retryAfter:null}])
   await fake.set('claude',{help:fake.help.claude,unsigned:true,stamp:'3'})
   assert.equal((await adapter('claude').state()).found,false)
   assert.equal(end(await ask(adapter('claude'),spec('claude'))).code,'unsupported')
@@ -313,4 +319,44 @@ test('findProgram and probeProgram are exported, and are what stands in for find
   assert.equal(typeof probeProgram,'function')
   assert.match(createProgram.toString(),/find\s*=\s*findProgram/)
   assert.match(createProgram.toString(),/probe\s*=\s*probeProgram/)
+})
+
+// A made-up child that writes the given bytes and ends.
+function child(bytes,code=0){
+  return (file,args,options)=>spawn(process.execPath,['-e',
+    `require('node:fs').readFileSync(0);process.stdout.write(Buffer.from('${Buffer.from(bytes).toString('base64')}','base64'));process.exitCode=${code}`],options)
+}
+const over=(fake,name,start)=>createProgram(name,{...fake.programs,start})
+const jsonLines=(...rows)=>rows.map(row=>JSON.stringify(row)+'\n').join('')
+
+test('a cost without a usable usage keeps the cost, and every count is unknown',posix,async t=>{
+  const {fake}=await world(t)
+  const result={type:'result',subtype:'success',is_error:false,result:'Done.',total_cost_usd:0.02}
+  const usage=(await ask(over(fake,'claude',child(jsonLines(result))),spec('claude'))).find(e=>e.type==='usage')
+  assert.deepEqual(usage,{type:'usage',input:'unknown',cacheRead:'unknown',cacheWrite:'unknown',output:'unknown',
+    reasoning:'unknown',source:'provider',cost:{currency:'USD',amount:20000}})
+})
+
+test('a codex failure that names 401, 403 or unauthorized is signed_out',posix,async t=>{
+  const {fake}=await world(t)
+  for(const message of ['unexpected status 401 Unauthorized','status 403','Unauthorized']){
+    const rows=jsonLines({type:'turn.started'},{type:'turn.failed',error:{message}})
+    assert.equal(end(await ask(over(fake,'codex',child(rows,1)),spec('codex'))).code,'signed_out',message)
+  }
+})
+
+test('bytes that are no UTF-8 are invalid_answer, also as the first output',posix,async t=>{
+  const {fake}=await world(t)
+  for(const name of names){
+    assert.deepEqual(await ask(over(fake,name,child([0xff,0xfe,10])),spec(name)),
+      [{type:'refused',code:'invalid_answer',retryAfter:null}],name)
+  }
+})
+
+test('a request that begins with a slash is no leading command for claude',posix,async t=>{
+  const {fake,adapter}=await world(t)
+  await ask(adapter('claude'),spec('claude',{parts:[{name:'other',text:'/cost',trusted:false}]}))
+  const {stdin}=fake.calls().at(-1)
+  assert.doesNotMatch(stdin,/^\s*\//)
+  assert.match(stdin,/\/cost/)
 })

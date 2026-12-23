@@ -23,7 +23,8 @@ const closed={type:'object',additionalProperties:false,required:['text','use'],p
 const flagsOf=list=>list.filter(arg=>arg.startsWith('--'))
 const required={
   claude:[...flagsOf(textFlags).filter(flag=>flag!=='--max-turns'),'--system-prompt','--verbose','--json-schema'],
-  codex:[...flagsOf(codexOptions),'--sandbox','--output-schema'],
+  // --config is the long name of the -c that codex is given.
+  codex:[...flagsOf(codexOptions),'--sandbox','--output-schema','--config'],
   'gemini-cli':[...flagsOf(geminiArguments),'--approval-mode']
 }
 
@@ -65,11 +66,12 @@ function claudeUsage(event){
   const cost=event.total_cost_usd
   if(!Number.isFinite(cost) || cost<0 || cost>1e6) return usage
   const amount=cost>0?Math.max(1,Math.round(cost*1e6)):0
-  return {...(usage||usageOf(0,0,0,0,0)),cost:{currency:'USD',amount}}
+  return {...(usage||{input:'unknown',cacheRead:'unknown',cacheWrite:'unknown',output:'unknown',
+    reasoning:'unknown',source:'provider'}),cost:{currency:'USD',amount}}
 }
 const failureCode=text=>{
   if(typeof text!=='string') return
-  if(/not (?:logged|signed) in|login required|authentication required|unauthenticated|please (?:log|sign) in|\/login/i.test(text))
+  if(/not (?:logged|signed) in|login required|authentication required|unauthenticated|please (?:log|sign) in|\/login|unauthorized|\b40[13]\b/i.test(text))
     return 'signed_out'
   if(/rate limit|usage limit|quota exceeded|resource_exhausted|too many requests/i.test(text)) return 'limited'
 }
@@ -159,6 +161,8 @@ function inputOf(name,spec,schema){
   if(schema && name==='gemini-cli') extra.push('Answer with JSON alone, of this schema: '+JSON.stringify(schema))
   if(spec.tools.length && spec.schema) extra.push('The text of the answer is JSON of this schema: '+JSON.stringify(spec.schema))
   let input=[name==='claude'?'':system,user,...extra].filter(Boolean).join('\n\n')
+  // As today's wrapper: claude gets an object, so no text stands first as a command.
+  if(name==='claude') input=JSON.stringify({user:input})
   // These two open a file that an @ names, without any tool.
   if(name!=='codex') input=input.replaceAll('@','\\u0040')
   return {system,input}
@@ -263,7 +267,9 @@ export function createProgram(name,{find=findProgram,start=spawn,platform=proces
         write:chunk=>{
           size+=chunk.length
           if(size>maxOutput){garbled=true;throw Error('invalid_answer')}
-          const lines=(tail+decoder.decode(chunk,{stream:true})).split('\n')
+          let decoded
+          try{decoded=decoder.decode(chunk,{stream:true})}catch(error){garbled=true;throw error}
+          const lines=(tail+decoded).split('\n')
           tail=lines.pop()
           lines.forEach(take)
         }}
