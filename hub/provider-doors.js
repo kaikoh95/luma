@@ -6,8 +6,6 @@ import {choiceOf, choose, explain, features} from './provider-choices.js'
 
 const PAGE=25
 const AGAIN_AFTER=5_000
-// Contract 5.8, AGE, with the catalogue's own period: it gives the time a record was seen and not when it expires.
-const OWN_AGE=3*900_000, PAIRED_AGE=35_000
 
 const refused=(code,status=code==='not_owner' ? 403 : 400)=>Object.assign(Error(code),{code,status})
 const isObject=value=>value!==null && typeof value==='object' && !Array.isArray(value)
@@ -73,7 +71,7 @@ export function providerDoors({catalogue,usage,limits,connections,detected=null}
     })
   }
 
-  function providersOf(view,id,own){
+  function providersOf(view,id){
     const byProvider=Map.groupBy(catalogue.routes(id),route=>route.provider)
     return [...byProvider].map(([provider,routes])=>{
       // The state of a provider is that of its best route.
@@ -81,7 +79,7 @@ export function providerDoors({catalogue,usage,limits,connections,detected=null}
       const {label,type}=providerNames[provider]
       const program=type==='cli' ? view.setting(`providers.program.${id}.${provider}`) : null
       return {provider, label, type, state:pick(best,['found','ready','allowed','available']), reason:best.reason,
-        seenAt:best.seenAt, expires:best.seenAt+(id===own ? OWN_AGE : PAIRED_AGE), models:routes.length,
+        seenAt:best.seenAt, expires:best.expires, models:routes.length,
         holds:unique(routes.flatMap(route=>route.holds)), modes:unique(routes.flatMap(route=>route.permissions)),
         efforts:unique(routes.flatMap(route=>route.efforts ?? [])), to:catalogue.bound(id,provider),
         program:program ? pick(program,['model','effort','modes']) : null}
@@ -98,7 +96,7 @@ export function providerDoors({catalogue,usage,limits,connections,detected=null}
       machines:catalogue.list().flatMap(id=>{
         const machine=catalogue.machine(id)
         return machine ? [{id, ...pick(machine,['name','platform','online','hosts','shared','seenAt']),
-          providers:providersOf(view,id,own)}] : []
+          providers:providersOf(view,id)}] : []
       }),
       choices:choicesOf(view,Object.keys(settings)),
       features:features.map(each=>({...each})),

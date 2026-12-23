@@ -360,7 +360,7 @@ export function createCatalogue({clock,scan,today,period=900_000}){
   // The record as it stands now: its age and what a call found, and no consent yet.
   function current(id,{route}){
     const one=machines.get(id)
-    let now={...route, ...overlay.get(route.id), seenAt:one.seenAt ?? 0}
+    let now={...route, ...overlay.get(route.id), seenAt:one.seenAt ?? 0, expires:one.expires}
     if(clock.now()>one.expires){
       now=id===attached.own ? {...now, ready:'unknown', available:'unknown'}
         : {...now, available:'no', reason:OFFLINE}
@@ -410,7 +410,7 @@ export function createCatalogue({clock,scan,today,period=900_000}){
   function rows(){
     if(!attached) return {revision:hex24([]), routes:[]}
     const made=recordsOf(attached.own).map(each=>{
-      const {id,host,connection,allowed,seenAt,price,...row}=current(attached.own,each)
+      const {id,host,connection,allowed,seenAt,expires,price,...row}=current(attached.own,each)
       return structuredClone({...row, to:each.to})
     })
     return {revision:hex24(made), routes:made}

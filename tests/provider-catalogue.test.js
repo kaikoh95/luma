@@ -457,3 +457,13 @@ test('an Ollama model of the own machine with an address-like name, hf.co/user/m
   at.catalogue.advert(other,null)
   assert.deepEqual(models('ollama',other),['fine'])
 })
+
+test('what the catalogue lists carries the expires that it keeps, for the own machine and for a paired one',async()=>{
+  const at=await rig({inventory:{[other]:{providers:[{id:'apple'}]}}}).attach()
+  const listed=machine=>at.catalogue.routes(machine)
+  assert.ok(listed(own).length && listed(other).length)
+  assert.ok(listed(own).every(route=>route.expires===route.seenAt+3*PERIOD))
+  assert.ok(listed(other).every(route=>route.expires===route.seenAt+35_000))
+  // A paired host is told its routes as before.
+  assert.ok(at.catalogue.rows().routes.every(row=>!('expires' in row)))
+})
