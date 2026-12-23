@@ -1,0 +1,57 @@
+// Which model a call may use (Contract E). Pure and synchronous: it reads what it is given and writes nothing.
+
+const LEVELS=['explicit','saved','feature','role','machineOverride']
+const priced=price=>price!==null && price!==undefined && price!=='unpriced' && price!=='unknown'
+
+// The seven filters, in their order. The name is the reason of a refusal.
+const FILTERS=[
+  ['purpose',(route,{purpose})=>route.holds.includes(purpose)],
+  // For a machine run the run itself judges ready and available, with codes of its own (Contract M).
+  ['policy',(route,{purpose})=>route.allowed==='yes' &&
+    (purpose!=='reasoning-only' || (route.ready!=='no' && route.available!=='no'))],
+  ['rights',(route,{purpose,rights})=>purpose!=='machine-run' || rights.providers==='all' ||
+    rights.providers.has(route.host+'/'+route.provider)],
+  ['data-class',(route,{dataClass})=>dataClass!=='local-only' || route.type==='local'],
+  ['modality',(route,{size})=>(!(size.images>0) || route.takes.images===true) &&
+    (!(size.audio>0) || route.takes.audio===true)],
+  // A context that is not a number compares false, so an unknown one never fits.
+  ['context',(route,{size})=>size.bytes/4<=route.context],
+  ['budget',(route,{budget})=>budget.money===null || priced(route.price)]
+]
+
+// A choice by name matches no route whose model is undisclosed once it names a model.
+const matches=(route,pin)=>pin.route!==undefined ? route.id===pin.route
+  : route.host===pin.machine && route.provider===pin.provider &&
+    (pin.model===null || (route.model!=='undisclosed' && route.model===pin.model))
+
+const refused=(reason,code='unsupported')=>({ok:false,code,reason})
+
+export function createRoutes(){
+  return {
+    choose(request){
+      const level=LEVELS.find(name=>request[name]!==null)
+      const pin=level && request[level]
+      let left=pin ? request.catalogue.filter(route=>matches(route,pin)) : request.catalogue
+      // A card pins a revision: the same route under another one is not what was shown.
+      if(pin?.route!==undefined && left.some(route=>route.revision!==pin.revision))
+        return refused(null,'stale_revision')
+      // reason stays null where the list held nothing to filter.
+      let reason=null
+      for(const [name,passes] of FILTERS){
+        if(!left.length) break
+        left=left.filter(route=>passes(route,request))
+        if(!left.length) reason=name
+      }
+      const [route]=left
+      if(!route) return refused(reason)
+      const effort=pin?.effort ?? null
+      return {ok:true,route:effort===null ? route : {...route,effort},why:level ?? 'first'}
+    },
+    // An open run keeps the route it holds. Only that route's own record says whether it moved, never a default.
+    changed(catalogue,route){
+      const now=catalogue.find(found=>found.id===route.id) ?? null
+      const same=now?.revision===route.revision
+      return {same,route:same ? route : now}
+    }
+  }
+}
