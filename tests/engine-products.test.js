@@ -379,3 +379,95 @@ test('workflows, chats and recordings are listed and read, and files are not',as
   for(const action of ['files.list','files.read','files.search','files.verify'])
     assert.deepEqual(read(w,action,{chat:chat.id}),{ok:false,code:'unsupported'})
 })
+
+test('undo takes back only the commit that made the revision of that note',async()=>{
+  const w=await world()
+  const rename=async label=>save(w,await stage(w,draftChange([{op:'set-label',node:'d_qa',label}],
+    {revision:held(w.view).revision})))
+  const {request:first}=await rename('One')
+  await rename('Two')
+  const other=byTitle('Ship date')
+  const {answer:drafted}=await (async()=>{
+    const target={kind:'note',id:other.id,revision:other.revision}
+    const request=command('notes.draft.change',target,
+      {note:other.id,base_revision:other.revision,content:'Ship later.'})
+    return {answer:w.port.change(w.view,{command:request,item:held(w.view,other.id),author:person})}
+  })()
+  await w.write(drafted.changes)
+  const {request:elsewhere}=await save(w,w.view.row('drafts',drafted.changes[0].id))
+
+  const before=JSON.stringify(held(w.view))
+  for(const commit of [first,elsewhere]){
+    const saved=held(w.view)
+    const undo=command('notes.undo',noteTarget(saved),{note:note.id,revision:saved.revision,operation:commit.operation})
+    assert.deepEqual(w.port.change(w.view,{command:undo,item:saved,author:person}),{ok:false,code:'stale_revision'})
+  }
+  assert.equal(JSON.stringify(held(w.view)),before)
+})
+
+test('a diagram answer is measured as it is returned, at the edge of a page',async()=>{
+  const w=await world()
+  const answer=async pad=>{
+    const nodes=[{id:'a',label:'x'.repeat(pad),shape:'box'},{id:'b',label:'',shape:'box'}]
+    await w.write([{table:'notes',id:note.id,value:{...structuredClone(note),
+      body:{...note.body,diagrams:[{id:'wide',title:'Wide',nodes,edges:[],lines:[],layout:{}}]}}}])
+    return ask(w,{query:'find'}).data
+  }
+  const room=limits.page-JSON.stringify(await answer(0)).length
+  const full=await answer(room)
+  assert.deepEqual([JSON.stringify(full).length,full[0].partial],[limits.page,false])
+  const over=await answer(room+1)
+  assert.ok(JSON.stringify(over).length<=limits.page)
+  assert.deepEqual([over[0].partial,over[0].omitted],[true,1])
+})
+
+// Arrows as [from, to] pairs, drawn in the order given. Each pair of a ladder is drawn twice.
+const drawn=pairs=>{
+  const ids=[...new Set(pairs.flat())]
+  return {id:'maze',title:'Maze',nodes:ids.map(id=>({id,label:id,shape:'box'})),
+    edges:pairs.map(([from,to],i)=>({id:'m'+i,from,to,label:''})),lines:[],layout:{}}
+}
+const ladder=(name,steps)=>Array.from({length:steps},(_,i)=>[name+i,name+(i+1)]).flatMap(pair=>[pair,pair])
+const putMaze=(w,pairs)=>w.write([{table:'notes',id:note.id,
+  value:{...structuredClone(note),body:{...note.body,diagrams:[drawn(pairs)]}}}])
+const maze=(w,choice=null)=>({
+  read:()=>ask(w,{query:'path',node:'start',to:'end'},{choice}),
+  precheck:()=>w.port.precheck(w.view,{row:{id:'diagrams.query'},
+    input:{note:note.id,query:'path',node:'start',to:'end'},target:noteTarget(note),requester:null,choice})
+})
+
+test('a path search costs a dead end nothing and says when it was cut',async()=>{
+  const w=await world()
+  // fourteen doubled arrows that lead nowhere, drawn before the one direct arrow
+  await putMaze(w,[['start','d0'],...ladder('d',14),['start','end']])
+  const direct=maze(w).read()
+  assert.deepEqual([way(direct).length,direct.data[0].partial],[1,false])
+
+  // the same arrows, but they lead back to a node that the way has passed: it can reach the end, the walk cannot
+  const trap=[['b','t0'],...ladder('t',14),['t14','b']]
+  await putMaze(w,[['start','b'],['b','end'],...trap])
+  const cut=maze(w).read()
+  assert.deepEqual([cut.data[0].partial,cut.data[0].value.edges.length],[true,2])
+  await putMaze(w,[['start','b'],...trap,['b','end']])
+  assert.deepEqual(maze(w).read(),{ok:false,code:'limit_reached'})
+  assert.equal(maze(w).precheck().code,'limit_reached')
+
+  // a hundred ways are kept: candidates of a cut search say so, and a choice past the cut is not called stale
+  await putMaze(w,[['start','l0'],...ladder('l',8),['l8','end'],['start','end']])
+  const two=maze(w).precheck()
+  assert.equal(two.code,'ambiguous')
+  assert.ok(two.candidates.every(item=>item.partial))
+  const last=drawn([['start','l0'],...ladder('l',8),['l8','end'],['start','end']]).edges.at(-1).id
+  assert.deepEqual(maze(w,last).read(),{ok:false,code:'limit_reached'})
+  const chosen=maze(w,two.candidates[0].source.id).read()
+  assert.equal(chosen.data[0].partial,true)
+})
+
+test('a new ID is compared with the IDs of the diagrams too',async()=>{
+  const w=await world()
+  for(const id of ['delivery','hosting']){
+    const answer=w.port.change(w.view,{command:draftChange([split({node:{id,label:'Again',shape:'box'}})]),
+      item:held(w.view),author:person})
+    assert.deepEqual(answer,{ok:false,code:'invalid_input'},id)
+  }
+})

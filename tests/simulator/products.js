@@ -36,14 +36,25 @@ export function products({clock}){
     return map
   }
 
-  // The simple ways from one node to another. The visited set is that of the way walked so far.
-  function paths(diagram,starts,ends,label,budget){
-    const out=outOf(diagram), found=[]
+  // The nodes from which one of the ends can be reached, the ends among them.
+  function leading(diagram,ends){
+    const into=new Map()
+    for(const edge of diagram.edges) into.set(edge.to,[...into.get(edge.to)??[],edge.from])
+    const found=new Set(ends)
+    for(const node of found) for(const from of into.get(node)??[]) found.add(from)
+    return found
+  }
+
+  // The simple ways from one node to another. The visited set is that of the way walked so far. An arrow into a
+  // node that no end can be reached from is not walked. search.cut: a bound left an arrow untried.
+  function paths(diagram,starts,ends,label,search){
+    const out=outOf(diagram), viable=leading(diagram,ends), found=[]
     const walk=(node,edges,visited)=>{
       for(const edge of out.get(node)??[]){
-        if(found.length>=bounds.ways || budget.left<=0) return
-        budget.left--
-        if(visited.has(edge.to) || (!edges.length && label!==undefined && edge.label!==label)) continue
+        if(!viable.has(edge.to) || visited.has(edge.to) || (!edges.length && label!==undefined && edge.label!==label))
+          continue
+        if(found.length>=bounds.ways || search.steps<=0){ search.cut=true; return }
+        search.steps--
         const next=[...edges,edge]
         if(ends.has(edge.to)){ found.push({diagram,edges:next}); continue }
         visited.add(edge.to)
@@ -73,12 +84,14 @@ export function products({clock}){
   }
 
   // One way is wanted: two that fit give a choice between the first edges in which the ways differ.
-  function oneWay(ways,choice){
-    if(!ways.length) refuse(choice===null?'not_found':'stale_revision')
+  // A cut search cannot say that there is no way, so it never answers not_found or stale_revision.
+  function oneWay(ways,choice,cut=false){
+    const none=code=>refuse(cut?'limit_reached':code)
+    if(!ways.length) none(choice===null?'not_found':'stale_revision')
     let fit=ways
     if(choice!==null){
       fit=ways.filter(way=>way.edges.some(edge=>edge.id===choice))
-      if(!fit.length) refuse('stale_revision')
+      if(!fit.length) none('stale_revision')
       const order=way=>way.edges.map(edge=>edge.id).join(' ')
       fit=[fit.toSorted((a,b)=>a.edges.length-b.edges.length || (order(a)<order(b)?-1:1))[0]]
     }
@@ -86,10 +99,10 @@ export function products({clock}){
       let at=0
       while(fit.every(way=>way.edges[at]?.id===fit[0].edges[at]?.id)) at++
       const candidates=new Map(fit.map(way=>[way.edges[at].id,{diagram:way.diagram,edge:way.edges[at]}]))
-      return {candidates:[...candidates.values()]}
+      return {candidates:[...candidates.values()],cut}
     }
     const [{diagram,edges}]=fit
-    return {found:[handles(diagram,[edges[0].from,...edges.map(edge=>edge.to)],edges)]}
+    return {found:[handles(diagram,[edges[0].from,...edges.map(edge=>edge.to)],edges)],cut}
   }
 
   function query(note,{diagram:named,query:what,node,to,label},choice){
@@ -102,9 +115,10 @@ export function products({clock}){
     const labelled=edge=>label===undefined || edge.label===label
 
     if(what==='path'){
-      const budget={left:bounds.steps}
-      return oneWay(here.flatMap(({diagram,nodes})=>
-        paths(diagram,nodes,new Set(nodesFor(diagram,to).map(found=>found.id)),label,budget)),choice)
+      const search={steps:bounds.steps,cut:false}
+      const ways=here.flatMap(({diagram,nodes})=>
+        paths(diagram,nodes,new Set(nodesFor(diagram,to).map(found=>found.id)),label,search))
+      return oneWay(ways,choice,search.cut)
     }
     if(what==='after' && label!==undefined){
       return oneWay(here.flatMap(({diagram,nodes})=>diagram.edges
@@ -136,20 +150,22 @@ export function products({clock}){
     return edge=>({diagram:{id:diagram.id,title:diagram.title},from:byId.get(edge.from),to:byId.get(edge.to),
       label:edge.label})
   }
-  const candidate=note=>({diagram,edge})=>given(note,ends(diagram)(edge),{kind:'edge',id:edge.id})
+  const candidate=(note,cut)=>({diagram,edge})=>
+    given(note,ends(diagram)(edge),{kind:'edge',id:edge.id,partial:cut})
 
-  function listed(note,{diagram,nodes,edges}){
+  function listed(note,{diagram,nodes,edges},cut=false){
     const value={diagram:{id:diagram.id,title:diagram.title},
       nodes:nodes.slice(0,bounds.nodes).map(({id,label,shape})=>({id,label,shape})),
       edges:edges.slice(0,bounds.edges).map(({id,from,to,label})=>({id,from,to,label}))}
     let omitted=nodes.length-value.nodes.length+edges.length-value.edges.length
-    const made=()=>given(note,value,{kind:'note',partial:omitted>0,omitted})
+    // its source is the note, its kind the diagram
+    const made=()=>({...given(note,value,{partial:cut || omitted>0,omitted}),kind:'diagram'})
     // long labels: the answer still keeps inside a page
     while(JSON.stringify([made()]).length>limits.page && (value.nodes.length || value.edges.length)){
       ;(value.edges.length>value.nodes.length?value.edges:value.nodes).pop()
       omitted++
     }
-    return {...made(),kind:'diagram'}
+    return made()
   }
 
   // ---- reads
@@ -264,7 +280,7 @@ export function products({clock}){
       const note=one(view,allowed,'note',input.note,input.revision)
       const result=query(note,input,choice)
       if(result.candidates) refuse('ambiguous')
-      return answer(page(result.found.map(found=>listed(note,found)),input.cursor),note)
+      return answer(page(result.found.map(found=>listed(note,found,result.cut)),input.cursor),note)
     }
   }
 
@@ -292,7 +308,7 @@ export function products({clock}){
     if(row.id==='diagrams.query'){
       try{
         const result=query(held,input,choice)
-        if(result.candidates) return fail('ambiguous','query',result.candidates.map(candidate(held)))
+        if(result.candidates) return fail('ambiguous','query',result.candidates.map(candidate(held,result.cut)))
       }catch(error){
         if(error instanceof Refused) return fail(error.code)
         throw error
@@ -306,7 +322,7 @@ export function products({clock}){
   const ops={
     'split-edge'(body,{edge:id,node,keep}){
       const diagram=body.diagrams.find(held=>held.edges.some(edge=>edge.id===id))??refuse('invalid_input')
-      const used=new Set(body.diagrams.flatMap(held=>[...held.nodes,...held.edges].map(part=>part.id)))
+      const used=new Set(body.diagrams.flatMap(held=>[held,...held.nodes,...held.edges].map(part=>part.id)))
       const added=node.id+'-edge'
       if(used.has(node.id) || used.has(added)) refuse('invalid_input')
       const at=diagram.edges.findIndex(edge=>edge.id===id), edge=diagram.edges[at]
@@ -392,6 +408,8 @@ export function products({clock}){
   function undo(view,command,author){
     const note=target(view,command)
     const {operation}=input(view,command)
+    // only the commit that made this revision of this note can be taken back
+    if(note.operation!==operation) refuse('stale_revision')
     const before=view.text('prev_'+operation.slice(3))?.text??refuse('not_found')
     return saved({...note,revision:note.revision+1,...stamped(command,author),body:JSON.parse(before)},[])
   }
