@@ -507,3 +507,15 @@ test('card of a job ID is jobs.card, and null without jobs. The lines of a job h
     const typed = await jobOf({item: held(small, {control: 'answer'}), input: {decision: 'answer', text: long}})
     assert.equal(typed.lines[0].text, 'answer\n' + long)
   })
+
+test('the job of a save, a discard, a choice or a typed answer has no line Answer, and the job of a press has it',
+  async () => {
+    const answerLine = {label: 'Answer', text: 'Approve or decline'}
+    const found = async (control, decision, extra = {}) =>
+      (await jobOf({item: held(small, {control}), input: {decision, ...extra}})).lines.filter(one => one.label === 'Answer')
+    for (const [control, decision, extra] of [['save-discard', 'save'], ['save-discard', 'discard'],
+      ['choose', 'choose', {choice: 'two'}], ['choose', 'decline'], ['answer', 'answer', {text: 'Typed.'}]])
+      assert.deepEqual(await found(control, decision, extra), [], `${control} ${decision}`)
+    for (const decision of ['approve', 'decline'])
+      assert.deepEqual(await found('press', decision), [answerLine], decision)
+  })

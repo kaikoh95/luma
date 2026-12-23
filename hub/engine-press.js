@@ -146,8 +146,10 @@ export function pressJob({contract,stamp,presence,sentences}){
       }finally{ release() }
     }
 
+    // 'Approve or decline' is true of a press alone.
+    const lines=value.control==='press'?face.lines:face.lines.filter(line=>line.label!=='Answer')
     return {kind:'press',connection:handoff,revision:1,digest,title:face.title,label:face.label,yes:WORDS[decision],
-      lines:[yourAnswer(value.card,input),...face.lines,...sentences().map(line=>({label:'Note',text:line}))],
+      lines:[yourAnswer(value.card,input),...lines,...sentences().map(line=>({label:'Note',text:line}))],
       need:[channel.via==='app'?'os':'challenge'],commit}
   }
 }
