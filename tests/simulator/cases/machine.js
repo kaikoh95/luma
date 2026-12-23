@@ -242,7 +242,7 @@ export async function side(value,{requester='app',route='engine',clock='scripted
       launches,cards,input:inputOf(world,run),writes,runBytes,ms,
       evidence:last?{revision:last.revision,sha:last.evidence.sha}:null,
       not:[{what:'provider model calls',why:'The scripted provider makes none that can be counted.'},
-        ...clock==='real' && untimed?[{what:'ms',why:untimed}]:[]]}
+        ...untimed?[{what:'ms',why:untimed}]:[]]}
   }finally{
     await world.close()
   }
