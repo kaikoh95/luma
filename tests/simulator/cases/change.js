@@ -7,10 +7,11 @@ import * as codec from '../../../hub/connector-mcp.js'
 import * as launcher from '../../../hub/luma-mcp.js'
 import * as channel from '../../../hub/connector-channel.js'
 import {fixture} from '../fixture.js'
-import {forEngine,fixtureSha,scriptSha,executorSha} from '../fixture-scripts.js'
+import {forEngine,scripts,fixtureSha,scriptSha,executorSha} from '../fixture-scripts.js'
 import {createWorld,answered} from '../world.js'
 import {app,portal,agent,used} from '../surfaces.js'
 import {realClock} from '../clock.js'
+import {timesOf} from '../times.js'
 
 const change=fixture.requests['draft-edit'].input
 const WAIT=limits.waitMs.usual
@@ -22,7 +23,12 @@ const itemOf=(result,kind)=>result.data.find(item=>item.kind===kind)
 const cardsOf=async(owner,kind)=>(await owner.waiting()).filter(card=>card.class===kind)
 const noteRow=world=>world.parts.journal.view.row('notes',change.note)
 const read=(world,who,at)=>call(world,who.read({...at,wait:0}))
-const press=(world,owner,card,decision='save')=>call(world,owner.press({handoff:card.handoff,decision}))
+// The script's own wait, as for a person who answers late. It is nothing on the scripted clock, where lag is 0.
+const late=lag=>lag?new Promise(resolve=>setTimeout(resolve,lag)):null
+const press=async(world,owner,card,decision='save',lag=0)=>{
+  await late(lag)
+  return call(world,owner.press({handoff:card.handoff,decision}))
+}
 
 // A message that was answered counts as lost when the schedule took its reply.
 function lossCounter(seen){
@@ -57,14 +63,16 @@ async function moveNote(world,owner){
 
 // ---- the scripts. Each fills `seen`, and `seen.result` is the last state of the request that the case is about
 
-async function draftEdit({world,who,owner,requester,seen}){
+async function draftEdit({world,who,owner,requester,seen,lag}){
   seen.before=noteRow(world)
   const staged=await stage({world,who,owner,requester})
   Object.assign(seen,staged)
+  if(requester==='agent') await late(lag)
   const asked=await askSave(world,who,requester,staged.draftId)
   seen.before=noteRow(world)
-  seen.saved=await press(world,owner,staged.cards[0])
+  seen.saved=await press(world,owner,staged.cards[0],'save',lag)
   if(asked) seen.saved=await read(world,who,{operation:asked.ids.operation})
+  await late(lag)
   seen.result=seen.saved
   seen.after=noteRow(world)
   seen.notes=world.parts.journal.view.rows('notes').length
@@ -87,30 +95,33 @@ async function noReview({world,who,owner,requester,seen}){
   seen.after=noteRow(world)
 }
 
-async function stale({world,who,owner,requester,seen}){
+async function stale({world,who,owner,requester,seen,lag}){
   const staged=await stage({world,who,owner,requester})
   Object.assign(seen,staged)
+  await late(lag)
   seen.moved=await moveNote(world,owner)
-  seen.refused=await press(world,owner,staged.cards[0])
+  seen.refused=await press(world,owner,staged.cards[0],'save',lag)
   seen.stillOpen=await cardsOf(owner,'save')
   seen.draft=world.parts.journal.view.draft(staged.draftId)
   seen.result=seen.refused
   seen.after=noteRow(world)
+  await late(lag)
 }
 
 // The request in words. A connection's turn waits for the owner to let it start, and then for the Save.
-async function inWords({world,who,owner,requester,seen}){
+async function inWords({world,who,owner,requester,seen,lag}){
   seen.before=noteRow(world)
   const first=await call(world,who.ask({text:fixture.requests['draft-edit-in-words'].input.text,
     review:requester!=='agent',wait:WAIT}))
-  for(const card of await cardsOf(owner,'start')) await press(world,owner,card,'approve')
+  for(const card of await cardsOf(owner,'start')) await press(world,owner,card,'approve',lag)
   const [card]=await cardsOf(owner,'save')
   const staged=await read(world,who,{operation:first.ids.operation})
   seen.patchDigest=itemOf(staged,'draft').source.sha
   seen.before=noteRow(world)
-  await press(world,owner,card)
+  await press(world,owner,card,'save',lag)
   seen.result=await read(world,who,{operation:first.ids.operation})
   seen.after=noteRow(world)
+  await late(lag)
 }
 
 // A lost acceptance: the same message goes again under its ID, before and after a restart.
@@ -233,11 +244,17 @@ async function open(name,requester,clock,store){
 const linesOf=world=>world.store.bytes().toString().split('\n').filter(Boolean).map(line=>JSON.parse(line))
 const entriesOf=world=>linesOf(world).flatMap(append=>append.entries)
 
-// The states of the run that the request ended in: the run of the commit, else the first run. In the stale case the
-// commit is that of the change that moved the note, so it is the first run there too.
-function statesOf(entries,name){
+// The runs of the request: the first, and the run of the commit where the Save went into another one. In the stale
+// case the commit is that of the change that moved the note, so it is the first run alone.
+function runsOf(entries,name){
+  const first=entries.find(entry=>entry.type==='run.opened')?.run
   const saved=name!=='draft-edit-stale' && entries.find(entry=>entry.receipt?.action==='notes.save')
-  const run=saved?saved.run:entries.find(entry=>entry.type==='run.opened')?.run
+  return saved && saved.run!==first?[first,saved.run]:[first]
+}
+
+// The states of the run that the request ended in.
+function statesOf(entries,name){
+  const run=runsOf(entries,name).at(-1)
   return entries.filter(entry=>entry.run===run && (entry.type==='run.opened' || entry.type==='state' && entry.of==='run'))
     .map(entry=>entry.to??'running')
 }
@@ -248,18 +265,11 @@ function inputOf(world,entries){
   const parts=Object.fromEntries(['guidance','owner-instructions','tool-schemas','history','references','knowledge',
     'output-schema','media','wrapper','other'].map(part=>[part,traces.reduce((sum,trace)=>sum+trace.parts[part],0)]))
   const sum=field=>traces.reduce((total,trace)=>total+trace[field],0)
-  return {input:{parts,assembledBytes:sum('assembledBytes'),transportBytes:sum('transportBytes'),
-    estimatedInput:sum('estimatedInput')},model:sum('ms')}
+  return {parts,assembledBytes:sum('assembledBytes'),transportBytes:sum('transportBytes'),
+    estimatedInput:sum('estimatedInput')}
 }
 
-// From the stored card to the press, the run waits for a person and no time counts.
-function waitedMs(entries){
-  const raised=new Map(entries.filter(entry=>entry.type==='handoff.raised').map(entry=>[entry.handoff,entry.at]))
-  return entries.filter(entry=>entry.type==='handoff.answered')
-    .reduce((sum,entry)=>sum+entry.at-raised.get(entry.handoff),0)
-}
-
-export async function play(made,{requester='app',route='engine',clock='scripted',store,saveAgain=false}={}){
+export async function play(made,{requester='app',route='engine',clock='scripted',store,saveAgain=false,lag=0}={}){
   const name=made.name
   if(route!=='engine') throw new RangeError('This side has the route engine alone.')
   const {world,given,who,owner}=await open(name,requester,clock,store)
@@ -273,22 +283,19 @@ export async function play(made,{requester='app',route='engine',clock='scripted'
         throw error
       }
     }
-    const from=performance.now()
-    await made.steps({world,who,owner,requester,seen})
-    const total=performance.now()-from
+    const began=world.clock.now()
+    await made.steps({world,who,owner,requester,seen,lag})
     const report=world.report(), entries=entriesOf(world)
     const receipts=entries.filter(entry=>entry.receipt).map(entry=>entry.receipt)
     const commit=receipts.find(receipt=>receipt.action==='notes.save')
-    const {input,model}=inputOf(world,entries)
     const restarted=name.startsWith('lost-')
-    const spent=total-waitedMs(entries)
     seen.unused=used(given.faults).map(row=>row.hop+' '+row.message)
     const outcome={side:'engine',case:name,requester,route,fixtureSha,scriptSha:scriptSha(name),
       executorSha:executorSha(name),completed:true,endedBy:'itself',limitMs:null,states:statesOf(entries,name),receipts,
       effects:report.effects,wrongTargets:report.wrongTargets,duplicates:report.duplicates,
       modelCalls:{luma:report.modelCalls,provider:0,retry:0,background:0},reads:report.reads,probes:report.probes,
-      launches:report.launches,cards:report.cards,input,writes:report.writes,runBytes:report.runBytes,
-      ms:clock==='real' && !restarted?{total:spent,model,added:spent-model}:'not-timed',
+      launches:report.launches,cards:report.cards,input:inputOf(world,entries),writes:report.writes,runBytes:report.runBytes,
+      ms:clock==='real' && !restarted?timesOf({entries,run:runsOf(entries,name),began,script:scripts[name]}):'not-timed',
       evidence:name.startsWith('draft-edit') || name==='lost-commit-reply'
         ?{revision:noteRow(world).revision,sha:commit?.evidence?.sha??sha(noteRow(world).body)}:null,
       not:restarted?[{what:'ms',why:'A case that restarts is timed by resume-ms.'}]:[]}

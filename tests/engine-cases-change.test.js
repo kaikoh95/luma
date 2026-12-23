@@ -173,3 +173,29 @@ test('a handed-in store with a flush time counts its flushes and gives the same 
   const {seen}=await ran('lost-commit-reply','app',{store:createStore({clock})})
   assert.equal(seen.lostAppends,1)
 })
+
+// On the real clock the script waits `lag` of its own before it asks for the Save, before each press, before the
+// change that moves the note and after its last read. None of that is time that Luma added.
+const LAG=300
+async function timed(name,requester){
+  const {outcome}=await ran(name,requester,{clock:'real',lag:LAG})
+  const {total,model,added}=outcome.ms
+  const where=`${name} ${requester} ${JSON.stringify(outcome.ms)}`
+  assert.equal(added>=0 && added<LAG,true,where)
+  assert.equal(total,model+added,where)
+  return outcome.ms
+}
+
+test('a request in words on the real clock counts the model call that runs beside an open card',async()=>{
+  const {total,model}=await timed('draft-edit-in-words','agent')
+  // Three calls of 400 ms each, one of them made while the card of the draft stands open.
+  assert.equal(model>=1150 && total>=model,true,`${total} ${model}`)
+})
+
+test('a stale Save on the real clock ends where its run waits',async()=>{
+  for(const requester of ALL) await timed('draft-edit-stale',requester)
+})
+
+test('neither wait of the agent counts on the real clock',async()=>{
+  await timed('draft-edit','agent')
+})
