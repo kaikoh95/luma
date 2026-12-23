@@ -270,6 +270,8 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
       return {entries:[...confirmed,{type:'launch.settled',...headOf(run),receipt,report,files:found.files,usage}],
         changes,value:report}
     },{claim:true,flush:true})
+    // The append holds launch.settled: what the process of this launch sends from here on is nobody's.
+    bridge.close({launch:LAUNCH.operation},'settled')
     await tell(run,'acknowledge')
     if(run.held) return end(run.held.state,run.held.code,reply)
     if(run.denied) return end('blocked',run.denied,reply)
@@ -287,6 +289,7 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
     if(reply?.state!=='withdrawn') return unknown(run)
     await run.RUN.record(()=>({entries:[{type:'withdrawn',...headOf(run),launch:run.LAUNCH.operation,reason:code}],
       changes:[]}),{claim:true,flush:true})
+    bridge.close({launch:run.LAUNCH.operation},'withdrawn')
     return end(state,code)
   }
 
@@ -338,10 +341,8 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
     // The handoff is flushed with launch.intended. What the journal does not hold is not sent.
     if(!RUN.view().launch(LAUNCH.operation)) throw new Error('launch.intended is not journalled')
     const capability=LAUNCH.bridge==='none'?null
-      :bridge.open({run:LAUNCH.run,epoch:LAUNCH.epoch,connection:connectionOf(LAUNCH.requester),over:()=>{
-        const launch=RUN.view().launch(LAUNCH.operation)
-        return !!(launch.settled || launch.withdrawn)
-      }}).capability
+      :bridge.open({run:LAUNCH.run,launch:LAUNCH.operation,epoch:LAUNCH.epoch,
+        connection:connectionOf(LAUNCH.requester)}).capability
     const run=job(RUN,LAUNCH,0)
     const reply=await sendOpen(RUN,LAUNCH.machine,'launch',{launch:LAUNCH,capability})
     if(reply?.ok) return drive(run)

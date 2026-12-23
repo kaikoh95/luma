@@ -17,12 +17,12 @@ const bridgeUnderTest=()=>createBridge({random:randomBytes,clock})
 const peer={pid:41,path:'/synthetic/provider'}
 const stranger={pid:42,path:'/synthetic/provider'}
 const refused={ok:false,code:'not_connected',at:null,entries:[]}
-const reaches=run=>({ok:true,run})
+const reaches=(run,launch='op_'+run)=>({ok:true,run,launch})
 
 test('the capability works for its first peer only and ends with the run',()=>{
   const bridge=bridgeUnderTest()
-  const {capability}=bridge.open({run:'run_a',epoch:1,connection:null})
-  const other=bridge.open({run:'run_b',epoch:1,connection:null}).capability
+  const {capability}=bridge.open({run:'run_a',launch:'op_run_a',epoch:1,connection:null})
+  const other=bridge.open({run:'run_b',launch:'op_run_b',epoch:1,connection:null}).capability
   assert.equal(Buffer.from(capability,'base64url').length,32)
   assert.notEqual(capability,other)
   // A peer that cannot be placed is nobody: it is refused and binds nothing.
@@ -43,7 +43,7 @@ test('the capability works for its first peer only and ends with the run',()=>{
 
 test('the bridge closes with its run, its connection\'s pause and a new epoch',()=>{
   const bridge=bridgeUnderTest()
-  const open=(run,epoch,connection)=>bridge.open({run,epoch,connection}).capability
+  const open=(run,epoch,connection)=>bridge.open({run,launch:'op_'+run,epoch,connection}).capability
   const ended=open('run_ended',1,null), stopped=open('run_stopped',1,'conn_b')
   const paused=open('run_paused',1,'conn_a'), unused=open('run_unused',1,'conn_a')
   const old=open('run_old',1,null), current=open('run_new',2,null)
@@ -66,16 +66,16 @@ test('the bridge closes with its run, its connection\'s pause and a new epoch',(
   assert.deepEqual(bridge.find(current,peer),reaches('run_new'))
 })
 
-test('a capability whose launch is over answers like one nobody knows',()=>{
+test('a capability closes with its own launch, and that of another open launch goes on',()=>{
   const bridge=bridgeUnderTest()
-  let settled=false
-  const first=bridge.open({run:'run_a',epoch:1,connection:null,over:()=>settled}).capability
-  const second=bridge.open({run:'run_a',epoch:1,connection:null,over:()=>false}).capability
-  assert.deepEqual(bridge.find(first,peer),reaches('run_a'))
-  settled=true
+  const open=launch=>bridge.open({run:'run_a',launch,epoch:1,connection:null}).capability
+  const first=open('op_first'), second=open('op_second')
+  assert.deepEqual(bridge.find(first,peer),reaches('run_a','op_first'))
+  assert.deepEqual(bridge.find(second,stranger),reaches('run_a','op_second'))
+  assert.deepEqual(bridge.close({launch:'op_first'},'settled'),['run_a'])
   assert.deepEqual(bridge.find(first,peer),refused)
-  assert.deepEqual(bridge.find(second,peer),reaches('run_a'))
-  assert.deepEqual(bridge.close({run:'run_a'},'ended'),['run_a'])
+  assert.deepEqual(bridge.find(second,stranger),reaches('run_a','op_second'))
+  assert.deepEqual(bridge.close({launch:'op_first'},'settled'),[])
 })
 
 test('the capability stands in no entry, log or result',t=>{
@@ -85,7 +85,7 @@ test('the capability stands in no entry, log or result',t=>{
     t.mock.method(console,name,(...args)=>{ written.push(inspect(args)) })
 
   const bridge=bridgeUnderTest()
-  const opened=bridge.open({run:'run_a',epoch:1,connection:'conn_a'})
+  const opened=bridge.open({run:'run_a',launch:'op_run_a',epoch:1,connection:'conn_a'})
   const {capability}=opened
   const answers=[bridge.find(capability,peer),bridge.find(capability,stranger),
     bridge.close({connection:'conn_a'},'paused'),bridge.find(capability,peer)]
@@ -119,7 +119,7 @@ test('two bridge calls meant apart stay two, and a repeat returns the receipt',a
     contract:1,registry:1,asked:[0],deadline:null,automation:null,draftedBy:null})])
 
   const bridge=bridgeUnderTest()
-  const {capability}=bridge.open({run:'run_1',epoch:1,connection:'conn_a'})
+  const {capability}=bridge.open({run:'run_1',launch:launchId,epoch:1,connection:'conn_a'})
   // One call over the bridge: the run comes from the capability and the key from the provider.
   const call=(key,separateFrom=null)=>{
     const {run}=bridge.find(capability,peer)
@@ -170,14 +170,14 @@ test('two bridge calls meant apart stay two, and a repeat returns the receipt',a
 })
 
 // Contract M, BRIDGE: the capability is made for one launch. A workflow of two provider steps, over the real parts.
-test('a capability ends with its launch, while the next one runs and after a restart',async()=>{
+test('a capability ends with its launch, while the next one runs, and none stands after a restart',async()=>{
   const built=structuredClone(forEngine('machine-run-bridge-draft','app'))
   const flow=forEngine('machine-run-workflow','app')
   built.request=flow.request
   built.machines=structuredClone(flow.machines)
   const call={type:'tool',afterMs:200,tool:'luma_status',input:{}}
   const report=text=>({type:'report',afterMs:400,text,outcome:'reported',files:[]})
-  const scripts=[[call,report('one')],[call,{type:'progress',afterMs:3000,text:'Still going.'},report('two')]]
+  const scripts=[[call,report('one')],[call,{type:'progress',afterMs:90000,text:'Still going.'},call,report('two')]]
   built.provider=scripts.map((events,at)=>({...built.provider[0],for:{...built.provider[0].for,nth:at+1},events,
     keeps:true,outcome:'reported'}))
   built.faults=[]
@@ -218,8 +218,19 @@ test('a capability ends with its launch, while the next one runs and after a res
   assert.equal(betweenSteps.code,'not_connected','after its own report')
   assert.equal(seen[1].first.code,'not_connected','while the second launch runs')
   assert.equal(seen[1].own.requester.author.id,view.launch(view.run(started.ids.run).launches.at(-1)).launch.provider)
+  // After a restart none stands and none is made: the second provider is followed to its report all the same.
+  const launch=view.run(started.ids.run).launches.at(-1)
+  assert.equal(view.launch(launch).settled,null)
   await world.restart()
-  assert.equal(world.stamp(channels[0]).code,'not_connected','after a restart')
+  for(const channel of channels) assert.equal(world.stamp(channel).code,'not_connected','after a restart')
+  const after=()=>world.parts.journal.view.launch(launch).settled
+  for(let turn=0;turn<900 && !after();turn++){
+    await new Promise(resolve=>setImmediate(resolve))
+    await world.clock.advance(200)
+  }
+  assert.equal(after()?.receipt.outcome,'reported')
+  assert.equal(channels.length,2,'what it calls after the restart reaches no tool')
+  assert.equal(world.stamp(channels[1]).code,'not_connected')
   await world.close()
 })
 

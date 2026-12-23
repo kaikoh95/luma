@@ -148,8 +148,8 @@ export function createAccess({clock,registry,authority,bridge}){
     const run=found.ok && found.run!==null?view.run(found.run):null
     if(!run) return null
     const head=view.operation(run.operation)
-    const open=run.launches.map(key=>view.launch(key)).findLast(launch=>!launch.settled && !launch.withdrawn)
-    return head && open?bridgeOf(requesterOf(head,head.admission),run.id,open.launch.provider):null
+    const launched=view.launch(found.launch)
+    return head && launched?bridgeOf(requesterOf(head,head.admission),run.id,launched.launch.provider):null
   }
 
   function stamp(view,channel){
