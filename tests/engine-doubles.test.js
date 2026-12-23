@@ -257,7 +257,8 @@ async function walk(world){
   changesAreFormed(changes)
 
   // Ports of Contract P.
-  assert.equal(ports.secret().length,32)
+  assert.ok(Buffer.isBuffer(ports.secret),'the secret port is a value and no function')
+  assert.equal(ports.secret.length,32)
   assert.equal(ports.random(24).length,24)
   assert.equal(typeof ports.machineId,'string')
   assert.equal(typeof ports.clock.now(),'number')
@@ -316,6 +317,10 @@ test('each stand-in answers in the form its contract gives',async()=>{
   assert.equal(world.calls('gate.check')[0][1].action,'notes.save')
 
   has(rows[0],'id version title line input result effect scope second target executors review timeoutMs cancel retry proof size limit exposure door family freeText')
+  for(const {result} of rows){
+    assert.deepEqual([result.type,result.required,result.properties.state.type],['object',['state'],'string'])
+    assert.equal('additionalProperties' in result,false)
+  }
   assert.deepEqual(rows.map(row=>[row.effect,row.retry,row.review.connection]),
     [['read','safe','none'],['draft','keyed','none'],['commit','keyed','press']])
   if(real.registry){
@@ -338,7 +343,7 @@ test('the real journal, contract and identity accept what the stand-ins return, 
   for(const line of openLines(exists)) console.log(line)
   if(real.operations)
     assert.deepEqual(sameShape(real.operations.createOperations(
-      {clock:{now:()=>0},secret:()=>Buffer.alloc(32),limits:lib.contract.limits}),'operations'),[])
+      {clock:{now:()=>0},secret:Buffer.alloc(32),limits:lib.contract.limits}),'operations'),[])
   const world=doubles({lib})
   const {entries,changes,results,requester,gate,run}=await walk(world)
   if(real.contract){
@@ -346,7 +351,7 @@ test('the real journal, contract and identity accept what the stand-ins return, 
     for(const result of results) real.contract.result({...result})
   }
   if(real.identity)
-    assert.equal(gate.digest,real.identity.operationDigest(world.ports.secret(),
+    assert.equal(gate.digest,real.identity.operationDigest(world.ports.secret,
       {action:'notes.save',version:1,target:gate.target,input:{draft:'draft_x'}}))
   if(!(real.journal && real.store && real.contract)) return
   const {moves,contractVersion}=real.contract
@@ -384,4 +389,41 @@ test('a file that is not merged yet is printed as open',()=>{
   assert.deepEqual(openLines(()=>true),[])
   assert.deepEqual(openLines(path=>path!==files.journal && path!==files.store),
     ['open: hub/engine-journal.js','open: tests/simulator/store.js'])
+})
+
+test('the gate stand-in reserves nothing for an entry that starts nothing or for a typed read',()=>{
+  const {parts,ports}=doubles({lib})
+  const view=emptyView()
+  const {requester}=parts.access.stamp(view,{via:'app'})
+  const call={point:'admit',channel:{via:'app'},requester,entry:'stop',action:null,input:null,key:null,fresh:null,
+    separateFrom:null,chat:null,base:null,deadline:null,minted:false,review:false,run:null,origin:null,
+    operation:'op_journalled',handoff:null,admission:null,ask}
+  const nothing=(given,operation)=>{
+    const answer=parts.gate.check(view,given)
+    assert.equal(answer.ok,true)
+    assert.equal(answer.needs,'none')
+    assert.equal(answer.operation,operation,given.entry+' '+given.action)
+    assert.deepEqual([answer.entries,answer.changes,answer.reservation],[[],[],null],given.entry+' '+given.action)
+    return answer
+  }
+  for(const entry of ['describe','inspect','pause','continue','stop','withdraw','reconcile'])
+    nothing({...call,entry},'op_journalled')
+  nothing({...call,entry:'inspect',point:'arrive'},'op_journalled')
+  // A steer answers the ID that its key gives, and not the run's operation.
+  const key='k'.repeat(22)
+  nothing({...call,entry:'steer',key},lib.identity.operationId(ports.secret,['client',requester.account.id,requester.workspace,key]))
+  const read={...call,entry:'start',action:'notes.read',input:{note:'note-x'},operation:null,fresh:'op_fresh',ask:null}
+  assert.equal(nothing(read,'op_fresh').target.kind,'note')
+  // A read step of a run.
+  nothing({...read,channel:null,run:'run_x',origin:['step','run_x',1,'none',0]},'op_fresh')
+})
+
+test('an aborted signal ends a sleep at once, and a refusal set for a port comes back as it was set',async()=>{
+  const world=doubles({lib})
+  let woken=false
+  world.ports.clock.sleep(1000,AbortSignal.abort()).then(()=>{woken=true})
+  await Promise.resolve()
+  assert.equal(woken,true)
+  world.set('link.send',{ok:false,code:'not_found'})
+  assert.deepEqual(await world.ports.link.send(world.ports.machineId,{id:'1',op:'poll',body:{}}),{ok:false,code:'not_found'})
 })

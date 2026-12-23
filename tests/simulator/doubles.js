@@ -49,7 +49,9 @@ export function sameShape(real,key){
 
 const textIn={type:'string',maxLength:64}
 const object=(properties,required)=>({type:'object',properties,required,additionalProperties:false})
-const row=fields=>({version:1,result:object({},[]),second:'none',executors:['coordinator'],timeoutMs:30000,
+// The one result schema of every row (Contract R). It alone does not close its properties.
+const resultSchema={type:'object',properties:{state:{type:'string',maxLength:16}},required:['state']}
+const row=fields=>({version:1,result:resultSchema,second:'none',executors:['coordinator'],timeoutMs:30000,
   proof:['read_back'],size:'usual',limit:'live',door:{local:'yes',paired:'yes',hosted:'yes'},family:'none',freeText:[],
   exposure:{agent:'typed-tool',models:'all',reason:'A synthetic row of the stand-ins.'},...fields})
 
@@ -71,6 +73,10 @@ const account='11111111-1111-4111-8111-111111111111', constellation='22222222-22
   noteId='55555555-5555-4555-8555-555555555555'
 const start=1800000000000
 const luma={kind:'luma',id:'none',label:'none'}, provided={kind:'provider',id:'synthetic',label:'none'}
+// The ports of Contract P: a refusal that is set for one comes back as it was set.
+const portNames=new Set(['link','models','products','web','catalogue','presence','authority'])
+// The entries of Contract W that start nothing.
+const startsNothing=new Set(['describe','inspect','steer','pause','continue','stop','withdraw','reconcile'])
 const zeroAsk={runs:0,dispatches:0,calls:0,wallMs:0,outputBytes:0,money:null,raises:0,asks:0,drafts:0,draftBytes:0,
   addresses:0,fetches:0,webBytes:0,localMs:0}
 const noUsage={input:0,cacheRead:0,cacheWrite:0,output:0,reasoning:0,source:'provider'}
@@ -101,7 +107,8 @@ export function doubles({lib,allow=true,answers={}}){
       }
       if(!set) return fn(...args)
       const value=replies.get(name)
-      const reply=refused(name,typeof value==='function'?value(...args):value)
+      const given=typeof value==='function'?value(...args):value
+      const reply=portNames.has(name.split('.')[0])?given:refused(name,given)
       return later?Promise.resolve(reply):reply
     }
     return Object.defineProperty(double,'length',{value:fn.length})
@@ -119,7 +126,7 @@ export function doubles({lib,allow=true,answers={}}){
     return Buffer.concat(out).subarray(0,bytes)
   }
   const newId=prefix=>identity.newId(prefix,random)
-  const secret=()=>Buffer.alloc(32,7)
+  const secret=Buffer.alloc(32,7)
   const note=deepFreeze({kind:'note',id:noteId,revision:1,title:'Synthetic note',account,workspace,
     author:{kind:'owner',id:account,label:'none'},draftedBy:null,withheld:false,restrictedTo:'none',draftOf:'none',
     ownerOfChat:'none',universe:'none',status:'known',operation:null,digest:null,
@@ -267,7 +274,7 @@ export function doubles({lib,allow=true,answers={}}){
     log(code,ids){}
   }
 
-  // At 'admit' and 'arrive' it reserves. At every other point it says yes and writes nothing.
+  // At 'admit' and 'arrive' it reserves for what starts something. Else it says yes and writes nothing.
   const gate={check(view,call){
     const from=call.requester, item=book.action(call.action)
     const admission=call.admission??{via:call.channel?.via??'app',
@@ -280,15 +287,22 @@ export function doubles({lib,allow=true,answers={}}){
       const known=view.operation(call.operation)
       return known?{...answer,digest:known.digest,keySha:known.keySha,target:known.target}:answer
     }
+    const kind=from.kind==='connection'?'connection':'client'
+    const byKey=call.key?(kind==='connection'?[kind,from.id,call.key]:[kind,from.account.id,from.workspace,call.key]):null
+    if(startsNothing.has(call.entry)){
+      const known=view.operation(call.operation)
+      const operation=call.entry==='steer' && byKey?identity.operationId(secret,byKey):call.operation
+      return {...answer,operation,digest:known?.digest??null,target:known?.target??null}
+    }
     const version=item?.version??1
     let target=item?book.targetOf(item,call.input):{kind:'none',id:'none',revision:null}
     if(call.base!==null && call.base!==undefined) target={...target,revision:call.base}
-    const digest=identity.operationDigest(secret(),{action:call.action,version,target,input:call.input})
-    const kind=from.kind==='connection'?'connection':'client'
-    const origin=call.origin?(call.origin[0]==='step'?[...call.origin,digest]:call.origin)
-      :!call.key?null:kind==='connection'?[kind,from.id,call.key]:[kind,from.account.id,from.workspace,call.key]
-    const operation=origin?identity.operationId(secret(),origin):call.fresh??newId('op_')
-    const keySha=call.key?identity.keyed(secret(),'key',call.key):null
+    const digest=identity.operationDigest(secret,{action:call.action,version,target,input:call.input})
+    // A read is not reserved, but for a keyed one such as web_read (Contract K, READS).
+    if(item?.effect==='read' && item.retry!=='keyed') return {...answer,operation:call.fresh??newId('op_'),digest,target}
+    const origin=call.origin?(call.origin[0]==='step'?[...call.origin,digest]:call.origin):byKey
+    const operation=origin?identity.operationId(secret,origin):call.fresh??newId('op_')
+    const keySha=call.key?identity.keyed(secret,'key',call.key):null
     const input=textRow('text_'+operation.slice(3),identity.canonical(call.input),from.author)
     const head={run:call.run,operation}
     answer.entries.push({type:'operation.reserved',...head,action:call.action,version,target,digest,input:input.id,
@@ -500,6 +514,7 @@ function fakeClock(at,offset=0){
   const clock={
     now:()=>now+offset,
     sleep(ms,signal){
+      if(signal?.aborted) return Promise.resolve()
       return new Promise(resolve=>{
         const timer={due:now+ms,run:resolve}
         timers.add(timer)
