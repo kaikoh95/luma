@@ -164,7 +164,7 @@ test('a sealed file holds no token in clear, base64 or hex',async t=>{
   assert.deepEqual(fields,rest)
   const raw=Buffer.from(sealed,'base64')
   const open=createDecipheriv('aes-256-gcm',linkKey,raw.subarray(0,12))
-  open.setAAD(Buffer.from(JSON.stringify(['luma.link.v1',before.id,before.host])))
+  open.setAAD(Buffer.from(JSON.stringify(['luma.link.v1',before.id,before.host,before.port,before.pin])))
   open.setAuthTag(raw.subarray(-16))
   assert.equal(Buffer.concat([open.update(raw.subarray(12,-16)),open.final()]).toString(),token)
   assert.equal(statSync(file(dir)).mode&0o777,0o600)
@@ -303,4 +303,36 @@ test('seal() with nothing paired makes the first pairing sealed',async t=>{
   assert.deepEqual(readdirSync(dir),['mac-link.sealed'])
   await pair(client,link.href)
   assert.ok(stored(dir).sealed && !stored(dir).token)
+})
+
+for(const [field,value] of [['id','00000000-0000-4000-8000-000000000000'],['host','100.93.2.8'],['port',9],['pin','b'.repeat(64)]])
+  test('a sealed file whose '+field+' was changed does not open',async t=>{
+    const {dir}=await paired(t)
+    await (await loaded(dir,linkKey)).seal()
+    assert.notEqual(stored(dir)[field],value)
+    writeFileSync(file(dir),JSON.stringify({...stored(dir),[field]:value}))
+    const client=await loaded(dir,linkKey)
+    assert.equal(client.locked,true)
+    assert.equal(client.connected,false)
+    assert.equal(client.info,null)
+  })
+
+test('after seal() a pairing without a key is refused with no_key and writes nothing',async t=>{
+  const {dir,client,link,reinvite}=await fixture(t)
+  await client.load({key:linkKey})
+  await pair(client,link.href)
+  await client.seal()
+  const disk=()=>readdirSync(dir).map(name=>[name,readFileSync(join(dir,name),'base64')])
+  const next=await reinvite()
+  const connect=tls.connect.mock,calls=connect.callCount()
+  // Over the sealed file, and again where an unpair has left only the marker.
+  for(const prepare of [()=>{},()=>client.forget()]){
+    prepare()
+    const before=disk()
+    const restarted=await loaded(dir,null)
+    await assert.rejects(pair(restarted,next),{status:409,code:'no_key'})
+    assert.equal(restarted.connected,false)
+    assert.deepEqual(disk(),before)
+  }
+  assert.equal(connect.callCount(),calls,'Nothing is sent, so the coordinator gains no device')
 })
