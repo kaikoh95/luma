@@ -8,7 +8,9 @@ import {operationId} from '../hub/engine-identity.js'
 import {openJournal} from '../hub/engine-journal.js'
 import {createOperations} from '../hub/engine-operations.js'
 import {sameShape} from './simulator/doubles.js'
+import {forEngine} from './simulator/fixture-scripts.js'
 import {createStore} from './simulator/store.js'
+import {answered,createWorld} from './simulator/world.js'
 
 const clock={now:()=>1800000000000,sleep:async()=>{}}
 const bridgeUnderTest=()=>createBridge({random:randomBytes,clock})
@@ -62,6 +64,18 @@ test('the bridge closes with its run, its connection\'s pause and a new epoch',(
   assert.deepEqual(bridge.close({epoch:2},'epoch'),['run_old'])
   assert.deepEqual(bridge.find(old,peer),refused)
   assert.deepEqual(bridge.find(current,peer),reaches('run_new'))
+})
+
+test('a capability whose launch is over answers like one nobody knows',()=>{
+  const bridge=bridgeUnderTest()
+  let settled=false
+  const first=bridge.open({run:'run_a',epoch:1,connection:null,over:()=>settled}).capability
+  const second=bridge.open({run:'run_a',epoch:1,connection:null,over:()=>false}).capability
+  assert.deepEqual(bridge.find(first,peer),reaches('run_a'))
+  settled=true
+  assert.deepEqual(bridge.find(first,peer),refused)
+  assert.deepEqual(bridge.find(second,peer),reaches('run_a'))
+  assert.deepEqual(bridge.close({run:'run_a'},'ended'),['run_a'])
 })
 
 test('the capability stands in no entry, log or result',t=>{
@@ -153,6 +167,60 @@ test('two bridge calls meant apart stay two, and a repeat returns the receipt',a
   assert.equal(resultOf(journal.view,second.made.operation).ids.receipt,'rcpt_2')
   assert.deepEqual(journal.view.receipts('run_1').map(receipt=>receipt.id),['rcpt_1','rcpt_2'])
   await journal.close()
+})
+
+// Contract M, BRIDGE: the capability is made for one launch. A workflow of two provider steps, over the real parts.
+test('a capability ends with its launch, while the next one runs and after a restart',async()=>{
+  const built=structuredClone(forEngine('machine-run-bridge-draft','app'))
+  const flow=forEngine('machine-run-workflow','app')
+  built.request=flow.request
+  built.machines=structuredClone(flow.machines)
+  const call={type:'tool',afterMs:200,tool:'luma_status',input:{}}
+  const report=text=>({type:'report',afterMs:400,text,outcome:'reported',files:[]})
+  const scripts=[[call,report('one')],[call,{type:'progress',afterMs:3000,text:'Still going.'},report('two')]]
+  built.provider=scripts.map((events,at)=>({...built.provider[0],for:{...built.provider[0].for,nth:at+1},events,
+    keeps:true,outcome:'reported'}))
+  built.faults=[]
+  const world=await createWorld({fixture:built})
+  const channel={via:'app',account:built.accounts[0],constellation:built.constellation,workspace:built.workspaces[0].id,
+    machine:built.coordinator,deviceClass:'desktop',shares:0,label:'none',handle:null,capability:null,
+    peer:{pid:4242,path:'/synthetic'},insideRun:false,proof:'os-prompt'}
+  const caller={channel,requester:world.stamp(channel).requester,signal:new AbortController().signal}
+
+  // Each launch calls once, from its own process. The channel is kept as the process would keep it.
+  const channels=[], seen=[], inner=world.parts.toolCall
+  world.parts.toolCall=async made=>{
+    if(made.channel?.via==='bridge'){
+      channels.push(made.channel)
+      seen.push({own:world.stamp(made.channel),first:world.stamp(channels[0])})
+    }
+    return inner(made)
+  }
+  const held=reply=>answered(world.clock,reply)
+  const started=await held(world.contract.start({...caller,input:{action:built.request.action,input:built.request.input,
+    key:'6b8f0d3c-1111-4222-8333-000000000009',separateFrom:null,wait:0,base:null,deadline:null,minted:false,
+    review:false,tell:'client'}}))
+  const {view}=world.parts.journal
+  let betweenSteps=null
+  for(let turn=0;turn<600 && channels.length<2;turn++){
+    await new Promise(resolve=>setImmediate(resolve))
+    await world.clock.advance(200)
+    const open=view.waiting({run:started.ids.run})[0]
+    if(!open) continue
+    // The first launch has reported and the second has not started.
+    if(open.class==='question') betweenSteps=world.stamp(channels[0])
+    await held(world.contract.answer({...caller,input:{handoff:open.id,digest:open.digest,
+      decision:open.class==='question'?'answer':'approve',choice:null,text:open.class==='question'?'Yes.':null,shown:[]}}))
+  }
+  assert.ok(started.ids.run)
+  assert.equal(channels.length,2)
+  assert.equal(seen[0].own.ok,true,'the capability of the open launch works')
+  assert.equal(betweenSteps.code,'not_connected','after its own report')
+  assert.equal(seen[1].first.code,'not_connected','while the second launch runs')
+  assert.equal(seen[1].own.requester.author.id,view.launch(view.run(started.ids.run).launches.at(-1)).launch.provider)
+  await world.restart()
+  assert.equal(world.stamp(channels[0]).code,'not_connected','after a restart')
+  await world.close()
 })
 
 test('the real part has the shape of its stand-in (sameShape)',()=>{

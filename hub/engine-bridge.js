@@ -1,16 +1,18 @@
 // Contract M: the one way back from a provider inside a run. A capability lives in this closure and nowhere else, so
-// it can reach no entry, log or result, and a restart ends every one of them.
+// it can reach no entry, log or result, and a restart ends every one of them. It is made for one launch: over() reads
+// the journal and says that the launch is settled, after which the process that still holds it is nobody.
 export function createBridge({random}){
   const open=new Map()   // capability -> {run, epoch, connection, peer: null until the first one presents it}
 
   return {
-    open({run,epoch,connection}){
+    open({run,epoch,connection,over=()=>false}){
       const capability=random(32).toString('base64url')
-      open.set(capability,{run,epoch,connection,peer:null})
+      open.set(capability,{run,epoch,connection,over,peer:null})
       return {capability}
     },
     find(capability,peer){
-      const held=open.get(capability)
+      let held=open.get(capability)
+      if(held?.over()) held=void open.delete(capability)
       // A peer that could not be placed (null) could not be told from the next one, so it binds nothing.
       if(held && peer) held.peer??={pid:peer.pid,path:peer.path}
       return held && peer && held.peer.pid===peer.pid && held.peer.path===peer.path
