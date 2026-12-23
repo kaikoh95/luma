@@ -348,7 +348,7 @@ test('a refusal writes one row with its route, and the server log takes a code a
     assert.equal(activity.refused(journal.view,{code:'paused',connection:'none',door}).entries[0].row.route,expected)
   assert.deepEqual(activity.refused(journal.view,{code:'budget_reached',connection:'conn_a',door:'local'}).entries,
     [{type:'activity',kind:'refused',row:{connection:'conn_a',action:'none',target:'none',state:'blocked',receipt:'none',route:'direct',
-      count:1,address:null}}])
+      count:1,address:null,code:'budget_reached'}}])
   const error=console.error
   console.error=line=>lines.push(line)
   try {
