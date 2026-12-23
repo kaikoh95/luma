@@ -370,3 +370,26 @@ test('where the source holds one ID twice, the second row is excused and the not
     assert.ok(losses(result, 'way-back').some(place=>place.id===id && place.what===what), name)
   }
 })
+
+test('a list of plain values that write gives back whole is accounted for, and one that lost a value fails and names its key', async t => {
+  const {root, from}=await profile(t)
+  const whole=broken({write:written(out=>({...out,
+    data:{...out.data, retiredNotePreviews:[...out.data.retiredNotePreviews]}}))})
+  const good=await prove(root, from, [whole], 'whole')
+  assert.equal(good.ok, true, JSON.stringify(good.proofs))
+
+  const short=broken({write:written(out=>({...out, data:{...out.data, sharedNoteIds:out.data.sharedNoteIds.slice(1)}}))})
+  const bad=await prove(root, from, [short], 'short')
+  assert.equal(bad.ok, false)
+  for(const name of ['way-back', 'unresolved'])
+    assert.deepEqual(losses(bad, name).map(place=>place.table), ['sharedNoteIds'], name)
+
+  // What read could not take in excuses its key, as for every other thing.
+  const told=broken({write:short.write, read:async args=>{
+    const got=await notes.read(args)
+    return {...got, unresolved:[...got.unresolved,
+      {table:'texts', id:null, place:'luma.json/sharedNoteIds/0', code:'invalid_input'}]}
+  }})
+  const excused=await prove(root, from, [told], 'told')
+  assert.equal(excused.ok, true, JSON.stringify(excused.proofs))
+})

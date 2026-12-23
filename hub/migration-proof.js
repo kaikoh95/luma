@@ -116,6 +116,19 @@ function itemsOf (value) {
   return new Map(lists.flatMap(([owner, list])=>list.map((row, i)=>[row.id, {row, owner, i}])).reverse())
 }
 
+// A list whose items have no ID is compared whole: whether is holds every value of was as often as it stands there.
+const plain = value => Array.isArray(value) && value.every(entry=>(entry?.id??entry?.turnId??null)===null)
+function holdsAll (was, is) {
+  const left=is.map(canonical)
+  return was.every(value=>{
+    const at=left.indexOf(canonical(value))
+    if(at<0) return false
+    left.splice(at, 1)
+    return true
+  })
+}
+const names = (unresolved, place) => unresolved.some(entry=>entry.place===place || entry.place.startsWith(place+'/'))
+
 // What makes an item of today's form the same: for a note the version that today gives it.
 function version (key, {row, owner}) {
   if(key!=='notes' && key!=='memberNotes') return canonical([owner, row])
@@ -141,6 +154,12 @@ function differences ({control, back, source, importers, unresolved, items=new S
   for(const key of new Set([...Object.keys(control.data), ...Object.keys(back.data)])){
     const was=itemsOf(control.data[key]), is=itemsOf(back.data[key]), of=classOfKey(key)
     const name = (id, what) => places.push({class:of, table:key, id, what})
+    const before=control.data[key], after=back.data[key]??[]
+    if(plain(before) && plain(after)){
+      const same=before.length===after.length && holdsAll(before, after)
+      if(!same && !keys.has(key) && !names(unresolved, 'luma.json/'+key)) name(null, 'key_differs')
+      continue
+    }
     if(!was || !is){
       if(!keys.has(key) && canonical(control.data[key]??null)!==canonical(back.data[key]??null)) name(null, 'key_differs')
       continue
@@ -187,7 +206,7 @@ function unnamed ({source, back, importers, got, gave, unresolved}) {
     for(const key of new Set([...importer.keys, ...Object.keys(importer.parts??{})])){
       const value=source.data[key]
       if(value===undefined) continue
-      const named = place => unresolved.some(entry=>entry.place===place || entry.place.startsWith(place+'/'))
+      const named = place => names(unresolved, place)
       const miss = id => places.push({class:importer.name, table:key, id, what:'not_named'})
       const lists=Array.isArray(value) ? [['', value]] :
         isObject(value) && Object.values(value).every(Array.isArray) ? Object.entries(value) : null
@@ -202,7 +221,10 @@ function unnamed ({source, back, importers, got, gave, unresolved}) {
         continue
       }
       const there=itemsOf(returned)
-      for(const [owner, list] of lists) for(const [i, row] of list.entries()){
+      for(const [owner, list] of lists) if(plain(list)){
+        const given=owner ? returned?.[owner] : returned
+        if(!holdsAll(list, Array.isArray(given) ? given : []) && !named('luma.json/'+key)) miss(null)
+      } else for(const [i, row] of list.entries()){
         const place='luma.json/'+key+'/'+(owner?owner+'/':'')+i
         const id=row?.id??row?.turnId??null
         if(rows.has(id) || there?.has(id) || unresolved.some(entry=>entry.place===place || id!==null && entry.id===id))
