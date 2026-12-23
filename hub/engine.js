@@ -948,13 +948,18 @@ export function createEngine({ports,parts}){
       const checked=gate.check(at,callOf({requester:by,action,input,fresh:newId('op_'),run,review:outside,
         origin:['step',run,index,callId??'none',place],ask:bound && {...bound,runs:0}}))
       if(!checked.ok){ w.add(checked.entries,{run}); return {answer:refusalOf(checked)} }
-      if(checked.repeat) return {operation:checked.repeat,waits:true}
+      // NO REPLAY WITHIN A TURN: the gate answers an earlier use of this turn, and the step says so.
+      if(checked.repeat) return {operation:checked.repeat,waits:true,asked:at.run(run).kind==='turn'?checked.at:null}
       if(isTypedRead(row) && checked.needs==='none') return {answer:readStep(at,w,checked,row,input,by,run,index)}
       return opened(at,w,checked,row,input,run,index)
     },{flush:false})
     if(made.answer) return made.answer
-    if(!made.waits) await drive(made.operation)
-    const shown=resultOf(view,made.operation)
+    // An earlier use is waited for while it runs here. One that was halted before its intent goes on in its own step.
+    const again=made.asked!=null && (inFlight.has(made.operation)
+      || (resultOf(view,made.operation).state==='running' && !view.intents(made.operation).length))
+    if(!made.waits || again) await drive(made.operation)
+    let shown=resultOf(view,made.operation)
+    if(made.asked!=null) shown=result({...shown,repeated:{at:made.asked}})
     // A review that was asked for holds the turn, although the draft's own step is done.
     const review=view.run(run).state==='waiting' && shown.state!=='waiting' && view.waiting({run}).find(h=>h.class==='save')
     if(!review) return shown

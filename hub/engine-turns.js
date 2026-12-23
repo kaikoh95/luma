@@ -58,6 +58,8 @@ const validUse=(use,loaded)=>{
 const validReply=(reply,loaded)=>typeof reply.text==='string' && Array.isArray(reply.use) &&
   (reply.use.length?reply.use.every(use=>validUse(use,loaded)):reply.text.length>0)
 
+// Contract E: written before the RESULT of a use that was already asked for in this turn.
+export const repeatSentence='This was already asked for. Luma did not run it again. This is how it stands.'
 export function createTurns({context,routes,limits,models,catalogue,newId,clock}){
   function first(view,request){
     const {run,requester,rights,input,chat,pinned}=request
@@ -280,7 +282,7 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
           // A machine run is the turn's answer: nothing is called about it.
           if(handOver) return ['done','reported'].includes(result.state)?end('done',null):end(result.state,result.problem)
           reach=result.data.reduce(narrowed,reach)
-          data(canonical({tool:use.name,input})+'\n'+asText(result),{kind:'result',author:LUMA})
+          data(canonical({tool:use.name,input})+'\n'+(result.repeated?repeatSentence+'\n':'')+asText(result),{kind:'result',author:LUMA})
         }
         const next={...spec,tools,bytes:{...spec.bytes}}
         if(schemaBytes) next.bytes['tool-schemas']=(next.bytes['tool-schemas']??0)+schemaBytes

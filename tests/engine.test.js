@@ -3332,3 +3332,133 @@ for(const [kind,use] of Object.entries(uses))
     }
     await own.joined.close()
   })
+
+// ------------------------------------------------------------------ a turn does not run the same thing twice
+// The turn's driver asks for each use in order. A task reports at once unless dispatch is given.
+function twice(uses,dispatch=reporting){
+  const w=guarded(), launches=[], said=[]
+  w.d.set('machine.dispatch',async(RUN,LAUNCH)=>{ launches.push(LAUNCH); return dispatch(w,RUN,LAUNCH,launches.length) })
+  w.d.set('turns.run',async RUN=>{
+    for(const [place,[input,callId='use-1']] of uses.entries()){
+      said.push(await RUN.step({action:'tasks.run',input,callId,place:callId==='use-1'?place:0}))
+      // The real driver ends its turn on a use that waits.
+      if(said.at(-1).state==='waiting') return answered('waiting')
+    }
+    return answered()
+  })
+  return Object.assign(w,{said,launches})
+}
+const askTurn=(w,as='app')=>w.ask(as,'luma.ask',{text:'Please count.'})
+const operationsOf=(w,result)=>w.view.run(result.ids.run).operations.length
+function onceOnly(w,started){
+  assert.equal(w.launches.length,1)
+  assert.equal(operationsOf(w,started),2,"the turn's own and the task's")
+  assert.equal(w.said.at(-1).ids.operation,w.said[0].ids.operation)
+  assert.notEqual(w.said.at(-1).repeated,null)
+  assert.equal(w.said.at(-1).state,w.said[0].state)
+}
+
+async function asksTwice(uses){
+  for(const as of ['app','agent']){
+    const w=twice(uses)
+    const started=await askTurn(w,as)
+    await idle()
+    // A connection's task waits for the owner, and the turn waits with it.
+    // A connection's request waits for the owner to start it, and then its task does.
+    if(as==='agent') for(const _ of ['start','task']){ await w.decide(open(w)[0]); await idle() }
+    else onceOnly(w,started)
+    assert.equal(w.launches.length,1,as)
+    assert.equal(operationsOf(w,started),2,as)
+  }
+}
+test('a turn that asks twice for the same task in one reply runs it once',()=>asksTwice([[task],[task]]))
+test('a turn that asks twice for the same task in two rounds runs it once',()=>asksTwice([[task,'use-1'],[task,'use-2']]))
+
+for(const restarted of [false,true])
+  test('a turn that asks again after a continue'+(restarted?' and a restart':'')+' does not start its task again',async()=>{
+    let drives=0, release
+    const paused=new Promise(done=>{ release=done })
+    const w=twice([])
+    w.d.set('turns.run',async RUN=>{
+      const first=++drives===1
+      const use=place=>RUN.step({action:'tasks.run',input:task,callId:'use-'+drives,place})
+      w.said.push(await use(0))
+      if(first){ await paused; await use(1) }
+      return answered()
+    })
+    const started=await askTurn(w)
+    await idle()
+    await w.engine.pause({channel:channels.app,requester:app,input:{operation:started.ids.operation}})
+    release()
+    await idle()
+    assert.equal(w.view.run(started.ids.run).state,'blocked')
+    const on=restarted?w.restart():w
+    if(restarted){ await on.engine.recover(); await idle() }
+    await on.engine.continue({channel:channels.app,requester:app,input:{operation:started.ids.operation}})
+    await idle()
+    assert.equal(drives,2)
+    onceOnly(Object.assign(on,{launches:w.launches,said:w.said}),started)
+    assert.equal(on.view.run(started.ids.run).state,'reported')
+  })
+
+test('a turn that asks again for a task that still runs here waits for it',async()=>{
+  let release
+  const reports=new Promise(done=>{ release=done })
+  const w=twice([],async(...run)=>{ await reports; return reporting(...run) })
+  w.d.set('turns.run',async RUN=>{
+    const use=place=>RUN.step({action:'tasks.run',input:task,callId:'use-1',place})
+    w.said.push(...await Promise.all([use(0),use(1)]))
+    return answered()
+  })
+  const started=await askTurn(w)
+  await idle()
+  release()
+  await idle()
+  assert.deepEqual(w.said.map(said=>said.state),['reported','reported'])
+  onceOnly(w,started)
+})
+
+test('a step that a pause halted before its intent goes on in its own step after a continue',async()=>{
+  let pausing=true, runId=null
+  const w=twice([[task]])
+  const prepare=doubles({lib}).parts.machine.prepare
+  w.d.set('machine.prepare',(view,request)=>{
+    runId=request.run
+    return pausing?{ok:false,code:'stale_revision'}:prepare(view,request)
+  })
+  w.d.set('catalogue.refresh',async()=>{
+    pausing=false
+    await w.engine.pause({channel:channels.app,requester:app,input:{operation:w.view.run(runId).operation}})
+  })
+  const started=await askTurn(w)
+  await idle()
+  assert.equal(w.view.run(started.ids.run).state,'blocked')
+  assert.equal(w.launches.length,0)
+  await w.engine.continue({channel:channels.app,requester:app,input:{operation:started.ids.operation}})
+  await idle()
+  assert.equal(w.launches.length,1)
+  assert.equal(operationsOf(w,started),2)
+  assert.equal(w.view.run(started.ids.run).state,'reported')
+  assert.deepEqual(w.view.running(null),[])
+})
+
+test('a turn may ask again for what had no effect, and two goals both run',async()=>{
+  const prepare=doubles({lib}).parts.machine.prepare
+  let refusals=1
+  const refused=twice([[task],[task]])
+  refused.d.set('machine.prepare',(view,request)=>refusals-->0?{ok:false,code:'unsupported'}:prepare(view,request))
+  const first=await askTurn(refused)
+  await idle()
+  assert.deepEqual([refused.said[0].state,refused.said[0].problem],['blocked','unsupported'])
+  assert.equal(refused.said[1].repeated,null)
+  assert.equal(refused.launches.length,1)
+  assert.equal(operationsOf(refused,first),3)
+  const goals=twice([[task],[{...task,goal:'Count them again.'}]])
+  await askTurn(goals)
+  await idle()
+  assert.equal(goals.launches.length,2)
+  const flow=flowing(reporting)
+  await flow.run({wait:0})
+  await idle()
+  assert.equal(flow.launches.length,2,"a workflow's two equal steps")
+})
