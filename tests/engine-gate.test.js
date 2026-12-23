@@ -475,7 +475,7 @@ test('the app, the portal and a connection share the path from check 3 on',async
     const r=await check(w,c)
     assert.equal(r.ok,true)
     assert.deepEqual(Object.keys(r).sort(),['admission','changes','digest','entries','keySha','needs','needsApprover','ok',
-      'operation','raise','reservation','rights','target'])
+      'operation','raise','readers','reservation','rights','target'])
     assert.equal(w.d.calls('isolation.mayRead').length,1)
     assert.equal(w.d.calls('limits.fits').length,1)
   }
@@ -1669,4 +1669,18 @@ test('a scheduled start is named by its schedule and its occurrence',async()=>{
   const first=await start('sch_1')
   assert.equal(first,identity.operationId(w.ports.secret,['schedule','sch_1',KEY2]))
   assert.equal(await start('sch_2'),identity.operationId(w.ports.secret,['schedule','sch_2',KEY2]))
+})
+
+test('the gate answers who reads: the host of a turn\'s newest call, at admission and at the effect',async()=>{
+  const w=world(), seeded=await seedRun(w)
+  const host='a11ce000-0000-4000-8000-000000000007'
+  await write(w,[{type:'call.intended',...head({requester:seeded.requester,run:seeded.run,operation:seeded.operation},
+    {admission:w.view.operation(seeded.operation).admission,operation:seeded.operation}),step:0,call:'call_1',
+    purpose:'reasoning-only',transportBytes:1,attempt:1,caps:{calls:1,outputBytes:1,wallMs:1},restrictedTo:'none',
+    route:{connection:'p-1',provider:'synthetic',type:'synthetic',model:'m',effort:null,host,revision:'r1'},parts:{prompt:0}}])
+  const c=stepCall(w,seeded,page()), r=await check(w,c)
+  assert.equal(r.ok,true,JSON.stringify(r))
+  await write(w,[...r.entries.map(e=>({...head(c,r),step:1,...e})),stepOpened(c,r,c.action,1)],r.changes)
+  assert.deepEqual(r.readers,[host])
+  assert.deepEqual((await check(w,later(w,c,r,'effect'))).readers,r.readers)
 })

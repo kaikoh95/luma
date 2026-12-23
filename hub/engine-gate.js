@@ -373,7 +373,7 @@ export function createGate(parts){
 
   // ---------------------------------------------------------------- the answers
   const yes=(ctx,fields)=>({ok:true,admission:null,rights:null,operation:null,digest:null,keySha:null,target:null,needs:'none',
-    needsApprover:false,raise:null,reservation:null,changes:[],...fields,entries:[...ctx.applied,...fields.entries??[]]})
+    needsApprover:false,raise:null,reservation:null,readers:[],changes:[],...fields,entries:[...ctx.applied,...fields.entries??[]]})
   const repeated=(ctx,repeat,at)=>({ok:true,repeat,at,entries:ctx.applied})
 
   const headed=(entries,head)=>entries.map(entry=>{
@@ -442,8 +442,8 @@ export function createGate(parts){
     const commit=staged?commitFor(view,staged):null
     if(commitStep) target=commit.target
     if(row.id==='luma.ask' && input.chat) chat5(view,requester,input.chat)
-    read5(view,requester,row,input,commitStep?{kind:'draft',id:input.draft}:target,
-      readers(view,row,input,call.run,asStep?origin[0]:null))
+    const to=readers(view,row,input,call.run,asStep?origin[0]:null)
+    read5(view,requester,row,input,commitStep?{kind:'draft',id:input.draft}:target,to)
     if(!commitStep && staged && fromConnection(staged.requester) &&
       !(fromConnection(requester) && actorKey(requester)===actorKey(staged.requester))) no('needs_person','5')
 
@@ -530,7 +530,7 @@ export function createGate(parts){
       }
     }
     const needsApprover=commitStep?hadCard(view,staged.operation):needs==='press'
-    return yes(ctx,{admission,rights,operation,digest,keySha,target,needs,needsApprover,raise,reservation,entries,changes})
+    return yes(ctx,{admission,rights,operation,digest,keySha,target,needs,needsApprover,raise,reservation,readers:to,entries,changes})
   }
 
   // ---------------------------------------------------------------- the entries that start nothing
@@ -724,7 +724,8 @@ export function createGate(parts){
 
     const approvalOf=commitStep?staged?.operation:stored?.operation
     const approved=approvalOf?view.answered(approvalOf,['start','approval','save']):null
-    read5(view,requester,row,input,target,readers(view,row,input,runId,asStep?origin:null),approved?.pinned)
+    const to=readers(view,row,input,runId,asStep?origin:null)
+    read5(view,requester,row,input,target,to,approved?.pinned)
     if(point==='effect' && stored){
       // What an approved card pins is judged below, as card_changed.
       if(!approved?.pinned) fresh5(view,input)
@@ -757,7 +758,7 @@ export function createGate(parts){
         raise=raiseFor(view,{row,input,target,requester,rights,operation:stored.operation,runId,chat:stored.chat})
       }else if(commitStep && staged && !hadCard(view,staged.operation)) raise=draftRaise(view,input.draft,rights)
     }
-    return yes(ctx,{admission,rights,operation:stored?.operation??null,digest:stored?.digest??null,keySha:stored?.keySha??null,
+    return yes(ctx,{readers:to,admission,rights,operation:stored?.operation??null,digest:stored?.digest??null,keySha:stored?.keySha??null,
       target,needsApprover:need,raise})
   }
 
@@ -818,7 +819,8 @@ export function createGate(parts){
     scope4(row,rights)
     target4(view,row,rights,judged,args,target)
     ceiling4(view,row,args,doorOf(view,admission,judged),handoff.run,asStep)
-    read5(view,judged,row,args,target,readers(view,row,args,handoff.run,asStep?raised.origin:null),handoff.pinned)
+    const to=readers(view,row,args,handoff.run,asStep?raised.origin:null)
+    read5(view,judged,row,args,target,to,handoff.pinned)
     if(draft && input.decision==='save') precheck5(view,row,args,target,judged,raised.operation)
     // A card that the gate would make again with a moved reference could only be refused later. A provider's
     // prompt and a person's step ask about something else, and their work has begun.
@@ -869,7 +871,7 @@ export function createGate(parts){
           runId:handoff.run,chat:raised.chat,budget})
       }
     }
-    return yes(ctx,{...answered,admission,rights,raise,reservation,entries,changes,
+    return yes(ctx,{...answered,admission,rights,raise,reservation,readers:to,entries,changes,
       needsApprover:!!commit})
   }
 
