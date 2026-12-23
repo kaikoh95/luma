@@ -1713,3 +1713,18 @@ test('a card of another account is not there to be answered',async()=>{
     }
   }
 })
+
+test('a turn that a reconcile left blocked takes its run place back, by any hand of the owner',async()=>{
+  const device=contract.requester({kind:'device',id:'dev_1',account:{id:ACCOUNT,standing:'owner'},constellation:CONSTELLATION,
+    workspace:WORKSPACE,machine:MACHINE,grant:'none',origin:'none',author:{kind:'owner',id:ACCOUNT,label:'none'}})
+  for(const requester of [OWNER,PORTAL,device]){
+    const w=world(), seeded=await seedRun(w,{requester})
+    const at={...head({requester,run:seeded.run,operation:seeded.operation},
+      {admission:seeded.admission,operation:seeded.operation}),step:0}
+    await write(w,[{type:'state',...at,of:0,from:'running',to:'blocked',reason:null},
+      {type:'state',...at,of:'run',from:'running',to:'blocked',reason:null}])
+    const next=await check(w,resumed(w,seeded.operation,requester))
+    assert.equal(next.ok,true,requester.kind+' '+JSON.stringify(next))
+    assert.deepEqual(reserved(next).map(e=>[e.runs,e.dispatches,e.operation]),[[1,0,seeded.operation]],requester.kind)
+  }
+})

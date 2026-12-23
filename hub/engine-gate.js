@@ -29,6 +29,9 @@ const isObject=value=>value!==null && typeof value==='object' && !Array.isArray(
 const connectionOf=requester=>requester.origin==='none'?null:requester.origin.connection
 const ownerSurface=requester=>!fromConnection(requester) && ['coordinator','web'].includes(requester.kind) &&
   requester.account.standing==='owner'
+// Whoever acts for the owner by hand: the app, the portal and a paired device.
+const ownersHand=requester=>!fromConnection(requester) && ['coordinator','web','device'].includes(requester.kind) &&
+  requester.account.standing==='owner'
 const shaOf=item=>item.kind==='draft'?item.body.patchDigest:sha(item.body)
 const textsIn=value=>typeof value==='string'?[value]:value && typeof value==='object'?Object.values(value).flatMap(textsIn):[]
 const draftOf=operation=>'draft_'+operation.slice(3)
@@ -595,6 +598,9 @@ export function createGate(parts){
       // A page may be read again by whoever may continue it. A dispatch is the owner's to try again.
       const page=pageAgain(view,stored)
       if(page) return yes(ctx,{...answer,...page})
+      // The place goes back to a run for any hand of the owner. Another attempt stays with the app and the portal.
+      const back=ownersHand(requester) && placeBack(view,stored)
+      if(back) return yes(ctx,{...answer,...back})
       if(ownerSurface(requester)) return yes(ctx,{...answer,...attempt(view,stored)})
     }
     return yes(ctx,answer)
@@ -635,19 +641,23 @@ export function createGate(parts){
       read.operation,stored.run)
   }
 
+  // The run place for a workflow or a turn that a reconcile left blocked, and for a workflow that goes on from a
+  // person's step, the last that it opened. Each gave its place back and nothing is dispatched. Else null.
+  function placeBack(view,stored){
+    const run=view.run(stored.run), steps=view.steps(stored.run)
+    if(run.state!=='blocked' || holds(view,stored.run)) return null
+    const settled=['workflow','turn'].includes(run.kind) && run.reason===null && !steps.some(stalled)
+    const last=steps.at(-1)
+    const asked=run.kind==='workflow' && last?.action==='person.step' &&
+      (['running','done'].includes(last.state) || (last.state==='blocked' && last.reason==='busy'))
+    if(!settled && !asked) return null
+    const own=view.operation(run.operation)
+    return place(view,requesterOf(own,own.admission),{...NONE,runs:1},run.operation,stored.run)
+  }
+
   // The owner's continue of a blocked dispatch: the reservation of the next attempt and, where one is owed, its card.
   function attempt(view,stored){
     const run=view.run(stored.run), steps=view.steps(stored.run)
-    // A workflow that a reconcile settled in the middle: it gave its place back and nothing is dispatched.
-    // So does one that goes on from a person's step, the last that it opened.
-    const settled=run.reason===null && !steps.some(stalled)
-    const last=steps.at(-1)
-    const asked=last?.action==='person.step' &&
-      (['running','done'].includes(last.state) || (last.state==='blocked' && last.reason==='busy'))
-    if(run.kind==='workflow' && run.state==='blocked' && (settled || asked) && !holds(view,stored.run)){
-      const flow=view.operation(run.operation)
-      return place(view,requesterOf(flow,flow.admission),{...NONE,runs:1},run.operation,stored.run)
-    }
     const step=stored.action==='automations.run'
       ? steps.findLast(stalled)
       // A continue may name the operation of a step beside the dispatch: the run's own step is the dispatch then.
