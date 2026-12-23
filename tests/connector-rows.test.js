@@ -136,12 +136,13 @@ test('a grant of 40 long targets has every target in its lines',()=>{
 
 test('hits rolled up by the hour, tools current, old and unknown, a new action of a granted scope, a reported name that equals the label is null, a report with every field',()=>{
   const start=now-2*hour
-  const refused=(at,state,seq)=>logged(at,{action:'none',state,receipt:'none'},'refused',seq)
-  const view=viewOf({activity:[refused(start,'denied',1),refused(start+1000,'denied',2),refused(start+hour,'blocked',3),
+  const refused=(at,code,seq)=>logged(at,{action:'none',state:'denied',receipt:'none',code},'refused',seq)
+  const view=viewOf({activity:[refused(start,'limit_reached',1),refused(start+1000,'limit_reached',2),
+    refused(start+hour,'budget_reached',3),
     logged(now-60000,{route:'relay'},'effect',4)],
     waiting:[{connection:'conn_a',handoff:'hand_1'}],running:[{actor:'connection:conn_a',run:'run_1'}]})
   const [row]=rowsOf(view).rows
-  assert.deepEqual(row.hits,[{code:'denied',hour:start,count:2},{code:'blocked',hour:start+hour,count:1}])
+  assert.deepEqual(row.hits,[{code:'limit_reached',hour:start,count:2},{code:'budget_reached',hour:start+hour,count:1}])
   assert.deepEqual([row.route,row.waiting,row.running,row.reported],['relay',1,1,null])
   assert.equal(rowsOf(viewOf({connections:[record({reportedName:'Codex CLI'})]})).rows[0].reported,'Codex CLI')
 
@@ -169,6 +170,19 @@ test('hits rolled up by the hour, tools current, old and unknown, a new action o
   assert.deepEqual(reportOf({before,after,connection:'conn_a',answer:null}),{connection:'conn_a',label:'codex',
     state:'paused',stopped:['op_queued','op_pulled'],withdrawn:['hand_1'],delivered:['op_sent'],
     spent:{calls:2,input:12,output:5},drafts:['draft_1'],goals:[],schedules:[]})
+})
+
+test('hits count the refused rows with a code by hour and code. A refusal by scope_needed and a row from before the field are no hit',()=>{
+  const start=now-3*hour
+  // scope_needed keeps no code, and neither does a row from before the field: both are written without it.
+  const refused=(at,more,seq)=>logged(at,{action:'none',state:'denied',receipt:'none',...more},'refused',seq)
+  const [row]=rowsOf(viewOf({activity:[
+    refused(start,{code:'limit_reached'},1),refused(start+1,{code:'unpriced_route'},2),
+    refused(start+2,{code:'limit_reached',count:3},3),refused(start+3,{},4),
+    refused(start+hour,{code:'limit_reached'},5),refused(start+hour+1,{state:'blocked'},6)]})).rows
+  assert.deepEqual(row.hits,[{code:'limit_reached',hour:start,count:4},{code:'unpriced_route',hour:start,count:1},
+    {code:'limit_reached',hour:start+hour,count:1}])
+  assert.equal(row.reached,true)
 })
 
 test('the answer of the agents has its offers, and an ended row stays for 30 days',()=>{

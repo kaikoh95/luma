@@ -122,13 +122,13 @@ function copied({node,script},label){
   }
 }
 
-// Activity rows do not keep the code of a refusal, so a hit is named by the state that its row holds.
+// A hit is a refused row that kept its code: a limit, a budget or a route with no price (Contract L).
 function hitsOf(entries){
   const hits=new Map()
   for(const {at,kind,row} of entries){
-    if(kind!=='refused') continue
-    const start=at-at%hour, name=`${start} ${row.state}`
-    hits.set(name,{code:row.state,hour:start,count:(hits.get(name)?.count??0)+row.count})
+    if(kind!=='refused' || !row.code) continue
+    const start=at-at%hour, name=`${start} ${row.code}`
+    hits.set(name,{code:row.code,hour:start,count:(hits.get(name)?.count??0)+row.count})
   }
   return [...hits.values()].sort((a,b)=>a.hour-b.hour).slice(-24)
 }
