@@ -7,7 +7,7 @@ import {codexReader,createLimitsReader} from '../hub/usage-limits.js'
 
 const START=Date.parse('2026-01-05T10:00:00.000Z')
 const clockAt=(now=START)=>({now:()=>now,add(ms){now+=ms}})
-const machine=()=>({own:true,online:true})
+const machine=()=>({own:true,online:true,host:true})
 const empty=(id,provider)=>({machine:id,provider,at:null,state:'unavailable',account:null,plan:null,
   windows:[],missing:['plan','limits','activity']})
 const codexView={label:'Codex usage',url:'https://chatgpt.com/codex/settings/usage'}
@@ -146,7 +146,7 @@ test('where account/read is refused or gives no ID, account is null and the wind
 test('stale after 15 minutes and offline keep the last windows and their time',async()=>{
   const server=fake(),clock=clockAt()
   let online=true
-  const limits=createLimitsReader({readers:{codex:server.reader,machine:()=>({own:true,online})},clock,on:true})
+  const limits=createLimitsReader({readers:{codex:server.reader,machine:()=>({own:true,online,host:true})},clock,on:true})
   await limits.refresh('machine-a','codex')
   const first=limits.read('machine-a','codex')
   clock.add(15*60000)
@@ -176,7 +176,7 @@ test('refresh asks at most once in 60 s for a pair and never rejects',async()=>{
 
 test('a member gets not_owner. Unknown fields of the answer are dropped, by canary',async()=>{
   const server=fake()
-  for(const info of [{own:false,online:true},null]){
+  for(const info of [{own:false,online:true,host:false},null]){
     const limits=createLimitsReader({readers:{codex:server.reader,machine:()=>info},clock:clockAt(),on:true})
     await limits.refresh('machine-m','codex')
     assert.deepEqual(limits.read('machine-m','codex'),{ok:false,code:'not_owner'})
@@ -192,4 +192,17 @@ test("claude: unavailable with the provider's own view on offer",async()=>{
   assert.deepEqual(limits.read('machine-a','claude'),
     {...empty('machine-a','claude'),view:{label:'Claude usage',url:'https://claude.ai/settings/usage'}})
   assert.deepEqual(limits.read('machine-a','codex').view,codexView)
+})
+
+test("a paired machine of the owner's reads unavailable and no reader is asked, and the host's machine is read",async()=>{
+  const server=fake()
+  const limits=createLimitsReader({readers:{codex:server.reader,
+    machine:id=>({own:true,online:true,host:id==='machine-a'})},clock:clockAt(),on:true})
+  await limits.refresh('machine-p','codex')
+  const {view,...paired}=limits.read('machine-p','codex')
+  assert.deepEqual(paired,empty('machine-p','codex'))
+  assert.equal(server.seen.starts.length,0)
+  await limits.refresh('machine-a','codex')
+  assert.equal(limits.read('machine-a','codex').state,'reported')
+  assert.equal(server.seen.starts.length,1)
 })

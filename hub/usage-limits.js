@@ -130,7 +130,8 @@ export function createLimitsReader({readers={},clock,on=false}){
       if(!info?.own) return {ok:false,code:'not_owner'}
       const unread={machine,provider,at:null,state:'unavailable',account:null,plan:null,windows:[],
         missing:[...every],view:views[provider]?{...views[provider]}:null}
-      if(!reader(provider)) return unread
+      // A paired machine has no reader of its own, and the host's account is not its.
+      if(!info.host || !reader(provider)) return unread
       const {last}=pair(machine,provider)
       const state=!info.online?'offline':!last?'unavailable':
         clock.now()-Date.parse(last.at)>STALE_AFTER?'stale':'reported'
@@ -138,7 +139,7 @@ export function createLimitsReader({readers={},clock,on=false}){
     },
     refresh(machine,provider){
       const info=readers.machine?.(machine), ask=reader(provider)
-      if(!ask || !info?.own || !info.online) return Promise.resolve()
+      if(!ask || !info?.own || !info.host || !info.online) return Promise.resolve()
       const entry=pair(machine,provider)
       if(entry.pending) return entry.pending
       if(entry.askedAt!==null && clock.now()-entry.askedAt<ASK_AFTER) return Promise.resolve()
