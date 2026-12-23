@@ -202,7 +202,9 @@ test('a store that is handed in counts its flushes and the outcome is the same',
 test('the times on the real clock add up and are never negative',async()=>{
   for(const [name,requester] of [['greeting','agent'],['diagram-read','app'],['diagram-read-two-fit','agent'],
     ['diagram-read-in-words','agent']]){
-    const {ms}=(await run(name,requester,{clock:'real'})).outcome, what=name+' '+requester
+    const {ms,receipts}=(await run(name,requester,{clock:'real'})).outcome, what=name+' '+requester
+    // the real clock of a timed run starts at the fixture's time, so that a fixed moment of a script lies ahead
+    assert.ok(Math.abs(receipts[0].at-fixture.at)<60000,what+' ran at another time than the fixture')
     assert.equal(ms.total,ms.model+ms.added,what)
     assert.ok(ms.added>=0 && ms.model>=0,what)
     assert.equal(ms.model>0,!name.startsWith('diagram-read') || name.endsWith('in-words'),what)
@@ -210,31 +212,37 @@ test('the times on the real clock add up and are never negative',async()=>{
 })
 
 test('a flush of a handed store shows in the added time, once for each one that the caller waits on',async()=>{
-  const slow=200, SEEDED=1
+  const slow=400, SEEDED=1
   // a typed read that goes straight through makes no flush, so the typed one here opens a run for its choice
   for(const [name,requester] of [['greeting','app'],['diagram-read-two-fit','app'],['diagram-read-in-words','app']]){
-    // On a busy machine a flush of 200 ms sleeps longer, so what the store really waited is what the rise is held to.
-    let waited=0
+    // On a busy machine a flush sleeps longer, so what the store really waited is what the rise is held to.
+    let waits=[]
     const added=async flushMs=>{
       const real=realClock()
       const clock={...real,async sleep(ms,signal){
         const from=real.now()
         await real.sleep(ms,signal)
-        waited+=real.now()-from
+        waits.push(real.now()-from)
       }}
       const store=createStore({clock,flushMs})
       return (await run(name,requester,{clock:'real',store})).outcome
     }
     // the first run of a process is cold and adds up to some 200 ms of its own, so one goes unmeasured
     await added(0)
-    const quick=await added(0)
-    waited=0
+    // a slow quick run would lower the rise, so the least of three stands for a run without a flush
+    const quick=Math.min(...[await added(0),await added(0),await added(0)].map(one=>one.ms.added))
+    waits=[]
     const held=await added(slow), {flushes}=held.writes
-    const rise=held.ms.added-quick.ms.added
+    const rise=held.ms.added-quick
     // where nothing is flushed there is no rise, and the difference of two quick runs has no sign to assert
     assert.ok(flushes>0,name+' made no flush')
-    const flushed=waited*flushes/(flushes+SEEDED)
-    assert.ok(rise>=flushed*0.9-150 && rise<=flushed*1.1+150,
+    // the first wait is the flush that seeded the world, before anything is counted
+    assert.equal(waits.length,flushes+SEEDED,name)
+    const flushed=waits.slice(SEEDED).reduce((sum,ms)=>sum+ms,0)
+    const least=flushed*0.9-150
+    assert.ok(flushed*(flushes-1)/flushes<least,name+': the bound no longer sees one missing flush of '+flushes)
+    // a busy machine adds its own time at each flush, so the room above grows with their number
+    assert.ok(rise>=least && rise<=flushed+150*flushes,
       name+': '+flushes+' flushes of '+slow+' ms, which took '+Math.round(flushed)+' ms, raised added by '+rise)
   }
 })
