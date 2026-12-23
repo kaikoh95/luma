@@ -5,7 +5,7 @@ import {mkdtemp,readFile,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {compare,maintenance,writeRecord} from './simulator/compare.js'
+import {compare,maintenance,maintenanceTable,writeRecord} from './simulator/compare.js'
 import {FAULTS,MEASURES,problems} from './simulator/outcome.js'
 import {limits} from '../hub/engine-contract.js'
 
@@ -16,13 +16,13 @@ const synthetic=(name='greeting')=>({name,fixtureSha:sha('f'),steps:()=>[],expec
 
 const receipt={v:1,id:'rcpt_1',operation:'op_1',action:'luma.ask',version:1,target:{kind:'chat',id:'c1',revision:null},
   digest:sha('d'),run:'run_1',step:0,epoch:7,executor:{kind:'coordinator',machine:'m1'},attempt:1,outcome:'done',
-  proof:null,revision:null,evidence:null,approver:null,requester:'ref',at:1}
+  proof:null,revision:null,evidence:null,approver:null,requester:{kind:'web',id:'w1',account:'a1',machine:'m1',grant:'none',origin:'none'},at:1}
 
 const outcome=(side,name,{requester,route},change={})=>({side,case:name,requester,route,fixtureSha:sha('f'),
   scriptSha:sha('s'),executorSha:sha('e'),completed:true,endedBy:'itself',limitMs:null,states:['running','done'],
   receipts:side==='engine'?[structuredClone(receipt)]:[],effects:0,wrongTargets:0,duplicates:0,
   modelCalls:{luma:1,provider:0,retry:0,background:0},reads:0,probes:0,launches:0,cards:0,
-  input:{parts:'unknown',assembledBytes:1000,transportBytes:1200,estimatedInput:250},
+  input:{parts:side==='engine'?Object.fromEntries(['guidance','owner-instructions','tool-schemas','history','references','knowledge','output-schema','media','wrapper','other'].map(k=>[k,100])):'unknown',assembledBytes:1000,transportBytes:1200,estimatedInput:250},
   writes:{appends:2,flushes:2,bytes:600},runBytes:900,ms:'not-timed',evidence:null,not:[],...change})
 
 // change: (side, options) -> fields laid over the made-up outcome
@@ -44,8 +44,8 @@ const timed=(names=['greeting'])=>['engine','today'].flatMap(side=>[
 
 const faultRows=()=>FAULTS.map(fault=>({fault,
   engine:outcome('engine','greeting',{requester:'app',route:'engine'}),today:{notPossible:'made up'}}))
-const facts=(more={})=>({build:{commit:'abc1234',clean:true},machine:{chip:'Apple M3 Max'},runtime:{node:'26.13.0'},
-  run:{date:'2026-12-23',passes:1},faults:faultRows(),...more})
+const facts=(more={})=>({build:{commit:'abc1234',clean:true},machine:{chip:'Apple M3 Max',memoryGB:64,os:'macOS 26.0',power:'mains',lowPower:false},runtime:{node:'26.13.0'},
+  run:{date:'2026-12-23T00:00:00.000Z',passes:1,loadBefore:[1,1,1],loadAfter:[1,1,1]},faults:faultRows(),...more})
 
 const counted={engine:{'product-lines':10,'product-files':1,'tool-places':1,packages:0,'unpacked-bytes':0},
   today:{'product-lines':20,'product-files':2,'tool-places':8,packages:0,'unpacked-bytes':0}}
@@ -102,7 +102,7 @@ test('a worse measure needs a size and a cause',async()=>{
   const bare=await run({change,series:slow})
   const row=bare.record.worse.find(r=>r.figure==='greeting:app:agent-route:run-bytes')
   assert.deepEqual([row.today,row.engine,row.cause],[900,1500,''])
-  assert.deepEqual(bare.record.worse.find(r=>r.figure==='cold-start-ms:none:p50').engine,[130])
+  assert.deepEqual(bare.record.worse.find(r=>r.figure==='cold-start-ms:none:small:p50').engine,[130])
   assert.ok(failed(bare,'no-cause').some(f=>f.figure===row.figure))
   const folder=await mkdtemp(join(tmpdir(),'compare-'))
   try{
@@ -204,4 +204,55 @@ test('a draft edit is asked of today on the portal alone, and a connection has n
   const asked=(name,side)=>result.asked.filter(a=>a.case===name && a.side===side).map(a=>a.requester)
   assert.deepEqual(asked('draft-edit','today'),['portal'])
   assert.deepEqual(asked('draft-edit-no-review','engine'),['app','portal'])
+})
+
+test('a fault run of the engine that does not complete fails the gate',async()=>{
+  const stopped={completed:false,endedBy:'simulator',limitMs:limits.dispatch.wallMs}
+  const faults=faultRows()
+  Object.assign(faults[0].engine,stopped)
+  const result=await run({faults})
+  assert.equal(result.gate.passed,false)
+  assert.deepEqual(failed(result,'incomplete').map(f=>f.fault),[FAULTS[0]])
+  const swapped=faultRows()
+  swapped[0].engine=outcome('today','greeting',{requester:'app',route:'agent-route'})
+  await assert.rejects(run({faults:swapped}),/side/)
+  const unnamed=faultRows()
+  unnamed[0].today={outcome:outcome('today','greeting',{requester:'app',route:'agent-route'},{completed:false})}
+  await assert.rejects(run({faults:unnamed}),/limit/)
+  unnamed[0].today={outcome:outcome('today','greeting',{requester:'app',route:'agent-route'},stopped)}
+  assert.equal((await run({faults:unnamed})).gate.passed,true)
+})
+
+test('series of two stores are not set against each other',async()=>{
+  const on=(store,side,value)=>({...series('resume-ms',side,values(40,value)),
+    conditions:{store,stateBytes:0,flush:'none'}})
+  const given=[...timed().filter(s=>s.measure!=='resume-ms'),
+    on('small','engine',20),on('small','today',20),on('large','engine',80),on('large','today',100)]
+  const result=await run({series:given})
+  assert.deepEqual(result.record.worse,[])
+  assert.equal(result.gate.passed,true)
+  assert.deepEqual(result.summaries.filter(s=>s.measure==='resume-ms').map(s=>s.side+' '+s.store).sort(),
+    ['engine large','engine small','today large','today small'])
+  const slower=await run({series:given.map(s=>s.measure==='resume-ms' && s.side==='engine' && s.conditions.store==='large'
+    ?on('large','engine',120):s)})
+  assert.deepEqual(slower.record.worse.map(r=>r.figure),['resume-ms:none:large:p95'])
+})
+
+test('a case and side with fewer attempts than Contract Z asks fails the gate',async()=>{
+  for(const [measure,least] of [['cold-start-ms',10],['resume-ms',40],['luma-added-ms',40]]){
+    const name=measure==='luma-added-ms'?'greeting':'none'
+    const short={...series(measure,'engine',values(least-1,1),name),discarded:5}
+    const given=timed().map(s=>s.measure===measure && s.side==='engine'?short:s)
+    const result=await run({series:given})
+    assert.deepEqual(failed(result,'few-attempts').map(f=>[f.measure,f.side,f.case,f.attempts]),
+      [[measure,'engine',name,least-1]])
+  }
+  assert.deepEqual(failed(await run(),'few-attempts'),[])
+})
+
+test('the maintenance rows say how their lists were made',async()=>{
+  const lines=maintenanceTable((await run()).record).split('\n')
+  assert.deepEqual(lines.slice(0,3),['maintenance | today | engine','product-lines | 20 | 10','product-files | 2 | 1'])
+  assert.equal(lines.length,7)
+  assert.match(lines.at(-1),/modules that the five cases load, named by hand/)
 })

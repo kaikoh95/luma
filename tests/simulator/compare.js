@@ -11,7 +11,8 @@ import {FAULTS,MEASURES,problems} from './outcome.js'
 
 const ROOT=fileURLToPath(new URL('../..',import.meta.url))
 
-// MAINTENANCE (decision 8). A count and no judgement, over closed lists. The paths of the five cases are whole files.
+// MAINTENANCE (decision 8). A count and no judgement, over closed lists. Both lists of paths are the modules that the
+// five cases load, named by hand, and each is counted whole.
 const hub=names=>names.split(' ').map(name=>`hub/${name}.js`)
 const PATHS={
   engine:hub('engine-contract engine-identity engine-journal connections engine-isolation engine-gate engine-operations '+
@@ -19,7 +20,7 @@ const PATHS={
     'engine-workflow engine-machine engine-bridge engine-executor engine engine-reconcile engine-control connector '+
     'engine-parts action-registry action-rows-today connector-tools connector-mcp connector-channel luma-mcp'),
   today:hub('server core sessions agent agent-tools agent-handoffs requests paired-agents luma-agent intelligence '+
-    'note-writing note-previews organizer workflow-run')}
+    'note-writing note-previews organizer workflow-run planner agent-live feature-routes beam-turn')}
 // Where a new tool must be declared: the eight places of 12:28 today, and the registry row of the engine.
 const TOOL_PLACES={engine:hub('action-registry'),
   today:hub('agent-tools agent luma-agent agent-live feature-routes agent-connectors beam-turn planner')}
@@ -154,24 +155,43 @@ function sameReceipts(name,engine,failures){
   }
 }
 
-function gateOne(got,failures){
+// The gate on one outcome of the engine, and what one of today has to say where it did not complete. A fault row
+// gets what a case gets.
+function gateEngine(got,failures,fault){
+  const where={...fault&&{fault},case:got.case,requester:got.requester}
   for(const field of ['duplicates','wrongTargets'])
-    if(got[field]!==0) failures.push({check:field,case:got.case,requester:got.requester,value:got[field]})
+    if(got[field]!==0) failures.push({check:field,...where,value:got[field]})
+  if(!got.completed) failures.push({check:'incomplete',...where})
+}
+function limitNamed(got){
+  if(!got.completed && (got.endedBy!=='simulator' || got.limitMs!==limits.dispatch.wallMs))
+    throw new Error(`today ${got.case}: an incomplete run names the simulator and its limit`)
 }
 
 // THE SERIES. The statistics that each measure is compared by. One that asks for a p95 is refused below 40 values.
 const STATS={'luma-added-ms':['p50','p95'],'resume-ms':['p95'],'cold-start-ms':['p50','max']}
 const statsOf=measure=>STATS[measure]||['p50']
 
-// One row for each measure and case. Passes stand side by side: none is pooled and none picked, and the engine is
+// The attempts that Contract Z asks of each series, the discarded ones being outside them.
+const LEAST={'cold-start-ms':10,'resume-ms':40,'luma-added-ms':40}
+function enough(figures,failures){
+  for(const s of figures){
+    const attempts=Math.min(s.attempts,s.samples.length)
+    if(attempts<(LEAST[s.measure]??0)) failures.push({check:'few-attempts',measure:s.measure,side:s.side,
+      case:s.case,store:s.conditions.store,attempts})
+  }
+}
+
+// One row for each measure, case and store. Passes stand side by side: none is pooled and none picked, and the engine is
 // worse where any of its values is above any of today's.
 function besideSeries(summaries,worse,failures){
-  for(const key of new Set(summaries.map(s=>s.measure+':'+s.case))){
-    const [measure,name]=key.split(':')
-    const of=side=>summaries.filter(s=>s.side===side && s.measure===measure && s.case===name)
+  const keyOf=s=>`${s.measure}:${s.case}:${s.store}`
+  for(const key of new Set(summaries.map(keyOf))){
+    const [measure,name,store]=key.split(':')
+    const of=side=>summaries.filter(s=>s.side===side && keyOf(s)===key)
     for(const stat of statsOf(measure)){
       for(const s of [...of('engine'),...of('today')])
-        if(stat==='p95' && s.p95===null) failures.push({check:'p95-refused',measure,case:name,side:s.side,n:s.n})
+        if(stat==='p95' && s.p95===null) failures.push({check:'p95-refused',measure,case:name,store,side:s.side,n:s.n})
       const values=side=>of(side).map(s=>s[stat]).filter(value=>value!==null)
       const today=values('today'),engine=values('engine')
       if(today.length && engine.length && Math.max(...engine)>Math.min(...today))
@@ -224,13 +244,8 @@ export async function compare({cases,sides,series=[],counted,causes={},build,mac
       today.push(await ask(sides.today,made,'today',requester,route))
     hashes.set(made.name,{})
     sameHashes(made,[...engine,...today],hashes.get(made.name))
-    for(const got of engine){
-      gateOne(got,failures)
-      if(!got.completed) failures.push({check:'incomplete',case:made.name,requester:got.requester})
-    }
-    for(const got of today)
-      if(!got.completed && (got.endedBy!=='simulator' || got.limitMs!==limits.dispatch.wallMs))
-        throw new Error(`today ${made.name}: an incomplete run names the simulator and its limit`)
+    for(const got of engine) gateEngine(got,failures)
+    today.forEach(limitNamed)
     sameReceipts(made.name,engine,failures)
     besideOutcomes(made,engine,today,worse,expected)
     outcomes.push(...engine,...today)
@@ -238,11 +253,15 @@ export async function compare({cases,sides,series=[],counted,causes={},build,mac
 
   faults.forEach((row,i)=>{
     sound(row,'FAULT ROW',`faults ${i}`)
-    const both=[row.engine,...row.today.outcome?[row.today.outcome]:[]]
+    const theirs=row.today.outcome
+    if(row.engine.side!=='engine' || (theirs && theirs.side!=='today'))
+      throw new Error(`faults ${i}: an outcome stands on another side than its slot`)
+    const both=[row.engine,...theirs?[theirs]:[]]
     // a fault's case need not be among the cases compared here
     const known=hashes.get(row.engine.case)??{}
     sameHashes({name:row.engine.case,fixtureSha},both,known)
-    gateOne(row.engine,failures)
+    gateEngine(row.engine,failures,row.fault)
+    if(theirs) limitNamed(theirs)
   })
   for(const fault of FAULTS){
     const rows=faults.filter(row=>row.fault===fault).length
@@ -251,7 +270,9 @@ export async function compare({cases,sides,series=[],counted,causes={},build,mac
 
   const figures=[...series,...countSeries(counted??await maintenance())]
   figures.forEach((figure,i)=>sound(figure,'SERIES',`series ${i}`))
-  const summaries=figures.map(s=>({measure:s.measure,side:s.side,case:s.case,...rank(s.samples)}))
+  enough(figures,failures)
+  const summaries=figures.map(s=>({measure:s.measure,side:s.side,case:s.case,store:s.conditions.store,
+    ...rank(s.samples)}))
   besideSeries(summaries,worse,failures)
 
   const listed=[...outcomes.some(o=>o.side==='today')?[{what:'agent',need:'no-path-today'}]:[],
@@ -266,6 +287,15 @@ export async function compare({cases,sides,series=[],counted,causes={},build,mac
   const record=sound({version:1,build,machine,runtime,run,fixtureSha,outcomes,faults,figures,ownerUnderLoad,
     missing:listed,worse},'RECORD','record')
   return {record,gate:{passed:!failures.length,failures},expected,summaries}
+}
+
+// The maintenance counts of a record as a person reads them, with how their lists were made under them.
+export function maintenanceTable(record){
+  const of=(measure,side)=>record.figures.find(s=>s.measure===measure && s.side===side)?.samples[0]??'absent'
+  return ['maintenance | today | engine',
+    ...['product-lines','product-files','tool-places','packages','unpacked-bytes']
+      .map(measure=>`${measure} | ${of(measure,'today')} | ${of(measure,'engine')}`),
+    'Both lists of paths are the modules that the five cases load, named by hand.'].join('\n')
 }
 
 // Writes the record where the caller says. A worse figure without its cause is not reported, so it is not written.
