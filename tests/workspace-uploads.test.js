@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, readdirSync } from 'node:fs'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { raw } from '../web/workspace-crypto.js'
-import { CHUNK, account, channel, host, noteRow, pieceOf, recording, replicaRow, request, seedChanges, workspace }
+import { raw, seal } from '../web/workspace-crypto.js'
+import * as own from '../hub/workspace-uploads.js'
+import { CHUNK, account, channel, host, keys, noteRow, pieceOf, recording, replicaRow, request, seedChanges, workspace }
   from './simulator/upload-child.js'
 
 const child=fileURLToPath(new URL('./simulator/upload-child.js', import.meta.url))
@@ -203,4 +204,83 @@ test('a device without an active replica, another account and a withheld note ov
     {table:'replicas', id:'device-2', value:replicaRow('device-2', {via:'relay'})})
   assert.deepEqual(await uploads.status({...channel, device:'device-2'}, {upload:'upload-1'}), {ok:false, code:'not_found'})
   assert.equal((await uploads.status(channel, {upload:'upload-1'})).ok, true)
+})
+
+test('the sizes, the list of types and the answers of fileType equal those of hub/files.js', async()=>{
+  // In this order: hub/files.js loaded first ends in a cycle.
+  await import('../hub/core.js')
+  const files=await import('../hub/files.js')
+  assert.equal(own.chunkSize, files.chunkSize)
+  assert.equal(own.maxFile, files.maxFile)
+  const listed=name=>/mediaTypes=new Set\(\[([^\]]*)\]/.exec(readFileSync(new URL('../hub/'+name, import.meta.url), 'utf8'))[1]
+    .split(',').map(each=>each.trim().slice(1,-1))
+  const types=listed('files.js')
+  assert.deepEqual(listed('workspace-uploads.js'), types)
+  const none=Buffer.from('plain')
+  const headers=[...types, ...types.map(type=>' '+type.toUpperCase()+'; codecs=x'), 'application/x-unknown', 'image/png', '']
+  const signatures=['89504e470d0a1a0a', 'ffd8ffe0', '474946383761', '474946383961', '524946460000000057454250']
+  for(const header of headers) for(const sample of [none, ...signatures.map(hex=>Buffer.from(hex, 'hex'))])
+    assert.deepEqual(own.fileType(header, sample), files.fileType(header, sample), header+' '+sample.toString('hex'))
+})
+
+test('pieces gives the files that a universes row lists, and begin refuses their IDs with key_reused', async t=>{
+  const {dir, uploads, put}=await setup(t)
+  const sealed=Buffer.from('ciphertext of a local universe')
+  const head=Buffer.alloc(4)
+  head.writeUInt32BE(1)
+  await mkdir(join(dir, 'chunks', 'universe-file'), {recursive:true})
+  await writeFile(join(dir, 'chunks', 'universe-file', '0'),
+    Buffer.concat([head, await seal(keys.current().key, [account, workspace, 'chunk', 'universe-file', 0, 1], sealed)]))
+  const listed={id:'universe-file', name:'universe.json', size:sealed.length, raw:await raw(sealed), pieces:1}
+  await put({table:'universes', id:'universe-1', value:{...noteRow('universe-1'), kind:'universe', status:'locked', body:{files:[listed]}}})
+  const found=await uploads.pieces('universe-file')
+  assert.deepEqual({...found, read:undefined},
+    {file:'universe-file', size:sealed.length, raw:listed.raw, pieces:1, got:[listed.raw], read:undefined})
+  assert.deepEqual(Buffer.from(await found.read(0)), sealed)
+  for(const file of ['universe-file', 'Universe-File'])
+    assert.deepEqual(await uploads.begin(channel, {...await request(), file}), {ok:false, code:'key_reused'})
+})
+
+test('a piece of a discarded upload is invalid_input, also one that had a name', async t=>{
+  const {uploads, send}=await setup(t)
+  await uploads.begin(channel, await request())
+  await send([0])
+  await uploads.choose(channel, {upload:'upload-1', choice:'discard'})
+  for(const index of [0,1])
+    assert.deepEqual(await uploads.piece(channel, {upload:'upload-1', index, bytes:pieceOf(recording, index)}),
+      {ok:false, code:'invalid_input'})
+})
+
+test('a stored piece that no longer has the raw it was acknowledged with is written anew when the same bytes come again, and finish is invalid_input until then', async t=>{
+  const {dir, uploads, view, send}=await setup(t)
+  await uploads.begin(channel, await request())
+  await send([0,1,2])
+  const names=await Promise.all([0,1,2].map(i=>raw(pieceOf(recording, i))))
+  const path=index=>join(dir, 'chunks', 'file-1', String(index))
+  const damaged=readFileSync(path(1))
+  damaged[40]^=1
+  await writeFile(path(1), damaged)
+  await rm(path(2))
+  assert.deepEqual(await uploads.finish(channel, {upload:'upload-1'}), {ok:false, code:'invalid_input'})
+  assert.deepEqual(view.rows('media'), [])
+  const left=[names[0], null, null]
+  assert.deepEqual((await uploads.status(channel, {upload:'upload-1'})).got, left)
+  assert.deepEqual((await uploads.begin(channel, await request())).got, left)
+  assert.deepEqual((await uploads.pieces('file-1')).got, left)
+  assert.deepEqual(await uploads.piece(channel, {upload:'upload-1', index:1, bytes:pieceOf(recording, 0)}), {ok:false, code:'key_reused'})
+  await send([1,2])
+  assert.deepEqual((await uploads.status(channel, {upload:'upload-1'})).got, names)
+  assert.equal((await uploads.finish(channel, {upload:'upload-1'})).ok, true)
+})
+
+test('attach refuses where nothing of the file was read', async t=>{
+  const {uploads, put, view}=await setup(t)
+  await uploads.begin(channel, await request())
+  await put({table:'notes', id:'note-1', value:noteRow('note-1', {status:'deleted', revision:2})})
+  // The note is back between what finish saw and what it writes.
+  const restored=put({table:'notes', id:'note-1', value:noteRow('note-1', {revision:3})})
+  const finished=uploads.finish(channel, {upload:'upload-1'})
+  await restored
+  assert.deepEqual(await finished, {ok:false, code:'invalid_input'})
+  assert.deepEqual(view.rows('media'), [])
 })

@@ -7,12 +7,12 @@ import { moveNoteAnchor } from '../web/note-lines.js'
 import { sha } from './engine-identity.js'
 
 // Contract 4G: a piece has 384 KiB, the last one less, and a file has at most 32 MiB.
-const chunkSize=384*1024, maxFile=32*1024*1024
+export const chunkSize=384*1024, maxFile=32*1024*1024
 // The kind and type of an attachment as fileType of hub/files.js says them. That file loads hub/core.js, which the
 // engine's host must not.
-const mediaTypes=new Set(['audio/mpeg','audio/mp4','audio/x-m4a','audio/ogg','audio/wav','audio/x-wav','audio/flac','audio/webm',
+export const mediaTypes=new Set(['audio/mpeg','audio/mp4','audio/x-m4a','audio/ogg','audio/wav','audio/x-wav','audio/flac','audio/webm',
   'video/mp4','video/quicktime','video/webm','video/ogg','application/pdf','text/plain','text/csv','application/zip','image/heic','image/heif'])
-function fileType (mime, sample) {
+export function fileType (mime, sample) {
   const hex=sample.toString('hex')
   if(hex.startsWith('89504e470d0a1a0a')) return ['image','image/png']
   if(hex.startsWith('ffd8ff')) return ['image','image/jpeg']
@@ -118,23 +118,34 @@ export function createUploads ({journal, clock, workspace, account, folder, keys
     return Buffer.from(await openBox(await keys.at(version), place(file, index, version), stored.subarray(4)))
   }
 
+  // The bytes of a stored piece that still has the raw it was acknowledged with, else null.
+  async function intact (file, index, digest) {
+    let bytes
+    try { bytes=await readPiece(file, index) }
+    catch(error){
+      if(['ENOENT','ERR_OUT_OF_RANGE'].includes(error.code) || error.message==='box_refused') return null
+      throw error
+    }
+    return await raw(bytes)===digest ? bytes : null
+  }
+  // got as it is answered: a piece that is damaged or gone is not named, so that it is sent again.
+  const named=row=>row.state==='discarded' ? row.got : Promise.all(row.got.map(async(digest, index)=>
+    digest!==null && await intact(row.file, index, digest) ? digest : null))
+
   // Every piece read back and compared. null where the file is not the one that was announced.
   async function whole (row) {
-    if(row.got.includes(null)) return null
     const parts=[]
     for(let index=0; index<row.pieces; index++){
-      let bytes
-      try { bytes=await readPiece(row.file, index) }
-      catch(error){
-        if(error.code==='ENOENT' || error.message==='box_refused') return null
-        throw error
-      }
-      if(await raw(bytes)!==row.got[index]) return null
+      const bytes=row.got[index]!==null && await intact(row.file, index, row.got[index])
+      if(!bytes) return null
       parts.push(bytes)
     }
     const all=Buffer.concat(parts)
     return all.length===row.size && await raw(all)===row.raw ? all : null
   }
+
+  // The files that the universes of this workspace list in their bodies.
+  const sealedFiles=()=>view.rows('universes').filter(ours).flatMap(row=>row.body.files??[])
 
   const answer=edit=>({ok:true, revision:edit.revision, n:edit.n})
 
@@ -151,6 +162,7 @@ export function createUploads ({journal, clock, workspace, account, folder, keys
     if(row.state!=='open') return {value:refused('invalid_input')}
     if(note.status==='deleted')
       return {changes:[change(row, {state:'paused', reason:'note_deleted'})], value:refused('invalid_input')}
+    if(!sample) return {value:refused('invalid_input')}
     // A device may have chosen this ID for an edit of its own.
     if(view.row('edits', receiptId(upload))) return {value:refused('key_reused')}
     const before=view.text(beforeId(upload))?.text
@@ -176,7 +188,8 @@ export function createUploads ({journal, clock, workspace, account, folder, keys
     async begin (channel, request) {
       const want=given(request)
       if(!want) return refused('invalid_input')
-      return alone(want.upload, ()=>write(()=>{
+      return alone(want.upload, async()=>{
+        const answered=await write(()=>{
         const door=gate(channel)
         if(door.code) return {value:door}
         const stored=view.row('uploads', want.upload)
@@ -189,7 +202,8 @@ export function createUploads ({journal, clock, workspace, account, folder, keys
         if(!readable(note, door.via)) return {value:refused('not_found')}
         // A file ID names one upload and one media row for good: its folder is its own.
         const folded=want.file.toLowerCase()
-        if(view.rows('media').some(row=>row.id.toLowerCase()===folded) || view.rows('uploads').some(row=>row.file.toLowerCase()===folded))
+        const taken=[...view.rows('media').map(row=>row.id), ...view.rows('uploads').map(row=>row.file), ...sealedFiles().map(each=>each.id)]
+        if(taken.some(id=>id.toLowerCase()===folded))
           return {value:refused('key_reused')}
         const {upload, ...fields}=want
         const deleted=note.status==='deleted'
@@ -202,7 +216,9 @@ export function createUploads ({journal, clock, workspace, account, folder, keys
             value:{id:beforeId(upload), author, text:note.body.text, bytes:bytes.length, sha:sha(bytes)}})
         }
         return {changes, value:{ok:true, state:row.state, got:row.got}}
-      }))
+        })
+        return answered.ok ? {...answered, got:await named({...view.row('uploads', want.upload)})} : answered
+      })
     },
 
     async piece (channel, {upload, index, bytes}={}) {
@@ -215,7 +231,12 @@ export function createUploads ({journal, clock, workspace, account, folder, keys
         // Only the last piece is shorter. What the whole adds up to is judged at finish.
         if(index<row.pieces-1 ? copy.length!==chunkSize : !copy.length || copy.length>chunkSize) return refused('invalid_input')
         const digest=await raw(copy)
-        if(row.got[index]!==null) return row.got[index]===digest ? {ok:true, got:row.got} : refused('key_reused')
+        if(row.state==='discarded') return refused('invalid_input')
+        if(row.got[index]!==null){
+          if(row.got[index]!==digest) return refused('key_reused')
+          if(!await intact(row.file, index, digest)) await writePiece(row.file, index, copy)
+          return {ok:true, got:row.got}
+        }
         if(row.state!=='open') return refused('invalid_input')
         await writePiece(row.file, index, copy)
         return write(()=>{
@@ -230,7 +251,7 @@ export function createUploads ({journal, clock, workspace, account, folder, keys
 
     async status (channel, {upload}={}) {
       const {row, code}=find(channel, upload)
-      return code ? refused(code) : {ok:true, state:row.state, reason:row.reason, got:row.got}
+      return code ? refused(code) : {ok:true, state:row.state, reason:row.reason, got:await named(row)}
     },
 
     async finish (channel, {upload}={}) {
@@ -238,7 +259,7 @@ export function createUploads ({journal, clock, workspace, account, folder, keys
         const {row, note, code}=find(channel, upload)
         if(code) return refused(code)
         if(row.state==='done') return answer(view.row('edits', receiptId(upload)))
-        let sample=Buffer.alloc(0)
+        let sample=null
         // A deleted note needs no reading: the upload pauses.
         if(row.state==='open' && note.status!=='deleted'){
           const all=await whole(row)
@@ -276,14 +297,16 @@ export function createUploads ({journal, clock, workspace, account, folder, keys
       })
     },
 
-    // For a backup or a move: a file of a media row, or of an upload that may still go on, in the form of writeBundle.
+    // For a backup or a move, in the form of writeBundle: a file of an upload that may still go on, of a media row,
+    // or one that a universe lists.
     async pieces (file) {
       const unfinished=view.rows('uploads').find(row=>row.file===file && ours(row) && ['open','paused'].includes(row.state))
       const read=index=>readPiece(file, index)
-      if(unfinished) return {file, size:unfinished.size, raw:unfinished.raw, pieces:unfinished.pieces, got:unfinished.got, read}
+      if(unfinished) return {file, size:unfinished.size, raw:unfinished.raw, pieces:unfinished.pieces, got:await named(unfinished), read}
       const media=view.row('media', file)
-      if(!ours(media)) return null
-      const {size, raw:digest, pieces}=media.body
+      const stored=ours(media) ? media.body : sealedFiles().find(each=>each.id===file)
+      if(!stored) return null
+      const {size, raw:digest, pieces}=stored
       const got=[]
       for(let index=0; index<pieces; index++) got.push(await raw(await read(index)))
       return {file, size, raw:digest, pieces, got, read}
