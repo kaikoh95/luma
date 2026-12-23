@@ -350,26 +350,27 @@ export function createContract({engine,parts,ports}){
 // The stamp of a door. A call over an agent's door that no connection stands behind is refused before the gate can
 // see it, so it is counted here (Contract L).
 export function createStamp({parts}){
-  function count(view,channel){
+  function count(channel){
     const {via,account,workspace=null,machine='none'}=channel
-    // What admit answers changes nothing: the call is refused either way.
-    parts.limits.admit('no-connection',via)
-    // There is no requester. The head names a connection that is none, on what the channel knows. A stamp has no
-    // authority port, so the epoch is that of the newest entry, and 0 where the journal has none yet.
-    const head={epoch:view.epoch()??0,workspace,account:account?.id??null,
-      requester:{kind:'connection',id:'none',account:account?.id??null,machine,grant:'none',origin:'none'},
-      run:null,step:null,operation:null}
-    const {entries}=parts.activity.refused(view,{code:'not_connected',connection:'none',door:via})
+    // A row is appended only while the bucket says ok, so a caller with no connection cannot grow the journal.
+    if(!parts.limits.admit('no-connection',via).ok) return
     // Not awaited: the door's answer does not wait for the append.
-    parts.journal.transact(()=>({entries:entries.map(entry=>({...head,...entry}))}),{lane:'background'})
-      .catch(()=>log(parts))
+    parts.journal.transact(view=>{
+      // There is no requester. The head names a connection that is none, on what the channel knows. A stamp has no
+      // authority port, so the epoch is that of the newest entry, and 0 where the journal has none yet.
+      const head={epoch:view.epoch()??0,workspace,account:account?.id??null,
+        requester:{kind:'connection',id:'none',account:account?.id??null,machine,grant:'none',origin:'none'},
+        run:null,step:null,operation:null}
+      const {entries}=parts.activity.refused(view,{code:'not_connected',connection:'none',door:via})
+      return {entries:entries.map(entry=>({...head,...entry}))}
+    },{lane:'background'}).catch(()=>log(parts))
   }
   return channel=>{
     const {view}=parts.journal
     const stamped=parts.access.stamp(view,channel)
     if(!stamped.ok && stamped.code==='not_connected' && doors.includes(channel.via)){
       // A fault of the count leaves the answer as it is.
-      try{ count(view,channel) }catch{ log(parts) }
+      try{ count(channel) }catch{ log(parts) }
     }
     return stamped
   }
