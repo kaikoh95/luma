@@ -7,7 +7,15 @@ base="$HOME/Library/Application Support/LumaPortal"
 data="$base/state"
 domain="gui/$(id -u)"
 agents="$HOME/Library/LaunchAgents"
-node="${LUMA_NODE:-$(command -v node)}"
+node="${LUMA_NODE:-$(command -v node || true)}"
+# launchd starts the web process with exactly these options and a clean
+# environment. An older Node.js rejects them, so check before any change.
+web_options=(--permission --allow-net "--allow-fs-read=$base/app/site" "--allow-fs-read=$base/app/hub"
+    "--allow-fs-read=$base/app/web" "--allow-fs-read=$data" "--allow-fs-write=$data")
+if ! env -i "$node" "${web_options[@]}" -e 0 >/dev/null 2>&1; then
+    echo "The portal needs Node.js 26${node:+, and $node cannot start it}. Install Node.js 26 or set LUMA_NODE to its path, then run this again." >&2
+    exit 1
+fi
 export LUMA_CLOUDFLARED="$(command -v cloudflared)"
 test -x /usr/bin/sandbox-exec
 test -s "$base/tunnel.json"
@@ -32,9 +40,11 @@ mkdir -p "$app/site/lib" "$app/site/public" "$app/hub" "$app/web" "$stage/agents
 cp -X scripts/portal-{web,tunnel}.sb "$app/"
 cp -X site/lib/*.js "$app/site/lib/"
 cp -X hub/universe-store.js "$app/hub/"
-cp -X web/universe-crypto.js "$app/web/"
+# The server reads a shared file from ../web when public/ holds no copy.
+# So web's text files are staged whole beside site/, with no list to keep.
+cp -X web/*.{js,css,html,txt} "$app/web/"
 cp -X site/{server.js,package.json,package-lock.json} "$app/site/"
-cp -X site/public/* web/install-page.{js,css} web/install-public.html web/builds.js web/release.js web/note-{editor,recorder,library,source}.{js,css} web/note-passages.js web/note-previews.js web/note-rich.js web/note-attachments.js web/agent-routing.{js,css} web/note-lines.js web/assist.js web/session-view.js web/session-view.css web/run-stream.js web/usage-chart.js web/usage-chart.css web/usage-search.js web/agent-files.js web/schedule-time.js web/usage-report.js web/table-data.js web/table-preview.js web/table-preview.css web/work-preview.js web/work-preview.css web/workspace-home.css web/chat-history.js web/desktop-button.js web/chat-rich.js web/chat-rich.css web/host-{move.js,move.css,plan.js} web/workflows.{js,css} web/workflow-plan.js web/workflow-canvas.{js,css} web/constellation.{js,css} web/diagram.js web/diagram-export.js web/account-methods.js web/phone-preview.js web/chat-remotes.js web/browser-review.{js,css} web/browser-surface.{js,css} web/conductor.{js,css} web/voice-session.js web/sidebar.js web/icons.js web/lucide-LICENSE.txt web/theme.js web/theme.css web/tmux-card.js web/universe-{client,crypto,page}.js web/universe.css "$app/site/public/"
+cp -X site/public/* "$app/site/public/"
 cp -X "$node" "$app/node"
 export PATH="$(dirname "$node"):$PATH"
 if [[ -f "$base/supabase.json" ]]; then
@@ -53,9 +63,9 @@ mkdir -p "$pdf/build"
 cp -X "$stage/pdfjs-dist/LICENSE" "$pdf/"
 cp -X "$stage/pdfjs-dist/build/"{pdf.min.mjs,pdf.worker.min.mjs} "$pdf/build/"
 if [[ -f "$app/site/node_modules/.package-lock.json" ]]; then rm "$app/site/node_modules/.package-lock.json"; fi
-python3 - "$base" "$stage" <<'PY'
+python3 - "$base" "$stage" "${web_options[@]}" <<'PY'
 import json,sys,os,plistlib,pathlib,uuid
-base,stage=map(pathlib.Path,sys.argv[1:])
+base,stage=map(pathlib.Path,sys.argv[1:3])
 tunnel=str(uuid.UUID(json.loads((base/'tunnel.json').read_bytes())['TunnelID']))
 app=base/'app'
 data=base/'state'
@@ -68,7 +78,7 @@ config=base/'cloudflared.yml'
     'no-autoupdate':True, 'loglevel':'error'
 }))
 for kind,command,params in [
-  ('web',[str(app/'node'),'--permission','--allow-fs-read='+str(app/'site'),'--allow-fs-read='+str(app/'hub'),'--allow-fs-read='+str(app/'web'),'--allow-fs-read='+str(data),'--allow-fs-write='+str(data),str(app/'site/server.js')],
+  ('web',[str(app/'node'),*sys.argv[3:],str(app/'site/server.js')],
    dict(APP_DIR=app,STATE_DIR=data)),
   ('tunnel',[os.environ['LUMA_CLOUDFLARED'],'tunnel','--config',str(config),'--no-autoupdate','run',tunnel],
    dict(CONFIG=config,CREDENTIAL=base/'tunnel.json',SOCKET=socket))
