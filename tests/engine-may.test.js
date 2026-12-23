@@ -163,9 +163,9 @@ const causes={
   'a new epoch':{cause:t=>t.w.authority.raise(),no:['unavailable','coordinator_offline'],
     end:['unavailable','unavailable','coordinator_offline']},
   'a grant that lost the machine':{as:'agent',cause:t=>narrow(t,held=>held.scope==='interactive:propose'
-    ?{...held,targets:[]}:held),no:['blocked','target_not_granted']},
+    ?{...held,targets:[]}:held),no:['blocked','target_not_granted'],end:['blocked','blocked','target_not_granted']},
   'a grant that lost the action':{as:'agent',cause:t=>narrow(t,held=>held.scope==='interactive:propose'?null:held),
-    no:['blocked','scope_needed']}
+    no:['blocked','scope_needed'],end:['blocked','blocked','scope_needed']}
 }
 
 test('may says yes while the command runs, and no after a stop, after an end that is only pending, after a pause or suspension of the connection, after a new epoch and after the grant lost the machine or the action',async diagnostics=>{
@@ -313,4 +313,21 @@ test('a stopped receipt that a reconcile brings to a step at unknown after a new
   assert.deepEqual([step.state,step.reason,run.state,run.reason],
     ['blocked','coordinator_offline','blocked','coordinator_offline'])
   await t.w.close()
+})
+
+test('a stopped receipt that a reconcile brings after the grant lost the machine or the action ends blocked with the code of the gate',async()=>{
+  for(const name of ['a grant that lost the machine','a grant that lost the action']){
+    const {cause,no}=causes[name]
+    const t=await world({as:'agent'})
+    const c=await t.start()
+    await t.w.restart()
+    await cause(t,c)
+    t.machine.go.resolve()
+    await t.machine.done.promise
+    assert.equal(t.machine.inputs.length,2,name)
+    await t.entry('reconcile',c.operation)
+    const [step]=t.view().steps(c.run), run=t.view().run(c.run)
+    assert.deepEqual([step.state,step.reason,run.state,run.reason],['blocked',no[1],'blocked',no[1]],name)
+    await t.w.close()
+  }
 })
