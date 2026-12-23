@@ -888,13 +888,17 @@ test('a draft that waits for one save gets no second',async()=>{
   assert.equal(press2.operation,commit.operation)
 })
 
-test('a paired connection cannot name the coordinator as host, and a row that is not migrated answers so',async()=>{
+test('a paired connection cannot name the coordinator as host of a task',async()=>{
   let w=world()
   refused(await check(w,call(w,{requester:AGENT,channel:channel('paired'),...task()})),'unsupported','paired','4')
   w=world()
   assert.equal((await check(w,call(w,{requester:AGENT,...task()}))).ok,true,'over the local door')
-  w=world(registryModule.toolRows.map(row=>row.id==='files.write'?{...row,migrated:false}:row))
+})
+
+test('a product marked not migrated answers not_migrated',async()=>{
+  const w=world(registryModule.toolRows.map(row=>row.id==='files.write'?{...row,migrated:false}:row))
   refused(await check(w,call(w,{requester:AGENT})),'not_migrated','a check marked the row','4')
+  assert.equal(w.d.calls('products.precheck').length,0,'the gate alone answers it, before the products are asked')
 })
 
 test('the commit that Luma takes itself is named by its draft, and a refusal of it brings the card a draft lacks',async()=>{
@@ -913,4 +917,67 @@ test('the commit that Luma takes itself is named by its draft, and a refusal of 
   const bad=await check(w,commit())
   refused(bad,'stale_revision','commit','5')
   assert.equal(bad.raise.class,'save')
+})
+
+// A seeded chat row, which products.item of the stand-in does not know by itself.
+async function chatWorld(){
+  const w=world()
+  const held={chat:{kind:'chat',id:'chat_1',revision:1,title:'Chat',account:ACCOUNT,workspace:WORKSPACE,author:OWNER.author,
+    draftedBy:null,withheld:false,restrictedTo:'none',draftOf:'none',ownerOfChat:'none',universe:'none',status:'known',
+    operation:null,digest:null,body:{rows:[]}}}
+  await write(w,[],[{table:'chats',id:'chat_1',value:held.chat}])
+  w.d.set('products.item',(view,{kind,id})=>view.row(kind==='chat'?'chats':kind==='draft'?'drafts':'notes',id))
+  w.move=()=>write(w,[],[{table:'chats',id:'chat_1',value:{...held.chat,revision:2,
+    body:{rows:[{author:OWNER.author,text:'more',at:1}]}}}])
+  return w
+}
+
+test('a card pins the row of the chat that the run stands in, where the table chats has one',async()=>{
+  const w=await chatWorld()
+  const chatOf=raise=>raise.pinned.filter(pin=>pin.kind==='chat')
+  const c=call(w,{requester:AGENT,...task(),chat:'chat_1'})
+  const r=await admit(w,c)
+  assert.deepEqual(chatOf(r.raise),[{kind:'chat',id:'chat_1',revision:1,sha:identity.sha({rows:[]})}])
+  // A step takes the chat of its run.
+  const seeded=await seedRun(w,{requester:AGENT})
+  const step=await check(w,stepCall(w,seeded,task({input:{machine:MACHINE,provider:'synthetic',goal:'Do another thing.'}})))
+  assert.equal(step.ok,true,JSON.stringify(step))
+  assert.equal(chatOf(step.raise).length,1)
+  // A chat with no row is pinned by nothing.
+  const bare=await check(w,call(w,{requester:AGENT,chat:'chat_new',
+    ...task({key:KEY3,input:{machine:MACHINE,provider:'synthetic',goal:'Do a third thing.'}})}))
+  assert.equal(bare.ok,true,JSON.stringify(bare))
+  assert.deepEqual(chatOf(bare.raise),[])
+  // The chat moved after the press: the dispatch is not covered any more.
+  const h=await raise(w,c,r)
+  await answer(w,c,r,h)
+  assert.equal((await check(w,later(w,c,r,'effect'))).ok,true)
+  await w.move()
+  refused(await check(w,later(w,c,r,'effect')),'card_changed','moved chat','press')
+})
+
+test('a draft\'s card stays when its chat moves, and its Save goes through',async()=>{
+  const w=await chatWorld()
+  const c=call(w,{...draftChange(),requester:AGENT,chat:'chat_1'})
+  const r=await admit(w,c)
+  assert.equal(r.raise.pinned.filter(pin=>pin.kind==='chat').length,1)
+  const draft='draft_'+r.operation.slice(3), patch=identity.patchDigest(c.input)
+  const h=await raise(w,c,r,r.raise,{wait:false})
+  await answer(w,c,r,h,'save')
+  await write(w,[{type:'draft.staged',...head(c,r),draft,target:{kind:'note',id:NOTE,revision:1},base:1,
+    patch:'text_'+r.operation.slice(3),patchDigest:patch,author:AGENT.author,expires:w.ports.clock.now()+DAY}],
+    [{table:'drafts',id:draft,value:{kind:'draft',id:draft,revision:1,title:'Draft',account:ACCOUNT,workspace:WORKSPACE,
+      author:AGENT.author,draftedBy:null,withheld:false,restrictedTo:'none',draftOf:AGENT.id,ownerOfChat:'none',universe:'none',
+      status:'known',operation:r.operation,digest:r.digest,body:{note:NOTE,base:1,title:null,content:'new text',changes:[],
+        patchDigest:patch,expires:w.ports.clock.now()+DAY}}}])
+  w.d.set('products.item',(view,{kind,id})=>kind==='note'
+    ? {kind:'note',id,revision:1,body:{text:'A synthetic line.',diagrams:[],published:null}}
+    : view.row(kind==='chat'?'chats':'drafts',id))
+  const commit=call(w,{action:'notes.save',input:{draft},channel:null,run:c.run,origin:['commit',draft,patch],key:null,requester:OWNER})
+  const made=await check(w,commit)
+  assert.equal(made.ok,true,JSON.stringify(made))
+  await write(w,made.entries.map(e=>({...head(commit,made),...e})),made.changes)
+  await w.move()
+  const effect=await check(w,later(w,commit,made,'effect'))
+  assert.equal(effect.ok,true,JSON.stringify(effect))
 })

@@ -256,8 +256,8 @@ export function createGate(parts){
   function routeFor(view,row,input,rights,budget,pinned){
     const list=catalogue.routes(null)
     if(pinned){
-      const stands=routes.changed(list,{id:pinned.id,revision:pinned.revision})
-      if(stands.same) return list.find(route=>route.id===pinned.id && route.revision===pinned.revision)??stands.route
+      const still=routes.changed(list,{id:pinned.id,revision:pinned.revision})
+      if(still.same) return still.route
     }
     const local=input.local_only===true
     const chosen=routes.choose({purpose:row.id==='luma.ask'?'reasoning-only':'machine-run',
@@ -282,6 +282,8 @@ export function createGate(parts){
     }else if(candidates.length && ITEM_KINDS.includes(target.kind) && target.id!=='new'){
       pinned.push(pinOf(view,{kind:target.kind==='diagram'?'note':target.kind,id:target.id}))
     }
+    const stands=chat??view.run(runId)?.chat??null
+    if(stands && view.row('chats',stands)) pinned.push(pinOf(view,{kind:'chat',id:stands}))
     let launch=null
     if(!candidates.length && WORDS.includes(row.id)){
       const ceiling={calls:budget.calls,wallMs:budget.wallMs,outputBytes:budget.outputBytes}
@@ -298,7 +300,7 @@ export function createGate(parts){
     const kind=candidates.length?(asker?'ambiguity':'question'):draft?'save':WORDS.includes(row.id)?'start':'approval'
     const expires=clock.now()+(draft?limits.drafts.days*DAY:row.id.startsWith('devices.run.')?limits.deviceCardMs:limits.cardMs)
     const made=cards.card(view,{class:kind,action:row.id,target,input,requester,launch,prompt:null,candidates,references,
-      chat:chat??view.run(runId)?.chat??null,expires})
+      chat:stands,expires})
     if(!made.ok) no(made.code,'4')
     return {class:kind,reason:candidates.length?'ambiguous':null,target,card:made.card,digest:made.digest,pinned:pinned.filter(Boolean),
       decline:!candidates.length && fromConnection(requester)?operations.declineDigest({action:row,target,shown:made.shown}):null,
@@ -600,6 +602,8 @@ export function createGate(parts){
       if(need && !['approve','save','choose'].includes(approved?.decision)) no('needs_person','press')
       for(const pin of approved?.pinned??[]){
         if(pin.kind==='route' || (pin.kind==='draft' && view.draft(pin.id)?.closed)) continue
+        // A draft's card stays when its chat moves: only its note can make the Save stale.
+        if(pin.kind==='chat' && approved.decision==='save') continue
         const item=products.item(view,{kind:pin.kind,id:pin.id})
         if(!item || shaOf(item)!==pin.sha || (pin.revision!==null && item.revision!==pin.revision)) no('card_changed','press')
       }
