@@ -11,6 +11,10 @@ import {compare} from './simulator/compare.js'
 import {fixture} from './simulator/fixture.js'
 import {createStore} from './simulator/store.js'
 import {realClock} from './simulator/clock.js'
+import {noting,timesOf} from './simulator/times.js'
+import {createWorld} from './simulator/world.js'
+import {app} from './simulator/surfaces.js'
+import {forEngine,scripts} from './simulator/fixture-scripts.js'
 
 const ALL=['app','portal','agent']
 const LOSSES=['lost-turn-reply','lost-turn-restart','lost-save-reply','lost-commit-reply']
@@ -198,4 +202,71 @@ test('a stale Save on the real clock ends where its run waits',async()=>{
 
 test('neither wait of the agent counts on the real clock',async()=>{
   await timed('draft-edit','agent')
+})
+
+// A greeting or a typed read from the app, timed as the case files time theirs.
+async function addedOfOne(name,flushMs){
+  const clock=realClock(), store=noting(createStore({clock,flushMs}),clock), given=forEngine(name,'app')
+  const world=await createWorld({fixture:given,store,clock})
+  try{
+    const surface=app({contract:world.contract,stamp:world.stamp,toolCall:world.toolCall,clock,faults:given.faults})
+    const began=clock.now()
+    const result=await surface.command({...given.request,wait:20000})
+    assert.equal(result.state,'done',name)
+    const entries=store.bytes().toString().split('\n').filter(Boolean).flatMap(line=>JSON.parse(line).entries)
+    return timesOf({entries,run:result.ids.run,began,script:scripts[name],stored:store.stored}).added
+  }finally{ await world.close() }
+}
+
+test('each flush that the caller waits on is in the added time',async()=>{
+  const FLUSH=200
+  const draft=async flushMs=>(await side(caseOf('draft-edit'),
+    {requester:'app',clock:'real',store:createStore({clock:realClock(),flushMs})})).ms.added
+  // [what, the added time with a flush time, the flushes that the caller waits on]
+  for(const [what,added,waited] of [
+    ['greeting',flushMs=>addedOfOne('greeting',flushMs),2],
+    ['typed read',flushMs=>addedOfOne('diagram-read',flushMs),0],
+    ['draft edit',draft,6]]){
+    const rise=await added(FLUSH)-await added(0)
+    // Each flush counts once. A busy machine stretches every wait, so the room above grows with their number.
+    assert.equal(rise>FLUSH*waited-FLUSH/2 && rise<FLUSH*waited*1.25+150,true,`${what}: rose by ${rise}`)
+  }
+})
+
+// One request in words from the app on a store with a flush time: its times, and the calls of its run.
+async function inFlushes(name,flushMs){
+  const clock=realClock(), store=noting(createStore({clock,flushMs}),clock), given=forEngine(name,'app')
+  const world=await createWorld({fixture:given,store,clock})
+  try{
+    const surface=app({contract:world.contract,stamp:world.stamp,toolCall:world.toolCall,clock,faults:given.faults})
+    const began=clock.now()
+    const result=await surface.command({...given.request,wait:20000})
+    const entries=store.bytes().toString().split('\n').filter(Boolean).flatMap(line=>JSON.parse(line).entries)
+    const times=timesOf({entries,run:result.ids.run,began,script:scripts[name],stored:store.stored})
+    const calls=entries.filter(entry=>entry.type==='call.intended').map(call=>{
+      const after=entries.filter(entry=>entry.seq>call.seq)
+      return {from:store.stored(call.seq),
+        opened:after.find(entry=>['step.opened','handoff.raised','call.settled'].includes(entry.type)).at,
+        settled:after.find(entry=>entry.type==='call.settled')?.at}
+    })
+    return {state:result.state,times,calls}
+  }finally{ await world.close() }
+}
+const lasted=(calls,end)=>calls.reduce((sum,call)=>sum+call[end]-call.from,0)
+
+test('the flush that stores the card of a question is Luma’s and not the model’s',async()=>{
+  const FLUSH=200
+  const {state,times,calls}=await inFlushes('diagram-read-two-fit-in-words',FLUSH)
+  assert.equal(state,'waiting')
+  assert.equal(calls.length,3)
+  assert.equal(times.model,lasted(calls,'opened'))
+  // Four flushes are waited for: the start, after each of the first two calls, and the card. A timer may fire early.
+  assert.equal(times.added>=4*FLUSH-20,true,JSON.stringify(times))
+})
+
+test('the model time of a plain greeting ends where its call is settled',async()=>{
+  const {state,times,calls}=await inFlushes('greeting',200)
+  assert.equal(state,'done')
+  assert.equal(calls.length,1)
+  assert.equal(times.model,lasted(calls,'settled'))
 })

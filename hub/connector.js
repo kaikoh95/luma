@@ -6,6 +6,7 @@ import {keyed,operationId} from './engine-identity.js'
 const LUMA={kind:'luma',id:'none',label:'none'}, PROVIDER={kind:'provider',id:'none',label:'none'}
 const MOST=limits.waitMs.most/1000, USUAL=limits.waitMs.usual/1000
 const OWNER_SURFACES=['app','portal'], CLIENTS=['coordinator','web','device']
+const OWNER_OPENERS=['coordinator','web']
 
 const isObject=value=>value!==null && typeof value==='object' && !Array.isArray(value)
 const isWait=value=>Number.isInteger(value) && value>=0
@@ -92,9 +93,14 @@ export function createContract({engine,parts,ports}){
       account:op?.account??requester.account.id,requester:op?.requester??refOf(requester),run:op?.run??null,
       step:op?.step??null,operation:op?operation:null}
   }
-  // THE JOURNAL LANE of Contract L: 'owner' for an owner surface and for a run of the owner's own, else 'usual'.
-  const laneOf=requester=>parts.access.may(requester,'configure') || (requester.kind==='run' &&
-    !fromConnection(requester) && requester.account.standing==='owner')?'owner':'usual'
+  // THE JOURNAL LANE of Contract L: 'owner' for the coordinator's app, the owner's portal and the runs that they
+  // opened, else 'usual'. A bridge's requester is of kind run, so who opened its run is read from the view.
+  const openedByOwner=requester=>{
+    const opener=journal.view.run(requester.id)?.requester
+    return requester.account.standing==='owner' && OWNER_OPENERS.includes(opener?.kind) && opener.origin==='none'
+  }
+  const laneOf=requester=>
+    (requester.kind==='run'?openedByOwner(requester):parts.access.may(requester,'configure'))?'owner':'usual'
   const append=(requester,operation,make)=>journal.transact(view=>(
     {entries:make(view).map(entry=>({...head(view,requester,operation),...entry}))}),{lane:laneOf(requester)})
 
@@ -158,7 +164,7 @@ export function createContract({engine,parts,ports}){
     const {view}=journal
     const actor=parts.access.may(requester,'configure')?null:actorKey(requester)
     const lengths=[]
-    const data=view.recent(actor,since).map(op=>{
+    const data=view.recent(actor,since).filter(op=>op.account===requester.account.id).map(op=>{
       const text=includeText?view.text(op.input)?.text:null
       lengths.push(text?.length??0)
       return item('operation',LUMA,op.at,{action:op.action,state:standing(view,op),input:text?JSON.parse(text):null},
@@ -177,22 +183,21 @@ export function createContract({engine,parts,ports}){
     return answer({ids:{operation:null,run:null,chat:null,receipt:null,cursor:null,omitted:first},data:data.slice(first)})
   }
 
-  function operationByKey(view,requester,key){
+  function operationByKey(view,{channel,requester},key){
     const {kind,id,account,workspace}=requester
     if(kind==='connection') return operationId(ports.secret,['connection',id,key])
     if(kind==='run'){
-      const launch=view.run(id)?.launches.findLast(made=>{
-        const held=view.launch(made)
-        return held && !held.settled && !held.withdrawn
-      })
+      // The launch that the capability was made for: two open launches of a run may use the same key.
+      const {launch}=parts.bridge.find(channel.capability,channel.peer)
       return launch?operationId(ports.secret,['bridge',id,launch,key]):null
     }
     return CLIENTS.includes(kind)?operationId(ports.secret,['client',account.id,workspace,key]):null
   }
-  function operationOf(view,requester,input){
+  function operationOf(view,call,input){
+    const {requester}=call
     const {operation,key,run,handoff}=input
     if(typeof operation==='string') return operation
-    if(typeof key==='string') return operationByKey(view,requester,key)
+    if(typeof key==='string') return operationByKey(view,call,key)
     if(typeof run==='string') return view.run(run)?.operation??null
     if(typeof handoff==='string') return view.handoff(handoff)?.operation??null
     return null
@@ -266,7 +271,7 @@ export function createContract({engine,parts,ports}){
     if(since!==undefined) return status(call)
 
     const {view}=journal
-    const named=operationOf(view,requester,input)
+    const named=operationOf(view,call,input)
     const operation=named && view.operation(named)?named:null
     const {refused}=await judge(call,'inspect',operation)
     if(refused) return refused

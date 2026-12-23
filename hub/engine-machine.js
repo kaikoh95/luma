@@ -20,6 +20,60 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
     return id
   }
 
+  // Why a provider of a machine could take no task, in the order of the launch checks, or null.
+  function lacking(machine,provider,facts,routes){
+    if(!facts.hosts || !routes.some(one=>one.holds.includes('machine-run'))) return 'unsupported'
+    if(!catalogue.consented(machine,provider)) return 'target_not_granted'
+    if(!catalogue.installed(machine,provider).ok) return 'unsupported'
+    return facts.online?null:'machine_offline'
+  }
+
+  // Contract M, MACHINES: what the catalogue knows of the machines that a grant names. Nothing is probed.
+  function inspect(view,request){
+    const {action,input,requester,rights,via}=request
+    const named=rights.targets.get('machines:read')
+    const granted=id=>named==='all' || (named?named.has(id)
+      :rights.providers==='all' || [...rights.providers].some(pair=>pair.startsWith(id+'/')))
+    const no=code=>({ok:false,code,at:null,entries:[]})
+    const owned=id=>catalogue.machine(id)?.account===requester.account.id
+    if(input.machine!==undefined){
+      if(!owned(input.machine)) return no('not_found')
+      if(!granted(input.machine)) return no('target_not_granted')
+    }
+    const now=clock.now()
+    const age=seenAt=>seenAt===null || seenAt===undefined?null:now-seenAt
+    const item=(kind,id,author,value)=>({kind,author,at:now,value,source:{kind,id,revision:null,sha:null},
+      restrictedTo:'none',partial:false,omitted:0,sources:[]})
+    const items=[]
+    for(const id of input.machine!==undefined?[input.machine]:catalogue.list().filter(id=>owned(id) && granted(id))){
+      const facts=catalogue.machine(id)
+      const {name,online,platform,load,actions,sessions}=facts
+      items.push(item('machine',id,{kind:'owner',id:'none',label:'none'},via==='hosted'?{name,online,actions}
+        :{name,online,platform,load,actions,sessions,age:age(facts.seenAt)}))
+      if(action!=='machines.inspect.providers') continue
+      for(const [provider,routes] of Map.groupBy(catalogue.routes(id),one=>one.provider)){
+        if(rights.providers!=='all' && !rights.providers.has(id+'/'+provider)) continue
+        const reason=lacking(id,provider,facts,routes)
+        const seen=routes.map(one=>one.seenAt).filter(at=>typeof at==='number')
+        items.push(item('provider',id+'/'+provider,{kind:'luma',id:'none',label:'none'},
+          {machine:id,provider,available:reason===null,reason,age:age(seen.length?Math.max(...seen):null)}))
+      }
+    }
+    let start=0
+    if(input.cursor!==undefined){
+      const form=/^p1\.(\d{1,9})$/.exec(input.cursor)
+      if(!form) return {...no('invalid_input'),at:'cursor'}
+      start=Number(form[1])
+    }
+    const data=[]
+    for(const next of items.slice(start)){
+      if(data.length && JSON.stringify([...data,next]).length>limits.page) break
+      data.push(next)
+    }
+    const omitted=Math.max(0,items.length-start-data.length)
+    return {ok:true,data,evidence:null,omitted,cursor:omitted?'p1.'+(start+data.length):null}
+  }
+
   // The launch checks, in their order: authority, machine, consent, installation, the bound choice, the content.
   function prepare(view,request){
     const {run,step,operation,launchId,attempt,requester,rights,choice,goal,continuity,references,needsApprover,
@@ -197,7 +251,7 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
     const stopAsked=!!journalOf(run).stop
     const outcome=run.denied || run.held || stopAsked?'stopped':found.outcome
     await closeOpen(run)
-    const reply=await run.RUN.record(view=>{
+    const store=()=>run.RUN.record(view=>{
       const settled=view.launch(LAUNCH.operation).settled
       if(settled) return {entries:[],changes:[],value:settled.report}
       const changes=[]
@@ -216,6 +270,13 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
       return {entries:[...confirmed,{type:'launch.settled',...headOf(run),receipt,report,files:found.files,usage}],
         changes,value:report}
     },{claim:true,flush:true})
+    // Contract O, 6: what it says is in hand, so a record that the store did not take is written once more.
+    const reply=await store().catch(error=>{
+      if(error.message!=='not_stored') throw error
+      return store()
+    })
+    // The append holds launch.settled: what the process of this launch sends from here on is nobody's.
+    bridge.close({launch:LAUNCH.operation},'settled')
     await tell(run,'acknowledge')
     if(run.held) return end(run.held.state,run.held.code,reply)
     if(run.denied) return end('blocked',run.denied,reply)
@@ -233,6 +294,7 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
     if(reply?.state!=='withdrawn') return unknown(run)
     await run.RUN.record(()=>({entries:[{type:'withdrawn',...headOf(run),launch:run.LAUNCH.operation,reason:code}],
       changes:[]}),{claim:true,flush:true})
+    bridge.close({launch:run.LAUNCH.operation},'withdrawn')
     return end(state,code)
   }
 
@@ -284,7 +346,8 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
     // The handoff is flushed with launch.intended. What the journal does not hold is not sent.
     if(!RUN.view().launch(LAUNCH.operation)) throw new Error('launch.intended is not journalled')
     const capability=LAUNCH.bridge==='none'?null
-      :bridge.open({run:LAUNCH.run,epoch:LAUNCH.epoch,connection:connectionOf(LAUNCH.requester)}).capability
+      :bridge.open({run:LAUNCH.run,launch:LAUNCH.operation,epoch:LAUNCH.epoch,
+        connection:connectionOf(LAUNCH.requester)}).capability
     const run=job(RUN,LAUNCH,0)
     const reply=await sendOpen(RUN,LAUNCH.machine,'launch',{launch:LAUNCH,capability})
     if(reply?.ok) return drive(run)
@@ -311,6 +374,6 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
     return {state:reply?.state==='ended'?'stopped':'unknown'}
   }
 
-  return {prepare,dispatch:(RUN,LAUNCH)=>dispatch(RUN,LAUNCH).catch(closed),
+  return {inspect,prepare,dispatch:(RUN,LAUNCH)=>dispatch(RUN,LAUNCH).catch(closed),
     follow:(RUN,LAUNCH,after)=>follow(RUN,LAUNCH,after).catch(closed),stop}
 }

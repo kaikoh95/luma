@@ -201,6 +201,16 @@ test('the six launch checks answer in their order, each with its reason',async()
   assert.equal(w.far.sent.length,0)
 })
 
+test('a launch that is settled closes its own capability',async()=>{
+  const w=await world({routes:[route({bridge:true})]})
+  w.made.set('bridge.open',()=>({capability:CAPABILITY}))
+  const launch=await w.intend()
+  w.far.script=[w.report()]
+  await w.part.dispatch(w.handle,launch)
+  assert.equal(w.made.calls('bridge.open')[0][0].launch,launch.operation)
+  assert.deepEqual(w.made.calls('bridge.close'),[[{launch:launch.operation},'settled']])
+})
+
 test('the handoff is flushed before the launch',async()=>{
   const w=await world()
   const prepared=w.prepare()
@@ -336,6 +346,27 @@ test('an expired prompt is a denial and only the owner\'s continue starts a new 
   assert.equal(w.entries('launch.intended').length,1)
 })
 
+test('a report that arrives after a stop the machine did not hear changes nothing that is shown',async()=>{
+  const w=await world()
+  w.far.drop=message=>message.op==='stop' && 'request'
+  w.hooks.push(async()=>{
+    if(w.far.polls===1 && !w.journal.view.run(RUN).stop)
+      await w.write(()=>({entries:[{type:'stop.asked',step:null,by:{kind:'coordinator',id:home,account,machine:home,
+        grant:'none',origin:'none'}}]}))
+  })
+  w.far.script[3]=w.report()
+  const launch=await w.intend()
+  const end=await w.part.dispatch(w.handle,launch)
+  assert.equal(w.far.stops,0,'the machine never heard the stop')
+  assert.equal(end.state,'stopped')
+  const [{receipt,report}]=w.entries('launch.settled')
+  assert.deepEqual([receipt.outcome,receipt.proof,receipt.evidence],['stopped','dispatched',null])
+  assert.ok(report,'the report is kept as the claim of the provider')
+  const shown=JSON.stringify(contract.resultOf(w.journal.view,OP))
+  assert.doesNotMatch(shown,/Synthetic report/)
+  assert.ok(!shown.includes(report))
+})
+
 test('a stop stays unknown until it is confirmed',async()=>{
   const stopping=w=>{ w.hooks.push(async()=>{
     if(w.far.polls===1 && !w.journal.view.run(RUN).stop)
@@ -457,6 +488,29 @@ test('the output is acknowledged only after the report was flushed',async()=>{
   await w.build().dispatch(w.handle,launch)
   assert.equal(flushed,true)
   assert.equal(w.ops().filter(op=>op==='acknowledge').length,1)
+})
+
+test('a report that the store did not take is written once more, and only then is the run unknown',async()=>{
+  for(const [losses,state,settled] of [[1,'reported',1],[2,'not_stored',0]]){
+    const w=await world()
+    const launch=await w.intend()
+    w.far.script=[w.report()]
+    const append=w.store.append
+    let lost=0
+    w.store.append=batch=>{
+      if(lost<losses && batch.entries.some(entry=>entry.type==='launch.settled')){
+        lost++
+        w.store.fault({at:1,when:'before'})
+      }
+      return append(batch)
+    }
+    const end=await w.build().dispatch(w.handle,launch).catch(error=>({state:error.message}))
+    assert.equal(end.state,state,'losses '+losses)
+    assert.equal(w.entries('launch.settled').length,settled,'losses '+losses)
+    // The machine keeps its copy until the report is stored.
+    assert.equal(w.ops().filter(op=>op==='acknowledge').length,settled,'losses '+losses)
+    assert.equal(w.far.launches,1)
+  }
 })
 
 test('a restart raises no prompt twice',async()=>{

@@ -9,9 +9,9 @@ import * as channel from '../../../hub/connector-channel.js'
 import {fixture} from '../fixture.js'
 import {forEngine,scripts,fixtureSha,scriptSha,executorSha} from '../fixture-scripts.js'
 import {createWorld,answered} from '../world.js'
+import {createStore} from '../store.js'
 import {app,portal,agent,used} from '../surfaces.js'
-import {realClock} from '../clock.js'
-import {timesOf} from '../times.js'
+import {fixtureClock,noting,timesOf} from '../times.js'
 
 const change=fixture.requests['draft-edit'].input
 const WAIT=limits.waitMs.usual
@@ -221,8 +221,11 @@ const SURFACES={app,portal}
 
 // A world takes no row for the store beside a store that was handed in (Contract V), so that row is armed here, once
 // the world has seeded it.
-async function worldOf(given,clock,store){
-  const options={...clock==='real'?{clock:realClock()}:{}}
+// On the real clock the store notes when each append came back, which the times are taken from (times.js).
+async function worldOf(given,clock,handed){
+  const real=clock==='real'?fixtureClock(given.at):null
+  const options=real?{clock:real}:{}
+  const store=real?noting(handed??createStore({clock:real}),real):handed
   if(!store) return createWorld({fixture:given,...options})
   const armed=given.faults.filter(row=>row.hop==='hub-store')
   const world=await createWorld({fixture:{...given,faults:given.faults.filter(row=>!armed.includes(row))},store,...options})
@@ -250,6 +253,12 @@ function runsOf(entries,name){
   const first=entries.find(entry=>entry.type==='run.opened')?.run
   const saved=name!=='draft-edit-stale' && entries.find(entry=>entry.receipt?.action==='notes.save')
   return saved && saved.run!==first?[first,saved.run]:[first]
+}
+
+// A case that ends blocked is not completed (Contract Z).
+const endOf=states=>{
+  const completed=states.at(-1)!=='blocked'
+  return {completed,endedBy:completed?'itself':'simulator',limitMs:completed?null:limits.dispatch.wallMs,states}
 }
 
 // The states of the run that the request ended in.
@@ -291,11 +300,12 @@ export async function play(made,{requester='app',route='engine',clock='scripted'
     const restarted=name.startsWith('lost-')
     seen.unused=used(given.faults).map(row=>row.hop+' '+row.message)
     const outcome={side:'engine',case:name,requester,route,fixtureSha,scriptSha:scriptSha(name),
-      executorSha:executorSha(name),completed:true,endedBy:'itself',limitMs:null,states:statesOf(entries,name),receipts,
+      executorSha:executorSha(name),...endOf(statesOf(entries,name)),receipts,
       effects:report.effects,wrongTargets:report.wrongTargets,duplicates:report.duplicates,
       modelCalls:{luma:report.modelCalls,provider:0,retry:0,background:0},reads:report.reads,probes:report.probes,
       launches:report.launches,cards:report.cards,input:inputOf(world,entries),writes:report.writes,runBytes:report.runBytes,
-      ms:clock==='real' && !restarted?timesOf({entries,run:runsOf(entries,name),began,script:scripts[name]}):'not-timed',
+      ms:clock==='real' && !restarted
+        ?timesOf({entries,run:runsOf(entries,name),began,script:scripts[name],stored:world.store.stored}):'not-timed',
       evidence:name.startsWith('draft-edit') || name==='lost-commit-reply'
         ?{revision:noteRow(world).revision,sha:commit?.evidence?.sha??sha(noteRow(world).body)}:null,
       not:restarted?[{what:'ms',why:'A case that restarts is timed by resume-ms.'}]:[]}

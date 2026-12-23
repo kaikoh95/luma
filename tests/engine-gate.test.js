@@ -1,5 +1,7 @@
 // The gate (Contract W) over the real journal, operations and registry. The neighbours of wave 2 are
 // the stand-ins of Contract D, set here to the answer that a case needs.
+import {answered,createWorld} from './simulator/world.js'
+import {forEngine} from './simulator/fixture-scripts.js'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
@@ -38,12 +40,12 @@ const everything=()=>({scopes:new Set(contract.scopes),actions:new Set(registry.
   providers:'all',universes:'all',automations:'all',revision:registry.revision})
 
 // One world: a journal, the gate and the settable neighbours.
-function world(rows=null){
+function world(rows=null,given=null){
   const d=doubles({lib:{contract,identity,operations:operationsModule,registry:registryModule}})
   const {ports,parts}=d
   const journal=openJournal({store:createStore({clock:ports.clock}),clock:ports.clock,moves:contract.moves,versions:[1,0]})
   const operations=operationsModule.createOperations({clock:ports.clock,secret:ports.secret,limits})
-  const gate=createGate({...parts,registry:rows?registryModule.createRegistry(rows):registry,machineId:ports.machineId,operations,catalogue:ports.catalogue,products:ports.products,
+  const gate=createGate({...parts,registry:given??(rows?registryModule.createRegistry(rows):registry),machineId:ports.machineId,operations,catalogue:ports.catalogue,products:ports.products,
     authority:ports.authority,clock:ports.clock})
   const w={d,ports,parts,journal,gate,operations,view:journal.view,rights:everything(),who:OWNER,count:0}
   d.set('access.stamp',(view,ch)=>({ok:true,requester:w.who}))
@@ -473,7 +475,7 @@ test('the app, the portal and a connection share the path from check 3 on',async
     const r=await check(w,c)
     assert.equal(r.ok,true)
     assert.deepEqual(Object.keys(r).sort(),['admission','changes','digest','entries','keySha','needs','needsApprover','ok',
-      'operation','raise','reservation','rights','target'])
+      'operation','raise','readers','reservation','rights','target'])
     assert.equal(w.d.calls('isolation.mayRead').length,1)
     assert.equal(w.d.calls('limits.fits').length,1)
   }
@@ -1120,7 +1122,8 @@ const launched=(c,r,index,outcome,w)=>{
       operation:r.operation,action:'tasks.run',version:1,digest:r.digest,epoch:1,attempt:1,outcome,at,run:c.run,step:index,proof:null,revision:null,target:r.target,
       executor:{kind:'machine',machine:MACHINE},evidence:null,approver:null,requester:actor}}]
 }
-const resumed=(w,operation)=>call(w,{entry:'continue',action:null,input:null,key:null,ask:null,run:null,operation})
+const resumed=(w,operation,requester=OWNER)=>call(w,{requester,entry:'continue',action:null,input:null,key:null,ask:null,
+  run:null,operation})
 const reserved=r=>r.entries.filter(e=>e.type==='limit.reserved')
 const stalled=(c,r,index)=>[{type:'state',...head(c,r),of:index,from:'running',to:'blocked',reason:'machine_offline'},
   {type:'state',...head(c,r),of:'run',from:'running',to:'blocked',reason:'machine_offline'}]
@@ -1211,4 +1214,531 @@ test('a person\'s step is pressed after a reference of its run has moved',async(
   const answered=await check(w,press(w,step,{decision:'answer'}))
   assert.equal(answered.ok,true,JSON.stringify(answered))
   assert.equal(answered.raise,null)
+})
+
+test('a read that needs a press reserves its operation and puts its card on it',async()=>{
+  const w=world(registryModule.toolRows.map(row=>row.id==='notes.read'?{...row,review:{connection:'press',owner:'none'}}:row))
+  const c=call(w,{requester:AGENT,action:'notes.read',input:{note:NOTE},key:null,ask:null})
+  const r=await admit(w,c)
+  assert.equal(r.needs,'press')
+  assert.equal(r.entries.find(e=>e.type==='operation.reserved').type,'operation.reserved')
+  assert.equal(r.entries.find(e=>e.type==='limit.reserved'),undefined,'a direct read brings no ask to reserve')
+  const card=await raise(w,c,r)
+  assert.equal(card.operation,r.operation)
+  refused(await check(w,later(w,c,r,'effect')),'needs_person','before the press','press')
+  await answer(w,c,r,card)
+  assert.equal((await check(w,later(w,c,r,'effect'))).ok,true)
+  // A step of a connection's run counts the card it puts to the owner.
+  const seeded=await seedRun(w,{requester:AGENT})
+  const step=await check(w,stepCall(w,seeded,{action:'notes.read',input:{note:NOTE},ask:null}))
+  assert.equal(step.needs,'press',JSON.stringify(step))
+  assert.deepEqual(reserved(step).map(e=>[e.runs,e.raises]),[[0,1]])
+})
+
+// One owner's turn, and one step of it, with or without the flag of text from outside.
+async function turnStep(flag,over){
+  const w=world(), seeded=await seedRun(w)
+  const c=stepCall(w,seeded,{...over,point:'arrive',review:flag}), r=await check(w,c)
+  assert.equal(r.ok,true,JSON.stringify(r))
+  await write(w,[...r.entries.map(e=>({...head(c,r),step:1,...e})),stepOpened(c,r,c.action,1)],r.changes)
+  return {w,c,r,seeded}
+}
+const unflagged=(w,c,r,point)=>({...later(w,c,r,point),review:false})
+
+test('text from outside makes every later step of the owner\'s turn that is no read need a press',async()=>{
+  const rows=[
+    ['a device action',{action:'devices.run.timer',input:{machine:MACHINE,action:'timer',seconds:5},ask:asks.command},'press','press'],
+    ['a hand-over',task(),'none','press'],
+    ['a write',{action:'files.write',input:{chat:'chat_1',name:'a',content:'b'},ask:asks.command},'none','press'],
+    ['a read',{action:'notes.read',input:{note:NOTE},ask:null},'none','none']]
+  for(const [name,over,without,held] of rows) for(const flag of [false,true]){
+    const needs=flag?held:without, where=name+(flag?' flagged':'')
+    const {w,c,r}=await turnStep(flag,over)
+    assert.equal(r.needs,needs,where)
+    assert.equal(r.admission.review,flag,where)
+    assert.equal(!!r.raise,needs==='press',where)
+    if(!w.view.operation(r.operation)) continue
+    const card=needs==='press'?await raise(w,c,r,{step:1,...r.raise},{wait:false}):null
+    for(const point of ['handover','effect']){
+      const before=await check(w,unflagged(w,c,r,point))
+      if(card) refused(before,'needs_person',where+' '+point,'press')
+      else assert.equal(before.ok,true,where+' '+JSON.stringify(before))
+    }
+    if(!card) continue
+    await answer(w,c,r,card)
+    for(const point of ['handover','effect']){
+      const after=await check(w,unflagged(w,c,r,point))
+      assert.equal(after.ok,true,where+' '+JSON.stringify(after))
+      assert.equal(after.needsApprover,true,where)
+    }
+  }
+})
+
+test('a flagged step stages its draft behind a card, and an unflagged one does not',async()=>{
+  for(const flag of [false,true]){
+    const {w,c,r}=await turnStep(flag,draftChange())
+    assert.equal(r.needs,'none')
+    assert.equal(r.raise?.class??null,flag?'save':null)
+    for(const point of ['handover','effect']){
+      const made=await check(w,unflagged(w,c,r,point))
+      assert.equal(made.ok,true,JSON.stringify(made))
+      if(point==='effect') assert.equal(made.raise?.class??null,flag?'save':null)
+    }
+  }
+})
+
+test('a flagged notes_save that the model asks for waits for a press',async()=>{
+  for(const flag of [false,true]){
+    // The draft was staged before the text from outside came in, so it has no card.
+    const {w,c,r,seeded}=await turnStep(false,draftChange())
+    const draft='draft_'+r.operation.slice(3), patch=identity.patchDigest(c.input)
+    await write(w,[{type:'draft.staged',...head(c,r),draft,target:{kind:'note',id:NOTE,revision:1},base:1,
+      patch:'text_'+r.operation.slice(3),patchDigest:patch,author:OWNER.author,expires:w.ports.clock.now()+DAY}])
+    const ask=stepCall(w,seeded,{point:'arrive',review:flag,action:'notes.save',input:{draft},ask:asks.command,
+      origin:['step',seeded.run,2,'none',0]})
+    const made=await check(w,ask)
+    assert.equal(made.ok,true,JSON.stringify(made))
+    assert.equal(made.needs,flag?'press':'none')
+    assert.equal(!!made.raise,flag)
+    await write(w,[...made.entries.map(e=>({...head(ask,made),step:2,...e})),stepOpened(ask,made,'notes.save',2)],made.changes)
+    const card=flag?await raise(w,ask,made,{step:2,...made.raise},{wait:false}):null
+    for(const point of ['handover','effect']){
+      const before=await check(w,unflagged(w,ask,made,point))
+      if(card) refused(before,'needs_person',point,'press')
+      else assert.equal(before.ok,true,JSON.stringify(before))
+    }
+    if(!card) continue
+    await answer(w,ask,made,card)
+    for(const point of ['handover','effect']){
+      const after=await check(w,unflagged(w,ask,made,point))
+      assert.equal(after.ok,true,JSON.stringify(after))
+    }
+  }
+})
+
+test('a flagged step needs the press also in a run whose owner asked to look first',async()=>{
+  const w=world(), seeded=await seedRun(w,{review:true})
+  for(const review of [false,true]){
+    const r=await check(w,stepCall(w,seeded,{action:'files.write',review,
+      input:{chat:'chat_1',name:'a'+review,content:'b'},ask:asks.command}))
+    assert.equal(r.needs,review?'press':'none',JSON.stringify(r))
+  }
+})
+
+test('a bridge call takes review from the operation of its launch',async()=>{
+  for(const flag of [false,true]){
+    const {w,c,r,seeded}=await turnStep(flag,task())
+    await write(w,[launched(c,r,1,'reported',w)[0]])
+    const made=await check(w,bridge(w,seeded,{...draftChange(),origin:['bridge',seeded.run,r.operation,KEY2]}))
+    assert.equal(made.ok,true,JSON.stringify(made))
+    assert.equal(made.admission.review,flag)
+    assert.equal(made.raise?.class??null,flag?'save':null)
+  }
+})
+
+test('a needs_person of check 4a says where to go where the registry names it, and nothing else does',async()=>{
+  const rows=registryModule.toolRows.map(row=>row.id==='files.write'?{...row,review:{connection:'person',owner:'person'}}:row)
+  const named={...registryModule.createRegistry(rows),pointer:id=>id==='files.write'?'noteDraft':null}
+  const w=world(null,named)
+  const r=await check(w,call(w,{requester:AGENT}))
+  refused(r,'needs_person','a row with a pointer','4')
+  assert.equal(r.say,'noteDraft')
+  w.rights={...everything(),actions:new Set(),scopes:new Set()}
+  assert.ok(!('say' in await check(w,call(w,{requester:AGENT,action:'notes.read',input:{note:NOTE}}))))
+})
+
+test('a held bridge read gives no result once a new epoch has come while it waited',async()=>{
+  const w=world(), seeded=await seedRun(w,{requester:AGENT})
+  const asked=bridge(w,seeded,{entry:'inspect',action:null,input:null,key:null,ask:null,operation:seeded.operation})
+  const first=await check(w,asked)
+  assert.equal(first.ok,true,JSON.stringify(first))
+  const held={...asked,point:'held',channel:null}
+  assert.equal((await check(w,held)).ok,true,'nothing moved')
+  w.ports.authority.raise()
+  refused(await check(w,held),'coordinator_offline','after the new epoch','3')
+})
+
+test('a direct entry at held gets its own answer after a new epoch, whatever run is handed in',async()=>{
+  for(const requester of [OWNER,AGENT]){
+    const w=world(), seeded=await seedRun(w,{requester})
+    w.ports.authority.raise()
+    for(const entry of ['inspect','stop','pause']){
+      const r=await check(w,call(w,{requester,entry,action:null,input:null,key:null,ask:null,point:'held',channel:null,
+        run:seeded.run,operation:seeded.operation}))
+      assert.equal(r.ok,true,requester.kind+' '+entry+' '+JSON.stringify(r))
+    }
+  }
+})
+
+test('a workflow asked for inside a turn answers unsupported, and the turn goes on with nothing left open',async()=>{
+  const built=forEngine('draft-edit-in-words','app')
+  const workflow=built.rows.automations[0], [first,second,last]=built.model
+  const say='A workflow is started on its own, not from a turn.'
+  built.model=[
+    {...first,use:[{name:'look_up',input:{kind:'tool',id:'automations.run'}}]},
+    {...second,use:[{name:'automations_run',input:{automation:workflow.id,revision:workflow.revision,input:[]}}]},
+    {...last,text:say,deltas:[say]}]
+  const world=await createWorld({fixture:built})
+  const channel={via:'app',account:built.accounts[0],constellation:built.constellation,workspace:built.workspaces[0].id,
+    machine:built.coordinator,deviceClass:'desktop',shares:0,label:null,handle:null,capability:null,
+    peer:{pid:4242,path:'/synthetic'},insideRun:false,proof:'os-prompt'}
+  const {requester}=world.stamp(channel), signal=new AbortController().signal
+  let shown=await world.contract.start({channel,requester,signal,input:{action:'luma.ask',input:built.request.input,
+    key:'6b8f0d3c-1111-4222-8333-000000000002',separateFrom:null,wait:0,base:null,deadline:null,minted:false,
+    review:false,tell:'client'}})
+  for(let turn=0;turn<300 && ['running','waiting'].includes(shown.state);turn++){
+    await new Promise(resolve=>setImmediate(resolve))
+    await world.clock.advance(100)
+    shown=await answered(world.clock,world.contract.inspect({channel,requester,signal,
+      input:{operation:shown.ids.operation,wait:0}}))
+  }
+  const {view}=world.parts.journal
+  const run=view.run(shown.ids.run)
+  assert.equal(shown.state,'done',JSON.stringify(shown))
+  assert.ok(JSON.stringify(shown).includes(say),'the answer says so')
+  assert.deepEqual(view.steps(run.id).filter(step=>step.action==='automations.run'
+    && ['running','waiting','unknown'].includes(step.state)),[])
+  assert.deepEqual(run.operations.flatMap(operation=>view.reservations(operation)),[])
+  assert.deepEqual(run.operations.map(operation=>view.operation(operation).action),['luma.ask'])
+  assert.equal(world.report().launches,0)
+  await world.close()
+})
+
+test('a workflow is refused as a step over the bridge too',async()=>{
+  const w=world(), seeded=await seedRun(w)
+  refused(await check(w,bridge(w,seeded,{action:'automations.run',input:{automation:'auto_1',revision:1},ask:asks.dispatch})),
+    'unsupported','over the bridge','4')
+})
+
+test('only the connection that a chat belongs to goes on in it',async()=>{
+  const words=(chat,requester,over={})=>({requester,action:'luma.ask',input:{text:'go on',chat},ask:asks.words,...over})
+  for(const by of ['its first run','its item row']){
+    const w=world(), where='chat_theirs'
+    if(by==='its first run'){
+      const c=call(w,{requester:AGENT}), operation=freshOp(w)
+      await write(w,[opened({...c,run:newRun(w)},{admission:{via:'local',connection:AGENT.id,grant:1,epoch:1,
+        registry:registry.revision,switches:null,standing:'owner',constellation:CONSTELLATION,review:false,
+        at:w.ports.clock.now()},operation},'turn',{chat:where})])
+    }else await write(w,[],[{table:'chats',id:where,value:{kind:'chat',id:where,revision:1,title:'Theirs',account:ACCOUNT,
+      workspace:WORKSPACE,author:AGENT.author,draftedBy:null,withheld:false,restrictedTo:'none',draftOf:'none',
+      ownerOfChat:ref(AGENT),universe:'none',status:'known',operation:null,digest:null,body:{rows:[]}}}])
+    for(const owner of [OWNER,PORTAL]) refused(await check(w,call(w,words(where,owner))),'unsupported',by+' '+owner.kind,'5')
+    refused(await check(w,call(w,words(where,OTHER_AGENT))),'not_found',by+' another connection','5')
+    const own=await check(w,call(w,words(where,AGENT)))
+    assert.equal(own.ok,true,by+' '+JSON.stringify(own))
+    const free=await check(w,call(w,words('chat_of_mine',OWNER)))
+    assert.equal(free.ok,true,JSON.stringify(free))
+  }
+})
+
+test('the continue of a workflow that was settled in the middle takes a run place again',async()=>{
+  const w=world()
+  const flow=call(w,{action:'automations.run',input:{automation:'auto_1',revision:1},ask:asks.dispatch})
+  const whole=await admit(w,flow,{kind:'workflow'})
+  await write(w,[{type:'state',...head(flow,whole),of:0,from:'running',to:'done',reason:null},
+    {type:'state',...head(flow,whole),of:'run',from:'running',to:'blocked',reason:null},
+    ...whole.reservation?[{type:'limit.settled',...head(flow,whole),reservation:whole.reservation,used:null,bound:true}]:[]])
+  const next=await check(w,resumed(w,whole.operation))
+  assert.equal(next.ok,true,JSON.stringify(next))
+  assert.equal(next.needs,'none')
+  assert.equal(next.raise,null)
+  const held=reserved(next)
+  assert.deepEqual(held.map(e=>e.operation),[whole.operation])
+  for(const [field,value] of Object.entries(asks.command)) assert.equal(held[0][field],value,field)
+})
+
+test('a connection that names a chat that is not its own gets not_found',async()=>{
+  const w=world()
+  await write(w,[],[{table:'chats',id:'chat_owner',value:{kind:'chat',id:'chat_owner',revision:1,title:'Mine',account:ACCOUNT,
+    workspace:WORKSPACE,author:OWNER.author,draftedBy:null,withheld:false,restrictedTo:'none',draftOf:'none',ownerOfChat:'none',
+    universe:'none',status:'known',operation:null,digest:null,body:{rows:[]}}}])
+  // One that exists and one that does not answer alike, so no ID can be probed.
+  for(const chat of ['chat_owner','chat_nowhere'])
+    refused(await check(w,call(w,{requester:AGENT,action:'luma.ask',input:{text:'go on',chat},ask:asks.words})),
+      'not_found',chat,'5')
+})
+
+const page=(over={})=>({action:'web.read',input:{address:'https://example.org/'},ask:asks.address,...over})
+const cut=(c,r,index,{run=true,settle=true}={})=>[
+  {type:'state',...head(c,r),of:index,from:'running',to:'blocked',reason:'busy'},
+  ...run?[{type:'state',...head(c,r),of:'run',from:'running',to:'blocked',reason:'busy'}]:[],
+  ...settle && r.reservation?[{type:'limit.settled',...head(c,r),reservation:r.reservation,used:null,bound:true}]:[]]
+const places=r=>reserved(r).map(e=>[e.runs,e.fetches,e.addresses])
+
+test('a continue that reads a page again reserves one fetch, and a run place where the run holds none',async()=>{
+  for(const requester of [OWNER,AGENT]) for(const settle of [true,false]){
+    const w=world(), c=call(w,{requester,...page()}), r=await admit(w,c)
+    await write(w,cut(c,r,0,{settle}))
+    // Nothing of check 4 or 5 is judged: what would stop a first read does not stop this.
+    w.d.set('products.precheck',stale)
+    const next=await check(w,resumed(w,r.operation,requester))
+    const where=requester.kind+' settled '+settle
+    assert.equal(next.ok,true,where+JSON.stringify(next))
+    assert.equal(next.needs,'none',where)
+    assert.equal(next.raise,null,where)
+    // A connection's first read waits for its press and holds no place, settled or not.
+    assert.deepEqual(places(next),[[settle || requester===AGENT?1:0,1,0]],where)
+    assert.equal(reserved(next)[0].operation,r.operation,where)
+    w.d.set('limits.fits',{ok:false,code:'limit_reached'})
+    refused(await check(w,resumed(w,r.operation,requester)),'limit_reached',where,'6')
+  }
+})
+
+test('a page of a turn that has ended is not read again, and takes nothing',async()=>{
+  const w=world(), seeded=await seedRun(w)
+  const stage=stepCall(w,seeded,page()), step=await check(w,stage)
+  assert.equal(step.ok,true,JSON.stringify(step))
+  await write(w,[...step.entries.map(e=>({...head(stage,step),step:1,...e})),stepOpened(stage,step,'web.read',1),
+    ...cut(stage,step,1,{run:false}),
+    {type:'state',...head(stage,step),of:0,from:'running',to:'done',reason:null},
+    {type:'state',...head(stage,step),of:'run',from:'running',to:'done',reason:null}],step.changes)
+  const next=await check(w,resumed(w,seeded.operation))
+  assert.equal(next.ok,true,JSON.stringify(next))
+  assert.deepEqual(reserved(next),[])
+})
+
+test('a workflow that goes on from a person\'s step takes a run place where it holds none',async()=>{
+  for(const settle of [true,false]){
+    const w=world()
+    const flow=call(w,{action:'automations.run',input:{automation:'auto_1',revision:1},ask:asks.dispatch})
+    const whole=await admit(w,flow,{kind:'workflow'})
+    await write(w,[{type:'state',...head(flow,whole),of:0,from:'running',to:'done',reason:null},
+      stepOpened(flow,whole,'person.step',1),...cut(flow,whole,1,{settle})])
+    const next=await check(w,resumed(w,whole.operation))
+    assert.equal(next.ok,true,JSON.stringify(next))
+    assert.equal(next.needs,'none')
+    assert.deepEqual(reserved(next).map(e=>[e.runs,e.operation]),settle?[[1,whole.operation]]:[],'settled '+settle)
+  }
+})
+
+// A run of one dispatch whose bridge page and whose own step are both blocked.
+async function blockedBoth(requester){
+  const w=world(), c=call(w,{requester,...task()}), r=await admit(w,c)
+  const run={run:c.run,requester}
+  const read=bridge(w,run,{...page(),origin:['bridge',c.run,'op_launch',KEY2],key:KEY3})
+  const made=await check(w,read)
+  assert.equal(made.ok,true,JSON.stringify(made))
+  await write(w,[...made.entries.map(e=>({...head(read,made),step:1,...e})),stepOpened(read,made,'web.read',1),
+    ...cut(read,made,1,{run:false,settle:false}),...cut(c,r,0,{settle:false}),
+    ...[r,made].filter(held=>held.reservation).map(held=>({type:'limit.settled',...head(c,r),reservation:held.reservation,
+      used:null,bound:true}))],made.changes)
+  return {w,r}
+}
+
+test('a blocked dispatch goes before a page of the same run',async()=>{
+  for(const requester of [OWNER,AGENT]){
+    const {w,r}=await blockedBoth(requester), where=requester.kind
+    const next=await check(w,resumed(w,r.operation))
+    assert.equal(next.ok,true,where+JSON.stringify(next))
+    assert.equal(next.needs,requester===AGENT?'press':'none',where)
+    assert.equal(next.raise?.class??null,requester===AGENT?'start':null,where)
+    assert.deepEqual(reserved(next).map(e=>[e.operation,e.dispatches,e.fetches]),[[r.operation,1,0]],where)
+  }
+})
+
+test('a page whose card expired is not read again, however often it is continued',async()=>{
+  for(const requester of [OWNER,AGENT]){
+    const w=world(), c=call(w,{requester,...page()}), r=await admit(w,c)
+    await write(w,[{type:'state',...head(c,r),of:0,from:'running',to:'blocked',reason:'expired'},
+      {type:'state',...head(c,r),of:'run',from:'running',to:'blocked',reason:'expired'},
+      ...r.reservation?[{type:'limit.settled',...head(c,r),reservation:r.reservation,used:null,bound:true}]:[]])
+    for(let time=0;time<2;time++){
+      const next=await check(w,resumed(w,r.operation,requester))
+      assert.equal(next.ok,true,JSON.stringify(next))
+      assert.deepEqual(reserved(next),[],requester.kind+' '+time)
+    }
+  }
+})
+
+test('a workflow whose person\'s step expired takes no place',async()=>{
+  const w=world()
+  const flow=call(w,{action:'automations.run',input:{automation:'auto_1',revision:1},ask:asks.dispatch})
+  const whole=await admit(w,flow,{kind:'workflow'})
+  await write(w,[{type:'state',...head(flow,whole),of:0,from:'running',to:'done',reason:null},
+    stepOpened(flow,whole,'person.step',1),
+    {type:'state',...head(flow,whole),of:1,from:'running',to:'blocked',reason:'expired'},
+    {type:'state',...head(flow,whole),of:'run',from:'running',to:'blocked',reason:'expired'},
+    ...whole.reservation?[{type:'limit.settled',...head(flow,whole),reservation:whole.reservation,used:null,bound:true}]:[]])
+  const next=await check(w,resumed(w,whole.operation))
+  assert.equal(next.ok,true,JSON.stringify(next))
+  assert.deepEqual(reserved(next),[])
+})
+
+const heldBy=(c,r)=>({type:'paused',...head(c,r),by:ref(OWNER)})
+const stopped=(c,r,state,reason)=>[{type:'state',...head(c,r),of:0,from:'running',to:state,reason},
+  {type:'state',...head(c,r),of:'run',from:'running',to:'blocked',reason},
+  ...r.reservation?[{type:'limit.settled',...head(c,r),reservation:r.reservation,used:null,bound:true}]:[]]
+
+test('a blocked dispatch is taken up whether its run is paused or not, and only where it has a reason',async()=>{
+  for(const requester of [OWNER,AGENT]) for(const pause of [false,true])
+    for(const [state,reason,taken] of [['blocked','machine_offline',true],['unavailable','machine_offline',true],['blocked',null,false]]){
+      const w=world(), c=call(w,{requester,...task()}), r=await admit(w,c)
+      await write(w,[...stopped(c,r,state,reason),...pause?[heldBy(c,r)]:[]])
+      const next=await check(w,resumed(w,r.operation)), where=[requester.kind,pause,state,reason].join(' ')
+      assert.equal(next.ok,true,where+JSON.stringify(next))
+      assert.equal(next.needs,taken && requester===AGENT?'press':'none',where)
+      assert.equal(next.raise?.class??null,taken && requester===AGENT?'start':null,where)
+      assert.deepEqual(reserved(next).map(e=>e.dispatches),taken?[1]:[],where)
+    }
+})
+
+test('a paused workflow that a reconcile settled takes a run place where it holds none',async()=>{
+  for(const requester of [OWNER,AGENT]) for(const pause of [false,true]){
+    const w=world()
+    const flow=call(w,{requester,action:'automations.run',input:{automation:'auto_1',revision:1},ask:asks.dispatch})
+    const whole=await admit(w,flow,{kind:'workflow'})
+    await write(w,[...stopped(flow,whole,'done',null),...pause?[heldBy(flow,whole)]:[]])
+    const next=await check(w,resumed(w,whole.operation)), where=requester.kind+' '+pause
+    assert.equal(next.ok,true,where+JSON.stringify(next))
+    assert.deepEqual(reserved(next).map(e=>[e.runs,e.dispatches,e.operation]),[[1,0,whole.operation]],where)
+  }
+})
+
+// One use of a tool in a turn, stored as the engine stores it, and the same use asked again at another place.
+async function turnUse(over=task()){
+  const w=world(), seeded=await seedRun(w)
+  const use=index=>stepCall(w,seeded,{...over,origin:['step',seeded.run,index,'none',index-1]})
+  const c=use(1), r=await check(w,c)
+  assert.equal(r.ok,true,JSON.stringify(r))
+  await write(w,[...r.entries.map(e=>({...head(c,r),step:1,...e})),stepOpened(c,r,c.action,1)],r.changes)
+  const move=(to,reason=null,from='running')=>write(w,[{type:'state',...head(c,r),of:1,from,to,reason}])
+  return {w,c,r,use,move,again:()=>check(w,use(2))}
+}
+const replayed=(next,first,where)=>assert.equal(next.repeat,first.operation,where+' '+JSON.stringify(next))
+
+test('a turn that asks for the same thing twice gets the first operation, waiting or settled',async()=>{
+  const waiting=await turnUse()
+  replayed(await waiting.again(),waiting.r,'running')
+  const done=await turnUse()
+  await write(done.w,[launched(done.c,done.r,1,'done',done.w)[0]])
+  await done.move('blocked','machine_offline')
+  replayed(await done.again(),done.r,'a launch that was handed over')
+})
+
+test('what is known to have had no effect does not count as the first',async()=>{
+  for(const [to,reason] of [['denied','declined'],['blocked','busy']]){
+    const t=await turnUse()
+    await t.move(to,reason)
+    const next=await t.again()
+    assert.equal(next.ok,true,JSON.stringify(next))
+    assert.equal(next.repeat,undefined,to)
+    assert.notEqual(next.operation,t.r.operation,to)
+  }
+})
+
+test('a read, another run and a workflow are not compared',async()=>{
+  const read=await turnUse(page())
+  assert.equal((await read.again()).repeat,undefined)
+  const t=await turnUse()
+  const other=await seedRun(t.w)
+  assert.equal((await check(t.w,stepCall(t.w,other,task()))).repeat,undefined)
+  const w=world(), flow=await seedRun(w,{action:'automations.run',input:{automation:'auto_1',revision:1},kind:'workflow'})
+  const use=index=>stepCall(w,flow,{...task(),origin:['step',flow.run,index,'none',0]})
+  const c=use(1), r=await check(w,c)
+  assert.equal(r.ok,true,JSON.stringify(r))
+  await write(w,[...r.entries.map(e=>({...head(c,r),step:1,...e})),stepOpened(c,r,c.action,1)],r.changes)
+  assert.equal((await check(w,use(2))).repeat,undefined)
+})
+
+test('nobody of another account reaches the owner\'s run, by any entry',async()=>{
+  const w=world(), c=call(w,task()), r=await admit(w,c)
+  const elsewhere={id:'99999999-9999-4999-8999-999999999999'}
+  const others=[['member',elsewhere],['owner',elsewhere],['guest',elsewhere]].flatMap(([standing,account])=>
+    ['coordinator','web','device'].map(kind=>({...(kind==='web'?PORTAL:OWNER),kind,account:{...account,standing}})))
+  others.push({...AGENT,account:{...elsewhere,standing:'owner'}})
+  for(const requester of others) for(const entry of ['inspect','pause','continue','stop','steer']){
+    const where=[requester.kind,requester.account.standing,entry].join(' ')
+    const answer=await check(w,call(w,{requester,entry,action:null,input:entry==='steer'?{text:'x'}:null,key:null,ask:null,
+      run:null,operation:r.operation}))
+    assert.equal(answer.ok,false,where+' '+JSON.stringify(answer))
+    assert.equal(answer.code,'not_found',where)
+  }
+})
+
+test('a scheduled start is named by its schedule and its occurrence',async()=>{
+  const w=world()
+  const scheduled=id=>contract.requester({kind:'schedule',id,account:{id:ACCOUNT,standing:'owner'},constellation:CONSTELLATION,
+    workspace:WORKSPACE,machine:MACHINE,grant:'none',origin:'none',author:{kind:'owner',id:ACCOUNT,label:'none'}})
+  const start=async(schedule)=>{
+    const c=call(w,{requester:scheduled(schedule),channel:channel('schedule',{handle:schedule}),key:KEY2,...task()})
+    w.who=c.requester
+    const r=await check(w,c)
+    assert.equal(r.ok,true,JSON.stringify(r))
+    return r.operation
+  }
+  const first=await start('sch_1')
+  assert.equal(first,identity.operationId(w.ports.secret,['schedule','sch_1',KEY2]))
+  assert.equal(await start('sch_2'),identity.operationId(w.ports.secret,['schedule','sch_2',KEY2]))
+})
+
+test('the gate answers who reads: the host of a turn\'s newest call, at admission and at the effect',async()=>{
+  const w=world(), seeded=await seedRun(w)
+  const host='a11ce000-0000-4000-8000-000000000007'
+  await write(w,[{type:'call.intended',...head({requester:seeded.requester,run:seeded.run,operation:seeded.operation},
+    {admission:w.view.operation(seeded.operation).admission,operation:seeded.operation}),step:0,call:'call_1',
+    purpose:'reasoning-only',transportBytes:1,attempt:1,caps:{calls:1,outputBytes:1,wallMs:1},restrictedTo:'none',
+    route:{connection:'p-1',provider:'synthetic',type:'synthetic',model:'m',effort:null,host,revision:'r1'},parts:{prompt:0}}])
+  const c=stepCall(w,seeded,page()), r=await check(w,c)
+  assert.equal(r.ok,true,JSON.stringify(r))
+  await write(w,[...r.entries.map(e=>({...head(c,r),step:1,...e})),stepOpened(c,r,c.action,1)],r.changes)
+  assert.deepEqual(r.readers,[host])
+  assert.deepEqual((await check(w,later(w,c,r,'effect'))).readers,r.readers)
+})
+
+test('the readers of a bridge call are the machine of the launch that it names, and later of every open one',async()=>{
+  const w=world(), c=call(w,task()), r=await admit(w,c)
+  const second='a11ce000-0000-4000-8000-000000000008'
+  const launch=(key,machine)=>{
+    const [made]=launched(c,r,0,'done',w)
+    return {...made,launch:{...made.launch,operation:key,machine}}
+  }
+  await write(w,[launch('op_one',MACHINE),launch('op_two',second)])
+  const run={run:c.run,requester:OWNER}
+  const made=bridge(w,run,{...page(),origin:['bridge',c.run,'op_one',KEY2],key:KEY3})
+  const read=await check(w,made)
+  assert.equal(read.ok,true,JSON.stringify(read))
+  assert.deepEqual(read.readers,[MACHINE])
+  await write(w,[...read.entries.map(e=>({...head(made,read),step:1,...e})),stepOpened(made,read,'web.read',1)],read.changes)
+  assert.deepEqual((await check(w,later(w,made,read,'effect'))).readers,[MACHINE,second])
+})
+
+test('a card of another account is not there to be answered',async()=>{
+  for(const standing of ['owner','member']){
+    const w=world(), c=call(w,{requester:AGENT,...task()}), r=await admit(w,c)
+    const card=await raise(w,c,r,r.raise)
+    const other={...OWNER,account:{id:'99999999-9999-4999-8999-999999999999',standing}}
+    for(const decision of ['approve','decline']){
+      w.who=other
+      refused(await check(w,press(w,card,{requester:other,decision})),'not_found',standing+' '+decision,'press')
+    }
+  }
+})
+
+test('a turn that a reconcile left blocked takes its run place back, by any hand of the owner',async()=>{
+  const device=contract.requester({kind:'device',id:'dev_1',account:{id:ACCOUNT,standing:'owner'},constellation:CONSTELLATION,
+    workspace:WORKSPACE,machine:MACHINE,grant:'none',origin:'none',author:{kind:'owner',id:ACCOUNT,label:'none'}})
+  for(const requester of [OWNER,PORTAL,device]){
+    const w=world(), seeded=await seedRun(w,{requester})
+    const at={...head({requester,run:seeded.run,operation:seeded.operation},
+      {admission:seeded.admission,operation:seeded.operation}),step:0}
+    await write(w,[{type:'state',...at,of:0,from:'running',to:'blocked',reason:null},
+      {type:'state',...at,of:'run',from:'running',to:'blocked',reason:null}])
+    const next=await check(w,resumed(w,seeded.operation,requester))
+    assert.equal(next.ok,true,requester.kind+' '+JSON.stringify(next))
+    assert.deepEqual(reserved(next).map(e=>[e.runs,e.dispatches,e.operation]),[[1,0,seeded.operation]],requester.kind)
+  }
+})
+
+test('the continue of a turn that ended on a blocked dispatch takes that dispatch up again',async()=>{
+  for(const [state,taken] of [['blocked',true],['done',false]]){
+    const {w,c,r,move}=await turnUse()
+    const seeded=w.view.run(c.run).operation
+    await move('blocked','machine_offline')
+    const at={...head(c,r),operation:seeded,step:0}
+    const end=state==='blocked'?{to:'blocked',reason:'machine_offline'}:{to:'done',reason:null}
+    await write(w,[{type:'state',...at,of:0,from:'running',...end},{type:'state',...at,of:'run',from:'running',...end}])
+    const next=await check(w,resumed(w,seeded))
+    assert.equal(next.ok,true,state+JSON.stringify(next))
+    assert.deepEqual(reserved(next).map(e=>[e.dispatches,e.operation]),taken?[[1,r.operation]]:[],state)
+  }
 })

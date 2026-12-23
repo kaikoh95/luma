@@ -52,7 +52,7 @@ const expected={
   context:{build:2,lookUp:2,trace:2},
   routes:{choose:1,changed:2},
   turns:{first:2,run:2},
-  machine:{prepare:2,dispatch:2,follow:3,stop:2},
+  machine:{inspect:2,prepare:2,dispatch:2,follow:3,stop:2},
   bridge:{open:1,find:2,close:2},
   scheduler:{next:2,compile:1,child:2},
   control:{steer:2,pause:2,continue:2,withdraw:2,recover:1,open:1},
@@ -238,9 +238,9 @@ async function walk(world){
     has(keep(driven),'state code reply entries changes')
   has(await parts.machine.stop({id:run},launchId),'state')
 
-  const opened=parts.bridge.open({run,epoch:7,connection:null})
+  const opened=parts.bridge.open({run,launch:launchId,epoch:7,connection:null})
   has(opened,'capability')
-  assert.deepEqual(parts.bridge.find(opened.capability,{pid:1,path:'x'}),{ok:true,run})
+  assert.deepEqual(parts.bridge.find(opened.capability,{pid:1,path:'x'}),{ok:true,run,launch:launchId})
   assert.deepEqual(parts.bridge.close({run},'ended'),[run])
 
   has(parts.scheduler.next(view,run),'end')
@@ -303,7 +303,8 @@ async function walk(world){
   assert.equal(ports.presence.check({via:'app'}).ok,true)
   assert.equal(typeof ports.authority.epoch(),'number')
   assert.deepEqual(ports.authority.revocations(),[])
-  has(ports.catalogue.machine(ports.machineId),'hosts shared class account online')
+  has(ports.catalogue.machine(ports.machineId),'hosts shared class account online name platform load actions sessions seenAt')
+  assert.deepEqual(ports.catalogue.list(),[ports.machineId])
   await ports.catalogue.refresh(ports.machineId)
   has(await ports.web.fetch('https://example.invalid/'),'ok text bytes sha at')
 

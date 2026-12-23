@@ -200,13 +200,24 @@ function besideSeries(summaries,worse,failures){
   }
 }
 
-// A case that restarts says 'not-timed' (Contract Z), so no number of luma-added-ms is asked of it. Every case that
-// has none from a side is named, and that case is not judged.
-const restarts=name=>name.endsWith('-restart')
-const neverTimed=s=>s.measure==='luma-added-ms' && restarts(s.case) && !s.samples.length
-const untimedOf=(cases,figures)=>cases.map(({name})=>({case:name,without:['engine','today'].filter(side=>
-  !figures.some(s=>s.measure==='luma-added-ms' && s.case===name && s.side===side && s.samples.length))}))
-  .filter(row=>row.without.length)
+// Why the outcomes of one side of a case could not give a time, or null where they could: each run completed and none
+// has a row {what:'ms'} in not.
+function noTime(outcomes,name,side){
+  const seen=outcomes.filter(o=>o.case===name && o.side===side)
+  if(!seen.length) return 'The side was not asked.'
+  const row=seen.flatMap(o=>o.not).find(entry=>entry.what==='ms')
+  return row?.why??(seen.every(o=>o.completed)?null:'The run did not complete.')
+}
+const hasTime=(figures,side,name)=>figures.some(s=>s.measure==='luma-added-ms' && s.side===side && s.case===name
+  && s.samples.length)
+// Every case that has no number of luma-added-ms from a side, with the reason. Such a case is not judged.
+function untimedOf(cases,outcomes,figures){
+  return cases.map(({name})=>{
+    const without=['engine','today'].filter(side=>!hasTime(figures,side,name))
+    return {case:name,without,why:Object.fromEntries(without.map(side=>
+      [side,noTime(outcomes,name,side)??'No time was given.']))}
+  }).filter(row=>row.without.length)
+}
 
 // Every measure is there for each side, or listed. What today cannot see is listed. Anything else absent fails.
 function presence(cases,outcomes,figures,missing,failures){
@@ -222,7 +233,7 @@ function presence(cases,outcomes,figures,missing,failures){
       }
     } else if(measure==='luma-added-ms'){
       for(const made of cases) for(const side of ['engine','today']){
-        if(!restarts(made.name) && outcomes.some(o=>o.side===side && o.case===made.name) && !has(measure,side,made.name))
+        if(!noTime(outcomes,made.name,side) && !has(measure,side,made.name))
           failures.push({check:'absent',measure,side,case:made.name})
       }
     } else for(const side of ['engine','today'])
@@ -247,7 +258,7 @@ function table(record,untimed){
     'Both lists of paths are the modules that the five cases load, named by hand.',
     'openings of a saved key, derived: one for each call of luma, retry and background',
     ...record.outcomes.map(o=>`${o.case} | ${o.side} | ${o.requester} | ${o.route} | ${openings(o)}`),
-    ...untimed.map(row=>`luma-added-ms not judged | ${row.case} | no number from ${row.without.join(', ')}`)].join('\n')
+    ...untimed.map(row=>`luma-added-ms not judged | ${row.case} | ${row.without.map(side=>`${side}: ${row.why[side]}`).join(', ')}`)].join('\n')
 }
 
 // cases: [CASE]. sides: {engine, today}, each side(case, options) of Contract Z. series: [SERIES] of the timed runner.
@@ -294,11 +305,13 @@ export async function compare({cases,sides,series=[],counted,causes={},print=con
 
   const figures=[...series,...countSeries(counted??await maintenance())]
   figures.forEach((figure,i)=>sound(figure,'SERIES',`series ${i}`))
-  enough(figures.filter(s=>!neverTimed(s)),failures)
+  // an empty series of a side that could give no time asks for no attempts and no p95
+  const owed=s=>s.measure!=='luma-added-ms' || s.samples.length>0 || !noTime(outcomes,s.case,s.side)
+  enough(figures.filter(owed),failures)
   const summaries=figures.map(s=>({measure:s.measure,side:s.side,case:s.case,store:s.conditions.store,
     ...rank(s.samples)}))
-  besideSeries(summaries.filter((summary,i)=>!neverTimed(figures[i])),worse,failures)
-  const untimed=untimedOf(cases,figures)
+  besideSeries(summaries.filter((summary,i)=>owed(figures[i])),worse,failures)
+  const untimed=untimedOf(cases,outcomes,figures)
 
   const listed=[...outcomes.some(o=>o.side==='today')?[{what:'agent',need:'no-path-today'}]:[],
     ...ALWAYS_MISSING,...missing]

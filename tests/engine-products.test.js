@@ -5,6 +5,9 @@ import {contractVersion,limits,moves} from '../hub/engine-contract.js'
 import {patchDigest,sha} from '../hub/engine-identity.js'
 import {openJournal} from '../hub/engine-journal.js'
 import {fixture} from './simulator/fixture.js'
+import {forEngine} from './simulator/fixture-scripts.js'
+import {answered,createWorld} from './simulator/world.js'
+import {app} from './simulator/surfaces.js'
 import {products} from './simulator/products.js'
 import {createStore} from './simulator/store.js'
 
@@ -71,17 +74,19 @@ test('a search that fits two notes returns both',async()=>{
   assert.deepEqual(answer.data.slice(0,2),plans)
 })
 
-test('a hit has its title, its first line and its sources',async()=>{
+test('a hit has its title, the line of its match and its sources',async()=>{
   const w=await world()
   const [hit]=read(w,'notes.search',{text:'travel'}).data
   const travel=byTitle('Travel list')
   assert.equal(hit.kind,'note')
   assert.deepEqual(hit.source,{kind:'note',id:travel.id,revision:1,sha:sha(travel.body)})
-  assert.deepEqual(hit.value,{title:'Travel list',line:'A note of another account.',sources:[]})
+  assert.deepEqual(hit.value,{title:'Travel list',line:null,sources:[]})
 
   await w.write([{table:'notes',id:travel.id,value:{...structuredClone(travel),
     body:{...travel.body,text:'x'.repeat(400)+'\nsecond line'}}}])
-  assert.equal(read(w,'notes.search',{text:'travel'}).data[0].value.line,'x'.repeat(160))
+  assert.equal(read(w,'notes.search',{text:'travel'}).data[0].value.line,null)
+  assert.equal(read(w,'notes.search',{text:'second'}).data[0].value.line,'second line')
+  assert.equal(read(w,'notes.search',{text:'xxx'}).data[0].value.line,'x'.repeat(160))
 
   const found=read(w,'universe.search',{text:'next release'}).data.find(item=>item.source.id===entry.id)
   assert.equal(found.kind,'universe-entry')
@@ -90,6 +95,68 @@ test('a hit has its title, its first line and its sources',async()=>{
   // a short word is no word, and a word fits inside a longer one
   assert.deepEqual(read(w,'notes.search',{text:'of a'}).data,[])
   assert.equal(read(w,'notes.search',{text:'TRAV'}).data.length,1)
+})
+
+// A note whose beginning and end are private, and whose match stands in the middle: by lines, and on one long line.
+const before='Private beginning. '.repeat(12), after=' Private end.'.repeat(12)
+const middle='The quillfern checklist waits for review.'
+const hidden={
+  lines:'Private beginning.\nPrivate too.\n'+middle+'\nPrivate end.',
+  long:before+middle+after
+}
+const ledger=text=>({...structuredClone(note),id:'0e000000-0000-4000-8000-000000000099',title:'Ledger',revision:1,
+  body:{text,diagrams:[],published:null}})
+
+test('a search shows the match and not the text around it',async()=>{
+  const w=await world()
+  for(const [form,text] of Object.entries(hidden)){
+    await w.write([{table:'notes',id:ledger(text).id,value:ledger(text)}])
+    const [hit]=read(w,'notes.search',{text:'quillfern'}).data
+    const {line}=hit.value
+    assert.ok(line.includes('quillfern'),form)
+    assert.ok(line.length<=160 && !/[\r\n]/.test(line),form+': one line of at most 160 characters')
+    assert.ok(text.includes(line),form+': nothing from outside the text')
+    // cut at word ends
+    const at=text.indexOf(line)
+    assert.ok((at===0 || /\s/.test(text[at-1])) && (at+line.length===text.length || /\s/.test(text[at+line.length])),
+      form+' cuts a word: '+line)
+  }
+  // by lines, nothing of another line comes with it
+  await w.write([{table:'notes',id:ledger(hidden.lines).id,value:ledger(hidden.lines)}])
+  assert.equal(read(w,'notes.search',{text:'quillfern'}).data[0].value.line,middle)
+  // one word longer than the excerpt is cut where it must be, around the match
+  const solid='Private beginning'+'x'.repeat(1500)+'quillfern'+'x'.repeat(650)+'Private end'
+  await w.write([{table:'notes',id:ledger(solid).id,value:ledger(solid)}])
+  const {line}=read(w,'notes.search',{text:'quillfern'}).data[0].value
+  assert.ok(line.includes('quillfern') && line.length===160 && !line.includes('Private'),line)
+  // a match in the title alone shows no text
+  const [titled]=read(w,'notes.search',{text:'ledger'}).data
+  assert.deepEqual(titled.value,{title:'Ledger',line:null,sources:[]})
+
+  const held={...structuredClone(entry),body:{...entry.body,text:hidden.lines}}
+  await w.write([{table:'universes',id:entry.id,value:held}])
+  const found=read(w,'universe.search',{text:'quillfern'}).data.find(item=>item.source.id===entry.id)
+  assert.equal(found.value.line,middle)
+  assert.equal(read(w,'universe.search',{text:'release'}).data.find(item=>item.source.id===entry.id).value.line,null)
+})
+
+test('what look_up sends the model of an owner\'s turn holds the match and neither end',async()=>{
+  const built=structuredClone(forEngine('diagram-read-in-words','app'))
+  built.rows.notes.push(ledger(hidden.lines.replace('Private beginning.','opening-canary')
+    .replace('Private end.','closing-canary')))
+  const [first]=built.model
+  const line=(nth,extra)=>({...first,for:{...first.for,nth},...extra})
+  built.model=[
+    line(1,{use:[{name:'look_up',input:{kind:'context',query:'quillfern'}}],text:''}),
+    line(2,{use:[],text:'Found it.'})]
+  const made=await createWorld({fixture:built})
+  try{
+    const asked=await answered(made.clock,app({contract:made.contract,stamp:made.stamp,clock:made.clock})
+      .ask({text:'Where is the quillfern checklist?'}))
+    assert.equal(asked.state,'done')
+    assert.equal(made.models.has('checklist waits for review'),true)
+    for(const word of ['opening-canary','closing-canary']) assert.equal(made.models.has(word),false,word)
+  }finally{ await made.close() }
 })
 
 test('a typed query finds the successful branch and lists candidates when two fit',async()=>{
