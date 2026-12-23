@@ -201,6 +201,16 @@ test('the six launch checks answer in their order, each with its reason',async()
   assert.equal(w.far.sent.length,0)
 })
 
+test('a launch that is settled closes its own capability',async()=>{
+  const w=await world({routes:[route({bridge:true})]})
+  w.made.set('bridge.open',()=>({capability:CAPABILITY}))
+  const launch=await w.intend()
+  w.far.script=[w.report()]
+  await w.part.dispatch(w.handle,launch)
+  assert.equal(w.made.calls('bridge.open')[0][0].launch,launch.operation)
+  assert.deepEqual(w.made.calls('bridge.close'),[[{launch:launch.operation},'settled']])
+})
+
 test('the handoff is flushed before the launch',async()=>{
   const w=await world()
   const prepared=w.prepare()

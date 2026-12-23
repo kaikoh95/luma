@@ -118,6 +118,16 @@ test('each denied and expired card and prompt ends with its problem, on both clo
     }))
 })
 
+test('a case that has no time by its nature says so on the scripted clock too',async()=>{
+  for(const name of ['machine-run-card-expired','machine-run-restart']){
+    const outcome=await outcomeOf(name)
+    assert.equal(outcome.ms,'not-timed')
+    assert.ok(outcome.not.some(row=>row.what==='ms'),name)
+  }
+  // any other case has its time on the real clock, so its scripted outcome says nothing about it
+  assert.ok(!(await outcomeOf('machine-run')).not.some(row=>row.what==='ms'))
+})
+
 test('the saved workflow runs on two machines with two providers',async t=>{
   for(const requester of SURFACES){
     const played=await run(t,'machine-run-workflow',requester)
