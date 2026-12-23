@@ -276,3 +276,119 @@ test('a change without a review commits at once and offers undo',async()=>{
   assert.equal(result.next.ids[0],commitReceipt(w,result).operation)
   assert.deepEqual(w.view.running(null),[])
 })
+
+// ------------------------------------------------------------------ crash points
+// The reconciler of these tests reads the one product row, as the real one does for a coordinator's change.
+function recovery(w){
+  const calls=[]
+  w.d.set('control.recover',view=>{
+    const open=view.recent(null,null)
+    const unsettled=o=>view.intents(o.operation).some(intent=>!intent.settled)
+    return {entries:[],reconcile:open.filter(unsettled).map(o=>o.operation),
+      resume:[...new Set(open.filter(o=>!unsettled(o)).map(o=>o.run))]}
+  })
+  w.d.set('reconcile.gather',async(view,operation)=>{
+    calls.push(operation)
+    const row=w.d.ports.products.find(view,operation)
+    return {operation,by:row?'product-row':'nothing',state:row?'done':'unknown',receipt:null,report:null,reply:null,at:w.clock.now()}
+  })
+  w.d.set('reconcile.settle',(view,found)=>{
+    if(found.by!=='product-row') return {state:'unknown',code:null,reply:null,entries:[],changes:[]}
+    const stored=view.operation(found.operation)
+    const intent=view.intents(found.operation).findLast(i=>i.type==='effect.intended').body
+    const read=w.d.ports.products.readBack(view,{operation:found.operation,target:stored.target})
+    const staged=view.draft('draft_'+found.operation.slice(3))
+    const receipt={v:1,id:intent.receiptId,operation:found.operation,action:stored.action,version:stored.version,
+      target:stored.target,digest:stored.digest,run:stored.run,step:stored.step,epoch:1,executor:intent.executor,attempt:1,
+      outcome:'done',proof:'read_back',revision:staged?null:read.revision,
+      evidence:staged?{kind:'digest',ref:stored.target.id,sha:staged.patchDigest}:{kind:'revision',ref:stored.target.id,sha:read.sha},
+      approver:intent.approver,requester:stored.requester,at:w.clock.now()}
+    return {state:'done',code:null,reply:null,
+      entries:[{type:'effect.settled',run:stored.run,step:stored.step,operation:found.operation,receipt}],changes:[]}
+  })
+  return calls
+}
+const idle=async()=>{ for(let n=0;n<50;n++) await new Promise(done=>setImmediate(done)) }
+async function recovered(w){
+  const next=w.restart()
+  const calls=recovery(next)
+  await next.engine.recover()
+  await idle()
+  return {next,calls}
+}
+
+test('a stop at every append ends in the same receipt or in unknown, never in a second effect',async t=>{
+  const actions=['notes.rename','notes.draft.change']
+  for(const action of actions){
+    const clean=world()
+    const done=await clean.start('app',action,change)
+    const appends=clean.store.counts().appends
+    const stops=[]
+    for(let at=1;at<=appends;at++) for(const when of ['before','after-flush']){
+      const w=world()
+      w.store.fault({at,when})
+      const key=w.key()
+      // The engine stops at that append: whatever it does after it is lost with the crash.
+      let dead=false
+      const append=w.store.append
+      w.store.append=async batch=>{
+        if(dead) throw new Error('stopped')
+        try{ return await append(batch) }catch(error){ dead=true; throw error }
+      }
+      await w.engine.start({channel:channels.app,requester:app,input:{action,input:change,key}}).catch(()=>{})
+      w.store.append=append
+      const {next}=await recovered(w)
+      const again=await next.engine.start({channel:channels.app,requester:app,input:{action,input:change,key}})
+      await idle()
+      const where=`${action}, append ${at} ${when}`
+      assert.equal(next.note().revision,2,where)
+      assert.ok(['done','unknown'].includes(again.state),where+' ended '+again.state)
+      const receipts=next.view.receipts(again.ids.run).filter(r=>r.action===(action==='notes.rename'?action:'notes.save'))
+      if(again.state==='done'){
+        assert.equal(receipts.length,1,where)
+        const first=clean.view.receipts(done.ids.run).find(r=>r.action===receipts[0].action)
+        assert.deepEqual(contract.compare(first,receipts[0]),[],where)
+      }
+      stops.push(`${at}:${when}:${again.state}`)
+    }
+    t.diagnostic(`${action}: ${appends} appends, ${types(clean,done.ids.run).join(' ')}`)
+    t.diagnostic(stops.join(' '))
+  }
+})
+
+test('a restart starts nothing and reconciles each open operation once',async()=>{
+  const w=world()
+  w.store.fault({at:3,when:'before'})
+  let dead=false
+  const append=w.store.append
+  w.store.append=async batch=>{
+    if(dead) throw new Error('stopped')
+    try{ return await append(batch) }catch(error){ dead=true; throw error }
+  }
+  await w.start('app','notes.rename',change).catch(()=>{})
+  w.store.append=append
+  const next=w.restart()
+  const calls=recovery(next)
+  const before=next.store.counts().appends
+  await idle()
+  assert.equal(next.store.counts().appends,before,'nothing is written before recover')
+  assert.equal(calls.length,0)
+  await next.engine.recover()
+  await idle()
+  assert.equal(calls.length,1)
+  assert.equal(next.note().revision,2)
+  await next.engine.recover()
+  await idle()
+  assert.equal(calls.length,1,'a settled operation is not asked about again')
+})
+
+test('a lost commit reply is read back by its operation',async()=>{
+  const w=world()
+  w.store.fault({at:3,when:'before'})
+  const calls=recovery(w)
+  const result=await w.start('app','notes.rename',change)
+  assert.deepEqual(calls,[result.ids.operation])
+  assert.equal(result.state,'done')
+  assert.equal(result.proof,'read_back')
+  assert.equal(w.note().revision,2)
+})

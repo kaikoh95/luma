@@ -133,11 +133,16 @@ export function createEngine({ports,parts}){
     return {connection:connectionOf(operation.requester),action:operation.action,target:operation.target.id,state,
       receipt:receipt??'none',route:routeOf(operation.admission?.via),count:1,address:null}
   }
+  // Reservations that were settled at their bound, when an unknown run gets its figure after all.
+  const settledBefore=(run,operation)=>journal.after(run,0).filter(e=>e.type==='limit.reserved' && e.operation===operation)
+    .map(({reservation,actor,parent,runs,dispatches,calls,wallMs,outputBytes,money,raises,asks:asked,drafts,draftBytes,addresses,fetches,webBytes,localMs})=>
+      ({reservation,actor,parent,runs,dispatches,calls,wallMs,outputBytes,money,raises,asks:asked,drafts,draftBytes,addresses,fetches,webBytes,localMs}))
   // What was used of each open reservation of the run (Contract L). One that holds only a place used nothing.
   function settle(at,w,run,operationIds,lost=false){
     for(const operation of operationIds){
       const intents=at.intents(operation)
-      for(const held of at.reservations(operation)){
+      const open=at.reservations(operation)
+      for(const held of open.length || at.run(run)?.state!=='unknown'?open:settledBefore(run,operation)){
         const {reservation,actor,parent,run:_run,at:since,...bound}=held
         const placeOnly=Object.entries(bound).every(([name,value])=>name==='runs'?value===1:!value)
         const count=type=>intents.filter(intent=>intent.type===type).length
@@ -279,19 +284,64 @@ export function createEngine({ports,parts}){
       if(!going) await append(by,(at,w)=>refuse(at,w,operation,'busy'))
     }
     if(!going) return
+    const last=()=>append(by,(at,w)=>{
+      const receipt=receiptOf(at,operation)
+      if(!receipt) throw new Error('not_stored')
+      w.add([{type:'effect.settled',receipt}],{run:stored.run,step:stored.step,operation})
+      return conclude(at,w,operation)
+    })
     let next
     try{
-      next=await append(by,(at,w)=>{
-        const receipt=receiptOf(at,operation)
-        if(!receipt) throw new Error('not_stored')
-        w.add([{type:'effect.settled',receipt}],{run:stored.run,step:stored.step,operation})
-        return conclude(at,w,operation)
-      })
+      next=await last()
     }catch(error){
       if(error.message!=='not_stored') throw error
-      return
+      // A draft's last append is in hand and is written once more. A commit's reply is lost: read it back.
+      if(registry.action(stored.action).effect==='draft') next=await last()
+      else{
+        await append(by,(at,w)=>{ w.move(stored.run,stored.step,'unknown','unknown_outcome'); w.roll(stored.run,'unknown_outcome') })
+        next=await settleOpen(operation)
+      }
     }
     if(next) await change(next)
+  }
+
+  // ------------------------------------------------------------------ an operation that may have run
+  // Gather and settle once. unknown stays where nothing is found, and it holds no place.
+  async function settleOpen(operation){
+    const stored=view.operation(operation), {run,step}=stored
+    const found=await parts.reconcile.gather(view,operation)
+    return append(requesterFor(stored),(at,w)=>{
+      const answer=parts.reconcile.settle(at,found)
+      if(answer.state==='unknown'){
+        if(w.runOf(run).state==='unknown' && !at.reservations(operation).length) return null
+        w.move(run,step,'unknown','unknown_outcome')
+        w.roll(run,'unknown_outcome')
+        settle(at,w,run,at.run(run).operations,true)
+        return null
+      }
+      w.add(answer.entries,{run,step,operation})
+      w.changes.push(...answer.changes)
+      return conclude(at,w,operation)
+    })
+  }
+
+  // The step of a run that nothing has begun yet goes on. One that has an intent is left to the reconciler.
+  function goOn(run){
+    const next=view.steps(run).find(step=>step.state==='running')
+    if(next && !view.intents(next.operation).length) drive(next.operation)
+  }
+  async function recover(){
+    const luma={kind:'coordinator',id:ports.machineId,account:{id:'none'},workspace:'none',machine:ports.machineId,grant:'none',origin:'none'}
+    const plan=await append(luma,(at,w)=>{
+      const answer=parts.control.recover(at)
+      w.add(answer.entries)
+      return answer
+    })
+    for(const operation of plan.reconcile){
+      const next=await settleOpen(operation)
+      if(next) drive(next)
+    }
+    for(const run of plan.resume) goOn(run)
   }
 
   // ------------------------------------------------------------------ what goes on by itself
@@ -359,15 +409,21 @@ export function createEngine({ports,parts}){
   // Answers when the run is final or waits, or when wait has passed on the clock port.
   async function held(operation,by,wait=limits.waitMs.usual/1000,signal,options){
     const run=view.operation(operation).run
-    const standing=()=>resultOf(view,operation)?.state
-    if(wait>0 && standing()==='running'){
+    // unknown passes while the work on it is still going: the read-back of a lost reply may yet settle it.
+    const going=()=>{
+      const state=resultOf(view,operation)?.state
+      return state==='running' || (state==='unknown' && inFlight.has(operation))
+    }
+    if(wait>0 && going()){
       const timer=new AbortController()
       const late=clock.sleep(wait*1000,signal?AbortSignal.any([signal,timer.signal]):timer.signal).then(()=>true)
-      const fault=(inFlight.get(operation)??new Promise(()=>{})).then(()=>new Promise(()=>{}))
+      // When the work has ended nothing more will change, and its fault is the caller's.
+      const ended=inFlight.get(operation)?.then(()=>true)??new Promise(()=>{})
       try{
-        while(standing()==='running'){
-          const changed=journal.changed(run,timer.signal).then(()=>false,()=>false)
-          if(await Promise.race([late,changed,fault])) break
+        while(going()){
+          // A closed journal refuses at once. That ends the wait with its error.
+          const changed=journal.changed(run,timer.signal).then(()=>false)
+          if(await Promise.race([late,changed,ended])) break
         }
       }finally{ timer.abort() }
     }
@@ -383,7 +439,7 @@ export function createEngine({ports,parts}){
     async withdraw(){ throw new Error('not built') },
     async answer(){ throw new Error('not built') },
     async reconcile(){ throw new Error('not built') },
-    async recover(){},
+    recover,
     close(){}
   })
 }
