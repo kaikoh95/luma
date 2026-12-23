@@ -52,9 +52,11 @@ function keyed(name,title,line,properties,required,over={}){
     {retry:'keyed',cancel:'before-effect',...over})
 }
 
-const STATUS={scope:'status'}
+// The seven luma.* rows are entry points and no steps, so no model is given one. They stay tools.
+const CONTROL={...typed,models:'none'}
+const STATUS={scope:'status',exposure:CONTROL}
 const control=(name,title,line,over)=>row(name,title,line,{operation:id},['operation'],
-  {effect:'execute',target:'run',retry:'natural',...over})
+  {effect:'execute',target:'run',retry:'natural',exposure:CONTROL,...over})
 const chats=(name,title,line,properties,required,over)=>['own','owner'].map(whose=>row(name+'.'+whose,
   title+(whose==='own'?'':' (owner)'),line,properties,required,{family:name.replaceAll('.','_'),...over,
     ...(whose==='own'?{}:{scope:'owner_chats:read',door:LOCAL})}))
@@ -85,10 +87,11 @@ export const toolRows=deepFreeze([
   keyed('luma.ask','Ask Luma','Ask Luma in words, or follow up in a chat.',
     {text:bytes(61440),chat:id,machine:id,references,answer_only:bool,local_only:bool,wait},['text'],
     {effect:'execute',review:PRESS,timeoutMs:600000,cancel:'relay-stop',proof:[],size:'large',limit:'model',
-      door:{...ALL,hosted:'no-private-retrieval'},freeText:['text']}),
-  keyed('luma.steer','Steer','Add guidance to one of your own runs, or answer its choice. It approves nothing.',
+      door:{...ALL,hosted:'no-private-retrieval'},freeText:['text'],exposure:CONTROL}),
+  keyed('luma.steer','Steer',
+    'Add guidance to your own run, or choose one listed item. Guidance on a run the owner had to approve is kept and shown, not used.',
     {operation:id,text:bytes(12288),question:id,choice:id},['operation'],
-    {effect:'execute',target:'run',review:PRESS,limit:'model',freeText:['text']}),
+    {effect:'execute',target:'run',limit:'model',freeText:['text'],exposure:CONTROL}),
   control('luma.pause','Pause','Pause one of your own runs.'),
   control('luma.continue','Continue','Lift a pause that this connection set.'),
   ...chats('chats.list','List chats','List chats that this connection may read.',{cursor,limit:int(1,50)},[]),
@@ -103,7 +106,7 @@ export const toolRows=deepFreeze([
     {effect:'commit',target:'chat',size:'large',freeText:['name','content']}),
   keyed('files.edit','Edit a file','Replace one passage of a file in your chat.',
     {chat:id,file:id,revision,find:bytes(4096),replace:bytes(12288)},['chat','file','revision','find','replace'],
-    {effect:'commit',target:'file',freeText:['find','replace']}),
+    {effect:'commit',target:'file',size:'large',freeText:['find','replace']}),
   row('files.verify','Verify a file','Compare a file of your chat with a SHA-256 digest.',
     {chat:id,file:id,sha256:{type:'string',minLength:64,maxLength:64,pattern:'^[0-9a-f]{64}$'}},['chat','file','sha256'],{target:'file'}),
   row('math.calculate','Calculate','Calculate one arithmetic expression.',{expression:chars(1000)},['expression']),
@@ -156,7 +159,7 @@ export const toolRows=deepFreeze([
   row('media.read','Read media','Read the transcript of a recording by range.',
     {media:id,from:position,to:position},['media'],{scope:'media:read',target:'media',door:LOCAL}),
   keyed('web.read','Read a web page','Read one public page. An address with a query is refused.',
-    {address:chars(495)},['address'],{scope:'web:read',target:'address',review:PRESS,timeoutMs:30000,freeText:['address']}),
+    {address:chars(495)},['address'],{version:2,scope:'web:read',target:'address',review:PRESS,timeoutMs:30000,freeText:['address']}),
 
   row('automations.list','List workflows','List workflows, goals and schedules.',{cursor},[],automation('automation:read')),
   row('automations.read','Read a workflow','Read one workflow, goal or schedule.',
@@ -164,7 +167,7 @@ export const toolRows=deepFreeze([
   keyed('automations.draft','Draft a workflow','Draft a workflow. It starts nothing and saves nothing.',
     {name:chars(120),steps:list(object({title:chars(200),instructions:bytes(12288),machine:id,provider:id},
       ['title','instructions','machine','provider']),32),automation:id,base_revision:revision},['name','steps'],
-    {...automation('automation:draft'),effect:'draft',target:'automation',freeText:['name','steps']}),
+    {...automation('automation:draft'),effect:'draft',target:'automation',size:'large',freeText:['name','steps']}),
   row('automations.check','Check a workflow','Dry run a workflow or a draft. It uses no network, machine or paid model.',
     {automation:id,draft:id},[],{...automation('automation:draft'),target:'automation'}),
   keyed('automations.run','Run a workflow','Start a named workflow or goal at the revision that was granted.',
@@ -201,7 +204,15 @@ const patchOps=input=>{
   }
   return null
 }
+// Read from the text, because a URL parser drops an empty query and a default port. An address with no
+// scheme://host cannot be judged and is refused too.
+const plainAddress=({address})=>{
+  if(address===undefined) return null
+  const host=/^[a-z][a-z0-9+.-]*:\/\/([^/\\]*)/i.exec(address)?.[1].replace(/^\[[^\]]*\]/,'')
+  return host===undefined || /[?#]/.test(address) || /[@:]/.test(host)?'address':null
+}
 const RULES={
+  'web.read':{name:'plain-address',check:plainAddress,sentence:'The address has no query, fragment, port, user name or password.'},
   'luma.check':{name:'one-of',check:exactlyOne('operation','key'),sentence:'Give operation or key, not both.'},
   'automations.check':{name:'one-of',check:exactlyOne('automation','draft'),sentence:'Give automation or draft, not both.'},
   'notes.draft.new':noteOrTitle,
@@ -273,6 +284,8 @@ function targetOf(row,input){
   // A check of a draft is a check of that draft and of no automation.
   if(item===undefined && row.id==='automations.check') [kind,item]=['draft',input.draft]
   if(item===undefined) return {kind:'none',id:'none',revision:null}
+  // The address stays in the input. The target names it by digest, so no journal head holds it.
+  if(kind==='address') item='addr_'+createHash('sha256').update(item).digest('base64url').slice(0,32)
   return {kind,id:item,revision:input.revision ?? input.base_revision ?? null}
 }
 
@@ -348,16 +361,22 @@ const REVIEWS={connection:['press','none','person'],owner:['none','when-asked','
 
 // What is wrong inside a schema: a reference below the root, or a string with no maxLength.
 function schemaProblems(schema,found=new Set(),root=true){
-  if(!plain(schema)) return found
+  if(!plain(schema)) return found.add('missing')
   if(!root && '$ref' in schema) found.add('extra')
   if([schema.type].flat().includes('string') && !Number.isInteger(schema.maxLength)) found.add('missing')
-  for(const child of [...Object.values(schema.properties ?? {}),schema.items]) schemaProblems(child,found,false)
+  const children=Object.values(schema.properties ?? {})
+  if(schema.items!==undefined) children.push(schema.items)
+  for(const child of children) schemaProblems(child,found,false)
   return found
 }
 
 export function rowProblems(rows,words){
   const problems=[], families=new Map(), ids=new Set()
   for(const row of rows){
+    if(!plain(row)){
+      problems.push({id:'none',field:'row',problem:'missing'})
+      continue
+    }
     const add=(field,problem)=>problems.push({id:row.id,field,problem})
     const has=name=>Object.hasOwn(row,name)
     for(const name of FIELDS) if(!has(name)) add(name,'missing')
