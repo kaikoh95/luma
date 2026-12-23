@@ -36,6 +36,9 @@
 //   Agent              on, with the chosen connection. Set-up has scanned once, as the installed app does at launch
 //   the store          made-up notes, and in the large store 80 finished chats and filler notes
 //   the browser files  due for a new check when boot returns, so a first turn checks them as after a launch
+//   shortcuts.list     stays offered and answers as on a Mac with no shortcut: the Shortcuts program is not run
+//   linked pair route  POST /v1/linked/pair answers 503 for every link: this coordinator joins no other one
+//   hosted Universe    the product's own runtime with a fetch that fails as a dead network fails
 // Wrapped, with no change to any result (modelFunction, keyStore, relaySend, agentFakes, instrument):
 //   the model function, the key function, the relay send and the four scans, each counted
 //   hub.sessions.ask, hub.save, hub.state and the transcript store's run, each marked or counted
@@ -51,6 +54,8 @@ import {start} from '../../hub/server.js'
 import {browserDiscovery} from '../../hub/agent-browser.js'
 import {tmuxSnapshot} from '../../hub/observations.js'
 import {handleOrganizer} from '../../hub/organizer.js'
+import {universeRuntime} from '../../hub/universe.js'
+import {resultPage} from '../../hub/agent-results.js'
 import {Problem} from '../../hub/core.js'
 import {site} from '../../hub/cloud.js'
 import {scriptedProvider} from './scripted-provider.js'
@@ -108,6 +113,27 @@ function agentFakes(counts,clock,own){
     }
   }
   return merged
+}
+
+// hub/agent.js:906-912 runs the Shortcuts program itself, and no option covers it. Every call of the tool ends
+// here, with the product's limits on its input.
+function noShortcuts(input,budget){
+  if(Object.keys(input).some(key=>!['query','offset'].includes(key)) || typeof input.query!=='string' || input.query.length>120)
+    throw new Problem(400,'The baseline coordinator takes a query of at most 120 characters for shortcuts.list.')
+  return resultPage('shortcuts',[],input.offset,budget)
+}
+function closeOtherPaths(app,providerKey){
+  const {hub}=app
+  const perform=hub.agent.perform
+  hub.agent.perform=async function(row,step,tool,input,check,signal,services,required,budget){
+    if(tool==='shortcuts.list') return noShortcuts(input,budget)
+    return perform.call(this,row,step,tool,input,check,signal,services,required,budget)
+  }
+  // The link behind the route (hub/linked.js:114). It would send to the live portal, or connect to the address
+  // the link names, without the caller's relay (hub/mac-link.js:56-59).
+  hub.assistance.link.link.pair=async()=>{throw new Problem(503,'The baseline coordinator joins no other coordinator.')}
+  // start() gives this runtime no fetch of its own (hub/server.js:210, hub/universe.js:145).
+  hub.universe=universeRuntime(hub,app.cloud,{keychain:providerKey,fetcher:async()=>{throw new TypeError('fetch failed')}})
 }
 
 // The same error service() throws in hub/cloud.js:55-77.
@@ -397,10 +423,12 @@ export async function boot({dir,store='small',notes=[],connection='openai',model
     const releaseDir=join(dir,'empty-releases'),nothing=join(dir,'empty-home'),token=randomBytes(32).toString('base64url')
     mkdirSync(releaseDir)
     mkdirSync(nothing)
-    app=await start(startOptions({dir,releaseDir,token,cloudSend:sender.send,providerKey:keyStore(counts),providerFetch:scripted.fetcher,
+    const providerKey=keyStore(counts)
+    app=await start(startOptions({dir,releaseDir,token,cloudSend:sender.send,providerKey,providerFetch:scripted.fetcher,
       agentOptions:agentFakes(counts,clock,agentOptions)}))
     started?.(app)
     const {hub}=app,metrics=hub.sessions.metrics
+    closeOtherPaths(app,providerKey)
     hub.noteFiles.transcribe=null
     hub.beams.location=nothing
     hub.beams.home=nothing

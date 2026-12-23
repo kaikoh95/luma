@@ -105,8 +105,9 @@ export async function forkCoordinator(options={}){
 // The child. The listener is added before anything is awaited, so the first message cannot be missed.
 if(process.argv[2]===role && process.send){
   let coordinator,booting
-  // A send on a channel that has gone would end the process before it has closed anything.
-  const answer=(message,then)=>process.connected?process.send(message,then):then?.()
+  // A send on a channel that has gone would end the process before it has closed anything. A parent may be gone
+  // while the channel still says it is connected, so every send has a callback, which takes the error.
+  const answer=(message,then)=>process.connected?process.send(message,()=>then?.()):then?.()
   // A parent that leaves during the boot: the boot ends first, so that what it started is closed and removed.
   process.on('disconnect',async()=>{
     try{
