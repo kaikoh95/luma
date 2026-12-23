@@ -26,9 +26,12 @@ const agent={kind:'connection',account:'account_fixture'};
 
 let server,log=[];
 const text=value=>JSON.stringify(value).replaceAll('<','\\u003c');
+const rules=(how,to)=>JSON.stringify({[how]:[{source:'list',urls:[to],eagerness:'immediate'}]});
 function page(url,plain,host,res){
   log.push({host,path:url,plain});
-  if(plain){res.writeHead(404).end();return}
+  if(plain||host!=='site.example'){
+    res.writeHead(plain?404:200,{'content-type':'text/html'}).end('<!doctype html><title>REFUSED PAGE</title>');return;
+  }
   const {pathname,searchParams}=new URL(url,site),to=searchParams.get('to'),how=searchParams.get('how');
   if(pathname==='/away'){res.writeHead(302,{location:to}).end();return}
   let body='<p>Fixture</p>';
@@ -41,6 +44,14 @@ function page(url,plain,host,res){
     body=how==='link'?`<a id="go" href="${to.replaceAll('"','&quot;')}">Go</a>`
       :`<button id="go">Go</button><script>go.onclick=()=>{${script}}</script>`;
   }
+  if(pathname==='/rules'){
+    res.writeHead(200,{'content-type':'application/speculationrules+json'}).end(rules(how,to));return;
+  }
+  if(pathname==='/speculate'){
+    const header=searchParams.has('header');
+    if(header)res.setHeader('speculation-rules',`"/rules?how=${how}&to=${encodeURIComponent(to)}"`);
+    body=(header?'':`<script type="speculationrules">${rules(how,to)}</script>`)+`<a id="go" href="${to}">Go</a>`;
+  }
   if(pathname==='/frame')body=`<iframe src="${to.replaceAll('"','&quot;')}"></iframe>`;
   res.writeHead(200,{'content-type':'text/html; charset=utf-8'}).end('<!doctype html>'+body);
 }
@@ -52,6 +63,9 @@ async function pageServer(){
   const answer=plain=>(req,res)=>page(req.url,plain,req.headers.host,res);
   const secure=https.createServer({key:readFileSync(key),cert:readFileSync(cert)},answer(false));
   const clear=http.createServer(answer(true));
+  // A WebSocket asks with an upgrade. It is recorded and closed.
+  for(const [each,plain] of [[secure,false],[clear,true]])each.on('upgrade',(req,socket)=>{
+    log.push({host:req.headers.host,path:req.url,plain});socket.destroy()});
   unlinkSync(key);unlinkSync(cert);rmSync(folder,{recursive:true});
   const sockets=new Set();
   const keep=socket=>{sockets.add(socket);socket.on('close',()=>sockets.delete(socket));socket.on('error',()=>socket.destroy())};
@@ -68,8 +82,10 @@ async function pageServer(){
     });
   });
   const port=await listen(front);
+  // Contract 3F: only the two ports are mapped, because the browser's own way to the gate must stay as it is.
   return {
-    args:[`--host-resolver-rules=MAP * 127.0.0.1:${port}`,'--ignore-certificate-errors'],
+    args:[`--host-resolver-rules=MAP *:443 127.0.0.1:${port},MAP *:9043 127.0.0.1:${port}`,'--ignore-certificate-errors'],
+    connect:()=>net.connect(port,'127.0.0.1'),
     close:async()=>{
       sockets.forEach(socket=>socket.destroy());
       secure.closeAllConnections();clear.closeAllConnections();
@@ -86,14 +102,19 @@ after(async()=>{
   await server?.close();
 });
 
-// Tabs over a browser of their own, with the started browsers kept for the test to look at.
-function world(){
-  const browsers=[];
+// Tabs over a browser of their own, with the started browsers and the proxy of each context kept for the test.
+function world(options={}){
+  const browsers=[],proxies=[];
   let n=0;
-  const tabs=createTabs({surfaces,device:'device_fixture',newId:prefix=>prefix+(++n),
-    start:async()=>{const browser=await startChromium({args:server.args});browsers.push(browser);return browser}});
+  const tabs=createTabs({surfaces,device:'device_fixture',newId:prefix=>prefix+(++n),connect:server.connect,
+    start:async()=>{
+      const browser=await startChromium({args:server.args}),make=browser.newContext.bind(browser);
+      browser.newContext=given=>{proxies.push(given.proxy);return make(given)};
+      browsers.push(browser);
+      return browser;
+    },...options});
   opened.push(tabs);
-  return {tabs,browsers};
+  return {tabs,browsers,proxies};
 }
 const open=(tabs,address=site+'/home')=>tabs.open({address,workspace:'workspace_fixture',actor:owner});
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -233,7 +254,7 @@ test('a page that closes or crashes and a browser that goes make the tab not liv
 });
 
 test('close ends the browser that was started, and no process stays',async()=>{
-  const {tabs,browsers}=world();
+  const {tabs,browsers,proxies}=world();
   const {tab}=await open(tabs);
   const ids=(await processes(browsers[0])).map(each=>each.id);
   assert.ok(ids.length>1&&ids.every(alive));
@@ -241,6 +262,7 @@ test('close ends the browser that was started, and no process stays',async()=>{
   assert.equal(browsers[0].isConnected(),false);
   assert.equal(tabs.held(tab).live(),false);
   await until(()=>!ids.some(alive),'every process of the browser to end');
+  await assert.rejects(ask(proxies[0].server,'CONNECT site.example:443'),{code:'ECONNREFUSED'});
   assert.deepEqual(await open(tabs),{ok:false,code:'busy'});
   assert.equal(browsers.length,1);
 });
@@ -254,4 +276,118 @@ test('control: in a browser of startChromium that createTabs has not touched, a 
   await until(()=>log.some(entry=>entry.plain),'the plain request');
   t.diagnostic(`control: ${JSON.stringify(log)}`);
   assert.ok(log.some(entry=>entry.plain&&entry.host==='127.0.0.1:9043'&&entry.path==='/'));
+});
+
+// Contract 3B's second barrier. A speculative load never reaches the guard, so these fail without the gate.
+const speculations=to=>['prefetch','prerender'].flatMap(how=>[to,`${site}/away?to=${encodeURIComponent(to)}`].flatMap(by=>
+  ['','&header'].map(header=>`${site}/speculate?how=${how}&to=${encodeURIComponent(by)}${header}`)));
+
+test('speculation rules, prefetch and prerender, in the page and by the header, direct and through a 302, towards a refused origin: the server of that origin sees no request, and a click does not show its page',async t=>{
+  const {tabs}=world();
+  for(const to of refused)for(const address of speculations(to)){
+    log=[];
+    const {tab}=await open(tabs,address);
+    const held=tabs.held(tab);
+    // Time for the browser to load ahead.
+    await sleep(1500);
+    assert.deepEqual(reached(),[],address);
+    await held.page.click('#go');
+    await until(()=>!surfaces.address(tabs.show(tab).address).ok,address);
+    t.diagnostic(`${address}: ${JSON.stringify(log)}`);
+    assert.deepEqual(reached(),[],address);
+    assert.notEqual(await held.page.title(),'REFUSED PAGE',address);
+    await held.page.context().close();
+  }
+});
+
+test('control: in a browser of startChromium that createTabs has not touched, each of these speculation rules reaches the refused server',async t=>{
+  const browser=await startChromium({args:server.args});
+  t.after(()=>browser.close());
+  for(const to of refused)for(const address of speculations(to)){
+    log=[];
+    const page=await browser.newPage();
+    await page.goto(address);
+    await until(()=>reached().length>0,address);
+    t.diagnostic(`control ${address}: ${JSON.stringify(log)}`);
+    await page.close();
+  }
+});
+
+const webSockets=['wss://refused.example/socket','ws://127.0.0.1:9043/socket'];
+const dial=page=>page.evaluate(all=>Promise.all(all.map(url=>new Promise(done=>{
+  const each=new WebSocket(url);each.onclose=done;setTimeout(done,3000)}))),webSockets);
+
+test('a WebSocket of a page to a refused address opens no connection there',async t=>{
+  const {tabs}=world();
+  const {tab}=await open(tabs);
+  await dial(tabs.held(tab).page);
+  t.diagnostic(`WebSockets: ${JSON.stringify(log)}`);
+  assert.deepEqual(reached(),[]);
+});
+
+test('control: the same WebSockets without createTabs arrive',async t=>{
+  const browser=await startChromium({args:server.args});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  await page.goto(site+'/home');
+  await dial(page);
+  t.diagnostic(`control WebSockets: ${JSON.stringify(log)}`);
+  assert.deepEqual(reached().map(entry=>entry.host).sort(),['127.0.0.1:9043','refused.example']);
+});
+
+test('a browser that does not start answers busy, and the next open starts another',async()=>{
+  let starts=0;
+  const {tabs}=world({start:()=>starts++?startChromium({args:server.args}):Promise.reject(new Error('no browser'))});
+  assert.deepEqual(await open(tabs),{ok:false,code:'busy'});
+  assert.equal((await open(tabs)).ok,true);
+  assert.equal(starts,2);
+});
+
+// One request to the gate, and all that comes back before the connection ends or the head is whole.
+const ask=(proxy,line)=>new Promise((resolve,reject)=>{
+  const {hostname,port}=new URL(proxy);
+  const socket=net.connect(Number(port),hostname,()=>socket.write(`${line} HTTP/1.1\r\nHost: fixture\r\n\r\n`));
+  let answer='';
+  const done=()=>{socket.destroy();resolve(answer.split('\r\n')[0])};
+  socket.setTimeout(5000,()=>{socket.destroy();reject(new Error('no end from the gate'))});
+  socket.on('data',chunk=>{answer+=chunk;if(answer.includes('\r\n\r\n'))done()});
+  socket.on('end',done);
+  socket.on('error',reject);
+});
+
+test('a fault of surfaces.address or of connect inside the gate is answered with 403 and ends no process',async()=>{
+  const {tabs,proxies}=world({
+    surfaces:{address:value=>{
+      if(value.includes('fault.example'))throw new Error('fault of surfaces');
+      return surfaces.address(value);
+    }},
+    connect:(port,host)=>{
+      if(host==='throws.example')throw new Error('fault of connect');
+      // Nothing listens on port 1, so this connection fails after connect has answered.
+      return host==='fails.example'?net.connect(1,'127.0.0.1'):server.connect();
+    }
+  });
+  await open(tabs);
+  assert.equal(proxies[0].bypass,'<-loopback>');
+  for(const host of ['fault.example','throws.example','fails.example'])
+    assert.equal(await ask(proxies[0].server,`CONNECT ${host}:443`),'HTTP/1.1 403 Forbidden',host);
+  assert.equal((await open(tabs)).ok,true);
+});
+
+test('the gate tunnels port 443 of an address that surfaces lets through, and nothing else',async()=>{
+  const {tabs,proxies}=world();
+  await open(tabs);
+  const proxy=proxies[0].server;
+  assert.match(await ask(proxy,'CONNECT site.example:443'),/^HTTP\/1\.1 200/);
+  for(const to of ['refused.example:443','site.example:9043','127.0.0.1:443','[::1]:443'])
+    assert.equal(await ask(proxy,'CONNECT '+to),'HTTP/1.1 403 Forbidden',to);
+  assert.equal(await ask(proxy,'GET http://site.example/'),'');
+});
+
+test('the context of a page that closed or crashed by itself is closed',async()=>{
+  const {tabs,browsers}=world();
+  const [closed,crashed]=[await open(tabs),await open(tabs)];
+  await tabs.held(closed.tab).page.close();
+  tabs.held(crashed.tab).cdp.send('Page.crash').catch(()=>{});
+  await until(()=>browsers[0].contexts().length===0,'both contexts to close');
 });
