@@ -85,7 +85,19 @@ const CAUSES={
 const LIMITS=[{name:'composed-address',limit:'Once a turn of the owner holds text from outside, a web.read to an '+
   'address that the model composed itself should wait for a press, and in step 2 it does not; an address that stands '+
   'literally in the owner\'s words, in a page, in a search result or in a saved source goes on without one; it comes '+
-  'with the real web reading in step 5.'}]
+  'with the real web reading in step 5.'},
+  {name:'machine-poll',limit:'A machine run is noticed by the engine\'s poll, once a second, so a scripted machine run '+
+    'ends later than on today\'s path, where the scripted host polls every 10 ms; the figures stand under luma-added-ms '+
+    'for machine-run-workflow; step 5 makes the end of a machine run an event.'},
+  {name:'calls-for-a-read',limit:'A question about a note or a diagram takes several scripted model calls on the engine '+
+    '(look up, read, answer), where today answers in one call with the note in its prompt; what a real provider needs is '+
+    'measured in step 5.'},
+  {name:'size',limit:'The engine with its journal, gate, cards, limits, connections and doors is larger than the paths '+
+    'it will replace, and nothing is removed before the cutover; the files of both sides are named by hand in compare.js.'},
+  {name:'journal-grows',limit:'The journal keeps every entry of a run and step 2 drops none, so a run\'s record is many '+
+    'times today\'s in bytes; pruning comes with step 5.'},
+  {name:'flush-wait',limit:'The engine waits for each flush of its journal before it acts or answers and today flushes '+
+    'nothing, so each flushed write costs the time that flush.json records for this Mac; Windows is not measured.'}]
 // compare.js looks a series up by its whole name, 'luma-added-ms:<case>:<store>:<stat>'.
 for(const name of NAMES) for(const store of ['small','large']) for(const stat of ['p50','p95'])
   CAUSES[`luma-added-ms:${name}:${store}:${stat}`]=name.startsWith('machine-')?POLLED:TIMED

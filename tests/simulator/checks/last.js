@@ -195,6 +195,8 @@ async function ownWorld({world,assert}){
 
       // the stamp writes its row in the background
       await made.clock.advance(5000)
+      // The journal takes its jobs one by one: a job of the same lane stands behind the counts that are not yet written.
+      await made.parts.journal.transact(()=>({entries:[]}),{lane:'background'})
       const rows=()=>made.parts.activity.list(made.parts.journal.view,owner)
       const effects=made.parts.journal.view.activity().filter(entry=>entry.kind==='effect')
       assert.ok(effects.length>=2,'no effect left a row')
