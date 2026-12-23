@@ -577,6 +577,7 @@ checks['owner-in-connection-chat']=async tools=>{
   const at=counts(o)
   const reply=await o.on(o.app.ask({text:'yes',chat}))
   results.push(reply)
+  assert.equal(reply.problem,'unsupported','the owner is told to continue in their own chat')
   await o.world.clock.advance(20000)
   console.log('owner-in-connection-chat',JSON.stringify({before,at,after:counts(o),reply:[reply.state,reply.problem],
     runs:[runs,o.view().chat(chat).runs.length],machines:o.world.machines.counts()}))
