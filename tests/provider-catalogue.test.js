@@ -435,3 +435,25 @@ test('a phone and a desktop that does not host are online by their row of device
   assert.equal(catalogue.machine(third).online,true)
   catalogue.close()
 })
+
+test('an Ollama model of the own machine with an address-like name, hf.co/user/model:Q4, is listed after the others and a pin on it is offered. The same name from LM Studio, llama.cpp or a paired machine, and an Ollama name with the word embed, are left out as before',async()=>{
+  const name='hf.co/user/model:Q4'
+  const found=world()
+  found.servers=['ollama','lmstudio','llamacpp'].map(id=>({id, detected:true, count:2}))
+  found.models=[{id:'local:plain', service:'ollama'},{id:'local:'+name, service:'ollama'},
+    {id:'local:hf.co/user/nomic-embed:Q4', service:'ollama'},
+    {id:'lmstudio:'+name, service:'lmstudio'},{id:'llamacpp:'+name, service:'llamacpp'}]
+  const at=await rig({found}).attach()
+  const models=(provider,machine=own)=>at.catalogue.routes(machine).filter(route=>route.provider===provider)
+    .map(route=>route.model)
+  assert.deepEqual(models('ollama'),['plain',name])
+  assert.equal(choose(at,{saved:pin('ollama',name)}).route.model,name)
+  for(const provider of ['lmstudio','llamacpp']) assert.deepEqual(models(provider),['undisclosed'],provider)
+
+  const row=at.catalogue.rows().routes.find(route=>route.model===name)
+  at.catalogue.advert(other,{revision:'r', complete:true, routes:[row,{...row, model:'fine'}]})
+  assert.deepEqual(models('ollama',other),['fine'])
+  at.inventory[other]={providers:[{id:'local:'+name, kind:'model'},{id:'local:fine', kind:'model'}], defaultProvider:'local:fine'}
+  at.catalogue.advert(other,null)
+  assert.deepEqual(models('ollama',other),['fine'])
+})
