@@ -235,19 +235,22 @@ test('a capability ends with its launch, while the next one runs, and none stand
 })
 
 // Two launches of one run open at once: a provider that starts a second machine run over the bridge.
-test('a call carries the launch that its capability was made for, with two launches open at once',async()=>{
+test('with two launches open at once a call and its key belong to the launch of its capability',async()=>{
   const built=structuredClone(forEngine('machine-run-bridge-draft','app'))
   const flow=forEngine('machine-run-workflow','app')
   const [,two,three]=flow.machines
   built.machines=structuredClone(flow.machines)
   built.request={action:'tasks.run',input:{machine:two.id,provider:'claude',goal:'Run the synthetic checks.'}}
-  const keys=['4e700000-0000-4000-8000-00000000000a','4e700000-0000-4000-8000-00000000000b']
-  const draft=(key,title)=>({type:'tool',afterMs:200,tool:'notes_draft',input:{title,content:'A synthetic line.',key}})
+  // Both providers use the same key: it is each one's own.
+  const key='4e700000-0000-4000-8000-00000000000a'
+  const draft=title=>({type:'tool',afterMs:200,tool:'notes_draft',input:{title,content:'A synthetic line.',key}})
+  const check={type:'tool',afterMs:200,tool:'luma_check',input:{key}}
   const wait=afterMs=>({type:'progress',afterMs,text:'Still going.'})
   const report={type:'report',afterMs:400,text:'done',outcome:'reported',files:[]}
   const second={type:'tool',afterMs:200,tool:'tasks_run',
     input:{machine:three.id,provider:'codex',goal:'Run the other synthetic checks.',key:'4e700000-0000-4000-8000-00000000000c'}}
-  const scripts=[[second,wait(5000),draft(keys[0],'From the first'),report],[draft(keys[1],'From the second'),wait(90000),report]]
+  const scripts=[[second,wait(5000),draft('From the first'),check,report],
+    [draft('From the second'),wait(8000),check,wait(90000),report]]
   built.provider=scripts.map((events,at)=>({...built.provider[0],for:{...built.provider[0].for,nth:at+1},events,
     keeps:true,outcome:'reported'}))
   built.faults=[]
@@ -256,7 +259,7 @@ test('a call carries the launch that its capability was made for, with two launc
     machine:built.coordinator,deviceClass:'desktop',shares:0,label:'none',handle:null,capability:null,
     peer:{pid:4242,path:'/synthetic'},insideRun:false,proof:'os-prompt'}
   const caller={channel,requester:world.stamp(channel).requester,signal:new AbortController().signal}
-  const calls=new Map(), inner=world.parts.toolCall
+  const calls=[], inner=world.parts.toolCall
   let run=null
   const {view}=world.parts.journal
   world.parts.toolCall=async made=>{
@@ -264,14 +267,15 @@ test('a call carries the launch that its capability was made for, with two launc
     const author=made.requester.author.id
     const open=view.run(run).launches.filter(id=>!view.launch(id).settled).length
     const result=await inner(made)
-    calls.set(made.input.key,{author,open,result})
+    calls.push({tool:made.tool,title:made.input.title,author,open,result})
     return result
   }
   const started=await answered(world.clock,world.contract.start({...caller,input:{action:built.request.action,
     input:built.request.input,key:'6b8f0d3c-1111-4222-8333-00000000000a',separateFrom:null,wait:0,base:null,
     deadline:null,minted:false,review:false,tell:'client'}}))
   run=started.ids.run
-  for(let turn=0;turn<600 && !(calls.has(keys[0]) && calls.has(keys[1]));turn++){
+  const of=(tool,author)=>calls.find(call=>call.tool===tool && call.author===author)
+  for(let turn=0;turn<600 && calls.filter(call=>call.tool==='luma_check').length<2;turn++){
     await new Promise(resolve=>setImmediate(resolve))
     await world.clock.advance(200)
     const card=view.waiting({run})[0]
@@ -280,11 +284,13 @@ test('a call carries the launch that its capability was made for, with two launc
   }
   const launches=view.run(run).launches
   assert.equal(launches.length,2)
-  for(const [at,key] of keys.entries()){
-    const made=calls.get(key)
-    assert.equal(made.open,2,'both launches are open')
-    assert.equal(made.author,view.launch(launches[at]).launch.provider)
-    assert.equal(made.result.ids.operation,operationId(Buffer.from(built.secret,'utf8'),['bridge',run,launches[at],key]))
+  for(const launch of launches){
+    const {provider}=view.launch(launch).launch
+    const own=operationId(Buffer.from(built.secret,'utf8'),['bridge',run,launch,key])
+    const drafted=of('notes_draft',provider), checked=of('luma_check',provider)
+    assert.deepEqual([drafted.open,checked.open],[2,2],'both launches are open')
+    assert.equal(drafted.result.ids.operation,own)
+    assert.equal(checked.result.ids.operation,own,'the key finds its own operation')
   }
   await world.close()
 })
