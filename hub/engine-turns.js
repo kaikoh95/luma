@@ -65,7 +65,7 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
       catalogue:local?known.filter(route=>route.type==='local'):known})
     if(!chosen.ok) return {ok:false,code:chosen.code,reason:chosen.reason}
     const built=context.build(view,{run,requester,route:chosen.route,purpose:PURPOSE,text:input.text,
-      references:input.references??[],continues:input.chat??null})
+      references:input.references??[],continues:input.chat??null,localOnly:local})
     const steers=steersFor(view,run,new Set()).map(steer=>steerPart(view,steer))
     const call=withParts({call:newId('call_'),run,purpose:PURPOSE,route:chosen.route,instructions:built.instructions,
       parts:built.parts,tools:built.tools,schema:null,

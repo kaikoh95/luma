@@ -338,6 +338,11 @@ test('an ask for this machine only gets no other route',async()=>{
   assert.equal(asked.budget.localMs,contract.limits.localOnly.askMs)
   assert.equal(h.seen[0].route.id,'route-local')
   assert.equal(h.journal.view.call(h.seen[0].call).caps.wallMs,contract.limits.localOnly.askMs)
+  // build keeps an earlier local_only run out of history unless this one is local_only too.
+  assert.equal(h.d.calls('context.build')[0][1].localOnly,true)
+  const usual=harness()
+  usual.first()
+  assert.equal(usual.d.calls('context.build')[0][1].localOnly,false)
 
   const none=harness({input:{text:'hello',local_only:true}})
   none.d.set('routes.choose',request=>request.catalogue.length?{ok:true,route:request.catalogue[0]}:{ok:false,code:'unsupported',reason:'data-class'})
