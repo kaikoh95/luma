@@ -10,7 +10,7 @@ import {openJournal} from '../hub/engine-journal.js'
 import {createStore} from './simulator/store.js'
 import {doubles,sameShape} from './simulator/doubles.js'
 import {createRoutes} from '../hub/engine-routes.js'
-import {createTurns} from '../hub/engine-turns.js'
+import {createTurns,repeatSentence} from '../hub/engine-turns.js'
 
 const lib={contract,identity,operations,registry}
 const bytesOf=value=>Buffer.byteLength(typeof value==='string'?value:identity.canonical(value))
@@ -523,4 +523,35 @@ test('text from outside puts every later step of an owner\'s turn up for review'
     quoted:[{name:'history',text:'x',trusted:false}],script:[handOver]})
   assert.deepEqual(flags(history),[false])
   assert.ok(!('review' in history.steps[0]))
+})
+
+test('a use that was already asked for says so before its result',async()=>{
+  for(const repeated of [{at:1},null]){
+    const answer={...resultOfStep('done'),repeated}
+    const h=harness({script:[loadRead(),useRead(),reply('Done.')],onStep:()=>answer})
+    await h.go()
+    const sent=JSON.stringify(h.seen.at(-1)), inJson=text=>JSON.stringify(text).slice(1,-1)
+    assert.equal(sent.includes(inJson(repeatSentence+'\n'+contract.asText(answer))),repeated!==null)
+    assert.equal(sent.includes(inJson(repeatSentence)),repeated!==null)
+  }
+})
+
+const unknownResult=extra=>({...resultOfStep('unknown'),problem:'unknown_outcome',...extra})
+
+test('a first use that answers unknown ends the turn with no further model call',async()=>{
+  const h=harness({script:[loadRead(),useRead()],onStep:()=>unknownResult()})
+  const end=await h.go()
+  assert.equal(h.seen.length,2)
+  assert.equal(h.steps.length,1)
+  assert.deepEqual([end.state,end.code,end.reply],['unknown','unknown_outcome',null])
+  assert.deepEqual(h.settled().map(call=>call.outcome),['answered','answered'])
+})
+
+test('a repeated use that answers unknown ends the turn with no further model call',async()=>{
+  let uses=0
+  const h=harness({script:[loadRead(),useRead(),useRead()],onStep:()=>uses++?unknownResult({repeated:{at:1}}):resultOfStep('done')})
+  const end=await h.go()
+  assert.equal(h.seen.length,3)
+  assert.equal(h.steps.length,2)
+  assert.deepEqual([end.state,end.code,end.reply],['unknown','unknown_outcome',null])
 })

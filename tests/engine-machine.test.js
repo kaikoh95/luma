@@ -490,6 +490,29 @@ test('the output is acknowledged only after the report was flushed',async()=>{
   assert.equal(w.ops().filter(op=>op==='acknowledge').length,1)
 })
 
+test('a report that the store did not take is written once more, and only then is the run unknown',async()=>{
+  for(const [losses,state,settled] of [[1,'reported',1],[2,'not_stored',0]]){
+    const w=await world()
+    const launch=await w.intend()
+    w.far.script=[w.report()]
+    const append=w.store.append
+    let lost=0
+    w.store.append=batch=>{
+      if(lost<losses && batch.entries.some(entry=>entry.type==='launch.settled')){
+        lost++
+        w.store.fault({at:1,when:'before'})
+      }
+      return append(batch)
+    }
+    const end=await w.build().dispatch(w.handle,launch).catch(error=>({state:error.message}))
+    assert.equal(end.state,state,'losses '+losses)
+    assert.equal(w.entries('launch.settled').length,settled,'losses '+losses)
+    // The machine keeps its copy until the report is stored.
+    assert.equal(w.ops().filter(op=>op==='acknowledge').length,settled,'losses '+losses)
+    assert.equal(w.far.launches,1)
+  }
+})
+
 test('a restart raises no prompt twice',async()=>{
   const w=await world()
   const launch=await w.intend()
