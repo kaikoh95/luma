@@ -311,11 +311,15 @@ export function createContract({engine,parts,ports}){
   async function start(call){
     const {channel,requester,signal}=call
     const {action,input,key=null,separateFrom=null,wait=null,base=null,deadline=null,minted=false,review=false,
-      tell='client'}=call.input
+      tell='client',about=null}=call.input
     const asked=wait??USUAL
     if(!isWait(asked)) return invalid(call,'wait')
     if(review && !(OWNER_SURFACES.includes(channel.via) && parts.access.may(requester,'configure')))
       return invalid(call,'review')
+    // A connection names no goal or schedule, and a schedule names only itself.
+    const itself=()=>isObject(about) && Object.keys(about).length===2 && about.kind==='schedule' && about.id===requester.id
+    if(about!==null && (fromConnection(requester) || (channel.via==='schedule' && !itself())))
+      return invalid(call,'about')
 
     // The coordinator's own record is the only continuity: a client's excerpt of the chat never reaches the gate.
     const dropped=isObject(input) && Object.hasOwn(input,'context')
@@ -336,7 +340,7 @@ export function createContract({engine,parts,ports}){
     let made
     try{
       made=await engine.start({channel,requester,signal,input:{action,input:kept,key:mint?ports.newId(''):key,
-        separateFrom,wait:held,base,deadline,minted:mint || minted,review,tell}})
+        separateFrom,wait:held,base,deadline,minted:mint || minted,review,tell,about}})
     }finally{ if(place?.ok) place.release() }
 
     if(dropped && made.ids.run && !made.repeated){

@@ -90,3 +90,51 @@ for(const group of only ? [only] : groups) {
   const extra=Object.keys(module?.checks ?? {}).filter(name=>!names.includes(name));
   if(extra.length) test(`checks/${group}.js holds only names of the table`,()=>assert.fail(`not in the table: ${extra.join(', ')}`));
 }
+
+test('about reaches engine.start as it came, and as null where it is missing. From a connection, and from a schedule about another than itself: invalid_input, and the engine is not called',async()=>{
+  const {createContract}=await import('../hub/connector.js');
+  const got=[];
+  const contract=createContract({
+    engine:{start:async call=>{ got.push(call.input.about); return {ids:{run:null}}; }},
+    parts:{
+      journal:{view:{run:()=>null},transact:async fn=>fn({}).value},
+      gate:{check:()=>({ok:true,rights:null,entries:[]})},
+      registry:{action:()=>null},
+      access:{may:()=>false},
+      limits:{hold:()=>({ok:true,release(){}})},
+      activity:{refused:()=>({entries:[]}),log(){}}
+    },
+    ports:{clock:{now:()=>1},authority:{epoch:()=>1}}
+  });
+  const account={id:'acct-1',standing:'owner'};
+  const who=(kind,id,origin='none')=>({kind,id,account,machine:'m-0',grant:'none',origin,workspace:'ws-1'});
+  const start=(via,requester,about)=>contract.start({channel:{via},requester,signal:undefined,
+    input:{action:'notes.save',input:{},wait:0,...(about===undefined?{}:{about})}});
+
+  const owner=who('coordinator','m-0'), schedule=who('schedule','sch_1');
+  const goal={kind:'goal',id:'goal_1'}, own={kind:'schedule',id:'sch_1'};
+  for(const [via,requester,about] of [['app',owner,goal],['app',owner,own],['schedule',schedule,own]]){
+    await start(via,requester,about);
+    assert.equal(got.at(-1),about);
+  }
+  for(const [via,requester,about] of [['app',owner,undefined],['app',owner,null],['schedule',schedule,undefined],
+    ['local',who('connection','conn_a'),undefined]]){
+    await start(via,requester,about);
+    assert.equal(got.at(-1),null);
+  }
+
+  const calls=got.length;
+  for(const [via,requester,about] of [
+    ['local',who('connection','conn_a'),goal],
+    ['bridge',who('run','run_1',{connection:'conn_a',grant:1}),goal],
+    ['schedule',schedule,goal],
+    ['schedule',schedule,{kind:'schedule',id:'sch_2'}],
+    ['schedule',schedule,{kind:'goal',id:'sch_1'}],
+    ['schedule',schedule,{...own,more:1}]
+  ]){
+    const made=await start(via,requester,about);
+    assert.equal(made.problem,'invalid_input',via+' '+JSON.stringify(about));
+    assert.equal(made.data[0].value,'about');
+  }
+  assert.equal(got.length,calls);
+});
