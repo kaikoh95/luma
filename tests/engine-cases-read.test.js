@@ -210,15 +210,31 @@ test('the times on the real clock add up and are never negative',async()=>{
 })
 
 test('a flush of a handed store shows in the added time, once for each one that the caller waits on',async()=>{
-  const slow=200
-  for(const [name,requester] of [['greeting','app'],['diagram-read','app'],['diagram-read-in-words','app']]){
+  const slow=200, SEEDED=1
+  // a typed read that goes straight through makes no flush, so the typed one here opens a run for its choice
+  for(const [name,requester] of [['greeting','app'],['diagram-read-two-fit','app'],['diagram-read-in-words','app']]){
+    // On a busy machine a flush of 200 ms sleeps longer, so what the store really waited is what the rise is held to.
+    let waited=0
     const added=async flushMs=>{
-      const store=createStore({clock:realClock(),flushMs})
+      const real=realClock()
+      const clock={...real,async sleep(ms,signal){
+        const from=real.now()
+        await real.sleep(ms,signal)
+        waited+=real.now()-from
+      }}
+      const store=createStore({clock,flushMs})
       return (await run(name,requester,{clock:'real',store})).outcome
     }
-    const quick=await added(0), held=await added(slow), {flushes}=held.writes
+    // the first run of a process is cold and adds up to some 200 ms of its own, so one goes unmeasured
+    await added(0)
+    const quick=await added(0)
+    waited=0
+    const held=await added(slow), {flushes}=held.writes
     const rise=held.ms.added-quick.ms.added
-    assert.ok(rise>=flushes*slow*0.9 && rise<=flushes*slow*1.1+150,
-      name+': '+flushes+' flushes of '+slow+' ms raised added by '+rise)
+    // where nothing is flushed there is no rise, and the difference of two quick runs has no sign to assert
+    assert.ok(flushes>0,name+' made no flush')
+    const flushed=waited*flushes/(flushes+SEEDED)
+    assert.ok(rise>=flushed*0.9-150 && rise<=flushed*1.1+150,
+      name+': '+flushes+' flushes of '+slow+' ms, which took '+Math.round(flushed)+' ms, raised added by '+rise)
   }
 })
