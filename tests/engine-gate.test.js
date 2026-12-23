@@ -1684,3 +1684,20 @@ test('the gate answers who reads: the host of a turn\'s newest call, at admissio
   assert.deepEqual(r.readers,[host])
   assert.deepEqual((await check(w,later(w,c,r,'effect'))).readers,r.readers)
 })
+
+test('the readers of a bridge call are the machine of the launch that it names, and later of every open one',async()=>{
+  const w=world(), c=call(w,task()), r=await admit(w,c)
+  const second='a11ce000-0000-4000-8000-000000000008'
+  const launch=(key,machine)=>{
+    const [made]=launched(c,r,0,'done',w)
+    return {...made,launch:{...made.launch,operation:key,machine}}
+  }
+  await write(w,[launch('op_one',MACHINE),launch('op_two',second)])
+  const run={run:c.run,requester:OWNER}
+  const made=bridge(w,run,{...page(),origin:['bridge',c.run,'op_one',KEY2],key:KEY3})
+  const read=await check(w,made)
+  assert.equal(read.ok,true,JSON.stringify(read))
+  assert.deepEqual(read.readers,[MACHINE])
+  await write(w,[...read.entries.map(e=>({...head(made,read),step:1,...e})),stepOpened(made,read,'web.read',1)],read.changes)
+  assert.deepEqual((await check(w,later(w,made,read,'effect'))).readers,[MACHINE,second])
+})

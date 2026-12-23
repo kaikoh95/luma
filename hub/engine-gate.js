@@ -239,11 +239,19 @@ export function createGate(parts){
     no(ownerSurface(requester)?'unsupported':'not_found','5')
   }
 
-  function readers(view,row,input,runId,origin){
+  // A run can have two launches open on two machines. named is the launch that a bridge call's origin names, where this
+  // check has it. Without it the readers are the machines of all open launches, or of the newest where none is open.
+  function readers(view,row,input,runId,origin,named=null){
     if(row.id==='tasks.run') return [input.machine]
     const run=origin && runId?view.run(runId):null
     if(!run) return []
-    if(origin==='bridge') return run.launches.length?[view.launch(run.launches.at(-1)).launch.machine]:[]
+    if(origin==='bridge'){
+      const own=named && view.launch(named)
+      if(own) return [own.launch.machine]
+      const made=run.launches.map(id=>view.launch(id))
+      const open=made.filter(launch=>!launch.settled && !launch.withdrawn)
+      return [...new Set((open.length?open:made.slice(-1)).map(launch=>launch.launch.machine))]
+    }
     return run.calls.length?[view.call(run.calls.at(-1)).route.host]:[]
   }
 
@@ -442,7 +450,7 @@ export function createGate(parts){
     const commit=staged?commitFor(view,staged):null
     if(commitStep) target=commit.target
     if(row.id==='luma.ask' && input.chat) chat5(view,requester,input.chat)
-    const to=readers(view,row,input,call.run,asStep?origin[0]:null)
+    const to=readers(view,row,input,call.run,asStep?origin[0]:null,origin?.[0]==='bridge'?origin[2]:null)
     read5(view,requester,row,input,commitStep?{kind:'draft',id:input.draft}:target,to)
     if(!commitStep && staged && fromConnection(staged.requester) &&
       !(fromConnection(requester) && actorKey(requester)===actorKey(staged.requester))) no('needs_person','5')
