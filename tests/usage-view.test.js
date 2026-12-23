@@ -463,3 +463,27 @@ test('over a view that has activitySeq, two reads with no new row copy the activ
   await w.imported({owner:Object.values(today([{chat:uuid(1)}]).accounts)[0]})
   assert.equal(views.sessions(view,{account,standing:'owner'}).total,3)
 })
+
+test('a session that is not here has no parentChatId in its work, and one that is here has it',async t=>{
+  clockIs(t)
+  const w=world(), views=createUsageView({names})
+  const phone=ref({kind:'device',id:'phone-1'})
+  await w.add({chat:'parent',run:'run_parent'})
+  await w.add({chat:'away',parent:'run_parent'})
+  // The row that makes this one here comes after the child's.
+  await w.add({chat:'mine',run:'run_child',parent:'run_parent'})
+  await w.add({chat:'mine',requester:phone})
+  await w.add({chat:uuid(1),parent:'run_parent'})
+  const meter=today([{chat:uuid(1)}])
+  const shown=views.today(w.view,meter.view(),{here:requester=>requester.id==='phone-1'})
+  const parents=(data,id)=>data.sessions.find(row=>row.id===id).work.map(item=>item.parentChatId).filter(Boolean)
+  assert.deepEqual(parents(shown,'away'),[])
+  assert.ok(shown.sessions.find(row=>row.id==='away').work.every(item=>!('parentChatId' in item)))
+  assert.deepEqual(parents(shown,'mine'),['parent'])
+  // The meter's own session is here, and keeps the field for the row added to it.
+  assert.deepEqual(parents(shown,uuid(1)),['parent'])
+  const gone=meter.view()
+  gone.sessions[0].here=false
+  assert.deepEqual(parents(views.today(w.view,gone),uuid(1)),[])
+  assert.equal(views.session(w.view,{account,standing:'owner',id:'away:m-0:openai'}).work[0].parentChatId,'parent')
+})
