@@ -100,7 +100,10 @@ export function createGate(parts){
     if(!code) return
     if(code==='paused' && call.entry==='continue' && call.requester.kind==='connection'){
       const holds=view.connection(connection)?.holds??[]
-      if(holds.length===1 && holds[0].kind==='pause' && holds[0].by==='connection') return
+      if(holds.length===1 && holds[0].kind==='pause' && holds[0].by==='connection'){
+        ctx.ownPause=connection
+        return
+      }
     }
     const applied=access.applying(view)
     if(!applied.changed.includes(connection)) no(code,'2')
@@ -110,7 +113,10 @@ export function createGate(parts){
 
   // Line 3. The one place that reads the epoch.
   function revocations3(ctx,epochs){
-    ctx.applied=access.applying(ctx.view).entries
+    const applied=access.applying(ctx.view)
+    ctx.applied=applied.entries
+    // A pending pause or suspension of a connection that check 2 let through for its own pause.
+    if(applied.changed.includes(ctx.ownPause)) no(access.stateOf(ctx.view,ctx.ownPause).code,'3')
     const epoch=authority.epoch()
     if(epochs.some(held=>held!==epoch)) no('coordinator_offline','3')
     return epoch
@@ -204,6 +210,12 @@ export function createGate(parts){
     }
   }
 
+  // An input whose target cannot even be read is a bad input, and never a fault of Luma.
+  function targetFrom(row,input){
+    try{ return registry.targetOf(row,input) }
+    catch{ no('invalid_input','4',{at:registry.validate(row,input).at??'input'}) }
+  }
+
   // ---------------------------------------------------------------- check 5
   function readers(view,row,input,runId,origin){
     if(row.id==='tasks.run') return [input.machine]
@@ -228,12 +240,21 @@ export function createGate(parts){
   }
 
   // 5c. A query that two items fit is no refusal: its candidates become a choice.
+  // A reference behind its row would make a card that can only be refused later.
+  function fresh5(view,input){
+    for(const [index,{kind,id,revision}] of (input.references??[]).entries()){
+      if(revision===undefined || revision===null) continue
+      const item=products.item(view,{kind,id})
+      if(item && item.revision!==revision) no('stale_revision','5',{at:'references.'+index+'.revision'})
+    }
+  }
+
   function precheck5(view,row,input,target,requester,operation){
     const choice=view.answered(operation,['ambiguity','question'])?.choice??null
     const found=products.precheck(view,{row,input,target,requester,choice})
     if(found.ok) return null
     if(found.code==='ambiguous' && found.place==='query') return found.candidates
-    no(found.code,'5',{candidates:found.code==='ambiguous'?found.candidates:[]})
+    no(found.code,'5',{candidates:found.code==='ambiguous'?found.candidates:[],at:found.at??null})
   }
 
   // ---------------------------------------------------------------- the press rule and the card
@@ -266,7 +287,7 @@ export function createGate(parts){
       saved:null,feature:null,role:null,machineOverride:null,rights,dataClass:local?'local-only':'usual',
       size:{bytes:Buffer.byteLength(canonical(input)),images:0,audio:0},budget,
       catalogue:local?list.filter(route=>route.type==='local'):list})
-    if(!chosen.ok) no(chosen.code,'4')
+    if(!chosen.ok) no(chosen.code,'7')
     return chosen.route
   }
 
@@ -298,10 +319,12 @@ export function createGate(parts){
       }
     }
     const kind=candidates.length?(asker?'ambiguity':'question'):draft?'save':WORDS.includes(row.id)?'start':'approval'
-    const expires=clock.now()+(draft?limits.drafts.days*DAY:row.id.startsWith('devices.run.')?limits.deviceCardMs:limits.cardMs)
+    // A staged draft has its own time, and its card ends with it.
+    const expires=(draft?view.draft(draftOf(operation))?.expires:null)??
+      clock.now()+(draft?limits.drafts.days*DAY:row.id.startsWith('devices.run.')?limits.deviceCardMs:limits.cardMs)
     const made=cards.card(view,{class:kind,action:row.id,target,input,requester,launch,prompt:null,candidates,references,
       chat:stands,expires})
-    if(!made.ok) no(made.code,'4')
+    if(!made.ok) no(made.code,'7')
     return {class:kind,reason:candidates.length?'ambiguous':null,target,card:made.card,digest:made.digest,pinned:pinned.filter(Boolean),
       decline:!candidates.length && fromConnection(requester)?operations.declineDigest({action:row,target,shown:made.shown}):null,
       prompt:null,expires,control:candidates.length?'choose':draft?'save-discard':'press',private:false,
@@ -359,11 +382,11 @@ export function createGate(parts){
     const rights=access.rights(view,requester)
     scope4(row,rights)
     const input=isObject(call.input)?call.input:{}
-    target4(view,row,rights,requester,input,registry.targetOf(row,input))
+    target4(view,row,rights,requester,input,targetFrom(row,input))
     ceiling4(view,row,input,doorOf(view,admission,requester),call.run,asStep)
     shape4(row,call.input)
 
-    let target=registry.targetOf(row,input)
+    let target=targetFrom(row,input)
     if(call.base!==null) target={...target,revision:call.base}
     // The commit that Luma takes itself is named by its draft and not by a key.
     const commitStep=origin?.[0]==='commit'
@@ -405,6 +428,7 @@ export function createGate(parts){
         return repeated(ctx,staged.operation,view.operation(staged.operation).at)
     }
 
+    fresh5(view,input)
     const candidates=precheck5(view,row,input,commitStep?{kind:'draft',id:input.draft,revision:null}:target,requester,operation)
 
     const reads=row.effect==='read' && row.retry!=='keyed'
@@ -530,6 +554,7 @@ export function createGate(parts){
     target4(view,row,rights,requester,input,dispatch.target)
     ceiling4(view,row,input,doorOf(view,dispatch.admission,requester),stored.run,false)
     read5(view,requester,input,dispatch.target,readers(view,row,input,stored.run,null))
+    fresh5(view,input)
     precheck5(view,row,input,dispatch.target,requester,dispatch.operation)
     const press=fromConnection(requester) ||
       (dispatch.admission.review && !view.answered(dispatch.operation,['start']))
@@ -559,7 +584,7 @@ export function createGate(parts){
     if(call.operation && !stored) no('not_found','5')
     const row=registry.action(stored?.action??call.action)
     const input=stored?inputOf(view,stored):call.input
-    const target=stored?.target??registry.targetOf(row,input)
+    const target=stored?.target??targetFrom(row,input)
     const admission=stored?.admission??call.admission
     const connection=connectionOf(requester)
     admission1(ctx,admission)
@@ -585,6 +610,8 @@ export function createGate(parts){
     const approved=approvalOf?view.answered(approvalOf,['start','approval','save']):null
     read5(view,requester,input,target,readers(view,row,input,runId,asStep?origin:null),approved?.pinned)
     if(point==='effect' && stored){
+      // What an approved card pins is judged below, as card_changed.
+      if(!approved?.pinned) fresh5(view,input)
       precheck5(view,row,input,commitStep?{kind:'draft',id:input.draft,revision:null}:target,requester,stored.operation)
     }
 
@@ -676,6 +703,7 @@ export function createGate(parts){
     ceiling4(view,row,args,doorOf(view,admission,judged),handoff.run,asStep)
     read5(view,judged,args,target,readers(view,row,args,handoff.run,asStep?raised.origin:null),handoff.pinned)
     if(draft && input.decision==='save') precheck5(view,row,args,target,judged,raised.operation)
+    else fresh5(view,args)
 
     const commit=draft && input.decision==='save'?commitFor(view,draft):null
     const paying=save?.operation??raised.operation
@@ -716,8 +744,12 @@ export function createGate(parts){
         const candidates=precheck5(view,row,args,target,judged,null)
         if(candidates) raise=raiseFor(view,{row,input:args,target,requester:judged,rights,operation:raised.operation,
           candidates,asker:handoff.class==='ambiguity',runId:handoff.run,chat:raised.chat})
-      }else raise=raiseFor(view,{row,input:args,target,requester:judged,rights,operation:raised.operation,pinned,
-        runId:handoff.run,chat:raised.chat})
+      }else{
+        // A workflow's ceiling is what was reserved for it, not that of one dispatch.
+        const budget=row.id==='automations.run'?sumOf(view.reservations(raised.operation)):undefined
+        raise=raiseFor(view,{row,input:args,target,requester:judged,rights,operation:raised.operation,pinned,
+          runId:handoff.run,chat:raised.chat,budget})
+      }
     }
     return yes(ctx,{...answered,admission,rights,raise,reservation,entries,changes,
       needsApprover:!!commit})
@@ -742,7 +774,7 @@ export function createGate(parts){
     if(!commit) return null
     const draftId=stored?inputOf(view,stored).draft:call.input?.draft
     const draft=view.draft(draftId)
-    if(!draft || draft.closed || hadCard(view,draft.operation)) return null
+    if(!draft || draft.closed || draft.expires<=clock.now() || hadCard(view,draft.operation)) return null
     // A card that cannot be made does not take the place of the refusal.
     try{ return draftRaise(view,draftId,access.rights(view,call.requester)) }
     catch(error){

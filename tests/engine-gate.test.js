@@ -981,3 +981,109 @@ test('a draft\'s card stays when its chat moves, and its Save goes through',asyn
   const effect=await check(w,later(w,commit,made,'effect'))
   assert.equal(effect.ok,true,JSON.stringify(effect))
 })
+
+// Cards whose face holds the ceiling of the launch, as the real part's does, so that a digest moves with it.
+const ceilingCards=w=>w.d.set('cards.card',(view,spec)=>{
+  const face={action:spec.action,ceiling:spec.launch?.budget??null}
+  return {ok:true,card:{...face,expires:spec.expires},digest:identity.sha(face),shown:{patch:null,text:null,files:[],
+    addresses:[],references:spec.references??[],provider:null,model:null,effort:null,mode:null,ceiling:face.ceiling}}
+})
+
+test('the card of a workflow keeps the ceiling that was reserved, at the press too',async()=>{
+  const w=await chatWorld()
+  ceilingCards(w)
+  const three={...asks.dispatch,calls:3*asks.dispatch.calls,wallMs:3*asks.dispatch.wallMs,outputBytes:3*asks.dispatch.outputBytes}
+  const c=call(w,{requester:AGENT,action:'automations.run',input:{automation:'auto_1',revision:1},ask:three,chat:'chat_1'})
+  const r=await admit(w,c)
+  assert.equal(r.raise.card.ceiling.calls,three.calls)
+  const h=await raise(w,c,r)
+  const same=await check(w,press(w,h))
+  assert.equal(same.ok,true,JSON.stringify(same))
+  assert.equal(same.raise.digest,h.digest)
+  await w.move()
+  const moved=await check(w,press(w,h))
+  assert.equal(moved.ok,true,JSON.stringify(moved))
+  assert.equal(moved.raise.pinned.find(pin=>pin.kind==='chat').revision,2)
+  assert.deepEqual(moved.raise.card.ceiling,r.raise.card.ceiling)
+})
+
+test('a card for a staged draft ends with the draft, and a draft past its time brings none',async()=>{
+  const w=world()
+  const c=call(w,draftChange()), r=await admit(w,c)
+  const draft='draft_'+r.operation.slice(3), patch=identity.patchDigest(c.input)
+  const expires=w.ports.clock.now()+7*DAY
+  await write(w,[{type:'draft.staged',...head(c,r),draft,target:{kind:'note',id:NOTE,revision:1},base:1,
+    patch:'text_'+r.operation.slice(3),patchDigest:patch,author:OWNER.author,expires}])
+  const commit=()=>call(w,{action:'notes.save',input:{draft},channel:null,run:c.run,origin:['commit',draft,patch],key:null})
+  await w.ports.clock.advance(3*DAY)
+  w.d.set('products.precheck',stale)
+  const late=await check(w,commit())
+  refused(late,'stale_revision','three days after the staging','5')
+  assert.equal(late.raise.expires,expires)
+  await w.ports.clock.advance(5*DAY)
+  w.d.set('products.precheck',{ok:false,code:'expired',place:null,candidates:[]})
+  const over=await check(w,commit())
+  refused(over,'expired','after the end of the draft','5')
+  assert.equal(over.raise,null)
+})
+
+test('a pending suspension refuses the continue of a connection that paused itself',async()=>{
+  const w=world()
+  const c=call(w,{requester:AGENT,...task()}), mine=await admit(w,c)
+  await write(w,[{type:'connection',...head(c,mine),record:{v:1,id:AGENT.id,account:ACCOUNT,confirmedBy:ACCOUNT,
+    constellation:CONSTELLATION,door:'local',device:'none',label:'a',reportedName:'a',scopes:[],registryRevision:registry.revision,
+    grantRevision:1,limits,switches:{version:1,reasoning_start:'press',task_and_workflow_start:'press',
+      device_action:'press',own_note_save:'press',web_address:'press'},approved:null,lastUse:0,base:'active',
+    holds:[{kind:'pause',by:'connection',at:1}]}}])
+  w.d.set('access.stateOf',{state:'suspended',code:'paused'})
+  w.d.set('access.applying',{entries:[],changed:[AGENT.id]})
+  for(const entry of ['continue','pause'])
+    refused(await check(w,call(w,{requester:AGENT,entry,action:null,input:null,key:null,ask:null,operation:mine.operation})),
+      'paused',entry,'3')
+})
+
+test('no input makes the gate throw',async()=>{
+  for(const row of registryModule.toolRows) for(const field of Object.keys(row.input.properties)){
+    for(const value of [null,5,[],{}]) for(const requester of [OWNER,AGENT]){
+      const w=world(), input={[field]:value}, where=row.id+' '+field+' '+JSON.stringify(value)
+      const r=await check(w,call(w,{requester,action:row.id,input}))
+      if(!registry.validate(row,input).ok) assert.equal(r.ok,false,where)
+    }
+  }
+  for(const address of [null,5,[],{}]){
+    const w=world(), r=await check(w,call(w,{action:'web.read',input:{address}}))
+    refused(r,'invalid_input',JSON.stringify(address),'4')
+    assert.equal(r.at,'address')
+  }
+})
+
+test('a reference one revision behind is stale_revision before any card, for a task and for a request in words',async()=>{
+  const references=[{kind:'note',id:NOTE,revision:1}]
+  for(const [action,input,ask] of [['tasks.run',{machine:MACHINE,provider:'synthetic',goal:'Do it.',references},asks.dispatch],
+    ['luma.ask',{text:'hello',references},asks.words]]){
+    const w=world()
+    w.d.set('products.item',(view,{kind,id})=>({kind,id,revision:2,body:{text:'x'}}))
+    const r=await check(w,call(w,{requester:AGENT,action,input,ask}))
+    refused(r,'stale_revision',action,'5')
+    assert.equal(r.at,'references.0.revision')
+    assert.equal(w.d.calls('cards.card').length,0)
+    // One that names no revision takes the row's.
+    const bare=await check(w,call(w,{requester:AGENT,action,input:{...input,references:[{kind:'note',id:NOTE}]},ask}))
+    assert.equal(bare.ok,true,JSON.stringify(bare))
+    assert.equal(bare.raise.pinned.find(pin=>pin.kind==='note').revision,2)
+  }
+})
+
+test('the refusal of precheck passes on the field it names, and a card that cannot be made is found at 7',async()=>{
+  let w=world()
+  w.d.set('products.precheck',{ok:false,code:'invalid_input',place:null,candidates:[],at:'node'})
+  const r=await check(w,call(w,{requester:AGENT}))
+  refused(r,'invalid_input','precheck','5')
+  assert.equal(r.at,'node')
+  w=world()
+  w.d.set('routes.choose',{ok:false,code:'unsupported',reason:null})
+  refused(await check(w,call(w,{requester:AGENT,...task()})),'unsupported','no route','7')
+  w=world()
+  w.d.set('cards.card',{ok:false,code:'text_not_displayable'})
+  refused(await check(w,call(w,{requester:AGENT,...task()})),'text_not_displayable','no card','7')
+})
