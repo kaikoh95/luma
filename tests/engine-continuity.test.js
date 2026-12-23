@@ -354,3 +354,29 @@ test('between ends at the entry that applied the row, also where a refused call 
   await w.end('c_local')
   assert.deepEqual(between(w.view,'c_local',{id:'tombstone.c_local',at:null}),[])
 })
+
+test('with the fence a move suspends a local connection whose device is an earlier host, after a regrant on the host that is left',async t=>{
+  const w=await setup(t,{connections:[record('c_again','again',{device:OTHER})]})
+  const answer=w.access.change(w.view,{op:'regrant',id:'c_again',confirmed:{passport:true,owner:true}})
+  await w.write(answer.entries.map(entry=>({...head,...entry})))
+  assert.deepEqual([w.state('c_again'),w.view.connection('c_again').device],['active',OTHER])
+  await w.left('move',{fence:true})
+  assert.deepEqual([w.state('c_again'),...w.holds('c_again')],['suspended','suspension:machine'])
+})
+
+test('with the fence a move suspends a paired connection whose device is the machine that is left',async t=>{
+  const w=await setup(t,{connections:[record('c_oldpair','oldpair',{door:'paired',device:OLD})]})
+  await w.left('move',{fence:true})
+  assert.deepEqual([w.state('c_oldpair'),...w.holds('c_oldpair')],['suspended','suspension:machine'])
+})
+
+test('a connection of the machine that is made while removeMachine waits in the journal\'s queue is ended too',async t=>{
+  const w=await setup(t)
+  const made=w.write([{...head,type:'connection',record:record('c_late','late',{door:'paired',device:PHONE})}])
+  const removed=w.remove(PHONE)
+  await made
+  assert.ok((await removed).ended.includes('c_late'))
+  assert.equal(w.state('c_late'),'ended')
+  assert.equal(w.tombstones.has('c_late'),true)
+  assert.ok(w.ends.some(of=>of.connection==='c_late'))
+})

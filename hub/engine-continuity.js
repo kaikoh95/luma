@@ -68,7 +68,7 @@ function difference(before,over){
   return done
 }
 
-const names=(record,machine)=>(record.door==='local' && record.device===machine) || record.scopes.some(scope=>
+const names=(record,machine)=>record.door==='local' || record.device===machine || record.scopes.some(scope=>
   (Array.isArray(scope.targets) && scope.targets.includes(machine)) ||
   (Array.isArray(scope.providers) && scope.providers.some(of=>of.machine===machine)))
 
@@ -116,32 +116,34 @@ export async function leftBehind({journal,access,tombstones,head,as,fence,from,b
   },flushed)
 }
 
-// The tombstones, then the journal, then the portal. A portal that does not hear it is told by the next refresh.
-async function finish({journal,access,tombstones,portal,workspace,head},ids){
-  if(!ids.length) return
-  tombstones.add(ids)
-  await journal.transact(view=>{
-    const over=overlay(view)
+// The tombstones, then the journal, then the portal. pick reads inside the transaction, so that a connection whose
+// make waits in the queue is in the list. A portal that does not hear of an end is told by the next refresh.
+async function finish({journal,access,tombstones,portal,workspace,head},pick){
+  const ids=await journal.transact(view=>{
+    const ids=pick(view), over=overlay(view)
+    tombstones.add(ids)
     for(const id of ids) end(access,over,id)
-    return {entries:headed(head,over.entries)}
+    return {entries:headed(head,over.entries),value:ids}
   },flushed)
   for(const connection of ids){
     try{await portal?.end({workspace,connection})}catch{}
   }
+  return ids
 }
 
 export async function endConnection({id,...ports}){
-  const record=ports.journal.view.connection(id)
-  if(!record) return {ok:false,code:'not_connected'}
-  if(record.base!=='ended') await finish(ports,[id])
-  return {ok:true}
+  let known=true
+  await finish(ports,view=>{
+    const record=view.connection(id)
+    known=Boolean(record)
+    return record && record.base!=='ended'?[id]:[]
+  })
+  return known?{ok:true}:{ok:false,code:'not_connected'}
 }
 
 export async function removeMachine({machine,...ports}){
-  const ended=ports.journal.view.connections()
-    .filter(record=>record.device===machine && record.base!=='ended').map(record=>record.id)
-  await finish(ports,ended)
-  return {ended}
+  return {ended:await finish(ports,view=>view.connections()
+    .filter(record=>record.device===machine && record.base!=='ended').map(record=>record.id))}
 }
 
 // A tombstone may not be known yet on a host that was restored and has not read the record.
