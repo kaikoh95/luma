@@ -13,7 +13,7 @@ static class Coordinator {
             WorkingDirectory = root,
             UseShellExecute = false,
             CreateNoWindow = true,
-            ArgumentList = { "hub/server.js", "--open" }
+            ArgumentList = { "--disable-sigusr1", "hub/server.js", "--open" }
         };
         // The bundled coordinator uses its own modules and launch settings.
         launch.Environment.Remove("NODE_PATH");

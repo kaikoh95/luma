@@ -86,42 +86,46 @@ function opener(platform,env){
 }
 
 // A browser opener can expose its arguments in a process listing. Pass only a
-// short-lived, one-use local address. Never pass the dashboard token to a child.
+// short-lived local address. Never pass the dashboard code to a child. The address
+// answers alike until its time ends, not once: a program that read the arguments
+// and came first then has its code used a second time by the browser, which ends it.
 export async function openDashboard(url,{platform=process.platform,env=process.env,launch=spawn,timeout=15_000}={}){
-  const match=typeof url==='string' && /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/#token=[A-Za-z0-9_-]{32,128}$/.exec(url)
+  const match=typeof url==='string' && /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/#code=[A-Za-z0-9_-]{32,128}$/.exec(url)
   if(!match || Number(match[1])>65535) return false
   const command=opener(platform,env)
   if(!command) return false
   const [executable,...args]=command
   const path='/'+randomBytes(24).toString('hex')
   return new Promise(resolve=>{
-    let host,used=false,done=false
+    let host,used=false,closed=false
     const server=createServer((request,response)=>{
       response.setHeader('Cache-Control','no-store')
       response.setHeader('Referrer-Policy','no-referrer')
       response.setHeader('Connection','close')
       response.setHeader('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'")
       const site=request.headers['sec-fetch-site']
-      if(used || request.method!=='GET' || request.url!==path || request.headers.host!==host ||
+      if(request.method!=='GET' || request.url!==path || request.headers.host!==host ||
           request.headers.origin || (site && site!=='none')){
         response.writeHead(404).end()
         return
       }
       used=true
-      response.writeHead(302,{Location:url}).end(()=>finish(true))
+      response.writeHead(302,{Location:url}).end(()=>resolve(true))
     })
-    function finish(opened){
-      if(done) return
-      done=true
+    function close(){
+      if(closed) return
+      closed=true
       clearTimeout(timer)
       server.close()
       server.closeAllConnections()
-      resolve(opened)
+      resolve(used)
     }
-    const timer=setTimeout(()=>finish(false),timeout)
-    server.on('error',()=>finish(false))
+    // An opener that fails after the browser has come leaves the address its time.
+    const failed=()=>{if(!used) close()}
+    const timer=setTimeout(close,timeout)
+    server.on('error',close)
     server.listen(0,'127.0.0.1',()=>{
-      if(done) return
+      if(closed) return
       host='127.0.0.1:'+server.address().port
       const desktop={}
       for(const key of ['PATH','HOME','USER','LANG','DISPLAY','WAYLAND_DISPLAY','XAUTHORITY','DBUS_SESSION_BUS_ADDRESS',
@@ -133,9 +137,9 @@ export async function openDashboard(url,{platform=process.platform,env=process.e
         const child=launch(executable,[...args,'http://'+host+path],{
           env:desktop,shell:false,stdio:'ignore',windowsHide:true,detached:true
         })
-        child.once('error',()=>finish(false))
+        child.once('error',failed)
         child.unref()
-      }catch{finish(false)}
+      }catch{close()}
     })
   })
 }
@@ -277,9 +281,8 @@ export async function launchCoordinator({dir,port=9043,start,open=openDashboard,
     if(e.code==='EADDRINUSE') return {status:await requestOpen(dir,timeout)}
     throw e
   }
-  const url='http://127.0.0.1:'+app.port+'/#token='+app.token
   let opening
-  const show=()=>opening??=Promise.resolve().then(()=>open(url)).catch(()=>false).finally(()=>{opening=null})
+  const show=()=>opening??=Promise.resolve().then(()=>open('http://127.0.0.1:'+app.port+'/#code='+app.code())).catch(()=>false).finally(()=>{opening=null})
   let stop
   try {stop=listenForOpen(dir,show)}catch{}
   const close=()=>{stop?.();app.close()}

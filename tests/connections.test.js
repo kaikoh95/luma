@@ -977,32 +977,70 @@ test('a revocation that is not in the journal yet counts already', async () => {
   await w.journal.close()
 })
 
-test('the setting revocation.<id> holds the time of the row, and true where it has none', async () => {
+test('the setting revocation.<id> holds {at, seq}: the time of the row or null, and the seq of the newest activity row when it was applied, or 0, written by applying and by change', async () => {
   const w=world()
   const rows=[{id:'rev_time',at:1790000000000},{id:'rev_zero',at:0},{id:'rev_left_out'},{id:'rev_null',at:null}]
-  const values=[1790000000000,0,true,true]
+  const times=[1790000000000,0,null,null]
   const written=()=>rows.map(row=>w.view.setting('revocation.'+row.id))
+  const values=seq=>times.map(at=>({at,seq}))
+  // Asked once for each call that writes a setting, and by no reader of the state.
+  let asked=0
+  const counted=view=>({...view,activity:()=>{ asked++; return view.activity() }})
+  const act=()=>w.write([{type:'activity',kind:'refused',run:null,
+    row:{connection:'conn_a',action:'none',target:'none',state:'blocked',receipt:'none',route:'direct',
+      count:1,address:null}}])
   await w.make('conn_a','atlas')
   await w.make('conn_b','basil')
-  // applying writes it.
+  // applying writes it, with 0 while there is no activity.
   for(const row of rows) w.authority.revoke({...row,connection:'conn_a',to:'paused',reason:'owner'})
-  await w.call(at=>w.access.applying(at))
-  assert.deepEqual(written(),values)
-  // A row whose setting stands is not applied again, whatever the setting holds.
+  w.access.stateOf(counted(w.view),'conn_a')
+  w.access.rights(counted(w.view),agent('conn_a'))
+  w.access.union(counted(w.view),'conn_a')
+  assert.equal(asked,0)
+  await w.call(at=>w.access.applying(counted(at)))
+  assert.equal(asked,1)
+  assert.deepEqual(written(),values(0))
+  // A row whose setting stands is not applied again, and nothing is asked for it.
   await w.change({op:'resume',id:'conn_a',by:'owner',confirmed})
-  assert.deepEqual(w.access.applying(w.view),{entries:[],changed:[]})
+  assert.deepEqual(w.access.applying(counted(w.view)),{entries:[],changed:[]})
+  assert.equal(asked,1)
   assert.equal(state(w,'conn_a').state,'active')
-  // change writes it too, for rows that applying has not met.
+  // change writes it too, with the seq of the newest activity row.
+  await act()
+  await act()
+  const newest=w.view.activity().at(-1).seq
+  assert.ok(newest>0)
   for(const row of rows){
     row.id+='_changed'
     w.authority.revoke({...row,connection:'conn_b',to:'paused',reason:'owner'})
   }
-  await w.change({op:'pause',id:'conn_b',by:'declines'})
-  assert.deepEqual(written(),values)
+  await w.call(at=>w.access.change(counted(at),{op:'pause',id:'conn_b',by:'declines',reason:null,confirmed:null,record:null}))
+  assert.equal(asked,2)
+  assert.deepEqual(written(),values(newest))
   await w.change({op:'resume',id:'conn_b',by:'owner',confirmed})
   await w.change({op:'resume',id:'conn_b',by:'connection'})
   assert.deepEqual(w.access.applying(w.view),{entries:[],changed:[]})
   assert.equal(state(w,'conn_b').state,'active')
+  await w.journal.close()
+})
+
+test('while a restore hold stands, a resume by owner, declines or connection is refused with restored and changes nothing, one by sign-out lifts its own hold alone, and after regrant the earlier pause stands', async () => {
+  const w=world()
+  await w.make('conn_a','atlas')
+  for(const [op,by] of [['pause','owner'],['pause','declines'],['pause','connection'],['suspend','sign-out'],
+    ['restore','backup']]) await w.change({op,id:'conn_a',by})
+  const before=holds(w,'conn_a')
+  for(const by of ['owner','declines','connection']) for(const given of [confirmed,null]){
+    const answer=await w.change({op:'resume',id:'conn_a',by,confirmed:given})
+    assert.deepEqual([answer.ok,answer.code,answer.entries],[false,'restored',[]],by)
+    assert.deepEqual(holds(w,'conn_a'),before,by)
+  }
+  assert.equal((await w.change({op:'resume',id:'conn_a',by:'sign-out',confirmed})).ok,true)
+  assert.deepEqual(holds(w,'conn_a'),before.filter(hold=>hold!=='suspension:sign-out'))
+  assert.deepEqual(state(w,'conn_a'),{state:'restored',code:'restored'})
+  await w.change({op:'regrant',id:'conn_a',confirmed})
+  assert.deepEqual(holds(w,'conn_a'),['pause:connection','pause:declines','pause:owner'])
+  assert.deepEqual(state(w,'conn_a'),{state:'paused',code:'paused'})
   await w.journal.close()
 })
 
