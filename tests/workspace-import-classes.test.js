@@ -221,3 +221,43 @@ test('the source has the same hashes after the run', async t => {
   notes.change({rows})
   assert.deepEqual(await hashes(from), before)
 })
+
+// A made-up importer of some fields of the key profile, which stays in kept.
+const madeUp = (name, parts, more={}) => ({name, keys:[], folders:[], parts, write:null, change:null,
+  read:async () => ({rows:[], files:[], unresolved:[]}), ...more})
+
+test('an importer with parts gives the named fields of a kept key in data. A field that two importers name, and a part of a key that another names in keys, fail with class_taken', async t => {
+  const {from, data}=await folder(t)
+  data.profile={name:'Made-up person', madeUpModel:'made-up', madeUpFlag:true}
+  await writeFile(join(from, 'luma.json'), JSON.stringify(data))
+  const fields=['madeUpModel','madeUpGone']
+  const one=madeUp('one', {profile:fields}, {
+    read:async ({data}) => ({rows:[{table:'texts', id:'text_made_up', revision:1,
+      text:JSON.stringify(Object.fromEntries(fields.map(field=>[field, data.profile[field]])))}], files:[], unresolved:[]}),
+    write:({rows}) => ({data:{profile:JSON.parse(rows[0].text)}, files:[], unresolved:[]})})
+  const two=madeUp('two', {profile:['madeUpFlag']})
+  const {rows, unresolved}=await readToday({dir:from, ...to, importers:[notes, one, two]})
+  assert.deepEqual(one.write({rows:rows.filter(row=>row.id==='text_made_up')}).data, {profile:{madeUpModel:'made-up'}})
+  assert.ok(kept.keys.profile)
+  assert.equal(places(unresolved).some(place=>place.startsWith('profile')), false)
+
+  const taken = list => assert.rejects(readToday({dir:from, importers:list}), {message:'class_taken'})
+  await taken([one, madeUp('two', {profile:['madeUpGone']})])
+  const whole=madeUp('whole', undefined, {keys:['profile']})
+  await taken([one, whole])
+  await taken([whole, one])
+})
+
+test('writeToday carries parts and asis of each importer in its answer', () => {
+  const given=[]
+  const writes = asis => input => { given.push(input); return {data:{}, files:[], unresolved:[], asis} }
+  const list=[notes,
+    madeUp('one', {profile:['madeUpModel']}, {write:writes(['madeUpKey'])}),
+    madeUp('two', {profile:['madeUpFlag']}, {write:writes(undefined)}),
+    madeUp('three', undefined, {write:writes(['otherKey'])})]
+  const answer=writeToday({rows:[], importers:list})
+  assert.deepEqual(answer, {rows:[], unresolved:[], parts:{profile:['madeUpModel','madeUpFlag']},
+    asis:['madeUpKey','otherKey']})
+  assert.deepEqual(given, Array(3).fill({rows:[], files:[]}))
+  assert.deepEqual(writeToday({rows:[]}), {rows:[], unresolved:[], parts:{}, asis:[]})
+})
