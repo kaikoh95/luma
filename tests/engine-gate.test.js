@@ -8,6 +8,7 @@ import * as codec from '../hub/connector-mcp.js'
 import * as launcher from '../hub/luma-mcp.js'
 import * as channels from '../hub/connector-channel.js'
 import {createCards} from '../hub/engine-cards.js'
+import {createRoutes} from '../hub/engine-routes.js'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
@@ -1936,4 +1937,27 @@ test('web.read as a step with review \'address\' raises one card with the whole 
   for(const review of [false,true]) assert.equal((await read(review)).r.needs,'none','web.read '+review)
   for(const review of [true,'address']) for(const [action,input] of [['notes.search',{text:'x'}],['universe.search',{text:'x'}],
     ['files.list',{chat:'chat_1'}]]) assert.equal((await read(review,action,input)).r.needs,'none',action+' '+review)
+})
+
+test('a card that is made again shows the effort and the mode of the level that chose its route',async()=>{
+  const route={id:'route-level',provider:'synthetic',connection:'provider-connection',type:'cli',host:MACHINE,
+    model:'synthetic-model',effort:'low',holds:['reasoning-only','machine-run'],permissions:['default'],
+    takes:{images:false,audio:false,tools:true,schema:true},context:100000,price:'unpriced',cap:'bounded',bridge:false,
+    relaysPrompts:true,reportedMode:null,revision:'r1',seenAt:0,found:'yes',ready:'yes',allowed:'yes',available:'yes',
+    reason:null}
+  const w=world(), cards=createCards({registry,limits}), routes=createRoutes()
+  w.d.set('cards.card',(view,spec)=>cards.card(view,spec))
+  w.d.set('routes.choose',request=>routes.choose(request))
+  w.d.set('routes.changed',(list,held)=>routes.changed(list,held))
+  w.d.set('catalogue.routes',()=>[route])
+  await write(w,[{type:'setting',epoch:1,workspace:WORKSPACE,account:ACCOUNT,requester:ref(OWNER),run:null,step:null,
+    operation:null,name:'route.feature.luma.ask',
+    value:{machine:MACHINE,provider:'synthetic',model:null,effort:'high',mode:null}}])
+  const c=call(w,{requester:AGENT,action:'luma.ask',input:{text:'hello'},ask:asks.words})
+  const r=await admit(w,c,{kind:'turn'})
+  assert.deepEqual([r.raise.card.effort,r.raise.card.mode],['high','reasoning-only'])
+  const card=await raise(w,c,r)
+  const next=await check(w,press(w,card,{run:c.run}))
+  assert.equal(next.ok,true,JSON.stringify(next))
+  assert.deepEqual([next.raise.card.effort,next.raise.card.mode],['high','reasoning-only'])
 })
