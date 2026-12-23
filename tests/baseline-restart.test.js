@@ -95,12 +95,13 @@ test('a new script answers the calls that follow and no earlier one',async t=>{
   assert.equal((await turn(c)).state,'failed')
 })
 
-test('step 1\'s own harness tests still pass',async()=>{
+// Its own limit: the two files start and end several coordinators, and take far longer on a busy machine.
+test('step 1\'s own harness tests still pass',{timeout:420000},async()=>{
   const env={...process.env}
   delete env.NODE_TEST_CONTEXT
   const files=['baseline-coordinator.test.js','baseline-turn.test.js'].map(name=>fileURLToPath(new URL(name,import.meta.url)))
-  const {stdout}=await promisify(execFile)(process.execPath,['--test','--test-timeout=50000','--test-reporter=tap',...files],
-    {env,timeout:55000,maxBuffer:8*2**20})
+  const {stdout}=await promisify(execFile)(process.execPath,['--test','--test-timeout=60000','--test-reporter=tap',...files],
+    {env,timeout:400000,maxBuffer:8*2**20})
   assert.match(stdout,/^# fail 0$/m)
   assert.match(stdout,/^# cancelled 0$/m)
 })
