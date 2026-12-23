@@ -187,7 +187,7 @@
   },
   {
    "name": "journal-gate",
-   "limit": "Luma-v1/05-Storage.md:24: the exit check does not read flush.json, so it judges neither the 50 ms allowance for a greeting's two flushed writes nor the choice of the journal's container, whose crash-point tests are in step 4; Windows is not measured."
+   "limit": "Luma-v1/05-Storage.md:24: the exit check takes the time of a flush from flush.json for its simulated store and judges neither the 50 ms allowance for a greeting's two flushed writes nor the choice of the journal's container, whose crash-point tests are in step 4; Windows is not measured."
   },
   {
    "name": "capability-and-crash-gates",
