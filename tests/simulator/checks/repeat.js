@@ -310,7 +310,6 @@ export const checks={}
     const reconciled=await w.contract.reconcile({channel,requester:w.stamp(channel).requester,
       input:{operation},signal:new AbortController().signal})
     const settled=await until(w,read)
-    // RED until D2 of s2-engine-known.md is mended: the engine writes the step of a kept report as done.
     assert.equal(settled.state,'reported')
     assert.equal(link.sent('lookup'),2)
     assert.equal(link.sent('launch'),1)
@@ -791,8 +790,7 @@ export const checks={}
     collect({check:'revoked-while-queued',results})
 
     // The control of the bridge refusal, last so that the eleven points are judged first: without the end the same call
-    // must be served. RED on known faults A2 and C9 (the bridge call opens a run of its own at 'admit', so the gate
-    // finds no live run and answers not_connected). Until they are mended the refusal above proves nothing by itself.
+    // must be served. Without this the refusal above would prove nothing.
     {
       const control=await setup(createWorld,bridging)
       const waiting=await control.start('tasks.run',task(control))
@@ -1028,7 +1026,6 @@ export const checks={}
     }
 
     // ---- unpriced, local and stopped calls never satisfy a money ceiling, and a stopped one counts at its bound
-    // Last, because the bound of a stopped call is known fault D16.
     {
       const {built,world,agent}=await open({slow:{2:30000}})
       const actor='connection:'+built.connections[0].id, atlas=agent('atlas')
