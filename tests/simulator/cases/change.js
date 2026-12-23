@@ -213,9 +213,8 @@ async function open(name,requester,clock){
   const world=await createWorld({fixture:given,...clock==='real'?{clock:realClock()}:{}})
   const deps={contract:world.contract,stamp:world.stamp,toolCall:world.toolCall,clock:world.clock,faults:given.faults}
   const owner=(SURFACES[requester]??app)(deps)
-  const who=requester!=='agent'?owner:agent({...deps,label:given.connections[0].label,ownerPress:owner,
-    // a local channel is a hub (Contract W, line 1)
-    channel:{deviceClass:'hub'}},{codec,launcher,channel})
+  const who=requester!=='agent'?owner
+    :agent({...deps,label:given.connections[0].label,ownerPress:owner},{codec,launcher,channel})
   return {world,given,who,owner}
 }
 
