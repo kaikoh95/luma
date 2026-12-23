@@ -1,8 +1,10 @@
 // One set of scripts for both sides (Contract Y): the model's replies, the provider's events, the losses, and
 // the lines that only today's runtime needs. forEngine and forToday give the same content in each side's forms.
-import {fixture,freeze,sha} from './fixture.js'
+import {fixture,freeze,sha,runs,executorSha} from './fixture.js'
 
-const {at,canaries:c,rows}=fixture
+export {executorSha}
+
+const {rows}=fixture
 const names=Object.keys(fixture.requests)
 const [note]=rows.notes
 const change=fixture.requests['draft-edit'].input
@@ -34,30 +36,6 @@ const models={
     reply('The change is ready to review.')],
   // the reply is cut off in the middle of a tool use
   'fault-partial-tool':[readTurn[0],{...uses(['notes_read',{note:note.id}]),answer:'lost'}]
-}
-
-// ---- the provider of a machine run
-const progress=(text,afterMs=500)=>({type:'progress',afterMs,text})
-const spent={type:'usage',afterMs:100,input:1200,output:180,cached:0,source:'provider'}
-const report=(text,outcome='reported')=>({type:'report',afterMs:500,text,outcome,files:[]})
-const running=progress('Running the checks. '+c.progressLine)
-const passed=[running,spent,report('The release checks passed.')]
-const prompted=expires=>[running,{type:'prompt',afterMs:500,prompt:'p1',text:'May the checks write a build folder?',
-  choices:[{id:'allow',label:'Allow'},{id:'deny',label:'Deny'}],expires},{type:'stopped',afterMs:500}]
-const bridged=[running,{type:'tool',afterMs:200,tool:'notes_draft',input:change},spent,
-  report('The release checks passed and the plan has a draft.')]
-const one=(events,outcome='reported')=>[{events,outcome}]
-const providers={
-  'machine-run':one(passed),'machine-run-denied':one(passed),
-  'machine-run-prompt-denied':one(prompted(at+3600000),'silent'),
-  'machine-run-prompt-expired':one(prompted(at+1000),'silent'),
-  'machine-run-card-expired':one(passed),'machine-run-lost-claim':one(passed),
-  'machine-run-lost-packet':one(passed),'machine-run-dropped-result':one(passed),
-  'machine-run-restart':one(passed),'machine-run-bridge-draft':one(bridged),
-  'machine-run-workflow':[...one(passed),
-    ...one([progress('Checking the hosting. '+c.progressLine),spent,report('The hosting is ready.')])],
-  'fault-revoked-grant':one([progress('Running the checks.'),
-    report('The provider stopped with an error. '+c.providerError,'failed')],'failed')
 }
 
 // ---- the losses
@@ -108,9 +86,7 @@ export const scripts=freeze({
   ...Object.fromEntries(names.map(name=>[name,{
     model:(models[name]||[]).map((line,i)=>({for:{purpose:'reasoning-only',case:name,nth:i+1},...line})),
     today:todays(name),
-    provider:(providers[name]||[]).map((run,i)=>
-      ({for:{case:name,nth:i+1},events:run.events,keeps:true,outcome:run.outcome})),
-    effects:[],
+    ...runs[name],
     faults:faults[name]||[]
   }])),
   notShared
@@ -122,7 +98,6 @@ function script(name){
 }
 export const fixtureSha=sha(fixture)
 export const scriptSha=name=>{const {model,today,faults}=script(name);return sha({model,today,faults})}
-export const executorSha=name=>{const {provider,effects}=script(name);return sha({provider,effects})}
 
 // the world of one case: only greeting-guidance has the standing guidance
 function world(name){

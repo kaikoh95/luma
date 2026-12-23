@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import test from 'node:test'
 import {workflowPlan} from '../web/workflow-plan.js'
-import {fixture,canonical,sha} from './simulator/fixture.js'
+import {fixture,canonical,sha,executorSha as fromFixture} from './simulator/fixture.js'
 import {scripts,forToday,forEngine,fixtureSha,scriptSha,executorSha} from './simulator/fixture-scripts.js'
 import {problems} from './simulator/outcome.js'
 
@@ -376,6 +376,14 @@ test('each hash changes with its own part and with no other',()=>{
   assert.equal(parts(provider).script,before.script)
   assert.notEqual(parts(provider).executor,before.executor)
   assert.ok(Object.isFrozen(fixture.rows.notes[0].body) && Object.isFrozen(scripts['machine-run'].provider[0]))
+})
+
+// Contract G: today's machine side takes the hash from the fixture file
+test('the fixture file gives the executor hash of each case too',()=>{
+  for(const name of names) assert.equal(fromFixture(name),executorSha(name),name)
+  assert.equal(fromFixture('machine-run'),
+    sha({provider:scripts['machine-run'].provider,effects:scripts['machine-run'].effects}))
+  assert.throws(()=>fromFixture('other'))
 })
 
 const losslessFor={app:'owner',portal:'owner',agent:'agent'}

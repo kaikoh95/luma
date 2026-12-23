@@ -264,3 +264,39 @@ export const fixture=freeze({
   rows:{notes,drafts:[],media,universes,automations,chats,files,schedules,goals},
   later,connections,pages,canaries,requests
 })
+
+// ---- the provider of a machine run
+const progress=(text,afterMs=500)=>({type:'progress',afterMs,text})
+const spent={type:'usage',afterMs:100,input:1200,output:180,cached:0,source:'provider'}
+const report=(text,outcome='reported')=>({type:'report',afterMs:500,text,outcome,files:[]})
+const running=progress('Running the checks. '+c.progressLine)
+const passed=[running,spent,report('The release checks passed.')]
+const prompted=expires=>[running,{type:'prompt',afterMs:500,prompt:'p1',text:'May the checks write a build folder?',
+  choices:[{id:'allow',label:'Allow'},{id:'deny',label:'Deny'}],expires},{type:'stopped',afterMs:500}]
+const bridged=[running,{type:'tool',afterMs:200,tool:'notes_draft',input:change},spent,
+  report('The release checks passed and the plan has a draft.')]
+const one=(events,outcome='reported')=>[{events,outcome}]
+const providers={
+  'machine-run':one(passed),'machine-run-denied':one(passed),
+  'machine-run-prompt-denied':one(prompted(at+3600000),'silent'),
+  'machine-run-prompt-expired':one(prompted(at+1000),'silent'),
+  'machine-run-card-expired':one(passed),'machine-run-lost-claim':one(passed),
+  'machine-run-lost-packet':one(passed),'machine-run-dropped-result':one(passed),
+  'machine-run-restart':one(passed),'machine-run-bridge-draft':one(bridged),
+  'machine-run-workflow':[...one(passed),
+    ...one([progress('Checking the hosting. '+c.progressLine),spent,report('The hosting is ready.')])],
+  'fault-revoked-grant':one([progress('Running the checks.'),
+    report('The provider stopped with an error. '+c.providerError,'failed')],'failed')
+}
+
+// The provider's lines and effects of each case. They stand here because today's machine side takes their hash
+// from this file (Contract G), and fixture-scripts.js puts them into its scripts
+export const runs=freeze(Object.fromEntries(Object.keys(requests).map(name=>[name,{
+  provider:(providers[name]||[]).map((run,i)=>
+    ({for:{case:name,nth:i+1},events:run.events,keeps:true,outcome:run.outcome})),
+  effects:[]
+}])))
+export function executorSha(name){
+  if(!Object.hasOwn(runs,name)) throw new RangeError('No case has the name '+name+'.')
+  return sha(runs[name])
+}
