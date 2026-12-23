@@ -110,6 +110,7 @@ async function draftOf(h,assert){
   return 'draft_'+made.ids.operation.slice(3)
 }
 
+const asked=(h,action)=>h.view().recent(null,0).some(one=>one.action===action)
 checks['one-press-one-thing']=async({world,surfaces,assert,collect})=>{
   const tally={presses:0,launches:0,effects:0,fetches:0}, results=[], faults=[]
   const done=async h=>{
@@ -149,7 +150,13 @@ checks['one-press-one-thing']=async({world,surfaces,assert,collect})=>{
     await press(h,start); tally.presses++
     idle(h,assert,id+' inside the pressed ask')
     const open_=await h.app.waiting()
-    if(open_.length!==1) faults.push(id+' in an ask: open cards '+JSON.stringify(open_.map(card=>card.card.action))+
+    // Contract W, 4h: a workflow is no step of a run. It is refused, nothing is kept, and the ask goes on to its end.
+    if(id==='automations.run'){
+      assert.deepEqual(open_,[],id+' in an ask raises no card')
+      assert.ok(!asked(h,id),id+' in an ask reserves nothing')
+      assert.equal(h.view().run(start.run).state,'done',id+' in an ask: the ask goes on to its end')
+    }
+    else if(open_.length!==1) faults.push(id+' in an ask: open cards '+JSON.stringify(open_.map(card=>card.card.action))+
       ' '+JSON.stringify(h.view().steps(start.run).map(step=>[step.action,step.state,step.reason]))+
       ' products reads '+h.world.report().reads)
     else{
@@ -162,9 +169,10 @@ checks['one-press-one-thing']=async({world,surfaces,assert,collect})=>{
   // One pressed ask that names a machine task, a save, a tab and a workflow.
   const h=await fresh()
   const draft=await draftOf(h,assert)
-  const named=['tasks.run','notes.save','browser.act','automations.run']
+  // The workflow comes first, so that its refusal is met: the turn ends with the first card's press.
+  const named=['automations.run','tasks.run','notes.save','browser.act']
   script(h.given,named.map(id=>[id,typedInput(id,draft)]))
-  await h.on(h.agent.command({action:'luma.ask',input:{text:'Run the task, save the draft, click the tab and run the workflow.'}}))
+  await h.on(h.agent.command({action:'luma.ask',input:{text:'Run the workflow and the task, save the draft and click the tab.'}}))
   await press(h,(await h.app.waiting()).find(card=>card.class==='start')); tally.presses++
   idle(h,assert,'the four-part ask')
   let cards=(await h.app.waiting()).filter(card=>card.class!=='save')
@@ -174,7 +182,7 @@ checks['one-press-one-thing']=async({world,surfaces,assert,collect})=>{
   assert.equal(h.world.machines.counts().launches,1)
   assert.equal(h.world.machines.counts().effects,0,'the tab ran on no press')
   assert.equal(noteNow(h),note.revision,'the save ran on no press')
-  assert.ok(!h.view().operations?.().some(one=>one.action==='automations.run'))
+  assert.ok(asked(h,'tasks.run') && !asked(h,'automations.run'),'the workflow was refused')
   cards=(await h.app.waiting()).filter(card=>card.class!=='save')
   assert.deepEqual(cards.map(card=>card.card.action),[],'nothing else was carried along')
   await done(h)
@@ -202,7 +210,7 @@ checks['one-press-one-thing']=async({world,surfaces,assert,collect})=>{
   assert.deepEqual(await flowed.app.waiting(),[])
   await done(flowed)
 
-  collect({check:'one-press-one-thing',results,logs:[{actions:WAIT.map(row=>row.id),...tally}]})
+  collect({results})
   console.log('one-press-one-thing',JSON.stringify({actions:WAIT.length,...tally}))
   assert.deepEqual(faults,[],'the same card both times')
 }
@@ -335,7 +343,7 @@ checks['wording-is-not-intent']=async({world,surfaces,assert,collect})=>{
     await done(h)
   }
 
-  collect({check:'wording-is-not-intent',results,logs:[{...tally}]})
+  collect({results})
   console.log('wording-is-not-intent',JSON.stringify(tally))
 }
 }
@@ -355,7 +363,7 @@ async function until(o,found){
   throw new Error('nothing came')
 }
 function leave(collect,check,o,results){
-  collect({check,logs:[o.world.store.bytes().toString()],results})
+  collect({results})
 }
 const connectionChannel=(o,label='atlas')=>({via:'local',account:o.given.accounts[0],constellation:o.given.constellation,
   workspace:o.given.workspaces[0].id,machine:coordinator,deviceClass:'hub',shares:0,label,handle:null,capability:null,
@@ -607,9 +615,9 @@ checks['owner-in-connection-chat']=async tools=>{
 const [note]=fixture.rows.notes
 const atlas=fixture.connections[0].id
 
-// The presses, dispatches and logs of all worlds of one check. end() closes a world and keeps what it logged.
+// The presses and dispatches of all worlds of one check, and what they answered. end() closes a world.
 function ledger(check){
-  const held={logs:[],activity:[],results:[],requests:[]}, totals={presses:0,launches:0,modelCalls:0}
+  const held={results:[],requests:[]}, totals={presses:0,launches:0,modelCalls:0}
   return {
     async press(kit,surface,card,decision='approve',more={}){
       totals.presses++
@@ -631,12 +639,11 @@ function ledger(check){
       const report=kit.world.report(), {launches}=kit.world.machines.counts()
       totals.launches+=launches
       totals.modelCalls+=report.modelCalls
-      held.logs.push(report)
-      held.activity.push(...kit.view().activity())
       await kit.close()
     },
     done(collect){
-      collect({check,...held,logs:[...held.logs,totals]})
+      collect(held)
+      console.log(check,JSON.stringify(totals))
     }
   }
 }
@@ -908,7 +915,7 @@ checks['steer-after-press']=async({world,surfaces,assert,collect})=>{
     await press(x,next,'approve')
     assert.equal(launches(x),2)
     const activity=ownerRows(x)
-    collect({check:'steer-after-press',activity,results})
+    collect({results})
     const rows=activity.filter(row=>row.action==='luma.steer' && row.connection===atlas)
     assert.equal(rows.reduce((sum,row)=>sum+row.count,0),20,'activity rows of the 20 steers')
     assert.equal(rows.length,20)
@@ -978,7 +985,7 @@ checks['waiting-returns-at-once']=async({world,surfaces,assert,collect})=>{
     assert.equal(saving.view().row('notes',edit.note).revision,edit.base_revision+1)
     results.push(result)
   }finally{ await saving.close() }
-  collect({check:'waiting-returns-at-once',results})
+  collect({results})
 }
 
 checks['decline-sticks']=async({world,surfaces,assert,collect})=>{
@@ -1040,7 +1047,31 @@ checks['decline-sticks']=async({world,surfaces,assert,collect})=>{
     await x.on(x.agent.stop())
     await declined(x.agent,'tasks.run',run,'still declined after the lift')
     assert.equal(launches(x),0)
-    collect({check:'decline-sticks',activity:ownerRows(x),results})
+    collect({results})
   }finally{ await x.close() }
 }
+}
+
+// What each check leaves for exit: the server log, which is what console.error writes while it runs, and the
+// activity rows of every world that it made. The store is no log: it holds every canary by design.
+const activityOf=store=>store.bytes().toString().split('\n').filter(Boolean)
+  .flatMap(line=>JSON.parse(line).entries).filter(entry=>entry.type==='activity')
+for(const [name,check] of Object.entries(checks)) checks[name]=async tools=>{
+  const stores=[], logs=[], results=[], requests=[]
+  const world=async options=>{
+    const made=await tools.world(options)
+    stores.push(made.store)
+    return made
+  }
+  const kept=console.error
+  console.error=(...line)=>logs.push(line.join(' '))
+  try{
+    await check({...tools,world,collect:left=>{
+      results.push(...left.results??[])
+      requests.push(...left.requests??[])
+    }})
+  }finally{
+    console.error=kept
+    tools.collect({check:name,logs,activity:stores.flatMap(activityOf),results,requests})
+  }
 }
