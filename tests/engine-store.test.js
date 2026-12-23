@@ -26,6 +26,8 @@ const at=(file,extra={})=>openStore({file,...synthetic,...extra})
 const entry=(seq,extra={})=>({v:1,seq,at:seq,type:'event',name:'synthetic',value:seq,...extra})
 const note=(id,value={})=>({table:'notes',id,value:{id,...value}})
 const bytes=file=>[file,file+'-wal'].map(path=>existsSync(path)?readFileSync(path):null)
+// Said as a yes or no: a diff of two whole files takes minutes to build.
+const same=(left,right,what)=>assert.ok(left.equals(right),what)
 const read=store=>{ const opened=store.open(); store.close(); return opened }
 
 // A child over the file. until(line) resolves with all its lines so far, kill() ends it and answers every line.
@@ -129,8 +131,8 @@ test('a flipped bit, a wrong key, a newer format and a file moved from another s
   const refused=(file,code,extra={})=>{
     const before=bytes(file)
     assert.throws(()=>at(file,extra).open(),{message:code})
-    assert.deepEqual(bytes(file)[0],before[0],code+': the file')
-    if(before[1]?.length) assert.deepEqual(bytes(file)[1],before[1],code+': the -wal')
+    same(bytes(file)[0],before[0],code+': the file')
+    if(before[1]?.length) same(bytes(file)[1],before[1],code+': the -wal')
   }
 
   for(const table of ['log','item','meta']){
@@ -159,14 +161,22 @@ test('a flipped bit, a wrong key, a newer format and a file moved from another s
   const moved=await filled(), other=await filled({id:'11111111-1111-4111-8111-111111111111'})
   copyFileSync(other,moved)
   refused(moved,'store_key')
+})
 
-  // A killed process left its -wal. A handle that closes would fold it into the file.
-  const killed=fresh(), child=start(killed,'rows',20)
+test('a wrong key on a store whose process was killed leaves the file and its -wal as they were, and the right key then opens it with nothing lost',async()=>{
+  const file=fresh(), child=start(file,'rows',20)
   await child.until('written')
   await child.kill()
-  assert.ok(statSync(killed+'-wal').size>0)
-  refused(killed,'store_key',{key:randomBytes(32)})
-  assert.equal(read(at(killed)).entries.length,20)
+  const before=bytes(file)
+  assert.ok(before[1].length>0)
+  assert.throws(()=>at(file,{key:randomBytes(32)}).open(),{message:'store_key'})
+  const [main,wal]=bytes(file)
+  same(main,before[0],'the file')
+  assert.ok(wal,'the -wal stands')
+  same(wal,before[1],'the -wal')
+  const {entries,tables}=read(at(file))
+  assert.equal(entries.length,20)
+  assert.equal(tables.notes.size,20)
 })
 
 test('a planted word is in neither file',async()=>{
@@ -218,7 +228,7 @@ test('a store of 3,000 rows whose process was killed and whose -wal is taken awa
   unlinkSync(file+'-wal')
   const before=readFileSync(file)
   assert.throws(()=>at(file).open(),{message:'store_missing'})
-  assert.deepEqual(readFileSync(file),before)
+  same(readFileSync(file),before,'the file')
   assert.ok(!existsSync(file+'-wal'),'judged before SQLite touches the file')
 
   const store=at(kept)
