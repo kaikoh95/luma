@@ -457,3 +457,19 @@ test('a finished draft\'s open Save card does not hide the handoff that a later 
     assert.deepEqual(shown.data.map(item=>item.value),candidates?[{title:'pick'}]:[],cls);
   }
 });
+
+test('a workflow\'s result lists the drafts that its steps staged, a bridge call\'s too',()=>{
+  const bridged=id('op','e');
+  const own=receipt({action:'tasks.run',evidence:{kind:'report',ref:id('text','r'),sha:'sha256:r'}});
+  const view=plainView({
+    operations:{[OP]:operation({action:'automations.run'}),[DRAFTING]:operation({operation:DRAFTING,origin:'step',step:1}),[bridged]:operation({operation:bridged,origin:'bridge',step:2})},
+    runs:{[RUN]:run({kind:'workflow',operations:[OP,DRAFTING,bridged]})},
+    steps:{[RUN]:[step({action:'tasks.run',receipt:own})]},
+    receipts:{[RUN]:[own]},
+    drafts:{[`draft_${DRAFTING.slice(3)}`]:draftBody({draft:`draft_${DRAFTING.slice(3)}`,operation:DRAFTING}),[`draft_${bridged.slice(3)}`]:draftBody({draft:`draft_${bridged.slice(3)}`,operation:bridged})},
+    texts:Object.fromEntries([textRow(id('text','r'),'report',provider)])
+  });
+  const shown=resultOf(view,OP,{});
+  assert.deepEqual(shown.data.map(item=>item.kind),['report','draft','draft']);
+  assert.deepEqual(shown.data.slice(1).map(item=>item.source.id),[`draft_${DRAFTING.slice(3)}`,`draft_${bridged.slice(3)}`]);
+});

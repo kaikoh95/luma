@@ -334,7 +334,7 @@ export function resultOf(view,operation,{includeText=true}={}){
   const waiting=open && {for:open.class,handoff:open.id,target:open.target?{kind:open.target.kind,id:open.target.id}:null,expires:open.expires,link:`luma:/run/${open.run}`};
 
   // The operations whose drafts this result shows.
-  const staging=single || !['luma.ask','tasks.run'].includes(op.action)?[operation]:run.operations;
+  const staging=single || !['luma.ask','tasks.run','automations.run'].includes(op.action)?[operation]:run.operations;
   const drafts=staging.map(id=>[id,view.draft(draftIdOf(id))]).filter(([,draft])=>draft);
   const openDraft=(single?[operation]:run.operations).some(id=>view.draft(draftIdOf(id))?.closed===null);
   const savedBy=()=>{
