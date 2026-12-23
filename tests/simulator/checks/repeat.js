@@ -513,11 +513,116 @@ export const checks={}
     await w.close()
   }
 
+  // What every lost message of a running launch must leave: one launch at most, nothing twice, and no run that stands
+  // at running with nobody on it.
+  async function settledOnce(assert,w,read,at){
+    // In steps, so that whoever drives the run gets its turns: two minutes are far past every script of these cases.
+    for(let moved=0;moved<120000;moved+=500){
+      await w.clock.advance(500)
+      await settle()
+    }
+    const now=await read()
+    assert.notEqual(now.state,'running',at)
+    assert.ok(w.report().launches<=1,at+': one launch at most')
+    assert.ok(w.report().effects<=1,at+': one effect at most')
+    assert.equal(w.report().duplicates,0,at)
+    return now
+  }
+
+  // A stop that was lost either way is sent again until the provider confirms (Contract M, STOP).
+  async function stopHop({world,surfaces,assert,collect},what){
+    const at='stop '+what
+    const {w,link,request}=await machineRun(world,{rows:[row('hub-executor','stop',1,what)],events:()=>[
+      {type:'progress',afterMs:500,text:'Working.'},
+      {type:'report',afterMs:600000,text:'Done.',outcome:'reported',files:[]}]})
+    const app=surfaces.app(w)
+    const raised=await app.command({...request,wait:0})
+    const {operation}=raised.ids
+    const read=()=>app.read({operation,wait:0})
+    await w.clock.advance(1000)
+    const asked=await answered(w.clock,app.stop())
+    assert.ok(['unknown','stopped','running'].includes(asked.state),at+': '+asked.state)
+    const ended=await settledOnce(assert,w,read,at)
+    assert.equal(ended.state,'stopped',at)
+    assert.ok(link.sent('stop')>=2,at+': the stop is sent again')
+    assert.equal(w.machines.counts().stops,1,at+': the provider is told once')
+    assert.deepEqual(link.used(),[],at)
+    collect({check:'drop-each-message',results:[raised,asked,ended]})
+    await w.close()
+  }
+
+  // An answer to a provider's prompt that was lost either way is sent again, and the executor gives it on once.
+  async function answerHop({world,surfaces,assert,collect},what,choices=[]){
+    const at='answer '+what+(choices.length?' to a choice':'')
+    const {w,link,request}=await machineRun(world,{rows:[row('hub-executor','answer',1,what)],events:()=>[
+      {type:'prompt',afterMs:500,prompt:'p1',text:'May the check write a folder?',
+        choices,expires:forEngine('machine-run','app').at+3600000},
+      {type:'report',afterMs:5000,text:'Done.',outcome:'reported',files:[]}]})
+    const app=surfaces.app(w)
+    const raised=await app.command({...request,wait:0})
+    const {operation}=raised.ids
+    const read=()=>app.read({operation,wait:0})
+    await w.clock.advance(2000)
+    const prompted=await read()
+    assert.equal(prompted.state,'waiting',at)
+    const pressedPrompt=await answered(w.clock,
+      app.press({handoff:prompted.waiting.handoff,
+        ...choices.length?{decision:'choose',choice:choices[0].id}:{decision:'approve'}}))
+    const ended=await settledOnce(assert,w,read,at)
+    assert.equal(ended.state,'reported',at)
+    assert.equal(link.sent('answer'),2,at+': the answer is sent again')
+    assert.equal(w.machines.counts().prompts,1,at)
+    assert.equal(w.report().launches,1,at)
+    assert.deepEqual(link.used(),[],at)
+    collect({check:'drop-each-message',results:[raised,pressedPrompt,ended]})
+    await w.close()
+  }
+
+  // withdraw follows a launch or a command that never arrived. When it is lost too, nothing is proven, so the run is
+  // unknown until the owner's reconcile asks again (Contract M, LOST LAUNCH OR RESULT).
+  async function withdrawHop({world,surfaces,assert,collect},of,what){
+    const at='withdraw after a lost '+of+', '+what
+    const {w,link,request,coordinator,account}=await machineRun(world,
+      {rows:[row('hub-executor',of,1,'drop-request'),row('hub-executor','withdraw',1,what)]})
+    const app=surfaces.app(w)
+    const raised=await app.command(of==='launch'?{...request,wait:0}:{action:'devices.run.timer',
+      input:{machine:request.input.machine,action:'timer',seconds:5},wait:0})
+    const {operation}=raised.ids
+    const read=()=>app.read({operation,wait:0})
+    await pressed(w,app,raised)
+    const lost=await settledOnce(assert,w,read,at)
+    assert.equal(lost.state,'unknown',at)
+    assert.equal(lost.problem,'unknown_outcome',at)
+    const channel={via:'app',account,constellation:forEngine('machine-run','app').constellation,
+      workspace:forEngine('machine-run','app').workspaces[0].id,machine:coordinator,deviceClass:'desktop',shares:0,
+      label:null,handle:null,capability:null,peer:null,insideRun:false,proof:'os-prompt'}
+    const reconciled=await answered(w.clock,w.contract.reconcile({channel,requester:w.stamp(channel).requester,
+      input:{operation},signal:new AbortController().signal}))
+    const ended=await settledOnce(assert,w,read,at)
+    assert.equal(ended.state,'blocked',at)
+    assert.equal(ended.problem,'machine_offline',at)
+    assert.equal(link.sent('withdraw'),2,at)
+    assert.equal(link.sent(of),1,at+': nothing is sent a second time')
+    assert.equal(w.report().launches,0,at)
+    assert.equal(w.report().effects,0,at)
+    assert.deepEqual(link.used(),[],at)
+    collect({check:'drop-each-message',results:[raised,lost,reconciled,ended]})
+    await w.close()
+  }
+
   async function dropEachMessage(args){
     await agentHops(args)
     for(const op of ['launch','poll','acknowledge'])
       for(const what of ['drop-request','drop-reply']) await executorHop(args,op,what)
     for(const what of ['drop-request','drop-reply']) await commandHop(args,what)
+    for(const what of ['drop-request','drop-reply']){
+      await stopHop(args,what)
+      await answerHop(args,what)
+      for(const of of ['launch','do']) await withdrawHop(args,of,what)
+    }
+    // A prompt that offers choices, last, so that everything above is judged first.
+    for(const what of ['drop-request','drop-reply'])
+      await answerHop(args,what,[{id:'allow',label:'Allow'},{id:'deny',label:'Deny'}])
   }
 
   Object.assign(checks,{
@@ -817,7 +922,7 @@ export const checks={}
       usage:{input:900,cacheRead:0,cacheWrite:0,output:40,reasoning:0,source:'provider'}}))
     built.provider=[1,2,3].map(nth=>({for:{case:'limits-hold',nth},keeps:true,outcome:'reported',events:[
       {type:'progress',afterMs:300000,text:'Running.'},
-      {type:'report',afterMs:500,text:'Done.',outcome:'reported',files:[]}]}))
+      {type:'report',afterMs:5000,text:'Done.',outcome:'reported',files:[]}]}))
     built.faults=[]
     return built
   }
