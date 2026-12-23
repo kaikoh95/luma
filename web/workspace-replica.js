@@ -72,6 +72,8 @@ function fieldsOf(row){
   return Object.fromEntries(Object.entries(found).filter(([,value])=>value!==undefined))
 }
 const namedBy=({op,fields})=>op==='delete'?{status:'deleted'}:op==='restore'?{status:'known',...fields}:{...fields}
+// The values that are not null.
+const given=found=>Object.fromEntries(Object.entries(found).filter(([,value])=>value!=null))
 const same=(one,other)=>vault.canonical(one??null)===vault.canonical(other??null)
 
 // The whole row, as the on of a delete and of a resolve holds it.
@@ -172,7 +174,7 @@ export function createReplica({store,link,device,account,workspace,newId}){
       if(change.op==='restore' && deleted && !(state.line!==null && old.seen?.line===state.line)){
         const {title,text,pinned,draft}=fieldsOf(old.row)
         const found={title,...holds && {text,pinned,draft}}
-        change={...change,fields:Object.fromEntries(Object.entries(found).filter(([,value])=>value!=null))}
+        change={...change,fields:given(found)}
       }
       const before=on===undefined?madeOn(old?.row,change):on
       if(change.op!=='resolve'){
@@ -298,8 +300,11 @@ export function createReplica({store,link,device,account,workspace,newId}){
         [...state.rows,...snapshot].some(({table,id,row})=>table==='held' && id!==old.id && row.item===item &&
           !row.closed && carries(row.on))) continue
       const kind=state.rows.some(row=>row.table==='media' && row.id===item)?'media':'note'
-      // A held delete goes without on, so that it takes no later text into it.
-      add(kind,item,base,change,change.op==='delete'?null:followed?namedBy(followed.row.change):on)
+      // A held delete goes without on, so that it takes no later text into it. Its fields keep the title and the text
+      // of that on, which the coordinator that is asked now has not seen.
+      if(change.op==='delete'){
+        add(kind,item,base,{...change,fields:{...given({title:on?.title,text:on?.text}),...change.fields}},null)
+      }else add(kind,item,base,change,followed?namedBy(followed.row.change):on)
     }
     for(const old of state.rows.filter(row=>isItem(row) && !known(row))){
       const now=snapshot.find(row=>row.table===old.table && row.id===old.id)?.row
@@ -307,16 +312,18 @@ export function createReplica({store,link,device,account,workspace,newId}){
       const kept=test=>state.outbox.some(entry=>entry.id===old.id && test(entry.change)) ||
         openHeld.some(({row})=>row.item===old.id && test(row.change))
       const kind=old.table==='media'?'media':'note'
-      if(old.row.status==='deleted'){
-        if(now?.status!=='deleted' && !kept(change=>change.op==='delete')){
-          add(kind,old.id,old.revision,{op:'delete',fields:{}},null)
-        }
-        continue
-      }
       const theirs=now?fieldsOf(now):null
       const fields=Object.fromEntries(Object.entries(fieldsOf(old.row)).filter(([name,value])=>
         !(theirs && same(theirs[name],value)) &&
         !kept(change=>{const named=namedBy(change); return name in named && same(named[name],value)})))
+      if(old.row.status==='deleted'){
+        if(now?.status!=='deleted' && !kept(change=>change.op==='delete')){
+          // Only where the copy still holds the body does it have something to name.
+          const {title,text}=old.kept?fields:{}
+          add(kind,old.id,old.revision,{op:'delete',fields:given({title,text})},null)
+        }
+        continue
+      }
       const undone=now?.status==='deleted' && !kept(change=>change.op==='restore')
       if(undone || Object.keys(fields).length) add(kind,old.id,old.revision,{op:undone?'restore':'edit',fields},null)
     }
