@@ -193,6 +193,17 @@ test('write of import-notes.js gives today\'s keys and every note file byte for 
     [{table:'media', id:ids.attached, place:'notes/'+ids.recorded, code:'not_found'}])
 })
 
+test('write leaves out a file with a null in got and names it in unresolved by its media ID', async t => {
+  const {from}=await folder(t)
+  const {rows, files}=await readToday({dir:from, ...to})
+  // The recording has three pieces, and the second has not arrived.
+  const given=files.map(file=>file.file===ids.recording ? {...file, got:[file.got[0], null, file.got[2]]} : file)
+  const written=notes.write({rows, files:given})
+  assert.equal(written.files.some(file=>file.path==='attachments/notes/'+ids.recording), false)
+  assert.deepEqual(written.unresolved,
+    [{table:'media', id:ids.recording, place:'notes/'+ids.recorded, code:'not_found'}])
+})
+
 test('the source has the same hashes after the run', async t => {
   const {root, from}=await folder(t, {whole:true})
   const before=await hashes(from)
