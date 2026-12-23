@@ -145,5 +145,34 @@ so is the size of a real agent program's own context. Both need a paid call (`pr
 
 ## Typing and saving
 
+`notes.js` opens a note on each page and sends real key presses. All of it is warm: the note is already open, so no
+figure holds opening, loading or parsing a note. The notes are made up ([note-fixtures.js](note-fixtures.js)): 1,000
+characters, about 133,000 and about 266,000 characters in many paragraphs, one paragraph of 100,000 characters, and a
+mixed note with lists, code, diagrams, other scripts and a recording.
+
+**Typing.** One key goes every 100 ms, whether or not the page has handled the last one, at the start, middle or end of
+the note, with Enter and Backspace cases in the middle. `key-to-paint-ms` runs from the key press's own event time to
+the first task after the animation frame that follows the changed text. `key-handler-ms` is the time the page stayed
+busy after the key. `mounted-rows` is the number of editor lines in the page afterwards.
+
+A key that met a save is in the series with overlap `save`, also when it met a state read too. A key that met only a
+state read is in `poll`, the rest in `none`, and `any` holds them all. In `typing-in-save` the unslowed pages send one
+key right after the save shortcut, at most 40 times, and the slowed portal types while the label reads Saving.
+
+**Saving.** Each case saves 50 times after two warm-up saves, by autosave or by the shortcut, with the small and, on the
+unslowed pages, the large store. Saves on the portal start at least 1.5 s apart.
+
+- `save-wait-ms` (autosave only) runs from the key to the Saving label, `save-round-trip-ms` from that label to the next
+  one, and `save-total-ms` from the key or the shortcut to that next label.
+- `state-write-ms` is the time the coordinator spent saving its state file. `state-writes` counts those saves and, as
+  above, leaves out transcript rows. `sign-in-reads` counts the portal page's session reads.
+- `save-payload-bytes` is the largest request body of the save. `state-bytes` is the size of the state file.
+- **`save-up-bytes` and `save-down-bytes` are counted in two ways, and the two surfaces are not compared.** The desktop
+  page counts the save's own requests, headers and bodies. The portal counts the bytes on the wire at the link, TLS
+  included, and leaves out a sample whose window held any other request of the page. The series reports how many it left
+  out in `harnessDrops`.
+
+A save that is refused or runs over the limit ends its case.
+
 **Saved is not flushed.** The saved label means the coordinator's rewrite of the state file returned, not that the disk
 has it (`hub/core.js:110-119`).
