@@ -2,7 +2,8 @@
 import {createHash} from 'node:crypto'
 
 // Lets what a timer woke run to its next wait, so that a sleep started there is seen before the next one is picked.
-const settled=()=>new Promise(setImmediate)
+// Two turns: the journal takes one of its own after each job (hub/engine-journal.js, pump). Add one here with any there.
+const settled=()=>new Promise(done=>setImmediate(()=>setImmediate(done)))
 
 export function clock({at}){
   let now=at, order=0
