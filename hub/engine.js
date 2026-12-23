@@ -127,7 +127,13 @@ export function createEngine({ports,parts}){
     }
     function moveRun(run,to,reason=null){
       const stored=runOf(run)
-      if(stored.state===to) return
+      if(stored.state===to){
+        // A blocked run that gets its reason: there is no move from blocked to blocked, so it goes by way of running.
+        if(to!=='blocked' || !reason || stored.reason) return
+        add([{type:'state',of:'run',from:'blocked',to:'running',reason:null}],{run})
+        add([{type:'state',of:'run',from:'running',to,reason}],{run})
+        return
+      }
       add([{type:'state',of:'run',from:stored.state,to,reason}],{run})
     }
     // The run's state follows its steps. An asked step that is not opened yet keeps the run from ending.
@@ -265,7 +271,7 @@ export function createEngine({ports,parts}){
     const {run}=at.operation(operation), running=at.run(run)
     if(!running.paused || !(running.state==='unknown' || overUnknown(at,operation))) return false
     if(w.stepsOf(run).some(s=>['running','waiting','unknown'].includes(s.state)
-      || s.required && (s.state==='unavailable' || s.state==='blocked' && s.reason))) return false
+      || holdsReason(s))) return false
     settle(at,w,run,[operation])
     if(running.state!=='blocked') w.moveRun(run,'blocked')
     return true
@@ -303,8 +309,23 @@ export function createEngine({ports,parts}){
     }
     if(!running.paused) w.add([{type:'paused',by:refOf(luma)}],{run})
     w.move(run,0,'blocked')
-    if(steps.some(s=>s.required && s.index && (s.state==='unavailable' || s.state==='blocked' && s.reason))) w.roll(run,null)
+    if(steps.some(s=>s.index && holdsReason(s))) w.roll(run,null)
     else w.moveRun(run,'blocked')
+    return true
+  }
+  // A required step that ended blocked for a reason, or unavailable: its run shows that, whatever pause stands.
+  const holdsReason=step=>step.required && (step.state==='unavailable' || step.state==='blocked' && !!step.reason)
+  // The turn's own step stood still behind a hand-over that was blocked, and the owner's continue took both up again.
+  // The append that ends the dispatch settles the own step with it, with no model call (Contract O, 6).
+  function ownFollows(at,w,operation){
+    const {run,step}=at.operation(operation), running=at.run(run)
+    if(!step || inFlight.has(running.operation)) return false
+    const steps=w.stepsOf(run), own=steps.find(s=>s.index===0), last=steps.find(s=>s.index===step)
+    if(own.state!=='running' || last.action!=='tasks.run'
+      || steps.some(s=>s.index && ['running','waiting'].includes(s.state))) return false
+    if(![...journal.after(run,0),...w.entries].some(e=>e.type==='continued' && e.step===step)) return false
+    const done=['done','reported'].includes(last.state)
+    ending(at,w,running.operation,{state:done?'done':last.state,code:done?null:last.reason,reply:null,entries:[],changes:[]})
     return true
   }
   // What follows a step that ended. A command ends with its steps. In a turn or a workflow only the step's own
@@ -332,7 +353,7 @@ export function createEngine({ports,parts}){
         }
       }else if(state!=='unknown') close(at,w,stored.run,{reason})
     }
-    if(running.kind!=='turn' || turnSettled(at,w,operation)) return
+    if(running.kind!=='turn' || turnSettled(at,w,operation) || ownFollows(at,w,operation)) return
     const steps=w.stepsOf(stored.run), going=step=>['running','waiting'].includes(step.state)
     const own=steps.find(s=>s.index===0)
     if(!going(own) && !steps.some(s=>s.required && going(s)))
@@ -1243,7 +1264,12 @@ export function createEngine({ports,parts}){
     // recover() settles the run.
     const over=(state,code)=>ended(state,code).catch(error=>{ unstored(error); return ended(state,code).catch(unstored) })
     // A paused run moves alone and keeps what it holds.
-    const hold=()=>append(by,(at,w)=>{ if(at.run(run).paused && at.run(run).state==='running') w.moveRun(run,'blocked') })
+    // One whose dispatch ended blocked for a reason shows it and gives back what it holds, its own place too.
+    const hold=()=>append(by,(at,w)=>{
+      if(!at.run(run).paused || at.run(run).state!=='running') return
+      if(w.stepsOf(run).some(holdsReason)) close(at,w,run)
+      else w.moveRun(run,'blocked')
+    })
     const steps=async()=>{ for(;;){
       const running=view.run(run)
       if(running.state!=='running') return
@@ -1729,6 +1755,10 @@ export function createEngine({ports,parts}){
     if(failed){
       const where={run,step:failed.index,operation:failed.operation}
       w.add([{type:'continued',by:refOf(by)}],where)
+      // A turn that ended on this hand-over takes its own step along, which took the dispatch's state and reason.
+      const own=running.kind==='turn' && failed.index && w.stepsOf(run).find(s=>s.index===0)
+      const along=own && own.state===failed.state && own.reason===failed.reason
+      if(along) w.move(run,0,'running')
       // A launch that has reported is never launched again: its step ends from the receipt that is stored.
       const last=running.launches.map(id=>at.launch(id)).filter(l=>l.step===failed.index).at(-1)
       const outcome=last?.settled?.receipt.outcome
@@ -1745,6 +1775,7 @@ export function createEngine({ports,parts}){
       if(checked.needs!=='press') return {after:()=>{ drive(failed.operation,true).then(()=>answeredByStep(run)).catch(()=>{}) }}
       raise(at,w,where,checked.raise)
       w.move(run,failed.index,'waiting')
+      if(along) w.move(run,0,'waiting')
       w.moveRun(run,'waiting')
       return {}
     }
