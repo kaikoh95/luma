@@ -119,18 +119,29 @@ test('a call with all five counts and a PRICE gives the amount worked out by han
   assert.deepEqual(rounded.rows[0].price,cost(2))
 })
 
-test('an unknown count with a price, a count with no price, and a usage of source unknown give unpriced and never 0',async()=>{
+test('an unknown input or output with a price, a count with no price, and a usage of source unknown give unpriced and never 0. An unknown cacheRead or cacheWrite costs the input price and stays unknown in the row',async()=>{
   const usage=counts(10,2,3,4)
-  const cases=[
-    ...['input','cacheRead','cacheWrite','output'].map(name=>[PRICE,{...usage,[name]:'unknown'}]),
+  const unpriced=[
+    ...['input','output'].map(name=>[PRICE,{...usage,[name]:'unknown'}]),
     ...['input','cacheRead','cacheWrite','output'].map(name=>[{...PRICE,[name]:null},usage]),
     [PRICE,{...usage,source:'unknown'}],
     ['unpriced',usage]
   ]
-  for(const [price,given] of cases){
+  for(const [price,given] of unpriced){
     const {rows}=await ask([{price,usage:given}])
     assert.equal(rows.length,1)
     assert.equal(rows[0].price,'unpriced',JSON.stringify([price,given]))
+  }
+  // By hand: 8 x 3 + 2 x 0.3 + 4 x 15 = 84.6, 7 x 3 + 3 x 3.75 + 4 x 15 = 92.25, and 10 x 3 + 4 x 15 = 90.
+  const unknown=[
+    [PRICE,{...usage,cacheWrite:'unknown'},85],
+    [PRICE,{...usage,cacheRead:'unknown'},93],
+    [{...PRICE,cacheRead:null,cacheWrite:null},{...usage,cacheRead:'unknown',cacheWrite:'unknown'},90]
+  ]
+  for(const [price,given,amount] of unknown){
+    const {rows}=await ask([{price,usage:given}])
+    assert.deepEqual(rows[0].price,cost(amount),JSON.stringify(given))
+    assert.deepEqual([rows[0].cacheRead,rows[0].cacheWrite],[given.cacheRead,given.cacheWrite])
   }
 })
 
@@ -163,6 +174,83 @@ test('a turn of three calls, a retry and a provider run: each call once, and the
     const known=list=>list.reduce((sum,one)=>sum+(Number.isFinite(one[name])?one[name]:0),0)
     assert.equal(known(rows),known([...calls,...launches].map(one=>one.settled.usage)),name)
   }
+})
+
+// A turn that hands over to a machine, over the real parts. carry is what happens to it, and it answers the run.
+async function handedOver(carry){
+  const built=forEngine('draft-edit-in-words','app'), [first,second]=built.model
+  first.use=[{name:'look_up',input:{kind:'context',query:'Release plan'}},{name:'look_up',input:{kind:'tool',id:'tasks.run'}}]
+  second.use=[{name:'hand_over',input:{machine:s1,provider:'claude',goal:'Run the release checks.'}}]
+  built.provider=forEngine('machine-run','app').provider
+  const world=await createWorld({fixture:built}), signal=new AbortController().signal
+  const owner={via:'app',account:built.accounts[0],constellation:built.constellation,workspace:built.workspaces[0].id,
+    machine:built.coordinator,deviceClass:'desktop',shares:0,label:null,handle:null,capability:null,
+    peer:{pid:4242,path:'/synthetic'},insideRun:false,proof:'os-prompt'}
+  const agent={...owner,via:'local',deviceClass:'hub',label:'atlas',proof:null}
+  const call=(name,input,as=owner)=>answered(world.clock,
+    world.contract[name]({channel:as,requester:world.stamp(as).requester,signal,input}))
+  const view=()=>world.parts.journal.view
+  let operation=null
+  const run=()=>view().operation(operation).run
+  const approve=async()=>{
+    const card=view().waiting({run:run()})[0]
+    if(card) await call('answer',{handoff:card.id,digest:card.digest,decision:'approve',choice:null,text:null,shown:[]})
+  }
+  const pass=async(press=true,turns=150)=>{
+    for(let turn=0;turn<turns;turn++){
+      for(let tick=0;tick<20;tick++) await new Promise(resolve=>setImmediate(resolve))
+      await world.clock.advance(100)
+      if(press) await approve()
+    }
+  }
+  try{
+    const start=async as=>{
+      const result=await call('start',{action:'luma.ask',input:{text:'Do what the release plan says.'},
+        key:'6b8f0d3c-1111-4222-8333-000000000009',separateFrom:null,wait:0,base:null,deadline:null,minted:false,
+        review:false,tell:'client'},as==='agent'?agent:owner)
+      operation=result.ids.operation
+    }
+    await carry({world,start,call:(name)=>call(name,{operation}),pass,view,run})
+    const ended=view().run(run())
+    return {state:ended.state,made:[...ended.calls,...ended.launches],
+      rows:view().activity().filter(entry=>entry.kind==='usage').map(entry=>entry.row.call)}
+  }finally{ await world.close() }
+}
+
+test('a continue that takes up a turn whose hand-over card had expired leaves one row for each call and the run',async()=>{
+  const {state,made,rows}=await handedOver(async({world,start,call,pass,view,run})=>{
+    await start('agent')
+    // The turn's own start is pressed. The hand-over's card is left to run out.
+    for(let turn=0;turn<100 && view().steps(run()).length<2;turn++) await pass(view().steps(run()).length<2,1)
+    await world.clock.advance(100*24*3600*1000)
+    await pass(false,20)
+    assert.deepEqual(view().steps(run()).map(step=>step.reason),['expired','expired'])
+    await call('continue')
+    await pass()
+  })
+  assert.equal(state,'reported')
+  assert.deepEqual([...rows].sort(),[...made].sort())
+})
+
+test('a reconcile that ends a turn which a restart cut off in its hand-over leaves one row for each call and the run',async()=>{
+  const {state,made,rows}=await handedOver(async({world,start,call,pass,view,run})=>{
+    let quiet=true
+    const link=world.machines.link, send=link.send.bind(link)
+    link.send=async(id,message,gone)=>{
+      if(quiet && message.op==='lookup') throw new Error('no_reply')
+      return send(id,message,gone)
+    }
+    await start('app')
+    for(let turn=0;turn<300 && !view().run(run()).launches.length;turn++) await pass(true,1)
+    await world.restart()
+    await pass()
+    assert.equal(view().run(run()).state,'unknown')
+    quiet=false
+    await call('reconcile')
+    await pass()
+  })
+  assert.equal(state,'reported')
+  assert.deepEqual([...rows].sort(),[...made].sort())
 })
 
 test('the prices of this test come through stand-ins of turns and machine (Contract D). An entry with no price and one with an unknown field: the first reads as unpriced, the second is refused',async()=>{
