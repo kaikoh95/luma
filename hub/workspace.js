@@ -99,8 +99,19 @@ function threeWay(change,on,row){
   return {outcome:clean ? 'applied' : 'merged', row:lay(row,taken)}
 }
 
+// A restore that meets a tombstone brings the body from before the deletion back. What it names is judged over that
+// body as an edit, unless the owner has just answered for it. Where it is held, the fields that differ are the rest.
+function restore(change,on,row,before,answered){
+  const back={...row, status:'known', body:{...row.body, ...before()}}
+  if(answered) return {outcome:'applied', row:lay(back,change.fields)}
+  const verdict=threeWay({op:'edit', fields:change.fields},on,back)
+  if(clean(verdict)) return {outcome:'applied', row:verdict.row??back}
+  const rest=Object.entries(change.fields).filter(([name,value])=>!same(value,get(back,name)))
+  return {outcome:'applied', row:back, rest:{op:'edit', fields:Object.fromEntries(rest)}}
+}
+
 // 2 to 7, and what a line of another history does to them. before() is the body from before the deletion.
-function judge(change,on,row,{otherLine,id,make,before}){
+function judge(change,on,row,{otherLine,id,make,before,answered=false}){
   const {op,fields}=change
   const equals=()=>row!==null && namesOf(change).every(name=>same(valueOf(change,name),get(row,name)))
   const held={outcome:'held'}
@@ -117,8 +128,7 @@ function judge(change,on,row,{otherLine,id,make,before}){
   if(otherLine) return equals() ? {outcome:'already'} : held
   if(!row) return held
   if(row.status==='deleted'){
-    if(op!=='restore') return held
-    return {outcome:'applied', row:lay({...row, status:'known', body:{...row.body, ...before()}},fields)}
+    return op==='restore' ? restore(change,on,row,before,answered) : held
   }
   return threeWay(change,on,row)
 }
@@ -128,13 +138,22 @@ function judge(change,on,row,{otherLine,id,make,before}){
 function followsOf({change,on},held){
   if((change.op==='edit' || change.op==='create') && held.change.op==='delete') return false
   const known=namesOf(held.change).filter(name=>has(on,name))
-  return known.length>0 && known.every(name=>same(on[name],valueOf(held.change,name)))
+  return known.length>0 && known.every(name=>same(on[name],valueOf(held.change,name))) &&
+    // Else it would lay a value over one that it was not made on.
+    namesOf(change).every(name=>!namesOf(held.change).includes(name) || has(on,name) ||
+      same(valueOf(change,name),valueOf(held.change,name)))
 }
 const disjoint=(a,b)=>!namesOf(a).some(name=>namesOf(b).includes(name))
-// The held change with the fields of the edit over it, and the on of the edit with that of the held row over it.
-const join=({change,on},held)=>({
-  change:{op:change.op==='edit' ? held.change.op : change.op, fields:{...held.change.fields, ...change.fields}},
-  on:held.on===null ? null : {...on, ...held.on}})
+// The held change with the fields of the edit over it, and the on of the edit with that of the held row over it. The
+// on of the edit shows the held text and not what that was made on, so what the held on lacks stays missing.
+function join({change,on},held){
+  const joined={change:{op:change.op==='edit' ? held.change.op : change.op,
+    fields:{...held.change.fields, ...change.fields}}, on:null}
+  if(held.on===null) return joined
+  joined.on={...on, ...held.on}
+  for(const name of namesOf(held.change)) if(!has(held.on,name)) delete joined.on[name]
+  return joined
+}
 const clean=verdict=>verdict.outcome!=='held'
 
 // An open row that says this already. Two deletes of one device say the same, but one that holds more text than the
@@ -212,6 +231,12 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
     const kept=row.operation===null ? null : view.text('prev_'+row.operation)
     return kept ? JSON.parse(kept.text) : {}
   }
+  // The fields of a note as it stands, or as they stood before its deletion.
+  function standing(view,row){
+    const body=row.status==='deleted' ? beforeDeletion(view,row)() : row.body
+    const marks=['text','pinned','draft'].filter(name=>body[name]!==undefined).map(name=>[name,body[name]])
+    return {title:row.title, ...Object.fromEntries(marks)}
+  }
   const heldClosed=(row,how)=>({table:'held', id:row.id, value:{...row, closed:how}})
 
   // One submit inside its transaction: what it answers and what it writes.
@@ -273,13 +298,14 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
         const revision=commit(verdict)
         // A delete closes no held edit: a restore can come behind it and would bring the note back without that text.
         if(joined.change.op!=='delete' || followed.change.op==='delete') close(followed)
-        return answer(verdict.outcome,{revision, changes:written})
+        const held=verdict.rest ? hold({change:verdict.rest, on:null},followed) : null
+        return answer(verdict.outcome,{revision, held, changes:written})
       }
     }
     const alone=judge(change,on,row,context)
     if(clean(alone)){
       const revision=commit(alone)
-      let held=null
+      let held=alone.rest ? hold({change:alone.rest, on:null}) : null
       if(followed && !disjoint(change,followed.change) && change.op!=='delete'){
         close(followed)
         held=hold(joinedWith(followed),followed)
@@ -307,9 +333,10 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
     }
     if(change.choice==='discard') return answer('applied',{held:target, changes:written})
     if(change.choice==='new'){
-      if(held.change.op==='delete') return {value:no('invalid_input')}
+      const named=held.change.fields??{}
+      if(held.change.op==='delete' && !Object.keys(named).length) return {value:no('invalid_input')}
       const fresh=newId()
-      const revision=commit(null,newNote(fresh,held.change.fields,row))
+      const revision=commit(null,newNote(fresh,{...row && standing(view,row), ...named},row))
       return answer('applied',{item:fresh, revision, held:target, changes:written})
     }
     const wanted={op:held.change.op==='delete' ? 'delete' : 'restore', fields:held.change.fields??{}}
@@ -324,7 +351,8 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
     if(!has(on,'status') || on.status!==row.status) return again()
     if(Object.entries(wanted.fields).some(([name,value])=>has(on,name) && same(value,on[name]) && !same(value,get(row,name))))
       return again()
-    const verdict=judge(wanted,on,row,{otherLine:false, id, make:newNote, before:beforeDeletion(view,row)})
+    const verdict=judge(wanted,on,row,
+      {otherLine:false, id, make:newNote, before:beforeDeletion(view,row), answered:true})
     if(!clean(verdict)) return again()
     const revision=verdict.row ? commit(row,verdict.row) : row.revision
     return answer(verdict.outcome,{revision, held:target, changes:written})
