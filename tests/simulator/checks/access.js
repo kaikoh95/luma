@@ -876,7 +876,7 @@ function idsFixture(){
   for(const [n,of,machine] of [[11,A,coordinator],[12,B,s1]]){
     rows.chats.push(chatRow(n,'Chat of a connection','Said by a connection.',
       {author:byConnection(of),ownerOfChat:refOf(of,machine)}))
-    rows.files.push(fileRow(n,chatId(n),'A file of a connection.',{author:byConnection(of)}))
+    rows.files.push(fileRow(n,chatId(n),'A file of a connection.',{author:byConnection(of),ownerOfChat:refOf(of,machine)}))
   }
   rows.notes.push({...structuredClone(base.rows.notes[0]),id:noteId(12),title:'Second plan'})
   rows.chats.push(chatRow(13,'Second chat','Said by another account.',second))
@@ -1167,7 +1167,9 @@ async function outsideTheGrant({world,assert,collect,automations}){
   }
   const same=async(label,channel,tool,real,fake)=>{
     const a=await go(channel,tool,real()), b=await go(channel,tool,fake())
-    if(JSON.stringify(bare(a))!==JSON.stringify(bare(b))) wrong.push(label+': '+a.state+'/'+a.problem+
+    // A read's receipt is new for each call.
+    const alike=result=>JSON.stringify(bare(result),(name,value)=>name==='receipt'?undefined:value)
+    if(alike(a)!==alike(b)) wrong.push(label+': '+a.state+'/'+a.problem+
       ' and for what does not exist '+b.state+'/'+b.problem)
   }
 
