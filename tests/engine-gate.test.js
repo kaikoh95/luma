@@ -1402,3 +1402,46 @@ test('a workflow asked for inside a turn answers unsupported, and the turn goes 
   assert.equal(world.report().launches,0)
   await world.close()
 })
+
+test('a workflow is refused as a step over the bridge too',async()=>{
+  const w=world(), seeded=await seedRun(w)
+  refused(await check(w,bridge(w,seeded,{action:'automations.run',input:{automation:'auto_1',revision:1},ask:asks.dispatch})),
+    'unsupported','over the bridge','4')
+})
+
+test('only the connection that a chat belongs to goes on in it',async()=>{
+  const words=(chat,requester,over={})=>({requester,action:'luma.ask',input:{text:'go on',chat},ask:asks.words,...over})
+  for(const by of ['its first run','its item row']){
+    const w=world(), where='chat_theirs'
+    if(by==='its first run'){
+      const c=call(w,{requester:AGENT}), operation=freshOp(w)
+      await write(w,[opened({...c,run:newRun(w)},{admission:{via:'local',connection:AGENT.id,grant:1,epoch:1,
+        registry:registry.revision,switches:null,standing:'owner',constellation:CONSTELLATION,review:false,
+        at:w.ports.clock.now()},operation},'turn',{chat:where})])
+    }else await write(w,[],[{table:'chats',id:where,value:{kind:'chat',id:where,revision:1,title:'Theirs',account:ACCOUNT,
+      workspace:WORKSPACE,author:AGENT.author,draftedBy:null,withheld:false,restrictedTo:'none',draftOf:'none',
+      ownerOfChat:ref(AGENT),universe:'none',status:'known',operation:null,digest:null,body:{rows:[]}}}])
+    for(const owner of [OWNER,PORTAL]) refused(await check(w,call(w,words(where,owner))),'unsupported',by+' '+owner.kind,'5')
+    refused(await check(w,call(w,words(where,OTHER_AGENT))),'not_found',by+' another connection','5')
+    const own=await check(w,call(w,words(where,AGENT)))
+    assert.equal(own.ok,true,by+' '+JSON.stringify(own))
+    const free=await check(w,call(w,words('chat_of_mine',OWNER)))
+    assert.equal(free.ok,true,JSON.stringify(free))
+  }
+})
+
+test('the continue of a workflow that was settled in the middle takes a run place again',async()=>{
+  const w=world()
+  const flow=call(w,{action:'automations.run',input:{automation:'auto_1',revision:1},ask:asks.dispatch})
+  const whole=await admit(w,flow,{kind:'workflow'})
+  await write(w,[{type:'state',...head(flow,whole),of:0,from:'running',to:'done',reason:null},
+    {type:'state',...head(flow,whole),of:'run',from:'running',to:'blocked',reason:null},
+    ...whole.reservation?[{type:'limit.settled',...head(flow,whole),reservation:whole.reservation,used:null,bound:true}]:[]])
+  const next=await check(w,resumed(w,whole.operation))
+  assert.equal(next.ok,true,JSON.stringify(next))
+  assert.equal(next.needs,'none')
+  assert.equal(next.raise,null)
+  const held=reserved(next)
+  assert.deepEqual(held.map(e=>e.operation),[whole.operation])
+  for(const [field,value] of Object.entries(asks.command)) assert.equal(held[0][field],value,field)
+})

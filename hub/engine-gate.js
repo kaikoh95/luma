@@ -227,6 +227,17 @@ export function createGate(parts){
   }
 
   // ---------------------------------------------------------------- check 5
+  // A chat that a connection opened, or that its row gives to one, is gone on in by that connection alone:
+  // no owner turn runs there.
+  function chat5(view,requester,chat){
+    const first=view.chat(chat)?.runs[0]
+    const named=view.row('chats',chat)?.ownerOfChat
+    const held=[first && view.run(first).requester,named && named!=='none' && named]
+      .flatMap(who=>!who?[]:who.kind==='connection'?[who.id]:who.origin!=='none'?[who.origin.connection]:[])
+    if(!held.length || held.every(connection=>connection===connectionOf(requester))) return
+    no(ownerSurface(requester)?'unsupported':'not_found','5')
+  }
+
   function readers(view,row,input,runId,origin){
     if(row.id==='tasks.run') return [input.machine]
     const run=origin && runId?view.run(runId):null
@@ -396,8 +407,8 @@ export function createGate(parts){
     const input=isObject(call.input)?call.input:{}
     target4(view,row,rights,requester,input,targetFrom(row,input))
     ceiling4(view,row,input,doorOf(view,admission,requester),call.run,asStep)
-    // No part of step 2 opens a child run, so a workflow cannot be a step of a turn.
-    if(row.id==='automations.run' && origin?.[0]==='step') no('unsupported','4')
+    // No part of step 2 opens a child run, so a workflow cannot be a step of any run, over the bridge neither.
+    if(row.id==='automations.run' && asStep) no('unsupported','4')
     shape4(row,call.input)
 
     let target=targetFrom(row,input)
@@ -407,6 +418,7 @@ export function createGate(parts){
     const staged=row.id==='notes.save'?view.draft(input.draft):null
     const commit=staged?commitFor(view,staged):null
     if(commitStep) target=commit.target
+    if(row.id==='luma.ask' && input.chat) chat5(view,requester,input.chat)
     read5(view,requester,input,commitStep?{kind:'draft',id:input.draft}:target,
       readers(view,row,input,call.run,asStep?origin[0]:null))
     if(!commitStep && staged && fromConnection(staged.requester) &&
@@ -562,6 +574,11 @@ export function createGate(parts){
   // The owner's continue of a blocked dispatch: the reservation of the next attempt and, where one is owed, its card.
   function attempt(view,stored){
     const run=view.run(stored.run), steps=view.steps(stored.run)
+    // A workflow that a reconcile settled in the middle: it gave its place back and nothing is dispatched.
+    if(run.kind==='workflow' && run.state==='blocked' && run.reason===null && !run.paused){
+      const flow=view.operation(run.operation)
+      return place(view,requesterOf(flow,flow.admission),{...NONE,runs:1},run.operation,stored.run)
+    }
     const step=stored.action==='automations.run'
       ? steps.findLast(found=>DEAD.includes(found.state) && found.action==='tasks.run')
       : steps.find(found=>found.index===(stored.step??0))
