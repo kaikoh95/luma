@@ -43,7 +43,7 @@ test('a clean greeting on the reference route makes one model call',()=>{
 test('the state file is rewritten eight times, at these lines',()=>{
   assert.equal(value('greeting-native','state-writes'),8)
   assert.deepEqual(measured('greeting-native').saves.filter(save=>save.own).map(save=>save.site),[
-    'hub/cloud.js:553','hub/sessions.js:728','hub/metrics.js:358','hub/agent.js:1090','hub/agent.js:1090',
+    'hub/cloud.js:554','hub/sessions.js:728','hub/metrics.js:358','hub/agent.js:1090','hub/agent.js:1090',
     'hub/metrics.js:358','hub/agent.js:1090','hub/sessions.js:995'])
 })
 
