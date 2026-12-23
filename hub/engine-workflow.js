@@ -84,6 +84,18 @@ function runInput(view,run){
   return fields.length?{author:row.author,text:fields.map(({name,value})=>name+': '+value).join('\n')}:null
 }
 
+// How the run ends, judged over every required step (Contract S): those behind the definition's own too, which a
+// bridge call opens. A card that is open or a step that runs is waited for. stop is a reason not to hand over.
+function ending(view,id,rows,stop=null){
+  const all=[...rows.values()].filter(row=>row.required)
+  if(stop) all.push({required:true,state:'blocked',reason:stop})
+  const state=whole(all)
+  if(state==='running') return {wait:null}
+  const deciding=all.find(row=>row.state===state)
+  if(state==='waiting') return {wait:view.waiting({run:id}).find(handoff=>handoff.step===deciding.index)?.id??null}
+  return {end:{state,code:deciding?.reason??null}}
+}
+
 function next(view,id){
   const run=view.run(id)
   const steps=JSON.parse(view.text(run.automation.steps).text)
@@ -102,18 +114,17 @@ function next(view,id){
     }
     if(row?.state==='waiting') return {wait:view.waiting({run:id}).find(handoff=>handoff.step===index).id}
     // A step that is open and running has not acted yet or the engine would not ask (Contract O, RECOVER).
-    if(row && row.state!=='running') return {end:{state:row.state,code:row.reason}}
+    if(row && row.state!=='running') return ending(view,id,rows)
     if(step.action==='person.step') return {do:{index,action:step.action,input:{title:step.title,text:step.instructions}}}
 
     if(previous && (Buffer.byteLength(previous.text)>limits.reportBytes || looksLikeCredential(previous.text)))
-      return {end:{state:'blocked',code:'invalid_input'}}
+      return ending(view,id,rows,'invalid_input')
     const {machine,provider,model,mode,instructions}=step
     const goal=canonical({skeleton:steps.map(other=>other.kind),position:{step:index+1,of:steps.length},instructions,
       shared:null,machine:null,input:runInput(view,run),answer,previous})
     return {do:{index,action:step.action,input:{machine,provider,goal,...(model&&{model}),...(mode&&{mode})}}}
   }
-  // Every step is done or reported, so whole answers one of the two.
-  return {end:{state:whole([...rows.values()].filter(row=>row.index<steps.length)),code:null}}
+  return ending(view,id,rows)
 }
 
 // The bounds of a child. It opens no run.

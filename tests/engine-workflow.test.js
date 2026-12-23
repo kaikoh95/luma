@@ -176,6 +176,49 @@ test('an unknown step ends the run there', async () => {
   }
 })
 
+test('the end counts the required steps behind the definition\'s own', async () => {
+  // A bridge call of a provider's run takes a number after those of the definition's steps (Contract O, RUN.step).
+  const finished = async () => {
+    const flow = await opened()
+    await flow.settle(0, 'reported', 'One.')
+    await flow.person(1, 'Yes.')
+    await flow.settle(2, 'reported', 'Two.')
+    return flow
+  }
+  const behind = async (state, reason = null, { required = true, index = 3, flow = null } = {}) => {
+    flow ??= await finished()
+    await flow.openStep(index, 'notes.save', required)
+    if (state !== 'running') await flow.move(index, 'running', state, reason)
+    return flow
+  }
+  for (const [state, code] of [['unknown', 'unknown_outcome'], ['blocked', 'busy']])
+    assert.deepEqual((await behind(state, code)).next(), { end: { state, code } }, state)
+
+  const waiting = await finished()
+  await waiting.openStep(3, 'notes.save')
+  const handoff = await waiting.raise(3, 'approval')
+  assert.deepEqual(waiting.next(), { wait: handoff })
+  assert.deepEqual((await behind('running')).next(), { wait: null })
+
+  // A step that is not required never holds up or changes the end.
+  for (const [state, code] of [['running', null], ['unknown', 'unknown_outcome'], ['blocked', 'busy']])
+    assert.deepEqual((await behind(state, code, { required: false })).next(),
+      { end: { state: 'reported', code: null } }, state)
+
+  // It holds too where one of the definition's own steps ends the run: the step that decides gives state and code.
+  const early = await opened()
+  await early.openStep(0)
+  await early.move(0, 'running', 'failed')
+  await behind('unknown', 'unknown_outcome', { flow: early })
+  assert.deepEqual(early.next(), { end: { state: 'unknown', code: 'unknown_outcome' } })
+
+  const stopped = await opened()
+  await stopped.settle(0, 'reported', 'The secret is out.')
+  await stopped.person(1, 'Yes.')
+  await behind('unknown', 'unknown_outcome', { flow: stopped })
+  assert.deepEqual(stopped.next(), { end: { state: 'unknown', code: 'unknown_outcome' } })
+})
+
 test('a resume goes on after the last done or reported step', async () => {
   const flow = await opened()
   assert.equal(flow.next().do.index, 0)
