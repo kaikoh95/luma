@@ -241,3 +241,31 @@ test('a tombstone ends before the journal is opened to a call',async t=>{
   assert.equal(w.state('conn_a'),'ended')
   await w.journal.close()
 })
+
+test('a retired host that confirms sends nothing and drops nothing',async t=>{
+  const h=await host(t), w=world(h.authority)
+  h.owners().disconnect('conn_gone',{to:'paused'})
+  await h.authority.refresh()
+  h.record.update({phase:'retired'})
+  await h.authority.confirm(w.view)
+  assert.equal(h.saved().pending.length,1)
+  assert.equal(h.owners().state('conn_gone'),'not yet reached')
+  await w.journal.close()
+})
+
+test('a host that is told epoch_moved at confirm retires and keeps its rows',async t=>{
+  const h=await host(t), w=world(h.authority)
+  h.record.update({epoch:1})
+  h.owners().disconnect('conn_gone',{to:'paused'})
+  const sent=[]
+  const authority=createAuthority({record:h.record,tombstones:h.tombstones,workspace,portal:{...h.portal,
+    applied:async call=>{sent.push(call.epoch); return {ok:false,code:'epoch_moved'}}}})
+  await authority.refresh()
+  await authority.confirm(w.view)
+  assert.deepEqual(sent,[1])
+  assert.equal(h.saved().phase,'retired')
+  assert.equal(h.saved().pending.length,1)
+  await authority.confirm(w.view)
+  assert.deepEqual(sent,[1])
+  await w.journal.close()
+})

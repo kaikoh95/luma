@@ -5,6 +5,9 @@ export function createAuthority({portal,record,tombstones,workspace}){
 
   const buried=connection=>({id:'tombstone.'+connection,connection,to:'ended',reason:'owner',at:null})
 
+  // Another host was promoted in this one's place.
+  const retire=()=>record.update({phase:'retired'})
+
   async function refresh(){
     if(!portal) return {ok:true}
     let there
@@ -14,7 +17,7 @@ export function createAuthority({portal,record,tombstones,workspace}){
       return {ok:false,code:'portal_offline'}
     }
     if(there.epoch>record.epoch){
-      record.update({phase:'retired'})
+      retire()
       return {ok:false,code:'coordinator_offline'}
     }
     // The tombstones first: a process that ends between the two writes still ends these at its next start.
@@ -30,13 +33,17 @@ export function createAuthority({portal,record,tombstones,workspace}){
   }
 
   async function confirm(view){
-    if(!portal) return
+    // A replaced host clears nothing at the portal: the newest one has still to read those rows.
+    if(!portal || record.phase==='retired') return
     const ids=record.pending
       .filter(row=>view.setting('revocation.'+row.id)!=null || !view.connection(row.connection))
       .map(row=>row.id)
     if(!ids.length) return
     // A failure leaves the rows for the next time.
-    try{ await portal.applied({workspace,ids}) }catch{ return }
+    let answer
+    try{ answer=await portal.applied({workspace,ids,epoch:record.epoch}) }catch{ return }
+    // Refused for its epoch.
+    if(!answer.ok) return retire()
     // Read again: a refresh may have changed the rows meanwhile.
     record.update({pending:record.pending.filter(row=>!ids.includes(row.id))})
   }
