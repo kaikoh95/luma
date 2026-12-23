@@ -112,9 +112,11 @@ export function createControl({handoffs, limits}){
     return !!draft && view.waiting({operation:draft.operation}).some(card=>card.class==='save')
   }
 
-  // Contract H: a commit that a pause holds before its effect counts as waiting too: blocked, with no reason.
-  const heldSave=(view, {op, run}, own)=>!!run.paused && view.steps(run.id).some(step=>(!own || step.index===op.step)
-    && step.action==='notes.save' && step.state==='blocked' && step.reason===null)
+  // Contract H: a commit that a pause holds before its effect counts as waiting too: blocked, with no reason. It ends
+  // no run whose launch is open (Contract C): a provider that has begun is ended by stop alone.
+  const heldSave=(view, {op, run}, own)=>!!run.paused && (own || !run.launches.some(id=>!view.launch(id).settled))
+    && view.steps(run.id).some(step=>(!own || step.index===op.step)
+      && step.action==='notes.save' && step.state==='blocked' && step.reason===null)
 
   function withdraw(view, {operation}){
     const at=found(view, operation)

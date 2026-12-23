@@ -1922,6 +1922,15 @@ export function createEngine({ports,parts}){
   // Each is one flushed transaction: the gate, then what the entry does, then the states it asks for.
   // Contract H: a withdraw or a stop that names the commit of a Save in the owner's own run is one of that run.
   const ENDS=['withdraw','stop']
+  // Contract C: a withdraw that names the commit of a bridge Save which a pause holds is one of the bridge call.
+  function heldCall(at,w,stored){
+    if(stored.origin!=='commit') return null
+    const step=w.stepsOf(stored.run).find(s=>s.index===stored.step)
+    if(step?.state!=='blocked' || step.reason) return null
+    // The held step stands under the commit, so the call that waited on the card is found among those of the run.
+    return at.run(stored.run).operations.map(id=>at.operation(id))
+      .find(op=>op.origin==='bridge' && op.step===stored.step) ?? null
+  }
   function ofRun(at,stored){
     if(stored.origin!=='commit' || fromConnection(stored.requester)) return stored
     const own=at.operation(at.run(stored.run).operation)
@@ -1936,7 +1945,8 @@ export function createEngine({ports,parts}){
       w.add(entry==='continue'?checked.entries.filter(e=>e.type!=='limit.reserved'):checked.entries)
       if(!checked.ok) return {answer:refusalOf(checked)}
       if(!stored) return {answer:refusal('not_found')}
-      return act(at,w,ENDS.includes(entry)?ofRun(at,stored):stored,checked)??{}
+      const call=entry==='withdraw' && heldCall(at,w,stored)
+      return act(at,w,call || (ENDS.includes(entry)?ofRun(at,stored):stored),checked)??{}
     })
     if(made.answer) return made.answer
     // Not named then: a transaction answers through a promise.

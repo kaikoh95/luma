@@ -2871,7 +2871,7 @@ test('a connection that ended gets no result from a repeat of an entry',async()=
 // ------------------------------------------------------------------ a card of a bridge call, over the real parts
 // A connection's machine run whose provider reads a page over the bridge and reports 20 seconds later. The read
 // needs the owner's press. A scripted clock moves while a call is open.
-async function bridgeCard({save=false,draft='draft_unknown',read=false}={}){
+async function bridgeCard({save=false,draft='draft_unknown',read=false,owner=false}={}){
   const fx=structuredClone(forEngine('machine-run','agent'))
   const events=forEngine('machine-run','app').provider[0].events
   const at=events.findIndex(event=>event.type==='report')
@@ -2910,13 +2910,15 @@ async function bridgeCard({save=false,draft='draft_unknown',read=false}={}){
   const view=w.parts.journal.view
   const later=async ms=>{ for(let i=0;i<ms/250;i++) await w.clock.advance(250) }
   const {request}=fx
-  const started=await call('start',{action:request.action,input:request.input,key:randomUUID()},byAgent)
+  // The owner's own run is started for review, so that what its provider drafts waits on a card too.
+  const started=await call('start',{action:request.action,input:request.input,key:randomUUID(),...owner?{review:true}:{}},
+    owner?channel:byAgent)
   const press=async(id,decision)=>{
     const handoff=view.handoff(id), card=JSON.parse(view.text(handoff.card).text)
     return call('answer',{handoff:id,digest:handoff.digest,decision,choice:null,text:null,shown:(card.files??[]).map(f=>f.sha)})
   }
   // This press is answered when the launch ends, so it is not awaited.
-  press(started.waiting.handoff,'approve').catch(()=>{})
+  if(started.waiting) press(started.waiting.handoff,'approve').catch(()=>{})
   await later(3000)
   const run=started.ids.run
   const state=()=>{
@@ -2928,7 +2930,8 @@ async function bridgeCard({save=false,draft='draft_unknown',read=false}={}){
   const [card]=view.waiting({}).filter(card=>card.class===(save?'save':'approval'))
   assert.ok(card,'the card of the bridge call stands')
   assert.equal(state().run,'running')
-  assert.equal(state().places,1)
+  // The owner's own run is not among those that are listed as holding a place.
+  assert.equal(state().places,owner?0:1)
   return {w,view,card,state,press,later,call,operation:started.ids.operation}
 }
 // The provider goes on: the place is held until its launch is settled, and step 0 ends as it reported.
@@ -3124,6 +3127,48 @@ test('a withdraw of a bridge call leaves the paused Save of its run as it was',a
   await t.later(1000)
   assert.equal(step('web.read').state,'stopped')
   assert.deepEqual(held(),['blocked',null,null,0])
+})
+
+// The Save on the card of a bridge notes_save, held by a pause before its effect, with the launch still open.
+async function pausedBridgeSave(options={}){
+  const [made]=(await bridgeCard({save:true,...options})).view.rows('drafts')
+  const t=await bridgeCard({save:true,draft:made.id,...options})
+  await Promise.all([t.press(t.card.id,'save'),t.call('pause',{operation:t.operation})])
+  await t.later(1000)
+  const step=()=>t.view.steps(t.state().id).find(found=>found.action==='notes.save')
+  const held=()=>({...t.state(),draft:t.view.draft(made.id).closed,
+    cards:t.view.waiting({}).filter(card=>card.class==='save').length,
+    reservations:t.view.run(t.state().id).operations.flatMap(o=>t.view.reservations(o)).map(row=>row.id)})
+  assert.deepEqual([step().state,step().reason,held().cards,held().settled],['blocked',null,0,null],'held, launch open')
+  // The operation of the press, which is what the surface that pressed Save was answered with.
+  const commit=t.w.parts.journal.after(t.state().id,0)
+    .find(entry=>entry.type==='operation.reserved' && entry.origin==='commit').operation
+  return {...t,step,held,commit}
+}
+
+test('a withdraw of the run\'s own operation, while a pause holds the Save of a bridge call and the launch is open, is answered blocked: the run, its steps, its place and its reservations stand as they were',async()=>{
+  // The owner's own run has no bridge call for its Save, so its commit names the run too (Contract H).
+  for(const [owner,named] of [[false,'operation'],[true,'operation'],[true,'commit']]){
+    const t=await pausedBridgeSave({owner})
+    const before=t.held()
+    const answer=await t.call('withdraw',{operation:t[named]})
+    await t.later(1000)
+    assert.equal(answer.state,'blocked',owner+' '+named)
+    assert.deepEqual(t.held(),before,owner+' '+named)
+  }
+})
+
+test('a withdraw of the commit of a bridge Save, while a pause holds it and the launch is open, ends that step alone: the draft gets one card back, the provider goes on, and the place is held until the launch reports',async()=>{
+  const t=await pausedBridgeSave()
+  await t.call('withdraw',{operation:t.commit})
+  await t.later(1000)
+  const now=t.held()
+  assert.deepEqual([t.step().state,now.steps[0][1],now.settled,now.places],['stopped','running',null,1])
+  assert.deepEqual([now.draft,now.cards],[null,1])
+  assert.ok(now.reservations.length,'the run holds what it reserved')
+  await t.later(30000)
+  const end=t.held()
+  assert.deepEqual([end.settled,end.places,end.reservations],['reported',0,[]])
 })
 
 // Over the simulator's parts a launch ends long before a card runs out, so the launch here is a stand-in that stays.
