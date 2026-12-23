@@ -28,12 +28,9 @@ struct HubTests {
         defer { hub.stop() }
         try await hub.start(bundle: app)
         if CommandLine.arguments.contains("--web") { try await WebSmoke.check(hub) }
-        let token = String(hub.dashboard.fragment!.dropFirst("token=".count))
-        let base = LocalServer.origin
         let session = URLSession(configuration: .ephemeral)
         func request(_ route: String, _ body: [String: String]? = nil) async throws -> [String: Any] {
-            var req = URLRequest(url: base.appendingPathComponent(route))
-            req.addValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+            var req = hub.localRequest(String(route.dropFirst("v1/".count)))
             if let body {
                 req.httpMethod = "POST"
                 req.addValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -46,6 +43,9 @@ struct HubTests {
             }
             return json
         }
+        let address = try await hub.dashboardCode()
+        precondition(LocalServer.owns(address) && address.fragment?.hasPrefix("code=") == true,
+                     "the app's own call gets an address with a code")
         let state = try await request("v1/state")
         precondition(state["self"] as? String == "mac")
         let ask = try await request("v1/ask", ["text": "note Disposable test", "target": "mac"])

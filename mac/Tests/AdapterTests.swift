@@ -2,7 +2,7 @@ import Foundation
 
 @main
 struct AdapterTests {
-    @MainActor static func main() throws {
+    @MainActor static func main() async throws {
         let area = CGRect(x: -1820, y: -600, width: 1801, height: 950)
         let current = CGRect(x: -1400, y: -500, width: 900, height: 600)
         let left = Placement.left.bounds(on: area, current: current)
@@ -63,6 +63,131 @@ struct AdapterTests {
         for content in ["https://apple.com", "Pick up the train at 3", "‘Apples’ & bananas", "松田", "x\ny"] {
             precondition(ClipboardFilter.permitsText(content))
         }
+        keyReply()
+        try await stubHub()
         print("Clipboard privacy filters, window geometry, app identifiers, Maps encoding, clipboard format and origin checks passed.")
+    }
+
+    @MainActor static func keyReply() {
+        let title = "the reply of lumaKey for the main frame, another frame, another origin and another path"
+        let hub = Hub()
+        let dashboard = { (url: URL?) in url?.path == "/" || LocalServer.linked(url) }
+        func reply(_ main: Bool, _ path: String, from origin: URL = LocalServer.origin) -> [String: String]? {
+            hub.dashboardKey(mainFrame: main, url: URL(string: path, relativeTo: origin)?.absoluteURL, dashboard: dashboard)
+        }
+        let key = reply(true, "/")?["key"]
+        precondition(key?.count == 36 && reply(true, "/")?.count == 1, title)
+        precondition(reply(true, "/linked")?["key"] == key && reply(true, "/linked/pool")?["key"] == key, title)
+        precondition(reply(false, "/") == nil && reply(false, "/linked") == nil, title)
+        for other in ["http://127.0.0.1:9044/", "http://localhost:9043/", "https://127.0.0.1:9043/"] {
+            precondition(reply(true, "/", from: URL(string: other)!) == nil, title)
+        }
+        precondition(reply(true, "/install") == nil, title)
+        precondition(hub.dashboardKey(mainFrame: true, url: nil, dashboard: { _ in true }) == nil, title)
+        precondition(hub.dashboard == LocalServer.origin && hub.dashboard.fragment == nil, title)
+    }
+
+    // A bundle whose hub is a few lines of Node: it keeps the line and the environment it got.
+    @MainActor static func stubHub() async throws {
+        let title = "a stub hub gets one start line with four fields, its environment has no value of it, "
+            + "and writing to a stub that has ended does not end the test"
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appendingPathComponent("LumaStub." + UUID().uuidString)
+        let resources = folder.appendingPathComponent("Stub.app/Contents/Resources")
+        try files.createDirectory(at: resources.appendingPathComponent("hub"), withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: folder) }
+        let found = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":")
+            .map { String($0) + "/node" }.first { files.isExecutableFile(atPath: $0) }
+        guard let node = found else { fatalError("No node in PATH") }
+        try files.createSymbolicLink(atPath: resources.appendingPathComponent("node").path, withDestinationPath: node)
+        try Data("""
+            const fs = require('node:fs'), http = require('node:http')
+            const {port, mode} = JSON.parse(fs.readFileSync('stub.json'))
+            if (mode === 'gone') process.exit(0)
+            setTimeout(() => process.exit(0), 30000)
+            let data = '', serving = false
+            process.stdin.on('data', chunk => {
+                data += chunk
+                fs.writeFileSync('line', data)
+                if (serving || !data.includes('\\n')) return
+                serving = true
+                const {instance} = JSON.parse(data.split('\\n')[0])
+                fs.writeFileSync('env.json', JSON.stringify(process.env))
+                if (mode === 'deaf') { process.stdin.destroy(); fs.closeSync(0) }
+                http.createServer((request, response) => {
+                    response.setHeader('X-Luma-Instance', instance)
+                    response.end('ok')
+                }).listen(port, '127.0.0.1')
+            })
+            """.utf8).write(to: resources.appendingPathComponent("hub/server.js"))
+        guard let bundle = Bundle(url: folder.appendingPathComponent("Stub.app")) else { fatalError("No bundle") }
+        let origin = LocalServer.origin
+        defer { LocalServer.origin = origin }
+
+        func set(_ mode: String) throws {
+            let port = freePort()
+            LocalServer.origin = URL(string: "http://127.0.0.1:\(port)/")!
+            try JSONSerialization.data(withJSONObject: ["port": Int(port), "mode": mode])
+                .write(to: resources.appendingPathComponent("stub.json"))
+        }
+
+        func check(_ hub: Hub, _ expected: String?) async throws {
+            try set("serve")
+            defer { hub.stop() }
+            do { try await hub.start(bundle: bundle) } catch { fatalError(title + ": no start") }
+            let text = try String(contentsOf: resources.appendingPathComponent("line"), encoding: .utf8)
+            let lines = text.components(separatedBy: "\n")
+            precondition(lines.count == 2 && lines[1].isEmpty, title)
+            let line = try JSONSerialization.jsonObject(with: Data(lines[0].utf8)) as! [String: Any]
+            precondition(Set(line.keys) == ["type", "token", "proof", "instance", "linkKey"], title)
+            precondition(line["type"] as? String == "start", title)
+            let environment = try JSONDecoder().decode([String: String].self,
+                from: Data(contentsOf: resources.appendingPathComponent("env.json")))
+            precondition(environment["LUMA_MAC"] == "1", title)
+            precondition(environment["LUMA_MAC_TOKEN"] == nil && environment["LUMA_MAC_INSTANCE"] == nil
+                && environment["LUMA_MAC_PERMISSIONS_PROOF"] == nil, title)
+            for field in ["token", "proof", "instance", "linkKey"] {
+                guard let value = line[field] as? String else { continue }
+                precondition(!environment.values.contains { $0.contains(value) }, title)
+            }
+            precondition(line["token"] is String && line["proof"] is String && line["instance"] is String, title)
+            precondition(line["linkKey"] as? String == expected, title)
+        }
+        try await check(Hub(), nil)
+        let written = try String(contentsOf: resources.appendingPathComponent("line"), encoding: .utf8)
+        precondition(written.contains("\"linkKey\":null"), title)
+        let bytes = Data((0..<32).map { UInt8($0) })
+        try await check(Hub(linkKey: { bytes }), bytes.base64EncodedString())
+
+        // A stub that ends at once: the start fails and the test goes on.
+        try set("gone")
+        let gone = Hub()
+        do { try await gone.start(bundle: bundle); fatalError(title) } catch is StartupError {}
+        gone.stop()
+
+        // A stub that reads no more: the next write meets a pipe with no reader, and throws.
+        try set("deaf")
+        let deaf = Hub()
+        defer { deaf.stop() }
+        try await deaf.start(bundle: bundle)
+        let card = PressCard(handoff: "hand_stub0001", digest: "d", title: "t", label: nil, lines: [], files: [])
+        var refused = false
+        do { try deaf.press(card, approve: false) } catch { refused = true }
+        precondition(refused, title)
+    }
+
+    static func freePort() -> UInt16 {
+        let descriptor = socket(AF_INET, SOCK_STREAM, 0)
+        defer { close(descriptor) }
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                precondition(bind(descriptor, $0, length) == 0 && getsockname(descriptor, $0, &length) == 0)
+            }
+        }
+        return UInt16(bigEndian: address.sin_port)
     }
 }
