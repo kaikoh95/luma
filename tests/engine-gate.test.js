@@ -1654,3 +1654,19 @@ test('nobody of another account reaches the owner\'s run, by any entry',async()=
     assert.equal(answer.code,'not_found',where)
   }
 })
+
+test('a scheduled start is named by its schedule and its occurrence',async()=>{
+  const w=world()
+  const scheduled=id=>contract.requester({kind:'schedule',id,account:{id:ACCOUNT,standing:'owner'},constellation:CONSTELLATION,
+    workspace:WORKSPACE,machine:MACHINE,grant:'none',origin:'none',author:{kind:'owner',id:ACCOUNT,label:'none'}})
+  const start=async(schedule)=>{
+    const c=call(w,{requester:scheduled(schedule),channel:channel('schedule',{handle:schedule}),key:KEY2,...task()})
+    w.who=c.requester
+    const r=await check(w,c)
+    assert.equal(r.ok,true,JSON.stringify(r))
+    return r.operation
+  }
+  const first=await start('sch_1')
+  assert.equal(first,identity.operationId(w.ports.secret,['schedule','sch_1',KEY2]))
+  assert.equal(await start('sch_2'),identity.operationId(w.ports.secret,['schedule','sch_2',KEY2]))
+})

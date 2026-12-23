@@ -448,6 +448,7 @@ export function createGate(parts){
       !(fromConnection(requester) && actorKey(requester)===actorKey(staged.requester))) no('needs_person','5')
 
     const named=origin??(requester.kind==='connection'?['connection',requester.id,call.key]
+      :requester.kind==='schedule'?['schedule',requester.id,call.key]
       :['client',requester.account.id,requester.workspace,call.key])
     let operation,digest,keySha=null
     if(commitStep){
