@@ -77,7 +77,8 @@ function testGate({d,operations,refuseAt,extra,choices}){
     const ok={ok:true,admission:null,rights:{},operation:call.operation,digest:null,keySha:null,target:null,
       needs:'none',needsApprover:false,raise:null,reservation:null,entries:extra?.(call,view)??[],changes:[]}
     if(call.point==='press') return press(view,call,ok)
-    if(call.point!=='admit'){
+    // A bridge call is admitted at 'arrive' (Contract W).
+    if(call.point!=='admit' && call.point!=='arrive'){
       const known=view.operation(call.operation)
       if(!known) return ok
       const row=book.action(known.action)
@@ -251,6 +252,87 @@ test('a typed read opens no run',async()=>{
   assert.equal(w.view.receipt(result.ids.receipt).proof,'read_back')
   assert.equal(w.view.reservations(result.ids.receipt).length,0)
 })
+
+// the entries, bridge calls, close, epoch and expiry
+const gateCalls=w=>w.d.calls('gate.check').map(([,call])=>call)
+const closes=w=>w.d.calls('bridge.close')
+// A machine run whose provider is still at work: its launch is open, so a call can come back over the bridge.
+async function providing(as='app'){
+  const w=launching(()=>new Promise(()=>{}))
+  const started=await w.start(as,'tasks.run',task,{wait:0})
+  if(as==='agent') w.press(started.waiting.handoff,'approve').catch(()=>{})
+  await idle()
+  const run=started.ids.run
+  const by=contract.bridgeOf(as==='app'?app:agent,run,'synthetic')
+  const call=(action,input,key=w.key())=>
+    w.engine.start({channel:{via:'bridge'},requester:by,input:{action,input,key,wait:0}})
+  return Object.assign(w,{run,call,operation:started.ids.operation})
+}
+// The store of a world, with the flush flag and the entries of each append.
+function watched(){
+  const d=doubles({lib}), inner=createStore({clock:d.ports.clock}), appends=[]
+  const store={...inner,append:batch=>{ appends.push({flush:batch.flush,types:batch.entries.map(e=>e.type)}); return inner.append(batch) }}
+  return {d,store,appends}
+}
+
+test('a bridge call is a step of its parent run, judged at arrive, and a repeat gets its receipt',async()=>{
+  const w=await providing()
+  const runs=w.view.recent(null,0).length, key=w.key()
+  const first=await w.call('notes.rename',change,key)
+  await idle()
+  const [launch]=w.view.run(w.run).launches
+  const asked=gateCalls(w).find(call=>call.point==='arrive')
+  assert.deepEqual(asked.origin,['bridge',w.run,launch,key])
+  assert.equal(asked.run,w.run)
+  assert.equal(asked.ask.runs,0)
+  assert.equal(first.ids.run,w.run)
+  assert.equal(first.ids.operation,identity.operationId(w.d.ports.secret,asked.origin))
+  assert.equal(w.note().revision,2)
+  assert.equal(w.view.steps(w.run).length,2)
+  assert.equal(types(w,w.run).filter(type=>type==='run.opened').length,1)
+  assert.equal(w.view.recent(null,0).length,runs+1)
+  const again=await w.call('notes.rename',change,key)
+  assert.equal(again.ids.receipt,w.view.receipts(w.run)[0].id)
+  assert.ok(again.repeated)
+  assert.equal(w.view.steps(w.run).length,2)
+  const read=await w.call('notes.read',{note:noteId})
+  assert.equal(read.ids.run,w.run)
+  assert.equal(w.view.steps(w.run).length,3)
+})
+
+test("a connection's bridge call waits for its press in the parent run",async()=>{
+  const w=await providing('agent')
+  const waiting=await w.call('notes.rename',change)
+  assert.equal(waiting.state,'waiting')
+  assert.equal(waiting.ids.run,w.run)
+  await w.press(waiting.waiting.handoff,'approve')
+  await idle()
+  assert.equal(w.note().revision,2)
+  assert.equal(shownBy(w,waiting).state,'done')
+  assert.equal(w.view.run(w.run).state,'running')
+})
+
+test('a bridge call to a run that was paused or stopped, or with no open launch, opens nothing',async()=>{
+  for(const [entry,code] of [['pause','paused'],['stop','not_connected']]){
+    const w=await providing()
+    await w.engine[entry]({channel:channels.app,requester:app,input:{operation:w.operation}})
+    const result=await w.call('notes.rename',change)
+    assert.equal(result.problem,code,entry)
+    assert.equal(w.view.steps(w.run).length,1,entry)
+    assert.equal(w.note(),null,entry)
+  }
+  const w=world()
+  const done=await w.start('app','notes.rename',change)
+  const late=await w.engine.start({channel:{via:'bridge'},requester:contract.bridgeOf(app,done.ids.run,'synthetic'),
+    input:{action:'notes.rename',input:{...change,content:'Later.'},key:w.key()}})
+  assert.equal(late.problem,'not_connected')
+  assert.equal(w.view.steps(done.ids.run).length,1)
+})
+
+// A connection's record as Contract Q has it, paused by the owner.
+const heldRecord={v:1,id:'conn-1',account,confirmedBy:account,constellation,door:'local',device:'none',label:'synthetic',
+  reportedName:'synthetic',scopes:[],registryRevision:book.revision,grantRevision:1,limits:contract.limits,
+  switches:{version:1,reasoning_start:'press',task_and_workflow_start:'press',device_action:'press',own_note_save:'press',web_address:'press'},approved:{by:account,at:1,surface:'app'},lastUse:1,base:'active',holds:[{kind:'pause',by:'owner',at:1}]}
 
 test('a refusal names the field at fault',async()=>{
   const w=world()

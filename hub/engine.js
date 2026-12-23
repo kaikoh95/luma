@@ -202,7 +202,9 @@ export function createEngine({ports,parts}){
   // reservation is given back here: the run's, its place among them, when the run ends.
   function after(at,w,operation,reason){
     const stored=at.operation(operation), running=at.run(stored.run)
-    if(running.kind==='command') return close(at,w,stored.run,{reason})
+    // A bridge step of a command gives back its own while the run goes on. close() gives back the rest.
+    if(running.kind==='command' && !(stored.origin==='bridge' && ['running','waiting'].includes(w.roll(stored.run,reason))))
+      return close(at,w,stored.run,{reason})
     if(operation!==running.operation) settle(at,w,stored.run,[operation])
   }
   // A step that ends without its effect: refused, stopped or unreachable.
@@ -615,6 +617,21 @@ export function createEngine({ports,parts}){
     })
   }
 
+  // An admitted step of a run that is there already, with its press where it needs one.
+  function opened(at,w,checked,row,input,run,index){
+    const operation=checked.operation
+    w.add(checked.entries,{run,step:index,operation})
+    w.changes.push(...checked.changes)
+    // A page read is no required step.
+    w.add([stepOpened(index,row,checked.target,input,row?.id!=='web.read')],{run,step:index,operation})
+    if(checked.needs==='none') return {operation}
+    if(checked.raise) raise(at,w,{run,step:index,operation},checked.raise)
+    w.move(run,index,'waiting')
+    if(at.run(run).kind==='turn') w.move(run,0,'waiting')
+    w.moveRun(run,'waiting')
+    return {operation,waits:true}
+  }
+
   // Steps 2 to 6 for a step of a run: admit, then do it, unless it has to wait for a person.
   async function runStep(owner,{action,input,callId=null,place=0,index:given}){
     const stored=view.operation(owner), run=stored.run, by=requesterFor(stored)
@@ -627,18 +644,8 @@ export function createEngine({ports,parts}){
       if(!checked.ok){ w.add(checked.entries,{run}); return {answer:refusalOf(checked)} }
       if(checked.repeat) return {operation:checked.repeat,waits:true}
       if(isTypedRead(row) && checked.needs!=='choice') return {answer:readStep(at,w,checked,row,input,by,run,index)}
-      const operation=checked.operation
-      w.add(checked.entries,{run,step:index,operation})
-      w.changes.push(...checked.changes)
-      // A page read is no required step.
-      w.add([stepOpened(index,row,checked.target,input,row?.id!=='web.read')],{run,step:index,operation})
-      if(checked.needs==='none') return {operation}
-      if(checked.raise) raise(at,w,{run,step:index,operation},checked.raise)
-      w.move(run,index,'waiting')
-      if(at.run(run).kind==='turn') w.move(run,0,'waiting')
-      w.moveRun(run,'waiting')
-      return {operation,waits:true}
-    })
+      return opened(at,w,checked,row,input,run,index)
+    },{flush:false})
     if(made.answer) return made.answer
     if(!made.waits) await drive(made.operation)
     const shown=resultOf(view,made.operation)
@@ -984,7 +991,46 @@ export function createEngine({ports,parts}){
     return made.refused?{at:made.at}:made
   }
 
-  async function start({channel=null,requester:by,input:request,signal}){
+  // A BRIDGE CALL is a step of the run its provider is inside (Contract M). The run is judged by arrival.
+  const openLaunch=(at,run)=>at.run(run)?.launches.findLast(id=>{
+    const launch=at.launch(id)
+    return launch && !launch.settled && !launch.withdrawn
+  })
+  async function bridged({channel,requester:by,input:request,signal}){
+    const {action,input={},key=null,separateFrom=null,wait,base=null,deadline=null,minted=false,review=false}=request
+    const row=registry.action(action), run=by.id
+    const made=await append(by,(at,w)=>{
+      const closedOff=code=>{
+        w.add(activity.refused(at,{code,connection:connectionOf(by),door:'bridge'}).entries)
+        return {answer:refusal(code)}
+      }
+      const launch=openLaunch(at,run)
+      if(!launch) return closedOff('not_connected')
+      const bound=askFor(row,input)
+      const checked=gate.check(at,callOf({point:'arrive',channel,requester:by,action,input,key,fresh:newId('op_'),separateFrom,
+        chat:input.chat??null,base,deadline,minted,review,run,origin:['bridge',run,launch,key],ask:bound && {...bound,runs:0}}))
+      if(!checked.ok){ w.add(checked.entries,{run}); return {answer:refusalOf(checked)} }
+      if(checked.repeat){ w.add(checked.entries,{run}); return {repeat:checked.repeat,at:checked.at} }
+      try{ halt(at,run,at.operation(at.run(run).operation),null,by) }catch(error){
+        if(!(error instanceof Halted)) throw error
+        return closedOff(error.code??(error.state==='stopped'?'not_connected':'paused'))
+      }
+      const index=freeStep(at,w,run)
+      if(isTypedRead(row) && checked.needs!=='choice'){
+        w.add(checked.entries,{run})
+        return {answer:readStep(at,w,checked,row,input,by,run,index)}
+      }
+      return opened(at,w,checked,row,input,run,index)
+    },{flush:false})
+    if(made.answer) return made.answer
+    if(made.repeat) return held(made.repeat,by,wait,signal,{repeatedAt:made.at})
+    if(!made.waits) drive(made.operation).catch(()=>{})
+    return held(made.operation,by,wait,signal)
+  }
+
+  async function start(call){
+    if(call.channel?.via==='bridge') return bridged(call)
+    const {channel=null,requester:by,input:request,signal}=call
     const {action,input={},key=null,separateFrom=null,wait,base=null,deadline=null,minted=false,review=false}=request
     const row=registry.action(action)
     const made=await append(by,(at,w)=>{
