@@ -66,3 +66,28 @@ test('an older input is dropped',()=>{
   assert.deepEqual(send(t,4),{ok:true,applied:false});
   assert.deepEqual(send(t,6),{ok:true,applied:true});
 });
+
+test('a caller who changes an actor object changes nothing in the tab',()=>{
+  const first={kind:'run',id:'run-1',account:{id:'a-1'}},next={kind:'web',id:'web-1',account:{id:'a-1'}};
+  const t=createTab({...fields,actor:first});
+  const mine=structuredClone(t.target());
+  first.id='evil';first.account.id='evil';
+  assert.throws(()=>{t.target().actor.account.id='evil'},TypeError);
+  assert.throws(()=>{t.target().control.id='evil'},TypeError);
+  assert.deepEqual(t.check(mine),{ok:true});
+  t.takeover(next);
+  const held=structuredClone(t.target());
+  next.id='evil';next.account.id='evil';
+  assert.throws(()=>{t.target().control.account.id='evil'},TypeError);
+  assert.deepEqual(t.check(held),{ok:true});
+});
+
+test('a takeover that names no holder is refused and changes nothing',()=>{
+  const t=tab();
+  const before=t.target();
+  send(t,1);
+  refused(t.takeover(),'invalid_input','control');
+  refused(t.takeover(null),'invalid_input','control');
+  assert.deepEqual(t.target(),before);
+  assert.deepEqual(send(t,1),{ok:true,applied:false});
+});

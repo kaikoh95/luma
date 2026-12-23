@@ -4,8 +4,12 @@ import {isDeepStrictEqual} from 'node:util';
 // The order in which a difference is named: a new page or holder comes before which tab it is.
 const fields=['generation','control','kind','workspace','actor','device','profile','handle'];
 const no=(code,at)=>({ok:false,code,at});
+// An actor is kept as a frozen copy, so a caller's later change to its object does not reach the tab.
+const freeze=value=>{if(value&&typeof value==='object'){Object.values(value).forEach(freeze);Object.freeze(value)}return value};
+const keep=actor=>freeze(structuredClone(actor));
 
 export function createTab({workspace,actor,device,profile,handle}){
+  actor=keep(actor);
   let generation=1,control=actor,closed=false,last=-1;
   const target=()=>({kind:'tab',workspace,actor,device,profile,handle,generation,control});
 
@@ -38,7 +42,11 @@ export function createTab({workspace,actor,device,profile,handle}){
       last=seq;
       return {ok:true,applied:true};
     },
-    takeover(by){control=by;raise()},
+    takeover(by){
+      if(by===undefined||by===null)return no('invalid_input','control');
+      control=keep(by);raise();
+      return {ok:true};
+    },
     navigate:raise,
     close(){closed=true;raise()}
   };
