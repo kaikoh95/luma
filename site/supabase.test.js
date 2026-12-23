@@ -119,7 +119,9 @@ test('only a fresh token verified by the configured project opens an eight-hour 
 test('Passport renews an expired ACL session with the same workspace binding',async t=>{
   const passportClientId=randomUUID()
   const config={...options,supabase:{...supabase,passportClientId,acl:true}}
-  const {request,jar,subject}=browser(config)
+  // This test makes its own handler and sends every request to it, so that the renewals below can be watched going in.
+  const auth=identity(config), {request:send,jar,subject}=browser(config)
+  const request=(method,body,extra,handler=auth)=>send(method,body,extra,handler)
   const workspace={'x-luma-workspace':'1','x-luma-pools':'1'}
   const nonce=(await request()).json.nonce
   const accessToken=await token({client_id:passportClientId})
@@ -136,7 +138,8 @@ test('Passport renews an expired ACL session with the same workspace binding',as
   assert.equal((await request('POST',{renew:true},{origin:'https://other.invalid'})).status,403)
   assert.equal(remote.mock.callCount(),1)
 
-  let exchanges=0, outcome='unavailable'
+  let exchanges=0, outcome='unavailable', justRead, need
+  const reads=[0,0], began=Promise.withResolvers(), joined=Promise.withResolvers(), held=Promise.withResolvers()
   remote.mock.mockImplementation(async(url,init)=>{
     if(!url.endsWith('/oauth/token')) return Response.json(user)
     exchanges++
@@ -146,12 +149,44 @@ test('Passport renews an expired ACL session with the same workspace binding',as
     assert.equal(init.body.get('refresh_token'),outcome==='revoked'?'fixture-rotated':'fixture-refresh')
     if(outcome==='unavailable') return new Response(null,{status:503})
     if(outcome==='revoked') return Response.json({error:'invalid_grant'},{status:400})
+    need??=Math.max(...reads)
+    began.resolve(justRead)
+    await held.promise
     return Response.json({access_token:await token({client_id:passportClientId}),refresh_token:'fixture-rotated'})
   })
   assert.equal((await request('POST',{renew:true})).status,503)
   assert.equal((await request('GET',undefined,workspace)).json.renew,true)
   outcome='success'
-  const results=await Promise.all([request('POST',{renew:true}),request('POST',{renew:true})])
+  // Only an exchange in flight is shared, so the first exchange is held until the other renewal has read the Cookie
+  // header as often as the one that began it: rotate() reads it in the step that looks up the exchange in flight.
+  // Counting reads ties this test to how the handler reads headers, and assumes both renewals read alike on the way
+  // there. So the test first checks that the exchange began in a step that read the header, with no await between
+  // that read and the call to fetch. Each wait ends after 10 s at the latest: setTimeout is not mocked here.
+  const renew=i=>request('POST',{renew:true},{},(req,res)=>{
+    const {cookie}=req.headers
+    Object.defineProperty(req.headers,'cookie',{get(){
+      justRead=true
+      queueMicrotask(()=>justRead=false)
+      reads[i]++
+      if(Math.min(...reads)>=need) joined.resolve()
+      return cookie
+    }})
+    return auth(req,res)
+  })
+  const pair=[renew(0),renew(1)]
+  const within=(wait,missing,early=pair)=>{
+    const gate=Promise.withResolvers()
+    const fail=why=>gate.reject(new Error(why+' '+missing+'. Cookie header reads: '+reads))
+    const timer=setTimeout(fail,10_000,'After 10 s')
+    wait.then(gate.resolve,gate.reject)
+    for(const sent of early) sent.then(({json})=>fail('A renewal answered '+JSON.stringify(json)+' when'),gate.reject)
+    return gate.promise.finally(()=>clearTimeout(timer))
+  }
+  assert.ok(await within(began.promise,'no exchange was being held'),
+    'No Cookie header read in the step that began the exchange: the look-up of one in flight is gone or cannot be seen here')
+  await within(joined.promise,'the other renewal had not read the Cookie header as often as the one whose exchange is held')
+  held.resolve()
+  const results=await within(Promise.all(pair),'the two renewals had not both answered',[])
   assert.deepEqual(results.map(result=>result.json),[{ok:true},{ok:true}])
   assert.equal(exchanges,2)
   const {json:after}=await request('GET',undefined,workspace)
