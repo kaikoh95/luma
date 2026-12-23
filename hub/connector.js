@@ -54,8 +54,8 @@ function cutEvent(made){
 
 // EVENTS. One ordered stream for each run, made from its journal entries. No other entry shows.
 const TYPES=new Set(['accepted','queued','progress','delta','handoff','result','usage','state','author-text',
-  'excerpt-dropped','learn','class-ignored'])
-const OWNERS_ONLY=new Set(['excerpt-dropped','learn','class-ignored'])
+  'excerpt-dropped','learn'])
+const OWNERS_ONLY=new Set(['excerpt-dropped','learn'])
 const OF_EXECUTOR={prompt:'handoff',report:'result',stopped:'state'}
 const OF_PROVIDER=new Set(['delta','progress','result'])
 
@@ -154,17 +154,24 @@ export function createContract({engine,parts,ports}){
     if(since!==null && !Number.isFinite(since)) return refuse(call,'invalid_input','since')
     const {view}=journal
     const actor=parts.access.may(requester,'configure')?null:actorKey(requester)
-    const all=view.recent(actor,since).map(op=>{
+    const lengths=[]
+    const data=view.recent(actor,since).map(op=>{
       const text=includeText?view.text(op.input)?.text:null
-      const made=item('operation',LUMA,op.at,{action:op.action,state:standing(view,op),input:text?JSON.parse(text):null},
+      lengths.push(text?.length??0)
+      return item('operation',LUMA,op.at,{action:op.action,state:standing(view,op),input:text?JSON.parse(text):null},
         {kind:'operation',id:op.operation,revision:null,sha:null})
-      if(measured([made])<=limits.page) return made
-      return {...made,value:{...made.value,input:null},partial:true,omitted:text.length}
     })
-    let count=all.length
-    while(measured(all.slice(0,count))>limits.page) count--
-    return answer({ids:{operation:null,run:null,chat:null,receipt:null,cursor:null,omitted:all.length-count},
-      data:all.slice(0,count)})
+    // Over a page, the longest inputs go to null first, and then the oldest operations are left out.
+    let size=measured(data)
+    for(const n of [...data.keys()].sort((a,b)=>lengths[b]-lengths[a])){
+      if(size<=limits.page || !lengths[n]) break
+      const made={...data[n],value:{...data[n].value,input:null},partial:true,omitted:lengths[n]}
+      size+=measured(made)-measured(data[n])
+      data[n]=made
+    }
+    let first=0
+    for(;size>limits.page;first++) size-=measured(data[first])+1
+    return answer({ids:{operation:null,run:null,chat:null,receipt:null,cursor:null,omitted:first},data:data.slice(first)})
   }
 
   function operationByKey(view,requester,key){

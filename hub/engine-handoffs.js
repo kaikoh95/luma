@@ -46,10 +46,8 @@ export function createHandoffs({clock,access,presence,newId}){
     const listed=candidates?.length?textRow(canonical(candidates),system):null
     const id=newId('hand_')
     const entries=[{type:'handoff.raised',run,step,operation,handoff:id,class:bare?'question':handoff.class,reason,target,
-      digest,card:card.id,pinned,candidates:listed?.id??null,decline,prompt:prompt?.id??prompt??null,expires,control,
+      digest,card:card.id,pinned,candidates:listed?.id??null,decline,prompt,expires,control,
       private:handoff.private,answerers:bare?'owner':handoff.answerers}]
-    // The class is the engine's. One that came along with a provider's prompt is not read.
-    if(prompt?.class!==undefined) entries.push({type:'event',run,step,operation,name:'class-ignored',value:null})
     return {ok:true,handoff:id,entries,changes:listed?[card,listed]:[card]}
   }
 
@@ -109,18 +107,23 @@ export function createHandoffs({clock,access,presence,newId}){
   }
 
   // The runs that stand at waiting on this card. A finished run is never one of them, and neither is that of a save
-  // that a refusal left blocked, although it still waits on the card.
-  function waitingRuns(view,record){
-    const saves=record.class==='save'?view.saves(draftOf(record)).map(save=>save.run):[]
-    return [record.run,...saves].filter(run=>view.run(run)?.state==='waiting')
+  // that a refusal left blocked, although it still waits on the card. For a draft's card, a run that another card
+  // holds, one that does not close with this one, is left to that card.
+  function waitingRuns(view,record,closing){
+    const waits=run=>view.run(run)?.state==='waiting'
+    if(record.class!=='save') return waits(record.run)?[record.run]:[]
+    const held=run=>view.waiting({run}).some(other=>other.id!==record.id && !closing.includes(other.id))
+    const saves=view.saves(draftOf(record)).map(save=>save.run)
+    return [record.run,...saves].filter(run=>waits(run) && !held(run))
   }
 
   function expire(view){
     const now=clock.now()
     // A provider's prompt is closed by its driver, which also answers the provider.
     const due=view.waiting({}).filter(record=>record.class!=='provider-prompt' && now>record.expires)
+    const closing=due.map(record=>record.id)
     return {entries:due.map(record=>closed(record,'expired')),
-      runs:[...new Set(due.flatMap(record=>waitingRuns(view,record)))]}
+      runs:[...new Set(due.flatMap(record=>waitingRuns(view,record,closing)))]}
   }
 
   function replace(view,handoff,card){
@@ -133,7 +136,7 @@ export function createHandoffs({clock,access,presence,newId}){
   function closeOf(view,connectionId){
     const open=view.waiting({connection:connectionId}).filter(record=>record.class!=='save')
     return {entries:open.map(record=>closed(record,'withdrawn')),
-      runs:[...new Set(open.flatMap(record=>waitingRuns(view,record)))]}
+      runs:[...new Set(open.flatMap(record=>waitingRuns(view,record,[])))]}
   }
 
   // A pinned route is not in the view: the gate judges it at the press.
@@ -148,13 +151,13 @@ export function createHandoffs({clock,access,presence,newId}){
     return Object.hasOwn(tables,pin.kind) && view.row(tables[pin.kind],pin.id)?.revision!==pin.revision
   }
 
-  // A run opened in the chat, a row added to it, or a steer of this run, each after the card was made.
+  // A run opened or steered in the chat after the card was raised, or a row that the card did not pin. A run
+  // without a chat moves with its own steers. The order is the journal's: times are never compared.
   function chatMoved(view,record){
     const run=view.run(record.run)
-    const chat=view.chat(run.chat)
-    const later=at=>at>record.at
-    return run.steers.some(steer=>later(steer.at)) || !!chat && (chat.rows.some(row=>later(row.at)) ||
-      chat.runs.some(other=>other!==record.run && later(view.run(other).at)))
+    if(run.chat===null) return run.steers.some(steer=>steer.seq>record.seq)
+    return view.chat(run.chat).revision>record.seq ||
+      (!record.pinned.some(pin=>pin.kind==='chat' && pin.id===run.chat) && view.row('chats',run.chat)!==null)
   }
 
   function stale(view,handoff){
