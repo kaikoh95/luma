@@ -36,7 +36,7 @@ const RESULTS=join(ROOT,'tests/baseline/results/step-2')
 const MODE=process.env.LUMA_EXIT
 const PROOF=process.env.LUMA_EXIT_PROOF??join(RESULTS,'proof.json')
 const STEP=process.env.LUMA_EXIT_STEP??join(RESULTS,'step.json')
-const EXITED=join(RESULTS,'exit.json')
+const EXITED=process.env.LUMA_EXIT_EXITED??join(RESULTS,'exit.json')
 // What the record run writes into the results folder. Nothing else there is left out of the clean tree.
 const WRITTEN=['proof.json','exit.json','step.json'].map(name=>'tests/baseline/results/step-2/'+name)
 const HOUR=3600000
@@ -253,7 +253,7 @@ async function measure(mode,modules,out){
   })
   await together(jobs.map(({job})=>lane(job)))
   const figures=jobs.flatMap(({result})=>JSON.parse(readFileSync(result,'utf8')))
-  return {figures:[...times.figures,...figures],ownerUnderLoad:times.ownerUnderLoad,load:times.load,
+  return {figures:[...times.figures,...figures],ownerUnderLoad:times.ownerUnderLoad,load:times.load,burst:times.burst,
     largeStore:times.largeStore??null,lanes:LANES}
 }
 
@@ -319,10 +319,13 @@ async function record(mode){
   writeFileSync(join(out,'draft-proof.json'),JSON.stringify(made.record,null,1)+'\n')
   const proof=join(out,'proof.json')
   await writeRecord(proof,made.record)
-  const exit={version:1,...commits(commit,measured.commit),passes:made.record.run.passes,lanes:measured.lanes,limits:LIMITS,
-    lines:exitLines(proof,listed),gate:made.gate,expected:made.expected,untimed:made.untimed,load:measured.load,
-    largeStore:measured.largeStore??null}
-  writeFileSync(join(out,'exit.json'),JSON.stringify(exit,null,1)+'\n')
+  const exit={lines:[],version:1,...commits(commit,measured.commit),passes:made.record.run.passes,lanes:measured.lanes,limits:LIMITS,
+    gate:made.gate,expected:made.expected,untimed:made.untimed,load:measured.load,
+    burst:measured.burst??null,largeStore:measured.largeStore??null}
+  const composed=join(out,'exit.json')
+  writeFileSync(composed,JSON.stringify(exit))
+  exit.lines=exitLines(proof,listed,composed)
+  writeFileSync(composed,JSON.stringify(exit,null,1)+'\n')
   console.log('the run is composed in',out)
   // into the results folder only what passes whole
   assert.deepEqual(refusals(exit.lines,made.gate),[],'nothing is written into the results folder')
@@ -333,6 +336,8 @@ async function record(mode){
 }
 
 // ---- the exit list (tasks/s2-decisions.md, what the whole step must show), each line with its tests
+
+const OWNER_FIRST='on both stores the owner\'s greeting beside a burst of reads stays within twice its unloaded time'
 
 const EXIT=[
   ['01:111 five cases, same facts on three surfaces',['same-engine-three-surfaces',
@@ -348,12 +353,13 @@ const EXIT=[
   ['12:602 real parts',['every part that 12:604-630 calls built has its real file','no stand-in is loaded by the recorded run']],
   ['12:56 nothing not chosen',['nothing on the not-chosen list exists','every new product file is a flat hub/*.js file']],
   ['01:121 nothing live',['the coordinator starts without loading a step 2 file']],
-  ['activity log',['activity-holds-no-content']]
+  ['activity log',['activity-holds-no-content']],
+  ['12:687 the owner goes first',[OWNER_FIRST]]
 ]
 
-function exitLines(proof,listed){
+function exitLines(proof,listed,composed){
   const files=['tests/engine-exit.test.js','tests/connector.test.js','tests/engine-paths.test.js']
-  const results=tap(files,[],{LUMA_EXIT_PROOF:proof,LUMA_EXIT_STEP:listed})
+  const results=tap(files,[],{LUMA_EXIT_PROOF:proof,LUMA_EXIT_STEP:listed,LUMA_EXIT_EXITED:composed})
   return EXIT.map(([line,titles])=>({line,tests:titles.map(title=>({title,
     file:files.find(file=>titlesIn(file).has(title))??'tests/connector.test.js',result:results[title]??'missing'}))}))
 }
@@ -512,6 +518,18 @@ test('the committed exit.json passes every line and has no failure of the gate',
   // a clone without history cannot say whose ancestor it is
   if(spawnSync('git',['cat-file','-e',exit.measured],{cwd:ROOT,timeout:30000}).status===0)
     git('merge-base','--is-ancestor',exit.measured,exit.commit)
+})
+
+// 12:687. The slowest round stands in the record beside the p95 and is not judged.
+test(OWNER_FIRST,()=>{
+  assert.ok(existsSync(EXITED),'the recorded run is not there yet')
+  const {burst,largeStore}=JSON.parse(readFileSync(EXITED,'utf8'))
+  const stores=[['small',proof().ownerUnderLoad,burst],['large',largeStore?.ownerUnderLoad,largeStore?.burst]]
+  for(const [store,alone,beside] of stores){
+    assert.ok(alone && beside,'no figures on the '+store+' store')
+    assert.ok(beside.ownerP95<=2*alone.unloadedP95,
+      `${store}: ${beside.ownerP95} ms beside a burst, ${alone.unloadedP95} ms alone`)
+  }
 })
 
 test('a list that cannot be computed is refused',()=>{
