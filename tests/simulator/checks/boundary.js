@@ -427,8 +427,8 @@ async function textEqualsStructured({world,surfaces,assert,collect}){
   await b.world.close()
 }
 
-// The peers of the run. Step 2 has no socket, so the check sets the peer (plan 03, capability gate).
-const PROVIDER=Object.freeze({pid:4100,path:'/synthetic/provider'})
+// Step 2 has no socket. The first peer of a run is the one its machine presents in its own bridge call, and SECOND is
+// another process (plan 03, capability gate).
 const SECOND=Object.freeze({pid:4200,path:'/synthetic/provider'})
 
 const ownerChannel=(built,over={})=>({via:'app',account:built.accounts[0],constellation:built.constellation,
@@ -473,17 +473,14 @@ function startLauncher(world,{channel,argv,env={},files={}}){
 // inside the provider's own bridge call, while the run is live. The machines port swallows what a bridge call answers,
 // so it is kept here.
 async function machineRun({world,built,channel,during}){
-  const seen={bridge:[],capability:null,failure:null}
-  const stamp=world.parts.stamp, toolCall=world.parts.toolCall
-  world.parts.stamp=held=>{
-    if(held.via==='bridge' && typeof held.peer==='string') held.peer=PROVIDER
-    return stamp(held)
-  }
+  const seen={bridge:[],capability:null,peer:null,failure:null}
+  const toolCall=world.parts.toolCall
   let first=true
   world.parts.toolCall=async call=>{
     if(call.channel?.via!=='bridge' || !first) return toolCall(call)
     first=false
     seen.capability=call.channel.capability
+    seen.peer=call.channel.peer
     const result=await toolCall(call)
     seen.bridge.push({call:{tool:call.tool,input:call.input},result})
     try{ await during?.(seen) }catch(error){ seen.failure=error }
@@ -680,9 +677,9 @@ export const checks={
       return who.ok?world.toolCall({channel,requester:who.requester,tool:'luma_status',input:{},signal:never()})
         :{problem:who.code}
     }
-    const run=await machineRun({world,built,channel:ownerChannel(built),during:async({capability})=>{
-      const channel=bridged(capability,PROVIDER)
-      live.own=await status(capability,PROVIDER)
+    const run=await machineRun({world,built,channel:ownerChannel(built),during:async({capability,peer})=>{
+      const channel=bridged(capability,peer)
+      live.own=await status(capability,peer)
       live.second=await status(capability,SECOND)
       live.unplaced=await status(capability,null)
       for(const [name,env,files] of [['fd',{LUMA_RUN_FD:'3'},{'fd:3':capability}],
@@ -716,7 +713,7 @@ export const checks={
     assert.equal(live.neither.connects,0)
     assert.deepEqual(live.detached.tools,[])
     assert.equal(live.detached.status.problem,'not_connected')
-    assert.equal((await status(run.capability,PROVIDER)).problem,'not_connected','after the run ended')
+    assert.equal((await status(run.capability,run.peer)).problem,'not_connected','after the run ended')
     const ownRun=run.shown.ids.run
     const ownView=world.parts.journal.view
     const ownReceipts=ownView.receipts(ownRun)
@@ -727,8 +724,8 @@ export const checks={
     for(const gate of ['grants','revoked','epoch']){
       const other=await createWorld({fixture:agentBuilt})
       const ran=await machineRun({world:other,built:agentBuilt,channel:agentChannel(agentBuilt,{label:'atlas'}),
-        during:async({capability})=>{
-          const channel=bridged(capability,PROVIDER)
+        during:async({capability,peer})=>{
+          const channel=bridged(capability,peer)
           const ask=async(tool,input)=>{
             const who=other.stamp(channel)
             return who.ok?other.toolCall({channel,requester:who.requester,tool,input,signal:never()})
@@ -796,8 +793,8 @@ export const checks={
     // A repeat of the provider's call gives the stored receipt and no second effect.
     const again=await createWorld({fixture:built,connections:false})
     let repeat
-    const twice=await machineRun({world:again,built,channel:ownerChannel(built),during:async({capability,bridge})=>{
-      const channel=bridged(capability,PROVIDER)
+    const twice=await machineRun({world:again,built,channel:ownerChannel(built),during:async({capability,peer,bridge})=>{
+      const channel=bridged(capability,peer)
       repeat=await again.toolCall({channel,requester:again.stamp(channel).requester,tool:bridge[0].call.tool,
         input:bridge[0].call.input,signal:never()})
     }})
@@ -813,7 +810,7 @@ export const checks={
     const built=forEngine('machine-run-bridge-draft','app')
     const world=await createWorld({fixture:built})
     const answers={}
-    const run=await machineRun({world,built,channel:ownerChannel(built),during:async({capability})=>{
+    const run=await machineRun({world,built,channel:ownerChannel(built),during:async({capability,peer})=>{
       // The provider's own profile lists luma, so it starts the launcher with a label. The check sets the peer.
       const asAgent=insideRun=>surfaces.agent({contract:world.contract,stamp:world.stamp,toolCall:world.toolCall,
         clock:world.clock,label:'atlas',channel:{insideRun}},
@@ -825,7 +822,7 @@ export const checks={
           check:await agent.read({operation:'op_synthetic',wait:0})}
       }
       // The bridge of the same run works at that same moment.
-      const channel={via:'bridge',capability,peer:PROVIDER}
+      const channel={via:'bridge',capability,peer}
       answers.bridge=await world.toolCall({channel,requester:world.stamp(channel).requester,tool:'luma_status',
         input:{},signal:never()})
     }})
