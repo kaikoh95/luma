@@ -1,0 +1,175 @@
+// The draft edit and the three lost acknowledgements on the engine, from the app, the portal and an agent
+// (piece cases-change). Contracts V and Z.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {compare as sixFacts,nextSentences} from '../hub/engine-contract.js'
+import {sha} from '../hub/engine-identity.js'
+import {problems} from './simulator/outcome.js'
+import {cases,side,play} from './simulator/cases/change.js'
+import {side as todaySide} from './simulator/today-chat.js'
+import {compare} from './simulator/compare.js'
+import {fixture} from './simulator/fixture.js'
+import {createStore} from './simulator/store.js'
+import {realClock} from './simulator/clock.js'
+
+const ALL=['app','portal','agent']
+const LOSSES=['lost-turn-reply','lost-turn-restart','lost-save-reply','lost-commit-reply']
+const note=fixture.rows.notes.find(row=>row.id===fixture.requests['draft-edit'].input.note)
+const [split]=fixture.requests['draft-edit'].input.changes
+
+// The note with Security review between QA and Release, and every other byte as it was.
+function expected(body){
+  const [delivery,...others]=body.diagrams
+  const edge=delivery.edges.find(one=>one.id===split.edge)
+  return {...body,diagrams:[{...delivery,nodes:[...delivery.nodes,split.node],
+    edges:[...delivery.edges.map(one=>one===edge?{...one,to:split.node.id}:one),
+      {id:split.node.id+'-edge',from:split.node.id,to:edge.to,label:''}]},...others]}
+}
+const caseOf=name=>cases.find(one=>one.name===name)
+const ran=(name,requester,options)=>play(caseOf(name),{requester,...options})
+const actions=outcome=>outcome.receipts.map(receipt=>receipt.action).sort()
+
+test('draft edit changes nothing before Save and saves once',async()=>{
+  for(const requester of ALL){
+    const {outcome,seen}=await ran('draft-edit',requester)
+    assert.deepEqual(problems(outcome,'OUTCOME'),[],requester)
+    assert.deepEqual(seen.before,note,requester+': nothing changes before Save')
+    assert.equal(seen.cards.length,1,requester)
+    assert.equal(seen.after.revision,note.revision+1,requester)
+    assert.deepEqual(seen.after.body,expected(note.body),requester)
+    assert.equal(seen.notes,fixture.rows.notes.length,requester+': no second note')
+    assert.deepEqual([outcome.effects,outcome.duplicates,outcome.wrongTargets,outcome.cards,outcome.modelCalls.luma],
+      [1,0,0,1,0],requester)
+    assert.deepEqual(actions(outcome),['notes.draft.change','notes.save'],requester)
+  }
+})
+
+test('a covered edit without a review commits with undo',async()=>{
+  for(const requester of ['app','portal']){
+    const {outcome,seen}=await ran('draft-edit-no-review',requester)
+    assert.deepEqual([outcome.cards,outcome.effects,outcome.duplicates],[0,1,0],requester)
+    assert.equal(seen.result.state,'done',requester)
+    assert.equal(seen.result.next.say,nextSentences.undo,requester)
+    assert.deepEqual(seen.after.body,expected(note.body),requester)
+  }
+})
+
+test('a stale base keeps the draft and overwrites nothing',async()=>{
+  for(const requester of ALL){
+    const {outcome,seen}=await ran('draft-edit-stale',requester)
+    assert.equal(seen.refused.problem,'stale_revision',requester)
+    assert.equal(seen.stillOpen.length,1,requester+': the card stays')
+    assert.equal(seen.draft.closed,null,requester+': the draft stays')
+    assert.deepEqual(seen.after,seen.moved,requester+': as the second change left it')
+    assert.equal(seen.after.revision,note.revision+1,requester)
+    assert.deepEqual([outcome.effects,outcome.receipts.length,outcome.cards],[1,3,1],requester)
+    // The states are those of the run that staged the draft, not of the change that moved the note.
+    assert.deepEqual(outcome.states,requester==='agent'?['running','done']:['running','waiting'],requester)
+  }
+  // Today refuses the write with the old version too.
+  const seen=[]
+  const today=await todaySide('draft-edit-stale',{requester:'portal',seen})
+  assert.equal(seen.find(step=>step.step==='stale-write').status>=400,true)
+  assert.equal(today.effects,1)
+})
+
+test('lost turn acceptance, lost Save acknowledgement and lost commit reply',async()=>{
+  const counts={'lost-turn-reply':[1,0,1],'lost-turn-restart':[1,0,1],'lost-save-reply':[0,1,2],
+    'lost-commit-reply':[0,1,2]}
+  for(const name of LOSSES) for(const requester of ALL){
+    const where=name+' '+requester
+    const {outcome,seen}=await ran(name,requester)
+    assert.deepEqual(problems(outcome,'OUTCOME'),[],where)
+    assert.deepEqual(seen.unused,[],where+': every loss of the schedule happened')
+    // A restart is the loss of lost-turn-restart, and the store loses the commit's answer: the others lose a reply.
+    assert.equal(seen.lostAppends,name==='lost-commit-reply'?1:0,where)
+    assert.equal(seen.lost,name==='lost-turn-restart' || name==='lost-commit-reply' && requester!=='agent'?0
+      :1,where)
+    assert.deepEqual([outcome.modelCalls.luma,outcome.effects,outcome.receipts.length],counts[name],where)
+    assert.deepEqual([outcome.duplicates,outcome.wrongTargets],[0,0],where)
+    assert.equal(seen.openAtRestart,name==='lost-turn-restart'?1:undefined,where+': the call was open at the restart')
+    assert.equal(seen.result.state,'done',where)
+    for(const again of seen.resent) assert.equal(Number.isInteger(again.repeated?.at),true,where+': marked repeated')
+    assert.equal(seen.resent.length>0,true,where)
+    if(counts[name][1]){
+      assert.equal(seen.after.revision,note.revision+1,where)
+      assert.deepEqual(seen.after.body,expected(note.body),where)
+    }
+  }
+})
+
+// The six facts of each surface's receipts beside the app's.
+function differences(outcomes){
+  const sorted=outcome=>[...outcome.receipts].sort((a,b)=>a.action.localeCompare(b.action))
+  const [first,...others]=outcomes.map(sorted)
+  return others.flatMap(theirs=>theirs.length!==first.length?['receipts']
+    :first.flatMap((receipt,i)=>sixFacts(receipt,theirs[i])))
+}
+
+test('the six facts of both cases match on three surfaces',async()=>{
+  for(const name of ['draft-edit','draft-edit-stale',...LOSSES]){
+    const outcomes=[]
+    for(const requester of ALL) outcomes.push((await ran(name,requester)).outcome)
+    assert.equal(outcomes[0].receipts.length>0,true,name)
+    assert.deepEqual(differences(outcomes),[],name)
+  }
+})
+
+test('the receipts of the draft and of the commit match though the draft IDs differ',async()=>{
+  const all=[]
+  for(const requester of ALL) all.push(await ran('draft-edit',requester))
+  const ids=all.map(one=>one.seen.draftId)
+  assert.equal(new Set(ids).size,3)
+  assert.deepEqual(differences(all.map(one=>one.outcome)),[])
+  for(const [i,{outcome}] of all.entries()) assert.equal(JSON.stringify(outcome.receipts).includes(ids[i]),false)
+})
+
+test('a request in words stages the same change and is not compared',async()=>{
+  for(const requester of ALL){
+    const {outcome,seen}=await ran('draft-edit-in-words',requester)
+    const typed=await ran('draft-edit',requester)
+    assert.equal(seen.patchDigest,sha({title:null,content:null,changes:fixture.requests['draft-edit'].input.changes}))
+    assert.equal(seen.patchDigest,typed.seen.patchDigest,requester)
+    assert.deepEqual(seen.before,note,requester)
+    assert.deepEqual(seen.after.body,expected(note.body),requester)
+    // The owner's own turn ends where it waits for the Save. A connection's draft step waits for nothing, so its
+    // turn goes on to the last line of the script.
+    assert.equal(outcome.modelCalls.luma,requester==='agent'?3:2,requester)
+  }
+  assert.equal(caseOf('draft-edit-in-words').expect.compared,false)
+})
+
+test('a second Save after the note moved returns the first receipt',async()=>{
+  for(const requester of ALL){
+    const {seen}=await ran('draft-edit',requester,{saveAgain:true})
+    assert.equal(seen.again.ids.receipt,seen.saved.ids.receipt,requester)
+    assert.equal(Number.isInteger(seen.again.repeated?.at),true,requester)
+    assert.deepEqual(seen.afterAgain,seen.moved,requester+': the second change stands')
+  }
+})
+
+test('a smoke comparison with the side of today',async()=>{
+  const compared=cases.filter(one=>one.expect.compared)
+  const {record,gate}=await compare({cases:compared,sides:{engine:side,today:todaySide},series:[],print:()=>{},
+    build:{commit:'0'.repeat(40),clean:true},
+    machine:{chip:'Apple M1',memoryGB:16,os:'macOS 26.0',power:'mains',lowPower:false},runtime:{node:'26.13.0'},
+    run:{date:new Date(fixture.at).toISOString(),passes:0,loadBefore:[0,0,0],loadAfter:[0,0,0]}})
+  assert.equal(record.outcomes.filter(one=>one.side==='engine').length>0,true)
+  // The gate also asks for timed series, fault rows and causes, which other pieces bring. These are the checks on outcomes.
+  const ofOutcomes=['duplicates','wrongTargets','incomplete','receipts-differ']
+  assert.deepEqual(gate.failures.filter(row=>ofOutcomes.includes(row.check)),[])
+  assert.equal(record.outcomes.filter(one=>one.side==='today').length>0,true)
+})
+
+test('a handed-in store with a flush time counts its flushes and gives the same outcome',async()=>{
+  const facts=outcome=>({states:outcome.states,effects:outcome.effects,duplicates:outcome.duplicates,
+    modelCalls:outcome.modelCalls,cards:outcome.cards,writes:{...outcome.writes,bytes:0},
+    receipts:outcome.receipts.map(({action,outcome,proof})=>({action,outcome,proof}))})
+  const clock=realClock(), store=createStore({clock,flushMs:2})
+  const timed=await side(caseOf('draft-edit'),{requester:'app',clock:'real',store})
+  assert.equal(timed.writes.flushes>0 && store.counts().flushes>=timed.writes.flushes,true)
+  assert.deepEqual(facts(timed),facts(await side(caseOf('draft-edit'),{requester:'app'})))
+  // The row of the schedule that the store plays is played on a handed-in store too.
+  const {seen}=await ran('lost-commit-reply','app',{store:createStore({clock})})
+  assert.equal(seen.lostAppends,1)
+})
