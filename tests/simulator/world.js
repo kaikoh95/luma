@@ -110,10 +110,31 @@ export async function createWorld({fixture,faults=fixture.faults,epoch=fixture.e
   return build({fixture,faults,epoch,connections,store,clock,modules},await load(modules),null)
 }
 
+// Contract C: answer is held like a start, until the run it lets go on is final or waits again, or the usual wait has
+// passed on the clock port. A script that presses passes the reply through here, which moves the clock until it is there.
+export async function answered(clock,reply){
+  let there=false
+  const done=()=>{ there=true }
+  reply.then(done,done)
+  for(let moved=0;clock.advance && moved<=60000;moved+=100){
+    await new Promise(resolve=>setImmediate(resolve))
+    if(there) return reply
+    await clock.advance(100)
+  }
+  if(clock.advance) throw new Error('no reply in 60 s of the clock')
+  return reply
+}
+
 // kit is what a world shares with its copies, so that no ID is made twice.
 async function build(options,loaded,kit){
   const {fixture,faults,epoch,connections}=options
   const {ports:makers,parts:made}=loaded
+  // The store plays its own rows, one at a time, and only the world that seeds its own store can arm one. A player
+  // that was handed in names no rows, so they are the fixture's then. A copy plays none again.
+  const rows=Array.isArray(faults)?faults:fixture.faults
+  const stored=kit?[]:rows.filter(row=>row.hop==='hub-store')
+  if(stored.length>1) throw new Error('a schedule may hold one hub-store row: the store keeps one fault')
+  if(stored.length && options.store) throw new Error('a hub-store row is not played on a store that was handed in')
 
   if(!kit){
     const stand=doubles({lib:{contract:contractWords,identity,operations:operationsModule,registry:registryModule}})
@@ -146,12 +167,9 @@ async function build(options,loaded,kit){
   const link=machines?.link??stand.ports.link
   const catalogue=machines?.catalogue??stand.ports.catalogue
 
-  await seed(store,clock,fixture,connections)
+  await seed(store,clock,fixture,connections,epoch)
   const since={...store.counts(),length:store.bytes().length}
-  // The store plays its own rows. A player that was handed in names none, so they are the fixture's then.
-  const rows=Array.isArray(faults)?faults:fixture.faults
-  if(!options.store) for(const row of rows.filter(row=>row.hop==='hub-store'))
-    store.fault({at:row.nth,holds:row.holds,when:HOW[row.what]})
+  for(const row of stored) store.fault({at:row.nth,holds:row.holds,when:HOW[row.what]})
 
   const counted={modelCalls:0,reads:0,probes:0}
   const count=(name,args)=>{
@@ -255,8 +273,9 @@ async function build(options,loaded,kit){
 
   async function copy(as){
     if(!['restore','upgrade','backup'].includes(as)) throw new Error('a copy is a restore, upgrade or backup')
-    const next=await build({...options,store:store.copy(),clock},loaded,kit)
-    await leftBehind(next.parts,as,fixture)
+    const reached=authority.epoch()
+    const next=await build({...options,store:store.copy(),clock,epoch:reached},loaded,kit)
+    await leftBehind(next.parts,as,headOf(fixture,reached))
     await next.engine.recover()
     return next
   }
@@ -309,9 +328,8 @@ async function build(options,loaded,kit){
 
 // The world is the simulated restore and upgrade, so it writes what they leave behind (Contract V): the Connections
 // setting is off after both, and each connection that had not ended is held by the backup. A backup is as taken.
-async function leftBehind({journal,access},as,fixture){
+async function leftBehind({journal,access},as,head){
   if(as==='backup') return
-  const head=headOf(fixture)
   await journal.transact(view=>{
     const restored=as==='restore'?view.connections().filter(record=>record.base!=='ended'):[]
     const answers=[
@@ -326,19 +344,19 @@ async function leftBehind({journal,access},as,fixture){
 }
 
 // The head of an entry that the world writes itself, as the coordinator.
-function headOf(fixture){
+function headOf(fixture,epoch){
   const account=fixture.accounts[0].id
-  return {epoch:fixture.epoch,workspace:fixture.workspaces[0].id,account,
+  return {epoch,workspace:fixture.workspaces[0].id,account,
     requester:{kind:'coordinator',id:fixture.coordinator,account,machine:fixture.coordinator,grant:'none',origin:'none'},
     run:null,step:null,operation:null}
 }
 
 // The fixture's rows, its connections and the Connections setting, written through the journal into an empty store.
-async function seed(store,clock,fixture,connections){
+async function seed(store,clock,fixture,connections,epoch){
   const held=store.open()
   store.close()
   if(held.entries.length || Object.values(held.tables).some(table=>table.size)) return
-  const head=headOf(fixture)
+  const head=headOf(fixture,epoch)
   const entries=fixture.connections.map(record=>({...head,type:'connection',record}))
   if(connections) entries.push({...head,type:'setting',name:'connections',value:true})
   const changes=Object.entries(fixture.rows).flatMap(([table,rows])=>rows.map(value=>({table,id:value.id,value})))
