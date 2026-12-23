@@ -48,8 +48,8 @@ const mapKeys = ['notes','memberNotes','notePreviews','retiredNotePreviews','cha
   'usage','timers','accounts','devices','shares','destinations','assistAccounts','profile','pool','network','webOrigin',
   'agentSettings','agentConnectors','workerPreferences','featureRoutes','chatRoute','noteWriter','noteWriterPreference',
   'beams','beamDefault','screenLink','screenLinkTrust','terminalLink','linkAttempts']
-const unnamedKeys = ['notePreviews','retiredNotePreviews','chatArchives','retiredTurns','workflows','beamWorkflows',
-  'sharedNoteIds','clips','clipRetention','clipRevisions','jobs','usage','agentSettings','chatRoute','workerPreferences',
+const unnamedKeys = ['chatArchives','retiredTurns','workflows','beamWorkflows',
+  'clips','clipRetention','clipRevisions','jobs','usage','agentSettings','chatRoute','workerPreferences',
   'noteWriterPreference','featureRoutes']
 
 test('rows and files of the profile of step 4 are those of the commit before, by hash. unresolved is that of the commit before plus exactly the no_class rows that the test names', async t => {
@@ -57,7 +57,7 @@ test('rows and files of the profile of step 4 are those of the commit before, by
   const {rows, files, unresolved}=await readToday({dir:from, ...to})
   // A text gets a new ID at each reading. The classes changed the order of the rows, so they are sorted.
   const sorted=rows.map(r=>JSON.stringify([r.table, r.id, r.revision, r.text]).replace(/text_[\w-]{32}/g, 'text_*')).sort()
-  assert.equal(sha(JSON.stringify(sorted)), '88d369dfdedd760c5c4878460f4efc4f1fe7b1ad41712c97c66a5b163ac3d3f2')
+  assert.equal(sha(JSON.stringify(sorted)), '3c550f1be5280d39aa7c331de2fb3d512841d75cd9889dbbd787702a92229e67')
   assert.equal(sha(JSON.stringify(files.map(f=>[f.file, f.size, f.raw, f.pieces, f.got]))),
     'ca57a45d4ec4e0a68a2ec55444938fb1625be621bda8afdbb19b14d6539511a4')
   assert.deepEqual(unresolved, [{table:'notes', id:ids.unreadable, place:'luma.json/notes/5', code:'invalid_input'},
@@ -162,7 +162,7 @@ test('change of import-notes.js names one edited, one new and one deleted note, 
 test('the four importers name their classes, and a class without a way back says null', () => {
   assert.deepEqual(importers, [notes, chats, automations, universes])
   assert.deepEqual(importers.map(({name, keys, folders})=>({name, keys, folders})), [
-    {name:'notes', keys:['notes','memberNotes'], folders:['attachments/notes']},
+    {name:'notes', keys:['notes','memberNotes','notePreviews','retiredNotePreviews','sharedNoteIds'], folders:['attachments/notes']},
     {name:'chats', keys:['chatRuns'], folders:['agent-workspaces']},
     {name:'automations', keys:['schedules','goals'], folders:[]},
     {name:'universes', keys:[], folders:['local-universe']}])
