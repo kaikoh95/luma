@@ -442,3 +442,18 @@ test('a page that cutting cannot fit leaves items out from the end and counts th
   assert.equal(shown.data[0].value.title.startsWith('0'),true);
   assert.equal(pageOf(['fits']).ids.omitted,0);
 });
+
+test('a finished draft\'s open Save card does not hide the handoff that a later step waits on',()=>{
+  const candidate={kind:'note',author:owner,at:3,value:{title:'pick'},source:{kind:'note',id:'n1',revision:1,sha:'sha256:n'},restrictedTo:'none',partial:false,omitted:0,sources:[]};
+  const card=handoff({id:id('hand','s'),class:'save',step:1,operation:DRAFTING});
+  for(const [cls,sentence,candidates] of [['approval',nextSentences.waiting,null],['start',nextSentences.waiting,null],['question',nextSentences.question,id('text','c')]]){
+    const later=handoff({class:cls,step:2,operation:id('op','e'),candidates});
+    const shown=resultOf(simple({r:{state:'waiting',kind:'turn'},op:{action:'luma.ask'},
+      s:[{action:'luma.ask',state:'waiting',receipt:null},{index:1,state:'done'},{index:2,state:'waiting',receipt:null}],
+      waiting:[card,later],texts:Object.fromEntries([textRow(id('text','c'),JSON.stringify([candidate]))])}),OP,{});
+    assert.equal(shown.waiting.handoff,later.id,cls);
+    assert.equal(shown.waiting.for,cls);
+    assert.equal(shown.next.say,sentence,cls);
+    assert.deepEqual(shown.data.map(item=>item.value),candidates?[{title:'pick'}]:[],cls);
+  }
+});

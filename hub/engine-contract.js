@@ -322,7 +322,10 @@ export function resultOf(view,operation,{includeText=true}={}){
 
   let open=null;
   if(state==='waiting'){
-    open=view.waiting({run:op.run}).find(h=>!single || h.step===op.step)??null;
+    const held=view.waiting({run:op.run}).filter(h=>!single || h.step===op.step);
+    // A finished draft's Save card stays open. The handoff the run waits on is the one whose step is waiting.
+    // An owner's review card and a workflow's start card have no such step.
+    open=held.find(h=>all.some(step=>step.index===h.step && step.state==='waiting'))??held[0]??null;
     if(!open && op.action==='notes.save'){
       const draft=parsed(view,op.input)?.draft??op.target.id;
       open=view.waiting({operation:view.draft(draft).operation})[0]??null;
