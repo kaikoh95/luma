@@ -108,6 +108,23 @@ test('a program on another machine is not lost by the port\'s 90 s either',async
   assert.deepEqual(await done,[delta('a'),reply('a')])
 })
 
+test('a paired route to a provider that streams for longer than 90 s on its host is not lost on this side, and one whose lease ends is lost',async()=>{
+  const away={...ROUTE,host:'machine-2',provider:'anthropic'}
+  // The paired adapter's answer arrives whole. Its own lease of 35 s ends a call whose host is gone.
+  for(const [at,answer] of [[100000,[delta('a'),reply('a')]],[35000,[LOST]]]){
+    const clock=scripted({at:0})
+    const paired=adapter(async function*(SPEC,signal){ await clock.sleep(at,signal); yield* answer })
+    const {models}=port({paired},{clock})
+    const events=[]
+    const done=(async()=>{ for await(const event of models.call(spec({route:away}))) events.push(event) })()
+    await clock.advance(at-1)
+    assert.deepEqual(events,[])
+    await clock.advance(1)
+    await done
+    assert.deepEqual(events,answer)
+  }
+})
+
 test('usage comes once, before the end, also when the adapter gave it first or twice',async()=>{
   assert.deepEqual(await run(says(usage(),delta('a'),reply('a'))),[delta('a'),usage(),reply('a')])
   assert.deepEqual(await run(says(usage(1),delta('a'),usage(3),reply('a'))),[delta('a'),usage(3),reply('a')])
