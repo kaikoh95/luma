@@ -818,3 +818,22 @@ test('offer refuses a folder that an earlier move has filled with not_blank', as
   rmSync(join(to.folder, 'engine.db'))
   await assert.rejects(again(), { message: 'not_blank' })
 })
+
+test('a restore taken up after a cut does not push aside a host that took exactly its epoch meanwhile: host_retired, and one promotion stands at the portal', async t => {
+  const world = setup(t)
+  const host = await world.start()
+  const recovery = await recoveryKeys()
+  const backed = join(world.dir, 'backup')
+  await backup({ host, out: backed, recipients: [recovery.publicKey] })
+  await host.close()
+  const to = join(world.dir, 'restored')
+  mkdirSync(to)
+  const portal = { ...world.portal(), promote: async () => ends('promote') }
+  await assert.rejects(world.restore(to, backed, recovery, { portal }), { message: 'ended at promote' })
+  await promoteAnother(world)
+  assert.equal(portalEpoch(world), record(to).transfer.to)
+  const stands = () => world.portal().read({ workspace }).then(({ epoch, host }) => [epoch, host])
+  const other = await stands(), before = written(to)
+  await assert.rejects(world.restore(to, backed, recovery), { message: 'host_retired' })
+  assert.deepEqual([await stands(), phase(to), written(to)], [other, 'incoming', before])
+})
