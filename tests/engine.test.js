@@ -2913,3 +2913,61 @@ test('an expired card of a bridge call ends its own step alone',async()=>{
   assert.equal(open(w).length,0)
   assert.equal(closes(w).length,0)
 })
+
+// Over the real parts: a provider that asks which of two ways to go, and reports once it is told.
+async function promptedRun(){
+  const fx=structuredClone(forEngine('machine-run','app'))
+  const [line]=fx.provider
+  const at=line.events.findIndex(event=>event.type==='report')
+  line.events.splice(at,0,{type:'prompt',afterMs:500,prompt:'p1',text:'Which folder?',
+    choices:[{id:'build',label:'Build'},{id:'out',label:'Out'}],expires:fx.at+3600000})
+  const w=await createWorld({fixture:fx})
+  const {accounts,constellation,workspaces,machines}=fixture
+  const channel={via:'app',account:accounts[0],constellation,workspace:workspaces[0].id,machine:machines[0].id,deviceClass:'hub',
+    shares:0,label:null,handle:null,capability:null,peer:null,insideRun:false,proof:'os-prompt'}
+  const link=w.machines.link, send=link.send
+  const told={held:false,answers:[]}
+  link.send=(to,message)=>{
+    if(message.op==='answer'){
+      if(told.held) return new Promise(()=>{})
+      told.answers.push(message.body)
+    }
+    return send.call(link,to,message)
+  }
+  const call=(entry,input)=>w.contract[entry]({channel,requester:w.stamp(channel).requester,input,
+    signal:new AbortController().signal})
+  const later=async ms=>{ for(let i=0;i<ms/250;i++) await w.clock.advance(250) }
+  const view=()=>w.parts.journal.view
+  call('start',{action:fx.request.action,input:fx.request.input,key:randomUUID()}).catch(()=>{})
+  await later(3000)
+  const [card]=view().waiting({})
+  assert.equal(card.class,'provider-prompt')
+  const run=card.run
+  const choose=()=>{
+    call('answer',{handoff:card.id,digest:card.digest,decision:'choose',choice:'out',text:null,shown:[]}).catch(()=>{})
+    return later(1000)
+  }
+  const ends=async()=>{
+    await later(30000)
+    assert.deepEqual(told.answers.map(body=>[body.prompt,body.decision,body.choice]),[['p1','choose','out']])
+    assert.equal(view().handoff(card.id).state,'answered')
+    assert.equal(view().run(run).state,'reported')
+  }
+  return {w,told,later,choose,ends}
+}
+
+test("a choice on a provider's prompt reaches the provider once, and the run ends as it reports",async()=>{
+  const t=await promptedRun()
+  await t.choose()
+  await t.ends()
+})
+
+test('a choice that a restart cut off before it was sent is sent by the next engine, once',async()=>{
+  const t=await promptedRun()
+  t.told.held=true
+  await t.choose()
+  assert.equal(t.told.answers.length,0)
+  t.told.held=false
+  await t.w.restart()
+  await t.ends()
+})

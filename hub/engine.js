@@ -1475,7 +1475,9 @@ export function createEngine({ports,parts}){
     const no=decision==='decline' || decision==='discard'
     const prompt=handoff.class==='provider-prompt'
     const person=handoff.control==='answer' && !prompt
-    if(!no && handoff.control==='choose' && !checked.raise){
+    // Contract O: a choice replaces the card, but for a draft's, a provider's prompt and that of a person's step.
+    // The provider is told its prompt's choice. A person's card takes text and never a choice.
+    if(!no && !prompt && handoff.control==='choose' && !checked.raise){
       const made=handoffs.withdraw(at,id,'replaced')
       w.add([...checked.entries,...made.entries],where)
       w.changes.push(...checked.changes,...made.changes??[])
