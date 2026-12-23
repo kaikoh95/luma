@@ -1,5 +1,5 @@
 // The times of both runtimes on the real clock (Contract Z, SERIES): what Luma adds to a greeting, a cold start,
-// a resume and the owner's time with and without load.
+// a resume and the owner's time with and without load and beside a burst of reads, on both stores.
 //   node tests/simulator/timed.js smoke|record <file>
 // Every series runs in a child process of its own with a time limit, and is ended by its process ID. Today's
 // runtime is booted through Contract G only. Everything is synthetic.
@@ -33,13 +33,18 @@ const ATTEMPTS={
   record:{'cold-start-ms':10,'resume-ms':40,'luma-added-ms':40,load:40},
   // load keeps its 40, because a p95 is refused below 40 and each attempt is short
   smoke:{'cold-start-ms':2,'resume-ms':2,'luma-added-ms':2,load:40}}
-const MEASURES=['cold-start-ms','resume-ms','luma-added-ms','load']
+const MEASURES=['cold-start-ms','resume-ms','luma-added-ms','load','burst']
+// A burst: so many reads of one connection stand queued when the owner's greeting is sent. A minute allows one
+// connection 60 calls, so the clock of the burst's world is moved a minute ahead before each round.
+const BURST={rounds:20,reads:40,windowMs:60001}
 const STORES=['small','large']
 // one attempt that is thrown away before the counted ones
 const WARM={'resume-ms':1,'luma-added-ms':1}
 // how long one series may take, for each attempt and at the least
 const LIMIT={attemptMs:30000,leastMs:60000}
 const now=()=>performance.timeOrigin+performance.now()
+// The owner's greetings of the load series stand 20 to 50 ms apart, so that the connections' reads run beside them.
+const pause=i=>new Promise(done=>setTimeout(done,20+(i*7)%31))
 
 // ---- the child
 
@@ -91,8 +96,8 @@ const channelOf=(built,via,extra)=>({via,account:built.accounts[0],constellation
   workspace:built.workspaces[0].id,machine:built.coordinator,deviceClass:'desktop',shares:0,label:null,handle:null,
   capability:null,peer:{pid:4242,path:'/synthetic'},insideRun:false,proof:'os-prompt',...extra})
 
-async function engineWorld(built){
-  const clock=realClock(), ms=flushMs()
+async function engineWorld(built,clock=realClock()){
+  const ms=flushMs()
   const world=await createWorld({fixture:built,clock,store:createStore({clock,flushMs:ms})})
   if(world.open().length) throw new Error('a timed run takes no stand-in: '+world.open().join(', '))
   return world
@@ -153,19 +158,23 @@ const engineJobs={
   // The owner's greeting alone, then beside every connection that may read notes, and three more like the first of
   // them, each with eight loops of reads. What comes beyond a limit is refused, and that loop waits for the next
   // second. deviceClass is the class of the local door; a test hands in another, which the gate turns away.
-  async load({attempts,deviceClass='hub'}){
-    const built=fixtureFor('small',2*attempts)
+  async load({store='small',attempts,deviceClass='hub'}){
+    const built=fixtureFor(store,2*attempts)
     const readers=built.connections.filter(record=>record.scopes.some(held=>held.scope==='notes:read'))
     const more=['cedar','dahlia','elder'].map((label,i)=>({...structuredClone(readers[0]),label,
       id:'conn_'+label.padEnd(30,'x')+'0'+i,reportedName:label+' agent'}))
     built.connections.push(...more)
     const world=await engineWorld(built)
+    const stateBytes=world.store.bytes().length
     const owner=async()=>{
       const times=[]
-      for(let i=0;i<attempts;i++) times.push((await greet(world,built)).total)
-      return rank(times).p95
+      for(let i=0;i<attempts;i++){
+        if(i) await pause(i)
+        times.push((await greet(world,built)).total)
+      }
+      return rank(times)
     }
-    const unloadedP95=await owner()
+    const unloaded=await owner()
     const signal=new AbortController().signal
     let stop=false, done=0, refused=0
     const connections=[...readers,...more]
@@ -183,14 +192,47 @@ const engineJobs={
         }
       })
     })
-    const loadedP95=await owner()
+    const loaded=await owner()
     stop=true
     await Promise.all(loops)
     const seconds=(performance.now()-started)/1000
     await world.close()
     if(!done) throw new Error('no read ended as done, so there was no load')
-    return {times:{unloadedP95,loadedP95,attempts},
-      load:{connections:connections.length,loops:loops.length,done,refused,seconds}}
+    // the record takes the three figures of times and no more
+    return {times:{unloadedP95:unloaded.p95,loadedP95:loaded.p95,attempts},
+      load:{connections:connections.length,loops:loops.length,done,refused,seconds,stateBytes,
+        unloadedSlowest:unloaded.max,loadedSlowest:loaded.max}}
+  },
+  // The owner's greeting sent while a burst of reads stands queued, round by round. The first round is thrown away.
+  async burst({store,deviceClass='hub'}){
+    let ahead=0
+    const clock={...realClock(),now:()=>Date.now()+ahead}
+    const built=fixtureFor(store,BURST.rounds+1)
+    const reader=built.connections.find(record=>record.scopes.some(held=>held.scope==='notes:read'))
+    const world=await engineWorld(built,clock)
+    const channel=channelOf(built,'local',{label:reader.label,deviceClass,proof:null})
+    const {requester}=world.stamp(channel)
+    const signal=new AbortController().signal
+    const times=[]
+    let done=0, refused=0
+    for(let round=0;round<=BURST.rounds;round++){
+      ahead+=BURST.windowMs
+      // queued and not awaited: the greeting is sent at once, behind them
+      const reads=Array.from({length:BURST.reads},()=>
+        world.toolCall({channel,requester,tool:'notes_search',input:{text:'release'},signal}))
+      const [{total},results]=await Promise.all([greet(world,built),Promise.all(reads)])
+      const ran=results.filter(result=>result.state==='done').length
+      if(ran<BURST.reads) throw new Error(`round ${round}: ${BURST.reads-ran} of ${BURST.reads} reads did not end as done`)
+      if(!round) continue
+      times.push(total)
+      done+=ran
+      refused+=results.length-ran
+    }
+    await world.close()
+    // Twenty rounds are under the 40 that rank() asks of a p95, so the nearest rank is taken here.
+    const ordered=times.toSorted((a,b)=>a-b)
+    return {rounds:BURST.rounds,reads:BURST.rounds*BURST.reads,done,refused,ownerP50:rank(times).p50,
+      ownerP95:ordered[Math.ceil(ordered.length*0.95)-1],slowest:ordered.at(-1)}
   }
 }
 
@@ -317,24 +359,31 @@ export async function timed({mode,attempts=ATTEMPTS[mode],measures=MEASURES,stor
   // one series at a time, so that none is timed beside another
   for(const store of stores) for(const measure of measures){
     // a start that first fills its store is no cold start, so the large one has none
-    if(measure==='load' || (measure==='cold-start-ms' && store!=='small')) continue
+    if(measure==='load' || measure==='burst' || (measure==='cold-start-ms' && store!=='small')) continue
     const name=measure==='luma-added-ms'?'greeting':'none'
     await series(measure,name,'engine',store)
     if(measure==='luma-added-ms') for(const route of ['direct-chat','agent-route'])
       await series(measure,name,'today',store,route)
     else await series(measure,name,'today',store)
   }
-  const loaded=measures.includes('load')
-    ?(await run({side:'engine',job:'load',attempts:attempts.load},4*attempts.load)).value:null
+  const loads={}, bursts={}
+  if(measures.includes('load')) for(const store of stores)
+    loads[store]=(await run({side:'engine',job:'load',store,attempts:attempts.load},4*attempts.load)).value
+  if(measures.includes('burst')) for(const store of stores)
+    bursts[store]=(await run({side:'engine',job:'burst',store},BURST.rounds)).value
 
   for(const figure of paired(figures)){
     const found=problems(figure,'SERIES')
     if(found.length) throw new Error('SERIES: '+found.map(p=>p.at+' '+p.problem).join(', '))
   }
   const smoke=mode==='smoke'
-  // load stands beside ownerUnderLoad: the record of Contract Z has no field for it
+  // load stands beside ownerUnderLoad: the record of Contract Z has no field for it, nor for the large store
+  const {small,large}=loads
   return {version:1,kind:'timed',smoke,run:{date,passes:smoke?0:1,loadBefore,loadAfter:loadavg()},figures,
-    ownerUnderLoad:loaded?.times??null,load:loaded?.load??null}
+    ownerUnderLoad:small?.times??null,load:small?.load??null,
+    burst:bursts.small??null,
+    largeStore:large || bursts.large
+      ?{ownerUnderLoad:large?.times??null,load:large?.load??null,burst:bursts.large??null}:null}
 }
 
 // ---- the two entries of this file
@@ -364,5 +413,7 @@ if(process.argv[2]===role && process.send){
     console.log(measure,name,side,conditions.store,JSON.stringify(rank(samples)))
   console.log('owner under load',JSON.stringify(result.ownerUnderLoad))
   console.log('the load',JSON.stringify(result.load))
+  console.log('the burst',JSON.stringify(result.burst))
+  console.log('on the large store',JSON.stringify(result.largeStore))
   if(result.smoke) console.log('This is a smoke run. It is not the record.')
 }
