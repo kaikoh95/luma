@@ -254,7 +254,7 @@ function fault(schema,item,path){
   }else if(type==='integer' || type==='number'){
     if(item<schema.minimum || item>schema.maximum) return path
   }else if(type==='array'){
-    if(item.length>schema.maxItems) return path
+    if(item.length>schema.maxItems || item.length<(schema.minItems ?? 0)) return path
     for(const [index,entry] of item.entries()){
       const at=fault(schema.items,entry,join(path,index))
       if(at) return at

@@ -18,7 +18,7 @@ turn-repeat | journal | sessions: status, turn retries and stopped model output 
 retired-turns | journal | coordination-recovery: an ordinary retry recovers its result, late retries of forgotten, cleared or evicted chats do not repeat work | engine-operations: a short, missing, reused and old key each give their code
 restart-rule | reconciler | sessions: restart terminates interrupted planning and keeps existing receipts without replay | engine: a restart starts nothing and reconciles each open operation once
 recovery-snapshot | journal | agent-pause: a paused file task survives restart and continues without repeating the write | engine-control: continue runs the blocked step once
-replay-guard | journal | agent-auto: a paraphrased machine action cannot run again after log eviction or on a new continuation | engine: an effect without a flushed intent cannot happen
+replay-guard | journal | agent-auto: a paraphrased machine action cannot run again after log eviction or on a new continuation | engine: a turn that asks twice for the same task in one reply runs it once
 model-slot | scheduler | sessions: overlapping chats queue only model calls, cancel independently and keep separate context and usage | engine-limits: the owner enters the model slot first
 agent-loop | scheduler | agent-runtime: iterates on tool observations, reports per-chat usage, verifies edited output and forgets the exact workspace | engine-turns: a turn stops at its call bound with what it has
 scattered-checks | gate | agent-runtime: shared machine is separately opted in and its owner can withdraw a queued sequence | engine-gate: checks 1 to 6 run again at each later point

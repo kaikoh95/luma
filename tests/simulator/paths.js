@@ -64,7 +64,7 @@ export const paths=[
   {id:'replay-guard',what:'The agent loop keeps a record of actions already tried and refuses to run one again.',
     entry:'hub/agent.js#run',kind:'state',today:'inside-ask',owner:'journal',decision:'retires',step:6,
     pinnedBy:at('agent-auto','a paraphrased machine action cannot run again after log eviction or on a new continuation'),
-    replacedBy:at('engine','an effect without a flushed intent cannot happen'),
+    replacedBy:at('engine','a turn that asks twice for the same task in one reply runs it once'),
     note:'Parts of run are withheld.'},
   {id:'model-slot',what:'One shared slot lets a single model call run at a time and makes other turns wait.',
     entry:'hub/core.js#withModel',kind:'state',today:'inside-ask',owner:'scheduler',decision:'retires',step:6,

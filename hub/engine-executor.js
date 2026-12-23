@@ -30,7 +30,12 @@ const boundLaunch = launch => bound(launch, launchFields) && bound(launch.budget
 const pick = (from, fields) => Object.fromEntries(fields.map(field => [field, structuredClone(from[field])]));
 const refusal = code => ({ ok: false, code });
 
-export function createExecutor({ machine, store, clock, limits, perform, provider, authority }) {
+// The machine a command is for. A tab is no machine, so its input has to name the one that has it.
+const addressed = ({ target, input }, mine) => target.kind === 'machine' ? target.id
+  : input?.machine ?? (target.kind === 'tab' ? undefined : mine);
+const no = (state, code) => ({ ok: false, state, code });
+
+export function createExecutor({ machine, store, clock, limits, perform, provider, authority, ready }) {
   const records = new Map();
   const events = new Map();
   // What only this process knows: the operations it is running now, the answers whose write failed before
@@ -92,16 +97,50 @@ export function createExecutor({ machine, store, clock, limits, perform, provide
     return next;
   }
 
+  const late = order => clock.now() > order.deadline + limits.clockSkewMs;
+
+  // What the machine says before it reserves anything. An answer that is neither null nor a code refuses too.
+  function unready(command) {
+    if (!ready) return null;
+    let code;
+    try {
+      code = ready(structuredClone(command));
+    } catch {}
+    return code === null ? null : refusal(typeof code === 'string' ? code : 'unsupported');
+  }
+
+  // The question of an effect before each input. The first no is the answer from then on.
+  function asker(command) {
+    let refused = null;
+    function ask() {
+      try {
+        if (late(command)) return no('blocked', 'expired');
+        if (command.epoch < authority.epoch()) return no('unavailable', 'coordinator_offline');
+        const said = authority.may(structuredClone(command));
+        if (said?.ok === true) return { ok: true };
+        if (said?.ok === false) return no(said.state, said.code);
+      } catch {}
+      return no('blocked', 'not_found');
+    }
+    return () => {
+      if (refused) return { ...refused };
+      const answer = ask();
+      if (!answer.ok) refused = { ...answer };
+      return answer;
+    };
+  }
+
   // The checks before anything is reserved. A known operation is answered before its deadline is judged:
   // what already ran must not read as expired.
   function refuse(order, target, known) {
+    if (target === undefined) return refusal('invalid_input');
     if (target !== machine) return refusal('not_found');
     if (order.epoch < authority.epoch()) return refusal('coordinator_offline');
     if (known) {
       if (known.kind === 'withdrawn') return refusal('expired');
       return known.digest === order.digest ? null : refusal('key_reused');
     }
-    if (clock.now() > order.deadline + limits.clockSkewMs) return refusal('expired');
+    if (late(order)) return refusal('expired');
     if (order.needsApprover && !order.approver) return refusal('needs_person');
     return null;
   }
@@ -123,9 +162,11 @@ export function createExecutor({ machine, store, clock, limits, perform, provide
     const { operation, target } = command;
     const early = await alone(async () => {
       const known = records.get(operation);
-      const refused = refuse(command, target.kind === 'machine' ? target.id : machine, known);
+      const refused = refuse(command, addressed(command, machine), known);
       if (refused) return refused;
       if (!known) {
+        const not = unready(command);
+        if (not) return not;
         await reserve(operation, { kind: 'command', digest: command.digest, receipt: null });
         return null;
       }
@@ -137,11 +178,13 @@ export function createExecutor({ machine, store, clock, limits, perform, provide
     try {
       let seen;
       try {
-        seen = await perform(structuredClone(command));
+        seen = await perform(structuredClone(command), { may: asker(command) });
       } catch {
         return refusal('unknown_outcome');
       }
-      if (typeof seen?.outcome !== 'string' || typeof seen.proof !== 'string') return refusal('unknown_outcome');
+      // Only an effect that handed nothing over has no proof to give.
+      const nothingSent = seen?.proof === null && (seen.outcome === 'stopped' || seen.outcome === 'failed');
+      if (typeof seen?.outcome !== 'string' || (typeof seen.proof !== 'string' && !nothingSent)) return refusal('unknown_outcome');
       // The receipt holds what the effect saw and nothing more.
       const receipt = {
         v: command.v, id: command.receiptId, operation, action: command.action, version: command.version, target,

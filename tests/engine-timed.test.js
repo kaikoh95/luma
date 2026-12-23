@@ -44,6 +44,46 @@ test('a timed run uses the real clock and names the flush it added',async()=>{
   assert.ok(result.load.refused>0,'calls beyond a limit')
   // a refused loop waits for the next second, so it does not spin
   assert.ok(result.load.refused<=32*(result.load.seconds+2),JSON.stringify(result.load))
+  assert.equal(result.largeStore,null,'the large store was not asked for')
+})
+
+test('the load runs on both stores, with reads that end as done beside the owner on each',async()=>{
+  const result=await timed({mode:'smoke',attempts:one,measures:['load'],stores:['small','large']})
+  const runs={small:result,large:result.largeStore}
+  for(const [store,{ownerUnderLoad,load}] of Object.entries(runs)){
+    assert.equal(ownerUnderLoad.attempts,40,store)
+    assert.ok(ownerUnderLoad.unloadedP95>0 && ownerUnderLoad.loadedP95>0,store)
+    assert.ok(load.done>0,store+': no read ended as done beside the owner')
+    // 39 pauses of at least 20 ms stand between the owner's greetings
+    assert.ok(load.seconds>=0.78,store+' '+load.seconds)
+  }
+  assert.ok(runs.small.load.stateBytes<1e6,String(runs.small.load.stateBytes))
+  assert.ok(runs.large.load.stateBytes>4e6,String(runs.large.load.stateBytes))
+})
+
+test('a burst of reads is queued beside the owner on both stores, and in every round the reads end as done',async()=>{
+  const result=await timed({mode:'smoke',attempts:one,measures:['burst'],stores:['small','large']})
+  for(const [store,{burst}] of Object.entries({small:result,large:result.largeStore})){
+    // the job itself fails on a round in which a read did not end as done
+    assert.deepEqual([burst.rounds,burst.reads,burst.done,burst.refused],[20,800,800,0],store)
+    assert.ok(burst.ownerP50>0 && burst.ownerP95>=burst.ownerP50 && burst.slowest>=burst.ownerP95,
+      store+' '+JSON.stringify(burst))
+  }
+  assert.equal(result.ownerUnderLoad,null,'the load was not asked for')
+})
+
+test('the load says the slowest greeting beside each p95, outside what the record takes',async()=>{
+  const result=await timed({mode:'smoke',attempts:one,measures:['load'],stores:['small','large']})
+  for(const {ownerUnderLoad,load} of [result,result.largeStore]){
+    assert.deepEqual(Object.keys(ownerUnderLoad),['unloadedP95','loadedP95','attempts'])
+    assert.ok(load.unloadedSlowest>=ownerUnderLoad.unloadedP95)
+    assert.ok(load.loadedSlowest>=ownerUnderLoad.loadedP95)
+  }
+})
+
+test('a burst round with a read that does not end as done fails the job',async()=>{
+  await assert.rejects(inChild({job:'burst',side:'engine',store:'small',deviceClass:'desktop'},{timeoutMs:60000}),
+    /round 0: 40 of 40 reads did not end as done/)
 })
 
 test('a load from which no read ends as done fails the job',async()=>{

@@ -28,7 +28,7 @@ export const shapes=deepFreeze({
   scheduler:{next:['view','run'],compile:['definition'],child:['view','request']},
   control:{...each('steer pause continue withdraw',['view','request']),recover:['view'],open:['view']},
   reconcile:{gather:['view','operation'],settle:['view','found']},
-  engine:{...each('start steer pause continue stop withdraw answer reconcile',['request']),recover:[],close:[]},
+  engine:{...each('start steer pause continue stop withdraw answer reconcile',['request']),may:['operation'],recover:[],close:[]},
   contract:each('describe start inspect steer pause continue stop withdraw answer reconcile',['request']),
   channel:{serve:['parts','ports'],connect:['ports'],pair:['peers']},
   launcher:{run:['process']},
@@ -106,6 +106,7 @@ export function doubles({lib,allow=true,answers={}}){
       if(!set && !allow){
         if(name==='isolation.mayRead') return 'not_found'
         if(name==='access.may') return false
+        if(name==='engine.may') return {ok:false,state:'blocked',code:'unsupported'}
         if(answersOk.has(name)) return refused(name,{ok:false,code:'unsupported'})
       }
       if(!set) return fn(...args)
@@ -495,7 +496,7 @@ export function doubles({lib,allow=true,answers={}}){
     }
   }
 
-  const engine={...answering('engine'),async recover(){},close(){}}
+  const engine={...answering('engine'),may(operation){ return {ok:true} },async recover(){},close(){}}
   const channel={
     serve(parts,given){},
     connect(given){ return {close(){}} },
