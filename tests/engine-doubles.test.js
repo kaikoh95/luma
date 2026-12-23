@@ -41,7 +41,7 @@ const emptyView=(over={})=>({run:()=>null,operation:()=>null,handoff:()=>null,wa
   connection:()=>null,intents:()=>[],...over})
 
 const expected={
-  access:{stamp:2,settings:1,find:2,rights:2,union:2,stateOf:2,applying:1,change:2,set:2,may:2},
+  access:{stamp:2,settings:1,find:2,rights:2,union:2,stateOf:2,applying:1,change:2,set:2,may:2,wider:2},
   isolation:{mayRead:4},
   operations:{identify:1,repeatOf:2,conflictOf:2,reserve:2,declineDigest:1,declined:2,delivered:2,commitOf:1},
   limits:{admit:2,fits:4,reserve:4,settle:3,enter:3,turn:2,hold:1},
@@ -57,7 +57,7 @@ const expected={
   scheduler:{next:2,compile:1,child:2},
   control:{steer:2,pause:2,continue:2,withdraw:2,recover:1,open:1},
   reconcile:{gather:2,settle:2},
-  engine:{start:1,steer:1,pause:1,continue:1,stop:1,withdraw:1,answer:1,reconcile:1,may:1,applying:1,recover:0,close:0},
+  engine:{start:1,steer:1,pause:1,continue:1,stop:1,withdraw:1,answer:1,reconcile:1,may:1,applying:1,recover:0,close:0,change:1},
   contract:{describe:1,start:1,inspect:1,steer:1,pause:1,continue:1,stop:1,withdraw:1,answer:1,reconcile:1},
   channel:{serve:2,connect:1,pair:1},
   launcher:{run:1},
@@ -132,6 +132,8 @@ async function walk(world){
     has(rights,'scopes actions targets providers universes automations revision')
   has(parts.access.stateOf(view,'conn_x'),'state code')
   has(parts.access.applying(view),'entries changed')
+  assert.equal(parts.access.wider(view,{id:'conn_x',record:{}}),false)
+  assert.deepEqual(await parts.engine.change({requester,change:null,setting:false}),{ok:true,connection:null})
   for(const op of ['pause','resume','end']){
     const changed=keep(parts.access.change(view,{op,id:'conn_x',by:'owner'}))
     has(changed,'ok entries')
@@ -423,6 +425,7 @@ test('a refusal set for one function comes back in the refusal form',async()=>{
   assert.deepEqual(denied.parts.limits.admit('a','local'),{ok:false,code:'unsupported',at:null,entries:[]})
   assert.equal(denied.parts.access.may({},'answer'),false)
   assert.deepEqual(denied.parts.engine.may('op_synthetic'),{ok:false,state:'blocked',code:'unsupported'})
+  assert.equal((await denied.parts.engine.change({})).code,'unsupported')
   assert.equal(denied.parts.isolation.mayRead(emptyView(),{},{kind:'note'},[]),'not_found')
 })
 
