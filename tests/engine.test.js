@@ -1064,10 +1064,10 @@ test('a commit of a connection\'s draft that was paused and then stopped gives t
 })
 
 // A world whose first commit is paused while its press is being written, so that the pause comes before the effect.
-function pausedCommit(){
+function pausedCommit(options){
   const store=createStore({clock:doubles({lib}).ports.clock})
   const held={commit:null,pausing:null,w:null}
-  held.w=world({store:{...store,open:()=>store.open(),close:()=>store.close(),append(given){
+  held.w=world({...options,store:{...store,open:()=>store.open(),close:()=>store.close(),append(given){
     const reserved=given.entries.find(entry=>entry.type==='operation.reserved' && entry.action==='notes.save'
       && entry.origin==='commit')
     if(reserved && !held.pausing){ held.commit=reserved.operation; held.pausing=byApp(held.w,'pause',held.commit) }
@@ -1076,14 +1076,19 @@ function pausedCommit(){
   return held
 }
 // The owner's own draft, saved from its card and held by a pause. operation is that of the draft's own run.
-async function pausedOwn(){
-  const own=world()
+async function pausedOwn(options){
+  const own=world(options)
   const first=await own.start('app','notes.draft.change',change,{review:true})
   const draft=own.view.rows('drafts')[0].id
   await Promise.all([own.press(first.waiting.handoff,'save'),byApp(own,'pause',first.ids.operation)])
   await idle()
   assert.deepEqual([own.view.run(first.ids.run).state,own.note(),draftsOf(own)],['blocked',null,1],'paused before the effect')
   return {own,first,draft}
+}
+// Luma's own control part, which says what counts as waiting. The double answers 'stopped' to every withdraw.
+const overControl=()=>{
+  const d=doubles({lib})
+  return {d,parts:{control:createControl({handoffs:d.parts.handoffs,limits})}}
 }
 const discarded=({own,first,draft})=>{
   assert.equal(own.view.run(first.ids.run).state,'stopped')
@@ -1099,7 +1104,7 @@ test('a commit of the owner\'s own draft that was paused and then stopped closes
 
 test('a paused commit that is withdrawn gives a connection\'s draft its card back and closes the owner\'s own draft, as a stop does',async()=>{
   for(const asked of [true,false]){
-    const held=pausedCommit(), w=held.w
+    const held=pausedCommit(overControl()), w=held.w
     const waiting=asked?await saveByAgent(w):await w.start('agent','notes.draft.change',change)
     const [first]=saveCards(w)
     await w.press(first.id,'save')
@@ -1114,7 +1119,7 @@ test('a paused commit that is withdrawn gives a connection\'s draft its card bac
     assert.notEqual(saveCards(w)[0].id,first.id)
     assert.equal(w.view.draft(w.view.rows('drafts')[0].id).closed,null)
   }
-  const held=await pausedOwn()
+  const held=await pausedOwn(overControl())
   await byApp(held.own,'withdraw',held.first.ids.operation)
   await idle()
   discarded(held)
@@ -2866,7 +2871,7 @@ test('a connection that ended gets no result from a repeat of an entry',async()=
 // ------------------------------------------------------------------ a card of a bridge call, over the real parts
 // A connection's machine run whose provider reads a page over the bridge and reports 20 seconds later. The read
 // needs the owner's press. A scripted clock moves while a call is open.
-async function bridgeCard({save=false,draft='draft_unknown'}={}){
+async function bridgeCard({save=false,draft='draft_unknown',read=false}={}){
   const fx=structuredClone(forEngine('machine-run','agent'))
   const events=forEngine('machine-run','app').provider[0].events
   const at=events.findIndex(event=>event.type==='report')
@@ -2875,7 +2880,10 @@ async function bridgeCard({save=false,draft='draft_unknown'}={}){
   const saveInput={draft,key:'33333333-3333-4333-8333-333333333333'}
   if(save) events.splice(at,0,{type:'tool',afterMs:200,tool:'notes_draft',input:{note:note.id,base_revision:note.revision,
     content:'Written over the bridge.',key:'22222222-2222-4222-8222-222222222222'}},
-    {type:'tool',afterMs:4000,tool:'notes_save',input:saveInput})
+    {type:'tool',afterMs:4000,tool:'notes_save',input:saveInput},
+    // A second call that waits beside the Save.
+    ...read?[{type:'tool',afterMs:200,tool:'web_read',input:{address:'https://example.com/page',
+      key:'11111111-1111-4111-8111-111111111111'}}]:[])
   else events.splice(at,0,{type:'tool',afterMs:200,tool:'web_read',input:{address:'https://example.com/page',
     key:'11111111-1111-4111-8111-111111111111'}})
   fx.provider=[{...forEngine('machine-run','app').provider[0],events}]
@@ -2917,8 +2925,8 @@ async function bridgeCard({save=false,draft='draft_unknown'}={}){
       open:stored.operations.flatMap(o=>view.reservations(o)).length,settled:launch.settled?.receipt.outcome??null}
   }
   if(save) await later(3000)
-  const [card]=view.waiting({})
-  assert.equal(card.class,save?'save':'approval','the card of the bridge call stands')
+  const [card]=view.waiting({}).filter(card=>card.class===(save?'save':'approval'))
+  assert.ok(card,'the card of the bridge call stands')
   assert.equal(state().run,'running')
   assert.equal(state().places,1)
   return {w,view,card,state,press,later,call,operation:started.ids.operation}
@@ -3101,6 +3109,21 @@ test('the launch of a run ends: a Save that waits keeps the run open until the o
   assert.equal(end.run,'reported')
   assert.equal(end.places,0)
   assert.equal(end.open,0)
+})
+
+test('a withdraw of a bridge call leaves the paused Save of its run as it was',async()=>{
+  const [made]=(await bridgeCard({save:true})).view.rows('drafts')
+  const t=await bridgeCard({save:true,draft:made.id,read:true})
+  await Promise.all([t.press(t.card.id,'save'),t.call('pause',{operation:t.operation})])
+  await t.later(1000)
+  const step=action=>t.view.steps(t.state().id).find(found=>found.action===action)
+  const held=()=>[step('notes.save').state,step('notes.save').reason,t.view.draft(made.id).closed,
+    t.view.waiting({}).filter(card=>card.class==='save').length]
+  assert.deepEqual(held(),['blocked',null,null,0],'the pause holds the Save')
+  await t.call('withdraw',{operation:step('web.read').operation})
+  await t.later(1000)
+  assert.equal(step('web.read').state,'stopped')
+  assert.deepEqual(held(),['blocked',null,null,0])
 })
 
 // Over the simulator's parts a launch ends long before a card runs out, so the launch here is a stand-in that stays.

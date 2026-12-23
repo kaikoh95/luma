@@ -112,6 +112,10 @@ export function createControl({handoffs, limits}){
     return !!draft && view.waiting({operation:draft.operation}).some(card=>card.class==='save')
   }
 
+  // Contract H: a commit that a pause holds before its effect counts as waiting too: blocked, with no reason.
+  const heldSave=(view, {op, run}, own)=>!!run.paused && view.steps(run.id).some(step=>(!own || step.index===op.step)
+    && step.action==='notes.save' && step.state==='blocked' && step.reason===null)
+
   function withdraw(view, {operation}){
     const at=found(view, operation)
     if(!at) return refused('not_found')
@@ -124,10 +128,11 @@ export function createControl({handoffs, limits}){
       const draft=namedDraft(view, op)
       if(draft && !fromConnection(draft.requester) && view.operation(draft.operation).run===run.id) single=false
       // A run made for the commit alone stays while the card is open: a later Save takes it up again.
-      else if(run.operation===operation) return answered(stepOf(view, op)?.state)
+      else if(run.operation===operation && !heldSave(view, at, true)) return answered(stepOf(view, op)?.state)
     }
     const standing=single ? stepOf(view, op)?.state : run.state
-    if(standing!=='waiting' && !(standing==='blocked' && refusedSave(view, at, single))) return answered(standing)
+    if(standing!=='waiting' && !(standing==='blocked' && (refusedSave(view, at, single) || heldSave(view, at, single))))
+      return answered(standing)
     const cards=view.waiting({run:run.id}).filter(card=>!single || card.step===op.step)
     // A run that waits on a provider's prompt is stopped, not withdrawn: the provider has begun.
     if(cards.some(card=>card.class==='provider-prompt')) return answered(standing)
