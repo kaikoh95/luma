@@ -43,6 +43,7 @@ function fake(replies=answers()){
         for(const line of String(chunk).split('\n').filter(Boolean)){
           const {id,method,params}=JSON.parse(line)
           seen.requests.push({method,params})
+          if(replies==='exit'){close();break}
           if(id!=null && replies[method]) child.stdout.write(JSON.stringify({id,...replies[method]})+'\n')
         }
         done()
@@ -205,4 +206,40 @@ test("a paired machine of the owner's reads unavailable and no reader is asked, 
   await limits.refresh('machine-a','codex')
   assert.equal(limits.read('machine-a','codex').state,'reported')
   assert.equal(server.seen.starts.length,1)
+})
+
+const refused={error:{code:-32600}}
+const silent={
+  'the program exits without an answer':'exit',
+  'both methods are refused':{...answers(),'account/rateLimits/read':refused,'account/usage/read':refused}
+}
+for(const [how,replies] of Object.entries(silent)){
+  test(how+' on the first reading: it reads unavailable with no time',async()=>{
+    const {server,value}=await reading(replies)
+    assert.equal(server.seen.starts.length,1)
+    const {view,...rest}=value
+    assert.deepEqual(rest,empty('machine-a','codex'))
+  })
+
+  test(how+' after a good reading: the last windows and their time stay and grow stale',async()=>{
+    const clock=clockAt()
+    let server=fake()
+    const limits=createLimitsReader({readers:{codex:id=>server.reader(id),machine},clock,on:true})
+    await limits.refresh('machine-a','codex')
+    const good=limits.read('machine-a','codex')
+    server=fake(replies)
+    clock.add(61000)
+    await limits.refresh('machine-a','codex')
+    assert.equal(server.seen.starts.length,1)
+    assert.deepEqual(limits.read('machine-a','codex'),good)
+    clock.add(15*60000)
+    assert.deepEqual(limits.read('machine-a','codex'),{...good,state:'stale'})
+  })
+}
+
+test('codexReader with find or start left out throws at once, and a reading starts nothing but through start',async()=>{
+  const {find,start,seen,reader}=fake()
+  for(const handed of [undefined,{},{find},{start}]) assert.throws(()=>codexReader(handed),TypeError)
+  await reader('machine-a')
+  assert.deepEqual(seen.starts.map(started=>started.file),['/invented/codex'])
 })

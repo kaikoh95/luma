@@ -1,8 +1,7 @@
 // Contract 5.10, THE PROVIDER'S OWN READING. Nothing is read before the owner
 // says yes: on stays false in the product.
-import {spawn} from 'node:child_process'
 import {createHmac,randomBytes} from 'node:crypto'
-import {locate,run} from './agent-cli.js'
+import {run} from './agent-cli.js'
 
 const views={
   codex:{label:'Codex usage',url:'https://chatgpt.com/codex/settings/usage'},
@@ -99,18 +98,19 @@ function lookup(){
   }
 }
 
-export function codexReader({find=locate,start=spawn}={}){
+// Both are handed in, with the guards of the caller's own lookup: this file
+// finds no program and starts none by itself.
+export function codexReader({find,start}={}){
+  if(typeof find!=='function' || typeof start!=='function') throw TypeError('codexReader needs find and start')
   return async()=>{
     const entry=await find('codex')
     if(!entry?.file) throw Error('codex is not installed')
     const exchange=lookup(),{found}=exchange
-    try{
-      await run(start,entry.file,['app-server','--listen','stdio://','-c','analytics.enabled=false',
-        '--disable','hooks','--disable','plugins'],{home:entry.home,timeout:4000,exchange})
-    }catch(error){
-      // What was answered before the program stopped or ran out of time stands.
-      if(!found.answered) throw error
-    }
+    // What was answered before the program stopped or ran out of time stands.
+    // With neither method answered the reading failed, however the program ended.
+    await run(start,entry.file,['app-server','--listen','stdio://','-c','analytics.enabled=false',
+      '--disable','hooks','--disable','plugins'],{home:entry.home,timeout:4000,exchange}).catch(()=>{})
+    if(!found.answered) throw Error('codex answered nothing')
     const missing=every.filter((metric,i)=>![found.plan,found.windows.length,found.activity][i])
     return {plan:found.plan,windows:found.windows,missing,account:found.account}
   }
