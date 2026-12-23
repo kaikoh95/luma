@@ -8,6 +8,7 @@ import { openJournal } from '../hub/engine-journal.js'
 import { cacheKey, contextBytes, createContext, discovery, instructions } from '../hub/engine-context.js'
 import { doubles, sameShape } from './simulator/doubles.js'
 import { createStore } from './simulator/store.js'
+import { createIsolation } from '../hub/engine-isolation.js'
 
 const uuid=n=>`${n.repeat(8)}-${n.repeat(4)}-4${n.repeat(3)}-8${n.repeat(3)}-${n.repeat(12)}`
 const account=uuid('1'), constellation=uuid('2'), workspace=uuid('3'), machine=uuid('4'), other=uuid('5')
@@ -30,7 +31,7 @@ const rightsOf=(scopes,x={})=>({scopes:new Set(scopes),actions:new Set(registry.
   targets:new Map(scopes.map(scope=>[scope,'all'])),providers:'all',universes:'all',automations:'all',revision:'x',...x})
 
 // The neighbours are the stand-ins, with the few rules these tests need set on them.
-async function world({rows=[],scopes=['ask','notes:read','universe:read'],rights,still=false}={}){
+async function world({rows=[],scopes=['ask','notes:read','universe:read'],rights,still=false,shared=false}={}){
   const made=doubles({lib:{contract,identity,operations,registry}})
   let now=1000
   const clock={now:()=>still?now:++now,sleep:async()=>{}}
@@ -44,7 +45,9 @@ async function world({rows=[],scopes=['ask','notes:read','universe:read'],rights
       || row.restrictedTo!=='none' && (contract.fromConnection(from) || !readers.every(r=>row.restrictedTo.includes(r)))
       ?'not_found':true)
   made.set('products.item',(view,{kind,id})=>view.row(tables[kind],id))
-  const context=createContext({isolation:made.parts.isolation,access:made.parts.access,registry:registry.registry,
+  // With shared, the real data rule judges what a grant covers.
+  const isolation=shared?createIsolation({access:made.parts.access}):made.parts.isolation
+  const context=createContext({isolation,access:made.parts.access,registry:registry.registry,
     products:made.ports.products,clock})
   const ask=(request={})=>context.build(journal.view,{run:'run_now',requester:owner,route,purpose:'reasoning-only',
     text:'What is in my plan?',references:[],continues:null,...request})
@@ -164,7 +167,7 @@ test('a connection\'s run gets only what its scopes cover, its children too',asy
     {kind:'note',id:'n3'},{kind:'note',id:'n4'}]
   const scopes=['ask','notes:read','universe:read']
   const rights=rightsOf(scopes,{targets:new Map([['notes:read',new Set(['n1','n2','n3'])],['universe:read','all']])})
-  const w=await world({rows,rights})
+  const w=await world({rows,rights,shared:true})
   await turn(w,'run_old','chat_owner',owner,'canary-owner-request','canary-owner-answer')
   await turn(w,'run_own','chat_own',agent(),'own request','own answer')
   for(const requester of [agent(),contract.childOf(agent())]){
