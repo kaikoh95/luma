@@ -20,6 +20,60 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
     return id
   }
 
+  // Why a provider of a machine could take no task, in the order of the launch checks, or null.
+  function lacking(machine,provider,facts,routes){
+    if(!facts.hosts || !routes.some(one=>one.holds.includes('machine-run'))) return 'unsupported'
+    if(!catalogue.consented(machine,provider)) return 'target_not_granted'
+    if(!catalogue.installed(machine,provider).ok) return 'unsupported'
+    return facts.online?null:'machine_offline'
+  }
+
+  // Contract M, MACHINES: what the catalogue knows of the machines that a grant names. Nothing is probed.
+  function inspect(view,request){
+    const {action,input,requester,rights,via}=request
+    const named=rights.targets.get('machines:read')
+    const granted=id=>named==='all' || (named?named.has(id)
+      :rights.providers==='all' || [...rights.providers].some(pair=>pair.startsWith(id+'/')))
+    const no=code=>({ok:false,code,at:null,entries:[]})
+    const owned=id=>catalogue.machine(id)?.account===requester.account.id
+    if(input.machine!==undefined){
+      if(!owned(input.machine)) return no('not_found')
+      if(!granted(input.machine)) return no('target_not_granted')
+    }
+    const now=clock.now()
+    const age=seenAt=>seenAt===null || seenAt===undefined?null:now-seenAt
+    const item=(kind,id,author,value)=>({kind,author,at:now,value,source:{kind,id,revision:null,sha:null},
+      restrictedTo:'none',partial:false,omitted:0,sources:[]})
+    const items=[]
+    for(const id of input.machine!==undefined?[input.machine]:catalogue.list().filter(id=>owned(id) && granted(id))){
+      const facts=catalogue.machine(id)
+      const {name,online,platform,load,actions,sessions}=facts
+      items.push(item('machine',id,{kind:'owner',id:'none',label:'none'},via==='hosted'?{name,online,actions}
+        :{name,online,platform,load,actions,sessions,age:age(facts.seenAt)}))
+      if(action!=='machines.inspect.providers') continue
+      for(const [provider,routes] of Map.groupBy(catalogue.routes(id),one=>one.provider)){
+        if(rights.providers!=='all' && !rights.providers.has(id+'/'+provider)) continue
+        const reason=lacking(id,provider,facts,routes)
+        const seen=routes.map(one=>one.seenAt).filter(at=>typeof at==='number')
+        items.push(item('provider',id+'/'+provider,{kind:'luma',id:'none',label:'none'},
+          {machine:id,provider,available:reason===null,reason,age:age(seen.length?Math.max(...seen):null)}))
+      }
+    }
+    let start=0
+    if(input.cursor!==undefined){
+      const form=/^p1\.(\d{1,9})$/.exec(input.cursor)
+      if(!form) return no('invalid_input')
+      start=Number(form[1])
+    }
+    const data=[]
+    for(const next of items.slice(start)){
+      if(data.length && JSON.stringify([...data,next]).length>limits.page) break
+      data.push(next)
+    }
+    const omitted=Math.max(0,items.length-start-data.length)
+    return {ok:true,data,evidence:null,omitted,cursor:omitted?'p1.'+(start+data.length):null}
+  }
+
   // The launch checks, in their order: authority, machine, consent, installation, the bound choice, the content.
   function prepare(view,request){
     const {run,step,operation,launchId,attempt,requester,rights,choice,goal,continuity,references,needsApprover,
@@ -311,6 +365,6 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
     return {state:reply?.state==='ended'?'stopped':'unknown'}
   }
 
-  return {prepare,dispatch:(RUN,LAUNCH)=>dispatch(RUN,LAUNCH).catch(closed),
+  return {inspect,prepare,dispatch:(RUN,LAUNCH)=>dispatch(RUN,LAUNCH).catch(closed),
     follow:(RUN,LAUNCH,after)=>follow(RUN,LAUNCH,after).catch(closed),stop}
 }
