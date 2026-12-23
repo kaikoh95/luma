@@ -614,3 +614,54 @@ test('submit with kind media answers invalid_input', async()=>{
   assert.deepEqual(await a.submit(request), {ok:false, code:'invalid_input'})
   assert.equal(w.view.rows('edits').length, 0)
 })
+
+test('a feed of the leaving device during remove answers not_connected, and that device opens nothing that is written after the removal', async()=>{
+  const {w, a, b}=await pair()
+  const removing=w.ws.remove('a')
+  const during=await Promise.all([a.feed(), a.type(T0, TA), w.ws.acknowledge(a.channel, 1),
+    w.ws.enrol({device:'a', publicKey:a.pair.publicKey, via:'direct'})])
+  assert.deepEqual(during.map(answer=>answer.code), Array(4).fill('not_connected'))
+  assert.deepEqual(await removing, {ok:true})
+  const {keyVersion, envelope, state}=w.view.row('replicas', 'a')
+  assert.deepEqual([keyVersion, envelope, state], [1, a.enrolled.envelope, 'removed'])
+  await b.type(T0, TB)
+  const later=await b.feed()
+  const {table, id, revision, box}=later.rows[0]
+  await assert.rejects(open(await a.key({}), [account, workspace, table, id, revision, later.keyVersion],
+    Buffer.from(box, 'base64url')), /box_refused/)
+  // Removed, it may be enrolled again.
+  assert.equal((await w.ws.enrol({device:'a', publicKey:a.pair.publicKey, via:'direct'})).ok, true)
+})
+
+test('a remove whose append fails lifts the mark, and the device is served again', async()=>{
+  const {w, a}=await pair()
+  w.store.fault({when:'before'})
+  assert.equal((await w.ws.remove('a')).code, 'coordinator_offline')
+  const answer=await a.feed()
+  assert.deepEqual([answer.ok, answer.keyVersion], [true, 2])
+  assert.equal(outcome(await a.type(T0, TA)), 'applied')
+})
+
+test('a held row whose note has no row is not shown to a relay replica', async()=>{
+  const {w, a}=await pair()
+  const relay=await w.device('r', 'relay')
+  const {held}=await a.type('canary', 'canary two', {id:'gone'})
+  assert.equal((await a.feed()).rows.some(r=>r.table==='held' && r.id===held), true)
+  for(const answer of [await relay.feed(), await relay.feed(1, 'first')])
+    assert.equal(answer.rows.some(r=>r.table==='held'), false)
+  // Nor may it be chosen there, which would copy its text into a note that the relay reads.
+  for(const choice of ['restore','new','discard'])
+    assert.deepEqual(await relay.resolve(held, choice, {id:'gone', on:null}), {ok:false, code:'not_found'})
+  assert.equal(w.held(held).closed, null)
+})
+
+test('a text or a title in on that is no string is invalid_input', async()=>{
+  const {w, a}=await pair()
+  for(const on of [{text:5}, {text:['one']}, {title:{}}, {title:false}])
+    assert.equal(outcome(await a.send({op:'edit', fields:{pinned:true}}, {on})), 'invalid_input', JSON.stringify(on))
+  assert.equal(outcome(await a.send({op:'edit', fields:{text:5}}, {on:{text:T0}})), 'invalid_input')
+  assert.equal(outcome(await a.send({op:'edit', fields:{title:5}}, {on:{title:null}})), 'invalid_input')
+  assert.equal(w.view.rows('edits').length, 0)
+  // A field that the row lacks stands in on as null.
+  assert.equal(outcome(await a.edit({title:'Plan'}, {title:null})), 'applied')
+})

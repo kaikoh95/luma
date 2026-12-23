@@ -20,6 +20,8 @@ const isObject=value=>value!==null && typeof value==='object' && !Array.isArray(
 const isName=value=>typeof value==='string' && value.length>0 && value.length<=128
 const has=(object,name)=>object!==null && Object.hasOwn(object,name)
 const fits=value=>typeof value!=='string' || fitsNoteDocument(value)
+// A text or a title in an on. null stands for a field that the row lacks.
+const words=value=>value===undefined || value===null || typeof value==='string' && fits(value)
 const get=(row,name)=>(name==='status' || name==='title' ? row[name] : row.body[name])??null
 
 // ---------------------------------------------------------------- the form of a submit
@@ -45,7 +47,7 @@ function requestOf(input){
   const change=changeOf(input.change)
   if(!change || !isName(operation) || !isName(id) || kind!=='note') return null
   if(!(base===null || Number.isInteger(base)) || !(line===null || isName(line))) return null
-  if(!(on===null || isObject(on) && fits(on.text) && fits(on.title))) return null
+  if(!(on===null || isObject(on) && words(on.text) && words(on.title))) return null
   return {operation, kind, id, base, change, on, line}
 }
 const digestOf=({kind,id,base,change,on,line})=>sha(Buffer.from(canonical([kind,id,base,change,on,line])))
@@ -158,6 +160,8 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
     }
   }
 
+  // The devices whose removal is under way, each with that removal. One process holds the store, so memory will do.
+  const leaving=new Map()
   const restored=view=>view.setting('restored')
   const lineOf=view=>restored(view)?.line??'first'
   const mine=row=>row.account===account && row.workspace===workspace
@@ -169,6 +173,7 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
   // The replica of this channel, or the refusal.
   function replicaOf(view,channel){
     if(channel.account!==account || channel.workspace!==workspace) return no('not_found')
+    if(leaving.has(channel.device)) return no('not_connected')
     const row=view.row('replicas',channel.device)
     return row && mine(row) && row.state==='active' ? {ok:true, row} : no('not_connected')
   }
@@ -229,7 +234,7 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
       return {changes:[...changes,edit], value:{ok:true, outcome, revision, n:edit.value.n, held, line:current}}
     }
 
-    if(change.op==='resolve') return resolve(view,request,digest,row,answer)
+    if(change.op==='resolve') return resolve(view,replica,request,digest,row,answer)
 
     const otherLine=line!==null && line!==current
     const context={otherLine, id, make:newNote, before:row ? beforeDeletion(view,row) : ()=>({})}
@@ -289,9 +294,9 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
   }
 
   // 8. It closes a held row once.
-  function resolve(view,{operation,id,change,on},digest,row,answer){
+  function resolve(view,replica,{operation,id,change,on},digest,row,answer){
     const held=view.row('held',change.held)
-    if(!held || !mine(held) || held.item!==id) return {value:no('not_found')}
+    if(!held || held.item!==id || !heldShown(view,replica,held)) return {value:no('not_found')}
     const target=held.id
     if(held.closed) return answer('already',{held:target})
     const written=[heldClosed(held,change.choice)]
@@ -356,11 +361,14 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
     return items
   }
 
+  // Where the note of a held row has no row, nothing says that it is not withheld: a relay does not see it.
+  const heldShown=(view,replica,held)=>{
+    const note=view.row('notes',held.item)
+    return mine(held) && (note ? readable(note,replica) : replica.via!=='relay')
+  }
+
   function visible(view,replica,table,row){
-    if(table==='held'){
-      const note=view.row('notes',row.item)
-      return mine(row) && (!note || readable(note,replica))
-    }
+    if(table==='held') return heldShown(view,replica,row)
     if(!readable(row,replica)) return false
     if(table!=='media') return true
     const note=row.body.note ? view.row('notes',row.body.note) : null
@@ -475,12 +483,14 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
   // ---------------------------------------------------------------- devices
   async function enrol({device,publicKey,via}){
     if(!isName(device) || !['relay','direct'].includes(via)) return no('invalid_input')
+    if(leaving.has(device)) return no('not_connected')
     for(;;){
       const {version,key}=keys.current()
       let envelope
       try{ envelope=await wrap({key, keyVersion:version, workspace, recipient:publicKey}) }
       catch{ return no('invalid_input') }
       const written=await transact(view=>{
+        if(leaving.has(device)) return {value:no('not_connected')}
         if(keys.current().version!==version) return {value:{ok:true, again:true}}
         const value={id:device, workspace, account, publicKey, via, cursor:0, keyVersion:version, envelope, state:'active'}
         return {changes:[{table:'replicas', id:device, value}],
@@ -490,26 +500,38 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
     }
   }
 
-  async function remove(device){
-    const active=row=>mine(row) && row.state==='active'
+  const active=row=>mine(row) && row.state==='active'
+
+  // From the mark until the append has ended the leaving device is served nothing, so it never gets the new key.
+  // Where the append fails the mark is lifted.
+  function remove(device){
+    if(leaving.has(device)) return leaving.get(device)
     const gone=journal.view.row('replicas',device)
-    if(!gone || !active(gone)) return no('not_found')
+    if(!gone || !active(gone)) return Promise.resolve(no('not_found'))
+    const removal=rotate(device).finally(()=>leaving.delete(device))
+    leaving.set(device,removal)
+    return removal
+  }
+
+  // Another device that is leaving gets no envelope either. Where it stays after all, its next feed writes one.
+  const stays=row=>active(row) && !leaving.has(row.id)
+
+  async function rotate(device){
     await keys.next()
     for(;;){
       const {version,key}=keys.current()
       const envelopes=new Map()
-      for(const row of journal.view.rows('replicas').filter(active)){
-        if(row.id!==device) envelopes.set(row.publicKey, await wrap({key, keyVersion:version, workspace, recipient:row.publicKey}))
+      for(const row of journal.view.rows('replicas').filter(stays)){
+        envelopes.set(row.publicKey, await wrap({key, keyVersion:version, workspace, recipient:row.publicKey}))
       }
       const written=await transact(view=>{
-        const rows=view.rows('replicas').filter(active)
-        const behind=rows.filter(row=>row.id!==device && row.keyVersion<version)
+        const behind=view.rows('replicas').filter(row=>stays(row) && row.keyVersion<version)
         if(keys.current().version!==version || behind.some(row=>!envelopes.has(row.publicKey)))
           return {value:{ok:true, again:true}}
         const changes=behind.map(row=>({table:'replicas', id:row.id,
           value:{...row, keyVersion:version, envelope:envelopes.get(row.publicKey)}}))
-        const removed=rows.find(row=>row.id===device)
-        if(removed) changes.push({table:'replicas', id:device, value:{...removed, state:'removed'}})
+        const removed=view.row('replicas',device)
+        if(removed && active(removed)) changes.push({table:'replicas', id:device, value:{...removed, state:'removed'}})
         return {changes, value:{ok:true}}
       })
       if(!written.again) return written
