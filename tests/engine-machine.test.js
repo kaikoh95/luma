@@ -121,7 +121,7 @@ async function world({requester=owner,routes=[route()],machine={},connectionStat
   const handle={id:RUN,requester,signal:ending.signal,view:()=>journal.view,
     async record(fn,{claim=false,flush=true}={}){
       const run=journal.view.run(RUN)
-      if(!claim && closed) throw Object.assign(new Error('halted'),{state:'unavailable',code:'coordinator_offline'})
+      if(closed) throw Object.assign(new Error('halted'),{state:'unavailable',code:'coordinator_offline'})
       if(!claim && (run.stop || run.paused))
         throw Object.assign(new Error('halted'),{state:run.stop?'stopped':'blocked',code:null})
       let value
@@ -165,7 +165,7 @@ async function world({requester=owner,routes=[route()],machine={},connectionStat
   return {made,facts,journal,store,machineStore,executor,far,link,clock,hooks,part,build,handle,request,prepare,intend,
     step,handoffs,entries,press,onWaiting,write,events,ask,report,
     endSignal:()=>ending.abort(),
-    // close() counts as a new epoch: the signal ends and every record without claim is refused.
+    // After close() the signal has ended and every record is refused, one with claim too.
     close:()=>{ closed=true; ending.abort() },
     reopen:()=>{ closed=false; ending=new AbortController(); handle.signal=ending.signal },
     now:()=>now,advance:ms=>{ now+=ms },
@@ -620,4 +620,59 @@ test('a handoff raised before the launch is not taken for its prompt, also in th
   await w.part.dispatch(w.handle,launch)
   assert.equal(w.handoffs().length,2)
   assert.deepEqual(w.far.answers.map(given=>given.decision),['approve'])
+})
+
+const askStop=w=>w.write(()=>({entries:[{type:'stop.asked',step:null,by:{kind:'coordinator',id:home,account,
+  machine:home,grant:'none',origin:'none'}}]}))
+
+test('after close() no message goes to a machine, also where a stop or a hold of the connection stands',async()=>{
+  for(const why of ['stop','pause']){
+    let paused=false
+    const w=await world({requester:agent,
+      connectionState:()=>paused?{state:'paused',code:'paused'}:{state:'active',code:null}})
+    w.far.confirms=false
+    const launch=await w.intend({needsApprover:true,approver})
+    let sent
+    w.hooks.push(async()=>{
+      if(w.far.polls===1){
+        if(why==='pause') paused=true
+        else await askStop(w)
+        w.endSignal()
+      }
+      if(w.far.polls===3 && sent===undefined){ sent=w.far.sent.length; w.close() }
+    })
+    const end=await w.part.dispatch(w.handle,launch)
+    assert.deepEqual([end.state,end.code],['unavailable','coordinator_offline'],why)
+    assert.ok(w.ops().includes('stop'),why)
+    assert.equal(w.far.sent.length,sent,why)
+  }
+})
+
+test('a launch whose reply is lost at close() is neither looked up nor withdrawn',async()=>{
+  // Closed while the launch is on its way, and closed while the lookup is.
+  for(const [during,expected] of [['launch',['launch']],['lookup',['launch','lookup']]]){
+    const w=await world()
+    const launch=await w.intend()
+    w.far.drop=message=>{
+      if(message.op===during) w.close()
+      return message.op==='launch' && 'request'
+    }
+    const end=await w.part.dispatch(w.handle,launch)
+    assert.equal(end.state,'unavailable')
+    assert.deepEqual(w.ops(),expected)
+    assert.equal(w.entries('withdrawn').length,0)
+  }
+})
+
+test('a record that close() refuses ends the driver and does not throw',async()=>{
+  const w=await world()
+  const launch=await w.intend()
+  // The launch never arrived, and close() falls while the withdrawal is on its way.
+  w.far.drop=message=>{
+    if(message.op==='withdraw') w.close()
+    return message.op==='launch' && 'request'
+  }
+  const end=await w.part.dispatch(w.handle,launch)
+  assert.equal(end.state,'unavailable')
+  assert.equal(w.entries('withdrawn').length,0)
 })

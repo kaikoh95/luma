@@ -80,6 +80,25 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
   const send=async(machine,op,body)=>{
     try{ return await link.send(machine,{id:newId('msg_'),op,body}) }catch{ return null }
   }
+  // close() ends the signal and refuses every record as unavailable, as a new epoch does. So once the signal has
+  // ended a driver asks with an empty record before each message. Refused so, it sends nothing more.
+  async function open(RUN){
+    if(!RUN.signal?.aborted) return
+    try{
+      await RUN.record(()=>({entries:[],changes:[]}))
+    }catch(error){
+      if(error.state==='unavailable' || !states.includes(error.state)) throw error
+    }
+  }
+  const sendOpen=async(RUN,machine,op,body)=>{
+    await open(RUN)
+    return send(machine,op,body)
+  }
+  // A closed engine's driver returns: whatever refused it, the journal and the provider stay for the next start.
+  const closed=error=>{
+    if(error.state!=='unavailable') throw error
+    return end(error.state,error.code)
+  }
 
   // What one driver knows of one launch.
   function job(RUN,LAUNCH,after){
@@ -87,7 +106,7 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
     return {RUN,LAUNCH,after,operation:record.operation,launchedSeq:record.seq,attempt:record.attempt,
       prompts:new Map(),report:null,stopped:false,usage:null,denied:null,held:null,stopping:false}
   }
-  const tell=(run,op,body={})=>send(run.LAUNCH.machine,op,{operation:run.LAUNCH.operation,...body})
+  const tell=(run,op,body={})=>sendOpen(run.RUN,run.LAUNCH.machine,op,{operation:run.LAUNCH.operation,...body})
   const headOf=run=>({run:run.LAUNCH.run,step:run.LAUNCH.step,operation:run.operation})
   const stepState=(run,view)=>view.steps(run.LAUNCH.run).find(step=>step.index===run.LAUNCH.step)?.state
   const moved=(run,from,to)=>({type:'state',...headOf(run),of:run.LAUNCH.step,from,to,reason:null})
@@ -148,8 +167,8 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
       try{
         prompt.handoff=await raise(run,event)
       }catch(error){
-        if(!states.includes(error.state)) throw error
-        return error.state==='unavailable'?end(error.state,error.code):undefined
+        if(!states.includes(error.state) || error.state==='unavailable') throw error
+        return
       }
       prompt.hidden=!prompt.handoff
     }
@@ -228,19 +247,6 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
     return unknown(run)
   }
 
-  // close() counts as a new epoch. A signal that ends with no stop and no hold to see is asked about: where the
-  // next record is refused as unavailable, the driver leaves prompts and provider as they are for the next start.
-  async function left(run){
-    if(!run.RUN.signal?.aborted || journalOf(run).stop || run.held) return null
-    try{
-      await run.RUN.record(()=>({entries:[],changes:[]}))
-    }catch(error){
-      if(error.state==='unavailable') return end(error.state,error.code)
-      if(!states.includes(error.state)) throw error
-    }
-    return null
-  }
-
   async function drive(run){
     const {LAUNCH,RUN}=run
     const connection=connectionOf(LAUNCH.requester)
@@ -249,14 +255,10 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
       const hold=connection && access.stateOf(view,connection)
       if(hold && hold.state!=='active') run.held={state:'blocked',code:hold.code}
       const stop=!!journalOf(run).stop
-      let gone=await left(run)
-      if(gone) return gone
       const late=clock.now()>=LAUNCH.deadline
       run.stopping=stop || late || !!run.held || !!run.denied
       if(run.stopping) await tell(run,'stop')
       const polled=await tell(run,'poll',{after:run.after})
-      gone=await left(run)
-      if(gone) return gone
       if(polled?.ok){
         for(const event of polled.events) take(run,event)
         if(polled.state==='ended'){
@@ -272,10 +274,7 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
         }
       }else if(polled?.code==='not_found') return lookUp(run)
       if(late) return unknown(run)
-      for(const prompt of run.prompts.values()){
-        gone=await relay(run,prompt,!!polled?.ok)
-        if(gone) return gone
-      }
+      for(const prompt of run.prompts.values()) await relay(run,prompt,!!polled?.ok)
       // A signal that has ended would end every sleep at once, so a stop would be repeated without a pause.
       await clock.sleep(limits.pollMs,run.stopping || RUN.signal?.aborted?undefined:RUN.signal)
     }
@@ -287,7 +286,7 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
     const capability=LAUNCH.bridge==='none'?null
       :bridge.open({run:LAUNCH.run,epoch:LAUNCH.epoch,connection:connectionOf(LAUNCH.requester)}).capability
     const run=job(RUN,LAUNCH,0)
-    const reply=await send(LAUNCH.machine,'launch',{launch:LAUNCH,capability})
+    const reply=await sendOpen(RUN,LAUNCH.machine,'launch',{launch:LAUNCH,capability})
     if(reply?.ok) return drive(run)
     if(reply) return withdraw(run,offline.has(reply.code)?'unavailable':'blocked',reply.code)
     return lookUp(run)
@@ -296,7 +295,7 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
   async function follow(RUN,LAUNCH,after){
     const {settled}=RUN.view().launch(LAUNCH.operation)
     if(settled){
-      await send(LAUNCH.machine,'acknowledge',{operation:LAUNCH.operation})
+      await sendOpen(RUN,LAUNCH.machine,'acknowledge',{operation:LAUNCH.operation})
       return end(settled.receipt.outcome,null,settled.report)
     }
     return drive(job(RUN,LAUNCH,after))
@@ -312,5 +311,6 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
     return {state:reply?.state==='ended'?'stopped':'unknown'}
   }
 
-  return {prepare,dispatch,follow,stop}
+  return {prepare,dispatch:(RUN,LAUNCH)=>dispatch(RUN,LAUNCH).catch(closed),
+    follow:(RUN,LAUNCH,after)=>follow(RUN,LAUNCH,after).catch(closed),stop}
 }
