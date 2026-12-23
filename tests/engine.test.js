@@ -4294,3 +4294,71 @@ for(const [kind,outcomes] of Object.entries(STOPPED_AT_UNKNOWN))
     for(const outcome of Object.keys(outcomes)) got[outcome]=await stoppedAtUnknown(kind,outcome)
     assert.deepEqual(got,outcomes)
   })
+
+// The real access and card parts over the doubles, with one connection on record: what a revocation ends is then in the journal.
+async function hosting(options={}){
+  const d=doubles({lib})
+  const access=createAccess({clock:d.ports.clock,registry:d.ports.registry,authority:d.ports.authority,bridge:d.parts.bridge})
+  const handoffs=createHandoffs({clock:d.ports.clock,access,presence:d.ports.presence,newId:d.ports.newId})
+  const w=world({d,parts:{access,handoffs},...options})
+  const record={...heldRecord,id:agent.id,holds:[]}
+  await w.journal.transact(()=>({entries:[{epoch:d.ports.authority.epoch(),workspace,account,run:null,step:null,
+    operation:null,requester:{kind:'coordinator',id:machine,account,machine,grant:'none',origin:'none'},
+    type:'connection',record}]}),{flush:true,lane:'owner'})
+  const revoke=()=>d.ports.authority.revoke({id:'rev-1',connection:agent.id,to:'ended',reason:'owner'})
+  return Object.assign(w,{revoke})
+}
+
+test('applying writes a pending revocation through the engine: the waiting card is withdrawn, its run is blocked with the code of the connection, a running one gets its signal and the bridge closes',async()=>{
+  const w=await hosting()
+  let signal=null
+  w.d.set('turns.run',async RUN=>{ signal=RUN.signal; return hanging() })
+  const running=await ask(w,'agent',{wait:0})
+  // The answer waits for the turn, which goes on: it is not waited for.
+  approve(w,running).catch(()=>{})
+  await idle()
+  const waiting=await w.start('agent','notes.rename',change)
+  w.revoke()
+  assert.equal(signal.aborted,false)
+  assert.equal(await w.engine.applying({requester:app}),null)
+  await idle()
+  assert.equal(w.view.handoff(waiting.waiting.handoff).state,'withdrawn')
+  assert.deepEqual([w.view.run(waiting.ids.run).state,w.view.run(waiting.ids.run).reason],['blocked','ended'])
+  assert.equal(signal.aborted,true)
+  assert.ok(closes(w).some(([which,reason])=>which.connection===agent.id && reason==='ended'))
+  assert.equal(w.view.connection(agent.id).base,'ended')
+})
+
+test('applying with first: a tombstone that first adds counts in the same append, and the answer is what first gave',async()=>{
+  const w=await hosting()
+  const waiting=await w.start('agent','notes.rename',change)
+  const before=w.journal.after(waiting.ids.run,0).length
+  const given=await w.engine.applying({requester:app,first:view=>{
+    assert.equal(view.connection(agent.id).base,'active')
+    w.revoke()
+    return [agent.id]
+  }})
+  assert.deepEqual(given,[agent.id])
+  assert.equal(w.view.run(waiting.ids.run).state,'blocked')
+  const written=w.journal.after(waiting.ids.run,0).slice(before)
+  assert.ok(written.some(entry=>entry.type==='handoff.closed'))
+})
+
+test('applying with nothing pending writes nothing, and after close it is refused with coordinator_offline',async()=>{
+  const w=await hosting()
+  const bytes=w.store.bytes().length
+  assert.equal(await w.engine.applying({requester:app}),null)
+  assert.equal(w.store.bytes().length,bytes)
+  w.engine.close()
+  await assert.rejects(w.engine.applying({requester:app}),error=>error.code==='coordinator_offline')
+})
+
+test('applying of an owner surface goes in lane owner',async()=>{
+  const lanes=[]
+  const w=await hosting({lanes})
+  for(const requester of [app,portal]){
+    lanes.length=0
+    await w.engine.applying({requester})
+    assert.deepEqual(lanes,['owner'])
+  }
+})
