@@ -53,7 +53,7 @@ test('a search in the owner\'s turn leaves out an entry limited to another machi
     await t.held(t.app.ask({text:'What do the deploy notes say?'}))
     assert.ok(t.requests.length>2,'the search ran and the model was called again')
     const host=t.requests[2].route.host
-    assert.equal(JSON.stringify(t.requests.slice(2)).includes(SECRET),only===host,only+' to '+host)
+    assert.equal(JSON.stringify(t.requests.slice(2)).includes(ENTRY),only===host,only+' to '+host)
   }
 })
 
@@ -66,7 +66,7 @@ test('a search over the bridge leaves out an entry limited to another machine th
     const machine=t.fixture.request.input.machine
     assert.equal(t.answers.length,1)
     assert.equal(t.answers[0].problem,null)
-    assert.equal(JSON.stringify(t.answers[0]).includes(SECRET),only===machine,only+' to '+machine)
+    assert.equal(JSON.stringify(t.answers[0]).includes(ENTRY),only===machine,only+' to '+machine)
   }
 })
 
