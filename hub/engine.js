@@ -1043,7 +1043,7 @@ export function createEngine({ports,parts}){
   // Why a command that has begun may go no further, or null. A pause of the run is no reason: it goes on.
   function cause(at,operation){
     const stored=at.operation(operation)
-    try{ halt(at,stored.run,stored,null,null,{pause:false}) }catch(error){
+    try{ halt(at,stored.run,stored,'handover',requesterFor(stored),{pause:false}) }catch(error){
       if(error instanceof Halted) return error
       throw error
     }
