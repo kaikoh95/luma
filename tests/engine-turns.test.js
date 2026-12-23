@@ -36,7 +36,7 @@ class Halted extends Error{ constructor(state,code){ super(state); this.name='Ha
 const resultOfStep=(state,data=[])=>({v:1,state,proof:null,ids:{operation:null,run:null,chat:null,receipt:null,cursor:null,omitted:0},
   steps:[],waiting:null,problem:null,next:null,repeated:null,error:false,data})
 
-function harness({script=[],learn=false,input={text:'hello'},onStep=()=>resultOfStep('done'),lookups}={}){
+function harness({script=[],learn=false,restrictedTo='none',input={text:'hello'},onStep=()=>resultOfStep('done'),lookups}={}){
   const d=doubles({lib})
   const {clock,newId}=d.ports
   const seen=[], log=[], steps=[], events=[], atCall=[]
@@ -53,7 +53,7 @@ function harness({script=[],learn=false,input={text:'hello'},onStep=()=>resultOf
   })
   d.set('context.build',(view,request)=>{
     const parts=[{name:'wrapper',text:INSTRUCTIONS,trusted:true},{name:'other',text:request.text,trusted:false}]
-    return {parts,instructions:'reasoning-1',tools:DISCOVERY,manifest:[],left:[],learn,
+    return {parts,instructions:'reasoning-1',tools:DISCOVERY,manifest:[],left:[],learn,restrictedTo,
       bytes:{wrapper:bytesOf(INSTRUCTIONS),'tool-schemas':bytesOf(DISCOVERY),other:bytesOf(request.text)}}
   })
   d.set('context.lookUp',(view,request)=>lookups?lookups(request):
@@ -383,7 +383,7 @@ test('an owner\'s steer reaches the next call and a held one none',async()=>{
   // One that came before the first call is in it, once, and not in a later one again.
   const early=harness({script:[loadRead(),reply('Done.')]})
   early.d.set('context.build',(view,request)=>({parts:[{name:'other',text:request.text,trusted:false}],instructions:'reasoning-1',
-    tools:DISCOVERY,manifest:[],left:[],learn:true,bytes:{other:bytesOf(request.text)}}))
+    tools:DISCOVERY,manifest:[],left:[],learn:true,restrictedTo:'none',bytes:{other:bytesOf(request.text)}}))
   await early.open()
   await steer(early,'Before the first call.','next')
   const spec=early.first().call
@@ -447,4 +447,28 @@ test('a pinned route that changed or vanished is stale, and no other route is ch
   const made=h.first({route:route.id,revision:route.revision})
   assert.equal(made.call.route.id,route.id)
   assert.deepEqual(h.d.calls('routes.choose')[0][0].explicit,{route:route.id,revision:route.revision,effort:null,mode:null})
+})
+
+// view.call leaves the field out, so it is read where it was recorded.
+const reachOf=h=>h.journal.after(h.run,0).filter(entry=>entry.type==='call.intended').map(entry=>entry.restrictedTo)
+
+test('each call says which machines may read what it holds',async()=>{
+  const item=(id,restrictedTo)=>({kind:'note',author:{kind:'owner',id:'owner-1',label:'none'},at:1,value:{title:'t'},
+    source:{kind:'note',id,revision:1,sha:'sha256:0'},restrictedTo,partial:false,omitted:0,sources:[]})
+  const h=harness({restrictedTo:['m1','m2','m3'],
+    script:[lookUp({kind:'context',query:'t'}),loadRead(),useRead(),reply('Done.')],
+    lookups:request=>request.id?{ok:true,schema:TOOL}:{ok:true,summaries:[item('n1',['m2','m3']),item('n2','none')]},
+    onStep:()=>resultOfStep('done',[item('n3',['m3','m4'])])})
+  await h.go()
+  const reach=reachOf(h)
+  assert.deepEqual(reach,[['m1','m2','m3'],['m2','m3'],['m2','m3'],['m3']])
+
+  // A retry holds what the call before it held. Nothing restricted stays 'none'.
+  const open=harness({script:[rateLimit(1000),reply('Hi.')]})
+  await open.go()
+  assert.deepEqual(reachOf(open),['none','none'])
+  const none=harness({restrictedTo:[],script:[lookUp({kind:'context',query:'t'}),reply('Done.')],
+    lookups:()=>({ok:true,summaries:[item('n1',['m1'])]})})
+  await none.go()
+  assert.deepEqual(reachOf(none),[[],[]])
 })

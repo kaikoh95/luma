@@ -12,17 +12,20 @@ const bytesOf=value=>Buffer.byteLength(typeof value==='string'?value:canonical(v
 const isText=value=>typeof value==='string' && value.length>0
 const isObject=value=>value!==null && typeof value==='object' && !Array.isArray(value)
 const foreign=items=>items.some(item=>['connection','external'].includes(item.author.kind))
+// Which machines may read what two things hold together.
+const narrowed=(held,{restrictedTo})=>restrictedTo==='none'?held:held==='none'?restrictedTo:
+  held.filter(machine=>restrictedTo.includes(machine))
 const learnNot=run=>({type:'event',run,name:'learn',value:false})
 // The journal takes all six. What the model did not say is 'unknown'.
 const usageOf=usage=>Object.fromEntries(FIGURES.map(name=>[name,usage?.[name]??'unknown']))
 
 // The first argument of model.call, and nothing else of the CALLSPEC.
 const requestOf=({call,purpose,route,instructions,parts,tools,schema})=>({call,purpose,route,instructions,parts,tools,schema})
-const intended=(spec,attempt)=>{
+const intended=(spec,restrictedTo,attempt)=>{
   const {connection,provider,type,model,effort,host,revision}=spec.route
   return {type:'call.intended',run:spec.run,call:spec.call,purpose:spec.purpose,
     route:{connection,provider,type,model,effort,host,revision},parts:spec.bytes,
-    transportBytes:bytesOf(requestOf(spec)),caps:spec.caps,attempt}
+    transportBytes:bytesOf(requestOf(spec)),restrictedTo,caps:spec.caps,attempt}
 }
 const withParts=(spec,parts)=>{
   const bytes={...spec.bytes}
@@ -68,7 +71,7 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
       parts:built.parts,tools:built.tools,schema:null,
       caps:{calls:budget.calls,outputBytes:budget.outputBytes,wallMs:local?numbers.localOnly.askMs:budget.wallMs},
       manifest:built.manifest,bytes:built.bytes,learn:built.learn},steers)
-    return {ok:true,call,entries:[...(built.learn?[]:[learnNot(run)]),intended(call,1)]}
+    return {ok:true,call,entries:[...(built.learn?[]:[learnNot(run)]),intended(call,built.restrictedTo,1)]}
   }
 
   // One model call, to its reply, its refusal, its loss or the signal.
@@ -106,6 +109,7 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
     let spec=CALLSPEC, recorded=true, unwritten=null, attempt=1
     let tainted=false, late=false
     const loaded=new Map()
+    let reach=opened.restrictedTo
 
     const settled=(outcome,{usage,...fields}={})=>({type:'call.settled',run:RUN.id,call:spec.call,outcome,kept:false,
       usage:usageOf(usage),reply:null,partial:false,...fields})
@@ -168,7 +172,7 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
               const steers=steersFor(now,RUN.id,given)
               const call=withParts(spec,steers.map(steer=>steerPart(now,steer)))
               for(const steer of steers) given.add(steer.text)
-              return {entries:[unwritten,...unmarked(),intended(call,attempt)],changes:[],value:call}
+              return {entries:[unwritten,...unmarked(),intended(call,reach,attempt)],changes:[],value:call}
             },{flush:true,point:'handover',claim:false})
             recorded=true
             unwritten=null
@@ -245,8 +249,10 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
             else if(kind==='tool') data(canonical(found.summaries),{kind,author:LUMA})
             else{
               tainted||=foreign(found.summaries)
-              for(const item of found.summaries)
+              for(const item of found.summaries){
+                reach=narrowed(reach,item)
                 data(canonical(item.value),{kind:item.kind,author:item.author,source:item.source})
+              }
             }
             continue
           }
@@ -261,6 +267,7 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
           if(result.state==='waiting') return end('waiting',null)
           // A machine run is the turn's answer: nothing is called about it.
           if(handOver) return ['done','reported'].includes(result.state)?end('done',null):end(result.state,result.problem)
+          reach=result.data.reduce(narrowed,reach)
           data(canonical({tool:use.name,input})+'\n'+asText(result),{kind:'result',author:LUMA})
         }
         const next={...spec,tools,bytes:{...spec.bytes}}
