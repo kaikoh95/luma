@@ -1061,17 +1061,63 @@ test('a commit of a connection\'s draft that was paused and then stopped gives t
     assert.notEqual(saveCards(w)[0].id,first.id)
     assert.equal(w.view.draft(w.view.rows('drafts')[0].id).closed,null)
   }
-  // The owner's own draft goes with its run, as at a plain stop.
+})
+
+// A world whose first commit is paused while its press is being written, so that the pause comes before the effect.
+function pausedCommit(){
+  const store=createStore({clock:doubles({lib}).ports.clock})
+  const held={commit:null,pausing:null,w:null}
+  held.w=world({store:{...store,open:()=>store.open(),close:()=>store.close(),append(given){
+    const reserved=given.entries.find(entry=>entry.type==='operation.reserved' && entry.action==='notes.save'
+      && entry.origin==='commit')
+    if(reserved && !held.pausing){ held.commit=reserved.operation; held.pausing=byApp(held.w,'pause',held.commit) }
+    return store.append(given)
+  }}})
+  return held
+}
+// The owner's own draft, saved from its card and held by a pause. operation is that of the draft's own run.
+async function pausedOwn(){
   const own=world()
   const first=await own.start('app','notes.draft.change',change,{review:true})
-  const id=own.view.rows('drafts')[0].id
+  const draft=own.view.rows('drafts')[0].id
   await Promise.all([own.press(first.waiting.handoff,'save'),byApp(own,'pause',first.ids.operation)])
   await idle()
   assert.deepEqual([own.view.run(first.ids.run).state,own.note(),draftsOf(own)],['blocked',null,1],'paused before the effect')
-  await byApp(own,'stop',first.ids.operation)
-  await idle()
+  return {own,first,draft}
+}
+const discarded=({own,first,draft})=>{
   assert.equal(own.view.run(first.ids.run).state,'stopped')
-  assert.deepEqual([own.view.draft(id).closed,own.note(),draftsOf(own),open(own).length],['discarded',null,0,0])
+  assert.deepEqual([own.view.draft(draft).closed,own.note(),draftsOf(own),open(own).length],['discarded',null,0,0])
+}
+
+test('a commit of the owner\'s own draft that was paused and then stopped closes the draft as discarded and leaves no card',async()=>{
+  const held=await pausedOwn()
+  await byApp(held.own,'stop',held.first.ids.operation)
+  await idle()
+  discarded(held)
+})
+
+test('a paused commit that is withdrawn gives a connection\'s draft its card back and closes the owner\'s own draft, as a stop does',async()=>{
+  for(const asked of [true,false]){
+    const held=pausedCommit(), w=held.w
+    const waiting=asked?await saveByAgent(w):await w.start('agent','notes.draft.change',change)
+    const [first]=saveCards(w)
+    await w.press(first.id,'save')
+    await held.pausing
+    await idle()
+    const {run}=w.view.operation(held.commit)
+    assert.deepEqual([w.view.run(run).state,w.note(),saveCards(w).length],['blocked',null,0],'paused before the effect')
+    await byApp(w,'withdraw',held.commit)
+    await idle()
+    assert.equal(w.view.run(run).state,'stopped',String(asked))
+    assert.deepEqual([w.note(),draftsOf(w),saveCards(w).length],[null,1,1],String(asked))
+    assert.notEqual(saveCards(w)[0].id,first.id)
+    assert.equal(w.view.draft(w.view.rows('drafts')[0].id).closed,null)
+  }
+  const held=await pausedOwn()
+  await byApp(held.own,'withdraw',held.first.ids.operation)
+  await idle()
+  discarded(held)
 })
 
 for(const review of [false,true]) test(`a stop behind every append of an owner's change${review?' under review':''} leaves no draft over`,async()=>{

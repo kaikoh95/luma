@@ -2079,9 +2079,20 @@ export function createEngine({ports,parts}){
     endWaiting(at,w,stored.run,'stopped',null)
   }
   const onItsDraft=(at,stored)=>!fromConnection(stored.requester) && at.waiting({run:stored.run}).some(h=>h.class==='save')
+  // A commit that a pause holds before its effect never reaches it, so a stop or a withdraw settles its draft here, as
+  // a plain stop does. closed: the drafts that the control part's own entries have closed already.
+  function settleHeld(at,w,run,closed=[]){
+    for(const step of w.stepsOf(run).filter(s=>s.action==='notes.save' && s.state==='blocked' && !s.reason)){
+      const draft=at.draft(inputOf(at.operation(step.operation)).draft)
+      // A card that stands already is not raised a second time.
+      if(draft && !closed.includes(draft.draft) && !at.waiting({operation:draft.operation}).some(h=>h.class==='save'))
+        stopCommit(at,w,step.operation)
+    }
+  }
   const withdraw=args=>controlled('withdraw','withdraw',args,(at,w,stored,answer)=>{
     if(answer.state!=='stopped') return
     const closed=answer.entries.filter(e=>e.type==='draft.closed').map(e=>e.draft)
+    settleHeld(at,w,stored.run,closed)
     // A bridge call is taken back alone: its provider goes on.
     if(stored.origin==='bridge' && !closed.length) end(at,w,stored.operation,'stopped',null)
     else takeBack(at,w,stored,closed)
@@ -2092,12 +2103,7 @@ export function createEngine({ports,parts}){
     const mine={run,step:stored.step,operation:stored.operation}
     for(const id of [run,...running.children])
       if(id===run || ['running','waiting'].includes(at.run(id).state)) w.add([{type:'stop.asked',by:refOf(args.requester)}],{run:id})
-    // A commit that a pause holds before its effect never reaches it, so its draft is settled here as at a plain stop.
-    for(const step of w.stepsOf(run).filter(s=>s.action==='notes.save' && s.state==='blocked' && !s.reason)){
-      const draft=at.draft(inputOf(at.operation(step.operation)).draft)
-      // A card that stands already is not raised a second time.
-      if(draft && !at.waiting({operation:draft.operation}).some(h=>h.class==='save')) stopCommit(at,w,step.operation)
-    }
+    settleHeld(at,w,run)
     // The card of a bridge call closes with its step. The run ends when its launch is settled, and not before.
     for(const handoff of at.waiting({run}).filter(h=>ofBridge(at,h))){
       w.add([{type:'handoff.closed',handoff:handoff.id,how:'stopped'}],{...mine,step:handoff.step})
