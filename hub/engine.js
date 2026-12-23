@@ -58,7 +58,7 @@ export function createEngine({ports,parts}){
   // The first call of a turn that was admitted here, and the signal of each run that has a driver.
   const firstCalls=new Map(), signals=new Map()
   // The one sleep until the next card runs out.
-  let timer=null, timerAt=null, closed=false
+  let timer=null, timerAt=null, closed=false, epoch=ports.authority.epoch()
   // What the engine writes about runs that no one asked for now stands under Luma's own name.
   const luma={kind:'coordinator',id:ports.machineId,account:{id:'none'},workspace:'none',machine:ports.machineId,grant:'none',origin:'none'}
 
@@ -131,23 +131,41 @@ export function createEngine({ports,parts}){
       moveRun(run,to,to==='done' || to==='running' || to==='waiting'?null:reason)
       return to
     }
-    return {entries,changes,add,move,moveRun,roll,stepsOf,runOf,ended:[]}
+    return {entries,changes,add,move,moveRun,roll,stepsOf,runOf,ended:[],held:new Map()}
+  }
+
+  // Nobody tells the engine of a new epoch. It ends what was issued under an earlier one.
+  function seeEpoch(){
+    const now=ports.authority.epoch()
+    if(now<=epoch) return
+    epoch=now
+    parts.bridge.close({epoch:now},'epoch')
+    for(const [run,controller] of signals)
+      if(view.operation(view.run(run).operation).admission.epoch<now) controller.abort()
   }
 
   // One transaction. What fn returns is the answer, and what it put into the writer is appended.
   async function append(by,fn,{flush=true,lane='usual'}={}){
     if(closed) throw new Halted('unavailable','coordinator_offline')
-    let ended=[]
+    seeEpoch()
+    let ended=[], held=new Map()
     let raised=false
     const value=await journal.transact(at=>{
+      // Also one that was queued before close() writes nothing.
+      if(closed) throw new Halted('unavailable','coordinator_offline')
       const w=writer(at,by)
       const answer=fn(at,w)
       holds(at,w)
       ended=w.ended
+      held=w.held
       raised=w.entries.some(entry=>entry.type==='handoff.raised')
       return {entries:w.entries,changes:w.changes,value:answer}
     },{flush,lane})
-    // The bridge of a run closes after its last append.
+    // The bridge of a held connection closes after the append that says so, that of a run after its last.
+    for(const [connection,state] of held){
+      for(const [run,controller] of signals) if(connectionOf(view.run(run).requester)===connection) controller.abort()
+      parts.bridge.close({connection},state)
+    }
     for(const run of ended){
       signals.get(run)?.abort()
       signals.delete(run)
@@ -269,7 +287,7 @@ export function createEngine({ports,parts}){
       const entries=closing.entries.filter(e=>!answered.has(e.handoff))
       const prompts=new Set(entries.filter(e=>at.handoff(e.handoff)?.class==='provider-prompt').map(e=>e.run))
       w.add(entries)
-      for(const [run,controller] of signals) if(connectionOf(at.run(run).requester)===record.id) controller.abort()
+      w.held.set(record.id,codeOfHold(record))
       for(const run of closing.runs){
         if(prompts.has(run)) resume(w,run)
         else if(w.runOf(run).state==='waiting') endWaiting(at,w,run,'blocked',codeOfHold(record))
@@ -466,6 +484,8 @@ export function createEngine({ports,parts}){
   // ------------------------------------------------------------------ an operation that may have run
   // Gather and settle once. unknown stays where nothing is found, and it holds no place.
   async function settleOpen(operation){
+    // gather may ask a machine, and after close() nothing is sent.
+    if(closed) return null
     const stored=view.operation(operation), {run,step}=stored
     const found=await parts.reconcile.gather(view,operation)
     const open=view.intents(operation).findLast(intent=>!intent.settled)
@@ -479,6 +499,7 @@ export function createEngine({ports,parts}){
     if(found.by==='none'){
       const launch=open.type==='launch.intended'?open.body.launch.operation:null
       const to=launch?open.body.launch.machine:stored.target.id
+      if(closed) return null
       const told=await ports.link.send(to,message('withdraw',{operation:launch??operation})).catch(()=>null)
       if(told?.state==='withdrawn') return append(requesterFor(stored),(at,w)=>{
         w.add([{type:'withdrawn',launch,reason:'machine_offline'}],{run,step,operation})
@@ -592,9 +613,14 @@ export function createEngine({ports,parts}){
     if(!checked.ok) throw new Halted('blocked',checked.code)
     return checked.entries
   }
+  // A driver that starts after a hold was lifted gets a fresh signal. After a stop or close() it starts ended.
   const signalOf=run=>{
-    if(!signals.has(run)) signals.set(run,new AbortController())
-    return signals.get(run)
+    let held=signals.get(run)
+    if(!held || held.signal.aborted){
+      signals.set(run,held=new AbortController())
+      if(closed || view.run(run).stop) held.abort()
+    }
+    return held
   }
   const sealed=(value,author)=>{
     const id=newId('text_'), bytes=Buffer.from(value)
@@ -740,6 +766,7 @@ export function createEngine({ports,parts}){
       })
       if(!call) return
     }
+    if(closed) return
     let end
     try{ end=await parts.turns.run(handle(operation),call) }
     catch(error){
@@ -793,6 +820,7 @@ export function createEngine({ports,parts}){
     await driveLaunch(operation,RUN=>parts.machine.dispatch(RUN,prepared.launch))
   }
   async function driveLaunch(operation,go){
+    if(closed) return
     let end
     try{ end=await go(handle(operation)) }
     catch(error){
@@ -815,6 +843,7 @@ export function createEngine({ports,parts}){
     const launch=lastLaunch(view,operation)
     const state=launch.withdrawn?'blocked':launch.settled.receipt.outcome
     await finish(operation,{state,code:launch.withdrawn?'machine_offline':null,reply:null,entries:[],changes:[]})
+    if(closed) return
     await ports.link.send(launch.launch.machine,message('acknowledge',{operation:launch.launch.operation})).catch(()=>{})
   }
 
@@ -833,7 +862,7 @@ export function createEngine({ports,parts}){
         input:inputOf(stored),requester:stored.requester,actor:stored.requester,workspace:stored.workspace,base:stored.base,
         policy:stored.admission,epoch:ports.authority.epoch(),deadline,receiptId,attempt:1,needsApprover:!!approver,approver}
     })
-    if(!command) return
+    if(!command || closed) return
     const answer=await ports.link.send(command.target.id,message('do',command)).catch(()=>null)
     if(answer?.receipt) return append(by,(at,w)=>{
       w.add([{type:'effect.settled',receipt:answer.receipt}],{run,step,operation})
@@ -847,7 +876,7 @@ export function createEngine({ports,parts}){
   // ------------------------------------------------------------------ one page
   async function page(operation){
     const stored=view.operation(operation), {run,step}=stored, by=requesterFor(stored), row=registry.action(stored.action)
-    if(!await append(by,(at,w)=>handover(at,w,operation))) return
+    if(!await append(by,(at,w)=>handover(at,w,operation)) || closed) return
     const got=await ports.web.fetch(inputOf(stored).address)
     await append(by,(at,w)=>{
       if(!got.ok) return refuse(at,w,operation,got.code)
@@ -933,7 +962,7 @@ export function createEngine({ports,parts}){
     const owner=view.run(stored.run).operation
     // A step goes on only when what the turn's driver ended with is written.
     const before=operation!==owner && inFlight.get(owner)
-    const work=()=>stored.action==='luma.ask'?turn(operation):stored.action==='web.read'?page(operation)
+    const work=()=>closed?Promise.resolve():stored.action==='luma.ask'?turn(operation):stored.action==='web.read'?page(operation)
       :stored.action==='automations.run'?workflow(operation):row.effect==='read'?chosen(operation)
       :row.executors[0]==='provider'?dispatch(operation):row.executors[0]==='machine'?sendCommand(operation):change(operation)
     const going=(before && view.run(stored.run).state==='waiting'?before.then(work):work())
@@ -1227,6 +1256,8 @@ export function createEngine({ports,parts}){
     },{lane})
     if(made.answer) return made.answer
     // Not named then: a transaction answers through a promise.
+    // Only what is stored ends a signal.
+    if(made.abort) signals.get(made.abort)?.abort()
     if(made.after) await made.after()
     return reply(operation,by,{point:'held',entry})
   }
@@ -1282,7 +1313,7 @@ export function createEngine({ports,parts}){
   })
   const stop=args=>other('stop',args,(at,w,stored)=>{
     const {run}=stored, running=at.run(run)
-    signalOf(run).abort()
+    const abort=run
     const mine={run,step:stored.step,operation:stored.operation}
     for(const id of [run,...running.children])
       if(id===run || ['running','waiting'].includes(at.run(id).state)) w.add([{type:'stop.asked',by:refOf(args.requester)}],{run:id})
@@ -1297,8 +1328,9 @@ export function createEngine({ports,parts}){
       takeBack(at,w,stored)
     }
     else if(running.state==='blocked' && !running.reason) endWaiting(at,w,run,'stopped',null)
-    else if(running.state==='running' && running.launches.length) return {after:()=>parts.machine.stop(handle(stored.operation),stored.operation)}
-    return {}
+    else if(running.state==='running' && running.launches.length)
+      return {abort,after:()=>closed?null:parts.machine.stop(handle(stored.operation),stored.operation)}
+    return {abort}
   },'owner')
   const reconcile=args=>other('reconcile',args,(at,w,stored)=>({after:async()=>{
     if(['running','unknown'].includes(at.run(stored.run).state)){

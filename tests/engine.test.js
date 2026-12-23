@@ -372,6 +372,26 @@ const heldRecord={v:1,id:'conn-1',account,confirmedBy:account,constellation,door
   reportedName:'synthetic',scopes:[],registryRevision:book.revision,grantRevision:1,limits:contract.limits,
   switches:{version:1,reasoning_start:'press',task_and_workflow_start:'press',device_action:'press',own_note_save:'press',web_address:'press'},approved:{by:account,at:1,surface:'app'},lastUse:1,base:'active',holds:[{kind:'pause',by:'owner',at:1}]}
 
+test('the bridge is closed for a connection after the append that pauses it',async()=>{
+  let hold=false
+  const w=world({extra:()=>hold?[{type:'connection',record:heldRecord}]:[]})
+  hold=true
+  await w.start('app','notes.read',{note:noteId},{key:null})
+  assert.deepEqual(closes(w),[[{connection:'conn-1'},'paused']])
+})
+
+test('a new epoch closes the bridge once and ends the signals of the older runs',async()=>{
+  let signal=null
+  const w=asking(async RUN=>{ signal=RUN.signal; return new Promise(()=>{}) })
+  await ask(w,'app',{wait:0})
+  await idle()
+  w.d.ports.authority.raise()
+  await w.start('app','notes.read',{note:noteId},{key:null})
+  await w.start('app','notes.read',{note:noteId},{key:null})
+  assert.deepEqual(closes(w),[[{epoch:2},'epoch']])
+  assert.equal(signal.aborted,true)
+})
+
 test('a typed read, a read step and a refusal are not flushed',async()=>{
   const {d,store,appends}=watched()
   const w=world({d,store})
@@ -386,6 +406,68 @@ test('a typed read, a read step and a refusal are not flushed',async()=>{
   await ask(w)
   const flushOf=type=>appends.filter(a=>a.types.includes(type) && !a.types.includes('run.opened')).map(a=>a.flush)
   assert.deepEqual(flushOf('read'),[false,false])
+})
+
+test('a closed engine starts no driver and sends no command',async()=>{
+  for(const [point,action,input,call] of [['admit','luma.ask',{text:'Add a line.'},'turns.run'],
+    ['handover','devices.run.lock',{machine},'link.send']]){
+    let engine=null
+    const w=world({extra:gate=>{ if(gate.point===point) engine.close(); return [] }})
+    engine=w.engine
+    await w.start('app',action,input,{wait:0}).catch(()=>{})
+    await idle()
+    assert.equal(w.d.calls(call).length,0,call)
+  }
+})
+
+test('records that were queued at close are not written',async()=>{
+  let queued=null, before=null
+  const w=asking(async RUN=>{
+    before=w.store.counts().appends
+    const three=[1,2,3].map(()=>RUN.record(()=>({entries:[{type:'event',name:'progress',value:{}}]})).catch(error=>error))
+    w.engine.close()
+    queued=await Promise.all(three)
+    return answered()
+  })
+  await ask(w,'app',{wait:0}).catch(()=>{})
+  await idle()
+  assert.deepEqual(queued.map(error=>error?.code),Array(3).fill('coordinator_offline'))
+  assert.equal(w.store.counts().appends,before)
+})
+
+test('a run whose connection was paused gets a fresh signal when it is continued',async()=>{
+  let hold=false
+  const seen=[]
+  const w=asking(async RUN=>{
+    seen.push(RUN.signal.aborted)
+    if(seen.length>1) return answered()
+    await new Promise(done=>RUN.signal.addEventListener('abort',done,{once:true}))
+    return ended('stopped')
+  },{extra:()=>hold?[{type:'connection',record:heldRecord}]:[]})
+  const started=await ask(w,'agent')
+  w.press(started.waiting.handoff,'approve').catch(()=>{})
+  await idle()
+  const input={operation:started.ids.operation}
+  await w.engine.pause({channel:channels.app,requester:app,input})
+  hold=true
+  w.d.set('access.stateOf',()=>({state:'paused',code:'paused'}))
+  await w.start('app','notes.rename',change)
+  await idle()
+  hold=false
+  w.d.set('access.stateOf',()=>({state:'active',code:null}))
+  await w.engine.continue({channel:channels.app,requester:app,input})
+  await idle()
+  assert.deepEqual(seen,[false,false])
+})
+
+test('a stop that the store did not take ends no signal',async()=>{
+  let signal=null
+  const w=asking(async RUN=>{ signal=RUN.signal; return new Promise(()=>{}) })
+  const started=await ask(w,'app',{wait:0})
+  await idle()
+  w.store.fault({at:1,when:'before'})
+  await assert.rejects(w.engine.stop({channel:channels.app,requester:app,input:{operation:started.ids.operation}}),/not_stored/)
+  assert.equal(signal.aborted,false)
 })
 
 test("a steer hands its key to the gate", async()=>{
