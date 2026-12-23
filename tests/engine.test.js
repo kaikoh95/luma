@@ -2669,7 +2669,7 @@ function logged(make,parts=()=>({})){
 }
 const placesOf=(w,operation)=>w.view.reservations(operation).map(held=>held.runs)
 const runs=w=>[...new Set(w.view.recent(null,0).map(operation=>operation.run))]
-const twoSteps=()=>logged(w=>{
+const twoStepsWith=dispatch=>logged(w=>{
   // A lookup finds the report of a launch whose end the store did not take.
   w.d.set('reconcile.gather',async(view,operation)=>({operation,by:'report',state:'reported',receipt:null,report:null,
     reply:null,at:w.clock.now()}))
@@ -2681,8 +2681,9 @@ const twoSteps=()=>logged(w=>{
     return {state:'reported',code:null,reply:null,changes:[{table:'texts',id:found.id,value:found}],
       entries:[{...settled(w,launch.launch,'reported',found.id),run:launch.run,step:launch.step,operation}]}
   })
-  return flowing(reporting,w)
+  return flowing(dispatch,w)
 },d=>({control:createControl({handoffs:d.parts.handoffs,limits})}))
+const twoSteps=()=>twoStepsWith(reporting)
 function locking(){
   return logged(w=>{
     const sent=[]
@@ -2857,6 +2858,240 @@ test("the owner's continue of a workflow that a reconcile settled says who went 
   assert.equal(w.journal.after(run,0).find(entry=>entry.type==='continued').by.kind,'coordinator')
   assert.deepEqual(placesOf(w,input.operation),[1])
   assert.equal(w.launches.length,2)
+})
+
+// Fix round for verdict 0166. The real control part, and a gate that reserves a fetch for a continue as for a first read.
+const realControl=d=>createControl({handoffs:d.parts.handoffs,limits})
+const realWorld=()=>{ const d=doubles({lib}); return world({d,parts:{control:realControl(d)}}) }
+const settledAs=(w,run)=>w.journal.after(run,0).filter(e=>e.type==='limit.settled').map(e=>[e.used===null?null:e.used.fetches,e.bound])
+const reads=w=>w.journal.after([...new Set(w.view.recent(null,0).map(o=>o.run))][0],0)
+  .filter(e=>e.type==='limit.reserved' && e.fetches).length
+function counting(w){
+  let n=0
+  w.d.set('gate.check',(view,call)=>{
+    const answer=testGate({d:w.d,operations:w.operations})(view,call)
+    if(!answer.ok || call.entry!=='continue' || call.point!=='admit') return answer
+    const own=view.operation(call.operation), step=view.steps(own.run).find(s=>s.action==='web.read' && s.state==='blocked')
+    if(!step) return answer
+    return {...answer,entries:[...answer.entries,{type:'limit.reserved',operation:step.operation,actor:'coordinator:test',
+      reservation:'resv_again'+(++n),parent:null,...contract.asks.command,runs:1,fetches:1}]}
+  })
+  return w
+}
+const PAGE='https://docs.example.test/a'
+const fetched={ok:true,text:'A page.',bytes:7,sha:'sha256:page',at:1}
+// A page read of the owner's whose fetch returns into a store that takes the next append or not.
+async function lostPage(during){
+  const d=doubles({lib}), store=createStore({clock:d.ports.clock})
+  const w=counting(world({d,store,parts:{control:realControl(d)}}))
+  let n=0, input
+  d.set('web.fetch',async()=>{
+    if(++n===1){
+      input={operation:w.view.recent(null,0)[0].operation}
+      await during?.(w,input)
+      store.fault({at:1,when:'before'})
+    }
+    return fetched
+  })
+  await w.start('app','web.read',{address:PAGE}).catch(()=>{})
+  await idle()
+  return Object.assign(w,{input,run:w.view.operation(input.operation).run,fetches:()=>n})
+}
+// The same read, cut by a restart while the fetch is out.
+async function cutPage(during){
+  const w=realWorld()
+  let n=0
+  w.d.set('web.fetch',async()=>++n===1?new Promise(()=>{}):fetched)
+  w.start('app','web.read',{address:PAGE}).catch(()=>{})
+  await idle()
+  const input={operation:w.view.recent(null,0)[0].operation}
+  await during?.(w,input)
+  await idle()
+  const {next}=await recovered(w,{parts:{control:realControl(w.d)}})
+  return Object.assign(counting(next),{input,run:next.view.operation(input.operation).run,fetches:()=>n})
+}
+const pressed=async(w,entry,input)=>{ await w.engine[entry]({...control,input}); await idle() }
+const stands=w=>[w.view.run(w.run).state,w.view.run(w.run).reason]
+
+test('a page read that is lost or cut is settled as an unknown run is, and each read is counted',async()=>{
+  for(const [how,make] of [['lost',lostPage],['cut',cutPage]]){
+    const w=await make()
+    assert.deepEqual(settledAs(w,w.run),[[null,true]],how)
+    assert.deepEqual(placesOf(w,w.input.operation),[],how)
+    await pressed(w,'continue',w.input)
+    assert.equal(w.view.run(w.run).state,'done',how)
+    assert.equal(w.fetches(),2,how)
+    assert.equal(reads(w),2,how)
+    assert.deepEqual(placesOf(w,w.input.operation),[],how)
+  }
+})
+
+test('a stop that stands ends a page read that is lost or cut as stopped',async()=>{
+  for(const [how,make] of [['lost',lostPage],['cut',cutPage]]){
+    const w=await make((w,input)=>w.engine.stop({...control,input}))
+    assert.deepEqual(stands(w),['stopped',null],how)
+    assert.equal(w.fetches(),1,how)
+  }
+})
+
+test('a pause that stands leaves a page read blocked, and one continue reads the page',async()=>{
+  for(const [how,make] of [['lost',lostPage],['cut',cutPage]]){
+    const w=await make((w,input)=>w.engine.pause({...control,input}))
+    assert.deepEqual(stands(w),['blocked',null],how)
+    assert.deepEqual(settledAs(w,w.run),[[null,true]],how)
+    await pressed(w,'continue',w.input)
+    assert.equal(w.view.run(w.run).state,'done',how)
+    assert.equal(w.fetches(),2,how)
+  }
+})
+
+test('a continue reads no page for a turn whose own step is final',async()=>{
+  const d=doubles({lib}), store=createStore({clock:d.ports.clock})
+  const w=counting(world({d,store,parts:{control:realControl(d)}}))
+  let n=0
+  d.set('web.fetch',async()=>{ if(++n===1) store.fault({at:1,when:'before'}); return fetched })
+  d.set('turns.run',async RUN=>{
+    await RUN.step({action:'web.read',input:{address:PAGE},callId:'use-1',place:0})
+    return ended('blocked','limit_reached')
+  })
+  ask(w,'app',{wait:0}).catch(()=>{})
+  await idle()
+  const {run,operation}=w.view.recent(null,0).find(o=>o.action==='luma.ask')
+  const written=w.journal.after(run,0).length
+  await pressed(w,'continue',{operation})
+  // Only the answer is marked as delivered.
+  assert.deepEqual(w.journal.after(run,0).slice(written).map(e=>e.type).filter(t=>t!=='delivered'),[])
+  assert.deepEqual([w.view.run(run).state,w.view.run(run).reason],['blocked','limit_reached'])
+  assert.equal(n,1)
+  assert.deepEqual(w.view.steps(run).map(s=>s.state),['blocked','blocked'])
+})
+
+test('a continue of a machine run reads no bridge page behind its blocked launch',async()=>{
+  const d=doubles({lib}), store=createStore({clock:d.ports.clock})
+  const w=counting(world({d,store,parts:{control:realControl(d)}}))
+  let n=0
+  d.set('web.fetch',async()=>{ if(++n===1) store.fault({at:1,when:'before'}); return fetched })
+  d.set('machine.dispatch',async RUN=>{
+    const by=contract.requester({...RUN.requester,kind:'run',id:RUN.id})
+    await w.engine.start({channel:{via:'bridge',proof:null},requester:by,
+      input:{action:'web.read',input:{address:PAGE},key:w.key()}})
+    return ended('blocked','machine_offline')
+  })
+  await w.start('app','tasks.run',task)
+  await idle()
+  const {run,operation}=w.view.recent(null,0).find(o=>o.action==='tasks.run')
+  const written=w.journal.after(run,0).length
+  await w.engine.continue({channel:channels.agent,requester:agent,input:{operation}})
+  await idle()
+  assert.equal(w.journal.after(run,0).length,written)
+  assert.equal(w.view.run(run).state,'blocked')
+  assert.equal(n,1)
+})
+
+test('a reconcile takes a workflow with a stop or a pause to where that says',async()=>{
+  const whole=twoSteps()
+  await whole.run()
+  await idle()
+  const firstReport=whole.appends.findIndex(types_=>types_.includes('launch.settled'))+1
+  for(const [asked,after] of [['stop','stopped'],['pause','blocked']]){
+    const made=()=>twoStepsWith(async(w,RUN,LAUNCH,n)=>{
+      if(n===1) await w.engine[asked]({...control,input:{operation:w.view.run(LAUNCH.run).operation}})
+      return reporting(w,RUN,LAUNCH)
+    })
+    const {w,started,run}=await lose(made,firstReport+1)
+    const input={operation:w.view.run(run).operation}
+    assert.equal(w.view.steps(run)[0].state,'unknown',asked)
+    await w.engine.reconcile({channel:channels.app,requester:app,input})
+    await idle()
+    assert.deepEqual([w.view.run(run).state,w.view.run(run).reason],[after,null],asked)
+    assert.equal(w.view.steps(run)[0].state,'reported',asked)
+    assert.equal(w.launches.length,1,asked)
+    if(asked!=='pause') continue
+    await w.engine.continue(onRun(started))
+    await idle()
+    assert.equal(w.view.run(run).state,'reported')
+    assert.equal(w.launches.length,2)
+  }
+})
+
+test("a continue does not ask a person's step again once its card has expired",async()=>{
+  const d=doubles({lib})
+  const handoffs=createHandoffs({clock:d.ports.clock,access:d.parts.access,presence:d.ports.presence,newId:d.ports.newId})
+  const w=flowing(reporting,world({d,parts:{handoffs,control:createControl({handoffs,limits})}}))
+  w.d.set('scheduler.compile',()=>({steps:[{index:0,action:'person.step'}],digest:'sha256:flow',revision:1}))
+  w.d.set('scheduler.next',(view,id)=>{
+    const [step]=view.steps(id)
+    if(!step) return {do:{index:0,action:'person.step',input:{title:'Check',text:'Go on?'}}}
+    return step.state==='waiting'?{wait:'x'}:{end:{state:step.state,code:step.reason}}
+  })
+  const started=await w.run()
+  await idle()
+  const run=started.ids.run
+  await w.clock.advance(limits.cardMs+1)
+  await idle()
+  const before=[w.view.run(run).state,w.view.run(run).reason]
+  assert.equal(before[1],'expired')
+  await w.engine.continue(onRun(started))
+  await idle()
+  assert.deepEqual([w.view.run(run).state,w.view.run(run).reason],before)
+  assert.equal(w.view.waiting({run}).length,0)
+})
+
+test('a machine run whose last append is lost twice after its report was stored is settled by a reconcile',async()=>{
+  const d=doubles({lib}), store=createStore({clock:d.ports.clock})
+  let reported=false, losses=0
+  const spy={...store,append:batch=>{
+    if(batch.entries.some(e=>e.type==='launch.settled')) reported=true
+    else if(reported && losses<2){ losses++; store.fault({at:1,when:'before'}) }
+    return store.append(batch)
+  }}
+  const w=flowing(reporting,world({d,store:spy,parts:{control:realControl(d),reconcile:createReconcile(d.ports)}}))
+  await w.start('app','tasks.run',task).catch(()=>{})
+  await idle()
+  const {run,operation}=w.view.recent(null,0)[0]
+  assert.equal(losses,2)
+  await w.engine.reconcile({channel:channels.app,requester:app,input:{operation}})
+  await idle()
+  assert.equal(w.view.run(run).state,'reported')
+  assert.equal(w.view.steps(run)[0].state,'reported')
+  assert.deepEqual(placesOf(w,operation),[])
+  assert.equal(w.launches.length,1)
+})
+
+test('a reconcile leaves a paused machine run blocked, and one continue ends it',async()=>{
+  const d=doubles({lib}), store=createStore({clock:d.ports.clock})
+  let losses=0
+  const spy={...store,append:batch=>{
+    if(losses<1 && batch.entries.some(e=>e.type==='launch.settled')){ losses++; store.fault({at:1,when:'before'}) }
+    return store.append(batch)
+  }}
+  const w=world({d,store:spy,parts:{control:realControl(d)}})
+  w.d.set('reconcile.gather',async(view,operation)=>({operation,by:'report',state:'reported',receipt:null,report:null,
+    reply:null,at:w.clock.now()}))
+  w.d.set('reconcile.settle',(view,{operation})=>{
+    const {body}=view.intents(operation).findLast(i=>i.type==='launch.intended' && !i.settled)
+    const launch=view.launch(body.launch.operation)
+    const found={id:'text_looked_up',author:{kind:'provider',id:'synthetic',label:'none'},text:'All counted.',bytes:12,
+      sha:identity.sha(Buffer.from('All counted.'))}
+    return {state:'reported',code:null,reply:null,changes:[{table:'texts',id:found.id,value:found}],
+      entries:[{...settled(w,launch.launch,'reported',found.id),run:launch.run,step:launch.step,operation}]}
+  })
+  flowing(async(w_,RUN,LAUNCH)=>{
+    await w.engine.pause({...control,input:{operation:w.view.run(LAUNCH.run).operation}})
+    return reporting(w_,RUN,LAUNCH)
+  },w)
+  await w.start('app','tasks.run',task).catch(()=>{})
+  await idle()
+  const {run,operation}=w.view.recent(null,0)[0], input={operation}
+  assert.equal(w.view.run(run).state,'unknown')
+  await w.engine.reconcile({channel:channels.app,requester:app,input})
+  await idle()
+  assert.deepEqual([w.view.run(run).state,w.view.run(run).reason],['blocked',null])
+  assert.equal(w.view.steps(run)[0].state,'reported')
+  await w.engine.continue({...control,input})
+  await idle()
+  assert.equal(w.view.run(run).state,'reported')
+  assert.equal(w.launches.length,1)
 })
 
 test('every lost append of a workflow, a command and a page read can be taken to its end, with no effect twice',async()=>{

@@ -213,7 +213,9 @@ export function createEngine({ports,parts}){
     const log=journal.after(run,0)
     for(const operation of operationIds){
       const open=at.reservations(operation)
-      for(const held of open.length || at.run(run)?.state!=='unknown'?open:settledBefore(run,operation,log)){
+      // A step that was unknown may stand in a paused run that is blocked.
+      const unknown=at.run(run)?.state==='unknown' || at.steps(run).some(s=>s.operation===operation && s.state==='unknown')
+      for(const held of open.length || !unknown?open:settledBefore(run,operation,log)){
         const {reservation,actor,parent,run:_run,at:since,...bound}=held
         const placeOnly=Object.entries(bound).every(([name,value])=>name==='runs'?value===1:!value)
         // The reservation of a later attempt counts that attempt's launch alone.
@@ -222,7 +224,7 @@ export function createEngine({ports,parts}){
         const count=type=>intents.filter(intent=>intent.type===type).length
         const wallMs=intents.length?clock.now()-intents[0].at:0
         const {outputBytes,cut}=came(at,w,run,operation,from)
-        const used=(lost || cut) && !placeOnly?null:{runs:0,dispatches:placeOnly?0:count('launch.intended'),
+        const used=(lost || cut || w.lost===operation) && !placeOnly?null:{runs:0,dispatches:placeOnly?0:count('launch.intended'),
           calls:placeOnly?0:count('call.intended'),wallMs:placeOnly?0:wallMs,outputBytes:placeOnly?0:outputBytes,money:null,raises:bound.raises,asks:bound.asks,drafts:bound.drafts,
           draftBytes:bound.draftBytes,addresses:bound.addresses,fetches:0,webBytes:0,localMs:bound.localMs && !placeOnly?wallMs:0,
           ...placeOnly?{}:extra}
@@ -252,21 +254,45 @@ export function createEngine({ports,parts}){
     settle(at,w,runId,[...new Set([...open,...added])],lost,extra)
     w.ended.push(runId)
   }
+  // A paused run that stands blocked over a step at unknown: the view still says unknown until this append is stored.
+  const overUnknown=(at,operation)=>{
+    const {run,step}=at.operation(operation), running=at.run(run)
+    return running.state==='blocked' && !!running.paused && view.steps(run).find(s=>s.index===step)?.state==='unknown'
+  }
+  // A pause that stands leaves a run blocked that a reconcile settles, whatever its steps say. One continue then goes
+  // on, or ends it.
+  function stays(at,w,operation){
+    const {run}=at.operation(operation), running=at.run(run)
+    if(!running.paused || !(running.state==='unknown' || overUnknown(at,operation))) return false
+    if(w.stepsOf(run).some(s=>['running','waiting','unknown'].includes(s.state))) return false
+    settle(at,w,run,[operation])
+    if(running.state!=='blocked') w.moveRun(run,'blocked')
+    return true
+  }
   // What follows a step that ended. A command ends with its steps. In a turn or a workflow only the step's own
   // reservation is given back here: the run's, its place among them, when the run ends.
   function after(at,w,operation,reason){
     const stored=at.operation(operation), running=at.run(stored.run)
     // A bridge step of a command gives back its own while the run goes on. close() gives back the rest.
     if(running.kind==='command' && !(stored.origin==='bridge' && ['running','waiting'].includes(w.roll(stored.run,reason))))
-      return close(at,w,stored.run,{reason})
+      return stays(at,w,operation)?undefined:close(at,w,stored.run,{reason})
     if(operation!==running.operation) settle(at,w,stored.run,[operation])
+    if(stays(at,w,operation)) return
+    const behind=overUnknown(at,operation)
     // A workflow at unknown whose step a reconcile settles has no driver. With steps still to open it is blocked
     // until the owner continues: no next provider starts by itself. Else it ends as its steps say.
-    if(running.kind==='workflow' && running.state==='unknown'){
+    // A stop that stands wins.
+    if(running.kind==='workflow' && (running.state==='unknown' || behind)){
       const steps=w.stepsOf(stored.run), state=whole(steps)
       const left=running.asked.some(index=>!steps.some(s=>s.index===index))
-      if(left && (state==='done' || state==='reported')) w.moveRun(stored.run,'blocked')
-      else if(state!=='unknown') close(at,w,stored.run,{reason})
+      if(left && (state==='done' || state==='reported')){
+        if(!running.stop) w.moveRun(stored.run,'blocked')
+        else{
+          w.moveRun(stored.run,'stopped')
+          settle(at,w,stored.run,running.operations)
+          w.ended.push(stored.run)
+        }
+      }else if(state!=='unknown') close(at,w,stored.run,{reason})
     }
     if(running.kind!=='turn') return
     const steps=w.stepsOf(stored.run), going=step=>['running','waiting'].includes(step.state)
@@ -300,6 +326,21 @@ export function createEngine({ports,parts}){
     raise(at,w,{run:old.run,step:old.step,operation:old.operation},{class:'save',reason:null,target:old.target,
       card:JSON.parse(at.text(old.card).text),digest:old.digest,pinned:old.pinned,decline:old.decline,prompt:null,
       expires:old.expires,control:'save-discard',private:false,answerers:'owner',candidates:[]})
+  }
+  // A step whose append the store did not take, or whose read a restart cut, with nothing left running. A stop that
+  // stands wins, a pause leaves the step blocked for one continue, and else it is blocked with busy.
+  function leftOpen(at,w,operation){
+    const {run,step}=at.operation(operation), running=at.run(run)
+    if(running.stop) return end(at,w,operation,'stopped',null)
+    if(!running.paused) return refuse(at,w,operation,'busy')
+    w.move(run,step,'blocked')
+    if(!w.stepsOf(run).some(s=>['running','waiting'].includes(s.state))) w.moveRun(run,'blocked')
+  }
+  // What a cut read fetched is not known, so its reservation is settled as for an unknown run.
+  function unread(at,w,operation){
+    w.lost=operation
+    if(at.run(at.operation(operation).run).paused) settle(at,w,at.operation(operation).run,[operation])
+    leftOpen(at,w,operation)
   }
   // A commit is blocked whatever the code: a later Save and a Discard must still reach it.
   function refuse(at,w,operation,code,card){
@@ -588,6 +629,12 @@ export function createEngine({ports,parts}){
     // gather may ask a machine, and after close() nothing is sent.
     if(closed) return null
     const stored=view.operation(operation), {run,step}=stored
+    // A launch whose report the journal holds needs no lookup: its step ends from the journal.
+    const launch=lastLaunch(view,operation)
+    if((launch?.settled || launch?.withdrawn) && !view.intents(operation).some(intent=>!intent.settled)){
+      await endLaunched(operation)
+      return null
+    }
     const found=await parts.reconcile.gather(view,operation)
     const open=view.intents(operation).findLast(intent=>!intent.settled)
     const called=open?.type==='call.intended'
@@ -721,7 +768,7 @@ export function createEngine({ports,parts}){
     // A page read that the restart cut: what it fetched is gone, and a continue reads the page again.
     for(const {operation,run,step,action} of view.recent(null,0))
       if(action==='web.read' && view.steps(run).find(s=>s.index===step)?.state==='running')
-        await each(()=>append(luma,(at,w)=>refuse(at,w,operation,'busy')))
+        await each(()=>append(luma,(at,w)=>unread(at,w,operation)))
     const proven=operation=>{
       const launch=lastLaunch(view,operation)
       return launch && (launch.settled || launch.withdrawn)
@@ -918,7 +965,7 @@ export function createEngine({ports,parts}){
       if(!at.operation(receipt.operation))
         w.add(activity.read(activityRow(at,{requester:stored.requester,action:receipt.action,target:receipt.target,
           admission:stored.admission},'done',receipt.id)).entries,where)
-    if(operation===at.run(run).operation) close(at,w,run,{reason:end.code,lost:end.state==='unknown'})
+    if(operation===at.run(run).operation){ if(!stays(at,w,operation)) close(at,w,run,{reason:end.code,lost:end.state==='unknown'}) }
     else after(at,w,operation,end.code)
   }
   // It is written once more when the store did not take it: what it says is in hand. After that, recover settles it.
@@ -939,7 +986,12 @@ export function createEngine({ports,parts}){
     let written
     try{ written=await write() }catch(error){
       if(error.message!=='not_stored') throw error
-      written=await write().catch(again=>{ if(again.message!=='not_stored') throw again })
+      written=await write().catch(async again=>{
+        unstored(again)
+        // A machine run is the exception to leaving it for recover(): it goes to unknown, and a reconcile settles it.
+        if(lastLaunch(view,operation)) await append(by,(at,w)=>ending(at,w,operation,
+          {state:'unknown',code:'unknown_outcome',reply:null,entries:[],changes:[]})).catch(unstored)
+      })
     }
     // It goes on once this driver is no longer in flight.
     if(written==='continued'){
@@ -1001,7 +1053,7 @@ export function createEngine({ports,parts}){
   const unstored=error=>{ if(error.message!=='not_stored') throw error }
   const beforeSending=(operation,write)=>write().catch(async error=>{
     unstored(error)
-    await append(requesterFor(view.operation(operation)),(at,w)=>refuse(at,w,operation,'busy'))
+    await append(requesterFor(view.operation(operation)),(at,w)=>leftOpen(at,w,operation))
     return null
   })
 
@@ -1111,7 +1163,7 @@ export function createEngine({ports,parts}){
       else settle(at,w,run,[operation],false,extra)
     })
     // A read has no effect to look for: one that was not stored is blocked, and a continue reads the page again.
-    await beforeSending(operation,last)
+    await last().catch(error=>{ unstored(error); return append(by,(at,w)=>unread(at,w,operation)) })
   }
 
   // ------------------------------------------------------------------ a workflow
@@ -1152,6 +1204,8 @@ export function createEngine({ports,parts}){
         if(error instanceof Halted) return error.state==='blocked' && !error.code?hold():over(error.state,error.code)
         unstored(error)
         if(view.steps(run).some(s=>s.index===index)) throw error
+        if(view.run(run).stop) return over('stopped',null)
+        if(view.run(run).paused) return hold()
         const refused=await openBlocked(operation,next.do)
         return refused && over('blocked',refused)
       }
@@ -1618,15 +1672,24 @@ export function createEngine({ports,parts}){
       return {}
     }
     // A page that was not stored is read again. A person's step that was blocked before it was asked is asked now.
+    // Only where the run can go on behind it: a workflow, a page read of its own, or a run whose own step still waits.
+    // A person's step is asked only where it was blocked before it was asked, and an expired one is not.
+    const goesOn=step=>running.kind==='workflow' || step.operation===running.operation
+      || ['running','waiting'].includes(w.stepsOf(run).find(s=>s.index===0)?.state)
     const again=!running.paused && running.state==='blocked' && w.stepsOf(run).find(s=>s.state==='blocked'
-      && (s.action==='web.read' && s.reason==='busy' || s.action==='person.step' && ownerSurface(by)))
+      && s.reason==='busy' && (s.action==='web.read' && goesOn(s) || s.action==='person.step' && ownerSurface(by)))
     if(again){
       const operation=again.action==='person.step'?running.operation:again.operation
       w.add([{type:'continued',by:refOf(by)}],{run,step:again.index,operation})
+      // The gate reserves the read again, and a place where the run holds none.
+      w.add(place,{run,operation})
       w.move(run,again.index,'running')
       w.moveRun(run,'running')
       return {after:()=>{ drive(operation,true).then(()=>answeredByStep(run)).catch(()=>{}) }}
     }
+    // A page behind a run that cannot go on: nothing is written, and the answer is the state that stands.
+    if(!running.paused && w.stepsOf(run).some(s=>s.state==='blocked' && s.reason==='busy' && s.action==='web.read' && !goesOn(s)))
+      return {}
     const answer=parts.control.continue(at,{operation:stored.operation,requester:by,text:null,own:null})
     if(!answer.ok) return {answer:refusal(answer.code,{ids:{operation:stored.operation}})}
     // A workflow that a reconcile left at blocked: nothing drives it, and only the owner's continue opens its next
@@ -1690,7 +1753,7 @@ export function createEngine({ports,parts}){
     const {run}=stored
     if([...inFlight.keys()].some(id=>view.operation(id).run===run)) return
     const running=view.run(run), steps=view.steps(run)
-    if(!['running','unknown'].includes(running.state)) return
+    if(!['running','unknown'].includes(running.state) && !steps.some(s=>s.state==='unknown')) return
     const own=steps.find(s=>s.index===stored.step)
     const asked=['running','unknown'].includes(own?.state)?[stored.operation]:[]
     if(stored.operation===running.operation)
