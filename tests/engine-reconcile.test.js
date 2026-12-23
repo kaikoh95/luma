@@ -83,7 +83,7 @@ const command=w=>({v:1,operation,run,step:0,action:'device.open',version:1,targe
 const route={connection:'connection-synthetic',provider:'synthetic',type:'api',model:'synthetic-model',effort:null,
   host:machine,revision:'r1'}
 const intendCall=w=>w.open('luma.ask',{kind:'none',id:'none',revision:null},[
-  {type:'call.intended',call:'call_1',purpose:'reasoning-only',route,parts:{wrapper:1},transportBytes:1,caps:{},attempt:1}])
+  {type:'call.intended',call:'call_1',purpose:'reasoning-only',route,parts:{wrapper:1},transportBytes:1,restrictedTo:'none',caps:{...contract.limits.dispatch},attempt:1}])
 
 const launchOf=w=>({v:1,operation:launchId,run,step:0,machine,provider:'synthetic',connection:'connection-synthetic',
   action:'tasks.run',version:1,target:machineTarget,digest,requester,actor:requester,workspace,goal:'A synthetic goal.',
