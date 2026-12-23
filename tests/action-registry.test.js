@@ -411,11 +411,24 @@ test('an address with a query, a fragment, a port or a name in it is refused',()
     'https://example.com:443/','https://name@example.com/','https://name:secret@example.com/','https://[::1]:80/',
     'https:\\\\name@example.com/','example.com/a'])
     refuses('web.read',{address},'address')
-  for(const address of ['https://example.com','https://example.com/a/b:c@d','https://[::1]/','https://example.com/%3F%23'])
+  // What a URL parser finds counts, and not only what the text seems to say (verdict 0044, note 1).
+  for(const address of ['https:///name:secret@example.com/','https:///example.com:8080/','https:///example.com/',
+    'https://\\name:pw@example.com/','https://\\example.com/','https://\t/u:p@example.com:81/','https://','https:////',
+    'https://example.com\\a','https://exa\tmple.com/','https://example.com/a b','https://example.com/\n',
+    'https://example.com/\u0000',' https://example.com/','https:/example.com/','http://example.com/','ftp://example.com/',
+    'file:///etc/hosts','https://%65xample.com/','https://127.1/','https://exa\u00admple.com/',
+    // Verdict 0051, notes 1 and 2: what a parser writes otherwise than it stands (contract change 9).
+    'https://example.com/\u202egnp','https://example.com/\u200b','https://example.com/\u00ad','https://example.com/a/../b',
+    'https://example.com/%2e%2e/b','https://\u212a.example.com/','https://m\u00fcnchen.de/','https://@example.com/',
+    'HTTPS://example.com/'])
+    refuses('web.read',{address},'address')
+  for(const address of ['https://example.com','https://EXAMPLE.com/A','https://example.com/a/b:c','https://[::1]/','https://example.com/%3F%23',
+    'https://example.com/@name','https://xn--mnchen-3ya.de/'])
     assert.equal(check('web.read',{address}).ok,true,address)
   refuses('web.read',{},'address')
   // A changed rule raises the version of its row, and the description says the rule.
-  assert.equal(registry.action('web.read').version,2)
+  assert.equal(registry.action('web.read').version,4)
+  assert.match(registry.action('web.read').line,/host in other letters.*xn-- form/)
   assert.match(registry.toolsFor(everything,'local').find(item=>item.name==='web_read').description,
     /no query, fragment, port, user name or password/)
 })

@@ -158,8 +158,8 @@ export const toolRows=deepFreeze([
     {draft:id},['draft'],{effect:'commit',scope:'notes:write',target:'draft',review:PRESS,door:LOCAL}),
   row('media.read','Read media','Read the transcript of a recording by range.',
     {media:id,from:position,to:position},['media'],{scope:'media:read',target:'media',door:LOCAL}),
-  keyed('web.read','Read a web page','Read one public page. An address with a query is refused.',
-    {address:chars(495)},['address'],{version:2,scope:'web:read',target:'address',review:PRESS,timeoutMs:30000,freeText:['address']}),
+  keyed('web.read','Read a web page','Read one public https page. No query is allowed. A host in other letters is given in its xn-- form.',
+    {address:chars(495)},['address'],{version:4,scope:'web:read',target:'address',review:PRESS,timeoutMs:30000,freeText:['address']}),
 
   row('automations.list','List workflows','List workflows, goals and schedules.',{cursor},[],automation('automation:read')),
   row('automations.read','Read a workflow','Read one workflow, goal or schedule.',
@@ -204,12 +204,17 @@ const patchOps=input=>{
   }
   return null
 }
-// Read from the text, because a URL parser drops an empty query and a default port. An address with no
-// scheme://host cannot be judged and is refused too.
+// A person approves the address that the card shows, so a parser must write it as it stands: it may only
+// lower the host's ASCII letters and add the slash after a bare host. An empty query, a port and a name in
+// the path keep their place in what it writes, so those are asked for apart.
 const plainAddress=({address})=>{
   if(address===undefined) return null
-  const host=/^[a-z][a-z0-9+.-]*:\/\/([^/\\]*)/i.exec(address)?.[1].replace(/^\[[^\]]*\]/,'')
-  return host===undefined || /[?#]/.test(address) || /[@:]/.test(host)?'address':null
+  let url
+  try{url=new URL(address)}catch{return 'address'}
+  const written=address.replace(/^(https:\/\/)([^/]*)(.*)$/s,(_,scheme,host,path)=>
+    scheme+host.replace(/[A-Z]/g,letter=>letter.toLowerCase())+(path || '/'))
+  return url.protocol==='https:' && !url.username && !url.password && !url.port && !/[?#]/.test(address) &&
+    url.href===written?null:'address'
 }
 const RULES={
   'web.read':{name:'plain-address',check:plainAddress,sentence:'The address has no query, fragment, port, user name or password.'},
