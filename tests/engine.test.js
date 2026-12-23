@@ -4389,3 +4389,48 @@ test('a command of a turn that stands at unknown leaves the turn its reservation
   assert.equal(at,'unknown')
   assert.equal(during,1)
 })
+
+// One refused commit gives the draft its card back, and then the turn goes to unknown: by a restart, or by a model
+// reply that is lost.
+async function cardBack(how){
+  const fx=structuredClone(forEngine('draft-edit-in-words','app'))
+  if(how==='a lost model reply') fx.faults=[{hop:'hub-model',message:'call',nth:3,what:'drop-reply',ms:0,for:'all',holds:null}]
+  const w=await reviewWorld(fx)
+  const append=w.store.append.bind(w.store)
+  let lost=false
+  w.world.store.append=batch=>{
+    if(!lost && batch.entries.some(entry=>entry.type==='draft.closed')){ lost=true; w.store.fault({at:1,when:'before'}) }
+    return append(batch)
+  }
+  const note=fx.rows.notes[0].id, revision=()=>w.view().row('notes',note).revision, before=revision()
+  const {ids}=await w.start(fx.request,w.app)
+  const card=()=>w.view().waiting({run:ids.run}).find(h=>h.class==='save')
+  for(let i=0;i<40 && !card();i++) await w.later(250)
+  assert.ok(card(),'the draft has its card back')
+  if(how==='a restart') await w.world.restart()
+  await w.later(how==='a restart'?3000:300000)
+  assert.equal(w.view().run(ids.run).state,'unknown')
+  assert.ok(card(),'the card stays')
+  return {w,ids,card,revision,before}
+}
+
+for(const how of ['a restart','a lost model reply']) test(`Save on the card of a refused commit saves the note after ${how}`,async()=>{
+  const {w,ids,card,revision,before}=await cardBack(how)
+  const saved=await w.press(card(),'save')
+  assert.equal(saved.state,'done',saved.problem)
+  await w.later(3000)
+  assert.equal(revision(),before+1)
+  assert.equal(card(),undefined)
+  assert.equal(w.view().receipts(ids.run).filter(r=>r.action==='notes.save').length,1)
+})
+
+test('Save after the owner stopped such a turn ends as stopped and saves nothing',async()=>{
+  const {w,ids,card,revision,before}=await cardBack('a restart')
+  await w.send('stop',{operation:ids.operation})
+  const saved=await w.press(card(),'save')
+  assert.equal(saved.state,'stopped',saved.problem)
+  await w.later(3000)
+  assert.equal(revision(),before)
+  assert.equal(card(),undefined)
+  assert.equal(w.view().receipts(ids.run).filter(r=>r.action==='notes.save').length,0)
+})

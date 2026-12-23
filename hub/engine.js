@@ -1737,6 +1737,8 @@ export function createEngine({ports,parts}){
     w.add(checked.entries.map(entry=>entry.type==='operation.reserved' || entry.type==='limit.reserved'
       ?{...entry,run:place.run,step:place.step,operation:commit}:entry),{run:place.run,step:place.step,operation:commit},as)
     w.changes.push(...checked.changes)
+    // An unknown run has no move to running. A draft gets its card back and the card works, so it is blocked first.
+    if(w.runOf(place.run).state==='unknown') w.moveRun(place.run,'blocked')
     w.move(place.run,place.step,'running')
     // The steps that wait on another card go on waiting.
     if(w.stepsOf(place.run).some(s=>s.index && s.index!==place.step && s.state==='waiting')) w.moveRun(place.run,'running')
