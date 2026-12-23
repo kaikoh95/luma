@@ -208,3 +208,17 @@ test('the times on the real clock add up and are never negative',async()=>{
     assert.equal(ms.model>0,!name.startsWith('diagram-read') || name.endsWith('in-words'),what)
   }
 })
+
+test('a flush of a handed store shows in the added time, once for each one that the caller waits on',async()=>{
+  const slow=200
+  for(const [name,requester] of [['greeting','app'],['diagram-read','app'],['diagram-read-in-words','app']]){
+    const added=async flushMs=>{
+      const store=createStore({clock:realClock(),flushMs})
+      return (await run(name,requester,{clock:'real',store})).outcome
+    }
+    const quick=await added(0), held=await added(slow), {flushes}=held.writes
+    const rise=held.ms.added-quick.ms.added
+    assert.ok(rise>=flushes*slow*0.9 && rise<=flushes*slow*1.1+150,
+      name+': '+flushes+' flushes of '+slow+' ms raised added by '+rise)
+  }
+})

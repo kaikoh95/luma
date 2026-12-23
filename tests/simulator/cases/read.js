@@ -5,7 +5,8 @@ import {answered,createWorld} from '../world.js'
 import {agent,app,portal} from '../surfaces.js'
 import {realClock} from '../clock.js'
 import {executorSha,fixtureSha,forEngine,scripts,scriptSha} from '../fixture-scripts.js'
-import {timesOf} from '../times.js'
+import {noting,timesOf} from '../times.js'
+import {createStore} from '../store.js'
 import {limits} from '../../../hub/engine-contract.js'
 
 const PARTS=['guidance','owner-instructions','tool-schemas','history','references','knowledge','output-schema','media',
@@ -147,14 +148,6 @@ function inputOf(world,run){
     estimatedInput:sum(trace=>trace.estimatedInput)}
 }
 
-// The times of a run come from the shared sum. A typed read that went straight through has no run, so it is timed up
-// to its receipt.
-function times(entries,run,began,name,receipt){
-  if(run!==null) return timesOf({entries,run,began,script:scripts[name]})
-  const total=receipt.at-began
-  return {total,model:0,added:total}
-}
-
 const less=(after,before)=>Object.fromEntries(Object.entries(after).map(([name,value])=>
   [name,typeof value==='object'?less(value,before[name]):value-before[name]]))
 
@@ -165,8 +158,11 @@ export async function side(of,{requester='app',route='engine',clock='scripted',v
   if(vary!==null && !Object.hasOwn(VARY,vary)) throw new RangeError('No factor is called '+vary+'.')
   const built=structuredClone(forEngine(name,requester))
   if(vary) VARY[vary](built)
-  // a store that is handed in takes the place of the world's own, with its flush time
-  const world=await createWorld({fixture:built,store,...clock==='real'?{clock:realClock()}:{}})
+  // A store that is handed in takes the place of the world's own, with its flush time. A timed run notes when each
+  // append came back.
+  const time=clock==='real'?realClock():undefined
+  const noted=time?noting(store??createStore({clock:time}),time):store
+  const world=await createWorld({fixture:built,store:noted,...time?{clock:time}:{}})
   try{
     const surface=surfaces(requester,world)
     let chat
@@ -190,7 +186,7 @@ export async function side(of,{requester='app',route='engine',clock='scripted',v
       modelCalls:{luma:counted.modelCalls,provider:0,retry:0,background:0},
       reads:counted.reads,probes:counted.probes,launches:counted.launches,cards:counted.cards,
       input:inputOf(world,run),writes:counted.writes,runBytes:counted.runBytes,
-      ms:clock==='real'?times(entries,run,from,name,receipts[0]):'not-timed',
+      ms:time?timesOf({entries,run,began:from,script:scripts[name],stored:noted.stored}):'not-timed',
       evidence:read?.evidence?{revision:read.revision,sha:read.evidence.sha}:null,
       not:[]}
   }finally{ await world.close() }
