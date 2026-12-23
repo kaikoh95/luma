@@ -9,7 +9,7 @@ import {loadavg} from 'node:os'
 import {basename,isAbsolute,join,relative,resolve,sep} from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {inspect} from 'node:util'
-import {attempts,check,compare,fixedMissing,FormatError,modules,rank,serialise,validate,validateOutput}
+import {attempts,check,compare,fixedMissing,FormatError,kindOf,modules,rank,serialise,validate,validateOutput}
   from './record.js'
 
 const usage=`node tests/baseline/run.js <command>
@@ -132,17 +132,13 @@ export async function stamp(world){
     node:process.versions.node}
 }
 
-// The entry of attempts that plans a series, as the coverage check in record.js counts them.
-function kindOf({case:name,state}){
-  if(name.startsWith('save-')) return 'saves'
-  if(modules['notes.js'].cases.includes(name)) return 'keys'
-  if(['first-message','greeting-native','greeting-in-text'].includes(name)) return state==='cold'?'cold':'turns'
-  return 'few'
-}
 const sum=(list,read)=>list.reduce((total,item)=>total+read(item),0)
 const largest=(list,read)=>list.reduce((most,item)=>Math.max(most,read(item)),0)
 
-// One run of attempts: every series of it reports another figure of the same attempts.
+// The series by run of attempts: every series of one run reports another figure of the same attempts.
+const runsOf=series=>[...Map.groupBy(series,
+  s=>[s.case,s.surface,s.profile,s.state,s.fixture.name,s.fixture.store,s.model].join(' ')).values()]
+
 function runOf(series,pace){
   const [first]=series,kind=kindOf(first),cold=first.state==='cold',portal=first.surface==='portal-web'
   const paced=cold?0:{keys:pace?.keyMs,turns:portal&&pace?.turnMs,saves:portal&&pace?.saveMs}[kind]||0
@@ -155,8 +151,7 @@ function runOf(series,pace){
 // The time of a full pass of one module, from its smoke run. The time no figure explains is opening pages or work on each
 // attempt, and one run cannot tell which: least takes it for openings, most for work on each attempt.
 export function estimate(series,took,pace){
-  const runs=[...Map.groupBy(series,s=>[s.case,s.surface,s.profile,s.state,s.fixture.name,s.fixture.store,s.model].join(' '))
-    .values()].map(group=>runOf(group,pace)).filter(run=>run.made)
+  const runs=runsOf(series).map(group=>runOf(group,pace)).filter(run=>run.made)
   if(!runs.length) return {least:took,most:took}
   const rest=Math.max(0,took-sum(runs,run=>run.inSmoke*run.each)),cold=runs.filter(run=>run.cold)
   const opening=rest/(runs.length-cold.length+sum(cold,run=>run.made))
@@ -171,6 +166,7 @@ const throughJSON=value=>JSON.parse(JSON.stringify(value??null))
 
 function wrongExport(name,module){
   if(typeof module.measure!=='function') return name+' does not export measure.'
+  if(module.cases===undefined) return name+' does not export cases.'
   const own=Array.isArray(module.cases)&&module.cases.every(entry=>modules[name].cases.includes(entry))
   return own?null:name+' exports cases the contract does not list for it.'
 }
@@ -241,6 +237,8 @@ const differing=(before,now)=>['build','machine'].flatMap(part=>Object.keys(befo
 async function measureAll(world,run,goesOn){
   const {print,now}=world,outputs=[]
   let failed=run.failed
+  // The stamp and the profiles are held to the format before the first module takes its time.
+  validate(recordOf(world,run,outputs))
   for(const {name,measure} of run.ready){
     print(name+' starts')
     try{
@@ -348,10 +346,12 @@ const shownPath=(root,path)=>insideOf(root,path)??basename(path)
 function summary({build,run,series}){
   const loads=list=>list.map(load=>load.toFixed(2)).join(' '),total=key=>figure(sum(series,s=>s[key]))
   const touched=series.filter(s=>s.harnessDrops||s.refused||s.overLimit).length
+  // A value left out is counted in each series that lacks it. A warm-up attempt is counted once for its run.
+  const warmUps=sum(runsOf(series),run=>largest(run,s=>s.discarded))
   return [(run.pass?'Pass '+run.pass:'Smoke run')+' of '+build.commit.slice(0,7)+', '+run.date,
     'Load '+loads(run.loadBefore)+' before, '+loads(run.loadAfter)+' after',
     'Left out: '+total('harnessDrops')+' dropped, '+total('refused')+' refused, '+total('overLimit')+' over-limit, in '
-      +figure(touched)+' of '+figure(series.length)+' series. '+total('discarded')+' warm-up attempts']
+      +figure(touched)+' of '+figure(series.length)+' series. '+figure(warmUps)+' warm-up attempts']
 }
 
 function range(values){
@@ -363,8 +363,10 @@ function openingLine(notes){
   const [{surface,profile,control}]=notes
   const seen=(key,...fields)=>notes.flatMap(note=>fields.map(field=>note.control[key][field])).filter(value=>value!==null)
   const link=(words,key,[beside,after]=['',''])=>{
-    const measured=seen(key,'before','after'),expected=words+' '+figure(control[key].expected)
-    return measured.length?expected+beside+', '+range(measured)+after:expected
+    const measured=seen(key,'before','after'),{expected}=control[key]
+    // The contract writes a link that is not slowed as 0, which would read as no link at all.
+    if(!expected) return words+' not slowed'+(measured.length?', '+range(measured)+' measured':'')
+    return words+' '+figure(expected)+(measured.length?beside+', '+range(measured)+after:'')
   }
   const spelled=[' expected',' measured'],asked=control?seen('cpu','asked'):[]
   const links=control?[link('Round trip','rttMs',spelled),link('Down','downKbps'),link('Up','upKbps'),
@@ -408,7 +410,7 @@ function readRecord(root,file){
   try{return {text,record:JSON.parse(text)}}catch{throw refused('That file is not JSON.')}
 }
 
-function checkCommand({root,print},[file='']){
+function checkCommand({root,print},[file]){
   const {text,record}=readRecord(root,resolve(file))
   // A second copy of a key is lost in parsing and would still be public.
   if(text!==serialise(record)) throw new FormatError(['That file is not laid out the way run.js writes a record.'])
@@ -463,10 +465,11 @@ function rowLine(row){
 }
 
 const commands={record:recordCommand,smoke:smokeCommand,check:checkCommand,compare:compareCommand}
+const needArgument=['check','compare']
 
 export async function main(args,world={}){
   const full=withDefaults(world),{root,print}=full,[name,...rest]=args
-  if(!Object.hasOwn(commands,name)){
+  if(!Object.hasOwn(commands,name)||needArgument.includes(name)&&!rest.length){
     print(usage)
     return 1
   }

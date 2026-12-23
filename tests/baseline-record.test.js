@@ -2001,7 +2001,8 @@ describe('the made-up checkout',()=>{
 })
 
 describe('main',()=>{
-  for(const [what,args] of [['no command',[]],['a command it does not know',['made-up-command']]]){
+  for(const [what,args] of [['no command',[]],['a command it does not know',['made-up-command']],
+    ['check and no file',['check']],['compare and no pass',['compare']]]){
     test('prints the usage and returns 1 with '+what,async()=>{
       const {code,trimmed}=await runIn(fresh(roots.plain()),args)
       assert.equal(code,1)
@@ -2317,6 +2318,14 @@ describe('the record command',()=>{
     assert.deepEqual(shown(lines,[['the planted text',emailText]]),[])
   })
 
+  test('refuses profiles the format refuses before any module runs, by place and never by value',async()=>{
+    const root=fresh(roots.wrongProfiles()),{code,lines}=await runIn(root,['record'])
+    assert.equal(code,1)
+    assert.deepEqual([ranNames(root),passFiles(root)],[[],[]])
+    assert.ok(lines.some(line=>line.includes('profiles.none.rttMs')),'no line names the place')
+    assert.deepEqual(shown(lines,[['the planted text',emailText]]),[])
+  })
+
   test('stops at a module that returns one cell twice',async()=>{
     const root=fresh(roots.full())
     plant(root,'first-output.js',
@@ -2428,6 +2437,7 @@ describe('the smoke command',()=>{
       assert.equal(existsSync(smokeFile(root)),false)
       assert.ok(lines.some(line=>line.includes('profiles.none.rttMs')),'no line names the place')
       assert.deepEqual(shown(lines,[['the planted text',emailText]]),[])
+      assert.deepEqual(ranNames(root),[],'a module ran before the record was held to the format')
     })
 
   test('with no module and no profiles.js names all three, writes a valid record and returns 0',async()=>{
@@ -2504,6 +2514,15 @@ describe('the smoke command',()=>{
       readWritten(smokeFile(root),smokeWant(root,['first-output.js']))
     })
 
+  test('says in a plain line that a module exports no cases, leaves it out and returns 1',async()=>{
+    const source=moduleSource('turn.js').replace('export const cases=','const cases=')
+    const root=madeRoot({modules:['turn.js'],withProfiles:false,sources:{'turn.js':source}})
+    const {code,trimmed}=await runIn(root,['smoke'])
+    assert.equal(code,1)
+    assert.ok(trimmed.includes('turn.js does not export cases.'))
+    assert.deepEqual(ranNames(root),[])
+  })
+
   test('says in plain words which package or file a module needs, with no path, leaves the module out and returns 1',
     async()=>{
       const root=fresh(roots.unloadable()),{code,lines,trimmed}=await runIn(root,['smoke'])
@@ -2573,13 +2592,22 @@ describe('the check command',()=>{
     const {code,trimmed}=await checkedPass(),count=passRecord.series.length.toLocaleString('en-US')
     assert.equal(code,0)
     assert.deepEqual(trimmed.slice(0,2),['Pass 1 of 1a1a1a1, '+startDate,'Load 1.42 1.60 1.71 before, 2.05 1.88 1.75 after'])
-    assert.ok(trimmed[2].startsWith('Left out: 0 dropped, 0 refused, 0 over-limit, in 0 of '+count+' series.'))
+    // Every series of one run of attempts reports the same warm-up attempts, so they count once for the run.
+    const runOf=s=>[s.case,s.surface,s.profile,s.state,s.fixture.name,s.fixture.store,s.model].join(' ')
+    const warmUps=new Map()
+    for(const s of passRecord.series) warmUps.set(runOf(s),Math.max(warmUps.get(runOf(s))??0,s.discarded))
+    const made=[...warmUps.values()].reduce((sum,n)=>sum+n,0)
+    assert.ok(made<passRecord.series.reduce((sum,s)=>sum+s.discarded,0))
+    assert.equal(trimmed[2],'Left out: 0 dropped, 0 refused, 0 over-limit, in 0 of '+count+' series. '
+      +made.toLocaleString('en-US')+' warm-up attempts')
     assert.ok(trimmed.includes('greeting-13k: not-reproduced, 3 cases'))
   })
 
   test('prints a line for each surface and profile that was opened, with what the link was measured to be',async()=>{
     const {trimmed}=await checkedPass()
     assert.ok(trimmed.includes('desktop-web none, '+openings('desktop-web','none')+' openings. Clock error at most 2 ms'))
+    assert.ok(trimmed.includes('portal-web none, '+openings('portal-web','none')+' openings. '
+      +'Round trip not slowed. Down not slowed. Up not slowed. CPU 1. Clock error at most 3 ms'))
     assert.ok(trimmed.includes('portal-web constrained, '+openings('portal-web','constrained')+' openings. '
       +'Round trip 400 expected, 396 to 409 measured. Down 400, 396 to 409. Up 400, 396 to 409. CPU 1. Clock error at most 3 ms'))
     const start='portal-web slow-mobile, '+openings('portal-web','slow-mobile')+' openings. '

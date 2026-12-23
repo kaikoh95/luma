@@ -379,7 +379,7 @@ function phraseOf({attempt,profile,case:name,measure}){
 }
 
 // The entry of run.attempts that plans the attempts of a series.
-function kindOf({case:name,state}){
+export function kindOf({case:name,state}){
   if(name.startsWith('save-')) return 'saves'
   if(isNotesCase(name)) return 'keys'
   if(['first-message','greeting-native','greeting-in-text'].includes(name)) return state==='cold'?'cold':'turns'
