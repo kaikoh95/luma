@@ -408,3 +408,37 @@ test('a workflow that stopped before a handover names its run beside the operati
   const view=simple({r:{kind:'workflow',state:'blocked',reason:'invalid_input'},s:[{state:'done'}]});
   assert.deepEqual(resultOf(view,OP,{}).next.ids,[OP,RUN]);
 });
+
+const pageOf=values=>{
+  const items=values.map(value=>({kind:'page',author:owner,at:1,value,source:null,restrictedTo:'none',partial:false,omitted:0,sources:[]}));
+  const view=simple({r:{state:'blocked'},s:[{state:'blocked',receipt:null,data:id('text','k')}],texts:Object.fromEntries([textRow(id('text','k'),JSON.stringify(items))])});
+  return resultOf(view,OP,{cursor:'ignored'});
+};
+const written=shown=>asText(shown).split('\n').at(-1).slice('data: '.length).length;
+
+test('a page cuts the longest text first and counts the characters cut',()=>{
+  const long='a\u2028"'.repeat(20000);
+  for(const wrap of [text=>text,text=>({title:'t',text})]){
+    const shown=pageOf([wrap('short'),wrap(long)]);
+    const [first,second]=shown.data.map(item=>item.value.text??item.value);
+    assert.equal(first,'short');
+    assert.equal(shown.data[0].partial,false);
+    assert.equal(shown.data[1].partial,true);
+    assert.ok(long.startsWith(second));
+    assert.equal(shown.data[1].omitted,long.length-second.length);
+    assert.ok(written(shown)<=limits.page && written(shown)>limits.page-10);
+    assert.equal(shown.ids.omitted,0);
+    assert.equal(shown.ids.cursor,null);
+  }
+  const pairs=pageOf(['\u{1f600}'.repeat(20000)]).data[0].value;
+  assert.ok(pairs.isWellFormed());
+});
+
+test('a page that cutting cannot fit leaves items out from the end and counts them',()=>{
+  const shown=pageOf(Array.from({length:40},(_,n)=>({title:`${n}`.padEnd(1000,'x')})));
+  assert.ok(written(shown)<=limits.page);
+  assert.ok(shown.data.length>0 && shown.data.length<40);
+  assert.equal(shown.ids.omitted,40-shown.data.length);
+  assert.equal(shown.data[0].value.title.startsWith('0'),true);
+  assert.equal(pageOf(['fits']).ids.omitted,0);
+});

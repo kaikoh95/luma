@@ -264,6 +264,37 @@ const parsed=(view,textId)=>{
   return text?JSON.parse(text):null;
 };
 
+// A value that is a string, or the field text of a value.
+const textIn=value=>typeof value==='string'?value:typeof value?.text==='string'?value.text:null;
+const cutTo=(entry,keep)=>{
+  const text=textIn(entry.value);
+  // A cut never leaves half of a surrogate pair.
+  const kept=text.slice(0,keep).replace(/[\ud800-\udbff]$/,'');
+  return {...entry,value:typeof entry.value==='string'?kept:{...entry.value,text:kept},partial:true,omitted:entry.omitted+text.length-kept.length};
+};
+
+// limits.page is counted over the data as asText writes it. The longest text is cut first, then items go from the end.
+function page(data){
+  const fits=list=>line(list).length<=limits.page;
+  if(fits(data)) return {data,omitted:0};
+  const lengths=data.map(entry=>textIn(entry.value)?.length??0);
+  const longest=lengths.indexOf(Math.max(...lengths));
+  let shown=data;
+  if(lengths[longest]){
+    const cut=keep=>data.with(longest,cutTo(data[longest],keep));
+    let low=0,high=lengths[longest]-1;
+    while(low<high){
+      const middle=Math.ceil((low+high)/2);
+      if(fits(cut(middle))) low=middle;
+      else high=middle-1;
+    }
+    shown=cut(low);
+  }
+  let count=shown.length;
+  while(!fits(shown.slice(0,count))) count--;
+  return {data:shown.slice(0,count),omitted:data.length-count};
+}
+
 export function resultOf(view,operation,{includeText=true}={}){
   const op=view.operation(operation);
   if(!op) return null;
@@ -349,11 +380,12 @@ export function resultOf(view,operation,{includeText=true}={}){
     }
   }
   if(!includeText) data=data.map(entry=>({...entry,value:null}));
+  const paged=page(data);
 
   const shown=steps.map(step=>({index:step.index,action:step.action,title:step.title,state:step.state,proof:step.receipt?.proof??null,receipt:step.receipt?.id??null,problem:problemOf(step.reason),required:step.required}));
   // An error: it failed, or it has a problem and nothing ran.
   const error=state==='failed' || (problem!==null && ['denied','unavailable','stopped'].includes(state) && !steps.some(step=>step.receipt));
-  return result({state,proof:receipt?.proof??null,ids:{operation,run:op.run,chat:run.chat??null,receipt:receipt?.id??null,cursor:null,omitted:0},steps:shown,waiting,problem,next,repeated:null,error,data});
+  return result({state,proof:receipt?.proof??null,ids:{operation,run:op.run,chat:run.chat??null,receipt:receipt?.id??null,cursor:null,omitted:paged.omitted},steps:shown,waiting,problem,next,repeated:null,error,data:paged.data});
 }
 
 const COMPARED=['action','version','target','digest','outcome','proof'];
