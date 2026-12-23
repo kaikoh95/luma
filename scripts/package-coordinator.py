@@ -149,6 +149,15 @@ set -eu
 umask 077
 unset NODE_OPTIONS NODE_PATH
 cd "$(dirname "$0")/coordinator"
+# The bundled Node.js needs libatomic. Without it the system prints only the
+# loader's error, so name the library and its packages. Only the library's
+# name is matched, so the rest of the loader's wording does not matter. The
+# braces also catch a shell's own report of a Node that a signal ended, so
+# that failure still shows once.
+case "$( { ./node --version; } 2>&1 )" in *libatomic.so.1*)
+    echo "Luma needs the libatomic library. Install libatomic1 on Debian and Ubuntu or libatomic on Fedora and Red Hat, then start Luma again." >&2
+    exit 1 ;;
+esac
 exec ./node hub/server.js --open
 """
 
