@@ -1,6 +1,7 @@
 // Contract L: the activity log. A row holds enumerated words, numbers and opaque IDs, never content.
-import {refusal, states} from './engine-contract.js'
+import {limits, refusal, states} from './engine-contract.js'
 
+const day=86400000, minute=60000
 const rowFields='connection action target state receipt route count address'.split(' ')
 const addressFields='domain digest length'.split(' ')
 const usageFields='requester run call kind input cacheRead output reasoning source price'.split(' ')
@@ -10,7 +11,8 @@ const usageKinds=['turn','retry','child','learning','provider']
 const routeOf={app:'direct',local:'direct',portal:'relay',device:'relay',paired:'relay',hosted:'hosted',bridge:'bridge',
   schedule:'none'}
 const opaque=value=>typeof value==='string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(value)
-const domain=value=>typeof value==='string' && /^[A-Za-z0-9.-]{1,253}$/.test(value)
+// The last two labels of a host at most, which is never more than the registrable domain.
+const domain=value=>typeof value==='string' && /^[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})?$/.test(value)
 const isObject=value=>value!==null && typeof value==='object' && !Array.isArray(value)
 
 // The path of the first field that is unknown or missing, else null.
@@ -38,20 +40,43 @@ function wrongRow(row){
 
 const wrongUsage=row=>closed(row,usageFields,'row') ?? first('row',{kind:usageKinds.includes(row.kind)})
 
-const written=row=>({entries:[{type:'activity',row}]})
-const checked=(row,wrong)=>{
+const written=(kind,row)=>({entries:[{type:'activity',kind,row}]})
+const checked=(kind,row,wrong)=>{
   const at=wrong(row)
-  return at ? {ok:false,code:'invalid_input',at,entries:[]} : written(row)
+  return at ? {ok:false,code:'invalid_input',at,entries:[]} : written(kind,row)
+}
+
+const ownerSurface=requester=>['coordinator','web'].includes(requester.kind) && requester.account.standing==='owner'
+  && requester.origin==='none'
+
+// What makes stored entries one row of the log: reads by connection, action and minute, and traffic with no
+// connection by day. Every other entry is a row of its own.
+const rowOf=({seq,at,kind,row})=>{
+  if(kind==='read') return [kind,row.connection,row.action,Math.floor(at/minute)].join(' ')
+  if(kind==='refused' && row.connection==='none') return [kind,Math.floor(at/day)].join(' ')
+  return seq
 }
 
 export function createActivity({clock,secret}){
   return Object.freeze({
-    effect(row){ return checked(row,wrongRow) },
-    read(row){ return checked(row,wrongRow) },
-    usage(row){ return checked(row,wrongUsage) },
+    effect(row){ return checked('effect',row,wrongRow) },
+    read(row){ return checked('read',row,wrongRow) },
+    usage(row){ return checked('usage',row,wrongUsage) },
     refused(view,{code,connection,door}){
-      return written({connection,action:'none',target:'none',state:refusal(code).state,receipt:'none',route:routeOf[door],
+      return written('refused',{connection,action:'none',target:'none',state:refusal(code).state,receipt:'none',route:routeOf[door],
         count:1,address:null})
+    },
+    // A rolled row shows the newest of its entries, with their counts summed.
+    list(view,requester){
+      if(!ownerSurface(requester)) return []
+      const since=clock.now()-limits.activityDays*day
+      const rows=new Map()
+      for(const entry of view.activity()){
+        if(entry.kind==='usage' || entry.at<since) continue
+        const name=rowOf(entry), count=(rows.get(name)?.count??0)+entry.row.count
+        rows.set(name,{seq:entry.seq,at:entry.at,...entry.row,count})
+      }
+      return [...rows.values()].sort((a,b)=>a.seq-b.seq)
     },
     log(code,ids){
       console.error(['luma',opaque(code)?code:'unknown',...ids.filter(opaque)].join(' '))
