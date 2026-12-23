@@ -1,5 +1,7 @@
 // The gate (Contract W) over the real journal, operations and registry. The neighbours of wave 2 are
 // the stand-ins of Contract D, set here to the answer that a case needs.
+import {answered,createWorld} from './simulator/world.js'
+import {forEngine} from './simulator/fixture-scripts.js'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
@@ -1246,7 +1248,6 @@ test('text from outside makes every later step of the owner\'s turn that is no r
   const rows=[
     ['a device action',{action:'devices.run.timer',input:{machine:MACHINE,action:'timer',seconds:5},ask:asks.command},'press','press'],
     ['a hand-over',task(),'none','press'],
-    ['a workflow',{action:'automations.run',input:{automation:'auto_1',revision:1},ask:asks.dispatch},'none','press'],
     ['a write',{action:'files.write',input:{chat:'chat_1',name:'a',content:'b'},ask:asks.command},'none','press'],
     ['a read',{action:'notes.read',input:{note:NOTE},ask:null},'none','none']]
   for(const [name,over,without,held] of rows) for(const flag of [false,true]){
@@ -1366,4 +1367,38 @@ test('a direct entry at held gets its own answer after a new epoch, whatever run
       assert.equal(r.ok,true,requester.kind+' '+entry+' '+JSON.stringify(r))
     }
   }
+})
+
+test('a workflow asked for inside a turn answers unsupported, and the turn goes on with nothing left open',async()=>{
+  const built=forEngine('draft-edit-in-words','app')
+  const workflow=built.rows.automations[0], [first,second,last]=built.model
+  const say='A workflow is started on its own, not from a turn.'
+  built.model=[
+    {...first,use:[{name:'look_up',input:{kind:'tool',id:'automations.run'}}]},
+    {...second,use:[{name:'automations_run',input:{automation:workflow.id,revision:workflow.revision,input:[]}}]},
+    {...last,text:say,deltas:[say]}]
+  const world=await createWorld({fixture:built})
+  const channel={via:'app',account:built.accounts[0],constellation:built.constellation,workspace:built.workspaces[0].id,
+    machine:built.coordinator,deviceClass:'desktop',shares:0,label:null,handle:null,capability:null,
+    peer:{pid:4242,path:'/synthetic'},insideRun:false,proof:'os-prompt'}
+  const {requester}=world.stamp(channel), signal=new AbortController().signal
+  let shown=await world.contract.start({channel,requester,signal,input:{action:'luma.ask',input:built.request.input,
+    key:'6b8f0d3c-1111-4222-8333-000000000002',separateFrom:null,wait:0,base:null,deadline:null,minted:false,
+    review:false,tell:'client'}})
+  for(let turn=0;turn<300 && ['running','waiting'].includes(shown.state);turn++){
+    await new Promise(resolve=>setImmediate(resolve))
+    await world.clock.advance(100)
+    shown=await answered(world.clock,world.contract.inspect({channel,requester,signal,
+      input:{operation:shown.ids.operation,wait:0}}))
+  }
+  const {view}=world.parts.journal
+  const run=view.run(shown.ids.run)
+  assert.equal(shown.state,'done',JSON.stringify(shown))
+  assert.ok(JSON.stringify(shown).includes(say),'the answer says so')
+  assert.deepEqual(view.steps(run.id).filter(step=>step.action==='automations.run'
+    && ['running','waiting','unknown'].includes(step.state)),[])
+  assert.deepEqual(run.operations.flatMap(operation=>view.reservations(operation)),[])
+  assert.deepEqual(run.operations.map(operation=>view.operation(operation).action),['luma.ask'])
+  assert.equal(world.report().launches,0)
+  await world.close()
 })
