@@ -906,3 +906,59 @@ test("with reads queued in a connection's lane, the owner's append that arrives 
   assert.ok(order.indexOf('owner')<=2, 'served at place '+order.indexOf('owner'))
   await journal.close()
 })
+
+// The row forms that Contract J and Contract 4G gain in step 5, as plain data.
+const putRow = (journal, table, value) => write(journal, [], [{table, id:value.id, value}])
+const refusedRow = (journal, table, value, at, what) => assert.rejects(putRow(journal, table, value),
+  error => error.code==='invalid_change' && error.at==='changes.0.value.'+at, what??at)
+
+test('every old check of this file stays as it is and passes, and a row of step 4 without the new fields is taken', async () => {
+  const {journal}=fresh()
+  const text=textRow('text_old','earlier'), upload=four().uploads
+  for(const [table,value] of [['texts',text.value], ['uploads',upload]]){
+    await putRow(journal, table, value)
+    // Taken as it stands: nothing is filled in, and a missing field reads as null.
+    assert.deepEqual(journal.view.row(table, value.id), value, table)
+  }
+  await journal.close()
+})
+
+test('a texts row with a span and text null is taken. One with both, or with a span that lacks a field, is refused with its place', async () => {
+  const {journal}=fresh()
+  const whole={...textRow('prev_op','earlier').value, span:null}
+  const span={start:0, end:3, text:''}, spanned={...whole, text:null, span}
+  for(const value of [whole, spanned, {...whole, text:null}]){
+    await putRow(journal, 'texts', value)
+    assert.deepEqual(journal.view.row('texts', value.id), value)
+  }
+  await refusedRow(journal, 'texts', {...whole, span}, 'text')
+  for(const key of Object.keys(span)){
+    const {[key]:gone, ...rest}=span
+    await refusedRow(journal, 'texts', {...spanned, span:rest}, 'span.'+key)
+    await refusedRow(journal, 'texts', {...spanned, span:{...span, [key]:null}}, 'span.'+key)
+  }
+  await refusedRow(journal, 'texts', {...spanned, span:{...span, extra:1}}, 'span.extra')
+  await refusedRow(journal, 'texts', {...spanned, span:'earlier'}, 'span')
+  await journal.close()
+})
+
+test('a reserved uploads row with the three nulls is taken. One null of the three alone, and three nulls in state open, paused or done, are refused with their place', async () => {
+  const {journal}=fresh()
+  const three=['size','raw','pieces'], none={size:null, raw:null, pieces:null}
+  const full={...four().uploads, sound:null, duration:null, block:null}
+  const reserved={...full, ...none, got:[], state:'reserved', sound:true, duration:12, block:'block-1'}
+  // A reservation that was discarded keeps its nulls, and an upload that was discarded keeps its values.
+  for(const value of [reserved, {...reserved, state:'discarded'}, {...full, state:'discarded'}, full]){
+    await putRow(journal, 'uploads', value)
+    assert.deepEqual(journal.view.row('uploads', value.id), value)
+  }
+  for(const key of three){
+    for(const state of ['open','paused','done','discarded']) await refusedRow(journal, 'uploads', {...full, state, [key]:null}, key, state+' '+key)
+    // In a reserved row the place is the first of the three that holds a value.
+    await refusedRow(journal, 'uploads', {...full, state:'reserved', [key]:null}, three.find(name=>name!==key), 'reserved '+key)
+  }
+  for(const state of ['open','paused','done']) await refusedRow(journal, 'uploads', {...full, ...none, state}, 'size', state)
+  await refusedRow(journal, 'uploads', {...full, state:'reserved'}, 'size', 'reserved with values')
+  for(const key of ['sound','duration','block']) await refusedRow(journal, 'uploads', {...full, [key]:{}}, key)
+  await journal.close()
+})

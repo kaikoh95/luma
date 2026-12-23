@@ -170,7 +170,26 @@ const revision = (value, at) => Number.isInteger(value) && value>=1 ? null : at
 const itemRow = shape({revision, ...maybe('id title account workspace withheld draftOf universe status operation digest'),
   kind:oneOf(...itemKinds), author:rowAuthor, draftedBy:nullable(rowAuthor), restrictedTo:free,
   ownerOfChat:(value,at)=>value==='none' ? null : ref(value,at), body:(value,at)=>isObject(value) ? null : at})
-const textRow = shape({id, author:rowAuthor, text:nullable(id), bytes:sc, sha:sc})
+// A field that an earlier step did not have may be missing, and then reads as null. It is never filled in.
+const later = (fields, added) => (value, at) => within({...fields,
+  ...Object.fromEntries(Object.entries(added).filter(([key])=>isObject(value) && Object.hasOwn(value, key)))}, value, at)
+// A span stands for the text, so a row never holds both.
+const textForm = later({id, author:rowAuthor, text:nullable(id), bytes:sc, sha:sc}, {span:nullable(shape(words('start end text')))})
+const textRow = (value, at) => textForm(value, at) ?? (value.span && value.text!==null ? at+'.text' : null)
+
+// size, raw and pieces are null together: always in a reserved upload, in a discarded one only if it was reserved
+// (which one row cannot tell), and in no other.
+const uploadForm = later({...words('id workspace account device note file name mime'), ...maybe('size raw pieces'),
+  got:list(nullable(id)), state:oneOf('reserved','open','paused','done','discarded'), ...maybe('reason anchor')},
+  maybe('sound duration block'))
+const uploadRow = (value, at) => {
+  const bad=uploadForm(value, at)
+  if(bad) return bad
+  const three=['size','raw','pieces']
+  const none = value.state==='reserved' || value.state==='discarded' && three.every(key=>value[key]===null)
+  const wrong=three.find(key=>(value[key]===null)!==none)
+  return wrong ? at+'.'+wrong : null
+}
 
 // The rows of the other four tables (Contract 4G). Every field is there, and null only where the contract says so.
 const fourRows = {
@@ -178,8 +197,7 @@ const fourRows = {
     kind:oneOf('note','media'), outcome:oneOf('applied','already','merged','held')}),
   replicas:shape({...words('id workspace account publicKey cursor keyVersion'), via:oneOf('relay','direct'),
     envelope:shape(words('recipient keyVersion ephemeral box')), state:oneOf('active','removed')}),
-  uploads:shape({...words('id workspace account device note file name mime size raw pieces'), got:list(nullable(id)),
-    state:oneOf('open','paused','done','discarded'), ...maybe('reason anchor')}),
+  uploads:uploadRow,
   held:shape({...words('id workspace account item device at'), ...maybe('base'),
     change:(value,at)=>isObject(value) ? null : at, on:(value,at)=>value===null || isObject(value) ? null : at,
     closed:nullable(oneOf('restore','new','discard','followed'))})
