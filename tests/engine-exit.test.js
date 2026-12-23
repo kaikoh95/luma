@@ -116,9 +116,18 @@ const step=()=>JSON.parse(readFileSync(STEP,'utf8'))
 // The files of the step that still stand. A later step's files are not on the list and are not judged.
 const added=()=>step().added.filter(file=>existsSync(join(ROOT,file)))
 
-const titlesIn=file=>new Set(existsSync(join(ROOT,file))?[...read(file)
-  .matchAll(/^[ \t]*(?:await )?(?:test|it)\(\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1/gm)]
-  .map(match=>match[2].replace(/\\(.)/g,'$1')):[])
+// The titles of a file's tests: written in the call, or named there by a constant of the file that holds the string.
+const QUOTED=String.raw`(['"\x60])((?:\\.|(?!\1)[^\\])*)\1`
+function titlesIn(file){
+  if(!existsSync(join(ROOT,file))) return new Set()
+  const text=read(file)
+  const constants=new Map([...text.matchAll(new RegExp(String.raw`^const ([A-Za-z_]\w*)\s*=\s*`
+    .concat(QUOTED.replaceAll('\\1','\\2')),'gm'))].map(match=>[match[1],match[3]]))
+  const call=String.raw`^[ \t]*(?:await )?(?:test|it)\(\s*(?:`+QUOTED+String.raw`|([A-Za-z_]\w*)\s*,)`
+  return new Set([...text.matchAll(new RegExp(call,'gm'))]
+    .map(match=>match[2]??constants.get(match[3]))
+    .filter(title=>title!==undefined).map(title=>title.replace(/\\(.)/g,'$1')))
+}
 const stands=ref=>!!ref?.file && titlesIn(ref.file).has(ref.title)
 
 // Runs node's own test runner on some files and answers {title: 'pass'|'fail'|'skip'}.
@@ -542,6 +551,10 @@ test(OWNER_FIRST,()=>{
     assert.ok(beside.ownerP95<=2*alone.unloadedP95,
       `${store}: ${beside.ownerP95} ms beside a burst, ${alone.unloadedP95} ms alone`)
   }
+})
+
+test('a title passed as a constant is found in the file that holds it',()=>{
+  assert.ok(titlesIn('tests/engine-exit.test.js').has(OWNER_FIRST))
 })
 
 test('a list that cannot be computed is refused',()=>{
