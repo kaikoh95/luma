@@ -8,6 +8,9 @@ import { createControl } from '../hub/engine-control.js'
 import { openJournal } from '../hub/engine-journal.js'
 import { createStore } from './simulator/store.js'
 import { doubles, sameShape } from './simulator/doubles.js'
+import { forEngine } from './simulator/fixture-scripts.js'
+import * as surfaces from './simulator/surfaces.js'
+import { answered, createWorld } from './simulator/world.js'
 
 const lib={contract, identity, operations, registry}
 const account='11111111-1111-4111-8111-111111111111', machine='44444444-4444-4444-8444-444444444444'
@@ -471,4 +474,85 @@ test('recovery starts nothing whose intent is already in the journal', async () 
   // The run owner halts it there, and it can then go on.
   await w.move(paused.run, 0, 'blocked'); await w.move(paused.run, 'run', 'blocked')
   assert.equal((await w.act('continue', {operation:paused.operation, requester:owner})).start, paused.run)
+})
+
+// Over the real parts: a machine run whose provider asks for its status once and then reports. `during` runs while
+// that provider is at work, with what it takes to call over the run's own bridge.
+async function atWork (by, during) {
+  const fixture=structuredClone(forEngine('machine-run-bridge-draft', 'app'))
+  const provided=fixture.provider[0]
+  fixture.provider=[{...provided, keeps:true, outcome:'reported', events:[
+    {type:'tool', afterMs:200, tool:'luma_status', input:{}},
+    {type:'report', afterMs:400, text:'done', outcome:'reported', files:[]}]}]
+  fixture.model=[]
+  fixture.faults=[]
+  const world=await createWorld({fixture})
+  const {contract:door, stamp, toolCall, clock}=world
+  const deps={contract:door, stamp, toolCall, clock}
+  const app=surfaces.app({channel:{}, ...deps})
+  const phone=fixture.machines.find(one=>one.class==='phone')
+  const who={app, portal:surfaces.portal({channel:{}, ...deps}), agent:surfaces.agent({...deps, label:'atlas'}),
+    device:surfaces.app({...deps, channel:{via:'device', machine:phone.id, deviceClass:'phone'}})}
+  let seen=null, failed=null
+  const real=world.parts.toolCall
+  world.parts.toolCall=async call => {
+    const result=await real(call)
+    if(call.channel?.via==='bridge' && !seen){
+      seen=call.channel
+      const over=(tool, input) => toolCall({channel:seen, requester:stamp(seen).requester, tool, input,
+        signal:new AbortController().signal})
+      await during({...who, over, operation, view:() => world.parts.journal.view}).catch(error => { failed=error })
+    }
+    return result
+  }
+  let operation=null
+  let started=await answered(clock, who[by].command({action:'tasks.run', input:fixture.request.input, wait:0}))
+  operation=started.ids.operation
+  if(started.state==='waiting') await answered(clock, app.press({handoff:started.waiting.handoff, decision:'approve'}))
+  for(let moved=0; !seen && moved<300; moved++){
+    await new Promise(resolve => setImmediate(resolve))
+    await clock.advance(200)
+  }
+  for(let turn=0; turn<50; turn++) await new Promise(resolve => setImmediate(resolve))
+  assert.ok(seen, 'the provider called over its bridge')
+  if(failed) throw failed
+}
+const paused=t => t.view().run(t.view().operation(t.operation).run).paused
+const draft=(t, n) => t.over('notes_draft', {title:'Synthetic', content:'A line.', key:'4e700000-0000-4000-8000-00000000000'+n})
+
+test('the provider in a run cannot lift the owner\'s pause', async () => {
+  for(const [by, from] of [['app','app'], ['app','portal'], ['agent','app'], ['agent','portal']]){
+    await atWork(by, async t => {
+      const which=by+' run paused from the '+from
+      await t[from].pause({operation:t.operation})
+      assert.equal((await draft(t, 1)).problem, 'paused', which)
+      const lift=await t.over('luma_continue', {operation:t.operation})
+      assert.deepEqual([lift.problem, paused(t)], ['needs_person', true], which)
+      assert.equal((await draft(t, 2)).problem, 'paused', which)
+      await t[from].continue({operation:t.operation})
+      assert.equal(paused(t), false, which)
+    })
+  }
+})
+
+test('the owner\'s pause takes the place of the provider\'s own', async () => {
+  await atWork('app', async t => {
+    await t.over('luma_pause', {operation:t.operation})
+    assert.equal(paused(t), true)
+    await t.over('luma_continue', {operation:t.operation})
+    assert.equal(paused(t), false, 'the provider lifts its own')
+    await t.over('luma_pause', {operation:t.operation})
+    await t.app.pause({operation:t.operation})
+    assert.equal((await t.over('luma_continue', {operation:t.operation})).problem, 'needs_person')
+    assert.equal(paused(t), true)
+  })
+})
+
+test('a paired device lifts the app\'s pause of a run that it started', async () => {
+  await atWork('device', async t => {
+    await t.app.pause({operation:t.operation})
+    assert.equal(paused(t), true)
+    await t.device.continue({operation:t.operation})
+    assert.equal(paused(t), false)
+  })
 })
