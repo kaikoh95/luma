@@ -520,7 +520,11 @@ export function createEngine({ports,parts}){
   // A run that ends without its effect: the steps that wait and the run go to one state, and it gives back what it holds.
   function endWaiting(at,w,run,state,reason){
     // A step that is blocked for a cause of its own keeps it. A blocked Save still waits on its card.
-    for(const step of w.stepsOf(run)) if(step.state==='waiting' || (step.state==='blocked' && (!step.reason || step.action==='notes.save')))
+    // A turn's own step is at running behind a Save or a choice that a pause holds, with no driver to end it.
+    const own=step=>step.index===0 && step.state==='running' && state==='stopped' && at.run(run).kind==='turn'
+      && !inFlight.has(at.run(run).operation)
+    for(const step of w.stepsOf(run)) if(step.state==='waiting' || own(step)
+      || (step.state==='blocked' && (!step.reason || step.action==='notes.save')))
       w.move(run,step.index,state,reason)
     w.moveRun(run,state,reason)
     settle(at,w,run,at.run(run).operations)
@@ -1162,6 +1166,8 @@ export function createEngine({ports,parts}){
       if(end.state!=='stopped' || at.run(stored.run).stop) return end
       try{ halt(at,stored.run,stored,null,by) }catch(error){
         if(!(error instanceof Halted)) throw error
+        // PAUSE OF A RUN: a driver that ended by itself ends as usual, and its settled launch leaves nothing to go on.
+        if(error.state==='blocked' && !error.code && lastLaunch(at,operation)?.settled) return end
         return {...end,state:error.state,code:error.code}
       }
       return end
@@ -1208,7 +1214,7 @@ export function createEngine({ports,parts}){
     if(!call){
       // After a press or a continue the route is chosen again, held to the one the card showed.
       const stored=view.operation(operation), {run,step}=stored, by=requesterFor(stored)
-      call=await append(by,(at,w)=>{
+      call=await beforeSending(operation,()=>append(by,(at,w)=>{
         const checked=handover(at,w,operation)
         if(!checked) return null
         const card=at.answered(operation,['start'])?.pinned.find(p=>p.kind==='route')
@@ -1217,7 +1223,7 @@ export function createEngine({ports,parts}){
         if(!first.ok){ refuse(at,w,operation,first.code); return null }
         w.add(first.entries,{run,step,operation})
         return first.call
-      })
+      }))
       if(!call) return
     }
     if(closed) return
