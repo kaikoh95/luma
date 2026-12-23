@@ -79,7 +79,14 @@ const priceForm = {currency:oneOf('USD'), source:id, at:micro}
 const orUnpriced = fields => (value, at) => value==='unpriced' ? null : within(fields, value, at)
 const price = orUnpriced({...priceForm, input:nullable(micro), cacheRead:nullable(micro), cacheWrite:nullable(micro),
   output:nullable(micro)})
-const cost = orUnpriced({...priceForm, amount:micro})
+const cost = orUnpriced({...priceForm, amount:micro, basis:oneOf('estimate','reported')})
+// The usage of a call or a launch. It has a cost only where the provider reported one.
+const reportedCost = shape({currency:oneOf('USD'), amount:micro})
+const settledUsage = (value, at) => {
+  if(!isObject(value)) return at
+  const {cost:given, ...counts}=value
+  return within(usageFields, counts, at) ?? (Object.hasOwn(value, 'cost') ? reportedCost(given, at+'.cost') : null)
+}
 const askFields = 'runs dispatches calls wallMs outputBytes money raises asks drafts draftBytes addresses fetches webBytes localMs'.split(' ')
 const askForm = {...words(askFields.filter(name=>name!=='money').join(' ')), ...maybe('money')}
 // Only a route is pinned without a sha.
@@ -120,7 +127,7 @@ const bodies = {
   'call.intended':{...words('call purpose transportBytes attempt'), caps:shape(words('calls outputBytes wallMs')),
     restrictedTo:(value,at)=>value==='none' ? null : list(id)(value,at),
     route:shape({...words('connection provider type model host revision'), ...maybe('effort')}), parts:mapOf(val), price},
-  'call.settled':{...words('call outcome kept partial'), usage:shape(usageFields), reply:nullable(id)},
+  'call.settled':{...words('call outcome kept partial'), usage:settledUsage, reply:nullable(id)},
   'draft.staged':{...words('draft patchDigest expires'), ...maybe('base'), target, patch:id, author},
   'draft.closed':words('draft how'),
   'handoff.raised':{...words('handoff class digest expires control private answerers'), ...maybe('reason prompt'),
@@ -130,7 +137,7 @@ const bodies = {
   'effect.intended':{...words('receiptId digest deadline'), ...maybe('draft'), target, executor, approver},
   'effect.settled':{receipt},
   'launch.intended':{launch, ...words('attempt'), ...maybe('label'), price},
-  'launch.settled':{receipt, report:nullable(id), files:list(shape(words('name bytes sha'))), usage:nullable(shape(usageFields))},
+  'launch.settled':{receipt, report:nullable(id), files:list(shape(words('name bytes sha'))), usage:nullable(settledUsage)},
   withdrawn:{...maybe('launch'), ...words('reason')},
   'stop.asked':{by:ref},
   'stop.confirmed':words('by'),

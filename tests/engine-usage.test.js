@@ -17,7 +17,9 @@ const PRICE={currency:'USD',source:'synthetic list',at:1000,
 const counts=(input,cacheRead,cacheWrite,output,reasoning=0,source='provider')=>
   ({input,cacheRead,cacheWrite,output,reasoning,source})
 const NONE=counts('unknown','unknown','unknown','unknown','unknown','unknown')
-const cost=amount=>({currency:'USD',amount,source:PRICE.source,at:PRICE.at})
+const cost=amount=>({currency:'USD',amount,source:PRICE.source,at:PRICE.at,basis:'estimate'})
+const own=amount=>({currency:'USD',amount})
+const reported=(amount,at)=>({currency:'USD',amount,source:'provider',at,basis:'reported'})
 
 const s1=fixture.machines[1].id
 const ROUTE={connection:'pc-claude-s1',provider:'claude',type:'cli',model:'made-up-model',effort:null,host:s1,revision:'r1'}
@@ -174,6 +176,63 @@ test('a turn of three calls, a retry and a provider run: each call once, and the
     const known=list=>list.reduce((sum,one)=>sum+(Number.isFinite(one[name])?one[name]:0),0)
     assert.equal(known(rows),known([...calls,...launches].map(one=>one.settled.usage)),name)
   }
+})
+
+test('a call and a launch whose usage has cost: price is that amount with source provider and basis reported, also where the route has no price and where a count is unknown',async()=>{
+  const cases=[
+    [PRICE,counts(10,2,3,4)],
+    ['unpriced',counts(10,2,3,4)],
+    [PRICE,counts('unknown',0,0,'unknown')],
+    ['unpriced',NONE]
+  ]
+  for(const [price,usage] of cases){
+    const given=await ask([{price,usage:{...usage,cost:own(1234)}}],{price,usage:{...usage,cost:own(0)}})
+    const [call]=given.calls, [launch]=given.launches
+    const priceOf=id=>given.rows.find(row=>row.call===id).price
+    assert.deepEqual(priceOf(call.call),reported(1234,call.settled.at),JSON.stringify([price,usage]))
+    assert.deepEqual(priceOf(launch.launch.operation),reported(0,launch.settled.at),JSON.stringify([price,usage]))
+    assert.ok(given.rows.every(row=>!('cost' in row)))
+  }
+})
+
+test('a usage without cost: price is the estimate with basis estimate, as before',async()=>{
+  const usage=counts(10,0,0,1)
+  const {rows}=await ask([{price:PRICE,usage}],{price:PRICE,usage})
+  assert.deepEqual(rows.map(row=>row.price),[cost(45),cost(45)])
+})
+
+test('a cost of another currency, below 0 or no whole number is refused by the journal with its place. An entry without cost opens as before',async()=>{
+  const clock={now:()=>5000,sleep:async()=>{}}
+  const store=createStore({clock})
+  const requester={kind:'coordinator',id:s1,account:'acct-1',machine:s1,grant:'none',origin:'none'}
+  const head={epoch:1,workspace:'ws-1',account:'acct-1',requester,run:'run_1',step:0,operation:'op_1'}
+  const usage=counts(1,0,0,1)
+  const receipt={v:1,id:'rcpt_1',operation:'op_1',action:'tasks.run',version:1,target:{kind:'machine',id:s1,revision:null},
+    digest:'d',run:'run_1',step:0,epoch:1,executor:{kind:'provider',machine:s1},attempt:1,outcome:'reported',
+    proof:'reported_by_provider',revision:null,evidence:{kind:'report',ref:'text_1',sha:'s'},approver:null,requester,at:1}
+  const entries={
+    'call.settled':value=>({...head,type:'call.settled',call:'call_1',outcome:'answered',kept:false,usage:value,reply:null,
+      partial:false}),
+    'launch.settled':value=>({...head,type:'launch.settled',receipt,report:null,files:[],usage:value})
+  }
+  const journal=openJournal({store,clock,moves,versions:[contractVersion,contractVersion-1]})
+  const write=entry=>journal.transact(()=>({entries:[entry],changes:[]}),{flush:true})
+  const wrong=[
+    [{currency:'EUR',amount:1},'currency'],[{currency:'USD',amount:-1},'amount'],[{currency:'USD',amount:1.5},'amount'],
+    [{currency:'USD',amount:'1'},'amount'],[{currency:'USD'},'amount'],[{currency:'USD',amount:1,note:'x'},'note']
+  ]
+  for(const [type,entry] of Object.entries(entries)){
+    for(const [given,field] of wrong)
+      await assert.rejects(write(entry({...usage,cost:given})),
+        {code:'invalid_entry',at:'entries.0.usage.cost.'+field},type+' '+field)
+    await write(entry(usage))
+    await write(entry({...usage,cost:own(7)}))
+  }
+  await journal.close()
+  const again=openJournal({store,clock,moves,versions:[contractVersion,contractVersion-1]})
+  assert.deepEqual(again.after('run_1',0).map(entry=>entry.usage.cost),[undefined,own(7),undefined,own(7)])
+  assert.deepEqual(again.after('run_1',0)[0].usage,usage)
+  await again.close()
 })
 
 // A turn that hands over to a machine, over the real parts. carry is what happens to it, and it answers the run.
