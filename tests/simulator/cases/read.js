@@ -113,9 +113,7 @@ function surfaces(requester,world){
   if(requester==='app') return app(deps)
   if(requester==='portal') return portal(deps)
   const {codec,launcher,channel}=world.parts
-  // TEMPORARY: deviceClass goes once surfaces.js of the step's branch gives an agent its own (main, note 1 of wave 3).
-  return agent({...deps,label:'atlas',door:'local',ownerPress:app(deps),channel:{deviceClass:'hub'}},
-    {codec,launcher,channel})
+  return agent({...deps,label:'atlas',door:'local',ownerPress:app(deps)},{codec,launcher,channel})
 }
 
 // The entries of the store, oldest first.
