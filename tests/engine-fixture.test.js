@@ -121,7 +121,8 @@ test('every machine ID is a UUID and none is the fixed old value',()=>{
 
 // Where each canary stands: every path that holds it must be one of these, and each of these must hold it.
 const places={
-  note:[/^rows\.notes\.\d+\.body\.text$/],
+  // today's line of a draft edit is the whole note, its text with it
+  note:[/^rows\.notes\.\d+\.body\.text$/,/^scripts\.draft-edit[a-z-]*\.today\.0\.text$/],
   otherChatContinuity:[/^rows\.chats\.\d+\.body\.rows\.\d+\.text$/],
   universeEntry:[/^rows\.universes\.\d+\.body\.text$/],
   restrictedEntry:[/^rows\.universes\.\d+\.body\.text$/],
@@ -212,16 +213,26 @@ test('each destructive case has a fixture of its own, apart from the lead journe
   assert.equal(sha(fixture),fixtureSha)
 })
 
+const tenParts=['guidance','owner-instructions','tool-schemas','history','references','knowledge','output-schema',
+  'media','wrapper','other']
+const engineParts=Object.fromEntries(tenParts.map(name=>[name,0]))
+const made={chip:'Apple M4 Pro',memoryGB:48,os:'macOS 26.2',power:'mains',lowPower:false}
+const passRun={date:'2026-12-01T00:00:00.000Z',passes:2,loadBefore:[1,2,3],loadAfter:[1,2,3.5]}
+const who={kind:'connection',id:'c',account:'a',machine:'m',grant:1,origin:{connection:'c',grant:1}}
+const receipt={v:1,id:'r',operation:'o',action:'notes.save',version:1,target:{kind:'note',id:'n',revision:4},
+  digest:'d',run:'u',step:1,epoch:7,executor:{kind:'coordinator',machine:'m'},attempt:1,outcome:'done',
+  proof:'read_back',revision:5,evidence:{kind:'revision',ref:'n',sha:'s'},
+  approver:{kind:'web',id:'w',surface:'portal',proofClass:'none',card:'h',digest:'d',at:1},requester:who,at:1}
 const outcome={side:'engine',case:'greeting',requester:'app',route:'engine',fixtureSha:'sha256:'+'a'.repeat(64),
   scriptSha:'sha256:'+'b'.repeat(64),executorSha:'sha256:'+'c'.repeat(64),completed:true,endedBy:'itself',limitMs:null,
   states:['done'],receipts:[],effects:0,wrongTargets:0,duplicates:0,
   modelCalls:{luma:1,provider:0,retry:0,background:0},reads:0,probes:0,launches:0,cards:0,
-  input:{parts:{},assembledBytes:10,transportBytes:20,estimatedInput:3},writes:{appends:3,flushes:2,bytes:100},
+  input:{parts:engineParts,assembledBytes:10,transportBytes:20,estimatedInput:3},writes:{appends:3,flushes:2,bytes:100},
   runBytes:100,ms:'not-timed',evidence:null,not:[{what:'receipts',why:'made up'}]}
 const series={measure:'luma-added-ms',unit:'ms',side:'engine',case:'greeting',clock:'real',attempts:40,discarded:0,
   samples:[1],conditions:{store:'small',stateBytes:10,flush:'none'}}
 const faultRow={fault:'stale-coordinator',engine:outcome,today:{notPossible:'no epoch'}}
-const record={version:1,build:{commit:'abc',clean:true},machine:{},runtime:{},run:{},fixtureSha:outcome.fixtureSha,
+const record={version:1,build:{commit:'abc',clean:true},machine:made,runtime:{node:'26.13.0'},run:passRun,fixtureSha:outcome.fixtureSha,
   outcomes:[outcome],faults:[faultRow],figures:[series],ownerUnderLoad:null,
   missing:[{what:'agent',need:'no-path-today'}],worse:[{figure:'writes',today:1,engine:2,cause:'made up'}]}
 const caseValue={name:'greeting',fixtureSha:outcome.fixtureSha,steps:()=>{},expect:{},today:{possible:[],notPossible:[]}}
@@ -341,7 +352,8 @@ test("every row has the item row's fields and every script line a form its port 
     }
     assert.deepEqual(model.map(line=>line.for.nth),model.map((_,i)=>i+1))
     for(const line of today){
-      assert.ok(['json','limited','invalid'].includes(line.kind))
+      assert.ok(['json','limited','invalid','note'].includes(line.kind))
+      if(line.kind==='note') assert.deepEqual(Object.keys(line),['kind','note','title','text','diagrams'])
       if(line.kind==='json') assert.ok(line.value)
     }
     for(const run of provider){
@@ -593,4 +605,70 @@ test('the prompt that runs out is open for two polls and ends before the run doe
 test('a key is brought into NFC before the keys are sorted',()=>{
   assert.equal(canonical({'e\u0301':1,f:2}),'{"f":2,"\u00e9":1}')
   assert.throws(()=>canonical({'e\u0301':1,'\u00e9':2}))
+})
+
+test("today's line of a draft edit is the whole note after the change",()=>{
+  const before=note()
+  const [op]=fixture.requests['draft-edit'].input.changes
+  const split=before.body.diagrams[0].edges.find(edge=>edge.id===op.edge)
+  for(const name of names.filter(n=>n.startsWith('draft-edit'))){
+    const [line,...rest]=scripts[name].today
+    assert.equal(rest.length,0)
+    assert.deepEqual([line.kind,line.note,line.title,line.text],['note',before.id,before.title,before.body.text],name)
+    const [delivery,hosting]=line.diagrams
+    assert.deepEqual(hosting,before.body.diagrams[1])
+    assert.deepEqual(delivery.nodes,[...before.body.diagrams[0].nodes,op.node])
+    // keep 'first': the half that leaves QA keeps the ID and the label
+    assert.deepEqual(delivery.edges,[{...split,to:'sec'},...before.body.diagrams[0].edges.slice(1),
+      {id:'sec-edge',from:'sec',to:split.to,label:''}])
+    assert.deepEqual(forToday(name).model.script,scripts[name].today)
+    assert.equal(scriptSha(name),sha({model:scripts[name].model,today:scripts[name].today,faults:scripts[name].faults}))
+  }
+  assert.deepEqual(scripts['lost-commit-reply'].today,[])
+  assert.equal(before.body.diagrams[0].edges[0].to,split.to)
+})
+
+test('a record holds only what Contract Z lists for the machine, the run, states, receipts and input parts',()=>{
+  const sound=[
+    {...record,outcomes:[{...outcome,receipts:[receipt,{...receipt,run:null,step:null,proof:null,revision:null,
+      evidence:null,approver:null,requester:{...who,kind:'web',grant:'none',origin:'none'}}],
+      states:['running','waiting','done']}]},
+    {...record,run:{...passRun,passes:0},machine:{...made,chip:'Apple M1',power:'battery',os:'macOS 26.2.1'}},
+    {...record,outcomes:[{...outcome,side:'today',route:'agent-route',input:{...outcome.input,parts:'unknown'}}]},
+    {...record,outcomes:[{...outcome,side:'today',input:{...outcome.input,parts:{wrapper:5,unsplit:9,
+      'provider-context':'unknown'}}}]}]
+  for(const value of sound) assert.deepEqual(problems(value,'RECORD'),[])
+  const without=(value,key)=>Object.fromEntries(Object.entries(value).filter(([k])=>k!==key))
+  const of=change=>({...outcome,...change})
+  const parts=value=>of({input:{...outcome.input,parts:value}})
+  const got=change=>of({receipts:[{...receipt,...change}]})
+  const bad=[
+    ['RECORD',{...record,machine:{...made,chip:'Intel'}},'machine.chip'],
+    ['RECORD',{...record,machine:{...made,os:'Linux 6'}},'machine.os'],
+    ['RECORD',{...record,machine:{...made,power:'solar'}},'machine.power'],
+    ['RECORD',{...record,machine:{...made,memoryGB:1.5}},'machine.memoryGB'],
+    ['RECORD',{...record,machine:{...made,lowPower:'no'}},'machine.lowPower'],
+    ['RECORD',{...record,machine:{...made,name:'x'}},'machine.name'],
+    ['RECORD',{...record,runtime:{node:'v26'}},'runtime.node'],
+    ['RECORD',{...record,runtime:{node:'26',os:'x'}},'runtime.os'],
+    ['RECORD',{...record,run:without(passRun,'passes')},'run.passes'],
+    ['RECORD',{...record,run:{...passRun,passes:-1}},'run.passes'],
+    ['RECORD',{...record,run:{...passRun,date:'2026-02-30T00:00:00.000Z'}},'run.date'],
+    ['RECORD',{...record,run:{...passRun,loadAfter:[1,2]}},'run.loadAfter'],
+    ['RECORD',{...record,run:{...passRun,attempts:1}},'run.attempts'],
+    ['OUTCOME',of({states:['done','finished']}),'states.1'],
+    ['OUTCOME',of({receipts:[without(receipt,'digest')]}),'receipts.0.digest'],
+    ['OUTCOME',got({note:'x'}),'receipts.0.note'],
+    ['OUTCOME',got({outcome:'ok'}),'receipts.0.outcome'],
+    ['OUTCOME',got({proof:'seen'}),'receipts.0.proof'],
+    ['OUTCOME',got({target:{kind:'note',id:'n'}}),'receipts.0.target.revision'],
+    ['OUTCOME',got({evidence:{kind:'guess',ref:'n',sha:'s'}}),'receipts.0.evidence.kind'],
+    ['OUTCOME',got({approver:{...receipt.approver,surface:'phone'}}),'receipts.0.approver.surface'],
+    ['OUTCOME',got({requester:{...who,label:'x'}}),'receipts.0.requester.label'],
+    ['OUTCOME',parts(without(engineParts,'other')),'input.parts.other'],
+    ['OUTCOME',parts({...engineParts,unsplit:0}),'input.parts.unsplit'],
+    ['OUTCOME',parts('unknown'),'input.parts'],
+    ['OUTCOME',parts({...engineParts,wrapper:1.5}),'input.parts.wrapper'],
+    ['OUTCOME',of({side:'today',input:{...outcome.input,parts:{prompt:1}}}),'input.parts.prompt']]
+  for(const [form,value,at] of bad) assert.ok(problems(value,form).some(p=>p.at===at),at)
 })

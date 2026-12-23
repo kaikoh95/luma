@@ -87,7 +87,7 @@ const bodies={
   'call.settled':'call outcome kept usage reply partial',
   'launch.intended':'launch attempt label',
   'effect.settled':'receipt',
-  activity:'row',connection:'record',setting:'name value',steered:'text applied',paused:'by',continued:'by'
+  activity:'kind row',connection:'record',setting:'name value',steered:'text applied',paused:'by',continued:'by'
 }
 function entriesAreFormed(entries){
   assert.ok(Array.isArray(entries))
@@ -109,6 +109,9 @@ const resultFields='v state proof ids steps waiting problem next repeated error 
 const ask={runs:1,dispatches:0,calls:6,wallMs:600000,outputBytes:262144,money:null,raises:0,asks:1,drafts:0,draftBytes:0,
   addresses:0,fetches:0,webBytes:0,localMs:0}
 
+const switches={version:1,reasoning_start:'press',task_and_workflow_start:'press',device_action:'press',
+  own_note_save:'press',web_address:'press'}
+
 // Every function of every stand-in is called once, and its answer is held against the fields of its contract.
 async function walk(world){
   const {parts,ports}=world
@@ -129,8 +132,11 @@ async function walk(world){
     has(rights,'scopes actions targets providers universes automations revision')
   has(parts.access.stateOf(view,'conn_x'),'state code')
   has(parts.access.applying(view),'entries changed')
-  const changed=keep(parts.access.change(view,{op:'pause',id:'conn_x',by:'owner'}))
-  has(changed,'ok entries')
+  for(const op of ['pause','resume','end']){
+    const changed=keep(parts.access.change(view,{op,id:'conn_x',by:'owner'}))
+    has(changed,'ok entries')
+    assert.deepEqual(changed.entries[0].record.switches,switches,op)
+  }
   has(keep(parts.access.set(view,{name:'connections',value:true})),'ok entries')
   assert.equal(parts.access.may(requester,'raise'),true)
   assert.equal(parts.isolation.mayRead(view,requester,{kind:'note'},[]),true)
@@ -146,8 +152,13 @@ async function walk(world){
   has(parts.limits.hold('connection:conn_x'),'ok release')
 
   const activityRow={connection:'none',action:'notes.read',target:'none',state:'done',receipt:'none',route:'direct',count:1,address:null}
-  for(const name of ['effect','read','usage']) has(keep(parts.activity[name](activityRow)),'entries')
-  has(keep(parts.activity.refused(view,{code:'paused',connection:'none',door:'local'})),'entries')
+  const kindOf=answer=>{ has(keep(answer),'entries'); return answer.entries[0].kind }
+  for(const name of ['effect','read']) assert.equal(kindOf(parts.activity[name](activityRow)),name)
+  const usageRow={requester:{kind:requester.kind,id:requester.id,account:requester.account.id,machine:requester.machine,
+    grant:requester.grant,origin:requester.origin},run,call:'call_x',kind:'turn',input:0,cacheRead:0,output:0,reasoning:0,
+    source:'provider',price:'unpriced'}
+  assert.equal(kindOf(parts.activity.usage(usageRow)),'usage')
+  assert.equal(kindOf(parts.activity.refused(view,{code:'paused',connection:'none',door:'local'})),'refused')
   assert.deepEqual(parts.activity.list(view,requester),[])
   assert.equal(parts.activity.log('busy',[]),undefined)
 
@@ -164,8 +175,16 @@ async function walk(world){
   const card=parts.cards.card(view,{class:'approval',action:'notes.save',target:gate.target,input:call.input,requester,
     launch:null,prompt:null,candidates:[],references:[],chat:null,expires:null})
   has(card,'ok card digest shown')
-  has(card.card,'v title label agent action target reads provider model effort mode ceiling bytes patch text files addresses choices references chatRevision control expires')
-  has(card.shown,'patch text files addresses references provider model effort mode ceiling')
+  has(card.card,'v title label agent action target reads provider model effort mode ceiling bytes patch text files addresses choices references chatRevision control expires machine fields')
+  has(card.shown,'patch text fields files addresses references machine provider model effort mode ceiling')
+  // The machine is that of the launch, for a device action the target, else none.
+  const spec={class:'approval',target:{kind:'machine',id:'target-machine',revision:null},input:{},requester,prompt:null,
+    candidates:[],references:[],chat:null,expires:null}
+  for(const [action,launch,machine] of [['tasks.run',{machine:'launch-machine'},'launch-machine'],
+    ['devices.run.open_url',null,'target-machine'],['notes.save',null,null]]){
+    const made=parts.cards.card(view,{...spec,action,launch})
+    assert.deepEqual([made.card.machine,made.shown.machine,made.card.fields,made.shown.fields],[machine,machine,[],[]],action)
+  }
 
   const raise={run,step:0,operation:gate.operation,class:'approval',reason:null,target:gate.target,card:card.card,digest:card.digest,
     pinned:[],decline:null,prompt:null,expires:card.card.expires,control:'press',private:false,answerers:'owner',candidates:[]}
@@ -353,6 +372,20 @@ test('the real journal, contract and identity accept what the stand-ins return, 
   if(real.identity)
     assert.equal(gate.digest,real.identity.operationDigest(world.ports.secret,
       {action:'notes.save',version:1,target:gate.target,input:{draft:'draft_x'}}))
+  // A connection's own call, so that an admission with a connection is judged too.
+  const connectionId=world.ports.newId('conn_')
+  const agent=lib.contract.requester({...requester,kind:'connection',id:connectionId,grant:1,
+    origin:{connection:connectionId,grant:1},author:{kind:'connection',id:connectionId,label:'none'}})
+  const asked=world.parts.gate.check(emptyView(),{point:'admit',channel:{via:'local'},requester:agent,entry:'start',
+    action:'notes.draft.change',input:{note:'note-x',content:'words'},key:'c'.repeat(22),fresh:world.ports.newId('op_'),
+    separateFrom:null,chat:null,base:null,deadline:null,minted:false,review:false,run,origin:null,operation:null,
+    handoff:null,admission:null,ask})
+  assert.deepEqual(asked.admission.switches,switches)
+  assert.equal(gate.admission.switches,null)
+  entries.push(...asked.entries)
+  changes.push(...asked.changes)
+  assert.deepEqual([...new Set(entries.map(entry=>entry.type))].sort(),Object.keys(bodies).sort(),
+    'one entry of every kind that a stand-in hands over')
   if(!(real.journal && real.store && real.contract)) return
   const {moves,contractVersion}=real.contract
   const journal=await real.journal.openJournal({store:real.store.createStore({clock:world.ports.clock}),
