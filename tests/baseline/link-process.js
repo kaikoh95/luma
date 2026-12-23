@@ -15,11 +15,12 @@ const pacer=createPacer({
     return ()=>clearTimeout(timer)
   }
 })
-const sockets=new Set,peers=new Set
+const sockets=new Set,peers=new Set,targets=new Set
 let open=0
 
 const server=net.createServer({allowHalfOpen:true},client=>{
   const portal=net.connect({host:'127.0.0.1',port:target,allowHalfOpen:true})
+  targets.add('127.0.0.1:'+target)
   // Bytes going up come from the client and go to the portal, and the other way round.
   const from={up:client,down:portal},to={up:portal,down:client}
   peers.add(client.remoteAddress)
@@ -60,7 +61,7 @@ process.on('message',({id,op,profile})=>{
   if(op==='set'){
     pacer.set(profile)
     process.send({id})
-  }else if(op==='counts') process.send({id,...pacer.counts(),open,peers:[...peers]})
+  }else if(op==='counts') process.send({id,...pacer.counts(),open,peers:[...peers],targets:[...targets],listening:server.address()})
   else if(op==='close'){
     server.close()
     for(const socket of sockets) socket.destroy()

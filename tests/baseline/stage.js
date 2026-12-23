@@ -1,9 +1,9 @@
 // One call opens today's portal page in a real browser, signed in, on this machine only.
 // The page comes from the real portal server under its own host name, through the link.
-import {fork} from 'node:child_process'
+import {execFileSync,fork} from 'node:child_process'
 import {mkdirSync,mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {basename,join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {setTimeout as delay} from 'node:timers/promises'
 import {chromium} from 'playwright'
@@ -14,6 +14,24 @@ const owner='owner@example.test'
 const READY_MS=15000,ANSWER_MS=5000,PAGE_MS=20000
 // How long a child gets to leave after it was asked, and again after SIGTERM.
 const LEAVE_MS=3000
+// A probe is the harness's own request: the portal process counts it apart.
+const SMALL='/robots.txt',LARGE='/inter.woff2',PAD=12000
+// One CPU measurement is the middle of this many, so one noisy loop decides nothing.
+const CPU_SAMPLES=3
+// Calibration stops when the loop measures the expected factor this closely.
+const CPU_CLOSE=0.05,CPU_STEPS=3
+
+// Contract B's ranges: the round trip by 10 percent or 10 ms, a rate by 10 percent,
+// the CPU factor by 15 percent.
+function inRange(name,expected,measured){
+  const off=Math.abs(measured-expected)
+  return name==='rttMs'?off<=Math.max(expected*0.1,10):off<=expected*(name==='cpu'?0.15:0.1)
+}
+// The middle of the values: of two, their mean.
+function middle(values){
+  const sorted=values.toSorted((a,b)=>a-b),half=sorted.length>>1
+  return sorted.length%2?sorted[half]:(sorted[half-1]+sorted[half])/2
+}
 
 // A child process of the stage: its messages carry an id, and the answer repeats it.
 async function child(file,args,track){
@@ -72,15 +90,18 @@ export async function openStage({surface,profile='none',notes=[],store='small',m
     if(profile!=='none') throw Error('desktop-web takes only the profile none')
     throw Error('not built yet')
   }
-  if(profile!=='none') throw Error('not built yet')
   if(seam.coordinator!==false) throw Error('the coordinator is not built yet')
   const track=seam.track??(()=>{})
-  const {viewport:[width,height],touch}=profiles[profile]
+  const {viewport:[width,height],touch,cpuSlowdown,...numbers}=profiles[profile]
   let dir,portal,link,browser,closing
+  // The link bytes of the stage's own probes. They are no traffic of the page.
+  const probed={bytesUp:0,bytesDown:0}
   const counts=async()=>{
-    const [{page,peers,hosts,outgoing},{opened,bytesUp,bytesDown,peers:accepted}]=await Promise.all([portal.ask('counts'),link.ask('counts')])
-    return {page:{requests:page.requests,refused:page.refused,signInReads:page.signInReads,bytesUp,bytesDown},
-      connections:{portal:{peers,hosts,outgoing},link:{peers:accepted,opened}}}
+    const [{page,peers,hosts,outgoing,listening},{opened,bytesUp,bytesDown,peers:accepted,targets,listening:front}]=
+      await Promise.all([portal.ask('counts'),link.ask('counts')])
+    return {page:{requests:page.requests,refused:page.refused,signInReads:page.signInReads,
+      bytesUp:bytesUp-probed.bytesUp,bytesDown:bytesDown-probed.bytesDown},
+      connections:{portal:{peers,hosts,outgoing,listening},link:{peers:accepted,opened,targets,listening:front}}}
   }
   const report=async()=>track('fact',{name:'connections',value:(await counts()).connections})
   // Everything the stage started ends here, also after a failure half-way.
@@ -104,8 +125,13 @@ export async function openStage({surface,profile='none',notes=[],store='small',m
       ...(seam.netLog?['--log-net-log='+seam.netLog]:[])]})
     const system=await browser.newBrowserCDPSession()
     const {processInfo}=await system.send('SystemInfo.getProcessInfo')
-    track('pid',processInfo.find(info=>info.type==='browser').id)
+    const browserPid=processInfo.find(info=>info.type==='browser').id
+    track('pid',browserPid)
     await system.detach()
+    // Both builds share one version, so the stage also says which program runs:
+    // the last part of its path, never the path.
+    track('fact',{name:'browser',value:{program:basename(
+      execFileSync('ps',['-o','command=','-p',String(browserPid)],{encoding:'utf8',timeout:ANSWER_MS}).split(' --')[0].trim())}})
     const context=await browser.newContext({viewport:{width,height},hasTouch:touch})
     // Page time of the first task after the next animation frame.
     await context.addInitScript(()=>{
@@ -130,6 +156,119 @@ export async function openStage({surface,profile='none',notes=[],store='small',m
     await page.waitForSelector('#connect:not([hidden])')
     await page.waitForFunction(owner=>document.getElementById('account-name').textContent===owner,owner)
     await report()
+
+    // Slowing starts here, so page loading is in no number.
+    const control={rttMs:{expected:numbers.rttMs,before:null,after:null},downKbps:{expected:numbers.downKbps,before:null,after:null},
+      upKbps:{expected:numbers.upKbps,before:null,after:null},cpu:{expected:cpuSlowdown,asked:null,before:null,after:null}}
+    await link.ask('set',{profile:seam.link??numbers})
+    const cdp=await context.newCDPSession(page)
+    const rate=rate=>cdp.send('Emulation.setCPUThrottlingRate',{rate})
+    // One request on a warm connection: its time from the browser's own stamps, which
+    // a slowed CPU does not move, and its bytes as the link counted them meanwhile.
+    async function probe(path,pad){
+      for(let tries=0;tries<6;tries++){
+        const before=await link.ask('counts')
+        const timing=await page.evaluate(async({path,pad})=>{
+          const url=new URL(path,location.href).href
+          const entry=new Promise(resolve=>{
+            const observer=new PerformanceObserver(list=>{
+              const found=list.getEntriesByName(url).at(-1)
+              if(!found) return
+              observer.disconnect()
+              resolve(found)
+            })
+            observer.observe({type:'resource'})
+          })
+          const response=await fetch(path,{cache:'no-store',headers:{'X-Baseline-Probe':'1',...(pad?{'X-Baseline-Pad':'x'.repeat(pad)}:{})}})
+          await response.arrayBuffer()
+          const {requestStart,responseEnd,connectStart,connectEnd}=await entry
+          return {status:response.status,ms:responseEnd-requestStart,fresh:connectEnd>connectStart}
+        },{path,pad})
+        const after=await link.ask('counts')
+        const bytesUp=after.bytesUp-before.bytesUp,bytesDown=after.bytesDown-before.bytesDown
+        probed.bytesUp+=bytesUp
+        probed.bytesDown+=bytesDown
+        if(timing.status!==200) throw Error('the portal answered a probe of '+path+' with '+timing.status)
+        // A new connection is charged a round trip of its own. The probe must be warm.
+        if(!timing.fresh) return {ms:timing.ms,bytesUp,bytesDown}
+      }
+      throw Error('no probe of '+path+' found a warm connection')
+    }
+    // The link never releases early, and a busy machine only adds time. So of
+    // several probes the quickest is the one that shows the link.
+    async function probes(count,path,pad){
+      const all=[]
+      for(let i=0;i<count;i++) all.push(await probe(path,pad))
+      return all.reduce((least,one)=>one.ms<least.ms?one:least)
+    }
+    // From measured times and counted bytes alone. No expected number goes in,
+    // except that a rate with no cap expected is not measured.
+    async function measureLink(){
+      const small=await probes(5,SMALL),result={rttMs:small.ms,downKbps:null,upKbps:null},behind={small}
+      if(numbers.downKbps){
+        const down=behind.down=await probes(3,LARGE)
+        result.downKbps=(down.bytesDown-small.bytesDown)*8/(down.ms-small.ms)
+        result.rttMs-=small.bytesDown*8/result.downKbps
+      }
+      if(numbers.upKbps){
+        const up=behind.up=await probes(4,SMALL,PAD)
+        result.upKbps=(up.bytesUp-small.bytesUp)*8/(up.ms-small.ms)
+        result.rttMs-=small.bytesUp*8/result.upKbps
+      }
+      return {result,behind}
+    }
+    // Blocks of a fixed busy loop per millisecond, after a warm-up.
+    const speed=ms=>page.evaluate(ms=>{
+      const block=()=>{
+        let x=1
+        for(let i=0;i<20000;i++) x=(x*31+i)%1000003
+        return x
+      }
+      for(const end=performance.now()+60;performance.now()<end;) block()
+      const start=performance.now()
+      let blocks=0
+      while(performance.now()-start<ms){
+        block()
+        blocks++
+      }
+      return blocks/(performance.now()-start)
+    },ms)
+    // The loop unslowed, slowed and unslowed again. The slowed rate is put back at the end.
+    async function factor(asked){
+      const all=[]
+      for(let i=0;i<CPU_SAMPLES;i++){
+        await rate(1)
+        const first=await speed(250)
+        await rate(asked)
+        const slow=await speed(500)
+        await rate(1)
+        const second=await speed(250)
+        all.push((first+second)/2/slow)
+      }
+      await rate(asked)
+      return {asked,measured:middle(all),samples:all}
+    }
+    // The profile's number is what the page must measure, not what the browser is asked for.
+    async function calibrate(){
+      const steps=[]
+      steps.push(await factor(seam.cpuRate??cpuSlowdown))
+      for(let step=0;seam.cpuRate===undefined && step<CPU_STEPS && Math.abs(steps.at(-1).measured/cpuSlowdown-1)>CPU_CLOSE;step++)
+        steps.push(await factor(steps.at(-1).asked*cpuSlowdown/steps.at(-1).measured))
+      control.cpu.asked=steps.at(-1).asked
+      return steps
+    }
+    async function measure(when,steps){
+      steps??=cpuSlowdown>1?[await factor(control.cpu.asked)]:null
+      if(steps) control.cpu[when]=steps.at(-1).measured
+      const {result,behind}=await measureLink()
+      for(const key of ['rttMs','downKbps','upKbps']) control[key][when]=result[key]
+      track('fact',{name:'control',value:{when,cpu:steps,link:behind}})
+      const off=Object.entries(control).filter(([key,entry])=>entry[when]!==null && !inRange(key,entry.expected,entry[when]))
+      if(off.length) throw Error(off.map(([key,entry])=>
+        'control '+key+' is out of range: expected '+entry.expected+', measured '+Math.round(entry[when]*100)/100).join('; '))
+    }
+    await measure('before',cpuSlowdown>1?await calibrate():null)
+
     let last={requests:0,refused:0,signInReads:0,bytesUp:0,bytesDown:0}
     return {
       page,
@@ -142,6 +281,12 @@ export async function openStage({surface,profile='none',notes=[],store='small',m
         last=now
         return {page:Object.fromEntries(Object.keys(now).map(key=>[key,now[key]-before[key]])),
           coordinator:{requests:0,refused:0,transcriptWrites:0,stateWrites:0}}
+      },
+      control,
+      // Measures again at the rate openStage settled on. It never calibrates again.
+      async checkControl(){
+        await measure('after')
+        return control
       },
       close
     }
