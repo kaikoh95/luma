@@ -81,7 +81,7 @@ export const errorCode=e=>typeof e?.code==='string' && /^[a-z][a-z0-9_]{0,39}$/.
 export const coded=(status,code)=>Object.assign(new Problem(status,code),{code})
 // The door of the engine refuses with a plain error that has a status.
 export const doorProblem=e=>!(e instanceof Problem) && Number.isInteger(e?.status)?coded(e.status,e.code):e
-const typed=['engine','state','pair','clipboard','ask','sessions','agent','resources','shares','placement','unpair','destinations','goals','schedules','resolve','assist']
+const typed=['state','pair','clipboard','ask','sessions','agent','resources','shares','placement','unpair','destinations','goals','schedules','resolve','assist']
 export async function cloudExchange(peer,path,body,send=service){
   const job=/^jobs\/([0-9a-f-]{36})\/resolve$/.exec(path)
   const op=job?'resolve':path
@@ -97,7 +97,7 @@ export async function cloudExchange(peer,path,body,send=service){
     const res=await send({op:clipFile?'clipFile':screen?'screen':longChat?'chatMessage':'send',pin,box})
     const message=unseal(res.box,key,pin,'response')
     requireThat(message.request===request && Number.isInteger(message.status) && message.data && typeof message.data==='object',502,'Unexpected response.')
-    if(message.status!==200) throw new Problem(message.status,String(message.data.error||'Request rejected.').slice(0,360))
+    if(message.status!==200) throw Object.assign(new Problem(message.status,String(message.data.error||'Request rejected.').slice(0,360)),errorCode(message.data))
     return message.data
   }catch(e){
     if(e instanceof Problem) throw e
@@ -504,6 +504,7 @@ export class CloudTasks {
       if(msg.op==='engine' && peer){
         if(!this.engine) throw coded(404,'engine_off')
         if(!this.engineOwner(peer.id)) throw coded(403,'not_owner')
+        if(!msg.data || typeof msg.data!=='object' || Array.isArray(msg.data)) throw coded(400,'invalid_input')
         traits=this.engine.door.traits(msg.data)
         // A body has the usual limit, that of a chat message where it is long, and that of a note's piece for a file.
         const most=traits.long==='file'?550000:traits.long?chatRequestBytes:16384
