@@ -111,6 +111,7 @@ const bodies = {
     target, input:id, separateFrom:free, admission},
   'step.opened':{...words('index action title required'), ...maybe('machine provider inputRevision')},
   'call.intended':{...words('call purpose transportBytes attempt'), caps:shape(words('calls outputBytes wallMs')),
+    restrictedTo:(value,at)=>value==='none' ? null : list(id)(value,at),
     route:shape({...words('connection provider type model host revision'), ...maybe('effort')}), parts:mapOf(val)},
   'call.settled':{...words('call outcome kept partial'), usage:shape(usageFields), reply:nullable(id)},
   'draft.staged':{...words('draft patchDigest expires'), ...maybe('base'), target, patch:id, author},
@@ -231,7 +232,7 @@ function applyEntry (state, entry, group) {
       state.runs.set(runId, {id:runId, operation:op, chat:entry.chat, turn:entry.turn, kind:entry.kind, parent:entry.parent,
         contract:entry.contract, registry:entry.registry, asked:entry.asked, deadline:entry.deadline,
         automation:entry.automation, draftedBy:entry.draftedBy, requester, workspace:entry.workspace, account:entry.account,
-        epoch:entry.epoch, at, state:'running', reason:null, paused:false, pausedBy:null, stop:null, confirmed:null,
+        epoch:entry.epoch, at, openedSeq:entry.seq, state:'running', reason:null, restrictedTo:'none', paused:false, pausedBy:null, stop:null, confirmed:null,
         operations:[], calls:[], launches:[], handoffs:[], steers:[], seq:entry.seq})
       break
     case 'operation.reserved': {
@@ -246,13 +247,18 @@ function applyEntry (state, entry, group) {
     case 'step.opened': {
       const read=group.find(other=>other.type==='read' && other.run===runId && other.step===entry.index)
       const reservedHere=[...state.operations.values()].filter(o=>o.run===runId && o.step===entry.index).sort((a,b)=>b.order-a.order)[0]
-      state.steps.set(stepKey(runId, entry.index), {...newStep(), ...bodyOf(entry), run:runId, at,
+      state.steps.set(stepKey(runId, entry.index), {...newStep(), ...bodyOf(entry), run:runId, at, seq:entry.seq,
         operation:reservedHere?.operation??op, state:read ? read.receipt.outcome : 'running'})
       break
     }
     case 'call.intended': {
       state.calls.set(entry.call, {...bodyOf(entry), run:runId, step, operation:op, at, seq:entry.seq, settled:null})
-      run?.calls.push(entry.call)
+      if(run){
+        run.calls.push(entry.call)
+        // Each call narrows it: what one of them may not reach, the run may not.
+        if(entry.restrictedTo!=='none') run.restrictedTo=run.restrictedTo==='none' ? [...entry.restrictedTo]
+          : run.restrictedTo.filter(machine=>entry.restrictedTo.includes(machine))
+      }
       const row=stepRow()
       if(row) row.attempt=entry.attempt
       break
@@ -274,7 +280,7 @@ function applyEntry (state, entry, group) {
       state.handoffs.set(entry.handoff, {id:entry.handoff, class:entry.class, run:runId, step, operation:op,
         reason:entry.reason, target:entry.target, expires:entry.expires, control:entry.control, digest:entry.digest,
         card:entry.card, pinned:entry.pinned, candidates:entry.candidates, decline:entry.decline, prompt:entry.prompt,
-        private:entry.private, answerers:entry.answerers, state:'open', by:null, at, answeredAt:null, decision:null,
+        private:entry.private, answerers:entry.answerers, state:'open', by:null, at, seq:entry.seq, answeredAt:null, decision:null,
         surface:null, proofClass:null, choice:null, text:null, requester, answeredSeq:null})
       run?.handoffs.push(entry.handoff)
       break
@@ -334,7 +340,7 @@ function applyEntry (state, entry, group) {
     case 'stop.asked': if(run) run.stop??={by:entry.by, at}; break
     case 'stop.confirmed': if(run) run.confirmed??={by:entry.by, at}; break
     case 'steered':
-      run?.steers.push({text:entry.text, applied:entry.applied, at})
+      run?.steers.push({text:entry.text, applied:entry.applied, at, seq:entry.seq})
       if(run) state.chats.set(run.chat, entry.seq)
       break
     case 'activity': state.activity.push({seq:entry.seq, at, kind:entry.kind, run:runId, row:entry.row}); break
@@ -465,7 +471,7 @@ function viewOf (now) {
       index:step.index, action:step.action, title:step.title, required:step.required, machine:step.machine,
       provider:step.provider, inputRevision:step.inputRevision, operation:step.operation, state:step.state,
       reason:step.reason, approval:step.approval, attempt:step.attempt,
-      receipt:state().receipts.get(step.receipt)??null, data:step.data, at:step.at}))),
+      receipt:state().receipts.get(step.receipt)??null, data:step.data, at:step.at, seq:step.seq}))),
     operation:op=>{ const row=state().operations.get(op); return row ? operationForm(row) : null },
     openByDigest:(actor, digest)=>operationsWhere(row=>row.digest===digest && actorKey(row.requester)===actor
       && (['waiting','running','unknown'].includes(standing(row)) || !state().delivered.has(row.operation))),
@@ -477,13 +483,13 @@ function viewOf (now) {
     intents:op=>copy(state().effects.concat([...state().calls.values()].map(call=>({
       type:'call.intended', at:call.at, operation:call.operation, settled:call.settled!==null, seq:call.seq,
       body:{call:call.call, purpose:call.purpose, route:call.route, parts:call.parts, transportBytes:call.transportBytes,
-        caps:call.caps, attempt:call.attempt}})))
+        restrictedTo:call.restrictedTo, caps:call.caps, attempt:call.attempt}})))
       .filter(intent=>intent.operation===op).sort((a,b)=>a.seq-b.seq)
       .map(({type, at, body, settled})=>({type, at, body, settled}))),
     call:key=>{
       const row=state().calls.get(key)
       if(!row) return null
-      const {seq, ...fields}=row
+      const {restrictedTo, ...fields}=row
       return copy(fields)
     },
     launch:key=>copy(state().launches.get(key)),
