@@ -45,8 +45,9 @@ function openGate(surfaces,connect){
     upstream.once('error',refuse);
     upstream.once('connect',()=>{
       upstream.off('error',refuse);
-      // After a clean end the pipe ends the client once its bytes are written. A destroy would throw them away.
-      upstream.on('close',failed=>{if(failed)client.destroy()});
+      // After a clean end the pipe ends the client once its bytes are written. A destroy would throw them away. The pipe
+      // has let go of the client by then, so it is read on, or its end is never seen and its socket stays.
+      upstream.on('close',failed=>{if(failed)client.destroy();else client.resume()});
       client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
       upstream.write(head);
       upstream.pipe(client).pipe(upstream);
