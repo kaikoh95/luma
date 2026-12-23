@@ -57,11 +57,14 @@ const DURABLE=['store','record','tombstones','fence','authority','continuity','t
   .map(name=>'hub/engine-'+name+'.js')
 // Reserved for step 5: nothing reaches it before.
 const CARRIED=['hub/connector-carried.js']
+// The files of the connection's door in part 5b. Nothing reaches one before hub/connector-door.js is there.
+const DOOR=['route','socket','peer','challenge','proof','gates','gate-results','rows','watch','setup','door']
+  .map(name=>'hub/connector-'+name+'.js')
 
 // The files that are owed and not reached. Once one of the six is reached, all six are owed.
 function missing(files,reached){
   const owed=SIX.some(file=>reached.has(file))?[...new Set([...files,...SIX])]:files.filter(file=>!SIX.includes(file))
-  return owed.filter(file=>!reached.has(file) && !DURABLE.includes(file) && !CARRIED.includes(file))
+  return owed.filter(file=>!reached.has(file) && !DURABLE.includes(file) && !CARRIED.includes(file) && !DOOR.includes(file))
 }
 
 test('no stand-in is loaded, and the world\'s parts are the parts of hub/engine-parts.js',async()=>{

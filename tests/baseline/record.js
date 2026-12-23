@@ -439,8 +439,8 @@ const requiredCells=[
     fixture:['note-1k','note-133k','note-266k'],surface:pages,profile:['none'],overlap:['none','any']},{p95:true}),
   ...ask({measure:['key-to-paint-ms'],case:['typing-middle'],fixture:twoNotes,surface:portal,profile:['slow-mobile']},
     {p95:true}),
-  ...ask({measure:['key-to-paint-ms'],case:['typing-in-save'],fixture:['note-266k'],surface:portal,profile:['constrained']},
-    {p95:true}),
+  ...ask({measure:['key-to-paint-ms'],case:['typing-in-save'],fixture:['note-266k'],surface:portal,profile:['constrained'],
+    overlap:['save']},{p95:true}),
   // 6
   ...ask({measure:saved,case:bothSaves,fixture:twoNotes,surface:pages,profile:['none']}),
   ...ask({measure:['save-wait-ms'],case:['save-auto'],fixture:twoNotes,surface:pages,profile:['none']}),
