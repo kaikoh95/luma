@@ -590,10 +590,10 @@ const agent=(id,extra={})=>person({kind:'connection',id,grant:1,origin:{connecti
 
 const confirmed={passport:true,owner:true}
 
-function world(){
+function world({machineId}={}){
   const stand=doubles({lib:{contract,identity,operations,registry:actions}})
   const {clock,random,authority}=stand.ports
-  const access=createAccess({clock,random,registry,authority,bridge:stand.parts.bridge})
+  const access=createAccess({clock,random,registry,authority,bridge:stand.parts.bridge,machineId})
   const journal=openJournal({store:createStore({clock}),clock,moves:contract.moves,
     versions:[contract.contractVersion,contract.contractVersion-1]})
   const {view}=journal
@@ -1042,6 +1042,27 @@ test('while a restore hold stands, a resume by owner, declines or connection is 
   assert.deepEqual(holds(w,'conn_a'),['pause:connection','pause:declines','pause:owner'])
   assert.deepEqual(state(w,'conn_a'),{state:'paused',code:'paused'})
   await w.journal.close()
+})
+
+test('a regrant of a local connection on another machine sets its device to that machine, and a paired connection keeps its device', async () => {
+  const w=world({machineId:coordinator})
+  await w.make('conn_local','atlas',{device:s1})
+  await w.make('conn_paired','basil',{door:'paired',device:phone})
+  for(const id of ['conn_local','conn_paired'])
+    assert.equal((await w.change({op:'regrant',id,confirmed})).ok,true)
+  assert.equal(w.view.connection('conn_local').device,coordinator)
+  assert.equal(w.view.connection('conn_paired').device,phone)
+  // A record that the caller hands in does not say where the grant is made.
+  await w.change({op:'regrant',id:'conn_local',record:record('conn_local','atlas',{device:s1}),confirmed})
+  assert.equal(w.view.connection('conn_local').device,coordinator)
+  await w.journal.close()
+
+  // An access that was made without a machine keeps the device.
+  const older=world()
+  await older.make('conn_local','atlas',{device:s1})
+  assert.equal((await older.change({op:'regrant',id:'conn_local',confirmed})).ok,true)
+  assert.equal(older.view.connection('conn_local').device,s1)
+  await older.journal.close()
 })
 
 test('one pass of the grant steps lifts an idle and a restored hold together, and never the owner\'s pause', async () => {
