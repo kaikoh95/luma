@@ -105,7 +105,7 @@ function json(data,limit=16384) {
 }
 
 // A sealed record holds sealed in place of token: nonce, ciphertext and tag.
-const bound=({id,host})=>Buffer.from(JSON.stringify(['luma.link.v1',id,host]))
+const bound=({id,host,port,pin})=>Buffer.from(JSON.stringify(['luma.link.v1',id,host,port,pin]))
 function sealRecord({token,...fields},key){
   const nonce=randomBytes(12)
   const cipher=createCipheriv('aes-256-gcm',key,nonce)
@@ -209,6 +209,9 @@ export class MacLink {
   async pair(link,name,catalog,capabilities,platform='macos',profile={}){
     const {peer,code}=invitation(link)
     requireThat(!this.connected && !this.#pairing,409,'Disconnect the coordinator before pairing again.')
+    // Refused before anything is sent: once seal() has run, a token is never stored in clear.
+    if(!this.#key && existsSync(this.#marker))
+      throw Object.assign(new Problem(409,'The key for this link is unavailable, so it cannot pair.'),{code:'no_key'})
     requireThat(typeof name==='string' && name.trim() && name.length<=60 && !/\p{C}/u.test(name),400,'Choose a device name of up to 60 characters.')
     requireThat(Array.isArray(capabilities),400,'Select supported actions.')
     const list=items=>Array.isArray(items)?items.filter(item=>typeof item==='string' && item.length<=100):[]

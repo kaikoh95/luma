@@ -194,7 +194,10 @@ function emptyState () {
     runs:new Map(), operations:new Map(), steps:new Map(), calls:new Map(), launches:new Map(), drafts:new Map(),
     handoffs:new Map(), effects:[], reservations:new Map(), receipts:new Map(), runReceipts:new Map(),
     delivered:new Set(), declines:[], connections:new Map(), settings:new Map(), learned:new Set(),
-    chats:new Map(), activity:[] }
+    chats:new Map(), activity:[],
+    // Indexes, so that a read about one run or one operation does not walk the past of all the others.
+    entriesOf:new Map(), newestAt:new Map(), stepsOf:new Map(), childrenOf:new Map(), effectsOf:new Map(), callsOf:new Map(),
+    openReservations:new Map() }
 }
 
 function applyChanges (state, changes) {
@@ -204,6 +207,10 @@ function applyChanges (state, changes) {
   }
 }
 
+const under = (index, key, make) => {
+  if(!index.has(key)) index.set(key, make())
+  return index.get(key)
+}
 const stepKey = (run, index) => run+'/'+index
 const newStep = () => ({operation:null, state:'running', reason:null, approval:null, attempt:1, receipt:null, data:null})
 
@@ -211,6 +218,9 @@ const newStep = () => ({operation:null, state:'running', reason:null, approval:n
 function applyEntry (state, entry, group) {
   const {type, run:runId, step, operation:op, at, requester}=entry
   state.entries.push(entry)
+  // An entry of no run is kept under null: after(null, seq) reads those.
+  under(state.entriesOf, runId, ()=>[]).push(entry)
+  state.newestAt.set(runId, Math.max(at, state.newestAt.get(runId)??at))
   state.seq=entry.seq
   state.epoch=entry.epoch
   const run=state.runs.get(runId)
@@ -234,6 +244,7 @@ function applyEntry (state, entry, group) {
         automation:entry.automation, draftedBy:entry.draftedBy, requester, workspace:entry.workspace, account:entry.account,
         epoch:entry.epoch, at, openedSeq:entry.seq, state:'running', reason:null, restrictedTo:'none', paused:false, pausedBy:null, stop:null, confirmed:null,
         operations:[], calls:[], launches:[], handoffs:[], steers:[], seq:entry.seq})
+      if(entry.kind==='child') under(state.childrenOf, entry.parent, ()=>[]).push(runId)
       break
     case 'operation.reserved': {
       const earlier=state.operations.get(op)
@@ -246,13 +257,17 @@ function applyEntry (state, entry, group) {
     }
     case 'step.opened': {
       const read=group.find(other=>other.type==='read' && other.run===runId && other.step===entry.index)
-      const reservedHere=[...state.operations.values()].filter(o=>o.run===runId && o.step===entry.index).sort((a,b)=>b.order-a.order)[0]
-      state.steps.set(stepKey(runId, entry.index), {...newStep(), ...bodyOf(entry), run:runId, at, seq:entry.seq,
-        operation:reservedHere?.operation??op, state:read ? read.receipt.outcome : 'running'})
+      const reservedHere=(run?.operations??[]).map(key=>state.operations.get(key))
+        .filter(o=>o.run===runId && o.step===entry.index).sort((a,b)=>b.order-a.order)[0]
+      const opened={...newStep(), ...bodyOf(entry), run:runId, at, seq:entry.seq,
+        operation:reservedHere?.operation??op, state:read ? read.receipt.outcome : 'running'}
+      state.steps.set(stepKey(runId, entry.index), opened)
+      under(state.stepsOf, runId, ()=>new Map()).set(entry.index, opened)
       break
     }
     case 'call.intended': {
       state.calls.set(entry.call, {...bodyOf(entry), run:runId, step, operation:op, at, seq:entry.seq, settled:null})
+      under(state.callsOf, op, ()=>new Set()).add(entry.call)
       if(run){
         run.calls.push(entry.call)
         // Each call narrows it: what one of them may not reach, the run may not.
@@ -298,9 +313,12 @@ function applyEntry (state, entry, group) {
       if(handoff) handoff.state=entry.how==='stopped' ? 'withdrawn' : entry.how
       break
     }
-    case 'effect.intended':
-      state.effects.push({type, at, seq:entry.seq, operation:op, body:bodyOf(entry), settled:false})
+    case 'effect.intended': {
+      const intent={type, at, seq:entry.seq, operation:op, body:bodyOf(entry), settled:false}
+      state.effects.push(intent)
+      under(state.effectsOf, op, ()=>[]).push(intent)
       break
+    }
     case 'effect.settled': {
       const intent=state.effects.find(e=>e.type==='effect.intended' && e.body.receiptId===entry.receipt.id)
       if(intent) intent.settled=true
@@ -311,7 +329,9 @@ function applyEntry (state, entry, group) {
       const key=entry.launch.operation
       state.launches.set(key, {launch:entry.launch, run:runId, step, operation:op, at, seq:entry.seq, attempt:entry.attempt,
         label:entry.label, settled:null, withdrawn:null})
-      state.effects.push({type, at, seq:entry.seq, operation:op, body:bodyOf(entry), settled:false})
+      const intent={type, at, seq:entry.seq, operation:op, body:bodyOf(entry), settled:false}
+      state.effects.push(intent)
+      under(state.effectsOf, op, ()=>[]).push(intent)
       run?.launches.push(key)
       const row=stepRow()
       if(row) row.attempt=entry.attempt
@@ -351,12 +371,16 @@ function applyEntry (state, entry, group) {
       if(row){ row.state=entry.to; row.reason=entry.reason }
       break
     }
-    case 'limit.reserved':
-      state.reservations.set(entry.reservation, {...bodyOf(entry), run:runId, step, operation:op, at, settled:null})
+    case 'limit.reserved': {
+      const reservation={...bodyOf(entry), run:runId, step, operation:op, at, settled:null}
+      state.reservations.set(entry.reservation, reservation)
+      state.openReservations.set(entry.reservation, reservation)
       break
+    }
     case 'limit.settled': {
       const reservation=state.reservations.get(entry.reservation)
       if(reservation) reservation.settled={at, used:entry.used}
+      state.openReservations.delete(entry.reservation)
       break
     }
     case 'read': {
@@ -443,7 +467,7 @@ function viewOf (now) {
       try { card=JSON.parse(text) } catch {}
       for(const address of card?.addresses??[]) if(!addresses.includes(address)) addresses.push(address)
     }
-    const children=[...state().runs.values()].filter(other=>other.kind==='child' && other.parent===id_).map(other=>other.id)
+    const children=state().childrenOf.get(id_)??[]
     return copy({...run, learn:!state().learned.has(id_), addresses, children})
   }
   const handoffForm = row => {
@@ -451,7 +475,7 @@ function viewOf (now) {
     const {requester, answeredSeq, ...fields}=row
     return copy(fields)
   }
-  const openReservations = () => [...state().reservations.entries()].filter(([,r])=>!r.settled)
+  const openReservations = () => [...state().openReservations]
   // By the actor that the reservation names: the head of a press's entries says nothing about who is counted.
   const keyed = ({actor, run}, key) => {
     if(key===null) return actor.startsWith('connection:')
@@ -467,7 +491,7 @@ function viewOf (now) {
     text:key=>copy(state().tables.texts.get(key)),
     run:runForm,
     runByOperation:op=>runForm(state().operations.get(op)?.run),
-    steps:run=>copy([...state().steps.values()].filter(step=>step.run===run).sort((a,b)=>a.index-b.index).map(step=>({
+    steps:run=>copy([...state().stepsOf.get(run)?.values()??[]].sort((a,b)=>a.index-b.index).map(step=>({
       index:step.index, action:step.action, title:step.title, required:step.required, machine:step.machine,
       provider:step.provider, inputRevision:step.inputRevision, operation:step.operation, state:step.state,
       reason:step.reason, approval:step.approval, attempt:step.attempt,
@@ -479,8 +503,8 @@ function viewOf (now) {
     saves:draft=>operationsWhere(row=>row.action==='notes.save' && row.target.id===draft),
     recent:(actor, since)=>operationsWhere(row=>(actor===null || actorKey(row.requester)===actor)
       && (['waiting','running'].includes(standing(row))
-        || (since!==null && state().entries.some(entry=>entry.run===row.run && entry.at>=since)))),
-    intents:op=>copy(state().effects.concat([...state().calls.values()].map(call=>({
+        || (since!==null && state().newestAt.get(row.run)>=since))),
+    intents:op=>copy((state().effectsOf.get(op)??[]).concat([...state().callsOf.get(op)??[]].map(key=>state().calls.get(key)).map(call=>({
       type:'call.intended', at:call.at, operation:call.operation, settled:call.settled!==null, seq:call.seq,
       body:{call:call.call, purpose:call.purpose, route:call.route, parts:call.parts, transportBytes:call.transportBytes,
         restrictedTo:call.restrictedTo, caps:call.caps, attempt:call.attempt}})))
@@ -607,7 +631,9 @@ export function openJournal ({store, clock, moves, versions}) {
     const lane=lanes.find(name=>queues[name].length)
     if(!lane) return
     const job=queues[lane].shift()
-    busy=run(job).then(job.resolve, job.reject).then(()=>{ busy=null; pump() })
+    // One turn of the event loop between two jobs. An unflushed append comes back in a microtask, so a queue of
+    // reads would otherwise run back to back, and what arrives meanwhile could not reach its lane.
+    busy=run(job).then(job.resolve, job.reject).then(()=>new Promise(setImmediate)).then(()=>{ busy=null; pump() })
   }
 
   return Object.freeze({
@@ -621,7 +647,7 @@ export function openJournal ({store, clock, moves, versions}) {
         queueMicrotask(pump)
       })
     },
-    after:(runId, seq)=>structuredClone(state.entries.filter(entry=>entry.run===runId && entry.seq>seq)),
+    after:(runId, seq)=>structuredClone((state.entriesOf.get(runId)??[]).filter(entry=>entry.seq>seq)),
     changed (runId, signal) {
       if(dead) return Promise.reject(dead)
       if(signal?.aborted) return Promise.reject(signal.reason)
