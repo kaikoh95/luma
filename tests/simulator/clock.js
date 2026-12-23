@@ -27,6 +27,7 @@ export function clock({at}){
       const timer=add(ms,fn,ms)
       return ()=>timers.delete(timer)
     },
+    // It waits for what an every callback returns, so a callback must not sleep on this clock.
     async advance(ms){
       const end=now+ms
       await settled()

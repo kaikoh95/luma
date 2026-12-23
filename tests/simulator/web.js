@@ -71,7 +71,7 @@ export function web(pages,{clock}={}){
 export const presence=(set={})=>({
   check(channel){
     const ok=Boolean(channel.proof) && set[channel.via]!==false
-    return {ok,proofClass:ok?channel.proof:'none'}
+    return {ok,proofClass:channel.proof||'none'}
   }
 })
 

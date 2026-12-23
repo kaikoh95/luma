@@ -36,7 +36,8 @@ export function models(script,{clock,schedule}={}){
     const events=(line.deltas??[]).map(text=>({type:'delta',text}))
     if(lost) events.push({type:'lost'})
     else{
-      events.push({type:'usage',...line.usage})
+      // a refusal with no usage reported is the one that is tried again (Contract E, RETRY)
+      if(line.usage) events.push({type:'usage',...line.usage})
       if(line.answer==='refused') events.push({type:'refused',code:line.code??'limit_reached',retryAfter:line.retryAfter})
       else events.push(line.answer==='invalid'?{...whole(line),text:''}:whole(line))
     }

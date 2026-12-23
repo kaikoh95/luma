@@ -9,6 +9,7 @@ export function machines(list,{clock,schedule,executor:createExecutor,limits,epo
   // nth of a script line counts over all machines: effects by action, provider starts together.
   const effectNth=new Map()
   let startNth=0
+  const unscripted=[]
   const total={effects:0,launches:0,prompts:0,stops:0}, byOperation=new Map()
   const count=(what,operation)=>{
     if(!byOperation.has(operation)) byOperation.set(operation,{effects:0,launches:0,prompts:0,stops:0})
@@ -31,11 +32,18 @@ export function machines(list,{clock,schedule,executor:createExecutor,limits,epo
     count('launches',operation)
     const nth=++startNth
     const line=one.record.script.provider?.find(line=>line.for.nth===nth)
-    if(!line) throw new Error('no script line for provider start '+nth)
+    if(!line){
+      unscripted.push({operation,provider:launch.provider,nth})
+      throw new Error('no script line for provider start '+nth)
+    }
     // Ends the replay: the run ended, the process is gone, or a stop came between two prompts.
     const halt=new AbortController()
     const over=AbortSignal.any([signal,life.ended.signal,halt.signal])
-    let resume=null, asked=false, ended=false, ahead=line.events
+    let resume=null, asked=false, ended=false, ahead=line.events, release
+    const stopAsked=new Promise(resolve=>{
+      release=resolve
+      over.addEventListener('abort',resolve,{once:true})
+    })
     // A silent line confirms no stop by itself.
     const confirm=()=>{ if(asked && !ended && line.outcome!=='silent') say({type:'stopped'}).catch(()=>{}) }
     const say=async event=>{
@@ -48,6 +56,8 @@ export function machines(list,{clock,schedule,executor:createExecutor,limits,epo
       await null
       for(const [at,{afterMs,...event}] of line.events.entries()){
         ahead=line.events.slice(at)
+        // A confirmation is never said before stop(), and afterMs then counts from the stop.
+        if(event.type==='stopped') await stopAsked
         await wait(afterMs,over)
         if(over.aborted) return
         if(event.type==='tool'){
@@ -72,13 +82,15 @@ export function machines(list,{clock,schedule,executor:createExecutor,limits,epo
       stop(){
         count('stops',operation)
         asked=true
+        release()
         // At a prompt the replay goes on with the next event, and a scripted confirmation still comes.
         if(resume) return resume()
         if(ahead.some(event=>event.type==='stopped')) return
         halt.abort()
         confirm()
       },
-      answer(){ resume?.() }
+      // A decline is followed by the driver's stop, and the replay waits for that.
+      answer({decision}){ if(decision!=='decline') resume?.() }
     }
   }
 
@@ -203,6 +215,7 @@ export function machines(list,{clock,schedule,executor:createExecutor,limits,epo
   return {
     link,
     catalogue,
+    unscripted:()=>structuredClone(unscripted),
     list:()=>[...fleet.values()].map(one=>one.record),
     add,
     remove(id){

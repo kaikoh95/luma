@@ -173,7 +173,7 @@ test('an unsafe address is refused before a fetch',async()=>{
   assert.deepEqual(proofs.check({via:'app',proof:'os-prompt'}),{ok:true,proofClass:'os-prompt'})
   assert.equal(proofs.check({via:'portal',proof:null}).ok,false)
   set.app=false
-  assert.equal(proofs.check({via:'app',proof:'os-prompt'}).ok,false)
+  assert.deepEqual(proofs.check({via:'app',proof:'os-prompt'}),{ok:false,proofClass:'os-prompt'})
   const fence=authority({epoch:7,revocations:[]})
   fence.raise()
   fence.revoke({id:'rev_1',connection:'conn_1',to:'ended',reason:'synthetic'})
@@ -339,4 +339,42 @@ test('a stop after a decline, or at a prompt, is still confirmed',async()=>{
   await time.advance(1000)
   assert.equal(await ended('op_b'),'ended')
   assert.equal(fleet.counts().stops,2)
+})
+
+test('after a decline nothing is played before the stop, and no stop is confirmed unasked',async()=>{
+  const prompt={type:'prompt',afterMs:100,prompt:'p1',text:'May it write?',choices:[],expires:start+60000}
+  const tool={type:'tool',afterMs:100,tool:'notes_draft',input:{}}
+  const calls=[]
+  const {time,send}=world([machine(1,{provider:[line(1,[prompt,tool,report]),
+    line(2,[prompt,{type:'stopped',afterMs:100}]),line(3,[progress,{type:'stopped',afterMs:100}])]})],
+    {bridgeCall:async()=>{ calls.push(1); return {state:'done'} }})
+  const seen=async operation=>{
+    const reply=await send(id(1),'poll',{operation,after:0})
+    return [reply.state,reply.events.map(event=>event.type)]
+  }
+  for(const [operation,expired] of [['op_a',false],['op_b',true]]){
+    await send(id(1),'launch',{launch:launchOf(operation,id(1),{bridge:'fd'}),capability:'made-up-capability'})
+    await time.advance(100)
+    await send(id(1),'answer',{operation,prompt:'p1',decision:'decline',choice:null,expired})
+    await time.advance(5000)
+    assert.deepEqual(await seen(operation),['running',['prompt']])
+  }
+  assert.equal(calls.length,0)
+  await send(id(1),'launch',{launch:launchOf('op_c',id(1))})
+  await time.advance(5000)
+  assert.deepEqual(await seen('op_c'),['running',['progress']])
+  await send(id(1),'stop',{operation:'op_c'})
+  await time.advance(100)
+  assert.deepEqual(await seen('op_c'),['ended',['progress','stopped']])
+})
+
+test('a refusal with no usage sends none, and a short script is told',async()=>{
+  const port=models([said(1,{answer:'refused',usage:null,retryAfter:1000})])
+  const events=await drain(port.call(call(1),new AbortController().signal))
+  assert.deepEqual(events.filter(event=>event.type!=='delta'),
+    [{type:'refused',code:'limit_reached',retryAfter:1000}])
+  const {fleet,send}=world([machine(1,{provider:[]})])
+  assert.deepEqual(fleet.unscripted(),[])
+  await send(id(1),'launch',{launch:launchOf('op_a',id(1))})
+  assert.deepEqual(fleet.unscripted(),[{operation:'op_a',provider:'claude',nth:1}])
 })
