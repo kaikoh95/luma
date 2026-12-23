@@ -1,7 +1,8 @@
 import {createHash, createHmac, randomBytes} from 'node:crypto'
 import {constants,mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {signedInSubject, workspaceSession, signInMethods, publicSupabase} from './auth.js'
+import {signedInSubject, workspaceSession, signInMethods, publicSupabase, handedOut} from './auth.js'
+import {createGrants, grantFields, validGrant, Refused} from './connector-grants.js'
 import {transcripts,storedTranscripts} from './history.js'
 import {supabaseAcl} from './acl.js'
 import {fitsNoteDocument} from '../../web/note-lines.js'
@@ -55,6 +56,7 @@ function stored(r){
     n===4 && r.unchanged===true && hash(r.baseHash)
 }
 function valid(body) {
+  if (typeof body?.op === 'string' && Object.hasOwn(grantFields, body.op)) return validGrant(body)
   if (!body || !Object.hasOwn(body, 'op') || typeof body.op !== 'string' || !Object.hasOwn(fields, body.op)) return false
   const conditional = ['transcript','saveTranscript'].includes(body.op) && Object.hasOwn(body,'baseHash')
   const names = conditional ? ['id','revision','baseHash',...(body.op==='saveTranscript'?['box']:[])] : fields[body.op]
@@ -317,8 +319,9 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
     requireThat(s && s.expires > Date.now() && (!acl || s.jwt),401)
     requireThat(req.headers['x-luma-binding'] === s.binding)
     const user = {account:proof('account',s.sub), session:proof('session',s.binding), expires:s.expires}
-    return {user,jwt:s.jwt,email:s.email,name:s.name,universeScope:s.universeScope}
+    return {user,jwt:s.jwt,email:s.email,name:s.name,universeScope:s.universeScope,signedInAt:s.signedInAt}
   }
+  const grants = createGrants({now:()=>Date.now(), limit, proof, routes, account, digest})
   async function remote(action) {
     try { return await action() }
     catch (error) { throw new Failure(error?.status === 401 ? 401 : 503) }
@@ -630,6 +633,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
     requireThat(universeCodes.get(challenge)===row && row.until>Date.now() &&
       routes.computer(row.machine)?.owner===row.owner)
     universeCodes.delete(challenge)
+    handedOut(auth.jwt)
     const keyEnvelope=await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['encrypt'])
     const iv=randomBytes(12)
     const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv,
@@ -670,6 +674,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
       return publicNotes.manage(op,proof('publicNote',owner+':'+b.note),b.text)
     }
     if(op==='provisionUniverse' || op==='authorizeUniverse') return enrollUniverse(req,b)
+    if(Object.hasOwn(grantFields,op)) return grants(req,b)
     if(['startDevice','verifyDevice','finishDevice','claimDevice','myComputers'].includes(op)){
       return signInDevice(req,b)
     }
@@ -853,7 +858,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
       if (!valid(req.body)) return reply(400)
       return reply(200, await run(req, res))
     } catch (error) {
-      return reply(error instanceof Failure ? error.status : 503)
+      return reply(error instanceof Failure || error instanceof Refused ? error.status : 503)
     }
   }
 }
