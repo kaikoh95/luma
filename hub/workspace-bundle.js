@@ -2,7 +2,7 @@
 // records and chunks/<file>/<index> hold boxes, and inventory is the sealed list of what has to be there.
 import {createDecipheriv,createHash,randomUUID} from 'node:crypto'
 import {readFileSync} from 'node:fs'
-import {mkdir,open,readFile,readdir,rename,rm} from 'node:fs/promises'
+import {lstat,mkdir,open,readFile,readdir,rename,rm} from 'node:fs/promises'
 import {dirname,join,resolve} from 'node:path'
 import {canonical,newKey,open as openBox,raw,seal,unwrap,wrap} from '../web/workspace-crypto.js'
 
@@ -46,6 +46,19 @@ async function flushed(path,data){
   try{ await handle.writeFile(data); await handle.sync() }
   finally{ await handle.close() }
 }
+// 'r+' because Windows does not flush a handle that may only read.
+async function flushAgain(path){
+  const handle=await open(path,'r+')
+  try{ await handle.sync() }
+  finally{ await handle.close() }
+}
+async function stands(path){
+  try{ await lstat(path); return true }
+  catch(error){
+    if(error.code==='ENOENT') return false
+    throw error
+  }
+}
 // A system that cannot flush a folder is passed over.
 async function flushFolder(path){
   let handle
@@ -71,6 +84,15 @@ function wholeness([file,size,digest,pieces,got]){
 
 export async function writeBundle({dir,head,rows,files,unresolved,key,recipients,inventory}){
   dir=resolve(dir)
+  if(await stands(dir)) throw Error('bundle_exists')
+  // All rows are judged before anything is written: two with one ID could not be read back.
+  const given=[],ids=new Set()
+  for await(const row of rows){
+    const id=JSON.stringify([row.table,row.id])
+    if(ids.has(id)) throw Error('invalid_input')
+    ids.add(id)
+    given.push(row)
+  }
   const part=dir+'.part'
   const bundle=head.bundle??randomUUID()
   const full={format,v:1,bundle,workspace:head.workspace,account:head.account,keyVersion:head.keyVersion,
@@ -81,7 +103,7 @@ export async function writeBundle({dir,head,rows,files,unresolved,key,recipients
   await mkdir(join(part,'chunks'),{recursive:true,mode:0o700})
 
   const counts={},listed=[],lines=[]
-  for await(const {table,id,revision,text} of rows){
+  for(const {table,id,revision,text} of given){
     const bytes=encoder.encode(text)
     counts[table]=(counts[table]??0)+1
     listed.push([table,id,revision,await raw(bytes)])
@@ -106,7 +128,9 @@ export async function writeBundle({dir,head,rows,files,unresolved,key,recipients
       const kept=bytes && sha(bytes)===got[index]
       if(!kept) bytes=await read(index)
       whole.add(bytes,index)
-      if(!kept){
+      // The try that wrote a kept piece may have been killed before its flush.
+      if(kept) await flushAgain(path)
+      else{
         const version=Buffer.alloc(4)
         version.writeUInt32BE(full.keyVersion)
         await flushed(path,Buffer.concat([version,await seal(key,places.piece(file,index),bytes)]))
@@ -127,7 +151,7 @@ export async function writeBundle({dir,head,rows,files,unresolved,key,recipients
   }
 
   const sealed={counts,rows:listed,files:carried,unresolved,epoch:inventory.epoch,machine:inventory.machine,
-    seq:inventory.seq}
+    seq:inventory.seq,purpose:full.purpose,madeAt:full.madeAt}
   await flushed(join(part,'records'),lines.join(''))
   await flushed(join(part,'inventory'),
     toText(await seal(key,places.inventory(bundle),encoder.encode(JSON.stringify(sealed)))))
@@ -182,7 +206,7 @@ export async function readBundle({dir,publicKey,privateKey}){
     if(error.message!=='box_refused') throw error
     throw damaged('inventory',head.bundle)
   }
-  if(head.epoch!==inventory.epoch) throw damaged('head',null)
+  for(const name of ['epoch','purpose','madeAt']) if(head[name]!==inventory[name]) throw damaged('head',null)
 
   const named=(table,id)=>JSON.stringify([table,id])
   const found=new Map()
