@@ -1,0 +1,1195 @@
+// The run owner (Contract O) over the real journal, operations and registry form. Every other part is the
+// stand-in of Contract D, and the gate's decisions that a test needs are set on it by testGate below.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import * as contract from '../hub/engine-contract.js'
+import * as identity from '../hub/engine-identity.js'
+import {openJournal} from '../hub/engine-journal.js'
+import {createOperations} from '../hub/engine-operations.js'
+import * as registry from '../hub/action-registry.js'
+import {createEngine} from '../hub/engine.js'
+import {createStore} from './simulator/store.js'
+import {doubles, rows} from './simulator/doubles.js'
+
+const lib={contract,identity,registry}
+const {limits}=contract
+const account='11111111-1111-4111-8111-111111111111', constellation='22222222-2222-4222-8222-222222222222',
+  workspace='33333333-3333-4333-8333-333333333333', machine='44444444-4444-4444-8444-444444444444',
+  noteId='55555555-5555-4555-8555-555555555555'
+
+const requester=(kind,id,extra={})=>contract.requester({kind,id,account:{id:account,standing:'owner'},constellation,
+  workspace,machine,grant:'none',origin:'none',author:{kind:'owner',id:account,label:'none'},...extra})
+const app=requester('coordinator',machine)
+const portal=requester('web','web-1')
+const agent=requester('connection','conn-1',{grant:1,origin:{connection:'conn-1',grant:1},
+  author:{kind:'connection',id:'conn-1',label:'none'}})
+const channels={app:{via:'app',proof:'os-prompt'},portal:{via:'portal',proof:'passport-session'},agent:{via:'local',proof:null}}
+
+const text={type:'string',maxLength:64}
+const extraRow=(id,fields)=>({...rows[1],id,version:1,family:'none',freeText:[],...fields,
+  input:{type:'object',properties:fields.input,required:Object.keys(fields.input),additionalProperties:false}})
+const testRows=[...rows,
+  extraRow('notes.rename',{title:'Rename a note',line:'Renames a note.',effect:'commit',scope:'notes:write',target:'note',
+    input:{note:text,content:text},review:{connection:'press',owner:'none'}}),
+  extraRow('luma.ask',{title:'Ask Luma',line:'Asks in words.',effect:'execute',scope:'ask',target:'none',
+    input:{text},review:{connection:'press',owner:'none'}}),
+  extraRow('tasks.run',{title:'Run a task',line:'Runs a task on a machine.',effect:'execute',scope:'tasks:run',target:'machine',
+    executors:['provider'],input:{machine:text,provider:text,goal:text},review:{connection:'press',owner:'when-asked'}}),
+  extraRow('devices.run.lock',{title:'Lock a machine',line:'Locks a machine.',effect:'execute',scope:'devices:propose',
+    target:'machine',executors:['machine'],input:{machine:text},review:{connection:'press',owner:'none'}}),
+  extraRow('web.read',{title:'Read a page',line:'Reads one page.',effect:'read',scope:'web:read',target:'address',
+    input:{address:text},review:{connection:'press',owner:'none'}}),
+  extraRow('automations.run',{title:'Run a workflow',line:'Runs a saved workflow.',effect:'execute',scope:'automation:run',
+    target:'automation',input:{automation:text},review:{connection:'press',owner:'none'}}),
+  extraRow('luma.stop',{title:'Stop',line:'Stops a run.',effect:'execute',scope:'status',target:'run',retry:'natural',
+    input:{operation:text},review:{connection:'none',owner:'none'}})]
+const book=registry.createRegistry(testRows)
+
+const fromConnection=r=>contract.fromConnection(r)
+const refused=(code,extra={})=>({ok:false,code,check:'4',at:null,operation:null,candidates:[],entries:[],raise:null,...extra})
+
+// What the real gate decides and these tests need: the shape, the key lookup, whether a press is needed, the
+// reservation and the press. It keeps no rule of any grant.
+function testGate({d,operations,refuseAt,extra,choices}){
+  let count=0
+  const reserved=(actor,ask,operation)=>{
+    const reservation='resv_test'+(++count)
+    return {type:'limit.reserved',operation,actor,reservation,parent:null,...contract.asks.command,runs:0,...ask}
+  }
+  const admissionOf=(view,call)=>({via:call.channel?.via??'app',
+    connection:call.requester.origin==='none'?'none':call.requester.origin.connection,grant:call.requester.grant,
+    epoch:d.ports.authority.epoch(),registry:book.revision,switches:null,standing:call.requester.account.standing,
+    constellation,review:!!call.review,at:d.ports.clock.now()})
+  const cardRaise=(cls,target,operation,expires)=>({class:cls,reason:null,target,
+    card:{title:'A card',operation},digest:identity.sha({operation,cls}),pinned:[],decline:null,prompt:null,
+    expires:expires??d.ports.clock.now()+limits.cardMs,control:cls==='save'?'save-discard':'press',private:false,
+    answerers:'owner',candidates:[]})
+
+  const commitFor=(view,draft)=>operations.commitOf({draft:draft.draft,patchDigest:draft.patchDigest,note:draft.target.id,
+    base:draft.base,version:book.action('notes.save').version})
+  const draftOf=(view,operation)=>view.draft('draft_'+operation.slice(3))
+
+  return function check(view,call){
+    const from=call.requester
+    const forced=refuseAt?.(call,view)
+    if(forced) return refused(forced)
+    const ok={ok:true,admission:null,rights:{},operation:call.operation,digest:null,keySha:null,target:null,
+      needs:'none',needsApprover:false,raise:null,reservation:null,entries:extra?.(call,view)??[],changes:[]}
+    if(call.point==='press') return press(view,call,ok)
+    if(call.point!=='admit'){
+      const known=view.operation(call.operation)
+      if(!known) return ok
+      const row=book.action(known.action)
+      const drafted=known.action==='notes.save'?view.draft(JSON.parse(view.text(known.input).text).draft).operation:call.operation
+      const staged=call.point==='effect' && row.effect==='draft' && (fromConnection(call.requester) || known.admission.review)
+      return {...ok,admission:known.admission,digest:known.digest,target:known.target,
+        needsApprover:!!view.answered(drafted,['start','approval','save']),
+        raise:staged?cardRaise('save',known.target,call.operation):null}
+    }
+    if(call.entry!=='start') return ok
+    const row=book.action(call.action)
+    if(!row) return refused('invalid_input',{at:'action'})
+    const shape=book.validate(row,call.input)
+    if(!shape.ok) return refused('invalid_input',{at:shape.at})
+    // A step takes review from the admission of its run.
+    const own=call.origin?.[0]==='step'?view.operation(view.run(call.run).operation).admission:null
+    const admission={...admissionOf(view,call),...(own?{review:own.review}:{})}
+    let target=book.targetOf(row,call.input), commit=null
+    if(call.base!==null) target={...target,revision:call.base}
+    if(row.id==='notes.save'){
+      const draft=view.draft(call.input.draft)
+      if(!draft) return refused('not_found')
+      const held=commitFor(view,draft)
+      if(call.origin?.[0]==='commit'){
+        const made=operations.reserve(view,{...held,action:row,input:call.input,chat:null,origin:call.origin,
+          keySha:null,minted:false,separateFrom:null,deadline:null,base:draft.base,admission,requester:from,run:call.run,
+          commit:null})
+        if(call.ask) made.entries.push(reserved(contract.actorKey(from),call.ask,held.operation))
+        return {...ok,admission,operation:held.operation,digest:held.digest,target:held.target,...made}
+      }
+      commit=held.operation
+      target={kind:'draft',id:draft.draft,revision:null}
+    }
+    const origin=call.origin??(from.kind==='connection'?['connection',from.id,call.key]:['client',account,workspace,call.key])
+    const known=operations.identify({requester:from,action:row,input:call.input,target,key:call.key,fresh:call.fresh,origin,minted:call.minted})
+    if(!known.ok) return refused(known.code)
+    const {operation,digest,keySha}=known
+    const choice=choices?.(call)
+    if(row.effect==='read' && row.retry!=='keyed' && !choice) return {...ok,admission,operation,digest,target}
+    const again=operations.repeatOf(view,{operation,digest,action:row,version:row.version,chat:call.chat})
+    if(!again.ok) return refused(again.code)
+    if(again.repeat) return {ok:true,repeat:again.repeat,at:again.at,entries:[]}
+    const saves=commit!==null && fromConnection(from)
+    const needs=choice?'choice':!saves && row.effect!=='draft' && fromConnection(from) && row.review.connection==='press'?'press':'none'
+    const made=operations.reserve(view,{operation,action:row,version:row.version,target,digest,input:call.input,
+      chat:call.chat,origin,keySha,minted:call.minted,separateFrom:call.separateFrom,deadline:call.deadline,
+      base:call.base,admission,requester:from,run:call.run,commit})
+    let raise=null
+    if(needs==='press') raise=cardRaise(row.id==='luma.ask' || row.id==='tasks.run'?'start':'approval',target,operation)
+    if(choice) raise={...cardRaise('ambiguity',target,operation),reason:'ambiguous',control:'choose',answerers:'asker',candidates:choice}
+    if(call.ask ?? choice) made.entries.push(reserved(contract.actorKey(from),needs!=='none' || saves?{...call.ask,runs:0}:call.ask,operation))
+    return {...ok,admission,operation,digest,keySha,target,needs,raise,entries:[...ok.entries,...made.entries],changes:made.changes}
+  }
+
+  function press(view,call,ok){
+    const handoff=view.handoff(call.handoff)
+    if(!handoff) return refused('not_found',{check:'press'})
+    const {decision,digest}=call.input
+    if(handoff.state==='answered' && handoff.digest===digest){
+      const commit=handoff.class==='save'?commitFor(view,draftOf(view,handoff.operation)).operation:null
+      return {ok:true,repeat:commit && view.operation(commit)?commit:handoff.operation,at:handoff.answeredAt,entries:[]}
+    }
+    if(fromConnection(call.requester) && !(decision==='choose' && handoff.class==='ambiguity'))
+      return refused('needs_person',{check:'press'})
+    if(handoff.digest!==digest) return refused('card_changed',{check:'press'})
+    if(handoff.expires<=d.ports.clock.now()) return refused('expired',{check:'press'})
+    const op=view.operation(handoff.operation)
+    const base={...ok,admission:op.admission,operation:handoff.operation,digest:op.digest,target:op.target,needsApprover:true}
+    if(decision==='decline' || decision==='discard') return base
+    const holds=view.running(null).some(held=>held.run===handoff.run)
+    if(!holds && view.running(null).length>=limits.runs.all) return refused('limit_reached',{check:'press'})
+    const place=holds?[]:[reserved(contract.actorKey(op.requester),{runs:1},handoff.operation)]
+    if(handoff.class!=='save')
+      return {...base,entries:[...base.entries,...place],raise:cardRaise(handoff.class,handoff.target,handoff.operation,handoff.expires)}
+    const draft=draftOf(view,handoff.operation)
+    const note=view.row('notes',noteId)
+    if(note && note.revision!==draft.base) return refused('stale_revision',{check:'press'})
+    const held=commitFor(view,draft)
+    const saver=view.saves(draft.draft)[0]
+    const made=operations.reserve(view,{...held,action:book.action('notes.save'),input:{draft:draft.draft},chat:null,
+      origin:['commit'],keySha:null,minted:false,separateFrom:null,deadline:null,base:draft.base,
+      admission:saver?saver.admission:admissionOf(view,call),requester:saver?agent:call.requester,run:handoff.run,commit:null})
+    return {...base,operation:held.operation,digest:held.digest,target:held.target,entries:[...base.entries,...made.entries,...place],
+      changes:made.changes}
+  }
+}
+
+// One engine over a store. A second call with the same store and doubles is the engine after a restart.
+function world({d=doubles({lib}),store,refuseAt,extra,choices,parts={}}={}){
+  const clock=d.ports.clock
+  store??=createStore({clock})
+  const ports={...d.ports,store}
+  const journal=openJournal({store,clock,moves:contract.moves,versions:[contract.contractVersion,contract.contractVersion-1]})
+  const operations=createOperations({clock,secret:ports.secret,limits})
+  d.set('gate.check',testGate({d,operations,refuseAt,extra,choices}))
+  const all={...d.parts,journal,operations,registry:book,...parts}
+  const engine=createEngine({ports,parts:all})
+  const view=journal.view
+  const who={app:[app,channels.app],portal:[portal,channels.portal],agent:[agent,channels.agent]}
+  let keys=0
+  const key=()=>'key-000000000000000000000-'+(++keys)
+  return {d,store,clock,journal,operations,engine,parts:all,view,key,
+    start(as,action,input,extra={}){
+      const [by,channel]=who[as]
+      return engine.start({channel,requester:by,input:{action,input,key:key(),...extra}})
+    },
+    press(handoff,decision,as='app',extra={}){
+      const [by,channel]=who[as]
+      const digest=view.handoff(handoff).digest
+      return engine.answer({channel,requester:by,input:{handoff,digest,decision,choice:null,text:null,shown:[],...extra}})
+    },
+    note:()=>view.row('notes',noteId),
+    restart({crash=true}={}){
+      if(crash) store.crash()
+      else store.close()
+      return world({d,store,refuseAt,extra,choices,parts})
+    }
+  }
+}
+
+const change={note:noteId,content:'A second synthetic line.'}
+const commitReceipt=(w,result)=>w.view.receipts(result.ids.run).find(receipt=>receipt.action==='notes.save')
+const types=(w,run)=>w.journal.after(run,0).map(entry=>entry.type)
+
+test('engine.js imports no other part and names a missing one at start',()=>{
+  const source=readFileSync(new URL('../hub/engine.js',import.meta.url),'utf8')
+  const imported=[...source.matchAll(/^import[^'"]*['"]([^'"]+)['"]/gm)].map(match=>match[1])
+  assert.deepEqual(imported.sort(),['./engine-contract.js','./engine-identity.js'])
+  const d=doubles({lib})
+  assert.throws(()=>createEngine({ports:d.ports,parts:{...d.parts}}),/journal/)
+})
+
+test('the coordinator loads none of these files',()=>{
+  const seen=new Set()
+  const walk=url=>{
+    if(seen.has(url.href)) return
+    seen.add(url.href)
+    let source
+    try{ source=readFileSync(url,'utf8') }catch{ return }
+    for(const [,path] of source.matchAll(/(?:from|import)\s*\(?\s*['"](\.[^'"]+)['"]/g)) walk(new URL(path,url))
+  }
+  walk(new URL('../hub/server.js',import.meta.url))
+  const loaded=[...seen].map(href=>href.split('/').pop())
+  assert.ok(loaded.length>5,'the walk found the imports of the server')
+  assert.deepEqual(loaded.filter(name=>/^(engine|action-|connector|luma-mcp|connections)/.test(name)),[])
+})
+
+test('a typed command is a run of one step with no model',async()=>{
+  const w=world()
+  const result=await w.start('app','notes.rename',change)
+  assert.equal(result.state,'done')
+  assert.equal(result.proof,'read_back')
+  assert.equal(result.steps.length,1)
+  assert.equal(w.d.calls('turns.first').length,0)
+  assert.equal(w.d.calls('models.call').length,0)
+  assert.equal(w.view.run(result.ids.run).kind,'command')
+  assert.equal(w.note().revision,2)
+  assert.deepEqual(w.view.running(null),[])
+  assert.equal(w.view.operation(result.ids.operation).delivered,true)
+})
+
+test('a typed read opens no run',async()=>{
+  const w=world()
+  const result=await w.start('app','notes.read',{note:noteId},{key:null})
+  assert.equal(result.state,'done')
+  assert.equal(result.ids.run,null)
+  assert.equal(result.ids.operation,null)
+  assert.ok(result.ids.receipt)
+  assert.equal(result.data[0].kind,'note')
+  assert.deepEqual(w.view.recent(null,0),[])
+  assert.equal(w.view.receipt(result.ids.receipt).proof,'read_back')
+  assert.equal(w.view.reservations(result.ids.receipt).length,0)
+})
+
+test('a refusal names the field at fault',async()=>{
+  const w=world()
+  const result=await w.start('app','notes.rename',{note:noteId,content:7})
+  assert.equal(result.problem,'invalid_input')
+  assert.equal(result.state,'denied')
+  assert.equal(result.data[0].kind,'field')
+  assert.equal(result.data[0].value,'content')
+  assert.deepEqual(w.view.recent(null,0),[])
+})
+
+test('an effect without a flushed intent cannot happen',async()=>{
+  const w=world()
+  w.store.fault({at:2,when:'before'})
+  const result=await w.start('app','notes.rename',change)
+  assert.equal(w.note(),null)
+  assert.equal(result.state,'blocked')
+  assert.equal(result.problem,'busy')
+  assert.deepEqual(w.view.running(null),[])
+  const w2=world()
+  const done=await w2.start('app','notes.rename',change)
+  const log=types(w2,done.ids.run)
+  assert.ok(log.indexOf('effect.intended')<log.indexOf('effect.settled'))
+})
+
+test('a change without a review commits at once and offers undo',async()=>{
+  const w=world()
+  const result=await w.start('app','notes.draft.change',change)
+  assert.equal(result.state,'done')
+  assert.equal(result.steps.length,2)
+  assert.equal(result.next.say,contract.nextSentences.undo)
+  assert.equal(w.note().revision,2)
+  assert.equal(w.view.rows('drafts').length,0)
+  assert.equal(commitReceipt(w,result).outcome,'done')
+  assert.equal(result.next.ids[0],commitReceipt(w,result).operation)
+  assert.deepEqual(w.view.running(null),[])
+})
+
+// ------------------------------------------------------------------ crash points
+// The reconciler of these tests reads the one product row, as the real one does for a coordinator's change.
+function recovery(w){
+  const calls=[]
+  w.d.set('control.recover',view=>{
+    const open=view.recent(null,null)
+    const unsettled=o=>view.intents(o.operation).some(intent=>!intent.settled)
+    return {entries:[],reconcile:open.filter(unsettled).map(o=>o.operation),
+      resume:[...new Set(open.filter(o=>!unsettled(o)).map(o=>o.run))]}
+  })
+  w.d.set('reconcile.gather',async(view,operation)=>{
+    calls.push(operation)
+    const row=w.d.ports.products.find(view,operation)
+    return {operation,by:row?'product-row':'nothing',state:row?'done':'unknown',receipt:null,report:null,reply:null,at:w.clock.now()}
+  })
+  w.d.set('reconcile.settle',(view,found)=>{
+    if(found.by!=='product-row') return {state:'unknown',code:null,reply:null,entries:[],changes:[]}
+    const stored=view.operation(found.operation)
+    const intent=view.intents(found.operation).findLast(i=>i.type==='effect.intended').body
+    const read=w.d.ports.products.readBack(view,{operation:found.operation,target:stored.target})
+    const staged=view.draft('draft_'+found.operation.slice(3))
+    const receipt={v:1,id:intent.receiptId,operation:found.operation,action:stored.action,version:stored.version,
+      target:stored.target,digest:stored.digest,run:stored.run,step:stored.step,epoch:1,executor:intent.executor,attempt:1,
+      outcome:'done',proof:'read_back',revision:staged?null:read.revision,
+      evidence:staged?{kind:'digest',ref:stored.target.id,sha:staged.patchDigest}:{kind:'revision',ref:stored.target.id,sha:read.sha},
+      approver:intent.approver,requester:stored.requester,at:w.clock.now()}
+    return {state:'done',code:null,reply:null,
+      entries:[{type:'effect.settled',run:stored.run,step:stored.step,operation:found.operation,receipt}],changes:[]}
+  })
+  return calls
+}
+const idle=async()=>{ for(let n=0;n<50;n++) await new Promise(done=>setImmediate(done)) }
+async function recovered(w){
+  const next=w.restart()
+  const calls=recovery(next)
+  await next.engine.recover()
+  await idle()
+  return {next,calls}
+}
+
+test('a stop at every append ends in the same receipt or in unknown, never in a second effect',async t=>{
+  const actions=['notes.rename','notes.draft.change']
+  for(const action of actions){
+    const clean=world()
+    const done=await clean.start('app',action,change)
+    const appends=clean.store.counts().appends
+    const stops=[]
+    for(let at=1;at<=appends;at++) for(const when of ['before','after-flush']){
+      const w=world()
+      w.store.fault({at,when})
+      const key=w.key()
+      // The engine stops at that append: whatever it does after it is lost with the crash.
+      let dead=false
+      const append=w.store.append
+      w.store.append=async batch=>{
+        if(dead) throw new Error('stopped')
+        try{ return await append(batch) }catch(error){ dead=true; throw error }
+      }
+      await w.engine.start({channel:channels.app,requester:app,input:{action,input:change,key}}).catch(()=>{})
+      w.store.append=append
+      const {next}=await recovered(w)
+      const again=await next.engine.start({channel:channels.app,requester:app,input:{action,input:change,key}})
+      await idle()
+      const where=`${action}, append ${at} ${when}`
+      assert.equal(next.note().revision,2,where)
+      assert.ok(['done','unknown'].includes(again.state),where+' ended '+again.state)
+      const receipts=next.view.receipts(again.ids.run).filter(r=>r.action===(action==='notes.rename'?action:'notes.save'))
+      if(again.state==='done'){
+        assert.equal(receipts.length,1,where)
+        const first=clean.view.receipts(done.ids.run).find(r=>r.action===receipts[0].action)
+        assert.deepEqual(contract.compare(first,receipts[0]),[],where)
+      }
+      stops.push(`${at}:${when}:${again.state}`)
+    }
+    t.diagnostic(`${action}: ${appends} appends, ${types(clean,done.ids.run).join(' ')}`)
+    t.diagnostic(stops.join(' '))
+  }
+})
+
+test('a restart starts nothing and reconciles each open operation once',async()=>{
+  const w=world()
+  w.store.fault({at:3,when:'before'})
+  let dead=false
+  const append=w.store.append
+  w.store.append=async batch=>{
+    if(dead) throw new Error('stopped')
+    try{ return await append(batch) }catch(error){ dead=true; throw error }
+  }
+  await w.start('app','notes.rename',change).catch(()=>{})
+  w.store.append=append
+  const next=w.restart()
+  const calls=recovery(next)
+  const before=next.store.counts().appends
+  await idle()
+  assert.equal(next.store.counts().appends,before,'nothing is written before recover')
+  assert.equal(calls.length,0)
+  await next.engine.recover()
+  await idle()
+  assert.equal(calls.length,1)
+  assert.equal(next.note().revision,2)
+  await next.engine.recover()
+  await idle()
+  assert.equal(calls.length,1,'a settled operation is not asked about again')
+})
+
+test('a lost commit reply is read back by its operation',async()=>{
+  const w=world()
+  w.store.fault({at:3,when:'before'})
+  const calls=recovery(w)
+  const result=await w.start('app','notes.rename',change)
+  assert.deepEqual(calls,[result.ids.operation])
+  assert.equal(result.state,'done')
+  assert.equal(result.proof,'read_back')
+  assert.equal(w.note().revision,2)
+})
+
+// ------------------------------------------------------------------ the press
+const open=w=>w.view.waiting({})
+const taken=()=>['a','b'].map(n=>({type:'limit.reserved',epoch:1,workspace,account,
+  requester:{kind:'connection',id:'conn-2',account,machine,grant:1,origin:{connection:'conn-2',grant:1}},run:null,step:null,
+  operation:null,actor:'connection:conn-2',reservation:'resv_taken'+n,parent:null,...contract.asks.command}))
+const card=(w,result)=>result.waiting.handoff
+const approve=(w,result,as='app')=>w.press(card(w,result),'approve',as)
+
+test('one commit from three requesters gives one effect and equal receipts when each reply drops',async t=>{
+  const receipts=[]
+  for(const as of ['app','portal','agent']){
+    const w=world()
+    const input={action:'notes.draft.change',input:change,key:w.key()}
+    const [by,channel]=as==='agent'?[agent,channels.agent]:as==='app'?[app,channels.app]:[portal,channels.portal]
+    const send=()=>w.engine.start({channel,requester:by,input})
+    await send()
+    const again=await send()
+    assert.ok(again.repeated,as)
+    let commit
+    if(as==='agent'){
+      const saveInput={action:'notes.save',input:{draft:again.data[0].source.id},key:w.key()}
+      const save=()=>w.engine.start({channel,requester:by,input:saveInput})
+      const waiting=await save()
+      assert.equal(waiting.state,'waiting')
+      assert.ok((await save()).repeated)
+      const handoff=card(w,waiting)
+      await w.press(handoff,'save')
+      const resent=await w.press(handoff,'save')
+      assert.ok(resent.repeated)
+      commit=commitReceipt(w,await save())
+    }else commit=commitReceipt(w,again)
+    assert.equal(w.note().revision,2,as+' has one effect')
+    assert.equal(w.view.rows('drafts').length,0)
+    assert.deepEqual(w.view.running(null),[])
+    receipts.push(commit)
+  }
+  for(const receipt of receipts.slice(1)) assert.deepEqual(contract.compare(receipts[0],receipt),[])
+})
+
+test('a draft is staged before its card is raised, and a Save finds it',async()=>{
+  const w=world()
+  const result=await w.start('agent','notes.draft.change',change)
+  assert.equal(result.state,'done')
+  assert.equal(result.next.say,contract.nextSentences.draft)
+  const log=types(w,result.ids.run)
+  assert.ok(log.indexOf('draft.staged')>=0 && log.indexOf('draft.staged')<log.indexOf('handoff.raised'))
+  assert.equal(w.note(),null)
+  const [handoff]=open(w)
+  assert.equal(handoff.class,'save')
+  const saved=await w.press(handoff.id,'save')
+  assert.equal(saved.state,'done')
+  assert.equal(w.note().revision,2)
+  assert.equal(w.view.receipt(saved.ids.receipt).approver.proofClass,'os-prompt')
+})
+
+test('an owner who asks to review first presses Save in the same run',async()=>{
+  const w=world()
+  const waiting=await w.start('app','notes.draft.change',change,{review:true})
+  assert.equal(waiting.state,'waiting')
+  assert.equal(w.note(),null)
+  const saved=await w.press(card(w,waiting),'save')
+  assert.equal(saved.state,'done')
+  assert.equal(saved.ids.run,waiting.ids.run)
+  assert.equal(w.note().revision,2)
+  assert.deepEqual(w.view.running(null),[])
+})
+
+test('a discard closes the draft and denies the save that waited',async()=>{
+  const w=world()
+  const waiting=await w.start('app','notes.draft.change',change,{review:true})
+  const dropped=await w.press(card(w,waiting),'discard')
+  assert.equal(dropped.state,'denied')
+  assert.equal(w.view.rows('drafts').length,0)
+  assert.equal(w.note(),null)
+  assert.deepEqual(w.view.running(null),[])
+})
+
+test('a resent Save returns the first receipt also when the note has moved and the places are full',async()=>{
+  const w=world()
+  await w.start('agent','notes.draft.change',change)
+  const [handoff]=open(w)
+  const first=await w.press(handoff.id,'save')
+  await w.start('app','notes.rename',change)
+  await w.journal.transact(()=>({entries:taken()}))
+  const second=await w.press(handoff.id,'save')
+  assert.ok(second.repeated)
+  assert.equal(second.ids.receipt,first.ids.receipt)
+  assert.equal(w.note().revision,3)
+})
+
+test('a commit refused at its effect gives the draft its card back',async()=>{
+  let refusing=true
+  const w=world({refuseAt:(call,view)=>refusing && call.point==='effect' &&
+    view.operation(call.operation)?.action==='notes.save'?'scope_needed':null})
+  await w.start('agent','notes.draft.change',change)
+  const [handoff]=open(w)
+  const blocked=await w.press(handoff.id,'save')
+  assert.equal(blocked.state,'blocked')
+  assert.equal(blocked.problem,'scope_needed')
+  assert.equal(w.note(),null)
+  const [again]=open(w)
+  assert.notEqual(again.id,handoff.id)
+  assert.equal(again.digest,handoff.digest)
+  assert.deepEqual(w.view.running(null),[])
+  refusing=false
+  const saved=await w.press(again.id,'save')
+  assert.equal(saved.state,'done')
+  assert.equal(w.note().revision,2)
+})
+
+test('a press that finds both run places taken is not recorded and can be given again',async()=>{
+  const w=world()
+  const waiting=[]
+  for(let n=0;n<3;n++) waiting.push(await w.start('agent','notes.rename',{...change,content:'line '+n}))
+  assert.deepEqual(waiting.map(r=>r.state),['waiting','waiting','waiting'])
+  assert.deepEqual(w.view.running(null),[])
+  const hold=taken()
+  await w.journal.transact(()=>({entries:hold}))
+  const full=await approve(w,waiting[0])
+  assert.equal(full.problem,'limit_reached')
+  assert.equal(w.view.handoff(card(w,waiting[0])).state,'open')
+  await w.journal.transact(()=>({entries:hold.map(({reservation})=>({type:'limit.settled',epoch:1,workspace,account,
+    requester:hold[0].requester,run:null,step:null,operation:null,reservation,used:null,bound:true}))}))
+  assert.equal((await approve(w,waiting[0])).state,'done')
+})
+
+test('a refusal after the press ends the run and gives its place back',async()=>{
+  const w=world({refuseAt:call=>call.point==='effect'?'scope_needed':null})
+  const waiting=await w.start('agent','notes.rename',change)
+  const result=await approve(w,waiting)
+  assert.equal(result.state,'blocked')
+  assert.equal(result.problem,'scope_needed')
+  assert.equal(w.note(),null)
+  assert.deepEqual(w.view.running(null),[])
+})
+
+test('a declined card denies the run',async()=>{
+  const w=world()
+  const waiting=await w.start('agent','notes.rename',change)
+  const result=await w.press(card(w,waiting),'decline')
+  assert.equal(result.state,'denied')
+  assert.deepEqual(w.view.running(null),[])
+})
+
+test('a card past its time blocks its run',async()=>{
+  const w=world()
+  w.d.set('handoffs.expire',view=>{
+    const late=view.waiting({}).filter(h=>h.expires<=w.clock.now())
+    return {entries:late.map(h=>({type:'handoff.closed',run:h.run,step:h.step,operation:h.operation,handoff:h.id,how:'expired'})),
+      runs:late.map(h=>h.run)}
+  })
+  const waiting=await w.start('agent','notes.rename',change)
+  await w.clock.advance(limits.cardMs+1)
+  await idle()
+  const run=w.view.run(waiting.ids.run)
+  assert.equal(run.state,'blocked')
+  assert.equal(run.reason,'expired')
+  assert.deepEqual(w.view.reservations(waiting.ids.operation),[])
+})
+
+test('a pause of a connection closes its cards and blocks the runs that waited on them',async()=>{
+  let hold=false
+  const paused={v:1,id:'conn-1',account,confirmedBy:account,constellation,door:'local',device:'none',label:'synthetic',
+    reportedName:'synthetic',scopes:[],registryRevision:book.revision,grantRevision:1,limits:{},switches:{},
+    approved:{by:account,at:1,surface:'app'},lastUse:1,base:'active',holds:[{kind:'pause',by:'owner',at:1}]}
+  const w=world({extra:()=>hold?[{type:'connection',record:paused}]:[]})
+  w.d.set('handoffs.closeOf',(view,id)=>{
+    const mine=view.waiting({connection:id}).filter(h=>h.class!=='save')
+    return {entries:mine.map(h=>({type:'handoff.closed',run:h.run,step:h.step,operation:h.operation,handoff:h.id,how:'withdrawn'})),
+      runs:mine.map(h=>h.run)}
+  })
+  const waiting=await w.start('agent','notes.rename',change)
+  hold=true
+  await w.start('app','notes.read',{note:noteId},{key:null})
+  const run=w.view.run(waiting.ids.run)
+  assert.equal(run.state,'blocked')
+  assert.equal(run.reason,'paused')
+  assert.deepEqual(open(w),[])
+  assert.deepEqual(w.view.reservations(waiting.ids.operation),[])
+})
+
+test('a withdrawn run gives its reservation back',async()=>{
+  const w=world()
+  const waiting=await w.start('agent','notes.rename',change)
+  const result=await w.engine.withdraw({channel:channels.agent,requester:agent,input:{operation:waiting.ids.operation}})
+  assert.equal(result.state,'stopped')
+  assert.deepEqual(open(w),[])
+  assert.deepEqual(w.view.reservations(waiting.ids.operation),[])
+})
+
+test('a stop that races a finished effect shows both times',async()=>{
+  const w=world()
+  const done=await w.start('app','notes.rename',change)
+  await w.clock.advance(5000)
+  const after=await w.engine.stop({channel:channels.app,requester:app,input:{operation:done.ids.operation}})
+  assert.equal(after.state,'done')
+  const run=w.view.run(done.ids.run)
+  const [receipt]=w.view.receipts(done.ids.run)
+  assert.equal(run.stop.at-receipt.at,5000)
+  assert.equal(w.note().revision,2)
+})
+
+test('a stop goes ahead of every waiting transaction',async()=>{
+  const w=world()
+  const waiting=await w.start('agent','notes.rename',change)
+  const queued=[w.start('agent','notes.rename',{...change,content:'one'}),w.start('agent','notes.rename',{...change,content:'two'})]
+  const stopped=w.engine.stop({channel:channels.agent,requester:agent,input:{operation:waiting.ids.operation}})
+  await Promise.all([...queued,stopped])
+  const log=w.view.recent(null,0).map(o=>w.journal.after(o.run,0)).flat().sort((a,b)=>a.seq-b.seq)
+  const asked=log.find(e=>e.type==='stop.asked').seq
+  const later=log.filter(e=>e.type==='run.opened' && e.run!==waiting.ids.run).map(e=>e.seq)
+  assert.equal(later.length,2)
+  assert.ok(later.every(seq=>seq>asked))
+  assert.equal((await stopped).state,'stopped')
+})
+
+test('a paused run keeps its place and goes on after continue',async()=>{
+  const w=world()
+  const waiting=await w.start('agent','notes.rename',change)
+  const input={operation:waiting.ids.operation}
+  await w.engine.pause({channel:channels.agent,requester:agent,input})
+  const paused=await approve(w,waiting)
+  assert.equal(paused.state,'blocked')
+  assert.equal(paused.problem,null)
+  assert.equal(w.note(),null)
+  assert.equal(w.view.running(null).length,1)
+  await w.engine.continue({channel:channels.app,requester:app,input})
+  await idle()
+  assert.equal(w.view.run(waiting.ids.run).state,'done')
+  assert.equal(w.note().revision,2)
+  assert.deepEqual(w.view.running(null),[])
+})
+
+test('a read that two items fit waits for a choice and ends with what was chosen',async()=>{
+  const items=[1,2].map(n=>({kind:'edge',author:{kind:'luma',id:'none',label:'none'},at:1,value:{label:'way '+n},
+    source:{kind:'edge',id:'edge-'+n,revision:1,sha:'sha256:'+n},restrictedTo:'none',partial:false,omitted:0,sources:[]}))
+  const w=world({choices:call=>call.action==='notes.read'?items:null})
+  let chosen=null
+  w.d.set('products.read',(view,request)=>{
+    chosen=request.choice
+    return {ok:true,data:[items.find(i=>i.source.id===request.choice)],evidence:{kind:'revision',ref:noteId,sha:'sha256:n'},omitted:0,cursor:null}
+  })
+  const waiting=await w.start('agent','notes.read',{note:noteId})
+  assert.equal(waiting.state,'waiting')
+  assert.equal(waiting.data.length,2)
+  const done=await w.press(card(w,waiting),'choose','agent',{choice:'edge-2'})
+  assert.equal(chosen,'edge-2')
+  assert.equal(done.state,'done')
+  assert.equal(done.data[0].source.id,'edge-2')
+  assert.equal(w.d.calls('models.call').length,0)
+  assert.deepEqual(w.view.running(null),[])
+})
+
+// ------------------------------------------------------------------ the turn
+const answered=(state='done')=>({state,code:null,reply:null,entries:[],changes:[]})
+// The driver of a turn, set by the test. Its tool uses are RUN.step, as the real one's are.
+function asking(drive,options){
+  const w=world(options)
+  w.d.set('turns.run',drive)
+  return w
+}
+const ask=(w,as='app',extra)=>w.start(as,'luma.ask',{text:'Please add a line.'},extra)
+const shownBy=(w,result)=>contract.resultOf(w.view,result.ids.operation)
+
+test('the note step completes with no machine present',async()=>{
+  const w=asking(async RUN=>{
+    await RUN.step({action:'notes.draft.change',input:change,callId:'use-1',place:0})
+    return answered()
+  })
+  w.d.set('catalogue.routes',()=>[])
+  w.d.set('catalogue.machine',()=>null)
+  const result=await ask(w)
+  assert.equal(result.state,'done')
+  assert.equal(w.note().revision,2)
+  assert.equal(w.d.calls('machine.prepare').length,0)
+  assert.ok(result.steps.filter(s=>s.required).every(s=>s.receipt))
+})
+
+test('a provider that proposes a manual step raises none and the tool runs',async()=>{
+  let manual=null
+  const w=asking(async RUN=>{
+    manual=await RUN.step({action:'person.step',input:{title:'Do it',text:'By hand.'},callId:'use-1',place:0})
+    await RUN.step({action:'notes.draft.change',input:change,callId:'use-1',place:1})
+    return answered()
+  })
+  const result=await ask(w)
+  assert.equal(manual.problem,'invalid_input')
+  assert.equal(w.d.calls('handoffs.raise').length,0)
+  assert.equal(result.state,'done')
+  assert.equal(w.note().revision,2)
+})
+
+test('a request is complete only with every receipt',async()=>{
+  let seen=null
+  const w=asking(async RUN=>{
+    await RUN.step({action:'notes.draft.change',input:change,callId:'use-1',place:0})
+    seen=await RUN.step({action:'notes.rename',input:{...change,content:'The title.'},callId:'use-1',place:1})
+    return answered('waiting')
+  })
+  const card1=await ask(w,'agent')
+  const waiting=await approve(w,card1)
+  await idle()
+  assert.equal(seen.state,'waiting')
+  const open1=shownBy(w,card1)
+  assert.equal(open1.state,'waiting')
+  await w.press(open1.waiting.handoff,'approve')
+  await idle()
+  const done=shownBy(w,card1)
+  assert.equal(done.state,'done')
+  assert.equal(done.steps.length,3)
+  assert.ok(done.steps.every(s=>s.receipt))
+  assert.equal(w.d.calls('turns.run').length,1,'no model is called after the press')
+  assert.deepEqual(w.view.running(null),[])
+  assert.ok(waiting)
+})
+
+test('a denied step never hides a finished one',async()=>{
+  const w=asking(async RUN=>{
+    await RUN.step({action:'notes.draft.change',input:change,callId:'use-1',place:0})
+    await RUN.step({action:'notes.rename',input:{...change,content:'The title.'},callId:'use-1',place:1})
+    return answered('waiting')
+  })
+  const started=await ask(w,'agent')
+  await approve(w,started)
+  await idle()
+  await w.press(shownBy(w,started).waiting.handoff,'decline')
+  const result=shownBy(w,started)
+  assert.equal(result.state,'denied')
+  assert.equal(result.steps.find(s=>s.action==='notes.draft.change').state,'done')
+  assert.equal(result.steps.find(s=>s.action==='notes.rename').state,'denied')
+  assert.ok(result.steps.find(s=>s.action==='notes.draft.change').receipt)
+})
+
+test("a provider's claim that all is done leaves the note step outstanding",async()=>{
+  const w=asking(async RUN=>{
+    await RUN.step({action:'notes.draft.change',input:change,callId:'use-1',place:0})
+    return answered()
+  })
+  const result=await ask(w,'app',{review:true})
+  assert.equal(result.state,'waiting')
+  assert.equal(w.note(),null)
+  assert.equal(result.steps.find(s=>s.action==='notes.save').state,'waiting')
+  await w.press(result.waiting.handoff,'save')
+  await idle()
+  assert.equal(shownBy(w,result).state,'done')
+  assert.equal(w.note().revision,2)
+})
+
+test('a driver that is halted writes nothing more',async()=>{
+  let after=null, before=null
+  const progress=()=>({entries:[{type:'event',name:'progress',value:{}}]})
+  const w=asking(async RUN=>{
+    await RUN.record(progress)
+    const op=w.view.run(RUN.id).operation
+    await w.engine.stop({channel:channels.app,requester:app,input:{operation:op}})
+    before=w.store.counts().appends
+    await assert.rejects(RUN.record(progress),e=>e.state==='stopped')
+    await assert.rejects(RUN.step({action:'notes.draft.change',input:change,callId:'use-1',place:0}),e=>e.state==='stopped')
+    after=w.store.counts().appends
+    return RUN.record(progress)
+  })
+  const result=await ask(w)
+  await idle()
+  assert.equal(after,before)
+  assert.equal(shownBy(w,result).state,'stopped')
+  assert.equal(w.note(),null)
+  assert.deepEqual(w.view.running(null),[])
+})
+
+test('the last append of a turn is written once more when the store did not take it',async()=>{
+  const w=asking(async()=>answered())
+  w.store.fault({at:2,when:'before'})
+  const result=await ask(w)
+  assert.equal(result.state,'done')
+  assert.equal(w.view.receipts(result.ids.run).filter(r=>r.action==='luma.ask').length,1)
+  assert.deepEqual(w.view.running(null),[])
+})
+
+test('a kept reply that asks for a tool ends nothing, runs nothing and waits for a continue',async()=>{
+  const w=asking(()=>new Promise(()=>{}))
+  const started=await ask(w,'app',{wait:0})
+  await idle()
+  const next=w.restart()
+  recovery(next)
+  next.d.set('reconcile.settle',(view,found)=>{
+    const [intent]=view.intents(found.operation)
+    return {state:'blocked',code:null,reply:null,changes:[],entries:[{type:'call.settled',run:started.ids.run,step:0,
+      operation:found.operation,call:intent.body.call,outcome:'answered',kept:true,usage:null,reply:null,partial:false}]}
+  })
+  next.d.set('turns.run',async()=>answered())
+  await next.engine.recover()
+  await idle()
+  const run=next.view.run(started.ids.run)
+  assert.equal(run.state,'blocked')
+  assert.equal(run.reason,null)
+  assert.equal(run.paused,true)
+  assert.equal(next.d.calls('turns.run').length,1,'nothing was called again by itself')
+  await next.engine.continue({channel:channels.app,requester:app,input:{operation:started.ids.operation}})
+  await idle()
+  assert.equal(next.view.run(started.ids.run).state,'done')
+})
+
+// ------------------------------------------------------------------ the dispatch
+const task={machine,provider:'synthetic',goal:'Count the synthetic files.'}
+const ended=(state,code=null)=>({state,code,reply:null,entries:[],changes:[]})
+const settled=(w,LAUNCH,outcome,report)=>({type:'launch.settled',report:null,files:[],usage:null,
+  receipt:{v:1,id:'rcpt_launch',operation:w.view.launch(LAUNCH.operation).operation,action:'tasks.run',version:1,
+    target:LAUNCH.target,digest:LAUNCH.digest,run:LAUNCH.run,step:LAUNCH.step,epoch:1,
+    executor:{kind:'provider',machine},attempt:1,outcome,proof:'reported_by_provider',revision:null,
+    evidence:{kind:'report',ref:report,sha:'sha256:r'},approver:null,
+    requester:w.view.operation(w.view.launch(LAUNCH.operation).operation).requester,at:w.clock.now()}})
+function launching(drive){
+  const w=world()
+  const launches=[]
+  w.d.set('machine.dispatch',async(RUN,LAUNCH)=>{ launches.push(LAUNCH); return drive(w,RUN,LAUNCH,launches.length) })
+  return Object.assign(w,{launches})
+}
+// What a machine driver records when its provider has finished: the report's text and the launch's settling.
+const report=(w,RUN,LAUNCH)=>{
+  const kept=RUN.text('All counted.',RUN.requester.author)
+  return RUN.record(()=>({entries:[settled(w,LAUNCH,'reported',kept.id)],changes:[kept.change]}),{claim:true})
+}
+const reporting=async(w,RUN,LAUNCH)=>{
+  await report(w,RUN,LAUNCH)
+  return ended('reported')
+}
+
+test('a machine task is launched once and ends as reported',async()=>{
+  const w=launching(reporting)
+  const result=await w.start('app','tasks.run',task)
+  assert.equal(result.state,'reported')
+  assert.equal(result.proof,'reported_by_provider')
+  assert.equal(w.launches.length,1)
+  const log=types(w,result.ids.run)
+  assert.ok(log.indexOf('launch.intended')<log.indexOf('launch.settled'))
+  assert.deepEqual(w.view.running(null),[])
+})
+
+test("the owner's continue of a blocked dispatch reserves again, and for a connection's run raises a new start card",async()=>{
+  for(const as of ['app','agent']){
+    const w=launching((w,RUN,LAUNCH,nth)=>nth===1?ended('blocked','machine_offline'):reporting(w,RUN,LAUNCH))
+    w.d.set('gate.check',(view,call)=>{
+      const plain=testGate({d:w.d,operations:w.operations})
+      if(call.entry!=='continue' || call.point!=='admit') return plain(view,call)
+      const stored=view.operation(call.operation)
+      const mine=contract.fromConnection(contract.requesterOf({requester:stored.requester,workspace:stored.workspace},stored.admission))
+      const place={type:'limit.reserved',actor:contract.actorKey(stored.requester),reservation:'resv_again',parent:null,
+        ...contract.asks.dispatch,runs:mine?0:1}
+      return {...plain(view,call),entries:[place],needs:mine?'press':'none',raise:mine?{class:'start',reason:null,
+        target:stored.target,card:{title:'Again'},digest:'sha256:again',pinned:[],decline:null,prompt:null,
+        expires:w.clock.now()+limits.cardMs,control:'press',private:false,answerers:'owner',candidates:[]}:null}
+    })
+    let first=await w.start(as,'tasks.run',task)
+    if(as==='agent') first=await approve(w,first)
+    await idle()
+    const input={operation:first.ids.operation}
+    assert.equal(contract.resultOf(w.view,input.operation).state,'blocked',as)
+    assert.deepEqual(w.view.running(null),[],as)
+    const again=await w.engine.continue({channel:channels.app,requester:app,input})
+    if(as==='agent'){
+      assert.equal(again.state,'waiting')
+      assert.equal(again.waiting.for,'start')
+      assert.equal(w.launches.length,1)
+      await w.press(again.waiting.handoff,'approve')
+    }
+    await idle()
+    assert.equal(w.launches.length,2,as)
+    assert.notEqual(w.launches[0].operation,w.launches[1].operation)
+    assert.equal(w.view.run(first.ids.run).state,'reported',as)
+    assert.deepEqual(w.view.running(null),[],as)
+  }
+})
+
+test('a restart ends a step whose launch was settled, and leaves unknown what nothing proves',async()=>{
+  for(const proven of [true,false]){
+    const w=launching(async(w,RUN,LAUNCH)=>{
+      if(proven) await report(w,RUN,LAUNCH)
+      return new Promise(()=>{})
+    })
+    const started=await w.start('app','tasks.run',task,{wait:0})
+    await idle()
+    const next=w.restart()
+    const calls=recovery(next)
+    await next.engine.recover()
+    await idle()
+    assert.equal(next.view.run(started.ids.run).state,proven?'reported':'unknown')
+    assert.equal(calls.length,proven?0:1,'what the journal proves is not asked about')
+    assert.equal(w.launches.length,1,'never launched again')
+    assert.deepEqual(next.view.running(null),[])
+  }
+})
+
+test('an unknown run holds no place',async()=>{
+  const w=launching(async()=>ended('unknown'))
+  const result=await w.start('agent','tasks.run',task)
+  await approve(w,result)
+  await idle()
+  const run=w.view.run(result.ids.run)
+  assert.equal(run.state,'unknown')
+  assert.deepEqual(w.view.running(null),[])
+})
+
+test('a command on another machine is settled from its receipt',async()=>{
+  const w=world()
+  let sent=null
+  w.d.set('link.send',async(to,message)=>{
+    sent=message
+    const command=message.body
+    return {ok:true,receipt:{v:1,id:command.receiptId,operation:command.operation,action:command.action,version:command.version,
+      target:command.target,digest:command.digest,run:command.run,step:command.step,epoch:1,executor:{kind:'machine',machine},
+      attempt:1,outcome:'done',proof:'accepted_by_os',revision:null,evidence:null,approver:null,requester:command.requester,at:1}}
+  })
+  const result=await w.start('app','devices.run.lock',{machine})
+  assert.equal(sent.op,'do')
+  assert.equal(result.state,'done')
+  assert.equal(result.proof,'accepted_by_os')
+})
+
+// ------------------------------------------------------------------ pages and workflows
+test('a page is read once after its press and shown again to a repeat',async()=>{
+  const w=world()
+  const input={action:'web.read',input:{address:'https://docs.example.test/a'},key:w.key()}
+  const send=()=>w.engine.start({channel:channels.agent,requester:agent,input})
+  const waiting=await send()
+  assert.equal(waiting.state,'waiting')
+  assert.equal(w.d.calls('web.fetch').length,0)
+  const done=await approve(w,waiting)
+  await idle()
+  const shown=await send()
+  assert.ok(shown.repeated)
+  assert.equal(shown.state,'done')
+  assert.equal(shown.data[0].kind,'page')
+  assert.equal(w.d.calls('web.fetch').length,1)
+  assert.equal(done.ids.operation,shown.ids.operation)
+  assert.deepEqual(w.view.running(null),[])
+  const [row]=w.journal.after(shown.ids.run,0).filter(e=>e.type==='activity')
+  assert.deepEqual(Object.keys(row.row.address).sort(),['digest','domain','length'])
+  assert.equal(row.row.address.domain,'example.test')
+})
+
+test("a person's step of a workflow waits for an answer and passes no gate as an action",async()=>{
+  const w=world()
+  const automation='66666666-6666-4666-8666-666666666666'
+  w.d.set('products.item',(view,{kind})=>kind==='automation'?{kind,id:automation,revision:1,body:{id:automation,revision:1}}:null)
+  w.d.set('scheduler.compile',()=>({steps:[{index:0,action:'person.step'}],digest:'sha256:flow',revision:1}))
+  w.d.set('scheduler.next',(view,id)=>view.steps(id).some(s=>s.state==='done')?{end:{state:'done',code:null}}
+    :view.steps(id).length?{wait:'x'}:{do:{index:0,action:'person.step',input:{title:'Look',text:'Is it there?'}}})
+  const waiting=await w.start('app','automations.run',{automation})
+  await idle()
+  const shown=shownBy(w,waiting)
+  assert.equal(shown.state,'waiting')
+  assert.equal(shown.waiting.for,'question')
+  const actions=w.d.calls('gate.check').map(call=>call[1].action)
+  assert.ok(!actions.includes('person.step'))
+  await w.press(shown.waiting.handoff,'answer','app',{text:'It is.'})
+  await idle()
+  assert.equal(w.view.run(waiting.ids.run).state,'done')
+  assert.deepEqual(w.view.running(null),[])
+})
+
+test("a tool's input that does not fit is refused before the entry acts",async()=>{
+  const w=world()
+  const waiting=await w.start('agent','notes.rename',change)
+  const result=await w.engine.stop({channel:channels.agent,requester:agent,input:{operation:waiting.ids.operation,given:{operation:7}}})
+  assert.equal(result.problem,'invalid_input')
+  assert.equal(result.data[0].value,'operation')
+  assert.equal(w.view.run(waiting.ids.run).state,'waiting')
+})
+
+test('a steer is kept as guidance for the next call',async()=>{
+  const w=asking(()=>new Promise(()=>{}))
+  const started=await ask(w,'app',{wait:0})
+  await w.engine.steer({channel:channels.app,requester:app,input:{operation:started.ids.operation,text:'Be brief.',key:w.key()}})
+  assert.equal(w.view.run(started.ids.run).steers.length,1)
+})
+
+test('a withdraw or a stop of an owner run whose Save was refused closes its card and its draft',async()=>{
+  for(const entry of ['withdraw','stop']){
+    const w=world({refuseAt:(call,view)=>call.point==='effect' && view.operation(call.operation)?.action==='notes.save'?'scope_needed':null})
+    const first=await w.start('app','notes.draft.change',change,{review:true})
+    await w.press(first.waiting.handoff,'save')
+    await idle()
+    assert.equal(w.view.run(first.ids.run).state,'blocked',entry)
+    assert.equal(open(w).length,1,entry)
+    await w.engine[entry]({channel:channels.app,requester:app,input:{operation:first.ids.operation}})
+    await idle()
+    assert.equal(w.view.run(first.ids.run).state,'stopped',entry)
+    assert.deepEqual(open(w),[],entry)
+    const log=types(w,first.ids.run)
+    assert.ok(log.includes('draft.closed'),entry)
+    assert.ok(!log.includes('decline'),entry)
+  }
+})
+
+test('a workflow that waits for no card asks its scheduler again at the next entry of the run',async()=>{
+  const w=world()
+  const automation='66666666-6666-4666-8666-666666666666'
+  let asked=0
+  w.d.set('products.item',(view,{kind})=>kind==='automation'?{kind,id:automation,revision:1,body:{}}:null)
+  w.d.set('scheduler.compile',()=>({steps:[{index:0,action:'person.step'}],digest:'sha256:flow',revision:1}))
+  w.d.set('scheduler.next',()=>++asked===1?{wait:null}:{end:{state:'done',code:null}})
+  const started=await w.start('app','automations.run',{automation},{wait:0})
+  await idle()
+  assert.equal(asked,1)
+  await w.engine.steer({channel:channels.app,requester:app,input:{operation:started.ids.operation,text:'Go on.',key:w.key()}})
+  await idle()
+  assert.equal(asked,2)
+  assert.equal(w.view.run(started.ids.run).state,'done')
+})
+
+test('a connection that is paused ends the signal of its turn, and the run takes the state of the cause',async()=>{
+  let hold=false, aborted=false
+  const paused={v:1,id:'conn-1',account,confirmedBy:account,constellation,door:'local',device:'none',label:'synthetic',
+    reportedName:'synthetic',scopes:[],registryRevision:book.revision,grantRevision:1,limits:{},switches:{},
+    approved:{by:account,at:1,surface:'app'},lastUse:1,base:'active',holds:[{kind:'pause',by:'owner',at:1}]}
+  const w=asking(async RUN=>{
+    await new Promise(done=>RUN.signal.addEventListener('abort',done,{once:true}))
+    aborted=true
+    return ended('stopped')
+  },{extra:()=>hold?[{type:'connection',record:paused}]:[]})
+  const started=await ask(w,'agent')
+  // The press answers only when the run is final or its wait has passed.
+  const pressed=w.press(started.waiting.handoff,'approve')
+  await idle()
+  hold=true
+  w.d.set('access.stateOf',()=>({state:'paused',code:'paused'}))
+  await w.start('app','notes.rename',{...change,content:'Another.'})
+  await idle()
+  assert.equal(aborted,true)
+  await pressed
+  const run=w.view.run(started.ids.run)
+  assert.equal(run.state,'blocked')
+  assert.equal(run.reason,'paused')
+})
+
+test('a closed engine ends every signal and writes nothing more, with claim or without',async()=>{
+  let run=null, refused=null
+  const w=asking(async RUN=>{
+    run=RUN
+    await new Promise(done=>RUN.signal.addEventListener('abort',done,{once:true}))
+    refused=await RUN.record(()=>({entries:[]}),{claim:true}).catch(error=>error)
+    return ended('stopped')
+  })
+  const started=await ask(w,'app',{wait:0})
+  await idle()
+  const before=w.store.counts().appends
+  w.engine.close()
+  await idle()
+  assert.equal(run.signal.aborted,true)
+  assert.equal(refused.state,'unavailable')
+  assert.equal(refused.code,'coordinator_offline')
+  assert.equal(w.store.counts().appends,before)
+  assert.equal(w.view.run(started.ids.run).state,'running')
+})
+
+test('a held wait with no place free answers as with wait 0',async()=>{
+  const w=asking(()=>new Promise(()=>{}))
+  const input={action:'luma.ask',input:{text:'Please add a line.'},key:w.key()}
+  const send=()=>w.engine.start({channel:channels.agent,requester:agent,input})
+  const waiting=await send()
+  w.press(waiting.waiting.handoff,'approve').catch(()=>{})
+  await idle()
+  const asked=[]
+  w.d.set('limits.hold',key=>{ asked.push(key); return {ok:false,code:'limit_reached'} })
+  const shown=await send()
+  assert.equal(shown.state,'running')
+  assert.deepEqual(asked,[contract.actorKey(agent)])
+})
+
+test('a pause of a run with no step open blocks the run alone, and continue goes on',async()=>{
+  const w=world()
+  const automation='66666666-6666-4666-8666-666666666666'
+  let asked=0
+  w.d.set('products.item',(view,{kind})=>kind==='automation'?{kind,id:automation,revision:1,body:{}}:null)
+  w.d.set('scheduler.compile',()=>({steps:[{index:0,action:'person.step'}],digest:'sha256:flow',revision:1}))
+  w.d.set('scheduler.next',()=>++asked===1?{wait:null}:{end:{state:'done',code:null}})
+  const started=await w.start('app','automations.run',{automation},{wait:0})
+  await idle()
+  const input={operation:started.ids.operation}
+  await w.engine.pause({channel:channels.app,requester:app,input})
+  await idle()
+  assert.equal(w.view.run(started.ids.run).state,'blocked')
+  assert.equal(asked,1)
+  await w.engine.continue({channel:channels.app,requester:app,input})
+  await idle()
+  assert.equal(w.view.run(started.ids.run).state,'done')
+})
+
+// A workflow of two machine steps: the scheduler of the test offers the next one only after done or reported.
+function flowing(dispatch,w=world()){
+  const automation='66666666-6666-4666-8666-666666666666'
+  w.d.set('products.item',(view,{kind})=>kind==='automation'?{kind,id:automation,revision:1,body:{}}:null)
+  w.d.set('scheduler.compile',()=>({steps:[{index:0,action:'tasks.run'},{index:1,action:'tasks.run'}],digest:'sha256:flow',revision:1}))
+  w.d.set('scheduler.next',(view,id)=>{
+    const steps=view.steps(id)
+    const ended=steps.find(s=>['blocked','unavailable','failed','stopped','unknown','denied'].includes(s.state))
+    if(ended) return {end:{state:ended.state,code:ended.reason}}
+    if(steps.some(s=>!['done','reported'].includes(s.state))) return {wait:null}
+    return steps.length<2?{do:{index:steps.length,action:'tasks.run',input:task}}:{end:{state:'reported',code:null}}
+  })
+  const launches=[]
+  w.d.set('machine.dispatch',async(RUN,LAUNCH)=>{ launches.push(LAUNCH); return dispatch(w,RUN,LAUNCH,launches.length) })
+  return Object.assign(w,{launches,run:(extra)=>w.start('app','automations.run',{automation},extra)})
+}
+
+test('a step that a pause held is carried on by the engine after continue, and the workflow goes on',async()=>{
+  const w=flowing(reporting)
+  let pausing=true, runId=null
+  // The stand-in's own prepare: a fresh set of doubles has no reply set.
+  const prepare=doubles({lib}).parts.machine.prepare
+  w.d.set('machine.prepare',(view,request)=>{
+    runId=request.run
+    return pausing?{ok:false,code:'stale_revision'}:prepare(view,request)
+  })
+  w.d.set('catalogue.refresh',async()=>{
+    pausing=false
+    const {operation}=w.view.run(runId)
+    await w.engine.pause({channel:channels.app,requester:app,input:{operation}})
+  })
+  const started=await w.run({wait:0})
+  await idle()
+  assert.equal(w.view.run(started.ids.run).state,'blocked')
+  assert.equal(w.launches.length,0)
+  await w.engine.continue({channel:channels.app,requester:app,input:{operation:started.ids.operation}})
+  await idle()
+  assert.equal(w.launches.length,2)
+  assert.equal(w.view.run(started.ids.run).state,'reported')
+})
+
+test('a required step of a workflow that did not finish ends the run and gives back what it held',async()=>{
+  for(const state of ['blocked','failed','unavailable']){
+    const w=flowing(async()=>ended(state,state==='failed'?null:'machine_offline'))
+    const started=await w.run()
+    await idle()
+    assert.equal(w.view.run(started.ids.run).state,state,state)
+    assert.equal(w.launches.length,1,state)
+    assert.deepEqual(w.view.running(null),[],state)
+    assert.equal(types(w,started.ids.run).filter(t=>t==='limit.settled').length,
+      types(w,started.ids.run).filter(t=>t==='limit.reserved').length,state)
+  }
+})
+
+test('a withdraw or a stop that names the commit of a refused Save is one of that run',async()=>{
+  for(const entry of ['withdraw','stop']){
+    const w=world({refuseAt:(call,view)=>call.point==='effect' && view.operation(call.operation)?.action==='notes.save'?'scope_needed':null})
+    const first=await w.start('app','notes.draft.change',change,{review:true})
+    await w.press(first.waiting.handoff,'save')
+    await idle()
+    const commit=w.view.steps(first.ids.run).find(s=>s.action==='notes.save').operation
+    assert.notEqual(commit,first.ids.operation,entry)
+    await w.engine[entry]({channel:channels.app,requester:app,input:{operation:commit}})
+    await idle()
+    assert.equal(w.view.run(first.ids.run).state,'stopped',entry)
+    assert.deepEqual(open(w),[],entry)
+    assert.ok(types(w,first.ids.run).includes('draft.closed'),entry)
+  }
+})
+
+test('a restart before the intent of a workflow step carries the step on and then asks what comes next',async()=>{
+  const w=flowing(reporting)
+  let held=true
+  const prepare=doubles({lib}).parts.machine.prepare
+  w.d.set('machine.prepare',(view,request)=>held?{ok:false,code:'stale_revision'}:prepare(view,request))
+  w.d.set('catalogue.refresh',()=>new Promise(()=>{}))
+  const started=await w.run({wait:0})
+  await idle()
+  held=false
+  // A restarted world has stand-ins of its own: the workflow's are set again.
+  const next=flowing(reporting,w.restart())
+  next.d.set('control.recover',()=>({entries:[],reconcile:[],resume:[started.ids.run]}))
+  await next.engine.recover()
+  await idle()
+  assert.equal(w.launches.length,0)
+  assert.equal(next.launches.length,2)
+  assert.equal(next.view.run(started.ids.run).state,'reported')
+})
+
+test("an address keeps its last two labels without a trailing dot, and an IP literal whole",async()=>{
+  for(const [address,domain] of [['https://a.docs.example.test./x','example.test'],['https://a.my_host.test/x','my_host.test'],
+    ['http://192.0.2.7/x','192.0.2.7'],['http://[2001:db8::1]:8080/x','[2001:db8::1]']]){
+    const w=world()
+    const waiting=await w.start('agent','web.read',{address})
+    await approve(w,waiting)
+    await idle()
+    const [row]=w.journal.after(waiting.ids.run,0).filter(e=>e.type==='activity')
+    assert.equal(row.row.address.domain,domain,address)
+  }
+})
