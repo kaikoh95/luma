@@ -1905,11 +1905,14 @@ export function createEngine({ports,parts}){
         // A continue may name the operation of a step beside the dispatch: the run's own step is the dispatch then.
         : [named(run,counted,stored.action==='tasks.run' ? stored.step ?? 0 : 0,w)].find(s=>s && deadDispatch(s)))
     // Look at the stop first: what was stopped while it could not be sent ends as stopped and raises nothing.
-    if(failed && running.stop){
-      // A turn's own step goes along where it took the state and the reason of this dispatch. Done or reported, it stays.
+    // One continue of a stopped run ends every blocked dispatch of it, whichever operation it names.
+    const dead=w.stepsOf(run).filter(deadDispatch)
+    if(running.stop && dead.length && ownerSurface(by) && !w.stepsOf(run).some(s=>s.state==='unknown')
+      && !(running.kind==='turn' && !turnEnded(w.stepsOf(run)))){
+      // A turn's own step goes along where it took the state and the reason of one. Done or reported, it stays.
       const mine=running.kind==='turn' && w.stepsOf(run).find(s=>s.index===0)
-      if(mine && mine.state===failed.state && mine.reason===failed.reason) w.move(run,0,'stopped')
-      w.move(run,failed.index,'stopped')
+      if(mine && dead.some(step=>step.state===mine.state && step.reason===mine.reason)) w.move(run,0,'stopped')
+      for(const step of dead) w.move(run,step.index,'stopped')
       close(at,w,run)
       return {}
     }
