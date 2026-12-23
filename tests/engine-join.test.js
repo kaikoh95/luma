@@ -3,8 +3,9 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {existsSync} from 'node:fs'
-import {createWorld} from './simulator/world.js'
-import {shapes,sameShape} from './simulator/doubles.js'
+import {answered,createWorld} from './simulator/world.js'
+import {doubles,shapes,sameShape} from './simulator/doubles.js'
+import {createStore} from './simulator/store.js'
 import {canonical as fixtureCanonical,fixture,sha as fixtureShaOf} from './simulator/fixture.js'
 import {executorSha,fixtureSha,forEngine,scripts,scriptSha} from './simulator/fixture-scripts.js'
 import {canonical,sha} from '../hub/engine-identity.js'
@@ -85,7 +86,7 @@ const channelOf=(built,requester)=>({
   peer:{pid:4242,path:'/synthetic'},insideRun:false,
   proof:requester==='app'?'os-prompt':requester==='portal'?'passport-session':null})
 
-// One start of the case's request, pressed by the owner where it waits, and the receipt that it left.
+// One start of the case's request, pressed by the owner where it waits: how it ended, its receipt and the report.
 async function factsOf(name,requester){
   const built=forEngine(name,requester)
   const joined=await createWorld({fixture:built})
@@ -101,8 +102,9 @@ async function factsOf(name,requester){
     if(shown.state==='waiting' && !pressed){
       pressed=true
       const app=channelOf(built,'app'), {handoff}=shown.waiting
-      await joined.contract.answer({channel:app,requester:joined.stamp(app).requester,signal,input:{handoff,
-        digest:joined.parts.journal.view.handoff(handoff).digest,decision:'approve',choice:null,text:null,shown:[]}})
+      await answered(joined.clock,joined.contract.answer({channel:app,requester:joined.stamp(app).requester,signal,
+        input:{handoff,digest:joined.parts.journal.view.handoff(handoff).digest,decision:'approve',choice:null,text:null,
+          shown:[]}}))
     }
     await settle()
     await joined.clock.advance(100)
@@ -111,8 +113,9 @@ async function factsOf(name,requester){
   }
   const {view}=joined.parts.journal
   const receipt=shown.ids.run?view.receipts(shown.ids.run)[0]??null:null
+  const report=joined.report()
   await joined.close()
-  return {state:shown.state,problem:shown.problem,receipt}
+  return {state:shown.state,problem:shown.problem,receipt,report}
 }
 
 // While a stand-in is open the comparison is information. With none open it must hold.
@@ -361,6 +364,90 @@ test('machines and models share one fault player, and each machine gets the scri
   assert.equal(given.machines.schedule,handed)
   assert.equal(given.models.schedule,handed)
   await other.close()
+})
+
+test('a press moves the clock until an answer that waits is there',async()=>{
+  const waiting={createContract({ports}){
+    const contract=passing.createContract({engine:{}})
+    contract.answer=async request=>{ await ports.clock.sleep(20000); return 'answered' }
+    return contract
+  },createStamp:passing.createStamp,createToolCall:passing.createToolCall}
+  const joined=await world({modules:{'hub/connector.js':waiting}})
+  const before=joined.clock.now()
+  assert.equal(await answered(joined.clock,joined.contract.answer({})),'answered')
+  assert.equal(joined.clock.now()-before,20000)
+  await assert.rejects(answered(joined.clock,Promise.reject(new Error('refused'))),/refused/)
+  await assert.rejects(answered(joined.clock,new Promise(()=>{})),/no reply in 60 s/)
+  await joined.close()
+})
+
+test('what the world writes carries its epoch, and a copy keeps the one that was reached',async()=>{
+  const joined=await world({epoch:3})
+  assert.equal(joined.authority.epoch(),3)
+  assert.equal(joined.parts.journal.view.epoch(),3)
+  joined.authority.raise()
+  for(const as of ['restore','upgrade','backup']){
+    const copy=await joined.copy(as)
+    assert.equal(copy.authority.epoch(),4,as)
+    assert.equal(copy.parts.journal.view.epoch(),as==='backup'?3:4,as)
+    await copy.close()
+  }
+  await joined.close()
+})
+
+test('a hub-store row that would not be played is refused with a plain message',async()=>{
+  const built=forEngine('lost-commit-reply','app')
+  const row=built.faults.find(fault=>fault.hop==='hub-store')
+  assert.ok(row)
+  await assert.rejects(createWorld({fixture:built,faults:[...built.faults,{...row,nth:2}]}),/one hub-store row/)
+  const given=createStore({clock:{sleep:async()=>{}}})
+  await assert.rejects(createWorld({fixture:built,store:given}),/hub-store row.*store that was handed in/)
+  // without such a row a store of one's own is taken, and a copy of a world that had one plays it no more
+  await (await createWorld({fixture:greeting(),store:createStore({clock:{sleep:async()=>{}}})})).close()
+  const joined=await createWorld({fixture:built})
+  await (await joined.copy('backup')).close()
+  await joined.close()
+})
+
+test('the figures of the report count what the store and the machines were given',async t=>{
+  // counted from known writes, so that the counting holds before any engine does
+  const built=greeting()
+  const joined=await createWorld({fixture:built})
+  const start=joined.report()
+  assert.deepEqual([start.effects,start.launches,start.cards,start.writes.appends,start.runBytes],[0,0,0,0,0])
+  const [note]=built.rows.notes
+  const {entries:raised,changes}=doubles({lib:{contract:await import('../hub/engine-contract.js'),
+    identity:await import('../hub/engine-identity.js'),operations:await import('../hub/engine-operations.js'),
+    registry:await import('../hub/action-registry.js')}}).parts.handoffs.raise(null,{run:'run_synthetic',step:0,
+    operation:'op_synthetic',class:'start',reason:null,target:{kind:'note',id:note.id,revision:1},card:{},
+    digest:'digest-synthetic',pinned:[],decline:null,prompt:null,expires:built.at+1,control:'press',private:false,
+    answerers:'owner',candidates:[]})
+  await joined.parts.journal.transact(()=>({entries:raised.map(entry=>({...head(built),...entry})),
+    changes:[...changes,{table:'notes',id:note.id,value:{...note,revision:note.revision+1,operation:'op_synthetic',
+      digest:'digest-synthetic'}}]}),{flush:true})
+  const counted=joined.report()
+  assert.deepEqual([counted.effects,counted.cards,counted.writes.appends,counted.writes.flushes],[1,1,1,1])
+  assert.ok(counted.runBytes>0 && counted.runBytes<counted.writes.bytes)
+  const open=joined.open()
+  await joined.close()
+
+  // the three cases: with no stand-in open the figures must be these
+  const wanted=[['draft-edit','app',{effects:1,launches:0,cards:0}],['machine-run','app',{launches:1}],
+    ['machine-run','agent',{launches:1,cards:1}]]
+  for(const [name,requester,figures] of wanted){
+    let report
+    try{ report=(await factsOf(name,requester)).report }
+    catch(error){
+      if(!open.length) throw error
+      t.diagnostic(name+' '+requester+' threw: '+error.message)
+      continue
+    }
+    const {effects,launches,cards,writes,runBytes}=report
+    t.diagnostic(name+' '+requester+' '+JSON.stringify({effects,launches,cards,writes,runBytes}))
+    if(open.length) continue
+    for(const [figure,value] of Object.entries(figures)) assert.equal(report[figure],value,name+' '+requester+' '+figure)
+    assert.ok(writes.appends>0 && writes.flushes>0 && runBytes>0 && runBytes<writes.bytes,name+' '+requester)
+  }
 })
 
 test("the fixture's own canonical form equals the engine's",()=>{
