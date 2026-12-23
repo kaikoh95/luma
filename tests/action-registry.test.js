@@ -439,3 +439,10 @@ test('rowProblems() reports a row or a schema that is not there',()=>{
   assert.deepEqual(found([row({input:object({a:null})})]),[['probe.read','input','missing']])
   assert.deepEqual(found([row({input:object({a:{type:'array',maxItems:1,items:null}})})]),[['probe.read','input','missing']])
 })
+
+test('the row of the device note action points to the note draft, and no other row points anywhere',()=>{
+  assert.equal(registry.pointer('devices.run.note'),'noteDraft')
+  assert.deepEqual(registry.actions.filter(row=>registry.pointer(row.id)).map(row=>row.id),['devices.run.note'])
+  assert.equal(registry.pointer('constructor'),null)
+  assert.ok(!('pointer' in registry.action('devices.run.note')))
+})
