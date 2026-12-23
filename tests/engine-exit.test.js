@@ -98,8 +98,8 @@ const LIMITS=[{name:'composed-address',limit:'Once a turn of the owner holds tex
     'times today\'s in bytes; pruning comes with step 5.'},
   {name:'flush-wait',limit:'The engine waits for each flush of its journal before it acts or answers and today flushes '+
     'nothing, so each flushed write costs the time that flush.json records for this Mac; Windows is not measured.'},
-  {name:'journal-gate',limit:'Luma-v1/05-Storage.md:24: the exit check does not read flush.json, so it judges neither the '+
-    '50 ms allowance for a greeting\'s two flushed writes nor the choice of the journal\'s container, whose crash-point '+
+  {name:'journal-gate',limit:'Luma-v1/05-Storage.md:24: the exit check takes the time of a flush from flush.json for its '+
+    'simulated store and judges neither the 50 ms allowance for a greeting\'s two flushed writes nor the choice of the journal\'s container, whose crash-point '+
     'tests are in step 4; Windows is not measured.'},
   {name:'capability-and-crash-gates',limit:'Luma-v1/03-Execution.md:88-90: the exit check passes no provider and host '+
     'pair through the capability gate, and it does not read crash.json, the record of the crash gate.'},
