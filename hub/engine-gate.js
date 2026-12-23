@@ -207,6 +207,9 @@ export function createGate(parts){
     const run=view.run(runId)
     const opener=run?view.operation(run.operation):null
     if(opener?.action==='luma.ask' && inputOf(view,opener).answer_only===true) no('unsupported','4')
+    // What a run read goes no further than its restriction: a turn hands over to no machine that it leaves out.
+    if(row.id==='tasks.run' && opener?.action==='luma.ask' &&
+      run.restrictedTo!=='none' && !run.restrictedTo.includes(input.machine)) no('not_found','5')
   }
 
   // The size, the shape and the text of a start.

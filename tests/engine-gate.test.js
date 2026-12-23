@@ -1,6 +1,7 @@
 // The gate (Contract W) over the real journal, operations and registry. The neighbours of wave 2 are
 // the stand-ins of Contract D, set here to the answer that a case needs.
 import {answered,createWorld} from './simulator/world.js'
+import * as surfaces from './simulator/surfaces.js'
 import {forEngine} from './simulator/fixture-scripts.js'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
@@ -1833,4 +1834,62 @@ test('in a machine run a replaced dispatch gives way to the one that replaced it
   const m=await machineRun(OWNER,['A second thing.','A second thing.','A third thing.'])
   await m.end('done')
   assert.deepEqual(await m.next(m.made[0]),[m.made[1]])
+})
+
+// An owner's or a connection's ask over the real parts, whose first model turns are the ones given. The machines and
+// providers are the workflow's: claude on s1, codex on s2.
+const S1='a11ce000-0000-4000-8000-000000000002', S2='a11ce000-0000-4000-8000-000000000003'
+const ENTRY='e0750000-0000-4000-8000-000000000002', SEALED_TEXT='pellunt8062'
+async function handingOver(turns,{change=()=>{},ask,by='app'}){
+  const built=structuredClone(forEngine('machine-run-bridge-draft','app')), drawn=forEngine('machine-run-workflow','app')
+  built.machines=structuredClone(drawn.machines)
+  built.provider=structuredClone(drawn.provider).map(line=>({...line,keeps:true,outcome:'reported',
+    events:[{type:'report',afterMs:400,text:'ok',outcome:'reported',files:[]}]}))
+  built.rows.universes.find(row=>row.id===ENTRY).restrictedTo=[S1]
+  const usage={input:900,cacheRead:0,cacheWrite:0,output:40,reasoning:0,source:'provider'}
+  built.model=[...turns,['Done.']].map(([text,...use],i)=>({for:{purpose:'reasoning-only',case:'x',nth:i+1},
+    answer:'reply',text,use:use.map(([name,input])=>({name,input})),deltas:text?[text]:[],kept:false,usage,
+    retryAfter:null,ms:400}))
+  built.faults=[]
+  change(built)
+  const world=await createWorld({fixture:built})
+  const {contract,stamp,toolCall,clock}=world, deps={contract,stamp,toolCall,clock}
+  const app=surfaces.app({channel:{},...deps})
+  const from=by==='app'?app:surfaces.agent({...deps,label:'atlas'})
+  let shown=await answered(clock,from.ask(ask))
+  const operation=shown.ids.operation
+  for(let turn=0;turn<300 && ['running','waiting'].includes(shown.state);turn++){
+    // A connection's ask waits for its start card.
+    const card=(await app.waiting()).find(card=>card.class==='start')
+    if(card) await answered(clock,app.press({handoff:card.handoff,decision:'approve'}))
+    await new Promise(resolve=>setImmediate(resolve))
+    await clock.advance(200)
+    shown=await answered(clock,from.read({operation,wait:0}))
+  }
+  const {view}=world.parts.journal, run=view.run(view.operation(operation).run)
+  // A refused hand-over opens no step of its own: the turn's step ends with the refusal.
+  const step=view.steps(run.id).find(step=>step.index===0)
+  const launched=run.launches.map(id=>view.launch(id).launch.machine)
+  const cards=await app.waiting()
+  await world.close()
+  return {step:[step?.state,step?.reason],launched,cards,restrictedTo:run.restrictedTo}
+}
+const readsTheEntry=[['',['look_up',{kind:'tool',id:'universe.read'}]],
+  ['',['universe_read',{universe:'07e10000-0000-4000-8000-000000000001',entry:ENTRY}]]]
+const handOver=(machine,provider,goal)=>['',['hand_over',{machine,provider,goal}]]
+const afterTheRead=(machine,provider,goal)=>handingOver([...readsTheEntry,handOver(machine,provider,goal)],
+  {ask:{text:'What do the deploy notes say? Then get it done.'}})
+
+test('a turn that read an entry hands nothing to a machine outside its restriction',async()=>{
+  for(const goal of ['Use this: '+SEALED_TEXT,'Run the checks']){
+    const got=await afterTheRead(S2,'codex',goal)
+    assert.deepEqual(got.restrictedTo,[S1],goal)
+    assert.deepEqual(got.launched,[],goal)
+    assert.deepEqual(got.step,['denied','not_found'],goal)
+  }
+})
+
+test('a turn that read an entry still hands over to the machine of its restriction',async()=>{
+  const got=await afterTheRead(S1,'claude','Run the checks')
+  assert.deepEqual(got.launched,[S1])
 })
