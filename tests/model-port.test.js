@@ -324,3 +324,86 @@ test('the real createTurns over this port with a made-up adapter: a refusal with
   assert.equal(second.asked,2)
   assert.equal(second.end.state,'done')
 })
+
+test('spent gives the usage that the adapter had reported before a stop, the last one where it gave two, and null for a call that reported none, for the 65th older one, after 10 minutes and after close',async()=>{
+  const {models,clock}=port({openai:adapter(async function*(SPEC){
+    if(SPEC.call==='call_none'){ yield reply('a'); return }
+    yield usage(1); yield delta('a'); yield usage(3); yield delta('b'); await hang()
+  })})
+  // Reported, then stopped: the iterator gives no usage, and spent has it.
+  const stop=new AbortController()
+  const iterator=models.call(spec({call:'call_0'}),stop.signal)
+  assert.equal(models.spent('call_0'),null)
+  await iterator.next()
+  assert.deepEqual(models.spent('call_0'),usage(1))
+  await iterator.next()
+  stop.abort()
+  assert.equal((await iterator.next()).done,true)
+  assert.deepEqual(models.spent('call_0'),usage(3))
+  // What was given out is a copy.
+  models.spent('call_0').output=99
+  assert.equal(models.spent('call_0').output,3)
+
+  await all(models.call(spec({call:'call_none'})))
+  assert.equal(models.spent('call_none'),null)
+
+  const reported=async n=>{
+    const left=models.call(spec({call:'call_'+n}))
+    await left.next()
+    await left.return()
+  }
+  for(let n=1;n<=63;n++) await reported(n)
+  assert.equal(models.spent('call_0').output,3)
+  await reported(64)
+  assert.equal(models.spent('call_0'),null)
+  assert.equal(models.spent('call_1').output,1)
+
+  await clock.advance(599999)
+  assert.equal(models.spent('call_64').output,1)
+  await clock.advance(1)
+  assert.equal(models.spent('call_64'),null)
+
+  await reported(65)
+  models.close()
+  assert.equal(models.spent('call_65'),null)
+})
+
+test('a stop that comes in the same moment as a delta of the adapter: no delta follows it',async()=>{
+  const stop=new AbortController()
+  // The stop falls after the port has taken the event and before it gives it.
+  const moment={type:'delta',get text(){ stop.abort(); return 'a' }}
+  const {models}=port({openai:says(moment,reply('a'))})
+  assert.deepEqual(await all(models.call(spec(),stop.signal)),[])
+})
+
+test('a failed that returns a rejected promise ends the call as before and leaves no unhandled rejection',async()=>{
+  const unhandled=[], note=reason=>unhandled.push(reason)
+  process.on('unhandledRejection',note)
+  try{
+    const models=createModels({adapters:{openai:says(refused('signed_out'))},own:()=>'machine-1',
+      clock:scripted({at:0}),failed:async()=>{ throw new Error('no') }})
+    assert.deepEqual(await all(models.call(spec())),[refused('signed_out')])
+    await turn()
+    assert.deepEqual(unhandled,[])
+  }finally{ process.off('unhandledRejection',note) }
+})
+
+test('the text of a kept reply older than 10 minutes is let go at the next call, and kept answers as before',async()=>{
+  // A clock that can be set back shows whether a reply is still held or only hidden.
+  let now=0
+  const clock={now:()=>now,sleep:(ms,signal)=>new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}))}
+  const {models}=port({openai:adapter(async function*(SPEC){ yield reply(SPEC.call) })},{clock})
+  await all(models.call(spec({call:'call_old'})))
+  now=1000
+  await all(models.call(spec({call:'call_young'})))
+  now=600000
+  await all(models.call(spec({call:'call_next',purpose:'other'})))
+  now=1000
+  assert.equal(models.kept('call_old'),null)
+  assert.equal(models.kept('call_young').text,'call_young')
+  // The next kept lets go as well.
+  now=601000
+  assert.equal(models.kept('call_young'),null)
+  now=1000
+  assert.equal(models.kept('call_young'),null)
+})
