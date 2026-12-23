@@ -9,6 +9,8 @@ import {cases,side,play} from './simulator/cases/change.js'
 import {side as todaySide} from './simulator/today-chat.js'
 import {compare} from './simulator/compare.js'
 import {fixture} from './simulator/fixture.js'
+import {createStore} from './simulator/store.js'
+import {realClock} from './simulator/clock.js'
 
 const ALL=['app','portal','agent']
 const LOSSES=['lost-turn-reply','lost-turn-restart','lost-save-reply','lost-commit-reply']
@@ -157,4 +159,17 @@ test('a smoke comparison with the side of today',async()=>{
   const ofOutcomes=['duplicates','wrongTargets','incomplete','receipts-differ']
   assert.deepEqual(gate.failures.filter(row=>ofOutcomes.includes(row.check)),[])
   assert.equal(record.outcomes.filter(one=>one.side==='today').length>0,true)
+})
+
+test('a handed-in store with a flush time counts its flushes and gives the same outcome',async()=>{
+  const facts=outcome=>({states:outcome.states,effects:outcome.effects,duplicates:outcome.duplicates,
+    modelCalls:outcome.modelCalls,cards:outcome.cards,writes:{...outcome.writes,bytes:0},
+    receipts:outcome.receipts.map(({action,outcome,proof})=>({action,outcome,proof}))})
+  const clock=realClock(), store=createStore({clock,flushMs:2})
+  const timed=await side(caseOf('draft-edit'),{requester:'app',clock:'real',store})
+  assert.equal(timed.writes.flushes>0 && store.counts().flushes>=timed.writes.flushes,true)
+  assert.deepEqual(facts(timed),facts(await side(caseOf('draft-edit'),{requester:'app'})))
+  // The row of the schedule that the store plays is played on a handed-in store too.
+  const {seen}=await ran('lost-commit-reply','app',{store:createStore({clock})})
+  assert.equal(seen.lostAppends,1)
 })

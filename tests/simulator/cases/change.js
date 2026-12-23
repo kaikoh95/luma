@@ -208,9 +208,21 @@ export const cases=Object.entries(scripted).map(([name,steps])=>Object.freeze({
 
 const SURFACES={app,portal}
 
-async function open(name,requester,clock){
+// A world takes no row for the store beside a store that was handed in (Contract V), so that row is armed here, once
+// the world has seeded it.
+async function worldOf(given,clock,store){
+  const options={...clock==='real'?{clock:realClock()}:{}}
+  if(!store) return createWorld({fixture:given,...options})
+  const armed=given.faults.filter(row=>row.hop==='hub-store')
+  const world=await createWorld({fixture:{...given,faults:given.faults.filter(row=>!armed.includes(row))},store,...options})
+  for(const row of armed)
+    store.fault({at:row.nth,holds:row.holds,when:row.what==='drop-reply'?'after-flush':'before'})
+  return world
+}
+
+async function open(name,requester,clock,store){
   const given=forEngine(name,requester)
-  const world=await createWorld({fixture:given,...clock==='real'?{clock:realClock()}:{}})
+  const world=await worldOf(given,clock,store)
   const deps={contract:world.contract,stamp:world.stamp,toolCall:world.toolCall,clock:world.clock,faults:given.faults}
   const owner=(SURFACES[requester]??app)(deps)
   const who=requester!=='agent'?owner
@@ -247,10 +259,10 @@ function waitedMs(entries){
     .reduce((sum,entry)=>sum+entry.at-raised.get(entry.handoff),0)
 }
 
-export async function play(made,{requester='app',route='engine',clock='scripted',saveAgain=false}={}){
+export async function play(made,{requester='app',route='engine',clock='scripted',store,saveAgain=false}={}){
   const name=made.name
   if(route!=='engine') throw new RangeError('This side has the route engine alone.')
-  const {world,given,who,owner}=await open(name,requester,clock)
+  const {world,given,who,owner}=await open(name,requester,clock,store)
   try{
     const seen={lost:0,lostAppends:0,resent:[]}
     // The store plays its own row of the schedule, and used() does not name it: the lost append is counted here.
