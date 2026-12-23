@@ -1,8 +1,15 @@
 // Measures today's Notes, Chats, Clipboard and Usage lists on the portal and on the desktop page, with step 1's
 // stage from the checkout that is measured. Every fixture is made up. No target and no threshold is set here.
-// usage: node tests/products/list-baseline.js --checkout <checkout> [--smoke]
-// --smoke takes the small fixture once and prints the record. Without it both sizes are taken five times and
-// the record is written to tests/products/results/lists.json. The checkout's site has to be built.
+// usage: node tests/products/list-baseline.js --checkout <checkout> [--smoke] [--runs <n>]
+// --smoke takes the small fixture and prints the record. Without it both sizes are taken and the record is written
+// to tests/products/results/lists.json. The checkout's site has to be built.
+// --runs is how often each list is opened cold, searched and appended to: 40 for a record, so that each of the three
+// has a p95, and 3 for a smoke, which has no p95 for them. Warm scroll takes ten steps in each of at most 5 of those runs. Each figure says how
+// many runs and samples stood behind it. The fixture is made once for each surface and size.
+// idleFrameMs is the time between two animation frames of the page at rest, taken right before the lists. A time to
+// paint that is about one or a few of those is mostly waiting for a frame, and not work of the list.
+// fetchedItems counts every list that passes through JSON.parse or Response.json, also one that a page reads from
+// its own store.
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {mkdirSync,writeFileSync} from 'node:fs'
@@ -17,7 +24,7 @@ const phases=['cold-open','warm-scroll','search','append']
 const measures=['mountedRows','fetchedItems','bytes','longTasks','longTaskMs','inputToPaintMs','loadingTransitions']
 // What is made for each size. The large store brings its own notes and chats on top of these.
 const fixtures={small:{notes:12,chats:3,clips:60},large:{notes:12,chats:80,clips:300}}
-const RUNS=5,SCROLL_STEPS=10,WAIT_MS=20000
+const RUNS=40,SMOKE_RUNS=3,SCROLL_RUNS=5,SCROLL_STEPS=10,FRAMES=60,WAIT_MS=20000
 
 // ---- the record
 
@@ -41,7 +48,8 @@ function walk(value,shape,place,problems){
   }
 }
 const spread={p50:count,p95:value=>value===null || count(value)}
-const figures={samples:value=>whole(value) && value>0,...Object.fromEntries(measures.map(name=>[name,spread]))}
+const some=value=>whole(value) && value>0
+const figures={runs:some,samples:some,...Object.fromEntries(measures.map(name=>[name,spread]))}
 const size=value=>{
   if(value==='none') return true
   const problems=[]
@@ -53,6 +61,7 @@ const size=value=>{
 export function check(record){
   const sizes=record?.smoke===true?['small']:['small','large']
   const each=inner=>Object.fromEntries(sizes.map(name=>[name,inner]))
+  const bySurface=inner=>each(Object.fromEntries(surfaces.map(surface=>[surface,inner])))
   const problems=[]
   walk(record,{
     version:oneOf([1]),
@@ -60,7 +69,8 @@ export function check(record){
     build:{commit:matches(/^[0-9a-f]{40}$/),clean:oneOf([true,false])},
     machine:{chip:matches(/^Apple M[1-9]\d?( Pro| Max| Ultra)?$/),memoryGB:whole,os:matches(/^macOS \d+(\.\d+){0,2}$/)},
     runtime:{node:matches(/^\d+\.\d+\.\d+$/),browser:matches(/^\d+(\.\d+){3}$/)},
-    fixture:each({notes:whole,chats:whole,clips:whole,sessions:whole}),
+    fixture:bySurface({notes:whole,chats:whole,clips:whole,sessions:whole}),
+    idleFrameMs:bySurface({samples:value=>whole(value) && value>=40,p50:count,p95:count}),
     rows:value=>Array.isArray(value)
   },'record',problems)
   if(!Array.isArray(record?.rows)) return problems
@@ -74,9 +84,9 @@ export function check(record){
   return problems
 }
 
-function summary(samples){
+function summary(samples,runs){
   if(samples===null) return 'none'
-  return {samples:samples.length,...Object.fromEntries(measures.map(name=>{
+  return {runs,samples:samples.length,...Object.fromEntries(measures.map(name=>{
     const {p50,p95}=rank(samples.map(sample=>sample[name]))
     return [name,{p50,p95}]
   }))}
@@ -91,28 +101,29 @@ const machine=()=>({
 
 // open measures one surface at one size. It is the browser's part, which a test replaces.
 export async function run({checkout,smoke=false,out=fileURLToPath(new URL('./results/lists.json',import.meta.url)),
-  open=measureSurface}){
+  runs=smoke?SMOKE_RUNS:RUNS,open=measureSurface}){
+  if(!some(runs)) throw Error('runs is a whole number above 0')
   const git=(...args)=>command('git',['-C',checkout,...args])
   const before=git('status','--porcelain'),commit=git('rev-parse','HEAD')
   if(!smoke && before) throw Error('The measured checkout has changes. A recorded run takes a clean one.')
   const sizes=smoke?['small']:['small','large']
-  const fixture={},rows=new Map
+  const fixture={},idleFrameMs={},rows=new Map
   let browser
   for(const name of sizes) for(const surface of surfaces){
-    const measured=await open({checkout,surface,size:name,runs:smoke?1:RUNS})
+    const measured=await open({checkout,surface,size:name,runs})
     browser=measured.browser
-    // The same fixture on both surfaces. The larger number of each is what the run held.
-    fixture[name]=Object.fromEntries(Object.entries(measured.fixture)
-      .map(([key,value])=>[key,Math.max(value,fixture[name]?.[key]??0)]))
+    ;(fixture[name]??={})[surface]=measured.fixture
+    const {p50,p95}=rank(measured.frames)
+    ;(idleFrameMs[name]??={})[surface]={samples:measured.frames.length,p50,p95}
     for(const list of lists) for(const phase of phases){
       const key=surface+' '+list+' '+phase
       if(!rows.has(key)) rows.set(key,{surface,list,phase})
-      rows.get(key)[name]=summary(measured.lists[list][phase])
+      rows.get(key)[name]=summary(measured.lists[list][phase],phase==='warm-scroll'?Math.min(runs,SCROLL_RUNS):runs)
     }
   }
   if(git('status','--porcelain')!==before) throw Error('git status of the measured checkout changed during the run.')
   const record={version:1,smoke,build:{commit,clean:!before},machine:machine(),
-    runtime:{node:process.versions.node,browser},fixture,rows:[...rows.values()]}
+    runtime:{node:process.versions.node,browser},fixture,idleFrameMs,rows:[...rows.values()]}
   const problems=check(record)
   if(problems.length) throw Error('The record is refused:\n'+problems.join('\n'))
   if(!smoke){
@@ -189,18 +200,21 @@ function places(surface,size){
 const words={notes:'walrus',chats:'quokka',clipboard:'heron'}
 const text=(list,i)=>'Synthetic '+list+' '+words[list]+i
 
+// Requests of the harness's own to the coordinator.
+const client=co=>async(path,body)=>{
+  const response=await fetch(co.url+path,{method:body?'POST':'GET',body:body && JSON.stringify(body),signal:AbortSignal.timeout(WAIT_MS),
+    headers:{Authorization:'Bearer '+co.token,'Content-Type':'application/json'}})
+  if(!response.ok) throw Error('the coordinator answered '+path+' with '+response.status)
+  return response.json()
+}
+
 async function seed({stage,co,checkout,surface,size}){
   const {page}=stage
   const {answerText}=await import(pathToFileURL(join(checkout,'tests/baseline/scripted-provider.js')))
   const {pace}=await import(pathToFileURL(join(checkout,'tests/baseline/profiles.js')))
-  const api=async body=>{
-    const response=await fetch(co.url+'/v1/clipboard',{method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(WAIT_MS),
-      headers:{Authorization:'Bearer '+co.token,'Content-Type':'application/json'}})
-    if(!response.ok) throw Error('the coordinator answered a clip with '+response.status)
-    await response.arrayBuffer()
-  }
-  await api({enabled:true})
-  for(let i=0;i<fixtures[size].clips;i++) await api({text:text('clipboard',i)})
+  const api=client(co)
+  await api('/v1/clipboard',{enabled:true})
+  for(let i=0;i<fixtures[size].clips;i++) await api('/v1/clipboard',{text:text('clipboard',i)})
   // A chat is sent from the page itself, because the page keeps its own history.
   for(let i=0;i<fixtures[size].chats;i++){
     const started=Date.now()
@@ -213,6 +227,19 @@ async function seed({stage,co,checkout,surface,size}){
   }
 }
 
+// What the lists hold, read after the seeding. The notes and clips are the coordinator's, the large store's own
+// among them. The chats and sessions are those that the page lists.
+export async function heldItems(api,page){
+  const state=await api('/v1/state')
+  let clips=state.clips.length,cursor=state.clipCursor
+  while(cursor){
+    const next=await api('/v1/clipboard',{before:cursor})
+    clips+=next.clips.length
+    cursor=next.clipCursor
+  }
+  return {notes:state.notes.length,chats:page.chats,clips,sessions:page.sessions}
+}
+
 export async function measureSurface({checkout,surface,size,runs}){
   const {openStage}=await import(pathToFileURL(join(resolve(checkout),'tests/baseline/stage.js')))
   let co
@@ -221,12 +248,13 @@ export async function measureSurface({checkout,surface,size,runs}){
   try{
     const {page}=stage
     await seed({stage,co,checkout:resolve(checkout),surface,size})
-    const held=await co.sizes()
     const root=surface==='desktop-web'?co.url+'/':new URL('/workspace/',page.url()).href
     await page.addInitScript(probe)
     const cdp=await page.context().newCDPSession(page)
     await cdp.send('Network.enable')
-    let bytes=0
+    let bytes=0,refused=0
+    // A refused request would leave a list short or slow, and no record is made of that.
+    page.context().on('response',response=>{if(response.status()===429) refused++})
     const sizing=new Set
     page.context().on('requestfinished',request=>{
       const sized=request.sizes().then(size=>{bytes+=size.responseHeadersSize+size.responseBodySize},()=>{})
@@ -291,8 +319,16 @@ export async function measureSurface({checkout,surface,size,runs}){
       },{selector,list})
       return {...seen,bytes,inputToPaintMs}
     }
-    const result={}
-    let sessions=0
+    // The page at rest, with the probe's own frame loop as during the lists.
+    await page.goto(root)
+    await delay(3000)
+    const frames=await page.evaluate(async count=>{
+      const times=[]
+      while(times.length<=count) times.push(await new Promise(requestAnimationFrame))
+      return times.slice(1).map((time,i)=>time-times[i])
+    },FRAMES)
+
+    const result={},listed={chats:0,usage:0}
     for(const [list,place] of Object.entries(places(surface,size))){
       const found=result[list]={'cold-open':[],'warm-scroll':[],search:[],append:place.append?[]:null}
       // The rows the probe waits for on the next load.
@@ -307,9 +343,9 @@ export async function measureSurface({checkout,surface,size,runs}){
         const first=await page.evaluate(()=>window.listProbe.firstRows)
         await quiet(place.rows)
         found['cold-open'].push(await sample(list,place.rows,first))
-        if(list==='usage') sessions=Math.max(sessions,await page.locator(place.rows).count())
+        if(Object.hasOwn(listed,list)) listed[list]=Math.max(listed[list],await page.locator(place.rows).count())
 
-        for(let step=0;step<SCROLL_STEPS;step++){
+        for(let step=0;i<SCROLL_RUNS && step<SCROLL_STEPS;step++){
           const took=await measured(place.rows,'scroll',{selector:place.rows})
           found['warm-scroll'].push(await sample(list,place.rows,took))
         }
@@ -327,19 +363,23 @@ export async function measureSurface({checkout,surface,size,runs}){
       }
       await rowsScript?.dispose?.()
     }
-    return {browser:stage.browserInfo.version,lists:result,
-      fixture:{notes:held.notes.length,chats:fixtures[size].chats,clips:fixtures[size].clips,sessions}}
+    const fixture=await heldItems(client(co),{chats:listed.chats,sessions:listed.usage})
+    if(refused) throw Error(refused+' requests were refused with 429 during the run')
+    return {browser:stage.browserInfo.version,lists:result,frames,fixture}
   }finally{await stage.close()}
 }
 
 if(import.meta.main){
-  const {values}=parseArgs({options:{checkout:{type:'string'},smoke:{type:'boolean',default:false}}})
-  if(!values.checkout) throw Error('usage: node tests/products/list-baseline.js --checkout <checkout> [--smoke]')
-  const record=await run({checkout:resolve(values.checkout),smoke:values.smoke})
+  const {values}=parseArgs({options:{checkout:{type:'string'},smoke:{type:'boolean',default:false},runs:{type:'string'}}})
+  if(!values.checkout) throw Error('usage: node tests/products/list-baseline.js --checkout <checkout> [--smoke] [--runs <n>]')
+  const record=await run({checkout:resolve(values.checkout),smoke:values.smoke,
+    ...(values.runs===undefined?{}:{runs:Number(values.runs)})})
   if(values.smoke){
     console.log(JSON.stringify(record))
     assert.equal(record.rows.length,32,'the smoke gives a record for each of 4 lists on 2 surfaces at cold open, warm scroll, search and append, with mounted rows, fetched items and bytes, long tasks, input to paint and loading transitions, p50 and p95')
     assert.deepEqual(check(record),[],'the record holds listed fields only: the check refuses an unknown field, a text of an item and a path of a home folder')
   }
-  console.log('list baseline: '+record.rows.length+' rows'+(values.smoke?' (smoke, nothing written)':' written'))
+  const runs=Math.max(...record.rows.map(row=>row.small==='none'?0:row.small.runs))
+  console.log('list baseline: '+record.rows.length+' rows'+(values.smoke?' (smoke, nothing written)':' written')+
+    (runs<RUNS?'. '+runs+' runs give no p95 of cold open, search or append':''))
 }

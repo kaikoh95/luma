@@ -6,16 +6,19 @@ import {existsSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
 import {homedir,tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {test} from 'node:test'
-import {check,run} from './products/list-baseline.js'
+import {check,heldItems,run} from './products/list-baseline.js'
 
 const lists=['notes','chats','clipboard','usage'],surfaces=['portal-web','desktop-web']
 const phases=['cold-open','warm-scroll','search','append']
 const measures=['mountedRows','fetchedItems','bytes','longTasks','longTaskMs','inputToPaintMs','loadingTransitions']
 
 const sample=n=>Object.fromEntries(measures.map((name,i)=>[name,n+i]))
+// What the list of each surface holds after the seeding. Today's desktop page keeps the newest 35 chats alone.
+const holds=(surface,size)=>size==='small'?{notes:12,chats:3,clips:60,sessions:3}:
+  {notes:629,chats:surface==='desktop-web'?35:80,clips:300,sessions:160}
 // What one surface at one fixture size gives back. Chats and Usage have no append of their own.
-const measured=({size})=>({browser:'160.0.8195.19',
-  fixture:size==='small'?{notes:12,chats:3,clips:12,sessions:3}:{notes:617,chats:80,clips:120,sessions:160},
+const measured=({surface,size})=>({browser:'160.0.8195.19',fixture:holds(surface,size),
+  frames:Array.from({length:40},(_,i)=>i<36?16:50),
   lists:Object.fromEntries(lists.map(list=>[list,Object.fromEntries(phases.map(phase=>
     [phase,phase==='append' && (list==='chats' || list==='usage')?null:[sample(1),sample(9),sample(5)]]))]))})
 
@@ -51,7 +54,7 @@ test('the smoke gives a record for each of 4 lists on 2 surfaces at cold open, w
     assert.equal(row.small.samples,3)
     // Three samples rank a p50 and no p95, which needs 40.
     assert.deepEqual(row.small.mountedRows,{p50:5,p95:null})
-    assert.deepEqual(Object.keys(row.small).toSorted(),['samples',...measures].toSorted())
+    assert.deepEqual(Object.keys(row.small).toSorted(),['runs','samples',...measures].toSorted())
     assert.equal(row.large,undefined)
   }
   assert.equal(existsSync(out),false,'a smoke writes no record file')
@@ -79,14 +82,17 @@ test('the record holds listed fields only: the check refuses an unknown field, a
     record=>record.rows[0].list=secret,
     record=>record.machine.chip=secret,
     record=>record.build.commit=secret,
-    record=>record.fixture.small.notes=secret,
+    record=>record.fixture.small['portal-web'].notes=secret,
     record=>record.runtime.browser=secret,
     record=>record.rows[0].small.bytes.p50=secret,
     record=>record.machine.os=join(homedir(),'notes'),
     record=>record.runtime.node='/Users/someone/node',
     record=>record.rows[0].small.fetchedItems='/home/someone/items',
     record=>delete record.rows[0].small.longTasks,
-    record=>record.rows.pop()
+    record=>record.rows.pop(),
+    record=>delete record.idleFrameMs.small['desktop-web'],
+    record=>record.idleFrameMs.small['portal-web'].samples=39,
+    record=>delete record.rows[0].small.runs
   ]) assert.doesNotMatch(refused(change),/oat milk|someone/,'a refusal names the place and never the value')
 })
 
@@ -104,7 +110,7 @@ test('without --smoke it writes tests/products/results/lists.json, names chip, m
   assert.ok(record.machine.memoryGB>0)
   assert.match(record.machine.os,/^macOS \d/)
   assert.deepEqual(record.build,{commit,clean:true})
-  assert.deepEqual(record.fixture.large,{notes:617,chats:80,clips:120,sessions:160})
+  assert.deepEqual(record.fixture.large,{'portal-web':holds('portal-web','large'),'desktop-web':holds('desktop-web','large')})
   assert.equal(record.rows.length,32)
   assert.equal(record.rows[0].large.samples,3)
   const source=readFileSync(new URL('./products/list-baseline.js',import.meta.url),'utf8')
@@ -127,4 +133,40 @@ test('git status of the measured checkout is the same before and after',async t=
     writeFileSync(join(dir,'left-behind'),'')
     return measured(options)
   }}),/git status of the measured checkout changed/)
+})
+
+test('the fixture size is what the coordinator and the page hold, also the notes and clips that were not handed in',async()=>{
+  const clips=n=>Array.from({length:n},(_,i)=>({id:'clip-'+i})),asked=[]
+  const api=async(path,body)=>{
+    asked.push(body?.before??path)
+    if(path==='/v1/state') return {notes:Array(629).fill({}),clips:clips(50),clipCursor:'first'}
+    return body.before==='first'?{clips:clips(50),clipCursor:'second'}:{clips:clips(7)}
+  }
+  assert.deepEqual(await heldItems(api,{chats:35,sessions:160}),{notes:629,chats:35,clips:107,sessions:160})
+  assert.deepEqual(asked,['/v1/state','first','second'])
+})
+
+test('a recorded run takes 40 runs and a smoke 3, warm scroll never more than 5, and the record says how many stood behind each figure',async t=>{
+  const {dir,out}=checkout(t),asked=[]
+  written(t,out)
+  const open=async options=>{
+    asked.push(options.runs)
+    return measured(options)
+  }
+  for(const [options,runs] of [[{},40],[{smoke:true},3],[{runs:2},2]]){
+    asked.length=0
+    const record=await run({checkout:dir,out,open,...options})
+    rmSync(out,{force:true})
+    assert.deepEqual([...new Set(asked)],[runs])
+    for(const row of record.rows) if(row.small!=='none')
+      assert.equal(row.small.runs,row.phase==='warm-scroll'?Math.min(runs,5):runs)
+  }
+})
+
+test('the record holds the time between two frames of the idle page for each surface and size, p50 and p95',async t=>{
+  const {dir,out}=checkout(t)
+  written(t,out)
+  const record=await run({checkout:dir,out,open:async options=>measured(options)})
+  for(const size of ['small','large']) for(const surface of surfaces)
+    assert.deepEqual(record.idleFrameMs[size][surface],{samples:40,p50:16,p95:50})
 })
