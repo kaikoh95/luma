@@ -37,7 +37,7 @@ export const behaviours=[
     'access',at('connections','a member and a guest reach no provider')),
   row('privacy','search-shows-no-neighbours','A note search shows the matching text and not the private text around it.',
     at('agent-auto','Agent follows nextOffset for every note match and never sees private surrounding paragraphs'),
-    'products',at('engine-products','a typed query returns handles, title, revision and what was left out')),
+    'products',at('engine-products','a search shows the match and not the text around it')),
   row('privacy','references-are-chosen','A reference enters a request only when the person chose it, as one copy.',
     at('references','references require explicit selection, include one snapshot and never look up markers inside a copy'),
     'context',at('engine-context','retrieved text is always a quoted part with its author')),

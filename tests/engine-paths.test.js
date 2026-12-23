@@ -55,7 +55,7 @@ offline | offline-target-refused | outbound-approval: lost capability, offline d
 offline | cut-before-delivery | coordination-recovery: receiver disconnect before the HTTP write preserves the batch, disconnect after write never duplicates it | engine-races: a disconnect before acceptance is sent again under its ID
 offline | lost-ask-reply | engine-today-chat: a lost turn reply is settled by reading its status | engine-cases-change: lost turn acceptance, lost Save acknowledgement and lost commit reply
 privacy | only-owner-runs-provider | agent-portal: native failure never replays and only eligible owner requests get this tool | connections: a member and a guest reach no provider
-privacy | search-shows-no-neighbours | agent-auto: Agent follows nextOffset for every note match and never sees private surrounding paragraphs | engine-products: a typed query returns handles, title, revision and what was left out
+privacy | search-shows-no-neighbours | agent-auto: Agent follows nextOffset for every note match and never sees private surrounding paragraphs | engine-products: a search shows the match and not the text around it
 privacy | references-are-chosen | references: references require explicit selection, include one snapshot and never look up markers inside a copy | engine-context: retrieved text is always a quoted part with its author
 privacy | request-needs-live-grant | cloud: encrypted application messages require a unique request, pairing, live grant and device receipt | engine-gate: checks 1 to 6 run again at each later point
 recovery | restart-no-replay | sessions: restart terminates interrupted planning and keeps existing receipts without replay | engine: a restart starts nothing and reconciles each open operation once
