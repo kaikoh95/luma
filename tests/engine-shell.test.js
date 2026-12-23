@@ -265,3 +265,46 @@ test('a seed that comes while the load is still out is the one the product mount
   assert.equal(await first,await second)
   assert.deepEqual(it.mounts.map(m=>m.seed),[{chat:2}])
 })
+
+test('a product that called loadingShell and then throws in its mount shows the error with Try again, and Try again loads it anew',async t=>{
+  t.mock.method(console,'error',()=>{})
+  const {loadingShell}=await loadingModule()
+  // Its own loading state over the module's skeleton, and over content that it drew first.
+  for(const drawsFirst of [false,true]){
+    const it=await world()
+    const host=element()
+    let loads=0, data
+    const load=async()=>{
+      if(++loads>1) return it.product('a')
+      return {mount(inner){
+        if(drawsFirst){ inner.replaceChildren(element()) }
+        data=loadingShell(inner,{label:'Loading',rows:3,clock:manualClock(),document})
+        throw new Error('broken')
+      }}
+    }
+    assert.equal(await it.made.mount('a',host,load),null)
+    assert.equal(text(host),'This page did not load.Try again')
+    assert.deepEqual(withRole(host,'status'),[])
+    // What the product still had to say comes too late.
+    data.ready(element())
+    data.cancel()
+    assert.equal(text(host),'This page did not load.Try again')
+    host.all().find(n=>n.tag==='button').listeners.click()
+    await new Promise(setImmediate)
+    assert.equal(loads,2)
+    assert.equal(text(host),'a')
+  }
+})
+
+test('loadingShell on a host that shows only its own error or empty line draws the skeleton again',async()=>{
+  const {loadingShell}=await loadingModule()
+  for(const end of [s=>s.fail('No luck',()=>{}),s=>s.empty('Nothing yet')]){
+    const host=element(), options={label:'Loading',rows:2,clock:manualClock(),document}
+    end(loadingShell(host,options))
+    const again=loadingShell(host,options)
+    assert.equal(text(host),'')
+    assert.equal(withRole(host,'status').length,1)
+    again.cancel()
+    assert.equal(host.childNodes.length,0)
+  }
+})

@@ -86,9 +86,10 @@ export function createShell({surface,send,today,state,go,toast,modal,scope,onlin
       if(gone()) return null
       console.error(error)
       record.failed=true
-      record.loading.fail('This page did not load.',()=>{
+      // Whatever the product left in its element goes, its own loading state too, and the error stands alone.
+      record.element.replaceChildren()
+      loadingShell(record.element,{label:'Loading',clock,document}).fail('This page did not load.',()=>{
         record.failed=false
-        record.element.replaceChildren()
         record.pending=start(record,load)
       })
       return null
