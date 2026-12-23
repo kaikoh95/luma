@@ -1,0 +1,118 @@
+{
+  "version": 1,
+  "kind": "flush",
+  "smoke": true,
+  "date": "2026-12-23T06:28:58.286Z",
+  "machine": {
+    "chip": "Apple M3 Max",
+    "os": "macOS 26.7.3",
+    "node": "26.13.0",
+    "sqlite": "3.54.0",
+    "disk": {
+      "fileSystem": "APFS",
+      "protocol": "Apple Fabric",
+      "location": "Internal",
+      "solidState": "Yes"
+    }
+  },
+  "load": {
+    "before": [
+      47.85888671875,
+      37.048828125,
+      29.259765625
+    ],
+    "after": [
+      47.85888671875,
+      37.048828125,
+      29.259765625
+    ]
+  },
+  "appendBytes": 4096,
+  "allowance": {
+    "ms": null,
+    "over": "p95 of two flushed appends"
+  },
+  "passes": [
+    {
+      "pass": 1,
+      "ways": [
+        {
+          "way": "node-fsync",
+          "flush": "full-drive",
+          "samples": 6,
+          "fileBytes": 24576,
+          "pragmas": null,
+          "append": {
+            "n": 6,
+            "p50": 4.045,
+            "p95": null,
+            "max": 4.156
+          },
+          "greeting": {
+            "n": 3,
+            "p50": 8.038,
+            "p95": null,
+            "max": 8.266
+          },
+          "met": null
+        },
+        {
+          "way": "sqlite-fsync",
+          "flush": "fsync",
+          "samples": 6,
+          "fileBytes": 86528,
+          "pragmas": {
+            "journal_mode": "wal",
+            "synchronous": 2,
+            "fullfsync": 0,
+            "checkpoint_fullfsync": 0
+          },
+          "append": {
+            "n": 6,
+            "p50": 0.111,
+            "p95": null,
+            "max": 0.139
+          },
+          "greeting": {
+            "n": 3,
+            "p50": 0.228,
+            "p95": null,
+            "max": 0.249
+          },
+          "met": null
+        },
+        {
+          "way": "sqlite-fullfsync",
+          "flush": "full-drive",
+          "samples": 6,
+          "fileBytes": 86528,
+          "pragmas": {
+            "journal_mode": "wal",
+            "synchronous": 2,
+            "fullfsync": 1,
+            "checkpoint_fullfsync": 1
+          },
+          "append": {
+            "n": 6,
+            "p50": 4.13,
+            "p95": null,
+            "max": 11.096
+          },
+          "greeting": {
+            "n": 3,
+            "p50": 11.954,
+            "p95": null,
+            "max": 16.018
+          },
+          "met": null
+        }
+      ]
+    }
+  ],
+  "missing": [
+    {
+      "what": "windows",
+      "why": "No Windows machine ran this. Its flush behaviour is not measured."
+    }
+  ]
+}
