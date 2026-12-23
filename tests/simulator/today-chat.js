@@ -199,7 +199,8 @@ async function open(name,requester,route){
       if(row.turnId===turnId) see(row.state)
       return remember.call(this,row,...rest)
     }
-    // When the turn's final state, a finished preview and the last change were first on disk.
+    // When the turn's card was raised, and when its final state, a finished preview and the last change were first on
+    // disk. Today holds a card in memory, so the moment it is raised is the moment it is kept.
     const stored={}
     const save=hub.save
     hub.save=function(...args){
@@ -209,6 +210,11 @@ async function open(name,requester,route){
       if(hub.data.notePreviews?.some(row=>row.state==='complete')) stored.preview??=at
       stored.last=at
       return result
+    }
+    const handoff=hub.sessions.events.handoff
+    hub.sessions.events.handoff=function(row,raised,...rest){
+      if(raised && row.turnId===turnId) stored.card??=now()
+      return handoff.call(this,row,raised,...rest)
     }
     let reads=0
     const prepare=hub.universe.prepare
@@ -327,9 +333,11 @@ async function lostReview(run,{route,seen}){
   ok(await run.client('ask',fields))
   const handoff=await until(async()=>(await statusOf(run,ids)).session.agent?.handoff)
   run.see('waiting')
-  const raised=now()
+  const sighted=now()
   const reply={op:'respond',...ids,handoffId:handoff.id,decision:'answer',answer:'The next one'}
-  run.waits.push([raised,now()])
+  const pressed=now()
+  run.waits.push([run.stored.card,pressed])
+  seen.push({step:'card',stored:run.stored.card,seen:sighted,pressed})
   // The reply to this one is lost.
   await run.client('sessions',reply)
   seen.push({step:'repeat-answer',status:(await run.client('sessions',reply)).status})
