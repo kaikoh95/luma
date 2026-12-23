@@ -142,7 +142,7 @@ test('as restore a tombstone and a pending row are applied first',async t=>{
   assert.deepEqual(answer.suspended,['c_hosted'])
   assert.deepEqual([w.state('c_local'),w.state('c_paired'),w.state('c_hosted')],['ended','ended','restored'])
   assert.deepEqual(w.holds('c_hosted'),['restore:backup','suspension:account-link'])
-  assert.equal(w.view.setting('revocation.row_2'),AT)
+  assert.deepEqual(w.view.setting('revocation.row_2'),{at:AT,seq:0})
 })
 
 test('each function run twice, and cut after the tombstone and before the append, ends the same',async t=>{
