@@ -1,0 +1,278 @@
+// The run owner (Contract O) over the real journal, operations and registry form. Every other part is the
+// stand-in of Contract D, and the gate's decisions that a test needs are set on it by testGate below.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import * as contract from '../hub/engine-contract.js'
+import * as identity from '../hub/engine-identity.js'
+import {openJournal} from '../hub/engine-journal.js'
+import {createOperations} from '../hub/engine-operations.js'
+import * as registry from '../hub/action-registry.js'
+import {createEngine} from '../hub/engine.js'
+import {createStore} from './simulator/store.js'
+import {doubles, rows} from './simulator/doubles.js'
+
+const lib={contract,identity,registry}
+const {limits}=contract
+const account='11111111-1111-4111-8111-111111111111', constellation='22222222-2222-4222-8222-222222222222',
+  workspace='33333333-3333-4333-8333-333333333333', machine='44444444-4444-4444-8444-444444444444',
+  noteId='55555555-5555-4555-8555-555555555555'
+
+const requester=(kind,id,extra={})=>contract.requester({kind,id,account:{id:account,standing:'owner'},constellation,
+  workspace,machine,grant:'none',origin:'none',author:{kind:'owner',id:account,label:'none'},...extra})
+const app=requester('coordinator',machine)
+const portal=requester('web','web-1')
+const agent=requester('connection','conn-1',{grant:1,origin:{connection:'conn-1',grant:1},
+  author:{kind:'connection',id:'conn-1',label:'none'}})
+const channels={app:{via:'app',proof:'os-prompt'},portal:{via:'portal',proof:'passport-session'},agent:{via:'local',proof:null}}
+
+const text={type:'string',maxLength:64}
+const extraRow=(id,fields)=>({...rows[1],id,version:1,family:'none',freeText:[],...fields,
+  input:{type:'object',properties:fields.input,required:Object.keys(fields.input),additionalProperties:false}})
+const testRows=[...rows,
+  extraRow('notes.rename',{title:'Rename a note',line:'Renames a note.',effect:'commit',scope:'notes:write',target:'note',
+    input:{note:text,content:text},review:{connection:'press',owner:'none'}})]
+const book=registry.createRegistry(testRows)
+
+const fromConnection=r=>contract.fromConnection(r)
+const refused=(code,extra={})=>({ok:false,code,check:'4',at:null,operation:null,candidates:[],entries:[],raise:null,...extra})
+
+// What the real gate decides and these tests need: the shape, the key lookup, whether a press is needed, the
+// reservation and the press. It keeps no rule of any grant.
+function testGate({d,operations,refuseAt}){
+  let count=0
+  const reserved=(actor,ask,operation)=>{
+    const reservation='resv_test'+(++count)
+    return {type:'limit.reserved',operation,actor,reservation,parent:null,...contract.asks.command,runs:0,...ask}
+  }
+  const admissionOf=(view,call)=>({via:call.channel?.via??'app',
+    connection:call.requester.origin==='none'?'none':call.requester.origin.connection,grant:call.requester.grant,
+    epoch:d.ports.authority.epoch(),registry:book.revision,switches:null,standing:call.requester.account.standing,
+    constellation,review:!!call.review,at:d.ports.clock.now()})
+  const cardRaise=(cls,target,operation,expires)=>({class:cls,reason:null,target,
+    card:{title:'A card',operation},digest:identity.sha({operation,cls}),pinned:[],decline:null,prompt:null,
+    expires:expires??d.ports.clock.now()+limits.cardMs,control:cls==='save'?'save-discard':'press',private:false,
+    answerers:'owner',candidates:[]})
+
+  return function check(view,call){
+    const from=call.requester
+    const forced=refuseAt?.(call)
+    if(forced) return refused(forced)
+    const ok={ok:true,admission:null,rights:{},operation:call.operation,digest:null,keySha:null,target:null,
+      needs:'none',needsApprover:false,raise:null,reservation:null,entries:[],changes:[]}
+    if(call.point==='press') return press(view,call,ok)
+    if(call.point!=='admit'){
+      const known=view.operation(call.operation)
+      if(!known) return ok
+      const answered=view.answered(call.operation,['start','approval','save'])
+      return {...ok,admission:known.admission,digest:known.digest,target:known.target,needsApprover:!!answered}
+    }
+    if(call.entry!=='start') return ok
+    const row=book.action(call.action)
+    if(!row) return refused('invalid_input',{at:'action'})
+    const shape=book.validate(row,call.input)
+    if(!shape.ok) return refused('invalid_input',{at:shape.at})
+    const admission=admissionOf(view,call)
+    let target=book.targetOf(row,call.input), commit=null
+    if(call.base!==null) target={...target,revision:call.base}
+    if(row.id==='notes.save'){
+      const draft=view.draft(call.input.draft)
+      if(!draft) return refused('not_found')
+      const held=operations.commitOf({draft:draft.draft,patchDigest:draft.patchDigest,note:draft.target.id,
+        base:draft.base,version:row.version})
+      if(call.origin?.[0]==='commit'){
+        const entries=operations.reserve(view,{...held,action:row,input:call.input,chat:null,origin:call.origin,
+          keySha:null,minted:false,separateFrom:null,deadline:null,base:draft.base,admission,requester:from,run:call.run,
+          commit:null})
+        if(call.ask) entries.entries.push(reserved(contract.actorKey(from),call.ask,held.operation))
+        return {...ok,admission,operation:held.operation,digest:held.digest,target:held.target,...entries}
+      }
+      commit=held.operation
+      target={kind:'draft',id:draft.draft,revision:null}
+    }
+    const origin=call.origin??(from.kind==='connection'?['connection',from.id,call.key]:['client',account,workspace,call.key])
+    const known=operations.identify({requester:from,action:row,input:call.input,target,key:call.key,fresh:call.fresh,origin,minted:call.minted})
+    if(!known.ok) return refused(known.code)
+    const {operation,digest,keySha}=known
+    if(row.effect==='read' && row.retry!=='keyed') return {...ok,admission,operation,digest,target}
+    const again=operations.repeatOf(view,{operation,digest,action:row,version:row.version,chat:call.chat})
+    if(!again.ok) return refused(again.code)
+    if(again.repeat) return {ok:true,repeat:again.repeat,at:again.at,entries:[]}
+    const saves=commit!==null && fromConnection(from)
+    const needs=!saves && row.effect!=='draft' && fromConnection(from) && row.review.connection==='press'?'press':'none'
+    const made=operations.reserve(view,{operation,action:row,version:row.version,target,digest,input:call.input,
+      chat:call.chat,origin,keySha,minted:call.minted,separateFrom:call.separateFrom,deadline:call.deadline,
+      base:call.base,admission,requester:from,run:call.run,commit})
+    let raise=null
+    if(needs==='press') raise=cardRaise(row.id==='luma.ask' || row.id==='tasks.run'?'start':'approval',target,operation)
+    if(call.ask) made.entries.push(reserved(contract.actorKey(from),needs==='press'||saves?{...call.ask,runs:0}:call.ask,operation))
+    if(row.effect==='draft' && (fromConnection(from) || call.review)) raise=null
+    return {...ok,admission,operation,digest,keySha,target,needs,raise,entries:made.entries,changes:made.changes}
+  }
+
+  function press(view,call,ok){
+    const handoff=view.handoff(call.handoff)
+    if(!handoff) return refused('not_found',{check:'press'})
+    const {decision,digest}=call.input
+    if(handoff.state==='answered' && handoff.digest===digest){
+      const saved=handoff.class==='save'?view.operation(handoff.operation):null
+      const commit=saved && view.commit? null:null
+      return {ok:true,repeat:repeatOfPress(view,handoff)??commit??handoff.operation,at:handoff.answeredAt,entries:[]}
+    }
+    if(fromConnection(call.requester)) return refused('needs_person',{check:'press'})
+    if(handoff.digest!==digest) return refused('card_changed',{check:'press'})
+    if(handoff.expires<=d.ports.clock.now()) return refused('expired',{check:'press'})
+    const op=view.operation(handoff.operation)
+    const base={...ok,admission:op.admission,operation:handoff.operation,digest:op.digest,target:op.target,needsApprover:true}
+    if(decision==='decline' || decision==='discard') return base
+    const run=view.run(handoff.run)
+    const holds=view.running(null).some(held=>held.run===handoff.run)
+    if(!holds && view.running(null).length>=limits.runs.all) return refused('limit_reached',{check:'press'})
+    const entries=holds?[]:[reserved(contract.actorKey(op.requester),{runs:1},handoff.operation)]
+    if(handoff.class==='save'){
+      const draft=view.draft('draft_'+handoff.operation.slice(3))
+      const row=book.action('notes.save')
+      const note=view.row('notes',noteId)
+      if(note && note.revision!==draft.base+0 && note.revision!==1) return refused('stale_revision',{check:'press'})
+      const held=operations.commitOf({draft:draft.draft,patchDigest:draft.patchDigest,note:draft.target.id,base:draft.base,version:row.version})
+      const saver=view.saves(draft.draft)[0]
+      const by=saver?{kind:'connection'}:call.requester
+      const made=operations.reserve(view,{...held,action:row,input:{draft:draft.draft},chat:null,origin:['commit'],
+        keySha:null,minted:false,separateFrom:null,deadline:null,base:draft.base,
+        admission:saver?saver.admission:admissionOf(view,call),requester:saver?agent:call.requester,run:handoff.run,commit:null})
+      return {...base,operation:held.operation,digest:held.digest,target:held.target,
+        entries:[...made.entries,...entries],changes:made.changes,by}
+    }
+    return {...base,entries,raise:cardRaise(handoff.class,handoff.target,run.operation,handoff.expires)}
+  }
+  function repeatOfPress(view,handoff){
+    if(handoff.class!=='save') return null
+    const draft=view.draft('draft_'+handoff.operation.slice(3))
+    const held=operations.commitOf({draft:draft.draft,patchDigest:draft.patchDigest,note:draft.target.id,base:draft.base,version:1})
+    return view.operation(held.operation)?held.operation:null
+  }
+}
+
+// One engine over a store. A second call with the same store and doubles is the engine after a restart.
+function world({d=doubles({lib}),store,refuseAt,parts={}}={}){
+  const clock=d.ports.clock
+  store??=createStore({clock})
+  const ports={...d.ports,store}
+  const journal=openJournal({store,clock,moves:contract.moves,versions:[contract.contractVersion,contract.contractVersion-1]})
+  const operations=createOperations({clock,secret:ports.secret,limits})
+  d.set('gate.check',testGate({d,operations,refuseAt}))
+  const all={...d.parts,journal,operations,registry:book,...parts}
+  const engine=createEngine({ports,parts:all})
+  const view=journal.view
+  const who={app:[app,channels.app],portal:[portal,channels.portal],agent:[agent,channels.agent]}
+  let keys=0
+  const key=()=>'key-000000000000000000000-'+(++keys)
+  return {d,store,clock,journal,operations,engine,parts:all,view,key,
+    start(as,action,input,extra={}){
+      const [by,channel]=who[as]
+      return engine.start({channel,requester:by,input:{action,input,key:key(),...extra}})
+    },
+    press(handoff,decision,as='app',extra={}){
+      const [by,channel]=who[as]
+      const digest=view.handoff(handoff).digest
+      return engine.answer({channel,requester:by,input:{handoff,digest,decision,choice:null,text:null,shown:[],...extra}})
+    },
+    note:()=>view.row('notes',noteId),
+    restart({crash=true}={}){
+      if(crash) store.crash()
+      else store.close()
+      return world({d,store,refuseAt,parts})
+    }
+  }
+}
+
+const change={note:noteId,content:'A second synthetic line.'}
+const commitReceipt=(w,result)=>w.view.receipts(result.ids.run).find(receipt=>receipt.action==='notes.save')
+const types=(w,run)=>w.journal.after(run,0).map(entry=>entry.type)
+
+test('engine.js imports no other part and names a missing one at start',()=>{
+  const source=readFileSync(new URL('../hub/engine.js',import.meta.url),'utf8')
+  const imported=[...source.matchAll(/^import[^'"]*['"]([^'"]+)['"]/gm)].map(match=>match[1])
+  assert.deepEqual(imported.sort(),['./engine-contract.js','./engine-identity.js'])
+  const d=doubles({lib})
+  assert.throws(()=>createEngine({ports:d.ports,parts:{...d.parts}}),/journal/)
+})
+
+test('the coordinator loads none of these files',()=>{
+  const seen=new Set()
+  const walk=url=>{
+    if(seen.has(url.href)) return
+    seen.add(url.href)
+    let source
+    try{ source=readFileSync(url,'utf8') }catch{ return }
+    for(const [,path] of source.matchAll(/(?:from|import)\s*\(?\s*['"](\.[^'"]+)['"]/g)) walk(new URL(path,url))
+  }
+  walk(new URL('../hub/server.js',import.meta.url))
+  const loaded=[...seen].map(href=>href.split('/').pop())
+  assert.ok(loaded.length>5,'the walk found the imports of the server')
+  assert.deepEqual(loaded.filter(name=>/^(engine|action-|connector|luma-mcp|connections)/.test(name)),[])
+})
+
+test('a typed command is a run of one step with no model',async()=>{
+  const w=world()
+  const result=await w.start('app','notes.rename',change)
+  assert.equal(result.state,'done')
+  assert.equal(result.proof,'read_back')
+  assert.equal(result.steps.length,1)
+  assert.equal(w.d.calls('turns.first').length,0)
+  assert.equal(w.d.calls('models.call').length,0)
+  assert.equal(w.view.run(result.ids.run).kind,'command')
+  assert.equal(w.note().revision,2)
+  assert.deepEqual(w.view.running(null),[])
+  assert.equal(w.view.operation(result.ids.operation).delivered,true)
+})
+
+test('a typed read opens no run',async()=>{
+  const w=world()
+  const result=await w.start('app','notes.read',{note:noteId},{key:null})
+  assert.equal(result.state,'done')
+  assert.equal(result.ids.run,null)
+  assert.equal(result.ids.operation,null)
+  assert.ok(result.ids.receipt)
+  assert.equal(result.data[0].kind,'note')
+  assert.deepEqual(w.view.recent(null,0),[])
+  assert.equal(w.view.receipt(result.ids.receipt).proof,'read_back')
+  assert.equal(w.view.reservations(result.ids.receipt).length,0)
+})
+
+test('a refusal names the field at fault',async()=>{
+  const w=world()
+  const result=await w.start('app','notes.rename',{note:noteId,content:7})
+  assert.equal(result.problem,'invalid_input')
+  assert.equal(result.state,'denied')
+  assert.equal(result.data[0].kind,'field')
+  assert.equal(result.data[0].value,'content')
+  assert.deepEqual(w.view.recent(null,0),[])
+})
+
+test('an effect without a flushed intent cannot happen',async()=>{
+  const w=world()
+  w.store.fault({at:2,when:'before'})
+  const result=await w.start('app','notes.rename',change)
+  assert.equal(w.note(),null)
+  assert.equal(result.state,'blocked')
+  assert.equal(result.problem,'busy')
+  assert.deepEqual(w.view.running(null),[])
+  const w2=world()
+  const done=await w2.start('app','notes.rename',change)
+  const log=types(w2,done.ids.run)
+  assert.ok(log.indexOf('effect.intended')<log.indexOf('effect.settled'))
+})
+
+test('a change without a review commits at once and offers undo',async()=>{
+  const w=world()
+  const result=await w.start('app','notes.draft.change',change)
+  assert.equal(result.state,'done')
+  assert.equal(result.steps.length,2)
+  assert.equal(result.next.say,contract.nextSentences.undo)
+  assert.equal(w.note().revision,2)
+  assert.equal(w.view.rows('drafts').length,0)
+  assert.equal(commitReceipt(w,result).outcome,'done')
+  assert.equal(result.next.ids[0],commitReceipt(w,result).operation)
+  assert.deepEqual(w.view.running(null),[])
+})
