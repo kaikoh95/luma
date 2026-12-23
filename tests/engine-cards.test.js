@@ -280,3 +280,18 @@ test('the machine of a device action and of a launch is what it was', () => {
   const asked = made(emptyView, { class:'start', action:'luma.ask', target:nothing, input:{ text:'hello', machine:'m-1' } })
   assert.equal(asked.card.machine, null)
 })
+
+test('a machine that cannot be displayed refuses the card of a launch, a device action and a tab task', () => {
+  const bad = 'm-\u202e1'
+  const tabCards = createCards({ registry:createRegistry([...toolRows, browserAct]), limits:contract.limits })
+  const codes = [
+    cards.card(emptyView, spec({ class:'start', action:'tasks.run', target:machineTarget, launch:{ ...launch, machine:bad },
+      input:{ machine:'m-1', provider:'codex', goal:'Run it' } })),
+    cards.card(emptyView, spec({ class:'approval', action:'devices.run.timer', target:{ ...machineTarget, id:bad },
+      input:{ machine:bad, seconds:300 } })),
+    tabCards.card(emptyView, spec({ class:'approval', action:'browser.act', target:{ kind:'tab', id:'tab_1', revision:3 },
+      input:{ machine:bad, tab:'tab_1', revision:3, address:'https://pages.example.test/', goal:'Find the plan',
+        steps:[{ op:'click', role:'button', name:'Go' }] } }))
+  ].map(answer => answer.code)
+  assert.deepEqual(codes, Array(3).fill('text_not_displayable'))
+})
