@@ -227,6 +227,18 @@ export function createGate(parts){
   }
 
   // ---------------------------------------------------------------- check 5
+  // A chat that a connection opened, or that its row gives to one, is gone on in by that connection alone:
+  // no owner turn runs there. And a connection goes on in no other chat, one that does not exist included.
+  function chat5(view,requester,chat){
+    const first=view.chat(chat)?.runs[0]
+    const named=view.row('chats',chat)?.ownerOfChat
+    const held=[first && view.run(first).requester,named && named!=='none' && named]
+      .flatMap(who=>!who?[]:who.kind==='connection'?[who.id]:who.origin!=='none'?[who.origin.connection]:[])
+    const own=connectionOf(requester)
+    if(held.every(connection=>connection===own) && (held.length || !own)) return
+    no(ownerSurface(requester)?'unsupported':'not_found','5')
+  }
+
   function readers(view,row,input,runId,origin){
     if(row.id==='tasks.run') return [input.machine]
     const run=origin && runId?view.run(runId):null
@@ -404,8 +416,8 @@ export function createGate(parts){
     const input=isObject(call.input)?call.input:{}
     target4(view,row,rights,requester,input,targetFrom(row,input))
     ceiling4(view,row,input,doorOf(view,admission,requester),call.run,asStep)
-    // No part of step 2 opens a child run, so a workflow cannot be a step of a turn.
-    if(row.id==='automations.run' && origin?.[0]==='step') no('unsupported','4')
+    // No part of step 2 opens a child run, so a workflow cannot be a step of any run, over the bridge neither.
+    if(row.id==='automations.run' && asStep) no('unsupported','4')
     shape4(row,call.input)
 
     let target=targetFrom(row,input)
@@ -415,6 +427,7 @@ export function createGate(parts){
     const staged=row.id==='notes.save'?view.draft(input.draft):null
     const commit=staged?commitFor(view,staged):null
     if(commitStep) target=commit.target
+    if(row.id==='luma.ask' && input.chat) chat5(view,requester,input.chat)
     read5(view,requester,row,input,commitStep?{kind:'draft',id:input.draft}:target,
       readers(view,row,input,call.run,asStep?origin[0]:null))
     if(!commitStep && staged && fromConnection(staged.requester) &&
@@ -553,7 +566,12 @@ export function createGate(parts){
       if(!identified.ok) no(identified.code,'5')
       answer.operation=identified.operation
     }
-    if(entry==='continue' && stored && ownerSurface(requester)) return yes(ctx,{...answer,...attempt(view,stored)})
+    if(entry==='continue' && stored){
+      // A page may be read again by whoever may continue it. A dispatch is the owner's to try again.
+      const page=pageAgain(view,stored)
+      if(page) return yes(ctx,{...answer,...page})
+      if(ownerSurface(requester)) return yes(ctx,{...answer,...attempt(view,stored)})
+    }
     return yes(ctx,answer)
   }
 
@@ -567,12 +585,43 @@ export function createGate(parts){
     return !!draft && actorKey(draft.requester)===actor
   }
 
+  // Whether the run holds a run place.
+  const holds=(view,run)=>!!view.run(run)?.operations.some(id=>view.reservations(id).some(held=>held.runs>0))
+
+  // The reservation for a page that a continue reads again, or null where the continue is of something else. A blocked
+  // dispatch goes before a page. A page is read again only where it was cut, and only for a run that waits for it: a run
+  // of the page alone, one whose own step is running or waiting, or a workflow. It is nothing where a step may still be
+  // running or the run's own step is over.
+  function pageAgain(view,stored){
+    const steps=view.steps(stored.run)
+    const page=steps.find(step=>step.action==='web.read' && DEAD.includes(step.state) && step.reason==='busy')
+    if(!page || steps.some(step=>step.action==='tasks.run' && DEAD.includes(step.state))) return null
+    if(steps.some(step=>step.state==='unknown')) return {}
+    const own=steps.find(step=>step.index===0)
+    if(view.run(stored.run).kind!=='workflow' && own!==page && !['running','waiting'].includes(own?.state))
+      return DEAD.includes(own?.state)?null:{}
+    const read=view.operation(page.operation??stored.operation)
+    return place(view,requesterOf(read,read.admission),{...asks.address,addresses:0,runs:holds(view,stored.run)?0:1},
+      read.operation,stored.run)
+  }
+
   // The owner's continue of a blocked dispatch: the reservation of the next attempt and, where one is owed, its card.
   function attempt(view,stored){
     const run=view.run(stored.run), steps=view.steps(stored.run)
+    // A workflow that a reconcile settled in the middle: it gave its place back and nothing is dispatched.
+    // So does one that goes on from a person's step, the last that it opened.
+    const settled=run.reason===null && !run.paused
+    const last=steps.at(-1)
+    const asked=last?.action==='person.step' &&
+      (['running','done'].includes(last.state) || (last.state==='blocked' && last.reason==='busy'))
+    if(run.kind==='workflow' && run.state==='blocked' && (settled || (asked && !holds(view,stored.run)))){
+      const flow=view.operation(run.operation)
+      return place(view,requesterOf(flow,flow.admission),{...NONE,runs:1},run.operation,stored.run)
+    }
     const step=stored.action==='automations.run'
       ? steps.findLast(found=>DEAD.includes(found.state) && found.action==='tasks.run')
-      : steps.find(found=>found.index===(stored.step??0))
+      // A continue may name the operation of a step beside the dispatch: the run's own step is the dispatch then.
+      : steps.find(found=>found.index===(stored.action==='tasks.run'?stored.step??0:0))
     if(!step || step.action!=='tasks.run' || !DEAD.includes(step.state) || run.paused) return {}
     const dispatch=view.operation(step.operation??stored.operation)
     if(reported(view,run,step)){
@@ -755,12 +804,11 @@ export function createGate(parts){
 
     const commit=draft && input.decision==='save'?commitFor(view,draft):null
     const paying=save?.operation??raised.operation
-    const holds=run=>!!view.run(run)?.operations.some(id=>view.reservations(id).some(held=>held.runs>0))
-    const runId=draft?save?.run??(holds(raised.run)?raised.run:call.run):handoff.run
+    const runId=draft?save?.run??(holds(view,raised.run)?raised.run:call.run):handoff.run
     const actor=actorKey(judged)
     const lets=['approve','save','choose'].includes(input.decision) && handoff.control!=='answer' &&
       handoff.class!=='provider-prompt' && row.effect!=='read'
-    const placed=lets && !holds(runId)
+    const placed=lets && !holds(view,runId)
     if(lets){
       const ask={...sumOf(view.reservations(paying)),runs:placed?1:0}
       const fits=counts.fits(view,actor,ask,paying)

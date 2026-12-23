@@ -1122,7 +1122,8 @@ const launched=(c,r,index,outcome,w)=>{
       operation:r.operation,action:'tasks.run',version:1,digest:r.digest,epoch:1,attempt:1,outcome,at,run:c.run,step:index,proof:null,revision:null,target:r.target,
       executor:{kind:'machine',machine:MACHINE},evidence:null,approver:null,requester:actor}}]
 }
-const resumed=(w,operation)=>call(w,{entry:'continue',action:null,input:null,key:null,ask:null,run:null,operation})
+const resumed=(w,operation,requester=OWNER)=>call(w,{requester,entry:'continue',action:null,input:null,key:null,ask:null,
+  run:null,operation})
 const reserved=r=>r.entries.filter(e=>e.type==='limit.reserved')
 const stalled=(c,r,index)=>[{type:'state',...head(c,r),of:index,from:'running',to:'blocked',reason:'machine_offline'},
   {type:'state',...head(c,r),of:'run',from:'running',to:'blocked',reason:'machine_offline'}]
@@ -1401,4 +1402,164 @@ test('a workflow asked for inside a turn answers unsupported, and the turn goes 
   assert.deepEqual(run.operations.map(operation=>view.operation(operation).action),['luma.ask'])
   assert.equal(world.report().launches,0)
   await world.close()
+})
+
+test('a workflow is refused as a step over the bridge too',async()=>{
+  const w=world(), seeded=await seedRun(w)
+  refused(await check(w,bridge(w,seeded,{action:'automations.run',input:{automation:'auto_1',revision:1},ask:asks.dispatch})),
+    'unsupported','over the bridge','4')
+})
+
+test('only the connection that a chat belongs to goes on in it',async()=>{
+  const words=(chat,requester,over={})=>({requester,action:'luma.ask',input:{text:'go on',chat},ask:asks.words,...over})
+  for(const by of ['its first run','its item row']){
+    const w=world(), where='chat_theirs'
+    if(by==='its first run'){
+      const c=call(w,{requester:AGENT}), operation=freshOp(w)
+      await write(w,[opened({...c,run:newRun(w)},{admission:{via:'local',connection:AGENT.id,grant:1,epoch:1,
+        registry:registry.revision,switches:null,standing:'owner',constellation:CONSTELLATION,review:false,
+        at:w.ports.clock.now()},operation},'turn',{chat:where})])
+    }else await write(w,[],[{table:'chats',id:where,value:{kind:'chat',id:where,revision:1,title:'Theirs',account:ACCOUNT,
+      workspace:WORKSPACE,author:AGENT.author,draftedBy:null,withheld:false,restrictedTo:'none',draftOf:'none',
+      ownerOfChat:ref(AGENT),universe:'none',status:'known',operation:null,digest:null,body:{rows:[]}}}])
+    for(const owner of [OWNER,PORTAL]) refused(await check(w,call(w,words(where,owner))),'unsupported',by+' '+owner.kind,'5')
+    refused(await check(w,call(w,words(where,OTHER_AGENT))),'not_found',by+' another connection','5')
+    const own=await check(w,call(w,words(where,AGENT)))
+    assert.equal(own.ok,true,by+' '+JSON.stringify(own))
+    const free=await check(w,call(w,words('chat_of_mine',OWNER)))
+    assert.equal(free.ok,true,JSON.stringify(free))
+  }
+})
+
+test('the continue of a workflow that was settled in the middle takes a run place again',async()=>{
+  const w=world()
+  const flow=call(w,{action:'automations.run',input:{automation:'auto_1',revision:1},ask:asks.dispatch})
+  const whole=await admit(w,flow,{kind:'workflow'})
+  await write(w,[{type:'state',...head(flow,whole),of:0,from:'running',to:'done',reason:null},
+    {type:'state',...head(flow,whole),of:'run',from:'running',to:'blocked',reason:null},
+    ...whole.reservation?[{type:'limit.settled',...head(flow,whole),reservation:whole.reservation,used:null,bound:true}]:[]])
+  const next=await check(w,resumed(w,whole.operation))
+  assert.equal(next.ok,true,JSON.stringify(next))
+  assert.equal(next.needs,'none')
+  assert.equal(next.raise,null)
+  const held=reserved(next)
+  assert.deepEqual(held.map(e=>e.operation),[whole.operation])
+  for(const [field,value] of Object.entries(asks.command)) assert.equal(held[0][field],value,field)
+})
+
+test('a connection that names a chat that is not its own gets not_found',async()=>{
+  const w=world()
+  await write(w,[],[{table:'chats',id:'chat_owner',value:{kind:'chat',id:'chat_owner',revision:1,title:'Mine',account:ACCOUNT,
+    workspace:WORKSPACE,author:OWNER.author,draftedBy:null,withheld:false,restrictedTo:'none',draftOf:'none',ownerOfChat:'none',
+    universe:'none',status:'known',operation:null,digest:null,body:{rows:[]}}}])
+  // One that exists and one that does not answer alike, so no ID can be probed.
+  for(const chat of ['chat_owner','chat_nowhere'])
+    refused(await check(w,call(w,{requester:AGENT,action:'luma.ask',input:{text:'go on',chat},ask:asks.words})),
+      'not_found',chat,'5')
+})
+
+const page=(over={})=>({action:'web.read',input:{address:'https://example.org/'},ask:asks.address,...over})
+const cut=(c,r,index,{run=true,settle=true}={})=>[
+  {type:'state',...head(c,r),of:index,from:'running',to:'blocked',reason:'busy'},
+  ...run?[{type:'state',...head(c,r),of:'run',from:'running',to:'blocked',reason:'busy'}]:[],
+  ...settle && r.reservation?[{type:'limit.settled',...head(c,r),reservation:r.reservation,used:null,bound:true}]:[]]
+const places=r=>reserved(r).map(e=>[e.runs,e.fetches,e.addresses])
+
+test('a continue that reads a page again reserves one fetch, and a run place where the run holds none',async()=>{
+  for(const requester of [OWNER,AGENT]) for(const settle of [true,false]){
+    const w=world(), c=call(w,{requester,...page()}), r=await admit(w,c)
+    await write(w,cut(c,r,0,{settle}))
+    // Nothing of check 4 or 5 is judged: what would stop a first read does not stop this.
+    w.d.set('products.precheck',stale)
+    const next=await check(w,resumed(w,r.operation,requester))
+    const where=requester.kind+' settled '+settle
+    assert.equal(next.ok,true,where+JSON.stringify(next))
+    assert.equal(next.needs,'none',where)
+    assert.equal(next.raise,null,where)
+    // A connection's first read waits for its press and holds no place, settled or not.
+    assert.deepEqual(places(next),[[settle || requester===AGENT?1:0,1,0]],where)
+    assert.equal(reserved(next)[0].operation,r.operation,where)
+    w.d.set('limits.fits',{ok:false,code:'limit_reached'})
+    refused(await check(w,resumed(w,r.operation,requester)),'limit_reached',where,'6')
+  }
+})
+
+test('a page of a turn that has ended is not read again, and takes nothing',async()=>{
+  const w=world(), seeded=await seedRun(w)
+  const stage=stepCall(w,seeded,page()), step=await check(w,stage)
+  assert.equal(step.ok,true,JSON.stringify(step))
+  await write(w,[...step.entries.map(e=>({...head(stage,step),step:1,...e})),stepOpened(stage,step,'web.read',1),
+    ...cut(stage,step,1,{run:false}),
+    {type:'state',...head(stage,step),of:0,from:'running',to:'done',reason:null},
+    {type:'state',...head(stage,step),of:'run',from:'running',to:'done',reason:null}],step.changes)
+  const next=await check(w,resumed(w,seeded.operation))
+  assert.equal(next.ok,true,JSON.stringify(next))
+  assert.deepEqual(reserved(next),[])
+})
+
+test('a workflow that goes on from a person\'s step takes a run place where it holds none',async()=>{
+  for(const settle of [true,false]){
+    const w=world()
+    const flow=call(w,{action:'automations.run',input:{automation:'auto_1',revision:1},ask:asks.dispatch})
+    const whole=await admit(w,flow,{kind:'workflow'})
+    await write(w,[{type:'state',...head(flow,whole),of:0,from:'running',to:'done',reason:null},
+      stepOpened(flow,whole,'person.step',1),...cut(flow,whole,1,{settle})])
+    const next=await check(w,resumed(w,whole.operation))
+    assert.equal(next.ok,true,JSON.stringify(next))
+    assert.equal(next.needs,'none')
+    assert.deepEqual(reserved(next).map(e=>[e.runs,e.operation]),settle?[[1,whole.operation]]:[],'settled '+settle)
+  }
+})
+
+// A run of one dispatch whose bridge page and whose own step are both blocked.
+async function blockedBoth(requester){
+  const w=world(), c=call(w,{requester,...task()}), r=await admit(w,c)
+  const run={run:c.run,requester}
+  const read=bridge(w,run,{...page(),origin:['bridge',c.run,'op_launch',KEY2],key:KEY3})
+  const made=await check(w,read)
+  assert.equal(made.ok,true,JSON.stringify(made))
+  await write(w,[...made.entries.map(e=>({...head(read,made),step:1,...e})),stepOpened(read,made,'web.read',1),
+    ...cut(read,made,1,{run:false,settle:false}),...cut(c,r,0,{settle:false}),
+    ...[r,made].filter(held=>held.reservation).map(held=>({type:'limit.settled',...head(c,r),reservation:held.reservation,
+      used:null,bound:true}))],made.changes)
+  return {w,r}
+}
+
+test('a blocked dispatch goes before a page of the same run',async()=>{
+  for(const requester of [OWNER,AGENT]){
+    const {w,r}=await blockedBoth(requester), where=requester.kind
+    const next=await check(w,resumed(w,r.operation))
+    assert.equal(next.ok,true,where+JSON.stringify(next))
+    assert.equal(next.needs,requester===AGENT?'press':'none',where)
+    assert.equal(next.raise?.class??null,requester===AGENT?'start':null,where)
+    assert.deepEqual(reserved(next).map(e=>[e.operation,e.dispatches,e.fetches]),[[r.operation,1,0]],where)
+  }
+})
+
+test('a page whose card expired is not read again, however often it is continued',async()=>{
+  for(const requester of [OWNER,AGENT]){
+    const w=world(), c=call(w,{requester,...page()}), r=await admit(w,c)
+    await write(w,[{type:'state',...head(c,r),of:0,from:'running',to:'blocked',reason:'expired'},
+      {type:'state',...head(c,r),of:'run',from:'running',to:'blocked',reason:'expired'},
+      ...r.reservation?[{type:'limit.settled',...head(c,r),reservation:r.reservation,used:null,bound:true}]:[]])
+    for(let time=0;time<2;time++){
+      const next=await check(w,resumed(w,r.operation,requester))
+      assert.equal(next.ok,true,JSON.stringify(next))
+      assert.deepEqual(reserved(next),[],requester.kind+' '+time)
+    }
+  }
+})
+
+test('a workflow whose person\'s step expired takes no place',async()=>{
+  const w=world()
+  const flow=call(w,{action:'automations.run',input:{automation:'auto_1',revision:1},ask:asks.dispatch})
+  const whole=await admit(w,flow,{kind:'workflow'})
+  await write(w,[{type:'state',...head(flow,whole),of:0,from:'running',to:'done',reason:null},
+    stepOpened(flow,whole,'person.step',1),
+    {type:'state',...head(flow,whole),of:1,from:'running',to:'blocked',reason:'expired'},
+    {type:'state',...head(flow,whole),of:'run',from:'running',to:'blocked',reason:'expired'},
+    ...whole.reservation?[{type:'limit.settled',...head(flow,whole),reservation:whole.reservation,used:null,bound:true}]:[]])
+  const next=await check(w,resumed(w,whole.operation))
+  assert.equal(next.ok,true,JSON.stringify(next))
+  assert.deepEqual(reserved(next),[])
 })
