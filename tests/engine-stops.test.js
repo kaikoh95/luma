@@ -120,9 +120,10 @@ async function play(kind,asked,found,after,unsent=false){
     stop:!!view().run(run()).stop,steps:view().steps(run()).map(s=>[s.action,s.state,s.reason])})
   const trail=[look()]
   const launched=()=>world.machines?.counts().launches??0
-  // One launch for the first attempt, and one for each continue of the owner: no other thing starts one.
+  const byStep=()=>view().run(run()).launches.map(id=>view().launch(id).step).reduce((seen,step)=>seen.set(step,1+(seen.get(step)??0)),new Map())
+  // One launch of a step for its first attempt, and one for each continue of the owner: no other thing starts one.
   const early=[]
-  let before=launched()
+  let before=launched(), steps=byStep()
   if(before>1) early.push('the start launched '+before)
   lookup=found
   for(const what of after){
@@ -134,10 +135,12 @@ async function play(kind,asked,found,after,unsent=false){
     await world.clock.advance(20000)
     await settle()
     trail.push({what,...look()})
-    // A workflow that is continued goes on to its next step, which is that step's first attempt.
-    const most=what!=='continue'?0:kind==='a workflow of two steps'?2:1
-    if(launched()-before>most) early.push(what+' launched '+(launched()-before))
-    before=launched()
+    // A workflow that is continued goes on to its next step, which is that step's first attempt: one of each step.
+    const now=byStep(), most=what==='continue'?1:0
+    for(const [step,count] of now) if(count-(steps.get(step)??0)>most) early.push(what+' launched step '+step+' again')
+    const all=what!=='continue'?0:kind==='a workflow of two steps'?2:1
+    if(launched()-before>all) early.push(what+' launched '+(launched()-before))
+    before=launched(), steps=now
   }
   const end=look(), problems=[]
   if(asked!=='nothing' && !(asked==='stop'?trail[0].stop:trail[0].paused)) problems.push('the '+asked+' never stood')
@@ -247,3 +250,220 @@ for(const who of ['app','agent'])
     }
     await world.close()
   })
+
+// Note 2 of verdict 0220: a turn's blocked hand-over is continued, and a pause comes around its new start.
+async function handOver(who,when,restart){
+  const built=forEngine('draft-edit-in-words','app'), [first,two,last]=built.model
+  first.use=[{name:'look_up',input:{kind:'context',query:'Release plan'}},{name:'look_up',input:{kind:'tool',id:'tasks.run'}}]
+  two.use=[{name:'hand_over',input:{machine:S2,provider:'claude',goal:'Run the release checks.'}}]
+  built.model=[first,two,last]; built.provider=forEngine('machine-run','app').provider
+  const world=await createWorld({fixture:built}), owner=channelOf(built), signal=new AbortController().signal
+  const agent={...owner,via:'local',deviceClass:'hub',label:'atlas',proof:null}
+  const call=(name,input,as=owner)=>answered(world.clock,
+    world.contract[name]({channel:as,requester:world.stamp(as).requester,signal,input}))
+  let fail=true
+  const link=world.machines.link, send=link.send.bind(link)
+  link.send=async(id,message,gone)=>{
+    if(fail && message.op==='launch') throw new Error('no_reply')
+    if(fail && message.op==='lookup') return {ok:true,found:'none'}
+    if(fail && message.op==='withdraw') return {ok:true,state:'withdrawn'}
+    return send(id,message,gone)
+  }
+  const {ids:{operation}}=await call('start',{action:'luma.ask',input:{text:'Do what the release plan says.'},
+    key:'6b8f0d3c-1111-4222-8333-000000000007',separateFrom:null,wait:0,base:null,deadline:null,minted:false,
+    review:who==='review',tell:'client'},who==='agent'?agent:owner)
+  const view=()=>world.parts.journal.view, run=()=>view().operation(operation).run
+  const cards=()=>view().waiting({run:run()})
+  const press=async()=>{
+    const card=cards()[0]
+    if(card) await call('answer',{handoff:card.id,digest:card.digest,decision:'approve',choice:null,text:null,shown:[]})
+  }
+  const pass=async(pressing=true,turns=150)=>{
+    for(let turn=0;turn<turns;turn++){ await settle(); await world.clock.advance(100); if(pressing) await press() }
+    await settle()
+  }
+  const held=()=>view().recent(null,0).filter(o=>o.run===run()).flatMap(o=>view().reservations(o.operation))
+  const look=()=>({run:[view().run(run()).state,view().run(run()).reason],steps:view().steps(run()).map(s=>[s.action,s.state,s.reason]),
+    cards:cards().map(c=>c.class),held:held().length,launches:world.machines.counts().launches})
+  // when 'expired': nobody presses the first card of the hand-over, so it never launched.
+  if(when==='expired' || when==='replaced'){
+    for(let turn=0;turn<100 && !cards().some(c=>c.action==='tasks.run' || view().steps(run()).length>1);turn++){
+      await settle(); await world.clock.advance(100); if(view().steps(run()).length<2) await press()
+    }
+    await world.clock.advance(100*24*3600*1000)
+    await pass(false,20)
+    assert.deepEqual(look().steps,[['luma.ask','blocked','expired'],['tasks.run','blocked','expired']],JSON.stringify(look()))
+  }else{
+    await pass()
+    assert.deepEqual(look().run,['blocked','machine_offline'])
+  }
+  // when 'replaced': the expired hand-over never launched, and a later step of the run asks for the same again.
+  if(when==='replaced'){
+    const log=world.parts.journal.after(run(),0)
+    const first=type=>log.find(e=>e.type===type && e.step===1)
+    const again=type=>{
+      const {seq,id,v,at,...rest}=first(type)
+      return {...rest,step:2,operation:'op_'+'2'.repeat(32),...type==='step.opened'?{index:2}:{}}
+    }
+    const opened=again('step.opened'), state={epoch:opened.epoch,workspace:opened.workspace,account:opened.account,
+      requester:opened.requester,run:opened.run,step:2,operation:opened.operation,type:'state',of:2}
+    await world.parts.journal.transact(()=>({entries:[again('operation.reserved'),opened,
+      {...state,from:'running',to:'blocked',reason:'expired'}]}))
+  }
+  // when 'in the middle': the turn is put where it has not ended, paused with its own step blocked for no reason. No
+  // scripted model reaches that, so the journal is written as the gate's tests write it.
+  if(when==='in the middle'){
+    const head=world.parts.journal.after(run(),0).find(e=>e.type==='step.opened' && e.index===0)
+    const at=Object.fromEntries(['epoch','workspace','account','requester','run','operation'].map(k=>[k,head[k]]))
+    const move=(of,from,to)=>({...at,step:of==='run'?0:of,type:'state',of,from,to,reason:null})
+    await world.parts.journal.transact(()=>({entries:[move(0,'blocked','running'),move('run','blocked','running'),
+      {...at,step:null,type:'paused',by:head.requester},move(0,'running','blocked'),move('run','running','blocked')]}))
+  }
+  fail=false
+  const carry=()=>call('continue',{operation})
+  await carry()
+  if(when==='replaced'){
+    await pass()
+    const end=look()
+    await world.close()
+    return end
+  }
+  if(when==='in the middle'){
+    await pass()
+    const gone=look()
+    await carry()
+    await pass()
+    const end=look()
+    await world.close()
+    return {...end,gone}
+  }
+  if(when==='expired'){
+    await settle()
+    const raised=look()
+    await pass()
+    const end=look()
+    await world.close()
+    return {...end,raised}
+  }
+  // Before the press: the new card stands. After it: the launch is being started.
+  if(when==='before the press') await settle()
+  else await press()
+  await call('pause',{operation})
+  if(restart) await world.restart()
+  await pass()
+  await carry()
+  await pass()
+  const end=look()
+  await world.close()
+  return end
+}
+
+for(const who of ['app','agent','review'])
+  for(const when of ['before the press','after the press'])
+    for(const restart of [false,true])
+      test('a pause '+when+' of a retried hand-over leaves one launch and nothing adrift: '+who+(restart?', with a restart':''),async()=>{
+        const end=await handOver(who,when,restart)
+        const hand=end.steps.find(s=>s[0]==='tasks.run')
+        assert.notEqual(end.run[0],'running',JSON.stringify(end))
+        assert.equal(end.launches,1,JSON.stringify(end))
+        assert.equal(end.held,0,JSON.stringify(end))
+        assert.equal(hand[1],'reported',JSON.stringify(end))
+        assert.equal(end.run[0],'reported',JSON.stringify(end))
+      })
+
+// Note 3 of the same verdict: the card expired before any launch, so the turn's own step ended with the hand-over.
+// The owner's continue raises the new card and both steps wait on it.
+test('a continue of a hand-over whose card expired takes the turn to waiting with it',async()=>{
+  const end=await handOver('agent','expired',false)
+  assert.deepEqual(end.raised.steps.map(s=>s[1]),['waiting','waiting'],JSON.stringify(end.raised))
+  assert.deepEqual(end.raised.cards,['start'])
+  assert.deepEqual([end.run[0],end.launches,end.held],['reported',1,0],JSON.stringify(end))
+  assert.deepEqual(end.steps.map(s=>s[1]),['done','reported'])
+})
+
+// Contract change 31: a paused turn that has not ended goes on, and starts no attempt until it has ended.
+test('a continue of a paused turn that has not ended goes on with the turn and retries nothing',async()=>{
+  const end=await handOver('app','in the middle',false)
+  assert.equal(end.gone.launches,0,JSON.stringify(end.gone))
+  assert.deepEqual(end.gone.steps.map(s=>s[1]),['done','blocked'],JSON.stringify(end.gone))
+  assert.deepEqual([end.launches,end.held],[1,0],JSON.stringify(end))
+  assert.deepEqual(end.steps.map(s=>s[1]),['done','reported'])
+})
+
+// Contract change 31: a step that had no effect and that a later step replaced no longer counts for the run.
+test('a continue takes the step that replaced another, and the other no longer counts',async()=>{
+  const end=await handOver('agent','replaced',false)
+  assert.deepEqual(end.steps.map(s=>s[1]),['done','blocked','reported'],JSON.stringify(end))
+  assert.deepEqual([end.run[0],end.launches,end.held],['reported',1,0],JSON.stringify(end))
+})
+
+// Contract W: a machine run takes the step of the operation that the continue names, and no other. Its own dispatch is
+// blocked beside one that its agent sent over the bridge.
+for(const named of ['its own','the one over the bridge'])
+  test('a continue of a machine run launches '+named+' blocked dispatch and no other',async()=>{
+    const built=forEngine('machine-run','app')
+    built.provider=[{...built.provider[0],events:[
+      {type:'tool',afterMs:100,tool:'tasks_run',input:{machine:S2,provider:'claude',goal:'Check the notes.',key:'4e700000-0000-4000-8000-000000000003'}},
+      {type:'prompt',afterMs:2000,prompt:'p1',text:'May the checks go on?',choices:[],expires:built.at+10000},
+      {type:'stopped',afterMs:500}]}]
+    const world=await createWorld({fixture:built}), owner=channelOf(built), signal=new AbortController().signal
+    const call=(name,input)=>answered(world.clock,
+      world.contract[name]({channel:owner,requester:world.stamp(owner).requester,signal,input}))
+    let sent=0
+    const link=world.machines.link, send=link.send.bind(link)
+    link.send=async(id,message,gone)=>{
+      // The second launch, which is the one over the bridge, gets no reply and never ran.
+      if(message.op==='launch' && ++sent===2) throw new Error('no_reply')
+      if(sent===2 && message.op==='lookup') return {ok:true,found:'none'}
+      return send(id,message,gone)
+    }
+    const {ids:{operation}}=await call('start',{action:'tasks.run',input:{machine:S2,provider:'claude',goal:'Run the release checks.'},
+      key:'6b8f0d3c-1111-4222-8333-000000000011',separateFrom:null,wait:0,base:null,deadline:null,minted:false,
+      review:false,tell:'client'})
+    const view=()=>world.parts.journal.view, run=()=>view().operation(operation).run
+    const pass=async(turns=250)=>{
+      for(let turn=0;turn<turns;turn++){
+        await settle(); await world.clock.advance(100)
+        const card=view().waiting({run:run()}).find(c=>['start','approval'].includes(c.class))
+        if(card) await call('answer',{handoff:card.id,digest:card.digest,decision:'approve',choice:null,text:null,shown:[]})
+      }
+      await settle()
+    }
+    await pass()
+    const steps=view().steps(run())
+    assert.deepEqual(steps.map(s=>[s.action,s.state]),[['tasks.run','blocked'],['tasks.run','blocked']],JSON.stringify(steps))
+    const launches=index=>view().run(run()).launches.filter(id=>view().launch(id).step===index).length
+    const before=[launches(0),launches(1)]
+    await call('continue',{operation:named==='its own'?operation:steps[1].operation})
+    await pass(5)
+    assert.deepEqual([launches(0),launches(1)],named==='its own'?[before[0]+1,before[1]]:[before[0],before[1]+1])
+    await world.close()
+  })
+
+// RUNS-4: a run that was stopped while it was unavailable ends as stopped, and raises no card.
+test('a continue of a stopped machine run that was unavailable ends it as stopped',async()=>{
+  const built=forEngine('machine-run','app')
+  const world=await createWorld({fixture:built}), owner=channelOf(built), signal=new AbortController().signal
+  const agent={...owner,via:'local',deviceClass:'hub',label:'atlas',proof:null}
+  const call=(name,input,as=owner)=>answered(world.clock,
+    world.contract[name]({channel:as,requester:world.stamp(as).requester,signal,input}))
+  const link=world.machines.link, send=link.send.bind(link)
+  link.send=async(id,message,gone)=>message.op==='launch'?{ok:false,code:'machine_offline'}:send(id,message,gone)
+  const {ids:{operation}}=await call('start',{action:'tasks.run',input:{machine:S2,provider:'claude',goal:'Run the release checks.'},
+    key:'6b8f0d3c-1111-4222-8333-000000000013',separateFrom:null,wait:0,base:null,deadline:null,minted:false,
+    review:false,tell:'client'},agent)
+  const view=()=>world.parts.journal.view, run=()=>view().operation(operation).run
+  const cards=()=>view().waiting({run:run()})
+  for(let turn=0;turn<100;turn++){
+    await settle(); await world.clock.advance(100)
+    if(cards()[0]) await call('answer',{handoff:cards()[0].id,digest:cards()[0].digest,decision:'approve',choice:null,text:null,shown:[]})
+  }
+  assert.equal(view().run(run()).state,'unavailable')
+  await call('stop',{operation})
+  await settle()
+  await call('continue',{operation})
+  await settle()
+  assert.deepEqual([view().run(run()).state,view().steps(run()).map(s=>s.state),cards().length,world.machines.counts().launches,
+    view().reservations(operation).length],['stopped',['stopped'],0,0,0])
+  await world.close()
+})
