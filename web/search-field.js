@@ -27,12 +27,11 @@ export function searchField({label,delay=250,search,show,
     wait++
     current?.abort()
     const mine=current=new AbortController(),query=input.value
-    try{
-      const value=await search(query,mine.signal)
-      if(!mine.signal.aborted) show(value,query)
-    }catch(error){
-      if(!mine.signal.aborted) throw error
-    }
+    let value
+    // A product reports its own errors inside search. A query that fails shows nothing.
+    try{value=await search(query,mine.signal)}
+    catch{return}
+    if(!mine.signal.aborted) show(value,query)
   }
   async function later(){
     const mine=++wait

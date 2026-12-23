@@ -12,7 +12,11 @@ const LINES={
   typing:'fast typing makes one search after the pause, a slow first answer is dropped, and none starts during an IME composition',
   clear:'the clear button is there only with text, empties at once by pointer and by Escape, and focus stays',
   remove:'remove(key) leaves no row and no held copy',
-  current:'the row that the product marks with aria-current stays mounted out of view and goes after the mark is taken away, and with two marked rows only the first stays'
+  current:'the row that the product marks with aria-current stays mounted out of view and goes after the mark is taken away, and with two marked rows only the first stays',
+  lastOfPage:'restore brings back a place whose top row is the last of its page, for every row of three pages',
+  parked:'a list that was out of the document for some frames and whose page answers at once keeps its place on restore, append and refresh',
+  gone:'refresh after the top row of the view was deleted elsewhere keeps the place at the row below it, and loads until that row is there',
+  rejects:'a search that rejects leaves no unhandled rejection and shows nothing for that query'
 }
 const origin='http://list.test',types={js:'text/javascript',css:'text/css'}
 const browser=await chromium.launch()
@@ -38,11 +42,12 @@ try{
     world.page=async({cursor,query,signal})=>{
       world.requests.push({cursor,query,signal})
       if(world.gate) await world.gate
-      const found=query?all.filter(item=>item.title.toLowerCase().includes(query.toLowerCase())):all
+      const source=world.source||all
+      const found=query?source.filter(item=>item.title.toLowerCase().includes(query.toLowerCase())):source
       const from=cursor||0,to=from+50
       return {items:found.slice(from,to),next:to<found.length?to:null}
     }
-    world.make=()=>window.list=createList(host,{label:'Items',page:world.page,key:item=>item.id,height:40,overscan:4,
+    world.make=(height=40)=>window.list=createList(host,{label:'Items',page:world.page,key:item=>item.id,height,overscan:4,
       empty:'Nothing here',row:item=>{
         const node=document.createElement('div')
         node.style.height=item.height+'px'
@@ -282,6 +287,63 @@ try{
   assert(Math.abs(back.offset-place.offset)<=1,LINES.restore)
   await sameTop({key:place.key,offset:place.offset},LINES.restore)
 
+  // Every row of three pages, with a first guess near the rows and one far too tall.
+  for(const guess of [40,200]){
+    const wrong=await page.evaluate(async guess=>{
+      list.dispose()
+      world.make(guess)
+      const wrong=[]
+      for(let i=0;i<150;i++){
+        await list.restore({key:'item-'+i,offset:5,focus:null,query:''})
+        await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+        const at=list.place(),top=world.top()
+        if(at.key!=='item-'+i || top.key!==at.key || Math.abs(at.offset-5)>1 || Math.abs(top.offset-5)>1)
+          wrong.push(i+'>'+at.key+'+'+Math.round(at.offset))
+      }
+      return wrong
+    },guess)
+    assert.deepEqual(wrong,[],LINES.lastOfPage+', guess '+guess)
+  }
+
+  // Parked: out of the document for some frames, put back, and called before the next frame.
+  for(const call of ['restore','append','refresh']){
+    await page.evaluate(async()=>{
+      list.dispose()
+      world.make()
+      await list.restore({key:'item-49',offset:30,focus:null,query:''})
+    })
+    await frames()
+    const before=await page.evaluate(()=>world.top())
+    assert.equal(before.key,'item-49',LINES.parked)
+    await page.evaluate(async call=>{
+      const host=document.querySelector('#host'),after=host.nextSibling
+      const frame=()=>new Promise(done=>requestAnimationFrame(done))
+      const kept=list.place()
+      host.remove()
+      await frame();await frame();await frame()
+      document.body.insertBefore(host,after)
+      await (call==='restore'?list.restore(kept):list[call]())
+    },call)
+    await frames()
+    await sameTop(before,LINES.parked+': '+call)
+  }
+
+  // The top row was deleted elsewhere, and so many rows came in above that the next one is on a later page.
+  await page.evaluate(async()=>{
+    list.dispose()
+    world.make()
+    await list.restore({key:'item-49',offset:30,focus:null,query:''})
+  })
+  await frames()
+  await page.evaluate(async()=>{
+    const added=Array.from({length:30},(_,i)=>({id:'new-'+i,title:'New '+i,height:40}))
+    world.source=[...added,...world.all.filter(item=>item.id!=='item-49')]
+    await list.refresh()
+  })
+  await frames()
+  await sameTop({key:'item-50',offset:0},LINES.gone)
+  await page.evaluate(()=>{world.source=null})
+
   // The field.
   const input=page.getByRole('searchbox',{name:'Find'}),clear=page.getByRole('button',{name:'Clear search'})
   const asked=()=>page.evaluate(()=>world.searches.map(search=>search.query))
@@ -329,6 +391,15 @@ try{
     await tick()
     assert.deepEqual(await asked(),[''],LINES.clear)
   }
+  await input.fill('')
+  await tick()
+  await page.evaluate(()=>{world.searches.length=0;world.shown.length=0})
+  await input.pressSequentially('no')
+  await tick()
+  await page.evaluate(()=>world.searches[0].answer.reject(new Error('refused')))
+  await frames()
+  assert.deepEqual([errors,await page.evaluate(()=>world.shown)],[[],[]],LINES.rejects)
+
   assert.equal(await page.locator('link[href="/list-window.css"]').count(),1)
   await page.evaluate(()=>field.dispose())
   assert.equal(await input.count(),0)

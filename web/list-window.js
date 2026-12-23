@@ -102,6 +102,8 @@ export function createList(host,{label,page,key,row,height,overscan=8,empty,docu
   // The row at the top of the view and how far it is scrolled past. scrolled is where the list left the
   // scroller: any other position is the person's own.
   let anchor={key:null,offset:0},scrolled=0,hidden=false,tab=null,wanted=null,range=null
+  // turns counts the searches, refreshes and restores, so that a later one ends the work of an earlier one.
+  let loaded=0,turns=0
 
   const activeRow=()=>{
     const node=document.activeElement?.closest('.luma-row')
@@ -127,12 +129,12 @@ export function createList(host,{label,page,key,row,height,overscan=8,empty,docu
       hidden=true
       return
     }
-    // A list that was taken out of the page comes back scrolled to its top. That is not the person.
+    // A list that was taken out of the page comes back scrolled to its top. That is not the person, so nothing
+    // is read from the scroller until render has written the place to it again.
     if(!hidden && Math.abs(scroller.scrollTop-scrolled)>.5){
       scrolled=scroller.scrollTop
       anchorTo(offsets(),scrolled)
     }
-    hidden=false
   }
 
   function mount(id){
@@ -186,9 +188,10 @@ export function createList(host,{label,page,key,row,height,overscan=8,empty,docu
       const all=offsets(),index=rows.index(anchor.key)
       content.style.height=all[rows.size]+'px'
       const top=index<0?0:all[index]+anchor.offset
-      scroller.scrollTop=top
+      if(Math.abs(scroller.scrollTop-top)>.5) scroller.scrollTop=top
       scrolled=scroller.scrollTop
-      if(index<0 || Math.abs(scrolled-top)>1) anchorTo(all,scrolled)
+      hidden=false
+      if(index<0 || (next===null && Math.abs(scrolled-top)>1)) anchorTo(all,scrolled)
       range=windowOf(all,scrolled,scroller.clientHeight,overscan)
       const kept=[activeRow()?.dataset.key,wanted].map(id=>rows.index(id))
       place(mountedOf(range,rows.size,[...kept,selectedRow()]))
@@ -207,8 +210,19 @@ export function createList(host,{label,page,key,row,height,overscan=8,empty,docu
       if(!changed) break
     }
     // A row guessed too tall may have held the anchor though it ends above the view.
-    anchorTo(offsets(),scrolled)
+    if(next===null || !short()) anchorTo(offsets(),scrolled)
     if(next!=null && !pending && wantsMore(range,rows.size,overscan)) append().catch(()=>{})
+  }
+  // Whether the rows held below the place do not fill the view.
+  function short(){
+    const i=rows.index(anchor.key)
+    if(i<0 || !scroller.clientHeight) return false
+    const all=offsets()
+    return all[i]+anchor.offset+scroller.clientHeight>all[rows.size]+.5
+  }
+  // The rows turned out lower than guessed: more pages, until the place can be shown.
+  async function settle(turn){
+    while(turn===turns && !disposed && next!=null && loaded<20 && short()) await append()
   }
   const sizes=new view.ResizeObserver(()=>render())
   sizes.observe(scroller)
@@ -236,6 +250,12 @@ export function createList(host,{label,page,key,row,height,overscan=8,empty,docu
     return mine.promise
   }
 
+  function fills(held,id,offset){
+    let left=scroller.clientHeight+offset
+    for(let i=held.index(id);i<held.size && left>0;i++) left-=heights.get(held.keys[i])??height
+    return left<=0
+  }
+
   // Loads from the start until there is enough, and then swaps the rows at once.
   function load(enough,keep){
     const asked=query
@@ -252,11 +272,12 @@ export function createList(host,{label,page,key,row,height,overscan=8,empty,docu
       return dropped=>{
         for(const id of dropped) held.remove(id)
         readScroll()
+        keep(asked===shown,held)
         rows=held
         next=cursor
+        loaded=pages
         for(const id of heights.keys()) if(rows.index(id)<0) heights.delete(id)
         for(const id of [...nodes.keys()]) if(rows.index(id)<0) unmount(id)
-        keep(asked===shown)
         shown=asked
         render()
       }
@@ -273,12 +294,14 @@ export function createList(host,{label,page,key,row,height,overscan=8,empty,docu
         readScroll()
         rows.add(got.items.filter(item=>!dropped.has(String(key(item)))))
         next=got.next
+        loaded++
         render()
       }
     })
   }
 
   function search(value){
+    turns++
     query=String(value)
     return load(()=>true,()=>{
       anchor={key:null,offset:0}
@@ -286,25 +309,45 @@ export function createList(host,{label,page,key,row,height,overscan=8,empty,docu
     })
   }
 
-  function refresh(){
-    const size=rows.size
-    return load(held=>held.size>=size,same=>{
-      if(!same) anchor={key:null,offset:0}
-    })
+  // The nearest row below id that is in held, as far as it can be told yet.
+  const below=(held,id)=>rows.keys.slice(rows.index(id)+1).find(other=>held.index(other)>=0)
+  // Where the row of the place is gone: the row below it, else the one that now follows the nearest above.
+  function heir(held,id){
+    const next=below(held,id)
+    if(next!==undefined) return next
+    const above=rows.keys.slice(0,rows.index(id)).reverse().find(other=>held.index(other)>=0)
+    return above===undefined?null:held.keys[held.index(above)+1]??above
   }
 
-  function restore(to){
-    query=to.query
-    const sought=[to.key,to.focus].filter(id=>id!=null)
-    return load((held,pages)=>pages>=20 || sought.every(id=>held.index(id)>=0),()=>{
-      const found=rows.index(to.key)>=0
-      anchor=found?{key:to.key,offset:to.offset}:{key:null,offset:0}
-      wanted=rows.index(to.focus)>=0?to.focus:null
-      tab=wanted
-    }).then(()=>{
-      nodes.get(wanted)?.node.focus({preventScroll:true})
-      wanted=null
+  async function refresh(){
+    const turn=++turns,asked=query
+    await load((held,pages)=>{
+      readScroll()
+      const {key:top,offset}=anchor
+      if(asked!==shown || pages>=20 || rows.index(top)<0) return true
+      if(held.index(top)>=0) return fills(held,top,offset)
+      // Gone, once the pages reach past where it was and hold a row that stood below it.
+      const next=held.size>rows.index(top)?below(held,top):undefined
+      return next!==undefined && fills(held,next,0)
+    },(same,held)=>{
+      if(!same) anchor={key:null,offset:0}
+      else if(anchor.key!=null && held.index(anchor.key)<0) anchor={key:heir(held,anchor.key),offset:0}
     })
+    await settle(turn)
+  }
+
+  async function restore(to){
+    const turn=++turns
+    query=to.query
+    await load((held,pages)=>pages>=20 || to.key==null || (held.index(to.key)>=0 && fills(held,to.key,to.offset)),(same,held)=>{
+      anchor=held.index(to.key)>=0?{key:to.key,offset:to.offset}:{key:null,offset:0}
+      wanted=held.index(to.focus)>=0?to.focus:null
+      tab=wanted
+    })
+    await settle(turn)
+    if(turn!==turns || disposed) return
+    nodes.get(wanted)?.node.focus({preventScroll:true})
+    wanted=null
   }
 
   // Scrolls only as far as it takes to show row i.
