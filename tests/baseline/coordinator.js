@@ -1,5 +1,47 @@
 // Today's coordinator with nothing live behind it, for the baseline measurements: no home folder, key store,
 // network, installed agent or live portal. Every fixture is made up and the instruments record no content.
+//
+// What the measured coordinator is not. This is the one list of everything that is replaced or set on it.
+//
+// Given to start(), all 20 options by name (startOptions):
+//   dir                the caller's empty folder, in place of the Luma home folder
+//   hostPlatform       'macos' on every machine
+//   sample             one fixed reading, in place of the machine's load
+//   cloudSend          the caller's relay or one that refuses every send, in place of the live portal
+//   discoverOnLaunch   false: no scan and no model warm-up at launch
+//   providerKey        a key store in memory, in place of the Keychain helper
+//   providerFetch      the scripted model. Anything but a completion request is refused as a dead network refuses
+//   port, lanPort      0: any free port, in place of the installed app's two
+//   browserOrigin      undefined: no browser server
+//   releaseDir         an empty folder: no installer to offer
+//   token              random for each boot
+//   instance           null
+//   permissionsProof   undefined
+//   hosts              none: no network interface is read
+//   execute, assistAdapter, think   null: no native helper
+//   catalog            no installed app and no browser
+// Given to the Agent as agentOptions, under whatever the caller gives (agentFakes):
+//   the four scans     find nothing
+//   worker, taskRunner, cli, fetcher   refuse
+//   browser            the product's own discovery with a made-up home folder, a file check that finds nothing
+//                      and a default-browser command that refuses
+// Set on the running coordinator after start() (boot):
+//   speech to text     hub.noteFiles.transcribe is cleared
+//   Beam               its two application folders are one empty folder and its platform is 'baseline': the state
+//                      holds beamSetup false, and Beam's list shows no browser and no default browser
+//   tmux               hub.readTmux is the product's own reader with a file check that finds nothing: every
+//                      machine answers as one without tmux, and POST /v1/inventory answers 503
+//   the owner          a made-up name
+//   connections        three saved API connections with made-up keys, the chosen one saved last
+//   Agent              on, with the chosen connection. Set-up has scanned once, as the installed app does at launch
+//   the store          made-up notes, and in the large store 80 finished chats and filler notes
+//   the browser files  due for a new check when boot returns, so a first turn checks them as after a launch
+// Wrapped, with no change to any result (modelFunction, keyStore, relaySend, agentFakes, instrument):
+//   the model function, the key function, the relay send and the four scans, each counted
+//   hub.sessions.ask, hub.save, hub.state and the transcript store's run, each marked or counted
+//
+// A process that loads this file may have one argument after its script name and no more. With two,
+// hub/beam-host.js:33-35 ends the process when the product is loaded, and prints nothing.
 import {mkdirSync,readdirSync,rmSync,statSync} from 'node:fs'
 import {join} from 'node:path'
 import {randomBytes,randomUUID} from 'node:crypto'
