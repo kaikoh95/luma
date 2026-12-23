@@ -692,3 +692,129 @@ test('accept in a second folder that holds the same transfer is refused with tra
   assert.equal(record(second.folder).transfer.id, record(first.folder).transfer.id)
   assert.deepEqual([world.folder, first.folder, second.folder].map(phase), ['moving', 'active', 'incoming'])
 })
+
+// Another host takes the newest place at the portal.
+async function promoteAnother (world) {
+  const real = world.portal()
+  const { epoch } = await real.read({ workspace })
+  const destination = { machine: randomUUID(), key: 'other' }, transfer = randomUUID()
+  await real.open({ workspace, transfer, kind: 'move', from: epoch, destination })
+  assert.equal((await real.promote({ workspace, transfer, from: epoch, to: epoch + 1, destination })).ok, true)
+}
+const portalEpoch = world => JSON.parse(readFileSync(world.portalFile)).epoch
+
+// A source whose move meets this at portal.open: the real open where it passes, another host promoted, one beat of
+// the clock, and then the answer or the failure.
+async function retiredDuringOpen (t, passes) {
+  const world = setup(t)
+  const real = world.portal()
+  let host
+  const portal = { ...real, open: async values => {
+    // a first start opens one too
+    if(values.kind !== 'move') return real.open(values)
+    const said = passes ? await real.open(values) : null
+    await promoteAnother(world)
+    await world.clock.advance(5000)
+    assert.deepEqual([host.fault, phase(world.folder)], ['host_retired', 'retired'])
+    if(!passes) throw new Error('portal_offline')
+    return said
+  } }
+  host = await world.start({ portal })
+  const to = await world.offered()
+  const out = join(world.dir, 'bundle')
+  assert.deepEqual(await prepareMove({ host, destination: to.destination, out }), { ok: false, code: 'host_retired' })
+  assert.deepEqual([phase(world.folder), existsSync(out)], ['retired', false])
+  const refused = await owner(world, host).command({ action: 'notes.draft.new', input: { title: 'a', content: 'x' } })
+  assert.equal(refused.problem, 'coordinator_offline')
+  await host.close()
+  const cut = world.portal()
+  cut.cut()
+  await assert.rejects(world.start({ portal: cut }), { message: 'host_retired' })
+}
+
+test('a source that its beat retired while portal.open of a move was awaited stays retired when the open fails, and the answer is host_retired',
+  t => retiredDuringOpen(t, false))
+
+test('a source that its beat retired while an open that passed was awaited makes no bundle and answers host_retired',
+  t => retiredDuringOpen(t, true))
+
+test('restore with fence true and no portal is refused with fence_needs_portal before anything is written', async t => {
+  const world = setup(t)
+  const host = await world.start()
+  const recovery = await recoveryKeys()
+  const backed = join(world.dir, 'backup')
+  await backup({ host, out: backed, recipients: [recovery.publicKey] })
+  const to = join(world.dir, 'restored')
+  mkdirSync(to)
+  const steps = []
+  await assert.rejects(world.restore(to, backed, recovery, { portal: null, onStep: name => { steps.push(name) } }),
+    { message: 'fence_needs_portal' })
+  assert.deepEqual([readdirSync(to), steps], [[], []])
+})
+
+const written = folder => ['host.json', 'tombstones'].map(name => readFileSync(join(folder, name), 'utf8'))
+const ends = name => { throw new Error('ended at ' + name) }
+
+test('a restore taken up after a cut, whose transfer the portal has passed, ends with host_retired and its folder is not active', async t => {
+  // cut right before the portal was asked to promote, and right after it took the promotion
+  for(const taken of [false, true]) await t.test(taken ? 'after the promotion' : 'before the promotion', async t => {
+    const world = setup(t)
+    const host = await world.start()
+    const recovery = await recoveryKeys()
+    const backed = join(world.dir, 'backup')
+    await backup({ host, out: backed, recipients: [recovery.publicKey] })
+    await host.close()
+    const to = join(world.dir, 'restored')
+    mkdirSync(to)
+    const real = world.portal()
+    const portal = { ...real, promote: async values => {
+      if(taken) await real.promote(values)
+      ends('promote')
+    } }
+    await assert.rejects(world.restore(to, backed, recovery, { portal }), { message: 'ended at promote' })
+    await promoteAnother(world)
+    if(!taken) await promoteAnother(world)
+    world.portal().disconnect('ended-meanwhile')
+    const before = written(to), epoch = portalEpoch(world)
+    await assert.rejects(world.restore(to, backed, recovery), { message: 'host_retired' })
+    assert.deepEqual([phase(to), written(to), portalEpoch(world)], ['incoming', before, epoch])
+    await assert.rejects(world.start({ folder: to }), { message: 'host_incoming' })
+  })
+})
+
+test('accept called again after another host was promoted above its transfer ends with host_retired and its folder is not active', async t => {
+  for(const taken of [false, true]) await t.test(taken ? 'after the promotion' : 'before the promotion', async t => {
+    const world = setup(t)
+    const host = await world.start()
+    const to = await world.offered()
+    const out = join(world.dir, 'bundle')
+    const { transfer } = await prepareMove({ host, destination: to.destination, out })
+    const at = taken ? 'accept.promote' : 'accept.fill'
+    await assert.rejects(world.accept(to, out, transfer, { onStep: name => { if(name === at) ends(name) } }),
+      { message: 'ended at ' + at })
+    await promoteAnother(world)
+    if(!taken) await promoteAnother(world)
+    const before = written(to.folder), epoch = portalEpoch(world)
+    await assert.rejects(world.accept(to, out, transfer), { message: 'host_retired' })
+    assert.deepEqual([phase(to.folder), written(to.folder), portalEpoch(world)], ['incoming', before, epoch])
+    await assert.rejects(world.start({ folder: to.folder }), { message: 'host_incoming' })
+  })
+})
+
+test('offer refuses a folder that an earlier move has filled with not_blank', async t => {
+  const world = setup(t)
+  const host = await world.start()
+  const to = await world.offered()
+  const again = () => offer({ dir: to.folder, secrets: hostSecrets({ dir: to.folder }), program })
+  // offered twice with nothing in between, it is still blank
+  assert.deepEqual(await again(), to.destination)
+  const out = join(world.dir, 'bundle')
+  const { transfer } = await prepareMove({ host, destination: to.destination, out })
+  await abortMove({ dir: world.folder, secrets: hostSecrets({ dir: world.folder }), portal: world.portal() })
+  await assert.rejects(world.accept(to, out, transfer), { message: 'transfer_aborted' })
+  assert.ok(existsSync(join(to.folder, 'engine.db')))
+  await assert.rejects(again(), { message: 'not_blank' })
+  // the record's transfer alone says so too
+  rmSync(join(to.folder, 'engine.db'))
+  await assert.rejects(again(), { message: 'not_blank' })
+})

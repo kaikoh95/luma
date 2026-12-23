@@ -209,6 +209,7 @@ function judgeBlank (dir, bundle) {
 
 export async function restore ({ dir, from, recovery, secrets, portal = null, fence, program, onStep }) {
   const step = number => onStep?.('restore.' + number)
+  if(fence && !portal) throw new Error('fence_needs_portal')
   const stands = existsSync(join(dir, 'host.json')) || existsSync(join(dir, 'engine.db'))
   const read = async () => readBundle({ dir: from, publicKey: recovery.publicKey,
     privateKey: await recoveryKey(recovery) })
@@ -236,11 +237,15 @@ export async function restore ({ dir, from, recovery, secrets, portal = null, fe
   const destination = { machine: record.machine, key: record.hostKey }
   const prefix = 'restore_' + bundle.head.bundle + '_' + record.machine + '_'
   let transfer = record.transfer, epoch, statement
+  const standing = transfer
   for(let count = transfer ? Number(transfer.id.slice(prefix.length)) : 1, attempt = 1; ; count++, attempt++){
     // 4: what was ended since the backup stays ended. The tombstones first.
     let there = null
     if(portal){
       there = await portal.read({ workspace })
+      // A transfer that stood when this call began, and that a later promotion has passed, is not taken up: the
+      // folder stays incoming.
+      if(standing && transfer === standing && there.epoch > standing.to) throw new Error('host_retired')
       const tombstones = openTombstones({ file: join(dir, 'tombstones') })
       tombstones.add([...there.tombstones, ...there.pending.filter(row => row.to === 'ended').map(row => row.connection)])
       tombstones.close()
@@ -288,8 +293,10 @@ export async function restore ({ dir, from, recovery, secrets, portal = null, fe
 
 export async function offer ({ dir, secrets, program }) {
   await mkdir(dir, { recursive: true, mode: 0o700 })
+  // A folder that an earlier move has filled takes no second one, and says so before a source is locked.
+  if(existsSync(join(dir, 'engine.db'))) throw new Error('not_blank')
   const record = await openRecord({ dir, secrets, program, incoming: true })
-  if(record.phase !== 'incoming') throw new Error('not_blank')
+  if(record.phase !== 'incoming' || record.transfer) throw new Error('not_blank')
   return { machine: record.machine, key: record.hostKey, transport: record.transportKey }
 }
 
@@ -321,7 +328,8 @@ async function moveBundle ({ dir, record, out }) {
 
 // Asks the portal to open the transfer of the record. Where it is refused or cannot be reached, the answer is its
 // code, and the source is unlocked where nothing can have been promoted: no call has answered with this transfer
-// yet, or it was aborted.
+// yet, or it was aborted. The host's beat goes on while the portal is asked, so the record is looked at again: one
+// that was retired meanwhile stays so.
 async function openMove ({ record, portal }) {
   const { id, from, destination } = record.transfer
   let said
@@ -332,13 +340,16 @@ async function openMove ({ record, portal }) {
     if(error.message !== 'portal_offline') throw error
     said = no('portal_offline')
   }
+  if(record.phase === 'retired') return no('host_retired')
   if(said.ok) return null
-  if(record.transfer.bundle === null || said.code === 'transfer_aborted')
+  if(moving(record) && record.transfer.id === id && (record.transfer.bundle === null || said.code === 'transfer_aborted'))
     record.update({ phase: 'active', transfer: null })
   return no(said.code)
 }
 
 async function finishBundle ({ dir, record, out, step }) {
+  // A beat may have retired the source until its host was closed: then it makes no bundle.
+  if(record.phase === 'retired') return no('host_retired')
   await moveBundle({ dir, record, out })
   const transfer = { ...record.transfer, bundle: record.transfer.id }
   record.update({ transfer })
@@ -410,9 +421,11 @@ export async function accept ({ dir, secrets, from, transfer, portal, onStep }) 
   tombstones.close()
   await step('fill')
 
-  // Only now, with all of it here. The destination that is named is this host's own, so that a second one that was
-  // handed the same transfer is refused by the portal.
+  // Only now, with all of it here. A later promotion that has passed this transfer has overtaken the move. The
+  // destination that is named is this host's own, so that a second one that was handed the same transfer is refused
+  // by the portal.
   const { workspace, account } = bundle.head
+  if((await portal.read({ workspace })).epoch > transfer.to) throw new Error('host_retired')
   const said = await portal.promote({ workspace, transfer: transfer.id, from: transfer.from, to: transfer.to,
     destination: { machine: record.machine, key: record.hostKey } })
   if(!said.ok) throw new Error(said.code)
