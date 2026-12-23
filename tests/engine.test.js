@@ -2871,7 +2871,7 @@ test('a connection that ended gets no result from a repeat of an entry',async()=
 // ------------------------------------------------------------------ a card of a bridge call, over the real parts
 // A connection's machine run whose provider reads a page over the bridge and reports 20 seconds later. The read
 // needs the owner's press. A scripted clock moves while a call is open.
-async function bridgeCard({save=false,draft='draft_unknown',read=false,owner=false}={}){
+async function bridgeCard({save=false,draft='draft_unknown',read=false,owner=false,lose=false}={}){
   const fx=structuredClone(forEngine('machine-run','agent'))
   const events=forEngine('machine-run','app').provider[0].events
   const at=events.findIndex(event=>event.type==='report')
@@ -2892,6 +2892,8 @@ async function bridgeCard({save=false,draft='draft_unknown',read=false,owner=fal
       universes:'none',automations:'none',actions:[scope==='notes:draft'?'notes.draft.change':'notes.save']})
   for(const connection of fx.connections) if(!connection.scopes.some(scope=>scope.scope==='web:read'))
     connection.scopes.push({scope:'web:read',targets:'any',providers:'none',universes:'none',automations:'none',actions:['web.read']})
+  // The first launch packet is lost, so the run blocks and the owner's continue launches it again.
+  if(lose) fx.faults=structuredClone(forEngine('machine-run-lost-packet','agent').faults)
   const w=await createWorld({fixture:fx})
   const {accounts,constellation,workspaces,machines}=fixture
   const channel={via:'app',account:accounts[0],constellation,workspace:workspaces[0].id,machine:machines[0].id,deviceClass:'hub',
@@ -2919,10 +2921,18 @@ async function bridgeCard({save=false,draft='draft_unknown',read=false,owner=fal
   }
   // This press is answered when the launch ends, so it is not awaited.
   if(started.waiting) press(started.waiting.handoff,'approve').catch(()=>{})
-  await later(3000)
   const run=started.ids.run
+  if(lose){
+    for(let i=0;i<400 && view.run(run).state!=='blocked';i++) await later(250)
+    assert.equal(view.run(run).state,'blocked','the launch is lost')
+    call('continue',{operation:started.ids.operation}).catch(()=>{})
+    await later(500)
+    const again=view.waiting({run}).find(card=>card.class==='start')
+    if(again) press(again.id,'approve').catch(()=>{})
+  }
+  await later(3000)
   const state=()=>{
-    const stored=view.run(run), launch=view.launch(stored.launches[0])
+    const stored=view.run(run), launch=view.launch(stored.launches.at(-1))
     return {id:run,run:stored.state,steps:view.steps(run).map(step=>[step.action,step.state,step.reason]),places:view.running(null).length,
       open:stored.operations.flatMap(o=>view.reservations(o)).length,settled:launch.settled?.receipt.outcome??null}
   }
@@ -3169,6 +3179,19 @@ test('a withdraw of the commit of a bridge Save, while a pause holds it and the 
   await t.later(30000)
   const end=t.held()
   assert.deepEqual([end.settled,end.places,end.reservations],['reported',0,[]])
+})
+
+test('a run whose first launch was lost and whose second one is settled has no open launch: a withdraw of its own operation while a pause holds the Save answers stopped, and the draft gets its card back or, for the owner\'s own, is discarded',async()=>{
+  for(const owner of [false,true]){
+    const t=await pausedBridgeSave({owner,lose:true})
+    await t.later(30000)
+    assert.deepEqual(t.view.run(t.state().id).launches.map(id=>[!!t.view.launch(id).withdrawn,!!t.view.launch(id).settled]),
+      [[true,false],[false,true]],String(owner))
+    const answer=await t.call('withdraw',{operation:t.operation})
+    await t.later(1000)
+    assert.equal(answer.state,'stopped',String(owner))
+    assert.deepEqual([t.held().draft,t.held().cards],owner?['discarded',0]:[null,1],String(owner))
+  }
 })
 
 // Over the simulator's parts a launch ends long before a card runs out, so the launch here is a stand-in that stays.
