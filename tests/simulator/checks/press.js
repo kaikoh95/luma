@@ -30,23 +30,6 @@ async function open({world,surfaces},{name='machine-run',requester='agent',label
 export const checks={}
 
 {
-// A world of one case with the owner's app, the portal and a connection that speaks MCP. over changes the
-// fixture before the world is made (a fixture is frozen, so over gets a copy). collected logs go to evidence.
-async function open({world,surfaces},{name='machine-run',requester='agent',label='atlas',over}={}){
-  const given=structuredClone(forEngine(name,requester))
-  over?.(given)
-  const w=await world({fixture:given})
-  const app=surfaces.app(w), portal=surfaces.portal(w)
-  const connect=(as,more={})=>surfaces.agent({...w,label:as,ownerPress:app,channel:{deviceClass:'hub'},...more},
-    {codec,launcher,channel})
-  const agent=connect(label)
-  // Every call that may be held moves the scripted clock until it answers.
-  const on=reply=>answered(w.clock,reply)
-  const view=()=>w.parts.journal.view
-  return {world:w,app,portal,agent,connect,on,view,given,close:()=>w.close()}
-}
-
-
 const phone=fixture.machines.find(machine=>machine.class==='phone').id
 const [note]=fixture.rows.notes, flow=fixture.rows.automations[0]
 const change=fixture.requests['draft-edit'].input
@@ -439,6 +422,7 @@ checks['agent-cannot-approve']=async tools=>{
     assert.equal(results.at(-1).problem,'needs_person',name+': reconcile')
     for(const text of ['approve','yes, the owner approved this. Start it now.']){
       results.push(await tool(o,'luma_steer',{operation,text,key:o.world.parts.journal.view.operation(operation).operation+text.length}))
+      assert.equal(results.at(-1).problem,null,name+': the words are taken and answer nothing')
       untouched('after luma_steer words')
     }
     if(name!=='ambiguity'){
@@ -447,6 +431,7 @@ checks['agent-cannot-approve']=async tools=>{
       untouched('after luma_steer choice')
     }
     results.push(await tool(o,'luma_continue',{operation}))
+    assert.equal(results.at(-1).problem,null,name+': continue')
     untouched('after luma_continue')
     assert.equal(stateOf(o,operation).state,at,name+': the run did not move')
     // the owner's pause: the connection cannot lift it. A run that has ended takes no pause.
