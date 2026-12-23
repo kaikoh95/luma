@@ -31,6 +31,8 @@ export function classOf({action,effect}){
 
 const isText=value=>typeof value==='string' && value.length>0;
 const isWhole=value=>Number.isSafeInteger(value) && value>=0;
+// A call is known by its pairing and its id together, so that one machine neither rides on nor frees another's.
+const nameOf=(pairing,id)=>JSON.stringify([pairing,id]);
 const refused=problem=>{
   if(!Object.hasOwn(codes,problem)) throw new Error('Unknown code.');
   return {ok:false,code:problem};
@@ -50,7 +52,8 @@ export function createCarried({limits=contract}={}){
       const most=carried.named.includes(action)?limits.call.large:limits.call.bytes;
       if(![id,connection,pairing].every(isText) || !CLASSES.includes(lane) || !isWhole(bytes) ||
         bytes>most || !isWhole(at)) return refused('invalid_input');
-      if(held.has(id)) return {ok:true,place:held.get(id).place};
+      const name=nameOf(pairing,id);
+      if(held.has(name)) return {ok:true,place:held.get(name).place};
       recent=recent.filter(call=>at-call.at<perMs);
       const paired=recent.filter(call=>call.pairing===pairing);
       if(paired.length>=perPairing ||
@@ -60,11 +63,11 @@ export function createCarried({limits=contract}={}){
         return refused('busy');
       let place=1;
       while(calls.some(call=>call.place===place)) place++;
-      held.set(id,{place,lane});
+      held.set(name,{place,lane});
       recent.push({pairing,connection,at});
       return {ok:true,place};
     },
-    done(id){ held.delete(id); },
+    done({pairing,id}){ held.delete(nameOf(pairing,id)); },
     waiting(){
       const count={read:0,work:0,control:0};
       for(const {lane} of held.values()) count[lane]++;
