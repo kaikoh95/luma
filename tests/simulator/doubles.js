@@ -79,6 +79,9 @@ const portNames=new Set(['link','models','products','web','catalogue','presence'
 const startsNothing=new Set(['describe','inspect','steer','pause','continue','stop','withdraw','reconcile'])
 const zeroAsk={runs:0,dispatches:0,calls:0,wallMs:0,outputBytes:0,money:null,raises:0,asks:0,drafts:0,draftBytes:0,
   addresses:0,fetches:0,webBytes:0,localMs:0}
+// Contract Q: all six switches, and 'press' is the one value of step 2.
+const switches=deepFreeze({version:1,reasoning_start:'press',task_and_workflow_start:'press',device_action:'press',
+  own_note_save:'press',web_address:'press'})
 const noUsage={input:0,cacheRead:0,cacheWrite:0,output:0,reasoning:0,source:'provider'}
 // The functions whose yes holds ok, and so can be answered with a refusal.
 const answersOk=new Set(['access.stamp','access.change','access.set','limits.admit','limits.fits','limits.hold',
@@ -220,8 +223,8 @@ export function doubles({lib,allow=true,answers={}}){
   const rights=()=>({scopes:new Set(contract.scopes??[]),actions:new Set(rows.map(item=>item.id)),targets:new Map(),
     providers:'all',universes:'all',automations:'all',revision:book.revision})
   const connection=(id)=>({v:contract.contractVersion,id,account,confirmedBy:account,constellation,door:'local',device:'none',
-    label:'synthetic',reportedName:'synthetic',scopes:[],registryRevision:book.revision,grantRevision:1,limits:{},
-    switches:{},approved:{by:account,at:start,surface:'app'},lastUse:start,base:'active',holds:[]})
+    label:'synthetic',reportedName:'synthetic',scopes:[],registryRevision:book.revision,grantRevision:1,limits,
+    switches,approved:{by:account,at:start,surface:'app'},lastUse:start,base:'active',holds:[]})
   const reservedEntry=(actor,ask,parent)=>{
     const reservation=newId('resv_')
     return {reservation,entry:{type:'limit.reserved',actor,reservation,parent,...zeroAsk,...ask}}
@@ -277,9 +280,9 @@ export function doubles({lib,allow=true,answers={}}){
   // At 'admit' and 'arrive' it reserves for what starts something. Else it says yes and writes nothing.
   const gate={check(view,call){
     const from=call.requester, item=book.action(call.action)
-    const admission=call.admission??{via:call.channel?.via??'app',
-      connection:from.kind==='connection'?from.id:from.origin==='none'?'none':from.origin.connection,grant:from.grant,
-      epoch:ports.authority.epoch(),registry:book.revision,switches:null,standing:from.account.standing,
+    const behind=from.kind==='connection'?from.id:from.origin==='none'?'none':from.origin.connection
+    const admission=call.admission??{via:call.channel?.via??'app',connection:behind,grant:from.grant,
+      epoch:ports.authority.epoch(),registry:book.revision,switches:behind==='none'?null:switches,standing:from.account.standing,
       constellation:from.constellation,review:!!call.review,at:clock.now()}
     const answer={ok:true,admission,rights:rights(),operation:call.operation,digest:null,keySha:null,target:null,
       needs:'none',needsApprover:false,raise:null,reservation:null,entries:[],changes:[]}
