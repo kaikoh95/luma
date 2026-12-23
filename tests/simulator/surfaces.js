@@ -3,7 +3,6 @@
 // no world. A lost message or reply resolves as {lost:true}, and the kept message stays for resend().
 import {randomUUID} from 'node:crypto'
 import {PassThrough} from 'node:stream'
-import {createInterface} from 'node:readline'
 import {refusal} from '../../hub/engine-contract.js'
 import {registry} from '../../hub/action-registry.js'
 import * as shippedTools from '../../hub/connector-tools.js'
@@ -214,12 +213,19 @@ function mcpClient({launcher,channel:messages},{contract,stamp,toolCall,clock,ch
       }
     }
     messages.serve({contract,stamp,toolCall:hubCall},{channel,stream:far,clock})
-    createInterface({input:stdout}).on('line',line=>{
+    const receive=line=>{
       const {id,result,error}=JSON.parse(line)
       const waiting=pending.get(id)
       pending.delete(id)
       if(error) waiting?.reject(new Error(error.message))
       else waiting?.resolve(result)
+    }
+    // Only a line feed ends a message. U+2028 and U+2029 are legal inside one, and node:readline splits on them too.
+    let held=''
+    stdout.setEncoding('utf8').on('data',chunk=>{
+      const lines=(held+chunk).split('\n')
+      held=lines.pop()
+      lines.forEach(receive)
     })
     launcher.run({argv:['--as',label],env:{},stdin,stdout,clock,tools:shippedTools,connect:async()=>near,
       readFile:()=>'',readDescriptor:()=>'',unlink(){}})

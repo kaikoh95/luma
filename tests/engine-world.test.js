@@ -10,6 +10,7 @@ import {savedList,exchange,lessons,oldApp,closedHub} from './simulator/stubs.js'
 import {createStore} from './simulator/store.js'
 import {createExecutor} from '../hub/engine-executor.js'
 import {openJournal} from '../hub/engine-journal.js'
+import {createBridge} from '../hub/engine-bridge.js'
 import {limits,moves,contractVersion} from '../hub/engine-contract.js'
 
 const start=1800000000000
@@ -227,7 +228,7 @@ test('a provider script calls a tool through the bridge',async()=>{
   assert.equal(calls.length,1)
   assert.equal(calls[0].channel.via,'bridge')
   assert.equal(calls[0].channel.capability,'made-up-capability')
-  assert.equal(typeof calls[0].channel.peer,'string')
+  assert.deepEqual(Object.keys(calls[0].channel.peer),['pid','path'])
   assert.deepEqual(calls[0].use,{tool:'notes_draft',input:{note:'synthetic'}})
   const seen=await send(id(1),'poll',{operation:'op_l',after:0})
   assert.deepEqual(seen.events.map(event=>event.type),['progress','report'])
@@ -377,4 +378,17 @@ test('a refusal with no usage sends none, and a short script is told',async()=>{
   assert.deepEqual(fleet.unscripted(),[])
   await send(id(1),'launch',{launch:launchOf('op_a',id(1))})
   assert.deepEqual(fleet.unscripted(),[{operation:'op_a',provider:'claude',nth:1}])
+})
+
+test('the bridge serves the peer that came first and refuses another one',async()=>{
+  const bridge=createBridge({random:random(1),clock:clock({at:start})})
+  const {capability}=bridge.open({run:'run_1',epoch:7,connection:null})
+  const tool=extra=>({type:'tool',afterMs:100,tool:'notes_draft',input:{},...extra})
+  const served=[]
+  const {time,send}=world([machine(1,{provider:[line(1,[tool(),tool(),
+    tool({peer:{pid:9,path:'/synthetic/other'}}),tool({peer:null}),report])]})],
+    {bridgeCall:async channel=>{ served.push(bridge.find(channel.capability,channel.peer).ok); return {state:'done'} }})
+  await send(id(1),'launch',{launch:launchOf('op_a',id(1),{bridge:'fd'}),capability})
+  await time.advance(1000)
+  assert.deepEqual(served,[true,true,false,false])
 })

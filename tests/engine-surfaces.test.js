@@ -327,6 +327,14 @@ test('the real gate admits the first call of an agent on the local door',async()
   }finally{ await made.close() }
 })
 
+// Both are legal inside a line of JSON, so only a line feed ends a message.
+test('an answer that holds a line or paragraph separator crosses MCP whole',async()=>{
+  const w=world(), {files}=mcpFakes()
+  const sent=answer({data:[item('answer','one\u2028two\u2029three')]})
+  w.set('toolCall',sent)
+  assert.deepEqual(await robot(w.deps,{},files).ask({text:'hello'}),sent)
+})
+
 // ---- tests/connector.test.js, the check runner
 
 const root=fileURLToPath(new URL('..',import.meta.url))

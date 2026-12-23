@@ -445,3 +445,27 @@ test('history with a run that is not for learning marks this run too, but for a 
   await turn(w,'run_marked','chat_1',owner,'another request','another answer',{learn:false})
   assert.equal(w.ask({continues:'chat_1'}).learn,false)
 })
+
+test('a connection\'s draft that the owner saved is read with the connection as its author',async()=>{
+  const saved=item('note','n1',{draftedBy:agentAuthor})
+  const w=await world({rows:[saved,item('universe','u1',{draftedBy:agentAuthor,
+    body:{entries:[],links:[],guidance:{text:'canary-rule',revision:1}}})]})
+  const built=w.ask({references:[{kind:'note',id:'n1'}]})
+  assert.deepEqual(JSON.parse(part(built,'references')[0].text).author,agentAuthor)
+  assert.deepEqual(built.manifest[0].author,agentAuthor)
+  assert.equal(part(built,'owner-instructions').length,0)
+  assert.deepEqual(built.left,[{kind:'guidance',reason:'author'}])
+
+  w.made.set('products.read',(view,{action,allowed})=>({ok:true,data:action==='notes.search' && allowed(saved)
+    ?[{kind:'note',author:ownerAuthor,at:1,value:{title:'t',line:'',sources:[]},
+      source:{kind:'note',id:'n1',revision:1,sha:'s'}}]:[]}))
+  const found=w.context.lookUp(w.view,{run:'run_now',requester:owner,route,kind:'context',query:'plan',id:null})
+  assert.deepEqual(found.summaries.map(s=>s.author),[agentAuthor])
+})
+
+test('a note that the owner wrote is read with the owner as its author',async()=>{
+  const w=await world({rows:[item('note','n1')]})
+  const built=w.ask({references:[{kind:'note',id:'n1'}]})
+  assert.deepEqual(JSON.parse(part(built,'references')[0].text).author,ownerAuthor)
+  assert.deepEqual(built.manifest[0].author,ownerAuthor)
+})

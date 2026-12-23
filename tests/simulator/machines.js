@@ -62,7 +62,9 @@ export function machines(list,{clock,schedule,executor:createExecutor,limits,epo
         if(over.aborted) return
         if(event.type==='tool'){
           if(!capability) continue
-          const channel={via:'bridge',capability,peer:one.record.id+'/'+operation}
+          // The process of this launch, or the one that the script names for this call.
+          const peer=event.peer===undefined?{pid:1000+nth,path:'/synthetic/bin/'+launch.provider}:event.peer
+          const channel={via:'bridge',capability,peer:structuredClone(peer)}
           try{ await bridgeCall(channel,{tool:event.tool,input:structuredClone(event.input)}) }catch{}
         }else if(event.type==='prompt'){
           count('prompts',operation)

@@ -34,6 +34,8 @@ export function serve({contract,stamp,toolCall},{channel,stream,clock}){
   const waits=new Map()
   const greeted=new AbortController()
   let held=null, session=null, last=-Infinity, over=false
+  // What a call without a session is stamped with: the channel of the refused hello, else one that names nobody.
+  let asking={...channel,label:null,capability:null}
 
   function end(){
     if(over) return
@@ -63,6 +65,7 @@ export function serve({contract,stamp,toolCall},{channel,stream,clock}){
     // All refused channels count as one label, whatever they call themselves.
     if(!who.ok){
       held=null
+      asking=asked
       if(!self.refused && [...hub.open].filter(one=>one.refused).length>=limits.channels.label) return end()
       self.refused=true
       return reply(message,{code:who.code})
@@ -88,7 +91,11 @@ export function serve({contract,stamp,toolCall},{channel,stream,clock}){
   }
 
   async function call(message){
-    if(session===null) return reply(message,{result:refusal('not_connected')})
+    // The stamp counts traffic with no connection, so such a call goes through it too, whatever it answers.
+    if(session===null){
+      stamp(asking)
+      return reply(message,{result:refusal('not_connected')})
+    }
     const who=stamped()
     if(!who.ok) return reply(message,{result:refusal(who.code)})
     const wait=new AbortController()
