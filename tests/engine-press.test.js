@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {PassThrough} from 'node:stream'
-import {createPresence, createPressDoor} from '../hub/engine-press.js'
+import {createPresence, createPressDoor, pressJob} from '../hub/engine-press.js'
 import {answered, createWorld} from './simulator/world.js'
 import {forEngine} from './simulator/fixture-scripts.js'
 import {agent} from './simulator/surfaces.js'
@@ -23,7 +23,8 @@ const text = value => JSON.stringify(value) + '\n'
 const tick = () => new Promise(resolve => setImmediate(resolve))
 
 // A door over a stand-in of the contract. answer is what the stand-in does with a press.
-function stood({answer = async () => ({}), item = null, stamp = () => ({ok: true, requester: {id: 'owner'}})} = {}) {
+function stood({answer = async () => ({}), item = null, stamp = () => ({ok: true, requester: {id: 'owner'}}),
+  jobs} = {}) {
   const input = new PassThrough(), pressed = [], inspected = []
   const presence = createPresence()
   const contract = {
@@ -37,9 +38,9 @@ function stood({answer = async () => ({}), item = null, stamp = () => ({ok: true
       return answer(call)
     }
   }
-  const door = createPressDoor({contract, stamp, channel: appChannel, presence, input})
+  const door = createPressDoor({contract, stamp, channel: appChannel, presence, input, jobs})
   const write = async chunk => { input.write(chunk); await tick() }
-  return {input, door, presence, pressed, inspected, write}
+  return {input, door, presence, contract, stamp, pressed, inspected, write}
 }
 
 test('check without its second argument, or with a part of it missing, is a no', () => {
@@ -281,7 +282,7 @@ async function waiting(goal) {
   const press = (extra = {}) => ({type: 'press', handoff, digest: card.digest, decision: 'approve', shown: card.files,
     ...extra})
   const open = () => view.handoff(handoff).state === 'open'
-  return {world, door, send, claim, card, press, open, view, handoff, run: view.handoff(handoff).run}
+  return {world, door, send, claim, card, press, open, view, handoff, channel, presence, run: view.handoff(handoff).run}
 }
 
 test("a line approves a connection's card, and the receipt's approver says app and os-prompt", async () => {
@@ -344,3 +345,165 @@ test('the same line again returns the decision that stands and writes nothing', 
     assert.deepEqual([w.view.handoff(w.handoff).state, w.view.handoff(w.handoff).decision], ['answered', 'decline'])
   } finally { await w.world.close() }
 })
+
+// ---- the portal's proof, and a press as a job (Contract 5.6)
+
+const portalChannel = {...appChannel, via: 'portal', machine: 'none', deviceClass: 'web'}
+const JOB = 'press_' + 'c'.repeat(22)
+
+test('hold and check: os-prompt counts only for the app, passport-session only for the portal, each only for its handoff, digest and decision, and once',
+  () => {
+    const presence = createPresence()
+    const portal = {...portalChannel, proof: 'passport-session'}
+    const fresh = {ok: true, proofClass: 'passport-session'}
+    presence.hold({...asked, proof: 'passport-session'})
+    for (const other of [{handoff: OTHER}, {digest: OTHER_DIGEST}, {decision: 'decline'}])
+      assert.deepEqual(presence.check(portal, {...asked, ...other}), no)
+    // The hold of the portal never answers for the app, whatever the channel claims.
+    for (const channel of [proven, portalChannel, {...portal, proof: 'os-prompt'}, {...portal, via: 'app'}])
+      assert.deepEqual(presence.check(channel, asked), no)
+    assert.deepEqual(presence.check(portal, asked), fresh)
+    assert.deepEqual(presence.check(portal, asked), no)
+    // And that of the app never for the portal.
+    presence.hold({...asked, proof: 'os-prompt'})
+    assert.deepEqual(presence.check(portal, asked), no)
+    assert.deepEqual(presence.check(proven, asked), yes)
+    assert.deepEqual(presence.check(proven, asked), no)
+  })
+
+const SENTENCES = ['First sentence of a gate.', 'Second sentence of a gate.']
+const cardLines = [['Agent', 'Atlas Agent'], ['Action', 'tasks.run']]
+const small = {...full, target: {kind: 'machine', id: 'm', name: null}, machine: null, provider: null, model: null,
+  effort: null, mode: null, ceiling: {calls: 0, wallMs: 0, outputBytes: 0, hold: 'none'}, bytes: 0, patch: null,
+  text: null, fields: [], files: [], addresses: [], references: []}
+
+// The job that pressJob makes over a stand-in of the contract.
+function jobOf({item, channel = appChannel, input = {}, stamp} = {}) {
+  const s = stood({item, ...(stamp && {stamp})})
+  const make = pressJob({contract: s.contract, stamp: s.stamp, presence: s.presence, sentences: () => SENTENCES})
+  return make({channel, input: {handoff: HANDOFF, digest: DIGEST, decision: 'approve', choice: null, text: null,
+    shown: [], ...input}, signal: new AbortController().signal})
+}
+
+test('pressJob for approve, decline, save, discard, choose and answer: the word, the lines with the answer first, the digest. A decision that the control does not have, a digest that moved and a closed card are refused',
+  async () => {
+    const typed = 'First line.\nSecond line.'
+    for (const [control, decision, word, extra, answer] of [
+      ['press', 'approve', 'Approve', {}, 'approve'], ['press', 'decline', 'Decline', {}, 'decline'],
+      ['save-discard', 'save', 'Save', {}, 'save'], ['save-discard', 'discard', 'Discard', {}, 'discard'],
+      ['choose', 'choose', 'Choose', {choice: 'two'}, 'choose\nSecond'],
+      ['answer', 'answer', 'Send', {text: typed}, 'answer\n' + typed],
+      ['open', 'approve', 'Approve', {}, 'approve']]) {
+      const job = await jobOf({item: held(small, {control}), input: {decision, ...extra}})
+      const {lines, commit, ...rest} = job
+      assert.deepEqual(rest, {kind: 'press', connection: HANDOFF, revision: 1, digest: DIGEST, yes: word,
+        title: 'Run a task', label: 'atlas', need: ['os']}, decision)
+      assert.deepEqual(lines[0], {label: 'Your answer', text: answer}, decision)
+      assert.deepEqual(lines.slice(1, 3), cardLines.map(([label, value]) => ({label, text: value})), decision)
+      assert.deepEqual(lines.slice(-2), SENTENCES.map(value => ({label: 'Note', text: value})), decision)
+      assert.equal(typeof commit, 'function')
+    }
+    assert.deepEqual((await jobOf({item: held(small), channel: portalChannel})).need, ['challenge'])
+
+    const refused = (options, code, status) => assert.rejects(jobOf(options), {code, status})
+    for (const [control, decision] of [['press', 'save'], ['press', 'choose'], ['save-discard', 'approve'],
+      ['choose', 'answer'], ['answer', 'choose'], ['open', 'answer'], ['press', 'toString']])
+      await refused({item: held(small, {control}), input: {decision}}, 'invalid_input', 400)
+    await refused({item: held(small), input: {digest: OTHER_DIGEST}}, 'card_changed', 409)
+    for (const state of ['answered', 'withdrawn', 'expired', 'replaced'])
+      await refused({item: held(small, {state})}, 'card_changed', 409)
+    for (const item of [null, held(small, {handoff: OTHER}), held({...small, surprise: null})])
+      await refused({item}, 'not_found', 404)
+    await refused({item: held(small), stamp: () => ({ok: false, code: 'not_connected'})}, 'not_connected', 403)
+  })
+
+// The job of the card that waits in a world, for one of the two surfaces.
+async function jobIn(w, via) {
+  const channel = {...w.channel, ...(via === 'portal' && {via, machine: 'none', deviceClass: 'web'})}
+  const {contract, stamp} = w.world
+  const make = pressJob({contract, stamp, presence: w.presence, sentences: () => []})
+  return answered(w.world.clock, make({channel, input: {handoff: w.handoff, digest: w.card.digest, decision: 'approve',
+    choice: null, text: null, shown: w.card.files}, signal: new AbortController().signal}))
+}
+
+test('a commit answers the card with the proof of its job, in the app and in the portal', async () => {
+  for (const [via, proofClass] of [['app', 'os-prompt'], ['portal', 'passport-session']]) {
+    const w = await waiting()
+    try {
+      const job = await jobIn(w, via)
+      const done = await answered(w.world.clock, job.commit({proofClass}))
+      assert.equal(done.ok, true, via)
+      assert.equal(done.value.problem, null, via)
+      const record = w.view.handoff(w.handoff)
+      assert.deepEqual([record.state, record.decision, record.surface, record.proofClass],
+        ['answered', 'approve', via, proofClass])
+    } finally { await w.world.close() }
+  }
+})
+
+test('a commit after the card was replaced gives card_changed and nothing happens', async () => {
+  const w = await waiting()
+  try {
+    const job = await jobIn(w, 'app')
+    const {journal, handoffs} = w.world.parts
+    const shown = JSON.parse(journal.view.text(w.view.handoff(w.handoff).card).text)
+    let next
+    await answered(w.world.clock, journal.transact(view => {
+      const made = handoffs.replace(view, w.handoff, {card: {...shown, title: 'Another'}, digest: OTHER_DIGEST})
+      next = made.handoff
+      const {account, workspace, requester} = view.operation(w.view.handoff(w.handoff).operation)
+      return {...made, entries: made.entries.map(entry => ({epoch: view.epoch(), account, workspace, requester, ...entry}))}
+    }))
+    assert.deepEqual(await answered(w.world.clock, job.commit({proofClass: 'os-prompt'})),
+      {ok: false, code: 'card_changed'})
+    assert.deepEqual([w.view.handoff(w.handoff).state, w.view.handoff(next).state], ['replaced', 'open'])
+    assert.deepEqual([w.view.handoff(w.handoff).decision, w.view.handoff(next).decision].filter(Boolean), [])
+    assert.equal(w.world.report().launches, 0)
+    // The hold ended with the commit.
+    assert.deepEqual(w.presence.check({...w.channel, proof: 'os-prompt'},
+      {handoff: w.handoff, digest: w.card.digest, decision: 'approve'}), no)
+  } finally { await w.world.close() }
+})
+
+test('a line with a job ID reaches jobs.yes alone and never the contract, and with jobs null it is dropped',
+  async () => {
+    const said = []
+    let fail = false
+    const s = stood({jobs: {yes: value => { said.push(value); if (fail) throw new Error('a fault') }, card: () => null}})
+    const job = (extra = {}) => text(line({handoff: JOB, ...extra}))
+    await s.write(job())
+    assert.deepEqual(said, [{handoff: JOB, digest: DIGEST}])
+    await s.write(job({decision: 'decline'}) + job({shown: [FILE]}))
+    assert.equal(said.length, 1)
+    // A fault of one ends nothing.
+    fail = true
+    await s.write(job())
+    fail = false
+    await s.write(job())
+    await s.door.idle()
+    assert.equal(said.length, 3)
+    assert.deepEqual([s.pressed.length, s.inspected.length], [0, 0])
+
+    for (const jobs of [null, undefined]) {
+      const bare = stood({jobs})
+      await bare.write(job())
+      await bare.door.idle()
+      assert.deepEqual([bare.pressed.length, bare.inspected.length], [0, 0])
+    }
+  })
+
+test('card of a job ID is jobs.card, and null without jobs. The lines of a job hold a text of 60,000 characters whole',
+  async () => {
+    const shown = {handoff: JOB, yes: 'Approve'}
+    const s = stood({item: held(small), jobs: {card: id => id === JOB ? shown : null, yes: () => false}})
+    assert.equal(await s.door.card(JOB), shown)
+    assert.equal(await s.door.card('press_' + 'd'.repeat(22)), null)
+    assert.equal(s.inspected.length, 0)
+    assert.equal(await stood({item: held(small)}).door.card(JOB), null)
+
+    const long = 'x'.repeat(60000)
+    const goal = await jobOf({item: held({...small, text: long})})
+    assert.ok(goal.lines.some(one => one.label === 'Goal' && one.text === long))
+    const typed = await jobOf({item: held(small, {control: 'answer'}), input: {decision: 'answer', text: long}})
+    assert.equal(typed.lines[0].text, 'answer\n' + long)
+  })

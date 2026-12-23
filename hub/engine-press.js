@@ -1,24 +1,27 @@
-// Contract 3E, the hub side of a press on the Mac. The app shows a card, macOS asks for the owner, and the app
-// writes one line into the stdin pipe of the hub that it started. No key, token or header is a proof. Nothing here
-// logs anything, so that no line ends up in a log.
+// Contract 3E, the hub side of a press. The app shows a card, macOS asks for the owner, and the app writes one line
+// into the stdin pipe of the hub that it started. No key, token or header is a proof. pressJob makes the same press
+// a job of Contract 5.6, for the surfaces that collect their proofs first. Nothing here logs anything, so that no
+// line ends up in a log.
 import {canonical} from './engine-identity.js'
 
 const PARTS=['handoff','digest','decision']
+// The one proof that counts on each surface.
+const PROOFS={app:'os-prompt',portal:'passport-session'}
 const complete=asked=>PARTS.every(part=>typeof asked?.[part]==='string' && asked[part]!=='')
 
 export function createPresence(){
   const held=new Set()
   return {
-    // The portal is a no until step 5.
     check(channel,asked){
-      const entry=channel.via==='app' && channel.proof==='os-prompt' && complete(asked) &&
-        [...held].find(one=>PARTS.every(part=>one[part]===asked[part]))
+      const proof=Object.hasOwn(PROOFS,channel.via)?PROOFS[channel.via]:null
+      const entry=proof!==null && channel.proof===proof && complete(asked) &&
+        [...held].find(one=>one.proof===proof && PARTS.every(part=>one[part]===asked[part]))
       if(!entry) return {ok:false,proofClass:'none'}
       held.delete(entry)
-      return {ok:true,proofClass:'os-prompt'}
+      return {ok:true,proofClass:proof}
     },
-    hold({handoff,digest,decision}){
-      const entry={handoff,digest,decision}
+    hold({handoff,digest,decision,proof='os-prompt'}){
+      const entry={handoff,digest,decision,proof}
       held.add(entry)
       return ()=>{ held.delete(entry) }
     }
@@ -27,7 +30,8 @@ export function createPresence(){
 
 const LIMIT=65536
 const FIELDS=['type','handoff','digest','decision','shown']
-const HANDOFF=/^hand_[A-Za-z0-9_-]{8,64}$/
+const HANDOFF=/^(hand|press)_[A-Za-z0-9_-]{8,64}$/
+const isJob=id=>String(id).startsWith('press_')
 const utf8=new TextDecoder('utf-8',{fatal:true})
 
 // The LINE that these bytes hold, or null.
@@ -98,21 +102,76 @@ function pressCard(handoff,digest,card){
   return {handoff,digest,title:card.title,label:card.label,lines,files:card.files.map(file=>file.sha)}
 }
 
-export function createPressDoor({contract,stamp,channel,presence,input}){
+// The value of the ITEM of kind 'card' for this handoff, or null.
+async function inspected(contract,{channel,requester,handoff,signal}){
+  const result=await contract.inspect({channel,requester,input:{handoff,wait:0},signal})
+  const value=result.data?.find(item=>item.kind==='card')?.value
+  return value?.handoff===handoff?value:null
+}
+
+// The decisions of each control (Contract H) and the word on the button for each.
+const DECISIONS={press:['approve','decline'],'save-discard':['save','discard'],choose:['choose','decline'],
+  answer:['answer','decline'],open:['approve','decline']}
+const WORDS={approve:'Approve',decline:'Decline',save:'Save',discard:'Discard',choose:'Choose',answer:'Send'}
+
+// The first line of a job: the decision, with what it chooses or the typed text, whole.
+function yourAnswer(card,{decision,choice,text}){
+  const said=decision==='choose'?card.choices.find(one=>one.id===choice)?.label??choice:
+    decision==='answer'?text:null
+  return {label:'Your answer',text:said?`${decision}\n${said}`:decision}
+}
+
+const refuse=(code,status)=>{ throw Object.assign(Error(code),{code,status}) }
+
+export function pressJob({contract,stamp,presence,sentences}){
+  return async ({channel,input,signal})=>{
+    const {handoff,digest,decision,choice,text,shown}=input
+    const who=stamp(channel)
+    if(!who.ok) refuse(who.code,403)
+    const value=await inspected(contract,{channel,requester:who.requester,handoff,signal})
+    const face=value && pressCard(handoff,value.digest,value.card)
+    if(!face) refuse('not_found',404)
+    if(value.state!=='open' || value.digest!==digest) refuse('card_changed',409)
+    if(!DECISIONS[value.control]?.includes(decision)) refuse('invalid_input',400)
+
+    // The job may commit minutes after this call has ended, so it takes no signal and asks stamp again.
+    async function commit({proofClass}){
+      const now=stamp(channel)
+      if(!now.ok) return {ok:false,code:now.code}
+      const release=presence.hold({handoff,digest,decision,proof:proofClass})
+      try{
+        const result=await contract.answer({channel:{...channel,proof:proofClass},requester:now.requester,
+          input:{handoff,digest,decision,choice,text,shown},signal:new AbortController().signal})
+        return result.problem?{ok:false,code:result.problem}:{ok:true,value:result}
+      }finally{ release() }
+    }
+
+    return {kind:'press',connection:handoff,revision:1,digest,title:face.title,label:face.label,yes:WORDS[decision],
+      lines:[yourAnswer(value.card,input),...face.lines,...sentences().map(line=>({label:'Note',text:line}))],
+      need:[channel.via==='app'?'os':'challenge'],commit}
+  }
+}
+
+export function createPressDoor({contract,stamp,channel,presence,input,jobs=null}){
   const open=new Set()
 
   async function card(handoff){
+    if(isJob(handoff)) return jobs?jobs.card(handoff):null
     const who=stamp(channel)
     if(!who.ok) return null
-    const result=await contract.inspect({channel,requester:who.requester,input:{handoff,wait:0},
+    const value=await inspected(contract,{channel,requester:who.requester,handoff,
       signal:new AbortController().signal})
-    const value=result.data?.find(item=>item.kind==='card')?.value
-    if(value?.handoff!==handoff || value.state!=='open' || value.control!=='press') return null
+    if(value?.state!=='open' || value.control!=='press') return null
     return pressCard(handoff,value.digest,value.card)
   }
 
   // The hold stands only while this answer runs.
   async function press({handoff,digest,decision,shown}){
+    // A line for a job is its OS proof and nothing else: the job answers the card, if it is one.
+    if(isJob(handoff)){
+      if(decision==='approve' && !shown.length) jobs?.yes({handoff,digest})
+      return
+    }
     const who=stamp(channel)
     if(!who.ok) return
     const release=presence.hold({handoff,digest,decision})
