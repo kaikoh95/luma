@@ -1256,10 +1256,6 @@ export function createEngine({ports,parts}){
   const sizeOf=(at,row,action,input)=>askFor(row,input,flowOf(at,action,input))
 
   // A BRIDGE CALL is a step of the run its provider is inside (Contract M). The run is judged by arrival.
-  const openLaunch=(at,run)=>at.run(run)?.launches.findLast(id=>{
-    const launch=at.launch(id)
-    return launch && !launch.settled && !launch.withdrawn
-  })
   async function bridged({channel,requester:by,input:request,signal}){
     const {action,input={},key=null,separateFrom=null,wait,base=null,deadline=null,minted=false,review=false}=request
     const row=registry.action(action), run=by.id
@@ -1268,8 +1264,9 @@ export function createEngine({ports,parts}){
         w.add(activity.refused(at,{code,connection:connectionOf(by),door:'bridge'}).entries)
         return {answer:refusal(code)}
       }
-      const launch=openLaunch(at,run)
-      if(!launch) return closedOff('not_connected')
+      // The launch that the capability was made for, not the newest: a run can have two open at once.
+      const {launch}=parts.bridge.find(channel.capability,channel.peer), held=launch && at.launch(launch)
+      if(!held || held.settled || held.withdrawn) return closedOff('not_connected')
       const bound=sizeOf(at,row,action,input)
       const checked=gate.check(at,callOf({point:'arrive',channel,requester:by,action,input,key,fresh:newId('op_'),separateFrom,
         chat:input.chat??null,base,deadline,minted,review,run,origin:['bridge',run,launch,key],ask:bound && {...bound,runs:0}}))

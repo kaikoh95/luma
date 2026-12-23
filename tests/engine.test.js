@@ -280,9 +280,12 @@ async function providing(as='app'){
   await idle()
   const run=started.ids.run
   const by=contract.bridgeOf(as==='app'?app:agent,run,'synthetic')
+  // The capability of the run's launch: the bridge names that launch.
+  const launch=w.view.run(run).launches.at(-1)
+  w.d.set('bridge.find',()=>({ok:true,run,launch}))
   const call=(action,input,key=w.key())=>
     w.engine.start({channel:{via:'bridge'},requester:by,input:{action,input,key,wait:0}})
-  return Object.assign(w,{run,call,operation:started.ids.operation})
+  return Object.assign(w,{run,call,launch,operation:started.ids.operation})
 }
 // The store of a world, with the flush flag and the entries of each append.
 function watched(){
@@ -681,6 +684,13 @@ test("a refusal says what the gate's say names",async()=>{
   w.d.set('gate.check',()=>({...refused('needs_person'),say:'noteDraft'}))
   const result=await w.start('agent','notes.rename',change)
   assert.equal(result.next.say,contract.nextSentences.noteDraft)
+})
+
+test('a bridge call whose launch is not open any more is closed off',async()=>{
+  const w=await providing()
+  w.d.set('bridge.find',()=>({ok:true,run:w.run,launch:'op_'+'0'.repeat(32)}))
+  const refused=await w.call('notes.draft.change',change)
+  assert.equal(refused.problem,'not_connected')
 })
 
 test('a refusal names the field at fault',async()=>{
