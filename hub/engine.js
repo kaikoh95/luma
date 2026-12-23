@@ -99,7 +99,7 @@ export function createEngine({ports,parts}){
         stepsOf(run).push({index:entry.index,action:entry.action,required:entry.required,operation,state:'running',receipt:null})
       else if(type==='state'){
         const row=entry.of==='run'?runOf(run):stepsOf(run).find(s=>s.index===entry.of)
-        if(row) row.state=entry.to
+        if(row){ row.state=entry.to; row.reason=entry.reason }
       }
       else if(type==='effect.settled' || type==='launch.settled' || type==='read'){
         const step=run && stepsOf(run).find(s=>s.index===entry.step)
@@ -122,7 +122,8 @@ export function createEngine({ports,parts}){
       const steps=stepsOf(run)
       let to=whole(steps)
       if((to==='done' || to==='reported') && runOf(run).asked.some(index=>!steps.some(s=>s.index===index))) to='running'
-      moveRun(run,to,to==='done' || to==='running' || to==='waiting'?null:reason)
+      const clean=to==='done' || to==='running' || to==='waiting'
+      moveRun(run,to,clean?null:reason??steps.find(s=>s.required && s.state===to)?.reason??null)
       return to
     }
     return {entries,changes,add,move,moveRun,roll,stepsOf,runOf,ended:[]}
@@ -204,6 +205,9 @@ export function createEngine({ports,parts}){
     const stored=at.operation(operation), running=at.run(stored.run)
     if(running.kind==='command') return close(at,w,stored.run,{reason})
     if(operation!==running.operation) settle(at,w,stored.run,[operation])
+    if(running.kind!=='turn') return
+    const steps=w.stepsOf(stored.run), going=step=>['running','waiting'].includes(step.state)
+    if(!going(steps.find(s=>s.index===0)) && !steps.some(s=>s.required && going(s))) close(at,w,stored.run,{reason})
   }
   // A step that ends without its effect: refused, stopped or unreachable.
   function end(at,w,operation,state,reason){
@@ -510,11 +514,17 @@ export function createEngine({ports,parts}){
   // The step of a run that nothing has begun yet goes on. One that has an intent is left to the reconciler.
   function goOn(run){
     const running=view.run(run)
-    if(running.kind==='workflow' && !view.steps(run).some(s=>s.state==='running')) return void drive(running.operation)
-    const next=view.steps(run).find(step=>step.state==='running')
-    // A turn starts again at its first call, whatever it had begun.
-    if(next && (next.action==='luma.ask' || !view.intents(next.operation).length))
-      drive(next.operation).then(()=>answeredByStep(run)).catch(()=>{})
+    const steps=view.steps(run), open=steps.filter(s=>s.state==='running')
+    const follow=()=>answeredByStep(run)
+    const next=open.find(s=>s.action!=='luma.ask' && !view.intents(s.operation).length)
+    if(next) return void drive(next.operation,true).then(follow).catch(()=>{})
+    if(running.kind==='workflow') return void (open.length || drive(running.operation))
+    if(running.state!=='running') return
+    // After a press no model is called again: the turn ends with what its steps did.
+    if(running.kind==='turn' && steps.some(s=>s.index && s.approval)) return void follow().catch(()=>{})
+    if(open.some(s=>s.action==='luma.ask')) return void drive(running.operation,true).then(follow).catch(()=>{})
+    if(!steps.some(s=>s.required && ['running','waiting'].includes(s.state)))
+      append(luma,(at,w)=>close(at,w,run)).catch(()=>{})
   }
   async function recover(){
     await expire()
@@ -545,11 +555,7 @@ export function createEngine({ports,parts}){
     const stored=view.operation(operation), {run,step}=stored
     const by=requesterFor(stored), row=registry.action(stored.action)
     await append(by,(at,w)=>{
-      const running=at.run(run)
-      if(running.stop) return end(at,w,operation,'stopped',null)
-      const checked=gate.check(at,callOf({point:'effect',requester:by,operation,run}))
-      w.add(checked.entries,{run,step,operation})
-      if(!checked.ok) return refuse(at,w,operation,checked.code)
+      if(!handover(at,w,operation,'effect')) return
       const choice=at.answered(operation,['ambiguity','question'])?.choice??null
       const read=products.read(at,{action:row.id,input:inputOf(stored),target:stored.target,requester:by,choice,
         allowed:item=>isolation.mayRead(at,by,item,[])===true})
@@ -677,7 +683,12 @@ export function createEngine({ports,parts}){
     const open=w.stepsOf(run).some(s=>s.index!==step && s.required && ['running','waiting'].includes(s.state))
     if(end.state==='waiting' || (end.state==='done' && open)) return
     // A paused run: its step waits for the continue and it keeps what it holds.
-    if(end.state==='blocked' && !end.code){ w.move(run,step,'blocked'); w.moveRun(run,'blocked'); return }
+    if(end.state==='blocked' && !end.code){
+      if(!at.run(run).paused) return 'continued'
+      w.move(run,step,'blocked')
+      w.moveRun(run,'blocked')
+      return
+    }
     if(end.state==='done' && stored.action==='luma.ask') w.add([{type:'effect.settled',receipt:answerReceipt(at,operation,end)}],where)
     w.move(run,step,end.state,end.code)
     w.add(activity.effect(activityRow(at,stored,end.state,w.stepsOf(run).find(s=>s.index===step).receipt?.id)).entries,where)
@@ -702,10 +713,25 @@ export function createEngine({ports,parts}){
       return end
     }
     const write=()=>append(by,(at,w)=>ending(at,w,operation,caused(at)))
-    try{ await write() }catch(error){
+    let written
+    try{ written=await write() }catch(error){
       if(error.message!=='not_stored') throw error
-      await write().catch(again=>{ if(again.message!=='not_stored') throw again })
+      written=await write().catch(again=>{ if(again.message!=='not_stored') throw again })
     }
+    // It goes on once this driver is no longer in flight.
+    if(written==='continued'){
+      const run=view.operation(operation).run
+      inFlight.get(operation)?.then(()=>goOn(run)).catch(()=>{})
+    }
+  }
+
+  // The end of a driver that did not end by itself: what Halted says, and for any other fault what the journal proves.
+  function thrown(operation,error){
+    const ended=(state,code)=>({state,code,reply:null,entries:[],changes:[]})
+    if(error instanceof Halted) return ended(error.state,error.code)
+    const stored=view.operation(operation)
+    const waits=view.steps(stored.run).find(s=>s.index===stored.step).state==='waiting'
+    return !waits && view.intents(operation).some(intent=>!intent.settled)?ended('unknown','unknown_outcome'):ended('failed','busy')
   }
 
   async function turn(operation){
@@ -715,9 +741,8 @@ export function createEngine({ports,parts}){
       // After a press or a continue the route is chosen again, held to the one the card showed.
       const stored=view.operation(operation), {run,step}=stored, by=requesterFor(stored)
       call=await append(by,(at,w)=>{
-        const checked=gate.check(at,callOf({point:'handover',requester:by,operation,run}))
-        w.add(checked.entries,{run,step,operation})
-        if(!checked.ok){ refuse(at,w,operation,checked.code); return null }
+        const checked=handover(at,w,operation)
+        if(!checked) return null
         const card=at.answered(operation,['start'])?.pinned.find(p=>p.kind==='route')
         const first=parts.turns.first(at,{run,requester:by,rights:checked.rights,input:inputOf(stored),chat:at.run(run).chat,
           pinned:card?{route:card.id,revision:card.revision}:null})
@@ -729,10 +754,7 @@ export function createEngine({ports,parts}){
     }
     let end
     try{ end=await parts.turns.run(handle(operation),call) }
-    catch(error){
-      if(!(error instanceof Halted)) throw error
-      end={state:error.state,code:error.code,reply:null,entries:[],changes:[]}
-    }
+    catch(error){ end=thrown(operation,error) }
     await finish(operation,end)
   }
 
@@ -782,10 +804,7 @@ export function createEngine({ports,parts}){
   async function driveLaunch(operation,go){
     let end
     try{ end=await go(handle(operation)) }
-    catch(error){
-      if(!(error instanceof Halted)) throw error
-      end={state:error.state,code:error.code,reply:null,entries:[],changes:[]}
-    }
+    catch(error){ end=thrown(operation,error) }
     await finish(operation,end)
   }
   // The journalled LAUNCH with its texts back in it.
@@ -864,10 +883,13 @@ export function createEngine({ports,parts}){
       settle(at,w,run,at.run(run).operations)
       w.ended.push(run)
     })
+    // A paused run moves alone and keeps what it holds.
+    const hold=()=>append(by,(at,w)=>{ if(at.run(run).paused && at.run(run).state==='running') w.moveRun(run,'blocked') })
     for(;;){
       const running=view.run(run)
       if(running.state!=='running') return
       if(running.stop) return over('stopped',null)
+      if(running.paused) return hold()
       const next=parts.scheduler.next(view,run)
       if('wait' in next){
         // A card's answer brings the engine back by itself.
@@ -877,8 +899,14 @@ export function createEngine({ports,parts}){
       }
       if(next.end) return over(next.end.state,next.end.code)
       const {index,action,input}=next.do
-      if(action==='person.step') return ask(operation,index,input)
-      const made=await runStep(operation,{action,input,index})
+      let made
+      try{
+        if(action==='person.step') return await ask(operation,index,input)
+        made=await runStep(operation,{action,input,index})
+      }catch(error){
+        if(!(error instanceof Halted)) throw error
+        return error.state==='blocked' && !error.code?hold():over(error.state,error.code)
+      }
       // Refused at admission: no step was opened, and the scheduler would give it again.
       if(!view.steps(run).some(s=>s.index===index)) return over('blocked',made.problem)
       if(['running','waiting'].includes(made.state)) return
@@ -913,7 +941,7 @@ export function createEngine({ports,parts}){
       await finish(running.operation,{state:'done',code:null,reply:null,entries:[],changes:[]})
   }
 
-  function drive(operation){
+  function drive(operation,let_=false){
     if(inFlight.has(operation)) return inFlight.get(operation)
     const stored=view.operation(operation)
     const row=registry.action(stored.action)
@@ -923,7 +951,8 @@ export function createEngine({ports,parts}){
     const work=()=>stored.action==='luma.ask'?turn(operation):stored.action==='web.read'?page(operation)
       :stored.action==='automations.run'?workflow(operation):row.effect==='read'?chosen(operation)
       :row.executors[0]==='provider'?dispatch(operation):row.executors[0]==='machine'?sendCommand(operation):change(operation)
-    const going=(before && view.run(stored.run).state==='waiting'?before.then(work):work())
+    // let_ says that a press or a continue asks. The driver's own step, from RUN.step, never waits for the driver.
+    const going=(before && (let_ || view.run(stored.run).state==='waiting')?before.then(work,work):work())
       .finally(()=>inFlight.delete(operation))
     going.catch(()=>{})
     inFlight.set(operation,going)
@@ -1104,6 +1133,13 @@ export function createEngine({ports,parts}){
     const no=decision==='decline' || decision==='discard'
     const prompt=handoff.class==='provider-prompt'
     const person=handoff.control==='answer' && !prompt
+    if(!no && handoff.control==='choose' && !checked.raise){
+      const made=handoffs.withdraw(at,id,'replaced')
+      w.add([...checked.entries,...made.entries],where)
+      w.changes.push(...checked.changes,...made.changes??[])
+      resume(w,handoff.run)
+      return {goes:handoff.operation,shows:handoff.operation}
+    }
     if(!no && !prompt && !person && handoff.class!=='save'){
       const route=list=>canonical((list??[]).filter(p=>p.kind==='route'))
       if(handoffs.stale(at,handoff) || (checked.raise && route(checked.raise.pinned)!==route(handoff.pinned))){
@@ -1148,7 +1184,7 @@ export function createEngine({ports,parts}){
     if(made.repeat) return reply(made.repeat,by,{repeatedAt:made.at,point:'held',channel})
     if(made.goes){
       const run=view.operation(made.goes).run
-      drive(made.goes).then(()=>answeredByStep(run)).catch(()=>{})
+      drive(made.goes,true).then(()=>answeredByStep(run)).catch(()=>{})
     }
     return held(made.shows,by,undefined,signal,{point:'held',channel})
   }
@@ -1203,7 +1239,7 @@ export function createEngine({ports,parts}){
       w.add(checked.entries.filter(e=>e.type!=='connection'),where)
       w.move(run,failed.index,'running')
       w.moveRun(run,'running')
-      if(checked.needs!=='press') return {after:()=>{ drive(failed.operation).then(()=>answeredByStep(run)).catch(()=>{}) }}
+      if(checked.needs!=='press') return {after:()=>{ drive(failed.operation,true).then(()=>answeredByStep(run)).catch(()=>{}) }}
       raise(at,w,where,checked.raise)
       w.move(run,failed.index,'waiting')
       w.moveRun(run,'waiting')
@@ -1247,8 +1283,13 @@ export function createEngine({ports,parts}){
     return {}
   },'owner')
   const reconcile=args=>other('reconcile',args,(at,w,stored)=>({after:async()=>{
-    if(['running','unknown'].includes(at.run(stored.run).state)){
-      const next=await settleOpen(stored.operation)
+    const running=view.run(stored.run), steps=view.steps(stored.run)
+    const own=steps.find(s=>s.index===stored.step)
+    const asked=['running','unknown'].includes(own?.state)?[stored.operation]:[]
+    if(stored.operation===running.operation)
+      asked.push(...steps.filter(s=>s.state==='unknown' && s.operation!==stored.operation).map(s=>s.operation))
+    for(const operation of asked){
+      const next=await settleOpen(operation)
       if(next) drive(next)
     }
   }}))

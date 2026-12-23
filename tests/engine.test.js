@@ -150,6 +150,8 @@ function testGate({d,operations,refuseAt,extra,choices}){
     const holds=view.running(null).some(held=>held.run===handoff.run)
     if(!holds && view.running(null).length>=limits.runs.all) return refused('limit_reached',{check:'press'})
     const place=holds?[]:[reserved(contract.actorKey(op.requester),{runs:1},handoff.operation)]
+    // A choice that no longer finds two items has no card to raise.
+    if(handoff.control==='choose' && choices && !choices({action:op.action})) return {...base,entries:[...base.entries,...place],raise:null}
     if(handoff.class!=='save')
       return {...base,entries:[...base.entries,...place],raise:cardRaise(handoff.class,handoff.target,handoff.operation,handoff.expires)}
     const draft=draftOf(view,handoff.operation)
@@ -1135,6 +1137,275 @@ test('a step that a pause held is carried on by the engine after continue, and t
   await idle()
   assert.equal(w.launches.length,2)
   assert.equal(w.view.run(started.ids.run).state,'reported')
+})
+
+// turns, workflows, pause and continue
+const control={channel:channels.app,requester:app}
+const onRun=(result)=>({...control,input:{operation:result.ids.operation}})
+const gate_=()=>{ let release; const wait=new Promise(done=>{ release=done }); return {wait,release} }
+const stepOf=(w,result,action)=>w.view.steps(result.ids.run).find(s=>s.action===action)
+
+test('a pause that stands at the press of a request in words calls no model',async()=>{
+  const w=asking(async()=>answered())
+  const waiting=await ask(w,'agent')
+  await w.engine.pause(onRun(waiting))
+  await approve(w,waiting)
+  await idle()
+  const run=w.view.run(waiting.ids.run)
+  assert.equal(run.state,'blocked')
+  assert.equal(run.reason,null)
+  assert.equal(w.d.calls('turns.run').length,0)
+})
+
+test('a stop or a pause that was stored before a crash calls no model at the next start',async()=>{
+  for(const [entry,state] of [['stop','stopped'],['pause','blocked']]){
+    const w=asking(()=>new Promise(()=>{}))
+    const started=await ask(w,'app',{wait:0})
+    await idle()
+    await w.engine[entry](onRun(started))
+    const next=w.restart()
+    next.d.set('control.recover',()=>({entries:[],reconcile:[],resume:[started.ids.run]}))
+    next.d.set('turns.run',async()=>answered())
+    const before=next.d.calls('turns.run').length
+    await next.engine.recover()
+    await idle()
+    assert.equal(next.view.run(started.ids.run).state,state,entry)
+    assert.equal(next.d.calls('turns.run').length,before,entry)
+    assert.equal(next.view.running(null).length,0,entry)
+  }
+})
+
+test('a pause, a stop or a hold on the connection between two steps of a workflow does not leave it running',async()=>{
+  for(const [cause,state,reason] of [['pause','blocked',null],['stop','stopped',null],['hold','blocked','paused']]){
+    let started=null
+    const w=flowing(async(w,RUN,LAUNCH,nth)=>{
+      await report(w,RUN,LAUNCH)
+      if(nth===1 && cause==='hold') w.d.set('access.stateOf',()=>({state:'paused',code:'paused'}))
+      else if(nth===1){
+        const {operation}=w.view.run(RUN.id)
+        await w.engine[cause]({...control,input:{operation}})
+      }
+      return ended('reported')
+    })
+    const automation='66666666-6666-4666-8666-666666666666'
+    if(cause==='hold'){
+      started=await w.start('agent','automations.run',{automation})
+      await approve(w,started)
+      await idle()
+      await w.press(open(w)[0].id,'approve')
+    }else started=await w.run()
+    await idle()
+    const run=w.view.run(started.ids.run)
+    assert.equal(run.state,state,cause)
+    assert.equal(run.reason,reason,cause)
+    assert.equal(w.launches.length,1,cause)
+    if(cause==='pause'){
+      await w.engine.continue(onRun(started))
+      await idle()
+      assert.equal(w.launches.length,2)
+      assert.equal(w.view.run(started.ids.run).state,'reported')
+    }
+    if(cause!=='pause') assert.deepEqual(w.view.running(null),[],cause)
+  }
+})
+
+test('a Save pressed before the END of its turn is written takes effect only after it',async()=>{
+  const held=gate_()
+  const w=asking(async RUN=>{
+    await RUN.step({action:'notes.draft.change',input:change,callId:'use-1',place:0})
+    await held.wait
+    return answered('waiting')
+  })
+  const started=await ask(w,'app',{review:true,wait:0})
+  await idle()
+  const [handoff]=open(w)
+  const pressed=w.press(handoff.id,'save')
+  await idle()
+  assert.equal(w.note(),null)
+  held.release()
+  await pressed
+  await idle()
+  assert.equal(w.note().revision,2)
+  assert.equal(w.view.run(started.ids.run).state,'done')
+  assert.deepEqual(w.view.running(null),[])
+})
+
+test('a pressed step of a turn goes on after a continue with no further model call',async()=>{
+  const w=asking(async RUN=>{
+    await RUN.step({action:'notes.draft.change',input:change,callId:'use-1',place:0})
+    return answered('waiting')
+  })
+  const started=await ask(w,'app',{review:true})
+  await idle()
+  await w.engine.pause(onRun(started))
+  await w.press(open(w)[0].id,'save')
+  await idle()
+  assert.equal(w.note(),null)
+  await w.engine.continue(onRun(started))
+  await idle()
+  assert.equal(w.d.calls('turns.run').length,1)
+  assert.equal(w.note().revision,2)
+  assert.equal(w.view.run(started.ids.run).state,'done')
+  assert.deepEqual(w.view.running(null),[])
+})
+
+test('a turn whose Save was finished and whose END was lost is ended at the next start',async()=>{
+  const turn=async RUN=>{
+    await RUN.step({action:'notes.draft.change',input:change,callId:'use-1',place:0})
+    return answered('waiting')
+  }
+  const w=asking(turn)
+  const started=await ask(w,'app',{review:true})
+  await idle()
+  const effect=doubles({lib}).parts.activity.effect
+  w.d.set('activity.effect',row=>{
+    if(row.action==='luma.ask') throw new Error('synthetic crash')
+    return effect(row)
+  })
+  w.press(open(w)[0].id,'save').catch(()=>{})
+  await idle()
+  assert.equal(stepOf(w,started,'notes.save').state,'done')
+  assert.equal(w.view.run(started.ids.run).state,'running')
+  w.d.set('activity.effect',effect)
+  const lost={w,started}
+  const next=lost.w.restart()
+  next.d.set('control.recover',()=>({entries:[],reconcile:[],resume:[lost.started.ids.run]}))
+  next.d.set('turns.run',async()=>answered())
+  const before=next.d.calls('turns.run').length
+  await next.engine.recover()
+  await idle()
+  assert.equal(next.view.run(lost.started.ids.run).state,'done')
+  assert.equal(next.d.calls('turns.run').length,before)
+})
+
+test('a continue that comes before the halted driver has ended is not overtaken by its END',async()=>{
+  let calls=0
+  const w=asking(async RUN=>{
+    if(++calls>1) return answered()
+    const {operation}=w.view.run(RUN.id)
+    await w.engine.pause({...control,input:{operation}})
+    await w.engine.continue({...control,input:{operation}})
+    return ended('blocked')
+  })
+  const started=await ask(w,'app')
+  await idle()
+  assert.equal(calls,2)
+  assert.equal(w.view.run(started.ids.run).state,'done')
+  assert.deepEqual(w.view.running(null),[])
+})
+
+const twoWays=[1,2].map(n=>({kind:'edge',author:{kind:'luma',id:'none',label:'none'},at:1,value:{label:'way '+n},
+  source:{kind:'edge',id:'edge-'+n,revision:1,sha:'sha256:'+n},restrictedTo:'none',partial:false,omitted:0,sources:[]}))
+function choosing(ways){
+  const w=world({choices:call=>call.action==='notes.read' && ways.left>1?twoWays:null})
+  w.d.set('products.read',(view,request)=>({ok:true,data:[twoWays.find(i=>i.source.id===request.choice)??twoWays[0]],
+    evidence:{kind:'revision',ref:noteId,sha:'sha256:n'},omitted:0,cursor:null}))
+  return w
+}
+
+test('a pause holds a read that waits for a choice until a continue',async()=>{
+  const w=choosing({left:2})
+  const waiting=await w.start('agent','notes.read',{note:noteId})
+  await w.engine.pause(onRun(waiting))
+  const paused=await w.press(card(w,waiting),'choose','agent',{choice:'edge-2'})
+  assert.equal(paused.state,'blocked')
+  assert.equal(w.view.receipts(waiting.ids.run).length,0)
+  await w.engine.continue(onRun(waiting))
+  await idle()
+  assert.equal(w.view.run(waiting.ids.run).state,'done')
+})
+
+test('a press on a choice that no longer finds two items replaces no card and reads without a choice',async()=>{
+  const ways={left:2}
+  const w=choosing(ways)
+  const waiting=await w.start('agent','notes.read',{note:noteId})
+  ways.left=1
+  const done=await w.press(card(w,waiting),'choose','agent',{choice:'edge-2'})
+  assert.equal(done.state,'done')
+  assert.equal(done.data[0].source.id,'edge-1')
+  assert.deepEqual(open(w),[])
+  assert.equal(w.d.calls('handoffs.withdraw')[0][2],'replaced')
+})
+
+test('a Save refused in a turn blocks it with the code, and the second Save ends it',async()=>{
+  for(const review of [true,false]){
+    let refusing=true
+    const w=asking(async RUN=>{
+      const made=await RUN.step({action:'notes.draft.change',input:change,callId:'use-1',place:0})
+      return answered(made.state==='waiting' || review?'waiting':'done')
+    },{refuseAt:(call,view)=>refusing && call.point==='effect' &&
+      view.operation(call.operation)?.action==='notes.save'?'scope_needed':null})
+    const started=await ask(w,'app',{review})
+    await idle()
+    if(review){
+      await w.press(open(w)[0].id,'save')
+      await idle()
+    }
+    let run=w.view.run(started.ids.run)
+    assert.equal(run.state,'blocked',String(review))
+    assert.equal(run.reason,'scope_needed',String(review))
+    // Without a review this gate raises no card for the refusal, so there is nothing to press again.
+    if(!review) continue
+    refusing=false
+    await w.press(open(w)[0].id,'save')
+    await idle()
+    run=w.view.run(started.ids.run)
+    assert.equal(run.state,'done',String(review))
+    assert.equal(w.note().revision,2)
+    assert.deepEqual(w.view.running(null),[])
+  }
+})
+
+test('a step of a turn that is settled later moves its turn',async()=>{
+  let proof=null
+  const w=asking(async RUN=>{
+    await RUN.step({action:'devices.run.lock',input:{machine},callId:'use-1',place:0})
+    return answered()
+  })
+  w.d.set('link.send',async()=>{ throw new Error('no_reply') })
+  w.d.set('reconcile.gather',async(view,operation)=>({operation,by:proof?'receipt':'nothing',state:'unknown',receipt:proof,
+    report:null,reply:null,at:w.clock.now()}))
+  w.d.set('reconcile.settle',(view,found)=>{
+    if(!found.receipt) return {state:'unknown',code:null,reply:null,entries:[],changes:[]}
+    const stored=view.operation(found.operation)
+    return {state:'done',code:null,reply:null,changes:[],
+      entries:[{type:'effect.settled',run:stored.run,step:stored.step,operation:found.operation,receipt:found.receipt}]}
+  })
+  const started=await ask(w,'app')
+  await idle()
+  const step=stepOf(w,started,'devices.run.lock')
+  assert.equal(w.view.run(started.ids.run).state,'unknown')
+  const stored=w.view.operation(step.operation)
+  proof={v:1,id:'rcpt_late',operation:step.operation,action:stored.action,version:stored.version,target:stored.target,
+    digest:stored.digest,run:stored.run,step:stored.step,epoch:1,executor:{kind:'machine',machine},attempt:1,outcome:'done',
+    proof:'accepted_by_os',revision:null,evidence:null,approver:null,requester:stored.requester,at:w.clock.now()}
+  await w.engine.reconcile(onRun(started))
+  await idle()
+  assert.equal(w.view.run(started.ids.run).state,'done')
+})
+
+test('a driver that throws leaves no run at running',async()=>{
+  // With its model call still open nothing proves what ran. With the call settled the step failed.
+  for(const [settles,state,reason] of [[false,'unknown','unknown_outcome'],[true,'failed','busy']]){
+    const turned=asking(async RUN=>{
+      if(settles){
+        const [call]=turned.view.run(RUN.id).calls
+        await RUN.record(()=>({entries:[{type:'call.settled',call,outcome:'answered',kept:false,reply:null,partial:false,
+          usage:{input:0,cacheRead:0,cacheWrite:0,output:0,reasoning:0,source:'provider'}}]}),{claim:true})
+      }
+      throw new Error('synthetic fault')
+    })
+    const asked=await ask(turned,'app')
+    await idle()
+    assert.equal(turned.view.run(asked.ids.run).state,state)
+    assert.equal(turned.view.run(asked.ids.run).reason,reason)
+    assert.deepEqual(turned.view.running(null),[])
+  }
+  const launched=launching(async()=>{ throw new Error('synthetic fault') })
+  const task_=await launched.start('app','tasks.run',task)
+  await idle()
+  assert.equal(launched.view.run(task_.ids.run).state,'unknown')
+  assert.deepEqual(launched.view.running(null),[])
 })
 
 test('a required step of a workflow that did not finish ends the run and gives back what it held',async()=>{
