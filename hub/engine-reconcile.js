@@ -5,6 +5,9 @@ import {sha} from './engine-identity.js'
 
 // The outcomes that a kept receipt or report can prove. Anything else stays unknown.
 const proven=['done','reported','failed','stopped']
+// The usage of a call whose figures nobody gave: a kept reply carries text and tool use alone.
+const unknownUsage=Object.fromEntries(['input','cacheRead','cacheWrite','output','reasoning','source']
+  .map(name=>[name,'unknown']))
 
 export function createReconcile({link,models,products,clock,newId}){
   // The newest intent of the operation that nothing has settled.
@@ -76,7 +79,7 @@ export function createReconcile({link,models,products,clock,newId}){
     const {run,step}=view.call(call)
     const text=state==='done'?sealed(reply.text,route.provider):null
     return {state,code:null,reply:text?.id??null,
-      entries:[{type:'call.settled',run,step,operation,call,outcome:'answered',kept:true,usage:null,
+      entries:[{type:'call.settled',run,step,operation,call,outcome:'answered',kept:true,usage:{...unknownUsage},
         reply:text?.id??null,partial:false}],
       changes:text?[text]:[]}
   }

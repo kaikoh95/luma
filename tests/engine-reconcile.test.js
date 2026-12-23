@@ -227,7 +227,10 @@ test('a kept model reply settles the call, and a missing one stays unknown', asy
   assert.equal(found.reply.text,'A synthetic answer.')
   assert.equal(settled.state,'done')
   const call=w.journal.view.call('call_1').settled
-  assert.deepEqual([call.outcome,call.kept,call.usage,call.partial,call.reply],['answered',true,null,false,settled.reply])
+  assert.deepEqual([call.outcome,call.kept,call.partial,call.reply],['answered',true,false,settled.reply])
+  // A kept reply says nothing about usage.
+  assert.deepEqual(call.usage,{input:'unknown',cacheRead:'unknown',cacheWrite:'unknown',output:'unknown',
+    reasoning:'unknown',source:'unknown'})
   const text=w.journal.view.text(settled.reply)
   assert.equal(text.text,'A synthetic answer.')
   assert.deepEqual(text.author,{kind:'provider',id:'synthetic',label:'none'})
