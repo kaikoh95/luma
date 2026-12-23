@@ -10,6 +10,7 @@ import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {promisify} from 'node:util'
 import {cloudExchange} from '../hub/cloud.js'
+import {handleOrganizer} from '../hub/organizer.js'
 import {answerText} from './baseline/scripted-provider.js'
 import {bootCoordinator} from './baseline/coordinator.js'
 
@@ -212,4 +213,36 @@ test('the three outside paths are closed again after a restart',async t=>{
   }).then(()=>'enrolled',error=>error.status)
   assert.equal(enrolled,403)
   assert.deepEqual(left,[])
+})
+
+// Today's AI preview of a note (hub/note-previews.js): it takes the model's words as they are, with no schema.
+async function preview(c){
+  const {hub}=c.app,metrics=hub.sessions.metrics
+  const ask=data=>handleOrganizer(hub,'mac',data,metrics)
+  const {notes}=await ask({kind:'notes',op:'list'}),{writing}=await ask({kind:'notes',op:'draft'})
+  const [{id,version}]=notes,requestId=randomUUID()
+  const writer=writing.machines[0].providers.find(provider=>provider.id===writing.machines[0].provider)
+  await ask({op:'previewStart',id,version,requestId,mode:'brief',provider:writer.id,
+    revision:writer.revision,text:await c.noteText(0),consent:true})
+  for(const from=performance.now();;await wait(5)){
+    const {preview:row}=await ask({op:'previewRead',id,requestId})
+    if(row.state!=='running') return row
+    if(performance.now()-from>10000) throw new Error('The preview did not finish.')
+  }
+}
+
+test('a text line is answered as it stands, at boot and after model.next',async t=>{
+  // Braces, quotes, a backslash and line breaks: JSON around it, or a reading of it as JSON, would change the bytes.
+  const atBoot='# A made-up plan\n\n{"text":"not an envelope"}\n- [ ] {braces} and a \\ backslash\n\n```\n{ a: [1] }\n```'
+  const later='{\n  "value": "made up"\n}\nthen a second line'
+  for(const connection of ['openai','anthropic','gemini']){
+    const c=await booted(t,{connection,notes:[{text:'A made-up note'}],
+      model:{times:[0],script:[{kind:'text',value:atBoot,usage:{input:100,output:20,cached:0}}]}})
+    const first=await preview(c)
+    assert.equal(first.state,'complete',connection)
+    assert.ok(first.text===atBoot,connection+' did not give back the text of the boot script')
+    c.model.next([{kind:'text',value:later}])
+    const second=await preview(c)
+    assert.ok(second.text===later,connection+' did not give back the text of the new script')
+  }
 })
