@@ -560,6 +560,19 @@ test('a stop whose signal has ended is still repeated no faster than the poll',a
   assert.ok(stops.every((at,n)=>!n || at-stops[n-1]>=limits.pollMs),String(stops))
 })
 
+test('a prompt is past its time only after it, never at that moment itself',async()=>{
+  const w=await world()
+  const launch=await w.intend()
+  const expires=w.now()+5000
+  w.far.script=[w.ask({expires})]
+  const seen=[]
+  w.hooks.push(()=>{ const [card]=w.handoffs(); if(card && w.now()===expires) seen.push(card.state) })
+  await w.part.dispatch(w.handle,launch)
+  assert.ok(seen.length,'the driver was looked at at that moment')
+  assert.equal(w.entries('handoff.closed')[0].at>expires,true)
+  assert.equal(w.handoffs()[0].state,'expired')
+})
+
 test('a prompt that expired before a restart still blocks a run that has ended since',async()=>{
   const w=await world()
   const launch=await w.intend()
