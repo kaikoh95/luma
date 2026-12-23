@@ -1893,3 +1893,24 @@ test('a turn that read an entry still hands over to the machine of its restricti
   const got=await afterTheRead(S1,'claude','Run the checks')
   assert.deepEqual(got.launched,[S1])
 })
+
+const localAsk=(by,change)=>handingOver([handOver(S1,'claude','Run the checks')],
+  {by,change,ask:{text:'Think about it',localOnly:true}})
+
+test('a local-only ask hands nothing to a cloud provider\'s program, and raises no card for it',async()=>{
+  for(const by of ['app','agent']){
+    const got=await localAsk(by)
+    assert.deepEqual(got.launched,[],by)
+    assert.deepEqual(got.step,['denied','unsupported'],by)
+    assert.deepEqual(got.cards,[],by)
+  }
+})
+
+test('a local-only ask hands over to a provider that has a local route on that machine',async()=>{
+  const got=await localAsk('app',built=>{
+    const machine=built.machines.find(machine=>machine.id===S1)
+    machine.providers.push({...machine.providers.find(route=>route.provider==='claude'),
+      id:'route-claude-local-s1',connection:'pc-claude-local-s1',type:'local',holds:['machine-run']})
+  })
+  assert.deepEqual(got.launched,[S1])
+})

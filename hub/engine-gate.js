@@ -207,9 +207,13 @@ export function createGate(parts){
     const run=view.run(runId)
     const opener=run?view.operation(run.operation):null
     if(opener?.action==='luma.ask' && inputOf(view,opener).answer_only===true) no('unsupported','4')
+    if(row.id!=='tasks.run' || opener?.action!=='luma.ask') return
+    // A local-only ask hands nothing to a program that is not local, the owner's and a connection's alike.
+    if(inputOf(view,opener).local_only===true &&
+      !catalogue.routes(input.machine).some(route=>route.provider===input.provider && route.type==='local'))
+      no('unsupported','4')
     // What a run read goes no further than its restriction: a turn hands over to no machine that it leaves out.
-    if(row.id==='tasks.run' && opener?.action==='luma.ask' &&
-      run.restrictedTo!=='none' && !run.restrictedTo.includes(input.machine)) no('not_found','5')
+    if(run.restrictedTo!=='none' && !run.restrictedTo.includes(input.machine)) no('not_found','5')
   }
 
   // The size, the shape and the text of a start.
