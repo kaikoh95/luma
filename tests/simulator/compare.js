@@ -200,6 +200,14 @@ function besideSeries(summaries,worse,failures){
   }
 }
 
+// A case that restarts says 'not-timed' (Contract Z), so no number of luma-added-ms is asked of it. Every case that
+// has none from a side is named, and that case is not judged.
+const restarts=name=>name.endsWith('-restart')
+const neverTimed=s=>s.measure==='luma-added-ms' && restarts(s.case) && !s.samples.length
+const untimedOf=(cases,figures)=>cases.map(({name})=>({case:name,without:['engine','today'].filter(side=>
+  !figures.some(s=>s.measure==='luma-added-ms' && s.case===name && s.side===side && s.samples.length))}))
+  .filter(row=>row.without.length)
+
 // Every measure is there for each side, or listed. What today cannot see is listed. Anything else absent fails.
 function presence(cases,outcomes,figures,missing,failures){
   const has=(measure,side,name)=>figures.some(s=>s.measure===measure && s.side===side && s.samples.length
@@ -214,7 +222,7 @@ function presence(cases,outcomes,figures,missing,failures){
       }
     } else if(measure==='luma-added-ms'){
       for(const made of cases) for(const side of ['engine','today']){
-        if(outcomes.some(o=>o.side===side && o.case===made.name) && !has(measure,side,made.name))
+        if(!restarts(made.name) && outcomes.some(o=>o.side===side && o.case===made.name) && !has(measure,side,made.name))
           failures.push({check:'absent',measure,side,case:made.name})
       }
     } else for(const side of ['engine','today'])
@@ -229,7 +237,7 @@ const ALWAYS_MISSING=[{what:'answer-quality',need:'paid-call'},{what:'provider-t
 // What a person reads beside the record: the maintenance counts with how their lists were made, and the openings of a
 // saved key. Those are no field (decision 22): a key is opened once for each call to a provider, so they are derived,
 // and nothing is marked worse by them.
-function table(record){
+function table(record,untimed){
   const of=(measure,side)=>record.figures.find(s=>s.measure===measure && s.side===side)?.samples[0]??'absent'
   const openings=({modelCalls:{luma,retry,background}})=>
     [luma,retry,background].includes('unknown')?'unknown':luma+retry+background
@@ -238,12 +246,13 @@ function table(record){
       .map(measure=>`${measure} | ${of(measure,'today')} | ${of(measure,'engine')}`),
     'Both lists of paths are the modules that the five cases load, named by hand.',
     'openings of a saved key, derived: one for each call of luma, retry and background',
-    ...record.outcomes.map(o=>`${o.case} | ${o.side} | ${o.requester} | ${o.route} | ${openings(o)}`)].join('\n')
+    ...record.outcomes.map(o=>`${o.case} | ${o.side} | ${o.requester} | ${o.route} | ${openings(o)}`),
+    ...untimed.map(row=>`luma-added-ms not judged | ${row.case} | no number from ${row.without.join(', ')}`)].join('\n')
 }
 
 // cases: [CASE]. sides: {engine, today}, each side(case, options) of Contract Z. series: [SERIES] of the timed runner.
 // counted: the maintenance counts, taken from the tree where not given. causes: {figure or 'case:field': text}.
-// print takes the table that a person reads. Answers {record, gate:{passed, failures}, expected, summaries}. Unequal hashes and a malformed value throw.
+// print takes the table that a person reads. Answers {record, gate:{passed, failures}, expected, summaries, untimed}. Unequal hashes and a malformed value throw.
 export async function compare({cases,sides,series=[],counted,causes={},print=console.log,build,machine,runtime,run,faults=[],
   ownerUnderLoad=null,missing=[]}){
   for(const row of missing)
@@ -285,10 +294,11 @@ export async function compare({cases,sides,series=[],counted,causes={},print=con
 
   const figures=[...series,...countSeries(counted??await maintenance())]
   figures.forEach((figure,i)=>sound(figure,'SERIES',`series ${i}`))
-  enough(figures,failures)
+  enough(figures.filter(s=>!neverTimed(s)),failures)
   const summaries=figures.map(s=>({measure:s.measure,side:s.side,case:s.case,store:s.conditions.store,
     ...rank(s.samples)}))
-  besideSeries(summaries,worse,failures)
+  besideSeries(summaries.filter((summary,i)=>!neverTimed(figures[i])),worse,failures)
+  const untimed=untimedOf(cases,figures)
 
   const listed=[...outcomes.some(o=>o.side==='today')?[{what:'agent',need:'no-path-today'}]:[],
     ...ALWAYS_MISSING,...missing]
@@ -301,8 +311,8 @@ export async function compare({cases,sides,series=[],counted,causes={},print=con
   }
   const record=sound({version:1,build,machine,runtime,run,fixtureSha,outcomes,faults,figures,ownerUnderLoad,
     missing:listed,worse},'RECORD','record')
-  print(table(record))
-  return {record,gate:{passed:!failures.length,failures},expected,summaries}
+  print(table(record,untimed))
+  return {record,gate:{passed:!failures.length,failures},expected,summaries,untimed}
 }
 
 // Writes the record where the caller says. A worse figure without its cause is not reported, so it is not written.
