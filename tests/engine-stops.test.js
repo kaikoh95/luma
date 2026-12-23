@@ -136,6 +136,9 @@ async function play(kind,asked,found,after){
     const held=operations.flatMap(id=>view().reservations(id))
     if(held.length) problems.push('held '+held.length+' reservations')
   }
+  // Contract O: after a reconcile that learned the end, no run of a turn stands at unknown.
+  if(kind==='a turn with a hand-over' && found!=='silent' && after.some(what=>what.includes('reconcile'))
+    && end.state==='unknown') problems.push('a turn stayed at unknown')
   const counts=world.machines?.counts()
   if(counts){
     if(counts.effects>1) problems.push('effects '+counts.effects)

@@ -270,6 +270,43 @@ export function createEngine({ports,parts}){
     if(running.state!=='blocked') w.moveRun(run,'blocked')
     return true
   }
+  // WHAT A RECONCILE DOES WITH A TURN (Contract O). Its own step has no effect: where it stands at unknown behind the
+  // step that the turn ended on, the append that settles that step settles it too. A lost model call stays unknown,
+  // since only a new request pays again. Answers whether it was that case.
+  function turnSettled(at,w,operation){
+    const {run,step}=at.operation(operation), running=at.run(run)
+    if(!step || view.steps(run).find(s=>s.index===0)?.state!=='unknown') return false
+    const steps=w.stepsOf(run), own=steps.find(s=>s.index===0)
+    if(own.state!=='unknown' || steps.some(s=>s.index && ['unknown','running','waiting'].includes(s.state))) return false
+    const call=running.calls.filter(id=>at.call(id).operation===running.operation).at(-1)
+    const settled=call && at.call(call).settled
+    if(settled?.outcome==='lost') return false
+    if(call && !settled){
+      const log=journal.after(run,0)
+      const asked=log.findLast(e=>e.type==='call.intended' && e.call===call).seq
+      if(!log.some(e=>e.seq>asked && (e.type==='step.opened' && e.index || e.type==='handoff.raised'))) return false
+      w.add([{type:'call.settled',call,outcome:'answered',kept:false,partial:false,reply:null,
+        usage:{input:'unknown',cacheRead:'unknown',cacheWrite:'unknown',output:'unknown',reasoning:'unknown',source:'unknown'}}],
+      {run,step:0,operation:running.operation})
+    }
+    const last=steps.find(s=>s.index===step)
+    // After a hand-over, a press or a choice the step is the turn's answer.
+    if(last.action==='tasks.run' || last.approval || at.answered(operation,['ambiguity','question'])?.choice){
+      const done=['done','reported'].includes(last.state)
+      ending(at,w,running.operation,{state:done?'done':last.state,code:done?null:last.reason,reply:null,entries:[],changes:[]})
+      return true
+    }
+    // Else the turn has still to speak about the result: one continue takes it up again.
+    if(running.stop){
+      end(at,w,running.operation,'stopped',null)
+      return true
+    }
+    if(!running.paused) w.add([{type:'paused',by:refOf(luma)}],{run})
+    w.move(run,0,'blocked')
+    if(steps.some(s=>s.required && s.index && (s.state==='unavailable' || s.state==='blocked' && s.reason))) w.roll(run,null)
+    else w.moveRun(run,'blocked')
+    return true
+  }
   // What follows a step that ended. A command ends with its steps. In a turn or a workflow only the step's own
   // reservation is given back here: the run's, its place among them, when the run ends.
   function after(at,w,operation,reason){
@@ -295,7 +332,7 @@ export function createEngine({ports,parts}){
         }
       }else if(state!=='unknown') close(at,w,stored.run,{reason})
     }
-    if(running.kind!=='turn') return
+    if(running.kind!=='turn' || turnSettled(at,w,operation)) return
     const steps=w.stepsOf(stored.run), going=step=>['running','waiting'].includes(step.state)
     const own=steps.find(s=>s.index===0)
     if(!going(own) && !steps.some(s=>s.required && going(s)))

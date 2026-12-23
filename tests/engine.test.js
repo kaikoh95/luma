@@ -1757,7 +1757,10 @@ test('a restart during a tool step of a turn leaves no step and no run at runnin
     await idle()
     w.store.append=append
     const next=await restarted(w)
-    assert.equal(next.view.run(started.ids.run).state,'unknown',at)
+    // Where recover() finds what the step did, the turn is left to one continue (Contract O, 6, a reconcile and a turn).
+    const found=next.view.steps(started.ids.run)[1].state==='done'
+    assert.equal(next.view.run(started.ids.run).state,found?'blocked':'unknown',at)
+    assert.equal(found,at==='effect.settled',at)
     assert.deepEqual(next.view.steps(started.ids.run).filter(s=>s.state==='running'),[],at)
   }
 })
@@ -3171,6 +3174,58 @@ test('a connection that paused itself and continues its own lost page read reads
   // The next request is taken and asks for its press, as the first one did.
   const next=await w.start('agent','web.read',{address:PAGE})
   assert.deepEqual([next.problem,next.state],[null,'waiting'])
+})
+
+test('a reconcile that settles the last step of a turn leaves it to one continue, and a stop ends it',async()=>{
+  for(const stop of [false,true]){
+    let receipt=null, turns=0
+    const w=world()
+    w.d.set('link.send',async(to,message)=>{
+      if(message.op!=='do') return {ok:true,state:'unknown'}
+      const command=message.body
+      receipt={v:1,id:command.receiptId,operation:command.operation,action:command.action,version:command.version,
+        target:command.target,digest:command.digest,run:command.run,step:command.step,epoch:1,
+        executor:{kind:'machine',machine},attempt:1,outcome:'done',proof:'accepted_by_os',revision:null,evidence:null,
+        approver:null,requester:command.requester,at:1}
+      return null
+    })
+    let known=false
+    w.d.set('reconcile.gather',async(view,operation)=>{
+      const found=known && operation===receipt.operation?receipt:null
+      return {operation,by:found?'receipt':'nothing',state:'unknown',receipt:found,report:null,reply:null,at:w.clock.now()}
+    })
+    w.d.set('reconcile.settle',(view,found)=>{
+      if(!found.receipt) return {state:'unknown',code:null,reply:null,entries:[],changes:[]}
+      const stored=view.operation(found.operation)
+      return {state:'done',code:null,reply:null,changes:[],
+        entries:[{type:'effect.settled',run:stored.run,step:stored.step,operation:found.operation,receipt:found.receipt}]}
+    })
+    w.d.set('turns.run',async RUN=>{
+      if(++turns>1) return answered()
+      await RUN.step({action:'devices.run.lock',input:{machine},callId:'use-1',place:0})
+      if(stop) await w.engine.stop({...control,input:{operation:w.view.run(RUN.id).operation}})
+      return ended('unknown','unknown_outcome')
+    })
+    await ask(w,'app',{wait:0})
+    await idle()
+    const {run,operation}=w.view.recent(null,0).find(o=>o.action==='luma.ask'), input={operation}
+    assert.deepEqual(w.view.steps(run).map(s=>s.state),['unknown','unknown'],'stop '+stop)
+    known=true
+    await w.engine.reconcile({channel:channels.app,requester:app,input})
+    await idle()
+    const stands=()=>[w.view.run(run).state,w.view.run(run).reason,...w.view.steps(run).map(s=>s.state)]
+    if(stop){
+      assert.deepEqual(stands(),['stopped',null,'stopped','done'])
+      continue
+    }
+    assert.deepEqual(stands(),['blocked',null,'blocked','done'])
+    assert.equal(w.view.run(run).paused,true)
+    assert.equal(turns,1)
+    await w.engine.continue({...control,input})
+    await idle()
+    assert.deepEqual(stands(),['done',null,'done','done'])
+    assert.equal(turns,2)
+  }
 })
 
 test('every lost append of a workflow, a command and a page read can be taken to its end, with no effect twice',async()=>{
