@@ -1,6 +1,7 @@
 // What stays apart: the data rule of Contract Q over the item rows of Contract J. A pure part: it reads the view it
 // is given and writes nothing. Who has which right is access's to say.
 import {fromConnection} from './engine-contract.js'
+import {sha} from './engine-identity.js'
 
 // The connection that a REF stands for, or null.
 const connectionOf=ref=>ref.origin!=='none'?ref.origin.connection:ref.kind==='connection'?ref.id:null
@@ -23,8 +24,28 @@ function anothers(item,connection){
   return held!==null && held!==connection
 }
 
+// The scope under which a grant reads each kind. A draft has none: it is read by its own connection, or under the scope
+// of the call that targets it.
+const READING={note:'notes:read',media:'media:read',universe:'universe:read','universe-entry':'universe:read',
+  automation:'automation:read',schedule:'automation:read',goal:'automation:read',chat:'owner_chats:read',
+  file:'owner_chats:read'}
+
+const isOwn=(item,connection)=>item.draftOf===connection ||
+  item.ownerOfChat!=='none' && connectionOf(item.ownerOfChat)===connection
+
+// Whether the rights hold this item under this scope. 'ask' holds none. Universes and automations have lists of their
+// own, and the Universe list is judged with the rows above.
+function granted(rights,scope,item){
+  if(!scope || scope==='ask' || !rights.scopes.has(scope)) return false
+  if(item.kind==='universe' || item.kind==='universe-entry') return true
+  if(item.kind==='automation') return rights.automations==='all' || rights.automations.has(sha(item.body))
+  const named=rights.targets.get(scope)
+  // A draft is judged by its note.
+  return named==='all' || Boolean(named?.has(item.kind==='draft'?item.body.note:item.id))
+}
+
 export function createIsolation({access}){
-  function refuses(view,requester,item,readers){
+  function refuses(view,requester,item,readers,scope){
     if(!item) return true
     const connected=fromConnection(requester), connection=connected?requester.origin.connection:null
     if(item.account!==requester.account.id) return true
@@ -42,9 +63,13 @@ export function createIsolation({access}){
     for(const {restrictedTo:only} of bound){
       if(only!=='none' && (connected || only.length===0 || !readers.every(machine=>only.includes(machine)))) return true
     }
-    if(universe==='none') return false
-    const held=access.rights(view,requester).universes
-    return held!=='all' && !held.has(universe)
+    if(universe==='none' && !connected) return false
+    const rights=access.rights(view,requester)
+    if(universe!=='none' && rights.universes!=='all' && !rights.universes.has(universe)) return true
+    return connected && !isOwn(item,connection) && !granted(rights,scope??READING[item.kind],item)
   }
-  return {mayRead(view,requester,item,readers){ return refuses(view,requester,item,readers)?'not_found':true }}
+  // scope is that of the call's row, for its target alone. It has a default so that the shape stays the stand-in's.
+  return {mayRead(view,requester,item,readers,scope=null){
+    return refuses(view,requester,item,readers,scope)?'not_found':true
+  }}
 }
