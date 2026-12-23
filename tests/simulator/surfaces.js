@@ -56,10 +56,13 @@ function lossesOf(side,faults,asked){
   }
 }
 
+// The class that Contract W, line 1, names for each door, and the screen of each owner surface.
+const DEVICE={app:'desktop',portal:'web',local:'hub',paired:'desktop',hosted:'worker'}
+
 const channelOf=(via,over)=>{
   const [coordinator]=fixture.machines
   return {via,account:fixture.accounts[0],constellation:fixture.constellation,workspace:fixture.workspaces[0].id,
-    machine:coordinator.id,deviceClass:'desktop',shares:0,label:null,handle:null,capability:null,peer:null,
+    machine:coordinator.id,deviceClass:DEVICE[via],shares:0,label:null,handle:null,capability:null,peer:null,
     insideRun:false,proof:null,...over}
 }
 
@@ -183,7 +186,7 @@ function ownerSurface(channel,{contract,stamp,clock,faults=[]}){
 
 export const app=({channel,...deps})=>ownerSurface(channelOf('app',{proof:'os-prompt',...channel}),deps)
 export const portal=({channel,...deps})=>
-  ownerSurface(channelOf('portal',{machine:'none',deviceClass:'web',proof:'passport-session',...channel}),deps)
+  ownerSurface(channelOf('portal',{machine:'none',proof:'passport-session',...channel}),deps)
 
 // The agent's side of MCP: JSON-RPC lines into the launcher, which speaks to the hub over the channel. A restart of
 // the world ends the session, and the next call opens a new one.

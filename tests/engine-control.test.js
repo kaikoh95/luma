@@ -414,6 +414,21 @@ test('a wait of the old process is dropped and its handoff is kept', async () =>
   assert.deepEqual(w.journal.view.handoff(handoff), before)
 })
 
+test('every run that stands at running after a restart is named once', async () => {
+  const w=world()
+  // A turn's Save finished and the coordinator ended before the turn's END.
+  const turn=await w.open('a', {action:'luma.ask', kind:'turn'})
+  await w.call(turn); await w.settleCall(turn)
+  await w.write([{type:'step.opened', ...turn, step:1, index:1, action:'notes.save', title:'Save', required:true, machine,
+    provider:null, inputRevision:null}])
+  await w.move(turn.run, 1, 'done')
+  // Every step is final and the run is not.
+  const finished=await w.open('b')
+  await w.move(finished.run, 0, 'done')
+  await w.restart()
+  assert.deepEqual(w.control.recover(w.journal.view), {entries:[], reconcile:[], resume:[turn.run, finished.run]})
+})
+
 test('recovery starts nothing whose intent is already in the journal', async () => {
   const w=world()
   const effect=await w.open('effect'); await w.effect(effect)
