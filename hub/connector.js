@@ -92,8 +92,11 @@ export function createContract({engine,parts,ports}){
       account:op?.account??requester.account.id,requester:op?.requester??refOf(requester),run:op?.run??null,
       step:op?.step??null,operation:op?operation:null}
   }
+  // THE JOURNAL LANE of Contract L: 'owner' for an owner surface and for a run of the owner's own, else 'usual'.
+  const laneOf=requester=>parts.access.may(requester,'configure') || (requester.kind==='run' &&
+    !fromConnection(requester) && requester.account.standing==='owner')?'owner':'usual'
   const append=(requester,operation,make)=>journal.transact(view=>(
-    {entries:make(view).map(entry=>({...head(view,requester,operation),...entry}))}))
+    {entries:make(view).map(entry=>({...head(view,requester,operation),...entry}))}),{lane:laneOf(requester)})
 
   const fieldRefusal=(code,at)=>refusal(code,{data:at?[item('field',LUMA,now(),at)]:[]})
 
@@ -101,11 +104,11 @@ export function createContract({engine,parts,ports}){
   async function judge({channel,requester},entry,operation,point=channel.via==='bridge'?'arrive':'admit'){
     const checked=await journal.transact(view=>{
       const value=parts.gate.check(view,{point,channel:point==='held'?null:channel,requester,entry,action:null,input:null,
-        key:null,fresh:null,separateFrom:null,chat:null,base:null,deadline:null,minted:false,review:false,run:null,
-        origin:null,operation,handoff:null,admission:null,ask:null})
+        key:null,fresh:null,separateFrom:null,chat:null,base:null,deadline:null,minted:false,review:false,
+        run:channel.via==='bridge'?requester.id:null,origin:null,operation,handoff:null,admission:null,ask:null})
       const rows=value.ok?[]:value.entries.filter(made=>made.type==='activity')
       return {entries:rows.map(made=>({...head(view,requester),...made})),value}
-    })
+    },{lane:laneOf(requester)})
     if(checked.ok) return {checked}
     return {refused:checked.at?fieldRefusal(checked.code,checked.at):refusal(checked.code,{data:checked.candidates??[]})}
   }
@@ -344,8 +347,32 @@ export function createContract({engine,parts,ports}){
   return Object.freeze(Object.fromEntries(entries.map(name=>[name,guard(parts,own[name]??(call=>engine[name](call)))])))
 }
 
+// The stamp of a door. A call over an agent's door that no connection stands behind is refused before the gate can
+// see it, so it is counted here (Contract L).
 export function createStamp({parts}){
-  return channel=>parts.access.stamp(parts.journal.view,channel)
+  function count(view,channel){
+    const {via,account,workspace=null,machine='none'}=channel
+    // What admit answers changes nothing: the call is refused either way.
+    parts.limits.admit('no-connection',via)
+    // There is no requester. The head names a connection that is none, on what the channel knows. A stamp has no
+    // authority port, so the epoch is that of the newest entry, and 0 where the journal has none yet.
+    const head={epoch:view.epoch()??0,workspace,account:account?.id??null,
+      requester:{kind:'connection',id:'none',account:account?.id??null,machine,grant:'none',origin:'none'},
+      run:null,step:null,operation:null}
+    const {entries}=parts.activity.refused(view,{code:'not_connected',connection:'none',door:via})
+    // Not awaited: the door's answer does not wait for the append.
+    parts.journal.transact(()=>({entries:entries.map(entry=>({...head,...entry}))}),{lane:'background'})
+      .catch(()=>log(parts))
+  }
+  return channel=>{
+    const {view}=parts.journal
+    const stamped=parts.access.stamp(view,channel)
+    if(!stamped.ok && stamped.code==='not_connected' && doors.includes(channel.via)){
+      // A fault of the count leaves the answer as it is.
+      try{ count(view,channel) }catch{ log(parts) }
+    }
+    return stamped
+  }
 }
 
 // THE 36 TOOLS. The one place that turns a tool's name and arguments into an entry point and its input.
