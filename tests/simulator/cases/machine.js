@@ -6,6 +6,7 @@ import {executorSha,fixtureSha,forEngine,scripts,scriptSha} from '../fixture-scr
 import {realClock} from '../clock.js'
 import {timesOf} from '../times.js'
 import {fixture} from '../fixture.js'
+import {limits} from '../../../hub/engine-contract.js'
 import {createCodec} from '../../../hub/connector-mcp.js'
 import * as launcher from '../../../hub/luma-mcp.js'
 import * as channel from '../../../hub/connector-channel.js'
@@ -227,10 +228,11 @@ export async function side(value,{requester='app',route='engine',clock='scripted
     const ms=clock!=='real' || untimed?'not-timed':timesOf({entries:entriesOf(world),
       run:[run,...receipts.map(receipt=>receipt.run).filter(Boolean)],began,script:scripts[value.name]})
     const last=receipts.findLast(receipt=>receipt.evidence)
-    // A blocked run can be taken up again, so it has ended by itself only where the case ends there.
-    const completed=!OPEN.includes(result.state) && (result.state!=='blocked' || value.expect.state==='blocked')
+    // A blocked run can be taken up again, so it is not completed.
+    const completed=!OPEN.includes(result.state) && result.state!=='blocked'
     return {side:'engine',case:value.name,requester,route,fixtureSha,scriptSha:scriptSha(value.name),
-      executorSha:executorSha(value.name),completed,endedBy:completed?'itself':'simulator',limitMs:null,states,receipts,effects,wrongTargets,
+      executorSha:executorSha(value.name),completed,endedBy:completed?'itself':'simulator',
+      limitMs:completed?null:limits.dispatch.wallMs,states,receipts,effects,wrongTargets,
       duplicates,modelCalls:{luma:world.report().modelCalls,provider:'unknown',retry:0,background:0},reads,probes,
       launches,cards,input:inputOf(world,run),writes,runBytes,ms,
       evidence:last?{revision:last.revision,sha:last.evidence.sha}:null,
