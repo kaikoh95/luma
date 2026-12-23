@@ -396,6 +396,8 @@ export function createGate(parts){
     const input=isObject(call.input)?call.input:{}
     target4(view,row,rights,requester,input,targetFrom(row,input))
     ceiling4(view,row,input,doorOf(view,admission,requester),call.run,asStep)
+    // No part of step 2 opens a child run, so a workflow cannot be a step of a turn.
+    if(row.id==='automations.run' && origin?.[0]==='step') no('unsupported','4')
     shape4(row,call.input)
 
     let target=targetFrom(row,input)
