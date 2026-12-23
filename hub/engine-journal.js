@@ -9,7 +9,9 @@ const lanes = ['owner','usual','background']
 // A schema answers null, or the path of the first thing it refuses. Every listed field must be present.
 const isObject = value => value!==null && typeof value==='object' && [Object.prototype, null].includes(Object.getPrototypeOf(value))
 const isScalar = value => value===null || typeof value==='string' || typeof value==='boolean' || Number.isFinite(value)
+// A field holds null only where Contract J, or the contract of the form it holds, gives it none: maybe and nullable.
 const sc = (value, at) => isScalar(value) ? null : at
+const val = (value, at) => value!==null && isScalar(value) ? null : at
 const id = (value, at) => typeof value==='string' ? null : at
 const nullable = schema => (value, at) => value===null ? null : schema(value, at)
 const oneOf = (...values) => (value, at) => values.includes(value) ? null : at
@@ -30,7 +32,9 @@ const within = (fields, value, at, optional=false) => {
 }
 const shape = fields => (value, at) => within(fields, value, at)
 const some = fields => (value, at) => within(fields, value, at, true)
-const words = names => Object.fromEntries(names.split(' ').map(name=>[name, sc]))
+const fields = (names, schema) => Object.fromEntries(names.split(' ').map(name=>[name, schema]))
+const words = names => fields(names, val)
+const maybe = names => fields(names, sc)
 const mapOf = schema => (value, at) => {
   if(!isObject(value)) return at
   for(const [key,item] of Object.entries(value)){ const bad=schema(item, at+'.'+key); if(bad) return bad }
@@ -48,26 +52,36 @@ const free = (value, at) => {
   }
   return null
 }
+// The same with no null at any depth.
+const present = (value, at) => {
+  if(value===null) return at
+  if(typeof value==='object') for(const [key,item] of Object.entries(value)){ const bad=present(item, at+'.'+key); if(bad) return bad }
+  return free(value, at)
+}
 
 const origin = (value, at) => value==='none' ? null : within(words('connection grant'), value, at)
 const ref = shape({...words('kind id account machine grant'), origin})
-const author = shape({kind:sc, id:sc, label:oneOf('none', null)})
-const target = shape(words('kind id revision'))
+const author = shape({...words('kind id'), label:oneOf('none')})
+const target = shape({...words('kind id'), ...maybe('revision')})
 const executor = shape(words('kind machine'))
+// All of the switches of a connection, by name. What a value may be is judged where the record is read.
+const switches = shape(words('version reasoning_start task_and_workflow_start device_action own_note_save web_address'))
 const admission = shape({...words('via connection grant epoch registry standing constellation review at'),
-  switches:nullable(some(words('version reasoning_start task_and_workflow_start device_action own_note_save web_address')))})
+  switches:nullable(switches)})
 const approver = nullable(shape(words('kind id surface proofClass card digest at')))
 const evidence = nullable(shape(words('kind ref sha')))
-const receipt = shape({...words('v id operation action version digest run step epoch attempt outcome proof revision at'),
+const receipt = shape({...words('v id operation action version digest epoch attempt outcome at'), ...maybe('run step proof revision'),
   target, executor, evidence, approver, requester:ref})
 const usageFields = words('input cacheRead cacheWrite output reasoning source')
-const used = 'runs dispatches calls wallMs outputBytes money raises asks drafts draftBytes addresses fetches webBytes localMs'
-const askFields = used.split(' ')
-const pinned = list(shape(words('kind id revision sha')))
-const launch = shape({...words('v operation run step machine provider connection action version digest workspace model effort mode permission routeRevision epoch deadline lostContactMs needsApprover bridge'),
+const askFields = 'runs dispatches calls wallMs outputBytes money raises asks drafts draftBytes addresses fetches webBytes localMs'.split(' ')
+const askForm = {...words(askFields.filter(name=>name!=='money').join(' ')), ...maybe('money')}
+// Only a route is pinned without a sha.
+const pinned = list((value, at) => within({...words('kind id'), ...maybe('revision'), sha:value?.kind==='route' ? sc : val}, value, at))
+const launch = shape({...words('v operation run step machine provider connection action version digest workspace model mode permission routeRevision epoch deadline lostContactMs needsApprover bridge'),
+  ...maybe('effort'),
   target, requester:ref, actor:ref, goal:id, continuity:nullable(id),
   inputs:list(shape({...words('id revision sha name'), text:id})),
-  budget:shape(words('calls wallMs outputBytes hold')), approver, resultTo:shape(words('chat turn'))})
+  budget:shape(words('calls wallMs outputBytes hold')), approver, resultTo:shape({...words('chat'), ...maybe('turn')})})
 // The caps of Contract N, by name. A connection may hold any part of them. channels.label is a number of channels.
 const count = (value, at) => Number.isFinite(value) ? null : at
 const counts = names => some(Object.fromEntries(names.split(' ').map(name=>[name, count])))
@@ -79,50 +93,53 @@ const caps = some({
   localOnly:counts('dayMs askMs'), dispatch:counts('calls wallMs outputBytes'), waitMs:counts('usual most'),
   call:counts('bytes large'), channels:counts('all label')
 })
-const connection = shape({...words('v id account confirmedBy constellation door device label reportedName registryRevision grantRevision lastUse base'),
-  scopes:list(shape({scope:sc, targets:free, providers:(value,at)=>value==='none' ? null : list(shape(words('machine provider')))(value,at),
-    universes:free, automations:free, actions:free})),
-  limits:caps, switches:free, approved:nullable(shape({by:free, at:sc, surface:sc})),
+const connection = shape({...words('v id account confirmedBy constellation door device label reportedName registryRevision grantRevision base'),
+  ...maybe('lastUse'),
+  scopes:list(shape({scope:val, targets:present, providers:(value,at)=>value==='none' ? null : list(shape(words('machine provider')))(value,at),
+    universes:present, automations:present, actions:present})),
+  limits:caps, switches, approved:nullable(shape({by:present, at:val, surface:val})),
   holds:list(shape(words('kind by at')))})
-const activityRow = (value, at) => isObject(value) && Object.hasOwn(value,'kind')
-  ? within({...words('run call kind input cacheRead output reasoning source'), requester:ref, price:free}, value, at)
-  : within({...words('connection action target state receipt route count'), address:nullable(shape(words('domain digest length')))}, value, at)
-
+const activityRow = shape({...words('connection action target state receipt route count'),
+  address:nullable(shape(words('domain digest length')))})
+const usageRow = shape({...words('run call kind input cacheRead output reasoning source'), requester:ref, price:present})
+// The row of an activity entry has the form that its kind says.
+const rowOfKind = (value, at) => value===null ? at : null
 const bodies = {
-  'run.opened':{...words('chat turn kind parent contract registry deadline'), asked:list(sc),
-    automation:nullable(shape({id:sc, revision:sc, digest:sc, steps:id})), draftedBy:nullable(author)},
-  'operation.reserved':{...words('action version digest chat origin keySha minted deadline base commit'),
+  'run.opened':{...words('chat kind contract registry'), ...maybe('turn parent deadline'), asked:list(val),
+    automation:nullable(shape({...words('id revision digest'), steps:id})), draftedBy:nullable(author)},
+  'operation.reserved':{...words('action version digest origin minted'), ...maybe('chat keySha deadline base commit'),
     target, input:id, separateFrom:free, admission},
-  'step.opened':words('index action title required machine provider inputRevision'),
-  'call.intended':{...words('call purpose transportBytes attempt'), caps:free,
-    route:shape(words('connection provider type model effort host revision')), parts:mapOf(sc)},
-  'call.settled':{...words('call outcome kept partial'), usage:nullable(shape(usageFields)), reply:nullable(id)},
-  'draft.staged':{...words('draft base patchDigest expires'), target, patch:id, author},
+  'step.opened':{...words('index action title required'), ...maybe('machine provider inputRevision')},
+  'call.intended':{...words('call purpose transportBytes attempt'), caps:shape(words('calls outputBytes wallMs')),
+    restrictedTo:(value,at)=>value==='none' ? null : list(id)(value,at),
+    route:shape({...words('connection provider type model host revision'), ...maybe('effort')}), parts:mapOf(val)},
+  'call.settled':{...words('call outcome kept partial'), usage:shape(usageFields), reply:nullable(id)},
+  'draft.staged':{...words('draft patchDigest expires'), ...maybe('base'), target, patch:id, author},
   'draft.closed':words('draft how'),
-  'handoff.raised':{...words('handoff class reason digest prompt expires control private answerers'),
+  'handoff.raised':{...words('handoff class digest expires control private answerers'), ...maybe('reason prompt'),
     target, card:id, pinned, candidates:nullable(id), decline:nullable(id)},
-  'handoff.answered':{...words('handoff decision digest surface proofClass choice'), by:ref, text:nullable(id)},
+  'handoff.answered':{...words('handoff decision digest surface proofClass'), ...maybe('choice'), by:ref, text:nullable(id)},
   'handoff.closed':words('handoff how'),
-  'effect.intended':{...words('receiptId digest draft deadline'), target, executor, approver},
+  'effect.intended':{...words('receiptId digest deadline'), ...maybe('draft'), target, executor, approver},
   'effect.settled':{receipt},
-  'launch.intended':{launch, ...words('attempt'), label:sc},
+  'launch.intended':{launch, ...words('attempt'), ...maybe('label')},
   'launch.settled':{receipt, report:nullable(id), files:list(shape(words('name bytes sha'))), usage:nullable(shape(usageFields))},
-  withdrawn:words('launch reason'),
+  withdrawn:{...maybe('launch'), ...words('reason')},
   'stop.asked':{by:ref},
   'stop.confirmed':words('by'),
-  steered:{text:id, applied:sc},
+  steered:{text:id, ...words('applied')},
   paused:{by:ref},
   continued:{by:ref},
-  state:words('of from to reason'),
-  'limit.reserved':words('actor reservation parent '+used),
-  'limit.settled':{...words('reservation bound'), used:nullable(shape(words(used)))},
+  state:{...words('of from to'), ...maybe('reason')},
+  'limit.reserved':{...words('actor reservation'), ...maybe('parent'), ...askForm},
+  'limit.settled':{...words('reservation bound'), used:nullable(shape(askForm))},
   read:{receipt, data:nullable(id)},
   delivered:{},
   declined:words('decline machine until'),
   connection:{record:connection},
-  setting:{name:sc, value:free},
-  activity:{row:activityRow},
-  event:{name:sc, value:free}
+  setting:{...words('name'), value:free},
+  activity:{kind:oneOf('effect','read','refused','usage'), row:rowOfKind},
+  event:{...words('name'), value:free}
 }
 // The types that must stand in a flushed append before what follows them.
 const flushed = new Set(['run.opened','operation.reserved','call.intended','call.settled','draft.staged','draft.closed',
@@ -130,13 +147,13 @@ const flushed = new Set(['run.opened','operation.reserved','call.intended','call
   'stop.asked','stop.confirmed','steered','paused','continued','state','limit.reserved','limit.settled','declined',
   'connection','setting'])
 
-const headFields = { type:sc, epoch:sc, workspace:sc, account:sc, requester:ref, run:nullable(id), step:sc, operation:nullable(id) }
+const headFields = { ...words('type epoch workspace account'), requester:ref, run:nullable(id), step:sc, operation:nullable(id) }
 const stamped = ['v','seq','at']
 
 // A row keeps the AUTHOR of what was brought, so it is not held to the label rule of an entry.
-const rowAuthor = shape(words('kind id label'))
+const rowAuthor = shape(maybe('kind id label'))
 const revision = (value, at) => Number.isInteger(value) && value>=1 ? null : at
-const itemRow = shape({revision, ...words('id title account workspace withheld draftOf universe status operation digest'),
+const itemRow = shape({revision, ...maybe('id title account workspace withheld draftOf universe status operation digest'),
   kind:oneOf(...itemKinds), author:rowAuthor, draftedBy:nullable(rowAuthor), restrictedTo:free,
   ownerOfChat:(value,at)=>value==='none' ? null : ref(value,at), body:(value,at)=>isObject(value) ? null : at})
 const textRow = shape({id, author:rowAuthor, text:nullable(id), bytes:sc, sha:sc})
@@ -147,6 +164,7 @@ function checkEntry (entry, at) {
   if(!isObject(entry) || !Object.hasOwn(bodies, entry.type)) throw refuse('invalid_entry', at+'.type')
   for(const key of stamped) if(Object.hasOwn(entry, key)) throw refuse('invalid_entry', at+'.'+key)
   const bad=within({...headFields, ...bodies[entry.type]}, entry, at)
+    ?? (entry.type==='activity' ? (entry.kind==='usage' ? usageRow : activityRow)(entry.row, at+'.row') : null)
   if(bad) throw refuse('invalid_entry', bad)
 }
 
@@ -175,7 +193,8 @@ function emptyState () {
   return { entries:[], tables:Object.fromEntries(tableNames.map(name=>[name,new Map()])), seq:0, epoch:null,
     runs:new Map(), operations:new Map(), steps:new Map(), calls:new Map(), launches:new Map(), drafts:new Map(),
     handoffs:new Map(), effects:[], reservations:new Map(), receipts:new Map(), runReceipts:new Map(),
-    delivered:new Set(), declines:[], connections:new Map(), settings:new Map(), learned:new Set() }
+    delivered:new Set(), declines:[], connections:new Map(), settings:new Map(), learned:new Set(),
+    chats:new Map(), activity:[] }
 }
 
 function applyChanges (state, changes) {
@@ -209,10 +228,11 @@ function applyEntry (state, entry, group) {
 
   switch(type){
     case 'run.opened':
+      state.chats.set(entry.chat, entry.seq)
       state.runs.set(runId, {id:runId, operation:op, chat:entry.chat, turn:entry.turn, kind:entry.kind, parent:entry.parent,
         contract:entry.contract, registry:entry.registry, asked:entry.asked, deadline:entry.deadline,
         automation:entry.automation, draftedBy:entry.draftedBy, requester, workspace:entry.workspace, account:entry.account,
-        epoch:entry.epoch, at, state:'running', reason:null, paused:false, stop:null, confirmed:null,
+        epoch:entry.epoch, at, openedSeq:entry.seq, state:'running', reason:null, restrictedTo:'none', paused:false, pausedBy:null, stop:null, confirmed:null,
         operations:[], calls:[], launches:[], handoffs:[], steers:[], seq:entry.seq})
       break
     case 'operation.reserved': {
@@ -227,13 +247,18 @@ function applyEntry (state, entry, group) {
     case 'step.opened': {
       const read=group.find(other=>other.type==='read' && other.run===runId && other.step===entry.index)
       const reservedHere=[...state.operations.values()].filter(o=>o.run===runId && o.step===entry.index).sort((a,b)=>b.order-a.order)[0]
-      state.steps.set(stepKey(runId, entry.index), {...newStep(), ...bodyOf(entry), run:runId, at,
+      state.steps.set(stepKey(runId, entry.index), {...newStep(), ...bodyOf(entry), run:runId, at, seq:entry.seq,
         operation:reservedHere?.operation??op, state:read ? read.receipt.outcome : 'running'})
       break
     }
     case 'call.intended': {
       state.calls.set(entry.call, {...bodyOf(entry), run:runId, step, operation:op, at, seq:entry.seq, settled:null})
-      run?.calls.push(entry.call)
+      if(run){
+        run.calls.push(entry.call)
+        // Each call narrows it: what one of them may not reach, the run may not.
+        if(entry.restrictedTo!=='none') run.restrictedTo=run.restrictedTo==='none' ? [...entry.restrictedTo]
+          : run.restrictedTo.filter(machine=>entry.restrictedTo.includes(machine))
+      }
       const row=stepRow()
       if(row) row.attempt=entry.attempt
       break
@@ -255,7 +280,7 @@ function applyEntry (state, entry, group) {
       state.handoffs.set(entry.handoff, {id:entry.handoff, class:entry.class, run:runId, step, operation:op,
         reason:entry.reason, target:entry.target, expires:entry.expires, control:entry.control, digest:entry.digest,
         card:entry.card, pinned:entry.pinned, candidates:entry.candidates, decline:entry.decline, prompt:entry.prompt,
-        private:entry.private, answerers:entry.answerers, state:'open', by:null, at, answeredAt:null, decision:null,
+        private:entry.private, answerers:entry.answerers, state:'open', by:null, at, seq:entry.seq, answeredAt:null, decision:null,
         surface:null, proofClass:null, choice:null, text:null, requester, answeredSeq:null})
       run?.handoffs.push(entry.handoff)
       break
@@ -284,7 +309,7 @@ function applyEntry (state, entry, group) {
     }
     case 'launch.intended': {
       const key=entry.launch.operation
-      state.launches.set(key, {launch:entry.launch, run:runId, step, operation:op, at, attempt:entry.attempt,
+      state.launches.set(key, {launch:entry.launch, run:runId, step, operation:op, at, seq:entry.seq, attempt:entry.attempt,
         label:entry.label, settled:null, withdrawn:null})
       state.effects.push({type, at, seq:entry.seq, operation:op, body:bodyOf(entry), settled:false})
       run?.launches.push(key)
@@ -314,16 +339,20 @@ function applyEntry (state, entry, group) {
     }
     case 'stop.asked': if(run) run.stop??={by:entry.by, at}; break
     case 'stop.confirmed': if(run) run.confirmed??={by:entry.by, at}; break
-    case 'steered': run?.steers.push({text:entry.text, applied:entry.applied, at}); break
-    case 'paused': if(run) run.paused=true; break
-    case 'continued': if(run) run.paused=false; break
+    case 'steered':
+      run?.steers.push({text:entry.text, applied:entry.applied, at, seq:entry.seq})
+      if(run) state.chats.set(run.chat, entry.seq)
+      break
+    case 'activity': state.activity.push({seq:entry.seq, at, kind:entry.kind, run:runId, row:entry.row}); break
+    case 'paused': if(run) Object.assign(run, {paused:true, pausedBy:entry.by}); break
+    case 'continued': if(run) Object.assign(run, {paused:false, pausedBy:null}); break
     case 'state': {
       const row=entry.of==='run' ? run : state.steps.get(stepKey(runId, entry.of))
       if(row){ row.state=entry.to; row.reason=entry.reason }
       break
     }
     case 'limit.reserved':
-      state.reservations.set(entry.reservation, {...bodyOf(entry), run:runId, step, operation:op, at, requester, settled:null})
+      state.reservations.set(entry.reservation, {...bodyOf(entry), run:runId, step, operation:op, at, settled:null})
       break
     case 'limit.settled': {
       const reservation=state.reservations.get(entry.reservation)
@@ -423,10 +452,11 @@ function viewOf (now) {
     return copy(fields)
   }
   const openReservations = () => [...state().reservations.entries()].filter(([,r])=>!r.settled)
-  const keyed = (requester, key) => {
-    const actor=actorKey(requester)
+  // By the actor that the reservation names: the head of a press's entries says nothing about who is counted.
+  const keyed = ({actor, run}, key) => {
     if(key===null) return actor.startsWith('connection:')
-    if(key.startsWith('machine:')) return actor.startsWith('connection:') && requester.machine===key.slice(8)
+    if(key.startsWith('machine:'))
+      return actor.startsWith('connection:') && state().runs.get(run)?.requester.machine===key.slice(8)
     return actor===key
   }
   const askOf = row => Object.fromEntries(askFields.map(name=>[name, row[name]]))
@@ -441,7 +471,7 @@ function viewOf (now) {
       index:step.index, action:step.action, title:step.title, required:step.required, machine:step.machine,
       provider:step.provider, inputRevision:step.inputRevision, operation:step.operation, state:step.state,
       reason:step.reason, approval:step.approval, attempt:step.attempt,
-      receipt:state().receipts.get(step.receipt)??null, data:step.data, at:step.at}))),
+      receipt:state().receipts.get(step.receipt)??null, data:step.data, at:step.at, seq:step.seq}))),
     operation:op=>{ const row=state().operations.get(op); return row ? operationForm(row) : null },
     openByDigest:(actor, digest)=>operationsWhere(row=>row.digest===digest && actorKey(row.requester)===actor
       && (['waiting','running','unknown'].includes(standing(row)) || !state().delivered.has(row.operation))),
@@ -453,13 +483,13 @@ function viewOf (now) {
     intents:op=>copy(state().effects.concat([...state().calls.values()].map(call=>({
       type:'call.intended', at:call.at, operation:call.operation, settled:call.settled!==null, seq:call.seq,
       body:{call:call.call, purpose:call.purpose, route:call.route, parts:call.parts, transportBytes:call.transportBytes,
-        caps:call.caps, attempt:call.attempt}})))
+        restrictedTo:call.restrictedTo, caps:call.caps, attempt:call.attempt}})))
       .filter(intent=>intent.operation===op).sort((a,b)=>a.seq-b.seq)
       .map(({type, at, body, settled})=>({type, at, body, settled}))),
     call:key=>{
       const row=state().calls.get(key)
       if(!row) return null
-      const {seq, ...fields}=row
+      const {restrictedTo, ...fields}=row
       return copy(fields)
     },
     launch:key=>copy(state().launches.get(key)),
@@ -480,18 +510,18 @@ function viewOf (now) {
     chat:key=>{
       const row=state().tables.chats.get(key)
       const runs=[...state().runs.values()].filter(run=>run.chat===key).map(run=>run.id)
-      return row || runs.length ? copy({rows:row?.body.rows??[], runs}) : null
+      return row || runs.length ? copy({rows:row?.body.rows??[], runs, revision:state().chats.get(key)??0}) : null
     },
     reservations:op=>copy(openReservations().filter(([,r])=>r.operation===op).map(([reservation,r])=>(
       {reservation, actor:r.actor, parent:r.parent, run:r.run, at:r.at, ...askOf(r)}))),
-    running:key=>copy(openReservations().filter(([,r])=>r.runs>0 && keyed(r.requester, key)).map(([,r])=>{
+    running:key=>copy(openReservations().filter(([,r])=>r.runs>0 && keyed(r, key)).map(([,r])=>{
       const run=state().runs.get(r.run)
       return {run:r.run, operation:run?.operation??r.operation, step:r.step, actor:r.actor, chat:run?.chat??null, at:r.at}
     })),
     used:(key, since)=>{
       const settled=zero(), open=zero()
       for(const r of state().reservations.values()){
-        if(!keyed(r.requester, key)) continue
+        if(!keyed(r, key)) continue
         // A child counts inside its parent, but for the cards it raised.
         const only=r.parent===null ? null : ['raises']
         if(!r.settled) add(open, r, only)
@@ -507,7 +537,8 @@ function viewOf (now) {
     connection:key=>copy(state().connections.get(key)),
     connections:()=>copy([...state().connections.values()]),
     setting:name=>copy(state().settings.get(name)),
-    epoch:()=>state().epoch
+    epoch:()=>state().epoch,
+    activity:()=>copy(state().activity)
   })
 }
 

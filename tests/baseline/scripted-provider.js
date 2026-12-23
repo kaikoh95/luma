@@ -64,6 +64,8 @@ function satisfy(schema){
   return out
 }
 function replyText(entry,schema){
+  // As it stands, whatever was asked for: no JSON around it.
+  if(entry.kind==='text') return entry.value
   if(entry.kind==='json') return JSON.stringify(entry.value)
   // JSON the adapter accepts and no decision: it has no tool.
   if(entry.kind==='invalid') return '{}'
