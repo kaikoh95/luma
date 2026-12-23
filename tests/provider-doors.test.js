@@ -367,3 +367,32 @@ test('explain gets the catalogue\'s name of the machine, and the sentence of a p
   assert.equal(planner.explained.reason, 'This model is no longer offered on Desk. Choose another.')
   assert.deepEqual(planner.pin, at.pin('ollama', 'synthetic-03'))
 })
+
+test('the answer of providers.choose explains each pin as providers.list does straight after, for a consent given and taken away and for providers.on both ways', async t => {
+  const at = await rig(t)
+  const consent = `providers.consent.${at.own}.openai`
+  const agreed = { name: 'Synthetic', to: at.catalogue.bound(at.own, 'openai') }
+  await at.choose(consent, agreed)
+  await at.choose('route.chat.chat-1', at.pin('openai', 'synthetic-api'))
+  // What the pages read of each pin. A route's seenAt and expires move with the scans alone.
+  const said = choices => choices.map(({ name, explained }) => [name, explained.available, explained.reason,
+    explained.route?.allowed ?? null])
+  for (const [name, value, available] of [[consent, null, false], [consent, agreed, true], ['providers.on', false, false],
+    ['providers.on', true, true]]) {
+    const { choices } = await at.choose(name, value)
+    assert.deepEqual(said(choices), said((await at.call('providers.list')).choices), `${name} ${value}`)
+    assert.equal(choices.find(choice => choice.name === 'route.chat.chat-1').explained.available, available, name)
+  }
+})
+
+test('a long query still gets its second page', async t => {
+  const long = 'synthetic-' + 'a'.repeat(121)
+  const found = { ...scanned(), models: Array.from({ length: 30 }, (_, at) =>
+    long + '-' + String(at).padStart(2, '0')).map(name => ({ id: 'local:' + name, name, service: 'ollama' })) }
+  const at = await rig(t, { scan: async () => found })
+  assert.equal(long.length, 131)
+  const ask = cursor => at.call('providers.models', { machine: at.own, provider: 'ollama', query: long, cursor })
+  const first = await ask(null)
+  assert.equal(first.items.length, 25)
+  assert.equal((await ask(first.next)).items.length, 5)
+})

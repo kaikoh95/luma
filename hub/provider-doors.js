@@ -1,6 +1,7 @@
 // Contract 5.10, THE DOOR: the eight entries through which Settings and Usage reach the coordinator. They are the
 // owner's alone, take no key and give none: what is handed in is copied field by field.
 
+import {createHash} from 'node:crypto'
 import {providerNames} from './provider-catalogue.js'
 import {choiceOf, choose, explain, features} from './provider-choices.js'
 
@@ -64,7 +65,7 @@ export function providerDoors({catalogue,usage,limits,connections,detected=null}
   function choicesOf(view,names){
     const fixed=['route.role.reasoning-only', 'route.role.machine-run',
       ...features.map(each=>'route.feature.'+each.action), ...catalogue.list().map(id=>'route.machine.'+id)]
-    const routes=catalogue.routes(null)
+    const routes=catalogue.routes(null,view)
     return unique([...fixed, ...names.filter(name=>name.startsWith('route.')).sort()]).map(name=>{
       const {pin,level}=choiceOf(view,subjectOf(name))
       return {name, pin:pin && pick(pin,PIN), level, explained:explain(view,pin,routes,nameOf)}
@@ -109,7 +110,8 @@ export function providerDoors({catalogue,usage,limits,connections,detected=null}
 
   function models({input:{machine,provider,cursor=null,query:asked=null}}){
     const words=(asked ?? '').normalize('NFKC').toLowerCase().split(/\s+/).filter(Boolean)
-    const filter=JSON.stringify([machine,provider,words])
+    // A digest, so that the cursor of a long query still fits the input that brings it back.
+    const filter=createHash('sha256').update(JSON.stringify([machine,provider,words])).digest('hex').slice(0,24)
     let from=0
     if(cursor!==null){
       let after=null

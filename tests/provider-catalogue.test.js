@@ -467,3 +467,13 @@ test('what the catalogue lists carries the expires that it keeps, for the own ma
   // A paired host is told its routes as before.
   assert.ok(at.catalogue.rows().routes.every(row=>!('expires' in row)))
 })
+
+test('a view that is handed in is the one that allowed and reason are judged by, and the live one where none is',async()=>{
+  const at=await rig().attach()
+  const api=routes=>routes.find(route=>route.host===own && route.provider==='openai')
+  const given={name:'Synthetic', to:at.catalogue.bound(own,'openai'), at:1}
+  const view={setting:name=>name===`providers.consent.${own}.openai` ? given : undefined}
+  assert.equal(api(at.catalogue.routes(null,view)).allowed,'yes')
+  assert.equal(api(at.catalogue.routes(own,view)).reason,null)
+  assert.equal(api(at.catalogue.routes(null)).allowed,'no')
+})
