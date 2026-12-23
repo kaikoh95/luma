@@ -631,30 +631,46 @@ test('an upload that is discarded between the snapshot and its pieces makes the 
   assert.equal(JSON.parse(bundle.rows().find(row => row.table === 'uploads').text).state, 'discarded')
 })
 
-test('a restore whose promotion finds the epoch moved writes a new transfer with the next count, also where the count is high already', async t => {
+// A backup of a workspace whose host is closed, and a blank folder to restore it into. The portal stands at 1.
+async function lost (t) {
   const world = setup(t)
   const host = await world.start()
-  await ownNote(world, host, 'Raced')
   const recovery = await recoveryKeys()
   const backed = join(world.dir, 'backup')
   await backup({ host, out: backed, recipients: [recovery.publicKey] })
   await host.close()
   const to = join(world.dir, 'restored')
   mkdirSync(to)
-  // Another host is promoted right before the first, second and fourth promotion, and the third one is cut.
-  let asked = 0
+  return { world, to, restore: portal => world.restore(to, backed, recovery, { portal }) }
+}
+
+test('a restore that begins with no transfer standing and finds the epoch moved writes a new transfer with the next count', async t => {
+  const { world, to, restore } = await lost(t)
+  // Another host is promoted right before the first and the second promotion.
+  let left = 2
   const real = world.portal()
-  const raced = { ...real, promote: async values => {
-    asked++
-    if(asked === 3) ends('promote')
-    if(asked < 5) await promoteAnother(world)
+  const done = await restore({ ...real, promote: async values => {
+    if(left-- > 0) await promoteAnother(world)
     return real.promote(values)
-  } }
-  await assert.rejects(world.restore(to, backed, recovery, { portal: raced }), { message: 'ended at promote' })
-  assert.ok(record(to).transfer.id.endsWith('_3'))
-  // taken up, it has its three tries again, although its transfer is the third
-  const done = await world.restore(to, backed, recovery, { portal: raced })
-  assert.deepEqual([done.epoch, phase(to), record(to).transfer.id.endsWith('_4')], [5, 'active', true])
+  } })
+  assert.deepEqual([done.epoch, phase(to), record(to).transfer.id.endsWith('_3')], [4, 'active', true])
+})
+
+test('a restore taken up after a cut that another host overtakes between its read and its promotion ends with host_retired', async t => {
+  const { world, to, restore } = await lost(t)
+  await assert.rejects(restore({ ...world.portal(), promote: async () => ends('promote') }), { message: 'ended at promote' })
+  const real = world.portal()
+  let other = null
+  await assert.rejects(restore({ ...real, promote: async values => {
+    if(!other){
+      await promoteAnother(world)
+      const { epoch, host } = await real.read({ workspace })
+      other = [epoch, host]
+    }
+    return real.promote(values)
+  } }), { message: 'host_retired' })
+  const { epoch, host } = await real.read({ workspace })
+  assert.deepEqual([[epoch, host], epoch, phase(to)], [other, 2, 'incoming'])
 })
 
 test('a prepareMove that takes up a crash after its bundle was written stays at moving where the portal cannot be reached, and unlocks where no bundle was written yet', async t => {

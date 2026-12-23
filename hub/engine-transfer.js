@@ -243,9 +243,10 @@ export async function restore ({ dir, from, recovery, secrets, portal = null, fe
     let there = null
     if(portal){
       there = await portal.read({ workspace })
-      // A transfer that stood when this call began, and that a later promotion has overtaken, is not taken up: the
-      // folder stays incoming. A promotion of this machine that was cut off names this machine, and goes on.
-      if(standing && transfer === standing && (there.epoch > standing.to ||
+      // A call that began with a transfer standing ends here once a later promotion has overtaken that transfer, also
+      // one made while this call runs: the folder stays incoming. A cut-off promotion of this machine names this
+      // machine, and goes on.
+      if(standing && (there.epoch > standing.to ||
         (there.epoch === standing.to && there.host.machine !== record.machine))) throw new Error('host_retired')
       const tombstones = openTombstones({ file: join(dir, 'tombstones') })
       tombstones.add([...there.tombstones, ...there.pending.filter(row => row.to === 'ended').map(row => row.connection)])
