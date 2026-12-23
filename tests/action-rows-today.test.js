@@ -197,3 +197,9 @@ test('the 36 tool schemas are the same bytes',()=>{
     assert.equal(JSON.stringify(full.toolsFor(everything,door)),
       JSON.stringify(createRegistry(toolRows).toolsFor(everything,door)),door)
 })
+
+test('a tab task with no step is refused, and the shipped tool schemas keep their bytes',()=>{
+  assert.deepEqual(full.validate(act(),{...TASK,steps:[]}),{ok:false,code:'invalid_input',at:'steps'})
+  assert.equal(full.validate(act(),{...TASK,steps:[STEP]}).ok,true)
+  assert.equal(JSON.stringify(full.toolsFor(everything,'local')),JSON.stringify(shipped.tools))
+})
