@@ -1,8 +1,8 @@
 // A made-up product in one file, the KINDFILE of Contract 5.4, over plain text notes: a read, a draft and a save.
 // Everything is synthetic.
 import {limits} from '../../hub/engine-contract.js'
-import {bodyAt,draftDigest} from '../../hub/engine-products.js'
-import {sha} from '../../hub/engine-identity.js'
+import {bodyAt} from '../../hub/engine-products.js'
+import {patchDigest,sha} from '../../hub/engine-identity.js'
 
 const tables={note:'notes',draft:'drafts'}
 const no=code=>({ok:false,code})
@@ -26,15 +26,15 @@ export function sampleKind({clock}){
 
   // A draft of the text of one note that is there.
   function stage(view,command,note,author){
-    const input=inputOf(view,command), patchDigest=draftDigest(input)
+    const input=inputOf(view,command), digest=patchDigest(input)
     const {account,workspace,withheld,restrictedTo,title}=note
     const value={kind:'draft',id:'draft_'+command.operation.slice(3),revision:1,title,account,workspace,withheld,
       restrictedTo,draftedBy:null,draftOf:'none',ownerOfChat:'none',universe:'none',status:'known',author,
       operation:command.operation,digest:command.digest,
-      body:{note:note.id,base:note.revision,title:null,content:input.content??null,changes:[],patchDigest,
+      body:{note:note.id,base:note.revision,title:null,content:input.content??null,changes:[],patchDigest:digest,
         expires:clock.now()+limits.drafts.days*86400000}}
     return {ok:true,changes:[{table:'drafts',id:value.id,value}],revision:null,
-      evidence:{kind:'digest',ref:note.id,sha:patchDigest},data:[]}
+      evidence:{kind:'digest',ref:note.id,sha:digest},data:[]}
   }
 
   function save(view,command,draft,author){

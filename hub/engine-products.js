@@ -31,13 +31,6 @@ export function createProducts({kinds}){
   })
 }
 
-// What a draft is pinned by: every field of the input that the owner is shown, in canonical form. A product file
-// takes it for the patchDigest of the draft that it stages.
-export function draftDigest(input){
-  const {key,separate_from,chat,...shown}=input
-  return sha(shown)
-}
-
 const tables={note:'notes',draft:'drafts',media:'media',universe:'universes','universe-entry':'universes',
   automation:'automations',chat:'chats',file:'files',schedule:'schedules',goal:'goals'}
 
