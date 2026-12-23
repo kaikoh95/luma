@@ -3,21 +3,24 @@
 //   node --test --test-timeout=120000 tests/engine-exit.test.js tests/connector.test.js
 //
 // The recorded run takes a quiet Mac on mains power. It writes proof.json and exit.json. timed.js runs first and
-// alone, then the cases run in lanes, each a process of its own that runs this file with LUMA_EXIT_LANE:
+// alone, then the cases run in lanes, each a process of its own that runs this file with LUMA_EXIT_LANE. It also
+// writes step.json, the list of what step 2 added, so that no title needs the history of the repository:
 //
 //   LUMA_EXIT=record node --test --test-force-exit tests/engine-exit.test.js
 //
 // (A replayed coordinator leaves handles open, so the runner is told to end.)
 //
 // LUMA_EXIT=smoke runs the same way, lanes included, with one attempt and writes only into LUMA_EXIT_OUT (a temporary folder).
-// The measured series are kept there as raw.json, and LUMA_EXIT_RAW=<that file> composes again without measuring.
+// The measured series are kept there as raw.json, and LUMA_EXIT_RAW=<that file> composes again without measuring, at
+// the commit that measured or at a later one that changed this file alone.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {execFileSync,spawn,spawnSync} from 'node:child_process'
-import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
+import {copyFileSync,existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync,writeFileSync} from 'node:fs'
+import {builtinModules} from 'node:module'
 import {loadavg,tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {fileURLToPath} from 'node:url'
+import {fileURLToPath,pathToFileURL} from 'node:url'
 import {compare,writeRecord} from './simulator/compare.js'
 import {FAULTS,MEASURES,NAMES,problems} from './simulator/outcome.js'
 import {paths} from './simulator/paths.js'
@@ -32,6 +35,10 @@ const ROOT=fileURLToPath(new URL('..',import.meta.url))
 const RESULTS=join(ROOT,'tests/baseline/results/step-2')
 const MODE=process.env.LUMA_EXIT
 const PROOF=process.env.LUMA_EXIT_PROOF??join(RESULTS,'proof.json')
+const STEP=process.env.LUMA_EXIT_STEP??join(RESULTS,'step.json')
+const EXITED=join(RESULTS,'exit.json')
+// What the record run writes into the results folder. Nothing else there is left out of the clean tree.
+const WRITTEN=['proof.json','exit.json','step.json'].map(name=>'tests/baseline/results/step-2/'+name)
 const HOUR=3600000
 const SELF=fileURLToPath(import.meta.url)
 const LANES=6
@@ -40,7 +47,7 @@ const ATTEMPTS=40
 // What the record costs beside the lanes, in seconds: timed.js alone, then the comparison and the exit tests.
 const BESIDE={timed:200,composing:250}
 
-// The commit that the step was cut from. What is new since then is what the step added.
+// The commit that the step was cut from. What is new since then is what the step added. Only the record run reads it.
 const CUT='a0a9ac2783b08a5788f8a643af7d07da6c772463'
 
 // Why a measure that is worse than today's is worse, under 'case:field' or 'measure:stat' (compare.js). A figure
@@ -66,15 +73,34 @@ const POLLED=TIMED+' A machine run also waits for the engine\'s poll, once a sec
 const CAUSES={
   ...Object.fromEntries(NAMES.flatMap(name=>Object.entries(FIELDS).map(([field,why])=>[`${name}:${field}`,why]))),
   ...WORDS,
-  'product-files:p50':'The engine is one module for each part, so that each has one owner.'
+  'product-files:p50':'The engine is one module for each part, so that each has one owner.',
+  // Split by a probe of 40 attempts on 24 December 2026: the time is not the reading of the journal.
+  'resume-ms:none:small:p95':'Recovery makes one flushed write, the end of the run that was open: 5.0 of 6.7 ms at '+
+    'p50, with the flush of flush.json. Opening the store takes 0.1 ms, building the view 0.1 ms and the rest 1.6 ms. '+
+    'Today restarts in 2.1 ms and writes with no flush. On the large store the engine was the faster.'
 }
+// Where the step falls short and it is known. Each goes into exit.json.
+const LIMITS=[{name:'composed-address',limit:'Once a turn of the owner holds text from outside, a web.read to an '+
+  'address that the model composed itself should wait for a press, and in step 2 it does not; an address that stands '+
+  'literally in the owner\'s words, in a page, in a search result or in a saved source goes on without one; it comes '+
+  'with the real web reading in step 5.'}]
 // compare.js looks a series up by its whole name, 'luma-added-ms:<case>:<store>:<stat>'.
 for(const name of NAMES) for(const store of ['small','large']) for(const stat of ['p50','p95'])
   CAUSES[`luma-added-ms:${name}:${store}:${stat}`]=name.startsWith('machine-')?POLLED:TIMED
 
 const read=file=>readFileSync(join(ROOT,file),'utf8')
-const git=(...args)=>execFileSync('git',args,{cwd:ROOT,encoding:'utf8'}).trim()
-const added=()=>git('diff','--name-only','--diff-filter=A',CUT,'HEAD').split('\n').filter(Boolean)
+const git=(...args)=>execFileSync('git',args,{cwd:ROOT,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim()
+
+// The list from git, which only the record run can make: a clone of depth 1 does not hold the cut. It throws rather
+// than answer a list that it could not compute.
+function computeStep(cut=CUT){
+  const files=git('diff','--name-only','--diff-filter=A',cut,'HEAD').split('\n').filter(Boolean)
+  if(!files.includes('hub/engine.js')) throw new Error('the list of the files that step 2 added could not be computed')
+  return {version:1,cut,added:files,dependencies:JSON.parse(git('show',cut+':package.json')).dependencies??{}}
+}
+const step=()=>JSON.parse(readFileSync(STEP,'utf8'))
+// The files of the step that still stand. A later step's files are not on the list and are not judged.
+const added=()=>step().added.filter(file=>existsSync(join(ROOT,file)))
 
 const titlesIn=file=>new Set(existsSync(join(ROOT,file))?[...read(file)
   .matchAll(/^[ \t]*(?:await )?(?:test|it)\(\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1/gm)]
@@ -82,14 +108,14 @@ const titlesIn=file=>new Set(existsSync(join(ROOT,file))?[...read(file)
 const stands=ref=>!!ref?.file && titlesIn(ref.file).has(ref.title)
 
 // Runs node's own test runner on some files and answers {title: 'pass'|'fail'|'skip'}.
-function tap(files,titles=[],env={}){
+function tap(files,titles=[],env={},cwd=ROOT){
   const given={...process.env,...env}
   delete given.NODE_TEST_CONTEXT
   delete given.LUMA_EXIT
   const escaped=title=>'^'+title.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$'
   const ran=spawnSync(process.execPath,['--test','--test-reporter=tap','--test-timeout=120000',
     ...titles.map(title=>'--test-name-pattern='+escaped(title)),...files],
-    {cwd:ROOT,env:given,encoding:'utf8',timeout:HOUR/4,maxBuffer:1<<26})
+    {cwd,env:given,encoding:'utf8',timeout:HOUR/4,maxBuffer:1<<26})
   const results={}
   for(const [,not,title,mark] of ran.stdout.matchAll(/^\s*(not )?ok \d+ - (.*?)(?: # (SKIP|TODO).*)?$/gm)){
     const name=title.replace(/\\([#\\])/g,'$1')
@@ -168,19 +194,35 @@ function share(costs){
   return lanes
 }
 
+// Waits for the processes of the lanes. When one fails, the others are ended by their process IDs, and it rejects
+// only once all of them are gone, so that none is left without its parent.
+async function together(children){
+  let first
+  await Promise.all(children.map(child=>new Promise(gone=>{
+    let said=''
+    child.stderr?.setEncoding('utf8').on('data',text=>{ said=(said+text).slice(-2000) })
+    const failed=error=>{
+      if(first) return
+      first=error
+      for(const other of children) if(other!==child && other.exitCode===null && other.signalCode===null)
+        other.kill('SIGKILL')
+    }
+    child.on('error',error=>{ failed(error); if(!child.pid) gone() })
+    child.on('close',(code,signal)=>{
+      if(code!==0) failed(new Error(`the lane ${child.spawnargs.at(-1)} ended with ${code??signal}\n${said}`))
+      gone()
+    })
+  })))
+  if(first) throw first
+}
+
 function lane(job){
   const env={...process.env,LUMA_EXIT_LANE:job}
   delete env.NODE_TEST_CONTEXT
   delete env.LUMA_EXIT
-  return new Promise((done,fail)=>{
-    const child=spawn(process.execPath,[SELF],{cwd:ROOT,env,stdio:['ignore','ignore','pipe'],timeout:HOUR,
-      killSignal:'SIGKILL'})
-    let said=''
-    child.stderr.setEncoding('utf8')
-    child.stderr.on('data',text=>{ said=(said+text).slice(-2000) })
-    child.on('error',fail)
-    child.on('exit',code=>code===0?done():fail(new Error(`the lane of ${job} ended with ${code}\n${said}`)))
-  })
+  // the job stands last among the arguments so that a failure names it. The child reads it from the environment
+  return spawn(process.execPath,[SELF,job],{cwd:ROOT,env,stdio:['ignore','ignore','pipe'],timeout:HOUR,
+    killSignal:'SIGKILL'})
 }
 
 async function runLane(job){
@@ -202,13 +244,14 @@ async function measure(mode,modules,out){
     :await timed({mode})
   const conditions=side=>times.figures.find(s=>s.side===side && s.measure==='luma-added-ms').conditions
   const held={engine:conditions('engine'),today:conditions('today')}
-  const figures=await Promise.all(lanes.map(async({names},i)=>{
+  const jobs=lanes.map(({names},i)=>{
     const job=join(out,`lane-${i}.json`), result=join(out,`lane-${i}-series.json`)
     writeFileSync(job,JSON.stringify({names,attempts:smoke?1:ATTEMPTS,held,out:result}))
-    await lane(job)
-    return JSON.parse(readFileSync(result,'utf8'))
-  }))
-  return {figures:[...times.figures,...figures.flat()],ownerUnderLoad:times.ownerUnderLoad,load:times.load,
+    return {job,result}
+  })
+  await together(jobs.map(({job})=>lane(job)))
+  const figures=jobs.flatMap(({result})=>JSON.parse(readFileSync(result,'utf8')))
+  return {figures:[...times.figures,...figures],ownerUnderLoad:times.ownerUnderLoad,load:times.load,
     lanes:LANES}
 }
 
@@ -223,18 +266,34 @@ function hardware(){
       'ObjC.import("Foundation"); $.NSProcessInfo.processInfo.isLowPowerModeEnabled')==='true'}
 }
 
+// A kept raw.json may be composed again at the commit that measured, or at a later one that changed this file alone.
+function mayCompose(measured,head,git){
+  if(measured===head) return true
+  try{ git('merge-base','--is-ancestor',measured,head) }catch{ return false }
+  return git('diff','--name-only',measured,head).split('\n').filter(Boolean)
+    .every(file=>file==='tests/engine-exit.test.js')
+}
+
+// What stops a record from being written: each line of the exit list that does not pass, and each failure of the gate.
+const refusals=(lines,gate)=>[
+  ...lines.flatMap(({line,tests})=>tests.filter(one=>one.result!=='pass')
+    .map(one=>`${line}: ${one.title}: ${one.result}`)),
+  ...gate.failures.map(failure=>'the gate: '+JSON.stringify(failure))]
+
 async function record(mode){
   const smoke=mode==='smoke'
   const out=process.env.LUMA_EXIT_OUT??mkdtempSync(join(tmpdir(),'luma-exit-'))
   mkdirSync(out,{recursive:true})
   const commit=git('rev-parse','HEAD')
-  const clean=git('status','--porcelain','--','.',':!tests/baseline/results/step-2/proof.json',
-    ':!tests/baseline/results/step-2/exit.json')===''
+  const clean=git('status','--porcelain','--','.',...WRITTEN.map(file=>':!'+file))===''
   const machine=hardware()
   if(!smoke){
     assert.ok(clean,'the record names a commit, so the tree is committed first')
     assert.ok(machine.power==='mains' && !machine.lowPower,'mains power and no Low Power Mode')
   }
+  // first of all, so that a clone without the cut ends here and not after the measuring
+  const listed=join(out,'step.json')
+  writeFileSync(listed,JSON.stringify(computeStep(),null,1)+'\n')
   const modules=await caseModules()
   const raw=process.env.LUMA_EXIT_RAW
   const measured=raw?JSON.parse(readFileSync(raw,'utf8')):{date:new Date().toISOString(),loadBefore:loadavg(),commit}
@@ -244,7 +303,7 @@ async function record(mode){
     writeFileSync(join(out,'raw.json'),JSON.stringify(measured)+'\n')
     console.log('the series are kept in',join(out,'raw.json'))
   }
-  assert.equal(measured.commit,commit,'the series were measured at another commit')
+  assert.ok(mayCompose(measured.commit,commit,git),'the series were measured at a commit that differs in more than this file')
   const faults=[]
   const {faultRow}=await import('./simulator/faults.js')
   for(const fault of FAULTS) faults.push((await faultRow(fault)).row)
@@ -253,14 +312,18 @@ async function record(mode){
     run:{date:measured.date,passes:smoke?0:1,loadBefore:measured.loadBefore,loadAfter:measured.loadAfter}})
   writeFileSync(join(out,'gate.json'),JSON.stringify(made.gate,null,1)+'\n')
   writeFileSync(join(out,'draft-proof.json'),JSON.stringify(made.record,null,1)+'\n')
-  const proof=smoke?join(out,'proof.json'):join(RESULTS,'proof.json')
+  const proof=join(out,'proof.json')
   await writeRecord(proof,made.record)
-  const exit={version:1,commit,passes:made.record.run.passes,lanes:measured.lanes,
-    lines:exitLines(proof),gate:made.gate,expected:made.expected,untimed:made.untimed,
-    load:measured.load}
-  writeFileSync(smoke?join(out,'exit.json'):join(RESULTS,'exit.json'),JSON.stringify(exit,null,1)+'\n')
-  console.log(smoke?'the smoke run is in '+out:'the record is in '+RESULTS)
-  assert.deepEqual(made.gate.failures,[],'the gate')
+  const exit={version:1,commit,passes:made.record.run.passes,lanes:measured.lanes,limits:LIMITS,
+    lines:exitLines(proof,listed),gate:made.gate,expected:made.expected,untimed:made.untimed,load:measured.load}
+  writeFileSync(join(out,'exit.json'),JSON.stringify(exit,null,1)+'\n')
+  console.log('the run is composed in',out)
+  // into the results folder only what passes whole
+  assert.deepEqual(refusals(exit.lines,made.gate),[],'nothing is written into the results folder')
+  if(!smoke){
+    for(const name of ['proof.json','step.json','exit.json']) copyFileSync(join(out,name),join(RESULTS,name))
+    console.log('the record is in',RESULTS)
+  }
 }
 
 // ---- the exit list (tasks/s2-decisions.md, what the whole step must show), each line with its tests
@@ -282,9 +345,9 @@ const EXIT=[
   ['activity log',['activity-holds-no-content']]
 ]
 
-function exitLines(proof){
+function exitLines(proof,listed){
   const files=['tests/engine-exit.test.js','tests/connector.test.js','tests/engine-paths.test.js']
-  const results=tap(files,[],{LUMA_EXIT_PROOF:proof})
+  const results=tap(files,[],{LUMA_EXIT_PROOF:proof,LUMA_EXIT_STEP:listed})
   return EXIT.map(([line,titles])=>({line,tests:titles.map(title=>({title,
     file:files.find(file=>titlesIn(file).has(title))??'tests/connector.test.js',result:results[title]??'missing'}))}))
 }
@@ -359,23 +422,85 @@ test('every new product file is a flat hub/*.js file',()=>{
   assert.deepEqual(product.filter(file=>!/^hub\/[^/]+\.js$/.test(file)),[])
 })
 
+const packagesOf=files=>[...new Set(files.flatMap(file=>[...read(file)
+  .matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"]([^'"./][^'"]*)['"]/g)]
+  // only what has the shape of a package's name: the pattern also meets ordinary strings
+  .map(([,name])=>name).filter(name=>/^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*(\/[\w.\/-]+)?$/.test(name))
+  .filter(name=>!name.startsWith('node:') && !builtinModules.includes(name))
+  .map(name=>name.split('/').slice(0,name.startsWith('@')?2:1).join('/'))))]
+
 // 12:56. What of the list a file can show. The rest of it names behaviour that the 45 checks prove.
 test('nothing on the not-chosen list exists',async()=>{
-  const step=added().filter(file=>file.startsWith('hub/'))
-  const found=pattern=>step.filter(file=>pattern.test(read(file)))
+  const own=added()
+  const files=own.filter(file=>file.startsWith('hub/'))
+  const found=pattern=>files.filter(file=>pattern.test(read(file)))
   assert.deepEqual(found(/\bcreateServer\(|\.listen\(/),[],'a listener')
   assert.deepEqual(found(/elicitation|\btasks\/(get|result|cancel)\b|openapi|webhook/i),[],'an MCP or web form not chosen')
   assert.deepEqual(['hub/luma-mcp.js','hub/connector-mcp.js','hub/connector-channel.js']
     .filter(file=>/node:child_process|from ['"]child_process/.test(read(file))),[],'the door starts a program')
-  const before=JSON.parse(git('show',CUT+':package.json')).dependencies??{}
-  assert.deepEqual(Object.keys(JSON.parse(read('package.json')).dependencies??{}).filter(name=>!(name in before)),[],
-    'a new runtime dependency')
-  assert.ok(!existsSync(join(ROOT,'site/connector')) && !existsSync(join(ROOT,'web/connected-agents.js')),
+  // Every package that a file of the step imports was a dependency at the cut.
+  const {dependencies}=step()
+  assert.deepEqual(packagesOf(files).filter(name=>!(name in dependencies)),[],'a new runtime dependency')
+  assert.deepEqual(own.filter(file=>file.startsWith('site/connector/') || file==='web/connected-agents.js'),[],
     'a part of a later step')
   const {tools}=await import('../hub/connector-tools.js')
   const names=(Array.isArray(tools)?tools:Object.values(tools)).map(tool=>tool.name)
   assert.ok(names.length>1,'one general tool')
   assert.equal(new Set(names).size,names.length)
+})
+
+const HISTORY_FREE=['every new product file is a flat hub/*.js file','nothing on the not-chosen list exists',
+  'the coordinator starts without loading a step 2 file']
+
+// GitHub's checks take a clone of depth 1 (.github/workflows/checks.yml).
+test('the titles about the added files pass in a clone of depth 1',{timeout:300000},()=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-exit-shallow-'))
+  try{
+    execFileSync('git',['clone','--quiet','--depth','1',pathToFileURL(ROOT).href,dir],{timeout:120000})
+    symlinkSync(join(ROOT,'node_modules'),join(dir,'node_modules'))
+    assert.throws(()=>execFileSync('git',['cat-file','-e',CUT],{cwd:dir,stdio:'ignore',timeout:30000}),
+      'the clone holds the cut, so it proves nothing')
+    const results=tap(['tests/engine-exit.test.js'],HISTORY_FREE,{},dir)
+    assert.deepEqual(HISTORY_FREE.map(title=>results[title]),HISTORY_FREE.map(()=>'pass'))
+  }finally{ rmSync(dir,{recursive:true,force:true,maxRetries:5}) }
+})
+
+test('a failing lane stops the others before the run ends',{timeout:60000},async()=>{
+  const node=code=>spawn(process.execPath,['-e',code],{stdio:['ignore','ignore','pipe'],timeout:30000})
+  const children=[node('setInterval(()=>{},1000)'),node('process.exit(3)'),node('setInterval(()=>{},1000)')]
+  await assert.rejects(together(children),/ended with 3/)
+  for(const {pid} of children) assert.throws(()=>process.kill(pid,0),{code:'ESRCH'})
+})
+
+test('a kept series is composed again only where this file alone has changed since',()=>{
+  const history=(ancestor,files)=>(command)=>{
+    if(command==='merge-base'){ if(!ancestor) throw new Error('no ancestor'); return '' }
+    return files.join('\n')
+  }
+  assert.equal(mayCompose('a','a',history(false,['hub/engine.js'])),true)
+  assert.equal(mayCompose('a','b',history(true,['tests/engine-exit.test.js'])),true)
+  assert.equal(mayCompose('a','b',history(true,['tests/engine-exit.test.js','hub/engine.js'])),false)
+  assert.equal(mayCompose('a','b',history(false,['tests/engine-exit.test.js'])),false)
+})
+
+test('a line that does not pass or a failure of the gate stops the record',()=>{
+  const lines=result=>[{line:'01:111',tests:[{title:'t',result}]}]
+  assert.deepEqual(refusals(lines('pass'),{failures:[]}),[])
+  assert.deepEqual(refusals(lines('fail'),{failures:[]}),['01:111: t: fail'])
+  assert.deepEqual(refusals(lines('pass'),{failures:[{check:'absent'}]}),['the gate: {"check":"absent"}'])
+})
+
+test('the committed exit.json passes every line and has no failure of the gate',()=>{
+  assert.ok(existsSync(EXITED),'the recorded run is not there yet')
+  const exit=JSON.parse(readFileSync(EXITED,'utf8'))
+  assert.equal(exit.lines.length,EXIT.length)
+  assert.deepEqual(refusals(exit.lines,exit.gate),[])
+  assert.deepEqual(exit.limits,LIMITS)
+})
+
+test('a list that cannot be computed is refused',()=>{
+  assert.throws(()=>computeStep('0'.repeat(40)))
+  assert.throws(()=>computeStep('HEAD'),/could not be computed/)
 })
 
 test('the coordinator starts without loading a step 2 file',()=>{
