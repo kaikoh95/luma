@@ -1,5 +1,6 @@
-// One call opens today's portal page in a real browser, signed in, on this machine only.
-// The page comes from the real portal server under its own host name, through the link.
+// One call opens today's desktop page or portal page in a real browser, signed in and linked
+// to a baseline coordinator, on this machine only. The portal page comes from the real portal
+// server under its own host name, through the link.
 import {execFileSync,fork} from 'node:child_process'
 import {mkdirSync,mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -7,6 +8,7 @@ import {basename,join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {setTimeout as delay} from 'node:timers/promises'
 import {chromium} from 'playwright'
+import {forkCoordinator} from './coordinator-process.js'
 import {profiles} from './profiles.js'
 
 const origin='https://luma.kaikoh.io'
@@ -14,10 +16,32 @@ const owner='owner@example.test'
 const READY_MS=15000,ANSWER_MS=5000,PAGE_MS=20000
 // How long a child gets to leave after it was asked, and again after SIGTERM.
 const LEAVE_MS=3000
+// How long one click on a note is given to show the editor. A slowed link needs seconds.
+const OPEN_MS=4000
 // A probe is the harness's own request: the portal process counts it apart.
 const SMALL='/robots.txt',LARGE='/inter.woff2',PAD=12000
-// One CPU measurement is the middle of this many, so one noisy loop decides nothing.
-const CPU_SAMPLES=3
+// One CPU measurement is the middle of this many short slowed runs, each set against the
+// unslowed runs on both sides of it, so a passing load on the machine cancels out.
+const CPU_PAIRS=12
+const now=()=>performance.timeOrigin+performance.now()
+// Page time of the first task after the next animation frame, and every state read the
+// page made, to the second frame after its response. Entries are only observed.
+function watchPage(){
+  window.baselinePainted=()=>new Promise(resolve=>requestAnimationFrame(()=>{
+    const channel=new MessageChannel()
+    channel.port1.onmessage=()=>resolve(performance.timeOrigin+performance.now())
+    channel.port2.postMessage(0)
+  }))
+  const reads=window.baselineReads=[]
+  new PerformanceObserver(list=>{
+    for(const entry of list.getEntries()){
+      const path=new URL(entry.name).pathname
+      if(path!=='/api/tasks' && path!=='/v1/state') continue
+      requestAnimationFrame(()=>window.baselinePainted().then(end=>reads.push({relay:path==='/api/tasks',
+        start:performance.timeOrigin+entry.startTime,response:performance.timeOrigin+entry.responseEnd,end})))
+    }
+  }).observe({type:'resource'})
+}
 // Calibration stops when the loop measures the expected factor this closely.
 const CPU_CLOSE=0.05,CPU_STEPS=3
 
@@ -79,23 +103,48 @@ async function child(file,args,track){
   return self
 }
 
+// The largest difference between two of the page's, the coordinator's and this process's
+// clock. Each is read several times and the reading with the shortest way round counts.
+async function clockError(page,coordinator){
+  async function off(read){
+    let best
+    for(let i=0;i<5;i++){
+      const before=now(),at=await read(),after=now()
+      if(!best || after-before<best.took) best={took:after-before,off:at-(before+after)/2}
+    }
+    return best.off
+  }
+  const inPage=await off(()=>page.evaluate(()=>performance.timeOrigin+performance.now()))
+  // The coordinator's clock shows in the mark of a state read of the harness's own.
+  const there=await off(async()=>{
+    await coordinator.marks()
+    const response=await fetch(coordinator.url+'/v1/state',{headers:{Authorization:'Bearer '+coordinator.token},
+      signal:AbortSignal.timeout(ANSWER_MS)})
+    await response.arrayBuffer()
+    const mark=(await coordinator.marks()).find(mark=>mark.kind==='state-start')
+    if(!mark) throw Error('the coordinator marked no state read')
+    return mark.at
+  })
+  return Math.max(Math.abs(inPage),Math.abs(there),Math.abs(inPage-there))
+}
+
 // The first argument is Contract B. seam is for this piece's own tests:
-// coordinator: false opens the page signed in and not linked, netLog: <file> makes the
+// coordinator: false opens the portal page signed in and not linked, netLog: <file> makes the
 // browser write its net log there, track(kind, value) hears of every process ('pid'),
 // folder ('dir') and fact ('fact', {name, value}) of the stage.
 export async function openStage({surface,profile='none',notes=[],store='small',model={times:[0]}}={},seam={}){
   if(surface!=='desktop-web' && surface!=='portal-web') throw Error('surface is desktop-web or portal-web')
   if(!Object.hasOwn(profiles,profile)) throw Error('no profile is called '+profile)
-  if(surface==='desktop-web'){
-    if(profile!=='none') throw Error('desktop-web takes only the profile none')
-    throw Error('not built yet')
-  }
-  if(seam.coordinator!==false) throw Error('the coordinator is not built yet')
+  const desktop=surface==='desktop-web'
+  if(desktop && profile!=='none') throw Error('desktop-web takes only the profile none')
+  const linked=desktop || seam.coordinator!==false
   const track=seam.track??(()=>{})
   const {viewport:[width,height],touch,cpuSlowdown,...numbers}=profiles[profile]
-  let dir,portal,link,browser,closing
+  let dir,portal,link,coordinator,browser,closing
   // The link bytes of the stage's own probes. They are no traffic of the page.
   const probed={bytesUp:0,bytesDown:0}
+  // What the desktop page asked of its coordinator, from the browser's network events.
+  const direct={requests:0,refused:0,signInReads:0,bytesUp:0,bytesDown:0},sizing=new Set
   const counts=async()=>{
     const [{page,peers,hosts,outgoing,listening},{opened,bytesUp,bytesDown,peers:accepted,targets,listening:front}]=
       await Promise.all([portal.ask('counts'),link.ask('counts')])
@@ -103,26 +152,46 @@ export async function openStage({surface,profile='none',notes=[],store='small',m
       bytesUp:bytesUp-probed.bytesUp,bytesDown:bytesDown-probed.bytesDown},
       connections:{portal:{peers,hosts,outgoing,listening},link:{peers:accepted,opened,targets,listening:front}}}
   }
+  const pageCounts=async()=>{
+    if(!desktop) return (await counts()).page
+    await Promise.all(sizing)
+    return {...direct}
+  }
+  const coordinatorCounts=async()=>{
+    const all=coordinator?await coordinator.counts():{relayRequests:0,relayRefused:0,transcriptWrites:0,stateWrites:0}
+    return {requests:all.relayRequests,refused:all.relayRefused,transcriptWrites:all.transcriptWrites,stateWrites:all.stateWrites}
+  }
   const report=async()=>track('fact',{name:'connections',value:(await counts()).connections})
   // Everything the stage started ends here, also after a failure half-way.
   const close=()=>closing??=(async()=>{
     if(portal && link) await report().catch(()=>{})
     await browser?.close().catch(()=>{})
+    await coordinator?.close()
     await Promise.all([link?.close(),portal?.close()])
     if(dir) rmSync(dir,{recursive:true,force:true})
   })()
   try{
     dir=mkdtempSync(join(tmpdir(),'luma-baseline-stage-'))
     track('dir',dir)
-    mkdirSync(join(dir,'portal'))
-    portal=await child('./portal-process.js',[join(dir,'portal')],track)
-    link=await child('./link-process.js',[String(portal.ready.httpsPort)],track)
-    // The full build, headless. Only the portal's name resolves, to the link, and
-    // only the certificate made for this run is accepted for it.
-    browser=await chromium.launch({channel:'chromium',headless:true,args:[
-      '--host-resolver-rules=MAP '+new URL(origin).host+' 127.0.0.1:'+link.ready.port+', MAP * ~NOTFOUND',
-      '--ignore-certificate-errors-spki-list='+portal.ready.spki,
-      ...(seam.netLog?['--log-net-log='+seam.netLog]:[])]})
+    let origins=['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']
+    if(!desktop){
+      mkdirSync(join(dir,'portal'))
+      portal=await child('./portal-process.js',[join(dir,'portal')],track)
+      link=await child('./link-process.js',[String(portal.ready.httpsPort)],track)
+      // Only the portal's name resolves, to the link, and only the certificate made
+      // for this run is accepted for it.
+      origins=['--host-resolver-rules=MAP '+new URL(origin).host+' 127.0.0.1:'+link.ready.port+', MAP * ~NOTFOUND',
+        '--ignore-certificate-errors-spki-list='+portal.ready.spki]
+    }
+    if(linked){
+      mkdirSync(join(dir,'coordinator'))
+      // The coordinator connects straight to the portal, never through the link.
+      coordinator=await forkCoordinator({dir:join(dir,'coordinator'),store,notes,model,
+        relay:desktop?null:{host:'::1',port:portal.ready.relayPort}})
+    }
+    // The full build, headless.
+    browser=await chromium.launch({channel:'chromium',headless:true,
+      args:[...origins,...(seam.netLog?['--log-net-log='+seam.netLog]:[])]})
     const system=await browser.newBrowserCDPSession()
     const {processInfo}=await system.send('SystemInfo.getProcessInfo')
     const browserPid=processInfo.find(info=>info.type==='browser').id
@@ -133,32 +202,63 @@ export async function openStage({surface,profile='none',notes=[],store='small',m
     track('fact',{name:'browser',value:{program:basename(
       execFileSync('ps',['-o','command=','-p',String(browserPid)],{encoding:'utf8',timeout:ANSWER_MS}).split(' --')[0].trim())}})
     const context=await browser.newContext({viewport:{width,height},hasTouch:touch})
-    // Page time of the first task after the next animation frame.
-    await context.addInitScript(()=>{
-      window.baselinePainted=()=>new Promise(resolve=>requestAnimationFrame(()=>{
-        const channel=new MessageChannel()
-        channel.port1.onmessage=()=>resolve(performance.timeOrigin+performance.now())
-        channel.port2.postMessage(0)
-      }))
-    })
+    await context.addInitScript(watchPage)
+    if(desktop){
+      context.on('response',response=>{if(response.status()===429) direct.refused++})
+      context.on('requestfinished',request=>{
+        direct.requests++
+        const sized=request.sizes().then(size=>{
+          direct.bytesUp+=size.requestHeadersSize+size.requestBodySize
+          direct.bytesDown+=size.responseHeadersSize+size.responseBodySize
+        },()=>{}).finally(()=>sizing.delete(sized))
+        sizing.add(sized)
+      })
+    }
     const page=await context.newPage()
     page.setDefaultTimeout(PAGE_MS)
-    // Sign in as the page would after Google's answer: the page's own challenge,
-    // then the made-up owner's token, both through the page's own requests.
-    await page.goto(origin+'/workspace')
-    await page.waitForSelector('#signin:not([hidden])')
-    const nonce=await page.evaluate(async()=>(await (await fetch('/api/session')).json()).nonce)
-    const {credential}=await portal.ask('credential',{nonce})
-    const status=await page.evaluate(async credential=>(await fetch('/api/session',{method:'POST',
-      headers:{'Content-Type':'application/json'},body:JSON.stringify({credential})})).status,credential)
-    if(status!==200) throw Error('the portal answered the sign-in with '+status)
-    await page.goto(origin+'/workspace')
-    await page.waitForSelector('#connect:not([hidden])')
-    await page.waitForFunction(owner=>document.getElementById('account-name').textContent===owner,owner)
-    await report()
+    if(desktop){
+      await page.goto(coordinator.url+'/#token='+coordinator.token)
+      await page.waitForSelector('#target svg')
+    }else{
+      // Sign in as the page would after Google's answer: the page's own challenge,
+      // then the made-up owner's token, both through the page's own requests.
+      await page.goto(origin+'/workspace')
+      await page.waitForSelector('#signin:not([hidden])')
+      const nonce=await page.evaluate(async()=>(await (await fetch('/api/session')).json()).nonce)
+      const {credential}=await portal.ask('credential',{nonce})
+      const status=await page.evaluate(async credential=>(await fetch('/api/session',{method:'POST',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify({credential})})).status,credential)
+      if(status!==200) throw Error('the portal answered the sign-in with '+status)
+      await page.goto(origin+'/workspace')
+      await page.waitForSelector('#connect:not([hidden])')
+      await page.waitForFunction(owner=>document.getElementById('account-name').textContent===owner,owner)
+      // The product's own way: the page's ticket, set-up and invitation on the
+      // coordinator, and the link pasted into the page's form. No browser key.
+      if(linked){
+        await page.click('#issue')
+        await page.waitForFunction(()=>document.getElementById('ticket').value)
+        const invitation=await coordinator.invite(await page.inputValue('#ticket'),{share:true})
+        await page.uncheck('#link-private')
+        await page.fill('#link',invitation)
+        await page.click('#join button')
+        await page.waitForSelector('#target option',{state:'attached'})
+      }
+      await report()
+    }
+    const clockErrorMs=coordinator?await clockError(page,coordinator):0
 
+    // What the coordinator marked, kept for marks() and, for its state reads, for polls().
+    const marked=[],stateReads=[]
+    async function pull(){
+      for(const mark of await coordinator.marks()){
+        marked.push(mark)
+        if(mark.kind==='state-start') stateReads.push(mark.at)
+      }
+    }
+    let control=null,checkControl=async()=>null
+    if(!desktop){
     // Slowing starts here, so page loading is in no number.
-    const control={rttMs:{expected:numbers.rttMs,before:null,after:null},downKbps:{expected:numbers.downKbps,before:null,after:null},
+    control={rttMs:{expected:numbers.rttMs,before:null,after:null},downKbps:{expected:numbers.downKbps,before:null,after:null},
       upKbps:{expected:numbers.upKbps,before:null,after:null},cpu:{expected:cpuSlowdown,asked:null,before:null,after:null}}
     await link.ask('set',{profile:seam.link??numbers})
     const cdp=await context.newCDPSession(page)
@@ -194,12 +294,14 @@ export async function openStage({surface,profile='none',notes=[],store='small',m
       }
       throw Error('no probe of '+path+' found a warm connection')
     }
-    // The link never releases early, and a busy machine only adds time. So of
-    // several probes the quickest is the one that shows the link.
+    // The link never releases early, and a busy machine only adds time. So of several
+    // probes the quickest time shows the link. A probe's own size is the least seen
+    // each way: anything above it is other traffic of the page, such as a state read.
     async function probes(count,path,pad){
       const all=[]
       for(let i=0;i<count;i++) all.push(await probe(path,pad))
-      return all.reduce((least,one)=>one.ms<least.ms?one:least)
+      const least=key=>Math.min(...all.map(one=>one[key]))
+      return {ms:least('ms'),bytesUp:least('bytesUp'),bytesDown:least('bytesDown')}
     }
     // From measured times and counted bytes alone. No expected number goes in,
     // except that a rate with no cap expected is not measured.
@@ -217,35 +319,38 @@ export async function openStage({surface,profile='none',notes=[],store='small',m
       }
       return {result,behind}
     }
-    // Blocks of a fixed busy loop per millisecond, after a warm-up.
-    const speed=ms=>page.evaluate(ms=>{
+    // Blocks of a fixed busy loop per millisecond. The loop stays in the page, compiled.
+    const loop=await page.evaluateHandle(()=>{
       const block=()=>{
         let x=1
-        for(let i=0;i<20000;i++) x=(x*31+i)%1000003
+        for(let i=0;i<2000;i++) x=(x*31+i)%1000003
         return x
       }
-      for(const end=performance.now()+60;performance.now()<end;) block()
-      const start=performance.now()
-      let blocks=0
-      while(performance.now()-start<ms){
-        block()
-        blocks++
+      return ms=>{
+        const start=performance.now()
+        let blocks=0,at=start
+        while((at=performance.now())-start<ms){
+          block()
+          blocks++
+        }
+        return blocks/(at-start)
       }
-      return blocks/(performance.now()-start)
-    },ms)
-    // The loop unslowed, slowed and unslowed again. The slowed rate is put back at the end.
+    })
+    const speed=ms=>loop.evaluate((loop,ms)=>loop(ms),ms)
+    // Slowed and unslowed runs in turn. The slowed rate is put back at the end.
     async function factor(asked){
-      const all=[]
-      for(let i=0;i<CPU_SAMPLES;i++){
-        await rate(1)
-        const first=await speed(250)
+      const fast=[],slow=[]
+      await rate(1)
+      await speed(300)
+      for(let i=0;i<CPU_PAIRS;i++){
+        fast.push(await speed(50))
         await rate(asked)
-        const slow=await speed(500)
+        slow.push(await speed(100))
         await rate(1)
-        const second=await speed(250)
-        all.push((first+second)/2/slow)
       }
+      fast.push(await speed(50))
       await rate(asked)
+      const all=slow.map((slowed,i)=>(fast[i]+fast[i+1])/2/slowed)
       return {asked,measured:middle(all),samples:all}
     }
     // The profile's number is what the page must measure, not what the browser is asked for.
@@ -269,26 +374,80 @@ export async function openStage({surface,profile='none',notes=[],store='small',m
     }
     await measure('before',cpuSlowdown>1?await calibrate():null)
 
-    let last={requests:0,refused:0,signInReads:0,bytesUp:0,bytesDown:0}
-    return {
+    checkControl=async()=>{
+      await measure('after')
+      return control
+    }
+    }
+    // The first call of traffic() counts from the start.
+    let lastPage={requests:0,refused:0,signInReads:0,bytesUp:0,bytesDown:0}
+    let lastCoordinator={requests:0,refused:0,transcriptWrites:0,stateWrites:0}
+    const since=(next,before)=>Object.fromEntries(Object.keys(next).map(key=>[key,next[key]-before[key]]))
+    const stage={
       page,
       browserInfo:{name:'chromium',version:browser.version(),headless:true},
       // What served the portal page: the portal server with the made-up Google-shaped sign-in.
-      standIn:'google-sign-in',
-      // Since the last call. The coordinator's part stays at zero until there is one.
+      standIn:desktop?null:'google-sign-in',
       async traffic(){
-        const {page:now}=await counts(),before=last
-        last=now
-        return {page:Object.fromEntries(Object.keys(now).map(key=>[key,now[key]-before[key]])),
-          coordinator:{requests:0,refused:0,transcriptWrites:0,stateWrites:0}}
+        const [nextPage,nextCoordinator]=await Promise.all([pageCounts(),coordinatorCounts()])
+        const result={page:since(nextPage,lastPage),coordinator:since(nextCoordinator,lastCoordinator)}
+        lastPage=nextPage
+        lastCoordinator=nextCoordinator
+        return result
       },
       control,
       // Measures again at the rate openStage settled on. It never calibrates again.
-      async checkControl(){
-        await measure('after')
-        return control
-      },
+      checkControl,
+      clockErrorMs,
       close
+    }
+    if(!coordinator) return stage
+    await pull()
+    marked.length=stateReads.length=0
+    await page.evaluate(()=>window.baselineReads.length=0)
+    return {...stage,
+      async openChat(){
+        const fresh=page.locator('#new-chat,[data-do=new]').filter({visible:true})
+        if(!await fresh.count()) await page.locator(desktop?'header [data-do=sidebar]':'#sidebar-toggle').click()
+        await fresh.first().click()
+        await page.locator(desktop?'#input':'#text').focus()
+      },
+      async openNote(i){
+        const {id}=(await coordinator.sizes()).notes[i]
+        const note=page.locator('[data-do=edit-note][data-id="'+id+'"]').filter({visible:true})
+        if(!await note.count()){
+          const notes=page.locator(desktop?'[data-do=notes]':'[data-nav=organizer]').filter({visible:true})
+          if(!await notes.count()) await page.locator(desktop?'header [data-do=sidebar]':'#sidebar-toggle').click()
+          await notes.first().click()
+        }
+        // The page drops a click while it is still reading the list, so the note is
+        // clicked again for as long as it shows and no editor has come.
+        const editor=page.locator('.ne-rich,.ne-draft').filter({visible:true}).first()
+        await note.first().waitFor()
+        for(const end=Date.now()+PAGE_MS;Date.now()<end;){
+          if(await note.first().isVisible()) await note.first().click()
+          if(await editor.waitFor({timeout:OPEN_MS}).then(()=>true,()=>false)) break
+        }
+        await editor.focus()
+      },
+      noteText:i=>coordinator.noteText(i),
+      async marks(){
+        await pull()
+        return marked.splice(0)
+      },
+      usage:turnId=>coordinator.usage(turnId),
+      sizes:()=>coordinator.sizes(),
+      refuseNextSave:()=>coordinator.refuseNextSave(),
+      // A state read is a request of the desktop page for the state, or on the portal a
+      // relay request whose interval holds a state read of the coordinator.
+      async polls(){
+        const reads=await page.evaluate(()=>window.baselineReads.splice(0))
+        await pull()
+        const found=reads.filter(read=>!read.relay || stateReads.some(at=>at>=read.start && at<=read.response))
+        const oldest=Math.min(...reads.map(read=>read.response))
+        while(stateReads.length && stateReads[0]<oldest) stateReads.shift()
+        return found.map(({start,end})=>({start,end}))
+      }
     }
   }catch(error){
     await close()

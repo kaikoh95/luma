@@ -12,6 +12,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
 import {profiles} from './baseline/profiles.js'
+import {answerText} from './baseline/scripted-provider.js'
 
 // One limit over all cases, so a run that hangs still ends and says where.
 const LIMIT_MS=10*60*1000
@@ -47,6 +48,13 @@ async function shut(stage){
   open.delete(stage)
   await stage.close()
 }
+
+// The process IDs of this run's own children that are still there, but for ps itself.
+const children=()=>new Promise((resolve,reject)=>{
+  const list=execFile('ps',['-A','-o','pid=,ppid='],{timeout:5000},(error,stdout)=>error?reject(error):
+    resolve(stdout.trim().split('\n').map(row=>row.trim().split(/\s+/).map(Number))
+      .filter(([pid,parent])=>parent===process.pid && pid!==list.pid).map(([pid])=>pid)))
+})
 
 // Contract B's ranges: the round trip by 10 percent or 10 ms, a rate by 10 percent,
 // the CPU factor by 15 percent.
@@ -160,6 +168,119 @@ const cases={
     }
   },
 
+  // The page links to the coordinator through the relay and the coordinator's own polling.
+  async linked(){
+    const {seen,track}=tracker(),text='# Field notes\n\nA heron stood in the shallows.'
+    let stage
+    try{
+      stage=await stageOf({surface:'portal-web',notes:[{text}]},{track})
+      const {page}=stage
+      assert.equal(await page.locator('#connect').isVisible(),false)
+      assert.ok(await page.locator('#target option').count()>0)
+      assert.ok(Number.isFinite(stage.clockErrorMs) && stage.clockErrorMs<50,'the clocks differ by '+stage.clockErrorMs+' ms')
+      console.log('  clockErrorMs '+stage.clockErrorMs.toFixed(2))
+      assert.equal((await stage.sizes()).notes[0].characters,text.length)
+      assert.equal(await stage.noteText(0),text)
+      await stage.traffic()
+      await stage.openNote(0)
+      assert.equal(await page.evaluate(()=>document.activeElement?.isContentEditable || document.activeElement?.tagName==='TEXTAREA'),true,'the editor has no focus')
+      await page.keyboard.type(' again')
+      for(let waited=0;(await stage.noteText(0))===text && waited<15000;waited+=250) await delay(250)
+      assert.match(await stage.noteText(0),/again/,'the typing did not reach the coordinator')
+      const traffic=await stage.traffic()
+      assert.ok(traffic.coordinator.requests>0 && traffic.coordinator.stateWrites>0,JSON.stringify(traffic))
+      assert.equal(traffic.coordinator.refused,0)
+      assert.ok(traffic.page.requests>0 && traffic.page.bytesUp>0 && traffic.page.bytesDown>0,JSON.stringify(traffic))
+      if(evidence) await page.screenshot({path:join(evidence,'portal-note.png')})
+      await shut(stage)
+      stage=null
+      const {portal}=seen.facts.findLast(fact=>fact.name==='connections').value
+      assert.deepEqual(portal.peers,{page:['127.0.0.1'],relay:['::1']})
+      assert.deepEqual(portal.hosts,{page:['luma.kaikoh.io'],relay:['luma.kaikoh.io']})
+      assert.deepEqual(portal.outgoing,[])
+      await gone(seen)
+    }finally{
+      if(stage) await shut(stage)
+    }
+  },
+
+  // A message gets the scripted answer on both surfaces. Marks and traffic hold no planted word.
+  async answer(){
+    for(const surface of ['desktop-web','portal-web']){
+      const {seen,track}=tracker(),planted='quokkaplanted'
+      let stage
+      try{
+        stage=await stageOf({surface,notes:[{text:'A note about '+planted}]},{track})
+        const {page}=stage,composer=surface==='desktop-web'?'#input':'#text'
+        if(surface==='desktop-web'){
+          assert.equal(stage.control,null)
+          assert.equal(stage.standIn,null)
+          assert.equal(await stage.checkControl(),null)
+        }
+        await stage.openChat()
+        assert.equal(await page.evaluate(()=>'#'+document.activeElement?.id),composer)
+        await stage.marks()
+        await stage.polls()
+        await stage.traffic()
+        await page.keyboard.type('Say hello to the '+planted)
+        await page.keyboard.press('Enter')
+        await page.getByText(answerText).first().waitFor()
+        await delay(2500)
+        // The reference route: the desktop page's own turn carries the Luma flag.
+        if(surface==='desktop-web') assert.equal(await page.evaluate(async()=>(await (await fetch('/v1/state',
+          {headers:{Authorization:'Bearer '+sessionStorage.getItem('luma')}})).json()).chatSessions[0]?.luma),true)
+        const usage=await stage.usage()
+        assert.ok(usage.calls>=1,JSON.stringify(usage))
+        const marks=await stage.marks(),kinds=new Set(marks.map(mark=>mark.kind))
+        for(const kind of ['ask','model-start','model-end','turn-stored','state-start','state-end']) assert.ok(kinds.has(kind),surface+' has no mark '+kind)
+        const polls=await stage.polls()
+        assert.ok(polls.length>0,surface+' saw no state read')
+        assert.ok(polls.every(poll=>poll.end>poll.start),JSON.stringify(polls))
+        const traffic=await stage.traffic()
+        assert.ok(traffic.page.requests>0 && traffic.page.bytesUp>0 && traffic.page.bytesDown>0,JSON.stringify(traffic))
+        assert.equal(traffic.page.refused,0)
+        assert.ok(traffic.coordinator.stateWrites>0,JSON.stringify(traffic))
+        if(surface==='desktop-web') assert.equal(traffic.page.signInReads,0)
+        for(const [what,value] of [['marks',marks],['traffic',traffic],['polls',polls],['facts',seen.facts]])
+          assert.ok(!JSON.stringify(value).includes(planted),what+' holds the planted word')
+        console.log('  '+surface+': '+polls.length+' state reads, clockErrorMs '+stage.clockErrorMs.toFixed(2)+', traffic '+JSON.stringify(traffic))
+        if(evidence) await page.screenshot({path:join(evidence,surface+'-answer.png')})
+        await shut(stage)
+        stage=null
+        await gone(seen)
+        assert.deepEqual(await children(),[],'a child process outlived close')
+      }finally{
+        if(stage) await shut(stage)
+      }
+    }
+    await assert.rejects(stageOf({surface:'desktop-web',profile:'constrained'}),/only the profile none/)
+  },
+
+  // One note after another and then a new chat, on the desktop page, the portal page and the phone.
+  async moving(){
+    const notes=[{text:'# First\n\nalpha words'},{text:'# Second\n\nbravo words'}]
+    for(const [surface,profile] of [['desktop-web','none'],['portal-web','none'],['portal-web','slow-mobile']]){
+      let stage
+      try{
+        stage=await stageOf({surface,profile,notes},{})
+        const {page}=stage,editor=page.locator('.ne-rich,.ne-draft').filter({visible:true}).first()
+        for(const [i,word] of [[0,'alpha'],[1,'bravo'],[0,'alpha']]){
+          await stage.openNote(i)
+          assert.match(await editor.evaluate(e=>e.value??e.textContent),new RegExp(word),surface+' '+profile+' note '+i)
+          assert.equal(await editor.evaluate(e=>e.contains(document.activeElement)),true,surface+' '+profile+' focus')
+        }
+        await stage.openChat()
+        const composer=surface==='desktop-web'?'#input':'#text'
+        assert.equal(await page.evaluate(()=>'#'+document.activeElement?.id),composer)
+        assert.equal(await page.locator(composer).inputValue(),'')
+        if(evidence) await page.screenshot({path:join(evidence,surface+'-'+profile+'-chat.png')})
+        console.log('  '+surface+' '+profile+': two notes and a new chat')
+      }finally{
+        if(stage) await shut(stage)
+      }
+    }
+  },
+
   // Measured controls are in range for each profile, and openStage throws when one is not.
   async controls(){
     const record={}
@@ -167,7 +288,7 @@ const cases={
       const {seen,track}=tracker(),expected=expectedOf(profiles[name])
       let stage
       try{
-        stage=await stageOf({surface:'portal-web',profile:name},{coordinator:false,track})
+        stage=await stageOf({surface:'portal-web',profile:name},{track})
         const {page,control}=stage
         const check=when=>{
           assert.deepEqual(Object.keys(control),['rttMs','downKbps','upKbps','cpu'])
@@ -212,7 +333,7 @@ const cases={
       const {seen,track}=tracker()
       let stage,error
       try{
-        stage=await stageOf({surface:'portal-web',profile:name},{coordinator:false,track,...seam})
+        stage=await stageOf({surface:'portal-web',profile:name},{track,...seam})
       }catch(thrown){
         error=thrown
       }
@@ -358,17 +479,45 @@ const cases={
     }
   },
 
+  // The desktop page reaches its coordinator at 127.0.0.1 and nothing else.
+  async 'loopback-desktop'(){
+    const {seen,track}=tracker()
+    const folder=mkdtempSync(join(tmpdir(),'luma-baseline-net-log-')),file=join(folder,'net-log.json')
+    let stage
+    try{
+      stage=await stageOf({surface:'desktop-web'},{track,netLog:file})
+      const at=new URL(stage.page.url()).host
+      await delay(2000)
+      await shut(stage)
+      stage=null
+      await gone(seen)
+      const log=JSON.parse(readFileSync(file,'utf8')),types=log.constants.logEventTypes
+      const of=name=>log.events.filter(event=>event.type===types[name])
+      const attempts=of('TCP_CONNECT_ATTEMPT').filter(event=>event.params?.address!==undefined)
+      assert.ok(attempts.length>0)
+      assert.equal(attempts.filter(event=>event.params.address!==at).length,0,'a connection did not go to the coordinator')
+      for(const name of ['DNS_TRANSACTION','HOST_RESOLVER_SYSTEM_TASK','HOST_RESOLVER_DNS_TASK','UDP_BYTES_SENT','UDP_BYTES_RECEIVED']){
+        assert.ok(Object.hasOwn(types,name),name)
+        assert.equal(of(name).length,0,name)
+      }
+      console.log('  desktop net log: '+attempts.length+' connection attempts, all to the coordinator')
+    }finally{
+      if(stage) await shut(stage)
+      rmSync(folder,{recursive:true,force:true})
+    }
+  },
+
   // close ends its child processes by their own IDs and removes the folders, also after a failure.
   async close(){
     const options={surface:'portal-web'}
     const left=seen=>{
       assert.ok(seen.pids.length>=3,'the stage tracked '+seen.pids.length+' processes')
       assert.equal(seen.dirs.length,1)
-      return gone(seen)
+      return gone(seen).then(async()=>assert.deepEqual(await children(),[],'a child process outlived close'))
     }
     {
       const {seen,track}=tracker()
-      const stage=await stageOf(options,{coordinator:false,track})
+      const stage=await stageOf(options,{track})
       assert.deepEqual(seen.pids.filter(alive),seen.pids)
       assert.equal(existsSync(seen.dirs[0]),true)
       await shut(stage)
@@ -382,7 +531,7 @@ const cases={
       const failing=async()=>{
         let stage
         try{
-          stage=await stageOf(options,{coordinator:false,track})
+          stage=await stageOf(options,{track})
           throw Error('planted failure')
         }finally{
           if(stage) await shut(stage)
@@ -394,15 +543,15 @@ const cases={
     {
       // openStage itself throws half-way, with everything already started.
       const {seen,track}=tracker()
-      await assert.rejects(stageOf({...options,profile:'constrained'},{coordinator:false,track,link:{rttMs:300,downKbps:400,upKbps:400}}),
+      await assert.rejects(stageOf({...options,profile:'constrained'},{track,link:{rttMs:300,downKbps:400,upKbps:400}}),
         /control rttMs is out of range/)
       await left(seen)
     }
     {
       // A child that cannot answer the close message is stopped by its own process ID.
-      // The stage starts the portal, then the link, then the browser.
+      // The stage starts the portal first, then the link.
       const {seen,track}=tracker()
-      const stage=await stageOf(options,{coordinator:false,track})
+      const stage=await stageOf(options,{track})
       process.kill(seen.pids[1],'SIGSTOP')
       const start=performance.now()
       await shut(stage)
@@ -450,7 +599,9 @@ const cases={
   }
 }
 
-const words=process.argv.slice(2)
+// Taken out of the arguments: a process that loads the product with two or more of them
+// ends without a word (hub/beam-host.js:33-35).
+const words=process.argv.splice(2)
 const chosen=Object.keys(cases).filter(name=>!words.length || words.some(word=>name.includes(word)))
 if(!chosen.length){
   console.log('no case matches '+words.join(' '))
