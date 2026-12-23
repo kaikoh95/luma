@@ -308,13 +308,12 @@ const activityRow={connection:'conn_a',action:'notes.save',target:'note-1',state
 const usageRow={requester:ref('conn_a'),run:'run_1',call:'call_1',kind:'turn',input:5,cacheRead:0,output:3,reasoning:0,
   source:'provider',price:'unpriced'}
 
-// Keeps what the functions of activity wrote and answers view.activity() of Contract J over it.
-function shelf(){
-  const rows=[]
-  return {view:{activity:()=>structuredClone(rows)},put(made,at,run){
-    assert.ok(made.entries.length,JSON.stringify(made))
-    for(const {kind,row} of made.entries) rows.push({seq:rows.length+1,at,kind,run:run??null,row:structuredClone(row)})
-  }}
+// Appends what a function of activity answered to the real journal, at a time of the test's choosing.
+const keep=async(w,made,at,run)=>{
+  assert.ok(made.entries.length,JSON.stringify(made))
+  w.time.now=at
+  await w.write(made.entries.map(e=>({epoch:1,workspace:'ws-1',account,requester:ownerRef,run:run??null,step:null,
+    operation:null,...e})))
 }
 
 test('a row with any other field is refused', async()=>{
@@ -333,6 +332,7 @@ test('a row with any other field is refused', async()=>{
     const {receipt,...short}=activityRow
     wrong(fn,short,'row.receipt')
     assert.deepEqual(activity[fn](activityRow).entries,[{type:'activity',kind:fn,row:activityRow}])
+    await keep(w,activity[fn](activityRow),w.time.now)
   }
   wrong('usage',{...usageRow,text:'x'},'row.text')
   wrong('usage',{...usageRow,kind:'other'},'row.kind')
@@ -361,24 +361,24 @@ test('a refusal writes one row with its route, and the server log takes a code a
 
 const ownerRequester={kind:'coordinator',id:'m-0',account:{id:account,standing:'owner'},origin:'none'}
 
-test('effect rows stay 90 days and read rows are rolled up', ()=>{
-  const time={now:200*day}, kept=shelf()
-  const activity=createActivity({clock:{now:()=>time.now},secret:Buffer.alloc(32,7)})
-  const start=time.now
-  kept.put(activity.effect(activityRow),start)
-  kept.put(activity.effect(activityRow),start+1)
+test('effect rows stay 90 days and read rows are rolled up', async()=>{
+  const w=world(), {time}=w
+  const activity=createActivity({clock:w.clock,secret:Buffer.alloc(32,7)})
+  const start=200*day
+  await keep(w,activity.effect(activityRow),start)
+  await keep(w,activity.effect(activityRow),start+1)
   const read={...activityRow,action:'notes.read',receipt:'none'}
-  kept.put(activity.read(read),start)
-  kept.put(activity.read({...read,target:'note-2',count:2}),start+59999)
-  kept.put(activity.read(read),start+60000)
-  kept.put(activity.read({...read,connection:'conn_b'}),start+60000)
-  for(const at of [start,start+hour]) kept.put(activity.refused(kept.view,{code:'paused',connection:'none',door:'local'}),at)
-  kept.put(activity.refused(kept.view,{code:'paused',connection:'none',door:'local'}),start+day)
-  kept.put(activity.refused(kept.view,{code:'paused',connection:'conn_a',door:'local'}),start)
-  kept.put(activity.refused(kept.view,{code:'paused',connection:'conn_a',door:'local'}),start)
-  kept.put(activity.usage(usageRow),start)
+  await keep(w,activity.read(read),start)
+  await keep(w,activity.read({...read,target:'note-2',count:2}),start+59999)
+  await keep(w,activity.read(read),start+60000)
+  await keep(w,activity.read({...read,connection:'conn_b'}),start+60000)
+  for(const at of [start,start+hour]) await keep(w,activity.refused(w.journal.view,{code:'paused',connection:'none',door:'local'}),at)
+  await keep(w,activity.refused(w.journal.view,{code:'paused',connection:'none',door:'local'}),start+day)
+  await keep(w,activity.refused(w.journal.view,{code:'paused',connection:'conn_a',door:'local'}),start)
+  await keep(w,activity.refused(w.journal.view,{code:'paused',connection:'conn_a',door:'local'}),start)
+  await keep(w,activity.usage(usageRow),start)
   time.now=start+day
-  const seen=()=>activity.list(kept.view,ownerRequester)
+  const seen=()=>activity.list(w.journal.view,ownerRequester)
   assert.deepEqual(seen().map(row=>[row.seq,row.connection,row.action,row.target,row.count]),[
     [1,'conn_a','notes.save','note-1',1],[2,'conn_a','notes.save','note-1',1],
     [4,'conn_a','notes.read','note-2',3],[5,'conn_a','notes.read','note-1',1],[6,'conn_b','notes.read','note-1',1],
@@ -386,27 +386,27 @@ test('effect rows stay 90 days and read rows are rolled up', ()=>{
     [10,'conn_a','none','none',1],[11,'conn_a','none','none',1]])
   assert.deepEqual(seen()[0],{seq:1,at:start,...activityRow})
   // A simulated 90 days of reads drop no effect row, and only age does.
-  for(let n=0;n<500;n++) kept.put(activity.read(read),start+day+n*1000)
+  for(let n=0;n<500;n++) await keep(w,activity.read(read),start+day+n*1000)
   time.now=start+caps.activityDays*day
   assert.deepEqual(seen().slice(0,2).map(row=>row.seq),[1,2])
   time.now+=2
   assert.equal(seen().some(row=>row.action==='notes.save'),false)
   // The owner alone, on an owner surface.
-  assert.ok(activity.list(kept.view,{...ownerRequester,kind:'web'}).length)
+  assert.ok(activity.list(w.journal.view,{...ownerRequester,kind:'web'}).length)
   for(const other of [{kind:'connection',origin:{connection:'conn_a',grant:1}},{kind:'run'},{kind:'device'},
     {account:{id:account,standing:'member'}},{origin:{connection:'conn_a',grant:1}}])
-    assert.deepEqual(activity.list(kept.view,{...ownerRequester,...other}),[])
+    assert.deepEqual(activity.list(w.journal.view,{...ownerRequester,...other}),[])
 })
 
-test("each attempt counts once in the run's total", ()=>{
-  const {clock}=world(), kept=shelf()
+test("each attempt counts once in the run's total", async()=>{
+  const w=world(), {clock}=w
   const activity=createActivity({clock,secret:Buffer.alloc(32,7)})
-  kept.put(activity.usage(usageRow),clock.now(),'run_1')
-  kept.put(activity.usage({...usageRow,call:'call_2',kind:'retry',input:7}),clock.now(),'run_1')
+  await keep(w,activity.usage(usageRow),clock.now(),'run_1')
+  await keep(w,activity.usage({...usageRow,call:'call_2',kind:'retry',input:7}),clock.now(),'run_1')
   // call_1 written again, as after a reconcile: the newest stands.
-  kept.put(activity.usage({...usageRow,input:9}),clock.now(),'run_1')
+  await keep(w,activity.usage({...usageRow,input:9}),clock.now(),'run_1')
   // The total as Contract L reads it from view.activity().
-  const calls=new Map(kept.view.activity().filter(e=>e.kind==='usage' && e.run==='run_1').map(e=>[e.row.call,e.row]))
+  const calls=new Map(w.journal.view.activity().filter(e=>e.kind==='usage' && e.run==='run_1').map(e=>[e.row.call,e.row]))
   assert.equal([...calls.values()].reduce((total,row)=>total+row.input,0),16)
-  assert.deepEqual(activity.list(kept.view,ownerRequester),[])
+  assert.deepEqual(activity.list(w.journal.view,ownerRequester),[])
 })
