@@ -1729,16 +1729,108 @@ test('a turn that a reconcile left blocked takes its run place back, by any hand
   }
 })
 
-test('the continue of a turn that ended on a blocked dispatch takes that dispatch up again',async()=>{
-  for(const [state,taken] of [['blocked',true],['done',false]]){
-    const {w,c,r,move}=await turnUse()
-    const seeded=w.view.run(c.run).operation
-    await move('blocked','machine_offline')
-    const at={...head(c,r),operation:seeded,step:0}
-    const end=state==='blocked'?{to:'blocked',reason:'machine_offline'}:{to:'done',reason:null}
-    await write(w,[{type:'state',...at,of:0,from:'running',...end},{type:'state',...at,of:'run',from:'running',...end}])
-    const next=await check(w,resumed(w,seeded))
-    assert.equal(next.ok,true,state+JSON.stringify(next))
-    assert.deepEqual(reserved(next).map(e=>[e.dispatches,e.operation]),taken?[[1,r.operation]]:[],state)
+// A turn that used tasks.run, saw it blocked, and then came to the given state of its own.
+async function turnOnDispatch(own,reason,{settled=false,pause=false}={}){
+  const t=await turnUse(), {w,c,r}=t
+  const turn=w.view.run(c.run).operation
+  await t.move('blocked','machine_offline')
+  if(settled) await write(w,[{type:'limit.settled',...head(c,r),reservation:r.reservation,used:null,bound:true}])
+  const at={...head(c,r),operation:turn,step:0}
+  const move=(of,to,why)=>({type:'state',...at,of,from:'running',to,reason:why})
+  await write(w,[move(0,own,reason),move('run',own==='done'?'blocked':own,own==='done'?'machine_offline':reason),
+    ...pause?[{type:'paused',...at,by:ref(OWNER)}]:[]])
+  return {...t,turn,next:(operation=turn)=>check(w,resumed(w,operation))}
+}
+const taken=r=>reserved(r).map(e=>[e.runs,e.dispatches,e.operation])
+
+test('a turn that has ended takes its blocked dispatch up again',async()=>{
+  for(const [own,reason] of [['done',null],['blocked','machine_offline'],['unavailable','machine_offline']]){
+    const t=await turnOnDispatch(own,reason)
+    for(const named of [t.turn,t.r.operation])
+      assert.deepEqual(taken(await t.next(named)).map(e=>e.slice(1)),[[1,t.r.operation]],own+' '+named)
   }
+})
+
+test('a turn that was paused in the middle goes on, and no dispatch is reserved',async()=>{
+  for(const settled of [false,true]){
+    const t=await turnOnDispatch('blocked',null,{settled,pause:true})
+    for(const named of [t.turn,t.r.operation]){
+      const next=await t.next(named)
+      assert.equal(next.ok,true,JSON.stringify(next))
+      assert.deepEqual(taken(next),settled?[[1,0,t.turn]]:[],settled+' '+named)
+    }
+  }
+})
+
+test('a dispatch that a later step replaced is not taken up, and the later one is',async()=>{
+  const w=world(), seeded=await seedRun(w)
+  const use=async index=>{
+    const c=stepCall(w,seeded,{...task(),origin:['step',seeded.run,index,'none',index-1]}), r=await check(w,c)
+    assert.equal(r.ok,true,JSON.stringify(r))
+    await write(w,[...r.entries.map(e=>({...head(c,r),step:index,...e})),stepOpened(c,r,c.action,index),
+      {type:'state',...head(c,r),of:index,from:'running',to:'blocked',reason:'machine_offline'}],r.changes)
+    return {c,r}
+  }
+  const first=await use(1), second=await use(2)
+  assert.notEqual(second.r.operation,first.r.operation)
+  const at={...head(first.c,first.r),operation:seeded.operation,step:0}
+  await write(w,[{type:'state',...at,of:0,from:'running',to:'done',reason:null},
+    {type:'state',...at,of:'run',from:'running',to:'blocked',reason:'machine_offline'}])
+  for(const named of [seeded.operation,first.r.operation,second.r.operation])
+    assert.deepEqual(taken(await check(w,resumed(w,named))).map(e=>e.slice(1)),[[1,second.r.operation]],named)
+})
+
+test('the reader of a workflow\'s step is its target machine',async()=>{
+  const w=world(), flow=await seedRun(w,{action:'automations.run',input:{automation:'auto_1',revision:1},kind:'workflow'})
+  const c=stepCall(w,flow,task()), r=await check(w,c)
+  assert.equal(r.ok,true,JSON.stringify(r))
+  assert.deepEqual(r.readers,[MACHINE])
+})
+
+test('a step whose operation the journal does not hold is replaced by none',async()=>{
+  const w=world(), seeded=await seedRun(w)
+  const at={...head({requester:seeded.requester,run:seeded.run,operation:seeded.operation},
+    {admission:seeded.admission,operation:seeded.operation})}
+  await write(w,[{type:'step.opened',...at,operation:'op_never_reserved',index:1,action:'notes.read',title:'Read',
+    required:false,machine:'none',provider:'none',inputRevision:null}])
+  const next=await check(w,resumed(w,seeded.operation))
+  assert.equal(next.ok,true,JSON.stringify(next))
+})
+
+// A machine run and the tasks that its agent dispatched over the bridge, each ending blocked.
+async function machineRun(requester,goals){
+  const w=world(), c=call(w,{requester,...task()}), r=await admit(w,c)
+  const run={run:c.run,requester}, made=[]
+  for(const [at,goal] of goals.entries()){
+    const index=at+1, key=KEY2.slice(0,-1)+index
+    const b=bridge(w,run,{...task({input:{...task().input,goal}}),origin:['bridge',c.run,'op_launch',key],key})
+    const got=await check(w,b)
+    assert.equal(got.ok,true,JSON.stringify(got))
+    await write(w,[...got.entries.map(e=>({...head(b,got),step:index,...e})),stepOpened(b,got,'tasks.run',index),
+      {type:'state',...head(b,got),of:index,from:'running',to:'blocked',reason:'machine_offline'}],got.changes)
+    made.push(got.operation)
+  }
+  const own=to=>write(w,[{type:'state',...head(c,r),of:0,from:'running',to,reason:to==='done'?null:'machine_offline'},
+    {type:'state',...head(c,r),of:'run',from:'running',to:'blocked',reason:'machine_offline'}])
+  const next=async named=>{
+    const got=await check(w,resumed(w,named))
+    assert.equal(got.ok,true,JSON.stringify(got))
+    return reserved(got).filter(e=>e.dispatches).map(e=>e.operation)
+  }
+  return {own:r.operation,made,end:own,next}
+}
+
+test('a machine run\'s continue takes the dispatch that it names, and no other',async()=>{
+  for(const requester of [OWNER,AGENT]) for(const [state,takes] of [['blocked',true],['done',false]]){
+    const m=await machineRun(requester,['A second thing.'])
+    await m.end(state)
+    assert.deepEqual(await m.next(m.own),takes?[m.own]:[],requester.kind+' '+state)
+    assert.deepEqual(await m.next(m.made[0]),[m.made[0]],requester.kind+' '+state+' named over the bridge')
+  }
+})
+
+test('in a machine run a replaced dispatch gives way to the one that replaced it, not to the newest',async()=>{
+  const m=await machineRun(OWNER,['A second thing.','A second thing.','A third thing.'])
+  await m.end('done')
+  assert.deepEqual(await m.next(m.made[0]),[m.made[1]])
 })
