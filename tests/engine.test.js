@@ -594,6 +594,72 @@ for(const review of [false,true]) test(`a stop behind every append of an owner's
   }
 })
 
+test('a commit whose append was not stored, or whose change is refused, gives an uncarded draft its card',async()=>{
+  for(const way of ['not stored','refused']){
+    let w=null
+    w=gated((inner,view,call)=>{
+      const answer=inner(view,call)
+      return atEffect(view,call)?{...answer,raise:aRaise(w,view,call.operation)}:answer
+    })
+    if(way==='not stored') w.store.fault({at:4,when:'before'})
+    else{
+      const real=doubles({lib}).ports.products
+      w.d.set('products.change',(view,request)=>request.command.action==='notes.save'
+        ?{ok:false,code:'stale_revision'}:real.change(view,request))
+    }
+    const result=await w.start('app','notes.draft.change',change)
+    await idle()
+    assert.equal(w.note(),null,way)
+    assert.deepEqual([draftsOf(w),saveCards(w).length],[1,1],way+' '+result.state)
+  }
+})
+
+test('a row found after an effect append that was not stored is settled and not made again',async()=>{
+  const cases=[
+    ['a command',2,w=>w.start('app','notes.rename',change)],
+    ['an approved command',3,async w=>approve(w,await w.start('agent','notes.rename',change))],
+    ['a draft',2,w=>w.start('agent','notes.draft.change',change)],
+    ['a commit',4,w=>w.start('app','notes.draft.change',change)]]
+  for(const [name,n,go] of cases){
+    const w=world()
+    w.store.fault({at:n,when:'after-changes'})
+    const result=await go(w)
+    await idle()
+    assert.equal(result.state,'done',name)
+    assert.equal(w.view.run(result.ids.run).state,'done',name)
+    assert.deepEqual(w.view.running(null),[],name)
+    if(name==='a draft') assert.deepEqual([draftsOf(w),saveCards(w).length],[1,1],name)
+    else assert.equal(w.note().revision,2,name)
+    const {next}=await recovered(w)
+    if(name!=='a draft') assert.equal(next.note().revision,2,name+' after a restart')
+  }
+})
+
+test('a commit refused with coordinator_offline is blocked and not unavailable',async()=>{
+  const w=world({refuseAt:(call,view)=>atEffect(view,call)?'coordinator_offline':null})
+  const waiting=await saveByAgent(w)
+  await w.press(saveCards(w)[0].id,'save')
+  await idle()
+  assert.equal(w.view.run(waiting.ids.run).state,'blocked')
+  await w.press(saveCards(w)[0].id,'discard')
+  assert.equal(w.view.run(waiting.ids.run).state,'denied')
+})
+
+test("the first card of a draft in a turn stands at the draft's step",async()=>{
+  let w=null
+  w=gated((inner,view,call)=>{
+    if(call.origin?.[0]!=='commit') return inner(view,call)
+    return refused('scope_needed',{raise:aRaise(w,view,view.draft(call.input.draft).operation)})
+  })
+  w.d.set('turns.run',async RUN=>{
+    await RUN.step({action:'notes.draft.change',input:change,callId:'use-1',place:0})
+    return answered()
+  })
+  await ask(w)
+  await idle()
+  assert.deepEqual(saveCards(w).map(h=>h.step),[1])
+})
+
 test('a withdraw does not close a draft again that the control part closed',async()=>{
   const w=world()
   w.d.set('control.withdraw',(view,{operation})=>{

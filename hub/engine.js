@@ -225,15 +225,17 @@ export function createEngine({ports,parts}){
     if(!draft || draft.closed) return
     const old=at.answered(draft.operation,['save'])
     if(!old){
-      if(given) raise(at,w,{run:draft.run??stored.run,step:0,operation:draft.operation},given)
+      if(given) raise(at,w,{run:draft.run??stored.run,step:at.operation(draft.operation).step,operation:draft.operation},given)
       return
     }
     raise(at,w,{run:old.run,step:old.step,operation:old.operation},{class:'save',reason:null,target:old.target,
       card:JSON.parse(at.text(old.card).text),digest:old.digest,pinned:old.pinned,decline:old.decline,prompt:null,
       expires:old.expires,control:'save-discard',private:false,answerers:'owner',candidates:[]})
   }
+  // A commit is blocked whatever the code: a later Save and a Discard must still reach it.
   function refuse(at,w,operation,code,card){
-    end(at,w,operation,UNAVAILABLE.includes(code)?'unavailable':'blocked',code)
+    const commit=at.operation(operation).action==='notes.save'
+    end(at,w,operation,!commit && UNAVAILABLE.includes(code)?'unavailable':'blocked',code)
     cardBack(at,w,operation,card)
   }
   // A stop before the commit took effect: a connection's draft gets its card back, the owner's own goes with the run.
@@ -339,36 +341,40 @@ export function createEngine({ports,parts}){
       card:answered.id,digest:answered.digest,at:answered.answeredAt}
   }
   // Line 5 for the coordinator: gate at 'effect', and effect.intended with the changed row in one append.
-  function intend(at,w,operation){
+  function intend(at,w,operation,held){
     const stored=at.operation(operation), {run,step}=stored
     const row=registry.action(stored.action), by=requesterFor(stored)
     const running=at.run(run)
-    if(running.stop){ end(at,w,operation,'stopped',null); stopCommit(at,w,operation); return false }
-    if(running.paused){ w.move(run,step,'blocked'); w.moveRun(run,'blocked'); return false }
+    // A row that carries this operation shows that the effect happened: nothing refuses it and it is not made again.
+    const found=products.find(at,operation)
+    if(!found && running.stop){ end(at,w,operation,'stopped',null); stopCommit(at,w,operation); return false }
+    if(!found && running.paused){ w.move(run,step,'blocked'); w.moveRun(run,'blocked'); return false }
     const checked=gate.check(at,callOf({point:'effect',requester:by,operation,run}))
     w.add(checked.entries,{run,step,operation})
-    if(!checked.ok){ refuse(at,w,operation,checked.code,checked.raise); return false }
+    // Kept for the caller: the card of a draft that has had none, if the commit does not take effect.
+    held.raise=checked.raise??held.raise
+    if(!found && !checked.ok){ refuse(at,w,operation,checked.code,checked.raise); return false }
     const input=inputOf(stored), approver=checked.needsApprover?approverOf(at,stored):null
     const saved=stored.action==='notes.save'?input.draft:null
-    const item=saved?products.item(at,{kind:'draft',id:saved})
+    const item=found?null:saved?products.item(at,{kind:'draft',id:saved})
       :stored.target.id==='new' || stored.target.kind==='none'?null:products.item(at,{kind:stored.target.kind,id:stored.target.id})
     const deadline=Math.min(clock.now()+row.timeoutMs,stored.deadline??Infinity)
     const receiptId=newId('rcpt_')
     const command={v:contractVersion,operation,run,step,action:row.id,version:row.version,target:stored.target,
       digest:stored.digest,input,requester:stored.requester,actor:stored.requester,workspace:stored.workspace,base:stored.base,
       policy:stored.admission,epoch:ports.authority.epoch(),deadline,receiptId,attempt:1,needsApprover:!!approver,approver}
-    const made=products.change(at,{command,item,author:saved?item.author:{...by.author,label:'none'}})
-    if(!made.ok){ refuse(at,w,operation,made.code); return false }
+    const made=found?{ok:true,changes:[]}:products.change(at,{command,item,author:saved?item.author:{...by.author,label:'none'}})
+    if(!made.ok){ refuse(at,w,operation,made.code,held.raise); return false }
     const staged=row.effect==='draft'
     w.add([{type:'effect.intended',receiptId,digest:stored.digest,target:stored.target,
       draft:staged?draftIdOf(operation):saved,executor:{kind:'coordinator',machine:ports.machineId},deadline,approver}],{run,step,operation})
-    w.changes.push(...checked.changes,...made.changes)
+    w.changes.push(...checked.changes??[],...made.changes)
     if(staged){
-      const written=made.changes.find(c=>c.table==='drafts' && c.value).value
+      const written=found?at.row('drafts',draftIdOf(operation)):made.changes.find(c=>c.table==='drafts' && c.value).value
       w.add([{type:'draft.staged',draft:written.id,target:stored.target,base:written.body.base,patch:stored.input,
         patchDigest:written.body.patchDigest,author:{...by.author,label:'none'},expires:written.body.expires}],{run,step,operation})
       // The draft is staged, then its card is raised, and the card lasts as long as the draft.
-      if(checked.raise) raise(at,w,{run,step,operation},{...checked.raise,expires:written.body.expires})
+      if(held.raise) raise(at,w,{run,step,operation},{...held.raise,expires:written.body.expires})
     }
     if(saved) w.add([{type:'draft.closed',draft:saved,how:'saved'}],{run,step,operation})
     return true
@@ -414,7 +420,13 @@ export function createEngine({ports,parts}){
       }
     }
     // Where the commit goes on at once the run goes on with it.
-    if(!next) after(at,w,operation)
+    // A stopped command ends as stopped, although its step is done.
+    if(stopped && at.run(run).kind==='command'){
+      w.moveRun(run,'stopped')
+      settle(at,w,run,at.run(run).operations)
+      w.ended.push(run)
+    }
+    else if(!next) after(at,w,operation)
     else if(operation!==at.run(run).operation) settle(at,w,run,[operation])
     return next
   }
@@ -432,8 +444,8 @@ export function createEngine({ports,parts}){
     w.add([stepOpened(index,save,checked.target??stored.target,{})],{run,step:index,operation:checked.operation??stored.operation})
     if(!checked.ok){
       w.add(checked.entries,{run})
-      w.move(run,index,UNAVAILABLE.includes(checked.code)?'unavailable':'blocked',checked.code)
-      if(checked.raise) raise(at,w,{run,step:0,operation:stored.operation},checked.raise)
+      w.move(run,index,'blocked',checked.code)
+      if(checked.raise) raise(at,w,{run,step:stored.step,operation:stored.operation},checked.raise)
       w.roll(run,checked.code)
       return null
     }
@@ -445,13 +457,16 @@ export function createEngine({ports,parts}){
   async function change(operation){
     const stored=view.operation(operation), by=requesterFor(stored)
     let going
+    const held={raise:null}
     try{
-      going=await append(by,(at,w)=>intend(at,w,operation))
+      going=await append(by,(at,w)=>intend(at,w,operation,held))
     }catch(error){
       if(error.message!=='not_stored') throw error
       // The effect stands in the same append as its intent, so a row that is found is settled and none ran without it.
-      going=!!products.find(view,operation)
-      if(!going) await append(by,(at,w)=>refuse(at,w,operation,'busy'))
+      if(!products.find(view,operation)) await append(by,(at,w)=>refuse(at,w,operation,'busy',held.raise))
+      // Where its intent is not stored, the row is settled by the same way a resumed step takes.
+      else going=view.intents(operation).some(i=>i.type==='effect.intended')
+        || await append(by,(at,w)=>intend(at,w,operation,held))
     }
     if(!going) return
     const last=()=>append(by,(at,w)=>{
