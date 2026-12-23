@@ -11,7 +11,8 @@ const PARTS=['guidance','owner-instructions','tool-schemas','history','reference
   'wrapper','other']
 // The branch that the person who is asked picks: the one in the Delivery diagram.
 const CHOICE='d_qa_release'
-const FINAL=state=>state!=='running' && state!=='waiting'
+// A blocked run can be taken up again, so it has not ended by itself.
+const FINAL=state=>!['running','waiting','blocked'].includes(state)
 const settle=()=>new Promise(resolve=>setImmediate(resolve))
 
 // ---- the factors of the greeting and of the drawing, each changed by itself. They are options and no case names.
@@ -26,6 +27,8 @@ const VARY={
     delivery.layout=Object.fromEntries(delivery.nodes.map((node,i)=>[node.id,{x:900-i*300,y:i*70}]))
     delivery.lines=[{from:'d_build',to:'d_release',line:'dotted'}]
   },
+  // The provider asks for a wait of more than two minutes, so the turn ends blocked.
+  'rate-limited':built=>{ built.model=built.model.map(line=>({...line,answer:'refused',usage:null,retryAfter:200000})) },
   // These two run turns before the measured one, and the model answers each of those as it answers the measured one.
   warm:built=>earlier(built,'warm'),'history-long':built=>earlier(built,'history-long')
 }
@@ -69,7 +72,8 @@ async function cancel(surface,world,{seen}){
   for(let moved=0;!world.report().modelCalls;moved++){
     if(moved>100) throw new Error('the model was not called')
     await settle()
-    await world.clock.advance?.(10)
+    // the scripted clock is moved, and on the real one the same time passes
+    await (world.clock.advance?world.clock.advance(10):world.clock.sleep(10))
   }
   await answered(world.clock,surface.stop({operation:asked.ids.operation}))
   if(press) await answered(world.clock,press)
@@ -151,14 +155,15 @@ function timesOf(entries,run,from,to){
 const less=(after,before)=>Object.fromEntries(Object.entries(after).map(([name,value])=>
   [name,typeof value==='object'?less(value,before[name]):value-before[name]]))
 
-export async function side(of,{requester='app',route='engine',clock='scripted',vary=null,seen=[]}={}){
+export async function side(of,{requester='app',route='engine',clock='scripted',vary=null,store,seen=[]}={}){
   const name=typeof of==='string'?of:of.name, held=cases.find(one=>one.name===name)
   if(!held) throw new RangeError('The reading cases have no case '+name+'.')
   if(route!=='engine') throw new RangeError("The engine's side has the route engine alone.")
   if(vary!==null && !Object.hasOwn(VARY,vary)) throw new RangeError('No factor is called '+vary+'.')
   const built=structuredClone(forEngine(name,requester))
   if(vary) VARY[vary](built)
-  const world=await createWorld({fixture:built,...clock==='real'?{clock:realClock()}:{}})
+  // a store that is handed in takes the place of the world's own, with its flush time
+  const world=await createWorld({fixture:built,store,...clock==='real'?{clock:realClock()}:{}})
   try{
     const surface=surfaces(requester,world)
     let chat

@@ -7,6 +7,8 @@ import {problems} from './simulator/outcome.js'
 import {compare} from './simulator/compare.js'
 import {side as today} from './simulator/today-chat.js'
 import {fixture} from './simulator/fixture.js'
+import {createStore} from './simulator/store.js'
+import {realClock} from './simulator/clock.js'
 import {compare as sixFacts} from '../hub/engine-contract.js'
 
 const REQUESTERS=['app','portal','agent']
@@ -153,14 +155,38 @@ test('the six facts of both cases match on three surfaces',async t=>{
     for(const requester of REQUESTERS) runs.push(await run(name,requester))
     sameFacts(runs,name)
   }
-  // the smoke comparison: the engine beside today's Luma
-  const made=await compare({cases,sides:{engine:(one,options)=>side(one,options),today:(one,options)=>today(one,options)},
+  // the smoke comparison: the engine beside today's Luma, its cases side by side so that a busy Mac keeps the limit
+  const smoke=one=>compare({cases:[one],
+    sides:{engine:(made,options)=>side(made,options),today:(made,options)=>today(made,options)},
     print:()=>{},build:{commit:'smoke',clean:false},
     machine:{chip:'Apple M1',memoryGB:16,os:'macOS 15.0',power:'mains',lowPower:false},runtime:{node:'26.13.0'},
     run:{date:new Date(0).toISOString(),passes:0,loadBefore:[0,0,0],loadAfter:[0,0,0]}})
+  const made=await Promise.all(cases.map(smoke))
   const broken=['receipts-differ','duplicates','wrongTargets','incomplete']
-  assert.deepEqual(made.gate.failures.filter(failure=>broken.includes(failure.check)),[])
-  for(const one of made.record.outcomes) t.diagnostic([one.case,one.side,one.requester,one.route,one.states.at(-1),
+  assert.deepEqual(made.flatMap(one=>one.gate.failures).filter(failure=>broken.includes(failure.check)),[])
+  for(const one of made.flatMap(each=>each.record.outcomes)) t.diagnostic([one.case,one.side,one.requester,one.route,one.states.at(-1),
     'calls '+one.modelCalls.luma,'bytes '+one.input.assembledBytes,'writes '+one.writes.appends+'/'+one.writes.flushes]
     .join(' | '))
+})
+
+test('a case that ends blocked is not completed by itself',async()=>{
+  const {outcome}=await run('greeting','app',{vary:'rate-limited'})
+  assert.equal(outcome.states.at(-1),'blocked')
+  assert.equal(outcome.completed,false)
+  assert.equal(outcome.endedBy,'simulator')
+  assert.equal(outcome.limitMs,600000)
+})
+
+test('a store that is handed in counts its flushes and the outcome is the same',async()=>{
+  // the flush time of a handed store runs on the real clock, as the timed runner has it
+  for(const name of ['greeting','greeting-cancelled']){
+    const clock=realClock(), store=createStore({clock,flushMs:5})
+    const own=(await run(name,'app',{clock:'real'})).outcome
+    const handed=(await run(name,'app',{clock:'real',store})).outcome
+    assert.ok(store.counts().flushes>=handed.writes.flushes && handed.writes.flushes>0,name)
+    for(const figure of ['completed','states','effects','modelCalls','reads','probes','cards','input'])
+      assert.deepEqual(handed[figure],own[figure],name+' '+figure)
+    assert.equal(handed.writes.flushes,own.writes.flushes,name)
+    assert.deepEqual(handed.receipts.flatMap((receipt,i)=>sixFacts(receipt,own.receipts[i])),[],name)
+  }
 })
