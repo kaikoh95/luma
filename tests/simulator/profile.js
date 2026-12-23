@@ -17,14 +17,50 @@ export const ids = Object.freeze({
   recording:uuid('f11e0000', 1), attached:uuid('f11e0000', 2), transcript:uuid('f11e0000', 3),
   oldTranscript:uuid('f11e0000', 4), dropped:uuid('f11e0000', 5),
   chat:uuid('c4a70000', 1), turn:uuid('70c40000', 1), schedule:uuid('5c4ed000', 1), goal:uuid('60a10000', 1),
-  original:uuid('0a161000', 1)
+  original:uuid('0a161000', 1), clip:uuid('c11b0000', 1)
 })
 
 // Both spellings of one word: composed and decomposed. A lossless copy keeps each as it is.
 const word = 'caf\u00e9', spelled = 'cafe\u0301'
 export const diagramText = '# Release plan\r\n\r\nThe '+word+' and the '+spelled+' open.\r\n\r\n```mermaid\r\nflowchart LR\r\n  Build --> QA\r\n  QA -->|passed| Release\r\n```\r\n'
 
-export async function makeProfile (dir) {
+// One made-up row for every other key of luma.json that today writes, a clip with its file, and the files outside it.
+async function whole (dir, data) {
+  const clip=noise(64, 13)
+  await writeFile(join(dir, 'attachments', ids.clip), clip)
+  await mkdir(join(dir, 'web-workspaces'))
+  await writeFile(join(dir, 'web-workspaces', sha(ids.phone)+'.json'),
+    JSON.stringify({pool:'made-up', access:'made-up', revision:1, box:noise(32, 17).toString('base64url')}))
+  await mkdir(join(dir, 'secrets'))
+  await writeFile(join(dir, 'secrets', 'local-universe-key'), 'made-up')
+  await writeFile(join(dir, 'secrets', 'universe-settings.json'), '{}')
+  await writeFile(join(dir, 'universe-system-guidance.txt'), 'Made-up words.')
+  const account=ids.member, later=Date.parse('2126-01-01T00:00:00.000Z')
+  Object.assign(data, {
+    network:'192.0.2.1', jobs:[{id:'made-up-job', from:'mac', target:'mac', action:'note', value:'A made-up request.',
+      status:'complete', createdAt:at(17)}],
+    timers:[{id:'made-up-timer', seconds:60, endsAt:later}],
+    clips:[{id:ids.clip, accountId:'owner', from:'mac', kind:'file', name:'clip.bin', mime:'application/octet-stream',
+      size:clip.length, createdAt:at(17)}],
+    clipRetention:{[account]:30}, clipRevisions:{owner:1},
+    shares:[{deviceId:ids.phone, accountId:account, capabilities:['note']}],
+    destinations:[{sender:ids.phone, target:'mac'}], assistAccounts:['owner'],
+    notePreviews:[{id:ids.diagram, requestId:'made-up-preview', state:'ready', text:'A made-up preview.'}],
+    retiredNotePreviews:['made-up-older-preview'], sharedNoteIds:[ids.diagram],
+    chatArchives:{mac:[ids.chat]}, retiredTurns:[[uuid('70c40000', 2), later]],
+    workflows:[{id:'made-up-workflow', name:'A made-up workflow', steps:[]}],
+    beamWorkflows:[{id:'made-up-beam-workflow', name:'A made-up beam workflow', steps:[]}],
+    usage:{owner:{total:{input:1, output:1}}}, pool:{name:'Made-up pool'}, webOrigin:'https://luma.invalid',
+    agentSettings:{provider:'made-up'}, agentConnectors:{'made-up':false}, workerPreferences:{'made-up':'auto'},
+    featureRoutes:{'made-up':{model:'made-up'}}, chatRoute:{model:'made-up'}, noteWriter:'made-up',
+    noteWriterPreference:{model:'made-up'}, beams:[{id:'made-up-beam', name:'A made-up beam'}], beamDefault:'made-up-beam',
+    screenLink:{'made-up':true}, screenLinkTrust:{'made-up':true}, terminalLink:{'made-up':true},
+    linkAttempts:{'made-up':1}
+  })
+  Object.assign(data.cloud, {machineId:'made-up-machine', origin:'https://luma.invalid', signedOut:true})
+}
+
+export async function makeProfile (dir, {whole:all=false}={}) {
   const notes = join(dir, 'attachments', 'notes')
   await mkdir(notes, {recursive:true})
   const blob = async (id, bytes) => { await writeFile(join(notes, id), bytes); return bytes }
@@ -68,6 +104,7 @@ export async function makeProfile (dir) {
       createdAt:at(16), steps:[{kind:'wait', title:'Wait', state:'queued', detail:''}]}],
     cloud:{localWork:{noteIds:[ids.withheld], chatIds:[], workflowIds:[], goalIds:[ids.goal], scheduleIds:[], reviewed:false}}
   }
+  if(all) await whole(dir, data)
   await writeFile(join(dir, 'luma.json'), JSON.stringify(data))
 
   // The files of the chat, as hub/agent-tools.js names and writes them.

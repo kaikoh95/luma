@@ -1,39 +1,69 @@
 // Contract 4F, IMPORT: today's data folder becomes rows and files, goes through a sealed bundle into the store, and
 // the notes go back into today's form for the rollback window. It reads the folder it is given and writes none of it.
-import { createHash, randomBytes } from 'node:crypto'
+// What it does for a class stands in hub/import-<class>.js (Contract 5.4).
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { lstat, mkdir, open, readFile, readdir, rename, rm, rmdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import * as automations from './import-automations.js'
+import * as chats from './import-chats.js'
+import * as notes from './import-notes.js'
+import * as universes from './import-universes.js'
 import { item } from './note-item.js'
 import { readBundle, writeBundle } from './workspace-bundle.js'
 import { open as openBox, seal } from '../web/workspace-crypto.js'
 
+export const importers = [notes, chats, automations, universes]
+
+// What stays where it is for v1, and why. What no class names and this does not list stands in unresolved.
+export const kept = {
+  keys:{
+    accounts:'accounts', devices:'devices', assistAccounts:'accounts', shares:'grants', destinations:'grants',
+    cloud:'registration and link records', timers:'timers', profile:'profile', pool:'settings', network:'settings',
+    webOrigin:'settings', agentConnectors:'settings', noteWriter:'settings', beams:'settings', beamDefault:'settings',
+    screenLink:'link records', screenLinkTrust:'link records', terminalLink:'link records', linkAttempts:'link records'
+  },
+  places:{
+    'luma.json':'read by every class', 'secrets/ai-*':'provider keys', 'mac-link.json':'link to another coordinator',
+    'hub.key':'TLS identity', 'hub.pem':'TLS identity', '.recording-local':'recording key',
+    'coordinator-move.json':'move mark', '.move-source':'move mark', engine:'the folder of the host'
+  }
+}
+
 // A piece of a file (Contract 4G).
-const chunkSize = 384*1024
-const sha = bytes => createHash('sha256').update(bytes).digest('hex')
+export const chunkSize = 384*1024
+export const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 // The sha of Contract I for a text: of its UTF-8 bytes.
-const textSha = text => 'sha256:'+sha(Buffer.from(text))
+export const textSha = text => 'sha256:'+sha(Buffer.from(text))
 const uuidForm = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
-const isObject = value => !!value && typeof value==='object' && !Array.isArray(value)
-const isId = value => typeof value==='string' && uuidForm.test(value)
-const optional = (value, type) => value===undefined || typeof value===type
+export const isObject = value => !!value && typeof value==='object' && !Array.isArray(value)
+export const isId = value => typeof value==='string' && uuidForm.test(value)
 // An ID that is the same at every reading, for what has none of its own today.
-const derived = (...parts) => {
+export const derived = (...parts) => {
   const h=sha(JSON.stringify(parts))
   return `${h.slice(0,8)}-${h.slice(8,12)}-4${h.slice(13,16)}-8${h.slice(17,20)}-${h.slice(20,32)}`
 }
-const titled = text => (String(text??'').split(/\r\n?|\n/).map(line=>line.replace(/^[\s#>*-]+/,'').trim()).find(Boolean)??'')
+export const titled = text => (String(text??'').split(/\r\n?|\n/).map(line=>line.replace(/^[\s#>*-]+/,'').trim()).find(Boolean)??'')
   .slice(0, 80).toWellFormed()
 
-// A missing file, or one that is no plain file, is null.
-async function plainFile (path) {
-  try { return (await lstat(path)).isFile() ? await readFile(path) : null }
-  catch(error) {
-    if(error.code==='ENOENT') return null
+// The one reader of files: a path inside dir that goes over no link. What is not there, or is no plain file, is null.
+async function takeFrom (dir, path) {
+  const inside=relative(resolve(dir), resolve(dir, path))
+  if(!inside || inside==='..' || inside.startsWith('..'+sep) || isAbsolute(inside)) return null
+  let at=resolve(dir), stat
+  try {
+    for(const part of inside.split(sep)){
+      at=join(at, part)
+      stat=await lstat(at)
+      if(stat.isSymbolicLink()) return null
+    }
+    return stat.isFile() ? await readFile(at) : null
+  } catch(error) {
+    if(['ENOENT','ENOTDIR'].includes(error.code)) return null
     throw error
   }
 }
-async function names (dir) {
+export async function names (dir) {
   try { return (await readdir(dir)).sort() }
   catch(error) {
     if(error.code==='ENOENT') return []
@@ -43,7 +73,7 @@ async function names (dir) {
 
 const cut = (bytes, index) => bytes.subarray(index*chunkSize, (index+1)*chunkSize)
 // One file of a bundle. With a path the pieces are read again when they are asked for, so no file is held in memory.
-function bundleFile (file, bytes, path) {
+export function bundleFile (file, bytes, path) {
   const pieces=Math.ceil(bytes.length/chunkSize)
   const got=Array.from({length:pieces}, (_, index)=>sha(cut(bytes, index)))
   const read = !path ? async index=>cut(bytes, index) : async index => {
@@ -57,20 +87,27 @@ function bundleFile (file, bytes, path) {
   return {file, size:bytes.length, raw:sha(bytes), pieces, got, read}
 }
 
-const validFile = file => isObject(file) && isId(file.id) && typeof file.name==='string' && typeof file.kind==='string' &&
-  typeof file.mime==='string' && Number.isSafeInteger(file.size) && /^[0-9a-f]{64}$/.test(file.fingerprint) &&
-  (file.transcript===undefined || isObject(file.transcript) && isId(file.transcript.id))
-const validRevision = note => isObject(note) && typeof note.text==='string' &&
-  (note.attachments===undefined || Array.isArray(note.attachments) && note.attachments.every(validFile))
-const validNote = note => validRevision(note) && typeof note.id==='string' && !!note.id && typeof note.createdAt==='string' &&
-  optional(note.updatedAt, 'string') && optional(note.pinned, 'boolean') && optional(note.draft, 'boolean') &&
-  (note.published===undefined || validRevision(note.published))
-const noteFields = ['id','text','createdAt','updatedAt','pinned','draft','published','attachments']
+export const addRow = (rows, table, value) => rows.push({table, id:value.id, revision:value.revision??0, text:JSON.stringify(value)})
+export const addItem = (rows, {workspace, account}, table, kind, id, title, of, body, more={}) => addRow(rows, table, {kind, id,
+  revision:1, title, account:of, workspace, author:{kind:of===account?'owner':'member', id:of, label:'none'}, draftedBy:null,
+  withheld:false, restrictedTo:'none', draftOf:'none', ownerOfChat:'none', universe:'none', status:'known', operation:null,
+  digest:null, body, ...more})
+
+// What cannot be a row is named. Its bytes, where it has some, are the file 'unresolved_<its number>'.
+export function unread () {
+  const files=[], unresolved=[]
+  const name = (table, id, place, code, bytes) => {
+    if(bytes) files.push(bundleFile('unresolved_'+unresolved.length, bytes))
+    unresolved.push({table, id:typeof id==='string'?id:null, place, code})
+  }
+  const nameRow = (table, id, place, code, row) => name(table, id, place, code, Buffer.from(JSON.stringify(row)??'null'))
+  return {files, unresolved, name, nameRow}
+}
 
 const machineFields = ['self','target','requestedTarget','host','owner','machine','machineId','selected',
   'currentTarget']
 // A row of today, whole, with the machine that today calls mac under its own ID.
-function renamed (row, machine) {
+export function renamed (row, machine) {
   let found=false
   const walk = value => Array.isArray(value) ? value.map(walk) : !isObject(value) ? value :
     Object.fromEntries(Object.entries(value).map(([name, inner])=>{
@@ -82,211 +119,77 @@ function renamed (row, machine) {
   return found ? {...body, from:'mac'} : body
 }
 
-export async function readToday ({dir, machine='mac', account='owner', workspace='none'}) {
+// Whether a folder, however deep, holds anything but folders.
+async function holds (path) {
+  for(const entry of await readdir(path, {withFileTypes:true}))
+    if(!entry.isDirectory() || await holds(join(path, entry.name))) return true
+  return false
+}
+
+// Each file of secrets, each file at the top and each folder with a file that no class names and that is not kept.
+async function unnamed (dir, folders) {
+  const stays = place => Object.keys(kept.places).some(kind=>kind.endsWith('*') ? place.startsWith(kind.slice(0, -1)) : place===kind)
+  const found=[]
+  async function walk (below) {
+    const entries=await readdir(join(dir, below), {withFileTypes:true})
+    for(const entry of entries.sort((a, b)=>a.name<b.name?-1:1)){
+      const place=below ? below+'/'+entry.name : entry.name
+      if(stays(place)) continue
+      if(!entry.isDirectory()) found.push(place)
+      else if(place==='secrets') await walk(place)
+      else if(folders.includes(place)) continue
+      // A folder that holds a folder of a class is judged by what else it holds.
+      else if(folders.some(folder=>folder.startsWith(place+'/'))){
+        const rest=await readdir(join(dir, place), {withFileTypes:true})
+        for(const other of rest){
+          const inner=place+'/'+other.name
+          if(folders.includes(inner) && other.isDirectory()) continue
+          if(!other.isDirectory() || await holds(join(dir, inner))){ found.push(place); break }
+        }
+      }
+      else if(await holds(join(dir, place))) found.push(place)
+    }
+  }
+  await walk('')
+  return found
+}
+
+// A key or a folder has one class.
+function claimed (list, field) {
+  const all=list.flatMap(importer=>importer[field])
+  if(new Set(all).size!==all.length) throw Error('class_taken')
+  return all
+}
+
+export async function readToday ({dir, machine='mac', account='owner', workspace='none', importers:list=importers}) {
+  const keys=claimed(list, 'keys'), folders=claimed(list, 'folders')
   const data=JSON.parse(await readFile(join(dir, 'luma.json'), 'utf8'))
-  const rows=[], files=[], unresolved=[], taken=new Set()
-  const local=data.cloud?.localWork??{}
-  const withheld = (list, id) => !!local[list]?.includes(id)
-  const accountOf = id => id===undefined || id==='owner' ? account : id
-  const accountOfDevice = id => id===undefined || id==='mac' ? account : accountOf(data.devices?.find(d=>d.id===id)?.accountId)
-  const author = of => ({kind:of===account?'owner':'member', id:of, label:'none'})
-
-  const add = (table, value) => rows.push({table, id:value.id, revision:value.revision??0, text:JSON.stringify(value)})
-  const addItem = (table, kind, id, title, of, body, more={}) => add(table, {kind, id, revision:1, title, account:of,
-    workspace, author:author(of), draftedBy:null, withheld:false, restrictedTo:'none', draftOf:'none',
-    ownerOfChat:'none', universe:'none', status:'known', operation:null, digest:null, body, ...more})
-  // What cannot be a row is named, and its bytes are the bundle file 'unresolved_<its number>'.
-  const name = (table, id, place, code, bytes) => {
-    files.push(bundleFile('unresolved_'+unresolved.length, bytes))
-    unresolved.push({table, id:typeof id==='string'?id:null, place, code})
+  const take = path => takeFrom(dir, path)
+  const rows=[], files=[], unresolved=[]
+  for(const importer of list){
+    const got=await importer.read({dir, data, machine, take, account, workspace})
+    // A class numbers its own unresolved from 0.
+    const before=unresolved.length
+    rows.push(...got.rows)
+    files.push(...got.files.map(file=>file.file.startsWith('unresolved_') ?
+      {...file, file:'unresolved_'+(before+Number(file.file.slice(11)))} : file))
+    unresolved.push(...got.unresolved)
   }
-  const nameRow = (table, id, place, code, row) => name(table, id, place, code, Buffer.from(JSON.stringify(row)??'null'))
-  // Today's rows have no table of IDs, so a second one under an ID is named and not written over the first.
-  const fresh = (table, id) => {
-    const key=JSON.stringify([table, id])
-    if(taken.has(key)) return false
-    taken.add(key)
-    return true
-  }
-
-  const attachments = join(dir, 'attachments', 'notes')
-  // Every file and transcript of one revision of a note. What cannot be read is told apart, and the rest is kept.
-  async function load (revision) {
-    const loaded=[], broken=[]
-    for(const file of revision?.attachments??[]){
-      const path=join(attachments, file.id)
-      let bytes=await plainFile(path), transcript=null
-      if(!bytes) broken.push({id:file.id, code:'not_found'})
-      else if(bytes.length!==file.size || sha(bytes)!==file.fingerprint){
-        broken.push({id:file.id, code:'invalid_input', bytes})
-        bytes=null
-      }
-      if(file.transcript){
-        const heard=await plainFile(join(attachments, file.transcript.id))
-        if(!heard) broken.push({id:file.transcript.id, code:'not_found'})
-        // A mark at the start stays: these are the bytes of the file.
-        else try { transcript=new TextDecoder('utf-8', {fatal:true, ignoreBOM:true}).decode(heard) }
-        catch { broken.push({id:file.transcript.id, code:'invalid_input', bytes:heard}) }
-      }
-      loaded.push({file, path, bytes, transcript})
-    }
-    return {loaded, broken}
-  }
-
-  async function note (row, of, place) {
-    if(!validNote(row)) return nameRow('notes', row?.id, place, 'invalid_input', row)
-    const current=await load(row), earlier=await load(row.published)
-    const own=current.loaded.map(entry=>entry.file.id)
-    const added=[...current.loaded, ...earlier.loaded.filter(entry=>!own.includes(entry.file.id))]
-    if(!fresh('notes', row.id) || added.some(entry=>!fresh('media', entry.file.id)))
-      return nameRow('notes', row.id, place, 'key_reused', row)
-    if(Object.keys(row).some(field=>!noteFields.includes(field))) nameRow('notes', row.id, place, 'unsupported', row)
-    const hidden=of===account && withheld('noteIds', row.id)
-    // Each file that cannot be read stands alone, with its note as the place. Both revisions may name it.
-    const told=new Set()
-    for(const {id, code, bytes} of [...current.broken, ...earlier.broken]){
-      if(told.has(id)) continue
-      told.add(id)
-      if(bytes) name('media', id, place, code, bytes)
-      else unresolved.push({table:'media', id, place, code})
-    }
-
-    let published=null
-    if(row.published){
-      // The earlier copy stands whole. A transcript that the row of media does not hold goes with it.
-      const copy={...row.published}
-      if(copy.attachments) copy.attachments=copy.attachments.map(file=>{
-        const {transcript}=earlier.loaded.find(entry=>entry.file.id===file.id)
-        const now=current.loaded.find(entry=>entry.file.id===file.id)
-        return transcript===null || now && now.transcript===transcript ? file :
-          {...file, transcript:{...file.transcript, text:transcript}}
-      })
-      const text=JSON.stringify(copy), held='text_'+randomBytes(24).toString('base64url')
-      add('texts', {id:held, author:author(of), text, bytes:Buffer.byteLength(text), sha:textSha(text)})
-      published={revision:1, sha:textSha(row.published.text), held}
-    }
-
-    for(const {file, path, bytes, transcript} of added){
-      // Without its bytes the row keeps what today's descriptor says and names no piece.
-      const entry=bytes ? bundleFile(file.id, bytes, path) : {size:file.size, raw:file.fingerprint, pieces:0}
-      if(bytes) files.push(entry)
-      addItem('media', 'media', file.id, file.name, of, {type:file.mime, transcript, sha:entry.raw, name:file.name,
-        kind:file.kind, size:entry.size, raw:entry.raw, pieces:entry.pieces, note:row.id, anchor:file.anchor??null,
-        sound:file.sound??null, duration:file.duration??null, was:file}, {withheld:hidden})
-    }
-    addItem('notes', 'note', row.id, null, of, {text:row.text, diagrams:[], published, files:own,
-      pinned:row.pinned===true, draft:row.draft===true, createdAt:row.createdAt, updatedAt:row.updatedAt,
-      was:item('notes', row).version}, {withheld:hidden})
-  }
-
-  for(const [i, row] of (data.notes??[]).entries()) await note(row, account, 'luma.json/notes/'+i)
-  for(const [member, list] of Object.entries(data.memberNotes??{}))
-    for(const [i, row] of list.entries()) await note(row, member, 'luma.json/memberNotes/'+member+'/'+i)
-
-  const chats=new Map()
-  for(const [i, row] of (data.chatRuns??[]).entries()){
-    const place='luma.json/chatRuns/'+i
-    if(!isObject(row) || !isId(row.chatId) || !isId(row.turnId)){ nameRow('chats', row?.turnId, place, 'invalid_input', row); continue }
-    if(!fresh('chats', row.turnId)){ nameRow('chats', row.turnId, place, 'key_reused', row); continue }
-    const of=accountOf(row.account), hidden=withheld('chatIds', row.chatId)
-    addItem('chats', 'chat', row.turnId, titled(row.text), of, renamed(row, machine), {withheld:hidden})
-    const sender=String(row.self)
-    chats.set(sha(sender).slice(0, 32)+'-'+sha(JSON.stringify([sender, row.chatId])), {chat:row.chatId, of, hidden})
-  }
-
-  for(const [table, kind, list, title] of [['schedules','schedule','scheduleIds','name'], ['goals','goal','goalIds','brief']])
-    for(const [i, row] of (data[table]??[]).entries()){
-      const place=`luma.json/${table}/${i}`
-      if(!isObject(row) || typeof row.id!=='string' || !row.id){ nameRow(table, row?.id, place, 'invalid_input', row); continue }
-      if(!fresh(table, row.id)){ nameRow(table, row.id, place, 'key_reused', row); continue }
-      addItem(table, kind, row.id, titled(row[title]), accountOfDevice(row.owner), renamed(row, machine),
-        {withheld:withheld(list, row.id)})
-    }
-
-  const workspaces=join(dir, 'agent-workspaces')
-  for(const record of await names(workspaces)){
-    if(!/^[0-9a-f]{32}-[0-9a-f]{64}\.json$/.test(record)) continue
-    const bytes=await plainFile(join(workspaces, record))
-    if(!bytes) continue
-    const place='agent-workspaces/'+record, chat=chats.get(record.slice(0, -5))
-    let list=null
-    try { list=JSON.parse(bytes.toString('utf8')).files } catch {}
-    if(!Array.isArray(list) || !list.every(file=>typeof file?.name==='string' && typeof file.text==='string') ||
-        new Set(list.map(file=>file.name)).size!==list.length){
-      name('files', null, place, 'invalid_input', bytes); continue
-    }
-    if(!chat){ name('files', null, place, 'not_found', bytes); continue }
-    for(const file of list)
-      addItem('files', 'file', derived(record, file.name), file.name, chat.of,
-        {chat:chat.chat, name:file.name, text:file.text, sha:textSha(file.text)}, {withheld:chat.hidden})
-  }
-
-  // The local Universe stays sealed: its ciphertext is carried and its key is not read.
-  const universe=join(dir, 'local-universe'), carried=[]
-  for(const file of await names(universe)){
-    if(file!=='graph.json' && !(file.endsWith('.box') && isId(file.slice(0, -4)))) continue
-    const path=join(universe, file), bytes=await plainFile(path)
-    if(!bytes) continue
-    const entry=bundleFile(derived('local-universe', file), bytes, path)
-    files.push(entry)
-    // A later backup proves the ciphertext whole by these: no other row of a host holds them.
-    carried.push({id:entry.file, name:file, size:entry.size, raw:entry.raw, pieces:entry.pieces})
-  }
-  if(carried.length) addItem('universes', 'universe', derived('local-universe'), 'Local Universe', account,
-    {entries:[], links:[], guidance:null, files:carried}, {status:'locked'})
-
+  // Named and never read: no value stands in the row or in the bundle.
+  const none=[...Object.keys(data).filter(key=>!keys.includes(key) && !Object.hasOwn(kept.keys, key)),
+    ...await unnamed(dir, folders)]
+  unresolved.push(...none.map(place=>({table:'luma', id:null, place, code:'no_class'})))
   return {rows, files, unresolved}
 }
 
-const defined = object => Object.fromEntries(Object.entries(object).filter(([, value])=>value!==undefined && value!==null))
-
-// Today's descriptor of a row of media. What the import kept stays as it was, but for an anchor that has moved since.
-function descriptor ({id, body}) {
-  if(!body.was) return defined({id, name:body.name, kind:body.kind, mime:body.type, size:body.size, fingerprint:body.raw,
-    sound:body.sound, duration:body.sound==null?undefined:body.duration, anchor:body.anchor})
-  const file={...body.was}
-  if((body.anchor??null)!==(file.anchor??null)){
-    if(body.anchor==null) delete file.anchor
-    else file.anchor=body.anchor
-  }
-  return file
-}
-
 export function writeToday ({rows}) {
-  const tables={notes:new Map(), media:new Map(), texts:new Map(), held:new Map()}
-  for(const {table, id, text} of rows) tables[table]?.set(id, JSON.parse(text))
   const out=[], unresolved=[]
-  const cannot = (table, id, place, code='unsupported') => unresolved.push({table, id, place, code})
-
-  for(const row of tables.notes.values()){
-    if(row.status==='deleted') continue
-    const body=row.body, place='notes/'+row.id
-    const attachments=[]
-    for(const id of body.files??[]){
-      const media=tables.media.get(id)
-      if(!media) cannot('media', id, place, 'not_found')
-      else if(media.status!=='deleted') attachments.push(descriptor(media))
-    }
-    let published
-    if(body.draft && body.published?.held){
-      const held=tables.texts.get(body.published.held)
-      if(held?.text==null) cannot('texts', body.published.held, place, 'not_found')
-      else{
-        published=JSON.parse(held.text)
-        for(const file of published.attachments??[]) delete file.transcript?.text
-      }
-    }
-    // Today's note has no title, so one that a note was given is named and left out.
-    if(row.title) cannot('notes', row.id, place+'/title')
-    if(body.diagrams?.length) cannot('notes', row.id, place+'/diagrams')
-    out.push({id:row.id, text:body.text,
-      ...defined({createdAt:body.createdAt, updatedAt:body.updatedAt, published}),
-      ...(body.draft?{draft:true}:{}), ...(body.pinned?{pinned:true}:{}),
-      ...(attachments.length?{attachments}:{}),
-      // Today a member's notes stand under the member's account.
-      ...(row.author?.kind==='member'?{account:row.account}:{})})
+  for(const {today} of importers){
+    if(!today) continue
+    const got=today({rows})
+    out.push(...got.rows)
+    unresolved.push(...got.unresolved)
   }
-  for(const row of tables.held.values()) if(!row.closed) cannot('held', row.id, 'notes/'+row.item)
   return {rows:out, unresolved}
 }
 
