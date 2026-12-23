@@ -294,3 +294,19 @@ test('signed in and not fresh: the dialog opens and nobody is sent on. A callbac
     await done(run)
   }
 })
+
+test('on a portal with direct Google sign-in a standing session that is not fresh is kept, and the panel says to sign out and sign in again', {timeout:60000}, async () => {
+  const run = await portal({fresh:false,supabase:null})
+  await run.page.goto(origin + '/#signin-workspace-approve')
+  await run.page.getByText('Sign out, sign in again, then open the link from Luma once more.',{exact:true}).waitFor()
+  const signout = run.page.getByRole('button',{name:'Sign out',exact:true})
+  await signout.waitFor()
+  assert(await signout.evaluate(el => el === document.activeElement),'the keyboard is on it')
+  assert.equal(await run.page.getByRole('button',{name:'Try again'}).count(),0)
+  assert.equal(run.page.url(),origin + '/#signin-workspace-approve')
+  assert.equal(run.state.sessions.length,0,'no session ends without the press')
+  await signout.click()
+  await run.page.waitForURL(origin + '/')
+  assert.deepEqual(run.state.sessions.map(call => call.method),['DELETE'])
+  await done(run)
+})

@@ -710,7 +710,18 @@ async function initialize() {
         byId('logout-notice').hidden = false
     }
     if (result.supabase) return await configureAccount(result)
-    if (user) return showMember(user)
+    if (user) {
+      showMember(user)
+      if (!approving()) return
+      // Direct Google sign-in has no dialog for a session that stands. It is kept until the owner signs out.
+      showError('Sign out, sign in again, then open the link from Luma once more.')
+      byId('retry').hidden = true
+      document.documentElement.removeAttribute('data-signing-in')
+      document.documentElement.removeAttribute('data-account-loading')
+      showAccount(true)
+      menuSignout.focus()
+      return
+    }
     if (!clientId || !nonce) {
       unavailable.hidden = false
       return
