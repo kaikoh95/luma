@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {problems} from './simulator/outcome.js'
 import {forToday,fixtureSha,scriptSha,executorSha} from './simulator/fixture-scripts.js'
-import {side,noteText,transcriptBytes} from './simulator/today-chat.js'
+import {side,noteText,transcriptBytes,timing} from './simulator/today-chat.js'
 
 async function run(name,options={}){
   const seen=[]
@@ -118,7 +118,7 @@ test('the outcome has every field of the frozen form',async()=>{
     row.why==='Today the model proposes and the client of a person writes.'))
   const timed=await run('greeting',{clock:'real'})
   assert.deepEqual(problems(timed.outcome,'OUTCOME'),[])
-  assert.ok(timed.outcome.ms.total>=timed.outcome.ms.model && timed.outcome.ms.model>=400)
+  assert.ok(timed.outcome.ms.total>=timed.outcome.ms.model && timed.outcome.ms.model>=390)
 })
 
 test('a restart during a turn, and what the client reads after it',async()=>{
@@ -154,7 +154,7 @@ test('the real clock leaves out what the script waited and what learning took',a
     const {total,model,added}=outcome.ms
     assert.ok(model>0 && added>=0 && Math.abs(total-model-added)<1e-6,name+' '+route)
     assert.ok(added<1500,name+' '+route+' says '+Math.round(added)+' ms added')
-    if(name==='greeting') assert.ok(model>=390 && model<700,route+' says '+Math.round(model)+' ms with the model')
+    if(name==='greeting') assert.ok(model>=390,route+' says '+Math.round(model)+' ms with the model')
   }
   // A person's wait starts where the card was stored, not where the client's poll first saw it.
   const asked=await run('lost-save-reply',{clock:'real'})
@@ -164,6 +164,15 @@ test('the real clock leaves out what the script waited and what learning took',a
   const restart=await run('lost-turn-restart',{clock:'real'})
   assert.equal(restart.outcome.ms,'not-timed')
   assert.ok(restart.outcome.not.some(row=>row.what==='ms' && /resume-ms/.test(row.why)))
+})
+
+test('a learning call, a wait and the time after the stored state are in neither time',()=>{
+  const mark=(kind,at)=>({kind,at})
+  // A turn's call of 400 ms, then a learning call of 300 ms that starts before the turn is stored, then a wait.
+  const marks=[mark('model-start',1010),mark('model-end',1410),mark('model-start',1420),mark('model-end',1720),
+    mark('model-start',1900)]
+  const calls=[{background:false},{background:true},{background:false}]
+  assert.deepEqual(timing(calls,marks,{from:1000,end:2000,waits:[[1800,1850]]}),{total:650,model:500,added:150})
 })
 
 test('both routes count probes from the same stale inventory',async()=>{

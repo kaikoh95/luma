@@ -14,6 +14,8 @@ const ITEM_KINDS=['note','draft','media','universe','universe-entry','automation
 const WORDS=['luma.ask','tasks.run','automations.run']
 const STEPS=['step','bridge']
 const DEAD=['blocked','unavailable']
+// The classes of card that ask for a press on an action.
+const ASKS=['start','approval']
 const HOLD={enforced:'hard',bounded:'soft',metered:'none'}
 const NONE={...asks.command,runs:0}
 const SUMMED=Object.keys(NONE).filter(name=>name!=='money')
@@ -47,9 +49,9 @@ export function createGate(parts){
     return step?.state==='waiting' || (cardOpen && step?.state==='blocked' && !!step.reason)
   }
   const cardOpen=(view,operation)=>view.waiting({operation}).some(handoff=>handoff.class==='save')
-  const hadCard=(view,operation)=>{
+  const hadCard=(view,operation,classes=['save'])=>{
     const run=view.run(view.operation(operation)?.run)
-    return !!run?.handoffs.some(id=>{ const h=view.handoff(id); return h.operation===operation && h.class==='save' })
+    return !!run?.handoffs.some(id=>{ const h=view.handoff(id); return h.operation===operation && classes.includes(h.class) })
   }
   const commitFor=(view,draft)=>operations.commitOf({draft:draft.draft,patchDigest:draft.patchDigest,note:draft.target.id,
     base:draft.base,version:registry.action('notes.save').version})
@@ -122,12 +124,19 @@ export function createGate(parts){
     return epoch
   }
 
+  // A step has review where its run has it or RUN.step says so. A bridge call takes that of its launch's operation.
+  function reviewOf({view,call:{channel,origin,review}},run){
+    if(channel?.via!=='bridge') return !!run?.review || !!review
+    const launched=origin?.[0]==='bridge'?view.launch(origin[2]):null
+    return !!(view.operation(launched?.operation)?.admission??run)?.review
+  }
+
   function admissionNow(ctx,epoch,run){
     const {view,call:{channel,requester}}=ctx
     const connection=connectionOf(requester)
     return {via:channel?.via??run.via,connection:connection??'none',grant:requester.grant,epoch,registry:registry.revision,
       switches:connection?view.connection(connection)?.switches??null:null,standing:requester.account.standing,
-      constellation:requester.constellation,review:run?!!run.review:!!ctx.call.review,at:clock.now()}
+      constellation:requester.constellation,review:reviewOf(ctx,run),at:clock.now()}
   }
 
   // The door whose ceiling holds. A bridge admission names none, so the connection's own stands.
@@ -145,7 +154,8 @@ export function createGate(parts){
       : !connected || (row.exposure.agent==='typed-tool' && row.review.connection!=='person')
     if(offered) return
     const stays=row.exposure.agent==='person' || row.review[connected?'connection':'owner']==='person'
-    no(stays?'needs_person':'unsupported','4')
+    if(!stays) no('unsupported','4')
+    no('needs_person','4',{say:registry.pointer?.(row.id)??null})
   }
 
   // 4b and 4c.
@@ -225,17 +235,25 @@ export function createGate(parts){
     return run.calls.length?[view.call(run.calls.at(-1)).route.host]:[]
   }
 
-  function read5(view,requester,input,target,to,pinned=[]){
-    const refs=[...input.references??[],...pinned.filter(pin=>pin.kind!=='route')]
+  function read5(view,requester,row,input,target,to,pinned=[]){
+    // The target is judged under the scope of the row, also where a card pinned it, and so is the note that a draft's
+    // card pins for its draft. A reference has its reading scope.
+    const isTarget=({kind,id})=>kind===target.kind && id===target.id
+    const note=target.kind==='draft'?view.draft(target.id)?.target:null
+    const pins=pinned.filter(pin=>pin.kind!=='route' && !isTarget(pin))
+    const scoped=new Set(pins.filter(pin=>pin.kind===note?.kind && pin.id===note.id))
+    const refs=[...input.references??[],...pins]
     if(ITEM_KINDS.includes(target.kind) && target.id!=='new') refs.push(target)
-    for(const {kind,id} of refs){
+    for(const ref of refs){
+      const {kind,id}=ref
       // A closed draft has no row: its own connection and the owner do not hear not_found.
       const draft=kind==='draft'?view.draft(id):null
       if(draft?.closed){
         if(fromConnection(requester) && actorKey(requester)!==actorKey(draft.requester)) no('not_found','5')
         continue
       }
-      if(isolation.mayRead(view,requester,products.item(view,{kind,id}),to)!==true) no('not_found','5')
+      if(isolation.mayRead(view,requester,products.item(view,{kind,id}),to,ref===target || scoped.has(ref)?row.scope:null)!==true)
+        no('not_found','5')
     }
   }
 
@@ -258,8 +276,10 @@ export function createGate(parts){
   }
 
   // ---------------------------------------------------------------- the press rule and the card
-  function pressNeeded(view,row,requester,input,review,runId){
+  // flagged: text from outside came into the owner's turn before this step was asked for.
+  function pressNeeded(view,row,requester,input,review,runId,flagged){
     if(row.effect==='draft') return false
+    if(flagged && row.effect!=='read' && !fromConnection(requester)) return true
     if(row.id==='web.read' && view.run(runId)?.addresses.includes(input.address)) return false
     if(fromConnection(requester))
       return row.review.connection==='press' && !(row.id==='luma.ask' && input.local_only===true)
@@ -384,6 +404,8 @@ export function createGate(parts){
     const input=isObject(call.input)?call.input:{}
     target4(view,row,rights,requester,input,targetFrom(row,input))
     ceiling4(view,row,input,doorOf(view,admission,requester),call.run,asStep)
+    // No part of step 2 opens a child run, so a workflow cannot be a step of a turn.
+    if(row.id==='automations.run' && origin?.[0]==='step') no('unsupported','4')
     shape4(row,call.input)
 
     let target=targetFrom(row,input)
@@ -393,7 +415,7 @@ export function createGate(parts){
     const staged=row.id==='notes.save'?view.draft(input.draft):null
     const commit=staged?commitFor(view,staged):null
     if(commitStep) target=commit.target
-    read5(view,requester,input,commitStep?{kind:'draft',id:input.draft}:target,
+    read5(view,requester,row,input,commitStep?{kind:'draft',id:input.draft}:target,
       readers(view,row,input,call.run,asStep?origin[0]:null))
     if(!commitStep && staged && fromConnection(staged.requester) &&
       !(fromConnection(requester) && actorKey(requester)===actorKey(staged.requester))) no('needs_person','5')
@@ -432,13 +454,16 @@ export function createGate(parts){
     const candidates=precheck5(view,row,input,commitStep?{kind:'draft',id:input.draft,revision:null}:target,requester,operation)
 
     const reads=row.effect==='read' && row.retry!=='keyed'
+    // RUN.step alone sets the flag, and it holds whatever the run says.
+    const flagged=origin?.[0]==='step' && !!call.review
     const needs=candidates?'choice'
-      :pressNeeded(view,row,requester,input,admission.review,call.run)?'press':'none'
+      :pressNeeded(view,row,requester,input,admission.review,call.run,flagged)?'press':'none'
     const asker=needs==='choice' && !origin
     let ask=call.ask
     if(needs!=='none'){
       const raises=saveWaits || asker?0:1
-      ask=ask?{...ask,runs:0,raises}:needs==='choice' && asStep?{...NONE,raises}:null
+      // A read of a run that puts a card to the owner counts that card and nothing else.
+      ask=ask?{...ask,runs:0,raises}:(needs==='choice' || reads) && asStep?{...NONE,raises}:null
     }
     const workflow=asStep && view.run(call.run)?.kind==='workflow'?view.run(call.run).operation:null
     const actor=actorKey(requester)
@@ -454,7 +479,8 @@ export function createGate(parts){
         chat:call.chat,budget:call.ask??budgetOf(row)})
     }
 
-    const writes=!reads || needs==='choice'
+    // A card stands on a reserved operation, a read's too.
+    const writes=!reads || needs!=='none'
     const entries=[], changes=[]
     let reservation=null
     if(writes){
@@ -490,8 +516,10 @@ export function createGate(parts){
     }else if(call.point==='admit' || call.point==='arrive') no('not_connected','1')
     else if(connection && !switchedOn(view,view.connection(connection)?.door)) no('not_connected','1')
     state2(ctx,connection)
-    // A bridge call is of its run, whose epoch must still stand.
-    const run=channel?.via==='bridge'?runAdmission(view,call.run):null
+    // A bridge call is of its run, whose epoch must still stand. At 'held' no channel says that it was one,
+    // and the requester does: the engine hands in the run for a direct caller too.
+    const bridged=channel?.via==='bridge' || (call.point==='held' && requester.kind==='run')
+    const run=bridged?runAdmission(view,call.run):null
     const epoch=revocations3(ctx,[run,call.admission].filter(Boolean).map(held=>held.epoch))
     const held=call.admission??{via:(connection && view.connection(connection)?.door)||'app'}
     const admission=admissionNow(ctx,epoch,channel?run:held)
@@ -514,7 +542,7 @@ export function createGate(parts){
       scope4(row,rights)
       target4(view,row,rights,requester,input,stored.target)
       ceiling4(view,row,input,doorOf(view,admission,requester),stored.run,false)
-      read5(view,requester,input,stored.target,[])
+      read5(view,requester,row,input,stored.target,[])
     }
     if(entry==='steer'){
       const row=registry.action('luma.steer')
@@ -559,7 +587,7 @@ export function createGate(parts){
     scope4(row,rights)
     target4(view,row,rights,requester,input,dispatch.target)
     ceiling4(view,row,input,doorOf(view,dispatch.admission,requester),stored.run,false)
-    read5(view,requester,input,dispatch.target,readers(view,row,input,stored.run,null))
+    read5(view,requester,row,input,dispatch.target,readers(view,row,input,stored.run,null))
     fresh5(view,input)
     precheck5(view,row,input,dispatch.target,requester,dispatch.operation)
     const press=fromConnection(requester) ||
@@ -625,7 +653,7 @@ export function createGate(parts){
 
     const approvalOf=commitStep?staged?.operation:stored?.operation
     const approved=approvalOf?view.answered(approvalOf,['start','approval','save']):null
-    read5(view,requester,input,target,readers(view,row,input,runId,asStep?origin:null),approved?.pinned)
+    read5(view,requester,row,input,target,readers(view,row,input,runId,asStep?origin:null),approved?.pinned)
     if(point==='effect' && stored){
       // What an approved card pins is judged below, as card_changed.
       if(!approved?.pinned) fresh5(view,input)
@@ -638,8 +666,9 @@ export function createGate(parts){
       if(!fits.ok) no(fits.code,'6')
     }
 
+    // A step that the flag held is known by its card, so that every point sees the same.
     const need=commitStep?!!approvalOf && hadCard(view,approvalOf)
-      :pressNeeded(view,row,requester,input,admission.review,runId)
+      :pressNeeded(view,row,requester,input,admission.review,runId) || (!!stored && hadCard(view,stored.operation,ASKS))
     let raise=null
     if(point==='handover' || point==='effect'){
       if(stored?.deadline && clock.now()>stored.deadline) no('expired','press')
@@ -718,7 +747,7 @@ export function createGate(parts){
     scope4(row,rights)
     target4(view,row,rights,judged,args,target)
     ceiling4(view,row,args,doorOf(view,admission,judged),handoff.run,asStep)
-    read5(view,judged,args,target,readers(view,row,args,handoff.run,asStep?raised.origin:null),handoff.pinned)
+    read5(view,judged,row,args,target,readers(view,row,args,handoff.run,asStep?raised.origin:null),handoff.pinned)
     if(draft && input.decision==='save') precheck5(view,row,args,target,judged,raised.operation)
     // A card that the gate would make again with a moved reference could only be refused later. A provider's
     // prompt and a person's step ask about something else, and their work has begun.
@@ -812,7 +841,8 @@ export function createGate(parts){
     const connection=kinds.includes(requester.kind)?connectionOf(requester)??'none':'none'
     const row=activity.refused(view,{code,connection,door})
     return {ok:false,code,check:error.check,at:error.at??null,operation:error.operation??null,
-      candidates:error.candidates??[],entries:[...row.entries,...ctx.applied],raise:uncarded(ctx)}
+      candidates:error.candidates??[],entries:[...row.entries,...ctx.applied],raise:uncarded(ctx),
+      ...error.say?{say:error.say}:{}}
   }
 
   return Object.freeze({

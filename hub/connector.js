@@ -6,6 +6,7 @@ import {keyed,operationId} from './engine-identity.js'
 const LUMA={kind:'luma',id:'none',label:'none'}, PROVIDER={kind:'provider',id:'none',label:'none'}
 const MOST=limits.waitMs.most/1000, USUAL=limits.waitMs.usual/1000
 const OWNER_SURFACES=['app','portal'], CLIENTS=['coordinator','web','device']
+const OWNER_OPENERS=['coordinator','web']
 
 const isObject=value=>value!==null && typeof value==='object' && !Array.isArray(value)
 const isWait=value=>Number.isInteger(value) && value>=0
@@ -92,9 +93,14 @@ export function createContract({engine,parts,ports}){
       account:op?.account??requester.account.id,requester:op?.requester??refOf(requester),run:op?.run??null,
       step:op?.step??null,operation:op?operation:null}
   }
-  // THE JOURNAL LANE of Contract L: 'owner' for an owner surface and for a run of the owner's own, else 'usual'.
-  const laneOf=requester=>parts.access.may(requester,'configure') || (requester.kind==='run' &&
-    !fromConnection(requester) && requester.account.standing==='owner')?'owner':'usual'
+  // THE JOURNAL LANE of Contract L: 'owner' for the coordinator's app, the owner's portal and the runs that they
+  // opened, else 'usual'. A bridge's requester is of kind run, so who opened its run is read from the view.
+  const openedByOwner=requester=>{
+    const opener=journal.view.run(requester.id)?.requester
+    return requester.account.standing==='owner' && OWNER_OPENERS.includes(opener?.kind) && opener.origin==='none'
+  }
+  const laneOf=requester=>
+    (requester.kind==='run'?openedByOwner(requester):parts.access.may(requester,'configure'))?'owner':'usual'
   const append=(requester,operation,make)=>journal.transact(view=>(
     {entries:make(view).map(entry=>({...head(view,requester,operation),...entry}))}),{lane:laneOf(requester)})
 
