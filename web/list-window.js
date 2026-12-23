@@ -221,8 +221,8 @@ export function createList(host,{label,page,key,row,height,overscan=8,empty,docu
     return all[i]+anchor.offset+scroller.clientHeight>all[rows.size]+.5
   }
   // The rows turned out lower than guessed: more pages, until the place can be shown.
-  async function settle(turn){
-    while(turn===turns && !disposed && next!=null && loaded<20 && short()) await append()
+  async function settle(turn,limit=20){
+    while(turn===turns && !disposed && next!=null && loaded<limit && short()) await append()
   }
   const sizes=new view.ResizeObserver(()=>render())
   sizes.observe(scroller)
@@ -321,19 +321,28 @@ export function createList(host,{label,page,key,row,height,overscan=8,empty,docu
 
   async function refresh(){
     const turn=++turns,asked=query
-    await load((held,pages)=>{
+    // Never held to fewer pages than the list holds, or a person far down would be moved up.
+    const before=loaded,limit=Math.max(20,before)
+    // The top row is there again, or nothing more is to be done for it.
+    function placed(held,pages){
       readScroll()
       const {key:top,offset}=anchor
-      if(asked!==shown || pages>=20 || rows.index(top)<0) return true
+      if(asked!==shown || pages>=limit || rows.index(top)<0) return true
       if(held.index(top)>=0) return fills(held,top,offset)
       // Gone, once the pages reach past where it was and hold a row that stood below it.
       const next=held.size>rows.index(top)?below(held,top):undefined
       return next!==undefined && fills(held,next,0)
+    }
+    await load((held,pages)=>{
+      if(!placed(held,pages)) return false
+      // The focused and the marked row, as far as the list held pages: a deleted one costs no more.
+      const sought=[activeRow()?.dataset.key,rows.keys[selectedRow()]]
+      return asked!==shown || pages>=before || sought.every(id=>id===undefined || held.index(id)>=0)
     },(same,held)=>{
       if(!same) anchor={key:null,offset:0}
       else if(anchor.key!=null && held.index(anchor.key)<0) anchor={key:heir(held,anchor.key),offset:0}
     })
-    await settle(turn)
+    await settle(turn,limit)
   }
 
   async function restore(to){
