@@ -391,7 +391,7 @@ test('each function of the view answers the fields of the contract and no other'
     reserved({operation:'op_save', action:'notes.save', target:{kind:'draft', id:'draft_1', revision:null}, commit:'op_1'})])
 
   const run=view.run('run_1')
-  fields(run, 'id operation chat turn kind parent contract registry asked deadline automation draftedBy requester workspace account epoch at state reason paused pausedBy stop confirmed learn restrictedTo addresses operations calls launches handoffs children steers openedSeq seq')
+  fields(run, 'id operation chat turn kind parent contract registry asked deadline automation draftedBy about requester workspace account epoch at state reason paused pausedBy stop confirmed learn restrictedTo addresses operations calls launches handoffs children steers openedSeq seq')
   assert.deepEqual([run.operation, run.calls, run.launches, run.handoffs, run.operations, run.learn, run.paused],
     ['op_1', ['call_1'], ['op_launch'], ['hand_1'], ['op_1','op_save'], true, false])
   fields(run.steers[0], 'text applied at seq')
