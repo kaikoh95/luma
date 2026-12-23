@@ -1,8 +1,8 @@
 {
   "version": 1,
   "kind": "crash",
-  "smoke": true,
-  "date": "2026-12-23T06:28:59.852Z",
+  "smoke": false,
+  "date": "2026-12-23T16:44:32.321Z",
   "ranOn": {
     "chip": "Apple M3 Max",
     "os": "macOS 26.7.3",
@@ -24,14 +24,14 @@
   ],
   "child": {
     "survivedStarter": true,
-    "watchedMs": 1002,
+    "watchedMs": 10002,
     "stdin": "ended",
     "stdoutWrite": "EPIPE"
   },
   "left": {
     "linesReadByStarter": 3,
-    "linesTriedByChild": 12,
-    "linesTriedAfterStop": 9,
+    "linesTriedByChild": 101,
+    "linesTriedAfterStop": 98,
     "outputFilesOnDisk": 0
   },
   "missing": [

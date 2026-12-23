@@ -440,13 +440,15 @@ export function doubles({lib,allow=true,answers={}}){
 
   const opened=new Map()
   const bridge={
-    open({run}){
+    open({run,launch}){
       const capability=random(32).toString('base64url')
-      opened.set(capability,run)
+      opened.set(capability,{run,launch})
       return {capability}
     },
-    find(capability,peer){ return {ok:true,run:opened.get(capability)??null} },
-    close(which,reason){ return which.run?[which.run]:[...opened.values()] }
+    find(capability,peer){ return {ok:true,...opened.get(capability)??{run:null,launch:null}} },
+    close(which,reason){
+      return which.run?[which.run]:[...opened.values()].filter(held=>!which.launch || held.launch===which.launch).map(held=>held.run)
+    }
   }
 
   const scheduler={

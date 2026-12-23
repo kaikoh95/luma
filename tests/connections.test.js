@@ -658,7 +658,7 @@ test('a requester of a run comes from its capability, its run and its open launc
       keySha:'k',minted:false,separateFrom:null,deadline:null,base:null,commit:null,
       admission:{via:'app',connection:'none',grant:'none',epoch:1,registry:1,switches:null,standing:'owner',constellation,review:false,at:1}})
   ])
-  const {capability}=w.bridge.open({run:'run_1',epoch:1,connection:null})
+  const {capability}=w.bridge.open({run:'run_1',launch:'op_launch',epoch:1,connection:null})
   const over=channel({via:'bridge',capability,machine:s1})
   assert.equal(w.access.stamp(w.view,over).code,'not_connected')
   await w.write([head({type:'launch.intended',step:0,launch,attempt:1,label:null})])

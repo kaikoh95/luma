@@ -743,10 +743,11 @@ export function createEngine({ports,parts}){
     const stored=view.operation(operation), {run,step}=stored
     const by=requesterFor(stored), row=registry.action(stored.action)
     await beforeSending(operation,()=>append(by,(at,w)=>{
-      if(!handover(at,w,operation,'effect')) return
+      const checked=handover(at,w,operation,'effect')
+      if(!checked) return
       const choice=at.answered(operation,['ambiguity','question'])?.choice??null
       const read=products.read(at,{action:row.id,input:inputOf(stored),target:stored.target,requester:by,choice,
-        allowed:item=>isolation.mayRead(at,by,item,[])===true})
+        allowed:item=>isolation.mayRead(at,by,item,checked.readers)===true})
       if(!read.ok) return refuse(at,w,operation,read.code)
       const source=read.data[0]?.source
       const textId=newId('text_'), body=canonical(read.data), bytes=Buffer.from(body)
@@ -1197,7 +1198,7 @@ export function createEngine({ports,parts}){
     if(row.family==='machines_inspect')
       return parts.machine.inspect(at,{action:row.id,input,requester:by,rights:checked.rights,via:checked.admission.via})
     return products.read(at,{action:row.id,input,target:checked.target,requester:by,choice:null,
-      allowed:item=>isolation.mayRead(at,by,item,[])===true})
+      allowed:item=>isolation.mayRead(at,by,item,checked.readers)===true})
   }
 
   function readNow(at,w,checked,row,input,by){
@@ -1256,10 +1257,6 @@ export function createEngine({ports,parts}){
   const sizeOf=(at,row,action,input)=>askFor(row,input,flowOf(at,action,input))
 
   // A BRIDGE CALL is a step of the run its provider is inside (Contract M). The run is judged by arrival.
-  const openLaunch=(at,run)=>at.run(run)?.launches.findLast(id=>{
-    const launch=at.launch(id)
-    return launch && !launch.settled && !launch.withdrawn
-  })
   async function bridged({channel,requester:by,input:request,signal}){
     const {action,input={},key=null,separateFrom=null,wait,base=null,deadline=null,minted=false,review=false}=request
     const row=registry.action(action), run=by.id
@@ -1268,8 +1265,9 @@ export function createEngine({ports,parts}){
         w.add(activity.refused(at,{code,connection:connectionOf(by),door:'bridge'}).entries)
         return {answer:refusal(code)}
       }
-      const launch=openLaunch(at,run)
-      if(!launch) return closedOff('not_connected')
+      // The launch that the capability was made for, not the newest: a run can have two open at once.
+      const {launch}=parts.bridge.find(channel.capability,channel.peer), held=launch && at.launch(launch)
+      if(!held || held.settled || held.withdrawn) return closedOff('not_connected')
       const bound=sizeOf(at,row,action,input)
       const checked=gate.check(at,callOf({point:'arrive',channel,requester:by,action,input,key,fresh:newId('op_'),separateFrom,
         chat:input.chat??null,base,deadline,minted,review,run,origin:['bridge',run,launch,key],ask:bound && {...bound,runs:0}}))
