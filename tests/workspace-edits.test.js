@@ -595,3 +595,22 @@ test('a note that a new device made is pinned and deleted before its first feed,
   assert.equal(outcome(gone), 'applied')
   assert.equal(w.note('n9').status, 'deleted')
 })
+
+test('a second delete that carries a held text which the first held delete lacks gets a row of its own', async()=>{
+  const {w, a, b}=await pair()
+  const seen=whole(w.note())
+  await b.type(T0, TB)
+  const first=await a.remove(seen), typed=await a.type(T0, TA)
+  const second=await a.remove({...whole(w.note()), text:TA})
+  assert.deepEqual([outcome(first), outcome(typed), outcome(second)], ['held','held','held'])
+  assert.notEqual(second.held, first.held)
+  assert.equal(w.held(typed.held).closed, 'followed')
+  assert.deepEqual(w.open().map(r=>[r.id, r.change.fields.text]).sort(), [[first.held, undefined], [second.held, TA]].sort())
+})
+
+test('submit with kind media answers invalid_input', async()=>{
+  const {w, a}=await pair()
+  const request={...a.request({op:'delete'}, {id:'m1', on:{status:'known'}}), kind:'media'}
+  assert.deepEqual(await a.submit(request), {ok:false, code:'invalid_input'})
+  assert.equal(w.view.rows('edits').length, 0)
+})
