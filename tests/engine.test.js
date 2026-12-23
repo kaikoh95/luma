@@ -2662,10 +2662,10 @@ test('a connection that ended gets no result from a repeat of an entry',async()=
 
 // ------------------------------------------------------------------ appends that the store did not take
 // A world whose store tells what each append held, so that a test can name the one to lose.
-function logged(make){
+function logged(make,parts=()=>({})){
   const d=doubles({lib}), store=createStore({clock:d.ports.clock}), appends=[]
   const spy={...store,append:batch=>{ appends.push((batch.entries??[]).map(entry=>entry.type)); return store.append(batch) }}
-  return Object.assign(make(world({d,store:spy})),{appends,fault:at=>store.fault({at,when:'before'})})
+  return Object.assign(make(world({d,store:spy,parts:parts(d)})),{appends,fault:at=>store.fault({at,when:'before'})})
 }
 const runs=w=>[...new Set(w.view.recent(null,0).map(operation=>operation.run))]
 const twoSteps=()=>logged(w=>{
@@ -2681,7 +2681,7 @@ const twoSteps=()=>logged(w=>{
       entries:[{...settled(w,launch.launch,'reported',found.id),run:launch.run,step:launch.step,operation}]}
   })
   return flowing(reporting,w)
-})
+},d=>({control:createControl({handoffs:d.parts.handoffs,limits})}))
 function locking(){
   return logged(w=>{
     const sent=[]
@@ -2800,6 +2800,31 @@ test('a page read that a restart cut is blocked with busy, and a continue reads 
   assert.equal(reads,2)
 })
 
+test('a reconcile that leaves steps of a workflow to open blocks the run until the owner continues',async()=>{
+  const whole=twoSteps()
+  await whole.run()
+  await idle()
+  const firstReport=whole.appends.findIndex(types_=>types_.includes('launch.settled'))+1
+  const {w,started,run}=await lose(twoSteps,firstReport)
+  assert.equal(w.view.run(run).state,'unknown')
+  const input={operation:w.view.run(run).operation}
+  await w.engine.reconcile({channel:channels.app,requester:app,input})
+  await idle()
+  assert.equal(w.view.run(run).state,'blocked')
+  assert.equal(w.view.run(run).reason,null)
+  assert.equal(w.view.steps(run)[0].state,'reported')
+  assert.equal(w.launches.length,1)
+  // A connection's continue starts no provider here.
+  await w.engine.continue({channel:channels.agent,requester:agent,input})
+  await idle()
+  assert.equal(w.launches.length,1)
+  assert.equal(w.view.run(run).state,'blocked')
+  await w.engine.continue(onRun(started))
+  await idle()
+  assert.equal(w.view.run(run).state,'reported')
+  assert.equal(w.launches.length,2)
+})
+
 test('every lost append of a workflow, a command and a page read can be taken to its end, with no effect twice',async()=>{
   for(const [name,make] of [['workflow',twoSteps],['command',locking],['page',paging]]){
     const whole=make()
@@ -2818,11 +2843,13 @@ test('every lost append of a workflow, a command and a page read can be taken to
       if(state()==='unknown') await w.engine.reconcile({channel:channels.app,requester:app,input})
       await idle()
       const held=name==='command' && state()==='blocked' && w.view.run(run).reason==='busy'
-      // Question 38-3: a launch report that was lost. The reconcile settles the step, and the run has no move to
-      // running from unknown while a step is still to be opened.
-      const asked=name==='workflow' && state()==='unknown' && w.launches.length===1
-        && w.view.steps(run)[0].state==='reported'
-      assert.ok(held || asked || ['done','reported'].includes(state()),where+': '+state())
+      // A reconcile that leaves steps to open blocks the run: no next provider starts without the owner.
+      if(name==='workflow' && state()==='blocked' && w.view.run(run).reason===null){
+        assert.equal(w.launches.length,1,where)
+        await w.engine.continue({...control,input})
+        await idle()
+      }
+      assert.ok(held || ['done','reported'].includes(state()),where+': '+state())
       if(held) assert.equal(w.sent.length,0,where)
       if(name==='workflow') assert.ok(w.launches.length<=2,where)
       if(name==='command') assert.ok(w.sent.filter(op=>op==='do').length<=1,where)

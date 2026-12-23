@@ -197,7 +197,7 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
     const stopAsked=!!journalOf(run).stop
     const outcome=run.denied || run.held || stopAsked?'stopped':found.outcome
     await closeOpen(run)
-    const reply=await run.RUN.record(view=>{
+    const store=()=>run.RUN.record(view=>{
       const settled=view.launch(LAUNCH.operation).settled
       if(settled) return {entries:[],changes:[],value:settled.report}
       const changes=[]
@@ -216,6 +216,11 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
       return {entries:[...confirmed,{type:'launch.settled',...headOf(run),receipt,report,files:found.files,usage}],
         changes,value:report}
     },{claim:true,flush:true})
+    // Contract O, 6: what it says is in hand, so a record that the store did not take is written once more.
+    const reply=await store().catch(error=>{
+      if(error.message!=='not_stored') throw error
+      return store()
+    })
     await tell(run,'acknowledge')
     if(run.held) return end(run.held.state,run.held.code,reply)
     if(run.denied) return end('blocked',run.denied,reply)

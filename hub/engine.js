@@ -260,9 +260,14 @@ export function createEngine({ports,parts}){
     if(running.kind==='command' && !(stored.origin==='bridge' && ['running','waiting'].includes(w.roll(stored.run,reason))))
       return close(at,w,stored.run,{reason})
     if(operation!==running.operation) settle(at,w,stored.run,[operation])
-    // A workflow at unknown whose last step a reconcile settles: no driver is left to end it.
-    if(running.kind==='workflow' && running.state==='unknown'
-      && running.asked.every(index=>w.stepsOf(stored.run).some(s=>s.index===index))) close(at,w,stored.run,{reason})
+    // A workflow at unknown whose step a reconcile settles has no driver. With steps still to open it is blocked
+    // until the owner continues: no next provider starts by itself. Else it ends as its steps say.
+    if(running.kind==='workflow' && running.state==='unknown'){
+      const steps=w.stepsOf(stored.run), state=whole(steps)
+      const left=running.asked.some(index=>!steps.some(s=>s.index===index))
+      if(left && (state==='done' || state==='reported')) w.moveRun(stored.run,'blocked')
+      else if(state!=='unknown') close(at,w,stored.run,{reason})
+    }
     if(running.kind!=='turn') return
     const steps=w.stepsOf(stored.run), going=step=>['running','waiting'].includes(step.state)
     const own=steps.find(s=>s.index===0)
@@ -1626,9 +1631,11 @@ export function createEngine({ports,parts}){
     if(!answer.ok) return {answer:refusal(answer.code,{ids:{operation:stored.operation}})}
     w.add([...place,...answer.entries],{run,step:stored.step,operation:stored.operation})
     w.changes.push(...answer.changes)
-    if(running.state!=='blocked' || running.reason) return {}
+    // A workflow that a reconcile left at blocked: nothing drives it, and only the owner's continue opens its next step.
+    const idle=running.kind==='workflow' && !running.paused
+    if(running.state!=='blocked' || running.reason || (idle && !ownerSurface(by))) return {}
     resume(w,run,'blocked')
-    return {after:answer.start?()=>goOn(answer.start):null}
+    return {after:answer.start || idle?()=>goOn(answer.start??run):null}
   })
   // A run that waits and is taken back: its card is closed, nothing starts, and a draft of its own goes with it.
   // closed: the drafts that the control part's own entries have closed already.
