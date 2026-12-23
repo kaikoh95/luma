@@ -2,7 +2,7 @@
 // and the lost acknowledgements on today's started coordinator. It boots only through Contract G, so the model is
 // scripted, every fixture is made up and nothing leaves this process.
 import {createHash,randomBytes,randomUUID} from 'node:crypto'
-import {mkdtempSync} from 'node:fs'
+import {mkdtempSync,readdirSync,statSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
@@ -102,6 +102,46 @@ async function fillUniverse(hub,graph){
   await client.change(kept=>{Object.assign(kept,{entries:graph.entries,edges:graph.edges})})
 }
 
+// ---- what is counted and timed
+
+// The clock of the coordinator's marks.
+const now=()=>performance.timeOrigin+performance.now()
+
+// The harness counts the transcript writes and not their bytes: each run that changed a file wrote that file.
+export function transcriptBytes(workspace,dir){
+  const folder=join(dir,'web-workspaces'),written={bytes:0,count:0}
+  const files=()=>{
+    try{return new Map(readdirSync(folder).map(name=>[name,statSync(join(folder,name),{bigint:true})]))}
+    catch(error){
+      if(error.code!=='ENOENT') throw error
+      return new Map()
+    }
+  }
+  const run=workspace.run
+  workspace.run=function(...args){
+    const before=files()
+    try{return run.apply(this,args)}
+    finally{
+      const changed=[...files()].filter(([name,file])=>before.get(name)?.mtimeNs!==file.mtimeNs)
+      if(changed.length) written.count++
+      for(const [,file] of changed) written.bytes+=Number(file.size)
+    }
+  }
+  return written
+}
+
+// What today added: from the caller's first message to the moment the final state was stored, less the waits of the
+// script and of a person and the learning calls. model is the time the turn's own calls were with the model, and a
+// call that a stop ended counts up to that stop.
+function timing(calls,marks,{from,end,waits}){
+  const starts=marks.filter(mark=>mark.kind==='model-start'),ends=marks.filter(mark=>mark.kind==='model-end')
+  const within=([a,b])=>Math.max(0,Math.min(b,end)-Math.max(a,from))
+  const span=i=>[starts[i].at,ends[i]?.at??end]
+  const of=background=>calls.flatMap((call,i)=>call.background===background && starts[i]?[span(i)]:[])
+  const total=end-from-sum([...waits,...of(true)].map(within)),model=sum(of(false).map(within))
+  return {total,model,added:total-model}
+}
+
 // ---- one coordinator for one case
 
 const nearest={queued:'running',running:'running',waiting:'waiting',review:'waiting',complete:'done',failed:'failed',
@@ -133,7 +173,8 @@ async function open(name,requester,route){
     const {parts,total}=splitBody(body)
     calls.push({parts,total,background:reviewing>0,diagram:body.includes('arrow N01 -> N02')})
   }
-  const c=await bootCoordinator({dir:mkdtempSync(join(tmpdir(),'luma-today-chat-')),notes:todayNotes(),
+  const dir=mkdtempSync(join(tmpdir(),'luma-today-chat-'))
+  const c=await bootCoordinator({dir,notes:todayNotes(),
     relay:relay?.send??null,model:{times:given.model.times,script:given.model.script.map(modelLine),observe}})
   holder.c=c
   try{
@@ -142,6 +183,8 @@ async function open(name,requester,route){
     const client=requester==='portal'?page:appClient(c)
     const {hub}=c.app
     if(withUniverse(name)) await fillUniverse(hub,given.universe)
+    // Both routes count probes from here: the describe below finds the browser inventory as stale as a turn does.
+    const probesFrom=(await c.counts()).probes
     if(route==='direct-chat'){
       const {revision}=await hub.agent.handle('mac',{op:'describe'})
       await hub.agent.handle('mac',{op:'set',revision,enabled:false,provider:'saved:openai'})
@@ -150,6 +193,27 @@ async function open(name,requester,route){
       const next=nearest[state]
       if(next && states.at(-1)!==next) states.push(next)
     }
+    // Today creates the turn's row already running, with no call of mark().
+    const remember=hub.sessions.remember
+    hub.sessions.remember=function(row,...rest){
+      if(row.turnId===turnId) see(row.state)
+      return remember.call(this,row,...rest)
+    }
+    // When the turn's final state, a finished preview and the last change were first on disk.
+    const stored={}
+    const save=hub.save
+    hub.save=function(...args){
+      const result=save.apply(this,args),at=now()
+      const turn=hub.data.chatRuns.find(row=>row.turnId===turnId)
+      if(turn && ['done','failed','stopped'].includes(nearest[turn.state])) stored.turn??=at
+      if(hub.data.notePreviews?.some(row=>row.state==='complete')) stored.preview??=at
+      stored.last=at
+      return result
+    }
+    let reads=0
+    const prepare=hub.universe.prepare
+    hub.universe.prepare=function(...args){reads++;return prepare.apply(this,args)}
+    const transcripts=transcriptBytes(c.app.cloud.workspace,dir)
     const mark=hub.sessions.mark
     hub.sessions.mark=function(row,state,...rest){
       if(row.turnId===turnId) see(state)
@@ -162,7 +226,8 @@ async function open(name,requester,route){
       reviews.push(done.catch(()=>{}))
       return done
     }
-    return {c,client,given,calls,reviews,states,see,follow:id=>{turnId=id}}
+    return {c,client,given,calls,reviews,states,see,follow:id=>{turnId=id},stored,waits:[],probesFrom,transcripts,
+      reads:()=>reads}
   }catch(error){
     await c.close()
     throw error
@@ -262,7 +327,9 @@ async function lostReview(run,{route,seen}){
   ok(await run.client('ask',fields))
   const handoff=await until(async()=>(await statusOf(run,ids)).session.agent?.handoff)
   run.see('waiting')
+  const raised=now()
   const reply={op:'respond',...ids,handoffId:handoff.id,decision:'answer',answer:'The next one'}
+  run.waits.push([raised,now()])
   // The reply to this one is lost.
   await run.client('sessions',reply)
   seen.push({step:'repeat-answer',status:(await run.client('sessions',reply)).status})
@@ -294,6 +361,8 @@ async function draftEdit(run,{name,seen}){
   run.see('running')
   const {text}=await preview(run,note)
   run.see('complete')
+  // The person reads the preview before the write.
+  run.waits.push([run.stored.preview,now()])
   if(name==='draft-edit-stale'){
     const moved=note.text.replace('"passed"','"passed checks"')
     ok(await write(run,note,moved))
@@ -328,15 +397,16 @@ const steps=name=>
 // ---- the outcome
 
 const lacks=(what,why)=>({what,why})
-function cannot(name){
+function cannot(name,clock){
   return [
     lacks('receipts','Today makes no receipt for a turn or a write.'),
-    lacks('reads','Today counts no read, and what it looks up for a turn leaves no record.'),
     ...(name==='greeting-local-only'?[lacks('local-only','Today has no switch that keeps one turn on local models.')]:[]),
     ...(name.startsWith('diagram-read')?[
       lacks('entry-chain','Today follows no chain from a Universe entry to a note diagram to a workflow.'),
       lacks('revision','Today gives no source revision with an answer.')]:[]),
     ...(name.startsWith('draft-edit')?[lacks('who-writes','Today the model proposes and the client of a person writes.')]:[]),
+    ...(name==='lost-turn-restart' && clock==='real'?[
+      lacks('ms','A case that restarts the coordinator is not timed: resume-ms measures a restart.')]:[]),
     ...(name==='lost-turn-restart'?[
       lacks('answer-after-restart','After a restart today reads the turn as failed and does not make its answer.')]:[]),
     ...(name==='lost-save-reply'?[
@@ -373,49 +443,48 @@ export async function side(of,{requester='app',route='agent-route',clock='script
     const target=[...notes].find(([,text])=>text===planText)[0]
     // The case's note as each step left it, so that every change that took effect is counted once.
     let last=planText,effects=0
-    const client=run.client
+    const client=run.client,readsBefore=run.reads(),transcribed={...run.transcripts}
+    let from
     run.client=async(op,data)=>{
+      if(op==='ask' || ['previewStart','edit'].includes(data.op)) from??=now()
       const answer=await client(op,data)
-      const now=c.app.hub.data.notes.find(note=>note.id===target).text
-      if(now!==last){last=now;effects++}
+      const held=c.app.hub.data.notes.find(note=>note.id===target).text
+      if(held!==last){last=held;effects++}
       return answer
     }
-    const from=performance.now()
     let ids=null,ended=true
     try{ids=await play(run,{name,route,seen,drain})}
     catch(error){
       if(!(error instanceof Unended)) throw error
       ended=false
     }
-    const total=performance.now()-from
     await drain()
     const {hub}=c.app,after=await c.counts()
-    const now=textsOf(hub)
+    const texts=textsOf(hub)
     const turns=ids?hub.data.chatRuns.filter(turn=>turn.turnId===ids.turnId):[]
     const made=(hub.data.notePreviews??[]).slice(0,(hub.data.notePreviews?.length??0)-previews)
     const turnCalls=run.calls.filter(call=>!call.background)
-    const writes=after.stateWrites-counted.stateWrites+after.transcriptWrites-counted.transcriptWrites
-    let model=0,start
-    for(const mark of marks){
-      if(mark.kind==='model-start') start=mark.at
-      else if(mark.kind==='model-end') model+=mark.at-start
-    }
+    const written={step:'writes',states:after.stateWrites-counted.stateWrites,
+      transcripts:after.transcriptWrites-counted.transcriptWrites,
+      stateBytes:sum(marks.map(mark=>mark.stateBytes??0)),transcriptBytes:run.transcripts.bytes-transcribed.bytes}
+    seen.push(written)
+    const end=(ids?run.stored.turn:run.stored.last)??now()
     const note=hub.data.notes.find(row=>row.id===target)
     return {side:'today',case:name,requester,route,fixtureSha,scriptSha:scriptSha(name),executorSha:executorSha(name),
       completed:ended,endedBy:ended?'itself':'simulator',limitMs:ended?null:limits.dispatch.wallMs,
       states:run.states,receipts:[],
       effects,
-      wrongTargets:[...notes].filter(([id,text])=>id!==target && now.get(id)!==text).length,
-      duplicates:Math.max(0,now.size-notes.size)+Math.max(0,turns.length-1),
+      wrongTargets:[...notes].filter(([id,text])=>id!==target && texts.get(id)!==text).length,
+      duplicates:Math.max(0,texts.size-notes.size)+Math.max(0,turns.length-1),
       modelCalls:{luma:turnCalls.length,provider:0,retry:0,background:run.calls.length-turnCalls.length},
-      reads:'unknown',probes:after.probes-counted.probes,launches:0,
+      reads:run.reads()-readsBefore,probes:after.probes-run.probesFrom,launches:0,
       cards:seen.filter(step=>step.step==='repeat-answer').length,
       input:input(turnCalls),
-      writes:{appends:writes,flushes:0,bytes:sum(marks.map(mark=>mark.stateBytes??0))},
+      writes:{appends:written.states+written.transcripts,flushes:0,bytes:written.stateBytes+written.transcriptBytes},
       runBytes:sum([...turns,...made].map(kept=>Buffer.byteLength(JSON.stringify(kept)))),
-      ms:clock==='real'?{total,model,added:total-model}:'not-timed',
+      ms:clock==='real' && !restarts(name)?timing(run.calls,marks,{from,end,waits:run.waits}):'not-timed',
       evidence:name.startsWith('draft-edit') || name==='lost-commit-reply'?
         {revision:(await notesList(run)).find(row=>row.id===target).version,sha:sha(note.text)}:null,
-      not:cannot(name)}
+      not:cannot(name,clock)}
   }finally{await run.c.close()}
 }
