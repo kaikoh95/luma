@@ -78,7 +78,7 @@ export const paths=[
     note:''},
   {id:'scattered-checks',what:'Before a machine action the agent rechecks device, capability, destination and owner rights at several points.',
     entry:'hub/agent.js#act',kind:'state',today:'inside-ask',owner:'gate',decision:'retires',step:6,
-    pinnedBy:at('outbound-approval','lost capability, offline device, stale destination, expiry and unpair all fail closed'),
+    pinnedBy:at('agent-runtime','shared machine is separately opted in and its owner can withdraw a queued sequence'),
     replacedBy:at('engine-gate','checks 1 to 6 run again at each later point'),
     note:'The checks are spread over several functions; act is the main one.'},
   {id:'auto-approval',what:'A generated device action runs without a press only when it matches what the person typed.',
@@ -143,7 +143,7 @@ export const paths=[
     note:''},
   {id:'direct-chat',what:'A Chat turn with Agent off makes one model call with its recent context and saves the answer on the turn.',
     entry:'hub/core.js#conversation',kind:'model-call',today:'inside-ask',owner:'scheduler',decision:'retires',step:6,
-    pinnedBy:at('sessions','each Chat turn has a separate receipt and retries do not add to the conversation or account twice'),
+    pinnedBy:at('cli-preferences','saved CLI model and effort reach Chat and Agent after restart and reset cleanly'),
     replacedBy:at('engine-turns','a clean greeting makes one call, no read and no probe'),
     note:''},
   // Later. Each moves at the step its row names, and no test replaces it yet.

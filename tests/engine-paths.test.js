@@ -21,7 +21,7 @@ recovery-snapshot | journal | agent-pause: a paused file task survives restart a
 replay-guard | journal | agent-auto: a paraphrased machine action cannot run again after log eviction or on a new continuation | engine: an effect without a flushed intent cannot happen
 model-slot | scheduler | sessions: overlapping chats queue only model calls, cancel independently and keep separate context and usage | engine-limits: the owner enters the model slot first
 agent-loop | scheduler | agent-runtime: iterates on tool observations, reports per-chat usage, verifies edited output and forgets the exact workspace | engine-turns: a turn stops at its call bound with what it has
-scattered-checks | gate | outbound-approval: lost capability, offline device, stale destination, expiry and unpair all fail closed | engine-gate: checks 1 to 6 run again at each later point
+scattered-checks | gate | agent-runtime: shared machine is separately opted in and its owner can withdraw a queued sequence | engine-gate: checks 1 to 6 run again at each later point
 auto-approval | gate | agent-schedules: a generated action that differs from the scheduled brief still requires review | engine-gate: the review rule of the row decides who waits for a press
 job-approval-fields | gate | outbound-approval: lost capability, offline device, stale destination, expiry and unpair all fail closed | engine-executor: an old epoch, a passed deadline and a missing approver are refused before the effect
 review-store | handoff record | agent-handoffs: a fresh request on the same turn wakes an idle watch and rejects the previous response | engine-handoffs: an answer counts once and a repeat returns it
@@ -34,7 +34,7 @@ workflow-loop | scheduler | luma-agent: Luma draws a real editable workflow, run
 schedule-start | scheduler | agent-schedules: a pending job prevents overlap and interruption on restart never replays a due request | engine-identity: each origin gives one operation ID, and a new key gives a new one
 tool-catalogue | registry | agent-tools: catalog is explicit and closed, and unsupported operations or identities never create workspaces | action-rows-today: the closed list and the registry match both ways
 product-save-receipt | journal | luma-agent: owner voice text creates exactly one inert note, workflow and bounded page receipt across repeated turns | engine: a lost commit reply is read back by its operation
-direct-chat | scheduler | sessions: each Chat turn has a separate receipt and retries do not add to the conversation or account twice | engine-turns: a clean greeting makes one call, no read and no probe
+direct-chat | scheduler | cli-preferences: saved CLI model and effort reach Chat and Agent after restart and reset cleanly | engine-turns: a clean greeting makes one call, no read and no probe
 `.trim().split('\n').map(line=>line.split(' | '));
 const LATER={
   5:['plan-outline','assist-plan','note-insights','note-previews','paired-note-job','provider-check','planner-without-turn','universe-learning','universe-classify','desktop-task','beam-replay','beam-turn','note-transcription','classic-goals','planner-wrapper'],
