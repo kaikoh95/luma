@@ -229,6 +229,9 @@ const RULES={
   }}
 }
 
+// The name of the fixed sentence that answers a row which an agent is pointed away from. No field of ACTION.
+const POINTERS={'devices.run.note':'noteDraft'}
+
 // The title of a tool that a family shares. It is true of every row, so no grant changes it.
 const TITLES={chats_list:'List chats',chats_read:'Read a chat',machines_inspect:'Machines',
   devices_run:'Act on a machine or phone',notes_draft:'Draft a note or a change'}
@@ -352,7 +355,8 @@ export function createRegistry(rows){
       return row && granted(row,rights) && offered(row,requester)?tool([row]):null
     },
     validate,
-    targetOf
+    targetOf,
+    pointer:id=>Object.hasOwn(POINTERS,id)?POINTERS[id]:null
   })
 }
 
