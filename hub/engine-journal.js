@@ -166,8 +166,9 @@ const fourRows = {
     envelope:shape(words('recipient keyVersion ephemeral box')), state:oneOf('active','removed')}),
   uploads:shape({...words('id workspace account device note file name mime size raw pieces'), got:list(nullable(id)),
     state:oneOf('open','paused','done','discarded'), ...maybe('reason anchor')}),
-  held:shape({...words('id workspace account item device at'), ...maybe('base closed'),
-    change:(value,at)=>isObject(value) ? null : at})
+  held:shape({...words('id workspace account item device at'), ...maybe('base'),
+    change:(value,at)=>isObject(value) ? null : at, on:(value,at)=>value===null || isObject(value) ? null : at,
+    closed:nullable(oneOf('restore','new','discard','followed'))})
 }
 const rowSchema = table => table==='texts' ? textRow : Object.hasOwn(fourRows, table) ? fourRows[table] : itemRow
 

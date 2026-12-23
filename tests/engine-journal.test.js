@@ -761,9 +761,9 @@ const four = () => ({
     name:'synthetic.webm', mime:'audio/webm', size:10, raw:'r', pieces:2, got:['r0', null], state:'open', reason:null,
     anchor:null },
   held:{ id:'op_held', workspace:'ws-1', account:'acct-1', item:'note-1', base:1,
-    change:{ op:'edit', fields:{ text:'synthetic' } }, device:'device-1', at:6, closed:null }
+    change:{ op:'edit', fields:{ text:'synthetic' } }, on:{ text:'before' }, device:'device-1', at:6, closed:null }
 })
-const nullable = { edits:['base','held'], replicas:[], uploads:['reason','anchor'], held:['base','closed'] }
+const nullable = { edits:['base','held'], replicas:[], uploads:['reason','anchor'], held:['base','on','closed'] }
 
 test('a row of edits, replicas, uploads and held is taken, and one with a missing or a wrong field is refused with its place', async () => {
   const {journal}=fresh()
@@ -779,7 +779,7 @@ test('a row of edits, replicas, uploads and held is taken, and one with a missin
       const {[key]:gone, ...rest}=value
       await refusedAt(table, rest, 'changes.0.value.'+key)
       // An object is no plain value, and no field with a form of its own takes a number.
-      const wrong=['envelope','change','got'].includes(key) ? 7 : {}
+      const wrong=['envelope','change','on','got'].includes(key) ? 7 : {}
       await refusedAt(table, {...value, [key]:wrong}, 'changes.0.value.'+key)
       if(nullable[table].includes(key)) await write(journal, [], [{table, id:value.id, value:{...value, [key]:null}}])
       else await refusedAt(table, {...value, [key]:null}, 'changes.0.value.'+key)
@@ -796,6 +796,19 @@ test('a row of edits, replicas, uploads and held is taken, and one with a missin
   await refusedAt('replicas', {...rows.replicas, envelope:{recipient:'p', keyVersion:1, ephemeral:'e'}}, 'changes.0.value.envelope.box')
   await refusedAt('uploads', {...rows.uploads, state:'active'}, 'changes.0.value.state')
   await refusedAt('uploads', {...rows.uploads, got:['r0', 4]}, 'changes.0.value.got.1')
+  await journal.close()
+})
+
+test('a held row with on is taken, with on null too, and one without the field or with another word in closed is refused with its place', async () => {
+  const {journal}=fresh(), held=four().held
+  const put = value => write(journal, [], [{table:'held', id:held.id, value}])
+  for(const value of [held, {...held, on:null}, ...['restore','new','discard','followed'].map(closed=>({...held, closed}))]){
+    await put(value)
+    assert.deepEqual(journal.view.row('held', held.id), value)
+  }
+  const {on, ...without}=held
+  await assert.rejects(put(without), {code:'invalid_change', at:'changes.0.value.on'})
+  await assert.rejects(put({...held, closed:'kept'}), {code:'invalid_change', at:'changes.0.value.closed'})
   await journal.close()
 })
 
