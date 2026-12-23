@@ -3,7 +3,9 @@
 export function createAppTask({adapter,surfaces}){
   function ready(command){
     if(command.action!=='desktop.activate') return 'unsupported'
-    return surfaces.app({application:command.input.application}).ok?null:'unsupported'
+    if(!surfaces.app({application:command.input.application}).ok) return 'unsupported'
+    const {steps}=command.input
+    return Array.isArray(steps) && steps.length?null:'invalid_input'
   }
 
   async function perform(command,{may}){

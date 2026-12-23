@@ -142,3 +142,19 @@ test('an activate without a yes makes perform throw and is not sent again',async
     assert.equal(w.calls.length,2)
   }
 })
+
+test('steps that is no list: invalid_input, and the adapter is not called',async()=>{
+  for(const steps of [undefined,null,'Save',{length:1,0:save}]){
+    const w=made()
+    assert.equal(w.task.ready(command({steps})),'invalid_input')
+    assert.deepEqual(await w.task.perform(command({steps}),{may:w.may}),result('failed',null))
+    assert.equal(w.calls.length,0)
+  }
+})
+
+test('an empty list of steps: invalid_input, and the adapter is not called',async()=>{
+  const w=made()
+  assert.equal(w.task.ready(command({steps:[]})),'invalid_input')
+  assert.deepEqual(await w.task.perform(command({steps:[]}),{may:w.may}),result('failed',null))
+  assert.equal(w.calls.length,0)
+})
