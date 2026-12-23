@@ -3,7 +3,7 @@
 //
 // What the measured coordinator is not. This is the one list of everything that is replaced or set on it.
 //
-// Given to start(), all 22 options by name (startOptions):
+// Given to start(), all 23 options by name (startOptions):
 //   dir                the caller's empty folder, in place of the Luma home folder
 //   hostPlatform       'macos' on every machine
 //   sample             one fixed reading, in place of the machine's load
@@ -22,6 +22,7 @@
 //   hosts              none: no network interface is read
 //   execute, assistAdapter, think   null: no native helper
 //   catalog            no installed app and no browser
+//   engine             null: no host of the engine
 // Given to the Agent as agentOptions, under whatever the caller gives (agentFakes):
 //   the four scans     find nothing
 //   worker, taskRunner, cli, fetcher   refuse
@@ -87,7 +88,7 @@ export function startOptions({dir,releaseDir,token,cloudSend,providerKey,provide
     if(value===undefined || value===null) throw new TypeError('The baseline coordinator needs '+name+'.')
   return {dir,hostPlatform:'macos',sample:()=>reading,cloudSend,discoverOnLaunch:false,providerKey,providerFetch,agentOptions,
     port:0,lanPort:0,browserOrigin:undefined,releaseDir,token,instance:null,permissionsProof:undefined,linkKey:null,open:async()=>false,
-    hosts:()=>[],execute:null,assistAdapter:null,think:null,catalog:{apps:[],browsers:[]}}
+    hosts:()=>[],execute:null,assistAdapter:null,think:null,catalog:{apps:[],browsers:[]},engine:null}
 }
 
 function keyStore(counts){

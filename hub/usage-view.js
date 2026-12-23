@@ -108,7 +108,7 @@ function addTo(session,row,names,total){
   }
   if(settings) session.execution=settings
   else delete session.execution
-  byWork(session,{actor:row.actor??actors[row.kind]??'luma',kind:row.runKind==='schedule'?'schedule':'chat',host,target:host,
+  byWork(session,{actor:row.actor??(row.child && !row.connected?'delegated':actors[row.kind]??'luma'),kind:row.runKind==='schedule'?'schedule':'chat',host,target:host,
     ...(row.parent?{parentChatId:row.parent}:{}),provider:providers[row.provider]??row.provider,model:model.model,
     execution:settings,updatedAt},counts)
   if(!(session.updatedAt>updatedAt)) session.updatedAt=updatedAt
@@ -138,7 +138,7 @@ function derive(view,entries){
     if(!runs.has(id)){
       const run=view.run(id)
       runs.set(id,{chat:run?.chat??null,kind:run?.kind,
-        parent:run?.parent?view.run(run.parent)?.chat??null:null,
+        child:!!run?.parent,parent:run?.parent?view.run(run.parent)?.chat??null:null,
         standing:run?view.operation(run.operation)?.admission?.standing:undefined})
     }
     return runs.get(id)
@@ -149,7 +149,7 @@ function derive(view,entries){
     const connection=requester.kind==='connection'?requester.id:requester.origin?.connection
     const first=!seen.has(row.run)
     seen.add(row.run)
-    return {at,use:row,price,first,account:requester.account,owner:run.standing==='owner',
+    return {at,use:row,price,first,requester,connected:!!connection,child:run.child,account:requester.account,owner:run.standing==='owner',
       actor:connection?view.connection(connection)?.label??null:null,kind:row.kind,run:row.run,chat:run.chat,
       runKind:run.kind,parent:run.parent,machine:route.machine??'unknown',provider:route.provider??'unknown',
       model:route.model && route.model!=='undisclosed'?route.model:null,effort:route.effort,permission:route.permission,
@@ -159,14 +159,17 @@ function derive(view,entries){
 
 export function createUsageView({names,own=()=>null}){
   const kept=new WeakMap()
-  // The rows are worked out again only when the newest usage entry has moved, or an imported block has come.
+  // The rows are worked out again only when the newest usage entry has moved, or an imported block has come. A view
+  // without activitySeq can say that only by its whole activity list.
   function read(view){
-    const entries=view.activity().filter(entry=>entry.kind==='usage')
+    const usage=()=>view.activity().filter(entry=>entry.kind==='usage')
+    let entries
+    const seq=view.activitySeq?.('usage')??(entries=usage()).at(-1)?.seq??0
     const block=view.row('texts','text_usage')
-    const key=(entries.at(-1)?.seq??0)+' '+(block?.sha??'')
+    const key=seq+' '+(block?.sha??'')
     let data=kept.get(view)
     if(data?.key!==key){
-      data={key,rows:derive(view,entries),accounts:block?.text?JSON.parse(block.text).accounts:{}}
+      data={key,rows:derive(view,entries??usage()),accounts:block?.text?JSON.parse(block.text).accounts:{}}
       kept.set(view,data)
     }
     return data
@@ -282,17 +285,31 @@ export function createUsageView({names,own=()=>null}){
 
   // For a client that knows no engine: today's object with the engine's rows of the owner added. The imported block
   // is a copy of what that object already counts, so it is left out here.
-  function today(view,metrics){
+  function today(view,metrics,{here}={}){
     const rows=read(view).rows.filter(row=>row.owner)
     const out=structuredClone(metrics)
     if(!rows.length) return out
     const last=dayOf(Date.now()), from=dayOf(Date.now()-29*day)
-    const touched=new Set()
+    const touched=new Set(), added=new Set()
+    // What was counted before any actor was kept stands as earlier, as today's meter has it.
+    if(!out.actors?.length){
+      const before=runUsage(out.total)
+      out.actors=Object.values(before).some(Boolean)?[{actor:'earlier',...before}]:[]
+    }
     for(const row of rows){
       const id=row.chat??row.run
       let found=out.sessions.find(item=>item.id===id)
-      if(!found) out.sessions.push(found=newSession(row))
+      if(!found){
+        out.sessions.push(found=newSession(row))
+        added.add(found)
+      }
+      // A session that was in the object keeps its own word on where it is.
+      if(added.has(found) && here?.(row.requester)) found.here=true
       touched.add(found)
+      const actor=row.child?'delegated':row.connected?'other':actors[row.kind]??'luma'
+      let overall=out.actors.find(item=>item.actor===actor)
+      if(!overall) out.actors.push(overall={actor,...runUsage({})})
+      increment(overall,todayCounts(row))
       addTo(found,row,names,out.total)
       const date=dayOf(row.at)
       if(date<from || date>last) continue

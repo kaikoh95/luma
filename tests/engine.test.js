@@ -1061,17 +1061,68 @@ test('a commit of a connection\'s draft that was paused and then stopped gives t
     assert.notEqual(saveCards(w)[0].id,first.id)
     assert.equal(w.view.draft(w.view.rows('drafts')[0].id).closed,null)
   }
-  // The owner's own draft goes with its run, as at a plain stop.
-  const own=world()
+})
+
+// A world whose first commit is paused while its press is being written, so that the pause comes before the effect.
+function pausedCommit(options){
+  const store=createStore({clock:doubles({lib}).ports.clock})
+  const held={commit:null,pausing:null,w:null}
+  held.w=world({...options,store:{...store,open:()=>store.open(),close:()=>store.close(),append(given){
+    const reserved=given.entries.find(entry=>entry.type==='operation.reserved' && entry.action==='notes.save'
+      && entry.origin==='commit')
+    if(reserved && !held.pausing){ held.commit=reserved.operation; held.pausing=byApp(held.w,'pause',held.commit) }
+    return store.append(given)
+  }}})
+  return held
+}
+// The owner's own draft, saved from its card and held by a pause. operation is that of the draft's own run.
+async function pausedOwn(options){
+  const own=world(options)
   const first=await own.start('app','notes.draft.change',change,{review:true})
-  const id=own.view.rows('drafts')[0].id
+  const draft=own.view.rows('drafts')[0].id
   await Promise.all([own.press(first.waiting.handoff,'save'),byApp(own,'pause',first.ids.operation)])
   await idle()
   assert.deepEqual([own.view.run(first.ids.run).state,own.note(),draftsOf(own)],['blocked',null,1],'paused before the effect')
-  await byApp(own,'stop',first.ids.operation)
-  await idle()
+  return {own,first,draft}
+}
+// Luma's own control part, which says what counts as waiting. The double answers 'stopped' to every withdraw.
+const overControl=()=>{
+  const d=doubles({lib})
+  return {d,parts:{control:createControl({handoffs:d.parts.handoffs,limits})}}
+}
+const discarded=({own,first,draft})=>{
   assert.equal(own.view.run(first.ids.run).state,'stopped')
-  assert.deepEqual([own.view.draft(id).closed,own.note(),draftsOf(own),open(own).length],['discarded',null,0,0])
+  assert.deepEqual([own.view.draft(draft).closed,own.note(),draftsOf(own),open(own).length],['discarded',null,0,0])
+}
+
+test('a commit of the owner\'s own draft that was paused and then stopped closes the draft as discarded and leaves no card',async()=>{
+  const held=await pausedOwn()
+  await byApp(held.own,'stop',held.first.ids.operation)
+  await idle()
+  discarded(held)
+})
+
+test('a paused commit that is withdrawn gives a connection\'s draft its card back and closes the owner\'s own draft, as a stop does',async()=>{
+  for(const asked of [true,false]){
+    const held=pausedCommit(overControl()), w=held.w
+    const waiting=asked?await saveByAgent(w):await w.start('agent','notes.draft.change',change)
+    const [first]=saveCards(w)
+    await w.press(first.id,'save')
+    await held.pausing
+    await idle()
+    const {run}=w.view.operation(held.commit)
+    assert.deepEqual([w.view.run(run).state,w.note(),saveCards(w).length],['blocked',null,0],'paused before the effect')
+    await byApp(w,'withdraw',held.commit)
+    await idle()
+    assert.equal(w.view.run(run).state,'stopped',String(asked))
+    assert.deepEqual([w.note(),draftsOf(w),saveCards(w).length],[null,1,1],String(asked))
+    assert.notEqual(saveCards(w)[0].id,first.id)
+    assert.equal(w.view.draft(w.view.rows('drafts')[0].id).closed,null)
+  }
+  const held=await pausedOwn(overControl())
+  await byApp(held.own,'withdraw',held.first.ids.operation)
+  await idle()
+  discarded(held)
 })
 
 for(const review of [false,true]) test(`a stop behind every append of an owner's change${review?' under review':''} leaves no draft over`,async()=>{
@@ -2820,7 +2871,7 @@ test('a connection that ended gets no result from a repeat of an entry',async()=
 // ------------------------------------------------------------------ a card of a bridge call, over the real parts
 // A connection's machine run whose provider reads a page over the bridge and reports 20 seconds later. The read
 // needs the owner's press. A scripted clock moves while a call is open.
-async function bridgeCard({save=false,draft='draft_unknown'}={}){
+async function bridgeCard({save=false,draft='draft_unknown',read=false,owner=false,lose=false}={}){
   const fx=structuredClone(forEngine('machine-run','agent'))
   const events=forEngine('machine-run','app').provider[0].events
   const at=events.findIndex(event=>event.type==='report')
@@ -2829,7 +2880,10 @@ async function bridgeCard({save=false,draft='draft_unknown'}={}){
   const saveInput={draft,key:'33333333-3333-4333-8333-333333333333'}
   if(save) events.splice(at,0,{type:'tool',afterMs:200,tool:'notes_draft',input:{note:note.id,base_revision:note.revision,
     content:'Written over the bridge.',key:'22222222-2222-4222-8222-222222222222'}},
-    {type:'tool',afterMs:4000,tool:'notes_save',input:saveInput})
+    {type:'tool',afterMs:4000,tool:'notes_save',input:saveInput},
+    // A second call that waits beside the Save.
+    ...read?[{type:'tool',afterMs:200,tool:'web_read',input:{address:'https://example.com/page',
+      key:'11111111-1111-4111-8111-111111111111'}}]:[])
   else events.splice(at,0,{type:'tool',afterMs:200,tool:'web_read',input:{address:'https://example.com/page',
     key:'11111111-1111-4111-8111-111111111111'}})
   fx.provider=[{...forEngine('machine-run','app').provider[0],events}]
@@ -2838,6 +2892,8 @@ async function bridgeCard({save=false,draft='draft_unknown'}={}){
       universes:'none',automations:'none',actions:[scope==='notes:draft'?'notes.draft.change':'notes.save']})
   for(const connection of fx.connections) if(!connection.scopes.some(scope=>scope.scope==='web:read'))
     connection.scopes.push({scope:'web:read',targets:'any',providers:'none',universes:'none',automations:'none',actions:['web.read']})
+  // The first launch packet is lost, so the run blocks and the owner's continue launches it again.
+  if(lose) fx.faults=structuredClone(forEngine('machine-run-lost-packet','agent').faults)
   const w=await createWorld({fixture:fx})
   const {accounts,constellation,workspaces,machines}=fixture
   const channel={via:'app',account:accounts[0],constellation,workspace:workspaces[0].id,machine:machines[0].id,deviceClass:'hub',
@@ -2856,25 +2912,36 @@ async function bridgeCard({save=false,draft='draft_unknown'}={}){
   const view=w.parts.journal.view
   const later=async ms=>{ for(let i=0;i<ms/250;i++) await w.clock.advance(250) }
   const {request}=fx
-  const started=await call('start',{action:request.action,input:request.input,key:randomUUID()},byAgent)
+  // The owner's own run is started for review, so that what its provider drafts waits on a card too.
+  const started=await call('start',{action:request.action,input:request.input,key:randomUUID(),...owner?{review:true}:{}},
+    owner?channel:byAgent)
   const press=async(id,decision)=>{
     const handoff=view.handoff(id), card=JSON.parse(view.text(handoff.card).text)
     return call('answer',{handoff:id,digest:handoff.digest,decision,choice:null,text:null,shown:(card.files??[]).map(f=>f.sha)})
   }
   // This press is answered when the launch ends, so it is not awaited.
-  press(started.waiting.handoff,'approve').catch(()=>{})
-  await later(3000)
+  if(started.waiting) press(started.waiting.handoff,'approve').catch(()=>{})
   const run=started.ids.run
+  if(lose){
+    for(let i=0;i<400 && view.run(run).state!=='blocked';i++) await later(250)
+    assert.equal(view.run(run).state,'blocked','the launch is lost')
+    call('continue',{operation:started.ids.operation}).catch(()=>{})
+    await later(500)
+    const again=view.waiting({run}).find(card=>card.class==='start')
+    if(again) press(again.id,'approve').catch(()=>{})
+  }
+  await later(3000)
   const state=()=>{
-    const stored=view.run(run), launch=view.launch(stored.launches[0])
+    const stored=view.run(run), launch=view.launch(stored.launches.at(-1))
     return {id:run,run:stored.state,steps:view.steps(run).map(step=>[step.action,step.state,step.reason]),places:view.running(null).length,
       open:stored.operations.flatMap(o=>view.reservations(o)).length,settled:launch.settled?.receipt.outcome??null}
   }
   if(save) await later(3000)
-  const [card]=view.waiting({})
-  assert.equal(card.class,save?'save':'approval','the card of the bridge call stands')
+  const [card]=view.waiting({}).filter(card=>card.class===(save?'save':'approval'))
+  assert.ok(card,'the card of the bridge call stands')
   assert.equal(state().run,'running')
-  assert.equal(state().places,1)
+  // The owner's own run is not among those that are listed as holding a place.
+  assert.equal(state().places,owner?0:1)
   return {w,view,card,state,press,later,call,operation:started.ids.operation}
 }
 // The provider goes on: the place is held until its launch is settled, and step 0 ends as it reported.
@@ -3055,6 +3122,76 @@ test('the launch of a run ends: a Save that waits keeps the run open until the o
   assert.equal(end.run,'reported')
   assert.equal(end.places,0)
   assert.equal(end.open,0)
+})
+
+test('a withdraw of a bridge call leaves the paused Save of its run as it was',async()=>{
+  const [made]=(await bridgeCard({save:true})).view.rows('drafts')
+  const t=await bridgeCard({save:true,draft:made.id,read:true})
+  await Promise.all([t.press(t.card.id,'save'),t.call('pause',{operation:t.operation})])
+  await t.later(1000)
+  const step=action=>t.view.steps(t.state().id).find(found=>found.action===action)
+  const held=()=>[step('notes.save').state,step('notes.save').reason,t.view.draft(made.id).closed,
+    t.view.waiting({}).filter(card=>card.class==='save').length]
+  assert.deepEqual(held(),['blocked',null,null,0],'the pause holds the Save')
+  await t.call('withdraw',{operation:step('web.read').operation})
+  await t.later(1000)
+  assert.equal(step('web.read').state,'stopped')
+  assert.deepEqual(held(),['blocked',null,null,0])
+})
+
+// The Save on the card of a bridge notes_save, held by a pause before its effect, with the launch still open.
+async function pausedBridgeSave(options={}){
+  const [made]=(await bridgeCard({save:true,...options})).view.rows('drafts')
+  const t=await bridgeCard({save:true,draft:made.id,...options})
+  await Promise.all([t.press(t.card.id,'save'),t.call('pause',{operation:t.operation})])
+  await t.later(1000)
+  const step=()=>t.view.steps(t.state().id).find(found=>found.action==='notes.save')
+  const held=()=>({...t.state(),draft:t.view.draft(made.id).closed,
+    cards:t.view.waiting({}).filter(card=>card.class==='save').length,
+    reservations:t.view.run(t.state().id).operations.flatMap(o=>t.view.reservations(o)).map(row=>row.id)})
+  assert.deepEqual([step().state,step().reason,held().cards,held().settled],['blocked',null,0,null],'held, launch open')
+  // The operation of the press, which is what the surface that pressed Save was answered with.
+  const commit=t.w.parts.journal.after(t.state().id,0)
+    .find(entry=>entry.type==='operation.reserved' && entry.origin==='commit').operation
+  return {...t,step,held,commit}
+}
+
+test('a withdraw of the run\'s own operation, while a pause holds the Save of a bridge call and the launch is open, is answered blocked: the run, its steps, its place and its reservations stand as they were',async()=>{
+  // The owner's own run has no bridge call for its Save, so its commit names the run too (Contract H).
+  for(const [owner,named] of [[false,'operation'],[true,'operation'],[true,'commit']]){
+    const t=await pausedBridgeSave({owner})
+    const before=t.held()
+    const answer=await t.call('withdraw',{operation:t[named]})
+    await t.later(1000)
+    assert.equal(answer.state,'blocked',owner+' '+named)
+    assert.deepEqual(t.held(),before,owner+' '+named)
+  }
+})
+
+test('a withdraw of the commit of a bridge Save, while a pause holds it and the launch is open, ends that step alone: the draft gets one card back, the provider goes on, and the place is held until the launch reports',async()=>{
+  const t=await pausedBridgeSave()
+  await t.call('withdraw',{operation:t.commit})
+  await t.later(1000)
+  const now=t.held()
+  assert.deepEqual([t.step().state,now.steps[0][1],now.settled,now.places],['stopped','running',null,1])
+  assert.deepEqual([now.draft,now.cards],[null,1])
+  assert.ok(now.reservations.length,'the run holds what it reserved')
+  await t.later(30000)
+  const end=t.held()
+  assert.deepEqual([end.settled,end.places,end.reservations],['reported',0,[]])
+})
+
+test('a run whose first launch was lost and whose second one is settled has no open launch: a withdraw of its own operation while a pause holds the Save answers stopped, and the draft gets its card back or, for the owner\'s own, is discarded',async()=>{
+  for(const owner of [false,true]){
+    const t=await pausedBridgeSave({owner,lose:true})
+    await t.later(30000)
+    assert.deepEqual(t.view.run(t.state().id).launches.map(id=>[!!t.view.launch(id).withdrawn,!!t.view.launch(id).settled]),
+      [[true,false],[false,true]],String(owner))
+    const answer=await t.call('withdraw',{operation:t.operation})
+    await t.later(1000)
+    assert.equal(answer.state,'stopped',String(owner))
+    assert.deepEqual([t.held().draft,t.held().cards],owner?['discarded',0]:[null,1],String(owner))
+  }
 })
 
 // Over the simulator's parts a launch ends long before a card runs out, so the launch here is a stand-in that stays.

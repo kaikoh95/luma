@@ -7,6 +7,8 @@ const addressFields='domain digest length'.split(' ')
 const usageFields='requester run call kind input cacheRead cacheWrite output reasoning source price'.split(' ')
 const routes=['direct','relay','hosted','bridge','none']
 const usageKinds=['turn','retry','child','learning','provider']
+// The codes of a limit, which a refused row of a connection keeps.
+const limitCodes=['limit_reached','budget_reached','unpriced_route']
 // The route of a row, from the via of the admission.
 const routeOf={app:'direct',local:'direct',portal:'relay',device:'relay',paired:'relay',hosted:'hosted',bridge:'bridge',
   schedule:'none'}
@@ -69,7 +71,7 @@ export function createActivity({clock,secret}){
     usage(row){ return checked('usage',row,wrongUsage) },
     refused(view,{code,connection,door}){
       return written('refused',{connection,action:'none',target:'none',state:refusal(code).state,receipt:'none',route:routeOf[door],
-        count:1,address:null})
+        count:1,address:null,...connection!=='none' && limitCodes.includes(code) ? {code} : {}})
     },
     // A rolled row shows the newest of its entries, with their counts summed.
     list(view,requester){

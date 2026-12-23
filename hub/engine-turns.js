@@ -1,9 +1,12 @@
 // Contract E, the reasoning turn: first() makes the one call of a plain request, run() drives the turn.
 import {asks,asText,codes,fromConnection,limits as numbers} from './engine-contract.js'
 import {canonical} from './engine-identity.js'
+import {levels} from './engine-levels.js'
 
 const PURPOSE='reasoning-only'
 const RETRIES=2, LONGEST_WAIT=120000
+// JOINED TEXT: how long a piece is held at most, and how much.
+const JOIN_MS=150, JOIN_LENGTH=4096
 const LUMA={kind:'luma',id:'none',label:'none'}
 const CUT=Symbol('cut')
 const FIGURES=['input','cacheRead','cacheWrite','output','reasoning','source']
@@ -25,8 +28,27 @@ const fromOutside=({manifest,parts})=>{
   return foreign([...entries,...rows])
 }
 const learnNot=run=>({type:'event',run,name:'learn',value:false})
-// The journal takes all six. What the model did not say is 'unknown'.
-const usageOf=usage=>Object.fromEntries(FIGURES.map(name=>[name,usage?.[name]??'unknown']))
+// The journal takes all six. What the model did not say is 'unknown'. A cost stands only where the provider told one.
+const usageOf=usage=>({...Object.fromEntries(FIGURES.map(name=>[name,usage?.[name]??'unknown'])),
+  ...(usage?.cost!==undefined && {cost:usage.cost})})
+
+// The tables of the rows a run can read, by the kind of their source. A draft is a model's text and is none of them.
+const TABLES={note:'notes',media:'media',universe:'universes','universe-entry':'universes',automation:'automations',
+  chat:'chats',file:'files',schedule:'schedules',goal:'goals'}
+const MODEL_OR_CONNECTION=['connection','provider']
+// Each whole address in a text, with and without the punctuation of the sentence that it ends.
+const addressesIn=text=>(text.normalize('NFC').match(/https:\/\/[^\s<>"`]+/g)??[])
+  .flatMap(found=>[found,found.replace(/[.,;:!?)\]}'。、，）】]+$/,'')])
+// Every address in what was read, but under an author who is a model or a connection. A part of it that names an
+// author of its own, as a row of a chat does, goes by that one.
+const harvest=(value,author,into)=>{
+  if(typeof value==='string'){
+    if(!MODEL_OR_CONNECTION.includes(author?.kind)) for(const address of addressesIn(value)) into.add(address)
+  }else if(value && typeof value==='object'){
+    const by=value.author?.kind?value.author:author
+    for(const part of Object.values(value)) harvest(part,by,into)
+  }
+}
 
 // The first argument of model.call, and nothing else of the CALLSPEC.
 const requestOf=({call,purpose,route,instructions,parts,tools,schema})=>({call,purpose,route,instructions,parts,tools,schema})
@@ -34,7 +56,7 @@ const intended=(spec,restrictedTo,attempt)=>{
   const {connection,provider,type,model,effort,host,revision}=spec.route
   return {type:'call.intended',run:spec.run,call:spec.call,purpose:spec.purpose,
     route:{connection,provider,type,model,effort,host,revision},parts:spec.bytes,
-    transportBytes:bytesOf(requestOf(spec)),restrictedTo,caps:spec.caps,attempt}
+    transportBytes:bytesOf(requestOf(spec)),restrictedTo,caps:spec.caps,attempt,price:spec.route.price??'unpriced'}
 }
 const withParts=(spec,parts)=>{
   const bytes={...spec.bytes}
@@ -69,9 +91,14 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
     // The route that a pressed card showed must still be that one. No other is chosen in its place.
     if(pinned && !routes.changed(known,{id:pinned.route,revision:pinned.revision}).same)
       return {ok:false,code:'stale_revision',reason:null}
+    // The pin holds no effort and no mode. They are those of the card that was pressed, and are stored nowhere else.
+    const opened=view.run(run)
+    const card=pinned && opened && view.answered(opened.operation,['start'])
+    const shown=card?JSON.parse(view.text(card.card).text):null
     const chosen=routes.choose({purpose:PURPOSE,
-      explicit:pinned?{route:pinned.route,revision:pinned.revision,effort:null,mode:null}:null,
-      saved:null,feature:null,role:null,machineOverride:null,rights,dataClass:local?'local-only':'usual',
+      explicit:pinned?{route:pinned.route,revision:pinned.revision,effort:shown?.effort??null,mode:shown?.mode??null}:null,
+      ...levels(view,{action:'luma.ask',chat:opened?.chat??chat??input.chat??null,automation:opened?.automation?.id??null,
+        machine:input.machine??null,purpose:PURPOSE}),rights,dataClass:local?'local-only':'usual',
       size:{bytes:bytesOf(input),images:0,audio:0},budget,
       catalogue:local?known.filter(route=>route.type==='local'):known})
     if(!chosen.ok) return {ok:false,code:chosen.code,reason:chosen.reason}
@@ -85,10 +112,34 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
     return {ok:true,call,entries:[...(built.learn?[]:[learnNot(run)]),intended(call,built.restrictedTo,1)]}
   }
 
+  // What the port was told for a call, asked once and not waited for. A port that cannot say gives nothing.
+  const spentBy=call=>{
+    try{ return models.spent?.(call)??null }
+    catch{ return null }
+  }
+
   // One model call, to its reply, its refusal, its loss or the signal.
   async function ask(RUN,spec,signal){
     let usage=null, partial=false, iterator
     const cut=new Promise(resolve=>signal.addEventListener('abort',()=>resolve(CUT),{once:true}))
+    // Pieces behind the first are joined. What is held goes out once: by its time, its length or whatever comes next.
+    let held='', due=null
+    const write=()=>{
+      due?.abort()
+      due=null
+      if(!held) return
+      const text=held
+      held=''
+      RUN.event('delta',text)
+    }
+    const hold=text=>{
+      if(!due){
+        const timer=due=new AbortController()
+        clock.sleep(JOIN_MS,timer.signal).then(()=>{ if(!timer.signal.aborted) write() })
+      }
+      held+=text
+      if(held.length>=JOIN_LENGTH) write()
+    }
     try{
       iterator=models.call(requestOf(spec),signal)[Symbol.asyncIterator]()
       for(;;){
@@ -96,19 +147,59 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
         if(next===CUT || signal.aborted) return {type:'cancelled',usage,partial}
         if(next.done) return {type:'lost',usage,partial}
         const {type,...event}=next.value
-        if(type==='usage') usage=event
-        else if(type==='delta'){
+        if(type==='delta'){
+          if(partial) hold(event.text)
+          else RUN.event('delta',event.text)
           partial=true
-          RUN.event('delta',event.text)
+          continue
         }
+        write()
+        if(type==='usage') usage=event
         else return {...event,type,usage,partial}
       }
     }catch{
       return {type:signal.aborted?'cancelled':'lost',usage,partial}
     }finally{
+      write()
       // Not awaited: a model that never answers would hold the turn.
       iterator?.return?.().catch(()=>{})
     }
+  }
+
+  // A row that a step of this run wrote is no source: an outside page can have had the model write it.
+  const writtenHere=(view,id,source)=>{
+    const operation=view.row(TABLES[source.kind],source.id)?.operation
+    return !!operation && view.run(id).operations.includes(operation)
+  }
+  // What an item that was read brings to the addresses that the model did not compose.
+  const note=(view,id,into,{kind,author,value,source})=>{
+    if(!source || !Object.hasOwn(TABLES,source.kind) || writtenHere(view,id,source)) return
+    if(kind!=='chat') return harvest(value,author,into)
+    // A chat's own title and line may repeat what a model answered. What counts is its rows, each with an author, or
+    // the text of one entry, under the author of the item, which does not show who drafted the chat.
+    if(MODEL_OR_CONNECTION.includes(author?.kind)) return
+    if(value?.rows) harvest(value,{kind:'provider'},into)
+    else if(!view.row('chats',source.id)?.draftedBy) harvest(value?.text,author,into)
+  }
+  // The words that the owner typed: in this run, and in each earlier request of its chat. Read from the journal, so
+  // that no budget of the context leaves one out.
+  const ownerWords=(view,id,chatId)=>{
+    const into=new Set()
+    const typed=ref=>{
+      const stored=ref && view.text(ref)
+      return stored?.text!=null && stored.author.kind==='owner'?stored.text:null
+    }
+    for(const key of new Set([...view.chat(chatId)?.runs??[],id])){
+      const run=view.run(key)
+      if(!run || run.kind!=='turn' || fromConnection(run.requester)) continue
+      const asked=view.operation(run.operation)
+      const input=asked?.action==='luma.ask'?typed(asked.input):null
+      if(input!==null) harvest(JSON.parse(input).text,null,into)
+    }
+    for(const steer of view.run(id).steers??[]) harvest(typed(steer.text),null,into)
+    for(const said of view.row('chats',chatId)?.body.rows??[])
+      harvest(said.text,view.row('chats',chatId).draftedBy??said.author,into)
+    return into
   }
 
   async function run(RUN,CALLSPEC){
@@ -122,6 +213,12 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
     const loaded=new Map()
     let reach=opened.restrictedTo
     const owners=!fromConnection(RUN.requester), outside=fromOutside(CALLSPEC)
+    // The addresses in what this run read, the first call included.
+    const found=new Set()
+    for(const part of CALLSPEC.parts){
+      if(part.name==='owner-instructions') harvest(part.text,null,found)
+      else if(part.name==='references') note(view(),RUN.id,found,JSON.parse(part.text))
+    }
 
     const settled=(outcome,{usage,...fields}={})=>({type:'call.settled',run:RUN.id,call:spec.call,outcome,kept:false,
       usage:usageOf(usage),reply:null,partial:false,...fields})
@@ -207,7 +304,8 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
           partial=false
         }
         if(answer.type==='cancelled'){
-          unwritten=settled('cancelled',{usage,partial})
+          // The port gives no event after a stop. What the provider had reported by then was spent all the same.
+          unwritten=settled('cancelled',{usage:usage??spentBy(spec.call),partial})
           return cut()
         }
 
@@ -245,14 +343,22 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
         const offered=new Map(loaded)
         // Text from outside is not the owner's wish: what is asked after it came in waits for a look.
         const review=owners && (outside || tainted)?{review:true}:{}
+        // As with the flag, a use is judged by what stood before its reply: the model had not seen more.
+        const before=new Set(found)
+        // True where the address of a page read stands nowhere that the model cannot have written it.
+        const composed=(action,address)=>{
+          if(action!=='web.read' || !review.review || typeof address!=='string') return false
+          const whole=address.normalize('NFC')
+          return !before.has(whole) && !ownerWords(view(),RUN.id,opened.chat).has(whole)
+        }
         for(const [place,use] of answer.use.entries()){
           if(stop.signal.aborted) return cut()
           if(use.name==='look_up'){
             const {kind,query=null,id=null}=use.input
-            const found=context.lookUp(view(),{run:RUN.id,requester:RUN.requester,route:spec.route,kind,query,id})
-            if(!found.ok) data(codes[found.code].sentence,{kind,author:LUMA})
-            else if(found.schema){
-              const {name,description,inputSchema,actions}=found.schema
+            const answered=context.lookUp(view(),{run:RUN.id,requester:RUN.requester,route:spec.route,kind,query,id})
+            if(!answered.ok) data(codes[answered.code].sentence,{kind,author:LUMA})
+            else if(answered.schema){
+              const {name,description,inputSchema,actions}=answered.schema
               // The actions of a family share a name. The newest look-up says what that name stands for.
               const tool={name,description,schema:inputSchema}
               const at=tools.findIndex(held=>held.name===name)
@@ -260,10 +366,11 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
               tools[at<0?tools.length:at]=tool
               loaded.set(name,actions[0])
             }
-            else if(kind==='tool') data(canonical(found.summaries),{kind,author:LUMA})
+            else if(kind==='tool') data(canonical(answered.summaries),{kind,author:LUMA})
             else{
-              tainted||=foreign(found.summaries)
-              for(const item of found.summaries){
+              tainted||=foreign(answered.summaries)
+              for(const item of answered.summaries){
+                note(view(),RUN.id,found,item)
                 reach=narrowed(reach,item)
                 data(canonical(item.value),{kind:item.kind,author:item.author,source:item.source})
               }
@@ -276,8 +383,17 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
           const action=handOver?'tasks.run':offered.get(use.name)
           const result=await RUN.step({action,
             input:handOver?{machine:input.machine,provider:input.provider,goal:input.goal}:input,
-            callId:spec.call,place,...review})
+            callId:spec.call,place,...review,...composed(action,input.address) && {review:'address'}})
           tainted||=foreign(result.data)
+          for(const item of result.data){
+            if(action==='web.read' && item.kind==='page'){
+              // Without the address that was asked for: a page can repeat it.
+              const brought=new Set()
+              harvest(item.value,item.author,brought)
+              brought.delete(String(input.address).normalize('NFC'))
+              for(const address of brought) found.add(address)
+            }else note(view(),RUN.id,found,item)
+          }
           // Nobody knows whether it happened, so no call may build on it. A reconcile takes the turn from here. A use can
           // answer done and leave another step unknown, as a draft does whose commit is lost. The run itself reads
           // running while the turn's own step does.

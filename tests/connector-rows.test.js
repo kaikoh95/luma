@@ -185,12 +185,45 @@ test('hits count the refused rows with a code by hour and code. A refusal by sco
   assert.equal(row.reached,true)
 })
 
+test('needs: targets for machines:read, devices:propose and interactive:propose, providers for tasks:run, universes for universe:read, automations for automation:read and automation:run, and null for every other scope',()=>{
+  const named={'machines:read':'targets','devices:propose':'targets','interactive:propose':'targets','tasks:run':'providers',
+    'universe:read':'universes','automation:read':'automations','automation:run':'automations'}
+  for(const {scope,needs} of rowsOf(viewOf()).offers) assert.equal(needs,named[scope]??null,scope)
+})
+
+test('a Universe and a workflow stand under the title that titles gives in Access, in Together and in the row, and under their ID or digest where it gives none',()=>{
+  const read='a'.repeat(64), run='b'.repeat(64), bare='c'.repeat(64)
+  const titles={universes:{uni_1:'Garden'},automations:{[read]:'Weekly digest',[run]:'Water plants'}}
+  const first=record({scopes:[grant('universe:read',{universes:['uni_1','uni_2']}),
+    grant('automation:read',{automations:[read,bare]})]})
+  const second=record({id:'conn_b',label:'claude',scopes:[grant('automation:run',{automations:[run]})]})
+  const view=viewOf({connections:[first,second]})
+  const named=text=>{
+    for(const word of ['Garden','uni_2','Weekly digest',bare]) assert.ok(text.includes(word),word+' in '+text)
+    for(const word of ['uni_1',read,run]) assert.ok(!text.includes(word),word+' in '+text)
+  }
+  const lines=grantLines(first,{machines,gates,union:null,titles})
+  named(textOf(lines,'Access').join('\n'))
+  const [together]=textOf(grantLines(second,{machines,gates,union:access.union(view,first.id),titles}),'Together')
+  named(together)
+  assert.ok(together.includes('Water plants'))
+  // What automation:read holds stands with it, also where only the union has it.
+  const [, held]=together.split('Read automations: ')
+  assert.ok(held?.startsWith('Weekly digest'),together)
+  const answer=rowsOf(view,{titles})
+  named(answer.rows[0].access.join('\n'))
+  named(answer.machines[0].union.join('\n'))
+
+  const bareLines=textOf(grantLines(first,{machines,gates,union:null}),'Access').join('\n')
+  for(const word of ['uni_1','uni_2',read,bare]) assert.ok(bareLines.includes(word),word)
+  assert.ok(rowsOf(view).rows[0].access.join('\n').includes(read))
+})
+
 test('the answer of the agents has its offers, and an ended row stays for 30 days',()=>{
   const answer=rowsOf(viewOf())
   assert.deepEqual([answer.setting,answer.signedIn,answer.sentences],[true,true,gateSentences])
   assert.deepEqual(answer.offers.map(offer=>offer.scope),scopes.filter(s=>s!=='owner' && s!=='status'))
   assert.deepEqual(answer.offers.filter(offer=>offer.recommended).map(offer=>offer.scope),['ask','machines:read'])
-  assert.equal(answer.offers.find(offer=>offer.scope==='tasks:run').needs,'providers')
   const ended=at=>rowsOf(viewOf({connections:[record({base:'ended',approved:{by:'acct',at,surface:'app'}})]})).rows.length
   assert.deepEqual([ended(now-29*day),ended(now-31*day)],[1,0])
 })

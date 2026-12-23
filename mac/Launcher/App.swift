@@ -43,6 +43,14 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     private static let displayReadyKey = "keepDisplayReadyDuringScreenSharing"
 
     private let routes = DashboardNavigation()
+    private let keys = DashboardKey(dashboard: DashboardNavigation.isDashboard)
+    // The folder that the hub keeps its data in, by the same rule.
+    private static let profile: URL = {
+        if let home = ProcessInfo.processInfo.environment["LUMA_HOME"], home.hasPrefix("/") {
+            return URL(fileURLWithPath: home)
+        }
+        return URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support/Luma")
+    }()
     #if LUMA_VIRTUAL_DISPLAY
     private let virtualDisplay = VirtualMonitorMenu()
     #endif
@@ -294,7 +302,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         window.center()
         window.setFrameAutosaveName("LumaDashboard")
         permissions.attach(to: window)
-        web = Dashboard.webView(frame: frame, timers: bridge, clipboard: clipboard)
+        web = Dashboard.webView(frame: frame, timers: bridge, clipboard: clipboard, keys: keys)
         web.navigationDelegate = self
         web.uiDelegate = self
         web.configuration.userContentController.addUserScript(WKUserScript(source: DashboardLink.gesture,
@@ -679,8 +687,9 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         retrying = true
         show()
         spinner.startAnimation(nil)
-        let next = Hub()
+        let next = Hub(linkKey: { LinkKey.read(profile: Luma.profile) })
         hub = next
+        keys.hub = next
         clipboard.media.hub = next
         sharing.hub = next
         appTask.hub = next
@@ -703,7 +712,10 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
 
     @objc private func openBrowser() {
         guard let hub, hub.ready else { return }
-        NSWorkspace.shared.open(hub.dashboard)
+        Task { @MainActor in
+            guard let url = try? await hub.dashboardCode() else { NSSound.beep(); return }
+            NSWorkspace.shared.open(url)
+        }
     }
 
     // A user reload keeps the visible page and the running coordinator.

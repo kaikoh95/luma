@@ -26,6 +26,13 @@ export const discovery=deepFreeze([
 export const greetings=Object.freeze(['hello','hi','hey','good morning','good afternoon','good evening'])
 const isGreeting=words=>greetings.includes(words.toLowerCase().replace(/\p{P}/gu,'').replace(/\s+/g,' ').trim())
 
+// Whether a word stands whole in the request, whatever its case.
+const stands=(request,word)=>{
+  const plain=value=>value.normalize('NFC').toLowerCase()
+  const escaped=plain(word).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')
+  return new RegExp('(?<![\\p{L}\\p{N}])'+escaped+'(?![\\p{L}\\p{N}])','u').test(plain(request))
+}
+
 // References and history together. Guidance and the request are not cut.
 export const contextBytes=limits.call.large
 
@@ -73,19 +80,26 @@ export function createContext({isolation,access,registry,products,clock}){
   }
   const mayRead=(view,requester,route,item)=>isolation.mayRead(view,requester,item,[route.host])===true
 
-  // The owner's always-on Universe instructions: a stored projection, read from the view and not retrieved.
-  function guidance(view,requester,route,left,manifest,restrict){
+  // The owner's always-on Universe instructions: a stored projection, read from the view and not retrieved. A
+  // Universe holds one text, under the restriction of its row, or one for each restriction.
+  function guidance(view,requester,route,request,left,manifest,restrict){
     if(fromConnection(requester) || requester.account.standing!=='owner') return null
     const texts=new Set()
     const universes=(view.rows('universes')??[]).filter(row=>row.kind==='universe' && row.body.guidance)
       .sort((a,b)=>a.id<b.id?-1:1)
     for(const row of universes){
-      const reason=!mayRead(view,requester,route,row)?'not_found':authorOf(row).kind!=='owner'?'author':null
-      if(reason){ left.push({kind:'guidance',reason}); continue }
-      texts.add(row.body.guidance.text)
-      restrict(row.restrictedTo)
-      manifest.push({kind:'universe',id:row.id,revision:row.body.guidance.revision,sha:sha(row.body.guidance),
-        author:authorOf(row),restrictedTo:row.restrictedTo})
+      const listed=Array.isArray(row.body.guidance)
+      for(const held of listed?row.body.guidance:[row.body.guidance]){
+        // One that the request does not name is left out without a mark.
+        if(listed && held.scope?.length && !held.scope.some(word=>stands(request,word))) continue
+        const restrictedTo=listed?held.restrictedTo:row.restrictedTo
+        const reason=!mayRead(view,requester,route,listed?{...row,restrictedTo}:row)?'not_found'
+          :authorOf(row).kind!=='owner'?'author':null
+        if(reason){ left.push({kind:'guidance',reason}); continue }
+        texts.add(held.text)
+        restrict(restrictedTo)
+        manifest.push({kind:'universe',id:row.id,revision:held.revision,sha:sha(held),author:authorOf(row),restrictedTo})
+      }
     }
     return texts.size?{name:'owner-instructions',text:[...texts].join('\n\n'),trusted:true}:null
   }
@@ -163,7 +177,7 @@ export function createContext({isolation,access,registry,products,clock}){
       return true
     }
 
-    const standing=guidance(view,requester,route,left,manifest,restrict)
+    const standing=guidance(view,requester,route,request,left,manifest,restrict)
     if(standing) parts.push(standing)
 
     if(references?.length){
