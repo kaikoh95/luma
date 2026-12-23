@@ -372,7 +372,7 @@ export function doubles({lib,allow=true,answers={}}){
   const context={
     build(view,{text}){
       const parts=[{name:'wrapper',text:instructions,trusted:true},{name:'other',text:text??'',trusted:false}]
-      return {parts,instructions:'reasoning-1',tools:[],manifest:[],left:[],learn:true,
+      return {parts,instructions:'reasoning-1',tools:[],manifest:[],left:[],learn:true,restrictedTo:'none',
         bytes:Object.fromEntries(parts.map(part=>[part.name,Buffer.byteLength(part.text)]))}
     },
     lookUp(view,{kind,id}){
@@ -386,7 +386,11 @@ export function doubles({lib,allow=true,answers={}}){
 
   const routes={
     choose(request){ return {ok:true,route:request.catalogue?.[0]??route,why:'synthetic'} },
-    changed(list,given){ return {same:true,route:given} }
+    // given is a ROUTE, or the explicit form that names one by its ID.
+    changed(list,given){
+      const held=list.find(item=>item.id===(given.id??given.route))??null
+      return {same:held!==null,route:held}
+    }
   }
 
   const turns={
@@ -399,7 +403,8 @@ export function doubles({lib,allow=true,answers={}}){
       const {connection:from,provider,type,model,effort,host,revision}=route
       return {ok:true,call,entries:[{type:'call.intended',run,call:call.call,purpose:call.purpose,
         route:{connection:from,provider,type,model,effort,host,revision},parts:bytes,
-        transportBytes:Buffer.byteLength(identity.canonical({call:call.call,parts:call.parts})),caps,attempt:1}]}
+        transportBytes:Buffer.byteLength(identity.canonical({call:call.call,parts:call.parts})),
+        restrictedTo:built.restrictedTo,caps,attempt:1}]}
     },
     async run(RUN,spec){
       const reply=textRow(newId('text_'),'A synthetic reply.',provided)
