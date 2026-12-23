@@ -14,6 +14,8 @@ export function providerStore(dir,keychain,namespace='ai'){
   const folder=join(dir,'secrets')
   const file=join(folder,namespace+'-connections.json')
   const keyPath=join(folder,namespace+'-wrapping.key')
+  // The engine keeps every workspace key it ever had in one file
+  const limit=namespace==='engine' ? 8*1024*1024 : 96*1024
   let connections={},id=randomUUID(),method=keychain?'keychain':'file',unreadable=false
   function directory(){
     if(!fileInfo(folder)) mkdirSync(folder,{mode:0o700})
@@ -24,7 +26,7 @@ export function providerStore(dir,keychain,namespace='ai'){
     if(fileInfo(folder) && !fileInfo(folder).isDirectory()) throw broken()
     const stat=fileInfo(file)
     if(stat){
-      if(!stat.isFile() || stat.size>96*1024) throw broken()
+      if(!stat.isFile() || stat.size>limit) throw broken()
       const saved=JSON.parse(readFileSync(file,'utf8'))
       if(saved?.version!==1 || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(saved.id) ||
         !['keychain','file'].includes(saved.method) || !saved.connections || Array.isArray(saved.connections) ||
@@ -38,10 +40,13 @@ export function providerStore(dir,keychain,namespace='ai'){
   }
   function save(next){
     if(unreadable) throw broken()
+    const text=JSON.stringify({version:1,id,method,connections:next})
+    // A larger file could never be opened again. The other namespaces answer as they always have
+    if(namespace==='engine' && Buffer.byteLength(text)>limit) throw new Error('secrets_full')
     const temp=file+'.'+randomUUID()+'.tmp'
     try{
       directory()
-      writeFileSync(temp,JSON.stringify({version:1,id,method,connections:next}),{flag:'wx',mode:0o600,flush:true})
+      writeFileSync(temp,text,{flag:'wx',mode:0o600,flush:true})
       renameSync(temp,file)
       connections=next
     }catch{
