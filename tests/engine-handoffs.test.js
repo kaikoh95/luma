@@ -111,7 +111,7 @@ async function world() {
     draftCard, cardOf, spec}
 }
 
-test('only the app and the portal can press', async () => {
+test("only the app and the owner's portal can press", async () => {
   const w = await world()
   for (const [requester, via] of [[appOwner, app], [webOwner, portal]]) {
     const raised = await w.raise(await w.open())
