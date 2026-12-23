@@ -108,16 +108,11 @@ export function createHandoffs({clock,access,presence,newId}){
     return {entries:record?.state==='open'?[closed(record,how)]:[]}
   }
 
-  // The runs that wait on this card. A finished run is never one of them.
+  // The runs that stand at waiting on this card. A finished run is never one of them, and neither is that of a save
+  // that a refusal left blocked, although it still waits on the card.
   function waitingRuns(view,record){
-    if(record.class!=='save') return view.run(record.run)?.state==='waiting'?[record.run]:[]
-    const runs=[record.run,...view.saves(draftOf(record)).map(save=>save.run)]
-    return runs.filter(run=>{
-      const {state}=view.run(run)
-      // A save that a refusal left blocked still waits on the card. A paused run has no reason and does not.
-      return state==='waiting' || (state==='blocked' &&
-        view.steps(run).some(step=>step.action==='notes.save' && step.state==='blocked' && step.reason))
-    })
+    const saves=record.class==='save'?view.saves(draftOf(record)).map(save=>save.run):[]
+    return [record.run,...saves].filter(run=>view.run(run)?.state==='waiting')
   }
 
   function expire(view){
