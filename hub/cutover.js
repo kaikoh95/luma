@@ -19,6 +19,14 @@ const reads=['describe','inspect']
 const unqueued=['stop','pause','withdraw','answer']
 const ofRun=['steer','continue','reconcile']
 
+// What the door answers where no host runs: refusal('coordinator_offline') of the engine, held here because the file
+// that builds it may be the one that cannot be loaded.
+const offline=()=>({v:1,state:'unavailable',proof:null,
+  ids:{operation:null,chat:null,receipt:null,cursor:null,omitted:0,run:null},steps:[],waiting:null,
+  problem:'coordinator_offline',next:{who:'nobody',
+    say:'The machine that runs Luma cannot be reached. Nothing was queued. Try later.',retry:'same-key',ids:[]},
+  repeated:null,error:true,data:[]})
+
 const refused=(code,status)=>Object.assign(Error(code),{code,status})
 const isObject=value=>value!==null && typeof value==='object' && !Array.isArray(value)
 
@@ -37,19 +45,29 @@ export async function openEngine({dir,engine,made,log=()=>{}}){
   const on=switches(engine.classes)
   if(Object.values(on).every(value=>value==='today')) return null
 
-  const {actor,contractVersion,entries,refusal}=await import('./engine-contract.js')
-  const {doorEntries}=await import('./references.js')
-  const doors=table({},entries,engine.doors??{},doorEntries({more:engine.more}))
-  const {startHost}=await import('./engine-host.js')
-  const {createPresence,createPressDoor}=await import('./engine-press.js')
-  const {hostSecrets}=await import('./host-secrets.js')
-  const {canonical}=await import('./engine-identity.js')
+  // A file of the engine that cannot be loaded does not stop today's hub: it is the fault of this start.
+  let unloaded=null
+  const load=async file=>{
+    try{ return await import(file) }
+    catch(error){
+      unloaded??=error
+      return {}
+    }
+  }
+  const {actor,contractVersion=null,entries=[],refusal}=await load('./engine-contract.js')
+  const {canonical}=await load('./engine-identity.js')
+  const {doorEntries}=await load('./references.js')
+  const {startHost}=await load('./engine-host.js')
+  const {createPresence,createPressDoor}=await load('./engine-press.js')
+  const {hostSecrets}=await load('./host-secrets.js')
+  // A wrong door table is refused all the same.
+  const doors=table({},entries,engine.doors??{},doorEntries?.({more:engine.more})??{})
 
   const {account,workspace,program}=engine
   // Contract Q asks for two distinct IDs. A hub that has no Constellation of its own gets one in the form of an ID,
   // the same after every restart.
   const constellation=engine.constellation??
-    createHash('sha256').update(canonical(['luma.constellation.v1',workspace])).digest('hex').slice(0,32)
+    (canonical?createHash('sha256').update(canonical(['luma.constellation.v1',workspace])).digest('hex').slice(0,32):null)
   const channelOf=(host,surface,peer)=>{
     const app=surface==='app'
     if(!app && (surface!=='portal' || !peer?.id)) throw refused('invalid_input',400)
@@ -58,9 +76,13 @@ export async function openEngine({dir,engine,made,log=()=>{}}){
       capability:null,peer:null,insideRun:null,proof:null}
   }
 
+  const ways=Object.entries(engine.today??{}).filter(([name])=>on[name]==='v1')
+  let adapters=[]
+
   // A start that fails does not stop today's hub.
   let host=null, press=null, attached=null, fault=null
   try{
+    if(unloaded) throw unloaded
     const folder=join(dir,'engine')
     await mkdir(folder,{recursive:true,mode:0o700})
     await chmod(folder,0o700)
@@ -71,17 +93,16 @@ export async function openEngine({dir,engine,made,log=()=>{}}){
       input:engine.press??new PassThrough()})
     // For ports that need the host and what today's hub has made.
     attached=await engine.attach?.({host,made})
+    adapters=ways.map(([name,make])=>[name,make({host})])
   }catch(error){
     press?.close()
+    // The error of the start is the one that is told.
+    try{ await attached?.close() }catch{}
     await host?.close()
-    host=press=null
-    fault=error.message
-    log(/^[a-z][a-z0-9_]{0,39}$/.test(fault)?fault:error.code??'host_failed')
+    host=press=attached=null
+    fault=error?.message||'host_failed'
+    log(/^[a-z][a-z0-9_]{0,39}$/.test(fault)?fault:error?.code??'host_failed')
   }
-
-  // The way of today's clients for each class at v1. With a fault it is made too, with no host.
-  const today=Object.freeze(Object.fromEntries(Object.entries(engine.today??{}).filter(([name])=>on[name]==='v1')
-    .map(([name,make])=>[name,make({host})])))
 
   // The way 'setting': the entry writes nothing itself, and its write is pure. What it gives is appended here, and only
   // while the doors of the host stand open.
@@ -101,19 +122,27 @@ export async function openEngine({dir,engine,made,log=()=>{}}){
     return done.value
   }
 
+  // With a fault the way of each class is made too, with no host. One that throws again gives none.
+  if(fault!==null) adapters=ways.flatMap(([name,make])=>{
+    try{ return [[name,make({host:null})]] }
+    catch{ return [] }
+  })
+  const today=Object.freeze(Object.fromEntries(adapters))
+
   // Ends every held read at close.
   const stop=new AbortController()
 
   const parsed=body=>{
     if(!isObject(body) || Object.keys(body).length!==2 || !Object.hasOwn(body,'entry') || !Object.hasOwn(body,'input') ||
-      !(entries.includes(body.entry) || Object.hasOwn(doors,body.entry))) throw refused('invalid_input',400)
+      // Without the files that name the entries, any name is answered as offline.
+      !(unloaded?typeof body.entry==='string':entries.includes(body.entry) || Object.hasOwn(doors,body.entry))) throw refused('invalid_input',400)
     return body
   }
 
   const door=Object.freeze({
     async handle({surface,peer=null,body,signal}){
       const {entry,input}=parsed(body)
-      if(!host) return {result:refusal('coordinator_offline')}
+      if(!host) return {result:offline()}
       const channel=channelOf(host,surface,peer)
       const own=!entries.includes(entry)
       const who=host.stamp(channel)
