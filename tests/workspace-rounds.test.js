@@ -574,6 +574,19 @@ test('the fixed cases of directed3.mjs, by name: R1_undo_names_the_text to R7, e
   for(const [name,body] of Object.entries(named)) await t.test(name, ()=>run(body))
 })
 
+// Seed 69 of the rounds with restores, cut short: the owner deletes a note before the device has taken the restore.
+test('seed 69: a line that only the device has, deleted before the restore was taken, comes back with the undo',
+  ()=>run(async(w, a)=>{
+    const restore=cut(w)
+    await a.type(SIX); await a.sync()
+    await restore()
+    await a.remove(); await a.sync()
+    await a.resolve(openOnDevice(a), 'restore'); await a.sync()
+    await a.undo()
+    await end(w)
+    kept(w, 'six from A')
+  }))
+
 // ---------------------------------------------------------------- the random rounds
 const sets={}
 const oneLine=()=>sets.one??=rounds(1, 2000)
