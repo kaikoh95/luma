@@ -142,11 +142,14 @@ test('no root combinator, no reference and no dynamic string',()=>{
     }
   }
   const tools=registry.toolsFor(everything,'local')
-  for(const schema of [...toolRows.flatMap(item=>[item.input,item.result]),...tools.map(tool=>tool.inputSchema)]){
+  for(const schema of [...toolRows.map(item=>item.input),...tools.map(tool=>tool.inputSchema)]){
     for(const key of ['oneOf','anyOf','allOf']) assert.ok(!(key in schema))
     assert.equal(schema.type,'object')
     walk(schema,'$')
   }
+  // result stands for the whole RESULT of Contract S, so it closes nothing (contract change 5).
+  for(const item of toolRows)
+    assert.deepEqual(item.result,{type:'object',properties:{state:{type:'string',maxLength:16}},required:['state']},item.id)
   // Every description and name is fixed: two builds give the same bytes, and the source holds no template.
   assert.equal(JSON.stringify(createRegistry(toolRows).toolsFor(everything,'local')),JSON.stringify(tools))
   for(const tool of tools) assert.doesNotMatch(tool.description,/\$\{|\{[a-z]+\}/,tool.name)
@@ -327,4 +330,51 @@ test('the rows that the five cases use have the review and target of Contract R'
   assert.deepEqual(device.inputSchema.required,['machine','action','key'])
   for(const id of ['luma.ask','files.write','notes.draft.new','notes.draft.change','tasks.run']) assert.equal(registry.action(id).size,'large')
   for(const id of ['luma.stop','luma.pause','luma.continue']) assert.equal(registry.action(id).retry,'natural')
+})
+
+test('a family tool has one title for the whole family, whatever is granted',()=>{
+  const titles={chats_list:'List chats',chats_read:'Read a chat',machines_inspect:'Machines',
+    devices_run:'Act on a machine or phone',notes_draft:'Draft a note or a change'}
+  for(const [family,title] of Object.entries(titles)){
+    const rows=toolRows.filter(item=>item.family===family && item.exposure.agent==='typed-tool')
+    // Everything granted, and each row of the family alone.
+    for(const granted of [rows,...rows.map(item=>[item])]){
+      const rights={scopes:new Set(granted.flatMap(item=>[item.scope,item.second])),actions:new Set(granted.map(item=>item.id))}
+      assert.equal(registry.toolsFor(rights,'local').find(tool=>tool.name===family).title,title,family+' '+granted[0].id)
+    }
+  }
+  assert.deepEqual(Object.keys(titles).sort(),[...new Set(toolRows.map(item=>item.family))].filter(name=>name!=='none').sort())
+  // A single row keeps its own title.
+  assert.equal(registry.schemaFor('devices.run.clipboard',everything,owner).title,'Copy to the clipboard')
+})
+
+test('the executors of the device rows follow today\'s source',()=>{
+  // hub/planner.js:6-8: a phone has no launch, and it has note.
+  assert.deepEqual(registry.action('devices.run.launch').executors,['machine'])
+  assert.deepEqual(registry.action('devices.run.note').executors,['machine','phone'])
+})
+
+test('rowProblems() reports a broken row and never throws',()=>{
+  const found=rows=>rowProblems(rows,words).map(({id,field,problem})=>[id,field,problem])
+  const one=(field,over,problem)=>assert.deepEqual(found([row(over)]),[['probe.read',field,problem]],field+' '+JSON.stringify(over))
+  for(const field of ['door','proof','review','input','result']) one(field,{[field]:null},'missing')
+  assert.deepEqual(found([row(),row()]),[['probe.read','id','extra']])
+  one('input',{input:object({list:{type:'array',maxItems:1,items:{$ref:'#/x'}}})},'extra')
+  one('input',{input:object({note:{type:'string'}})},'missing')
+  one('input',{input:object({list:{type:'array',maxItems:1,items:object({name:{type:['string','number']}})}})},'missing')
+  one('result',{result:object({state:{type:'string'}})},'missing')
+  one('review',{review:{connection:'maybe',owner:'none'}},'extra')
+  one('review',{review:{connection:'none',owner:'press'}},'extra')
+  one('review',{review:{connection:'none'}},'missing')
+})
+
+test('person-only rows stand after the tools',()=>{
+  const ids=registry.actions.map(item=>item.id)
+  assert.deepEqual(ids.slice(-2),['devices.run.note','notes.undo'])
+  assert.ok(registry.actions.slice(0,-2).every(item=>item.exposure.agent==='typed-tool'))
+})
+
+test('the line of machines_inspect promises what every door shows',()=>{
+  for(const id of ['machines.inspect','machines.inspect.providers'])
+    assert.equal(registry.action(id).line,'See granted machines: name, online state and action types.')
 })
