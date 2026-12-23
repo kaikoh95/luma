@@ -23,7 +23,7 @@ export const shapes=deepFreeze({
   context:{build:['view','request'],lookUp:['view','request'],trace:['view','run']},
   routes:{choose:['request'],changed:['catalogue','route']},
   turns:{first:['view','request'],run:['RUN','CALLSPEC']},
-  machine:{prepare:['view','request'],dispatch:['RUN','LAUNCH'],follow:['RUN','LAUNCH','after'],stop:['RUN','operation']},
+  machine:{inspect:['view','request'],prepare:['view','request'],dispatch:['RUN','LAUNCH'],follow:['RUN','LAUNCH','after'],stop:['RUN','operation']},
   bridge:{open:['run'],find:['capability','peer'],close:['which','reason']},
   scheduler:{next:['view','run'],compile:['definition'],child:['view','request']},
   control:{...each('steer pause continue withdraw',['view','request']),recover:['view'],open:['view']},
@@ -200,7 +200,9 @@ export function doubles({lib,allow=true,answers={}}){
   }
   const catalogue={
     routes(machine){ return machine===null || machine===machineId?[route]:[] },
-    machine(id){ return id===machineId?{hosts:true,shared:false,class:'desktop',account,online:true}:null },
+    list(){ return [machineId] },
+    machine(id){ return id===machineId?{hosts:true,shared:false,class:'desktop',account,online:true,name:'Synthetic machine',
+      platform:null,load:null,actions:[],sessions:null,seenAt:null}:null },
     consented(machine,provider){ return true },
     installed(machine,provider){ return {ok:true,reason:null} },
     async refresh(machine){}
@@ -416,6 +418,7 @@ export function doubles({lib,allow=true,answers={}}){
   // A driver's stand-in sends nothing and records nothing. It ends as reported.
   const reported=()=>({state:'reported',code:null,reply:null,entries:[],changes:[]})
   const machine={
+    inspect(view,request){ return {ok:true,data:[],evidence:null,omitted:0,cursor:null} },
     prepare(view,{run,step,operation,launchId,attempt,requester:from,goal,needsApprover,approver,choice}){
       const host=choice?.machine??machineId
       const sealed=textRow(newId('text_'),goal,from.author)
