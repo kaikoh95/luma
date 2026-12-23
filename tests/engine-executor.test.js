@@ -507,3 +507,76 @@ test('a message reaches the function of its name', async () => {
   assert.deepEqual(await receive('acknowledge', { operation: 'launch-1' }), { ok: true });
   assert.deepEqual(await receive('constructor', {}), { ok: false, code: 'unsupported' });
 });
+
+test('an answer that was stored and not given reaches the provider on its repeat', async () => {
+  for (const when of ['before', 'after']) {
+    const w = world();
+    await send(w);
+    await w.emit(prompt);
+    const yes = { operation: 'launch-1', prompt: 'p1', decision: 'approve', choice: null, expired: false };
+    w.store.fault({ at: 1, when });
+    await assert.rejects(w.executor.answer(yes));
+    assert.equal(w.answers.length, 0);
+    assert.deepEqual(await w.executor.answer(yes), { ok: true, repeated: false }, when);
+    assert.deepEqual(await w.executor.answer(yes), { ok: true, repeated: true }, when);
+    assert.deepEqual(w.answers, [yes], when);
+  }
+});
+
+test('an answer that can no longer be given is not called repeated', async () => {
+  const w = world();
+  await send(w);
+  await w.emit(prompt);
+  const yes = { operation: 'launch-1', prompt: 'p1', decision: 'approve', choice: null, expired: false };
+  w.store.fault({ at: 1, when: 'after' });
+  await assert.rejects(w.executor.answer(yes));
+  await w.emit(report);
+  assert.deepEqual(await w.executor.answer(yes), { ok: false, code: 'expired' });
+  assert.equal(w.answers.length, 0);
+});
+
+test('a report or a stop confirmation that could not be stored is stored later', async () => {
+  for (const event of [report, { type: 'stopped' }]) for (const when of ['before', 'after']) for (const read of ['poll', 'lookup']) {
+    const where = `${event.type}, ${when}, ${read}`;
+    const w = world();
+    await send(w);
+    w.store.fault({ at: 1, when });
+    await w.emit(event);
+    await w.clock.advance(5000);
+    if (read === 'poll') {
+      const reply = await w.executor.poll({ operation: 'launch-1', after: 0 });
+      assert.equal(reply.state, 'ended', where);
+      assert.deepEqual(reply.events.map(one => [one.seq, one.type, one.at]), [[1, event.type, T0]], where);
+    } else {
+      const reply = await w.executor.lookup({ operation: 'launch-1' });
+      assert.equal(reply.found, 'report', where);
+      assert.equal(reply.value.at, T0, where);
+    }
+    assert.equal(w.starts[0].signal.aborted, true, where);
+    w.boot();
+    assert.equal((await w.executor.poll({ operation: 'launch-1', after: 0 })).events.length, 1, where);
+  }
+});
+
+test('events keep their order when one of them could not be stored', async () => {
+  const w = world();
+  await send(w);
+  w.store.fault({ at: 1, when: 'before' });
+  await w.emit({ type: 'progress', text: 'one' });
+  await w.emit({ type: 'progress', text: 'two' });
+  const { events } = await w.executor.poll({ operation: 'launch-1', after: 0 });
+  assert.deepEqual(events.map(one => [one.seq, one.text]), [[1, 'one'], [2, 'two']]);
+});
+
+test('a launch with an input or a target that misses a value is refused', async () => {
+  const w = world();
+  const input = { id: 'note-1', revision: 1, sha: 'sha', name: 'name', text: 'text' };
+  const target = launch().target;
+  const without = [['inputs no list', { inputs: {} }], ['input no object', { inputs: [null] }]];
+  for (const field of Object.keys(input)) without.push([`input.${field}`, { inputs: [{ ...input, [field]: undefined }] }], [`null input.${field}`, { inputs: [{ ...input, [field]: null }] }]);
+  for (const field of Object.keys(target)) without.push([`target.${field}`, { target: { ...target, [field]: undefined } }]);
+  without.push(['null target.kind', { target: { ...target, kind: null } }], ['null target.id', { target: { ...target, id: null } }]);
+  for (const [name, over] of without) assert.deepEqual(await send(w, launch(over)), { ok: false, code: 'invalid_input' }, name);
+  assert.equal(w.starts.length, 0);
+  assert.deepEqual(await send(w, launch({ inputs: [input] })), { ok: true, state: 'started' });
+});

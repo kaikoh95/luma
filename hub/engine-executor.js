@@ -10,6 +10,7 @@ const launchFields = ['v', 'operation', 'run', 'step', 'machine', 'provider', 'c
   'digest', 'requester', 'actor', 'workspace', 'goal', 'continuity', 'inputs', 'model', 'effort', 'mode', 'permission',
   'routeRevision', 'budget', 'epoch', 'deadline', 'lostContactMs', 'needsApprover', 'approver', 'bridge', 'resultTo'];
 const budgetFields = ['calls', 'wallMs', 'outputBytes', 'hold'];
+const inputFields = ['id', 'revision', 'sha', 'name', 'text'];
 const nullable = new Set(['base', 'continuity', 'effort', 'approver', 'turn']);
 const eventFields = {
   progress: ['text'],
@@ -22,15 +23,21 @@ const eventFields = {
 const bound = (value, fields) => Boolean(value) && fields.every(field =>
   value[field] !== undefined && (value[field] !== null || nullable.has(field)));
 const boundCommand = command => bound(command, commandFields) && (command.input ?? command.textId) != null;
-const boundLaunch = launch => bound(launch, launchFields) && bound(launch.budget, budgetFields) && bound(launch.resultTo, ['chat', 'turn']);
+// A target's revision is null where the thing has none.
+const boundTarget = target => bound(target, ['kind', 'id']) && target.revision !== undefined;
+const boundLaunch = launch => bound(launch, launchFields) && bound(launch.budget, budgetFields) && bound(launch.resultTo, ['chat', 'turn'])
+  && boundTarget(launch.target) && Array.isArray(launch.inputs) && launch.inputs.every(input => bound(input, inputFields));
 const pick = (from, fields) => Object.fromEntries(fields.map(field => [field, structuredClone(from[field])]));
 const refusal = code => ({ ok: false, code });
 
 export function createExecutor({ machine, store, clock, limits, perform, provider, authority }) {
   const records = new Map();
   const events = new Map();
-  // What only this process knows: the operations it is running now.
+  // What only this process knows: the operations it is running now, the answers whose write failed before
+  // the provider got them, and the events of a provider that are not stored yet.
   const live = new Map();
+  const unsent = new Set();
+  const waiting = new Map();
 
   function apply({ id, value }) {
     const [kind, operation, seq] = JSON.parse(id);
@@ -140,24 +147,55 @@ export function createExecutor({ machine, store, clock, limits, perform, provide
     }
   }
 
-  function emit(operation, event) {
-    return alone(async () => {
+  // Stores what the provider reported, oldest first. What cannot be stored stays for the next call.
+  async function catchUp(operation) {
+    const queue = waiting.get(operation) ?? [];
+    while (queue.length) {
+      const item = queue[0];
       const record = records.get(operation);
-      const fields = Object.hasOwn(eventFields, event.type) && eventFields[event.type];
-      if (!fields || record.outcome) return;
       const kept = events.get(operation) ?? [];
-      if (event.type === 'prompt' && kept.some(one => one.type === 'prompt' && one.prompt === event.prompt)) return;
-      const at = clock.now();
-      const next = { seq: kept.length + 1, at, operation, type: event.type, ...pick(event, fields) };
-      const changes = [row(['event', operation, next.seq], next)];
-      const outcome = event.type === 'report' ? event.outcome : event.type === 'stopped' ? 'stopped' : null;
-      if (outcome) changes.push(recordRow(operation, { ...record, outcome, at }));
-      await write(changes);
+      // A failed append may have lost only its answer.
+      const stands = item.next && JSON.stringify(kept[item.next.seq - 1]) === JSON.stringify(item.next);
+      if (!stands) {
+        if (record.outcome || (item.type === 'prompt' && kept.some(one => one.type === 'prompt' && one.prompt === item.fields.prompt))) {
+          queue.shift();
+          continue;
+        }
+        item.next = { seq: kept.length + 1, at: item.at, operation, type: item.type, ...item.fields };
+      }
+      const outcome = item.type === 'report' ? item.fields.outcome : item.type === 'stopped' ? 'stopped' : null;
+      if (!stands) {
+        const changes = [row(['event', operation, item.next.seq], item.next)];
+        if (outcome) changes.push(recordRow(operation, { ...record, outcome, at: item.at }));
+        try {
+          await write(changes);
+        } catch {
+          return;
+        }
+      }
+      queue.shift();
       if (outcome) {
         live.get(operation)?.controller.abort();
         live.delete(operation);
       }
-      // A provider does not wait for its events. One that could not be stored is not numbered.
+    }
+  }
+
+  // Runs alone, after what the provider reported earlier is stored.
+  const caughtUp = (operation, fn) => alone(async () => {
+    await catchUp(operation);
+    return fn();
+  });
+
+  function emit(operation, event) {
+    const fields = Object.hasOwn(eventFields, event.type) && eventFields[event.type];
+    if (!fields) return Promise.resolve();
+    const item = { type: event.type, fields: pick(event, fields), at: clock.now() };
+    return alone(() => {
+      if (!waiting.has(operation)) waiting.set(operation, []);
+      waiting.get(operation).push(item);
+      return catchUp(operation);
+      // A provider does not wait for its events, so none of this may reject to it.
     }).catch(() => {});
   }
 
@@ -192,7 +230,7 @@ export function createExecutor({ machine, store, clock, limits, perform, provide
   }
 
   function poll({ operation, after }) {
-    return alone(() => {
+    return caughtUp(operation, () => {
       const record = records.get(operation);
       if (record?.kind !== 'launch') return refusal('not_found');
       const state = record.outcome ? 'ended' : record.stopping ? 'stopping' : live.has(operation) ? 'running' : 'reserved';
@@ -201,7 +239,7 @@ export function createExecutor({ machine, store, clock, limits, perform, provide
   }
 
   function stop({ operation }) {
-    return alone(async () => {
+    return caughtUp(operation, async () => {
       const record = records.get(operation);
       if (record?.kind !== 'launch') return { ok: true, state: 'none' };
       if (record.outcome) return { ok: true, state: 'ended' };
@@ -216,24 +254,30 @@ export function createExecutor({ machine, store, clock, limits, perform, provide
   }
 
   function answer({ operation, prompt, decision, choice, expired }) {
-    return alone(async () => {
+    return caughtUp(operation, async () => {
       const record = records.get(operation);
       if (record?.kind !== 'launch') return refusal('not_found');
-      const given = record.answers.find(one => one.prompt === prompt);
-      if (given) return given.decision === decision && given.choice === choice ? { ok: true, repeated: true } : refusal('card_changed');
+      const stored = record.answers.find(one => one.prompt === prompt);
+      const key = JSON.stringify([operation, prompt]);
+      if (stored && (stored.decision !== decision || stored.choice !== choice)) return refusal('card_changed');
+      if (stored && !unsent.has(key)) return { ok: true, repeated: true };
       if (record.outcome) return refusal('expired');
-      if (!events.get(operation)?.some(one => one.type === 'prompt' && one.prompt === prompt)) return refusal('not_found');
+      if (!stored && !events.get(operation)?.some(one => one.type === 'prompt' && one.prompt === prompt)) return refusal('not_found');
       const running = live.get(operation);
       if (!running) return refusal('unknown_outcome');
       // Stored before it is given, so the provider gets it once at most.
-      await write([recordRow(operation, { ...record, answers: [...record.answers, { prompt, decision, choice }] })]);
+      if (!stored) {
+        unsent.add(key);
+        await write([recordRow(operation, { ...record, answers: [...record.answers, { prompt, decision, choice }] })]);
+      }
+      unsent.delete(key);
       running.handle.answer({ operation, prompt, decision, choice, expired });
       return { ok: true, repeated: false };
     });
   }
 
   function lookup({ operation }) {
-    return alone(() => {
+    return caughtUp(operation, () => {
       const found = (name, value = null) => ({ ok: true, found: name, value: structuredClone(value) });
       const record = records.get(operation);
       if (!record || record.kind === 'withdrawn') return found('none');
@@ -260,7 +304,7 @@ export function createExecutor({ machine, store, clock, limits, perform, provide
   }
 
   function acknowledge({ operation }) {
-    return alone(async () => {
+    return caughtUp(operation, async () => {
       const record = records.get(operation);
       if (record?.outcome && !record.dropped) {
         await write([
